@@ -411,82 +411,75 @@ export class HouseStore {
   }
 
   // -------------------------------------------------------------------------------------------------------------
-  // Stable per-instance listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS`
+  // Stable per-integration listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS` (never reused by another integration)
   // -------------------------------------------------------------------------------------------------------------
 
-  getInstancePorts(instanceId: string): number[] {
+  getIntegrationPorts(integration: HouseIntegrationId): number[] {
     const rows = this.#db
-      .prepare('SELECT port FROM instance_ports WHERE instance_id = ? ORDER BY idx ASC')
-      .all(instanceId) as { port: number }[];
+      .prepare('SELECT port FROM integration_ports WHERE integration = ? ORDER BY idx ASC')
+      .all(integration) as { port: number }[];
     return rows.map((r) => r.port);
   }
 
   /**
-   * Ensures `instanceId` owns exactly `count` distinct ports inside `range`, keeping any already-stored
-   * in-range ports in order so assignments stay stable across restarts.
+   * Ensures `integration` owns at least `count` distinct ports persisted permanently in SQLite so setup and
+   * every instance of that integration always receive the exact same ports across restarts and updates.
+   * Rows are never deleted, so a port once assigned to an integration is never reused by another integration.
    */
-  ensureInstancePorts(
-    instanceId: string,
+  ensureIntegrationPorts(
+    integration: HouseIntegrationId,
     count: number,
     range: { first: number; last: number } | null,
   ): number[] {
     const wanted = Math.max(0, Math.floor(count));
     this.#db.exec('BEGIN IMMEDIATE');
     try {
-      if (wanted === 0 || !range) {
-        if (wanted === 0) {
-          this.#db.prepare('DELETE FROM instance_ports WHERE instance_id = ?').run(instanceId);
-        }
+      if (wanted === 0) {
         this.#db.exec('COMMIT');
         return [];
       }
 
       const existing = this.#db
-        .prepare('SELECT idx, port FROM instance_ports WHERE instance_id = ? ORDER BY idx ASC')
-        .all(instanceId) as { idx: number; port: number }[];
+        .prepare('SELECT idx, port FROM integration_ports WHERE integration = ? ORDER BY idx ASC')
+        .all(integration) as { idx: number; port: number }[];
 
-      const validExisting = existing
-        .filter((r) => r.port >= range.first && r.port <= range.last)
-        .slice(0, wanted)
-        .map((r) => r.port);
-
-      if (validExisting.length === wanted && existing.length === wanted) {
+      if (existing.length >= wanted) {
         this.#db.exec('COMMIT');
-        return validExisting;
+        return existing.slice(0, wanted).map((r) => r.port);
       }
 
-      // Rewrite this instance's port rows while preserving already-valid ports in order.
-      this.#db.prepare('DELETE FROM instance_ports WHERE instance_id = ?').run(instanceId);
+      if (!range) {
+        this.#db.exec('COMMIT');
+        return existing.map((r) => r.port);
+      }
 
-      const usedRows = this.#db.prepare('SELECT port FROM instance_ports').all() as { port: number }[];
+      const usedRows = this.#db.prepare('SELECT port FROM integration_ports').all() as { port: number }[];
       const used = new Set<number>(usedRows.map((r) => r.port));
-      const assigned: number[] = [];
-      for (const p of validExisting) {
-        if (!used.has(p)) {
-          used.add(p);
-          assigned.push(p);
-        }
-      }
+      const added: number[] = [];
 
-      for (let port = range.first; port <= range.last && assigned.length < wanted; port += 1) {
+      for (let port = range.first; port <= range.last && existing.length + added.length < wanted; port += 1) {
         if (used.has(port)) continue;
         used.add(port);
-        assigned.push(port);
+        added.push(port);
       }
 
-      if (assigned.length < wanted) {
+      if (existing.length + added.length < wanted) {
         throw new Error(
-          `Not enough free listener ports in ${range.first}-${range.last} (needed ${wanted}, got ${assigned.length}).`,
+          `Not enough free listener ports in ${range.first}-${range.last} (needed ${wanted}, got ${existing.length + added.length}).`,
         );
       }
 
-      const insert = this.#db.prepare('INSERT INTO instance_ports (instance_id, idx, port) VALUES (?, ?, ?)');
-      for (let idx = 0; idx < assigned.length; idx += 1) {
-        insert.run(instanceId, idx, assigned[idx] as number);
+      const insert = this.#db.prepare(
+        'INSERT INTO integration_ports (integration, idx, port) VALUES (?, ?, ?)',
+      );
+      let nextIdx = existing.length > 0 ? (existing[existing.length - 1] as { idx: number }).idx + 1 : 0;
+      for (const port of added) {
+        insert.run(integration, nextIdx, port);
+        nextIdx += 1;
       }
 
       this.#db.exec('COMMIT');
-      return assigned;
+      return [...existing.map((r) => r.port), ...added];
     } catch (err) {
       this.#db.exec('ROLLBACK');
       throw err;

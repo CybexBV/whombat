@@ -378,4 +378,22 @@ describe('HouseStore (node:sqlite)', () => {
     expect(afterManifest.checkpointId).toBe('ck_data_3');
     store.close();
   });
+
+  it('persists integration_ports permanently per integration and never reuses a port another integration had', () => {
+    const stateDir = makeDir('house-int-ports-');
+    const key = randomBytes(32);
+    const range = { first: 21001, last: 21004 };
+    const store = new HouseStore({ stateDir, sealingKey: key });
+
+    expect(store.ensureIntegrationPorts('shelly', 1, range)).toEqual([21001]);
+    expect(store.ensureIntegrationPorts('doorbird', 2, range)).toEqual([21002, 21003]);
+    // Lowering doorbird's count to 1 keeps 21003 permanently reserved so no other integration steals it.
+    expect(store.ensureIntegrationPorts('doorbird', 1, range)).toEqual([21002]);
+    expect(store.ensureIntegrationPorts('sonos', 1, range)).toEqual([21004]);
+    // Growing doorbird back to 2 returns its original [21002, 21003] without needing a free port.
+    expect(store.ensureIntegrationPorts('doorbird', 2, range)).toEqual([21002, 21003]);
+    // Range is now exhausted for a fourth integration.
+    expect(() => store.ensureIntegrationPorts('hue', 1, range)).toThrow(/Not enough free listener ports/);
+    store.close();
+  });
 });

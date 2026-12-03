@@ -482,10 +482,10 @@ export class HouseHost {
     let assignedPorts: number[] = [];
     if (wantedPorts > 0) {
       try {
-        assignedPorts = this.store.ensureInstancePorts(rt.stored.id, wantedPorts, this.#listenPorts);
+        assignedPorts = this.store.ensureIntegrationPorts(def.id, wantedPorts, this.#listenPorts);
       } catch (err) {
         this.#setRuntimeHealth(rt, false);
-        this.#log.error('could not allocate listener ports for integration instance', {
+        this.#log.error('could not allocate listener ports for integration', {
           instanceId: rt.stored.id,
           integration: rt.stored.integration,
           wantedPorts,
@@ -969,9 +969,13 @@ export class HouseHost {
     }
 
     const serial = Boolean(def.network.serial);
+    const wantedPorts = def.network.listenerPorts ?? 0;
+    const assignedPorts =
+      wantedPorts > 0 ? this.store.ensureIntegrationPorts(def.id, wantedPorts, this.#listenPorts) : [];
     const stagingDataDir = serial ? this.#createStagingDataDir(setupId) : null;
     try {
       const ctx = this.#buildContext(controller.signal, `setup:${def.id}:${setupId}`, {
+        ...(assignedPorts.length > 0 ? { listenerPorts: assignedPorts } : {}),
         store: stagingStore,
         serial,
         ...(stagingDataDir !== null ? { dataDir: stagingDataDir } : {}),
@@ -1019,10 +1023,16 @@ export class HouseHost {
         }
         result = await rt.instance.continueSetup(active.state, params.answer);
       } else {
+        const wantedPorts = active.integration.network.listenerPorts ?? 0;
+        const assignedPorts =
+          wantedPorts > 0
+            ? this.store.ensureIntegrationPorts(active.integration.id, wantedPorts, this.#listenPorts)
+            : [];
         const ctx = this.#buildContext(
           active.controller.signal,
           `setup:${active.integration.id}:${active.setupId}`,
           {
+            ...(assignedPorts.length > 0 ? { listenerPorts: assignedPorts } : {}),
             store: active.stagingStore,
             serial: Boolean(active.integration.network.serial),
             ...(active.stagingDataDir !== null ? { dataDir: active.stagingDataDir } : {}),
@@ -1158,7 +1168,7 @@ export class HouseHost {
     }
     const wantedPorts = def.network.listenerPorts ?? 0;
     if (wantedPorts > 0 && this.#listenPorts) {
-      this.store.ensureInstancePorts(stored.id, wantedPorts, this.#listenPorts);
+      this.store.ensureIntegrationPorts(def.id, wantedPorts, this.#listenPorts);
     }
     const rt = this.#hydrateRuntime(stored);
     if (this.#started && !this.#paused) {
@@ -1202,7 +1212,11 @@ export class HouseHost {
               config = def.migrateConfig(unsealed.instance.configVersion, config);
             }
             config = def.configSchema.parse(config);
-            const ports = this.store.getInstancePorts(stored.id);
+            const wantedPorts = def.network.listenerPorts ?? 0;
+            const ports =
+              wantedPorts > 0
+                ? this.store.getIntegrationPorts(stored.integration).slice(0, wantedPorts)
+                : this.store.getIntegrationPorts(stored.integration);
             const controller = new AbortController();
             const serial = Boolean(def.network.serial);
             const ctx = this.#buildContext(controller.signal, `remove:${stored.id}`, {
