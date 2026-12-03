@@ -31,6 +31,7 @@ import {
   houseCapabilities,
   houseDevices,
   houseForYou,
+  houseScenes,
   houseSources,
   houses,
 } from '../db/schema/index';
@@ -275,12 +276,20 @@ export class HouseService {
       .select()
       .from(houseForYou)
       .where(eq(houseForYou.houseId, house.id));
+    const sceneRows = await this.services.db
+      .select({ actions: houseScenes.actions })
+      .from(houseScenes)
+      .where(eq(houseScenes.houseId, house.id));
 
     const forYouDeviceIds = new Set<string>();
     for (const fy of forYouRows) {
       for (const tile of fy.tiles) {
         if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
       }
+    }
+    const sceneCapIds = new Set<string>();
+    for (const scene of sceneRows) {
+      for (const item of scene.actions) sceneCapIds.add(item.capabilityId);
     }
     const insideSensorSet = new Set(house.insideSensorIds);
     const deviceById = new Map(devices.map((d) => [d.id, d]));
@@ -338,6 +347,7 @@ export class HouseService {
             dev.placement === 'technical' ||
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
+            sceneCapIds.has(cap.id) ||
             cap.kind === 'climate' ||
             (cap.kind === 'sensor' &&
               (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'));

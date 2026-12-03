@@ -380,6 +380,7 @@ export * from './reads';
 export * from './routes';
 export * from './service';
 export * from './snapshot';
+export * from './tools';
 export * from './victron-engine';
 export * from './watch';
 export * from './weather';
