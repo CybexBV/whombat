@@ -15,11 +15,12 @@ import { createSecureContext, connect as tlsConnect } from 'node:tls';
 import { DIRECT_SUBPROTOCOL, DIRECT_SUBPROTOCOL_V2_INTERACTIVE } from '@whombat/protocol/direct';
 import { BOX_ASSET_LINKS } from '@whombat/protocol/own-address';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import { silentLogger } from '../../services';
 import { DirectGuard, DOOR_LIMITS } from '../direct/limits';
 import { DirectListener, type DirectMeta } from '../direct/listener';
 import { directWeb } from '../direct/web';
+import { RelayDuplex } from '../session/relay-stream';
 import { OWN_ADDRESS_POLICY, ownAddressDoor, ROBOTS_TXT } from './server';
 
 const HOST = 'maple-otter-river.dev.whombat.app';
@@ -347,6 +348,70 @@ describe('the own address over HTTP/2 and HTTP/1.1', () => {
     expect(t12Second.reused).toBe(true);
     expect(t12Second.status).toBe(200);
     expect(t12Second.body).toBe(ROBOTS_TXT);
+
+    // Fragmented <5-byte ClientHello header delivered through a real RelayDuplex still resumes cleanly with 200 OK.
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await new Promise<void>((resolve) => wss.once('listening', () => resolve()));
+    const wsPort = (wss.address() as { port: number }).port;
+    const bridge = createServer((clientSock) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${wsPort}`);
+      let first = true;
+      const pending: Buffer[] = [];
+      const flush = (chunk: Buffer) => {
+        if (first && chunk.length > 8) {
+          first = false;
+          // Fragment the 5-byte TLS record header across 2-byte + 2-byte + remainder frames.
+          ws.send(chunk.subarray(0, 2));
+          ws.send(chunk.subarray(2, 4));
+          ws.send(chunk.subarray(4));
+          return;
+        }
+        ws.send(chunk);
+      };
+      ws.once('open', () => {
+        for (const p of pending.splice(0)) flush(p);
+      });
+      clientSock.on('data', (b) => {
+        const buf = Buffer.isBuffer(b) ? b : Buffer.from(b);
+        if (ws.readyState === WebSocket.OPEN) flush(buf);
+        else pending.push(buf);
+      });
+      ws.on('message', (d) => clientSock.write(Buffer.isBuffer(d) ? d : Buffer.from(d as ArrayBuffer)));
+      ws.once('close', () => clientSock.end());
+      clientSock.once('close', () => ws.close());
+    });
+    wss.on('connection', (serverWs) => {
+      listener.acceptDoor(new RelayDuplex(serverWs, { remote: SRC, local: 'door' }), SRC);
+    });
+    await new Promise<void>((resolve) => bridge.listen(0, '127.0.0.1', () => resolve()));
+    const bridgePort = (bridge.address() as { port: number }).port;
+    try {
+      const frag = await new Promise<{ reused: boolean; status: number }>((resolve, reject) => {
+        let raw = '';
+        const sock = tlsConnect({
+          ...tlsOptions(),
+          port: bridgePort,
+          minVersion: 'TLSv1.3',
+          maxVersion: 'TLSv1.3',
+          ALPNProtocols: ['http/1.1'],
+          session: t13First.ticket,
+        });
+        sock.once('secureConnect', () => {
+          const reused = sock.isSessionReused();
+          sock.write(`GET /robots.txt HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`);
+          sock.on('data', (c) => {
+            raw += c.toString('utf8');
+          });
+          sock.once('end', () => resolve({ reused, status: Number(raw.split(' ')[1] ?? 0) }));
+        });
+        sock.once('error', reject);
+      });
+      expect(frag).toEqual({ reused: true, status: 200 });
+    } finally {
+      await new Promise<void>((resolve) => bridge.close(() => resolve()));
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+    }
   });
 });
 

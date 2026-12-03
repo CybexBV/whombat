@@ -658,6 +658,8 @@ export class RelayClient {
           this.lease = lease;
           this.planRenewal(lease, msg.lease.renewWithinS);
         }
+        // Re-arm proactive ticket warming on reconnects that reused a cached ticket.
+        this.planTicketWarm(this.ticket ?? ticket);
       } else if (msg.t === 'renewed' || msg.t === 'renew_refused') {
         const lease = this.lease;
         if (!lease || lease.ws !== ws) return;
@@ -665,7 +667,8 @@ export class RelayClient {
         else this.onRenewRefused(lease, msg.reason, msg.lease.renewWithinS);
       } else if (msg.t === 'incoming') {
         this.stats.incoming += 1;
-        const workerTicket = (this.lease?.ws === ws ? this.lease.ticket : this.controlTicket) ?? ticket;
+        // Always bind data joins to the connection (`ws`) that delivered this `incoming`, even after a drain/redeclare.
+        const workerTicket = this.lease?.ws === ws ? this.lease.ticket : ticket;
         if (msg.class === 'web' || msg.class === 'acme') {
           // Only what this connection declared, from a visitor address that is one, within the door's own budgets.
           const door = this.options.door;
@@ -781,10 +784,12 @@ export class RelayClient {
     if (this.ticket && sameWorker(this.ticket, controlTicket) && expiryOf(this.ticket) - now > 30_000)
       return this.ticket;
     if (expiryOf(controlTicket) - now > 5_000) return controlTicket;
-    const fresh = await this.fetchAndKeepTicket();
-    if (sameWorker(fresh, controlTicket)) return fresh;
-    // The box was reassigned to another worker while this session was announced on the old one: try the old worker's
-    // ticket while it is still within the relay's lease margin rather than dialing the wrong worker.
+    try {
+      const fresh = await this.fetchAndKeepTicket();
+      if (sameWorker(fresh, controlTicket)) return fresh;
+    } catch {
+      // Fall back to the control connection's ticket while it is still unexpired (the relay also allows clock skew).
+    }
     return expiryOf(controlTicket) > now ? controlTicket : null;
   }
 

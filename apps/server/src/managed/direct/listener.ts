@@ -222,10 +222,14 @@ export function parseClientHelloSni(buf: Buffer): string | null {
         p += 3;
         if (p + nameLen > listEnd) return null;
         if (nameType === 0 && nameLen > 0) {
+          for (let i = p; i < p + nameLen; i += 1) {
+            const b = buf[i] ?? 0;
+            if (b < 0x21 || b > 0x7e) return null;
+          }
           return (
             buf
               .subarray(p, p + nameLen)
-              .toString('ascii')
+              .toString('latin1')
               .toLowerCase()
               .replace(/\.$/, '') || null
           );
@@ -555,6 +559,7 @@ export class DirectListener {
     const startTls = (peeked: string | null) => {
       this.doorPeeks.delete(stream);
       if (!open || stream.destroyed) {
+        stream.on('error', () => {});
         clearHandshake();
         closed();
         return;
@@ -625,6 +630,7 @@ export class DirectListener {
     // resumed connections (TLS 1.3 and TLS 1.2) preserve `arrived`.
     const chunks: Buffer[] = [];
     let total = 0;
+    let expectedLen = 0;
     let handedOff = false;
     const finishPeek = (peeked: string | null) => {
       if (handedOff) return;
@@ -648,13 +654,28 @@ export class DirectListener {
         return;
       }
       if (total < 5) return;
-      const head = (chunks[0] as Buffer).length >= 5 ? (chunks[0] as Buffer) : Buffer.concat(chunks, total);
-      const recLen = head.readUInt16BE(3);
-      if (recLen === 0 || recLen > MAX_CLIENT_HELLO_RECORD) {
-        finishPeek(null);
-        return;
+      if (expectedLen === 0) {
+        let recLen: number;
+        if ((chunks[0] as Buffer).length >= 5) {
+          recLen = (chunks[0] as Buffer).readUInt16BE(3);
+        } else {
+          const header = Buffer.allocUnsafe(5);
+          let copied = 0;
+          for (const part of chunks) {
+            const take = Math.min(5 - copied, part.length);
+            part.copy(header, copied, 0, take);
+            copied += take;
+            if (copied === 5) break;
+          }
+          recLen = header.readUInt16BE(3);
+        }
+        if (recLen === 0 || recLen > MAX_CLIENT_HELLO_RECORD) {
+          finishPeek(null);
+          return;
+        }
+        expectedLen = 5 + recLen;
       }
-      if (total < 5 + recLen) return;
+      if (total < expectedLen) return;
       const full = chunks.length === 1 ? (chunks[0] as Buffer) : Buffer.concat(chunks, total);
       finishPeek(parseClientHelloSni(full));
     };

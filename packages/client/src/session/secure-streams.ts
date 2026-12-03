@@ -13,11 +13,11 @@ export const STREAM_DATA_CHUNK_BYTES = 65_504;
 /** Default upload chunk size (1 MiB): lets uploads pipeline across server fsync and database updates. */
 export const DEFAULT_UPLOAD_CHUNK_BYTES = 1024 * 1024;
 /**
- * Default target credit window for downloads larger than the initial 256 KiB grant (1.5 MiB): lifts single-stream
- * high-RTT throughput near the relay's 16 MiB/s door cap while staying strictly below both new (4 MiB) and older
- * (2 MiB) box send budgets when shared across concurrent downloads.
+ * Default target credit window for downloads larger than the initial 256 KiB grant (2 MiB). Actual extra credit
+ * granted across concurrent streams is bounded by `c.sendBudget - maxBulkStreams * c.initialCredit` so paused
+ * streams can never exhaust either a new box's 4 MiB or an older box's 2 MiB send budget.
  */
-export const DEFAULT_DOWNLOAD_WINDOW_BYTES = 1536 * 1024;
+export const DEFAULT_DOWNLOAD_WINDOW_BYTES = 2 * 1024 * 1024;
 /** Maximum bytes consumed before returning a batched CREDIT frame on bulk downloads. */
 const DOWNLOAD_CREDIT_BATCH_MAX = 256 * 1024;
 
@@ -213,13 +213,17 @@ export function createStreams(core: StreamsCore) {
       SESSION_MAX_STREAM_CREDIT,
       Math.max(c.initialCredit, options.downloadWindowBytes ?? DEFAULT_DOWNLOAD_WINDOW_BYTES),
     );
-    const maxConnectionExtra = Math.max(0, desiredWindow - c.initialCredit);
-    const extraTarget =
+    const maxStreams = Math.max(1, options.maxBulkStreams ?? 6);
+    // Reserve `initialCredit` for every concurrent bulk slot so paused streams can never exhaust the box's shared
+    // send budget (2 MiB on older boxes, 4 MiB on boxes advertising `connectionSendBudget`).
+    const maxConnectionExtra = Math.max(0, c.sendBudget - maxStreams * c.initialCredit);
+    const targetWindow =
       desiredWindow > c.initialCredit && (meta.size === null || meta.size > c.initialCredit)
-        ? (meta.size !== null ? Math.min(desiredWindow, meta.size) : desiredWindow) - c.initialCredit
-        : 0;
+        ? meta.size !== null
+          ? Math.min(desiredWindow, meta.size)
+          : desiredWindow
+        : c.initialCredit;
     async function* chunks(): AsyncIterable<Uint8Array> {
-      let expanded = false;
       let effectiveWindow = c.initialCredit;
       let uncredited = 0;
       try {
@@ -229,14 +233,13 @@ export function createStreams(core: StreamsCore) {
             yield next;
             if (!c.streams.has(stream)) continue;
             uncredited += next.byteLength;
-            // Expand the window once the consumer accepts chunk 0, bounded by the connection-wide extra-credit cap so
-            // slow concurrent streams cannot starve other downloads on the same bulk connection.
-            if (!expanded && extraTarget > 0) {
-              expanded = true;
+            // Expand toward `targetWindow` whenever connection-wide extra credit is available (starting after chunk 0
+            // is accepted, and stepping up automatically if an earlier concurrent download finishes).
+            if (effectiveWindow < targetWindow) {
               const used = downloadExtraUsed.get(c) ?? 0;
-              const take = Math.min(extraTarget, Math.max(0, maxConnectionExtra - used));
+              const take = Math.min(targetWindow - effectiveWindow, Math.max(0, maxConnectionExtra - used));
               if (take > 0) {
-                reservedExtra = take;
+                reservedExtra += take;
                 downloadExtraUsed.set(c, used + take);
                 const grant = take + uncredited;
                 uncredited = 0;

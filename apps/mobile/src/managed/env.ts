@@ -125,7 +125,7 @@ function relaySocket(url: string, protocol: string | string[]): RelaySocket {
 
 export function createMobileEnvironment(controlUrl: string = CONTROL_URL): ManagedEnvironment {
   const control = createHttpControl(controlUrl, { tokens: secretTokenStore(secureStore) });
-  // Track the active network so LAN routes are skipped on cellular and remembered routes reset on network switches.
+  // Track the active network so cellular puts Tailscale and the own address ahead of LAN and switches reset cached routes.
   let currentNet: NetSnapshot | null = null;
   void NetInfo.fetch()
     .then((n) => {
@@ -170,7 +170,7 @@ export function createMobileEnvironment(controlUrl: string = CONTROL_URL): Manag
 
 /**
  * Straight to the box on the ways `t.direct` and `t.own` name: LAN first on Wi-Fi, then Tailscale, then the box's
- * own address; on cellular private LAN addresses are skipped so Tailscale or the own address starts immediately.
+ * own address; on cellular Tailscale and the own address move ahead of LAN while keeping LAN last as a fallback.
  */
 function directConnector(
   t: ConnectTarget,

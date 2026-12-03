@@ -53,7 +53,7 @@ import type { ManagedRuntime } from '../runtime';
 import { isMemberSession, isScreenSession, type SessionPrincipal } from '../trust';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
-import { SendBudget, SessionStream } from './streams';
+import { CONNECTION_SEND_BUDGET, SendBudget, SessionStream } from './streams';
 
 export type CloseReason =
   | 'endpoint_revoked'
@@ -425,6 +425,7 @@ export class SessionConnection {
         maxOpenStreams: SESSION_MAX_OPEN_STREAMS,
         maxInflightRequests: SESSION_MAX_INFLIGHT_REQUESTS,
         initialStreamCredit: SESSION_INITIAL_STREAM_CREDIT,
+        connectionSendBudget: CONNECTION_SEND_BUDGET,
       },
       serverTime: this.runtime.services.clock().toISOString(),
       // How to reach the box without the relay (HE-50, DC-12): for enrolled devices only.

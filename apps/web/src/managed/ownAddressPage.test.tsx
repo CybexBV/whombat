@@ -293,6 +293,42 @@ describe('a box with the shared route at its own address (Home today, design §7
     await user.click(back);
     await vi.waitFor(() => expect(identity).toHaveBeenCalledTimes(1));
   });
+
+  it('does not remount ApplianceApp or re-dial while /v1/direct is pending after not_enrolled', async () => {
+    const peerId = COMMUNITY_APPLIANCE;
+    createRegistry('box').put({
+      ...pinnedRecord({ device: peerId, orgId: 'box', name: 'Home', peerId, source: 'box' }),
+      enrolled: true,
+    });
+    keys.load.mockResolvedValue({ peerId: COMMUNITY_APPLIANCE, fingerprint: 'AAAAA-BBBBB', identity: {} });
+    let releaseIdentity!: () => void;
+    const identityGate = new Promise<void>((r) => {
+      releaseIdentity = r;
+    });
+    const identity = vi.fn(async () => {
+      await identityGate;
+      return { v: 1 as const, appliance: peerId, claimed: true, edition: 'commercial' as const };
+    });
+    let mounts = 0;
+    const home: BoxEnvironment = {
+      identity,
+      connector: () => {
+        mounts += 1;
+        return {
+          connect: async () => {
+            throw new ConnectError('not_enrolled', 'Not enrolled.');
+          },
+        };
+      },
+      secure: () => true,
+      ownAddress: () => FAKE_OWN_HOST,
+    };
+    render(<BoxRoot env={home} />);
+    await vi.waitFor(() => expect(identity).toHaveBeenCalledTimes(1));
+    // Must stay in loading phase without remounting ApplianceApp for a second setup while identity() is pending.
+    expect(mounts).toBe(1);
+    releaseIdentity();
+  });
 });
 
 describe('the account’s list and its link code', () => {

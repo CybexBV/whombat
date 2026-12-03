@@ -111,6 +111,27 @@ describe('session streams', () => {
     ]);
   });
 
+  it('flushes batched upload CREDIT once creditFlushMs elapses so slow uploads keep liveness alive', async () => {
+    let t = 1_000;
+    const { stream, sent } = harness({
+      window: 2_000,
+      creditBatchBytes: 500,
+      creditFlushMs: 1_000,
+      now: () => t,
+    });
+    stream.onData(() => {});
+    // First 200-byte chunk at t=1100 stays batched (< 500 bytes, < 1000 ms).
+    t = 1_100;
+    expect(stream.receive({ type: 'data', streamId: 1, payload: new Uint8Array(200) })).toBeNull();
+    await tick();
+    expect(sent.filter((f) => f.type === 'credit')).toEqual([]);
+    // Next 200-byte chunk arrives 1.1 s after the last credit: flushes immediately even below 500 bytes.
+    t = 2_100;
+    expect(stream.receive({ type: 'data', streamId: 1, payload: new Uint8Array(200) })).toBeNull();
+    await tick();
+    expect(sent.filter((f) => f.type === 'credit')).toEqual([{ type: 'credit', streamId: 1, credit: 400 }]);
+  });
+
   it('frames messages that span DATA frames', () => {
     const framer = new LengthFramer(10);
     const a = LengthFramer.encode(new Uint8Array([1, 2, 3]));

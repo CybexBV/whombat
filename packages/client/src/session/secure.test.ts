@@ -1756,12 +1756,51 @@ describe('secure session: streams', () => {
     expect(s2Bytes).toBe(big.length);
     const s1Credits = sent.filter((f) => f.type === 'credit' && f.streamId === 1);
     const s2Credits = sent.filter((f) => f.type === 'credit' && f.streamId === 3);
-    // Stream 1 claimed the full 1.25 MiB connection extra cap; stream 2 stayed at <= 256 KiB per credit frame and
-    // still completed cleanly without stalling.
-    expect(s1Credits[0]?.type === 'credit' && s1Credits[0].credit).toBeGreaterThanOrEqual(1280 * 1024);
+    // Stream 1 claimed its 1.75 MiB extra grant on the 4 MiB box; stream 2 still completed with remaining credit.
+    expect(s1Credits[0]?.type === 'credit' && s1Credits[0].credit).toBeGreaterThanOrEqual(1536 * 1024);
     expect(s2Credits.length).toBeGreaterThan(0);
-    expect(s2Credits.every((f) => f.type === 'credit' && f.credit <= 256 * 1024)).toBe(true);
     await it1.return?.();
+
+    // Older box (no connectionSendBudget in welcome.limits -> 2 MiB send budget) with default concurrency (6 streams)
+    // caps total extra credit to 512 KiB so 5 paused downloads still leave >= 256 KiB for a 6th active download.
+    const oldBudget = 2 * 1024 * 1024;
+    const oldBox = recordingSession(
+      {
+        connectionSendBudget: null,
+        resources: async () => ({
+          meta: { contentType: 'application/octet-stream', size: big.length, name: 'big.bin', sha256: null },
+          bytes: big,
+        }),
+      },
+      { maxBulkStreams: 6 },
+    );
+    const paused: AsyncIterator<Uint8Array>[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const s = await oldBox.session.openResource({
+        kind: 'attachment',
+        burrow: 'b',
+        attachmentId: `att_p${i}`,
+      });
+      const it = s.chunks[Symbol.asyncIterator]();
+      expect((await it.next()).done).toBe(false);
+      expect((await it.next()).done).toBe(false);
+      paused.push(it);
+    }
+    const pausedCredits = oldBox.sent
+      .filter((f): f is Extract<Frame, { type: 'credit' }> => f.type === 'credit')
+      .reduce((acc, f) => acc + f.credit, 0);
+    // Initial credit for 5 streams (1.25 MiB) + extra grants (<= 512 KiB) + consumed chunk-0 refills (5 * 16 KiB)
+    // still leaves at least 256 KiB of the old 2 MiB send budget for the 6th stream.
+    expect(5 * 256 * 1024 + pausedCredits - 5 * 16 * 1024).toBeLessThanOrEqual(oldBudget - 256 * 1024);
+    const active = await oldBox.session.openResource({
+      kind: 'attachment',
+      burrow: 'b',
+      attachmentId: 'att_active6',
+    });
+    let activeBytes = 0;
+    for await (const chunk of active.chunks) activeBytes += chunk.byteLength;
+    expect(activeBytes).toBe(big.length);
+    for (const it of paused) await it.return?.();
   });
 
   it('reads a backup file once: a box at minor 7 takes it without the whole sha256 (CT-1695)', async () => {

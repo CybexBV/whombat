@@ -185,6 +185,9 @@ interface Answered {
   route: DirectRoute;
   socket: RelaySocket;
   stream: ByteStreamLike;
+  /** Close code seen from the moment the socket entered the binary phase (before microtasks settle). */
+  closeCode: () => number | null;
+  detachClose: () => void;
 }
 
 /** A connector that reaches the box directly, on the first of its routes that answers (the one that worked last first). */
@@ -237,14 +240,24 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
             timeoutMs: options.dialTimeoutMs ?? 3000,
             signal: attempt.signal,
           },
-          (socket, welcome) => ({
-            route,
-            socket,
-            stream: options.secure.byteStream(socket, { maxMessageBytes: welcome.maxMessage }),
-          }),
+          (socket, welcome) => {
+            let code: number | null = null;
+            const onClose = (event: { code?: number }) => {
+              code = event.code ?? null;
+            };
+            socket.addEventListener('close', onClose);
+            return {
+              route,
+              socket,
+              stream: options.secure.byteStream(socket, { maxMessageBytes: welcome.maxMessage }),
+              closeCode: () => code,
+              detachClose: () => socket.removeEventListener('close', onClose),
+            };
+          },
         ).then(
           (answered) => {
             if (settled) {
+              answered.detachClose();
               answered.socket.close(1000);
               return;
             }
@@ -270,11 +283,6 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
 
   async function handshake(answered: Answered, identity: Identity, request: ConnectRequest) {
     let secure: SecureConnectionLike;
-    let closeCode: number | null = null;
-    const onClose = (event: { code?: number }) => {
-      closeCode = event.code ?? null;
-    };
-    answered.socket.addEventListener('close', onClose);
     try {
       secure = await secureHandshake(
         {
@@ -296,6 +304,7 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       if (error instanceof ConnectError && error.reason === 'closed') throw error;
       // Under v2 fast-open, post-upgrade admission closes (rate-limited, draining, forbidden) arrive during Noise
       // instead of before DirectWelcome: map them the same way as v1.
+      const closeCode = answered.closeCode();
       if (
         closeCode === DIRECT_CLOSE.rateLimited ||
         closeCode === DIRECT_CLOSE.draining ||
@@ -305,7 +314,7 @@ export function createDirectConnector<Identity>(options: DirectConnectorOptions<
       }
       throw error;
     } finally {
-      answered.socket.removeEventListener('close', onClose);
+      answered.detachClose();
     }
     return secureWire(
       secure,

@@ -73,7 +73,7 @@ export interface SecureSessionOptions {
   uploadChunkBytes?: number;
   /**
    * Target per-stream credit window for bulk downloads and exports larger than the initial 256 KiB grant.
-   * Default 1.5 MiB (capped at 16 MiB); mobile sets 1 MiB to match its Noise receive window.
+   * Default 2 MiB (capped by the box's advertised send budget minus concurrent initial grants); mobile sets 1 MiB.
    */
   downloadWindowBytes?: number;
   /**

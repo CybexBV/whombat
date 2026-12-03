@@ -106,6 +106,8 @@ export interface FakeApplianceOptions {
   clientFloor?: Partial<Record<'web' | 'android' | 'ios' | 'desktop' | 'cli', number>>;
   /** Largest DATA payload (default 16 KiB, so tests cross frame boundaries). */
   maxDataBytes?: number;
+  /** Shared per-connection send budget advertised in `welcome.limits` (default 4 MiB; null simulates an older box). */
+  connectionSendBudget?: number | null;
   /** Events kept for resuming (older cursors get `snapshot_required`). Default 500. */
   retention?: number;
   resources?: (ref: ResourceRef) => Promise<{ meta: ResourceMeta; bytes: Uint8Array } | null>;
@@ -676,6 +678,9 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
           maxOpenStreams: 32,
           maxInflightRequests: 64,
           initialStreamCredit: SESSION_INITIAL_STREAM_CREDIT,
+          ...(options.connectionSendBudget === null
+            ? {}
+            : { connectionSendBudget: options.connectionSendBudget ?? 4 * 1024 * 1024 }),
         },
         serverTime: new Date().toISOString(),
         direct: channel === 'app' ? direct : null,

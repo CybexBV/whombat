@@ -476,11 +476,13 @@ export function BoxRoot({ env }: { env: BoxEnvironment }) {
       }}
       onNotEnrolled={() => {
         registry().put({ ...known, enrolled: false });
+        setPhase({ kind: 'loading' });
         setAttempt((n) => n + 1);
       }}
       // The box's own page has no recovery kit journey and no bring back of its own: their buttons are hidden.
       onSetUpAgain={async () => {
         registry().put({ ...known, enrolled: false });
+        setPhase({ kind: 'loading' });
         setAttempt((n) => n + 1);
       }}
       onForget={() => {

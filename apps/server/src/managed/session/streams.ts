@@ -85,6 +85,10 @@ export class SessionStream {
   #outstanding = 0;
   /** Threshold for batching inbound CREDIT replies (0 sends credit after every handled chunk). */
   readonly #creditBatchBytes: number;
+  /** Maximum time between inbound CREDIT replies when batching, so slow uploads still keep the client's stall check alive. */
+  readonly #creditFlushMs: number;
+  readonly #now: () => number;
+  #lastCreditAt: number;
   #uncredited = 0;
   #targetWindow: number;
   #inFlightProcess = 0;
@@ -97,6 +101,8 @@ export class SessionStream {
       window?: number;
       budget?: SendBudget;
       creditBatchBytes?: number;
+      creditFlushMs?: number;
+      now?: () => number;
     } = {},
     private readonly onClosed: (id: number) => void = () => {},
   ) {
@@ -104,6 +110,9 @@ export class SessionStream {
     this.#recvWindow = options.window ?? SESSION_INITIAL_STREAM_CREDIT;
     this.#targetWindow = this.#recvWindow;
     this.#creditBatchBytes = options.creditBatchBytes ?? 0;
+    this.#creditFlushMs = options.creditFlushMs ?? 1_000;
+    this.#now = options.now ?? Date.now;
+    this.#lastCreditAt = this.#now();
     this.#budget = options.budget ?? new SendBudget(Number.MAX_SAFE_INTEGER);
   }
 
@@ -171,6 +180,7 @@ export class SessionStream {
     if (allowed <= 0) return;
     this.#recvWindow += allowed;
     this.#targetWindow = Math.max(this.#targetWindow, this.#recvWindow);
+    this.#lastCreditAt = this.#now();
     await this.send({ type: 'credit', streamId: this.id, credit: allowed });
   }
 
@@ -250,9 +260,11 @@ export class SessionStream {
         await handler(chunk);
         if (this.resetCode !== null) return;
         this.#uncredited += chunk.length;
+        const now = this.#now();
         const shouldFlush =
           this.#creditBatchBytes <= 0 ||
           this.#uncredited >= this.#creditBatchBytes ||
+          (this.#creditFlushMs > 0 && now - this.#lastCreditAt >= this.#creditFlushMs) ||
           (this.#inFlightProcess === 1 &&
             this.#inbox.length === 0 &&
             this.#recvWindow < this.#targetWindow / 2);
@@ -260,6 +272,7 @@ export class SessionStream {
           const credit = this.#uncredited;
           this.#uncredited = 0;
           this.#recvWindow += credit;
+          this.#lastCreditAt = now;
           await this.send({ type: 'credit', streamId: this.id, credit });
         }
       })
