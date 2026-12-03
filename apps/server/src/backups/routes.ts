@@ -8,17 +8,23 @@ import { type RouteDef, route } from '../routes/define';
 import { backupsFor } from './service';
 
 export const backupRoutes: RouteDef[] = [
-  route(api.backups.defaults, async ({ services, access }) => backupsFor(services).defaults(access)),
-  route(api.backups.setDefaults, async ({ services, access, body }) =>
-    backupsFor(services).setDefaults(access, body.categories),
+  route(api.backups.defaults, async ({ services, access, protocolMinor }) =>
+    backupsFor(services).defaults(access, protocolMinor),
   ),
-  route(api.backups.estimate, async ({ services, access }) => backupsFor(services).estimate(access)),
-  route(api.backups.list, async ({ services, access }) => backupsFor(services).list(access)),
-  route(api.backups.create, async ({ services, access, body }) => ({
-    file: await backupsFor(services).create(access, body),
+  route(api.backups.setDefaults, async ({ services, access, body, protocolMinor }) =>
+    backupsFor(services).setDefaults(access, body.categories, protocolMinor),
+  ),
+  route(api.backups.estimate, async ({ services, access, protocolMinor }) =>
+    backupsFor(services).estimate(access, protocolMinor),
+  ),
+  route(api.backups.list, async ({ services, access, protocolMinor }) =>
+    backupsFor(services).list(access, protocolMinor),
+  ),
+  route(api.backups.create, async ({ services, access, body, protocolMinor }) => ({
+    file: await backupsFor(services).create(access, body, protocolMinor),
   })),
-  route(api.backups.get, async ({ services, access, params }) => ({
-    file: await backupsFor(services).get(access, params.backupFileId),
+  route(api.backups.get, async ({ services, access, params, protocolMinor }) => ({
+    file: await backupsFor(services).get(access, params.backupFileId, protocolMinor),
   })),
   route(api.backups.remove, async ({ services, access, params }) =>
     backupsFor(services).remove(access, params.backupFileId),
@@ -32,13 +38,13 @@ export const backupRoutes: RouteDef[] = [
   route(api.backups.removeUpload, async ({ services, access, params }) =>
     backupsFor(services).removeUpload(access, params.stagedBackupId),
   ),
-  route(api.backups.inspect, async ({ services, access, params, body }) =>
-    backupsFor(services).inspect(access, params.stagedBackupId, body.password),
+  route(api.backups.inspect, async ({ services, access, params, body, protocolMinor }) =>
+    backupsFor(services).inspect(access, params.stagedBackupId, body.password, protocolMinor),
   ),
-  route(api.backups.restore, async ({ services, access, params, body }) => ({
-    restore: await backupsFor(services).restore(access, params.stagedBackupId, body),
+  route(api.backups.restore, async ({ services, access, params, body, protocolMinor }) => ({
+    restore: await backupsFor(services).restore(access, params.stagedBackupId, body, protocolMinor),
   })),
-  route(api.backups.getRestore, async ({ services, access, params }) => ({
-    restore: await backupsFor(services).getRestore(access, params.restoreId),
+  route(api.backups.getRestore, async ({ services, access, params, protocolMinor }) => ({
+    restore: await backupsFor(services).getRestore(access, params.restoreId, protocolMinor),
   })),
 ];

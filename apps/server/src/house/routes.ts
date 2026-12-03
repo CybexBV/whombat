@@ -1,13 +1,20 @@
 /**
- * Route handlers for all 14 `api.house.*` endpoints (session minor 42).
+ * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 43).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
- * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op.
+ * below `HOUSE_MINOR` (owners) or `HOUSE_MEMBERS_MINOR` (members) get `{ exists: false }` from
+ * `house.status` and `not_found` from every other op.
  */
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
-import { protocolKnowsHouse, requireHouseOwner } from './access';
+import {
+  houseViewerFor,
+  protocolKnowsHouse,
+  protocolKnowsHouseFor,
+  protocolKnowsHouseMembers,
+  requireHouseOwner,
+} from './access';
 import {
   discoverConnectionsForHouse,
   houseAct,
@@ -15,6 +22,7 @@ import {
   houseDoor,
   houseForYouSet,
   housePeopleSet,
+  housePermissionsSet,
   houseRemove,
   houseRoomsSet,
   houseSetup,
@@ -60,8 +68,12 @@ export const houseRoutes: RouteDef[] = [
   }),
 
   route(api.house.act, async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
-    await requireHouseOwner(services.db, access);
+    if (!protocolKnowsHouseFor(access.principal, protocolMinor)) throw notFound('House');
+    const viewer = await houseViewerFor(services.db, access, protocolMinor);
+    if (!viewer) {
+      if (access.principal.memberAccess !== null) throw notFound('House');
+      await requireHouseOwner(services.db, access);
+    }
     return ok(
       await services.pipeline.commit(houseAct, body, {
         burrowId: access.burrow.id,
@@ -71,8 +83,12 @@ export const houseRoutes: RouteDef[] = [
   }),
 
   route(api.house.door, async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
-    await requireHouseOwner(services.db, access);
+    if (!protocolKnowsHouseFor(access.principal, protocolMinor)) throw notFound('House');
+    const viewer = await houseViewerFor(services.db, access, protocolMinor);
+    if (!viewer) {
+      if (access.principal.memberAccess !== null) throw notFound('House');
+      await requireHouseOwner(services.db, access);
+    }
     return ok(
       await services.pipeline.commit(houseDoor, body, {
         burrowId: access.burrow.id,
@@ -82,8 +98,12 @@ export const houseRoutes: RouteDef[] = [
   }),
 
   route(api.house['forYou.set'], async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
-    await requireHouseOwner(services.db, access);
+    if (!protocolKnowsHouseFor(access.principal, protocolMinor)) throw notFound('House');
+    const viewer = await houseViewerFor(services.db, access, protocolMinor);
+    if (!viewer) {
+      if (access.principal.memberAccess !== null) throw notFound('House');
+      await requireHouseOwner(services.db, access);
+    }
     ok(
       await services.pipeline.commit(houseForYouSet, body, {
         burrowId: access.burrow.id,
@@ -199,6 +219,17 @@ export const houseRoutes: RouteDef[] = [
     await requireHouseOwner(services.db, access);
     return ok(
       await services.pipeline.commit(housePeopleSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['permissions.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseMembers(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(housePermissionsSet, body, {
         burrowId: access.burrow.id,
         actorId: access.principal.id,
       }),

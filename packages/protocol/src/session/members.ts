@@ -195,6 +195,15 @@ export const MEMBER_SESSION_OPS = [
   'personalPasskey.link',
   'passkeys.list',
   'passkey.remove',
+  // Whombat House for members (session minor 43): only what the owner granted them; everything else answers not found.
+  'house.status',
+  'house.overview',
+  'house.room',
+  'house.device',
+  'house.watch',
+  'house.act',
+  'house.door',
+  'house.forYou.set',
 ] as const satisfies readonly OperationName[];
 export type MemberSessionOp = (typeof MEMBER_SESSION_OPS)[number];
 

@@ -381,6 +381,7 @@ export * from './routes';
 export * from './service';
 export * from './snapshot';
 export * from './victron-engine';
+export * from './visibility';
 export * from './watch';
 export * from './weather';
 export * from './why-on';

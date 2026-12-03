@@ -1028,7 +1028,8 @@ export class SessionDispatcher {
     session: SessionScope | null = null,
   ): Promise<unknown> {
     checkChannel(spec, principal);
-    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
+    if (isMemberSession(principal))
+      await guardMemberOp(this.services, principal.member, spec, input, principal.protocolMinor);
     // A screen's reads, as a request or an export stream alike.
     if (this.screenLimiters.get(spec.op)?.take(principal.peerId) === false)
       throw new SessionOpError('rate_limited', 'Too many requests. Wait a minute.');
@@ -1099,7 +1100,8 @@ export class SessionDispatcher {
     input: { params: unknown; query?: unknown; body?: unknown },
   ): Promise<{ body: unknown; raw: Raw | null }> {
     checkChannel(spec, principal);
-    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
+    if (isMemberSession(principal))
+      await guardMemberOp(this.services, principal.member, spec, input, principal.protocolMinor);
     const ep = spec.endpoint;
     const def = ep ? this.routes.get(ep.id) : undefined;
     if (!ep || !def)

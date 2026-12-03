@@ -1,12 +1,12 @@
 # Whombat House
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
-Decisions and their reasons: [house.md](../decisions/house.md).
+Decisions and their reasons: [house.md](../decisions/house.md) and [house-members.md](../decisions/house-members.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
 (house, temperature unit, groups, rooms, devices, capability ids, classes, limits, source mappings, For you tiles,
-confirmed user mappings, and the action record); each engine owns its devices' live state in memory. Live device state
-never enters Postgres.
+confirmed user mappings, member permissions, and the action record); each engine owns its devices' live state in memory.
+Live device state never enters Postgres.
 
 ## Where it lives
 
@@ -32,15 +32,19 @@ never enters Postgres.
   Room devices sort stably by owner `position`, `name`, and `id` with a keyset cursor naming the last device, and every
   House read reply (`overview`, `room`, `device`) carries the server's `serverStartId` and monotonic per-house
   `liveVersion`.
-- Contracts and session protocol (session minor 42): `packages/core/src/contracts/house.ts` (`api.house`:
-  `house.status`, `house.overview`, `house.room` with cursor/limit paging, `house.device` with cursor/limit paging,
-  `house.act`, `house.door`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`,
-  `house.devices`, `house.setup`, `house.remove`, `house.rooms.set`, `house.devices.set`, `house.people.set`, plus
-  declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit refusals),
-  `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic carrying compact diffed `house.update` and
-  `house.reset`, both with `serverStartId`), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`),
-  `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act` uses receipts; `house.watch` is
-  ephemeral), and `assistant-settings/house.ts` (all House ops excluded from Dusty's settings tools).
+- Contracts and session protocol (owner from session minor 42, `HOUSE_MINOR`; members and backup `house` category from
+  session minor 43, `HOUSE_MEMBERS_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`: `house.status`,
+  `house.overview`, `house.room` with cursor/limit paging, `house.device` with cursor/limit paging, `house.act`,
+  `house.door`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities` and active members' House
+  permissions alongside Dusty access, `house.devices`, `house.setup`, `house.remove`, `house.rooms.set`,
+  `house.devices.set`, `house.people.set`, `house.permissions.set`, plus declared `HOUSE_ERROR_CODES` returned in
+  `details.code` on pre-commit refusals), `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic carrying
+  compact diffed `house.update` and `house.reset`, both with `serverStartId`, and content-free `house.changed` on a
+  member's `me:` topic), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`),
+  `packages/protocol/src/session/members.ts` (eight member House ops in `MEMBER_SESSION_OPS`; none in
+  `ADMIN_SESSION_OPS`), `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act` and
+  `house.permissions.set` use receipts; `house.watch` is ephemeral), and `assistant-settings/house.ts` (all House ops
+  excluded from Dusty's settings tools).
 - Shared Home Assistant live socket and typed service planner:
   - `apps/server/src/things/kinds/ha-live.ts` (`HaLivePool`, built on `ha-socket.ts` with explicit `unsubscribe_events`
     handles, late-accept unsubscribe cleanup for timed-out subscriptions, `maxPayload` close detection with send-order
@@ -97,7 +101,7 @@ never enters Postgres.
     compact diffed live updates (throttle measured from update start, trailing updates rescheduled on subscription reset
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
-    `access.ts`, `index.ts`.
+    `access.ts`, `visibility.ts`, `index.ts`.
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house`: `houses`,
   `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`, `house_devices`
   (including `name_number`), `house_capabilities` (including `phase`), `house_for_you`, `house_people_map`,
@@ -158,36 +162,78 @@ commit pipeline in commit-then-act form:
 
 ## Access, older apps, and live updates
 
-- Only the box owner accesses House today, enforced by one check (`houseViewerFor` verifying `thePerson`) across House
-  reads, `house:` topic subscriptions, live frame delivery, and `house.watch`; apps below session minor 42
-  (`HOUSE_MINOR`) receive `{ exists: false }` from `house.status`, `not_found` from other House ops, and `not_found`
-  when subscribing to `house:<burrowId>`. Read cursors on `house.room`, `house.device`, and `house.devices` are
-  validated before loading snapshots or device rows, and every pre-commit House refusal carries a declared
-  `HouseErrorCode` in `details.code`.
+- The box owner accesses House from session minor 42 (`HOUSE_MINOR`), and active members granted `see` in
+  `house_permissions` access House from session minor 43 (`HOUSE_MEMBERS_MINOR`), enforced by one check
+  (`houseViewerFor`) across House reads, `house:` topic subscriptions, live frame delivery, `house.watch`,
+  `house.forYou.set`, and actions. Management ops (`house.settings`, `house.devices`, `house.setup`, `house.remove`,
+  `house.rooms.set`, `house.devices.set`, `house.people.set`, `house.permissions.set`) stay strictly owner-only (never
+  admins or Dusty). Every member House op passes an input guard in `apps/server/src/managed/member-guard.ts` using
+  shared DB-backed visibility helpers (`apps/server/src/house/visibility.ts`) matching `projectDevice` and
+  `viewerCanSeeCapability`, answering plain `not_found` for anything hidden by the member's permissions across reads,
+  live frames, For you, watch, and actions (and `denied: not_found` on `house:` subscribe). A member's For you falls
+  back to the owner's `defaultForYou` picks until they save their own `house_for_you` row via `house.forYou.set`, and
+  HA base subscriptions include devices from members' `defaultForYou` (refreshed whenever `defaultForYou` or a member's
+  `see` permission changes) as well as door devices and paired contacts.
+  Apps below their required minor receive `{ exists: false }` from `house.status`, `not_found` from other House ops,
+  `not_found` when subscribing to `house:<burrowId>`, and no `house.changed` events. Read cursors on `house.room`,
+  `house.device`, and `house.devices` are validated before loading snapshots or device rows, and every pre-commit House
+  refusal carries a declared `HouseErrorCode` in `details.code`.
+- Changing or revoking a member's permissions (`house.permissions.set` or `house.remove`) publishes a content-free
+  `house.changed` event on only that member's `me:` topic, increments their subscription's House epoch in
+  `SessionEventLog` (dropping queued or in-flight `house.update` frames before and after `prepareLiveFrame`), clears
+  their cached House viewer and watched room (when `see` is revoked), and sends a targeted `house.reset` to their open
+  `house:` subscription without disturbing the owner or other members. If permissions are revoked between an action's
+  commit and its `complete` continuation, the continuation refuses and settles `house_actions` with `outcome: 'failed'`
+  and `errorCode: 'not_allowed'` without touching the engine.
 - `house.update` and `house.reset` are listed in `EPHEMERAL_EVENTS` (`managed/events.ts`): they never write to
-  `session_events` and carry no cursor. `SessionEventLog` resolves each subscription's House viewer once (invalidated
-  only when people events arrive on the bus) and skips ephemeral House frames on transient DB errors rather than
+  `session_events` and carry no cursor; `house.changed` is persisted on `me:` so offline member sessions pick up
+  permission changes on resume. `SessionEventLog` resolves each subscription's House viewer once (invalidated when
+  people events or `house.changed` arrive) and skips ephemeral House frames on transient DB errors rather than
   answering `snapshot_required`. `SessionEventLog.deliver` calls `HouseService.prepareLiveFrame` so all subscribed
-  sessions share one snapshot load and each subscription receives a sequenced (`seq` starting at 1 only when `house:` is
-  newly granted to that subscription, preserved across `setTopics` calls that keep `house:` and across superseded
-  subscribes closed with `replacing: true`), compact diffed frame carrying `serverStartId` and the house's monotonic
-  `liveVersion`. Re-subscribing while keeping `house:` schedules an update so changes during the handoff window arrive
-  in the next frame. Starting `house.watch` clears the watched-room diff baseline and schedules an immediate update
-  carrying every visible device of the room (over multiple frames if size-capped); watching a gone room or house clears
-  only the watch (`clearWatch`) without resetting `seq`. Per-subscription sequence, throttle timestamp (measured from
-  update start), and diff baselines advance only after `subscriber.send` accepts the frame; a frame made before the
-  session's watch changed but sent after it starts no throttle window and sets no watched-room baseline, so the
-  watch's own whole-room frame still goes out at once and whole; changes inside the throttle
-  window go out on a trailing frame (rescheduled if cleared by a subscription reset or room switch), and size-capped
-  overflow devices stay unrecorded for the next frame.
-- On the client (`packages/client/src/query/house.ts` and `packages/client/src/session/house-watch.ts`), each house owns
-  its own version bucket keyed by `houseId` (cleared whenever `serverStartId` changes). Live frames never cancel
-  in-flight House reads: each patched part is stamped with `liveVersion`, arriving replies merge while keeping newer
-  cached parts (for overview, room pages, infinite room pages, and device detail), frames arriving before a room's first
-  page wait in a small per-room buffer (dropped on unwatch), and `house.update` with `revision > cachedOverview.revision`
-  is treated as a reset instead of copied onto the cached overview. On `house.reset`, the house's version store clears,
-  `minRevision` is set directly to the reset's revision, and House reads re-read with cancel (`cancelRefetch: true`,
-  after silently cancelling pending initial fetches) so structural changes are never swallowed by an older read;
-  sequence gaps and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight
-  watch ends unsent while the session is open and the wanted room differs from what the server was told, and every
-  session ready (new or resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
+  sessions share one snapshot load and each subscription receives a viewer-projected, sequenced (`seq` starting at 1
+  only when `house:` is newly granted to that subscription, preserved across `setTopics` calls that keep `house:` and
+  across superseded subscribes closed with `replacing: true`), compact diffed frame carrying `serverStartId` and the
+  house's monotonic `liveVersion`. Re-subscribing while keeping `house:` schedules an update so changes during the
+  handoff window arrive in the next frame. Starting `house.watch` clears the watched-room diff baseline and schedules an
+  immediate update carrying every visible device of the room (over multiple frames if size-capped); watching a gone room
+  or house clears only the watch (`clearWatch`) without resetting `seq`. Per-subscription sequence, throttle timestamp
+  (measured from update start), and diff baselines advance only after `subscriber.send` accepts the frame; a frame made
+  before the session's watch changed but sent after it starts no throttle window and sets no watched-room baseline, so
+  the watch's own whole-room frame still goes out at once and whole; changes inside the throttle window go out on a
+  trailing frame (rescheduled if cleared by a subscription reset or room switch), and size-capped overflow devices stay
+  unrecorded for the next frame.
+- On the client (`packages/client/src/query/house.ts`, `packages/client/src/session/realtime.ts`, and
+  `packages/client/src/session/house-watch.ts`), each house owns its own version bucket keyed by `houseId` (cleared
+  whenever `serverStartId` changes), and `createSessionRealtime` resolves `burrowId` from `house:` when a member holds
+  no `burrow:` topic. Live frames never cancel in-flight House reads: each patched part is stamped with `liveVersion`,
+  arriving replies merge while keeping newer cached parts (for overview, room pages, infinite room pages, and device
+  detail), frames arriving before a room's first page wait in a small per-room buffer (dropped on unwatch), and
+  `house.update` with `revision > cachedOverview.revision` is treated as a reset instead of copied onto the cached
+  overview. On `house.reset`, the house's version store clears, `minRevision` is set directly to the reset's revision,
+  and House reads re-read with cancel (`cancelRefetch: true`, after silently cancelling pending initial fetches) so
+  structural changes are never swallowed by an older read; on `house.changed`, all House version buckets clear,
+  `house.status`, `house.overview`, `house.room`, and `house.device` re-read with `cancelRefetch: true`, and
+  `createSessionRealtime` re-subscribes on the open session when any held `house:` topic was previously denied so a
+  member first granted `see` receives live frames without reconnecting. Sequence gaps
+  and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight watch ends unsent
+  while the session is open and the wanted room differs from what the server was told, and every session ready (new or
+  resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
+
+## Backup files
+
+- Backup files include the non-secret `house` category (`packages/core/src/backup/`, `apps/server/src/backups/collect/house.ts`,
+  `apps/server/src/backups/restore/house.ts`), offered only where a house exists and omitted from backup defaults,
+  estimates, lists, and previews for apps below `HOUSE_MEMBERS_MINOR` (which also receive `newer_format` if inspecting a
+  file holding a house, and preserve a previously saved `house` entry when saving backup defaults).
+- Files containing `house.jsonl` write `schemaVersion: 10` (`BACKUP_SCHEMA_VERSION`); files without `house` stay at
+  schema version 9 or below and strip `house` from `settings.jsonl`'s `backupDefaults` so older releases parse them.
+  `house.jsonl` records house settings, sources, groups, rooms, non-gone devices and capabilities (rooms, classes,
+  climate limits, paired contacts), For you tiles, HA user mappings, and active members' House permissions, excluding
+  `house_actions`, live device state, removed members, and room screen credentials.
+- Restore runs `house` after `connections` and `servers`, matches sources by catalog connection (unmatched sources
+  restore with `connectionId: null` and stamp `missingSince` on their devices and capabilities so they stay unavailable),
+  matches people by active member (owner maps to the restorer; active members match only by same-box id or email;
+  unmatched, same-named-other-email, or removed people receive no permissions, no For you, and unconfirmed mappings),
+  links `insideSensorIds` and `pairedContactId` in a `later` pass, and refreshes engines while emitting `house.reset`
+  and `house.changed` immediately once `house` commits (refreshing engines again after connection checks when
+  connections were restored).

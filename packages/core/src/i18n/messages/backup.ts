@@ -11,6 +11,7 @@ export const BACKUP = splitPairs({
   'backup.category.vault': ['Your Vault', 'Je kluis'],
   'backup.category.messages': ['Messages', 'Berichten'],
   'backup.category.servers': ['Servers', 'Servers'],
+  'backup.category.house': ['House', 'Huis'],
   'backup.category.files': ['Files', 'Bestanden'],
   'backup.category.repositories': ['Repositories on this Whombat', 'Repository’s op deze Whombat'],
 
@@ -112,6 +113,11 @@ export const BACKUP = splitPairs({
       one: '1 server, wat Whombat erop mag doen en de geschiedenis',
       other: '{count} servers, wat Whombat erop mag doen en hun geschiedenis',
     },
+  ],
+  'backup.meta.house.none': ['No house set up yet', 'Nog geen huis ingesteld'],
+  'backup.meta.house': [
+    'Your rooms, devices, For you and who sees what',
+    'Je kamers, apparaten, Voor jou en wie wat ziet',
   ],
   'backup.meta.files.none': ['No files yet', 'Nog geen bestanden'],
   'backup.meta.files': [

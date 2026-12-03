@@ -31,6 +31,7 @@ import {
   houseCapabilities,
   houseDevices,
   houseForYou,
+  housePermissions,
   houseSources,
   houses,
 } from '../db/schema/index';
@@ -76,6 +77,33 @@ export type SnapshotLoader = (
     resolveCausesForRoomIds?: readonly string[];
   },
 ) => Promise<HouseSnapshot | null>;
+
+export interface HouseMemberResetEvent {
+  burrowId: string;
+  principalId: string;
+  houseId: string;
+  revision: number;
+  serverStartId: string;
+  hasSee: boolean;
+  at: string;
+}
+
+type MemberResetListener = (event: HouseMemberResetEvent) => void;
+
+const memberResetListeners = new WeakMap<Services, Set<MemberResetListener>>();
+
+/** Subscribes to per-member House permission reset notifications for `services` (survives service swaps in tests). */
+export function onHouseMemberReset(services: Services, listener: MemberResetListener): () => void {
+  let set = memberResetListeners.get(services);
+  if (!set) {
+    set = new Set();
+    memberResetListeners.set(services, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+  };
+}
 
 export class HouseService {
   /** Fresh id per server start so clients clear their live version store across clock-behind restarts. */
@@ -280,10 +308,20 @@ export class HouseService {
       .select()
       .from(houseForYou)
       .where(eq(houseForYou.houseId, house.id));
+    const permRows = await this.services.db
+      .select({ permissions: housePermissions.permissions, defaultForYou: housePermissions.defaultForYou })
+      .from(housePermissions)
+      .where(eq(housePermissions.houseId, house.id));
 
     const forYouDeviceIds = new Set<string>();
     for (const fy of forYouRows) {
       for (const tile of fy.tiles) {
+        if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
+      }
+    }
+    for (const perm of permRows) {
+      if (!perm.permissions?.see) continue;
+      for (const tile of perm.defaultForYou ?? []) {
         if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
       }
     }
@@ -322,8 +360,12 @@ export class HouseService {
           excludedEntities: src.excludedEntities,
         });
 
-        // Compute base subscription entities: lights, room summary temps/humidity, doors + contacts,
-        // Technical entities, inside sensors, For you device entities, and HA weather fallback.
+        // Compute base subscription entities: lights, room summary temps/humidity, doors + contacts
+        // (including paired contacts of pulse doors), Technical entities, inside sensors, For you
+        // device entities, and HA weather fallback.
+        const pairedContactIds = new Set(
+          caps.map((c) => c.pairedContactId).filter((id): id is string => Boolean(id)),
+        );
         const baseEntities: string[] = [];
         const roomEntityMap = new Map<string, string[]>();
         const weatherEid = this.ha.weatherEntityIdOf(src.id) ?? src.weatherEntityId;
@@ -338,8 +380,14 @@ export class HouseService {
             cap.kind === 'light' ||
             cap.kind === 'lock' ||
             cap.kind === 'alarm' ||
+            dev.deviceClass === 'door' ||
             cap.meta.doorKind != null ||
             cap.meta.isContact === true ||
+            pairedContactIds.has(cap.id) ||
+            (cap.kind === 'binary' &&
+              (cap.meta.deviceClass === 'door' ||
+                cap.meta.deviceClass === 'garage_door' ||
+                cap.meta.deviceClass === 'lock')) ||
             dev.placement === 'technical' ||
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
@@ -444,6 +492,45 @@ export class HouseService {
       prev.doorsHash = null;
       prev.technicalHash = null;
       prev.sourcesHash = null;
+    }
+  }
+
+  /** Clears one subscription's diff baseline, throttle window, and trailing timer (and optionally its session watch). */
+  resetSubscriptionForMemberChange(
+    subKey: string,
+    sessionKey: string | undefined,
+    opts?: { clearWatch?: boolean },
+  ): void {
+    this.#subFrameState.delete(subKey);
+    this.#subLastFrame.delete(subKey);
+    this.#clearSubTrailingTimer(subKey, { schedule: false });
+    if (opts?.clearWatch && sessionKey) {
+      this.clearWatch(sessionKey);
+    }
+  }
+
+  /**
+   * Notifies the session event log that one member's House permissions changed so only that member's
+   * queued House frames are dropped and their open `house:` views receive a targeted `house.reset`.
+   */
+  notifyMemberChanged(input: {
+    burrowId: string;
+    principalId: string;
+    houseId: string;
+    revision: number;
+    hasSee: boolean;
+  }): void {
+    if (this.#closed) return;
+    this.nextLiveVersion(input.burrowId);
+    const listeners = memberResetListeners.get(this.services);
+    if (!listeners || listeners.size === 0) return;
+    const event: HouseMemberResetEvent = {
+      ...input,
+      serverStartId: this.serverStartId,
+      at: this.services.clock().toISOString(),
+    };
+    for (const fn of [...listeners]) {
+      fn(event);
     }
   }
 
