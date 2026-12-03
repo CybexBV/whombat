@@ -14,12 +14,14 @@ import type {
 import {
   DEFAULT_DEVICE_LIST_SPLIT_BYTES,
   DEFAULT_DEVICE_LIST_SPLIT_GAP_MS,
+  DEFAULT_DOOR_QUEUE_DEADLINE_MS,
   DEFAULT_IDLESS_IGNORE_WINDOW_MS,
   DEFAULT_READ_RETRY_DELAY_MS,
   DEFAULT_REQUEST_TIMEOUT_MS,
   MotionAbortError,
   MotionBlindsClient,
   MotionCancelledError,
+  MotionQueueExpiredError,
   MotionSendError,
   MotionTimeoutError,
   type RequestPriority,
@@ -50,7 +52,7 @@ import {
   parseMotionMessage,
 } from './protocol.js';
 import type { MotionBlindsConfig } from './setup.js';
-import { parseIpv4, type UdpPacket, type UdpSocketHandle, type UdpTransport } from './transport.js';
+import { isValidGatewayIpv4, type UdpPacket, type UdpSocketHandle, type UdpTransport } from './transport.js';
 
 export const DEFAULT_POST_COMMAND_READ_DELAY_MS = 2_000;
 export const DEFAULT_TRAVEL_TIMEOUT_MS = 60_000;
@@ -66,6 +68,7 @@ export interface MotionInstanceOptions {
   splitThresholdBytes?: number;
   splitGapMs?: number;
   idlessIgnoreWindowMs?: number;
+  doorQueueDeadlineMs?: number;
   postCommandReadDelayMs?: number;
   travelTimeoutMs?: number;
   healthCheckIntervalMs?: number;
@@ -88,13 +91,16 @@ export async function startMotionBlindsInstance(
   transport: UdpTransport,
   opts: MotionInstanceOptions = {},
 ): Promise<IntegrationInstance> {
+  if (!isValidGatewayIpv4(config.host)) {
+    throw new RangeError('Motion Blinds gateway host must be a valid IPv4 address.');
+  }
   const gatewayMac = normalizeMac(config.mac);
-  const isHostnameConfig = parseIpv4(config.host) === null;
   const requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
   const readRetryDelayMs = opts.readRetryDelayMs ?? DEFAULT_READ_RETRY_DELAY_MS;
   const splitThresholdBytes = opts.splitThresholdBytes ?? DEFAULT_DEVICE_LIST_SPLIT_BYTES;
   const splitGapMs = opts.splitGapMs ?? DEFAULT_DEVICE_LIST_SPLIT_GAP_MS;
   const idlessIgnoreWindowMs = opts.idlessIgnoreWindowMs ?? DEFAULT_IDLESS_IGNORE_WINDOW_MS;
+  const doorQueueDeadlineMs = opts.doorQueueDeadlineMs ?? DEFAULT_DOOR_QUEUE_DEADLINE_MS;
   const postCommandReadDelayMs = opts.postCommandReadDelayMs ?? DEFAULT_POST_COMMAND_READ_DELAY_MS;
   const travelTimeoutMs = opts.travelTimeoutMs ?? DEFAULT_TRAVEL_TIMEOUT_MS;
   const healthCheckIntervalMs = opts.healthCheckIntervalMs ?? DEFAULT_HEALTH_CHECK_INTERVAL_MS;
@@ -106,6 +112,7 @@ export async function startMotionBlindsInstance(
   const client = new MotionBlindsClient(ctx, transport, {
     host: config.host,
     port: config.port,
+    expectedGatewayMac: gatewayMac,
     requestTimeoutMs,
     readRetryDelayMs,
     splitThresholdBytes,
@@ -114,6 +121,7 @@ export async function startMotionBlindsInstance(
   });
 
   const blinds = new Map<string, BlindRecord>();
+  const staleBlinds = new Set<string>();
   const stopGeneration = new Map<string, number>();
   let currentToken: string | null = null;
   let lastHeartbeatDeviceCount: number | null = null;
@@ -166,17 +174,17 @@ export async function startMotionBlindsInstance(
 
   const nowIso = () => new Date(ctx.now()).toISOString();
 
-  /** Configured IPv4 address (or last confirmed unicast IP for hostname configs) trusted for multicast packets. */
-  const activeSourceIp = (): string | null => (isHostnameConfig ? client.getLastResponderIp() : config.host);
+  const isBlindStale = (mac: string): boolean => answering === false || staleBlinds.has(mac);
 
   const getStopGen = (railKey: string): number => stopGeneration.get(railKey) ?? 0;
 
   const snapshotDevices = (): NativeDevice[] =>
     [...blinds.values()].sort((a, b) => a.mac.localeCompare(b.mac)).map((b) => toNativeDevice(b));
 
-  const emitAllStates = (stale: boolean) => {
+  const markAllBlindsStale = () => {
     for (const blind of blinds.values()) {
-      for (const [capKey, state] of capabilityStatesOf(blind, stale)) {
+      staleBlinds.add(blind.mac);
+      for (const [capKey, state] of capabilityStatesOf(blind, true)) {
         events.state(blind.mac, capKey, state);
       }
     }
@@ -192,9 +200,10 @@ export async function startMotionBlindsInstance(
       reconnectBackoffMs = reconnectBaseMs;
       reconnectTimer?.cancel();
       reconnectTimer = null;
-      if (prev === false && blinds.size > 0) emitAllStates(false);
+      // When recovering from down -> up, never emit cached pre-outage states as fresh: run a fresh sync instead.
+      if (prev === false) void runSync();
     } else {
-      if (blinds.size > 0) emitAllStates(true);
+      if (blinds.size > 0) markAllBlindsStale();
       scheduleReconnect();
     }
   };
@@ -244,7 +253,7 @@ export async function startMotionBlindsInstance(
       travelTimers.delete(key);
       if (stopped || ctx.signal.aborted) return;
       if (settleBlindTravel(blind, capabilityKey, nowIso())) {
-        const st = capabilityStatesOf(blind, answering === false).get(capabilityKey);
+        const st = capabilityStatesOf(blind, isBlindStale(blind.mac)).get(capabilityKey);
         if (st) events.state(blind.mac, capabilityKey, st);
       }
     }, travelTimeoutMs);
@@ -253,6 +262,8 @@ export async function startMotionBlindsInstance(
 
   const handleMulticastPacket = (packet: UdpPacket) => {
     if (stopped || ctx.signal.aborted) return;
+    // Strictly ignore any packet not originating from the saved gateway IPv4 address.
+    if (packet.address !== config.host) return;
     const msg = parseMotionMessage(packet.payload);
     if (!msg) return;
 
@@ -262,13 +273,9 @@ export async function startMotionBlindsInstance(
       msg.msgType === 'ReadDeviceAck' ||
       msg.msgType === 'WriteDeviceAck'
     ) {
-      client.handleIncomingPacket(packet, 'multicast');
+      client.handleIncomingPacket(packet);
       return;
     }
-
-    const expectedIp = activeSourceIp();
-    // Never follow Heartbeats or Reports from another address: ignore them completely.
-    if (!expectedIp || packet.address !== expectedIp) return;
 
     if (msg.msgType === 'Heartbeat') {
       if (normalizeMac(msg.mac) !== gatewayMac) return;
@@ -277,7 +284,6 @@ export async function startMotionBlindsInstance(
       if (msg.token && Buffer.byteLength(msg.token, 'utf8') === 16) {
         currentToken = msg.token;
       }
-      const wasDown = answering === false;
       setHealth(true);
       const reportedCount =
         typeof msg.data?.numberOfDevices === 'number' ? Math.round(msg.data.numberOfDevices) : null;
@@ -286,7 +292,7 @@ export async function startMotionBlindsInstance(
         lastHeartbeatDeviceCount !== null &&
         reportedCount !== lastHeartbeatDeviceCount;
       if (reportedCount !== null) lastHeartbeatDeviceCount = reportedCount;
-      if (!hasSyncedOnce || wasDown || countChanged) {
+      if (!hasSyncedOnce || countChanged) {
         void runSync();
       }
       return;
@@ -300,12 +306,14 @@ export async function startMotionBlindsInstance(
       setHealth(true);
       if (!msg.data) return;
       const diff = applyBlindData(blind, msg.data, nowIso(), { source: 'report', nowMs: ctx.now() });
+      const wasStale = staleBlinds.delete(blind.mac);
       if (!blind.travel) clearTravelTimer(blind.mac, CAP_COVER);
       if (!blind.travelTop) clearTravelTimer(blind.mac, CAP_COVER_TOP);
       if (!blind.travelBottom) clearTravelTimer(blind.mac, CAP_COVER_BOTTOM);
       if (diff.structureChanged) events.devices(snapshotDevices());
       const states = capabilityStatesOf(blind, false);
-      for (const capKey of diff.changedCapabilities) {
+      const emitCaps = wasStale ? [...states.keys()] : diff.changedCapabilities;
+      for (const capKey of emitCaps) {
         const st = states.get(capKey);
         if (st) events.state(blind.mac, capKey, st);
       }
@@ -361,12 +369,14 @@ export async function startMotionBlindsInstance(
       setHealth(true);
       if (!ack.data) return;
       const diff = applyBlindData(blind, ack.data, nowIso(), { source: 'read', nowMs: ctx.now() });
+      const wasStale = staleBlinds.delete(blind.mac);
       if (!blind.travel) clearTravelTimer(blind.mac, CAP_COVER);
       if (!blind.travelTop) clearTravelTimer(blind.mac, CAP_COVER_TOP);
       if (!blind.travelBottom) clearTravelTimer(blind.mac, CAP_COVER_BOTTOM);
       if (diff.structureChanged) events.devices(snapshotDevices());
       const states = capabilityStatesOf(blind, false);
-      for (const capKey of diff.changedCapabilities) {
+      const emitCaps = wasStale ? [...states.keys()] : diff.changedCapabilities;
+      for (const capKey of emitCaps) {
         const st = states.get(capKey);
         if (st) events.state(blind.mac, capKey, st);
       }
@@ -397,6 +407,9 @@ export async function startMotionBlindsInstance(
       try {
         const listAck = await client.getDeviceList({ attempts: 2, priority: 'normal' });
         if (stopped || ctx.signal.aborted) return false;
+        if (normalizeMac(listAck.mac) !== gatewayMac) {
+          throw new Error(`Unexpected Motion Blinds gateway MAC ${listAck.mac}`);
+        }
         if (Buffer.byteLength(listAck.token, 'utf8') === 16) {
           currentToken = listAck.token;
         }
@@ -432,6 +445,7 @@ export async function startMotionBlindsInstance(
         for (const mac of [...blinds.keys()]) {
           if (!nextMacs.has(mac)) {
             blinds.delete(mac);
+            staleBlinds.delete(mac);
             postCommandTimers.get(mac)?.cancel();
             postCommandTimers.delete(mac);
             clearBlindTravelTimers(mac);
@@ -455,9 +469,13 @@ export async function startMotionBlindsInstance(
                 source: 'read',
                 nowMs: ctx.now(),
               });
+              const wasStale = staleBlinds.delete(blind.mac);
               if (diff.structureChanged) listStructureChanged = true;
-              if (diff.changedCapabilities.length > 0) {
-                pendingStateEmits.push({ mac: blind.mac, capKeys: diff.changedCapabilities });
+              const emitCaps = wasStale
+                ? [...capabilityStatesOf(blind, false).keys()]
+                : diff.changedCapabilities;
+              if (emitCaps.length > 0) {
+                pendingStateEmits.push({ mac: blind.mac, capKeys: emitCaps });
               }
             }
           } catch (readErr) {
@@ -504,9 +522,19 @@ export async function startMotionBlindsInstance(
     token: string,
     data: Parameters<MotionBlindsClient['writeDevice']>[3],
     priority: RequestPriority,
+    queueDeadlineMs?: number,
   ) => {
     const accessToken = computeAccessToken(token, config.key);
-    return client.writeDevice(blind.rawMac, blind.deviceType, accessToken, data, { attempts: 1, priority });
+    return client.writeDevice(blind.rawMac, blind.deviceType, accessToken, data, {
+      attempts: 1,
+      priority,
+      ...(queueDeadlineMs !== undefined ? { queueDeadlineMs } : {}),
+    });
+  };
+
+  const markRailUnconfirmed = (blind: BlindRecord, capabilityKey: string) => {
+    if (capabilityKey === CAP_COVER_TOP) blind.positionTopUnconfirmed = true;
+    else if (capabilityKey === CAP_COVER_BOTTOM) blind.positionBottomUnconfirmed = true;
   };
 
   const setChannelTravel = (blind: BlindRecord, capabilityKey: string, travel: PendingTravel | null) => {
@@ -532,6 +560,10 @@ export async function startMotionBlindsInstance(
     const iso = nowIso();
     const nowMs = ctx.now();
     const startPos = channelPosition(blind, capabilityKey);
+    const stale = isBlindStale(blind.mac);
+
+    // Any command to a dual-motor rail (including Stop) makes its cached position unconfirmed until a Report arrives.
+    markRailUnconfirmed(blind, capabilityKey);
 
     if (plan.isStop) {
       setChannelTravel(blind, capabilityKey, null);
@@ -541,7 +573,7 @@ export async function startMotionBlindsInstance(
     if (ackData) {
       const diff = applyBlindData(blind, ackData, iso, { source: 'write_ack', nowMs });
       if (diff.structureChanged) events.devices(snapshotDevices());
-      const states = capabilityStatesOf(blind, false);
+      const states = capabilityStatesOf(blind, stale);
       for (const capKey of diff.changedCapabilities) {
         const st = states.get(capKey);
         if (st) events.state(blind.mac, capKey, st);
@@ -578,7 +610,7 @@ export async function startMotionBlindsInstance(
         else if (capabilityKey === CAP_COVER_BOTTOM) blind.coverStateBottom = plan.optimisticCoverState;
         else blind.coverState = plan.optimisticCoverState;
         blind.lastChanged = iso;
-        const st = capabilityStatesOf(blind, false).get(capabilityKey);
+        const st = capabilityStatesOf(blind, stale).get(capabilityKey);
         if (st) events.state(blind.mac, capabilityKey, st);
       }
     } else if (alreadyAtTarget) {
@@ -613,13 +645,15 @@ export async function startMotionBlindsInstance(
 
     const priority: RequestPriority = plan.isStop ? 'urgent' : 'high';
     // Never auto-retry a move on a door action, a RollerGate (type 7), a Wi-Fi garage gate (22000005), or an unread
-    // blind. Stop is the safety exception: a Stop refused for an expired AccessToken may retry once with a fresh token.
-    const forbidRetry = !plan.isStop && (req.action.kind === 'door' || isGateBlind(blind));
+    // blind, and drop it unsent if it waits past the queue deadline (~5 s). Stop is the safety exception.
+    const isDoorOrGateMove = !plan.isStop && (req.action.kind === 'door' || isGateBlind(blind));
+    const forbidRetry = isDoorOrGateMove;
+    const doorDeadlineAt = isDoorOrGateMove ? ctx.now() + doorQueueDeadlineMs : null;
 
     if (!currentToken) {
       try {
         const listAck = await client.getDeviceList({ attempts: 1, priority });
-        if (Buffer.byteLength(listAck.token, 'utf8') === 16) {
+        if (normalizeMac(listAck.mac) === gatewayMac && Buffer.byteLength(listAck.token, 'utf8') === 16) {
           currentToken = listAck.token;
           lastHeardAt = ctx.now();
         }
@@ -640,10 +674,14 @@ export async function startMotionBlindsInstance(
     if (!plan.isStop && getStopGen(railKey) !== startStopGen) {
       return { outcome: 'failed', errorCode: 'failed', detail: null };
     }
+    if (doorDeadlineAt !== null && ctx.now() >= doorDeadlineAt) {
+      return { outcome: 'failed', errorCode: 'not_answering', detail: null };
+    }
 
     const usedToken = currentToken;
+    const queueDeadlineMs = doorDeadlineAt !== null ? Math.max(0, doorDeadlineAt - ctx.now()) : undefined;
     try {
-      let ack = await sendActionOnce(blind, usedToken, plan.data, priority);
+      let ack = await sendActionOnce(blind, usedToken, plan.data, priority, queueDeadlineMs);
       lastHeardAt = ctx.now();
       setHealth(true);
 
@@ -662,7 +700,10 @@ export async function startMotionBlindsInstance(
         if (!freshToken) {
           try {
             const refreshed = await client.getDeviceList({ attempts: 1, priority });
-            if (Buffer.byteLength(refreshed.token, 'utf8') === 16) {
+            if (
+              normalizeMac(refreshed.mac) === gatewayMac &&
+              Buffer.byteLength(refreshed.token, 'utf8') === 16
+            ) {
               currentToken = refreshed.token;
               if (refreshed.token !== usedToken) freshToken = refreshed.token;
             }
@@ -712,7 +753,12 @@ export async function startMotionBlindsInstance(
       if (err instanceof MotionCancelledError) {
         return { outcome: 'failed', errorCode: 'failed', detail: null };
       }
+      if (err instanceof MotionQueueExpiredError) {
+        return { outcome: 'failed', errorCode: 'not_answering', detail: null };
+      }
       if (err instanceof MotionTimeoutError) {
+        // Command went on the wire and may have moved or stopped the rail without an ack: treat position as unconfirmed.
+        markRailUnconfirmed(blind, req.capabilityKey);
         return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null };
       }
       if (err instanceof MotionSendError) {
@@ -734,7 +780,7 @@ export async function startMotionBlindsInstance(
     stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null {
       const blind = blinds.get(normalizeMac(deviceKey));
       if (!blind) return null;
-      return capabilityStatesOf(blind, answering === false).get(capabilityKey) ?? null;
+      return capabilityStatesOf(blind, isBlindStale(blind.mac)).get(capabilityKey) ?? null;
     },
     act,
     stop,

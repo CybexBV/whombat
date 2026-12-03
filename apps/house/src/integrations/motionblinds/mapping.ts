@@ -73,6 +73,10 @@ export interface BlindRecord {
   travel: PendingTravel | null;
   travelTop: PendingTravel | null;
   travelBottom: PendingTravel | null;
+  /** True after any command to the top rail (including Stop) until a Report confirms its new position. */
+  positionTopUnconfirmed: boolean;
+  /** True after any command to the bottom rail (including Stop) until a Report confirms its new position. */
+  positionBottomUnconfirmed: boolean;
   batteryPercent: number | null;
   batteryTopPercent: number | null;
   batteryBottomPercent: number | null;
@@ -106,6 +110,8 @@ export function createBlindRecord(rawMac: string, deviceType: string): BlindReco
     travel: null,
     travelTop: null,
     travelBottom: null,
+    positionTopUnconfirmed: false,
+    positionBottomUnconfirmed: false,
     batteryPercent: null,
     batteryTopPercent: null,
     batteryBottomPercent: null,
@@ -438,11 +444,13 @@ export function applyBlindData(
     const botPosValid = positionValidForMode(record.wirelessMode, record.currentStateBottom);
     if (topPosValid && typeof data.currentPosition_T === 'number') {
       record.positionTop = gatewayToWhombatPosition(data.currentPosition_T);
+      if (source === 'report') record.positionTopUnconfirmed = false;
     } else if (!topPosValid) {
       record.positionTop = null;
     }
     if (botPosValid && typeof data.currentPosition_B === 'number') {
       record.positionBottom = gatewayToWhombatPosition(data.currentPosition_B);
+      if (source === 'report') record.positionBottomUnconfirmed = false;
     } else if (!botPosValid) {
       record.positionBottom = null;
     }
@@ -824,8 +832,10 @@ export type PlannedBlindAction =
 
 /**
  * Checks TriangleBlind (type 57) sequencing rules:
- * - Bottom close and bottom position require top to be closed (0); bottom open is always allowed.
- * - Top open and top position require bottom to be open (100); top close is always allowed.
+ * - Bottom close and bottom position require top confirmed closed (0) with no move in progress or unconfirmed command;
+ *   bottom open is always allowed.
+ * - Top open and top position require bottom confirmed open (100) with no move in progress or unconfirmed command;
+ *   top close is always allowed.
  * - Stop is always allowed on both rails.
  */
 function violatesTriangleConstraint(
@@ -835,8 +845,13 @@ function violatesTriangleConstraint(
   intent: 'open' | 'close' | 'position' | 'stop',
 ): boolean {
   if (!isTriangleBlind(record) || intent === 'stop') return false;
-  if (isBottom && (intent === 'close' || intent === 'position') && record.positionTop !== 0) return true;
-  if (isTop && (intent === 'open' || intent === 'position') && record.positionBottom !== 100) return true;
+  if (isBottom && (intent === 'close' || intent === 'position')) {
+    if (record.positionTop !== 0 || record.travelTop !== null || record.positionTopUnconfirmed) return true;
+  }
+  if (isTop && (intent === 'open' || intent === 'position')) {
+    if (record.positionBottom !== 100 || record.travelBottom !== null || record.positionBottomUnconfirmed)
+      return true;
+  }
   return false;
 }
 

@@ -54,6 +54,18 @@ export function isMulticastIpv4(address: string): boolean {
   return n !== null && n >>> 28 === 0xe;
 }
 
+/** True when `host` is a strict canonical unicast IPv4 address (no whitespace, leading zeros, multicast, or broadcast). */
+export function isValidGatewayIpv4(host: string): boolean {
+  if (host !== host.trim()) return false;
+  const parts = host.split('.');
+  if (parts.length !== 4) return false;
+  for (const part of parts) {
+    if (!/^(0|[1-9]\d{0,2})$/.test(part)) return false;
+    if (Number(part) > 255) return false;
+  }
+  return !isMulticastIpv4(host) && host !== '0.0.0.0' && host !== '255.255.255.255';
+}
+
 /** True when `ip` is in link-local `169.254.0.0/16` or CGNAT/Tailscale `100.64.0.0/10`. */
 function isExcludedHomeIpv4(ip: string): boolean {
   const n = parseIpv4(ip);

@@ -21,7 +21,7 @@ import {
   type WriteDeviceAck,
   type WriteDeviceData,
 } from './protocol.js';
-import { parseIpv4, type UdpPacket, type UdpSocketHandle, type UdpTransport } from './transport.js';
+import type { UdpPacket, UdpSocketHandle, UdpTransport } from './transport.js';
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 2500;
 export const DEFAULT_READ_RETRY_DELAY_MS = 250;
@@ -33,6 +33,8 @@ export const DEFAULT_DEVICE_LIST_SPLIT_BYTES = 900;
 export const DEFAULT_DEVICE_LIST_SPLIT_GAP_MS = 200;
 /** After a command times out, ignore id-less replies for that blind for this window to avoid stale confirmation. */
 export const DEFAULT_IDLESS_IGNORE_WINDOW_MS = 5000;
+/** Maximum time a door/gate move may wait unsent in the queue before being dropped instead of firing late. */
+export const DEFAULT_DOOR_QUEUE_DEADLINE_MS = 5000;
 
 export type RequestPriority = 'urgent' | 'high' | 'normal';
 type TaskKind = 'read' | 'move' | 'stop' | 'other';
@@ -65,6 +67,14 @@ export class MotionCancelledError extends Error {
   constructor() {
     super('Motion Blinds move cancelled by Stop');
     this.name = 'MotionCancelledError';
+  }
+}
+
+/** Rejected on a queued door/gate move dropped unsent because its queue deadline expired before it started. */
+export class MotionQueueExpiredError extends Error {
+  constructor() {
+    super('Motion Blinds command expired in queue before sending');
+    this.name = 'MotionQueueExpiredError';
   }
 }
 
@@ -234,13 +244,18 @@ interface ActiveExchange {
 interface QueuedTask {
   kind: TaskKind;
   targetKey?: string;
+  deadlineAt?: number;
+  deadlineTimer?: { cancel(): void };
   run: () => Promise<void>;
   reject: (err: Error) => void;
 }
 
 export interface MotionClientOptions {
+  /** Fixed IPv4 address of the gateway; replies from any other source IP are ignored. */
   host: string;
   port?: number;
+  /** When set, `GetDeviceListAck` packets whose `mac` does not match this normalized MAC are ignored. */
+  expectedGatewayMac?: string;
   requestTimeoutMs?: number;
   readRetryDelayMs?: number;
   splitThresholdBytes?: number;
@@ -250,14 +265,15 @@ export interface MotionClientOptions {
 
 /**
  * Serialized unicast UDP client for one Motion Blinds gateway with priority queueing (`Stop` cancels unsent moves for
- * the same motor/rail and preempts in-flight reads immediately), separate per-attempt read queueing, multi-packet
- * `GetDeviceList` reassembly, and stale id-less reply suppression.
+ * the same motor/rail and preempts in-flight reads immediately), queue deadlines for door/gate moves, separate
+ * per-attempt read queueing, multi-packet `GetDeviceList` reassembly, and stale id-less reply suppression.
  */
 export class MotionBlindsClient {
   private readonly ctx: IntegrationContext;
   private readonly transport: UdpTransport;
   private readonly host: string;
   private readonly port: number;
+  private readonly expectedGatewayMac: string | null;
   private readonly requestTimeoutMs: number;
   private readonly readRetryDelayMs: number;
   private readonly splitThresholdBytes: number;
@@ -266,7 +282,6 @@ export class MotionBlindsClient {
   private readonly clock = new MsgIdClock();
 
   private socket: UdpSocketHandle | null = null;
-  private lastResponderIp: string | null = null;
   private closed = false;
   private active: ActiveExchange | null = null;
   private busy = false;
@@ -281,41 +296,30 @@ export class MotionBlindsClient {
     this.transport = transport;
     this.host = opts.host;
     this.port = opts.port ?? MOTIONBLINDS_COMMAND_PORT;
+    this.expectedGatewayMac = opts.expectedGatewayMac ? normalizeMac(opts.expectedGatewayMac) : null;
     this.requestTimeoutMs = opts.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     this.readRetryDelayMs = opts.readRetryDelayMs ?? DEFAULT_READ_RETRY_DELAY_MS;
     this.splitThresholdBytes = opts.splitThresholdBytes ?? DEFAULT_DEVICE_LIST_SPLIT_BYTES;
     this.splitGapMs = opts.splitGapMs ?? DEFAULT_DEVICE_LIST_SPLIT_GAP_MS;
     this.idlessIgnoreWindowMs = opts.idlessIgnoreWindowMs ?? DEFAULT_IDLESS_IGNORE_WINDOW_MS;
-    if (parseIpv4(opts.host) !== null) {
-      this.lastResponderIp = opts.host;
-    }
     this.onAbort = () => {
       void this.close();
     };
     this.ctx.signal.addEventListener('abort', this.onAbort, { once: true });
   }
 
-  /** Returns the current gateway IP/hostname used for unicast requests. */
+  /** Returns the configured gateway IPv4 address used for unicast requests. */
   getHost(): string {
     return this.host;
   }
 
-  /** Returns the last confirmed IPv4 address that answered a unicast request (used for hostname configs). */
-  getLastResponderIp(): string | null {
-    return this.lastResponderIp;
-  }
-
   /**
    * Feeds a UDP datagram into the active exchange (used both by the client's own socket and by the instance's
-   * port-32101 listener for gateways that send acks to port 32101). Ignores packets from unrelated IPv4 senders.
+   * port-32101 listener for gateways that send acks to port 32101). Strictly requires `packet.address === this.host`.
    */
-  handleIncomingPacket(packet: UdpPacket, source: 'client' | 'multicast' = 'multicast'): void {
+  handleIncomingPacket(packet: UdpPacket): void {
     if (this.closed || !this.active) return;
-    const expectedIp =
-      parseIpv4(this.host) !== null ? this.host : source === 'multicast' ? this.lastResponderIp : null;
-    if (expectedIp && packet.address !== expectedIp) {
-      return;
-    }
+    if (packet.address !== this.host) return;
     const msg = parseMotionMessage(packet.payload);
     if (!msg) return;
     if (
@@ -337,7 +341,7 @@ export class MotionBlindsClient {
       throw new MotionAbortError();
     }
     sock.onMessage((packet) => {
-      this.handleIncomingPacket(packet, 'client');
+      this.handleIncomingPacket(packet);
     });
     sock.onError((err) => {
       this.ctx.log.warn('motionblinds udp client error', { host: this.host, error: err.message });
@@ -352,6 +356,7 @@ export class MotionBlindsClient {
         const item = q[i];
         if (item && item.kind === 'move' && item.targetKey === targetKey) {
           q.splice(i, 1);
+          item.deadlineTimer?.cancel();
           item.reject(new MotionCancelledError());
         }
       }
@@ -360,7 +365,7 @@ export class MotionBlindsClient {
 
   private enqueue<T>(
     priority: RequestPriority,
-    meta: { kind: TaskKind; targetKey?: string },
+    meta: { kind: TaskKind; targetKey?: string; queueDeadlineMs?: number },
     fn: () => Promise<T>,
   ): Promise<T> {
     if (this.closed || this.ctx.signal.aborted) {
@@ -372,10 +377,19 @@ export class MotionBlindsClient {
       this.cancelQueuedMovesFor(meta.targetKey);
     }
 
+    if (meta.queueDeadlineMs !== undefined && meta.queueDeadlineMs <= 0 && this.busy) {
+      return Promise.reject(new MotionQueueExpiredError());
+    }
+
     return new Promise<T>((resolve, reject) => {
+      const queue =
+        priority === 'urgent' ? this.urgentQueue : priority === 'high' ? this.highQueue : this.normalQueue;
+      const deadlineAt =
+        meta.queueDeadlineMs !== undefined ? this.ctx.now() + meta.queueDeadlineMs : undefined;
       const task: QueuedTask = {
         kind: meta.kind,
         targetKey: meta.targetKey,
+        deadlineAt,
         run: async () => {
           try {
             resolve(await fn());
@@ -385,9 +399,16 @@ export class MotionBlindsClient {
         },
         reject,
       };
-      if (priority === 'urgent') this.urgentQueue.push(task);
-      else if (priority === 'high') this.highQueue.push(task);
-      else this.normalQueue.push(task);
+      if (meta.queueDeadlineMs !== undefined) {
+        task.deadlineTimer = this.ctx.setTimeout(() => {
+          const idx = queue.indexOf(task);
+          if (idx !== -1) {
+            queue.splice(idx, 1);
+            task.reject(new MotionQueueExpiredError());
+          }
+        }, meta.queueDeadlineMs);
+      }
+      queue.push(task);
       // Preempt any in-flight read immediately after queueing Stop so Stop runs next without waiting ~5 s.
       if (meta.kind === 'stop' && this.active?.kind === 'read') {
         this.active.preempt();
@@ -402,13 +423,22 @@ export class MotionBlindsClient {
 
   private pump(): void {
     if (this.busy || this.closed) return;
-    const next = this.nextQueued();
-    if (!next) return;
-    this.busy = true;
-    void next.run().finally(() => {
-      this.busy = false;
-      this.pump();
-    });
+    while (!this.closed) {
+      const next = this.nextQueued();
+      if (!next) return;
+      next.deadlineTimer?.cancel();
+      next.deadlineTimer = undefined;
+      if (next.deadlineAt !== undefined && this.ctx.now() >= next.deadlineAt) {
+        next.reject(new MotionQueueExpiredError());
+        continue;
+      }
+      this.busy = true;
+      void next.run().finally(() => {
+        this.busy = false;
+        this.pump();
+      });
+      return;
+    }
   }
 
   private wait(ms: number): Promise<void> {
@@ -467,13 +497,10 @@ export class MotionBlindsClient {
         this.ctx.signal.removeEventListener('abort', onAbort);
         if (this.active === exchange) this.active = null;
       };
-      const finishResolve = (msg: T, senderAddress: string) => {
+      const finishResolve = (msg: T) => {
         if (settled) return;
         settled = true;
         cleanup();
-        if (senderAddress && parseIpv4(senderAddress) !== null) {
-          this.lastResponderIp = senderAddress;
-        }
         resolve(msg);
       };
       const finishReject = (err: Error) => {
@@ -486,7 +513,7 @@ export class MotionBlindsClient {
 
       const exchange: ActiveExchange = {
         kind,
-        onMessage: (msg, packet) => {
+        onMessage: (msg) => {
           if (msg.msgType !== ackType) return;
           if (normalizeMac(msg.mac) !== wantMac) return;
           if (msg.msgID) {
@@ -496,7 +523,7 @@ export class MotionBlindsClient {
             // so a late packet from the previous exchange cannot falsely confirm the current one.
             return;
           }
-          finishResolve(msg as T, packet.address);
+          finishResolve(msg as T);
         },
         preempt: () => {
           this.markTimeoutForIdless(ackType, wantMac);
@@ -531,7 +558,6 @@ export class MotionBlindsClient {
       let settled = false;
       let merged: GetDeviceListAck | null = null;
       let mergedMac = '';
-      let responderIp = '';
       const mergedEntries = new Map<string, DeviceListEntry>();
       let gapTimer: { cancel(): void } | null = null;
 
@@ -546,9 +572,6 @@ export class MotionBlindsClient {
         if (settled) return;
         settled = true;
         cleanup();
-        if (responderIp && parseIpv4(responderIp) !== null) {
-          this.lastResponderIp = responderIp;
-        }
         resolve({ ...ack, data: [...mergedEntries.values()] });
       };
       const finishReject = (err: Error) => {
@@ -564,13 +587,13 @@ export class MotionBlindsClient {
         onMessage: (msg, packet) => {
           if (msg.msgType !== 'GetDeviceListAck') return;
           const ackMac = normalizeMac(msg.mac);
+          if (this.expectedGatewayMac && ackMac !== this.expectedGatewayMac) return;
           if (merged && mergedMac && ackMac !== mergedMac) return;
 
           if (!merged) {
             timeoutTimer.cancel();
             merged = msg;
             mergedMac = ackMac;
-            responderIp = packet.address;
           } else if (msg.token) {
             merged = { ...merged, token: msg.token };
           }
@@ -695,7 +718,12 @@ export class MotionBlindsClient {
     deviceType: string,
     accessToken: string,
     data: WriteDeviceData,
-    opts: { attempts?: number; timeoutMs?: number; priority?: RequestPriority } = {},
+    opts: {
+      attempts?: number;
+      timeoutMs?: number;
+      priority?: RequestPriority;
+      queueDeadlineMs?: number;
+    } = {},
   ): Promise<WriteDeviceAck> {
     const attempts = Math.max(1, opts.attempts ?? 1);
     const timeoutMs = opts.timeoutMs ?? this.requestTimeoutMs;
@@ -708,22 +736,25 @@ export class MotionBlindsClient {
     for (let i = 0; i < attempts; i++) {
       if (i > 0) await this.wait(this.readRetryDelayMs);
       try {
-        return await this.enqueue(priority, { kind: taskKind, targetKey }, () =>
-          this.exchangeSingle<WriteDeviceAck>(
-            'WriteDevice',
-            'WriteDeviceAck',
-            taskKind,
-            mac,
-            (msgId) => ({
-              msgType: 'WriteDevice',
+        return await this.enqueue(
+          priority,
+          { kind: taskKind, targetKey, queueDeadlineMs: opts.queueDeadlineMs },
+          () =>
+            this.exchangeSingle<WriteDeviceAck>(
+              'WriteDevice',
+              'WriteDeviceAck',
+              taskKind,
               mac,
-              deviceType,
-              AccessToken: accessToken,
-              msgID: msgId,
-              data,
-            }),
-            timeoutMs,
-          ),
+              (msgId) => ({
+                msgType: 'WriteDevice',
+                mac,
+                deviceType,
+                AccessToken: accessToken,
+                msgID: msgId,
+                data,
+              }),
+              timeoutMs,
+            ),
         );
       } catch (err) {
         if (err instanceof MotionTimeoutError && i + 1 < attempts) {
@@ -747,7 +778,9 @@ export class MotionBlindsClient {
 
     for (const q of [this.urgentQueue, this.highQueue, this.normalQueue]) {
       while (q.length > 0) {
-        q.shift()?.reject(new MotionAbortError());
+        const item = q.shift();
+        item?.deadlineTimer?.cancel();
+        item?.reject(new MotionAbortError());
       }
     }
 

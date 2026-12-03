@@ -16,7 +16,7 @@ import {
   MOTIONBLINDS_COMMAND_PORT,
   normalizeMac,
 } from './protocol.js';
-import type { UdpTransport } from './transport.js';
+import { isValidGatewayIpv4, type UdpTransport } from './transport.js';
 
 export const MOTIONBLINDS_TEXT_KEYS = [
   'motionblinds.enter_key',
@@ -29,7 +29,13 @@ export const MOTIONBLINDS_TEXT_KEYS = [
 ] as const;
 
 export const MotionBlindsConfigSchema = z.object({
-  host: z.string().min(1).max(255),
+  host: z
+    .string()
+    .min(1)
+    .max(255)
+    .refine((h) => isValidGatewayIpv4(h), {
+      message: 'Bridge address must be a valid IPv4 address.',
+    }),
   port: z.number().int().min(1).max(65535).default(MOTIONBLINDS_COMMAND_PORT),
   mac: z.string().min(1).max(64),
   deviceType: z.string().min(1).max(32),
@@ -108,18 +114,19 @@ function parseHostInput(
   const trimmed = raw.trim();
   if (!trimmed || /\s/.test(trimmed)) return null;
 
-  // Support optional `host:port` (IPv4 or hostname with port); reject bare IPv6 since protocol is UDPv4.
+  // Support optional `ipv4:port`; reject hostnames, IPv6, multicast, and broadcast addresses.
   const firstColon = trimmed.indexOf(':');
   if (firstColon !== -1) {
     if (trimmed.indexOf(':', firstColon + 1) !== -1) return null;
     const hostPart = trimmed.slice(0, firstColon).trim();
     const portPart = trimmed.slice(firstColon + 1).trim();
-    if (!hostPart || !/^\d+$/.test(portPart)) return null;
+    if (!isValidGatewayIpv4(hostPart) || !/^\d+$/.test(portPart)) return null;
     const port = Number(portPart);
     if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
     return { host: hostPart, port };
   }
 
+  if (!isValidGatewayIpv4(trimmed)) return null;
   return { host: trimmed, port: fallbackPort };
 }
 
@@ -136,7 +143,8 @@ export async function beginMotionBlindsSetup(
 ): Promise<SetupResult<MotionBlindsConfig>> {
   const foundName = from.found?.name ?? null;
   const fallbackPort = from.found?.port ?? MOTIONBLINDS_COMMAND_PORT;
-  const parsed = parseHostInput(from.found?.host ?? from.host, fallbackPort);
+  const rawInput = from.found?.host ?? from.host;
+  const parsed = parseHostInput(rawInput, fallbackPort);
 
   if (!parsed) {
     const state: MotionSetupState = {
@@ -145,6 +153,9 @@ export async function beginMotionBlindsSetup(
       port: fallbackPort,
       foundName,
     };
+    if (rawInput && rawInput.trim().length > 0) {
+      return { kind: 'error', errorCode: 'not_found', detail: null, step: connectStep(null), state };
+    }
     return { kind: 'step', step: connectStep(null), state };
   }
 
