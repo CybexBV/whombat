@@ -1,10 +1,11 @@
 /**
  * Whether the disk under a folder is encrypted (docs/decisions/finance.md): Finance's settings show one plain note when
  * the archive's isn't, the bank link when the storage that holds its sealed credentials and the key that opens them
- * isn't or can't be told, and nothing is ever refused because of it. Best effort, read from the kernel's own files: the
- * mount that holds the folder, its block device (for a filesystem such as btrfs, which names no one device of its own,
- * the device it was mounted from), and whether that device (or one it is built on, such as LVM on LUKS) is a dm-crypt
- * device. Null when the box can't tell (a filesystem without one block device, a container, another system). Never
+ * isn't or can't be told, and nothing is ever refused because of it. Best effort, read from the kernel's own files
+ * under `/sys` (the server runs without the box's `/dev`): the mount that holds the folder, the block devices it stands
+ * on (for btrfs, which names no device of its own, every device of the volume it was mounted from), and whether each is
+ * a dm-crypt device or built only on them (such as LVM on LUKS). Encrypted only when every device under the folder is;
+ * null when the box can't tell (devices it can't all find, a container, another system), so the note stays. Never
  * called inside a transaction; the answer is kept for an hour.
  */
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
@@ -49,9 +50,16 @@ export function mountFor(mountinfo: string, path: string): MountFacts | null {
 export type ReadText = (path: string) => Promise<string | null>;
 export type ListDir = (path: string) => Promise<string[]>;
 
+/** All of some answers: false when one is, true when each is, else null (and null for none). */
+export function allOf(each: readonly (boolean | null)[]): boolean | null {
+  if (each.includes(false)) return false;
+  return each.length > 0 && each.every((e) => e === true) ? true : null;
+}
+
 /**
- * Whether a block device (`major:minor`) is dm-crypt or sits on one: true, false, or null when it can't be told
- * (major 0 is a filesystem without one device of its own, such as btrfs or a network share).
+ * Whether a block device (`major:minor`) is dm-crypt or built only on dm-crypt devices: true, false, or null when it
+ * can't be told (major 0 is a filesystem without one device of its own, such as btrfs or a network share). A device
+ * built on several (LVM over two disks) is encrypted only when each of them is: data on the plain one is readable.
  */
 export async function deviceEncrypted(
   device: string,
@@ -59,24 +67,92 @@ export async function deviceEncrypted(
   list: ListDir,
 ): Promise<boolean | null> {
   if (!/^\d+:\d+$/.test(device) || device.startsWith('0:')) return null;
-  const seen = new Set<string>();
-  const walk = async (sysPath: string, depth: number): Promise<boolean | null> => {
-    if (depth > 8 || seen.has(sysPath)) return false;
-    seen.add(sysPath);
-    const uuid = await read(`${sysPath}/dm/uuid`);
-    if (uuid?.trim().startsWith('CRYPT-')) return true;
-    const slaves = await list(`${sysPath}/slaves`);
-    let unknown = false;
-    for (const name of slaves) {
-      const below = await walk(`/sys/class/block/${name}`, depth + 1);
-      if (below === true) return true;
-      if (below === null) unknown = true;
-    }
-    // A device the kernel doesn't describe can't be told about.
-    if (uuid === null && slaves.length === 0 && (await read(`${sysPath}/dev`)) === null) return null;
-    return unknown ? null : false;
+  const known = new Map<string, Promise<boolean | null>>();
+  const walk = (sysPath: string, depth: number): Promise<boolean | null> => {
+    const kept = known.get(sysPath);
+    if (kept) return kept;
+    const answer = (async (): Promise<boolean | null> => {
+      if (depth > 8) return null;
+      const uuid = await read(`${sysPath}/dm/uuid`);
+      if (uuid?.trim().startsWith('CRYPT-')) return true;
+      const slaves = await list(`${sysPath}/slaves`);
+      if (slaves.length > 0)
+        return allOf(await Promise.all(slaves.map((name) => walk(`/sys/class/block/${name}`, depth + 1))));
+      // A device the kernel doesn't describe can't be told about.
+      if (uuid === null && (await read(`${sysPath}/dev`)) === null) return null;
+      return false;
+    })();
+    known.set(sysPath, answer);
+    return answer;
   };
   return walk(`/sys/dev/block/${device}`, 0);
+}
+
+const trimmed = (text: string | null) => text?.trim() || null;
+
+/**
+ * The `major:minor` of the block device a mount names as its source, read from `/sys/class/block`: by its device-mapper
+ * name for `/dev/mapper/<name>`, by its own name for `/dev/<name>`. Null when `/sys` doesn't know it.
+ */
+async function sourceDevice(source: string, read: ReadText, list: ListDir): Promise<string | null> {
+  if (source.startsWith('/dev/mapper/')) {
+    const name = source.slice('/dev/mapper/'.length);
+    for (const entry of await list('/sys/class/block')) {
+      if (!entry.startsWith('dm-')) continue;
+      if (trimmed(await read(`/sys/class/block/${entry}/dm/name`)) === name)
+        return trimmed(await read(`/sys/class/block/${entry}/dev`));
+    }
+    return null;
+  }
+  const name = source.slice('/dev/'.length);
+  if (!source.startsWith('/dev/') || name.includes('/') || name === '') return null;
+  return trimmed(await read(`/sys/class/block/${name}/dev`));
+}
+
+/**
+ * Every device of the btrfs volume one of whose devices is `device`, from `/sys/fs/btrfs/<volume>/devices`; null when
+ * the volume or one of its devices can't be found.
+ */
+async function btrfsDevices(device: string, read: ReadText, list: ListDir): Promise<string[] | null> {
+  for (const volume of await list('/sys/fs/btrfs')) {
+    if (volume === 'features') continue;
+    const names = await list(`/sys/fs/btrfs/${volume}/devices`);
+    const devices = await Promise.all(names.map((n) => read(`/sys/class/block/${n}/dev`).then(trimmed)));
+    if (!devices.includes(device)) continue;
+    return devices.every((d) => d !== null) ? (devices as string[]) : null;
+  }
+  return null;
+}
+
+/**
+ * The block devices (`major:minor`) a mount stands on: its own device, or for one without (btrfs) every device of the
+ * volume it was mounted from. `devOf` finds a source `/sys` doesn't name by its file in `/dev`, where that is visible.
+ * Null when they can't all be found.
+ */
+export async function mountDevices(
+  mount: MountFacts,
+  read: ReadText,
+  list: ListDir,
+  devOf: (path: string) => Promise<string | null> = async () => null,
+): Promise<string[] | null> {
+  if (!mount.device.startsWith('0:')) return [mount.device];
+  if (!mount.source.startsWith('/dev/')) return null;
+  const source = (await sourceDevice(mount.source, read, list)) ?? (await devOf(mount.source));
+  if (!source) return null;
+  // A btrfs volume may span several devices, and the mount names only one.
+  return mount.fsType === 'btrfs' ? btrfsDevices(source, read, list) : [source];
+}
+
+/** Whether the devices a mount stands on are all encrypted (see the header). */
+export async function mountEncrypted(
+  mount: MountFacts,
+  read: ReadText,
+  list: ListDir,
+  devOf?: (path: string) => Promise<string | null>,
+): Promise<boolean | null> {
+  const devices = await mountDevices(mount, read, list, devOf);
+  if (!devices) return null;
+  return allOf(await Promise.all(devices.map((d) => deviceEncrypted(d, read, list))));
 }
 
 /** The `major:minor` of a block device file, as Linux packs it into `rdev`. */
@@ -86,11 +162,10 @@ export function majorMinor(rdev: bigint): string {
   return `${major}:${minor}`;
 }
 
-/** The device a mount stands on: its own, or for one without (btrfs), the block device it was mounted from. */
-async function deviceOf(mount: MountFacts): Promise<string> {
-  if (!mount.device.startsWith('0:') || !mount.source.startsWith('/dev/')) return mount.device;
-  const facts = await stat(mount.source, { bigint: true }).catch(() => null);
-  return facts?.isBlockDevice() ? majorMinor(facts.rdev) : mount.device;
+/** A block device file's `major:minor`, where `/dev` is visible. */
+async function statDevice(path: string): Promise<string | null> {
+  const facts = await stat(path, { bigint: true }).catch(() => null);
+  return facts?.isBlockDevice() ? majorMinor(facts.rdev) : null;
 }
 
 const readText: ReadText = (path) => readFile(path, 'utf8').catch(() => null);
@@ -117,7 +192,7 @@ export async function diskEncryptedAt(dir: string): Promise<boolean | null> {
   if (!at || !info) return null;
   const mount = mountFor(info, at);
   if (!mount) return null;
-  return deviceEncrypted(await deviceOf(mount), readText, listDir);
+  return mountEncrypted(mount, readText, listDir, statDevice);
 }
 
 const KEEP_MS = 60 * 60 * 1000;
@@ -137,8 +212,5 @@ export function diskEncrypted(dir: string, now = Date.now()): Promise<boolean | 
  * null otherwise (and for no folders at all).
  */
 export async function allEncrypted(dirs: readonly string[], now = Date.now()): Promise<boolean | null> {
-  if (dirs.length === 0) return null;
-  const each = await Promise.all(dirs.map((d) => diskEncrypted(d, now)));
-  if (each.includes(false)) return false;
-  return each.every((e) => e === true) ? true : null;
+  return allOf(await Promise.all(dirs.map((d) => diskEncrypted(d, now))));
 }
