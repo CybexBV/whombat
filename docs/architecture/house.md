@@ -1,7 +1,7 @@
 # Whombat House
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
-Decisions and their reasons: [house.md](../decisions/house.md).
+Decisions and their reasons: [house.md](../decisions/house.md) and [house-service.md](../decisions/house-service.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
 (house, temperature unit, groups, rooms, devices, capability ids, classes, limits, source mappings, For you tiles,
@@ -82,6 +82,9 @@ never enters Postgres.
   - `victron-engine.ts`: read-only Victron engine wrapping `loadVictron` for Technical devices (carrying distinct
     `nameKey` values per reading path, `nameNumber` for numbered GX devices like "Solar charger 1", and `phase` for
     `L1`–`L3` readings until renamed by the owner) and the status line's grid power figure.
+  - `native-engine.ts`, `native-token.ts`, `native-setup.ts`, `native-marker.ts`: native House engine (`engine: 'native'`)
+    talking to `@whombat/house` over `WHOMBAT_HOUSE_SOCKET`, sealed hello-token management (`appliance_state.house_service_token_enc`),
+    native setup session coordination and `house-setup-file` chunked uploads, and manager marker updates (`POST /v1/house/native`).
   - `why-on.ts`: pure "why it's on" resolver (Whombat action record matched by HA `last_changed` context id, else a
     context-filtered HA logbook entry within the 10-day recorder window naming an automation/script via
     `context_domain`/`context_entity_id`/`context_name` or a person via `context_user_id` through the owner-confirmed
@@ -98,10 +101,63 @@ never enters Postgres.
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
     `access.ts`, `index.ts`.
-- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house`: `houses`,
-  `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`, `house_devices`
-  (including `name_number`), `house_capabilities` (including `phase`), `house_for_you`, `house_people_map`,
-  `house_permissions`, and `house_actions`.
+- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house` and extended by
+  `0083_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id`, and
+  `house_sources.native_integration`): `houses`, `house_sources` (including `excluded_entities` with timestamps),
+  `house_groups`, `house_rooms`, `house_devices` (including `name_number`), `house_capabilities` (including `phase`),
+  `house_for_you`, `house_people_map`, `house_permissions`, and `house_actions`.
+- Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
+  esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
+  server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
+
+## Native house service (`@whombat/house`)
+
+- **Process, store, and sealing (`apps/house/src/`)**:
+  - `main.ts` reads `WHOMBAT_HOUSE_STATE`, `WHOMBAT_HOUSE_SOCKET`, `WHOMBAT_HOUSE_BACKUP`, the 32-byte sealing key from
+    `$CREDENTIALS_DIRECTORY/house.key` (or `WHOMBAT_HOUSE_KEY_FILE` in development), and `WHOMBAT_HOUSE_LISTEN_PORTS`,
+    opens the SQLite store, binds the `0660` Unix socket, signals `sd_notify READY=1` via `systemd-notify` once both
+    are open, starts the integration host, and stops gracefully on `SIGTERM`/`SIGINT` (`STOPPING=1`).
+  - `store/store.ts`, `store/migrations.ts`, `store/seal.ts`: `node:sqlite` (`DatabaseSync`, WAL mode) with additive
+    migrations and a stored compatibility floor (`store_version`, `store_floor`), `instances` with AES-256-GCM sealed
+    config (fresh 12-byte random nonce per write and AAD binding instance id, integration, and config version),
+    `cached_devices` and `cached_states` for immediate readings across restarts, and the SHA-256 hash of the service
+    token bound on the first `hello`.
+  - `host/host.ts` and `net/` (`interfaces.ts`, `mdns.ts`, `ssdp.ts`, `fetch.ts`): runs every integration listed in
+    `INTEGRATIONS` (`src/integrations/index.ts`), allocates stable per-instance `listenerPorts` from
+    `WHOMBAT_HOUSE_LISTEN_PORTS` (persisted in `instance_ports`), supplies `localAddress` (restarting running instances
+    when the box's address moves), calls optional `remove(ctx, config)` on permanent instance removal before forgetting
+    config (`stop()` stays the restart path), runs shared mDNS (`UDP 5353`, `224.0.0.251`) and SSDP M-SEARCH
+    (`UDP 44899`, `239.255.255.250`) discovery joined on every home-network IPv4 interface, and handles multi-step
+    `HouseSetupTurn` sessions with expiry, config migrations (`migrateConfig`), per-instance restart backoff, action
+    execution, camera stills, and live pushes (`devices_changed`, `state_changed`, `health_changed`, `event`).
+- **Socket wire contract (`packages/core/src/house/service-contract.ts`)**: versioned Zod JSON lines accepting the
+  current and previous protocol version (`hello`, `status`, `discover`, `setup.begin`/`continue`/`cancel`,
+  `instance.remove`/`enable`/`disable`, `devices`, `act`, `still`, `export`, `quarantine`, `network`, plus the four
+  push events). Line limits are 16 KiB before authentication and 96 MiB after.
+- **Server native engine and setup ops (provisional session minor `46`, owner only)**:
+  - `NativeHouseEngine` (`apps/server/src/house/native-engine.ts`) implements `HouseEngine` over `WHOMBAT_HOUSE_SOCKET`
+    using the sealed token in `appliance_state.house_service_token_enc` (or `WHOMBAT_HOUSE_TOKEN_FILE`), reconnects
+    with exponential backoff, reports a socket outage once across its native sources in `sourcesNotAnswering` with a
+    stable `downSince` and stale readings, maps devices and capabilities via `encodeNativeCapabilityId` /
+    `nativeRoomAreaId`, and resolves climate targets via `resolveClimateTarget` into the source's unit before `act`.
+  - `api.house` adds `house.native.found`, `house.native.setupBegin`, `house.native.setupContinue` (secret op),
+    `house.native.setupCancel`, `house.native.instances`, and `house.native.instanceRemove` (destructive, never resent).
+    Setup files up to 32 KiB travel inline in `house.native.setupContinue`; larger files (up to 64 MiB) use the chunked
+    resumable session upload target `{ type: 'house-setup-file', burrow, setupId, name }` (`managed/resources.ts`),
+    returning `{ turn, sha256 }` in `stream_done.output`.
+  - Native instances join a house through the commit pipeline via `house.setup` (`nativeInstanceIds`) or
+    `house.rooms.set` (`addNativeInstanceIds`), and detach via `house.native.instanceRemove` (`house.detach_native_source`)
+    or `house.rooms.set` (`removeSourceIds`). `syncHouseNativeMarker` calls `POST /v1/house/native { enabled }` on the
+    manager (writing or removing `/var/lib/whombat/house-native`; stood in under `$WHOMBAT_HOME/house-native` in
+    development).
+  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0083_house_service` from `runtime_releases` and
+    refuses `house.native.setupBegin`, `house.native.setupContinue`, `house-setup-file` uploads, and native source
+    attachment with `release_gate_closed` while the rollback target predates it.
+  - **Checkpoints and restore quarantine**: `AdminSocket` `POST /drain` (`reason: 'backup'` or full update drain) triggers
+    an idempotent `export` per `requestId`, reporting a `backup` blocker (`house-export`) while in flight and writing
+    `VACUUM INTO` (`house.db` with `paused = 'restore'` on the exported copy only), `house.key`, and `manifest.json`
+    atomically into `WHOMBAT_HOUSE_BACKUP`. Restored house services start paused and control nothing until the server's
+    `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
 
 ## Discovery, mapping, and outages
 
