@@ -123,9 +123,25 @@ interface SourceRuntime {
   syncOnNextConnect: boolean;
   weatherEntityId: string | null;
   debounceTimer: NodeJS.Timeout | null;
-  pendingRetryExclusions: boolean;
+  /** Entity ids named by `entity_registry_updated` events waiting to be probed on a short-lived socket. */
+  pendingRetryEntities: Set<string>;
+  /** Excluded entities currently being probed on a short-lived 4 MiB socket. */
+  probingEntities: Set<string>;
   splitGraceTimer: NodeJS.Timeout | null;
   unsubHealth: (() => void) | null;
+}
+
+/** Extracts `action` and entity ids named by a Home Assistant `entity_registry_updated` event. */
+function parseEntityRegistryEvent(event: unknown): { action: string | null; entityIds: string[] } {
+  const rec = (event ?? {}) as Record<string, unknown>;
+  const data = rec.data && typeof rec.data === 'object' ? (rec.data as Record<string, unknown>) : rec;
+  const action = typeof data.action === 'string' ? data.action : null;
+  const ids = new Set<string>();
+  if (typeof data.entity_id === 'string' && data.entity_id.includes('.')) ids.add(data.entity_id);
+  if (typeof data.old_entity_id === 'string' && data.old_entity_id.includes('.')) {
+    ids.add(data.old_entity_id);
+  }
+  return { action, entityIds: [...ids] };
 }
 
 /**
@@ -275,7 +291,8 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         syncOnNextConnect: false,
         weatherEntityId: null,
         debounceTimer: null,
-        pendingRetryExclusions: false,
+        pendingRetryEntities: new Set(),
+        probingEntities: new Set(),
         splitGraceTimer: null,
         unsubHealth: null,
       };
@@ -393,10 +410,10 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
 
     const scope = this.#scopeOf(rt, culprit);
     const pool = haLivePoolFor(this.services);
-    pool.removeSubscription(rt.connectionId, culprit.key);
-    culprit.activeOnPool = false;
 
     if (culprit.entities.length <= 1) {
+      pool.removeSubscription(rt.connectionId, culprit.key);
+      culprit.activeOnPool = false;
       const entityId = culprit.entities[0];
       if (scope) {
         scope.batches.delete(culprit.key);
@@ -416,13 +433,16 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       const mid = Math.ceil(culprit.entities.length / 2);
       const leftEntities = culprit.entities.slice(0, mid);
       const rightEntities = culprit.entities.slice(mid);
+      // Add the split halves BEFORE removing the culprit so the pool never drops idle and resets its reconnect cap.
       if (scope) {
-        scope.batches.delete(culprit.key);
         const left = this.#createBatch(scope, leftEntities, leftEntities.length);
         const right = this.#createBatch(scope, rightEntities, rightEntities.length);
         this.#subscribeBatch(rt, left);
         this.#subscribeBatch(rt, right);
+        scope.batches.delete(culprit.key);
       }
+      pool.removeSubscription(rt.connectionId, culprit.key);
+      culprit.activeOnPool = false;
     }
 
     return pool.scheduleFastReconnect(rt.connectionId);
@@ -511,31 +531,64 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
   }
 
   /**
-   * Re-tries excluded oversized entities (each in its own 1-entity batch so a still-oversized entity
-   * fails cleanly without splitting healthy batches). Called daily and after Home Assistant registry
-   * update events (never on ordinary socket reconnects).
+   * Tests excluded oversized entities on a short-lived 4 MiB socket of their own so the shared live
+   * socket (and any automations on it) never drops for a retry. Removes an exclusion only when the
+   * probe succeeds within 4 MiB or proves the entity is gone from Home Assistant.
    */
   retryExclusions(sourceId: string, entityIds?: readonly string[]): boolean {
     const rt = this.#sources.get(sourceId);
-    if (!rt || rt.excludedOversizedEntities.size === 0) return false;
-    const targets = entityIds
-      ? entityIds.filter((eid) => rt.excludedOversizedEntities.has(eid))
-      : [...rt.excludedOversizedEntities.keys()];
+    if (!rt || rt.excludedOversizedEntities.size === 0 || !rt.row) return false;
+    const targets = (
+      entityIds
+        ? entityIds.filter((eid) => rt.excludedOversizedEntities.has(eid))
+        : [...rt.excludedOversizedEntities.keys()]
+    ).filter((eid) => !rt.probingEntities.has(eid));
     if (targets.length === 0) return false;
 
-    for (const eid of targets) rt.excludedOversizedEntities.delete(eid);
-    this.callbacks.onExclusionsChanged?.(rt.sourceId, this.excludedEntityRecordsOf(rt.sourceId));
-
-    if (!rt.row) return true;
-    const scopes: StableBatchScope[] = [rt.baseScope, ...rt.roomScopes.values()];
     for (const eid of targets) {
-      for (const scope of scopes) {
-        if (!scope.desiredEntities.has(eid) || scope.entityToBatch.has(eid)) continue;
-        const single = this.#createBatch(scope, [eid], 1);
-        this.#subscribeBatch(rt, single);
-      }
+      rt.probingEntities.add(eid);
+      void this.#probeExcludedEntity(rt, eid);
     }
     return true;
+  }
+
+  async #probeExcludedEntity(rt: SourceRuntime, entityId: string): Promise<void> {
+    try {
+      const row = rt.row;
+      if (!row || this.#sources.get(rt.sourceId) !== rt) return;
+      const pool = haLivePoolFor(this.services);
+      const res = await pool.probeEntityWithinLimit(row, entityId);
+      if (this.#sources.get(rt.sourceId) !== rt) return;
+      if (!rt.excludedOversizedEntities.has(entityId)) return;
+
+      if (res.status === 'oversized') {
+        // Still over 4 MiB: keep excluded and bump timestamp so daily retry waits another full interval.
+        rt.excludedOversizedEntities.set(entityId, this.services.clock());
+        this.callbacks.onExclusionsChanged?.(rt.sourceId, this.excludedEntityRecordsOf(rt.sourceId));
+        return;
+      }
+      if (res.status !== 'ok') return;
+
+      // Fits within 4 MiB (or entity is gone from HA): drop exclusion and subscribe if currently desired.
+      rt.excludedOversizedEntities.delete(entityId);
+      this.callbacks.onExclusionsChanged?.(rt.sourceId, this.excludedEntityRecordsOf(rt.sourceId));
+      if (!res.present || !rt.row) return;
+
+      const scopes: StableBatchScope[] = [rt.baseScope, ...rt.roomScopes.values()];
+      let attached = false;
+      for (const scope of scopes) {
+        if (!scope.desiredEntities.has(entityId) || scope.entityToBatch.has(entityId)) continue;
+        const single = this.#createBatch(scope, [entityId], 1);
+        this.#subscribeBatch(rt, single);
+        attached = true;
+      }
+      if (attached) {
+        const changed = applyHaEntityEvent(rt.states, res.event);
+        if (changed.length > 0) this.callbacks.onStateChanged?.(rt.sourceId, changed);
+      }
+    } finally {
+      rt.probingEntities.delete(entityId);
+    }
   }
 
   /** Retries excluded entities whose exclusion is at least `exclusionRetryMs` (default 24 hours) old. */
@@ -598,7 +651,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         this.#clearSplitGrace(rt);
         if (rt.syncOnNextConnect) {
           rt.syncOnNextConnect = false;
-          this.#scheduleRegistrySync(rt, false);
+          this.#scheduleRegistrySync(rt);
         }
         this.#recomputeAnswering(rt);
       } else {
@@ -635,14 +688,32 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       pool.setSubscription(row, reg.key, {
         type: 'subscribe_events',
         data: { event_type: reg.eventType },
-        onEvent: () => this.#scheduleRegistrySync(rt, true),
+        onEvent: (ev) => {
+          if (reg.eventType === 'entity_registry_updated') {
+            const { action, entityIds } = parseEntityRegistryEvent(ev);
+            if (action === 'remove') {
+              let removed = false;
+              for (const eid of entityIds) {
+                if (rt.excludedOversizedEntities.delete(eid)) removed = true;
+              }
+              if (removed) {
+                this.callbacks.onExclusionsChanged?.(rt.sourceId, this.excludedEntityRecordsOf(rt.sourceId));
+              }
+            } else {
+              for (const eid of entityIds) {
+                if (rt.excludedOversizedEntities.has(eid)) rt.pendingRetryEntities.add(eid);
+              }
+            }
+          }
+          this.#scheduleRegistrySync(rt);
+        },
         onSubscribed: () => {
           if (!rt.socketConnected) {
             rt.socketConnected = true;
             this.#clearSplitGrace(rt);
             if (rt.syncOnNextConnect) {
               rt.syncOnNextConnect = false;
-              this.#scheduleRegistrySync(rt, false);
+              this.#scheduleRegistrySync(rt);
             }
             this.#recomputeAnswering(rt);
           }
@@ -670,7 +741,8 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       clearTimeout(rt.debounceTimer);
       rt.debounceTimer = null;
     }
-    rt.pendingRetryExclusions = false;
+    rt.pendingRetryEntities.clear();
+    rt.probingEntities.clear();
     this.#clearSplitGrace(rt);
     rt.unsubHealth?.();
     rt.unsubHealth = null;
@@ -887,10 +959,31 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
           temperatureUnit: tempUnit,
         });
 
-        // Update metadata on already-attached runtimes without creating new ones for tentative setups.
+        // Update metadata on already-attached runtimes without creating new ones for tentative setups,
+        // and prune any excluded entities that are genuinely gone from Home Assistant while keeping
+        // exclusions for entities nobody watches right now.
         if (existingRt) {
           existingRt.temperatureUnit = discovery.temperatureUnit;
           existingRt.weatherEntityId = discovery.weatherEntityId ?? null;
+          if (existingRt.excludedOversizedEntities.size > 0) {
+            const presentInHa = new Set<string>(Object.keys(rawStates));
+            for (const ent of entities) {
+              if (typeof ent.entity_id === 'string') presentInHa.add(ent.entity_id);
+            }
+            let pruned = false;
+            for (const eid of [...existingRt.excludedOversizedEntities.keys()]) {
+              if (!presentInHa.has(eid)) {
+                existingRt.excludedOversizedEntities.delete(eid);
+                pruned = true;
+              }
+            }
+            if (pruned) {
+              this.callbacks.onExclusionsChanged?.(
+                existingRt.sourceId,
+                this.excludedEntityRecordsOf(existingRt.sourceId),
+              );
+            }
+          }
         }
         return discovery;
       });
@@ -1038,9 +1131,11 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         (e) => typeof e?.entity_id === 'string' && e.entity_id.trim() === entityId,
       );
       const finishMs = this.services.clock().getTime();
-      // Home Assistant's recorder writes every few seconds: do not cache an empty reply for a
-      // brand-new change so the next read can pick up the cause once the recorder flushes.
-      if (entries.length > 0 || finishMs - centerMs >= this.#logbookEmptyFreshMs) {
+      const clockAheadMs = haLivePoolFor(this.services).health(connectionId)?.clockAheadMs ?? null;
+      const haNowMs = clockAheadMs !== null ? finishMs + clockAheadMs : finishMs;
+      // Home Assistant's recorder writes every few seconds: judge age on Home Assistant's own clock
+      // (using the live pool's clock offset) so clock skew never prematurely caches an empty reply.
+      if (entries.length > 0 || haNowMs - centerMs >= this.#logbookEmptyFreshMs) {
         this.#logbookCache.set(cacheKey, entries, finishMs);
       }
       return entries;
@@ -1163,14 +1258,13 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     rt.downSince = answering ? null : (downSince ?? this.services.clock());
   }
 
-  #scheduleRegistrySync(rt: SourceRuntime, retryExclusions: boolean): void {
-    if (retryExclusions) rt.pendingRetryExclusions = true;
+  #scheduleRegistrySync(rt: SourceRuntime): void {
     if (rt.debounceTimer) clearTimeout(rt.debounceTimer);
     rt.debounceTimer = setTimeout(() => {
       rt.debounceTimer = null;
-      const shouldRetry = rt.pendingRetryExclusions;
-      rt.pendingRetryExclusions = false;
-      if (shouldRetry) this.retryExclusions(rt.sourceId);
+      const retryIds = [...rt.pendingRetryEntities];
+      rt.pendingRetryEntities.clear();
+      if (retryIds.length > 0) this.retryExclusions(rt.sourceId, retryIds);
       this.callbacks.onRegistryChanged?.(rt.sourceId);
     }, this.#debounceMs);
     rt.debounceTimer.unref?.();
