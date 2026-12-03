@@ -37,4 +37,15 @@ export const NL_FINANCE_PAIRS = {
   'fin.acct.note.documentDraft': 'Document nog niet geboekt',
   'fin.acct.kind.cost_answer.receipt_lost': 'Kosten zonder bonnetje: bonnetje kwijt',
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Kosten zonder bonnetje: daar is er geen voor',
+
+  // Cost answers (session minor 52)
+  'fin.ans.receipt_lost': 'Bonnetje kwijt',
+  'fin.ans.no_receipt_kind': 'Hier hoort geen bonnetje bij',
+  'fin.ans.receipt_lost.hint': 'Geboekt als kosten zonder btw, en op de lijst voor je accountant.',
+  'fin.ans.no_receipt_kind.hint':
+    'Voor kosten zonder bonnetje, zoals een parkeerautomaat. Geboekt zonder btw.',
+  'fin.ans.cost.account': 'Grootboekrekening',
+  'fin.ans.cost.pick': 'Kies een rekening',
+  'fin.ans.cost.noAccounts':
+    'Voeg eerst een kostenrekening toe bij Instellingen → Financiën → Grootboekrekeningen.',
 } as const satisfies Record<keyof typeof EN_FINANCE_PAIRS, MessageEntry>;

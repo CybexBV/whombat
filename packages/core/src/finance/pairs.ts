@@ -37,6 +37,45 @@ export function isCostAnswer(answer: DraftAnswer | string | null | undefined): a
   return answer === 'receipt_lost' || answer === 'no_receipt_kind';
 }
 
+/** An account of the chart as a cost answer looks at it. */
+export interface CostAnswerChartAccount {
+  code: string;
+  name: string;
+  type: AccountType;
+  role: AccountRole | string | null;
+  activeFrom: FinanceDate | null;
+  activeUntil: FinanceDate | null;
+}
+
+/**
+ * Whether a cost answer may book on `account` on `day`: an expense account without a role or with the bank's costs, or
+ * an asset without a role that holds no bank account (a purchase kept as an asset), open that day. Accounts with
+ * another role (wages, rounding, VAT, items, suspense) are where their own bookings go, never a lost receipt. Pure.
+ */
+export function isCostAnswerAccount(
+  account: CostAnswerChartAccount,
+  day: FinanceDate,
+  bankLedgerCodes: ReadonlySet<string>,
+): boolean {
+  const open =
+    (account.activeFrom === null || account.activeFrom <= day) &&
+    (account.activeUntil === null || account.activeUntil >= day);
+  if (!open) return false;
+  if (account.type === 'expense') return account.role === null || account.role === 'bank_costs';
+  return account.type === 'asset' && account.role === null && !bankLedgerCodes.has(account.code);
+}
+
+/** The accounts a cost answer offers on `day`, by code. Pure. */
+export function costAnswerAccounts<A extends CostAnswerChartAccount>(
+  chart: readonly A[],
+  day: FinanceDate,
+  bankLedgerCodes: ReadonlySet<string>,
+): A[] {
+  return chart
+    .filter((a) => isCostAnswerAccount(a, day, bankLedgerCodes))
+    .sort((a, b) => (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+}
+
 /** The way money moves for a document of this kind that comes to more than nothing. */
 const PAIR_SIGN: Readonly<Record<PurchasePairDocumentKind, -1 | 1>> = {
   purchase_invoice: -1,

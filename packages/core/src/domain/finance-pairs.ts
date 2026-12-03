@@ -103,3 +103,23 @@ export const CostAnswerItem = z.object({
   description: Text(200),
 });
 export type CostAnswerItem = z.infer<typeof CostAnswerItem>;
+
+/** An account a cost answer may book on (from session minor 52). */
+export const CostAnswerAccount = z.object({ code: AccountCodeText, name: Text(200) });
+export type CostAnswerAccount = z.infer<typeof CostAnswerAccount>;
+
+/**
+ * *Receipt lost* or *No receipt for this kind* among `finance.bankAnswers`'s choices (from session minor 52): the accounts
+ * the owner picks from and the one to start with (where this party's bookings usually go), or none.
+ */
+function costAnswerChoice<const A extends 'receipt_lost' | 'no_receipt_kind'>(answer: A) {
+  return z.object({
+    answer: z.literal(answer),
+    available: z.boolean(),
+    accountCode: AccountCodeText.nullable(),
+    accountName: Text(200).nullable(),
+    accounts: z.array(CostAnswerAccount).max(300),
+  });
+}
+export const ReceiptLostChoice = costAnswerChoice('receipt_lost');
+export const NoReceiptKindChoice = costAnswerChoice('no_receipt_kind');

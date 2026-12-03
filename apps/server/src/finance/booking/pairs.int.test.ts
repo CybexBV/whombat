@@ -22,7 +22,11 @@
 import { randomBytes } from 'node:crypto';
 import { type FinanceProposal, type InvoiceFields, newId, type ProposalLine } from '@whombat/core';
 import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
-import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_COST_ANSWERS_MINOR,
+  FINANCE_RECEIPTS_MINOR,
+  FINANCE_REMATCH_MINOR,
+} from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -38,6 +42,7 @@ import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
 import {
   financeApproveProposal,
+  financeBankAnswer,
   financeCreateProposal,
   financeRejectProposal,
   financeReverseEntry,
@@ -45,6 +50,7 @@ import {
 import { normalizeCounterpartyName } from '../counterparties';
 import { financeSigner } from '../principal';
 import { purchasePairItems } from '../reports/accountant-pairs';
+import { readBankLineAnswers } from './answers-read';
 import { financePurchasePair } from './pairs-command';
 import { proposalView } from './proposals';
 import { financeRematchItems, listenForBookedItems, rematchCandidateLines } from './rematch';
@@ -72,6 +78,7 @@ const GUARD_IBAN = 'NL21BANK0333444555';
 const ALPHA_IBAN = 'NL19BANK0444555666';
 const BETA_IBAN = 'NL17BANK0555666777';
 const GRANITE_IBAN = 'NL15BANK0666777888';
+const SHOP_IBAN = 'NL56BANK0555444333';
 
 const call = (method: string, path: string, payload?: unknown) =>
   t.api.inject({
@@ -1111,5 +1118,120 @@ describe('the double check on costs', () => {
     if (!hold) throw new Error('not held');
     await expect(pairAnswer(hold, 'same')).rejects.toMatchObject({ code: 'conflict' });
     expect((await view(split.id)).status).toBe('draft');
+  });
+});
+
+describe('the cost answers', () => {
+  const answers = (lineId: string, minor = FINANCE_COST_ANSWERS_MINOR, ready = true) =>
+    readBankLineAnswers(db(), TEST_BURROW_ID, lineId, '2026-09-30', minor, ready);
+  const answer = async (
+    bankLineId: string,
+    body: { answer: 'receipt_lost' | 'no_receipt_kind'; accountCode?: string },
+  ) => {
+    const out = await t.commit(IDS.mara, financeBankAnswer, {
+      bankLineId,
+      body: { expectedDraft: null, ...body },
+    });
+    if (out.status !== 'ok') throw new Error(`answer failed: ${JSON.stringify(out)}`);
+    return out.result;
+  };
+
+  it('offers both on money out from their minor, before the suspense answer, at the party’s usual account', async () => {
+    const cp = await counterparty('Corner Shop', [SHOP_IBAN]);
+    await db()
+      .update(financeCounterparties)
+      .set({ defaultAccountCode: { [adminId]: expenseCode } })
+      .where(eq(financeCounterparties.id, cp));
+    const out = await bankLine({
+      amount: -1899,
+      bookingDate: '2026-09-02',
+      counterpartyName: 'Corner Shop',
+      counterpartyIban: SHOP_IBAN,
+    });
+    const read = await answers(out);
+    const order = read.choices.map((c) => c.answer);
+    expect(order).toEqual(expect.arrayContaining(['receipt_lost', 'no_receipt_kind']));
+    expect(order.indexOf('no_receipt_kind')).toBeLessThan(order.indexOf('for_accountant'));
+    const lost = read.choices.find((c) => c.answer === 'receipt_lost');
+    expect(lost).toMatchObject({ available: true, accountCode: expenseCode });
+    const codes = lost && 'accounts' in lost ? lost.accounts.map((a) => a.code) : [];
+    expect(codes).toContain(expenseCode);
+    for (const never of ['1100', suspenseCode, payablesCode]) expect(codes).not.toContain(never);
+
+    // An older app, a release gate still closed, and money in see neither.
+    for (const older of [await answers(out, FINANCE_REMATCH_MINOR), await answers(out, undefined, false)]) {
+      expect(older.choices.map((c) => c.answer)).not.toContain('receipt_lost');
+    }
+    const incoming = await bankLine({ amount: 1899, bookingDate: '2026-09-02', counterpartyIban: SHOP_IBAN });
+    expect((await answers(incoming)).choices.map((c) => c.answer)).not.toContain('no_receipt_kind');
+  });
+
+  it('books the payment on the account picked, without VAT, and lists it for the accountant once posted', async () => {
+    const line = await bankLine({
+      amount: -350,
+      bookingDate: '2026-09-03',
+      counterpartyName: 'City Parking',
+      counterpartyIban: null,
+      description: 'Parking meter',
+    });
+    // Nobody's usual account to start from: the owner picks one, and only one that can take a cost.
+    await expect(answer(line, { answer: 'no_receipt_kind' })).rejects.toMatchObject({ code: 'bad_request' });
+    await expect(
+      answer(line, { answer: 'no_receipt_kind', accountCode: suspenseCode }),
+    ).rejects.toMatchObject({
+      code: 'bad_request',
+    });
+    await expect(
+      answer(await bankLine({ amount: 350, bookingDate: '2026-09-03' }), {
+        answer: 'receipt_lost',
+        accountCode: expenseCode,
+      }),
+    ).rejects.toMatchObject({ code: 'bad_request' });
+
+    const out = await answer(line, { answer: 'no_receipt_kind', accountCode: expenseCode });
+    const draft = await view(out.proposal.id);
+    expect(draft.origin).toEqual({ kind: 'answer', answer: 'no_receipt_kind' });
+    expect(draft.lines.map((l) => [l.accountCode, l.debit, l.credit, l.vatCode])).toEqual([
+      ['1100', 0, 350, 'none'],
+      [expenseCode, 350, 0, 'none'],
+    ]);
+    // A session that doesn't know the answers' names reads no origin.
+    expect((await view(draft.id, FINANCE_RECEIPTS_MINOR)).origin ?? null).toBeNull();
+    expect((await approve(draft)).status).toBe('ok');
+    const items = await purchasePairItems(db(), adminId, '2026-09-01', '2026-09-30');
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        kind: 'cost_answer',
+        answer: 'no_receipt_kind',
+        bankLineId: line,
+        debit: 350,
+      }),
+    );
+  });
+
+  it('is held by the double check, not C1’s document note, while a receipt of the same shop has its amount', async () => {
+    const cp = await counterparty('Lindenhof Bakery', [SHOP_IBAN]);
+    const line = await bankLine({
+      amount: -1250,
+      bookingDate: '2026-09-12',
+      counterpartyName: 'Lindenhof Bakery',
+      counterpartyIban: SHOP_IBAN,
+    });
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Lindenhof Bakery',
+      kind: 'receipt',
+      totalGross: 1250,
+      issueDate: '2026-09-11',
+    });
+    const out = await answer(line, { answer: 'receipt_lost', accountCode: expenseCode });
+    const held = await view(out.proposal.id);
+    expect(held.refuses).toBe(true);
+    expect(held.lookReasons?.map((r) => r.code)).toContain('same_purchase');
+    expect(held.lookReasons?.some((r) => r.code === 'document_unbooked')).toBe(false);
+    expect(held.lookReasons?.find((r) => r.code === 'same_purchase')).toMatchObject({
+      dossierId: doc,
+      canSame: true,
+    });
   });
 });

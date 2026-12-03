@@ -29,7 +29,12 @@ import {
   ReceiptCheck,
   VatFiling,
 } from './finance.js';
-import { CostAnswerItem, PossiblySamePurchaseItem } from './finance-pairs.js';
+import {
+  CostAnswerItem,
+  NoReceiptKindChoice,
+  PossiblySamePurchaseItem,
+  ReceiptLostChoice,
+} from './finance-pairs.js';
 
 const Name = z.string().trim().min(1).max(200);
 const Text = (max: number) => z.string().max(max);
@@ -133,6 +138,9 @@ export const BankAnswerChoice = z.discriminatedUnion('answer', [
     accountCode: AccountCode.nullable(),
     accountName: Name.nullable(),
   }),
+  // From session minor 52: a payment booked as a cost without a receipt.
+  ReceiptLostChoice,
+  NoReceiptKindChoice,
 ]);
 export type BankAnswerChoice = z.infer<typeof BankAnswerChoice>;
 

@@ -34,4 +34,14 @@ export const EN_FINANCE_PAIRS = {
   'fin.acct.note.documentDraft': 'Document not booked yet',
   'fin.acct.kind.cost_answer.receipt_lost': 'Cost without a receipt: receipt lost',
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Cost without a receipt: none for this kind',
+
+  // Cost answers (session minor 52)
+  'fin.ans.receipt_lost': 'Receipt lost',
+  'fin.ans.no_receipt_kind': 'No receipt for this kind',
+  'fin.ans.receipt_lost.hint': 'Booked as a cost without VAT, and listed for your accountant.',
+  'fin.ans.no_receipt_kind.hint':
+    'For costs that never come with a receipt, like a parking meter. Booked without VAT.',
+  'fin.ans.cost.account': 'Account',
+  'fin.ans.cost.pick': 'Choose an account',
+  'fin.ans.cost.noAccounts': 'Add an expense account in Settings → Finance → Accounts first.',
 } as const;

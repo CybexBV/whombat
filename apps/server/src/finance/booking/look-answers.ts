@@ -2,7 +2,8 @@
  * Live `look` evaluation and batched snapshot loader for release C1's quick answers and document rule
  * (docs/architecture/finance.md):
  * - Document rule both ways: `document_unbooked` on answer & `bank_fee` drafts; `invoice_booked_use_pays` on unedited
- *   answer drafts when a live booked document's open item fits the line;
+ *   answer drafts when a live booked document's open item fits the line (never on a cost answer: the double check on
+ *   costs holds those);
  * - VAT 5g comparison on *VAT* answers: `vat_unconfirmed`, `vat_no_returns_answer`, `vat_not_eur`,
  *   `vat_period_before_start`, `vat_incomplete`, `vat_already_paid`, `vat_amount_differs`;
  * - Current-account balance before/after (`current_account_balance` readyNote with €17,500 interest note) and
@@ -19,6 +20,7 @@ import {
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   documentFitsBankLine,
+  isCostAnswer,
   periodRange,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
@@ -243,8 +245,11 @@ export function evaluateAnswerLook(
     endToEndId: line.endToEndId,
   };
 
+  // A cost answer's documents are the double check's (`pairs.ts`), which holds the draft until the owner answers.
+  const costAnswer = isAnswer && isCostAnswer(origin.answer);
+
   // 1. Document rule: unbooked document fitting this bank line (answers and `bank_fee` drafts).
-  const unbookedDocs = ansSnap.unbookedDocsByAdmin.get(draft.adminId) ?? [];
+  const unbookedDocs = costAnswer ? [] : (ansSnap.unbookedDocsByAdmin.get(draft.adminId) ?? []);
   for (const doc of unbookedDocs) {
     if (documentFitsBankLine(lineInput, doc, { ownIbans })) {
       notes.push({
@@ -258,7 +263,7 @@ export function evaluateAnswerLook(
   }
 
   // 2. Document rule: booked document whose item is open in the line's direction (unedited answer drafts only).
-  if (isAnswer && isUnedited(draft)) {
+  if (isAnswer && !costAnswer && isUnedited(draft)) {
     const bookedDocs = ansSnap.bookedOpenDocsByAdmin.get(draft.adminId) ?? [];
     for (const doc of bookedDocs) {
       if (!doc.openItem) continue;

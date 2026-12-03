@@ -304,6 +304,11 @@ export function draftOriginSubtitle(
           const label = [t('fin.ans.current_account'), accountName].filter(Boolean).join(' · ');
           return wrap(label);
         }
+        case 'receipt_lost':
+        case 'no_receipt_kind': {
+          const label = [t(`fin.ans.${origin.answer}`), accountName].filter(Boolean).join(' · ');
+          return wrap(label);
+        }
       }
       return place === 'todo'
         ? accountName

@@ -23,6 +23,7 @@ import type {
 import { isCostAnswer } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_COST_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
@@ -64,6 +65,10 @@ export const readsFinanceReceipts = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads the double check on costs and the cost answers' names (releases A2 and C2). */
 export const readsFinanceRematch = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_REMATCH_MINOR;
+
+/** Whether a session at `minor` reads and sends the cost answers *Receipt lost* and *No receipt for this kind*. */
+export const readsFinanceCostAnswers = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_COST_ANSWERS_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

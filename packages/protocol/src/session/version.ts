@@ -138,9 +138,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 45 is receipts
  * with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 51 is re-matching payments after their invoice is
  * booked and the double check on costs (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason,
- * refusal and list items, and the cost answers' names in a draft's origin).
+ * refusal and list items, and the cost answers' names in a draft's origin); minor 52 is the cost answers *Receipt
+ * lost* and *No receipt for this kind* (`FINANCE_COST_ANSWERS_MINOR`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 51 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 52 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -250,6 +251,13 @@ export const FINANCE_RECEIPTS_MINOR = 45;
  * left out (a held draft stays in `look`) and the apps send no pair answer.
  */
 export const FINANCE_REMATCH_MINOR = 51;
+
+/**
+ * Session protocol minor (major 5) for the cost answers on a money-out bank line, *Receipt lost* and *No receipt for this
+ * kind*: their choices in `finance.bankAnswers` (with the cost accounts to pick from) and their bodies in
+ * `finance.bankAnswer`. Below it the choices are left out and the apps send neither.
+ */
+export const FINANCE_COST_ANSWERS_MINOR = 52;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

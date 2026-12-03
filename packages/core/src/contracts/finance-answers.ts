@@ -7,6 +7,7 @@
  */
 import { z } from 'zod';
 import {
+  AccountCode,
   FinanceAdministrationId,
   FinanceBankLineId,
   FinanceDate,
@@ -33,7 +34,8 @@ const FiscalYearSpan = z
 
 /**
  * Quick answers on a bank line (from FINANCE_FORMS_MINOR for `own_transfer`; extended at FINANCE_ANSWERS_MINOR with
- * `vat`, `vpb`, `payroll`, `current_account`, `for_accountant` and `decide_later`). Owner only; no assistant form.
+ * `vat`, `vpb`, `payroll`, `current_account`, `for_accountant` and `decide_later`, and at FINANCE_COST_ANSWERS_MINOR
+ * with `receipt_lost` and `no_receipt_kind`). Owner only; no assistant form.
  */
 export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
   z.strictObject({
@@ -66,6 +68,18 @@ export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
   }),
   z.strictObject({
     answer: z.literal('decide_later'),
+    expectedDraft: ExpectedDraft,
+  }),
+  // From session minor 52: the payment was a cost without a receipt. Without `accountCode`, the account this party's
+  // bookings usually go to.
+  z.strictObject({
+    answer: z.literal('receipt_lost'),
+    accountCode: AccountCode.optional(),
+    expectedDraft: ExpectedDraft,
+  }),
+  z.strictObject({
+    answer: z.literal('no_receipt_kind'),
+    accountCode: AccountCode.optional(),
     expectedDraft: ExpectedDraft,
   }),
 ]);

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { UpdateFacts } from '@whombat/control-contracts/local';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,7 @@ import {
   CHANNEL_ACCESS_SCHEMA,
   DIRECT_AUTOMATIONS_LATER,
   DIRECT_SCHEMA,
+  FINANCE_COST_CHECK_SCHEMA,
   FINANCE_ROLES_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
   FIND_MY_SCHEMA,
@@ -21,6 +23,7 @@ import {
   schemaKnowsCareSteps,
   schemaKnowsChannelAccess,
   schemaKnowsDirect,
+  schemaKnowsFinanceCostCheck,
   schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
   schemaKnowsHelpdesk,
@@ -437,6 +440,24 @@ describe('Finance’s release-B account roles', () => {
     expect(await gate('0076_later').financeRolesReady()).toBe(true);
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).financeRolesReady(),
+    ).toBe(true);
+  });
+
+  it('offers the cost answers only once the release a box would go back to has the double check on costs', async () => {
+    // The marker is the migration that adds the double check's table, whatever number it lands under.
+    const journal = JSON.parse(
+      readFileSync(new URL('../db/migrations/meta/_journal.json', import.meta.url), 'utf8'),
+    ) as { entries: { tag: string }[] };
+    const tag = journal.entries.find((e) => e.tag.endsWith('_finance_purchase_pairs'))?.tag;
+    expect(FINANCE_COST_CHECK_SCHEMA).toBe(tag);
+    expect(schemaKnowsFinanceCostCheck(FINANCE_ROLES_SCHEMA)).toBe(false);
+    expect(schemaKnowsFinanceCostCheck(null)).toBe(false);
+    expect(schemaKnowsFinanceCostCheck(FINANCE_COST_CHECK_SCHEMA)).toBe(true);
+    expect(await gate(FINANCE_ROLES_SCHEMA).financeCostAnswersReady()).toBe(false);
+    expect(await gate(null).financeCostAnswersReady()).toBe(false);
+    expect(await gate(FINANCE_COST_CHECK_SCHEMA).financeCostAnswersReady()).toBe(true);
+    expect(
+      await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).financeCostAnswersReady(),
     ).toBe(true);
   });
 });
