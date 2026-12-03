@@ -3,15 +3,20 @@ import type { NetworkInterfaceInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { MsgIdClock } from './client.js';
 import {
+  BLIND_TYPE,
   batteryLevelToPercent,
+  blindMaxAngle,
   computeAccessToken,
   formatMsgId,
   gatewayAngleToWhombatTilt,
+  gatewayModelName,
   gatewayToWhombatPosition,
   isAccessTokenError,
   isActionRefusal,
   isBridgeDeviceType,
   isDualMotorDeviceType,
+  MOTION_DEVICE_TYPE,
+  MOTION_OPERATION,
   normalizeMac,
   parseMotionMessage,
   whombatTiltToGatewayAngle,
@@ -84,7 +89,7 @@ describe('motionblinds protocol', () => {
     expect(whombatToGatewayPosition(-5)).toBe(100);
   });
 
-  it('inverts slat angles to match the Home Assistant bridge (100 - angle*100/180 and 180 - tilt*180/100)', () => {
+  it('inverts slat angles to match the Home Assistant bridge across both 180° and 90° tilting blinds', () => {
     expect(gatewayAngleToWhombatTilt(0)).toBe(100);
     expect(gatewayAngleToWhombatTilt(45)).toBe(75);
     expect(gatewayAngleToWhombatTilt(90)).toBe(50);
@@ -98,6 +103,20 @@ describe('motionblinds protocol', () => {
     expect(whombatTiltToGatewayAngle(50)).toBe(90);
     expect(whombatTiltToGatewayAngle(25)).toBe(135);
     expect(whombatTiltToGatewayAngle(0)).toBe(180);
+
+    // 90° tilting blinds: Shangri-La (5) and Double Roller (17 / 10000002).
+    expect(blindMaxAngle(BLIND_TYPE.ShangriLaBlind, MOTION_DEVICE_TYPE.BlindRf)).toBe(90);
+    expect(blindMaxAngle(BLIND_TYPE.DoubleRoller, MOTION_DEVICE_TYPE.BlindRf)).toBe(90);
+    expect(blindMaxAngle(null, MOTION_DEVICE_TYPE.DoubleRollerRf)).toBe(90);
+    expect(blindMaxAngle(BLIND_TYPE.VenetianBlind, MOTION_DEVICE_TYPE.BlindRf)).toBe(180);
+    expect(blindMaxAngle(BLIND_TYPE.DualShade, MOTION_DEVICE_TYPE.BlindRf)).toBe(180);
+
+    expect(gatewayAngleToWhombatTilt(0, 90)).toBe(100);
+    expect(gatewayAngleToWhombatTilt(45, 90)).toBe(50);
+    expect(gatewayAngleToWhombatTilt(90, 90)).toBe(0);
+    expect(whombatTiltToGatewayAngle(100, 90)).toBe(0);
+    expect(whombatTiltToGatewayAngle(50, 90)).toBe(45);
+    expect(whombatTiltToGatewayAngle(0, 90)).toBe(90);
   });
 
   it('converts centivolt battery levels across 2-, 3-, and 4-cell packs and treats <= 0 or >= 10000 (100V+) as mains', () => {
@@ -122,13 +141,25 @@ describe('motionblinds protocol', () => {
     expect(batteryLevelToPercent(1680)).toBe(100);
   });
 
-  it('normalizes MAC addresses and identifies bridge and TDBU-only dual-motor device types', () => {
+  it('normalizes MAC addresses and identifies bridge, garage gate, blind types, and TDBU-only dual-motor types', () => {
     expect(normalizeMac('02:00:5E:00:00:10')).toBe('02005e000010');
     expect(normalizeMac('02-00-5E-00-00-10')).toBe('02005e000010');
     expect(isBridgeDeviceType('02000001')).toBe(true);
     expect(isBridgeDeviceType('02000002')).toBe(true);
     expect(isBridgeDeviceType('10000000')).toBe(false);
     expect(isBridgeDeviceType('22000000')).toBe(false);
+    expect(isBridgeDeviceType(MOTION_DEVICE_TYPE.WifiGarageGate)).toBe(false);
+    expect(MOTION_DEVICE_TYPE.WifiGarageGate).toBe('22000005');
+    expect(gatewayModelName(MOTION_DEVICE_TYPE.WifiGarageGate)).toBe('Wi-Fi Garage Gate');
+    expect(MOTION_OPERATION.Impulse).toBe(3);
+    // Exact library BlindType names
+    expect(BLIND_TYPE.RollerTiltMotor).toBe(15);
+    expect(BLIND_TYPE.VerticalBlindLeft).toBe(21);
+    expect(BLIND_TYPE.WoodShutter).toBe(22);
+    expect(BLIND_TYPE.DualShade).toBe(27);
+    expect(BLIND_TYPE.VerticalBlind).toBe(28);
+    expect(BLIND_TYPE.VerticalBlindRight).toBe(29);
+    expect(BLIND_TYPE.TriangleBlind).toBe(57);
     // Only 10000001 (TDBU) uses _T/_B; 10000002 (Double Roller) is one motor with position + tilt.
     expect(isDualMotorDeviceType('10000001')).toBe(true);
     expect(isDualMotorDeviceType('10000002')).toBe(false);

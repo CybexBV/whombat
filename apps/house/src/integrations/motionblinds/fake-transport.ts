@@ -108,11 +108,14 @@ export class FakeMotionGateway {
   dropDeviceList = false;
   ignoreBridgeWrites = false;
   omitMsgIdOnAcks = false;
+  /** When true, replies to unicast requests arrive on port 32101 instead of the client's ephemeral socket. */
+  replyAcksOnMulticastPort = false;
   refuseAllWritesWith: string | null = null;
   sendError: Error | null = null;
   readonly includeSelfInList: boolean;
   readonly maxEntriesPerListPacket: number | null;
   readonly blinds: Map<string, FakeBlindSpec>;
+  readonly pendingMoves = new Map<string, Partial<BlindData>>();
   readonly received: Record<string, unknown>[] = [];
 
   constructor(opts: FakeMotionGatewayOptions) {
@@ -284,50 +287,74 @@ export class FakeMotionGateway {
         ];
       }
 
-      // Return current state in WriteDeviceAck (before physical move finishes, just like a real bridge) while
-      // updating the blind's target state so a follow-up ReadDevice sees where the blind moved.
+      // Return cached state in WriteDeviceAck and keep it on ReadDevice until the blind finishes moving and
+      // pushes a Report (via `finishMove(mac)`), just like a real Motion Blinds bridge.
       const before = { ...blind.data };
+      const pending: Partial<BlindData> = { ...this.pendingMoves.get(mac) };
+      let queuedMove = false;
       if (dual) {
         if (payloadData.operation_T === MOTION_OPERATION.OpenUp) {
-          blind.data.operation_T = MOTION_OPERATION.OpenUp;
-          blind.data.currentPosition_T = 0;
+          pending.operation_T = MOTION_OPERATION.OpenUp;
+          pending.currentPosition_T = 0;
+          queuedMove = true;
         } else if (payloadData.operation_T === MOTION_OPERATION.CloseDown) {
-          blind.data.operation_T = MOTION_OPERATION.CloseDown;
-          blind.data.currentPosition_T = 100;
+          pending.operation_T = MOTION_OPERATION.CloseDown;
+          pending.currentPosition_T = 100;
+          queuedMove = true;
         } else if (payloadData.operation_T === MOTION_OPERATION.Stop) {
           blind.data.operation_T = MOTION_OPERATION.Stop;
+          delete pending.operation_T;
+          delete pending.currentPosition_T;
         }
         if (typeof payloadData.targetPosition_T === 'number') {
-          blind.data.currentPosition_T = payloadData.targetPosition_T;
+          pending.currentPosition_T = payloadData.targetPosition_T;
+          queuedMove = true;
         }
         if (payloadData.operation_B === MOTION_OPERATION.OpenUp) {
-          blind.data.operation_B = MOTION_OPERATION.OpenUp;
-          blind.data.currentPosition_B = 0;
+          pending.operation_B = MOTION_OPERATION.OpenUp;
+          pending.currentPosition_B = 0;
+          queuedMove = true;
         } else if (payloadData.operation_B === MOTION_OPERATION.CloseDown) {
-          blind.data.operation_B = MOTION_OPERATION.CloseDown;
-          blind.data.currentPosition_B = 100;
+          pending.operation_B = MOTION_OPERATION.CloseDown;
+          pending.currentPosition_B = 100;
+          queuedMove = true;
         } else if (payloadData.operation_B === MOTION_OPERATION.Stop) {
           blind.data.operation_B = MOTION_OPERATION.Stop;
+          delete pending.operation_B;
+          delete pending.currentPosition_B;
         }
         if (typeof payloadData.targetPosition_B === 'number') {
-          blind.data.currentPosition_B = payloadData.targetPosition_B;
+          pending.currentPosition_B = payloadData.targetPosition_B;
+          queuedMove = true;
         }
       } else {
         if (payloadData.operation === MOTION_OPERATION.OpenUp) {
-          blind.data.operation = MOTION_OPERATION.OpenUp;
-          blind.data.currentPosition = 0;
+          pending.operation = MOTION_OPERATION.OpenUp;
+          pending.currentPosition = 0;
+          queuedMove = true;
         } else if (payloadData.operation === MOTION_OPERATION.CloseDown) {
-          blind.data.operation = MOTION_OPERATION.CloseDown;
-          blind.data.currentPosition = 100;
+          pending.operation = MOTION_OPERATION.CloseDown;
+          pending.currentPosition = 100;
+          queuedMove = true;
         } else if (payloadData.operation === MOTION_OPERATION.Stop) {
           blind.data.operation = MOTION_OPERATION.Stop;
+          delete pending.operation;
+          delete pending.currentPosition;
+          delete pending.currentAngle;
         }
         if (typeof payloadData.targetPosition === 'number') {
-          blind.data.currentPosition = payloadData.targetPosition;
+          pending.currentPosition = payloadData.targetPosition;
+          queuedMove = true;
         }
         if (typeof payloadData.targetAngle === 'number') {
-          blind.data.currentAngle = payloadData.targetAngle;
+          pending.currentAngle = payloadData.targetAngle;
+          queuedMove = true;
         }
+      }
+      if (queuedMove || Object.keys(pending).length > 0) {
+        this.pendingMoves.set(mac, pending);
+      } else {
+        this.pendingMoves.delete(mac);
       }
 
       return [
@@ -342,6 +369,19 @@ export class FakeMotionGateway {
     }
 
     return [];
+  }
+
+  /** Commits any pending move for `blindMac` into cached state and returns the multicast `Report` payload. */
+  finishMove(blindMac: string, dataOverrides?: Partial<BlindData>): string {
+    const key = normalizeMac(blindMac);
+    const blind = this.blinds.get(key);
+    if (!blind) throw new Error(`Unknown blind ${blindMac}`);
+    const pending = this.pendingMoves.get(key);
+    if (pending) {
+      Object.assign(blind.data, pending);
+      this.pendingMoves.delete(key);
+    }
+    return this.makeReport(blindMac, dataOverrides);
   }
 
   makeHeartbeat(overrides: Partial<{ token: string; numberOfDevices: number; RSSI: number }> = {}): string {
@@ -359,9 +399,13 @@ export class FakeMotionGateway {
   }
 
   makeReport(blindMac: string, dataOverrides?: Partial<BlindData>): string {
-    const blind = this.blinds.get(normalizeMac(blindMac));
+    const key = normalizeMac(blindMac);
+    const blind = this.blinds.get(key);
     if (!blind) throw new Error(`Unknown blind ${blindMac}`);
-    if (dataOverrides) Object.assign(blind.data, dataOverrides);
+    if (dataOverrides) {
+      this.pendingMoves.delete(key);
+      Object.assign(blind.data, dataOverrides);
+    }
     return JSON.stringify({
       msgType: 'Report',
       mac: blind.mac,
@@ -377,6 +421,8 @@ export class FakeUdpTransport implements UdpTransport {
   readonly multicastOpens: { group: string; port: number; opts?: MulticastOptions }[] = [];
   readonly sent: SentUdpRecord[] = [];
   readonly gateways: FakeMotionGateway[] = [];
+  /** Optional hostname -> IPv4 map so tests can exercise hostname-configured gateways without DNS. */
+  readonly hostAliases = new Map<string, string>();
   failNextMulticastOpens = 0;
   defaultSendError: Error | null = null;
   /** Optional custom hook invoked before gateway dispatch (return payloads to deliver back to the sender socket). */
@@ -435,12 +481,20 @@ export class FakeUdpTransport implements UdpTransport {
         return;
       }
 
-      const gw = this.gateways.find((g) => g.host === address && g.port === port);
+      const resolvedAddress = this.hostAliases.get(address) ?? address;
+      const gw = this.gateways.find((g) => g.host === resolvedAddress && g.port === port);
       if (!gw) return;
       if (gw.sendError) throw gw.sendError;
       const replies = gw.handleRequest(parsed);
       for (const reply of replies) {
-        deliver({ payload: JSON.stringify(reply), address: gw.host, port: gw.port });
+        const pkt: UdpPacket = { payload: JSON.stringify(reply), address: gw.host, port: gw.port };
+        if (gw.replyAcksOnMulticastPort) {
+          queueMicrotask(() => {
+            for (const mSock of [...this.openMulticastSockets]) mSock.deliver(pkt);
+          });
+        } else {
+          deliver(pkt);
+        }
       }
     };
   }

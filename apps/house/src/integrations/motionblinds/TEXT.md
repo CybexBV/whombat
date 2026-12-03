@@ -1,4 +1,6 @@
-# Motion Blinds setup copy
+# Motion Blinds copy
+
+## Setup steps
 
 Catalog keys used by `apps/house/src/integrations/motionblinds/setup.ts` (`textKeys`), with English and informal-“je”
 Dutch wording (`docs/decisions/i18n.md`).
@@ -11,3 +13,24 @@ Dutch wording (`docs/decisions/i18n.md`).
 | `motionblinds.field.host_hint` | The bridge’s IP address on your home network, such as 192.0.2.50. | Het IP-adres van de bridge op je thuisnetwerk, zoals 192.0.2.50. |
 | `motionblinds.field.key` | 16-character key | Sleutel van 16 tekens |
 | `motionblinds.field.key_hint` | Open the Motion app, go to Settings → About, and tap the About screen 5 times. Include the dashes. | Open de Motion-app, ga naar Instellingen → Over en tik 5 keer op het Over-scherm. Neem de streepjes mee. |
+
+## Name keys
+
+Generic `HOUSE_NAME_KEYS` entries added to `packages/core/src/domain/house.ts` for Whombat-named cover and sensor
+capabilities (plus existing `battery`):
+
+| Key | English | Dutch |
+|---|---|---|
+| `cover` | Cover | Raambekleding |
+| `blind` | Blind | Jaloezie |
+| `shade` | Shade | Rolgordijn |
+| `curtain` | Curtain | Gordijn |
+| `shutter` | Shutter | Rolluik |
+| `awning` | Awning | Zonnescherm |
+| `gate` | Gate | Poort |
+| `garage_door` | Garage door | Garagedeur |
+| `top` | Top | Boven |
+| `bottom` | Bottom | Onder |
+| `top_battery` | Top battery | Bovenste batterij |
+| `bottom_battery` | Bottom battery | Onderste batterij |
+| `signal_strength` | Signal | Signaal |

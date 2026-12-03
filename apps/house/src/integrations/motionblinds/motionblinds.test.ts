@@ -2,7 +2,7 @@ import { HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
 import { fakeContext, recordEvents } from '../testing.js';
-import { MotionBlindsClient } from './client.js';
+import { MotionBlindsClient, MotionCancelledError } from './client.js';
 import {
   FakeMotionGateway,
   FakeUdpTransport,
@@ -92,7 +92,7 @@ function buildSampleGateway(host = '192.0.2.50', mac = '02005e000010'): FakeMoti
           type: BLIND_TYPE.DoubleRoller,
           operation: MOTION_OPERATION.Stop,
           currentPosition: 10, // Whombat 90 open
-          currentAngle: 135, // Whombat 25% tilt
+          currentAngle: 45, // 90° max => Whombat 50% tilt
           voltageMode: VOLTAGE_MODE.DC,
           batteryLevel: 1260,
           wirelessMode: WIRELESS_MODE.BiDirectional,
@@ -599,7 +599,7 @@ describe('motionblinds running instance', () => {
     expect(inst.stateOf('02005e0000100003', CAP_COVER_BOTTOM)?.position).toBe(20);
     expect(inst.stateOf('02005e0000100004', CAP_COVER)).toMatchObject({
       position: 90,
-      tilt: 25,
+      tilt: 50,
       coverState: 'open',
     });
     // Switch (43) maps as shutter cover to keep its kind when moving off HA bridge.
@@ -666,7 +666,7 @@ describe('motionblinds running instance', () => {
     expect(transport.openMulticastSockets.size).toBe(0);
   });
 
-  it('executes cover, tilt, double roller, TDBU (with collision refusal), and door actions, confirms with ReadDevice, and handles error codes', async () => {
+  it('executes cover, tilt, double roller (90°), TDBU, and door actions, keeps travel state across cached reads until Report or timeout, and handles error codes', async () => {
     const transport = new FakeUdpTransport();
     const gw = buildSampleGateway();
     transport.addGateway(gw);
@@ -677,13 +677,15 @@ describe('motionblinds running instance', () => {
         requestTimeoutMs: 300,
         readRetryDelayMs: 50,
         postCommandReadDelayMs: 1000,
+        travelTimeoutMs: 10_000,
       },
     });
     const ctx = fakeContext();
     const events = recordEvents();
     const inst = await integ.start(ctx, makeConfig(), events);
 
-    // 1. Roller blind set_cover position (Whombat 40 => gateway targetPosition 60), optimistic closing -> ReadDevice settles.
+    // 1. Roller blind set_cover position (Whombat 40 => gateway targetPosition 60):
+    //    stays `closing` across the cached post-command ReadDevice until multicast Report arrives.
     const posRes = await inst.act({
       deviceKey: '02005e0000100001',
       capabilityKey: CAP_COVER,
@@ -694,12 +696,49 @@ describe('motionblinds running instance', () => {
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('closing');
     ctx.advance(1000);
     await flushMicrotasks();
+    // Cached ReadDevice still reports pre-command position 70, so coverState MUST remain `closing`.
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)).toMatchObject({
+      position: 70,
+      coverState: 'closing',
+    });
+    // Multicast Report once motor finishes moving settles position and coverState immediately.
+    transport.pushMulticast(gw.finishMove('02005e0000100001'));
     expect(inst.stateOf('02005e0000100001', CAP_COVER)).toMatchObject({
       position: 40,
       coverState: 'open',
     });
 
-    // 2. Venetian blind inverted tilt (Whombat 25% => gateway targetAngle 135°).
+    // 1b. If no Report arrives (lost multicast), travel timeout settles coverState cleanly.
+    const moveNoReport = await inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', position: 80 },
+    });
+    expect(moveNoReport).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('opening');
+    ctx.advance(10_000);
+    await flushMicrotasks();
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('open');
+    transport.pushMulticast(gw.finishMove('02005e0000100001'));
+
+    // 1c. Stop clears active travel state immediately without waiting for timeout.
+    await inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', position: 10 },
+    });
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('closing');
+    await inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'stop' },
+    });
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('open');
+
+    // 2. Venetian blind inverted tilt (Whombat 25% => gateway targetAngle 135° on 180° scale).
     const tiltRes = await inst.act({
       deviceKey: '02005e0000100002',
       capabilityKey: CAP_COVER,
@@ -707,8 +746,7 @@ describe('motionblinds running instance', () => {
       action: { kind: 'set_cover', tilt: 25 },
     });
     expect(tiltRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    ctx.advance(1000);
-    await flushMicrotasks();
+    transport.pushMulticast(gw.finishMove('02005e0000100002'));
     expect(inst.stateOf('02005e0000100002', CAP_COVER)?.tilt).toBe(25);
     const venetianWrite = gw.received.filter((m) => m.msgType === 'WriteDevice').at(-1);
     expect(venetianWrite?.data).toEqual({ targetAngle: 135 });
@@ -740,24 +778,24 @@ describe('motionblinds running instance', () => {
       action: { kind: 'set_cover', position: 50 },
     });
     expect(tdbuRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    ctx.advance(1000);
-    await flushMicrotasks();
+    transport.pushMulticast(gw.finishMove('02005e0000100003'));
     expect(inst.stateOf('02005e0000100003', CAP_COVER_BOTTOM)?.position).toBe(50);
     expect(inst.stateOf('02005e0000100003', CAP_COVER_TOP)?.position).toBe(80);
 
-    // 4. Double roller single-motor position + tilt.
+    // 4. Double roller single-motor position + 90° tilt (Whombat 0% => 90°, not 180°).
     const drRes = await inst.act({
       deviceKey: '02005e0000100004',
       capabilityKey: CAP_COVER,
       kind: 'cover',
-      action: { kind: 'set_cover', position: 60, tilt: 50 },
+      action: { kind: 'set_cover', position: 60, tilt: 0 },
     });
     expect(drRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    ctx.advance(1000);
-    await flushMicrotasks();
+    const drWrite = gw.received.filter((m) => m.msgType === 'WriteDevice').at(-1);
+    expect(drWrite?.data).toEqual({ targetPosition: 40, targetAngle: 90 });
+    transport.pushMulticast(gw.finishMove('02005e0000100004'));
     expect(inst.stateOf('02005e0000100004', CAP_COVER)).toMatchObject({
       position: 60,
-      tilt: 50,
+      tilt: 0,
       coverState: 'open',
     });
 
@@ -894,13 +932,13 @@ describe('motionblinds running instance', () => {
     ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
   });
 
-  it('prioritizes Stop and control commands ahead of queued status reads and suppresses stale id-less replies after a timeout', async () => {
+  it('Stop cancels unsent moves for the same motor/rail, preempts hung reads immediately without waiting, preserves other blinds moves, and suppresses stale id-less replies', async () => {
     const transport = new FakeUdpTransport();
     const ctx = fakeContext();
     const sendOrder: string[] = [];
-    const releasers: (() => void)[] = [];
+    let blind1ReadCalls = 0;
 
-    transport.customResponder = (req, deliver) => {
+    transport.customResponder = (req) => {
       const msg = req.parsed;
       if (!msg) return undefined;
       const tag =
@@ -910,20 +948,20 @@ describe('motionblinds running instance', () => {
       sendOrder.push(tag);
 
       if (msg.msgType === 'ReadDevice' && msg.mac === '02005e0000100001') {
-        releasers.push(() => {
-          deliver({
-            payload: JSON.stringify({
-              msgType: 'ReadDeviceAck',
-              mac: msg.mac,
-              deviceType: msg.deviceType,
-              msgID: msg.msgID,
-              data: { type: BLIND_TYPE.RollerBlind, currentPosition: 50 },
-            }),
-            address: req.address,
-            port: req.port,
-          });
-        });
-        return [];
+        blind1ReadCalls++;
+        if (blind1ReadCalls === 1) {
+          // First read hangs (simulates unresponsive blind that would otherwise stall for 2 × 2.5 s = 5 s).
+          return [];
+        }
+        return [
+          JSON.stringify({
+            msgType: 'ReadDeviceAck',
+            mac: msg.mac,
+            deviceType: msg.deviceType,
+            msgID: msg.msgID,
+            data: { type: BLIND_TYPE.RollerBlind, currentPosition: 50 },
+          }),
+        ];
       }
       if (msg.msgType === 'ReadDevice') {
         return [
@@ -952,45 +990,106 @@ describe('motionblinds running instance', () => {
 
     const client = new MotionBlindsClient(ctx, transport, {
       host: '192.0.2.50',
-      requestTimeoutMs: 300,
+      requestTimeoutMs: 2500,
       idlessIgnoreWindowMs: 5000,
     });
     const accessToken = computeAccessToken(TOKEN_1, KEY_A);
+    const t0 = ctx.now();
 
-    // Queue 3 ReadDevices (first holds the line), then a normal Move command, then a Stop command.
-    const r1 = client.readDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, { attempts: 1 });
+    // Queue a hung ReadDevice (with 2 attempts) and let it go in-flight on the wire, then queue another ReadDevice,
+    // a move for blind 1, a move for blind 2, a TDBU top+bottom move pair, and then Stop for blind 1 and TDBU top.
+    const r1 = client.readDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, { attempts: 2 });
+    await flushMicrotasks(10);
     const r2 = client.readDevice('02005e0000100002', MOTION_DEVICE_TYPE.BlindRf, { attempts: 1 });
-    const r3 = client.readDevice('02005e0000100003', MOTION_DEVICE_TYPE.BlindRf, { attempts: 1 });
-    const move = client.writeDevice(
-      '02005e0000100001',
-      MOTION_DEVICE_TYPE.BlindRf,
-      accessToken,
-      { targetPosition: 40 },
-      { priority: 'high' },
-    );
-    const stop = client.writeDevice(
-      '02005e0000100001',
-      MOTION_DEVICE_TYPE.BlindRf,
-      accessToken,
-      { operation: MOTION_OPERATION.Stop },
-      { priority: 'urgent' },
-    );
+    const moveSame = client
+      .writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, { targetPosition: 40 })
+      .catch((err) => err);
+    const moveOther = client.writeDevice('02005e0000100002', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+      targetPosition: 60,
+    });
+    const tdbuTopMove = client
+      .writeDevice('02005e0000100003', MOTION_DEVICE_TYPE.TdbuBlindRf, accessToken, { targetPosition_T: 30 })
+      .catch((err) => err);
+    const tdbuBotMove = client.writeDevice('02005e0000100003', MOTION_DEVICE_TYPE.TdbuBlindRf, accessToken, {
+      targetPosition_B: 70,
+    });
+    const stop1 = client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+      operation: MOTION_OPERATION.Stop,
+    });
+    const stopTdbuTop = client.writeDevice('02005e0000100003', MOTION_DEVICE_TYPE.TdbuBlindRf, accessToken, {
+      operation_T: MOTION_OPERATION.Stop,
+    });
 
+    // Zero clock advance needed: Stop preempted the hung read immediately (not waiting 2.5–5 s)!
     await flushMicrotasks();
-    must(releasers[0])();
-    await Promise.all([r1, r2, r3, move, stop]);
+    expect(ctx.now()).toBe(t0);
+    expect(await moveSame).toBeInstanceOf(MotionCancelledError);
+    expect(await tdbuTopMove).toBeInstanceOf(MotionCancelledError);
+    await Promise.all([stop1, stopTdbuTop, moveOther, tdbuBotMove, r1, r2]);
 
-    // Stop (urgent) jumped ahead of Move (high), and both jumped ahead of queued reads r2 & r3.
+    // Exact safety order:
+    // 1. Initial hung read started, then immediately preempted by Stop (never waited for timeout).
+    // 2. Both Stops ran first; cancelled moves for blind1 and TDBU top were NEVER sent on the wire.
+    // 3. Moves for unrelated blind2 and unrelated TDBU bottom ran after Stops and ahead of reads.
+    // 4. Queued r2 and preempted r1 completed last.
     expect(sendOrder).toEqual([
       'read:02005e0000100001',
       'write:02005e0000100001:{"operation":2}',
-      'write:02005e0000100001:{"targetPosition":40}',
+      'write:02005e0000100003:{"operation_T":2}',
+      'write:02005e0000100002:{"targetPosition":60}',
+      'write:02005e0000100003:{"targetPosition_B":70}',
       'read:02005e0000100002',
-      'read:02005e0000100003',
+      'read:02005e0000100001',
     ]);
+
+    // Also verify through instance.act() that an unsent move dropped by Stop answers `{ outcome: 'failed', errorCode: 'failed', detail: null }`.
+    const instTransport = new FakeUdpTransport();
+    const instGw = buildSampleGateway();
+    instTransport.addGateway(instGw);
+    const integ = createMotionBlindsIntegration({
+      transport: instTransport,
+      instance: { requestTimeoutMs: 2500, slowPollIntervalMs: 60_000 },
+    });
+    const instCtx = fakeContext();
+    const inst = await integ.start(instCtx, makeConfig(), recordEvents());
+
+    // Start a slow poll whose first ReadDevice hangs, then queue Move followed by Stop on blind 1.
+    let dropSlowRead = true;
+    instTransport.customResponder = (req) => {
+      if (dropSlowRead && req.parsed?.msgType === 'ReadDevice') {
+        dropSlowRead = false;
+        return [];
+      }
+      return undefined;
+    };
+    instCtx.advance(60_000);
+    await flushMicrotasks(20);
+    const queuedMove = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', position: 10 },
+    });
+    const urgentStop = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'stop' },
+    });
+    expect(await queuedMove).toEqual({ outcome: 'failed', errorCode: 'failed', detail: null });
+    expect(await urgentStop).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    await inst.stop();
 
     // Overlapping commands & replies without msgID:
     // 1. Normal id-less reply (no prior timeout) is accepted cleanly.
+    // Advance past any id-less ignore window left by the preempted read on blind 1 above.
+    ctx.advance(5100);
+    const shortClient = new MotionBlindsClient(ctx, transport, {
+      host: '192.0.2.50',
+      requestTimeoutMs: 300,
+      idlessIgnoreWindowMs: 5000,
+    });
+    await client.close();
     transport.customResponder = (req) => {
       const msg = req.parsed;
       if (msg?.msgType === 'WriteDevice') {
@@ -1005,9 +1104,14 @@ describe('motionblinds running instance', () => {
       }
       return undefined;
     };
-    const idlessOk = await client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
-      operation: MOTION_OPERATION.OpenUp,
-    });
+    const idlessOk = await shortClient.writeDevice(
+      '02005e0000100001',
+      MOTION_DEVICE_TYPE.BlindRf,
+      accessToken,
+      {
+        operation: MOTION_OPERATION.OpenUp,
+      },
+    );
     expect(idlessOk.data?.currentPosition).toBe(20);
 
     // 2. Command 1 times out => starts the 5 s id-less ignore window for this blind.
@@ -1018,7 +1122,7 @@ describe('motionblinds running instance', () => {
       }
       return [];
     };
-    const cmd1 = client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+    const cmd1 = shortClient.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
       operation: MOTION_OPERATION.CloseDown,
     });
     const cmd1Result = cmd1.catch((err) => err);
@@ -1027,7 +1131,7 @@ describe('motionblinds running instance', () => {
     expect((await cmd1Result).name).toBe('MotionTimeoutError');
 
     // 3. Command 2 is sent; both a late id-less reply AND a reply with Command 1's msgID must be ignored!
-    const cmd2 = client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+    const cmd2 = shortClient.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
       operation: MOTION_OPERATION.Stop,
     });
     let cmd2Resolved = false;
@@ -1087,42 +1191,85 @@ describe('motionblinds running instance', () => {
       }
       return undefined;
     };
-    const ack3 = await client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+    const ack3 = await shortClient.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
       operation: MOTION_OPERATION.OpenUp,
     });
     expect(ack3.data?.currentPosition).toBe(0);
 
-    await client.close();
+    await shortClient.close();
   });
 
-  it('follows a gateway whose DHCP IP changes via Heartbeat and reports the new config to the host', async () => {
+  it('rejects spoofed Heartbeats/Reports, verifies DHCP IP changes with GetDeviceList, rate-limits switches, and preserves hostname configs', async () => {
     const transport = new FakeUdpTransport();
     const gw = buildSampleGateway('192.0.2.50', '02005e000010');
     transport.addGateway(gw);
 
-    const integ = createMotionBlindsIntegration({ transport });
+    const integ = createMotionBlindsIntegration({
+      transport,
+      instance: {
+        requestTimeoutMs: 250,
+        readRetryDelayMs: 50,
+        hostSwitchCooldownMs: 300_000, // 5 minutes
+      },
+    });
     const ctx = fakeContext();
     const events = recordEvents();
     const inst = await integ.start(ctx, makeConfig({ host: '192.0.2.50' }), events);
 
-    // Gateway gets a new DHCP IP: no longer answers at 192.0.2.50.
-    gw.host = '192.0.2.99';
+    // 1. Spoofed Heartbeat from attacker IP with matching MAC & attacker-chosen token while 192.0.2.50 still answers:
+    //    MUST NOT switch host, MUST NOT adopt spoofed token, MUST NOT emit events.config, MUST NOT send AccessToken to attacker!
+    const attackerToken = 'ATTACKER_TOKEN01';
+    transport.pushMulticast(gw.makeHeartbeat({ token: attackerToken }), '198.51.100.99');
+    await flushMicrotasks();
 
-    // A Heartbeat from a different gateway MAC does not alter our host.
+    expect(events.configs).toEqual([]);
+    const actAfterSpoof = await inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    expect(actAfterSpoof).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(transport.sent.some((s) => s.address === '198.51.100.99')).toBe(false);
+    const lastWriteAfterSpoof = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
+    expect(lastWriteAfterSpoof?.address).toBe('192.0.2.50');
+    expect(lastWriteAfterSpoof?.parsed?.AccessToken).toBe(computeAccessToken(TOKEN_1, KEY_A));
+
+    // 2. Spoofed Report from a non-active IP is ignored completely.
+    const posBeforeSpoofReport = inst.stateOf('02005e0000100001', CAP_COVER)?.position;
     transport.pushMulticast(
       JSON.stringify({
-        msgType: 'Heartbeat',
-        mac: '02005e009999',
-        deviceType: MOTION_DEVICE_TYPE.WifiBridge,
-        token: TOKEN_2,
-        data: { currentState: 1, numberOfDevices: 1, RSSI: -50 },
+        msgType: 'Report',
+        mac: '02005e0000100001',
+        deviceType: MOTION_DEVICE_TYPE.BlindRf,
+        data: { currentPosition: 99 },
       }),
-      '192.0.2.200',
+      '198.51.100.99',
     );
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.position).toBe(posBeforeSpoofReport);
+
+    // 3. Gateway leaves 192.0.2.50, but candidate 198.51.100.88 answers with a DIFFERENT MAC -> refused!
+    gw.host = '192.0.2.99';
+    const decoyGw = new FakeMotionGateway({
+      host: '198.51.100.88',
+      mac: '02005e00dead',
+      key: KEY_A,
+      token: 'DECOY_TOKEN_0001',
+      blinds: [],
+    });
+    transport.addGateway(decoyGw);
+    transport.pushMulticast(gw.makeHeartbeat({ token: 'DECOY_TOKEN_0001' }), '198.51.100.88');
+    await flushMicrotasks();
+    ctx.advance(300); // old 192.0.2.50 probe times out -> probes 198.51.100.88 -> MAC mismatch!
+    await flushMicrotasks();
     expect(events.configs).toEqual([]);
 
-    // Matching Heartbeat arrives from the new IP -> switches host, reports new config, syncs, and actions work!
-    transport.pushMulticast(gw.makeHeartbeat(), '192.0.2.99');
+    // 4. Real DHCP move to 192.0.2.99: old IP fails GetDeviceList AND 192.0.2.99 confirms same MAC with TOKEN_2.
+    //    Even if the Heartbeat carried a stale/wrong token, token is taken from the verified GetDeviceListAck!
+    gw.token = TOKEN_2;
+    transport.pushMulticast(gw.makeHeartbeat({ token: 'STALE_HB_TOKEN01' }), '192.0.2.99');
+    await flushMicrotasks();
+    ctx.advance(300); // old 192.0.2.50 probe times out -> candidate 192.0.2.99 confirms!
     await flushMicrotasks();
 
     expect(events.configs).toEqual([makeConfig({ host: '192.0.2.99' })]);
@@ -1133,8 +1280,206 @@ describe('motionblinds running instance', () => {
       action: { kind: 'set_cover', command: 'open' },
     });
     expect(actRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    const lastWrite = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
-    expect(lastWrite?.address).toBe('192.0.2.99');
+    const writeAfterSwitch = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
+    expect(writeAfterSwitch?.address).toBe('192.0.2.99');
+    expect(writeAfterSwitch?.parsed?.AccessToken).toBe(computeAccessToken(TOKEN_2, KEY_A));
+
+    // 5. Rate-limit: a second DHCP move 60 s later (inside 5 min cooldown) is blocked; after 5 min it succeeds.
+    gw.host = '192.0.2.100';
+    ctx.advance(60_000);
+    transport.pushMulticast(gw.makeHeartbeat(), '192.0.2.100');
+    await flushMicrotasks();
+    ctx.advance(300);
+    await flushMicrotasks();
+    expect(events.configs).toHaveLength(1);
+
+    ctx.advance(250_000); // > 5 min since switch
+    await flushMicrotasks();
+    // Flush any in-flight health watchdog sync on the old dead IP, then deliver the new Heartbeat.
+    for (let i = 0; i < 4; i++) {
+      ctx.advance(300);
+      await flushMicrotasks();
+    }
+    transport.pushMulticast(gw.makeHeartbeat(), '192.0.2.100');
+    await flushMicrotasks();
+    ctx.advance(300);
+    await flushMicrotasks();
+    expect(events.configs).toEqual([makeConfig({ host: '192.0.2.99' }), makeConfig({ host: '192.0.2.100' })]);
+
+    await inst.stop();
+
+    // 6. Configured hostname stays a hostname: never rewritten to an IP and never emits events.config.
+    const hostTransport = new FakeUdpTransport();
+    const hostGw = buildSampleGateway('192.0.2.50', '02005e000010');
+    hostTransport.addGateway(hostGw);
+    hostTransport.hostAliases.set('motion-bridge.example.com', '192.0.2.50');
+    const hostEvents = recordEvents();
+    const hostCtx = fakeContext();
+    const hostInteg = createMotionBlindsIntegration({ transport: hostTransport });
+    const hostInst = await hostInteg.start(
+      hostCtx,
+      makeConfig({ host: 'motion-bridge.example.com' }),
+      hostEvents,
+    );
+
+    // Heartbeat from a different IP never rewrites a hostname config.
+    hostTransport.pushMulticast(hostGw.makeHeartbeat({ token: attackerToken }), '198.51.100.99');
+    await flushMicrotasks();
+    expect(hostEvents.configs).toEqual([]);
+    expect(hostTransport.sent.some((s) => s.address === '198.51.100.99')).toBe(false);
+
+    // Heartbeat from the active resolved IP (192.0.2.50) IS trusted and updates token cleanly.
+    hostGw.token = TOKEN_2;
+    hostTransport.pushMulticast(hostGw.makeHeartbeat({ token: TOKEN_2 }), '192.0.2.50');
+    await flushMicrotasks();
+    const hostAct = await hostInst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    expect(hostAct).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    const hostWrite = hostTransport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
+    expect(hostWrite?.address).toBe('motion-bridge.example.com');
+    expect(hostWrite?.parsed?.AccessToken).toBe(computeAccessToken(TOKEN_2, KEY_A));
+
+    await hostInst.stop();
+  });
+
+  it('classifies 22000005 garage gates as garage doors and never auto-retries AccessToken error for 22000005 or unread blinds', async () => {
+    const transport = new FakeUdpTransport();
+    const garageGw = new FakeMotionGateway({
+      host: '192.0.2.75',
+      mac: '02005e000075',
+      deviceType: MOTION_DEVICE_TYPE.WifiGarageGate,
+      key: KEY_A,
+      token: TOKEN_1,
+      includeSelfInList: false,
+      blinds: [
+        {
+          mac: '02005e000075',
+          deviceType: MOTION_DEVICE_TYPE.WifiGarageGate,
+          // Even if firmware reports type 1, 22000005 MUST stay deviceClass 'garage'.
+          data: { type: BLIND_TYPE.RollerBlind, currentPosition: 100, wirelessMode: WIRELESS_MODE.WiFi },
+        },
+      ],
+    });
+    transport.addGateway(garageGw);
+
+    const integ = createMotionBlindsIntegration({ transport });
+    const ctx = fakeContext();
+    const inst = await integ.start(
+      ctx,
+      makeConfig({
+        host: '192.0.2.75',
+        mac: '02005e000075',
+        deviceType: MOTION_DEVICE_TYPE.WifiGarageGate,
+      }),
+      recordEvents(),
+    );
+
+    const garageDev = must(inst.devices()[0]);
+    expect(garageDev.capabilities[0]?.meta.deviceClass).toBe('garage');
+    expect(garageDev.capabilities[0]?.meta.nameKey).toBe('garage_door');
+
+    // Rotate token so WriteDevice gets AccessToken error -> MUST NOT auto-retry (only 1 WriteDevice sent).
+    garageGw.token = TOKEN_2;
+    const writesBefore = garageGw.received.filter((m) => m.msgType === 'WriteDevice').length;
+    const res = await inst.act({
+      deviceKey: '02005e000075',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    expect(res).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'AccessToken error' });
+    expect(garageGw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBefore).toBe(1);
+    await inst.stop();
+
+    // Unread blind (blindType === null) also NEVER auto-retries on AccessToken error.
+    const bridgeTransport = new FakeUdpTransport();
+    const bridgeGw = buildSampleGateway('192.0.2.76', '02005e000076');
+    must(bridgeGw.blinds.get('02005e0000760001')).dropReads = true;
+    bridgeTransport.addGateway(bridgeGw);
+    const bCtx = fakeContext();
+    const bInteg = createMotionBlindsIntegration({
+      transport: bridgeTransport,
+      instance: { requestTimeoutMs: 200, readRetryDelayMs: 50 },
+    });
+    const bInst = await settleWithFakeClock(
+      (ms) => bCtx.advance(ms),
+      bInteg.start(bCtx, makeConfig({ host: '192.0.2.76', mac: '02005e000076' }), recordEvents()),
+    );
+    expect(
+      bInst.devices().find((d) => d.key === '02005e0000760001')?.capabilities[0]?.meta.deviceClass,
+    ).toBeNull();
+
+    bridgeGw.token = TOKEN_2;
+    const unreadWritesBefore = bridgeGw.received.filter((m) => m.msgType === 'WriteDevice').length;
+    const unreadRes = await bInst.act({
+      deviceKey: '02005e0000760001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    expect(unreadRes).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'AccessToken error' });
+    expect(bridgeGw.received.filter((m) => m.msgType === 'WriteDevice').length - unreadWritesBefore).toBe(1);
+    await bInst.stop();
+  });
+
+  it('forwards GetDeviceListAck, ReadDeviceAck, and WriteDeviceAck arriving on port 32101 while ignoring spoofed source IPs', async () => {
+    const transport = new FakeUdpTransport();
+    const gw = buildSampleGateway('192.0.2.50', '02005e000010');
+    gw.replyAcksOnMulticastPort = true;
+    transport.addGateway(gw);
+
+    const integ = createMotionBlindsIntegration({
+      transport,
+      instance: { requestTimeoutMs: 300, readRetryDelayMs: 50 },
+    });
+    const ctx = fakeContext();
+    const events = recordEvents();
+    const inst = await integ.start(ctx, makeConfig(), events);
+
+    expect(events.healths).toEqual([true]);
+    expect(inst.devices()).toHaveLength(7);
+    expect(inst.stateOf('02005e0000100001', CAP_COVER)?.position).toBe(70);
+
+    // WriteDeviceAck arriving on port 32101 completes act() cleanly.
+    const res = await inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
+
+    // A forged WriteDeviceAck on port 32101 from another IP must be ignored (cannot fake completion).
+    gw.dropWrites = true;
+    const droppedAct = inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'close' },
+    });
+    await flushMicrotasks();
+    const lastSent = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
+    transport.pushMulticast(
+      JSON.stringify({
+        msgType: 'WriteDeviceAck',
+        mac: '02005e0000100001',
+        deviceType: MOTION_DEVICE_TYPE.BlindRf,
+        msgID: lastSent?.parsed?.msgID,
+        data: { currentPosition: 100 },
+      }),
+      '198.51.100.99',
+    );
+    await flushMicrotasks();
+    ctx.advance(350);
+    expect(await droppedAct).toEqual({
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
+      detail: null,
+    });
 
     await inst.stop();
   });

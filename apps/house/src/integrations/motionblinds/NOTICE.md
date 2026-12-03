@@ -12,14 +12,21 @@
 
 - **`motionblinds` Python library** (`starkillerOG/motion-blinds`, MIT licence) and Home Assistant's `motion_blinds`
   integration documentation were consulted to verify real-world gateway behavior and firmware quirks:
-  - multi-packet `GetDeviceList` splitting near 1 KB (~17+ blinds),
+  - multi-packet `GetDeviceList` splitting near 1 KB (~17+ blinds) and gateways that send acks to port `32101`,
   - hyphenated 16-character app keys and `AccessToken` verification via `operation: 5`,
-  - tilt inversion (`100 - angle * 100 / 180` / `180 - tilt * 180 / 100`) matching the Home Assistant bridge,
-  - single-motor Double Roller (`10000002` / type `17`) vs dual-motor TDBU (`10000001` / type `9`),
-  - extended blind types (`15`, `21`, `22` tilt-only, `27`, `28`, `29`, `43` shutter cover, `57` two-motor),
-  - `wirelessMode` `3` (Wi-Fi) and `4` (positions valid only when `currentState >= 3`),
+  - tilt inversion matching the Home Assistant bridge (`100 − angle × 100 / maxAngle`), with 90° max angle on
+    Shangri-La (`5`) and Double Roller (`17` / `10000002`) and 180° on other tilting blinds,
+  - single-motor Double Roller (`10000002` / type `17`) vs dual-motor TDBU (`10000001` / type `9`) and TriangleBlind
+    (`57`, where bottom moves only while top is closed and top moves only while bottom is open),
+  - direct Wi-Fi garage gate (`22000005`, PR #71, including `operation: 3` impulse controllers),
+  - extended blind types (`15` RollerTiltMotor, `21` VerticalBlindLeft, `22` WoodShutter tilt-only with
+    `currentPosition`-driven slat tilt on some motors, `27` DualShade with tilt, `28` VerticalBlind,
+    `29` VerticalBlindRight, `43` shutter switch, `57` TriangleBlind),
+  - `wirelessMode` `0` (uni-directional) and `2` (bi-directional mechanical limits) without numeric position or tilt,
+    `3` (Wi-Fi), and `4` (positions valid only when `currentState >= 3`),
   - mains-powered motors reporting `batteryLevel >= 10000` (100 V+) and lithium pack voltage curves,
-  - sticky `operation` fields, string-encoded numbers, and `currentAngle` sent on non-tilting blinds.
+  - cached pre-command `ReadDevice` positions while a blind is still moving, sticky `operation` fields, string-encoded
+    numbers, and `currentAngle` sent on non-tilting blinds.
 
   All TypeScript code in this folder was written from scratch for Whombat House; no code was copied.
 
