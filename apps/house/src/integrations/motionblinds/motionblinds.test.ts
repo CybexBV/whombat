@@ -2,6 +2,7 @@ import { HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
 import { fakeContext, recordEvents } from '../testing.js';
+import { MotionBlindsClient } from './client.js';
 import {
   FakeMotionGateway,
   FakeUdpTransport,
@@ -9,16 +10,10 @@ import {
   settleWithFakeClock,
 } from './fake-transport.js';
 import { createMotionBlindsIntegration, motionblinds } from './index.js';
-import {
-  CAP_BATTERY,
-  CAP_COVER,
-  CAP_COVER_BOTTOM,
-  CAP_COVER_TOP,
-  CAP_SIGNAL,
-  CAP_SWITCH,
-} from './mapping.js';
+import { CAP_BATTERY, CAP_COVER, CAP_COVER_BOTTOM, CAP_COVER_TOP, CAP_SIGNAL } from './mapping.js';
 import {
   BLIND_TYPE,
+  computeAccessToken,
   MOTION_DEVICE_TYPE,
   MOTION_OPERATION,
   MOTIONBLINDS_COMMAND_PORT,
@@ -66,7 +61,7 @@ function buildSampleGateway(host = '192.0.2.50', mac = '02005e000010'): FakeMoti
           type: BLIND_TYPE.VenetianBlind,
           operation: MOTION_OPERATION.Stop,
           currentPosition: 100, // Whombat 0 closed
-          currentAngle: 90, // Whombat 50% tilt
+          currentAngle: 45, // Whombat 75% tilt (100 - 45*100/180)
           voltageMode: VOLTAGE_MODE.DC,
           batteryLevel: 840, // 100%
           wirelessMode: WIRELESS_MODE.BiDirectional,
@@ -95,10 +90,9 @@ function buildSampleGateway(host = '192.0.2.50', mac = '02005e000010'): FakeMoti
         deviceType: MOTION_DEVICE_TYPE.DoubleRollerRf,
         data: {
           type: BLIND_TYPE.DoubleRoller,
-          operation_T: MOTION_OPERATION.Stop,
-          operation_B: MOTION_OPERATION.Stop,
-          currentPosition_T: 0, // Whombat 100
-          currentPosition_B: 100, // Whombat 0
+          operation: MOTION_OPERATION.Stop,
+          currentPosition: 10, // Whombat 90 open
+          currentAngle: 135, // Whombat 25% tilt
           voltageMode: VOLTAGE_MODE.DC,
           batteryLevel: 1260,
           wirelessMode: WIRELESS_MODE.BiDirectional,
@@ -127,7 +121,7 @@ function buildSampleGateway(host = '192.0.2.50', mac = '02005e000010'): FakeMoti
           operation: MOTION_OPERATION.Stop,
           currentPosition: 100, // Whombat 0 closed
           voltageMode: VOLTAGE_MODE.AC,
-          batteryLevel: 0,
+          batteryLevel: 23000, // 230V mains
           wirelessMode: WIRELESS_MODE.BiDirectional,
           RSSI: -55,
         },
@@ -138,6 +132,7 @@ function buildSampleGateway(host = '192.0.2.50', mac = '02005e000010'): FakeMoti
         data: {
           type: BLIND_TYPE.Switch,
           operation: MOTION_OPERATION.CloseDown,
+          currentPosition: 100, // Whombat 0 closed shutter cover
           voltageMode: VOLTAGE_MODE.AC,
           batteryLevel: 0,
           wirelessMode: WIRELESS_MODE.BiDirectional,
@@ -180,7 +175,7 @@ describe('motionblinds integration definition', () => {
 });
 
 describe('motionblinds discovery', () => {
-  it('sends multicast GetDeviceList, deduplicates gateways by MAC, ignores junk, and closes sockets', async () => {
+  it('sends multicast GetDeviceList from declared port 32101, discovers Heartbeats too, and deduplicates by MAC', async () => {
     const transport = new FakeUdpTransport();
     const gw1 = buildSampleGateway('192.0.2.50', '02005e000010');
     const gw2 = new FakeMotionGateway({
@@ -198,8 +193,19 @@ describe('motionblinds discovery', () => {
         },
       ],
     });
+    // Gateway 3 drops GetDeviceList but announces itself via a multicast Heartbeat on 32101.
+    const gw3 = new FakeMotionGateway({
+      host: '192.0.2.88',
+      mac: '02005e000030',
+      deviceType: MOTION_DEVICE_TYPE.WifiBridge,
+      key: KEY_A,
+      token: TOKEN_2,
+      blinds: [],
+    });
+    gw3.dropDeviceList = true;
     transport.addGateway(gw1);
     transport.addGateway(gw2);
+    transport.addGateway(gw3);
 
     const integ = createMotionBlindsIntegration({
       transport,
@@ -210,7 +216,9 @@ describe('motionblinds discovery', () => {
 
     const promise = must(integ.discover)(ctx);
     await flushMicrotasks();
-    // Advance past repeat probe and final wait; gw1 & gw2 answer both probes and must be deduplicated.
+    // Push Heartbeats for gw1 (duplicate of GetDeviceListAck) and gw3 (Heartbeat-only discovery) on 32101.
+    transport.pushMulticast(gw1.makeHeartbeat(), gw1.host);
+    transport.pushMulticast(gw3.makeHeartbeat(), gw3.host);
     ctx.advance(1000);
     const found = await promise;
 
@@ -233,12 +241,26 @@ describe('motionblinds discovery', () => {
         port: 32100,
         alreadySetUp: false,
       },
+      {
+        integration: 'motionblinds',
+        key: '02005e000030',
+        name: 'Motion Blinds (0030)',
+        model: 'Wi-Fi Bridge',
+        host: '192.0.2.88',
+        port: 32100,
+        alreadySetUp: false,
+      },
     ]);
-    expect(transport.sent.filter((s) => s.address === MOTIONBLINDS_MULTICAST_GROUP)).toHaveLength(2);
+
+    // Discovery must open port 32101 (never an undeclared ephemeral port) so unicast replies pass the firewall.
+    const discoveryProbes = transport.sent.filter((s) => s.address === MOTIONBLINDS_MULTICAST_GROUP);
+    expect(discoveryProbes).toHaveLength(2);
+    expect(discoveryProbes.every((p) => p.fromPort === MOTIONBLINDS_MULTICAST_PORT)).toBe(true);
     expect(transport.openClientSockets.size).toBe(0);
+    expect(transport.openMulticastSockets.size).toBe(0);
   });
 
-  it('closes discovery socket immediately when ctx.signal aborts', async () => {
+  it('closes the 32101 discovery socket immediately when ctx.signal aborts', async () => {
     const transport = new FakeUdpTransport();
     const integ = createMotionBlindsIntegration({
       transport,
@@ -248,11 +270,11 @@ describe('motionblinds discovery', () => {
     const ctx = fakeContext();
     const promise = must(integ.discover)(ctx);
     await flushMicrotasks();
-    expect(transport.openClientSockets.size).toBe(1);
+    expect(transport.openMulticastSockets.size).toBe(1);
     ctx.abort();
     const found = await promise;
     expect(found).toEqual([]);
-    expect(transport.openClientSockets.size).toBe(0);
+    expect(transport.openMulticastSockets.size).toBe(0);
   });
 });
 
@@ -304,11 +326,45 @@ describe('motionblinds setup', () => {
       uniqueKey: '02005e000010',
     });
 
-    // Verify setup only sent StatusQuery (operation: 5) and never moved any blind.
     const writes = gw.received.filter((m) => m.msgType === 'WriteDevice');
     expect(writes).toHaveLength(1);
     expect(writes[0]?.data).toEqual({ operation: MOTION_OPERATION.StatusQuery });
     expect(transport.openClientSockets.size).toBe(0);
+  });
+
+  it('sends standard operation: 5 (not operation_T) during setup when a Double Roller (10000002) is the first blind', async () => {
+    const transport = new FakeUdpTransport();
+    const gw = new FakeMotionGateway({
+      host: '192.0.2.55',
+      mac: '02005e000055',
+      key: KEY_A,
+      token: TOKEN_1,
+      blinds: [
+        {
+          mac: '02005e0000550001',
+          deviceType: MOTION_DEVICE_TYPE.DoubleRollerRf,
+          data: {
+            type: BLIND_TYPE.DoubleRoller,
+            operation: MOTION_OPERATION.Stop,
+            currentPosition: 0,
+            currentAngle: 90,
+            wirelessMode: WIRELESS_MODE.BiDirectional,
+          },
+        },
+      ],
+    });
+    transport.addGateway(gw);
+
+    const integ = createMotionBlindsIntegration({ transport });
+    const ctx = fakeContext();
+    const step = await integ.beginSetup(ctx, { found: null, host: '192.0.2.55' });
+    expect(step.kind).toBe('step');
+    if (step.kind !== 'step') return;
+
+    const done = await integ.continueSetup(ctx, step.state, { kind: 'form', values: { key: KEY_A } });
+    expect(done.kind).toBe('done');
+    const write = gw.received.find((m) => m.msgType === 'WriteDevice');
+    expect(write?.data).toEqual({ operation: MOTION_OPERATION.StatusQuery });
   });
 
   it('sets up from a typed host (with port) and from a blank manual connect form', async () => {
@@ -318,7 +374,6 @@ describe('motionblinds setup', () => {
     const integ = createMotionBlindsIntegration({ transport });
     const ctx = fakeContext();
 
-    // Typed address directly in beginSetup
     const typed = await integ.beginSetup(ctx, { found: null, host: '198.51.100.12:32100' });
     expect(typed.kind).toBe('step');
     if (typed.kind === 'step') {
@@ -330,7 +385,6 @@ describe('motionblinds setup', () => {
       }
     }
 
-    // Blank manual setup asks for host + key together
     const manual = await integ.beginSetup(ctx, { found: null, host: null });
     expect(manual.kind).toBe('step');
     if (manual.kind !== 'step') return;
@@ -361,11 +415,9 @@ describe('motionblinds setup', () => {
     expect(step.kind).toBe('step');
     if (step.kind !== 'step') return;
 
-    // 1. Key wrong length => wrong_code immediately
     const badLen = await integ.continueSetup(ctx, step.state, { kind: 'form', values: { key: 'short' } });
     expect(badLen).toMatchObject({ kind: 'error', errorCode: 'wrong_code', detail: null });
 
-    // 2. 16-char key refused by gateway => wrong_code with gateway's own detail
     const wrongKey = await integ.continueSetup(ctx, step.state, {
       kind: 'form',
       values: { key: '00000000-0000-00' },
@@ -376,13 +428,11 @@ describe('motionblinds setup', () => {
       detail: 'AccessToken error',
     });
 
-    // 3. Gateway refuses with another actionResult => refused with detail
     gw.refuseAllWritesWith = 'Bridge busy';
     const refused = await integ.continueSetup(ctx, step.state, { kind: 'form', values: { key: KEY_A } });
     expect(refused).toMatchObject({ kind: 'error', errorCode: 'refused', detail: 'Bridge busy' });
     gw.refuseAllWritesWith = null;
 
-    // 4. Blank host on manual form => not_found
     const manual = await integ.beginSetup(ctx, { found: null, host: null });
     expect(manual.kind).toBe('step');
     if (manual.kind === 'step') {
@@ -393,7 +443,6 @@ describe('motionblinds setup', () => {
       expect(noHost).toMatchObject({ kind: 'error', errorCode: 'not_found' });
     }
 
-    // 5. Socket send error => not_reached with OS message as detail
     gw.sendError = new Error('send EHOSTUNREACH 192.0.2.50');
     const unreach = await integ.beginSetup(ctx, { found: null, host: '192.0.2.50' });
     expect(unreach).toMatchObject({
@@ -403,7 +452,6 @@ describe('motionblinds setup', () => {
     });
     gw.sendError = null;
 
-    // 6. Timeout when gateway drops packets => timed_out
     gw.online = false;
     const timedOut = await settleWithFakeClock(
       (ms) => ctx.advance(ms),
@@ -422,7 +470,7 @@ describe('motionblinds setup', () => {
       token: TOKEN_1,
       blinds: [],
     });
-    emptyGw.ignoreBridgeWrites = true; // bridge ignores WriteDevice aimed at bridge MAC
+    emptyGw.ignoreBridgeWrites = true;
     transport.addGateway(emptyGw);
 
     const integ = createMotionBlindsIntegration({
@@ -440,7 +488,6 @@ describe('motionblinds setup', () => {
     );
     expect(done.kind).toBe('done');
 
-    // If an empty bridge DOES answer AccessToken error on bridge writes, reject with wrong_code.
     emptyGw.ignoreBridgeWrites = false;
     const bad = await integ.continueSetup(ctx, step.state, {
       kind: 'form',
@@ -452,11 +499,68 @@ describe('motionblinds setup', () => {
 });
 
 describe('motionblinds running instance', () => {
-  it('syncs all blind types, survives one unresponsive blind, and applies multicast Report & Heartbeat push', async () => {
+  it('merges a large split GetDeviceList across multiple delayed ~1 KB packets without dropping blinds', async () => {
+    const transport = new FakeUdpTransport();
+    const ctx = fakeContext();
+    const mac = '02005e000010';
+    // 20 blinds + bridge entry split at 17 entries per packet (~1010 bytes packet 1, ~360 bytes packet 2 delayed 50 ms).
+    const blinds = Array.from({ length: 20 }, (_, i) => ({
+      mac: `${mac}${String(i + 1).padStart(4, '0')}`,
+      deviceType: MOTION_DEVICE_TYPE.BlindRf,
+      data: {
+        type: BLIND_TYPE.RollerBlind,
+        operation: MOTION_OPERATION.Stop,
+        currentPosition: i * 5,
+        wirelessMode: WIRELESS_MODE.BiDirectional,
+        RSSI: -60,
+      },
+    }));
+    const gw = new FakeMotionGateway({
+      host: '192.0.2.50',
+      mac,
+      key: KEY_A,
+      token: TOKEN_1,
+      blinds,
+      maxEntriesPerListPacket: 17,
+    });
+    transport.addGateway(gw);
+
+    // Delay the second GetDeviceListAck chunk by 50 ms to verify the 200 ms gap window keeps collecting.
+    transport.customResponder = (req, deliver) => {
+      if (req.parsed?.msgType !== 'GetDeviceList') return undefined;
+      const chunks = gw.handleRequest(req.parsed);
+      expect(chunks).toHaveLength(2);
+      const firstPayload = JSON.stringify(chunks[0]);
+      const secondPayload = JSON.stringify(chunks[1]);
+      expect(Buffer.byteLength(firstPayload, 'utf8')).toBeGreaterThanOrEqual(900);
+      deliver({ payload: firstPayload, address: gw.host, port: gw.port });
+      ctx.setTimeout(() => {
+        deliver({ payload: secondPayload, address: gw.host, port: gw.port });
+      }, 50);
+      return [];
+    };
+
+    const integ = createMotionBlindsIntegration({
+      transport,
+      instance: { splitGapMs: 200 },
+    });
+    const events = recordEvents();
+
+    const inst = await settleWithFakeClock((ms) => ctx.advance(ms), integ.start(ctx, makeConfig(), events));
+    expect(inst.devices()).toHaveLength(20);
+    expect(inst.stateOf(`${mac}0001`, CAP_COVER)?.position).toBe(100);
+    expect(inst.stateOf(`${mac}0020`, CAP_COVER)?.position).toBe(5);
+
+    await inst.stop();
+    expect(transport.openClientSockets.size).toBe(0);
+    expect(transport.openMulticastSockets.size).toBe(0);
+  });
+
+  it('syncs all blind types, keeps an unread roller gate at deviceClass null until read, and applies multicast push', async () => {
     const transport = new FakeUdpTransport();
     const gw = buildSampleGateway();
-    // Make curtain fail ReadDevice on startup: the other 6 devices must still load cleanly.
-    must(gw.blinds.get('02005e0000100005')).dropReads = true;
+    // Make the roller gate fail ReadDevice on startup: it must stay deviceClass null (owner-only), never 'blind'.
+    must(gw.blinds.get('02005e0000100006')).dropReads = true;
     transport.addGateway(gw);
 
     const integ = createMotionBlindsIntegration({
@@ -476,7 +580,9 @@ describe('motionblinds running instance', () => {
     const inst = await settleWithFakeClock((ms) => ctx.advance(ms), integ.start(ctx, makeConfig(), events));
 
     expect(events.healths).toEqual([true]);
+    expect(transport.multicastOpens[0]?.opts?.gatewayHost).toBe('192.0.2.50');
     expect(inst.devices()).toHaveLength(7);
+
     expect(inst.stateOf('02005e0000100001', CAP_COVER)).toMatchObject({
       available: true,
       position: 70,
@@ -486,14 +592,25 @@ describe('motionblinds running instance', () => {
     expect(inst.stateOf('02005e0000100001', CAP_SIGNAL)?.value).toBe(-62);
     expect(inst.stateOf('02005e0000100002', CAP_COVER)).toMatchObject({
       position: 0,
-      tilt: 50,
+      tilt: 75,
       coverState: 'closed',
     });
     expect(inst.stateOf('02005e0000100003', CAP_COVER_TOP)?.position).toBe(80);
     expect(inst.stateOf('02005e0000100003', CAP_COVER_BOTTOM)?.position).toBe(20);
-    expect(inst.stateOf('02005e0000100004', CAP_COVER_TOP)?.position).toBe(100);
-    expect(inst.stateOf('02005e0000100004', CAP_COVER_BOTTOM)?.position).toBe(0);
-    expect(inst.stateOf('02005e0000100005', CAP_COVER)?.available).toBe(false);
+    expect(inst.stateOf('02005e0000100004', CAP_COVER)).toMatchObject({
+      position: 90,
+      tilt: 25,
+      coverState: 'open',
+    });
+    // Switch (43) maps as shutter cover to keep its kind when moving off HA bridge.
+    const switchDev = must(inst.devices().find((d) => d.key === '02005e0000100007'));
+    expect(switchDev.capabilities[0]?.kind).toBe('cover');
+    expect(switchDev.capabilities[0]?.meta.deviceClass).toBe('shutter');
+
+    // Unread roller gate stays at deviceClass null (never 'blind') until its first Report/ReadDevice arrives.
+    const unreadGate = must(inst.devices().find((d) => d.key === '02005e0000100006'));
+    expect(unreadGate.capabilities[0]?.meta.deviceClass).toBeNull();
+    expect(inst.stateOf('02005e0000100006', CAP_COVER)?.available).toBe(false);
 
     // Malformed multicast packet and another gateway's packets are ignored cleanly.
     const stateCountBefore = events.states.length;
@@ -508,35 +625,30 @@ describe('motionblinds running instance', () => {
     );
     expect(events.states.length).toBe(stateCountBefore);
 
-    // Multicast Report pushes live position, tilt, and battery updates.
+    // Multicast Report pushes live position, inverted tilt, and battery updates.
     transport.pushMulticast(
       gw.makeReport('02005e0000100002', { currentPosition: 25, currentAngle: 180, batteryLevel: 730 }),
     );
     expect(inst.stateOf('02005e0000100002', CAP_COVER)).toMatchObject({
       available: true,
       position: 75,
-      tilt: 100,
+      tilt: 0,
       coverState: 'open',
     });
     expect(inst.stateOf('02005e0000100002', CAP_BATTERY)?.value).toBe(50);
 
-    // Curtain comes alive via multicast Report (and gains its real curtain deviceClass).
-    must(gw.blinds.get('02005e0000100005')).dropReads = false;
-    transport.pushMulticast(gw.makeReport('02005e0000100005', { currentPosition: 50 }));
-    expect(inst.stateOf('02005e0000100005', CAP_COVER)).toMatchObject({
-      available: true,
-      position: 50,
-      coverState: 'open',
-    });
-    const curtainDev = must(inst.devices().find((d) => d.key === '02005e0000100005'));
-    expect(curtainDev.capabilities[0]?.meta.deviceClass).toBe('curtain');
+    // Roller gate comes alive via multicast Report (and gains its real gate deviceClass, with no battery for 230V mains).
+    must(gw.blinds.get('02005e0000100006')).dropReads = false;
+    transport.pushMulticast(gw.makeReport('02005e0000100006', { currentPosition: 50 }));
+    const gateDev = must(inst.devices().find((d) => d.key === '02005e0000100006'));
+    expect(gateDev.capabilities.map((c) => c.key)).toEqual([CAP_COVER, CAP_SIGNAL]);
+    expect(gateDev.capabilities[0]?.meta.deviceClass).toBe('gate');
 
     // Multicast Heartbeat updates token and triggers device refresh when numberOfDevices changes.
     gw.token = TOKEN_2;
     transport.pushMulticast(gw.makeHeartbeat({ token: TOKEN_2, numberOfDevices: 7 }));
     await flushMicrotasks();
 
-    // Add an 8th blind and announce numberOfDevices: 8 in the next Heartbeat.
     gw.blinds.set('02005e0000100008', {
       mac: '02005e0000100008',
       deviceType: MOTION_DEVICE_TYPE.BlindRf,
@@ -554,7 +666,7 @@ describe('motionblinds running instance', () => {
     expect(transport.openMulticastSockets.size).toBe(0);
   });
 
-  it('executes cover, tilt, dual-motor, switch, and door actions, confirms with ReadDevice, and handles every error code', async () => {
+  it('executes cover, tilt, double roller, TDBU (with collision refusal), and door actions, confirms with ReadDevice, and handles error codes', async () => {
     const transport = new FakeUdpTransport();
     const gw = buildSampleGateway();
     transport.addGateway(gw);
@@ -587,7 +699,7 @@ describe('motionblinds running instance', () => {
       coverState: 'open',
     });
 
-    // 2. Venetian blind tilt (Whombat 25% => gateway targetAngle 45°).
+    // 2. Venetian blind inverted tilt (Whombat 25% => gateway targetAngle 135°).
     const tiltRes = await inst.act({
       deviceKey: '02005e0000100002',
       capabilityKey: CAP_COVER,
@@ -598,8 +710,29 @@ describe('motionblinds running instance', () => {
     ctx.advance(1000);
     await flushMicrotasks();
     expect(inst.stateOf('02005e0000100002', CAP_COVER)?.tilt).toBe(25);
+    const venetianWrite = gw.received.filter((m) => m.msgType === 'WriteDevice').at(-1);
+    expect(venetianWrite?.data).toEqual({ targetAngle: 135 });
 
-    // 3. TDBU top & bottom independent actions.
+    // 3. TDBU top & bottom independent actions + crossing rail refusal (out_of_range, sends no UDP packet).
+    const writesBeforeCross = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
+    expect(
+      await inst.act({
+        deviceKey: '02005e0000100003',
+        capabilityKey: CAP_COVER_BOTTOM,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 95 },
+      }),
+    ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
+    expect(
+      await inst.act({
+        deviceKey: '02005e0000100003',
+        capabilityKey: CAP_COVER_TOP,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 10 },
+      }),
+    ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
+    expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length).toBe(writesBeforeCross);
+
     const tdbuRes = await inst.act({
       deviceKey: '02005e0000100003',
       capabilityKey: CAP_COVER_BOTTOM,
@@ -612,34 +745,32 @@ describe('motionblinds running instance', () => {
     expect(inst.stateOf('02005e0000100003', CAP_COVER_BOTTOM)?.position).toBe(50);
     expect(inst.stateOf('02005e0000100003', CAP_COVER_TOP)?.position).toBe(80);
 
-    // 4. Double roller open/stop.
-    const drClose = await inst.act({
+    // 4. Double roller single-motor position + tilt.
+    const drRes = await inst.act({
       deviceKey: '02005e0000100004',
-      capabilityKey: CAP_COVER_TOP,
+      capabilityKey: CAP_COVER,
       kind: 'cover',
-      action: { kind: 'set_cover', command: 'close' },
+      action: { kind: 'set_cover', position: 60, tilt: 50 },
     });
-    expect(drClose).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(drRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     ctx.advance(1000);
     await flushMicrotasks();
-    expect(inst.stateOf('02005e0000100004', CAP_COVER_TOP)).toMatchObject({
-      position: 0,
-      coverState: 'closed',
+    expect(inst.stateOf('02005e0000100004', CAP_COVER)).toMatchObject({
+      position: 60,
+      tilt: 50,
+      coverState: 'open',
     });
 
-    // 5. Switch toggle (off -> on).
-    expect(inst.stateOf('02005e0000100007', CAP_SWITCH)?.on).toBe(false);
+    // 5. Switch type 43 (shutter cover) open action.
     const swRes = await inst.act({
       deviceKey: '02005e0000100007',
-      capabilityKey: CAP_SWITCH,
-      kind: 'switch',
-      action: { kind: 'toggle' },
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
     });
     expect(swRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(inst.stateOf('02005e0000100007', CAP_SWITCH)?.on).toBe(true);
 
-    // 6. Token rotation recovery for an ordinary blind: gateway rotates token silently; first write gets
-    //    AccessToken error with new token, client retries once and succeeds.
+    // 6. Token rotation recovery for an ordinary blind: gateway rotates token; retries once and succeeds.
     gw.token = TOKEN_2;
     const writesBeforeRetry = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
     const rotatedRes = await inst.act({
@@ -651,7 +782,7 @@ describe('motionblinds running instance', () => {
     expect(rotatedRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeRetry).toBe(2);
 
-    // 7. Door/Gate safety: RollerGate accepts door open/close/stop, refuses lock, and NEVER auto-retries!
+    // 7. Door/Gate safety: RollerGate accepts door open, refuses lock, and NEVER auto-retries!
     const gateOpen = await inst.act({
       deviceKey: '02005e0000100006',
       capabilityKey: CAP_COVER,
@@ -660,7 +791,6 @@ describe('motionblinds running instance', () => {
     });
     expect(gateOpen).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
-    // Rotate token again and issue a door command on RollerGate: must NOT retry automatically!
     gw.token = 'A1B2C3D4E5F60718';
     const writesBeforeGate = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
     const gateRefused = await inst.act({
@@ -713,7 +843,6 @@ describe('motionblinds running instance', () => {
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
 
-    // Refused by gateway
     must(gw.blinds.get('02005e0000100001')).refuseWritesWith = 'Motor jammed';
     expect(
       await inst.act({
@@ -725,7 +854,6 @@ describe('motionblinds running instance', () => {
     ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'Motor jammed' });
     must(gw.blinds.get('02005e0000100001')).refuseWritesWith = undefined;
 
-    // Timeout on WriteDevice => not_confirmed and sent ONLY once (never resent)
     gw.dropWrites = true;
     const writesBeforeDrop = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
     const timeoutAct = inst.act({
@@ -744,7 +872,6 @@ describe('motionblinds running instance', () => {
     expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeDrop).toBe(1);
     gw.dropWrites = false;
 
-    // Socket send error => not_reached
     gw.sendError = new Error('send ENETUNREACH 192.0.2.50');
     expect(
       await inst.act({
@@ -765,6 +892,297 @@ describe('motionblinds running instance', () => {
         action: { kind: 'set_cover', command: 'open' },
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
+  });
+
+  it('prioritizes Stop and control commands ahead of queued status reads and suppresses stale id-less replies after a timeout', async () => {
+    const transport = new FakeUdpTransport();
+    const ctx = fakeContext();
+    const sendOrder: string[] = [];
+    const releasers: (() => void)[] = [];
+
+    transport.customResponder = (req, deliver) => {
+      const msg = req.parsed;
+      if (!msg) return undefined;
+      const tag =
+        msg.msgType === 'ReadDevice'
+          ? `read:${String(msg.mac)}`
+          : `write:${String(msg.mac)}:${JSON.stringify(msg.data)}`;
+      sendOrder.push(tag);
+
+      if (msg.msgType === 'ReadDevice' && msg.mac === '02005e0000100001') {
+        releasers.push(() => {
+          deliver({
+            payload: JSON.stringify({
+              msgType: 'ReadDeviceAck',
+              mac: msg.mac,
+              deviceType: msg.deviceType,
+              msgID: msg.msgID,
+              data: { type: BLIND_TYPE.RollerBlind, currentPosition: 50 },
+            }),
+            address: req.address,
+            port: req.port,
+          });
+        });
+        return [];
+      }
+      if (msg.msgType === 'ReadDevice') {
+        return [
+          JSON.stringify({
+            msgType: 'ReadDeviceAck',
+            mac: msg.mac,
+            deviceType: msg.deviceType,
+            msgID: msg.msgID,
+            data: { type: BLIND_TYPE.RollerBlind, currentPosition: 50 },
+          }),
+        ];
+      }
+      if (msg.msgType === 'WriteDevice') {
+        return [
+          JSON.stringify({
+            msgType: 'WriteDeviceAck',
+            mac: msg.mac,
+            deviceType: msg.deviceType,
+            msgID: msg.msgID,
+            data: { type: BLIND_TYPE.RollerBlind, currentPosition: 50 },
+          }),
+        ];
+      }
+      return undefined;
+    };
+
+    const client = new MotionBlindsClient(ctx, transport, {
+      host: '192.0.2.50',
+      requestTimeoutMs: 300,
+      idlessIgnoreWindowMs: 5000,
+    });
+    const accessToken = computeAccessToken(TOKEN_1, KEY_A);
+
+    // Queue 3 ReadDevices (first holds the line), then a normal Move command, then a Stop command.
+    const r1 = client.readDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, { attempts: 1 });
+    const r2 = client.readDevice('02005e0000100002', MOTION_DEVICE_TYPE.BlindRf, { attempts: 1 });
+    const r3 = client.readDevice('02005e0000100003', MOTION_DEVICE_TYPE.BlindRf, { attempts: 1 });
+    const move = client.writeDevice(
+      '02005e0000100001',
+      MOTION_DEVICE_TYPE.BlindRf,
+      accessToken,
+      { targetPosition: 40 },
+      { priority: 'high' },
+    );
+    const stop = client.writeDevice(
+      '02005e0000100001',
+      MOTION_DEVICE_TYPE.BlindRf,
+      accessToken,
+      { operation: MOTION_OPERATION.Stop },
+      { priority: 'urgent' },
+    );
+
+    await flushMicrotasks();
+    must(releasers[0])();
+    await Promise.all([r1, r2, r3, move, stop]);
+
+    // Stop (urgent) jumped ahead of Move (high), and both jumped ahead of queued reads r2 & r3.
+    expect(sendOrder).toEqual([
+      'read:02005e0000100001',
+      'write:02005e0000100001:{"operation":2}',
+      'write:02005e0000100001:{"targetPosition":40}',
+      'read:02005e0000100002',
+      'read:02005e0000100003',
+    ]);
+
+    // Overlapping commands & replies without msgID:
+    // 1. Normal id-less reply (no prior timeout) is accepted cleanly.
+    transport.customResponder = (req) => {
+      const msg = req.parsed;
+      if (msg?.msgType === 'WriteDevice') {
+        return [
+          JSON.stringify({
+            msgType: 'WriteDeviceAck',
+            mac: msg.mac,
+            deviceType: msg.deviceType,
+            data: { type: BLIND_TYPE.RollerBlind, currentPosition: 20 },
+          }),
+        ];
+      }
+      return undefined;
+    };
+    const idlessOk = await client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+      operation: MOTION_OPERATION.OpenUp,
+    });
+    expect(idlessOk.data?.currentPosition).toBe(20);
+
+    // 2. Command 1 times out => starts the 5 s id-less ignore window for this blind.
+    const sentIds: string[] = [];
+    transport.customResponder = (req) => {
+      if (req.parsed?.msgType === 'WriteDevice' && typeof req.parsed.msgID === 'string') {
+        sentIds.push(req.parsed.msgID);
+      }
+      return [];
+    };
+    const cmd1 = client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+      operation: MOTION_OPERATION.CloseDown,
+    });
+    const cmd1Result = cmd1.catch((err) => err);
+    await flushMicrotasks();
+    ctx.advance(350);
+    expect((await cmd1Result).name).toBe('MotionTimeoutError');
+
+    // 3. Command 2 is sent; both a late id-less reply AND a reply with Command 1's msgID must be ignored!
+    const cmd2 = client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+      operation: MOTION_OPERATION.Stop,
+    });
+    let cmd2Resolved = false;
+    void cmd2.then(() => {
+      cmd2Resolved = true;
+    });
+    await flushMicrotasks();
+
+    // Deliver late id-less reply from Command 1 -> must be ignored during ignore window!
+    transport.pushClient(
+      JSON.stringify({
+        msgType: 'WriteDeviceAck',
+        mac: '02005e0000100001',
+        deviceType: MOTION_DEVICE_TYPE.BlindRf,
+        data: { currentPosition: 100 },
+      }),
+    );
+    // Deliver late reply carrying Command 1's mismatched msgID -> must also be ignored!
+    transport.pushClient(
+      JSON.stringify({
+        msgType: 'WriteDeviceAck',
+        mac: '02005e0000100001',
+        deviceType: MOTION_DEVICE_TYPE.BlindRf,
+        msgID: sentIds[0],
+        data: { currentPosition: 100 },
+      }),
+    );
+    await flushMicrotasks();
+    expect(cmd2Resolved).toBe(false);
+
+    // Now deliver Command 2's own matching msgID -> resolves immediately!
+    transport.pushClient(
+      JSON.stringify({
+        msgType: 'WriteDeviceAck',
+        mac: '02005e0000100001',
+        deviceType: MOTION_DEVICE_TYPE.BlindRf,
+        msgID: sentIds[1],
+        data: { currentPosition: 50 },
+      }),
+    );
+    const ack2 = await cmd2;
+    expect(ack2.data?.currentPosition).toBe(50);
+
+    // 4. After the 5 s ignore window passes, id-less replies are accepted again.
+    ctx.advance(5100);
+    transport.customResponder = (req) => {
+      const msg = req.parsed;
+      if (msg?.msgType === 'WriteDevice') {
+        return [
+          JSON.stringify({
+            msgType: 'WriteDeviceAck',
+            mac: msg.mac,
+            deviceType: msg.deviceType,
+            data: { currentPosition: 0 },
+          }),
+        ];
+      }
+      return undefined;
+    };
+    const ack3 = await client.writeDevice('02005e0000100001', MOTION_DEVICE_TYPE.BlindRf, accessToken, {
+      operation: MOTION_OPERATION.OpenUp,
+    });
+    expect(ack3.data?.currentPosition).toBe(0);
+
+    await client.close();
+  });
+
+  it('follows a gateway whose DHCP IP changes via Heartbeat and reports the new config to the host', async () => {
+    const transport = new FakeUdpTransport();
+    const gw = buildSampleGateway('192.0.2.50', '02005e000010');
+    transport.addGateway(gw);
+
+    const integ = createMotionBlindsIntegration({ transport });
+    const ctx = fakeContext();
+    const events = recordEvents();
+    const inst = await integ.start(ctx, makeConfig({ host: '192.0.2.50' }), events);
+
+    // Gateway gets a new DHCP IP: no longer answers at 192.0.2.50.
+    gw.host = '192.0.2.99';
+
+    // A Heartbeat from a different gateway MAC does not alter our host.
+    transport.pushMulticast(
+      JSON.stringify({
+        msgType: 'Heartbeat',
+        mac: '02005e009999',
+        deviceType: MOTION_DEVICE_TYPE.WifiBridge,
+        token: TOKEN_2,
+        data: { currentState: 1, numberOfDevices: 1, RSSI: -50 },
+      }),
+      '192.0.2.200',
+    );
+    expect(events.configs).toEqual([]);
+
+    // Matching Heartbeat arrives from the new IP -> switches host, reports new config, syncs, and actions work!
+    transport.pushMulticast(gw.makeHeartbeat(), '192.0.2.99');
+    await flushMicrotasks();
+
+    expect(events.configs).toEqual([makeConfig({ host: '192.0.2.99' })]);
+    const actRes = await inst.act({
+      deviceKey: '02005e0000100001',
+      capabilityKey: CAP_COVER,
+      kind: 'cover',
+      action: { kind: 'set_cover', command: 'open' },
+    });
+    expect(actRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    const lastWrite = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
+    expect(lastWrite?.address).toBe('192.0.2.99');
+
+    await inst.stop();
+  });
+
+  it('cleans up the 32101 socket and never leaks timers when aborted during start() or before start()', async () => {
+    const transport = new FakeUdpTransport();
+    const gw = buildSampleGateway();
+    gw.online = false; // keeps initial GetDeviceList waiting during start()
+    transport.addGateway(gw);
+
+    const integ = createMotionBlindsIntegration({
+      transport,
+      instance: {
+        requestTimeoutMs: 2000,
+        healthCheckIntervalMs: 5000,
+        slowPollIntervalMs: 10000,
+      },
+    });
+
+    // 1. Abort mid-start() after multicast 32101 socket has already opened and GetDeviceList is pending.
+    const ctx1 = fakeContext();
+    const events1 = recordEvents();
+    const startPromise = integ.start(ctx1, makeConfig(), events1);
+    await flushMicrotasks();
+    expect(transport.openMulticastSockets.size).toBe(1);
+    expect(transport.openClientSockets.size).toBe(1);
+
+    ctx1.abort();
+    const inst1 = await startPromise;
+    expect(transport.openMulticastSockets.size).toBe(0);
+    expect(transport.openClientSockets.size).toBe(0);
+
+    // Advancing the clock far past health/poll intervals must send zero packets (no leaked timers).
+    const sentAfterAbort = transport.sent.length;
+    ctx1.advance(1_800_000);
+    await flushMicrotasks();
+    expect(transport.sent.length).toBe(sentAfterAbort);
+    await inst1.stop();
+
+    // 2. Already-aborted signal before start() opens zero sockets.
+    const ctx2 = fakeContext();
+    ctx2.abort();
+    const opensBefore = transport.multicastOpens.length;
+    const inst2 = await integ.start(ctx2, makeConfig(), recordEvents());
+    expect(transport.multicastOpens.length).toBe(opensBefore);
+    expect(transport.openMulticastSockets.size).toBe(0);
+    expect(transport.openClientSockets.size).toBe(0);
+    await inst2.stop();
   });
 
   it('tracks health when gateway stops answering and recovers with backoff, slow poll, and multicast reconnect', async () => {
@@ -789,22 +1207,20 @@ describe('motionblinds running instance', () => {
     const inst = await integ.start(ctx, makeConfig(), events);
     expect(events.healths).toEqual([true]);
 
-    // Heartbeats keep the gateway answering.
     ctx.advance(10000);
     transport.pushMulticast(gw.makeHeartbeat());
     ctx.advance(10000);
     await flushMicrotasks();
     expect(events.healths).toEqual([true]);
 
-    // Gateway stops answering completely: after heartbeatTimeoutMs the probe fails -> health(false) and stale: true.
     gw.online = false;
-    ctx.advance(15000); // triggers health check probe
+    ctx.advance(15000);
     await flushMicrotasks();
-    ctx.advance(200); // attempt 1 timeout
+    ctx.advance(200);
     await flushMicrotasks();
-    ctx.advance(50); // retry delay
+    ctx.advance(50);
     await flushMicrotasks();
-    ctx.advance(200); // attempt 2 timeout
+    ctx.advance(200);
     await flushMicrotasks();
 
     expect(events.healths).toEqual([true, false]);
@@ -818,7 +1234,6 @@ describe('motionblinds running instance', () => {
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'not_answering', detail: null });
 
-    // First reconnect attempt (2s) still fails while offline, backing off to 4s.
     ctx.advance(2000);
     await flushMicrotasks();
     ctx.advance(200);
@@ -829,7 +1244,6 @@ describe('motionblinds running instance', () => {
     await flushMicrotasks();
     expect(events.healths).toEqual([true, false]);
 
-    // Gateway comes back before the 4s retry with an updated blind position -> health(true) and fresh state!
     gw.online = true;
     must(gw.blinds.get('02005e0000100001')).data.currentPosition = 10; // Whombat 90
     ctx.advance(4000);
@@ -841,7 +1255,6 @@ describe('motionblinds running instance', () => {
       coverState: 'open',
     });
 
-    // Multicast socket error reopens multicast listener after backoff without dropping unicast health.
     transport.emitMulticastError(new Error('network reset'));
     await flushMicrotasks();
     expect(transport.openMulticastSockets.size).toBe(0);
@@ -849,13 +1262,11 @@ describe('motionblinds running instance', () => {
     await flushMicrotasks();
     expect(transport.openMulticastSockets.size).toBe(1);
 
-    // Slow safety-net poll catches a missed Report change.
     must(gw.blinds.get('02005e0000100001')).data.currentPosition = 85; // Whombat 15
     ctx.advance(60000);
     await flushMicrotasks();
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.position).toBe(15);
 
-    // Aborting ctx.signal shuts down every socket and timer cleanly (no further traffic on clock advance).
     const sentBeforeAbort = transport.sent.length;
     ctx.abort();
     await flushMicrotasks();
@@ -884,11 +1295,9 @@ describe('motionblinds running instance', () => {
     const events = recordEvents();
 
     const inst = await settleWithFakeClock((ms) => ctx.advance(ms), integ.start(ctx, makeConfig(), events));
-
     expect(events.healths).toEqual([false]);
     expect(inst.devices()).toEqual([]);
 
-    // Gateway boots and sends a Heartbeat -> health(true) and full sync runs automatically!
     gw.online = true;
     transport.pushMulticast(gw.makeHeartbeat());
     await flushMicrotasks();
@@ -897,7 +1306,7 @@ describe('motionblinds running instance', () => {
     expect(inst.devices()).toHaveLength(7);
 
     await inst.stop();
-    await inst.stop(); // idempotent
+    await inst.stop();
     expect(transport.openClientSockets.size).toBe(0);
     expect(transport.openMulticastSockets.size).toBe(0);
   });
@@ -917,7 +1326,7 @@ describe('motionblinds running instance', () => {
             mac: '02005e000030',
             deviceType: MOTION_DEVICE_TYPE.WifiCurtain,
             token: currentToken,
-            data: [], // standalone Wi-Fi motor returning empty data list
+            data: [],
           }),
         ];
       }
@@ -928,14 +1337,13 @@ describe('motionblinds running instance', () => {
             mac: '02005e000030',
             deviceType: MOTION_DEVICE_TYPE.WifiCurtain,
             msgID: msg.msgID,
-            data: { type: BLIND_TYPE.Curtain, currentPosition: 40, wirelessMode: 1, RSSI: -52 },
+            data: { type: BLIND_TYPE.Curtain, currentPosition: 40, wirelessMode: 3, RSSI: -52 },
           }),
         ];
       }
       if (msg.msgType === 'WriteDevice') {
         writeCalls++;
         if (writeCalls === 1) {
-          // Simulate older firmware that refuses with AccessToken error without echoing the new token.
           currentToken = TOKEN_2;
           return [
             JSON.stringify({
@@ -953,7 +1361,7 @@ describe('motionblinds running instance', () => {
             mac: '02005e000030',
             deviceType: MOTION_DEVICE_TYPE.WifiCurtain,
             msgID: msg.msgID,
-            data: { type: BLIND_TYPE.Curtain, currentPosition: 0, wirelessMode: 1, RSSI: -52 },
+            data: { type: BLIND_TYPE.Curtain, currentPosition: 0, wirelessMode: 3, RSSI: -52 },
           }),
         ];
       }

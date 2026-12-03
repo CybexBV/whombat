@@ -11,13 +11,15 @@ import {
   MOTIONBLINDS_MULTICAST_PORT,
   normalizeMac,
 } from './protocol.js';
-import type { UdpPacket, UdpSocketHandle, UdpTransport } from './transport.js';
+import type { MulticastOptions, UdpPacket, UdpSocketHandle, UdpTransport } from './transport.js';
 
 export interface SentUdpRecord {
   payload: string;
   parsed: Record<string, unknown> | null;
   address: string;
   port: number;
+  /** Local bound port of the sending socket (`32101` for multicast sockets, `0` for ephemeral client sockets). */
+  fromPort: number;
 }
 
 class FakeSocket implements UdpSocketHandle {
@@ -26,6 +28,7 @@ class FakeSocket implements UdpSocketHandle {
   closed = false;
 
   constructor(
+    readonly localPort: number,
     private readonly onSendFn: (
       socket: FakeSocket,
       payload: string,
@@ -88,11 +91,13 @@ export interface FakeMotionGatewayOptions {
   blinds?: FakeBlindSpec[];
   /** Include the bridge entry itself in GetDeviceListAck.data (true by default for bridge deviceTypes). */
   includeSelfInList?: boolean;
+  /** Maximum `data` entries per GetDeviceListAck datagram (simulates gateway splitting near 1 KB). */
+  maxEntriesPerListPacket?: number;
 }
 
 /** Recorded-reply simulator for one Motion Blinds gateway behind `FakeUdpTransport`. */
 export class FakeMotionGateway {
-  readonly host: string;
+  host: string;
   readonly port: number;
   readonly mac: string;
   readonly deviceType: string;
@@ -100,10 +105,13 @@ export class FakeMotionGateway {
   token: string;
   online = true;
   dropWrites = false;
+  dropDeviceList = false;
   ignoreBridgeWrites = false;
+  omitMsgIdOnAcks = false;
   refuseAllWritesWith: string | null = null;
   sendError: Error | null = null;
   readonly includeSelfInList: boolean;
+  readonly maxEntriesPerListPacket: number | null;
   readonly blinds: Map<string, FakeBlindSpec>;
   readonly received: Record<string, unknown>[] = [];
 
@@ -118,19 +126,21 @@ export class FakeMotionGateway {
       opts.includeSelfInList ??
       (this.deviceType === MOTION_DEVICE_TYPE.WifiBridgeLegacy ||
         this.deviceType === MOTION_DEVICE_TYPE.WifiBridge);
+    this.maxEntriesPerListPacket = opts.maxEntriesPerListPacket ?? null;
     this.blinds = new Map();
     for (const b of opts.blinds ?? []) {
       this.blinds.set(normalizeMac(b.mac), { ...b, data: { ...b.data } });
     }
   }
 
-  handleRequest(req: Record<string, unknown>): Record<string, unknown> | null {
+  handleRequest(req: Record<string, unknown>): Record<string, unknown>[] {
     this.received.push(req);
-    if (!this.online) return null;
+    if (!this.online) return [];
     const msgType = req.msgType;
-    const msgID = typeof req.msgID === 'string' ? req.msgID : undefined;
+    const msgID = !this.omitMsgIdOnAcks && typeof req.msgID === 'string' ? req.msgID : undefined;
 
     if (msgType === 'GetDeviceList') {
+      if (this.dropDeviceList) return [];
       const data: { mac: string; deviceType: string }[] = [];
       if (this.includeSelfInList) {
         data.push({ mac: this.mac, deviceType: this.deviceType });
@@ -138,94 +148,145 @@ export class FakeMotionGateway {
       for (const b of this.blinds.values()) {
         data.push({ mac: b.mac, deviceType: b.deviceType });
       }
-      return {
-        msgType: 'GetDeviceListAck',
-        mac: this.mac,
-        deviceType: this.deviceType,
-        ProtocolVersion: '0.9',
-        token: this.token,
-        ...(msgID ? { msgID } : {}),
-        data,
-      };
+      const chunkSize = this.maxEntriesPerListPacket;
+      if (chunkSize && data.length > chunkSize) {
+        const packets: Record<string, unknown>[] = [];
+        for (let i = 0; i < data.length; i += chunkSize) {
+          packets.push({
+            msgType: 'GetDeviceListAck',
+            mac: this.mac,
+            deviceType: this.deviceType,
+            ProtocolVersion: '0.9',
+            token: this.token,
+            ...(msgID ? { msgID } : {}),
+            data: data.slice(i, i + chunkSize),
+          });
+        }
+        return packets;
+      }
+      return [
+        {
+          msgType: 'GetDeviceListAck',
+          mac: this.mac,
+          deviceType: this.deviceType,
+          ProtocolVersion: '0.9',
+          token: this.token,
+          ...(msgID ? { msgID } : {}),
+          data,
+        },
+      ];
     }
 
     if (msgType === 'ReadDevice') {
       const mac = typeof req.mac === 'string' ? normalizeMac(req.mac) : '';
       const blind = this.blinds.get(mac);
-      if (!blind || blind.dropReads) return null;
-      return {
-        msgType: 'ReadDeviceAck',
-        mac: blind.mac,
-        deviceType: blind.deviceType,
-        ...(msgID ? { msgID } : {}),
-        data: { ...blind.data },
-      };
+      if (!blind || blind.dropReads) return [];
+      return [
+        {
+          msgType: 'ReadDeviceAck',
+          mac: blind.mac,
+          deviceType: blind.deviceType,
+          ...(msgID ? { msgID } : {}),
+          data: { ...blind.data },
+        },
+      ];
     }
 
     if (msgType === 'WriteDevice') {
-      if (this.dropWrites) return null;
+      if (this.dropWrites) return [];
       const mac = typeof req.mac === 'string' ? normalizeMac(req.mac) : '';
       const isSelfBridge = mac === normalizeMac(this.mac) && !this.blinds.has(mac);
-      if (isSelfBridge && this.ignoreBridgeWrites) return null;
+      if (isSelfBridge && this.ignoreBridgeWrites) return [];
 
       const accessToken = typeof req.AccessToken === 'string' ? req.AccessToken : '';
       const expected = computeAccessToken(this.token, this.key);
       if (accessToken !== expected) {
-        return {
-          msgType: 'WriteDeviceAck',
-          mac: typeof req.mac === 'string' ? req.mac : this.mac,
-          deviceType: typeof req.deviceType === 'string' ? req.deviceType : this.deviceType,
-          ...(msgID ? { msgID } : {}),
-          token: this.token,
-          actionResult: 'AccessToken error',
-        };
+        return [
+          {
+            msgType: 'WriteDeviceAck',
+            mac: typeof req.mac === 'string' ? req.mac : this.mac,
+            deviceType: typeof req.deviceType === 'string' ? req.deviceType : this.deviceType,
+            ...(msgID ? { msgID } : {}),
+            token: this.token,
+            actionResult: 'AccessToken error',
+          },
+        ];
       }
 
       if (this.refuseAllWritesWith) {
-        return {
-          msgType: 'WriteDeviceAck',
-          mac: typeof req.mac === 'string' ? req.mac : this.mac,
-          deviceType: typeof req.deviceType === 'string' ? req.deviceType : this.deviceType,
-          ...(msgID ? { msgID } : {}),
-          actionResult: this.refuseAllWritesWith,
-        };
+        return [
+          {
+            msgType: 'WriteDeviceAck',
+            mac: typeof req.mac === 'string' ? req.mac : this.mac,
+            deviceType: typeof req.deviceType === 'string' ? req.deviceType : this.deviceType,
+            ...(msgID ? { msgID } : {}),
+            actionResult: this.refuseAllWritesWith,
+          },
+        ];
       }
 
       if (isSelfBridge) {
-        return {
-          msgType: 'WriteDeviceAck',
-          mac: this.mac,
-          deviceType: this.deviceType,
-          ...(msgID ? { msgID } : {}),
-          actionResult: 'Success',
-        };
+        return [
+          {
+            msgType: 'WriteDeviceAck',
+            mac: this.mac,
+            deviceType: this.deviceType,
+            ...(msgID ? { msgID } : {}),
+            actionResult: 'Success',
+          },
+        ];
       }
 
       const blind = this.blinds.get(mac);
       if (!blind) {
-        return {
-          msgType: 'WriteDeviceAck',
-          mac: typeof req.mac === 'string' ? req.mac : '',
-          deviceType: typeof req.deviceType === 'string' ? req.deviceType : '10000000',
-          ...(msgID ? { msgID } : {}),
-          actionResult: 'Mac error',
-        };
+        return [
+          {
+            msgType: 'WriteDeviceAck',
+            mac: typeof req.mac === 'string' ? req.mac : '',
+            deviceType: typeof req.deviceType === 'string' ? req.deviceType : '10000000',
+            ...(msgID ? { msgID } : {}),
+            actionResult: 'Mac error',
+          },
+        ];
       }
       if (blind.refuseWritesWith) {
-        return {
-          msgType: 'WriteDeviceAck',
-          mac: blind.mac,
-          deviceType: blind.deviceType,
-          ...(msgID ? { msgID } : {}),
-          actionResult: blind.refuseWritesWith,
-        };
+        return [
+          {
+            msgType: 'WriteDeviceAck',
+            mac: blind.mac,
+            deviceType: blind.deviceType,
+            ...(msgID ? { msgID } : {}),
+            actionResult: blind.refuseWritesWith,
+          },
+        ];
       }
 
       const payloadData = (req.data ?? {}) as Record<string, unknown>;
+      const dual = isDualMotorDeviceType(blind.deviceType) || blind.data.type === 9 || blind.data.type === 57;
+
+      // Reject wrong field shapes just like a real gateway: e.g. Double Roller (10000002) is single-motor and
+      // refuses `_T` / `_B` fields.
+      if (
+        !dual &&
+        (payloadData.operation_T !== undefined ||
+          payloadData.operation_B !== undefined ||
+          payloadData.targetPosition_T !== undefined ||
+          payloadData.targetPosition_B !== undefined)
+      ) {
+        return [
+          {
+            msgType: 'WriteDeviceAck',
+            mac: blind.mac,
+            deviceType: blind.deviceType,
+            ...(msgID ? { msgID } : {}),
+            actionResult: 'Data error',
+          },
+        ];
+      }
+
       // Return current state in WriteDeviceAck (before physical move finishes, just like a real bridge) while
       // updating the blind's target state so a follow-up ReadDevice sees where the blind moved.
       const before = { ...blind.data };
-      const dual = isDualMotorDeviceType(blind.deviceType) || blind.data.type === 9 || blind.data.type === 17;
       if (dual) {
         if (payloadData.operation_T === MOTION_OPERATION.OpenUp) {
           blind.data.operation_T = MOTION_OPERATION.OpenUp;
@@ -269,16 +330,18 @@ export class FakeMotionGateway {
         }
       }
 
-      return {
-        msgType: 'WriteDeviceAck',
-        mac: blind.mac,
-        deviceType: blind.deviceType,
-        ...(msgID ? { msgID } : {}),
-        data: before,
-      };
+      return [
+        {
+          msgType: 'WriteDeviceAck',
+          mac: blind.mac,
+          deviceType: blind.deviceType,
+          ...(msgID ? { msgID } : {}),
+          data: before,
+        },
+      ];
     }
 
-    return null;
+    return [];
   }
 
   makeHeartbeat(overrides: Partial<{ token: string; numberOfDevices: number; RSSI: number }> = {}): string {
@@ -311,6 +374,7 @@ export class FakeMotionGateway {
 export class FakeUdpTransport implements UdpTransport {
   readonly openClientSockets = new Set<FakeSocket>();
   readonly openMulticastSockets = new Set<FakeSocket>();
+  readonly multicastOpens: { group: string; port: number; opts?: MulticastOptions }[] = [];
   readonly sent: SentUdpRecord[] = [];
   readonly gateways: FakeMotionGateway[] = [];
   failNextMulticastOpens = 0;
@@ -318,86 +382,86 @@ export class FakeUdpTransport implements UdpTransport {
   /** Optional custom hook invoked before gateway dispatch (return payloads to deliver back to the sender socket). */
   customResponder?: (
     req: SentUdpRecord,
+    deliver: (pkt: UdpPacket) => void,
   ) => (string | { payload: string; address: string; port?: number })[] | undefined;
 
   addGateway(gw: FakeMotionGateway): void {
     this.gateways.push(gw);
   }
 
-  async openClient(): Promise<UdpSocketHandle> {
-    const sock = new FakeSocket(
-      async (sender, payload, address, port) => {
-        let parsed: Record<string, unknown> | null = null;
-        try {
-          const obj = JSON.parse(payload);
-          if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
-            parsed = obj as Record<string, unknown>;
-          }
-        } catch {
-          parsed = null;
+  private createSendHandler() {
+    return async (sender: FakeSocket, payload: string, address: string, port: number): Promise<void> => {
+      let parsed: Record<string, unknown> | null = null;
+      try {
+        const obj = JSON.parse(payload);
+        if (obj && typeof obj === 'object' && !Array.isArray(obj)) {
+          parsed = obj as Record<string, unknown>;
         }
-        const record: SentUdpRecord = { payload, parsed, address, port };
-        this.sent.push(record);
+      } catch {
+        parsed = null;
+      }
+      const record: SentUdpRecord = { payload, parsed, address, port, fromPort: sender.localPort };
+      this.sent.push(record);
 
-        if (this.defaultSendError) throw this.defaultSendError;
+      if (this.defaultSendError) throw this.defaultSendError;
 
-        if (this.customResponder) {
-          const custom = this.customResponder(record);
-          if (custom !== undefined) {
-            for (const item of custom) {
-              const pkt =
-                typeof item === 'string'
-                  ? { payload: item, address, port }
-                  : { payload: item.payload, address: item.address, port: item.port ?? port };
-              queueMicrotask(() => sender.deliver(pkt));
-            }
-            return;
-          }
-        }
+      const deliver = (pkt: UdpPacket) => {
+        queueMicrotask(() => sender.deliver(pkt));
+      };
 
-        if (!parsed) return;
-
-        if (address === MOTIONBLINDS_MULTICAST_GROUP && port === MOTIONBLINDS_COMMAND_PORT) {
-          for (const gw of this.gateways) {
-            const reply = gw.handleRequest(parsed);
-            if (reply) {
-              queueMicrotask(() =>
-                sender.deliver({ payload: JSON.stringify(reply), address: gw.host, port: gw.port }),
-              );
-            }
+      if (this.customResponder) {
+        const custom = this.customResponder(record, deliver);
+        if (custom !== undefined) {
+          for (const item of custom) {
+            const pkt =
+              typeof item === 'string'
+                ? { payload: item, address, port }
+                : { payload: item.payload, address: item.address, port: item.port ?? port };
+            deliver(pkt);
           }
           return;
         }
+      }
 
-        const gw = this.gateways.find((g) => g.host === address && g.port === port);
-        if (!gw) return;
-        if (gw.sendError) throw gw.sendError;
-        const reply = gw.handleRequest(parsed);
-        if (reply) {
-          queueMicrotask(() =>
-            sender.deliver({ payload: JSON.stringify(reply), address: gw.host, port: gw.port }),
-          );
+      if (!parsed) return;
+
+      if (address === MOTIONBLINDS_MULTICAST_GROUP && port === MOTIONBLINDS_COMMAND_PORT) {
+        for (const gw of this.gateways) {
+          const replies = gw.handleRequest(parsed);
+          for (const reply of replies) {
+            deliver({ payload: JSON.stringify(reply), address: gw.host, port: gw.port });
+          }
         }
-      },
-      (s) => {
-        this.openClientSockets.delete(s);
-      },
-    );
+        return;
+      }
+
+      const gw = this.gateways.find((g) => g.host === address && g.port === port);
+      if (!gw) return;
+      if (gw.sendError) throw gw.sendError;
+      const replies = gw.handleRequest(parsed);
+      for (const reply of replies) {
+        deliver({ payload: JSON.stringify(reply), address: gw.host, port: gw.port });
+      }
+    };
+  }
+
+  async openClient(): Promise<UdpSocketHandle> {
+    const sock = new FakeSocket(0, this.createSendHandler(), (s) => {
+      this.openClientSockets.delete(s);
+    });
     this.openClientSockets.add(sock);
     return sock;
   }
 
-  async openMulticast(_group: string, _port: number): Promise<UdpSocketHandle> {
+  async openMulticast(group: string, port: number, opts?: MulticastOptions): Promise<UdpSocketHandle> {
+    this.multicastOpens.push({ group, port, opts });
     if (this.failNextMulticastOpens > 0) {
       this.failNextMulticastOpens--;
       throw new Error('simulated EADDRINUSE on multicast bind');
     }
-    const sock = new FakeSocket(
-      async () => undefined,
-      (s) => {
-        this.openMulticastSockets.delete(s);
-      },
-    );
+    const sock = new FakeSocket(port, this.createSendHandler(), (s) => {
+      this.openMulticastSockets.delete(s);
+    });
     this.openMulticastSockets.add(sock);
     return sock;
   }
@@ -405,6 +469,13 @@ export class FakeUdpTransport implements UdpTransport {
   /** Delivers a raw UDP datagram to every open multicast listener socket (simulates 238.0.0.18:32101 traffic). */
   pushMulticast(payload: string, address = '192.0.2.50', port = MOTIONBLINDS_MULTICAST_PORT): void {
     for (const sock of [...this.openMulticastSockets]) {
+      sock.deliver({ payload, address, port });
+    }
+  }
+
+  /** Delivers a raw UDP datagram to every open client socket (simulates a late unicast packet). */
+  pushClient(payload: string, address = '192.0.2.50', port = MOTIONBLINDS_COMMAND_PORT): void {
+    for (const sock of [...this.openClientSockets]) {
       sock.deliver({ payload, address, port });
     }
   }

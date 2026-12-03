@@ -1,4 +1,5 @@
 import { createDecipheriv } from 'node:crypto';
+import type { NetworkInterfaceInfo } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import { MsgIdClock } from './client.js';
 import {
@@ -16,16 +17,30 @@ import {
   whombatTiltToGatewayAngle,
   whombatToGatewayPosition,
 } from './protocol.js';
+import { homeIpv4Interfaces, ipv4InSubnet, isMulticastIpv4, selectMulticastInterfaces } from './transport.js';
+
+function fakeIface(address: string, netmask: string, internal = false): NetworkInterfaceInfo {
+  return {
+    address,
+    netmask,
+    family: 'IPv4',
+    mac: '02:00:5e:00:00:01',
+    internal,
+    cidr: `${address}/24`,
+  };
+}
 
 describe('motionblinds protocol', () => {
-  it('computes 32-char uppercase hex AccessToken with AES-128-ECB and no padding', () => {
-    const key = '12ab345c-d67e-8f'; // 16-char key including hyphens as shown in Motion app
+  it('matches an independent AES-128-ECB known-answer AccessToken vector', () => {
+    // Independently verified with `openssl enc -aes-128-ecb -nopad` on made-up key and token.
+    const key = '12ab345c-d67e-8f';
     const token = '37412C478E0FBEAB';
+    const expectedHex = 'F8771DBCFEC3FB6A3A402147F1D29322';
+
     const accessToken = computeAccessToken(token, key);
+    expect(accessToken).toBe(expectedHex);
 
-    expect(accessToken).toMatch(/^[0-9A-F]{32}$/);
-
-    // Decrypting with AES-128-ECB (no padding) recovers the original 16-byte gateway token.
+    // Round-trip decryption recovers the original 16-byte gateway token.
     const decipher = createDecipheriv('aes-128-ecb', Buffer.from(key, 'utf8'), null);
     decipher.setAutoPadding(false);
     const decrypted = Buffer.concat([
@@ -69,21 +84,30 @@ describe('motionblinds protocol', () => {
     expect(whombatToGatewayPosition(-5)).toBe(100);
   });
 
-  it('converts slat angles (0–180°) to and from Whombat tilt (0–100%)', () => {
-    expect(gatewayAngleToWhombatTilt(0)).toBe(0);
+  it('inverts slat angles to match the Home Assistant bridge (100 - angle*100/180 and 180 - tilt*180/100)', () => {
+    expect(gatewayAngleToWhombatTilt(0)).toBe(100);
+    expect(gatewayAngleToWhombatTilt(45)).toBe(75);
     expect(gatewayAngleToWhombatTilt(90)).toBe(50);
-    expect(gatewayAngleToWhombatTilt(180)).toBe(100);
-    expect(gatewayAngleToWhombatTilt(200)).toBe(100);
+    expect(gatewayAngleToWhombatTilt(135)).toBe(25);
+    expect(gatewayAngleToWhombatTilt(180)).toBe(0);
+    expect(gatewayAngleToWhombatTilt(200)).toBe(0);
+    expect(gatewayAngleToWhombatTilt(-10)).toBe(100);
 
-    expect(whombatTiltToGatewayAngle(0)).toBe(0);
+    expect(whombatTiltToGatewayAngle(100)).toBe(0);
+    expect(whombatTiltToGatewayAngle(75)).toBe(45);
     expect(whombatTiltToGatewayAngle(50)).toBe(90);
-    expect(whombatTiltToGatewayAngle(100)).toBe(180);
+    expect(whombatTiltToGatewayAngle(25)).toBe(135);
+    expect(whombatTiltToGatewayAngle(0)).toBe(180);
   });
 
-  it('converts centivolt battery levels across 2-cell, 3-cell, and 4-cell packs, AC 0, and direct percentages', () => {
+  it('converts centivolt battery levels across 2-, 3-, and 4-cell packs and treats <= 0 or >= 10000 (100V+) as mains', () => {
     expect(batteryLevelToPercent(0)).toBeNull();
     expect(batteryLevelToPercent(-5)).toBeNull();
-    expect(batteryLevelToPercent(80)).toBe(80);
+    // Mains AC motors report 100 V+ (>= 10000 centivolts) -> no battery reading.
+    expect(batteryLevelToPercent(10000)).toBeNull();
+    expect(batteryLevelToPercent(23000)).toBeNull();
+    // Low centivolt readings are not falsely treated as direct percentages.
+    expect(batteryLevelToPercent(80)).toBe(0);
     // 2-cell pack (6.2V - 8.4V)
     expect(batteryLevelToPercent(620)).toBe(0);
     expect(batteryLevelToPercent(730)).toBe(50);
@@ -98,15 +122,16 @@ describe('motionblinds protocol', () => {
     expect(batteryLevelToPercent(1680)).toBe(100);
   });
 
-  it('normalizes MAC addresses and identifies bridge and dual-motor device types', () => {
+  it('normalizes MAC addresses and identifies bridge and TDBU-only dual-motor device types', () => {
     expect(normalizeMac('02:00:5E:00:00:10')).toBe('02005e000010');
     expect(normalizeMac('02-00-5E-00-00-10')).toBe('02005e000010');
     expect(isBridgeDeviceType('02000001')).toBe(true);
     expect(isBridgeDeviceType('02000002')).toBe(true);
     expect(isBridgeDeviceType('10000000')).toBe(false);
     expect(isBridgeDeviceType('22000000')).toBe(false);
+    // Only 10000001 (TDBU) uses _T/_B; 10000002 (Double Roller) is one motor with position + tilt.
     expect(isDualMotorDeviceType('10000001')).toBe(true);
-    expect(isDualMotorDeviceType('10000002')).toBe(true);
+    expect(isDualMotorDeviceType('10000002')).toBe(false);
     expect(isDualMotorDeviceType('10000000')).toBe(false);
   });
 
@@ -157,5 +182,41 @@ describe('motionblinds protocol', () => {
     expect(isActionRefusal('Success')).toBe(false);
     expect(isActionRefusal(undefined)).toBe(false);
     expect(isActionRefusal('Mac error')).toBe(true);
+  });
+
+  it('selects home-network IPv4 interfaces and narrows multicast join to the gateway subnet when matched', () => {
+    const ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = {
+      lo: [fakeIface('127.0.0.1', '255.0.0.0', true)],
+      docker0: [fakeIface('192.0.2.200', '255.255.255.0')],
+      tailscale0: [fakeIface('100.64.0.5', '255.192.0.0')],
+      wg0: [fakeIface('10.100.9.1', '255.255.255.0')],
+      eth0: [
+        fakeIface('169.254.1.2', '255.255.0.0'),
+        fakeIface('192.0.2.10', '255.255.255.0'),
+        {
+          address: '2001:db8::10',
+          netmask: 'ffff:ffff:ffff:ffff::',
+          family: 'IPv6',
+          mac: '02:00:5e:00:00:01',
+          internal: false,
+          cidr: '2001:db8::10/64',
+          scopeid: 0,
+        },
+      ],
+      wlan0: [fakeIface('198.51.100.10', '255.255.255.0')],
+    };
+
+    expect(homeIpv4Interfaces(ifaces).map((i) => i.address)).toEqual(['192.0.2.10', '198.51.100.10']);
+    // Discovery (no gatewayHost) uses every home-network IPv4 interface.
+    expect(selectMulticastInterfaces(ifaces)).toEqual(['192.0.2.10', '198.51.100.10']);
+    // Gateway on wlan0's subnet narrows join to wlan0.
+    expect(selectMulticastInterfaces(ifaces, '198.51.100.25')).toEqual(['198.51.100.10']);
+    // Gateway on an unrouted/other subnet falls back to all home-network interfaces.
+    expect(selectMulticastInterfaces(ifaces, '203.0.113.5')).toEqual(['192.0.2.10', '198.51.100.10']);
+
+    expect(ipv4InSubnet('192.0.2.50', '192.0.2.10', '255.255.255.0')).toBe(true);
+    expect(ipv4InSubnet('198.51.100.50', '192.0.2.10', '255.255.255.0')).toBe(false);
+    expect(isMulticastIpv4('238.0.0.18')).toBe(true);
+    expect(isMulticastIpv4('192.0.2.50')).toBe(false);
   });
 });

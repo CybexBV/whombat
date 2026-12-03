@@ -6,14 +6,22 @@
   compatible Connector / Brel Home / Dooya-based Wi-Fi bridges and motors: unicast and multicast commands on UDP port
   `32100`, multicast `Report` and `Heartbeat` packets on `238.0.0.18:32101`, `AccessToken` generation with
   AES-128-ECB over the gateway's session `token` using the 16-character app key, and documented `BlindType`,
-  `deviceType`, `operation`, `wirelessMode`, `voltageMode`, battery centivolt, and dual-motor `_T`/`_B` fields).
+  `deviceType`, `operation`, `wirelessMode`, `voltageMode`, battery centivolt, and TDBU `_T`/`_B` fields).
 
-## References consulted for real-world quirks (no code copied)
+## Open-source references consulted for behavior and hardware quirks (no code copied)
 
-- Public documentation for Home Assistant's `motion_blinds` integration and community protocol notes were consulted
-  only for hardware/firmware quirks (hyphenated 16-character app keys, sticky `operation` field in status replies,
-  string-encoded numbers on some bridge firmwares, `currentAngle` sent on non-tilting blinds, and battery voltage
-  cell thresholds). All TypeScript code in this folder was written from scratch for Whombat House.
+- **`motionblinds` Python library** (`starkillerOG/motion-blinds`, MIT licence) and Home Assistant's `motion_blinds`
+  integration documentation were consulted to verify real-world gateway behavior and firmware quirks:
+  - multi-packet `GetDeviceList` splitting near 1 KB (~17+ blinds),
+  - hyphenated 16-character app keys and `AccessToken` verification via `operation: 5`,
+  - tilt inversion (`100 - angle * 100 / 180` / `180 - tilt * 180 / 100`) matching the Home Assistant bridge,
+  - single-motor Double Roller (`10000002` / type `17`) vs dual-motor TDBU (`10000001` / type `9`),
+  - extended blind types (`15`, `21`, `22` tilt-only, `27`, `28`, `29`, `43` shutter cover, `57` two-motor),
+  - `wirelessMode` `3` (Wi-Fi) and `4` (positions valid only when `currentState >= 3`),
+  - mains-powered motors reporting `batteryLevel >= 10000` (100 V+) and lithium pack voltage curves,
+  - sticky `operation` fields, string-encoded numbers, and `currentAngle` sent on non-tilting blinds.
+
+  All TypeScript code in this folder was written from scratch for Whombat House; no code was copied.
 
 ## Test fixtures
 
