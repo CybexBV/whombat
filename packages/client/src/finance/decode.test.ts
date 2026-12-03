@@ -1048,3 +1048,141 @@ describe('Finance release C1 (minor 39 → 40) tolerant decoding', () => {
     }
   });
 });
+
+// Minor 42's schemas (before Finance dated VAT schemes added `vatSchemes`, `VatReport.vatScheme`,
+// `Overview.vat.scheme`, and minor-43 `DraftLookReason` / `DraftReadyNote` variants).
+const FinanceAdministration42 = FinanceAdministration.omit({ vatSchemes: true });
+const FinanceAdministrationAnswer42 = z.object({ administration: FinanceAdministration42 });
+const FinanceBusinessFigures42 = FinanceBusinessFigures.extend({
+  vat: z
+    .object({
+      period: z.string(),
+      amount: z.number().int(),
+      due: FinanceDate.optional(),
+      toReview: z.number().int().min(0),
+      incomingWaiting: z.number().int().min(0).optional(),
+      incomingOtherAnswers: z.number().int().min(0).optional(),
+    })
+    .nullable(),
+});
+const FinanceOverview42 = z.object({ businesses: z.array(FinanceBusinessFigures42) });
+const VatReport42 = F.reportsVat.response.omit({ vatScheme: true });
+const MINOR_43_LOOK_CODES = new Set([
+  'vat_sale_in_no_returns',
+  'vat_eu_goods_threshold',
+  'vat_credit_note_scheme',
+]);
+const DraftLookReason42 = z.discriminatedUnion(
+  'code',
+  DraftLookReason.options.filter((opt) => !MINOR_43_LOOK_CODES.has(opt.shape.code.value)) as unknown as [
+    (typeof DraftLookReason.options)[number],
+    ...(typeof DraftLookReason.options)[number][],
+  ],
+);
+const FinanceProposal42 = FinanceProposal.extend({
+  lookReasons: z.array(DraftLookReason42).optional(),
+  readyNotes: z.array(z.object({ code: z.literal('incoming_not_counted_vat') })).optional(),
+});
+
+describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
+  it('decodes minor-43 administration, overview, VAT report and proposals through minor-42 schemas', () => {
+    const admin43 = {
+      id: ADMIN_ID,
+      name: 'Atelier',
+      legalName: 'Atelier Voorbeeld',
+      legalForm: 'Eenmanszaak',
+      formKind: 'eenmanszaak' as const,
+      country: 'NL',
+      registrationId: '12345678',
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2026-01-01',
+      vatPeriod: 'quarter' as const,
+      vatFiling: 'kor' as const,
+      vatSchemes: [
+        { startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'standard' as const },
+        { startsOn: '2026-04-01', endsOn: null, scheme: 'kor' as const },
+      ],
+      vatCashScheme: false,
+      skippedRoles: [],
+      ledgerOfRecord: { kind: 'whombat' as const },
+      chartTemplate: 'nl_small_business',
+      officialFiler: 'accountant' as const,
+      officialFilerNote: null,
+      version: 2,
+      createdAt: NOW,
+      updatedAt: NOW,
+    };
+    expect(F.administrationsUpdate.response.safeParse({ administration: admin43 }).success).toBe(true);
+    expect(F.administrationsList.response.safeParse({ administrations: [admin43] }).success).toBe(true);
+    const decAdmin = decodeTolerant(FinanceAdministrationAnswer42, { administration: admin43 });
+    expect(decAdmin.ok).toBe(true);
+    if (decAdmin.ok) expect(decAdmin.skipped).toEqual([]);
+
+    const overview43 = {
+      businesses: [
+        {
+          administrationId: ADMIN_ID,
+          currency: 'EUR',
+          bank: null,
+          result: { from: '2026-01-01', to: '2026-11-30', amount: 80000, lastYear: null },
+          vat: { period: '2026-Q4', amount: 2100, toReview: 0, scheme: 'kor' as const },
+          receivable: { amount: 0, invoices: 0, counterparties: 0 },
+          payable: { amount: 0, invoices: 0, counterparties: 0 },
+        },
+      ],
+    };
+    expect(F.overview.response.safeParse(overview43).success).toBe(true);
+    const decOv = decodeTolerant(FinanceOverview42, overview43);
+    expect(decOv.ok).toBe(true);
+    if (decOv.ok) expect(decOv.skipped).toEqual([]);
+
+    const vat43 = {
+      administrationId: ADMIN_ID,
+      period: '2026-Q4',
+      from: '2026-10-01',
+      to: '2026-12-31',
+      rubrics: [],
+      toReview: [],
+      closed: false,
+      vatScheme: 'kor' as const,
+    };
+    expect(F.reportsVat.response.safeParse(vat43).success).toBe(true);
+    const decVat = decodeTolerant(VatReport42, vat43);
+    expect(decVat.ok).toBe(true);
+    if (decVat.ok) expect(decVat.skipped).toEqual([]);
+
+    const proposal43 = {
+      ...proposal36,
+      lookReasons: [
+        { code: 'vat_sale_in_no_returns' as const, vatScheme: 'kor' as const },
+        { code: 'vat_eu_goods_threshold' as const, vatScheme: 'kor' as const },
+        {
+          code: 'vat_credit_note_scheme' as const,
+          vatScheme: 'kor' as const,
+          why: 'booked_with_vat' as const,
+        },
+      ],
+      readyNotes: [
+        {
+          code: 'incidental_vat_return' as const,
+          vatScheme: 'kor' as const,
+          kind: 'reverse_charge' as const,
+        },
+      ],
+    };
+    expect(FinanceProposal.safeParse(proposal43).success).toBe(true);
+    const decProp = decodeForUi(FinanceProposal42, proposal43);
+    expect(decProp.ok).toBe(true);
+    if (decProp.ok) {
+      expect(decProp.data.id).toBe(PROP_ID);
+      expect(decProp.data.lookReasons).toEqual([]);
+      expect(decProp.data.readyNotes).toEqual([]);
+    }
+  });
+});
