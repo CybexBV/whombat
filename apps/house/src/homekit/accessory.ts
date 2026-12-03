@@ -44,6 +44,7 @@ import {
 
 export interface BridgedDeviceContext extends MutableDeviceRef {
   act: HomeKitActFn;
+  onConfigurationChange?: () => void;
 }
 
 export interface BridgedDeviceHandle {
@@ -131,7 +132,6 @@ export function computeDeviceSignature(
     houseTempUnit,
     deviceLimits: device.climateLimits,
     houseLimits: houseClimateLimits,
-    doorPolicy: exposure.doors?.actionPolicy ?? 'read_only',
     inDoors: exposure.doors?.exposedDeviceIds.includes(device.id) ?? false,
     caps: exposedCaps,
   });
@@ -242,6 +242,10 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
       }
     }
     return null;
+  };
+
+  const notifyConfigChange = (): void => {
+    initialCtx.onConfigurationChange?.();
   };
 
   const updaters = new Map<HouseCapabilityId, CapabilityUpdater>();
@@ -388,6 +392,7 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
             () => getState(cap.id),
             () => assertAvailable(cap.id),
             (cmd) => executeAct(cap.id, cmd),
+            notifyConfigChange,
           ),
         );
         break;
@@ -420,6 +425,7 @@ export function buildBridgedDevice(initialCtx: BridgedDeviceContext): BridgedDev
             () => getState(cap.id),
             () => assertAvailable(cap.id),
             (cmd) => executeAct(cap.id, cmd),
+            notifyConfigChange,
           ),
         );
         break;

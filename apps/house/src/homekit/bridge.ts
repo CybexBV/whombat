@@ -499,6 +499,20 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
   let unsubscribeEvents: (() => void) | null = null;
   let asyncLoopStop: (() => void) | null = null;
 
+  interface AsyncStreamState {
+    iterator: AsyncIterator<HomeKitHouseEvent>;
+    pending: Promise<IteratorResult<HomeKitHouseEvent>> | null;
+    owned: boolean;
+    ended: boolean;
+  }
+  let sharedAsyncStream: AsyncStreamState | null = null;
+
+  const onConfigurationChange = (): void => {
+    if (running) {
+      transport.refreshConfiguration(bridge);
+    }
+  };
+
   // Serialize lifecycle operations (start, stop, rebind, unpair, reset) so they never overlap or race.
   let lifecycleTail: Promise<void> = Promise.resolve();
   const runLifecycle = <T>(fn: () => Promise<T>): Promise<T> => {
@@ -572,6 +586,7 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
         houseClimateLimits: house.climateLimits,
         exposure,
         act: options.act,
+        onConfigurationChange,
       });
       if (rebuilt) {
         bridge.addBridgedAccessory(rebuilt.accessory, true);
@@ -602,6 +617,7 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
         houseClimateLimits: house.climateLimits,
         exposure,
         act: options.act,
+        onConfigurationChange,
       });
       if (!created) continue;
       bridge.addBridgedAccessory(created.accessory, true);
@@ -698,36 +714,111 @@ export function createHomeKitBridge(options: HomeKitBridgeOptions): HomeKitBridg
     }
   };
 
-  const startEventConsumer = (): void => {
-    if (!options.events) return;
-    if (isPushStream(options.events)) {
-      unsubscribeEvents = options.events.subscribe(handleEvent);
-      return;
-    }
+  const STOP_SENTINEL = Symbol('stop');
 
-    const iterable = options.events;
-    let cancelled = false;
-    const iterator = iterable[Symbol.asyncIterator]();
+  const markAllUnavailable = (): void => {
+    house = {
+      ...house,
+      devices: house.devices.map((dev) => ({
+        ...dev,
+        available: false,
+        stale: true,
+        capabilities: dev.capabilities.map((cap) => ({
+          ...cap,
+          available: false,
+          state: { ...cap.state, available: false, stale: true },
+        })),
+      })),
+    };
+    for (const handle of handles.values()) {
+      handle.markUnavailable();
+    }
+  };
+
+  const pumpAsyncStream = (state: AsyncStreamState): void => {
+    let stopped = false;
+    let triggerStop: (() => void) | null = null;
+    const stopPromise = new Promise<typeof STOP_SENTINEL>((resolve) => {
+      triggerStop = () => resolve(STOP_SENTINEL);
+    });
+
     asyncLoopStop = () => {
-      cancelled = true;
-      void iterator.return?.();
+      if (stopped) return;
+      stopped = true;
+      triggerStop?.();
+      if (state.owned) {
+        state.ended = true;
+        void Promise.resolve(state.iterator.return?.()).catch(() => {});
+      }
     };
 
     void (async () => {
       try {
-        while (!cancelled) {
-          const next = await iterator.next();
-          if (next.done || cancelled) break;
-          handleEvent(next.value);
+        while (!stopped) {
+          if (!state.pending) {
+            const nextPromise = state.iterator.next();
+            // Avoid unhandled rejection if the stream errors while paused between stop() and start().
+            nextPromise.catch(() => {});
+            state.pending = nextPromise;
+          }
+          const outcome = await Promise.race([state.pending, stopPromise]);
+          if (outcome === STOP_SENTINEL || stopped) {
+            // Keep `state.pending` parked for unowned iterables so the next start() resumes seamlessly.
+            return;
+          }
+          state.pending = null;
+          if (outcome.done) {
+            state.ended = true;
+            markAllUnavailable();
+            log.warn('Apple Home bridge event stream ended; marking bridged devices unavailable');
+            return;
+          }
+          handleEvent(outcome.value);
         }
       } catch (err) {
-        if (!cancelled) {
-          log.error('Apple Home bridge event stream failed', {
+        state.pending = null;
+        state.ended = true;
+        if (!stopped) {
+          markAllUnavailable();
+          log.error('Apple Home bridge event stream failed; marking bridged devices unavailable', {
             error: err instanceof Error ? err.message : String(err),
           });
         }
       }
     })();
+  };
+
+  const startEventConsumer = (): void => {
+    if (!options.events) return;
+    if (typeof options.events === 'function') {
+      const stream = options.events();
+      if (isPushStream(stream)) {
+        unsubscribeEvents = stream.subscribe(handleEvent);
+        return;
+      }
+      pumpAsyncStream({
+        iterator: stream[Symbol.asyncIterator](),
+        pending: null,
+        owned: true,
+        ended: false,
+      });
+      return;
+    }
+
+    if (isPushStream(options.events)) {
+      unsubscribeEvents = options.events.subscribe(handleEvent);
+      return;
+    }
+
+    if (!sharedAsyncStream || sharedAsyncStream.ended) {
+      sharedAsyncStream = {
+        iterator: options.events[Symbol.asyncIterator](),
+        pending: null,
+        owned: false,
+        ended: false,
+      };
+    }
+    pumpAsyncStream(sharedAsyncStream);
   };
 
   const stopEventConsumer = (): void => {

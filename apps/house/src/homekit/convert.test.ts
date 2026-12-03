@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  allowedHapAlarmTargets,
   allowedHapHvacModes,
   binaryStateBoolOrNull,
   clampHumidity,
@@ -31,7 +32,7 @@ import {
   tiltToHapAngle,
   toHapCelsius,
 } from './convert.js';
-import { checkClimateModeAllowed } from './policy.js';
+import { checkClimateModeAllowed, effectiveDoorPolicy } from './policy.js';
 import {
   computeSetupUri,
   generateMacAddress,
@@ -148,20 +149,52 @@ describe('homekit pure conversions', () => {
     });
   });
 
-  it('maps alarm states and transitions accurately without fabricating disarmed states', () => {
+  it('maps alarm states and transitions accurately without guessing Away or advertising Night prematurely', () => {
+    expect(allowedHapAlarmTargets(null)).toEqual([
+      HAP_SECURITY_TARGET.STAY_ARM,
+      HAP_SECURITY_TARGET.AWAY_ARM,
+      HAP_SECURITY_TARGET.DISARM,
+    ]);
+    expect(allowedHapAlarmTargets(HAP_SECURITY_TARGET.DISARM)).toEqual([
+      HAP_SECURITY_TARGET.STAY_ARM,
+      HAP_SECURITY_TARGET.AWAY_ARM,
+      HAP_SECURITY_TARGET.DISARM,
+    ]);
+    expect(allowedHapAlarmTargets(HAP_SECURITY_TARGET.NIGHT_ARM)).toEqual([
+      HAP_SECURITY_TARGET.STAY_ARM,
+      HAP_SECURITY_TARGET.AWAY_ARM,
+      HAP_SECURITY_TARGET.NIGHT_ARM,
+      HAP_SECURITY_TARGET.DISARM,
+    ]);
+
     const tracker = createAlarmStateTracker();
 
     // Unknown or transitioning with no prior state -> null (error).
     expect(resolveAlarmStates('unknown', tracker)).toBeNull();
     expect(resolveAlarmStates('arming', tracker)).toBeNull();
 
-    // Disarmed -> arming toward Stay -> armed_home -> triggered -> disarming.
+    // Disarmed -> arming with unknown target (e.g. wall keypad) keeps DISARM target rather than guessing Away.
     expect(resolveAlarmStates('disarmed', tracker)).toEqual({
       current: HAP_SECURITY_CURRENT.DISARMED,
       target: HAP_SECURITY_TARGET.DISARM,
     });
-    tracker.pendingArmTarget = HAP_SECURITY_TARGET.STAY_ARM;
     expect(resolveAlarmStates('arming', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.DISARMED,
+      target: HAP_SECURITY_TARGET.DISARM,
+    });
+
+    // Triggered while disarmed (24-hour zone) targets DISARM, never Away.
+    expect(resolveAlarmStates('triggered', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED,
+      target: HAP_SECURITY_TARGET.DISARM,
+    });
+
+    // Explicit arming_home or pendingArmTarget from Apple Home sets target while keeping current Disarmed.
+    expect(resolveAlarmStates('disarmed', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.DISARMED,
+      target: HAP_SECURITY_TARGET.DISARM,
+    });
+    expect(resolveAlarmStates('arming_home', tracker)).toEqual({
       current: HAP_SECURITY_CURRENT.DISARMED,
       target: HAP_SECURITY_TARGET.STAY_ARM,
     });
@@ -178,7 +211,17 @@ describe('homekit pure conversions', () => {
       target: HAP_SECURITY_TARGET.DISARM,
     });
 
-    // Night, vacation, custom bypass, and entry-delay pending.
+    // After disarming from armed_home, a subsequent 24-hour zone trigger targets DISARM (not stale Stay).
+    expect(resolveAlarmStates('disarmed', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.DISARMED,
+      target: HAP_SECURITY_TARGET.DISARM,
+    });
+    expect(resolveAlarmStates('triggered', tracker)).toEqual({
+      current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED,
+      target: HAP_SECURITY_TARGET.DISARM,
+    });
+
+    // Night, vacation (Away), custom bypass (Stay), and entry-delay pending.
     expect(resolveAlarmStates('armed_night', tracker)).toEqual({
       current: HAP_SECURITY_CURRENT.NIGHT_ARM,
       target: HAP_SECURITY_TARGET.NIGHT_ARM,
@@ -199,6 +242,40 @@ describe('homekit pure conversions', () => {
       current: HAP_SECURITY_CURRENT.STAY_ARM,
       target: HAP_SECURITY_TARGET.STAY_ARM,
     });
+  });
+
+  it('honors allow_act only per device and never as a blanket bridge-wide policy', () => {
+    expect(
+      effectiveDoorPolicy('hdv_lock1', {
+        exposedDeviceIds: [],
+        doors: {
+          exposedDeviceIds: ['hdv_lock1', 'hdv_lock2'],
+          actionPolicy: 'allow_act' as never,
+        },
+      }),
+    ).toBe('read_only');
+
+    expect(
+      effectiveDoorPolicy('hdv_lock1', {
+        exposedDeviceIds: [],
+        doors: {
+          exposedDeviceIds: ['hdv_lock1', 'hdv_lock2'],
+          actionPolicy: 'safe_only',
+          devicePolicies: { hdv_lock1: 'allow_act' },
+        },
+      }),
+    ).toBe('allow_act');
+
+    expect(
+      effectiveDoorPolicy('hdv_lock2', {
+        exposedDeviceIds: [],
+        doors: {
+          exposedDeviceIds: ['hdv_lock1', 'hdv_lock2'],
+          actionPolicy: 'safe_only',
+          devicePolicies: { hdv_lock1: 'allow_act' },
+        },
+      }),
+    ).toBe('safe_only');
   });
 
   it('converts temperatures and clamps sensor values within HAP limits', () => {

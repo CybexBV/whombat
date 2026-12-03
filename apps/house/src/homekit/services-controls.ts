@@ -33,6 +33,7 @@ import {
   kelvinToMired,
   miredToKelvin,
   rgbToHs,
+  sameNumberList,
   tiltToHapAngle,
   toHapCelsius,
 } from './convert.js';
@@ -462,6 +463,7 @@ export function attachThermostatService(
   getState: () => HouseCapabilityState,
   assertAvailable: () => HouseCapabilityState,
   executeAct: (cmd: HouseActionCommand) => Promise<void>,
+  onConfigurationChange: () => void,
 ): CapabilityUpdater {
   const service = accessory.addService(Service.Thermostat, serviceName, cap.id);
   const curStateChar = service.getCharacteristic(Characteristic.CurrentHeatingCoolingState);
@@ -487,11 +489,13 @@ export function attachThermostatService(
   }
   const minStepC = capUnit === 'F' ? 0.1 : cap.meta.step ? clamp(cap.meta.step, 0.1, 1) : 0.5;
 
-  // Set error status before narrowing bounds so hap-nodejs never warns about its 10°C default.
+  // Set error status before narrowing bounds/modes so hap-nodejs never warns about defaults.
   targetTempChar.updateValue(commFailure());
   targetTempChar.setProps({ minValue: minTargetC, maxValue: maxTargetC, minStep: minStepC });
+  targetStateChar.updateValue(commFailure());
 
   const canChangeMode = !cap.readOnly && cap.modeActedWith === 'use';
+  let initialized = false;
 
   const currentTempInC = (st: HouseCapabilityState): number | null => {
     if (st.temperature == null || !Number.isFinite(st.temperature)) return null;
@@ -509,16 +513,26 @@ export function attachThermostatService(
     const mode = hvacToTargetHeatingCoolingState(st.hvacMode);
     if (!fresh || mode === null) {
       targetStateChar.updateValue(commFailure());
+      if (!initialized && targetStateChar.props.validValues === undefined) {
+        targetStateChar.setProps({
+          validValues: allowedHapHvacModes(getCap().meta.hvacModes, null, canChangeMode),
+        });
+      }
       return;
     }
     const nextValid = allowedHapHvacModes(getCap().meta.hvacModes, mode, canChangeMode);
-    // Widen validValues before updating value, then tighten so live Whombat mode shifts never warn.
-    const existing = targetStateChar.props.validValues;
-    if (existing && !existing.includes(mode)) {
-      targetStateChar.setProps({ validValues: [...new Set([...existing, mode])] });
+    // Widen validValues before updating value, then tighten and notify HAP when validValues change.
+    const prevValid = targetStateChar.props.validValues ? [...targetStateChar.props.validValues] : null;
+    if (prevValid && !prevValid.includes(mode)) {
+      targetStateChar.setProps({
+        validValues: [...new Set([...prevValid, mode])].sort((a, b) => a - b),
+      });
     }
     targetStateChar.updateValue(mode);
-    targetStateChar.setProps({ validValues: nextValid });
+    if (!sameNumberList(prevValid, nextValid)) {
+      targetStateChar.setProps({ validValues: nextValid });
+      if (initialized) onConfigurationChange();
+    }
   };
 
   const apply = (st: HouseCapabilityState): void => {
@@ -530,6 +544,7 @@ export function attachThermostatService(
   };
 
   apply(getState());
+  initialized = true;
   displayUnitsChar.updateValue(
     ctx.houseTempUnit === 'F'
       ? Characteristic.TemperatureDisplayUnits.FAHRENHEIT

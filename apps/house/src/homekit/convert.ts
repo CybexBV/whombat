@@ -17,6 +17,14 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+export function sameNumberList(a: readonly number[] | null | undefined, b: readonly number[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // Display names
 // ---------------------------------------------------------------------------------------------------------------
@@ -530,17 +538,33 @@ export const HAP_SECURITY_TARGET = {
   DISARM: 3,
 } as const;
 
-/** Tracks transition and last-armed state for one alarm capability so transitions stay faithful in HAP. */
+/**
+ * Computes `validValues` for `SecuritySystemTargetState`.
+ * Because Whombat has no `arm_night` action, `NIGHT_ARM` is offered ONLY while the alarm is already in night mode.
+ */
+export function allowedHapAlarmTargets(currentTarget: number | null): number[] {
+  if (currentTarget === HAP_SECURITY_TARGET.NIGHT_ARM) {
+    return [
+      HAP_SECURITY_TARGET.STAY_ARM,
+      HAP_SECURITY_TARGET.AWAY_ARM,
+      HAP_SECURITY_TARGET.NIGHT_ARM,
+      HAP_SECURITY_TARGET.DISARM,
+    ];
+  }
+  return [HAP_SECURITY_TARGET.STAY_ARM, HAP_SECURITY_TARGET.AWAY_ARM, HAP_SECURITY_TARGET.DISARM];
+}
+
+/** Tracks transition and prior target state for one alarm capability so transitions stay faithful in HAP. */
 export interface AlarmStateTracker {
   lastKnownCurrent: number | null;
-  lastArmedTarget: number | null;
+  lastKnownTarget: number | null;
   pendingArmTarget: number | null;
 }
 
 export function createAlarmStateTracker(): AlarmStateTracker {
   return {
     lastKnownCurrent: null,
-    lastArmedTarget: null,
+    lastKnownTarget: null,
     pendingArmTarget: null,
   };
 }
@@ -558,7 +582,7 @@ export function resolveAlarmStates(
     case 'stay':
     case 'armed_custom_bypass':
       tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.STAY_ARM;
-      tracker.lastArmedTarget = HAP_SECURITY_TARGET.STAY_ARM;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.STAY_ARM;
       tracker.pendingArmTarget = null;
       return { current: HAP_SECURITY_CURRENT.STAY_ARM, target: HAP_SECURITY_TARGET.STAY_ARM };
 
@@ -566,43 +590,72 @@ export function resolveAlarmStates(
     case 'away':
     case 'armed_vacation':
       tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.AWAY_ARM;
-      tracker.lastArmedTarget = HAP_SECURITY_TARGET.AWAY_ARM;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.AWAY_ARM;
       tracker.pendingArmTarget = null;
       return { current: HAP_SECURITY_CURRENT.AWAY_ARM, target: HAP_SECURITY_TARGET.AWAY_ARM };
 
     case 'armed_night':
     case 'night':
       tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.NIGHT_ARM;
-      tracker.lastArmedTarget = HAP_SECURITY_TARGET.NIGHT_ARM;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.NIGHT_ARM;
       tracker.pendingArmTarget = null;
       return { current: HAP_SECURITY_CURRENT.NIGHT_ARM, target: HAP_SECURITY_TARGET.NIGHT_ARM };
 
     case 'disarmed':
       tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.DISARMED;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.DISARM;
       tracker.pendingArmTarget = null;
       return { current: HAP_SECURITY_CURRENT.DISARMED, target: HAP_SECURITY_TARGET.DISARM };
 
+    case 'arming_home':
+    case 'arming_stay':
+      if (tracker.lastKnownCurrent === null) return null;
+      tracker.pendingArmTarget = HAP_SECURITY_TARGET.STAY_ARM;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.STAY_ARM;
+      return { current: tracker.lastKnownCurrent, target: HAP_SECURITY_TARGET.STAY_ARM };
+
+    case 'arming_away':
+    case 'arming_vacation':
+      if (tracker.lastKnownCurrent === null) return null;
+      tracker.pendingArmTarget = HAP_SECURITY_TARGET.AWAY_ARM;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.AWAY_ARM;
+      return { current: tracker.lastKnownCurrent, target: HAP_SECURITY_TARGET.AWAY_ARM };
+
+    case 'arming_night':
+      if (tracker.lastKnownCurrent === null) return null;
+      tracker.pendingArmTarget = HAP_SECURITY_TARGET.NIGHT_ARM;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.NIGHT_ARM;
+      return { current: tracker.lastKnownCurrent, target: HAP_SECURITY_TARGET.NIGHT_ARM };
+
     case 'arming':
     case 'pending': {
-      if (tracker.lastKnownCurrent === null) return null;
-      const target = tracker.pendingArmTarget ?? tracker.lastArmedTarget ?? HAP_SECURITY_TARGET.AWAY_ARM;
+      if (tracker.lastKnownCurrent === null || tracker.lastKnownTarget === null) return null;
+      // Never guess Away when the target arm mode is unknown: use an explicit pending target or keep current target.
+      const target = tracker.pendingArmTarget ?? tracker.lastKnownTarget;
+      tracker.lastKnownTarget = target;
       return { current: tracker.lastKnownCurrent, target };
     }
 
     case 'disarming': {
       if (tracker.lastKnownCurrent === null) return null;
       tracker.pendingArmTarget = null;
+      tracker.lastKnownTarget = HAP_SECURITY_TARGET.DISARM;
       return { current: tracker.lastKnownCurrent, target: HAP_SECURITY_TARGET.DISARM };
     }
 
-    case 'triggered':
+    case 'triggered': {
+      // A 24-hour zone triggered while disarmed keeps target DISARM; an armed zone keeps its armed target.
+      const target = tracker.lastKnownTarget ?? HAP_SECURITY_TARGET.DISARM;
       tracker.lastKnownCurrent = HAP_SECURITY_CURRENT.ALARM_TRIGGERED;
-      return {
-        current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED,
-        target: tracker.lastArmedTarget ?? HAP_SECURITY_TARGET.AWAY_ARM,
-      };
+      tracker.lastKnownTarget = target;
+      tracker.pendingArmTarget = null;
+      return { current: HAP_SECURITY_CURRENT.ALARM_TRIGGERED, target };
+    }
 
     default:
+      tracker.lastKnownCurrent = null;
+      tracker.lastKnownTarget = null;
+      tracker.pendingArmTarget = null;
       return null;
   }
 }

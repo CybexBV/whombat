@@ -2,6 +2,7 @@
 import type { HouseActionCommand, HouseCapability, HouseCapabilityState } from '@whombat/core';
 import { type Accessory, Characteristic, HapStatusError, Service } from 'hap-nodejs';
 import {
+  allowedHapAlarmTargets,
   binaryStateBoolOrNull,
   binaryToContactState,
   capabilityTempUnit,
@@ -20,6 +21,7 @@ import {
   lockTargetToDoorCommand,
   numericStateValue,
   resolveAlarmStates,
+  sameNumberList,
   securityTargetToDoorCommand,
   toHapCelsius,
 } from './convert.js';
@@ -198,21 +200,18 @@ export function attachAlarmService(
   getState: () => HouseCapabilityState,
   assertAvailable: () => HouseCapabilityState,
   executeAct: (cmd: HouseActionCommand) => Promise<void>,
+  onConfigurationChange: () => void,
 ): CapabilityUpdater {
   const service = accessory.addService(Service.SecuritySystem, serviceName, cap.id);
   const curChar = service.getCharacteristic(Characteristic.SecuritySystemCurrentState);
   const targetChar = service.getCharacteristic(Characteristic.SecuritySystemTargetState);
-  targetChar.setProps({
-    validValues: [
-      Characteristic.SecuritySystemTargetState.STAY_ARM,
-      Characteristic.SecuritySystemTargetState.AWAY_ARM,
-      Characteristic.SecuritySystemTargetState.NIGHT_ARM,
-      Characteristic.SecuritySystemTargetState.DISARM,
-    ],
-  });
+  // Offer NIGHT_ARM only while the alarm is currently in night mode (Whombat has no arm_night command).
+  targetChar.updateValue(commFailure());
+  targetChar.setProps({ validValues: allowedHapAlarmTargets(null) });
 
   const tracker = createAlarmStateTracker();
   let lastResolved: { current: number; target: number } | null = null;
+  let initialized = false;
 
   const apply = (st: HouseCapabilityState): void => {
     if (!isFreshState(st)) {
@@ -222,11 +221,28 @@ export function attachAlarmService(
       return;
     }
     lastResolved = resolveAlarmStates(st.alarmState, tracker);
-    pushOrError(curChar, lastResolved?.current ?? null, true);
-    pushOrError(targetChar, lastResolved?.target ?? null, true);
+    if (!lastResolved) {
+      curChar.updateValue(commFailure());
+      targetChar.updateValue(commFailure());
+      return;
+    }
+    curChar.updateValue(lastResolved.current);
+    const nextValid = allowedHapAlarmTargets(lastResolved.target);
+    const prevValid = targetChar.props.validValues ? [...targetChar.props.validValues] : null;
+    if (prevValid && !prevValid.includes(lastResolved.target)) {
+      targetChar.setProps({
+        validValues: [...new Set([...prevValid, lastResolved.target])].sort((a, b) => a - b),
+      });
+    }
+    targetChar.updateValue(lastResolved.target);
+    if (!sameNumberList(prevValid, nextValid)) {
+      targetChar.setProps({ validValues: nextValid });
+      if (initialized) onConfigurationChange();
+    }
   };
 
   apply(getState());
+  initialized = true;
 
   curChar.onGet(() => {
     assertAvailable();

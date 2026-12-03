@@ -10,6 +10,7 @@ export {
 } from './bridge.js';
 export {
   type AlarmStateTracker,
+  allowedHapAlarmTargets,
   allowedHapHvacModes,
   binaryStateBoolOrNull,
   binaryToContactState,
@@ -47,6 +48,7 @@ export {
   checkClimateModeAllowed,
   checkDoorActionAllowed,
   effectiveDoorKind,
+  effectiveDoorPolicy,
   isCapabilityExposed,
   isDeviceEligible,
   isDevicePickedInExposure,
@@ -86,8 +88,10 @@ export {
   type HomeKitBridge,
   type HomeKitBridgeOptions,
   type HomeKitBridgeTransport,
+  type HomeKitDefaultDoorActionPolicy,
   type HomeKitDoorActionPolicy,
   type HomeKitDoorExposureConfig,
+  type HomeKitEventSource,
   type HomeKitEventStream,
   type HomeKitExposureConfig,
   type HomeKitHouseEvent,

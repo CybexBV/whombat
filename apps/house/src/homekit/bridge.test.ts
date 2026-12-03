@@ -598,24 +598,45 @@ describe('homekit bidirectional capability mapping', () => {
     );
 
     const spy = createActSpy();
+    const transport = createMemoryTransport();
     const bridge = createHomeKitBridge({
       initialHouse: createHouseSnapshot([thermostat]),
       act: spy.act,
       storage: createMemoryHomeKitStorage(),
       exposure: { exposedDeviceIds: ['hdv_thermo'] },
       port: 0,
-      transport: createMemoryTransport(),
+      transport,
     });
     await bridge.start();
 
     const svc = bridge.bridgedAccessory('hdv_thermo')?.getServiceById(Service.Thermostat, 'hcp_thermo');
     const targetTemp = svc?.getCharacteristic(Characteristic.TargetTemperature);
     const targetMode = svc?.getCharacteristic(Characteristic.TargetHeatingCoolingState);
+    const readHapTargetValidValues = async (): Promise<number[] | undefined> => {
+      const toHap = (
+        bridge.hapBridge() as unknown as {
+          toHAP(
+            conn: HAPConnection,
+            contactGetHandlers: boolean,
+          ): Promise<{ services: { characteristics: { type: string; 'valid-values'?: number[] }[] }[] }[]>;
+        }
+      ).toHAP.bind(bridge.hapBridge());
+      const accessories = await toHap(FAKE_HAP_CONNECTION, false);
+      for (const acc of accessories) {
+        for (const s of acc.services) {
+          for (const c of s.characteristics) {
+            if (c.type === '33') return c['valid-values']; // TargetHeatingCoolingState short UUID
+          }
+        }
+      }
+      return undefined;
+    };
 
     expect(targetTemp?.props.minValue).toBe(17);
     expect(targetTemp?.props.maxValue).toBe(22);
-    // When mode is owner-only, validValues offers ONLY the current mode.
+    // When mode is owner-only, validValues offers ONLY the current mode and reaches /accessories.
     expect(targetMode?.props.validValues).toEqual([Characteristic.TargetHeatingCoolingState.HEAT]);
+    expect(await readHapTargetValidValues()).toEqual([Characteristic.TargetHeatingCoolingState.HEAT]);
     expect(await svc?.getCharacteristic(Characteristic.CurrentTemperature).handleGetRequest()).toBe(19.5);
     expect(await targetTemp?.handleGetRequest()).toBe(20.5);
     expect(await svc?.getCharacteristic(Characteristic.CurrentHeatingCoolingState).handleGetRequest()).toBe(
@@ -647,13 +668,27 @@ describe('homekit bidirectional capability mapping', () => {
       HAP_STATUS.INSUFFICIENT_PRIVILEGES,
     );
 
-    // When Whombat changes hvacMode live, read-only validValues tracks the new current mode.
+    // When Whombat changes hvacMode live, validValues updates AND bumps HAP configuration number c# so iPhones refresh.
+    const configVersionBefore = transport.lastTxt?.['c#'] ?? 0;
+    const advUpdatesBefore = transport.advertisementUpdates;
     bridge.applyStateChange(
       'hdv_thermo',
       'hcp_thermo',
       makeState({ temperature: 19.5, targetTemp: 20.5, hvacMode: 'cool', hvacAction: 'cooling' }),
     );
     expect(targetMode?.props.validValues).toEqual([Characteristic.TargetHeatingCoolingState.COOL]);
+    expect(transport.lastTxt?.['c#']).toBe(configVersionBefore + 1);
+    expect(transport.advertisementUpdates).toBeGreaterThan(advUpdatesBefore);
+    expect(await readHapTargetValidValues()).toEqual([Characteristic.TargetHeatingCoolingState.COOL]);
+
+    // A temperature-only change without validValues changing does NOT churn c#.
+    const configVersionAfterCool = transport.lastTxt?.['c#'] ?? 0;
+    bridge.applyStateChange(
+      'hdv_thermo',
+      'hcp_thermo',
+      makeState({ temperature: 20.0, targetTemp: 20.5, hvacMode: 'cool', hvacAction: 'cooling' }),
+    );
+    expect(transport.lastTxt?.['c#']).toBe(configVersionAfterCool);
 
     // When Whombat is in an unrepresented mode like 'dry', HAP receives comm failure and writing OFF is refused.
     bridge.applyStateChange(
@@ -1038,10 +1073,13 @@ describe('homekit door, lock, garage and alarm rules', () => {
       { deviceId: 'hdv_lock', capabilityId: 'hcp_lock', command: { kind: 'door', command: 'lock' } },
     ]);
 
-    // Under allow_act: unlock goes through house.door, while a code-protected lock is STILL refused.
+    // Under per-device allow_act: unlock goes through house.door for that picked lock only, while a code-protected lock stays refused.
     bridge.updateExposure({
       exposedDeviceIds: [],
-      doors: { exposedDeviceIds: ['hdv_lock', 'hdv_coded_lock'], actionPolicy: 'allow_act' },
+      doors: {
+        exposedDeviceIds: ['hdv_lock', 'hdv_coded_lock'],
+        devicePolicies: { hdv_lock: 'allow_act', hdv_coded_lock: 'allow_act' },
+      },
     });
     const fullSvc = bridge.bridgedAccessory('hdv_lock')?.getServiceById(Service.LockMechanism, 'hcp_lock');
     await fullSvc
@@ -1119,13 +1157,10 @@ describe('homekit door, lock, garage and alarm rules', () => {
       .bridgedAccessory('hdv_alarm')
       ?.getServiceById(Service.SecuritySystem, 'hcp_alarm');
 
-    // safe_only allows arming the alarm and closing the garage door, while refusing disarming and opening.
+    // safe_only allows arming the alarm only; disarming AND closing or opening the garage door are ALL refused.
     await alarmSvc
       ?.getCharacteristic(Characteristic.SecuritySystemTargetState)
       .handleSetRequest(Characteristic.SecuritySystemTargetState.AWAY_ARM, FAKE_HAP_CONNECTION);
-    await garageSvc
-      ?.getCharacteristic(Characteristic.TargetDoorState)
-      .handleSetRequest(Characteristic.TargetDoorState.CLOSED, FAKE_HAP_CONNECTION);
     await expect(
       alarmSvc
         ?.getCharacteristic(Characteristic.SecuritySystemTargetState)
@@ -1134,18 +1169,32 @@ describe('homekit door, lock, garage and alarm rules', () => {
     await expect(
       garageSvc
         ?.getCharacteristic(Characteristic.TargetDoorState)
+        .handleSetRequest(Characteristic.TargetDoorState.CLOSED, FAKE_HAP_CONNECTION),
+    ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
+    await expect(
+      garageSvc
+        ?.getCharacteristic(Characteristic.TargetDoorState)
         .handleSetRequest(Characteristic.TargetDoorState.OPEN, FAKE_HAP_CONNECTION),
     ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
     expect(spy.calls).toEqual([
       { deviceId: 'hdv_alarm', capabilityId: 'hcp_alarm', command: { kind: 'door', command: 'arm_away' } },
-      { deviceId: 'hdv_garage', capabilityId: 'hcp_garage', command: { kind: 'door', command: 'close' } },
     ]);
 
-    // Under allow_act, a server-side house.door refusal propagates cleanly as INSUFFICIENT_PRIVILEGES.
+    // Per-device allow_act on hdv_garage allows opening/closing hdv_garage while leaving hdv_alarm on safe_only (cannot disarm).
     bridge.updateExposure({
       exposedDeviceIds: [],
-      doors: { exposedDeviceIds: ['hdv_garage', 'hdv_alarm'], actionPolicy: 'allow_act' },
+      doors: {
+        exposedDeviceIds: ['hdv_garage', 'hdv_alarm'],
+        actionPolicy: 'safe_only',
+        devicePolicies: { hdv_garage: 'allow_act' },
+      },
     });
+    await expect(
+      alarmSvc
+        ?.getCharacteristic(Characteristic.SecuritySystemTargetState)
+        .handleSetRequest(Characteristic.SecuritySystemTargetState.DISARM, FAKE_HAP_CONNECTION),
+    ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
+
     refuseFromServer = true;
     const garageOpenSvc = bridge
       .bridgedAccessory('hdv_garage')
@@ -1215,9 +1264,24 @@ describe('homekit door, lock, garage and alarm rules', () => {
       doorSvc?.getCharacteristic(Characteristic.TargetPosition).handleSetRequest(100, FAKE_HAP_CONNECTION),
     ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
 
+    // Under safe_only, closing a door cover is ALSO refused because automations never move doors.
     bridge.updateExposure({
       exposedDeviceIds: [],
-      doors: { exposedDeviceIds: ['hdv_door'], actionPolicy: 'allow_act' },
+      doors: { exposedDeviceIds: ['hdv_door'], actionPolicy: 'safe_only' },
+    });
+    await expect(
+      doorSvc?.getCharacteristic(Characteristic.TargetPosition).handleSetRequest(0, FAKE_HAP_CONNECTION),
+    ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
+    await expect(
+      doorSvc?.getCharacteristic(Characteristic.TargetPosition).handleSetRequest(100, FAKE_HAP_CONNECTION),
+    ).rejects.toBe(HAP_STATUS.INSUFFICIENT_PRIVILEGES);
+
+    bridge.updateExposure({
+      exposedDeviceIds: [],
+      doors: {
+        exposedDeviceIds: ['hdv_door'],
+        devicePolicies: { hdv_door: 'allow_act' },
+      },
     });
     const writableDoor = bridge.bridgedAccessory('hdv_door')?.getServiceById(Service.Door, 'hcp_door_cov');
     await writableDoor
@@ -1256,6 +1320,11 @@ describe('homekit live streams and availability', () => {
       wake?.();
       wake = null;
     };
+    const endStream = () => {
+      closed = true;
+      wake?.();
+      wake = null;
+    };
     const stream: AsyncIterable<HomeKitHouseEvent> = {
       [Symbol.asyncIterator]() {
         return {
@@ -1278,6 +1347,11 @@ describe('homekit live streams and availability', () => {
       },
     };
 
+    let resolveStreamEnded: (() => void) | null = null;
+    const streamEnded = new Promise<void>((resolve) => {
+      resolveStreamEnded = resolve;
+    });
+
     const spy = createActSpy();
     const bridge = createHomeKitBridge({
       initialHouse: createHouseSnapshot([light, hiddenFirst]),
@@ -1287,6 +1361,13 @@ describe('homekit live streams and availability', () => {
       exposure: { exposedDeviceIds: ['hdv_live'] },
       port: 0,
       transport: createMemoryTransport(),
+      log: {
+        info() {},
+        warn() {
+          resolveStreamEnded?.();
+        },
+        error() {},
+      },
     });
     await bridge.start();
 
@@ -1332,8 +1413,151 @@ describe('homekit live streams and availability', () => {
     bridge.applyStateChange('hdv_live', 'hcp_live', makeState({ available: true, stale: false, on: false }));
     expect(await svc?.getCharacteristic(Characteristic.On).handleGetRequest()).toBe(false);
 
+    // Stopping an unowned AsyncIterable does NOT call return(), and restarting resumes following the house.
     await bridge.stop();
-    expect(closed).toBe(true);
+    expect(closed).toBe(false);
+
+    await bridge.start();
+    const afterRestart = new Promise<boolean>((resolve) => {
+      svc?.getCharacteristic(Characteristic.On).once('change', (c: CharacteristicChange) => {
+        resolve(Boolean(c.newValue));
+      });
+    });
+    push({
+      kind: 'state',
+      deviceId: 'hdv_live',
+      capabilityId: 'hcp_live',
+      state: makeState({ on: true }),
+    });
+    expect(await afterRestart).toBe(true);
+
+    // Ending the stream while running marks every bridged device unavailable until updates flow again.
+    endStream();
+    await streamEnded;
+    expect(svc?.getCharacteristic(Characteristic.On).statusCode).toBe(
+      HAP_STATUS.SERVICE_COMMUNICATION_FAILURE,
+    );
+    await expect(svc?.getCharacteristic(Characteristic.On).handleGetRequest()).rejects.toBe(
+      HAP_STATUS.SERVICE_COMMUNICATION_FAILURE,
+    );
+    expect(laterSvc?.getCharacteristic(Characteristic.On).statusCode).toBe(
+      HAP_STATUS.SERVICE_COMMUNICATION_FAILURE,
+    );
+
+    await bridge.stop();
+  });
+
+  it('marks bridged devices unavailable when an event stream throws and supports per-start stream factories', async () => {
+    const light = makeDevice('hdv_fac', 'Hall lamp', [
+      makeCap('hdv_fac', 'hcp_fac', 'light', { state: { on: true } }),
+    ]);
+
+    let runNumber = 0;
+    let disposedCount = 0;
+    const hooks: {
+      triggerError?: (err: Error) => void;
+      pushSecondRun?: (ev: HomeKitHouseEvent) => void;
+    } = {};
+    let resolveStreamFailed: (() => void) | null = null;
+    const streamFailed = new Promise<void>((resolve) => {
+      resolveStreamFailed = resolve;
+    });
+
+    const bridge = createHomeKitBridge({
+      initialHouse: createHouseSnapshot([light]),
+      events: () => {
+        runNumber += 1;
+        if (runNumber === 1) {
+          return {
+            [Symbol.asyncIterator]() {
+              return {
+                next() {
+                  return new Promise<IteratorResult<HomeKitHouseEvent>>((_resolve, reject) => {
+                    hooks.triggerError = reject;
+                  });
+                },
+                async return() {
+                  disposedCount += 1;
+                  return { done: true, value: undefined };
+                },
+              };
+            },
+          };
+        }
+        const queue: HomeKitHouseEvent[] = [];
+        let wake: (() => void) | null = null;
+        let done = false;
+        hooks.pushSecondRun = (ev) => {
+          queue.push(ev);
+          wake?.();
+          wake = null;
+        };
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              async next() {
+                while (queue.length === 0 && !done) {
+                  await new Promise<void>((r) => {
+                    wake = r;
+                  });
+                }
+                const value = queue.shift();
+                return value ? { done: false, value } : { done: true, value: undefined };
+              },
+              async return() {
+                done = true;
+                disposedCount += 1;
+                wake?.();
+                return { done: true, value: undefined };
+              },
+            };
+          },
+        };
+      },
+      act: createActSpy().act,
+      storage: createMemoryHomeKitStorage(),
+      exposure: { exposedDeviceIds: ['hdv_fac'] },
+      port: 0,
+      transport: createMemoryTransport(),
+      log: {
+        info() {},
+        warn() {},
+        error() {
+          resolveStreamFailed?.();
+        },
+      },
+    });
+
+    await bridge.start();
+    const onChar = bridge
+      .bridgedAccessory('hdv_fac')
+      ?.getServiceById(Service.Lightbulb, 'hcp_fac')
+      ?.getCharacteristic(Characteristic.On);
+    expect(await onChar?.handleGetRequest()).toBe(true);
+
+    // Stream throws while running -> device becomes unavailable immediately.
+    hooks.triggerError?.(new Error('stream dropped'));
+    await streamFailed;
+    expect(onChar?.statusCode).toBe(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+    await expect(onChar?.handleGetRequest()).rejects.toBe(HAP_STATUS.SERVICE_COMMUNICATION_FAILURE);
+
+    // Restarting invokes the factory for a fresh stream; new events restore availability.
+    await bridge.stop();
+    await bridge.start();
+    const recovered = new Promise<boolean>((resolve) => {
+      onChar?.once('change', (c: CharacteristicChange) => resolve(Boolean(c.newValue)));
+    });
+    hooks.pushSecondRun?.({
+      kind: 'state',
+      deviceId: 'hdv_fac',
+      capabilityId: 'hcp_fac',
+      state: makeState({ on: false }),
+    });
+    expect(await recovered).toBe(false);
+    expect(await onChar?.handleGetRequest()).toBe(false);
+
+    await bridge.stop();
+    expect(disposedCount).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -1727,16 +1951,20 @@ describe('homekit unavailable, stale and unknown state reporting', () => {
     );
 
     const spy = createActSpy();
+    const transport = createMemoryTransport();
     const bridge = createHomeKitBridge({
       initialHouse: createHouseSnapshot([alarm]),
       act: spy.act,
       storage: createMemoryHomeKitStorage(),
       exposure: {
         exposedDeviceIds: [],
-        doors: { exposedDeviceIds: ['hdv_alarm_tr'], actionPolicy: 'allow_act' },
+        doors: {
+          exposedDeviceIds: ['hdv_alarm_tr'],
+          devicePolicies: { hdv_alarm_tr: 'allow_act' },
+        },
       },
       port: 0,
-      transport: createMemoryTransport(),
+      transport,
     });
     await bridge.start();
 
@@ -1746,7 +1974,26 @@ describe('homekit unavailable, stale and unknown state reporting', () => {
     const cur = svc?.getCharacteristic(Characteristic.SecuritySystemCurrentState);
     const tgt = svc?.getCharacteristic(Characteristic.SecuritySystemTargetState);
 
+    // Outside night mode, NIGHT_ARM is omitted from validValues (Whombat has no arm_night).
+    expect(tgt?.props.validValues).toEqual([
+      Characteristic.SecuritySystemTargetState.STAY_ARM,
+      Characteristic.SecuritySystemTargetState.AWAY_ARM,
+      Characteristic.SecuritySystemTargetState.DISARM,
+    ]);
+
+    // Unknown-target arming (e.g. wall keypad) keeps current DISARM target instead of guessing Away.
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'arming' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.DISARMED);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.DISARM);
+
+    // Triggered while disarmed (24-hour zone) targets DISARM.
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'disarmed' }));
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'triggered' }));
+    expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.ALARM_TRIGGERED);
+    expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.DISARM);
+
     // Arm home from Apple Home -> arming keeps Disarmed current while targeting Stay.
+    bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'disarmed' }));
     await tgt?.handleSetRequest(Characteristic.SecuritySystemTargetState.STAY_ARM, FAKE_HAP_CONNECTION);
     bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'arming' }));
     expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.DISARMED);
@@ -1765,14 +2012,28 @@ describe('homekit unavailable, stale and unknown state reporting', () => {
     expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.ALARM_TRIGGERED);
     expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.DISARM);
 
-    // Night, vacation (Away), and custom bypass (Stay).
+    // Entering armed_night adds NIGHT_ARM to validValues and bumps HAP c#; leaving removes it and bumps c# again.
+    const cfgBeforeNight = transport.lastTxt?.['c#'] ?? 0;
     bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'armed_night' }));
     expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.NIGHT_ARM);
     expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.NIGHT_ARM);
+    expect(tgt?.props.validValues).toEqual([
+      Characteristic.SecuritySystemTargetState.STAY_ARM,
+      Characteristic.SecuritySystemTargetState.AWAY_ARM,
+      Characteristic.SecuritySystemTargetState.NIGHT_ARM,
+      Characteristic.SecuritySystemTargetState.DISARM,
+    ]);
+    expect(transport.lastTxt?.['c#']).toBe(cfgBeforeNight + 1);
 
     bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'armed_vacation' }));
     expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.AWAY_ARM);
     expect(tgt?.value).toBe(Characteristic.SecuritySystemTargetState.AWAY_ARM);
+    expect(tgt?.props.validValues).toEqual([
+      Characteristic.SecuritySystemTargetState.STAY_ARM,
+      Characteristic.SecuritySystemTargetState.AWAY_ARM,
+      Characteristic.SecuritySystemTargetState.DISARM,
+    ]);
+    expect(transport.lastTxt?.['c#']).toBe(cfgBeforeNight + 2);
 
     bridge.applyStateChange('hdv_alarm_tr', 'hcp_alarm_tr', makeState({ alarmState: 'armed_custom_bypass' }));
     expect(cur?.value).toBe(Characteristic.SecuritySystemCurrentState.STAY_ARM);

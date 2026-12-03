@@ -104,19 +104,29 @@ export interface HomeKitIdentity {
 /**
  * Action policy for doors, locks, gates, garage doors and the alarm when explicitly picked:
  * - `'read_only'` (default): status shown in Apple Home; every write is refused locally before `act`.
- * - `'safe_only'`: locking a lock, closing a door/gate/garage cover and arming an alarm go through
- *   `house.door`; unlocking, opening, stopping and disarming are refused.
- * - `'allow_act'`: owner's explicit choice allowing all supported `house.door` actions for devices without
- *   `needsCode` (Apple Home automations and everyone in that Apple Home household can then unlock or open
- *   what the owner picked; pulse doors and code-protected locks/alarms stay read-only).
+ * - `'safe_only'`: locking a lock and arming an alarm go through `house.door`; unlocking, disarming,
+ *   and opening, closing or stopping gates, garage doors or doors are refused.
+ * - `'allow_act'`: allowed ONLY as an explicit per-device choice under `doors.devicePolicies` (never as
+ *   a bridge-wide default). Its House settings control must state plainly that because Apple Home cannot
+ *   tell a manual tap from an automation, Apple Home automations on the iPhone (and everyone in that
+ *   Apple Home household) can then unlock, open, close or disarm that device too (still routed through
+ *   `house.door`). Pulse doors and code-protected locks or alarms always stay read-only.
  */
 export type HomeKitDoorActionPolicy = 'read_only' | 'safe_only' | 'allow_act';
+
+/** Bridge-wide default door action policy; `'allow_act'` is intentionally excluded here and per-device only. */
+export type HomeKitDefaultDoorActionPolicy = 'read_only' | 'safe_only';
 
 export interface HomeKitDoorExposureConfig {
   /** Separate explicit list of door, lock, gate, garage, door-contact or alarm device ids to expose. */
   exposedDeviceIds: readonly HouseDeviceId[];
-  /** Action policy for picked door devices. Defaults to `'read_only'`. */
-  actionPolicy?: HomeKitDoorActionPolicy;
+  /** Bridge-wide default action policy for picked door devices (`'read_only'` or `'safe_only'`). Defaults to `'read_only'`. */
+  actionPolicy?: HomeKitDefaultDoorActionPolicy;
+  /**
+   * Explicit per-device policy overrides keyed by `HouseDeviceId`.
+   * `'allow_act'` is honored only here, off by default, never as a bridge-wide setting.
+   */
+  devicePolicies?: Readonly<Record<HouseDeviceId, HomeKitDoorActionPolicy>>;
 }
 
 /** Owner settings controlling what the Apple Home bridge exposes. Everything starts off by default. */
@@ -157,6 +167,17 @@ export type HomeKitHouseEvent =
 export interface HomeKitEventStream {
   subscribe(listener: (event: HomeKitHouseEvent) => void): () => void;
 }
+
+/**
+ * Live event source accepted by `createHomeKitBridge`:
+ * - a push `HomeKitEventStream`,
+ * - an `AsyncIterable<HomeKitHouseEvent>` (never closed with `return()` on `stop()` so `start()` resumes it), or
+ * - a factory returning a fresh stream on every `start()` (disposed on `stop()`).
+ */
+export type HomeKitEventSource =
+  | HomeKitEventStream
+  | AsyncIterable<HomeKitHouseEvent>
+  | (() => HomeKitEventStream | AsyncIterable<HomeKitHouseEvent>);
 
 /** Result returned by the injected house action path (structurally compatible with `HouseActionResult`). */
 export interface HomeKitActionOutcome {
@@ -218,8 +239,8 @@ export interface HomeKitBridgeTransport {
 export interface HomeKitBridgeOptions {
   /** Initial house state (devices, capabilities with state, rooms, temperature unit, climate limits). */
   initialHouse: HomeKitHouseSnapshot;
-  /** Optional stream of live state changes and snapshot updates. */
-  events?: HomeKitEventStream | AsyncIterable<HomeKitHouseEvent>;
+  /** Optional stream (or per-start stream factory) of live state changes and snapshot updates. */
+  events?: HomeKitEventSource;
   /** Action executor routed through Whombat's normal action path as the Apple Home principal. */
   act: HomeKitActFn;
   /** Injected persistent store backed by the house service's sealed SQLite store. */

@@ -199,9 +199,25 @@ export function isCapabilityExposed(
 export type DoorActionCheck = { allowed: true } | { allowed: false; hapStatus: HAPStatus; reason: string };
 
 /**
+ * Resolves the effective door action policy for one device.
+ * `'allow_act'` is honored ONLY from `doors.devicePolicies[deviceId]` (never from the bridge-wide default).
+ */
+export function effectiveDoorPolicy(
+  deviceId: HouseDeviceId,
+  exposure: HomeKitExposureConfig,
+): HomeKitDoorActionPolicy {
+  const perDevice = exposure.doors?.devicePolicies?.[deviceId];
+  if (perDevice === 'read_only' || perDevice === 'safe_only' || perDevice === 'allow_act') {
+    return perDevice;
+  }
+  return exposure.doors?.actionPolicy === 'safe_only' ? 'safe_only' : 'read_only';
+}
+
+/**
  * Enforces the owner's Apple Home door rule before calling `act(..., { kind: 'door', command })`.
- * Defaults to `'read_only'`; `'safe_only'` allows lock, close and arm only; `'allow_act'` is an
- * explicit owner opt-in allowing Apple Home automations and household members to unlock or open.
+ * Defaults to `'read_only'`; `'safe_only'` allows locking locks and arming the alarm only (never moving
+ * gates, garage doors or doors); `'allow_act'` is an explicit per-device owner opt-in allowing Apple Home
+ * taps and automations to unlock, open, close or disarm that picked device.
  */
 export function checkDoorActionAllowed(
   device: Pick<HouseDevice, 'id' | 'deviceClass' | 'ownerSetClass'>,
@@ -247,7 +263,7 @@ export function checkDoorActionAllowed(
     };
   }
 
-  const policy: HomeKitDoorActionPolicy = exposure.doors?.actionPolicy ?? 'read_only';
+  const policy = effectiveDoorPolicy(device.id, exposure);
   if (policy === 'read_only') {
     return {
       allowed: false,
@@ -257,9 +273,8 @@ export function checkDoorActionAllowed(
   }
   if (policy === 'safe_only') {
     const safeForLock = doorKind === 'lock' && command === 'lock';
-    const safeForCover = doorKind === 'cover' && command === 'close';
     const safeForAlarm = doorKind === 'alarm' && (command === 'arm_home' || command === 'arm_away');
-    if (!safeForLock && !safeForCover && !safeForAlarm) {
+    if (!safeForLock && !safeForAlarm) {
       return {
         allowed: false,
         hapStatus: HAP_STATUS.INSUFFICIENT_PRIVILEGES,
