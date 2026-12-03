@@ -15,6 +15,7 @@ import {
   yearEndDecember31Ended,
   yearEndDividendDayWrong,
   yearEndOpenFor,
+  yearEndOtherFormTopics,
   yearEndProgress,
   yearEndWindow,
 } from '@whombat/core/finance';
@@ -85,7 +86,12 @@ export const financeYearEndSave = financeCommand({
     // The form's own fields sent replace theirs and null clears one, then they are cleaned (a follow-up only under its
     // answer); stored answers outside the form (another form's, a newer app's) stay as they were for the day they
     // count again, and a field outside the form is never taken from the save.
-    const answers: YearEndAnswers = mergeYearEndAnswers(row?.answers ?? {}, input.answers, formKind);
+    const answers: YearEndAnswers = mergeYearEndAnswers(
+      row?.answers ?? {},
+      input.answers,
+      formKind,
+      input.clearOtherForms === true,
+    );
     // A dividend is asked about the year it was made available in, so the day kept lies inside that fiscal year; one
     // sent under a *No* is dropped above, not checked.
     if (yearEndDividendDayWrong(answers.dividendDate, { from, to }))
@@ -150,15 +156,16 @@ export const financeYearEndSave = financeCommand({
  * the year it starts in) and their amounts in the books' currency, so another currency or another month the year starts
  * in would put them on other days or in other money, and a later first day would leave their year before the books.
  * Answers count while any are stored, or the year went to the accountant (`yearEndHasAnswers`, the rule the open years
- * follow too).
+ * follow too). The refusal names the years, and whether some answers are another legal form's, which Reports names
+ * with a way to clear them.
  */
 export async function refuseWhileYearEndSaved(
   tx: Tx,
-  admin: Pick<AdministrationRow, 'id' | 'fiscalYearStartMonth'>,
+  admin: Pick<AdministrationRow, 'id' | 'fiscalYearStartMonth' | 'formKind'>,
   changed: { baseCurrency?: boolean; fiscalYearStartMonth?: boolean; startDate?: string | undefined },
 ): Promise<void> {
   const saved = await tx
-    .select({ fiscalYear: financeYearEnds.fiscalYear })
+    .select({ fiscalYear: financeYearEnds.fiscalYear, answers: financeYearEnds.answers })
     .from(financeYearEnds)
     .where(
       and(
@@ -179,12 +186,25 @@ export async function refuseWhileYearEndSaved(
           })
         ? 'startDate'
         : null;
-  if (field)
-    throw financeError(
-      'in_use',
-      'Year-end answers are saved for this business. Clear them in Reports → For your accountant first (reopen a year handed over), then change this.',
-      { field, reason: 'year_end_saved' },
-    );
+  if (!field) return;
+  // The years in the way: every saved one, or for a later first day those it would leave before the books.
+  const blocking =
+    field === 'startDate'
+      ? saved.filter((r) =>
+          yearEndBeforeBooks(r.fiscalYear, {
+            fiscalYearStartMonth: admin.fiscalYearStartMonth,
+            startDate: changed.startDate ?? '',
+          }),
+        )
+      : saved;
+  const fiscalYears = [...new Set(blocking.map((r) => r.fiscalYear))].sort((a, b) => a - b);
+  const formKind = yearEndFormOf(admin);
+  const otherForm = blocking.some((r) => yearEndOtherFormTopics(r.answers, formKind).length > 0);
+  throw financeError(
+    'in_use',
+    `Year-end answers are saved for ${fiscalYears.join(', ')}${otherForm ? ', some from another legal form' : ''}. Clear them in Reports → For your accountant first (reopen a year handed over), then change this.`,
+    { field, reason: 'year_end_saved', fiscalYears, otherForm },
+  );
 }
 
 export const FINANCE_YEAR_END_COMMANDS = [financeYearEndSave];

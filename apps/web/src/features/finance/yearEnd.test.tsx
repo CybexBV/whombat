@@ -9,7 +9,7 @@
  * books have none for it, and goes to the accountant with one button; an older box (minor 47) shows neither and is
  * never asked.
  */
-import { fireEvent, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { api } from '@whombat/core/contracts';
 import { FINANCE_YEAR_END_MINOR } from '@whombat/protocol/session';
@@ -60,6 +60,8 @@ function withProtocolMinor(services: AppServices, minor: number): AppServices {
 
 /** What a test does around the fixture box: hold a call back (before it reaches the box or after), or change its answer. */
 interface Around {
+  /** The box's answer in place of the fixture's, when it gives one. */
+  reply?: (method: string, path: string) => Response | undefined;
   before?: (method: string, path: string) => Promise<void>;
   after?: (method: string, path: string) => Promise<void>;
   answer?: (method: string, path: string, body: unknown) => unknown;
@@ -74,6 +76,8 @@ function open(url: string, minor = FINANCE_YEAR_END_MINOR, around: Around = {}) 
     const text = req.method === 'GET' ? '' : await req.clone().text();
     const path = parsed.pathname.replace('/api/v1', '');
     calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
+    const replied = around.reply?.(req.method, path);
+    if (replied) return replied;
     await around.before?.(req.method, path);
     const res = await world(req);
     await around.after?.(req.method, path);
@@ -751,6 +755,84 @@ describe('the year-end checklist', () => {
     expect(sent(calls, 0)).toMatchObject({ expectedVersion: 0, expectedFormKind: 'bv' });
     await waitFor(() => expect(field(card, 'hours')).not.toBeNull());
     expect(card.querySelector('[data-year-end-form-changed]')).toBeNull();
+  });
+
+  it('names answers kept from an earlier legal form and clears them, keeping what is typed', async () => {
+    const user = userEvent.setup();
+    const { calls, services } = open(REPORTS);
+    const card = await card2026();
+    // As an eenmanszaak for a while, the owner gave their hours elsewhere; then the business was a BV again.
+    await setFormElsewhere(services, 'eenmanszaak');
+    const saved = await services.client.request(api.finance.yearEndSave, {
+      params: { burrow: BURROW },
+      body: {
+        administrationId: HOLD,
+        fiscalYear: 2026,
+        answers: { hours: 1400 },
+        expectedVersion: 0,
+        expectedFormKind: 'eenmanszaak',
+        ...SEEN,
+      },
+    } as never);
+    expect(saved.status).toBe('ok');
+    await setFormElsewhere(services, 'bv');
+    await services.queryClient.invalidateQueries();
+    await waitFor(() =>
+      expect(card.querySelector('[data-year-end-other-form]')?.getAttribute('data-year-end-other-form')).toBe(
+        'hours',
+      ),
+    );
+    await user.type(field(card, 'note'), 'Moved office in May');
+    await user.click(card.querySelector('[data-year-end-clear-other]') as HTMLElement);
+    await waitFor(() => expect(saves(calls)).toHaveLength(2));
+    expect(sent(calls, 1)).toMatchObject({
+      expectedFormKind: 'bv',
+      expectedVersion: 1,
+      answers: {},
+      clearOtherForms: true,
+    });
+    await waitFor(() => expect(card.querySelector('[data-year-end-other-form]')).toBeNull());
+    // The note typed meanwhile stays, and goes with the next save.
+    expect(value(card, 'note')).toBe('Moved office in May');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(3));
+    expect(sent(calls, 2)).toMatchObject({ expectedVersion: 2, answers: { note: 'Moved office in May' } });
+  });
+
+  it('names in Settings the year whose answers keep its fiscal year, and that some came from another legal form', async () => {
+    const user = userEvent.setup();
+    const refusal = {
+      error: {
+        code: 'conflict',
+        message: 'Year-end answers are saved.',
+        details: {
+          code: 'in_use',
+          field: 'fiscalYearStartMonth',
+          reason: 'year_end_saved',
+          fiscalYears: [2026],
+          otherForm: true,
+        },
+      },
+    };
+    open(`/settings?tab=finance&admin=${HOLD}`, FINANCE_YEAR_END_MINOR, {
+      reply: (method, path) =>
+        method !== 'GET' && path.endsWith(`/finance/administrations/${HOLD}`)
+          ? new Response(JSON.stringify(refusal), {
+              status: 409,
+              headers: { 'content-type': 'application/json' },
+            })
+          : undefined,
+    });
+    await user.selectOptions(await screen.findByLabelText('Year starts in'), '7');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    const words = await waitFor(() => {
+      const el = document.querySelector('[data-year-end-saved]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    expect(words.getAttribute('data-year-end-saved')).toBe('2026');
+    expect(words.textContent).toContain('2026');
+    expect(words.textContent).toContain('another legal form');
   });
 
   it('asks the owner’s own 31 December figure only once that day has passed, and sends it', async () => {

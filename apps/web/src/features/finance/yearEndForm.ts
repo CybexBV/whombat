@@ -257,10 +257,18 @@ export function afterYearEndSave(
   const still = new Set(
     [...now.edited].filter((key) => !sent.edited.has(key) || valueIn(now, key) !== valueIn(sent, key)),
   );
-  // Saved under the settings as they are: a change named before is settled.
+  // Saved under the settings as they are: a change named before is settled, unless a figure it touches is still waiting
+  // (one not sent with this save).
+  const recheck = new Set([...(now.recheck ?? [])].filter((key) => still.has(key)));
+  const waiting = recheck.size > 0;
   return rebaseYearEnd(
     base,
-    { ...now, edited: still, moved: undefined, recheck: undefined },
+    {
+      ...now,
+      edited: still,
+      moved: waiting ? now.moved : undefined,
+      recheck: waiting ? recheck : undefined,
+    },
     locale,
     currencyExponent(base.currency),
   );

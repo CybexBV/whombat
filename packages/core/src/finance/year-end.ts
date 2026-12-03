@@ -98,6 +98,24 @@ export function yearEndFieldsFor(formKind: FormKind | null): ReadonlySet<string>
   return keep;
 }
 
+/** Every answer field a checklist of any legal form holds; anything else stored came from a newer app. */
+const KNOWN_FIELDS: ReadonlySet<string> = new Set(['note', ...Object.values(FIELDS_OF).flat()]);
+
+/**
+ * The questions with answers stored under another legal form than `formKind` (the business's form changed since), in
+ * the checklist's order: they don't reach the accountant, but count as saved, so Reports names them with a way to clear
+ * them. A newer app's fields aren't counted.
+ */
+export function yearEndOtherFormTopics(
+  stored: Readonly<Record<string, unknown>>,
+  formKind: FormKind | null,
+): YearEndTopic[] {
+  const own = yearEndFieldsFor(formKind);
+  return yearEndTopicsOfFields(
+    Object.keys(stored).filter((k) => KNOWN_FIELDS.has(k) && !own.has(k) && given(stored[k])),
+  );
+}
+
 /** The questions some answer fields belong to (a follow-up to its own question), in the checklist's order. */
 export function yearEndTopicsOfFields(fields: Iterable<string>): YearEndTopic[] {
   const wanted = new Set(fields);
@@ -153,16 +171,20 @@ export function yearEndDividendDayWrong(
 
 /**
  * The answers a save stores: the stored answers outside the form's own fields stay exactly as they were (another form's,
- * a newer app's), and of the form's own fields the sent ones replace theirs (null clears one) before they are cleaned.
- * A field the form doesn't hold is never taken from a save.
+ * a newer app's), unless the owner clears another form's (`clearOtherForms`), and of the form's own fields the sent
+ * ones replace theirs (null clears one) before they are cleaned. A field the form doesn't hold is never taken from a
+ * save, and a newer app's are always kept.
  */
 export function mergeYearEndAnswers(
   stored: Readonly<Record<string, unknown>>,
   sent: Readonly<Record<string, unknown>>,
   formKind: FormKind | null,
+  clearOtherForms = false,
 ): YearEndAnswers {
   const own = yearEndFieldsFor(formKind);
-  const kept = Object.entries(stored).filter(([k]) => !own.has(k));
+  const kept = Object.entries(stored).filter(
+    ([k]) => !own.has(k) && !(clearOtherForms && KNOWN_FIELDS.has(k)),
+  );
   const mine: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(stored)) if (own.has(k)) mine[k] = v;
   for (const [k, v] of Object.entries(sent)) if (own.has(k)) mine[k] = v;

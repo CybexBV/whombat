@@ -951,6 +951,9 @@ describe('the year-end checklist', () => {
         code: 'in_use',
         reason: 'year_end_saved',
         field: Object.keys(changes)[0],
+        // Named, with the salary Studio keeps from its days as a BV (an earlier test).
+        fiscalYears: [2026],
+        otherForm: true,
       });
     }
     // An earlier first day leaves the saved year where it is.
@@ -963,6 +966,50 @@ describe('the year-end checklist', () => {
       await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Fresh', startDate: '2026-01-01' })
     ).json().administration.id as string;
     expect((await patchAdmin(fresh, { fiscalYearStartMonth: 7 })).statusCode).toBe(200);
+  });
+
+  it('names answers from an earlier legal form, in Reports and in Settings’ refusal, and lets the owner clear them', async () => {
+    const id = (
+      await call('POST', '/administrations', { ...ADMINISTRATION, name: 'Formerly', startDate: '2026-01-01' })
+    ).json().administration.id as string;
+    const typed = {
+      administrationId: id,
+      fiscalYear: 2026,
+      expectedFormKind: 'bv',
+      ...seen(2026),
+    };
+    expect(
+      (await call('POST', '/year-end', { ...typed, answers: { dgaSalary: 100 }, expectedVersion: 0 }))
+        .statusCode,
+    ).toBe(200);
+    await setForm(id, 'eenmanszaak');
+    // The eenmanszaak's checklist names the salary kept from the BV; Settings names the year and where it came from.
+    const [now] = await list(id);
+    expect(now?.answers).toEqual({});
+    expect(now).toMatchObject({ otherFormTopics: ['dga_salary'] });
+    const refused = await patchAdmin(id, { baseCurrency: 'USD' });
+    expect(refused.statusCode, refused.body).toBe(409);
+    expect(refused.json().error.details).toMatchObject({
+      reason: 'year_end_saved',
+      fiscalYears: [2026],
+      otherForm: true,
+    });
+    // Cleared from Reports: nothing is saved any more, so the currency can change.
+    const cleared = await call('POST', '/year-end', {
+      ...typed,
+      expectedFormKind: 'eenmanszaak',
+      answers: {},
+      clearOtherForms: true,
+      expectedVersion: 1,
+    });
+    expect(cleared.statusCode, cleared.body).toBe(200);
+    expect(cleared.json().checklist).not.toHaveProperty('otherFormTopics');
+    const [row] = await t.services.db
+      .select({ answers: financeYearEnds.answers })
+      .from(financeYearEnds)
+      .where(and(eq(financeYearEnds.adminId, id), eq(financeYearEnds.fiscalYear, 2026)));
+    expect(row?.answers).toEqual({});
+    expect((await patchAdmin(id, { baseCurrency: 'USD' })).statusCode).toBe(200);
   });
 
   it('puts the checklist rows in the accountant’s CSV only for an app that shows the checklist', async () => {

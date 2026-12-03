@@ -30,6 +30,8 @@ export const FinanceYearEndSaveBody = z.strictObject({
   answers: YearEndAnswersInput,
   /** True: handed to the accountant now (kept when it already was); false: not yet; left out: as it is. */
   handedOver: z.boolean().optional(),
+  /** True: also clears the answers stored from another legal form for this year (`otherFormTopics`). */
+  clearOtherForms: z.boolean().optional(),
   /** The checklist's version as read; 0 when nothing was stored yet. */
   expectedVersion: z.number().int().min(0),
   /**

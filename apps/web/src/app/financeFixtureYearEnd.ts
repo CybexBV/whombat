@@ -24,6 +24,7 @@ import {
   yearEndMeasure,
   yearEndNotes,
   yearEndOpenFor,
+  yearEndOtherFormTopics,
   yearEndProgress,
   yearEndTopicsFor,
   yearEndWindow,
@@ -94,6 +95,7 @@ function viewOf(world: World, admin: FinanceAdministration, year: number, today:
   const row = storeOf(world).get(key(admin.id, year));
   const answers = cleanYearEndAnswers(row?.answers ?? {}, formKind);
   const currentAccount = currentAccountOf(world, admin, year, today);
+  const otherFormTopics = yearEndOtherFormTopics(row?.answers ?? {}, formKind);
   return {
     administrationId: admin.id,
     fiscalYear: year,
@@ -103,6 +105,7 @@ function viewOf(world: World, admin: FinanceAdministration, year: number, today:
     formKind,
     topics: yearEndTopicsFor(formKind),
     answers,
+    ...(otherFormTopics.length > 0 ? { otherFormTopics } : {}),
     ...yearEndProgress(answers, formKind),
     handedOverAt: row?.handedOverAt ?? null,
     // The fixture world's box keeps UTC.
@@ -214,7 +217,12 @@ export async function fixtureYearEnd(
   const typed = b.answers.currentAccountEnd ?? b.answers.currentAccountEndAmount ?? null;
   if (typed !== null && !yearEndDecember31Ended(b.fiscalYear, today))
     return refuse(400, 'bad_request', 'december31_not_ended');
-  const answers = mergeYearEndAnswers(row?.answers ?? {}, b.answers, admin.formKind ?? null);
+  const answers = mergeYearEndAnswers(
+    row?.answers ?? {},
+    b.answers,
+    admin.formKind ?? null,
+    b.clearOtherForms === true,
+  );
   if (yearEndDividendDayWrong(answers.dividendDate, yearEndWindow(b.fiscalYear, admin.fiscalYearStartMonth)))
     return refuse(400, 'bad_request', 'dividend_outside_year');
   const now = new Date().toISOString();

@@ -25,6 +25,13 @@ export const EN_FINANCE_YEAR_END = {
     'This business’s books now start on {date}, so {year} has no questions. What you typed stays here until you leave this page, but can’t be saved to that year.',
   'fin.ye.gone.handedOver':
     '{year} went to your accountant, so this period doesn’t list it any more. What you typed stays here: save it to add it to that year.',
+  'fin.ye.otherForm':
+    'Answers from when this business had another legal form are kept for this year: {answers}. They don’t go to your accountant, but they keep this year’s currency and days fixed in Settings.',
+  'fin.ye.otherForm.clear': 'Clear them',
+  'fin.ye.settingsSaved':
+    'Year-end answers are saved for {years}. Clear them in Reports → For your accountant first (reopen a year handed over), then change this.',
+  'fin.ye.settingsSaved.otherForm':
+    'Year-end answers are saved for {years}, some from when the business had another legal form. Clear them in Reports → For your accountant first (reopen a year handed over), then change this.',
   'fin.ye.topic.hours': 'hours',
   'fin.ye.topic.car': 'car',
   'fin.ye.topic.home_office': 'room at home',

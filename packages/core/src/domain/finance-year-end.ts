@@ -139,6 +139,12 @@ export const FinanceYearEnd = z.object({
   /** The questions this form gets, in order. */
   topics: z.array(YearEndTopic).max(20),
   answers: YearEndAnswers,
+  /**
+   * The questions with answers still stored from another legal form the business had (left out when none): they don't
+   * go to the accountant, but count as saved, so Settings keeps the year's currency and days; a save with
+   * `clearOtherForms` clears them.
+   */
+  otherFormTopics: z.array(YearEndTopic).max(20).optional(),
   answered: z.number().int().min(0),
   total: z.number().int().min(0),
   /** When the owner said the year went to the accountant; null while it hasn't. */

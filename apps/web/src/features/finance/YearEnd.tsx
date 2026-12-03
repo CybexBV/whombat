@@ -7,6 +7,7 @@
  * that quarter afterwards.
  */
 import { useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@whombat/client';
 import { financeRefusal, yearEndOfRefusal } from '@whombat/client/finance';
 import {
   putFinanceYearEnd,
@@ -246,7 +247,12 @@ function YearEndCard({
     }
   };
 
-  const send = async (sent: YearEndForm, answers: Record<string, unknown>, handOver?: boolean) => {
+  const send = async (
+    sent: YearEndForm,
+    answers: Record<string, unknown>,
+    handOver?: boolean,
+    clearOtherForms = false,
+  ) => {
     try {
       const res = await save.mutateAsync({
         body: {
@@ -258,6 +264,7 @@ function YearEndCard({
           expectedCurrency: sent.base.currency,
           expectedFrom: sent.base.from,
           ...(handOver === undefined ? {} : { handedOver: handOver }),
+          ...(clearOtherForms ? { clearOtherForms: true } : {}),
         },
       });
       // The newest the lists hold after it: a read made after the save wins over its late answer, in the form too.
@@ -282,6 +289,10 @@ function YearEndCard({
       setForm((now) => (newerYearEnd(next, now.base) ? rebaseYearEnd(next, now, locale, expOf(next)) : now));
     }
   };
+
+  // Clears the answers kept from another legal form by themselves: what the owner is typing stays, still to be saved.
+  const clearOtherForms = () => send({ ...form, edited: new Set() }, {}, undefined, true);
+  const otherForm = c.otherFormTopics ?? [];
 
   const yesNo = (key: keyof YearEndAnswers, label: string, hint?: string) => (
     <Choice
@@ -418,6 +429,31 @@ function YearEndCard({
                   })
                 : t('fin.ye.formChanged')}
             </Notice>
+          </div>
+        ) : null}
+        {otherForm.length > 0 ? (
+          // Answers kept from a legal form the business had before: not for the accountant, but they keep the year's
+          // currency and days in Settings, so the owner can see and clear them here.
+          <div className={fin.full} data-year-end-other-form={otherForm.join(' ')}>
+            <Notice warn>
+              {t('fin.ye.otherForm', {
+                answers: formatLocaleList(
+                  otherForm.map((topic) => t(`fin.ye.topic.${topic}`)),
+                  locale,
+                ),
+              })}
+            </Notice>
+            <div className={fin.formActions}>
+              <button
+                type="button"
+                className={fin.btn}
+                data-year-end-clear-other=""
+                disabled={save.isPending || handing || unsavable}
+                onClick={() => void clearOtherForms()}
+              >
+                {t('fin.ye.otherForm.clear')}
+              </button>
+            </div>
           </div>
         ) : null}
         {form.moved ? (
@@ -636,6 +672,47 @@ function YearEndCard({
         </div>
       </div>
     </section>
+  );
+}
+
+/**
+ * Settings' refusal while year-end answers are saved, with the years it names and whether some came from another legal
+ * form; null for any other refusal.
+ */
+export function yearEndSavedRefusal(error: unknown): { fiscalYears: number[]; otherForm: boolean } | null {
+  if (!(error instanceof ApiError)) return null;
+  const d = error.details as
+    | { reason?: unknown; fiscalYears?: unknown; otherForm?: unknown }
+    | null
+    | undefined;
+  if (d?.reason !== 'year_end_saved' || !Array.isArray(d.fiscalYears)) return null;
+  const fiscalYears = d.fiscalYears.filter((y): y is number => Number.isInteger(y));
+  return fiscalYears.length > 0 ? { fiscalYears, otherForm: d.otherForm === true } : null;
+}
+
+/** Settings' words when saved year-end answers keep the currency or the year: which years, and how to get past it. */
+export function YearEndSavedRefusal({
+  admin,
+  fiscalYears,
+  otherForm,
+  fmt,
+}: {
+  admin: Pick<FinanceAdministration, 'fiscalYearStartMonth'>;
+  fiscalYears: readonly number[];
+  otherForm: boolean;
+  fmt: FinanceFormat;
+}) {
+  const { t, locale } = fmt;
+  const years = formatLocaleList(
+    fiscalYears.map((y) => yearEndLabel(yearEndWindow(y, admin.fiscalYearStartMonth))),
+    locale,
+  );
+  return (
+    <div role="alert" data-refusal="in_use" data-year-end-saved={fiscalYears.join(' ')}>
+      <p className={fin.formError}>
+        {t(otherForm ? 'fin.ye.settingsSaved.otherForm' : 'fin.ye.settingsSaved', { years })}
+      </p>
+    </div>
   );
 }
 

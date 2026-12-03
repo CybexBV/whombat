@@ -19,6 +19,7 @@ import {
   yearEndMeasure,
   yearEndNotes,
   yearEndOpenFor,
+  yearEndOtherFormTopics,
   yearEndProgress,
   yearEndTopicsFor,
   yearEndTopicsOfFields,
@@ -155,6 +156,13 @@ describe('saving answers over stored ones', () => {
       carBusinessKm: 8000,
       later: 'kept',
     });
+  });
+
+  it('names another form’s stored answers and clears them on request, never a newer app’s', () => {
+    const stored = { hours: 1400, moreThanOtherWork: null, car: 'own', later: 'kept' };
+    expect(yearEndOtherFormTopics(stored, 'bv')).toEqual(['hours']);
+    expect(yearEndOtherFormTopics(stored, 'eenmanszaak')).toEqual([]);
+    expect(mergeYearEndAnswers(stored, {}, 'bv', true)).toEqual({ car: 'own', later: 'kept' });
   });
 });
 

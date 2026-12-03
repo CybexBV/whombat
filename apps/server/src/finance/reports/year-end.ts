@@ -20,6 +20,7 @@ import {
   yearEndMeasure,
   yearEndNotes,
   yearEndOpenFor,
+  yearEndOtherFormTopics,
   yearEndProgress,
   yearEndTopicsFor,
   yearEndTypedBalance,
@@ -170,6 +171,7 @@ export function yearEndView(
   const formKind = yearEndFormOf(admin);
   const w = yearEndWindow(fiscalYear, admin.fiscalYearStartMonth);
   const answers = cleanYearEndAnswers(row?.answers ?? {}, formKind);
+  const otherFormTopics = yearEndOtherFormTopics(row?.answers ?? {}, formKind);
   return {
     administrationId: admin.id as FinanceYearEnd['administrationId'],
     fiscalYear,
@@ -179,6 +181,7 @@ export function yearEndView(
     formKind,
     topics: yearEndTopicsFor(formKind),
     answers,
+    ...(otherFormTopics.length > 0 ? { otherFormTopics } : {}),
     ...yearEndProgress(answers, formKind),
     handedOverAt: row?.handedOverAt?.toISOString() ?? null,
     handedOverOn: row?.handedOverAt ? dayIn(row.handedOverAt, at.timeZone) : null,

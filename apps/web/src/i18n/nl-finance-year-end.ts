@@ -29,6 +29,13 @@ export const NL_FINANCE_YEAR_END = {
     'De boekhouding van dit bedrijf begint nu op {date}, dus {year} heeft geen vragen. Wat je hebt getypt blijft hier staan tot je deze pagina verlaat, maar kan niet bij dat jaar worden opgeslagen.',
   'fin.ye.gone.handedOver':
     '{year} is aan je accountant gegeven, dus deze periode toont het niet meer. Wat je hebt getypt blijft hier staan: sla het op om het aan dat jaar toe te voegen.',
+  'fin.ye.otherForm':
+    'Voor dit jaar zijn er nog antwoorden bewaard van toen dit bedrijf een andere rechtsvorm had: {answers}. Ze gaan niet naar je accountant, maar houden de valuta en de dagen van dit jaar vast in Instellingen.',
+  'fin.ye.otherForm.clear': 'Wis ze',
+  'fin.ye.settingsSaved':
+    'Er zijn antwoorden voor de jaarafsluiting opgeslagen voor {years}. Wis ze eerst in Rapporten → Voor je accountant (heropen een jaar dat al aan je accountant is gegeven), en verander dit daarna.',
+  'fin.ye.settingsSaved.otherForm':
+    'Er zijn antwoorden voor de jaarafsluiting opgeslagen voor {years}, een deel van toen het bedrijf een andere rechtsvorm had. Wis ze eerst in Rapporten → Voor je accountant (heropen een jaar dat al aan je accountant is gegeven), en verander dit daarna.',
   'fin.ye.topic.hours': 'uren',
   'fin.ye.topic.car': 'auto',
   'fin.ye.topic.home_office': 'werkruimte thuis',
