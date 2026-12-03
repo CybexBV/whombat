@@ -1,0 +1,472 @@
+// Shelly setup flow: from an mDNS-discovered device or a typed address, with password prompt when protected.
+import type { HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
+import type { IntegrationContext, SetupResult } from '../integration.js';
+import { basicAuthHeader } from './auth.js';
+import { probeShelly } from './discovery.js';
+import { formatHostUrl } from './gen1.js';
+import { createGen2HttpClient } from './gen2.js';
+import { defaultDeviceName, defaultWakeIntervalSec, parseGen1SleepPeriodSec } from './models.js';
+import type { ShellyConfig, ShellyDeviceInfo, ShellyGeneration } from './types.js';
+
+export const SHELLY_TEXT_KEYS = [
+  'shelly.connect',
+  'shelly.host',
+  'shelly.host_hint',
+  'shelly.auth',
+  'shelly.username',
+  'shelly.password',
+  'shelly.password_hint',
+] as const;
+
+type SetupState =
+  | { stage: 'connect' }
+  | { stage: 'auth'; host: string; port: number; info: ShellyDeviceInfo };
+
+const VERIFY_TIMEOUT_MS = 4_000;
+
+function connectStep(prefillHost?: string): HouseSetupStep {
+  return {
+    kind: 'form',
+    stepKey: 'shelly.connect',
+    fields: [
+      {
+        key: 'host',
+        kind: 'host',
+        labelKey: 'shelly.host',
+        hintKey: 'shelly.host_hint',
+        optional: false,
+        ...(prefillHost ? { value: prefillHost } : {}),
+      },
+    ],
+  };
+}
+
+function authStep(generation: ShellyGeneration): HouseSetupStep {
+  if (generation === 1) {
+    return {
+      kind: 'form',
+      stepKey: 'shelly.auth',
+      fields: [
+        {
+          key: 'username',
+          kind: 'text',
+          labelKey: 'shelly.username',
+          optional: false,
+          value: 'admin',
+        },
+        {
+          key: 'password',
+          kind: 'secret',
+          labelKey: 'shelly.password',
+          optional: false,
+        },
+      ],
+    };
+  }
+  return {
+    kind: 'form',
+    stepKey: 'shelly.auth',
+    fields: [
+      {
+        key: 'password',
+        kind: 'secret',
+        labelKey: 'shelly.password',
+        hintKey: 'shelly.password_hint',
+        optional: false,
+      },
+    ],
+  };
+}
+
+/** Parses a typed host, `host:port`, `[ipv6]:port`, or `http://host[:port]` into `{ host, port }`. */
+export function parseHostInput(
+  raw: string,
+  fallbackPort?: number | null,
+): { host: string; port: number } | null {
+  const trimmed = raw.trim();
+  if (!trimmed || /[\s\r\n]/.test(trimmed)) return null;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) && !/^http:\/\//i.test(trimmed)) {
+    return null;
+  }
+  const withScheme = /^http:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
+  let url: URL;
+  try {
+    url = new URL(withScheme);
+  } catch {
+    return null;
+  }
+  const hostname = url.hostname.replace(/^\[|\]$/g, '').trim();
+  if (!hostname || hostname.length > 255) return null;
+  const parsedPort = url.port
+    ? Number.parseInt(url.port, 10)
+    : fallbackPort && fallbackPort >= 1 && fallbackPort <= 65535
+      ? fallbackPort
+      : 80;
+  if (!Number.isSafeInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) return null;
+  return { host: hostname, port: parsedPort };
+}
+
+function asObj(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+function asStr(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
+function asNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+interface VerifiedMeta {
+  name: string;
+  sleepy: boolean;
+  wakeIntervalSec: number | null;
+}
+
+type VerifyOutcome =
+  | { kind: 'ok'; meta: VerifiedMeta }
+  | { kind: 'auth_required'; detail: string | null }
+  | { kind: 'not_reached'; detail: string | null }
+  | { kind: 'timed_out'; detail: string | null }
+  | { kind: 'refused'; detail: string | null };
+
+async function verifyGen1(
+  ctx: IntegrationContext,
+  host: string,
+  port: number,
+  info: ShellyDeviceInfo,
+  creds: { username: string; password: string } | null,
+): Promise<VerifyOutcome> {
+  const headers: Record<string, string> = creds
+    ? { Authorization: basicAuthHeader(creds.username, creds.password) }
+    : {};
+  let res: Response;
+  try {
+    res = await ctx.fetch(`${formatHostUrl(host, port)}/settings`, {
+      method: 'GET',
+      headers,
+      signal: ctx.signal,
+      timeoutMs: VERIFY_TIMEOUT_MS,
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message.slice(0, 300) : null;
+    if (
+      !ctx.signal.aborted &&
+      err instanceof Error &&
+      (err.name === 'TimeoutError' || err.name === 'AbortError')
+    ) {
+      return { kind: 'timed_out', detail };
+    }
+    return { kind: 'not_reached', detail };
+  }
+
+  const rawText = await res.text().catch(() => '');
+  if (res.status === 401 || res.status === 403) {
+    return { kind: 'auth_required', detail: rawText.trim().slice(0, 300) || null };
+  }
+  if (!res.ok) {
+    return { kind: 'refused', detail: rawText.trim().slice(0, 300) || null };
+  }
+
+  let settings: Record<string, unknown> | null = null;
+  try {
+    settings = asObj(JSON.parse(rawText));
+  } catch {
+    settings = null;
+  }
+
+  const sleepPeriod = parseGen1SleepPeriodSec(settings?.sleep_mode);
+  const sleepy = info.sleepMode || sleepPeriod !== null;
+  const wakeIntervalSec = sleepy ? (sleepPeriod ?? defaultWakeIntervalSec(info.model, info.app)) : null;
+  const name = (
+    asStr(settings?.name) ??
+    info.name ??
+    defaultDeviceName(info.model, info.mac, info.app)
+  ).slice(0, 120);
+
+  return { kind: 'ok', meta: { name, sleepy, wakeIntervalSec } };
+}
+
+async function verifyGen2(
+  ctx: IntegrationContext,
+  host: string,
+  port: number,
+  info: ShellyDeviceInfo,
+  password: string | null,
+): Promise<VerifyOutcome> {
+  const http = createGen2HttpClient(ctx, { host, port, password });
+  const cfgRes = await http.call('Shelly.GetConfig', undefined, {
+    httpMethod: 'GET',
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  });
+  if (!cfgRes.ok) {
+    if (cfgRes.status === 401 || cfgRes.status === 403 || cfgRes.rpcCode === 401) {
+      return { kind: 'auth_required', detail: cfgRes.detail };
+    }
+    if (cfgRes.networkError) {
+      const timedOut = Boolean(cfgRes.detail && /timeout|timed out|abort/i.test(cfgRes.detail));
+      return { kind: timedOut ? 'timed_out' : 'not_reached', detail: cfgRes.detail };
+    }
+    return { kind: 'refused', detail: cfgRes.detail };
+  }
+
+  const cfgObj = asObj(cfgRes.data);
+  const sysCfg = asObj(cfgObj?.sys);
+  const sysDev = asObj(sysCfg?.device);
+  let wakeupSec = asNum(asObj(sysCfg?.sleep)?.wakeup_period);
+
+  if (info.sleepMode && (wakeupSec === null || wakeupSec <= 0)) {
+    const stRes = await http.call('Shelly.GetStatus', undefined, {
+      httpMethod: 'GET',
+      timeoutMs: VERIFY_TIMEOUT_MS,
+    });
+    if (stRes.ok) {
+      const stObj = asObj(stRes.data);
+      const fromStatus = asNum(asObj(stObj?.sys)?.wakeup_period);
+      if (fromStatus !== null && fromStatus > 0) wakeupSec = fromStatus;
+    }
+  }
+
+  const sleepy = info.sleepMode || (wakeupSec !== null && wakeupSec > 0);
+  const wakeIntervalSec = sleepy
+    ? Math.round(wakeupSec && wakeupSec > 0 ? wakeupSec : defaultWakeIntervalSec(info.model, info.app))
+    : null;
+  const name = (asStr(sysDev?.name) ?? info.name ?? defaultDeviceName(info.model, info.mac, info.app)).slice(
+    0,
+    120,
+  );
+
+  return { kind: 'ok', meta: { name, sleepy, wakeIntervalSec } };
+}
+
+function buildConfig(
+  host: string,
+  port: number,
+  info: ShellyDeviceInfo,
+  meta: VerifiedMeta,
+  creds: { username: string; password: string } | null,
+): ShellyConfig {
+  return {
+    host,
+    port,
+    mac: info.mac,
+    deviceId: info.deviceId,
+    generation: info.generation,
+    model: info.model,
+    app: info.app,
+    name: meta.name,
+    authEnabled: creds !== null,
+    username: creds ? creds.username : null,
+    password: creds ? creds.password : null,
+    sleepy: meta.sleepy,
+    wakeIntervalSec: meta.wakeIntervalSec,
+  };
+}
+
+async function probeAndProceed(
+  ctx: IntegrationContext,
+  host: string,
+  port: number,
+  displayInput: string,
+): Promise<SetupResult<ShellyConfig>> {
+  const probe = await probeShelly(ctx, host, port);
+  if (probe.kind === 'timed_out') {
+    return {
+      kind: 'error',
+      errorCode: 'timed_out',
+      detail: probe.detail,
+      step: connectStep(displayInput),
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+  if (probe.kind === 'not_reached') {
+    return {
+      kind: 'error',
+      errorCode: 'not_reached',
+      detail: probe.detail,
+      step: connectStep(displayInput),
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+  if (probe.kind === 'not_found') {
+    return {
+      kind: 'error',
+      errorCode: 'not_found',
+      detail: probe.detail,
+      step: connectStep(displayInput),
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+  if (probe.kind === 'unsupported_model') {
+    return {
+      kind: 'error',
+      errorCode: 'unsupported_model',
+      detail: probe.detail,
+      step: null,
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+
+  const { info } = probe;
+  if (info.authEnabled) {
+    return {
+      kind: 'step',
+      step: authStep(info.generation),
+      state: { stage: 'auth', host, port, info } satisfies SetupState,
+    };
+  }
+
+  const verified =
+    info.generation === 1
+      ? await verifyGen1(ctx, host, port, info, null)
+      : await verifyGen2(ctx, host, port, info, null);
+
+  if (verified.kind === 'auth_required') {
+    const authInfo: ShellyDeviceInfo = { ...info, authEnabled: true };
+    return {
+      kind: 'step',
+      step: authStep(info.generation),
+      state: { stage: 'auth', host, port, info: authInfo } satisfies SetupState,
+    };
+  }
+
+  if (verified.kind === 'ok') {
+    const config = buildConfig(host, port, info, verified.meta, null);
+    return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+  }
+
+  // A sleepy battery device may go back to sleep immediately after `/shelly`; finish setup with `/shelly` metadata.
+  if (info.sleepMode && (verified.kind === 'not_reached' || verified.kind === 'timed_out')) {
+    const fallbackMeta: VerifiedMeta = {
+      name: (info.name ?? defaultDeviceName(info.model, info.mac, info.app)).slice(0, 120),
+      sleepy: true,
+      wakeIntervalSec: defaultWakeIntervalSec(info.model, info.app),
+    };
+    const config = buildConfig(host, port, info, fallbackMeta, null);
+    return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+  }
+
+  return {
+    kind: 'error',
+    errorCode:
+      verified.kind === 'timed_out' ? 'timed_out' : verified.kind === 'refused' ? 'refused' : 'not_reached',
+    detail: verified.detail,
+    step: connectStep(displayInput),
+    state: { stage: 'connect' } satisfies SetupState,
+  };
+}
+
+/** Begins setting up one Shelly device from mDNS discovery or a typed address. */
+export async function beginSetup(
+  ctx: IntegrationContext,
+  from: { found: HouseNativeFound | null; host: string | null },
+): Promise<SetupResult<ShellyConfig>> {
+  const rawHost = from.found?.host ?? from.host ?? null;
+  if (!rawHost?.trim()) {
+    return {
+      kind: 'step',
+      step: connectStep(),
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+  const parsed = parseHostInput(rawHost, from.found?.port);
+  if (!parsed) {
+    return {
+      kind: 'error',
+      errorCode: 'not_reached',
+      detail: null,
+      step: connectStep(rawHost.trim()),
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+  return probeAndProceed(ctx, parsed.host, parsed.port, rawHost.trim());
+}
+
+/** Continues setup after the user submits the host form or password form. */
+export async function continueSetup(
+  ctx: IntegrationContext,
+  rawState: unknown,
+  answer: HouseSetupAnswer,
+): Promise<SetupResult<ShellyConfig>> {
+  const state = asObj(rawState) as SetupState | null;
+  if (!state || answer.kind !== 'form') {
+    return {
+      kind: 'error',
+      errorCode: 'failed',
+      detail: null,
+      step: connectStep(),
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+
+  if (state.stage === 'connect') {
+    const rawHost = typeof answer.values.host === 'string' ? answer.values.host.trim() : '';
+    const parsed = parseHostInput(rawHost);
+    if (!parsed) {
+      return {
+        kind: 'error',
+        errorCode: 'not_reached',
+        detail: null,
+        step: connectStep(rawHost || undefined),
+        state: { stage: 'connect' } satisfies SetupState,
+      };
+    }
+    return probeAndProceed(ctx, parsed.host, parsed.port, rawHost);
+  }
+
+  if (state.stage === 'auth' && state.host && state.info) {
+    const password = typeof answer.values.password === 'string' ? answer.values.password : '';
+    const username =
+      state.info.generation === 1
+        ? typeof answer.values.username === 'string' && answer.values.username.trim()
+          ? answer.values.username.trim()
+          : 'admin'
+        : 'admin';
+
+    if (!password) {
+      return {
+        kind: 'error',
+        errorCode: 'wrong_code',
+        detail: null,
+        step: authStep(state.info.generation),
+        state,
+      };
+    }
+
+    const verified =
+      state.info.generation === 1
+        ? await verifyGen1(ctx, state.host, state.port, state.info, { username, password })
+        : await verifyGen2(ctx, state.host, state.port, state.info, password);
+
+    if (verified.kind === 'ok') {
+      const config = buildConfig(state.host, state.port, state.info, verified.meta, { username, password });
+      return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+    }
+    if (verified.kind === 'auth_required') {
+      return {
+        kind: 'error',
+        errorCode: 'wrong_code',
+        detail: verified.detail,
+        step: authStep(state.info.generation),
+        state,
+      };
+    }
+    return {
+      kind: 'error',
+      errorCode:
+        verified.kind === 'timed_out' ? 'timed_out' : verified.kind === 'refused' ? 'refused' : 'not_reached',
+      detail: verified.detail,
+      step: authStep(state.info.generation),
+      state,
+    };
+  }
+
+  return {
+    kind: 'error',
+    errorCode: 'failed',
+    detail: null,
+    step: connectStep(),
+    state: { stage: 'connect' } satisfies SetupState,
+  };
+}
