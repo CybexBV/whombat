@@ -5,7 +5,7 @@
  * it was on its way.
  */
 import type { FinanceYearEnd, FormKind, YearEndAnswers } from '@whombat/core';
-import { yearEndFieldsFor } from '@whombat/core/finance';
+import { currencyExponent, yearEndFieldsFor } from '@whombat/core/finance';
 import { decimalText, typedAmount } from './model';
 
 /** Answers the form keeps as typed text until they are saved: counts and amounts. */
@@ -177,17 +177,18 @@ export function leftOutEdits(form: YearEndForm, formKind: FormKind | null): stri
 
 /**
  * The form once a save is answered: the saved checklist, with every field the owner changed while the save was on its
- * way (`now` against `sent`, the form as it was sent) kept as typed on top of it, still to be saved.
+ * way (`now` against `sent`, the form as it was sent) kept as typed on top of it, still to be saved. A later checklist
+ * the form took meanwhile (a read that came before a slow answer) stays: the form never goes back to an older one.
  */
 export function afterYearEndSave(
   saved: FinanceYearEnd,
   now: YearEndForm,
   sent: YearEndForm,
   locale: string,
-  exp: number,
 ): YearEndForm {
+  const base = newerYearEnd(now.base, saved) ? now.base : saved;
   const still = new Set(
     [...now.edited].filter((key) => !sent.edited.has(key) || valueIn(now, key) !== valueIn(sent, key)),
   );
-  return rebaseYearEnd(saved, { ...now, edited: still }, locale, exp);
+  return rebaseYearEnd(base, { ...now, edited: still }, locale, currencyExponent(base.currency));
 }

@@ -200,17 +200,28 @@ describe('a save’s answer', () => {
       draft: { note: 'Moved in May', car: 'none' },
     };
     const saved = checklist({ version: 1, answers: { dgaSalary: 5_800_000, note: 'Moved' } });
-    const out = afterYearEndSave(saved, now, sent, 'en-GB', 2);
+    const out = afterYearEndSave(saved, now, sent, 'en-GB');
     expect(out.base).toBe(saved);
     expect(out.edited).toEqual(new Set(['note', 'car']));
     expect(out.draft).toEqual({ dgaSalary: 5_800_000, note: 'Moved in May', car: 'none' });
     expect(out.texts.dgaSalary).toBe('58000.00');
   });
 
+  it('never goes back to an older checklist the form already moved past, while counting what was sent as saved', () => {
+    const sent = formOn(checklist({ version: 0 }), { edited: new Set(['note']), draft: { note: 'Moved' } });
+    // Another device saved version 2 meanwhile and the form took it before this save's version 1 came back.
+    const later = checklist({ version: 2, answers: { note: 'Moved', car: 'none' } });
+    const now: YearEndForm = { ...sent, base: later };
+    const out = afterYearEndSave(checklist({ version: 1, answers: { note: 'Moved' } }), now, sent, 'en-GB');
+    expect(out.base).toBe(later);
+    expect(out.edited.size).toBe(0);
+    expect(out.draft).toEqual({ note: 'Moved', car: 'none' });
+  });
+
   it('is clean when nothing was typed meanwhile', () => {
     const sent = formOn(checklist({ version: 0 }), { edited: new Set(['car']), draft: { car: 'own' } });
     const saved = checklist({ version: 1, answers: { car: 'own' } });
-    const out = afterYearEndSave(saved, sent, sent, 'en-GB', 2);
+    const out = afterYearEndSave(saved, sent, sent, 'en-GB');
     expect(out.edited.size).toBe(0);
     expect(out.draft).toEqual({ car: 'own' });
   });

@@ -354,7 +354,8 @@ const yearEndListsOf =
 
 /**
  * A year-end checklist as the box has it now (a save's answer, a stale refusal's), put in every list of its business
- * that holds its year: the card shows it at once instead of the list from before while that is read again.
+ * that holds its year: the card shows it at once instead of the list from before while that is read again. Never over
+ * a later version already there: an answer that took long can come after a newer read.
  */
 export function putFinanceYearEnd(qc: QueryClient, burrow: string, checklist: FinanceYearEnd): void {
   qc.setQueriesData<ResponseData<typeof f.yearEnd>>(
@@ -363,7 +364,9 @@ export function putFinanceYearEnd(qc: QueryClient, burrow: string, checklist: Fi
       old && {
         ...old,
         checklists: old.checklists.map((c) =>
-          c.administrationId === checklist.administrationId && c.fiscalYear === checklist.fiscalYear
+          c.administrationId === checklist.administrationId &&
+          c.fiscalYear === checklist.fiscalYear &&
+          checklist.version >= c.version
             ? checklist
             : c,
         ),

@@ -173,7 +173,7 @@ function YearEndCard({
         },
       });
       putFinanceYearEnd(qc, burrow, res.checklist);
-      setForm((now) => afterYearEndSave(res.checklist, now, sent, locale, expOf(res.checklist)));
+      setForm((now) => afterYearEndSave(res.checklist, now, sent, locale));
       setStale(false);
       setSaved(true);
     } catch (e) {
@@ -186,7 +186,7 @@ function YearEndCard({
       setStale(true);
       if (!next) return;
       if (current) putFinanceYearEnd(qc, burrow, current);
-      setForm((now) => rebaseYearEnd(next, now, locale, expOf(next)));
+      setForm((now) => (newerYearEnd(next, now.base) ? rebaseYearEnd(next, now, locale, expOf(next)) : now));
     }
   };
 

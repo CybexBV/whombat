@@ -56,9 +56,10 @@ function withProtocolMinor(services: AppServices, minor: number): AppServices {
   return services;
 }
 
-/** What a test does around the fixture box: hold a call back, or change what it answers. */
+/** What a test does around the fixture box: hold a call back (before it reaches the box or after), or change its answer. */
 interface Around {
   before?: (method: string, path: string) => Promise<void>;
+  after?: (method: string, path: string) => Promise<void>;
   answer?: (method: string, path: string, body: unknown) => unknown;
 }
 
@@ -73,6 +74,7 @@ function open(url: string, minor = FINANCE_YEAR_END_MINOR, around: Around = {}) 
     calls.push({ method: req.method, path, body: text ? JSON.parse(text) : undefined });
     await around.before?.(req.method, path);
     const res = await world(req);
+    await around.after?.(req.method, path);
     if (!around.answer || !res.ok) return res;
     const changed = around.answer(req.method, path, await res.clone().json());
     return new Response(JSON.stringify(changed), { status: res.status, headers: res.headers });
@@ -140,6 +142,14 @@ const value = (card: HTMLElement, key: string) =>
 const progress = (card: HTMLElement) =>
   card.querySelector('[data-year-end-progress]')?.getAttribute('data-year-end-progress');
 const saveButton = (card: HTMLElement) => card.querySelector('[data-year-end-save]') as HTMLElement;
+const handButton = (card: HTMLElement) => card.querySelector('[data-year-end-hand]') as HTMLElement;
+/** The versions of the 2026 checklist in the page's cached year-end lists. */
+const cachedVersions = (services: AppServices) =>
+  services.queryClient
+    .getQueriesData<{ checklists: { fiscalYear: number; version: number }[] }>({
+      predicate: (q) => JSON.stringify(q.queryKey).includes(api.finance.yearEnd.id),
+    })
+    .flatMap(([, data]) => data?.checklists.filter((c) => c.fiscalYear === 2026).map((c) => c.version) ?? []);
 
 describe('the year-end checklist', () => {
   it('names each business’s open year on To do and opens it in Reports', async () => {
@@ -361,6 +371,57 @@ describe('the year-end checklist', () => {
     );
     expect(card.querySelector('[data-year-end-stale]')).toBeNull();
     expect(value(card, 'dgaSalary')).toBe('58000.00');
+  });
+
+  it('never takes a late save’s answer over a newer checklist read meanwhile', async () => {
+    const user = userEvent.setup();
+    const replying = held();
+    const reading = held();
+    let holdReads = false;
+    let posts = 0;
+    const { calls, services } = open(REPORTS, FINANCE_YEAR_END_MINOR, {
+      after: async (method, path) => {
+        if (!isYearEnd(path)) return;
+        if (method === 'POST' && ++posts === 1) await replying.promise;
+        if (method === 'GET' && holdReads) await reading.promise;
+      },
+    });
+    const card = await card2026();
+    await user.type(field(card, 'note'), 'Moved office in May');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(1));
+    // Saved on the box as version 1, but its answer is late. Another device answers the car meanwhile (version 2), and
+    // this page reads the list again.
+    const other = await services.client.request(api.finance.yearEndSave, {
+      params: { burrow: BURROW },
+      body: {
+        administrationId: HOLD,
+        fiscalYear: 2026,
+        answers: { car: 'none' },
+        expectedVersion: 1,
+        expectedFormKind: 'bv',
+        ...SEEN,
+      },
+    } as never);
+    expect(other.status).toBe('ok');
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(progress(card)).toBe('1/6'));
+    // The late answer comes, with the read after it held back: the card stays on version 2 and saves from it.
+    holdReads = true;
+    replying.release();
+    await waitFor(() => expect(handButton(card).hasAttribute('disabled')).toBe(false));
+    expect(cachedVersions(services)).toEqual([2]);
+    expect(progress(card)).toBe('1/6');
+    await user.type(field(card, 'note'), ' and June');
+    await user.click(saveButton(card));
+    await waitFor(() => expect(saves(calls)).toHaveLength(3));
+    expect(sent(calls, 2)).toMatchObject({
+      expectedVersion: 2,
+      answers: { note: 'Moved office in May and June' },
+    });
+    reading.release();
+    await waitFor(() => expect(handButton(card).hasAttribute('disabled')).toBe(false));
+    expect(card.querySelector('[data-year-end-stale]')).toBeNull();
   });
 
   it('keeps the inputs read-only while a handover is on its way, so nothing typed leaves with the card', async () => {
