@@ -41,9 +41,10 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   minutes isn't repeated. The admin panel shows the channel and the check-in from the same heartbeat.
 - **The house service in updates** ([house-appliance.md](../decisions/house-appliance.md)): the runtime bundle
   carries it as `house/`, so it moves with every runtime release and a rollback brings the previous one back with the
-  previous runtime. The update helper restarts it only when the profile's `house/` is another than the one its running
-  process was started from (a release that didn't change it leaves the devices' connections alone), starts it when it
-  isn't running and stops it when a release has none. Once the house has a native source, `whombat-house-check` (in the
+  previous runtime. The update helper restarts it only when the profile's `house/` holds another program than the one
+  its running process was started from: each copy names its bundle's sha256 and its Node in
+  `share/whombat-house/house.json`, so a release that only moved it to a new store path leaves the devices' connections
+  alone. It starts it when it isn't running and stops it when a release has none. Once the house has a native source, `whombat-house-check` (in the
   manager's healthy units) passes only when the house service said it is ready, so a release whose house service
   doesn't come up goes back.
 
@@ -171,11 +172,14 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   one Inbox item (`box.offsite_copy`); `whombat_backup`'s status names the copy for the assistant.
   [offsite-copy.md](../decisions/offsite-copy.md)
 - **The house's export** ([house-appliance.md](../decisions/house-appliance.md)): the house service writes its store's
-  copy, its key and their manifest into `/persist/house-backup` at the server's request while a checkpoint drains, and
-  the checkpoint takes that folder as the source `house`. A restore checks the export against its manifest, stages the
-  store as `/persist/house/restore-staged.db` and puts the key back in `/persist/secrets`; the house unit swaps the
-  staged store in when it next starts, which is only after the quarantine ended, and an undone restore removes it. An
-  in-app restore stops the house service first.
+  copy, its key, its integrations' folders as `data.tar` and their manifest into `/persist/house-backup` at the server's
+  request while a checkpoint drains, and the checkpoint takes that folder as the source `house`, noting when the house
+  service didn't answer and its part is from earlier. A restore checks the export against its manifest, stages the
+  store as `/persist/house/restore-staged.db` and the folders as `restore-staged-data.tar`, and puts the key back in
+  `/persist/secrets`; the house unit swaps both in when it next starts, which is only after the quarantine ended, and an
+  undone restore removes them. Without a usable export the house's store and folders go aside with the rest, and come
+  back with their key when the restore is undone. A restore stops the house service first and starts it again when it
+  is undone.
 
 ## What is protected
 

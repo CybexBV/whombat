@@ -30,7 +30,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   credential `house.key` (`/persist/secrets/house.key`), its socket `/run/whombat-house/api.sock` for the server only,
   and a network chain of its own: the home network on its interfaces, the box's resolver, public addresses on 443;
   inbound only its discovery ports and its listener block (21000–21049) from the home network. Of the box's devices it
-  reaches only USB serial sticks (Zigbee, Z-Wave), which it opens by their `/dev/serial/by-id` name
+  reaches only USB serial sticks (Zigbee, Z-Wave), which it opens by their `/dev/serial/by-id` name and serves to its
+  integrations on 127.0.0.1 (21100–21131), which no other user of the box reaches
   ([house-appliance.md](../decisions/house-appliance.md)).
 
 The appliance's units run the bundle's server, runner and agent-net, and the house service when the house needs it;
