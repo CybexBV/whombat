@@ -13,10 +13,10 @@
  * says which account or party a line is about is shortened inside its line, and a line that is still too long goes on
  * over the next. Each card also carries its whole facts (`FinanceCard.facts`), which the yes is bound to.
  */
-import { formatEuro, type JsonValue, type ProposalLine } from '@whombat/core';
+import { type DraftLookReason, formatEuro, type JsonValue, type ProposalLine } from '@whombat/core';
 import { currencyExponent, minorToDecimal } from '@whombat/core/finance';
 import { and, eq, inArray } from 'drizzle-orm';
-import type { Db } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeAdministrations,
@@ -34,8 +34,11 @@ import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
 import { toFinanceDossierSummary } from '../documents/views';
 import { checkDraftFits } from '../ledger/approve';
+import { inSnapshot } from '../ledger/snapshot';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
+
+type Reader = Db | Tx;
 
 type Words = (key: ServerMessageKey, vars?: Record<string, string | number>) => string;
 
@@ -86,12 +89,12 @@ function card(
   };
 }
 
-async function businessName(db: Db, burrowId: string, adminId: string | null): Promise<string | null> {
+async function businessName(db: Reader, burrowId: string, adminId: string | null): Promise<string | null> {
   return (await businessOf(db, burrowId, adminId))?.name ?? null;
 }
 
 /** A business's short name and the currency its books are kept in. */
-async function businessOf(db: Db, burrowId: string, adminId: string | null) {
+async function businessOf(db: Reader, burrowId: string, adminId: string | null) {
   if (!adminId) return null;
   const [row] = await db
     .select({ name: financeAdministrations.name, currency: financeAdministrations.baseCurrency })
@@ -100,7 +103,7 @@ async function businessOf(db: Db, burrowId: string, adminId: string | null) {
   return row ?? null;
 }
 
-async function requireBusiness(db: Db, burrowId: string, adminId: string) {
+async function requireBusiness(db: Reader, burrowId: string, adminId: string) {
   const [row] = await db
     .select()
     .from(financeAdministrations)
@@ -115,7 +118,7 @@ async function requireBusiness(db: Db, burrowId: string, adminId: string) {
  * their yes posts it.
  */
 async function bookingLines(
-  db: Db,
+  db: Reader,
   adminId: string,
   lines: readonly ProposalLine[],
   currency: string,
@@ -152,7 +155,7 @@ async function bookingLines(
 }
 
 /** A draft booking at the version the assistant read, or refused as the owner would be. */
-async function draftAt(db: Db, burrowId: string, proposalId: string, expectedVersion: number) {
+async function draftAt(db: Reader, burrowId: string, proposalId: string, expectedVersion: number) {
   const [row] = await db
     .select()
     .from(financeProposals)
@@ -218,43 +221,72 @@ async function dossierAt(db: Db, burrowId: string, dossierId: string, expectedVe
 
 /* Booking ---------------------------------------------------------------------------------------------------------- */
 
+/** One plain line on a posting card for a live `look` reason (non-refusal reasons; refusals fail in `checkDraftFits`). */
+function lookCardLine(reason: DraftLookReason, t: Words): string[] {
+  switch (reason.code) {
+    case 'another_draft_first':
+      return [t('finance.card.look.another_draft_first')];
+    case 'two_documents':
+      return [
+        reason.documentCount === 2
+          ? t('finance.card.look.two_documents')
+          : t('finance.card.look.many_documents', { count: reason.documentCount }),
+      ];
+    case 'batch_line':
+      return [t('finance.card.look.batch_line', { count: reason.transactionCount })];
+    case 'fee_names_party':
+      return [t('finance.card.look.fee_names_party', { party: shortName(reason.partyName) })];
+    case 'other_counterparty_iban':
+      return [t('finance.card.look.other_counterparty_iban', { party: shortName(reason.counterpartyName) })];
+    default:
+      return [];
+  }
+}
+
 /** Posting a draft into the journal. */
 export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }> = async (input, ask) => {
   const t = wordsFor(ask);
-  const row = await draftAt(ask.db, ask.burrowId, input.proposalId, input.expectedVersion);
-  // A draft that can't be posted gets no card: the owner's yes would only fail. The assistant hears what is wrong, as
-  // posting would say it, and fixes the draft first.
-  const { problems } = await proposalView(ask.db, row);
-  if (problems.length)
-    throw financeError('proposal_problems', 'This booking can’t be posted yet.', { problems });
-  const admin = await businessOf(ask.db, ask.burrowId, row.adminId);
-  // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
-  await checkDraftFits(ask.db, row, admin?.currency ?? 'EUR');
-  const business = admin?.name ?? null;
-  const currency = admin?.currency ?? 'EUR';
-  const booked = await bookingLines(ask.db, row.adminId, row.lines, currency, t);
-  return card(ask, t, {
-    attempt: 'post a booking in Finance',
-    act: 'post',
-    business,
-    title: t('finance.card.post.title', { business: business ?? '' }),
-    question: 'finance.card.post.question',
-    whatHappens: [
-      t('finance.card.booking', {
-        date: row.entryDate,
-        description: row.description || t('finance.card.noDescription'),
-      }),
-      // The yes posts exactly this version of the draft: a later change asks again.
-      t('finance.card.version', { version: row.version }),
-      ...booked.words,
-      t('finance.card.post.after'),
-    ],
-    cardText: t('finance.card.post.ask'),
-    facts: draftFacts(row, business, currency, booked.names),
+  return inSnapshot(ask.db, async (snap) => {
+    const row = await draftAt(snap, ask.burrowId, input.proposalId, input.expectedVersion);
+    // A draft that can't be posted gets no card: the owner's yes would only fail. The assistant hears what is wrong,
+    // as posting would say it, and fixes the draft first.
+    const [view, admin] = await Promise.all([
+      proposalView(snap, row),
+      businessOf(snap, ask.burrowId, row.adminId),
+    ]);
+    if (view.problems.length)
+      throw financeError('proposal_problems', 'This booking can’t be posted yet.', { problems: view.problems });
+    const currency = admin?.currency ?? 'EUR';
+    // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
+    await checkDraftFits(snap, row, currency);
+    const business = admin?.name ?? null;
+    const lookReasons = view.lookReasons ?? [];
+    const lookLines = lookReasons.flatMap((r) => lookCardLine(r, t));
+    const booked = await bookingLines(snap, row.adminId, row.lines, currency, t);
+    return card(ask, t, {
+      attempt: 'post a booking in Finance',
+      act: 'post',
+      business,
+      title: t('finance.card.post.title', { business: business ?? '' }),
+      question: 'finance.card.post.question',
+      whatHappens: [
+        t('finance.card.booking', {
+          date: row.entryDate,
+          description: row.description || t('finance.card.noDescription'),
+        }),
+        // The yes posts exactly this version of the draft: a later change asks again.
+        t('finance.card.version', { version: row.version }),
+        ...booked.words,
+        ...lookLines,
+        t('finance.card.post.after'),
+      ],
+      cardText: t('finance.card.post.ask'),
+      facts: draftFacts(row, business, currency, booked.names, lookReasons),
+    });
   });
 };
 
-/** A draft as its card states it: which version of which draft, its day, words and lines, and its accounts' names. */
+/** A draft as its card states it: which version of which draft, its day, words, lines, account names and look reasons. */
 function draftFacts(
   row: {
     id: string;
@@ -267,6 +299,7 @@ function draftFacts(
   business: string | null,
   currency: string,
   names: Record<string, string>,
+  lookReasons?: readonly DraftLookReason[],
 ): JsonValue {
   return asFacts({
     proposalId: row.id,
@@ -278,6 +311,7 @@ function draftFacts(
     description: row.description,
     lines: row.lines,
     accounts: names,
+    ...(lookReasons !== undefined ? { lookReasons } : {}),
   });
 }
 
