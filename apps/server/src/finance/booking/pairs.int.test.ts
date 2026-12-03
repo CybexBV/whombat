@@ -614,24 +614,24 @@ describe('re-matching after bookings', () => {
         currency,
       });
     // January's payment is drafted against January's invoice and waits for the owner's yes.
-    const jan = await pays('HE-2026-0001', '2026-02-03');
-    const janRef = await openItem(cp, 'HE-2026-0001', 10000, '2026-02-01');
+    const jan = await pays('HMW-2026-0001', '2026-02-03');
+    const janRef = await openItem(cp, 'HMW-2026-0001', 10000, '2026-02-01');
     expect(await rematch([janRef])).toHaveLength(1);
     expect((await lineRow(jan)).status).toBe('proposed');
     // February's payment names February's invoice. January's line has the IBAN and the amount, and a payment in
     // dollars names the invoice too, but neither can take it.
-    const feb = await pays('HE-2026-0002', '2026-03-03');
-    const dollars = await pays('HE-2026-0002', '2026-03-04', 'USD');
-    const febRef = await openItem(cp, 'HE-2026-0002', 10000, '2026-03-01');
+    const feb = await pays('HMW-2026-0002', '2026-03-03');
+    const dollars = await pays('HMW-2026-0002', '2026-03-04', 'USD');
+    const febRef = await openItem(cp, 'HMW-2026-0002', 10000, '2026-03-01');
     expect(await rematch([febRef])).toHaveLength(1);
     expect((await lineRow(feb)).status).toBe('proposed');
     expect((await lineRow(dollars)).status).toBe('new');
 
     // Two invoices booked together: the line drafted for the first doesn't stop the second.
-    const mar = await pays('HE-2026-0003', '2026-04-03');
-    const apr = await pays('HE-2026-0004', '2026-04-04');
-    const marRef = await openItem(cp, 'HE-2026-0003', 10000, '2026-04-01');
-    const aprRef = await openItem(cp, 'HE-2026-0004', 10000, '2026-04-01');
+    const mar = await pays('HMW-2026-0003', '2026-04-03');
+    const apr = await pays('HMW-2026-0004', '2026-04-04');
+    const marRef = await openItem(cp, 'HMW-2026-0003', 10000, '2026-04-01');
+    const aprRef = await openItem(cp, 'HMW-2026-0004', 10000, '2026-04-01');
     expect(await rematch([marRef, aprRef])).toHaveLength(2);
     for (const line of [mar, apr]) expect((await lineRow(line)).status).toBe('proposed');
   });
@@ -886,7 +886,7 @@ describe('the double check on costs', () => {
       name: 'Saffron Paper',
       totalGross: 3150,
       issueDate: '2026-11-04',
-      invoiceNumber: 'SP-3150',
+      invoiceNumber: 'SAF-3150',
     });
     // Same purchase while the invoice waits unbooked: the cost draft goes aside and the line waits again.
     const first = await costDraft(line, 3150, '2026-11-05');
