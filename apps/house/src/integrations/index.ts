@@ -6,6 +6,7 @@ import { homewizard } from './homewizard/index.js';
 import { hue } from './hue/index.js';
 import type { AnyIntegration } from './integration.js';
 import { knx } from './knx/index.js';
+import { matter } from './matter/index.js';
 import { motionblinds } from './motionblinds/index.js';
 import { nibe } from './nibe/index.js';
 import { shelly } from './shelly/index.js';
@@ -21,4 +22,5 @@ export const INTEGRATIONS: readonly AnyIntegration[] = [
   sonos,
   motionblinds,
   doorbird,
+  matter,
 ].filter((i): i is AnyIntegration => i !== null);

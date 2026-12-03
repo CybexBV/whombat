@@ -139,6 +139,7 @@ export type HouseSetupAnswer = z.infer<typeof HouseSetupAnswer>;
 
 export const HOUSE_SETUP_ERROR_CODES = [
   'not_reached',
+  'thread_not_reached',
   'not_found',
   'refused',
   'wrong_code',

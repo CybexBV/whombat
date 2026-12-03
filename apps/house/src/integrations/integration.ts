@@ -2,7 +2,7 @@
 // how it is set up in steps, its instances (five Hue bridges are five instances), its devices and capabilities in
 // Whombat's house model, its actions, and what it needs from the network. The house service's host
 // (`src/host/`) runs instances, keeps their config sealed in the store, and answers the server; an integration never
-// touches the store, the socket or another integration.
+// touches the store (only its own `ctx.store`), the socket or another integration.
 import type {
   HouseActionCommand,
   HouseActionErrorCode,

@@ -12,6 +12,8 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@matter/main": "^0.18.1",
+    "@matter/nodejs": "^0.18.1",
     "@whombat/core": "workspace:*",
     "fast-xml-parser": "^5.12.1",
     "fflate": "^0.8.3",
