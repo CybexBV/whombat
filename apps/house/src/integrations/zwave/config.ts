@@ -211,9 +211,10 @@ export function parseMigrationKeys(
   };
 }
 
-/** Strips any configured security keys (or arbitrary 32-hex runs) before surfacing an error detail. */
-export function sanitizeDetail(text: string | null | undefined, keys?: ZwaveSecurityKeys): string | null {
-  if (!text) return null;
+const HEX_RUN_32_RE = /(?:0x)?[0-9a-fA-F]{32,}/gi;
+
+/** Masks any configured security key or any 32+-hex-digit run in text (log messages or error details). */
+export function maskHexKeys(text: string, keys?: ZwaveSecurityKeys): string {
   let out = text;
   if (keys) {
     for (const key of Object.values(keys)) {
@@ -222,8 +223,13 @@ export function sanitizeDetail(text: string | null | undefined, keys?: ZwaveSecu
       }
     }
   }
-  out = out.replace(/\b[0-9a-fA-F]{32}\b/g, '[redacted]');
-  const cleaned = out.replace(/\s+/g, ' ').trim();
+  return out.replace(HEX_RUN_32_RE, '[redacted]');
+}
+
+/** Strips any configured security keys (or arbitrary 32+-hex runs) before surfacing an error detail. */
+export function sanitizeDetail(text: string | null | undefined, keys?: ZwaveSecurityKeys): string | null {
+  if (!text) return null;
+  const cleaned = maskHexKeys(text, keys).replace(/\s+/g, ' ').trim();
   return cleaned ? cleaned.slice(0, 300) : null;
 }
 

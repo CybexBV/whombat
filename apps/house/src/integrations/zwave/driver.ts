@@ -7,6 +7,7 @@ import type { IntegrationContext } from '../integration.js';
 import {
   formatHomeId,
   formatTcpUrl,
+  maskHexKeys,
   sanitizeDetail,
   toDriverSecurityKeys,
   ZWAVE_SERIAL_BAUD_RATE,
@@ -168,19 +169,100 @@ export function createTcpOnlySerialBinding() {
   };
 }
 
-/** Builds offline-only, non-optimistic, log-quiet Driver options for a Z-Wave instance. */
+type ZwaveLogFactory = NonNullable<NonNullable<PartialZWaveOptions['host']>['log']>;
+type ZwaveLogContainer = ReturnType<ZwaveLogFactory>;
+type ZwaveLogConfig = ReturnType<ZwaveLogContainer['getConfiguration']>;
+
+/**
+ * Custom `host.log` factory for zwave-js that forwards only `warn` and `error` messages into
+ * `ctx.log` after masking every 32-hex-digit run (and any configured key), and never writes
+ * unredacted console or file logs.
+ */
+export function createRedactingLogFactory(
+  log: IntegrationContext['log'],
+  keys?: ZwaveSecurityKeys,
+): ZwaveLogFactory {
+  return (initialConfig) => {
+    let config: ZwaveLogConfig = {
+      enabled: initialConfig?.enabled ?? true,
+      level: initialConfig?.level ?? 'warn',
+      transports: [],
+      logToFile: false,
+      maxFiles: 0,
+      filename: '',
+      forceConsole: false,
+    };
+
+    const isLevelAllowed = (level: string): boolean => {
+      if (!config.enabled) return false;
+      const normalized = level.toLowerCase();
+      return normalized === 'error' || normalized === 'warn';
+    };
+
+    return {
+      getLogger(label) {
+        return {
+          log(info) {
+            const level = String(info.level ?? '').toLowerCase();
+            if (!isLevelAllowed(level)) return;
+            const rawMessage = Array.isArray(info.message)
+              ? info.message.join(' ')
+              : String(info.message ?? '');
+            const maskedMessage = maskHexKeys(rawMessage, keys).replace(/\s+/g, ' ').trim();
+            if (!maskedMessage) return;
+            const fields: Record<string, unknown> = { channel: label };
+            if (typeof info.primaryTags === 'string' && info.primaryTags.trim()) {
+              fields.tags = maskHexKeys(info.primaryTags, keys).trim();
+            }
+            if (level === 'error') {
+              log.error(`zwave-js: ${maskedMessage}`, fields);
+            } else {
+              log.warn(`zwave-js: ${maskedMessage}`, fields);
+            }
+          },
+        };
+      },
+      isLoglevelVisible(loglevel) {
+        return isLevelAllowed(loglevel);
+      },
+      isNodeLoggingVisible() {
+        return config.enabled;
+      },
+      updateConfiguration(next) {
+        config = {
+          ...config,
+          ...next,
+          transports: [],
+          logToFile: false,
+          forceConsole: false,
+        };
+      },
+      getConfiguration() {
+        return { ...config };
+      },
+      destroy() {
+        config = { ...config, enabled: false };
+      },
+    };
+  };
+}
+
+/** Builds offline-only, non-optimistic, redacting Driver options for a Z-Wave instance. */
 export function buildDriverOptions(params: {
   cacheDir: string;
   securityKeys: ZwaveSecurityKeys;
+  log?: IntegrationContext['log'];
   inclusionUserCallbacks?: PartialZWaveOptions['inclusionUserCallbacks'];
   extraOptions?: PartialZWaveOptions;
 }): PartialZWaveOptions {
   const { securityKeys, securityKeysLongRange } = toDriverSecurityKeys(params.securityKeys);
+  const redactingLog = params.log ? createRedactingLogFactory(params.log, params.securityKeys) : undefined;
   return {
     ...params.extraOptions,
     host: {
       ...params.extraOptions?.host,
       serial: params.extraOptions?.host?.serial ?? createTcpOnlySerialBinding(),
+      ...(redactingLog && !params.extraOptions?.host?.log ? { log: redactingLog } : {}),
     },
     storage: {
       throttle: 'normal',
@@ -189,10 +271,18 @@ export function buildDriverOptions(params: {
       // Explicitly unset external config dir so zwave-js never fetches device configs online.
       deviceConfigExternalDir: undefined,
     },
-    // Silence zwave-js's winston logger so security keys, DSKs and raw frames never hit logs.
-    logConfig: {
-      enabled: false,
-    },
+    // Route only warn/error through our redacting host.log (never console/file winston output);
+    // stay silent when no logger is attached.
+    logConfig: redactingLog
+      ? {
+          enabled: true,
+          level: 'warn',
+          logToFile: false,
+          forceConsole: false,
+        }
+      : {
+          enabled: false,
+        },
     // Only mark current values changed when the device actually reports back (or confirms via Supervision).
     disableOptimisticValueUpdate: true,
     timeouts: {
@@ -216,6 +306,7 @@ export function createZwaveDriver(
   params: {
     cacheDir: string;
     securityKeys: ZwaveSecurityKeys;
+    log?: IntegrationContext['log'];
     inclusionUserCallbacks?: PartialZWaveOptions['inclusionUserCallbacks'];
     extraOptions?: PartialZWaveOptions;
   },
@@ -309,6 +400,7 @@ export async function probeZwaveController(
     const activeDriver = createZwaveDriver(opened.tcpUrl, {
       cacheDir: ctx.dataDir,
       securityKeys: config.securityKeys,
+      log: ctx.log,
       extraOptions: {
         testingHooks: {
           skipNodeInterview: true,

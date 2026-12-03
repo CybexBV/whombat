@@ -556,6 +556,179 @@ describe('zwave Command Class mapper', () => {
       'node:15:cc37:ep2:currentValue',
     ]);
     expect(dual.device.capabilities.map((c) => c.name)).toEqual(['Switch 1', 'Switch 2']);
+    expect(dual.device.capabilities.map((c) => c.meta.nameKey)).toEqual(['relay', 'relay']);
+    expect(dual.device.capabilities.map((c) => c.meta.nameNumber)).toEqual([1, 2]);
+    expect(dual.device.capabilities.every((c) => c.meta.haDomain === undefined)).toBe(true);
     expect(dual.states.get('node:15:cc37:ep1:currentValue')?.available).toBe(false);
+  });
+
+  it('tags Whombat-given names with meta.nameKey and maps Configuration & Indicator device settings as owner-only haDomain', () => {
+    const res = mapZwaveNode({
+      id: 16,
+      name: 'Hall Dimmer',
+      status: 'alive',
+      values: [
+        { commandClass: ZWAVE_CC.MultilevelSwitch, endpoint: 0, property: 'currentValue', value: 50 },
+        {
+          commandClass: ZWAVE_CC.Meter,
+          endpoint: 0,
+          property: 'value',
+          propertyKey: 66049,
+          value: 42,
+          metadata: { unit: 'W', ccSpecific: { meterType: 1, scale: 2 } },
+        },
+        { commandClass: ZWAVE_CC.Battery, endpoint: 0, property: 'level', value: 88 },
+        {
+          commandClass: ZWAVE_CC.CentralScene,
+          endpoint: 0,
+          property: 'scene',
+          propertyKey: '002',
+          value: undefined,
+        },
+        // Configuration CC: choice (select), numeric (number), boolean (input_boolean)
+        {
+          commandClass: ZWAVE_CC.Configuration,
+          endpoint: 0,
+          property: 1,
+          value: 1,
+          metadata: {
+            type: 'number',
+            label: 'LED indicator mode',
+            writeable: true,
+            states: { '0': 'Always off', '1': 'On when load is off', '2': 'On when load is on' },
+          },
+        },
+        {
+          commandClass: ZWAVE_CC.Configuration,
+          endpoint: 0,
+          property: 2,
+          value: 30,
+          metadata: {
+            type: 'number',
+            label: 'Auto-off timer',
+            min: 0,
+            max: 3600,
+            unit: 's',
+            writeable: true,
+          },
+        },
+        {
+          commandClass: ZWAVE_CC.Configuration,
+          endpoint: 0,
+          property: 3,
+          value: true,
+          metadata: {
+            type: 'boolean',
+            label: 'Local button lock',
+            writeable: true,
+          },
+        },
+        // Indicator CC: LED brightness (number) + LED toggle (input_boolean)
+        {
+          commandClass: ZWAVE_CC.Indicator,
+          endpoint: 0,
+          property: 80,
+          propertyKey: 1,
+          value: 60,
+          metadata: { type: 'number', label: 'Status LED brightness', min: 0, max: 99, writeable: true },
+        },
+        {
+          commandClass: ZWAVE_CC.Indicator,
+          endpoint: 0,
+          property: 80,
+          propertyKey: 2,
+          value: false,
+          metadata: { type: 'boolean', label: 'Status LED enabled', writeable: true },
+        },
+      ],
+    });
+
+    // Whombat-given names carry meta.nameKey (and nameNumber where numbered) and NO haDomain.
+    const light = must(
+      res.device.capabilities.find((c) => c.kind === 'light'),
+      'light',
+    );
+    expect(light.meta.nameKey).toBe('light');
+    expect(light.meta.haDomain).toBeUndefined();
+
+    const power = must(
+      res.device.capabilities.find((c) => c.kind === 'energy'),
+      'power',
+    );
+    expect(power.meta.nameKey).toBe('power');
+
+    const battery = must(
+      res.device.capabilities.find((c) => c.meta.deviceClass === 'battery'),
+      'battery',
+    );
+    expect(battery.meta.nameKey).toBe('battery');
+
+    const btn = must(
+      res.device.capabilities.find((c) => c.key === 'node:16:cc91:ep0:scene:002'),
+      'central scene',
+    );
+    expect(btn.meta.nameKey).toBe('button');
+    expect(btn.meta.nameNumber).toBe(2);
+
+    // Device settings keep device labels (no nameKey) and carry owner-only haDomain.
+    const ledMode = must(
+      res.device.capabilities.find((c) => c.key === 'node:16:cc112:ep0:1'),
+      'ledMode',
+    );
+    expect(ledMode.name).toBe('LED indicator mode');
+    expect(ledMode.meta.nameKey).toBeUndefined();
+    expect(ledMode.meta.haDomain).toBe('select');
+    expect(ledMode.meta.options).toEqual(['Always off', 'On when load is off', 'On when load is on']);
+    expect(res.states.get(ledMode.key)?.value).toBe('On when load is off');
+
+    const autoOff = must(
+      res.device.capabilities.find((c) => c.key === 'node:16:cc112:ep0:2'),
+      'autoOff',
+    );
+    expect(autoOff.meta.haDomain).toBe('number');
+    expect(autoOff.meta.min).toBe(0);
+    expect(autoOff.meta.max).toBe(3600);
+    expect(res.states.get(autoOff.key)?.value).toBe(30);
+
+    const btnLock = must(
+      res.device.capabilities.find((c) => c.key === 'node:16:cc112:ep0:3'),
+      'btnLock',
+    );
+    expect(btnLock.kind).toBe('switch');
+    expect(btnLock.meta.haDomain).toBe('input_boolean');
+    expect(res.states.get(btnLock.key)?.on).toBe(true);
+
+    const indBright = must(
+      res.device.capabilities.find((c) => c.key === 'node:16:cc135:ep0:80:1'),
+      'indBright',
+    );
+    expect(indBright.meta.haDomain).toBe('number');
+    expect(res.states.get(indBright.key)?.value).toBe(60);
+
+    const indToggle = must(
+      res.device.capabilities.find((c) => c.key === 'node:16:cc135:ep0:80:2'),
+      'indToggle',
+    );
+    expect(indToggle.kind).toBe('switch');
+    expect(indToggle.meta.haDomain).toBe('input_boolean');
+    expect(res.states.get(indToggle.key)?.on).toBe(false);
+
+    // Confirm server classifier classifies every device setting strictly as owner-only (never needsClass).
+    for (const setting of [ledMode, autoOff, btnLock, indBright, indToggle]) {
+      const cls = classifyCapability({
+        kind: setting.kind,
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        haDomain: setting.meta.haDomain,
+        entityDeviceClass: setting.meta.deviceClass,
+        name: setting.name,
+        readOnly: setting.readOnly,
+      });
+      expect(cls.seenWith).toBe('owner');
+      expect(cls.actedWith).toBe('owner');
+      expect(cls.needsClass).toBe(false);
+    }
   });
 });

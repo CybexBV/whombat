@@ -24,8 +24,10 @@ export const ZWAVE_CC = {
   DoorLock: 0x62,
   BarrierOperator: 0x66,
   WindowCovering: 0x6a,
+  Configuration: 0x70,
   Notification: 0x71,
   Battery: 0x80,
+  Indicator: 0x87,
 } as const;
 
 export const ZWAVE_COLOR_COMPONENT = {
@@ -119,6 +121,7 @@ export interface ZwaveValueMetadataSnapshot {
   max?: number;
   readable?: boolean;
   writeable?: boolean;
+  allowManualEntry?: boolean;
   states?: Record<string, string>;
   ccSpecific?: Record<string, unknown>;
 }
@@ -264,6 +267,28 @@ export type ZwaveCapabilityBinding =
       nodeId: number;
       endpoint: number;
       valueId: ZwaveValueKeyParts;
+    }
+  | {
+      type: 'setting_select';
+      nodeId: number;
+      endpoint: number;
+      valueId: ZwaveValueKeyParts;
+      states: Record<string, string>;
+    }
+  | {
+      type: 'setting_number';
+      nodeId: number;
+      endpoint: number;
+      valueId: ZwaveValueKeyParts;
+      min: number | null;
+      max: number | null;
+      unit: string | null;
+    }
+  | {
+      type: 'setting_boolean';
+      nodeId: number;
+      endpoint: number;
+      valueId: ZwaveValueKeyParts;
     };
 
 export interface ColorBinding {
@@ -355,6 +380,10 @@ export function snapshotFromZwaveNode(node: ZWaveNode): ZwaveNodeSnapshot {
         max: 'max' in meta && typeof meta.max === 'number' ? meta.max : undefined,
         readable: meta.readable,
         writeable: meta.writeable,
+        allowManualEntry:
+          'allowManualEntry' in meta && typeof meta.allowManualEntry === 'boolean'
+            ? meta.allowManualEntry
+            : undefined,
         states: statesObj,
         ccSpecific:
           meta.ccSpecific && typeof meta.ccSpecific === 'object'
@@ -386,7 +415,7 @@ export function snapshotFromZwaveNode(node: ZWaveNode): ZwaveNodeSnapshot {
   };
 }
 
-/** Builds the owner-only controller device exposing inclusion/exclusion and S2 pairing controls. */
+/** Builds the Z-Wave controller device exposing only a read-only pairing-open reading (no buttons). */
 export function buildControllerDevice(info: {
   name: string;
   manufacturer: string | null;
@@ -400,49 +429,15 @@ export function buildControllerDevice(info: {
     suggestedRoom: null,
     capabilities: [
       {
-        key: CONTROLLER_CAP_KEYS.include,
-        kind: 'button',
-        name: 'Add Z-Wave device',
-        readOnly: false,
-        meta: { matter: false },
-      },
-      {
-        key: CONTROLLER_CAP_KEYS.exclude,
-        kind: 'button',
-        name: 'Remove Z-Wave device',
-        readOnly: false,
-        meta: { matter: false },
-      },
-      {
-        key: CONTROLLER_CAP_KEYS.stopPairing,
-        kind: 'button',
-        name: 'Stop Z-Wave pairing',
-        readOnly: false,
-        meta: { matter: false },
-      },
-      {
-        key: CONTROLLER_CAP_KEYS.s2Grant,
-        kind: 'button',
-        name: 'Confirm S2 security classes',
-        readOnly: false,
-        meta: {
-          matter: false,
-          options: ['accept_requested', 's2_unauthenticated', 'reject'],
-        },
-      },
-      {
-        key: CONTROLLER_CAP_KEYS.s2Pin,
-        kind: 'button',
-        name: 'Enter S2 device PIN',
-        readOnly: false,
-        meta: { matter: false },
-      },
-      {
-        key: CONTROLLER_CAP_KEYS.pairingStatus,
-        kind: 'sensor',
-        name: 'Pairing status',
+        key: CONTROLLER_CAP_KEYS.pairingOpen,
+        kind: 'binary',
+        name: 'Pairing open',
         readOnly: true,
-        meta: { matter: false },
+        meta: {
+          deviceClass: 'connectivity',
+          matter: false,
+          nameKey: 'pairing_open',
+        },
       },
     ],
   };
@@ -974,6 +969,46 @@ export function computeCapabilityState(
         available,
         stale,
         lastChanged: isoFromTimestamp(entry?.timestamp),
+      };
+    }
+
+    case 'setting_select': {
+      const entry = getVal(index, binding.valueId);
+      const raw = entry?.value;
+      let label: string | null = null;
+      if (typeof raw === 'number' || typeof raw === 'string') {
+        label = binding.states[String(raw)] ?? String(raw);
+      }
+      return {
+        available,
+        stale,
+        lastChanged: latestTimestamp(entry),
+        ...(label !== null ? { value: label.slice(0, 200) } : {}),
+      };
+    }
+
+    case 'setting_number': {
+      const entry = getVal(index, binding.valueId);
+      const numVal = asNumber(entry?.value);
+      const unit = entry?.metadata?.unit ?? binding.unit;
+      return {
+        available,
+        stale,
+        lastChanged: latestTimestamp(entry),
+        ...(unit ? { unit } : {}),
+        ...(numVal !== null ? { value: numVal } : {}),
+      };
+    }
+
+    case 'setting_boolean': {
+      const entry = getVal(index, binding.valueId);
+      const on = typeof entry?.value === 'boolean' ? entry.value : null;
+      return {
+        available,
+        stale,
+        lastChanged: latestTimestamp(entry),
+        on,
+        ...(on !== null ? { value: on } : {}),
       };
     }
   }

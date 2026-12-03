@@ -1,21 +1,33 @@
 // Running Z-Wave integration instance: manages the zwave-js Driver over a loopback TCP bridge or
 // network host:port, maintains mapped devices and live states, forwards Central Scene events, runs
 // confirmed actions and S2 inclusion/exclusion, tracks controller-only health, and reconnects with backoff.
-import type { HouseCapabilityState } from '@whombat/core';
+import type { HouseCapabilityState, HouseNativeFound, HouseSetupAnswer } from '@whombat/core';
 import type { Driver, PartialZWaveOptions, ZWaveNode } from 'zwave-js';
 import type {
   InstanceEvents,
+  InstanceSetupResult,
   IntegrationContext,
   IntegrationInstance,
   NativeActionRequest,
   NativeActionResult,
   NativeDevice,
 } from '../integration.js';
-import { DEFAULT_CONFIRM_TIMEOUT_MS, executeZwaveAction, wrapZwaveNodeForActions } from './actions.js';
+import {
+  DEFAULT_CONFIRM_TIMEOUT_MS,
+  DEFAULT_DOOR_DEADLINE_MS,
+  executeZwaveAction,
+  wrapZwaveNodeForActions,
+} from './actions.js';
 import { sanitizeDetail, type ZwaveConfig } from './config.js';
 import { createZwaveDriver, type OpenedTransport, openZwaveTransport } from './driver.js';
-import { DEFAULT_PAIRING_WINDOW_MS, InclusionCoordinator, type ZwavePairingController } from './inclusion.js';
 import {
+  DEFAULT_PAIRING_WINDOW_MS,
+  DEFAULT_S2_STEP_TIMEOUT_MS,
+  InstancePairingCoordinator,
+  type ZwavePairingController,
+} from './inclusion.js';
+import {
+  CONTROLLER_CAP_KEYS,
   CONTROLLER_DEVICE_KEY,
   nodeDeviceKey,
   parseNodeIdFromDeviceKey,
@@ -44,12 +56,16 @@ export interface ZwaveInstanceOptions {
   driverOptions?: PartialZWaveOptions;
   /** Confirmation wait timeout for unsupervised actions. */
   confirmTimeoutMs?: number;
+  /** Deadline (~10 s) for single-send Door Lock and Barrier Operator actions. */
+  doorDeadlineMs?: number;
   /** Initial reconnect delay in ms (doubles up to `reconnectMaxMs`). */
   reconnectBaseMs?: number;
   /** Maximum reconnect delay in ms. */
   reconnectMaxMs?: number;
   /** Pairing window auto-stop timeout in ms. */
   pairingWindowMs?: number;
+  /** Timeout waiting for S2 prompt progression in ms. */
+  s2StepTimeoutMs?: number;
   /** Timeout for initial driver startup attempt before falling back to background reconnect. */
   startTimeoutMs?: number;
 }
@@ -88,6 +104,7 @@ export async function startZwaveInstance(
 
   const cacheDir = ctx.dataDir;
   const confirmTimeoutMs = options.confirmTimeoutMs ?? DEFAULT_CONFIRM_TIMEOUT_MS;
+  const doorDeadlineMs = options.doorDeadlineMs ?? DEFAULT_DOOR_DEADLINE_MS;
   const reconnectBaseMs = options.reconnectBaseMs ?? DEFAULT_RECONNECT_BASE_MS;
   const reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
   const startTimeoutMs = options.startTimeoutMs ?? DEFAULT_START_TIMEOUT_MS;
@@ -113,21 +130,43 @@ export async function startZwaveInstance(
     model: config.transport.kind === 'usb' ? (config.transport.model ?? null) : null,
   });
 
+  const titleForNode = (node: ZWaveNode): string => {
+    const tracked = trackedNodes.get(node.id);
+    if (tracked) return tracked.mapped.device.name;
+    const label = node.name?.trim() || node.deviceConfig?.label?.trim();
+    return (label || `Z-Wave node ${node.id}`).slice(0, 120);
+  };
+
   const getPairingController = (): ZwavePairingController | null => {
     if (!activeDriver || answering !== true) return null;
     try {
-      return activeDriver.controller;
+      const ctrl = activeDriver.controller;
+      return {
+        beginInclusion: (opts) => ctrl.beginInclusion(opts),
+        stopInclusion: () => ctrl.stopInclusion(),
+        beginExclusion: (opts) => ctrl.beginExclusion(opts),
+        stopExclusion: () => ctrl.stopExclusion(),
+        hasNode: (nodeId) => ctrl.nodes.has(nodeId),
+        isNodeDead: (nodeId) => {
+          const n = ctrl.nodes.get(nodeId);
+          return n ? normalizeNodeStatus(n.status) === 'dead' : false;
+        },
+        getNodeTitle: (nodeId) => {
+          const n = ctrl.nodes.get(nodeId);
+          return n ? titleForNode(n) : `Z-Wave node ${nodeId}`;
+        },
+        isFailedNode: (nodeId) => ctrl.isFailedNode(nodeId),
+        removeFailedNode: (nodeId) => ctrl.removeFailedNode(nodeId),
+      };
     } catch {
       return null;
     }
   };
 
-  const inclusion = new InclusionCoordinator(
-    ctx,
-    events,
-    getPairingController,
-    options.pairingWindowMs ?? DEFAULT_PAIRING_WINDOW_MS,
-  );
+  const pairing = new InstancePairingCoordinator(ctx, events, getPairingController, config.securityKeys, {
+    pairingWindowMs: options.pairingWindowMs ?? DEFAULT_PAIRING_WINDOW_MS,
+    s2StepTimeoutMs: options.s2StepTimeoutMs ?? DEFAULT_S2_STEP_TIMEOUT_MS,
+  });
 
   const buildDeviceList = (): NativeDevice[] => {
     const out: NativeDevice[] = [controllerDevice];
@@ -150,7 +189,8 @@ export async function startZwaveInstance(
     if (stopped) return;
     if (answering === next) return;
     answering = next;
-    events.health(next);
+    if (next) events.health(true);
+    else events.health(false, 'unreachable');
 
     // Refresh stale flag on cached capability states when controller health transitions.
     for (const tracked of trackedNodes.values()) {
@@ -374,7 +414,7 @@ export async function startZwaveInstance(
   };
 
   const teardownActiveDriver = async () => {
-    inclusion.reset();
+    pairing.reset();
     controllerCleanup?.();
     controllerCleanup = null;
     detachAllNodes();
@@ -430,7 +470,8 @@ export async function startZwaveInstance(
     const driver = createZwaveDriver(transport.tcpUrl, {
       cacheDir,
       securityKeys: config.securityKeys,
-      inclusionUserCallbacks: inclusion.userCallbacks,
+      log: ctx.log,
+      inclusionUserCallbacks: pairing.userCallbacks,
       extraOptions: options.driverOptions,
     });
     activeDriver = driver;
@@ -499,7 +540,7 @@ export async function startZwaveInstance(
           try {
             attachNode(node, ownNodeId);
             emitDevices();
-            inclusion.onControllerEvent('node_added');
+            pairing.onControllerEvent('node_added', { nodeId: node.id, title: titleForNode(node) });
           } catch (err) {
             ctx.log.warn('Z-Wave node added handler failed', {
               detail: sanitizeDetail(err instanceof Error ? err.message : String(err), config.securityKeys),
@@ -510,11 +551,12 @@ export async function startZwaveInstance(
         const onNodeRemoved = (node: ZWaveNode) => {
           if (stopped || myAttempt !== connectAttemptId) return;
           try {
+            const title = titleForNode(node);
             const tracked = trackedNodes.get(node.id);
             tracked?.cleanup();
             trackedNodes.delete(node.id);
             emitDevices();
-            inclusion.onControllerEvent('node_removed');
+            pairing.onControllerEvent('node_removed', { nodeId: node.id, title });
           } catch (err) {
             ctx.log.warn('Z-Wave node removed handler failed', {
               detail: sanitizeDetail(err instanceof Error ? err.message : String(err), config.securityKeys),
@@ -522,12 +564,12 @@ export async function startZwaveInstance(
           }
         };
 
-        const onInclusionStarted = () => inclusion.onControllerEvent('inclusion_started');
-        const onInclusionStopped = () => inclusion.onControllerEvent('inclusion_stopped');
-        const onInclusionFailed = () => inclusion.onControllerEvent('inclusion_failed');
-        const onExclusionStarted = () => inclusion.onControllerEvent('exclusion_started');
-        const onExclusionStopped = () => inclusion.onControllerEvent('exclusion_stopped');
-        const onExclusionFailed = () => inclusion.onControllerEvent('exclusion_failed');
+        const onInclusionStarted = () => pairing.onControllerEvent('inclusion_started');
+        const onInclusionStopped = () => pairing.onControllerEvent('inclusion_stopped');
+        const onInclusionFailed = () => pairing.onControllerEvent('inclusion_failed');
+        const onExclusionStarted = () => pairing.onControllerEvent('exclusion_started');
+        const onExclusionStopped = () => pairing.onControllerEvent('exclusion_stopped');
+        const onExclusionFailed = () => pairing.onControllerEvent('exclusion_failed');
 
         ctrl.on('status changed', onStatusChanged);
         ctrl.on('node added', onNodeAdded);
@@ -615,7 +657,7 @@ export async function startZwaveInstance(
 
     stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null {
       if (deviceKey === CONTROLLER_DEVICE_KEY) {
-        return inclusion.stateOf(capabilityKey, answering === true);
+        return pairing.stateOf(capabilityKey, answering === true);
       }
       const nodeId = parseNodeIdFromDeviceKey(deviceKey);
       if (nodeId === null) return null;
@@ -627,7 +669,10 @@ export async function startZwaveInstance(
         return { outcome: 'failed', errorCode: 'not_answering', detail: 'Instance stopped' };
       }
       if (req.deviceKey === CONTROLLER_DEVICE_KEY) {
-        return inclusion.act(req, answering === true);
+        if (req.capabilityKey === CONTROLLER_CAP_KEYS.pairingOpen) {
+          return { outcome: 'failed', errorCode: 'read_only', detail: null };
+        }
+        return { outcome: 'failed', errorCode: 'no_entity', detail: null };
       }
       if (answering !== true || !activeDriver) {
         return { outcome: 'failed', errorCode: 'not_answering', detail: null };
@@ -658,8 +703,52 @@ export async function startZwaveInstance(
         currentState,
         req,
         confirmTimeoutMs,
+        doorDeadlineMs,
         keys: config.securityKeys,
       });
+    },
+
+    beginSetup(
+      from: { found: HouseNativeFound | null; host: string | null },
+      signal: AbortSignal,
+    ): Promise<InstanceSetupResult> {
+      if (stopped) {
+        return Promise.resolve({
+          kind: 'error',
+          errorCode: 'not_reached',
+          detail: 'Instance stopped',
+          step: null,
+          state: null,
+        });
+      }
+      return pairing.beginSetup(from, signal, answering === true);
+    },
+
+    continueSetup(
+      state: unknown,
+      answer: HouseSetupAnswer,
+      signal: AbortSignal,
+    ): Promise<InstanceSetupResult> {
+      if (stopped) {
+        return Promise.resolve({
+          kind: 'error',
+          errorCode: 'not_reached',
+          detail: 'Instance stopped',
+          step: null,
+          state: null,
+        });
+      }
+      return pairing.continueSetup(state, answer, signal, answering === true);
+    },
+
+    removeDevice(
+      deviceKey: string,
+      signal: AbortSignal,
+    ): Promise<{ outcome: 'unpaired' | 'forgotten' } | { outcome: 'refused'; detail: string | null }> {
+      if (stopped) {
+        return Promise.resolve({ outcome: 'refused', detail: 'Instance stopped' });
+      }
+      return pairing.removeDevice(deviceKey, signal, answering === true);
     },
 
     stop,

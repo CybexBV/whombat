@@ -1,6 +1,8 @@
-# Z-Wave setup copy (`zwave.*`)
+# Z-Wave copy (`zwave.*` and name keys)
 
-English and Dutch wording (informal “je”, plain everyday words) for every key in `ZWAVE_TEXT_KEYS`.
+English and Dutch wording (informal “je”, plain everyday words) for every key in `ZWAVE_TEXT_KEYS` and every generic key added to `HOUSE_NAME_KEYS`.
+
+## Setup steps (`ZWAVE_TEXT_KEYS`)
 
 | Key | English | Dutch |
 |---|---|---|
@@ -19,3 +21,47 @@ English and Dutch wording (informal “je”, plain everyday words) for every ke
 | `zwave.field.lr_s2_authenticated_key` | S2 Authenticated Long Range Key | S2 Authenticated Long Range-sleutel |
 | `zwave.field.lr_s2_access_control_key` | S2 Access Control Long Range Key | S2 Access Control Long Range-sleutel |
 | `zwave.field.key_hint` | 32 hex characters from your Home Assistant Z-Wave JS or Z-Wave JS UI settings. | 32 hex-tekens uit je Z-Wave JS- of Z-Wave JS UI-instellingen in Home Assistant. |
+| `zwave.step.device_action` | Add or remove a Z-Wave device | Een Z-Wave-apparaat toevoegen of verwijderen |
+| `zwave.field.device_action` | What do you want to do? | Wat wil je doen? |
+| `zwave.field.device_action.include` | Add a Z-Wave device | Een Z-Wave-apparaat toevoegen |
+| `zwave.field.device_action.exclude` | Remove a Z-Wave device | Een Z-Wave-apparaat verwijderen |
+| `zwave.step.include_window` | Put your Z-Wave device into pairing mode | Zet je Z-Wave-apparaat in koppelstand |
+| `zwave.step.exclude_window` | Put the Z-Wave device into removal mode | Zet het Z-Wave-apparaat in verwijderstand |
+| `zwave.step.s2_classes` | Choose S2 security classes | Kies de S2-beveiligingsklassen |
+| `zwave.step.s2_pin` | Enter the 5-digit PIN from the device | Vul de 5-cijferige pincode van het apparaat in |
+
+## Name keys (`HOUSE_NAME_KEYS`)
+
+| Key | English | Dutch |
+|---|---|---|
+| `illuminance` | Illuminance | Lichtsterkte |
+| `energy` | Energy | Energie |
+| `contact` | Contact | Contact |
+| `motion` | Motion | Beweging |
+| `relay` | Relay | Relais |
+| `button` | Button | Knop |
+| `light` | Light | Lamp |
+| `outlet` | Plug | Stekker |
+| `fan` | Fan | Ventilator |
+| `valve` | Valve | Klep |
+| `cover` | Cover | Zonwering |
+| `thermostat` | Thermostat | Thermostaat |
+| `lock` | Lock | Slot |
+| `door` | Door | Deur |
+| `garage_door` | Garage door | Garagedeur |
+| `water_leak` | Water leak | Waterlek |
+| `smoke` | Smoke | Rook |
+| `co` | Carbon monoxide | Koolmonoxide |
+| `co2` | CO₂ | CO₂ |
+| `pm25` | PM2.5 | Fijnstof PM2,5 |
+| `pressure` | Pressure | Luchtdruk |
+| `gas` | Gas | Gas |
+| `water` | Water | Water |
+| `heat` | Heat | Hitte |
+| `cold` | Freeze | Vorst |
+| `tamper` | Tamper | Sabotage |
+| `vibration` | Vibration | Trilling |
+| `safety` | Safety | Veiligheid |
+| `problem` | Problem | Probleem |
+| `low_battery` | Low battery | Batterij bijna leeg |
+| `pairing_open` | Pairing open | Koppelen open |

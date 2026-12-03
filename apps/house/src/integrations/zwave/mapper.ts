@@ -1,7 +1,12 @@
 // Pure mapping from Z-Wave JS nodes and Command Classes to Whombat's house model (NativeDevice,
 // NativeCapability, HouseCapabilityState), aligned with `ha-mapper.ts` so a device moved from Home
 // Assistant presents the same capabilities, classes, units and scales.
-import type { HouseCapabilityKind, HouseCapabilityMeta, HouseCapabilityState } from '@whombat/core';
+import type {
+  HouseCapabilityKind,
+  HouseCapabilityMeta,
+  HouseCapabilityState,
+  HouseNameKey,
+} from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import {
   classifyBinarySensor,
@@ -109,6 +114,18 @@ function registerColorDependencies(
 function labelWithEndpoint(base: string, endpoint: number, multiEndpointCount: number): string {
   if (endpoint === 0 || multiEndpointCount <= 1) return base.slice(0, 120);
   return `${base} ${endpoint}`.slice(0, 120);
+}
+
+function endpointNameMeta(
+  nameKey: HouseNameKey | undefined,
+  endpoint: number,
+  multiEndpointCount: number,
+): { nameKey?: HouseNameKey; nameNumber?: number } {
+  if (!nameKey) return {};
+  return {
+    nameKey,
+    ...(endpoint >= 1 && multiEndpointCount > 1 ? { nameNumber: endpoint } : {}),
+  };
 }
 
 /**
@@ -231,6 +248,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             name: labelWithEndpoint('Cover', ep, multiCounts.wc),
             readOnly: false,
             meta: {
+              ...endpointNameMeta('cover', ep, multiCounts.wc),
               deviceClass: coverClass,
               ...(coverClass === 'door' || coverClass === 'gate' || coverClass === 'garage'
                 ? { doorKind: 'cover' as const }
@@ -288,6 +306,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               name: labelWithEndpoint('Cover', ep, multiCounts.ml),
               readOnly: false,
               meta: {
+                ...endpointNameMeta('cover', ep, multiCounts.ml),
                 deviceClass: coverClass,
                 ...(coverClass === 'door' || coverClass === 'gate' || coverClass === 'garage'
                   ? { doorKind: 'cover' as const }
@@ -316,7 +335,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               kind: 'fan',
               name: labelWithEndpoint('Fan', ep, multiCounts.ml),
               readOnly: false,
-              meta: { min: 0, max: 100, step: 1 },
+              meta: { ...endpointNameMeta('fan', ep, multiCounts.ml), min: 0, max: 100, step: 1 },
             },
             {
               type: 'multilevel_fan',
@@ -336,6 +355,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               name: labelWithEndpoint('Light', ep, multiCounts.ml),
               readOnly: false,
               meta: {
+                ...endpointNameMeta('light', ep, multiCounts.ml),
                 supportsBrightness: true,
                 supportsColor: colorBinding?.supportsColor ?? false,
                 supportsColorTemp: colorBinding?.supportsColorTemp ?? false,
@@ -384,7 +404,8 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
 
         let kind: HouseCapabilityKind = 'switch';
         const meta: Partial<HouseCapabilityMeta> = {};
-        let baseName = 'Switch';
+        let baseName = 'Relay';
+        let baseNameKey: HouseNameKey = 'relay';
 
         if (
           colorBinding !== null ||
@@ -392,6 +413,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
         ) {
           kind = 'light';
           baseName = 'Light';
+          baseNameKey = 'light';
           colorConsumed = colorBinding !== null;
           meta.supportsBrightness = false;
           meta.supportsColor = colorBinding?.supportsColor ?? false;
@@ -406,15 +428,19 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
         ) {
           kind = 'valve';
           baseName = 'Valve';
+          baseNameKey = 'valve';
         } else if (isPlugDevice(snapshot, dc)) {
           kind = 'switch';
           baseName = 'Plug';
+          baseNameKey = 'outlet';
           meta.deviceClass = 'outlet';
         } else {
           kind = 'switch';
           baseName = 'Switch';
+          baseNameKey = 'relay';
           meta.deviceClass = null;
         }
+        Object.assign(meta, endpointNameMeta(baseNameKey, ep, multiCounts.bin));
 
         addCap(
           {
@@ -448,6 +474,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           name: labelWithEndpoint('Light', ep, multiCounts.color),
           readOnly: false,
           meta: {
+            ...endpointNameMeta('light', ep, multiCounts.color),
             supportsBrightness: false,
             supportsColor: colorBinding.supportsColor,
             supportsColorTemp: colorBinding.supportsColorTemp,
@@ -572,6 +599,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             name: labelWithEndpoint('Thermostat', ep, multiCounts.thermo),
             readOnly: false,
             meta: {
+              ...endpointNameMeta('thermostat', ep, multiCounts.thermo),
               unit,
               min: primarySetpoint?.metadata?.min ?? (isFahrenheit ? 41 : 5),
               max: primarySetpoint?.metadata?.max ?? (isFahrenheit ? 95 : 35),
@@ -649,6 +677,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             name: labelWithEndpoint('Lock', ep, multiCounts.lock),
             readOnly: false,
             meta: {
+              ...endpointNameMeta('lock', ep, multiCounts.lock),
               doorKind: 'lock',
               needsCode: false,
             },
@@ -684,6 +713,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               name: labelWithEndpoint('Door', ep, multiCounts.lock),
               readOnly: true,
               meta: {
+                ...endpointNameMeta('door', ep, multiCounts.lock),
                 deviceClass: 'door',
                 isContact: true,
                 matter: true,
@@ -740,6 +770,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             name: labelWithEndpoint('Garage door', ep, multiCounts.barrier),
             readOnly: false,
             meta: {
+              ...endpointNameMeta('garage_door', ep, multiCounts.barrier),
               deviceClass: 'garage',
               doorKind: 'cover',
               supportsPosition: posId !== null,
@@ -783,14 +814,16 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               : cls.deviceClass === 'current'
                 ? 'Current'
                 : 'Meter');
+      const meterEpCount = activeEndpointsForCC(ZWAVE_CC.Meter).length;
       if (cls.kind === 'energy' && cls.metric) {
         addCap(
           {
             key: valueCapabilityKey(snapshot.id, vid),
             kind: 'energy',
-            name: labelWithEndpoint(baseLabel, ep, activeEndpointsForCC(ZWAVE_CC.Meter).length),
+            name: labelWithEndpoint(baseLabel, ep, meterEpCount),
             readOnly: true,
             meta: {
+              ...endpointNameMeta(cls.nameKey, ep, meterEpCount),
               deviceClass: cls.deviceClass,
               unit: v.metadata?.unit ?? (cls.metric === 'power' ? 'W' : 'kWh'),
               matter: cls.matter,
@@ -812,9 +845,10 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           {
             key: valueCapabilityKey(snapshot.id, vid),
             kind: 'sensor',
-            name: labelWithEndpoint(baseLabel, ep, activeEndpointsForCC(ZWAVE_CC.Meter).length),
+            name: labelWithEndpoint(baseLabel, ep, meterEpCount),
             readOnly: true,
             meta: {
+              ...endpointNameMeta(cls.nameKey, ep, meterEpCount),
               deviceClass: cls.deviceClass,
               unit: v.metadata?.unit ?? null,
               matter: cls.matter,
@@ -835,6 +869,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
     }
 
     // 9. Multilevel Sensor (CC 49)
+    const mlSensorEpCount = activeEndpointsForCC(ZWAVE_CC.MultilevelSensor).length;
     for (const v of epValues) {
       if (v.commandClass !== ZWAVE_CC.MultilevelSensor) continue;
       if (v.property === 'supportedSensorTypes' || v.property === 'supportedScales') continue;
@@ -851,9 +886,10 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           {
             key: valueCapabilityKey(snapshot.id, vid),
             kind: 'energy',
-            name: labelWithEndpoint(label, ep, activeEndpointsForCC(ZWAVE_CC.MultilevelSensor).length),
+            name: labelWithEndpoint(label, ep, mlSensorEpCount),
             readOnly: true,
             meta: {
+              ...endpointNameMeta(cls.nameKey, ep, mlSensorEpCount),
               deviceClass: 'power',
               unit: v.metadata?.unit ?? 'W',
               matter: cls.matter,
@@ -875,9 +911,10 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           {
             key: valueCapabilityKey(snapshot.id, vid),
             kind: 'sensor',
-            name: labelWithEndpoint(label, ep, activeEndpointsForCC(ZWAVE_CC.MultilevelSensor).length),
+            name: labelWithEndpoint(label, ep, mlSensorEpCount),
             readOnly: true,
             meta: {
+              ...endpointNameMeta(cls.nameKey, ep, mlSensorEpCount),
               deviceClass: cls.deviceClass,
               unit: v.metadata?.unit ?? null,
               matter: cls.matter,
@@ -898,6 +935,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
     }
 
     // 10. Binary Sensor (CC 48)
+    const binSensorEpCount = activeEndpointsForCC(ZWAVE_CC.BinarySensor).length;
     for (const v of epValues) {
       if (v.commandClass !== ZWAVE_CC.BinarySensor) continue;
       if (v.property === 'supportedSensorTypes') continue;
@@ -912,9 +950,10 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
         {
           key: valueCapabilityKey(snapshot.id, vid),
           kind: 'binary',
-          name: labelWithEndpoint(label, ep, activeEndpointsForCC(ZWAVE_CC.BinarySensor).length),
+          name: labelWithEndpoint(label, ep, binSensorEpCount),
           readOnly: true,
           meta: {
+            ...endpointNameMeta(cls.nameKey, ep, binSensorEpCount),
             deviceClass: cls.deviceClass,
             ...(cls.isContact ? { isContact: true } : {}),
             matter: cls.matter,
@@ -934,6 +973,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
     }
 
     // 11. Notification (CC 113)
+    const notifEpCount = activeEndpointsForCC(ZWAVE_CC.Notification).length;
     for (const v of epValues) {
       if (v.commandClass !== ZWAVE_CC.Notification) continue;
       const cls = classifyNotification(v);
@@ -949,9 +989,10 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
         {
           key: valueCapabilityKey(snapshot.id, vid),
           kind: 'binary',
-          name: labelWithEndpoint(label, ep, activeEndpointsForCC(ZWAVE_CC.Notification).length),
+          name: labelWithEndpoint(label, ep, notifEpCount),
           readOnly: true,
           meta: {
+            ...endpointNameMeta(cls.nameKey, ep, notifEpCount),
             deviceClass: cls.deviceClass,
             ...(cls.isContact ? { isContact: true } : {}),
             matter: cls.matter,
@@ -980,15 +1021,25 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
         property: v.property,
         propertyKey: v.propertyKey,
       };
-      const sceneNum = String(v.propertyKey).replace(/^0+/, '') || '0';
-      const label = v.metadata?.label ?? `Scene ${sceneNum}`;
+      const sceneStr = String(v.propertyKey).replace(/^0+/, '') || '0';
+      const sceneNum = Number.parseInt(sceneStr, 10);
+      const customLabel = v.metadata?.label?.trim();
+      const isGenericLabel = !customLabel || /^scene\s+\d+$/i.test(customLabel);
       addCap(
         {
           key: valueCapabilityKey(snapshot.id, vid),
           kind: 'button',
-          name: label.slice(0, 120),
+          name: (customLabel || `Button ${sceneStr}`).slice(0, 120),
           readOnly: true,
-          meta: { matter: false },
+          meta: {
+            ...(isGenericLabel
+              ? {
+                  nameKey: 'button' as const,
+                  ...(Number.isInteger(sceneNum) && sceneNum >= 1 ? { nameNumber: sceneNum } : {}),
+                }
+              : {}),
+            matter: false,
+          },
         },
         {
           type: 'central_scene',
@@ -1016,6 +1067,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             name: 'Battery',
             readOnly: true,
             meta: {
+              nameKey: 'battery',
               deviceClass: 'battery',
               unit: '%',
               min: 0,
@@ -1047,6 +1099,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             name: 'Low battery',
             readOnly: true,
             meta: {
+              nameKey: 'low_battery',
               deviceClass: 'battery',
               matter: false,
             },
@@ -1061,6 +1114,156 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           },
           [vid],
           4,
+        );
+      }
+    }
+
+    // 14. Configuration parameters (CC 112) — owner-only device settings (`haDomain`: select / number / input_boolean)
+    for (const v of epValues) {
+      if (v.commandClass !== ZWAVE_CC.Configuration) continue;
+      if (typeof v.property !== 'number') continue;
+      if (v.metadata?.writeable === false) continue;
+      const vid: ZwaveValueKeyParts = {
+        commandClass: ZWAVE_CC.Configuration,
+        endpoint: ep,
+        property: v.property,
+        ...(v.propertyKey !== undefined ? { propertyKey: v.propertyKey } : {}),
+      };
+      const label = (v.metadata?.label?.trim() || `Parameter ${v.property}`).slice(0, 120);
+      const states = v.metadata?.states;
+      const hasDiscreteStates =
+        Boolean(states) && Object.keys(states ?? {}).length > 0 && v.metadata?.allowManualEntry !== true;
+
+      if (v.metadata?.type === 'boolean') {
+        addCap(
+          {
+            key: valueCapabilityKey(snapshot.id, vid),
+            kind: 'switch',
+            name: label,
+            readOnly: false,
+            meta: {
+              haDomain: 'input_boolean',
+              matter: false,
+            },
+          },
+          {
+            type: 'setting_boolean',
+            nodeId: snapshot.id,
+            endpoint: ep,
+            valueId: vid,
+          },
+          [vid],
+        );
+      } else if (hasDiscreteStates && states) {
+        addCap(
+          {
+            key: valueCapabilityKey(snapshot.id, vid),
+            kind: 'button',
+            name: label,
+            readOnly: false,
+            meta: {
+              haDomain: 'select',
+              options: Object.values(states).map((s) => s.slice(0, 120)),
+              matter: false,
+            },
+          },
+          {
+            type: 'setting_select',
+            nodeId: snapshot.id,
+            endpoint: ep,
+            valueId: vid,
+            states,
+          },
+          [vid],
+        );
+      } else if (v.metadata?.type === 'number' || typeof v.value === 'number') {
+        addCap(
+          {
+            key: valueCapabilityKey(snapshot.id, vid),
+            kind: 'button',
+            name: label,
+            readOnly: false,
+            meta: {
+              haDomain: 'number',
+              min: v.metadata?.min ?? null,
+              max: v.metadata?.max ?? null,
+              step: 1,
+              unit: v.metadata?.unit ?? null,
+              matter: false,
+            },
+          },
+          {
+            type: 'setting_number',
+            nodeId: snapshot.id,
+            endpoint: ep,
+            valueId: vid,
+            min: v.metadata?.min ?? null,
+            max: v.metadata?.max ?? null,
+            unit: v.metadata?.unit ?? null,
+          },
+          [vid],
+        );
+      }
+    }
+
+    // 15. Indicator LEDs (CC 135) — owner-only device settings (`haDomain`: number / input_boolean)
+    for (const v of epValues) {
+      if (v.commandClass !== ZWAVE_CC.Indicator) continue;
+      if (v.property === 'identify' || v.property === 'timeout') continue;
+      if (v.metadata?.writeable === false) continue;
+      const vid: ZwaveValueKeyParts = {
+        commandClass: ZWAVE_CC.Indicator,
+        endpoint: ep,
+        property: v.property,
+        ...(v.propertyKey !== undefined ? { propertyKey: v.propertyKey } : {}),
+      };
+      const label = (v.metadata?.label?.trim() || 'Indicator').slice(0, 120);
+      if (v.metadata?.type === 'boolean' || typeof v.value === 'boolean') {
+        addCap(
+          {
+            key: valueCapabilityKey(snapshot.id, vid),
+            kind: 'switch',
+            name: label,
+            readOnly: false,
+            meta: {
+              haDomain: 'input_boolean',
+              matter: false,
+            },
+          },
+          {
+            type: 'setting_boolean',
+            nodeId: snapshot.id,
+            endpoint: ep,
+            valueId: vid,
+          },
+          [vid],
+        );
+      } else if (v.metadata?.type === 'number' || typeof v.value === 'number') {
+        addCap(
+          {
+            key: valueCapabilityKey(snapshot.id, vid),
+            kind: 'button',
+            name: label,
+            readOnly: false,
+            meta: {
+              haDomain: 'number',
+              min: v.metadata?.min ?? 0,
+              max: v.metadata?.max ?? 99,
+              step: 1,
+              unit: v.metadata?.unit ?? null,
+              matter: false,
+            },
+          },
+          {
+            type: 'setting_number',
+            nodeId: snapshot.id,
+            endpoint: ep,
+            valueId: vid,
+            min: v.metadata?.min ?? 0,
+            max: v.metadata?.max ?? 99,
+            unit: v.metadata?.unit ?? null,
+          },
+          [vid],
         );
       }
     }

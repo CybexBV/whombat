@@ -7,11 +7,13 @@ import {
   generateSecurityKeys,
   hexKeyToBytes,
   identifyZwaveStick,
+  maskHexKeys,
   parseMigrationKeys,
   parseTypedTarget,
   sanitizeDetail,
   ZwaveConfigSchema,
 } from './config.js';
+import { createRedactingLogFactory } from './driver.js';
 
 const KEY_1 = '11111111111111111111111111111111';
 const KEY_2 = '22222222222222222222222222222222';
@@ -103,13 +105,57 @@ describe('zwave config, keys, and USB stick discovery', () => {
     expect(dupClassic.ok).toBe(false);
   });
 
-  it('redacts security keys from error details', () => {
+  it('redacts security keys and any 32-hex-digit run from error details and zwave-js log messages', () => {
     const keys = { s2Authenticated: KEY_3 };
-    const clean = sanitizeDetail(`Driver error with key ${KEY_3.toUpperCase()} and extra ${KEY_6}`, keys);
+    const clean = sanitizeDetail(
+      `Driver error with key ${KEY_3.toUpperCase()} and 0x${KEY_6} and raw_${KEY_5}`,
+      keys,
+    );
     expect(clean).not.toContain(KEY_3);
     expect(clean).not.toContain(KEY_3.toUpperCase());
     expect(clean).not.toContain(KEY_6);
+    expect(clean).not.toContain(KEY_5);
     expect(clean).toContain('[redacted]');
+
+    expect(maskHexKeys(`0x${KEY_1} short 1234abcd ${KEY_2}`)).toBe('[redacted] short 1234abcd [redacted]');
+
+    const logged: Array<{ level: string; msg: string; fields?: Record<string, unknown> }> = [];
+    const factory = createRedactingLogFactory(
+      {
+        info: (msg, fields) => logged.push({ level: 'info', msg, fields }),
+        warn: (msg, fields) => logged.push({ level: 'warn', msg, fields }),
+        error: (msg, fields) => logged.push({ level: 'error', msg, fields }),
+      },
+      keys,
+    );
+    const container = factory({ enabled: true, level: 'warn' });
+    expect(container.isLoglevelVisible('warn')).toBe(true);
+    expect(container.isLoglevelVisible('error')).toBe(true);
+    expect(container.isLoglevelVisible('debug')).toBe(false);
+    expect(container.isLoglevelVisible('info')).toBe(false);
+
+    const logger = container.getLogger('DRIVER');
+    logger.log({
+      level: 'warn',
+      direction: '  ',
+      message: [`Key leaked 0x${KEY_4}`, `and ${KEY_3.toUpperCase()}`],
+      primaryTags: `[key=${KEY_1}]`,
+      context: { source: 'driver' },
+    });
+    logger.log({
+      level: 'debug',
+      direction: '  ',
+      message: `Should be dropped ${KEY_2}`,
+      context: { source: 'driver' },
+    });
+
+    expect(logged).toHaveLength(1);
+    expect(logged[0]?.level).toBe('warn');
+    expect(logged[0]?.msg).not.toContain(KEY_4);
+    expect(logged[0]?.msg).not.toContain(KEY_3.toUpperCase());
+    expect(logged[0]?.msg).toContain('[redacted]');
+    expect(String(logged[0]?.fields?.tags)).not.toContain(KEY_1);
+    expect(String(logged[0]?.fields?.tags)).toContain('[redacted]');
   });
 
   it('parses network host:port and serial paths and formats Home IDs and TCP URLs', () => {

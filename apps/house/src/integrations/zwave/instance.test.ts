@@ -26,6 +26,7 @@ import type { IntegrationContext } from '../integration.js';
 import { fakeContext, recordEvents } from '../testing.js';
 import { generateSecurityKeys, type ZwaveConfig } from './config.js';
 import { createTcpOnlySerialBinding, probeZwaveController } from './driver.js';
+import { zwave } from './index.js';
 import { startZwaveInstance } from './instance.js';
 import { CONTROLLER_CAP_KEYS, CONTROLLER_DEVICE_KEY } from './keys.js';
 
@@ -428,8 +429,46 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
       ),
     );
 
-    // Controller pairing status starts idle.
-    expect(instance.stateOf(CONTROLLER_DEVICE_KEY, CONTROLLER_CAP_KEYS.pairingStatus)?.value).toBe('idle');
+    // Controller exposes only read-only pairing_open (no pairing buttons a member or automation could press).
+    expect(zwave.single).toBe(true);
+    const ctrlDev = devices.find((d) => d.key === CONTROLLER_DEVICE_KEY);
+    expect(ctrlDev?.capabilities).toHaveLength(1);
+    expect(ctrlDev?.capabilities[0]?.key).toBe(CONTROLLER_CAP_KEYS.pairingOpen);
+    expect(ctrlDev?.capabilities[0]?.readOnly).toBe(true);
+    expect(ctrlDev?.capabilities[0]?.meta.nameKey).toBe('pairing_open');
+    expect(instance.stateOf(CONTROLLER_DEVICE_KEY, CONTROLLER_CAP_KEYS.pairingOpen)?.value).toBe(false);
+    expect(
+      await instance.act({
+        deviceKey: CONTROLLER_DEVICE_KEY,
+        capabilityKey: CONTROLLER_CAP_KEYS.pairingOpen,
+        kind: 'binary',
+        action: { kind: 'press' },
+      }),
+    ).toEqual({ outcome: 'failed', errorCode: 'read_only', detail: null });
+
+    // Instance removeDevice refuses removing the controller itself.
+    expect(await instance.removeDevice?.(CONTROLLER_DEVICE_KEY, new AbortController().signal)).toMatchObject({
+      outcome: 'refused',
+    });
+
+    // Instance beginSetup/continueSetup opens inclusion and abort stops it cleanly on real Driver.
+    const pairAc = new AbortController();
+    const p1 = await instance.beginSetup?.({ found: null, host: null }, pairAc.signal);
+    expect(p1?.kind).toBe('step');
+    if (p1?.kind === 'step') {
+      const p2 = await instance.continueSetup?.(
+        p1.state,
+        { kind: 'form', values: { action: 'include' } },
+        pairAc.signal,
+      );
+      expect(p2?.kind).toBe('step');
+      expect(instance.stateOf(CONTROLLER_DEVICE_KEY, CONTROLLER_CAP_KEYS.pairingOpen)?.value).toBe(true);
+      pairAc.abort();
+      await waitUntil(
+        () => instance.stateOf(CONTROLLER_DEVICE_KEY, CONTROLLER_CAP_KEYS.pairingOpen)?.value === false,
+      );
+    }
+
     // Verify door lock capability has doorKind: 'lock' for server door classification.
     const lockCap = devices.find((d) => d.key === 'node:3')?.capabilities.find((c) => c.kind === 'lock');
     expect(lockCap?.meta.doorKind).toBe('lock');

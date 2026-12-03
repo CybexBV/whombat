@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { ZWaveError, ZWaveErrorCodes } from 'zwave-js';
 import { fakeContext } from '../testing.js';
 import {
+  DEFAULT_DOOR_DEADLINE_MS,
+  type DoorCommandOptions,
   executeZwaveAction,
   type SetValueOutcome,
   type ValueUpdateNotice,
@@ -24,11 +27,27 @@ function createFakeActionNode(opts: {
   id: number;
   status?: ZwaveNodeStatusName;
   onSetValue: (vid: ZwaveValueKeyParts, value: unknown) => Promise<SetValueOutcome | undefined>;
+  onSetDoorLock?: (
+    ep: number,
+    mode: number,
+    options: DoorCommandOptions,
+  ) => Promise<SetValueOutcome | undefined>;
+  onSetBarrier?: (
+    ep: number,
+    targetState: number,
+    options: DoorCommandOptions,
+  ) => Promise<SetValueOutcome | undefined>;
   onStopMl?: (ep: number) => Promise<{ status: number } | undefined>;
   onStopWc?: (ep: number, param: number) => Promise<{ status: number } | undefined>;
 }) {
   const listeners = new Set<(notice: ValueUpdateNotice) => void>();
   const sent: { vid: ZwaveValueKeyParts; value: unknown }[] = [];
+  const doorSent: {
+    kind: 'lock' | 'barrier';
+    endpoint: number;
+    value: number;
+    options: DoorCommandOptions;
+  }[] = [];
 
   const node: ZwaveActionNode = {
     id: opts.id,
@@ -37,6 +56,14 @@ function createFakeActionNode(opts: {
     async setValue(vid, value) {
       sent.push({ vid, value });
       return opts.onSetValue(vid, value);
+    },
+    async setDoorLock(ep, mode, options) {
+      doorSent.push({ kind: 'lock', endpoint: ep, value: mode, options });
+      return opts.onSetDoorLock ? opts.onSetDoorLock(ep, mode, options) : undefined;
+    },
+    async setBarrierOperator(ep, targetState, options) {
+      doorSent.push({ kind: 'barrier', endpoint: ep, value: targetState, options });
+      return opts.onSetBarrier ? opts.onSetBarrier(ep, targetState, options) : undefined;
     },
     async stopMultilevelSwitch(ep) {
       return opts.onStopMl ? opts.onStopMl(ep) : { status: 255 };
@@ -53,6 +80,7 @@ function createFakeActionNode(opts: {
   return {
     node,
     sent,
+    doorSent,
     emitReport(notice: ValueUpdateNotice) {
       for (const fn of listeners) fn(notice);
     },
@@ -88,7 +116,7 @@ describe('zwave action safety and confirmation', () => {
     ]);
   });
 
-  it('waits for a value report on unsupervised writes and answers not_confirmed when silent', async () => {
+  it('sends Door Lock at most once with 10s deadline and single-attempt zwave-js queue options, refusing asleep locks', async () => {
     const ctx = fakeContext();
     const mapped = mapZwaveNode({
       id: 5,
@@ -106,10 +134,28 @@ describe('zwave action safety and confirmation', () => {
     const binding = must(mapped.bindings.get(capKey), 'binding');
     const state = must(mapped.states.get(capKey), 'state');
 
-    // Unsupervised + silent -> not_confirmed, sent strictly once (never retried).
+    // Asleep lock -> refused immediately without queueing anything into zwave-js.
+    const asleep = createFakeActionNode({ id: 5, status: 'asleep', onSetValue: async () => undefined });
+    const asleepRes = await executeZwaveAction({
+      ctx,
+      node: asleep.node,
+      binding,
+      currentState: state,
+      req: {
+        deviceKey: 'node:5',
+        capabilityKey: capKey,
+        kind: 'lock',
+        action: { kind: 'door', command: 'lock' },
+      },
+    });
+    expect(asleepRes).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+    expect(asleep.doorSent).toHaveLength(0);
+
+    // Unsupervised + silent past deadline -> not_confirmed, sent strictly once with no-retry/no-queue options.
     const silent = createFakeActionNode({
       id: 5,
-      onSetValue: async () => ({ status: 254 }),
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => undefined,
     });
     const silentPromise = executeZwaveAction({
       ctx,
@@ -122,18 +168,53 @@ describe('zwave action safety and confirmation', () => {
         kind: 'lock',
         action: { kind: 'door', command: 'lock' },
       },
-      confirmTimeoutMs: 500,
     });
     await new Promise((r) => setImmediate(r));
-    ctx.advance(600);
+    ctx.advance(DEFAULT_DOOR_DEADLINE_MS + 100);
     const silentRes = await silentPromise;
-    expect(silentRes).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
-    expect(silent.sent).toHaveLength(1);
+    expect(silentRes).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
+    expect(silent.doorSent).toEqual([
+      {
+        kind: 'lock',
+        endpoint: 0,
+        value: ZWAVE_DOOR_LOCK_MODE.Secured,
+        options: {
+          maxSendAttempts: 1,
+          expire: DEFAULT_DOOR_DEADLINE_MS,
+          preventDeduplication: true,
+          changeNodeStatusOnMissingACK: false,
+        },
+      },
+    ]);
+    expect(silent.sent).toHaveLength(0);
 
-    // Unsupervised + confirming currentMode report -> done.
+    // zwave-js Controller_MessageExpired -> not_confirmed.
+    const expired = createFakeActionNode({
+      id: 5,
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => {
+        throw new ZWaveError('The message has expired', ZWaveErrorCodes.Controller_MessageExpired);
+      },
+    });
+    const expiredRes = await executeZwaveAction({
+      ctx,
+      node: expired.node,
+      binding,
+      currentState: state,
+      req: {
+        deviceKey: 'node:5',
+        capabilityKey: capKey,
+        kind: 'lock',
+        action: { kind: 'door', command: 'lock' },
+      },
+    });
+    expect(expiredRes).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
+
+    // Unsupervised + confirming currentMode report before deadline -> done.
     const reporting = createFakeActionNode({
       id: 5,
-      onSetValue: async () => ({ status: 254 }),
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => undefined,
     });
     const reportPromise = executeZwaveAction({
       ctx,
@@ -146,7 +227,7 @@ describe('zwave action safety and confirmation', () => {
         kind: 'lock',
         action: { kind: 'door', command: 'lock' },
       },
-      confirmTimeoutMs: 500,
+      doorDeadlineMs: 1000,
     });
     await new Promise((r) => setImmediate(r));
     reporting.emitReport({
@@ -156,10 +237,10 @@ describe('zwave action safety and confirmation', () => {
       newValue: ZWAVE_DOOR_LOCK_MODE.Secured,
     });
     expect(await reportPromise).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(reporting.sent).toHaveLength(1);
+    expect(reporting.doorSent).toHaveLength(1);
   });
 
-  it('confirms Barrier Operator open on Opening/Open report and never retries or supports stop', async () => {
+  it('sends Barrier Operator once with no-retry/expire options, confirms Opening/Open, and refuses stop', async () => {
     const ctx = fakeContext();
     const mapped = mapZwaveNode({
       id: 6,
@@ -179,7 +260,8 @@ describe('zwave action safety and confirmation', () => {
 
     const fake = createFakeActionNode({
       id: 6,
-      onSetValue: async () => ({ status: 254 }),
+      onSetValue: async () => undefined,
+      onSetBarrier: async () => undefined,
     });
 
     // Stop is unsupported on Z-Wave Barrier Operator CC.
@@ -196,7 +278,7 @@ describe('zwave action safety and confirmation', () => {
       },
     });
     expect(stopRes).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
-    expect(fake.sent).toHaveLength(0);
+    expect(fake.doorSent).toHaveLength(0);
 
     // Open confirmed when device reports Opening (254).
     const openPromise = executeZwaveAction({
@@ -210,7 +292,7 @@ describe('zwave action safety and confirmation', () => {
         kind: 'cover',
         action: { kind: 'door', command: 'open' },
       },
-      confirmTimeoutMs: 500,
+      doorDeadlineMs: 9000,
     });
     await Promise.resolve();
     fake.emitReport({
@@ -220,8 +302,18 @@ describe('zwave action safety and confirmation', () => {
       newValue: ZWAVE_BARRIER_STATE.Opening,
     });
     expect(await openPromise).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(fake.sent).toEqual([
-      { vid: { commandClass: 102, endpoint: 0, property: 'targetState' }, value: 255 },
+    expect(fake.doorSent).toEqual([
+      {
+        kind: 'barrier',
+        endpoint: 0,
+        value: ZWAVE_BARRIER_STATE.Open,
+        options: {
+          maxSendAttempts: 1,
+          expire: 9000,
+          preventDeduplication: true,
+          changeNodeStatusOnMissingACK: false,
+        },
+      },
     ]);
   });
 
@@ -439,6 +531,109 @@ describe('zwave action safety and confirmation', () => {
     expect(thNode.sent).toEqual([
       { vid: { commandClass: 67, endpoint: 0, property: 'setpoint', propertyKey: 1 }, value: 21.5 },
       { vid: { commandClass: 64, endpoint: 0, property: 'mode' }, value: 0 },
+    ]);
+  });
+
+  it('writes Configuration (select, number, input_boolean) and Indicator device settings with range checks', async () => {
+    const ctx = fakeContext();
+    const mapped = mapZwaveNode({
+      id: 10,
+      status: 'alive',
+      values: [
+        {
+          commandClass: ZWAVE_CC.Configuration,
+          endpoint: 0,
+          property: 1,
+          value: 0,
+          metadata: {
+            type: 'number',
+            label: 'LED mode',
+            writeable: true,
+            states: { '0': 'Off', '1': 'On when off', '2': 'On when on' },
+          },
+        },
+        {
+          commandClass: ZWAVE_CC.Configuration,
+          endpoint: 0,
+          property: 2,
+          value: 10,
+          metadata: { type: 'number', label: 'Ramp rate', min: 1, max: 99, writeable: true },
+        },
+        {
+          commandClass: ZWAVE_CC.Indicator,
+          endpoint: 0,
+          property: 80,
+          propertyKey: 2,
+          value: false,
+          metadata: { type: 'boolean', label: 'Status LED', writeable: true },
+        },
+      ],
+    });
+    const fake = createFakeActionNode({ id: 10, onSetValue: async () => ({ status: 255 }) });
+
+    const selKey = 'node:10:cc112:ep0:1';
+    const numKey = 'node:10:cc112:ep0:2';
+    const boolKey = 'node:10:cc135:ep0:80:2';
+
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: fake.node,
+        binding: must(mapped.bindings.get(selKey)),
+        currentState: must(mapped.states.get(selKey)),
+        req: {
+          deviceKey: 'node:10',
+          capabilityKey: selKey,
+          kind: 'button',
+          action: { kind: 'set_value', value: 'On when on' },
+        },
+      }),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: fake.node,
+        binding: must(mapped.bindings.get(numKey)),
+        currentState: must(mapped.states.get(numKey)),
+        req: {
+          deviceKey: 'node:10',
+          capabilityKey: numKey,
+          kind: 'button',
+          action: { kind: 'set_value', value: 250 },
+        },
+      }),
+    ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
+
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: fake.node,
+        binding: must(mapped.bindings.get(numKey)),
+        currentState: must(mapped.states.get(numKey)),
+        req: {
+          deviceKey: 'node:10',
+          capabilityKey: numKey,
+          kind: 'button',
+          action: { kind: 'set_value', value: 25 },
+        },
+      }),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: fake.node,
+        binding: must(mapped.bindings.get(boolKey)),
+        currentState: must(mapped.states.get(boolKey)),
+        req: { deviceKey: 'node:10', capabilityKey: boolKey, kind: 'switch', action: { kind: 'turn_on' } },
+      }),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+
+    expect(fake.sent).toEqual([
+      { vid: { commandClass: 112, endpoint: 0, property: 1 }, value: 2 },
+      { vid: { commandClass: 112, endpoint: 0, property: 2 }, value: 25 },
+      { vid: { commandClass: 135, endpoint: 0, property: 80, propertyKey: 2 }, value: true },
     ]);
   });
 });

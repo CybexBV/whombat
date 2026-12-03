@@ -8,6 +8,7 @@ export const zwave = defineIntegration({
   id: 'zwave',
   configVersion: 1,
   sharing: 'takeover',
+  single: true,
   network: {
     serial: true,
     homePorts: [...ZWAVE_DEFAULT_TCP_PORTS],

@@ -1,8 +1,9 @@
 // Action execution with strict confirmation safety: an action returns `done` only when the device
 // confirms via Supervision (`Success` / `Working`) or reports the new value back within the confirmation
-// window. Lock and barrier commands are never resent automatically.
+// window. Door Lock and Barrier Operator commands transmit at most once with a ~10 s deadline and never
+// stay queued or retry inside zwave-js.
 import type { HouseActionErrorCode, HouseCapabilityState, HouseRgb } from '@whombat/core';
-import type { ZWaveNode } from 'zwave-js';
+import { ZWaveErrorCodes, type ZWaveNode } from 'zwave-js';
 import type { IntegrationContext, NativeActionRequest, NativeActionResult } from '../integration.js';
 import { sanitizeDetail, type ZwaveSecurityKeys } from './config.js';
 import { valueLookupKey, type ZwaveValueKeyParts } from './keys.js';
@@ -21,6 +22,21 @@ import {
 
 /** Default window to wait for an unsupervised device to report back its updated value. */
 export const DEFAULT_CONFIRM_TIMEOUT_MS = 4000;
+
+/** Deadline (~10 s) for Door Lock and Barrier Operator single-send commands (send + confirm + zwave-js queue expiry). */
+export const DEFAULT_DOOR_DEADLINE_MS = 10_000;
+
+/** Transmission options passed to zwave-js CC APIs for Door Lock and Barrier Operator commands. */
+export interface DoorCommandOptions {
+  /** Transmit at most once — override zwave-js's default 3 send attempts. */
+  maxSendAttempts: 1;
+  /** Drop the transaction from zwave-js's send queue if it has not gone out before the deadline. */
+  expire: number;
+  /** Never coalesce with another queued command. */
+  preventDeduplication: true;
+  /** Never move an unacknowledged door command into the node's wakeup queue for later delivery. */
+  changeNodeStatusOnMissingACK: false;
+}
 
 // Numeric codes from @zwave-js/cc SetValueStatus / SupervisionStatus.
 const SET_STATUS = {
@@ -53,6 +69,16 @@ export interface ZwaveActionNode {
   readonly status: ZwaveNodeStatusName;
   getValue(valueId: ZwaveValueKeyParts): unknown;
   setValue(valueId: ZwaveValueKeyParts, value: unknown): Promise<SetValueOutcome | undefined>;
+  setDoorLock(
+    endpoint: number,
+    mode: number,
+    options: DoorCommandOptions,
+  ): Promise<SetValueOutcome | undefined>;
+  setBarrierOperator(
+    endpoint: number,
+    targetState: number,
+    options: DoorCommandOptions,
+  ): Promise<SetValueOutcome | undefined>;
   stopMultilevelSwitch(endpoint: number): Promise<{ status: number } | undefined>;
   stopWindowCovering(endpoint: number, parameter: number): Promise<{ status: number } | undefined>;
   onValueUpdated(listener: (notice: ValueUpdateNotice) => void): () => void;
@@ -87,6 +113,22 @@ export function wrapZwaveNodeForActions(
         value,
       );
       return res ? { status: res.status, message: 'message' in res ? res.message : undefined } : undefined;
+    },
+    async setDoorLock(endpoint, mode, options) {
+      const ep = node.getEndpoint(endpoint);
+      if (!ep) return { status: SET_STATUS.EndpointNotFound };
+      const api = ep.commandClasses['Door Lock'];
+      if (!api?.isSupported()) return { status: SET_STATUS.NoDeviceSupport };
+      const res = await api.withOptions(options).set(mode);
+      return res ? { status: res.status } : undefined;
+    },
+    async setBarrierOperator(endpoint, targetState, options) {
+      const ep = node.getEndpoint(endpoint);
+      if (!ep) return { status: SET_STATUS.EndpointNotFound };
+      const api = ep.commandClasses['Barrier Operator'];
+      if (!api?.isSupported()) return { status: SET_STATUS.NoDeviceSupport };
+      const res = await api.withOptions(options).set(targetState);
+      return res ? { status: res.status } : undefined;
     },
     async stopMultilevelSwitch(endpoint) {
       const ep = node.getEndpoint(endpoint);
@@ -149,19 +191,31 @@ function mapErrorToResult(err: unknown, keys?: ZwaveSecurityKeys): NativeActionR
   const code =
     typeof err === 'object' && err !== null && 'code' in err ? (err as { code?: unknown }).code : undefined;
 
-  // ZWaveErrorCodes: Controller_MessageDropped (202), Controller_CallbackNOK (203), Node_Timeout (204),
-  // Driver_NotReady (100), Driver_Destroyed (101), Driver_SerialPortClosed (104), CC_NotSupported (300),
-  // CC_NotImplemented (301), Argument_Invalid (1000).
-  if (code === 202 || code === 203 || code === 204 || /timeout|timed out|dropped/i.test(msg)) {
+  if (
+    code === ZWaveErrorCodes.Controller_NodeTimeout ||
+    code === ZWaveErrorCodes.Controller_MessageDropped ||
+    code === ZWaveErrorCodes.Controller_CallbackNOK ||
+    code === ZWaveErrorCodes.Controller_MessageExpired ||
+    /timeout|timed out|dropped|expired/i.test(msg)
+  ) {
     return notConfirmed(detail);
   }
-  if (code === 100 || code === 101 || code === 104 || /not ready|destroyed|serial port closed/i.test(msg)) {
+  if (
+    code === ZWaveErrorCodes.Driver_Destroyed ||
+    code === ZWaveErrorCodes.Driver_NotReady ||
+    code === ZWaveErrorCodes.Driver_SerialPortClosed ||
+    /not ready|destroyed|serial port closed/i.test(msg)
+  ) {
     return fail('not_answering', detail);
   }
-  if (code === 300 || code === 301 || /not supported|not implemented/i.test(msg)) {
+  if (
+    code === ZWaveErrorCodes.CC_NotSupported ||
+    code === ZWaveErrorCodes.CC_NotImplemented ||
+    /not supported|not implemented/i.test(msg)
+  ) {
     return fail('unsupported', detail);
   }
-  if (code === 1000 || /invalid/i.test(msg)) {
+  if (code === ZWaveErrorCodes.Argument_Invalid || /invalid/i.test(msg)) {
     return fail('out_of_range', detail);
   }
   return fail('failed', detail);
@@ -252,6 +306,104 @@ async function sendAndConfirm(params: {
   } finally {
     unsubscribe();
   }
+}
+
+/**
+ * Executes a single Door Lock or Barrier Operator transmission bounded by one total deadline (~10 s)
+ * covering both the send and confirmation. The underlying `zwave-js` transaction carries
+ * `maxSendAttempts: 1`, `expire: deadlineMs`, `preventDeduplication: true`, and
+ * `changeNodeStatusOnMissingACK: false`, so past the deadline nothing is queued or resent.
+ */
+async function sendDoorOnceAndConfirm(params: {
+  ctx: IntegrationContext;
+  node: ZwaveActionNode;
+  expect: ConfirmExpectation;
+  send: (options: DoorCommandOptions) => Promise<SetValueOutcome | undefined>;
+  deadlineMs: number;
+  keys?: ZwaveSecurityKeys;
+}): Promise<NativeActionResult> {
+  const { ctx, node, expect, send, deadlineMs, keys } = params;
+  if (ctx.signal.aborted) return notConfirmed();
+
+  let confirmed = false;
+  let settled = false;
+  let resolveFinal: ((res: NativeActionResult) => void) | null = null;
+  const finalPromise = new Promise<NativeActionResult>((resolve) => {
+    resolveFinal = resolve;
+  });
+
+  const finish = (res: NativeActionResult) => {
+    if (settled) return;
+    settled = true;
+    timer.cancel();
+    ctx.signal.removeEventListener('abort', onAbort);
+    unsubscribe();
+    resolveFinal?.(res);
+  };
+
+  const unsubscribe = node.onValueUpdated((notice) => {
+    const lk = valueLookupKey(notice);
+    if (!expect.watchKeys.has(lk)) return;
+    if (expect.matches(notice)) {
+      confirmed = true;
+      finish(done());
+    }
+  });
+
+  const timer = ctx.setTimeout(() => {
+    finish(notConfirmed('Door command deadline elapsed without confirmation'));
+  }, deadlineMs);
+
+  const onAbort = () => {
+    finish(notConfirmed('Door command cancelled'));
+  };
+  ctx.signal.addEventListener('abort', onAbort, { once: true });
+
+  const options: DoorCommandOptions = {
+    maxSendAttempts: 1,
+    expire: deadlineMs,
+    preventDeduplication: true,
+    changeNodeStatusOnMissingACK: false,
+  };
+
+  void send(options).then(
+    (result) => {
+      if (settled) return;
+      if (confirmed) {
+        finish(done());
+        return;
+      }
+      if (result) {
+        if (result.status === SET_STATUS.Success || result.status === SET_STATUS.Working) {
+          finish(done());
+          return;
+        }
+        if (result.status === SET_STATUS.NoDeviceSupport || result.status === SET_STATUS.NotImplemented) {
+          finish(fail('unsupported', sanitizeDetail(result.message, keys)));
+          return;
+        }
+        if (result.status === SET_STATUS.EndpointNotFound) {
+          finish(fail('no_entity', sanitizeDetail(result.message, keys)));
+          return;
+        }
+        if (result.status === SET_STATUS.InvalidValue) {
+          finish(fail('out_of_range', sanitizeDetail(result.message, keys)));
+          return;
+        }
+        if (result.status === SET_STATUS.Fail) {
+          finish(fail('refused', sanitizeDetail(result.message, keys)));
+          return;
+        }
+      }
+      // Unsupervised response: keep waiting for the confirming value report until the same deadline.
+    },
+    (err) => {
+      if (settled) return;
+      finish(confirmed ? done() : mapErrorToResult(err, keys));
+    },
+  );
+
+  return finalPromise;
 }
 
 function buildRgbTarget(color: ColorBinding, rgb: HouseRgb): Record<number, number> {
@@ -345,6 +497,7 @@ export interface ExecuteActionOptions {
   currentState: HouseCapabilityState | null;
   req: NativeActionRequest;
   confirmTimeoutMs?: number;
+  doorDeadlineMs?: number;
   keys?: ZwaveSecurityKeys;
 }
 
@@ -352,6 +505,7 @@ export interface ExecuteActionOptions {
 export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionResult> {
   const { ctx, node, binding, currentState, req, keys } = opts;
   const confirmTimeoutMs = opts.confirmTimeoutMs ?? DEFAULT_CONFIRM_TIMEOUT_MS;
+  const doorDeadlineMs = opts.doorDeadlineMs ?? DEFAULT_DOOR_DEADLINE_MS;
   const { action } = req;
 
   if (node.status === 'dead') {
@@ -758,13 +912,16 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
       if (action.kind !== 'door' || (action.command !== 'lock' && action.command !== 'unlock')) {
         return fail('unsupported');
       }
+      // Never queue a door command onto a sleeping node.
+      if (node.status === 'asleep') {
+        return fail('unavailable', 'Lock is asleep and cannot be commanded immediately');
+      }
       const targetMode =
         action.command === 'lock' ? ZWAVE_DOOR_LOCK_MODE.Secured : ZWAVE_DOOR_LOCK_MODE.Unsecured;
-      // Single transmission only: lock commands are never retried automatically.
-      return sendAndConfirm({
+      return sendDoorOnceAndConfirm({
         ctx,
         node,
-        confirmTimeoutMs,
+        deadlineMs: doorDeadlineMs,
         keys,
         expect: {
           watchKeys: new Set([valueLookupKey(binding.currentModeId)]),
@@ -775,7 +932,7 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
               : n.newValue !== ZWAVE_DOOR_LOCK_MODE.Secured && n.newValue !== ZWAVE_DOOR_LOCK_MODE.Unknown;
           },
         },
-        send: () => node.setValue(binding.targetModeId, targetMode),
+        send: (options) => node.setDoorLock(binding.endpoint, targetMode, options),
       });
     }
 
@@ -785,12 +942,15 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
       if (cmd !== 'open' && cmd !== 'close') {
         return fail('unsupported');
       }
+      // Never queue a garage/gate command onto a sleeping node.
+      if (node.status === 'asleep') {
+        return fail('unavailable', 'Barrier operator is asleep and cannot be commanded immediately');
+      }
       const targetState = cmd === 'open' ? ZWAVE_BARRIER_STATE.Open : ZWAVE_BARRIER_STATE.Closed;
-      // Single transmission only: barrier commands are never retried automatically.
-      return sendAndConfirm({
+      return sendDoorOnceAndConfirm({
         ctx,
         node,
-        confirmTimeoutMs,
+        deadlineMs: doorDeadlineMs,
         keys,
         expect: {
           watchKeys: new Set([valueLookupKey(binding.currentStateId)]),
@@ -801,7 +961,80 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
               : n.newValue === ZWAVE_BARRIER_STATE.Closed || n.newValue === ZWAVE_BARRIER_STATE.Closing;
           },
         },
-        send: () => node.setValue(binding.targetStateId, targetState),
+        send: (options) => node.setBarrierOperator(binding.endpoint, targetState, options),
+      });
+    }
+
+    case 'setting_boolean': {
+      let target: boolean;
+      if (action.kind === 'turn_on') {
+        target = true;
+      } else if (action.kind === 'turn_off') {
+        target = false;
+      } else if (action.kind === 'toggle') {
+        const cur = currentState?.on ?? node.getValue(binding.valueId);
+        if (typeof cur !== 'boolean') return fail('unknown_state');
+        target = !cur;
+      } else {
+        return fail('unsupported');
+      }
+      return sendAndConfirm({
+        ctx,
+        node,
+        confirmTimeoutMs,
+        keys,
+        expect: {
+          watchKeys: new Set([valueLookupKey(binding.valueId)]),
+          matches: (n) => n.newValue === target,
+        },
+        send: () => node.setValue(binding.valueId, target),
+      });
+    }
+
+    case 'setting_number': {
+      if (action.kind !== 'set_value') return fail('unsupported');
+      const numVal = typeof action.value === 'number' ? action.value : Number(action.value);
+      if (!Number.isFinite(numVal)) return fail('out_of_range');
+      if (binding.min !== null && numVal < binding.min) return fail('out_of_range');
+      if (binding.max !== null && numVal > binding.max) return fail('out_of_range');
+      return sendAndConfirm({
+        ctx,
+        node,
+        confirmTimeoutMs,
+        keys,
+        expect: {
+          watchKeys: new Set([valueLookupKey(binding.valueId)]),
+          matches: (n) => typeof n.newValue === 'number' && Math.abs(n.newValue - numVal) < 1e-6,
+        },
+        send: () => node.setValue(binding.valueId, numVal),
+      });
+    }
+
+    case 'setting_select': {
+      if (action.kind !== 'set_value') return fail('unsupported');
+      const raw = String(action.value).trim();
+      let numericKey: number | null = null;
+      for (const [k, label] of Object.entries(binding.states)) {
+        if (label === raw || k === raw) {
+          const parsed = Number(k);
+          if (Number.isFinite(parsed)) {
+            numericKey = parsed;
+            break;
+          }
+        }
+      }
+      if (numericKey === null) return fail('out_of_range');
+      const expected = numericKey;
+      return sendAndConfirm({
+        ctx,
+        node,
+        confirmTimeoutMs,
+        keys,
+        expect: {
+          watchKeys: new Set([valueLookupKey(binding.valueId)]),
+          matches: (n) => n.newValue === expected,
+        },
+        send: () => node.setValue(binding.valueId, expected),
       });
     }
 

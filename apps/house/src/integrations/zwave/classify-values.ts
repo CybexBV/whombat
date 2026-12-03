@@ -1,4 +1,5 @@
 // Pure Z-Wave device-class, sensor, meter, binary sensor, and notification classification tables.
+import type { HouseNameKey } from '@whombat/core';
 import {
   asNumber,
   type ZwaveDeviceClassInfo,
@@ -63,6 +64,7 @@ export function isMultilevelCover(dc: ZwaveDeviceClassInfo | null): boolean {
 interface SensorClassInfo {
   kind: 'sensor' | 'energy';
   deviceClass: string | null;
+  nameKey?: HouseNameKey;
   matter: boolean;
   priority: number;
 }
@@ -72,7 +74,7 @@ export function classifyMultilevelSensor(entry: ZwaveValueEntry): SensorClassInf
   const prop = String(entry.property).toLowerCase();
 
   if (sensorType === 1 || prop === 'air temperature') {
-    return { kind: 'sensor', deviceClass: 'temperature', matter: true, priority: 2 };
+    return { kind: 'sensor', deviceClass: 'temperature', nameKey: 'temperature', matter: true, priority: 2 };
   }
   if (
     sensorType === 23 ||
@@ -81,37 +83,37 @@ export function classifyMultilevelSensor(entry: ZwaveValueEntry): SensorClassInf
     prop.includes('temperature') ||
     prop === 'dew point'
   ) {
-    return { kind: 'sensor', deviceClass: 'temperature', matter: false, priority: 4 };
+    return { kind: 'sensor', deviceClass: 'temperature', nameKey: 'temperature', matter: false, priority: 4 };
   }
   if (sensorType === 5 || prop === 'humidity') {
-    return { kind: 'sensor', deviceClass: 'humidity', matter: true, priority: 2 };
+    return { kind: 'sensor', deviceClass: 'humidity', nameKey: 'humidity', matter: true, priority: 2 };
   }
   if (sensorType === 3 || prop === 'illuminance') {
-    return { kind: 'sensor', deviceClass: 'illuminance', matter: true, priority: 2 };
+    return { kind: 'sensor', deviceClass: 'illuminance', nameKey: 'illuminance', matter: true, priority: 2 };
   }
   if (sensorType === 4 || prop === 'power') {
-    return { kind: 'energy', deviceClass: 'power', matter: true, priority: 2 };
+    return { kind: 'energy', deviceClass: 'power', nameKey: 'power', matter: true, priority: 2 };
   }
   if (sensorType === 17 || prop.includes('carbon dioxide') || prop.includes('co2')) {
-    return { kind: 'sensor', deviceClass: 'carbon_dioxide', matter: true, priority: 2 };
+    return { kind: 'sensor', deviceClass: 'carbon_dioxide', nameKey: 'co2', matter: true, priority: 2 };
   }
   if (sensorType === 40 || prop.includes('carbon monoxide')) {
-    return { kind: 'sensor', deviceClass: 'carbon_monoxide', matter: true, priority: 1 };
+    return { kind: 'sensor', deviceClass: 'carbon_monoxide', nameKey: 'co', matter: true, priority: 1 };
   }
   if (sensorType === 35 || prop.includes('particulate matter 2.5')) {
-    return { kind: 'sensor', deviceClass: 'pm25', matter: true, priority: 2 };
+    return { kind: 'sensor', deviceClass: 'pm25', nameKey: 'pm25', matter: true, priority: 2 };
   }
   if (sensorType === 31 || prop === 'moisture') {
-    return { kind: 'sensor', deviceClass: 'moisture', matter: true, priority: 1 };
+    return { kind: 'sensor', deviceClass: 'moisture', nameKey: 'water_leak', matter: true, priority: 1 };
   }
   if (sensorType === 8 || sensorType === 9 || prop.includes('pressure')) {
-    return { kind: 'sensor', deviceClass: 'pressure', matter: false, priority: 4 };
+    return { kind: 'sensor', deviceClass: 'pressure', nameKey: 'pressure', matter: false, priority: 4 };
   }
   if (sensorType === 15 || prop === 'voltage') {
-    return { kind: 'sensor', deviceClass: 'voltage', matter: false, priority: 4 };
+    return { kind: 'sensor', deviceClass: 'voltage', nameKey: 'voltage', matter: false, priority: 4 };
   }
   if (sensorType === 16 || prop === 'current') {
-    return { kind: 'sensor', deviceClass: 'current', matter: false, priority: 4 };
+    return { kind: 'sensor', deviceClass: 'current', nameKey: 'current', matter: false, priority: 4 };
   }
   return { kind: 'sensor', deviceClass: null, matter: false, priority: 5 };
 }
@@ -120,6 +122,7 @@ export function classifyMeter(entry: ZwaveValueEntry): {
   kind: 'energy' | 'sensor';
   metric?: 'power' | 'energy';
   deviceClass: string | null;
+  nameKey?: HouseNameKey;
   matter: boolean;
   priority: number;
 } | null {
@@ -130,29 +133,44 @@ export function classifyMeter(entry: ZwaveValueEntry): {
 
   // Electric power (W / kW).
   if (unit === 'W' || unit === 'kW' || (meterType === 1 && scale === 2)) {
-    return { kind: 'energy', metric: 'power', deviceClass: 'power', matter: true, priority: 2 };
+    return {
+      kind: 'energy',
+      metric: 'power',
+      deviceClass: 'power',
+      nameKey: 'power',
+      matter: true,
+      priority: 2,
+    };
   }
   // Electric, Heating, or Cooling energy (kWh / Wh).
   if (unit === 'kWh' || unit === 'Wh' || (meterType === 1 && scale === 0)) {
-    return { kind: 'energy', metric: 'energy', deviceClass: 'energy', matter: true, priority: 2 };
+    return {
+      kind: 'energy',
+      metric: 'energy',
+      deviceClass: 'energy',
+      nameKey: 'energy',
+      matter: true,
+      priority: 2,
+    };
   }
   if (unit === 'V' || (meterType === 1 && scale === 4)) {
-    return { kind: 'sensor', deviceClass: 'voltage', matter: false, priority: 4 };
+    return { kind: 'sensor', deviceClass: 'voltage', nameKey: 'voltage', matter: false, priority: 4 };
   }
   if (unit === 'A' || (meterType === 1 && scale === 5)) {
-    return { kind: 'sensor', deviceClass: 'current', matter: false, priority: 4 };
+    return { kind: 'sensor', deviceClass: 'current', nameKey: 'current', matter: false, priority: 4 };
   }
   if (meterType === 2) {
-    return { kind: 'sensor', deviceClass: 'gas', matter: true, priority: 2 };
+    return { kind: 'sensor', deviceClass: 'gas', nameKey: 'gas', matter: true, priority: 2 };
   }
   if (meterType === 3) {
-    return { kind: 'sensor', deviceClass: 'water', matter: true, priority: 2 };
+    return { kind: 'sensor', deviceClass: 'water', nameKey: 'water', matter: true, priority: 2 };
   }
   return { kind: 'sensor', deviceClass: null, matter: false, priority: 5 };
 }
 
 interface BinaryClassInfo {
   deviceClass: string | null;
+  nameKey?: HouseNameKey;
   isContact: boolean;
   matter: boolean;
   priority: number;
@@ -161,27 +179,27 @@ interface BinaryClassInfo {
 export function classifyBinarySensor(property: string): BinaryClassInfo {
   switch (property.toLowerCase()) {
     case 'door/window':
-      return { deviceClass: 'door', isContact: true, matter: true, priority: 1 };
+      return { deviceClass: 'door', nameKey: 'contact', isContact: true, matter: true, priority: 1 };
     case 'motion':
-      return { deviceClass: 'motion', isContact: false, matter: true, priority: 2 };
+      return { deviceClass: 'motion', nameKey: 'motion', isContact: false, matter: true, priority: 2 };
     case 'water':
-      return { deviceClass: 'moisture', isContact: false, matter: true, priority: 1 };
+      return { deviceClass: 'moisture', nameKey: 'water_leak', isContact: false, matter: true, priority: 1 };
     case 'smoke':
-      return { deviceClass: 'smoke', isContact: false, matter: true, priority: 1 };
+      return { deviceClass: 'smoke', nameKey: 'smoke', isContact: false, matter: true, priority: 1 };
     case 'co':
-      return { deviceClass: 'carbon_monoxide', isContact: false, matter: true, priority: 1 };
+      return { deviceClass: 'carbon_monoxide', nameKey: 'co', isContact: false, matter: true, priority: 1 };
     case 'co2':
-      return { deviceClass: 'gas', isContact: false, matter: true, priority: 1 };
+      return { deviceClass: 'gas', nameKey: 'co2', isContact: false, matter: true, priority: 1 };
     case 'heat':
-      return { deviceClass: 'heat', isContact: false, matter: true, priority: 1 };
+      return { deviceClass: 'heat', nameKey: 'heat', isContact: false, matter: true, priority: 1 };
     case 'freeze':
-      return { deviceClass: 'cold', isContact: false, matter: true, priority: 1 };
+      return { deviceClass: 'cold', nameKey: 'cold', isContact: false, matter: true, priority: 1 };
     case 'tilt':
-      return { deviceClass: 'opening', isContact: true, matter: true, priority: 2 };
+      return { deviceClass: 'opening', nameKey: 'contact', isContact: true, matter: true, priority: 2 };
     case 'glass break':
-      return { deviceClass: 'vibration', isContact: false, matter: true, priority: 1 };
+      return { deviceClass: 'vibration', nameKey: 'vibration', isContact: false, matter: true, priority: 1 };
     case 'tamper':
-      return { deviceClass: 'tamper', isContact: false, matter: false, priority: 4 };
+      return { deviceClass: 'tamper', nameKey: 'tamper', isContact: false, matter: false, priority: 4 };
     default:
       return { deviceClass: null, isContact: false, matter: false, priority: 5 };
   }
@@ -203,6 +221,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'door state' || k === 'door state (simple)') {
       return {
         deviceClass: 'door',
+        nameKey: 'contact',
         isContact: true,
         matter: true,
         priority: 1,
@@ -212,6 +231,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'opening state') {
       return {
         deviceClass: 'door',
+        nameKey: 'contact',
         isContact: true,
         matter: true,
         priority: 1,
@@ -221,6 +241,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'door tilt state') {
       return {
         deviceClass: 'window',
+        nameKey: 'contact',
         isContact: true,
         matter: false,
         priority: 4,
@@ -230,6 +251,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'lock state') {
       return {
         deviceClass: 'problem',
+        nameKey: 'problem',
         isContact: false,
         matter: false,
         priority: 4,
@@ -239,6 +261,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'barrier safety beam obstacle status') {
       return {
         deviceClass: 'safety',
+        nameKey: 'safety',
         isContact: false,
         matter: false,
         priority: 4,
@@ -252,6 +275,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'motion sensor status') {
       return {
         deviceClass: 'motion',
+        nameKey: 'motion',
         isContact: false,
         matter: true,
         priority: 2,
@@ -261,6 +285,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'sensor status') {
       return {
         deviceClass: 'safety',
+        nameKey: 'safety',
         isContact: false,
         matter: true,
         priority: 1,
@@ -270,6 +295,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'cover status') {
       return {
         deviceClass: 'tamper',
+        nameKey: 'tamper',
         isContact: false,
         matter: false,
         priority: 4,
@@ -282,6 +308,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
   if (p === 'water alarm' && k === 'sensor status') {
     return {
       deviceClass: 'moisture',
+      nameKey: 'water_leak',
       isContact: false,
       matter: true,
       priority: 1,
@@ -291,6 +318,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
   if (p === 'smoke alarm' && k === 'sensor status') {
     return {
       deviceClass: 'smoke',
+      nameKey: 'smoke',
       isContact: false,
       matter: true,
       priority: 1,
@@ -300,6 +328,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
   if (p === 'co alarm' && k === 'sensor status') {
     return {
       deviceClass: 'carbon_monoxide',
+      nameKey: 'co',
       isContact: false,
       matter: true,
       priority: 1,
@@ -307,18 +336,40 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     };
   }
   if (p === 'co2 alarm' && k === 'sensor status') {
-    return { deviceClass: 'gas', isContact: false, matter: true, priority: 1, mode: 'notification_nonzero' };
+    return {
+      deviceClass: 'gas',
+      nameKey: 'co2',
+      isContact: false,
+      matter: true,
+      priority: 1,
+      mode: 'notification_nonzero',
+    };
   }
   if (p === 'heat alarm' && k === 'heat sensor status') {
-    return { deviceClass: 'heat', isContact: false, matter: true, priority: 1, mode: 'notification_nonzero' };
+    return {
+      deviceClass: 'heat',
+      nameKey: 'heat',
+      isContact: false,
+      matter: true,
+      priority: 1,
+      mode: 'notification_nonzero',
+    };
   }
   if (p === 'gas alarm' && (k === 'combustible gas status' || k === 'toxic gas status')) {
-    return { deviceClass: 'gas', isContact: false, matter: true, priority: 1, mode: 'notification_nonzero' };
+    return {
+      deviceClass: 'gas',
+      nameKey: 'gas',
+      isContact: false,
+      matter: true,
+      priority: 1,
+      mode: 'notification_nonzero',
+    };
   }
   if (p === 'power management') {
     if (k === 'mains status') {
       return {
         deviceClass: 'power',
+        nameKey: 'power',
         isContact: false,
         matter: false,
         priority: 4,
@@ -328,6 +379,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
     if (k === 'over-current status' || k === 'over-voltage status' || k === 'over-load status') {
       return {
         deviceClass: 'problem',
+        nameKey: 'problem',
         isContact: false,
         matter: false,
         priority: 4,
@@ -339,6 +391,7 @@ export function classifyNotification(entry: ZwaveValueEntry): NotificationClassI
   if (p === 'system' && (k === 'hardware status' || k === 'software status')) {
     return {
       deviceClass: 'problem',
+      nameKey: 'problem',
       isContact: false,
       matter: false,
       priority: 4,

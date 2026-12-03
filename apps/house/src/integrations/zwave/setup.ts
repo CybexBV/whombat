@@ -32,6 +32,14 @@ export const ZWAVE_TEXT_KEYS = [
   'zwave.field.lr_s2_authenticated_key',
   'zwave.field.lr_s2_access_control_key',
   'zwave.field.key_hint',
+  'zwave.step.device_action',
+  'zwave.field.device_action',
+  'zwave.field.device_action.include',
+  'zwave.field.device_action.exclude',
+  'zwave.step.include_window',
+  'zwave.step.exclude_window',
+  'zwave.step.s2_classes',
+  'zwave.step.s2_pin',
 ] as const;
 
 interface SetupState {

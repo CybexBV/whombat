@@ -8,17 +8,12 @@ export interface ZwaveValueKeyParts {
   propertyKey?: string | number;
 }
 
-/** Device key for the Z-Wave controller itself (used for inclusion/exclusion controls). */
+/** Device key for the Z-Wave controller itself (read-only pairing-open status only). */
 export const CONTROLLER_DEVICE_KEY = 'controller';
 
-/** Owner-only capability keys exposed on the Z-Wave controller device. */
+/** Read-only capability keys exposed on the Z-Wave controller device. */
 export const CONTROLLER_CAP_KEYS = {
-  include: 'controller:include',
-  exclude: 'controller:exclude',
-  stopPairing: 'controller:stop_pairing',
-  s2Grant: 'controller:s2_grant',
-  s2Pin: 'controller:s2_pin',
-  pairingStatus: 'controller:pairing_status',
+  pairingOpen: 'controller:pairing_open',
 } as const;
 
 export function nodeDeviceKey(nodeId: number): string {
