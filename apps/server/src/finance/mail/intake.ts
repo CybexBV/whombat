@@ -38,8 +38,10 @@ import type { Services } from '../../services';
 import { financeArchive, type StagedDocument } from '../archive';
 import { dayStartMs, financeMailRecord, financeMailSetState, MAIL_DOCUMENTS_MAX } from '../commands/mail';
 import { anyPrivateSupplier, fromAllMail, leavesAlone, mailSourceRow } from '../documents/leave-alone';
-import { type ReadDeps, readDocumentBytes } from '../documents/read';
+import { knownBusinesses, type ReadDeps, readDocumentBytes } from '../documents/read';
+import type { KnownBusiness } from '../formats/pdf-fields';
 import { loggedError } from '../log';
+import { routingAdministrations } from '../routing/facts';
 import {
   type IntakeCursor,
   isDocumentAttachment,
@@ -87,6 +89,8 @@ interface Run {
   problem: MailSourceProblem | null;
   /** Whether the owner called any supplier's invoice private, once this run asked. */
   anyPrivate?: boolean;
+  /** The owner's businesses as the PDF reader knows them, once this run read a document. */
+  known?: KnownBusiness[];
 }
 
 /** A staged document with the attachment it came from. */
@@ -535,11 +539,11 @@ export class FinanceMailIntake {
     return async (file: StagedDocument, bytes: Uint8Array): Promise<boolean> => {
       worthReading ??= worth();
       if (!(await worthReading)) return false;
-      const read = await readDocumentBytes(
-        { mediaType: file.mediaType, originalName: file.name },
-        bytes,
-        this.readDeps,
-      );
+      run.known ??= knownBusinesses(await routingAdministrations(db, run.burrowId));
+      const read = await readDocumentBytes({ mediaType: file.mediaType, originalName: file.name }, bytes, {
+        ...this.readDeps,
+        known: run.known,
+      });
       return (await leavesAlone(db, run.burrowId, sources, read)) !== null;
     };
   }

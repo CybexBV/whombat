@@ -319,6 +319,15 @@ upload meant for an import.
   (`Voorbeeld Holding BV` under a contact person), else its first line. Once the buyer's VAT id is read, the one other
   VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above it; a buyer's VAT id
   is never worked out that way.
+- The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers and names).
+  Their identifiers and their names with a legal form are the buyer's wherever they stand, once someone else is plainly
+  the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK footer they stay the supplier's.
+  The buyer's address is the street and postcode line right under that name. Then the one other VAT id and KvK number
+  are the supplier's, named by the nearest company name that isn't the owner's (`legalNamesIn` in core finds the
+  names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both).
+- The totals are the amount without VAT, the VAT and the total that add up at a rate of VAT that exists
+  (`formats/pdf-totals.ts`), from the lines that sum the invoice up; what is still owed is read apart. A credit note
+  says so in a title, an annex (`Factuurbijlage`) is no invoice, and an invoice number in two parts keeps both.
 - A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
 - What Finance **leaves alone** (`documents/leave-alone.ts`) is normally never stored: the mail intake asks first (see
   Mail intake). It is an *unknown document*, from the inbox or all received mail only: text that doesn't read like an

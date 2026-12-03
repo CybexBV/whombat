@@ -221,6 +221,77 @@ export function hasLegalForm(value: string | null | undefined): boolean {
   return words.length > 1 && (LEGAL_FORMS.has(words.at(-1) as string) || LEGAL_FORMS.has(words[0] as string));
 }
 
+/** Forms that come before a name (`Stichting Voorbeeld`), never after it: they don't end a name inside a line. */
+const LEADING_FORMS: ReadonlySet<string> = new Set(['eenmanszaak', 'stichting', 'vereniging', 'cooperatie']);
+/** Small words a company's name may hold in lower case (`Bakkerij van den Berg B.V.`). */
+const NAME_PARTICLES: ReadonlySet<string> = new Set([
+  'van',
+  'de',
+  'der',
+  'den',
+  'het',
+  'ter',
+  'ten',
+  'te',
+  'en',
+  'and',
+  'of',
+  'the',
+  'von',
+  'und',
+  'du',
+  'la',
+  'le',
+  '&',
+]);
+/** How many words a name inside a line may have before its legal form. */
+const NAME_WORDS_MAX = 5;
+
+/**
+ * The company names a line of text carries, each ending in its legal form, as written: `KvK: 00099995 Acme Energie
+ * B.V.` gives `Acme Energie B.V.`, `Voorbeeld Holding BV Acme Hosting BV` gives both, `Cloudvoorbeeld, Inc. @cloudvoorbeeld Bill
+ * to` gives `Cloudvoorbeeld, Inc.`. A name is at most five words before its form; a number, a label (`Datum:`), an address
+ * (`@`, `://`), another form or a word in lower case that isn't a particle (`van`, `de`, `and`) ends it.
+ */
+export function legalNamesIn(text: string): string[] {
+  const tokens = text.split(/\s+/).filter(Boolean);
+  const form = (token: string | undefined) =>
+    token !== undefined && LEGAL_FORMS.has(token.toLowerCase().replace(/[.,;:()]/g, ''));
+  const names: string[] = [];
+  let used = -1;
+  for (let i = 0; i < tokens.length; i++) {
+    let end = i;
+    // `B. V.` and `N. V.` written apart.
+    if (
+      !form(tokens[i]) &&
+      /^[A-Za-z]\.?$/.test(tokens[i] ?? '') &&
+      form(`${tokens[i]}${tokens[i + 1] ?? ''}`)
+    )
+      end = i + 1;
+    else if (!form(tokens[i]) || LEADING_FORMS.has((tokens[i] as string).toLowerCase())) continue;
+    const words: string[] = [];
+    for (let j = i - 1; j > used && words.length < NAME_WORDS_MAX; j--) {
+      const word = tokens[j] as string;
+      const bare = word.replace(/[,;]$/, '');
+      if (
+        form(word) ||
+        /:$/.test(word) ||
+        /[@]|:\/\/|^www\./i.test(word) ||
+        !/[A-Za-z]/.test(bare) ||
+        /^\d/.test(bare) ||
+        (/^[a-z]/.test(bare) && !NAME_PARTICLES.has(bare))
+      )
+        break;
+      words.unshift(word);
+    }
+    while (words.length > 0 && NAME_PARTICLES.has((words[0] as string).toLowerCase())) words.shift();
+    if (words.length > 0) names.push([...words, ...tokens.slice(i, end + 1)].join(' ').replace(/[,;:]$/, ''));
+    used = end;
+    i = end;
+  }
+  return names;
+}
+
 /** A name's words as names are compared: accents, case and punctuation gone, `B.V.` and `B V` as `bv`. */
 function nameWords(value: string | null | undefined): string[] {
   if (!value) return [];
