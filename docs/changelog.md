@@ -5,6 +5,28 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance’s mailbox test run now waits up to two minutes when Gmail limits how fast it may read, so a 100-mail run
+  no longer gives up on files as “couldn’t be fetched”.
+- Finance’s mailbox test run waits a moment when Gmail or Outlook asks it to slow down, instead of showing files as
+  “couldn’t be fetched”.
+- Fusebox shows an Antigravity subscription with its own logo and its 5-hour and weekly use, and says when its numbers
+  stopped coming in.
+- Finance reads Google’s invoices properly: it finds which of your businesses one is for, by its VAT number even when
+  you filled that in as the VAT tax number, and reads Google as the supplier, the invoice date and the VAT.
+- Finance: pay an invoice with one tap from a bank line in To do or on the Bank tab. Whombat lists open invoices
+  (credit notes and receipts included) with what stays open, warns when a name, account or amount looks off, and puts
+  the draft straight into Ready to book.
+- Finance: receipts and documents without a number can be paid from the bank too, and a photo and the mailed invoice
+  of the same purchase are caught as one.
+- Finance now records each business’s legal form and how it files VAT (including KOR, exempt, fiscal unity, mixed and
+  cash scheme), adds accounts for transfers between your own accounts, VAT settlements and corporate tax, and offers
+  Own transfer as a one-tap answer on bank lines while catching transfers already booked through their other leg.
+  Invoices with VAT wait until you say how each business files VAT.
+- Finance now offers quick answers on bank payments for VAT, corporate tax, payroll, the current account and your
+  accountant, lists everything that needs your accountant in Reports, and reminds you when bank payments wait more than
+  two weeks.
+- A scheduled code fix goes to Beta by itself, but a change that is hard to take back stops at a pull request for you
+  to look at first.
 - Code work you hand to T3 Code goes as far as you ask, to Beta by default: Whombat checks for itself that it landed
   and that your Whombat runs it, and a big plan waits for your go-ahead.
 - When an automation run fails, its message mentions you, so a channel set to Mentions still tells you.

@@ -45,7 +45,8 @@ Whombat with a T3 Code connection does this for its own jobs, over its own sign-
   or a send; `takeFinishLine` takes it out before T3 Code sees it, and the arm keeps it on `t3_watches.finish_line`.
   `withFinishBrief` adds, once per thread, how far to go, what never to do, what the report says was left out, and,
   in the person's turns, the big-job stop and the council rule (in an automation's turn: never a council or a
-  question).
+  question, and a change to a contract, the protocol, a migration, security, keys, the commit pipeline or money ends
+  at a pull request whatever the finish line).
 - **The plan stop** (`watch.ts`, `go-ahead.ts`): a run whose last answer ends with `PLAN_WAIT_MARKER` sets
   `t3_watches.go_ahead_since`; the agent is woken with `plan`, the result message shows the plan without the marker,
   and the thread isn't settled. Until the thread is sent on (the arm, or the person's own send from the job), the

@@ -253,8 +253,6 @@ export type DeskWidgetView =
   | DeskBoardView
   | DeskWeatherView;
 
-export type DeskWidgetViewKind = DeskWidgetView['kind'];
-
 /* What needs the person ------------------------------------------------------------------------------------------- */
 
 export interface DeskAttentionItem {

@@ -22,7 +22,7 @@ never enters Postgres.
   projecting for the viewer and converting temperatures into the house's unit (with no English prose built on the server
   or in core). `effectiveClimateLimits` never widens when device and house ranges disagree (an empty intersection blocks
   members). Room devices sort stably by owner `position`, `name`, and `id` with a keyset cursor naming the last device.
-- Contracts and session protocol (session minor 37): `packages/core/src/contracts/house.ts` (`api.house`:
+- Contracts and session protocol (session minor 41): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging, `house.device` with cursor/limit paging,
   `house.act`, `house.door`, `house.forYou.set`, `house.settings`, `house.devices`, `house.setup`, `house.remove`,
   `house.rooms.set`, `house.devices.set`, `house.people.set`), `packages/core/src/contracts/realtime.ts` (ephemeral
@@ -73,7 +73,7 @@ never enters Postgres.
     delivery and post-send state commits, and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
     `access.ts`, `index.ts`.
-- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0077_house`: `houses`,
+- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0079_house`: `houses`,
   `house_sources`, `house_groups`, `house_rooms`, `house_devices`, `house_capabilities`, `house_for_you`,
   `house_people_map`, `house_permissions`, and `house_actions`.
 
@@ -127,7 +127,7 @@ commit pipeline in commit-then-act form:
 
 ## Access, older apps, and live updates
 
-- Only the box owner accesses House today; apps below session minor 37 (`HOUSE_MINOR`) receive `{ exists: false }`
+- Only the box owner accesses House today; apps below session minor 41 (`HOUSE_MINOR`) receive `{ exists: false }`
   from `house.status`, `not_found` from other House ops, and `not_found` when subscribing to `house:<burrowId>`.
 - `house.update` and `house.reset` are listed in `EPHEMERAL_EVENTS` (`managed/events.ts`): they never write to
   `session_events` and carry no cursor. `SessionEventLog.deliver` calls `HouseService.prepareLiveFrame` so all

@@ -65,6 +65,7 @@ export async function routingAdministrations(
         formerNames: financeAdministrations.formerNames,
         tradeNames: financeAdministrations.tradeNames,
         vatId: financeAdministrations.vatId,
+        vatTaxNumber: financeAdministrations.vatTaxNumber,
         registrationId: financeAdministrations.registrationId,
         addresses: financeAdministrations.addresses,
       })

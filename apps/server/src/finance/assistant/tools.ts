@@ -17,7 +17,9 @@ import {
   type JsonValue,
   type MCP_TOOLS,
   type McpToolOutput,
+  type VatFiling,
 } from '@whombat/core';
+import { periodRange, templateForForm } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { CommandDef, CommitOptions, CommitResult } from '../../commit/types';
@@ -60,6 +62,7 @@ import {
   listPeriods,
   openItemsOf,
 } from '../reads';
+import { accountantReport } from '../reports/accountant';
 import { fiscalYearStart, trialBalance } from '../reports/balances';
 import {
   compareFigures,
@@ -68,6 +71,7 @@ import {
   storedDifferences,
   toFinanceDifference,
 } from '../reports/comparison';
+import { vatFilingReportNote } from '../reports/csv';
 import { vatReport } from '../reports/vat';
 import { financeStatus } from '../status';
 import { toFinanceAdministration, toFinanceProposal } from '../views';
@@ -315,19 +319,34 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
         }),
       };
     }
-    case 'open_items':
+    case 'open_items': {
+      const openItems = await openItemsOf(db, admin, {
+        at: input.at ?? day,
+        limit,
+        ...(input.side ? { side: input.side } : {}),
+        ...(input.cursor ? { cursor: input.cursor } : {}),
+      });
+      const hasReceipts = openItems.items.some((i) => i.documentKind === 'receipt');
       return {
         report: 'open_items',
-        openItems: await openItemsOf(db, admin, {
-          at: input.at ?? day,
-          limit,
-          ...(input.side ? { side: input.side } : {}),
-          ...(input.cursor ? { cursor: input.cursor } : {}),
-        }),
+        openItems,
+        ...(hasReceipts
+          ? {
+              note: 'Items with documentKind "receipt" are receipts without a payment yet (they may already have been paid in cash or privately), not unpaid bills.',
+            }
+          : {}),
       };
+    }
     case 'vat': {
       if (!input.period) throw badRequest('A VAT return needs period.');
-      return { report: 'vat', vat: await vatReport(db, admin, input.period, input.cursor) };
+      const filing = (admin.vatFiling as VatFiling | null) ?? null;
+      const note = vatFilingReportNote(filing, admin.vatCashScheme);
+      return {
+        report: 'vat',
+        vat: await vatReport(db, admin, input.period, input.cursor),
+        vatFiling: filing,
+        ...(note ? { note } : {}),
+      };
     }
     case 'comparison': {
       const period = input.period;
@@ -343,6 +362,13 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
         }
       }
       return { report: 'comparison', comparison: comparisonView(admin.id, period, figures, stored) };
+    }
+    case 'accountant': {
+      const span = input.period ? periodRange(input.period) : { from, to };
+      return {
+        report: 'accountant',
+        accountant: await accountantReport(db, ctx.burrowId, admin, span.from, span.to, day),
+      };
     }
   }
 }
@@ -571,9 +597,12 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           fiscalYearStartMonth: a.fiscalYearStartMonth ?? 1,
           startDate: a.startDate ?? today(ctx, await burrowTimeZone(ctx)),
           vatPeriod: a.vatPeriod ?? 'quarter',
+          formKind: a.formKind ?? null,
+          vatFiling: a.vatFiling ?? null,
+          vatCashScheme: a.vatCashScheme ?? false,
           officialFiler: a.officialFiler ?? 'accountant',
           officialFilerNote: null,
-          chart: 'nl_small_business',
+          chart: templateForForm(a.formKind ?? null),
         }),
         (row) => id(row.id),
       );
@@ -587,7 +616,7 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           changes: Object.fromEntries(Object.entries(s.changes).filter(([, v]) => v !== undefined)),
           ...(s.effectiveFrom ? { effectiveFrom: s.effectiveFrom } : {}),
         }),
-        (row) => id(row.id),
+        (out) => id(out.administration.id),
       );
       break;
     case 'upsert_accounts': {

@@ -98,7 +98,9 @@ export * from './errors.js';
 export * from './feedback.js';
 export * from './files.js';
 export * from './finance.js';
+export * from './finance-answers.js';
 export * from './finance-mail.js';
+export * from './finance-pays-item.js';
 export * from './finance-todo.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
@@ -376,7 +378,7 @@ export const api: Api = {
   hosts: hostsEndpoints,
   /** Whombat Finance: the owner's books, owner only (Whombat finance.md, session minor 30). */
   finance: financeEndpoints,
-  /** Whombat House: rooms, controls, doors, Technical and setup (session minor 37). */
+  /** Whombat House: rooms, controls, doors, Technical and setup (session minor 41). */
   house: houseEndpoints,
 };
 

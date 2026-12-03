@@ -327,7 +327,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     areas: z.array(FinanceChangeArea).max(FINANCE_CHANGE_AREAS.length),
   }),
   /**
-   * Short-lived live house frame projected per session at send time (session minor 37; topic `house`). Never stored
+   * Short-lived live house frame projected per session at send time (session minor 41; topic `house`). Never stored
    * in the session event log: carries a per-session sequence number (starting at 1 on subscription start), room
    * summaries, and the watched room's changed devices; doors, Technical and sources are included only when changed,
    * throttled to about once a second.
@@ -343,7 +343,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     sourcesNotAnswering: z.array(HouseSourceNotAnswering).optional(),
   }),
   /**
-   * Short-lived house reset frame when house structure changes (session minor 37; topic `house`). Clients re-read
+   * Short-lived house reset frame when house structure changes (session minor 41; topic `house`). Clients re-read
    * `house.status` and `house.overview`.
    */
   ev('house.reset', {

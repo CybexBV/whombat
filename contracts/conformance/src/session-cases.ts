@@ -183,6 +183,8 @@ export const SECRET_OPS = [
   'finance.administrationsUpdate',
   'finance.bankAccountsUpsert',
   'finance.bankAct',
+  'finance.bankPayItem',
+  'finance.bankAnswer',
   'finance.differencesExplain',
   'finance.documentsUpload',
   'finance.dossiersAct',

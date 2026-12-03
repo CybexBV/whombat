@@ -1027,8 +1027,9 @@ to see when the usage resets.” DK-211 and DK-214 say it as it is now.
   *Why:* the Fusebox dashboard's table, at a screen's sizes.
 - **DK-212 A row's mark.** A row may carry a brand's `mark` (`claude`, `openai`, `meta`), drawn before its name; a name
   without a mark in `@whombat/brand` draws its first letter. Fusebox's providers have their dashboard's marks (LobeHub
-  Icons, MIT: Meta, Gemini, Vertex AI, Grok, Kimi, Devin); Antigravity's is drawn with blurs and masks a mark can't
-  hold, so it is its letter. *Why:* John asked for the providers' icons.
+  Icons, MIT: Meta, Gemini, Antigravity, Vertex AI, Grok, Kimi, Devin). Antigravity's colours are blurs a mark can't
+  hold: its arch is cut into flat pieces, each in the colour the logo has there. *Why:* John asked for the providers'
+  icons, and for Antigravity's own logo rather than its letter (2026-12-03).
 - **DK-213 Used or left.** A widget of limits (Fusebox's *Subscriptions* and *Limits now*: the catalog item says
   `limits`) has *Limits*: *Used* · *Left* in its settings on the web and the phone, used unless chosen (`opts.limits`
   `left`). Left lights the blocks that are left and says “38 % left”; the colours follow what is used either way (amber

@@ -679,7 +679,7 @@ describe('a bank statement file’s figures', () => {
 describe('an import bound to the bank accounts its preview read', () => {
   it('asks for a new preview when the ledger account changed before it runs', async () => {
     const adminId = await administration('Bank moved', '2026-01-01');
-    const bank = await bankAccount(adminId, 'NL02INGB0001234503', '1190');
+    const bank = await bankAccount(adminId, 'NL02INGB0001234503', '1000');
     const file = camt(
       'NL02INGB0001234503',
       'MOVED-1',
@@ -992,20 +992,18 @@ describe('a month and half an opening', () => {
 describe('a ledger account a bank account is booked on', () => {
   it('stays an asset with the bank role or none, booked or not', async () => {
     const adminId = await administration('Bank mapped', '2027-01-01');
-    await bankAccount(adminId, 'NL45INGB0001234505', '1190');
-    const asExpense = await saveAccounts(adminId, [{ code: '1190', name: 'Kruisposten', type: 'expense' }]);
+    await bankAccount(adminId, 'NL45INGB0001234505', '1000');
+    const asExpense = await saveAccounts(adminId, [{ code: '1000', name: 'Kas', type: 'expense' }]);
     expect(asExpense.statusCode, asExpense.body).toBe(409);
-    expect(refusal(asExpense)).toMatchObject({ code: 'in_use', accountCode: '1190', field: 'type' });
+    expect(refusal(asExpense)).toMatchObject({ code: 'in_use', accountCode: '1000', field: 'type' });
     // The suspense role moves to it in one save: refused for the bank account's sake, not for the role.
     const asSuspense = await saveAccounts(adminId, [
       { code: '1990', name: 'Vraagposten', type: 'asset', role: null },
-      { code: '1190', name: 'Kruisposten', type: 'asset', role: 'suspense' },
+      { code: '1000', name: 'Kas', type: 'asset', role: 'suspense' },
     ]);
     expect(asSuspense.statusCode, asSuspense.body).toBe(409);
-    expect(refusal(asSuspense)).toMatchObject({ code: 'in_use', accountCode: '1190', field: 'role' });
-    const asBank = await saveAccounts(adminId, [
-      { code: '1190', name: 'Kruisposten', type: 'asset', role: 'bank' },
-    ]);
+    expect(refusal(asSuspense)).toMatchObject({ code: 'in_use', accountCode: '1000', field: 'role' });
+    const asBank = await saveAccounts(adminId, [{ code: '1000', name: 'Kas', type: 'asset', role: 'bank' }]);
     expect(asBank.statusCode, asBank.body).toBe(200);
     // An account no bank account is booked on changes as before.
     const other = await saveAccounts(adminId, [{ code: '1400', name: 'Vooruitbetaald', type: 'expense' }]);

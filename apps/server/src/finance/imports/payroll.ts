@@ -8,7 +8,7 @@
  * whatever the file says per employee. Pure.
  */
 import { createHash } from 'node:crypto';
-import type { AccountRole, FinanceDate, PeriodKey, ProposalLine } from '@whombat/core';
+import type { AccountRole, AccountType, FinanceDate, PeriodKey, ProposalLine } from '@whombat/core';
 import { chartTemplate, normalizeName, periodRange, proposalLine, sumMinor } from '@whombat/core/finance';
 import { compareBytes } from './ranges';
 
@@ -74,6 +74,7 @@ const PLACES: Record<PayrollPart, readonly ({ role: AccountRole } | { code: stri
 export interface PayrollAccount {
   code: string;
   name: string;
+  type?: AccountType | undefined;
   role: string | null;
   activeFrom: string | null;
   activeUntil: string | null;
@@ -96,15 +97,15 @@ export interface PayrollProposal {
 }
 
 /** The account a part goes to on a day, or null when the administration has none (not even a suspense account). */
-export function payrollAccount(
+export function payrollAccount<A extends PayrollAccount>(
   part: PayrollPart,
-  accounts: readonly PayrollAccount[],
+  accounts: readonly A[],
   day: FinanceDate,
-): { account: PayrollAccount; placed: boolean } | null {
-  const open = (a: PayrollAccount) =>
+): { account: A; placed: boolean } | null {
+  const open = (a: A) =>
     (a.activeFrom === null || a.activeFrom <= day) && (a.activeUntil === null || a.activeUntil >= day);
   // Another chart may use the template's code for something else: the code counts only for the template's account.
-  const isTemplates = (a: PayrollAccount, code: string) =>
+  const isTemplates = (a: A, code: string) =>
     a.code === code && normalizeName(a.name) === TEMPLATE_NAMES.get(code);
   for (const place of PLACES[part]) {
     const found = accounts.find(

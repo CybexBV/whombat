@@ -237,7 +237,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   person its switches and records each step ([remote-help.md](../decisions/remote-help.md)); while someone is
   connected the Inbox has a heads-up for it (`managed/remote-help-inbox.ts`), never a line in the Chat. Turning it on is
   confirmed with a passkey that works where the person is: a box passkey on the box's own address, the hosted app's
-  in the apps, the dialog where none of theirs works (`stepUpPasskeysHere`).
+  in the apps, the dialog where none of theirs works (`stepUpPasskeysHere`). On Look and fix support also reaches the
+  runtime's root socket (`managed/root-socket.ts`, `root.sock` beside the admin socket, 0600: only root and the
+  runtime's user), to try a change the person's way and read what came of it: Finance's mailbox test runs, listed with
+  their settings, started again and one file of a run read again.
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides

@@ -991,6 +991,10 @@ const TABLE = {
   'finance.bankStatements': READ,
   'finance.bankLines': READ,
   'finance.bankAct': NEVER,
+  'finance.bankPayItems': READ,
+  'finance.bankPayItem': NEVER,
+  'finance.bankAnswers': READ,
+  'finance.bankAnswer': NEVER,
   'finance.importsList': READ,
   'finance.importsGet': READ,
   'finance.importsPreview': NEVER,
@@ -1001,6 +1005,7 @@ const TABLE = {
   'finance.reportsOpenItems': READ,
   'finance.reportsVat': READ,
   'finance.reportsComparison': READ,
+  'finance.reportsAccountant': READ,
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,
@@ -1013,7 +1018,7 @@ const TABLE = {
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
 
-  // Whombat House (session minor 37): reads are safe; everyday actions and settings edits use receipts; doors and
+  // Whombat House (session minor 41): reads are safe; everyday actions and settings edits use receipts; doors and
   // removing the house are never resent automatically by an app; `house.watch` is session-ephemeral.
   'house.status': READ,
   'house.overview': READ,

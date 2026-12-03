@@ -3,6 +3,8 @@
  * `en.ts`. The screens say “business”, the word an owner uses; code and contracts keep “administration”. The mock's
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
+import { EN_FINANCE_ANSWERS } from './en-finance-answers';
+
 export const EN_FINANCE = {
   // The place, its header and tabs
   'fin.place': 'Finance',
@@ -74,6 +76,15 @@ export const EN_FINANCE = {
   'fin.err.role_taken': 'Another account plays that role already.',
   'fin.err.role_hidden':
     'This account has a role this version can’t change. Update Whombat or the app first.',
+  'fin.err.vat_role_in_use':
+    'Something with VAT is booked on this account, so it can’t take or leave this role: the VAT return counts those bookings. Choose another account, or make a new one.',
+  'fin.err.roles_not_ready': 'These roles come with the next update.',
+  'fin.err.form_unconfirmed': 'Confirm this business’s legal form first.',
+  'fin.err.role_account_type': 'This role doesn’t fit this kind of account.',
+  'fin.err.role_not_for_form': 'This role isn’t used for this legal form.',
+  'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
+  'fin.err.missing_transit_role':
+    'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
   'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
   'fin.err.account_in_closed_month':
@@ -332,6 +343,8 @@ export const EN_FINANCE = {
     'The lines and the total on the invoice differ. Check the numbers and correct them.',
   'fin.q.possible_duplicate': 'Is this a duplicate?',
   'fin.q.possible_duplicate.line': 'Same supplier, number and amount as an invoice that’s already here.',
+  'fin.q.possible_duplicate.lineNoNumber':
+    'Same supplier, amount and date as a document that’s already here.',
   'fin.q.unreadable': 'This document can’t be read',
   'fin.q.unreadable.line': 'There’s no text in the PDF. Fill in the fields yourself, or ask {assistant}.',
   'fin.q.unknown_vat': 'Which VAT applies?',
@@ -343,7 +356,7 @@ export const EN_FINANCE = {
   'fin.q.paid_by_other.lineFrom': '{business} paid this. The invoice stays where it is.',
   'fin.q.credit_link': 'Which invoice does it reduce?',
   'fin.q.credit_link.line':
-    'This credit note can’t reduce the invoice it’s linked to, or that invoice is paid. Ask {assistant} to link the right one.',
+    'This credit note can’t reduce the invoice it’s linked to, that invoice is paid, or its number fits two documents. Ask {assistant} to link the right one, or clear the credited number in its fields to book it without a link.',
   'fin.q.linesTotal': 'lines {lines}, total {total}',
   'fin.q.likeOne': 'like one from {date}',
   'fin.q.emptyTitle': 'No questions',
@@ -450,6 +463,7 @@ export const EN_FINANCE = {
   'fin.rep.ledgerTrail': 'Where entry {n} came from',
   'fin.rep.owedToYou': 'Customers owe you',
   'fin.rep.youOwe': 'You owe',
+  'fin.rep.openReceipts': 'Receipts without a payment yet',
   'fin.rep.partPaid': 'Part paid · {paid} of {original}',
   'fin.rep.due': 'Due {date}',
   'fin.rep.late': { one: '1 day late', other: '{n} days late' },
@@ -794,6 +808,14 @@ export const EN_FINANCE = {
   'fin.acc.role.wages': 'Wages',
   'fin.acc.role.employer_charges': 'Employer charges',
   'fin.acc.role.pension_costs': 'Pension costs',
+  'fin.acc.role.transit': 'Transfers between own accounts',
+  'fin.acc.role.vat_settlement': 'VAT to settle',
+  'fin.acc.role.vpb_payable': 'Corporate tax (VPB)',
+  'fin.acc.leftBehind': '{code} {name} still has a balance of {balance}.',
+  'fin.acc.freedDrafts': {
+    one: '1 waiting draft was freed so you can choose again.',
+    other: '{n} waiting drafts were freed so you can choose again.',
+  },
   // Bank account form
   'fin.bka.title': 'Bank account',
   'fin.bka.business': 'Business',
@@ -968,6 +990,9 @@ export const EN_FINANCE = {
   'fin.todo.chooseMenu': 'Choose…',
   'fin.todo.private': 'Private',
   'fin.todo.dupLine': 'Same supplier, number and amount as one from {day}. A copy?',
+  'fin.todo.dupLineNoNumber': 'Same supplier, amount and date as one from {day}. A copy?',
+  'fin.look.pending_twin':
+    'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
   'fin.todo.dupYes': 'Yes, a copy',
   'fin.todo.dupNo': 'No, keep both',
   'fin.todo.fieldsLine': 'Do the fields read from it look right?',
@@ -1062,6 +1087,30 @@ export const EN_FINANCE = {
   'fin.look.fee_names_party': 'This looks like a fee, but it names {party}: check it.',
   'fin.look.other_counterparty_iban':
     'This account belongs to {party}: check that this is the right invoice.',
+  'fin.look.other_counterparty_name': 'This payment names {party}: check that this is the right invoice.',
+  'fin.look.same_amount_other_item': 'Another open invoice has this amount too: check it’s this one.',
+  'fin.look.part_payment_unlinked':
+    'This pays part of the invoice and names nothing that links it: check it’s this one.',
+  'fin.look.overpayment_suspense': 'This payment is more than what is open: the rest goes on suspense.',
+  'fin.readyNote.unseen_supplier_to': 'Paid to an account this supplier hasn’t used before',
+  'fin.readyNote.unseen_supplier_from': 'Paid from an account this supplier hasn’t used before',
+  'fin.readyNote.unseen_customer_from': 'Paid from an account this customer hasn’t used before',
+  'fin.readyNote.unseen_customer_to': 'Paid to an account this customer hasn’t used before',
+  'fin.pays.action': 'Pays an invoice',
+  'fin.pays.title': 'Pays an invoice',
+  'fin.pays.search': 'Search by supplier, customer, number or amount',
+  'fin.pays.loading': 'Loading open invoices…',
+  'fin.pays.empty': 'There are no open invoices this payment can pay.',
+  'fin.pays.noMatch': 'No open invoice matches that search.',
+  'fin.pays.takenByDraft': 'A draft of {date} pays this',
+  'fin.pays.partPayment': '{paid} of {open} · {stays} stays open',
+  'fin.pays.overpayment': 'Pays {applied} · {rest} on suspense',
+  'fin.pays.due': 'Due {date}',
+  'fin.pays.showing': 'Showing {shown} of {total}. Search to find another.',
+  'fin.pays.unbookedFirst': 'Probably invoice {number}: book this document first, then pay it here.',
+  'fin.todo.probablyInvoicePays':
+    '{day} · probably invoice {number}: book this document first, then pay it here',
+  'fin.bank.probablyPays': 'Probably invoice {number}: book this document first, then pay it here',
   'fin.lineNote.before_start': 'Before this business’s first day: Not to book.',
   'fin.lineNote.before_start.canChange':
     'Before this business’s first day: Not to book, or change the first day in Settings.',
@@ -1090,4 +1139,85 @@ export const EN_FINANCE = {
   'fin.edit.item.pays': 'Pays invoice {number}',
   'fin.edit.item.of': 'Pays an invoice of {party}',
   'fin.edit.item.notInBooks': 'Its invoice isn’t in the books yet',
+  // Legal form, VAT filing, roles and own transfers
+  'fin.biz.formKind': 'Legal form type',
+  'fin.biz.formKind.bv': 'BV',
+  'fin.biz.formKind.eenmanszaak': 'Eenmanszaak',
+  'fin.biz.formKind.other': 'Other (a vof, a foundation, …)',
+  'fin.biz.formChangeNote':
+    'Changing the form corrects a mistake: a business that becomes a BV is a new administration.',
+  'fin.biz.vatFiling': 'It files VAT returns',
+  'fin.biz.vatFiling.returns': 'yes',
+  'fin.biz.vatFiling.mixed': 'yes, but part of its sales are exempt',
+  'fin.biz.vatFiling.unity': 'yes, in a fiscal unity (fiscale eenheid)',
+  'fin.biz.vatFiling.kor': 'no, KOR',
+  'fin.biz.vatFiling.exempt': 'no, wholly exempt',
+  'fin.biz.vatFilingHint':
+    'A business with some taxed sales, 0 % exports, EU supplies or only reverse-charged sales files returns (yes). KOR means registered for KOR.',
+  'fin.biz.vatNoDueDates': 'Whombat will stop showing VAT due dates for this business.',
+  'fin.biz.vatKorWarning':
+    'Whombat can’t keep these books right yet: it handles KOR and exemption later. Your accountant corrects them until then, so book a purchase from its KOR or exempt months at its full amount: in Edit draft, set its VAT to none and add the VAT to the cost, or leave it to your accountant’s answer. When this business leaves KOR or the exemption, change it here at once.',
+  'fin.biz.vatMixedNote':
+    'Part of this business’s sales are exempt: input VAT is shown in full and your accountant applies the split.',
+  'fin.biz.vatCashScheme': 'Count VAT by payment date (kasstelsel)',
+  'fin.biz.vatCashSchemeHint':
+    'Only for a business the tax office lets count VAT by payment date (kasstelsel).',
+  'fin.biz.vatChangedOn': 'It changed on',
+  'fin.biz.vatAlwaysSo': 'It was always so',
+  'fin.biz.skippedRoles': 'Skipped roles',
+  'fin.biz.missingFormVat': 'Choose the legal form and how this business files VAT.',
+  'fin.fig.vatNoReturns':
+    'You told Whombat this business doesn’t file VAT returns, so its result can still change, and a return from before KOR or the exemption can still be due: see the note in Reports.',
+  'fin.fig.vatKorLimit':
+    'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+  'fin.fig.vatUnity': 'The fiscal unity files VAT for this business.',
+  'fin.fig.vatCashNote': 'Counted by invoice date',
+  'fin.fig.toPayNoDue': 'To pay so far',
+  'fin.fig.toClaimNoDue': 'To claim back so far',
+  'fin.rep.vatNoReturnsNote':
+    'Drafts that split off VAT wait for you, since this business can’t deduct it. A purchase from abroad can still need an occasional return, EU supplies and their listing aren’t covered, and a period before KOR or the exemption may still need its return: your accountant handles these until Whombat does.',
+  'fin.strip.isA': '{business} is a',
+  'fin.strip.filesVat': 'It files VAT returns:',
+  'fin.strip.howOften': 'How often does it file?',
+  'fin.strip.every.month': 'every month',
+  'fin.strip.every.quarter': 'every quarter',
+  'fin.strip.every.year': 'every year',
+  'fin.strip.confirm': 'Confirm',
+  'fin.strip.balance0700':
+    'Account 0700 still has a balance of {balance}: ask your accountant how to move it.',
+  'fin.strip.rolesTitle': 'Accounts for {business}',
+  'fin.strip.rolesLine': 'Pick which account each role uses, add the standard one, or skip it for now.',
+  'fin.strip.rolesNextUpdate': 'These roles come with the next update.',
+  'fin.strip.rolePick': 'Use {code} {name}',
+  'fin.strip.roleAddTemplate': 'Add {code} {name}',
+  'fin.strip.roleAddNew': 'Make new account {code} {name}',
+  'fin.strip.roleSkip': 'Skip for now',
+  'fin.strip.rolesSave': 'Save roles',
+  'fin.strip.vatHeld': {
+    one: '1 draft waits until you confirm how this business files VAT.',
+    other: '{n} drafts wait until you confirm how these businesses file VAT.',
+  },
+  'fin.strip.goStrip': 'Confirm above',
+  'fin.strip.goSettings': 'Confirm in Settings',
+  'fin.todo.ownTransfer': 'Own transfer',
+  'fin.look.vat_unconfirmed':
+    'Confirm how this business files VAT first, or book it yourself. Your assistant can set it too.',
+  'fin.look.vat_no_returns': 'This business doesn’t file VAT returns: check this VAT with your accountant.',
+  'fin.look.vat_before_returns':
+    'This is from before this business filed VAT returns: check this VAT with your accountant.',
+  'fin.look.vat_unity': 'The fiscal unity files VAT: check this payment with your accountant.',
+  'fin.look.vat_cash_scheme':
+    'This business uses the cash scheme (kasstelsel): check this VAT payment against your accountant’s return.',
+  'fin.look.transfer_already_booked': 'This transfer seems already booked from {account} (entry {entry}).',
+  'fin.look.transfer_other_leg_booked':
+    'The other side of this transfer is booked already: use Own transfer.',
+  'fin.lineNote.own_account_transfer': 'Transfer with your own {account} account.',
+  'fin.lineNote.transfer_already_booked':
+    'This transfer seems already booked from {account} (entry {entry}).',
+  'fin.lineNote.other_business_account': 'This account belongs to {business}.',
+  'fin.lineNote.missing_transit_role':
+    'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts to book own transfers.',
+  'fin.lineNote.missing_transit_role.skipped':
+    'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
+  ...EN_FINANCE_ANSWERS,
 } as const;

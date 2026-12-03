@@ -26,12 +26,13 @@ import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
 import { dayIn } from '../dates';
 import { saveDossier } from '../documents/save';
+import { dossierUsesDossierKey } from '../documents/twins';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
-import { bookingChart, bookingCounterparty, creditItem } from './facts';
+import { bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 
@@ -69,6 +70,10 @@ export async function draftFromDossier(
   if (credited.link === 'ask') return { missing: ['credit_link'] };
   const chart = await bookingChart(tx, ctx.burrow.id, dossier.adminId);
   const counterparty = await bookingCounterparty(tx, chart, dossier.counterpartyId);
+  const [useDossierKey, kept] = await Promise.all([
+    dossierUsesDossierKey(tx, dossier),
+    keptTildeKey(tx, dossier),
+  ]);
   const built = buildInvoiceProposal({
     kind: dossier.kind as Parameters<typeof buildInvoiceProposal>[0]['kind'],
     fields: dossier.fields,
@@ -77,6 +82,9 @@ export async function draftFromDossier(
     counterparty,
     documentId: await evidenceDocument(tx, dossier.id),
     fx,
+    dossierId: dossier.id,
+    useDossierKey,
+    keptTildeKey: kept,
     ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
   });
   if (!built.ok) return { missing: built.missing };

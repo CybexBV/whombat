@@ -12,6 +12,7 @@ import {
   FinanceBusinessFigures,
   FinanceTodoCounts,
   FinanceTodoItem,
+  FinanceTodoStrip,
   QuestionReason,
   TodoGroup,
 } from '../domain/finance.js';
@@ -31,6 +32,8 @@ export const FinanceTodoQuery = z.object({
   group: TodoGroup.optional(),
   /** Only the questions with this reason (what an Inbox item opens); the counts stay over everything. */
   reason: QuestionReason.optional(),
+  /** Only bank-line items that aren't questions (`new` lines and their drafts; from session minor 40). */
+  only: z.enum(['bank']).optional(),
   ...Page,
 });
 export const FinanceTodoList = z.object({
@@ -38,6 +41,8 @@ export const FinanceTodoList = z.object({
   nextCursor: NextCursor,
   /** Over every page and every group, for the same business filter. */
   counts: FinanceTodoCounts,
+  /** Business setup strips for form/VAT filing confirmation and missing strip roles (from FINANCE_FORMS_MINOR). */
+  strips: z.array(FinanceTodoStrip).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

@@ -38,6 +38,7 @@ import {
   FinancePeriod,
   FinanceProposal,
   FinanceProposalId,
+  FormKind,
   FxRate,
   FxSource,
   MinorAmount,
@@ -49,10 +50,12 @@ import {
   QuestionReason,
   TrialBalance,
   VatCode,
+  VatFiling,
   VatPeriod,
   VatRate,
   VatReport,
 } from '../domain/finance.js';
+import { FinanceAccountantReport } from '../domain/finance-answers.js';
 import { commitOutcome } from './errors.js';
 import {
   FinanceBankAccountUpsertBody,
@@ -218,14 +221,21 @@ export const FinanceBankLinesInput = z.object({
 });
 export type FinanceBankLinesInput = z.infer<typeof FinanceBankLinesInput>;
 
-export const FINANCE_REPORTS = ['trial_balance', 'ledger', 'open_items', 'vat', 'comparison'] as const;
+export const FINANCE_REPORTS = [
+  'trial_balance',
+  'ledger',
+  'open_items',
+  'vat',
+  'comparison',
+  'accountant',
+] as const;
 export const FinanceReportInput = z.object({
   report: z.enum(FINANCE_REPORTS),
   administrationId: FinanceAdministrationId,
-  from: Day.optional().describe('trial_balance, ledger; this fiscal year when left out'),
-  to: Day.optional().describe('trial_balance, ledger; today when left out'),
+  from: Day.optional().describe('trial_balance, ledger, accountant; this fiscal year when left out'),
+  to: Day.optional().describe('trial_balance, ledger, accountant; today when left out'),
   accountCode: AccountCode.optional().describe('ledger'),
-  period: PeriodKey.optional().describe('vat, comparison: 2027-Q1, 2027-01 or 2027'),
+  period: PeriodKey.optional().describe('vat, comparison, accountant: 2027-Q1, 2027-01 or 2027'),
   at: Day.optional().describe('open_items: open on this day (today when left out)'),
   side: z.enum(['receivable', 'payable']).optional().describe('open_items'),
   limit: Limit,
@@ -235,9 +245,22 @@ export type FinanceReportInput = z.infer<typeof FinanceReportInput>;
 export const FinanceReportOutput = z.discriminatedUnion('report', [
   z.object({ report: z.literal('trial_balance'), trialBalance: TrialBalance }),
   z.object({ report: z.literal('ledger'), ledger: FinanceLedger }),
-  z.object({ report: z.literal('open_items'), openItems: FinanceOpenItemsList }),
-  z.object({ report: z.literal('vat'), vat: VatReport }),
+  z.object({
+    report: z.literal('open_items'),
+    openItems: FinanceOpenItemsList,
+    /** Present when open receipts are included: explain them as receipts without a payment yet, not unpaid bills. */
+    note: z.string().optional(),
+  }),
+  z.object({
+    report: z.literal('vat'),
+    vat: VatReport,
+    /** How this business files VAT returns (null while unconfirmed). */
+    vatFiling: VatFiling.nullable().optional(),
+    /** Present when `vatFiling` is kor/exempt/unity/mixed or cash scheme is on: carry this note when explaining the return. */
+    note: z.string().optional(),
+  }),
   z.object({ report: z.literal('comparison'), comparison: FinanceComparison }),
+  z.object({ report: z.literal('accountant'), accountant: FinanceAccountantReport }),
 ]);
 export type FinanceReportOutput = z.infer<typeof FinanceReportOutput>;
 
@@ -373,6 +396,9 @@ export const FinanceAdministrationFacts = z.object({
   fiscalYearStartMonth: z.number().int().min(1).max(12).optional().describe('1 is January (the default)'),
   startDate: Day.optional().describe('First day Whombat keeps these books; today when left out'),
   vatPeriod: VatPeriod.optional().describe('quarter when left out'),
+  formKind: FormKind.nullable().optional(),
+  vatFiling: VatFiling.nullable().optional().describe('unity = fiscale eenheid'),
+  vatCashScheme: z.boolean().optional().describe('kasstelsel (VAT by payment date)'),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });
 export type FinanceAdministrationFacts = z.infer<typeof FinanceAdministrationFacts>;
@@ -495,7 +521,7 @@ export const FINANCE_MCP_TOOLS = {
   finance_report: read({
     name: 'finance_report',
     title: 'Finance report',
-    description: `A report of one business: trial_balance (from, to), ledger (accountCode, from, to), open_items, vat (period: the VAT return per rubric, in whole euros as filed) or comparison (period: Whombat against the accountant, with each difference and whether it is explained). ${MONEY} ${NO_MEMORY}`,
+    description: `A report of one business: trial_balance (from, to), ledger (accountCode, from, to), open_items (receipts aren’t unpaid bills), vat (period, whole euros), comparison (period) or accountant (from/to or period: open suspense lines, tax/payroll/current-account items, anomalies and gaps; read before proposing a memorial to clear suspense). ${MONEY} ${NO_MEMORY}`,
     input: FinanceReportInput,
     output: FinanceReportOutput,
   }),

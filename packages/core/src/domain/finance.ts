@@ -9,74 +9,43 @@
  */
 
 import { z } from 'zod';
-import { isKnownCurrency } from '../finance/money.js';
-import { idSchema } from '../ids.js';
+import {
+  CountryCode,
+  CurrencyCode,
+  FinanceAccountId,
+  FinanceAdministrationId,
+  FinanceBankAccountId,
+  FinanceBankLineId,
+  FinanceCounterpartyId,
+  FinanceDate,
+  FinanceDifferenceId,
+  FinanceDocumentId,
+  FinanceDossierId,
+  FinanceEntryId,
+  FinanceImportId,
+  FinanceLineId,
+  FinanceProposalId,
+  FinanceQuestionId,
+  FinanceStatementId,
+  FormerName,
+  FormKind,
+  FxRate,
+  FxSource,
+  Iban,
+  KnownCurrencyCode,
+  LedgerOfRecord,
+  MinorAmount,
+  NonNegativeAmount,
+  OfficialFiler,
+  PeriodKey,
+  PostalAddress,
+  VatFiling,
+  VatPeriod,
+  VatRate,
+} from './finance-types.js';
 
-// ---------------------------------------------------------------------------------------------------------------
-// Ids
-// ---------------------------------------------------------------------------------------------------------------
-
-export const FinanceAdministrationId = idSchema('fad');
-export const FinanceAccountId = idSchema('fac');
-export const FinanceBankAccountId = idSchema('fbk');
-export const FinanceCounterpartyId = idSchema('fcp');
-export const FinanceDocumentId = idSchema('fdc');
-export const FinanceDossierId = idSchema('fds');
-export const FinanceQuestionId = idSchema('fqs');
-export const FinanceProposalId = idSchema('fpp');
-export const FinancePostingId = idSchema('fps');
-export const FinanceEntryId = idSchema('fen');
-export const FinanceLineId = idSchema('fln');
-export const FinanceStatementId = idSchema('fsm');
-export const FinanceBankLineId = idSchema('fbn');
-export const FinanceImportId = idSchema('fim');
-export const FinanceDifferenceId = idSchema('fdf');
-export const FinancePayrollRunId = idSchema('fpr');
-export const FinanceMailSourceId = idSchema('fml');
-
-// ---------------------------------------------------------------------------------------------------------------
-// Values
-// ---------------------------------------------------------------------------------------------------------------
-
-/** An amount in the currency's minor unit (cents for EUR), signed where the field says so. */
-export const MinorAmount = z.number().int().safe();
-export type MinorAmount = z.infer<typeof MinorAmount>;
-
-/** An amount that is never negative (a debit or a credit on a line). */
-export const NonNegativeAmount = MinorAmount.min(0);
-
-/** ISO 4217 currency code. */
-export const CurrencyCode = z.string().regex(/^[A-Z]{3}$/);
-export type CurrencyCode = z.infer<typeof CurrencyCode>;
-
-/**
- * A currency whose decimals Whombat knows (`CURRENCY_EXPONENTS`): what a person may set for books or a bank account.
- * Amounts are read and shown with a currency's own decimals, so a code without known decimals can't hold money.
- */
-export const KnownCurrencyCode = CurrencyCode.refine(isKnownCurrency, 'unknown currency');
-
-/** ISO 3166-1 alpha-2 country code. */
-export const CountryCode = z.string().regex(/^[A-Z]{2}$/);
-
-/** A calendar date, `YYYY-MM-DD`. */
-export const FinanceDate = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/);
-export type FinanceDate = z.infer<typeof FinanceDate>;
-
-/** A month (`2027-01`), a quarter (`2027-Q1`) or a year (`2027`). */
-export const PeriodKey = z.string().regex(/^\d{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$/);
-export type PeriodKey = z.infer<typeof PeriodKey>;
-
-/** An exchange rate as a decimal string (base currency per unit of the source currency), up to 10 decimals. */
-export const FxRate = z.string().regex(/^\d{1,9}(\.\d{1,10})?$/);
-
-/** Where an exchange rate came from; a rate is never fetched again later. */
-export const FxSource = z.enum(['document', 'bank', 'manual', 'ecb']);
-
-/** A VAT percentage as written (`21`, `9`, `0`, `5.5`). */
-export const VatRate = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/);
-
-/** The owner's IBAN or a counterparty's, upper case without spaces. */
-export const Iban = z.string().regex(/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/);
+export * from './finance-imports.js';
+export * from './finance-types.js';
 
 const Name = z.string().trim().min(1).max(200);
 const Text = (max: number) => z.string().max(max);
@@ -84,33 +53,6 @@ const Text = (max: number) => z.string().max(max);
 // ---------------------------------------------------------------------------------------------------------------
 // The module
 // ---------------------------------------------------------------------------------------------------------------
-
-/** How often VAT is filed for an administration. */
-export const VatPeriod = z.enum(['month', 'quarter', 'year']);
-export type VatPeriod = z.infer<typeof VatPeriod>;
-
-/** Who files the official returns for an administration while Whombat keeps its books in shadow. */
-export const OfficialFiler = z.enum(['accountant', 'whombat', 'other']);
-export type OfficialFiler = z.infer<typeof OfficialFiler>;
-
-/**
- * Which books are the official ones. Only Whombat's own ledger exists today; an outside package (a later variant
- * with its connection) will post through the same ledger port. An older app skips an administration whose variant it
- * doesn't know (tolerant decoding).
- */
-export const LedgerOfRecord = z.discriminatedUnion('kind', [z.object({ kind: z.literal('whombat') })]);
-export type LedgerOfRecord = z.infer<typeof LedgerOfRecord>;
-
-/** A name an entity had until a date, so an invoice to its old name still finds it. */
-export const FormerName = z.object({ name: Name, until: FinanceDate });
-
-export const PostalAddress = z.object({
-  street: Text(200).nullable(),
-  postcode: Text(20).nullable(),
-  city: Text(100).nullable(),
-  country: CountryCode.nullable(),
-});
-export type PostalAddress = z.infer<typeof PostalAddress>;
 
 /** The books of one legal entity, with the entity's facts. */
 export const FinanceAdministration = z.object({
@@ -143,6 +85,17 @@ export const FinanceAdministration = z.object({
    * box doesn't know. Free text, so an app knows a template a newer box adds by its code.
    */
   chartTemplate: Text(40).nullable().optional(),
+  /** Confirmed legal form; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
+  formKind: FormKind.nullable().optional(),
+  /** Confirmed VAT filing status; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
+  vatFiling: VatFiling.nullable().optional(),
+  /** Counts VAT by payment date (kasstelsel); false by default (omitted below FINANCE_FORMS_MINOR). */
+  vatCashScheme: z.boolean().optional(),
+  /** Roles the owner chose to skip on the setup strip (omitted below FINANCE_FORMS_MINOR). */
+  skippedRoles: z
+    .array(z.lazy(() => AccountRole))
+    .max(20)
+    .optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -221,6 +174,10 @@ export const AccountRole = z.enum([
   'wages',
   'employer_charges',
   'pension_costs',
+  // Release B roles (from FINANCE_FORMS_MINOR): own transfers in transit, VAT settlement and corporate tax payable.
+  'transit',
+  'vat_settlement',
+  'vpb_payable',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 
@@ -589,7 +546,10 @@ export const ProposalLine = z.object({
   fxRate: FxRate.nullable(),
   fxSource: FxSource.nullable(),
   counterpartyId: FinanceCounterpartyId.nullable(),
-  /** The open item this line belongs to (`<counterparty id>:<invoice number>`), on receivables and payables. */
+  /**
+   * The open item this line belongs to (`<counterparty id>:<invoice number>`, or `<counterparty id>:~<dossier id>` for
+   * a document without a number or the secondary side of an accepted cross-kind twin pair), on receivables and payables.
+   */
   itemRef: Text(140).nullable(),
   documentId: FinanceDocumentId.nullable(),
   bankLineId: FinanceBankLineId.nullable(),
@@ -719,9 +679,140 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     counterpartyId: FinanceCounterpartyId,
     counterpartyName: Text(200),
   }),
+  z.object({
+    code: z.literal('pending_twin'),
+    twinDossierId: FinanceDossierId,
+  }),
+  z.object({
+    code: z.literal('other_counterparty_name'),
+    counterpartyId: FinanceCounterpartyId,
+    counterpartyName: Text(200),
+  }),
+  z.object({ code: z.literal('same_amount_other_item') }),
+  z.object({ code: z.literal('part_payment_unlinked') }),
+  z.object({ code: z.literal('overpayment_suspense') }),
+  // Release B VAT-filing and own-transfer live `look` reasons (from FINANCE_FORMS_MINOR).
+  z.object({ code: z.literal('vat_unconfirmed') }),
+  z.object({
+    code: z.literal('vat_no_returns'),
+    vatFiling: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_before_returns'),
+    effectiveFrom: FinanceDate,
+  }),
+  z.object({ code: z.literal('vat_unity') }),
+  z.object({ code: z.literal('vat_cash_scheme') }),
+  z.object({
+    code: z.literal('transfer_already_booked'),
+    bankAccountName: Text(80),
+    entryNumber: z.number().int().min(1),
+  }),
+  z.object({
+    code: z.literal('transfer_other_leg_booked'),
+    bankAccountName: Text(80),
+    entryNumber: z.number().int().min(1),
+  }),
+  // Release C1 quick-answer live `look` reasons (from FINANCE_ANSWERS_MINOR).
+  z.object({
+    code: z.literal('document_unbooked'),
+    dossierId: FinanceDossierId,
+    counterpartyName: Text(200).nullable(),
+    invoiceNumber: Text(80).nullable(),
+  }),
+  z.object({
+    code: z.literal('invoice_booked_use_pays'),
+    itemRef: Text(140),
+    side: z.enum(['receivable', 'payable']),
+    dossierId: FinanceDossierId.nullable(),
+    invoiceNumber: Text(80).nullable(),
+    counterpartyName: Text(200).nullable(),
+  }),
+  z.object({ code: z.literal('vat_not_eur') }),
+  z.object({
+    code: z.literal('vat_no_returns_answer'),
+    vatFiling: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_period_before_start'),
+    period: PeriodKey,
+  }),
+  z.object({
+    code: z.literal('vat_incomplete'),
+    period: PeriodKey,
+  }),
+  z.object({
+    code: z.literal('vat_already_paid'),
+    period: PeriodKey,
+  }),
+  z.object({
+    code: z.literal('vat_amount_differs'),
+    period: PeriodKey,
+    expected: MinorAmount,
+    actual: MinorAmount,
+  }),
+  z.object({
+    code: z.literal('current_account_limit'),
+    limit: MinorAmount,
+    balanceAfter: MinorAmount,
+    currency: CurrencyCode,
+  }),
+  z.object({
+    code: z.literal('payroll_exceeds_balance'),
+    part: PayrollPart,
+    room: NonNegativeAmount,
+    currency: CurrencyCode,
+  }),
+  z.object({
+    code: z.literal('payroll_another_draft_first'),
+    part: PayrollPart,
+    byProposalId: FinanceProposalId,
+    byEntryDate: FinanceDate,
+    roomAfterPending: NonNegativeAmount,
+    currency: CurrencyCode,
+  }),
+  z.object({
+    code: z.literal('payroll_period_paid'),
+    part: PayrollPart,
+    period: PayrollPeriod,
+  }),
+  z.object({
+    code: z.literal('payroll_period_exceeds'),
+    part: PayrollPart,
+    period: PayrollPeriod,
+    remaining: NonNegativeAmount,
+    currency: CurrencyCode,
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
+
+/**
+ * Non-blocking informational note on a bank-line draft that keeps the draft `ready` (session minor 37, *Pays an
+ * invoice*): the payment used an account the supplier or customer hasn't used before (`unseen_account`).
+ */
+export const DraftReadyNote = z.discriminatedUnion('code', [
+  z.object({
+    code: z.literal('unseen_account'),
+    side: z.enum(['receivable', 'payable']),
+    /** `'to'` for money out (`amount < 0`), `'from'` for money in (`amount > 0`). */
+    direction: z.enum(['to', 'from']),
+  }),
+  /** BV current account balance before and after this draft (signed `debit - credit`: >0 owner owes BV). */
+  z.object({
+    code: z.literal('current_account_balance'),
+    before: MinorAmount,
+    after: MinorAmount,
+    currency: CurrencyCode,
+    /** True when books are in EUR and `|after| > €17,500`: tax office expects interest for the whole year. */
+    interestNote: z.boolean(),
+  }),
+  /** Incoming line answered to suspense or current account when the business files VAT or hasn't confirmed yet. */
+  z.object({
+    code: z.literal('incoming_not_counted_vat'),
+  }),
+]);
+export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
 
 /** Display facts for an open item named on a draft's receivables or payables line (from the Finance guards minor). */
 export const ProposalItemInfo = z.object({
@@ -732,6 +823,29 @@ export const ProposalItemInfo = z.object({
   inBooks: z.boolean(),
 });
 export type ProposalItemInfo = z.infer<typeof ProposalItemInfo>;
+
+/**
+ * Two live documents the owner confirmed are not duplicates of each other (either a numbered + numberless pair on the
+ * same supplier, kind group, currency, total and date, or a cross-kind numbered pair such as a receipt and a purchase
+ * invoice with the same number). Valid only while both documents keep these compared fields and kinds; never overrides
+ * two numbered documents of the same kind.
+ */
+export const FinanceAcceptedTwinPair = z.object({
+  administrationId: FinanceAdministrationId,
+  dossierAId: FinanceDossierId,
+  dossierBId: FinanceDossierId,
+  kindA: DossierKind,
+  kindB: DossierKind,
+  counterpartyId: FinanceCounterpartyId,
+  invoiceNumberNormA: Text(80).nullable(),
+  invoiceNumberNormB: Text(80).nullable(),
+  currency: CurrencyCode.nullable(),
+  totalGross: MinorAmount.nullable(),
+  issueDate: FinanceDate.nullable(),
+  /** For a cross-kind numbered pair: which of the two keeps the ordinary key; the other opens on `~<dossierId>`. */
+  ordinaryDossierId: FinanceDossierId.nullable(),
+});
+export type FinanceAcceptedTwinPair = z.infer<typeof FinanceAcceptedTwinPair>;
 
 export const FinanceProposal = z.object({
   id: FinanceProposalId,
@@ -753,6 +867,8 @@ export const FinanceProposal = z.object({
   edited: z.boolean().optional(),
   /** Live `look` reasons for a draft, refusal reasons first (from the Finance guards minor). */
   lookReasons: z.array(DraftLookReason).optional(),
+  /** Non-blocking notes on a draft that keep it `ready` (from the *Pays an invoice* minor). */
+  readyNotes: z.array(DraftReadyNote).optional(),
   /** Whether approval would refuse this draft right now (from the Finance guards minor). */
   refuses: z.boolean().optional(),
   /** Display facts for open items named on this draft's receivables/payables lines (from the Finance guards minor). */
@@ -882,6 +998,27 @@ export const BankLineNote = z.discriminatedUnion('code', [
     code: z.literal('batch_line'),
     transactionCount: z.number().int().min(2),
   }),
+  // Release B bank-line notes (from FINANCE_FORMS_MINOR).
+  z.object({
+    code: z.literal('own_account_transfer'),
+    bankAccountId: FinanceBankAccountId,
+    bankAccountName: Text(80),
+    hasStatements: z.boolean(),
+  }),
+  z.object({
+    code: z.literal('transfer_already_booked'),
+    bankAccountId: FinanceBankAccountId,
+    bankAccountName: Text(80),
+    entryNumber: z.number().int().min(1),
+  }),
+  z.object({
+    code: z.literal('other_business_account'),
+    administrationName: Name.max(60),
+  }),
+  z.object({
+    code: z.literal('missing_transit_role'),
+    skipped: z.boolean(),
+  }),
 ]);
 export type BankLineNote = z.infer<typeof BankLineNote>;
 
@@ -905,214 +1042,55 @@ export const FinanceBankLine = z.object({
   transactionCount: z.number().int().min(1).nullable().optional(),
   /** Live notes for this bank line (before first day, closed month, settled reference, batch; from the Finance guards minor). */
   notes: z.array(BankLineNote).optional(),
+  /** Whether this line offers *Pays an invoice* (from the *Pays an invoice* minor; absent below it). */
+  canPaysItem: z.boolean().optional(),
+  /** When this line started waiting for an answer or approval (null before tracked; omitted below FINANCE_ANSWERS_MINOR). */
+  waitingSince: z.string().nullable().optional(),
+  /** Whether this line offers quick answers (omitted below FINANCE_ANSWERS_MINOR). */
+  canAnswer: z.boolean().optional(),
+  /** True when this line has an open `paid_by_other` question and can take *For my accountant* / *Decide later* (omitted below FINANCE_ANSWERS_MINOR). */
+  paidByOtherAnswer: z.boolean().optional(),
 });
 export type FinanceBankLine = z.infer<typeof FinanceBankLine>;
 
-// ---------------------------------------------------------------------------------------------------------------
-// Imports
-// ---------------------------------------------------------------------------------------------------------------
-
-export const ImportKind = z.enum(['xaf', 'opening_csv', 'camt053', 'payroll_csv', 'reference_vat_csv']);
-export type ImportKind = z.infer<typeof ImportKind>;
-
-/** An import's problems: codes with where (`line 12`, `account 1300`), never text from the file as a sentence. */
-export const ImportProblem = z.object({
-  code: z.enum([
-    'unreadable',
-    'wrong_format',
-    'unbalanced',
-    'unknown_account',
-    'duplicate',
-    'other_administration',
-    'other_currency',
-    'before_start',
-    'closed_period',
-    'missing_field',
-    'balance_mismatch',
-    'too_large',
-    // An opening balance dated on another day than the books' first day.
-    'opening_date',
-    // A bank line without a reference that says what a line imported before says, where Whombat can't tell whether
-    // the two are one movement or two.
-    'unclear_repeat',
-  ]),
-  at: Text(80).nullable(),
-  /**
-   * The line of the file the problem is about (where a payroll run starts), beside `at` rather than in its words: a
-   * reference cut short to fit there, or one that reads like a cut one, never says two runs alike.
-   */
-  line: z.number().int().min(1).optional(),
-  blocking: z.boolean(),
-});
-export type ImportProblem = z.infer<typeof ImportProblem>;
-
-export const ImportPreview = z.object({
-  /** The period the file covers. */
-  from: FinanceDate.nullable(),
-  to: FinanceDate.nullable(),
-  counts: z.object({
-    accounts: z.number().int().min(0),
-    accountsNew: z.number().int().min(0),
-    entries: z.number().int().min(0),
-    lines: z.number().int().min(0),
-    openItems: z.number().int().min(0),
-    statements: z.number().int().min(0),
-    bankLines: z.number().int().min(0),
-    bankLinesNew: z.number().int().min(0),
-    /**
-     * Bank lines the file holds before already (a statement it holds twice, a line two overlapping statements share):
-     * skipped as repeats, apart from the lines imported before. Absent in previews made before it was counted.
-     */
-    bankLinesRepeated: z.number().int().min(0).optional(),
-    /**
-     * Bank lines an earlier file brought in already, as far as the preview could tell: a line it can't tell
-     * (`unclear_repeat`) is in none of the counts. Absent in previews made before it was counted.
-     */
-    bankLinesImportedBefore: z.number().int().min(0).optional(),
-    payrollRuns: z.number().int().min(0),
-  }),
-  totals: z.object({
-    debit: MinorAmount,
-    credit: MinorAmount,
-    /**
-     * What the totals are in when the file says it: a bank statement file's own currency (its accounts'), or null when
-     * its statements are in several, which have no one total (both are 0 then). Absent: the business's own currency.
-     */
-    currency: CurrencyCode.nullable().optional(),
-  }),
-  problems: z.array(ImportProblem).max(200),
-  /** A bank statement file for one of the administration's accounts: its balances, as the preview's figures. */
-  bank: z
+/**
+ * One open item offered in the *Pays an invoice* picker for a bank line (session minor 37): carries its remaining open
+ * amount after pending drafts, what this line would apply, any greyed-out reservation holder and pre-tap warnings/notes.
+ */
+export const BankPayItemChoice = z.object({
+  itemRef: Text(140),
+  side: z.enum(['receivable', 'payable']),
+  counterpartyId: FinanceCounterpartyId.nullable(),
+  counterpartyName: Text(200).nullable(),
+  invoiceNumber: Text(80).nullable(),
+  dossierId: FinanceDossierId.nullable(),
+  documentKind: DossierKind.nullable(),
+  documentDate: FinanceDate.nullable(),
+  entryDate: FinanceDate,
+  dueDate: FinanceDate.nullable(),
+  /** Open amount in the journal before pending drafts reserve, signed in the item's direction. */
+  journalOpen: MinorAmount,
+  /** Open amount remaining after pending drafts reserve (0 when taken in full), signed in the item's direction. */
+  open: MinorAmount,
+  /** Amount this bank line would apply to the item (0 when taken in full), signed in the item's direction. */
+  applied: MinorAmount,
+  /** Amount left on suspense if the line pays above `open` (0 otherwise), positive minor units. */
+  overpayment: NonNegativeAmount,
+  /** Distinct active opening documents sharing this item (`>= 2` shows `two_documents`). */
+  documentCount: z.number().int().min(0),
+  /** Non-null when pending drafts take this item in full: shown greyed and can't be picked. */
+  takenByDraft: z
     .object({
-      iban: Iban,
-      /** The opening balance of the statement that starts first, and the closing balance of the one that ends last. */
-      opening: MinorAmount,
-      closing: MinorAmount,
-      linesIn: z.number().int().min(0),
-      linesOut: z.number().int().min(0),
-      /**
-       * The opening balance is where the statement before it closed; null when there is none before it, or when which
-       * one that is can't be told (`beforeUnknown`).
-       */
-      followsOn: z.boolean().nullable(),
-      /**
-       * The statement before one of the file's can't be told: statements ending that day with other closing balances,
-       * which neither the bank's times nor their balances put in order. No gap is said for it. Absent when it is known.
-       */
-      beforeUnknown: z.boolean().optional(),
-      /**
-       * Each statement's opening balance plus its lines gives its closing balance, and so do the figures shown: the
-       * opening plus the money in, less the money out (each repeat once), is the closing. False too when a statement of
-       * the file other than the one that opens it opens elsewhere than where the one before it closed.
-       */
-      addsUp: z.boolean(),
-      /**
-       * Statements of one day whose order neither the bank's times nor their balances tell: which opens and which closes
-       * the file can't be said, so `opening` and `closing` are 0 and nothing adds up. Absent when the order is known.
-       */
-      unordered: z.boolean().optional(),
+      proposalId: FinanceProposalId,
+      entryDate: FinanceDate,
     })
-    .nullable()
-    .optional(),
+    .nullable(),
+  /** Live `look` reasons the draft would carry if tapped. */
+  lookReasons: z.array(DraftLookReason),
+  /** Non-blocking notes that keep the draft `ready` (e.g. `unseen_account`). */
+  readyNotes: z.array(DraftReadyNote),
 });
-export type ImportPreview = z.infer<typeof ImportPreview>;
-
-/** What an import did once it is done: counts, and the entries it posted. */
-export const ImportSummary = z.object({
-  /** Journal entries posted: an opening balance, or only its difference with what earlier imports posted. */
-  entries: z.number().int().min(0),
-  entryIds: z.array(FinanceEntryId).max(200),
-  /** Earlier imports of the same opening balance whose figures this one changed (by its difference entry). */
-  corrects: z.array(FinanceImportId).max(50),
-  /** Accounts the file's chart added to the administration's. */
-  accountsAdded: z.number().int().min(0),
-  openItems: z.number().int().min(0),
-  statements: z.number().int().min(0),
-  /** Statements and lines that were there already (the same statement or line from an earlier file). */
-  statementsSkipped: z.number().int().min(0),
-  bankLines: z.number().int().min(0),
-  bankLinesSkipped: z.number().int().min(0),
-  payrollRuns: z.number().int().min(0),
-  payrollRunsSkipped: z.number().int().min(0),
-  /** Runs there already with other figures, which the preview said and the import left as they were (none before this count). */
-  payrollRunsChanged: z.number().int().min(0).optional(),
-  /** Draft booking proposals made (one per payroll run). */
-  proposals: z.number().int().min(0),
-  /** The accountant's figures stored: month-end balances or VAT rubrics. */
-  referenceRows: z.number().int().min(0),
-});
-export type ImportSummary = z.infer<typeof ImportSummary>;
-
-export const FinanceImport = z.object({
-  id: FinanceImportId,
-  administrationId: FinanceAdministrationId,
-  kind: ImportKind,
-  /** Into the books, or as the accountant's figures to compare with. */
-  target: z.enum(['books', 'reference']),
-  status: z.enum(['previewed', 'running', 'done', 'failed']),
-  documentId: FinanceDocumentId,
-  preview: ImportPreview.nullable(),
-  progress: z.object({ done: z.number().int().min(0), total: z.number().int().min(0) }),
-  /** Why it failed; `problems` names what kept it from running when that was the file (another business's, say). */
-  error: z.object({ code: Text(60), problems: z.array(ImportProblem).max(200).optional() }).nullable(),
-  /** Once done. */
-  summary: ImportSummary.nullable(),
-  createdAt: z.string(),
-  finishedAt: z.string().nullable(),
-});
-export type FinanceImport = z.infer<typeof FinanceImport>;
-
-export const FinancePayrollRun = z.object({
-  id: FinancePayrollRunId,
-  administrationId: FinanceAdministrationId,
-  provider: Text(60),
-  runRef: Text(80),
-  period: PeriodKey,
-  importId: FinanceImportId,
-  proposalId: FinanceProposalId.nullable(),
-});
-export type FinancePayrollRun = z.infer<typeof FinancePayrollRun>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Mail intake
-// ---------------------------------------------------------------------------------------------------------------
-
-export const FinanceMailSource = z.object({
-  id: FinanceMailSourceId,
-  connectionId: z.string(),
-  provider: z.enum(['google', 'microsoft', 'imap']),
-  /** The label (Gmail), folder (Outlook) or mailbox (IMAP) Whombat reads invoices from. */
-  folderId: Text(300),
-  folderName: Text(200),
-  administrationIds: z.array(FinanceAdministrationId).min(1).max(50),
-  /** Mail received before this day is left alone unless a backfill asks for it. */
-  activeFrom: FinanceDate,
-  enabled: z.boolean(),
-  lastAttemptAt: z.string().nullable(),
-  lastSuccessAt: z.string().nullable(),
-  /** What went wrong last, as a code. */
-  problem: z.enum(['needs_reconnect', 'folder_gone', 'unavailable', 'read_failed']).nullable(),
-  counts: z.object({
-    stored: z.number().int().min(0),
-    waiting: z.number().int().min(0),
-    /**
-     * Messages Finance couldn't read (they left the folder first, or their files were too large or refused): their
-     * invoices may be missing.
-     */
-    gone: z.number().int().min(0).optional(),
-  }),
-  /**
-   * While Finance looks through the folder's older mail (the first read, a backfill): when the oldest message it
-   * reached so far arrived, or null before the first page. Absent or null when it isn't looking.
-   */
-  reading: z
-    .object({ reachedAt: z.string().max(40).nullable() })
-    .nullable()
-    .optional(),
-});
-export type FinanceMailSource = z.infer<typeof FinanceMailSource>;
-
-export const MailFolderChoice = z.object({ id: Text(300), name: Text(200) });
+export type BankPayItemChoice = z.infer<typeof BankPayItemChoice>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Reports
@@ -1156,6 +1134,7 @@ export const LedgerRow = z.object({
 export type LedgerRow = z.infer<typeof LedgerRow>;
 
 export const OpenItem = z.object({
+  /** `<counterpartyId>:<invoiceNumber>` or `<counterpartyId>:~<dossierId>` for numberless / secondary cross-kind items. */
   itemRef: Text(140),
   side: z.enum(['receivable', 'payable']),
   counterpartyId: FinanceCounterpartyId.nullable(),
@@ -1167,7 +1146,10 @@ export const OpenItem = z.object({
   dossierId: FinanceDossierId.nullable(),
   /** The day it is due, from its invoice (the dossier's fields), when there is one. */
   dueDate: FinanceDate.nullable().optional(),
-  /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one. */
+  /**
+   * The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one.
+   * Items with `documentKind === 'receipt'` are kept apart as receipts without a payment yet rather than unpaid bills.
+   */
   documentKind: DossierKind.nullable().optional(),
   /** The date on that document (the dossier's `issueDate`), when there is one. */
   documentDate: FinanceDate.nullable().optional(),
@@ -1207,6 +1189,10 @@ export const VatReport = z.object({
   toReviewNext: z.string().min(1).max(512).nullable().optional(),
   /** Whether every month of the period is closed. */
   closed: z.boolean(),
+  /** Incoming bank lines in this period not booked yet or on uncleared suspense (omitted below FINANCE_ANSWERS_MINOR). */
+  incomingWaiting: z.number().int().min(0).optional(),
+  /** Incoming bank lines in this period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
+  incomingOtherAnswers: z.number().int().min(0).optional(),
 });
 export type VatReport = z.infer<typeof VatReport>;
 
@@ -1333,6 +1319,36 @@ export const FinanceTodoCounts = z.object({
 });
 export type FinanceTodoCounts = z.infer<typeof FinanceTodoCounts>;
 
+/** A business setup strip shown at the top of To do while form, VAT filing or strip roles still wait (from FINANCE_FORMS_MINOR). */
+export const FinanceTodoStrip = z.object({
+  administrationId: FinanceAdministrationId,
+  name: Name.max(60),
+  /** Needs formKind and/or vatFiling confirmed. */
+  needsForm: z.boolean(),
+  /** Pending drafts of this business held in `look` because `vatFiling` isn't confirmed yet. */
+  vatHeldCount: z.number().int().min(0),
+  /** Roles from `stripRolesFor(formKind)` that are neither set on an account nor skipped (empty while `needsForm`). */
+  missingRoles: z.array(AccountRole).max(20),
+  /** Whether the release gate permits writing release B's new roles. */
+  rolesReady: z.boolean(),
+  /** Asset account codes holding posted VAT-coded lines (cannot take transit/vat_settlement/current_account). */
+  vatBlockedCodes: z.array(AccountCode).max(200),
+  /** Account codes a bank account books on (cannot take non-bank roles). */
+  bankMappedCodes: z.array(AccountCode).max(200),
+  /** Non-zero posted balance on code `0700` to name for the accountant when confirming an eenmanszaak, if any. */
+  balance0700: MinorAmount.nullable().optional(),
+});
+export type FinanceTodoStrip = z.infer<typeof FinanceTodoStrip>;
+
+/** A non-zero balance left behind on an account when `current_account`, `vat_settlement` or `transit` moved off it. */
+export const FinanceLeftBehindBalance = z.object({
+  role: AccountRole,
+  accountCode: AccountCode,
+  accountName: Name,
+  balance: MinorAmount,
+});
+export type FinanceLeftBehindBalance = z.infer<typeof FinanceLeftBehindBalance>;
+
 /** Money owed on a day: the open amount, how many invoices and how many parties. */
 export const FinanceOwed = z.object({
   amount: MinorAmount,
@@ -1368,17 +1384,25 @@ export const FinanceBusinessFigures = z.object({
     amount: MinorAmount,
     /** The same days a year earlier; null when the books don't go back that far. */
     lastYear: MinorAmount.nullable(),
+    /** Fiscal-year bank lines on uncleared suspense or not booked yet (omitted below FINANCE_ANSWERS_MINOR). */
+    waitingPayments: z.number().int().min(0).optional(),
+    /** True for a BV before any posted corporate-tax expense on account 9000 in the fiscal year (omitted below FINANCE_ANSWERS_MINOR). */
+    beforeCorporateTax: z.boolean().optional(),
   }),
-  /** The VAT period that holds today. Null for books not kept in euros. */
+  /** The VAT period that holds today. Null for books not kept in euros, or businesses that don't file returns (and fiscal unity below FINANCE_FORMS_MINOR). */
   vat: z
     .object({
       period: PeriodKey,
       /** VAT to pay so far (box 5g, in cents); negative is VAT to claim back. */
       amount: MinorAmount,
-      /** The last day to file and pay. */
-      due: FinanceDate,
+      /** The last day to file and pay; omitted for a business in a fiscal unity. */
+      due: FinanceDate.optional(),
       /** Lines the return still waits on. */
       toReview: z.number().int().min(0),
+      /** Incoming bank lines in this VAT period not booked yet or on uncleared suspense (omitted below FINANCE_ANSWERS_MINOR). */
+      incomingWaiting: z.number().int().min(0).optional(),
+      /** Incoming bank lines in this VAT period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
+      incomingOtherAnswers: z.number().int().min(0).optional(),
     })
     .nullable(),
   /** Owed to the business (receivables) today. */

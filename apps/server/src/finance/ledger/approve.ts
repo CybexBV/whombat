@@ -22,9 +22,12 @@ import {
 } from '../../db/schema/index';
 import { ApiError, conflict, notFound } from '../../lib/errors';
 import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
+import { answerDraftStillFits, isChartBoundAnswerDraft } from '../booking/answers';
+import { checkPayrollBoundForApproval } from '../booking/answers-payroll';
 import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
+import { liveTwins } from '../documents/twins';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
 import { type ProposalRow, toFinanceProposal } from '../views';
@@ -238,12 +241,39 @@ export async function checkDraftFits(
   lock = false,
 ): Promise<void> {
   await checkDossier(db, row, lock);
+  await checkDossierTwin(db, row);
   await checkCreditLink(db, row);
   const line = await checkBankLine(db, row, baseCurrency, lock);
   await checkOpenItems(db, row, line);
   // Its lines still point only into its business. An import's lines are Whombat's own reading of the business's file.
   if (row.madeBy !== 'import' && (await lineLinkMisfit(db, row)))
     throw financeError('draft_outdated', OUTDATED);
+  // Unedited quick-answer and paired own-transfer drafts still fit the form and chart (edited drafts are the owner's work).
+  if (isChartBoundAnswerDraft(row)) {
+    const [[adminRow], chart] = await Promise.all([
+      db
+        .select({ formKind: financeAdministrations.formKind })
+        .from(financeAdministrations)
+        .where(eq(financeAdministrations.id, row.adminId)),
+      db
+        .select({
+          code: financeAccounts.code,
+          name: financeAccounts.name,
+          type: financeAccounts.type,
+          role: financeAccounts.role,
+          activeFrom: financeAccounts.activeFrom,
+          activeUntil: financeAccounts.activeUntil,
+        })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.adminId, row.adminId)),
+    ]);
+    if (
+      !answerDraftStillFits(row, (adminRow?.formKind as 'bv' | 'eenmanszaak' | 'other' | null) ?? null, chart)
+    ) {
+      throw financeError('draft_outdated', OUTDATED);
+    }
+  }
+  await checkPayrollBoundForApproval(db, row);
 }
 
 /**
@@ -277,6 +307,25 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
 }
 
 /**
+ * Twins are checked again at approval under the write lock: if a non-accepted live twin of this draft's dossier is
+ * already booked, posting this draft would book the same purchase twice, so refuse with `draft_outdated`.
+ */
+async function checkDossierTwin(db: Reader, row: ProposalRow): Promise<void> {
+  if (!row.dossierId) return;
+  const [dossier] = await db.select().from(financeDossiers).where(eq(financeDossiers.id, row.dossierId));
+  if (!dossier || dossier.adminId !== row.adminId) return;
+  const twins = await liveTwins(db, dossier);
+  const bookedTwin = twins.find((t) => t.status === 'booked');
+  if (bookedTwin) {
+    throw financeError(
+      'draft_outdated',
+      'Another document for this purchase is already booked. Check if this is a duplicate.',
+      { reason: 'twin_booked', dossierId: bookedTwin.id },
+    );
+  }
+}
+
+/**
  * A credit note linked to its invoice reduces that invoice and no other: every line of the draft on the receivables or
  * payables account names the invoice's item. Whoever made the draft (Whombat before the link changed, the assistant or
  * the owner by hand), one that names another item, or a link that can't settle its invoice any more (paid since, moved,
@@ -287,6 +336,7 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
   const [dossier] = await db
     .select({
       id: financeDossiers.id,
+      burrowId: financeDossiers.burrowId,
       kind: financeDossiers.kind,
       adminId: financeDossiers.adminId,
       counterpartyId: financeDossiers.counterpartyId,

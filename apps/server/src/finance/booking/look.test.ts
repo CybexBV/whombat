@@ -13,6 +13,7 @@ import { isBankBooking } from '../ledger/problems';
 import { isManualHandWork } from './drafts';
 import {
   evaluateDraftLook,
+  filterDraftLookReasons,
   type LookBankAccount,
   type LookBankLine,
   type LookDraft,
@@ -166,7 +167,7 @@ function makeSnapshot(overrides: Partial<LookSnapshot> = {}): LookSnapshot {
 describe('evaluateDraftLook', () => {
   it('returns clean when a bank-line match draft fits its line and open item', () => {
     const out = evaluateDraftLook(bankDraft(), makeSnapshot());
-    expect(out).toEqual({ refuses: false, reasons: [] });
+    expect(out).toEqual({ refuses: false, reasons: [], readyNotes: [] });
   });
 
   it('refuses when the referenced item is not in the journal (`item_not_in_books`)', () => {
@@ -204,7 +205,7 @@ describe('evaluateDraftLook', () => {
       bankDraft({ origin: { kind: 'manual' }, madeBy: 'person', linesBy: 'person' }),
       overCredited,
     );
-    expect(manualHand).toEqual({ refuses: false, reasons: [] });
+    expect(manualHand).toEqual({ refuses: false, reasons: [], readyNotes: [] });
 
     // Manual hand work is still refused when settled (open === 0).
     const settled = makeSnapshot({
@@ -376,6 +377,7 @@ describe('evaluateDraftLook', () => {
     expect(evaluateDraftLook(dossierDraft, withOpenQ)).toEqual({
       refuses: true,
       reasons: [{ code: 'dossier_not_ready' }],
+      readyNotes: [],
     });
 
     const bookedDossier = makeSnapshot({
@@ -398,7 +400,61 @@ describe('evaluateDraftLook', () => {
     expect(evaluateDraftLook(dossierDraft, bookedDossier)).toEqual({
       refuses: true,
       reasons: [{ code: 'draft_outdated' }],
+      readyNotes: [],
     });
+
+    const withBookedTwin = makeSnapshot({
+      dossiers: new Map([
+        [
+          DOSSIER_1,
+          {
+            id: DOSSIER_1,
+            adminId: ADMIN,
+            status: 'proposed',
+            kind: 'receipt',
+            counterpartyId: CP_1,
+            relatedDossierId: null,
+            hasOpenQuestion: false,
+            creditItem: null,
+            bookedTwinId: 'fds_booked_twin',
+            pendingTwinId: null,
+          },
+        ],
+      ]),
+    });
+    expect(evaluateDraftLook(dossierDraft, withBookedTwin)).toEqual({
+      refuses: true,
+      reasons: [{ code: 'draft_outdated' }],
+      readyNotes: [],
+    });
+
+    const withPendingTwin = makeSnapshot({
+      dossiers: new Map([
+        [
+          DOSSIER_1,
+          {
+            id: DOSSIER_1,
+            adminId: ADMIN,
+            status: 'proposed',
+            kind: 'receipt',
+            counterpartyId: CP_1,
+            relatedDossierId: null,
+            hasOpenQuestion: false,
+            creditItem: null,
+            bookedTwinId: null,
+            pendingTwinId: 'fds_pending_twin',
+          },
+        ],
+      ]),
+    });
+    const pendingOut = evaluateDraftLook(dossierDraft, withPendingTwin);
+    expect(pendingOut).toEqual({
+      refuses: false,
+      reasons: [{ code: 'pending_twin', twinDossierId: 'fds_pending_twin' }],
+      readyNotes: [],
+    });
+    expect(filterDraftLookReasons(pendingOut.reasons, 37)).toEqual([]);
+    expect(filterDraftLookReasons(pendingOut.reasons, 38)).toEqual(pendingOut.reasons);
   });
 
   it('property: `refuses` matches `checkDraftFits` across 400 generated drafts and items (reservation note excluded)', () => {
@@ -765,6 +821,10 @@ describe('evaluateDraftLook', () => {
       'batch_line',
       'fee_names_party',
       'other_counterparty_iban',
+      'other_counterparty_name',
+      'same_amount_other_item',
+      'part_payment_unlinked',
+      'overpayment_suspense',
     ];
     const seen = new Set<DraftLookReasonCode>();
 
@@ -787,28 +847,57 @@ describe('evaluateDraftLook', () => {
     });
     const cp1Iban = 'NL02BANK0987654321';
     const cp2Iban = 'NL03BANK0555555555';
+    const unknownIban = 'NL04BANK0999999999';
 
-    for (let i = 0; i < 300; i++) {
-      const mode = i % 6; // ensures bank match, bank fee, dossier, and mixed combinations all run
+    for (let i = 0; i < 420; i++) {
+      const mode = i % 7; // ensures bank match, pays_item, bank fee, dossier, and mixed combinations all run
       const itemRef = `${CP_1}:INV-ALL-${i}`;
       const isDossier = mode === 5;
       const isFee = mode === 4;
+      const isPaysItem = mode === 6 || mode === 3;
       const draftId = `fpr_all_${i}`;
       const blId = isDossier ? null : `fbl_all_${i}`;
       const dosId = isDossier ? `fds_all_${i}` : null;
 
       const batchCount = !isDossier && nextInt(3) === 0 ? 3 : 1;
-      const lineIbanChoice = nextInt(3);
+      const lineIbanChoice = nextInt(4);
       const counterpartyIban =
-        lineIbanChoice === 0 ? cp1Iban : lineIbanChoice === 1 ? cp2Iban : ownSavings.iban;
+        lineIbanChoice === 0
+          ? cp1Iban
+          : lineIbanChoice === 1
+            ? cp2Iban
+            : lineIbanChoice === 2
+              ? ownSavings.iban
+              : unknownIban;
+      const paysVariant = isPaysItem ? nextInt(4) : 0; // 0=exact+sameAmount, 1=part, 2=overpayment, 3=otherName
       const counterpartyName = isFee
         ? nextInt(2) === 0
           ? 'Bakkerij Piet'
           : 'ABN AMRO Bank'
-        : 'Supplier One';
-      const blMismatch = !isDossier && nextInt(4) === 0;
-      const itemState = nextInt(4); // 0=missing, 1=settled, 2=open1doc, 3=open2docs
-      const hasCompeting = !isDossier && !isFee && itemState >= 2 && nextInt(2) === 0;
+        : isPaysItem && paysVariant === 3
+          ? 'Other Party'
+          : 'Supplier One';
+      const blMismatch = !isDossier && !isPaysItem && nextInt(4) === 0;
+      const itemState = isPaysItem ? 2 : nextInt(4); // 0=missing, 1=settled, 2=open1doc, 3=open2docs
+      const hasCompeting = !isDossier && !isFee && !isPaysItem && itemState >= 2 && nextInt(2) === 0;
+
+      const paysLineAmount = paysVariant === 1 ? -6_000 : paysVariant === 2 ? -12_000 : -10_000;
+      const paysDraftLines =
+        paysVariant === 1
+          ? [
+              line({ accountCode: '1100', credit: 6_000, bankLineId: blId }),
+              line({ accountCode: '1600', debit: 6_000, counterpartyId: CP_1, itemRef }),
+            ]
+          : paysVariant === 2
+            ? [
+                line({ accountCode: '1100', credit: 12_000, bankLineId: blId }),
+                line({ accountCode: '1600', debit: 10_000, counterpartyId: CP_1, itemRef }),
+                line({ accountCode: '1999', debit: 2_000, placeholder: true }),
+              ]
+            : [
+                line({ accountCode: '1100', credit: 10_000, bankLineId: blId }),
+                line({ accountCode: '1600', debit: 10_000, counterpartyId: CP_1, itemRef }),
+              ];
 
       const draft: LookDraft = isDossier
         ? {
@@ -847,25 +936,36 @@ describe('evaluateDraftLook', () => {
                 line({ accountCode: '4900', debit: 1_000 }),
               ],
             })
-          : bankDraft({
-              id: draftId,
-              bankLineId: blId,
-              origin: { kind: 'match' },
-              madeBy: 'rule',
-              edited: false,
-              version: 1,
-              lines: [
-                line({ accountCode: '1100', credit: 10_000, bankLineId: blId }),
-                line({ accountCode: '1600', debit: 10_000, counterpartyId: CP_1, itemRef }),
-              ],
-            });
+          : isPaysItem
+            ? bankDraft({
+                id: draftId,
+                bankLineId: blId,
+                origin: { kind: 'pays_item' },
+                madeBy: 'person',
+                edited: false,
+                version: 1,
+                lines: paysDraftLines,
+              })
+            : bankDraft({
+                id: draftId,
+                bankLineId: blId,
+                origin: { kind: 'match' },
+                madeBy: 'rule',
+                edited: false,
+                version: 1,
+                lines: [
+                  line({ accountCode: '1100', credit: 10_000, bankLineId: blId }),
+                  line({ accountCode: '1600', debit: 10_000, counterpartyId: CP_1, itemRef }),
+                ],
+              });
 
       const bl = blId
         ? bankLine({
             id: blId,
-            amount: isFee ? -1_000 : blMismatch ? -9_500 : -10_000,
+            amount: isFee ? -1_000 : isPaysItem ? paysLineAmount : blMismatch ? -9_500 : -10_000,
             counterpartyName,
-            counterpartyIban: isFee ? null : counterpartyIban,
+            counterpartyIban: isFee ? null : isPaysItem && paysVariant !== 3 ? unknownIban : counterpartyIban,
+            description: isPaysItem ? 'Payment' : `Payment INV-ALL-${i}`,
             transactionCount: batchCount,
             proposalId: draftId,
           })
@@ -879,7 +979,19 @@ describe('evaluateDraftLook', () => {
           itemRef,
           open: itemState === 1 ? 0 : 10_000,
           counterpartyId: CP_1,
+          invoiceNumber: `INV-ALL-${i}`,
           documentCount: itemState === 3 ? 2 : 1,
+        });
+      }
+      if (isPaysItem && paysVariant === 0) {
+        journalItems.set(itemReservationKey(ADMIN, 'payable', `${CP_2}:OTHER-${i}`), {
+          adminId: ADMIN,
+          side: 'payable',
+          itemRef: `${CP_2}:OTHER-${i}`,
+          open: 10_000,
+          counterpartyId: CP_2,
+          invoiceNumber: `OTHER-${i}`,
+          documentCount: 1,
         });
       }
 
@@ -931,7 +1043,23 @@ describe('evaluateDraftLook', () => {
         });
       }
 
+      const cp1 = { id: CP_1, name: 'Supplier One', ibans: [cp1Iban] };
+      const cp2 = { id: CP_2, name: 'Other Party', ibans: [cp2Iban] };
+      const cpList = [cp1, cp2];
       const snapshot = makeSnapshot({
+        accountRolesByAdmin: new Map([
+          [
+            ADMIN,
+            new Map<string, string | null>([
+              ['1100', 'bank'],
+              ['1300', 'receivables'],
+              ['1600', 'payables'],
+              ['1999', 'suspense'],
+              ['4900', 'bank_costs'],
+              ['4000', null],
+            ]),
+          ],
+        ]),
         bankLines: bl ? new Map([[bl.id, bl]]) : new Map(),
         bankAccounts: new Map([
           [ownMain.id, ownMain],
@@ -949,9 +1077,11 @@ describe('evaluateDraftLook', () => {
         journalItems,
         reservations,
         counterpartiesByIban: new Map([
-          [cp1Iban, [{ id: CP_1, name: 'Supplier One', ibans: [cp1Iban] }]],
-          [cp2Iban, [{ id: CP_2, name: 'Other Party', ibans: [cp2Iban] }]],
+          [cp1Iban, [cp1]],
+          [cp2Iban, [cp2]],
         ]),
+        counterpartiesById: new Map(cpList.map((cp) => [cp.id, cp])),
+        allCounterparties: cpList,
         dossiers,
         links: {
           knownCounterpartyIds: new Set([CP_1, CP_2]),

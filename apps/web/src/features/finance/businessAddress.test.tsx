@@ -3,7 +3,7 @@
  * business without it and keeps the others as they were. A Dutch one is asked as its postcode and house number and
  * the box looks up the rest; typed by hand, its spaces stay.
  */
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceAdministration, PostalAddress } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -165,8 +165,18 @@ describe('a new business', () => {
     expect(sent).toHaveLength(0);
     await user.type(screen.getByLabelText('Legal name'), 'Voorbeeld Werk B.V.');
     expect((screen.getByLabelText('Short name') as HTMLInputElement).placeholder).toBe('Voorbeeld Werk');
+    // A new business also says its legal form and how it files VAT.
+    const form = within(screen.getByRole('group', { name: 'Legal form type' }));
+    await user.click(form.getByRole('button', { name: 'BV' }));
+    const filing = within(screen.getByRole('group', { name: 'It files VAT returns' }));
+    await user.click(filing.getByRole('button', { name: 'yes' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent).toHaveLength(1));
-    expect(sent[0]).toMatchObject({ legalName: 'Voorbeeld Werk B.V.', name: 'Voorbeeld Werk' });
+    expect(sent[0]).toMatchObject({
+      legalName: 'Voorbeeld Werk B.V.',
+      name: 'Voorbeeld Werk',
+      formKind: 'bv',
+      vatFiling: 'returns',
+    });
   });
 });

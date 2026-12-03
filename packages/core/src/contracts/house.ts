@@ -1,5 +1,5 @@
 /**
- * Whombat House REST & session contract (`api.house`, session minor 37).
+ * Whombat House REST & session contract (`api.house`, session minor 41).
  *
  * Every read stays under the 64 KiB session result limit (device lists and large device readings are paged).
  * Mutations go through the commit pipeline; `house.act` and `house.door` commit intent first and run the

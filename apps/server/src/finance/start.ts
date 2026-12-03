@@ -20,7 +20,7 @@ import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
 import { resumeFinanceImports } from './imports/runner';
-import { registerFinanceInboxSource } from './inbox';
+import { createWaitingReminderRefresher, registerFinanceInboxSource } from './inbox';
 import { loggedError } from './log';
 import { financeMailIntakeFor } from './mail/intake';
 
@@ -30,6 +30,7 @@ export const FINANCE_ROUND_MS = 3_600_000;
 export function startFinance(services: Services, deps: ReadDeps = {}): () => void {
   registerFinanceInboxSource();
   financeMailIntakeFor(services).start();
+  const refreshWaiting = createWaitingReminderRefresher();
   const stops = [
     onFinanceDocumentStored(readStoredDocument(deps)),
     services.housekeeping.add(
@@ -43,6 +44,9 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     ),
     services.housekeeping.add('finance bank lines to match', FINANCE_ROUND_MS, () =>
       matchStrandedBankLines(services),
+    ),
+    services.housekeeping.add('finance waiting payments reminder', FINANCE_ROUND_MS, () =>
+      refreshWaiting(services),
     ),
     listenForReadyDossiers(),
     listenForBankLines(),

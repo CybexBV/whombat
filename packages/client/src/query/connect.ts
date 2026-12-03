@@ -160,6 +160,10 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'finance.entriesGet',
     'finance.bankStatements',
     'finance.bankLines',
+    'finance.bankPayItems',
+    'finance.bankAnswers',
+    'finance.todo',
+    'finance.overview',
     'finance.importsList',
     'finance.importsGet',
     'finance.payrollRuns',
@@ -168,6 +172,7 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'finance.reportsOpenItems',
     'finance.reportsVat',
     'finance.reportsComparison',
+    'finance.reportsAccountant',
     'finance.mailSourcesList',
   ],
   // The burrow's server events (contracts 0.80, CT-339): `hosts.server`, `hosts.guest`, `hosts.alert`, `hosts.task`,
@@ -183,7 +188,7 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'home.overview',
     'watch.list',
   ],
-  // Live house updates (session minor 37): short-lived frames; a reconnect reads status and overview again.
+  // Live house updates (session minor 41): short-lived frames; a reconnect reads status and overview again.
   house: ['house.status', 'house.overview', 'house.room', 'house.device'],
 };
 

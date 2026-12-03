@@ -10,8 +10,9 @@
  * Needs Postgres: accounts, entries, approvals and changes are Postgres rows exercised through routes, commands and
  * MCP tools.
  */
+import { randomBytes } from 'node:crypto';
 import { AccountRole, api, MCP_TOOLS, newId } from '@whombat/core';
-import { FINANCE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { FINANCE_ANSWERS_MINOR, FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -30,6 +31,9 @@ import {
   financeAccounts,
   financeAdminChanges,
   financeAdministrations,
+  financeBankLines,
+  financeBankStatements,
+  financeDocuments,
   principals,
   runtimeReleases,
 } from '../db/schema/index';
@@ -40,6 +44,9 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor } from '../test/tokens';
 import { financeCreateAdministration, financeSetEnabled } from './commands/settings';
+
+/** An app from before release B: it knows none of B's roles. */
+const PRE_B_MINOR = FINANCE_FORMS_MINOR - 1;
 
 const t = useTestServer({ seed: true });
 const db = () => t.services.db;
@@ -241,9 +248,42 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
     const adminId = await createBusiness('InventoryBV');
     const emptyId = await createBusiness('InventoryEmptyBV', 'empty');
     await setRawRole(adminId, '1190', 'transit');
+    // Also seed an equity account with a future role (`private_withdrawals`) still hidden from this runtime and the assistant.
+    const vSeed = await versionOf(adminId);
+    await apiCall(
+      'finance.accountsUpsert',
+      {
+        params: { administrationId: adminId },
+        body: {
+          expectedVersion: vSeed,
+          accounts: [
+            {
+              code: '0560',
+              name: 'Privé-opnamen',
+              type: 'equity',
+              rgsCode: null,
+              defaultVatCode: null,
+              role: null,
+              activeFrom: null,
+              activeUntil: null,
+            },
+          ],
+        },
+      },
+      FINANCE_FORMS_MINOR,
+    );
+    await setRawRole(adminId, '0560', 'private_withdrawals');
+    await db()
+      .update(financeAdministrations)
+      .set({ skippedRoles: ['vat_settlement', 'private_withdrawals'] })
+      .where(eq(financeAdministrations.id, adminId));
     await postJournal(adminId, '2027-01-15', [
       { code: '1190', debit: 10000, credit: 0 },
       { code: '1100', debit: 0, credit: 10000 },
+    ]);
+    await postJournal(adminId, '2027-01-16', [
+      { code: '0560', debit: 5000, credit: 0 },
+      { code: '1100', debit: 0, credit: 5000 },
     ]);
 
     const routeChecks: Record<string, () => Promise<void>> = {
@@ -251,7 +291,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         const current = await apiCall(
           'finance.accountsList',
           { params: { administrationId: adminId }, query: { limit: 200 } },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(current.accounts.find((a: { code: string }) => a.code === '1190')?.role).toBeNull();
         expect(current.accounts.find((a: { code: string }) => a.code === '1100')?.role).toBe('bank');
@@ -285,7 +325,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
               ],
             },
           },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(current.accounts[0]?.role).toBeNull();
         expect((await storedAccount(adminId, '1190'))?.role).toBe('transit');
@@ -343,7 +383,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
               limit: 50,
             },
           },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(current.account.role).toBeNull();
 
@@ -362,6 +402,264 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         );
         expect(older.account.role).toBeNull();
       },
+      'finance.administrationsList': async () => {
+        const preB = await apiCall('finance.administrationsList', {}, PRE_B_MINOR);
+        const preRow = preB.administrations.find((a: { id: string }) => a.id === adminId);
+        expect(preRow?.skippedRoles).toBeUndefined();
+
+        const b = await apiCall('finance.administrationsList', {}, FINANCE_FORMS_MINOR);
+        const bRow = b.administrations.find((a: { id: string }) => a.id === adminId);
+        expect(bRow?.skippedRoles).toEqual(['vat_settlement']);
+      },
+      'finance.administrationsGet': async () => {
+        const preB = await apiCall(
+          'finance.administrationsGet',
+          { params: { administrationId: adminId } },
+          PRE_B_MINOR,
+        );
+        expect(preB.administration.skippedRoles).toBeUndefined();
+
+        const b = await apiCall(
+          'finance.administrationsGet',
+          { params: { administrationId: adminId } },
+          FINANCE_FORMS_MINOR,
+        );
+        expect(b.administration.skippedRoles).toEqual(['vat_settlement']);
+      },
+      'finance.administrationsCreate': async () => {
+        const preB = await apiCall(
+          'finance.administrationsCreate',
+          {
+            body: {
+              name: 'InvCreatePreB',
+              legalName: 'InvCreatePreB B.V.',
+              legalForm: 'B.V.',
+              country: 'NL',
+              registrationId: null,
+              vatId: null,
+              vatTaxNumber: null,
+              tradeNames: [],
+              addresses: [],
+              formerNames: [],
+              baseCurrency: 'EUR',
+              fiscalYearStartMonth: 1,
+              startDate: '2027-01-01',
+              vatPeriod: 'quarter',
+              officialFiler: 'accountant',
+              officialFilerNote: null,
+              chart: 'empty',
+            },
+          },
+          PRE_B_MINOR,
+        );
+        expect(preB.administration.skippedRoles).toBeUndefined();
+
+        const b = await apiCall(
+          'finance.administrationsCreate',
+          {
+            body: {
+              name: 'InvCreateB',
+              legalName: 'InvCreateB B.V.',
+              legalForm: 'B.V.',
+              formKind: 'bv',
+              vatFiling: 'returns',
+              country: 'NL',
+              registrationId: null,
+              vatId: null,
+              vatTaxNumber: null,
+              tradeNames: [],
+              addresses: [],
+              formerNames: [],
+              baseCurrency: 'EUR',
+              fiscalYearStartMonth: 1,
+              startDate: '2027-01-01',
+              vatPeriod: 'quarter',
+              officialFiler: 'accountant',
+              officialFilerNote: null,
+              chart: 'empty',
+            },
+          },
+          FINANCE_FORMS_MINOR,
+        );
+        expect(b.administration.skippedRoles).toEqual([]);
+      },
+      'finance.administrationsUpdate': async () => {
+        const v1 = await versionOf(adminId);
+        const preB = await apiCall(
+          'finance.administrationsUpdate',
+          {
+            params: { administrationId: adminId },
+            body: { expectedVersion: v1, changes: { registrationId: '11223344' } },
+          },
+          PRE_B_MINOR,
+        );
+        expect(preB.administration.skippedRoles).toBeUndefined();
+
+        const v2 = await versionOf(adminId);
+        const b = await apiCall(
+          'finance.administrationsUpdate',
+          {
+            params: { administrationId: adminId },
+            body: { expectedVersion: v2, changes: { registrationId: '11223345' } },
+          },
+          FINANCE_FORMS_MINOR,
+        );
+        expect(b.administration.skippedRoles).toEqual(['vat_settlement']);
+      },
+      'finance.bankAnswers': async () => {
+        // Seed a bank account + line on `adminId` and remove `vat_settlement` role so VAT's `missingRole` is checked.
+        const vatAcc = await storedAccount(adminId, '1540');
+        if (vatAcc) {
+          await db().update(financeAccounts).set({ role: null }).where(eq(financeAccounts.id, vatAcc.id));
+        }
+        const bankAcc = await apiCall(
+          'finance.bankAccountsUpsert',
+          {
+            params: { administrationId: adminId },
+            body: {
+              iban: 'NL42INGB0001234567',
+              name: 'Inventory Bank',
+              currency: 'EUR',
+              accountCode: '1100',
+            },
+          },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const now = new Date();
+        const docId = newId('financeDocument');
+        const sha = randomBytes(32).toString('hex');
+        await db()
+          .insert(financeDocuments)
+          .values({
+            id: docId,
+            burrowId: TEST_BURROW_ID,
+            sha256: sha,
+            size: 16,
+            mediaType: 'application/xml',
+            originalName: 'inv-roles-stmt.xml',
+            path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
+            firstSource: 'upload',
+            receivedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          });
+        const stmtId = newId('financeStatement');
+        await db().insert(financeBankStatements).values({
+          id: stmtId,
+          burrowId: TEST_BURROW_ID,
+          adminId,
+          bankAccountId: bankAcc.bankAccount.id,
+          documentId: docId,
+          statementRef: 'INV-ROLES-1',
+          fromDate: '2027-02-01',
+          toDate: '2027-02-01',
+          openingBalance: 50_000,
+          closingBalance: 40_000,
+          currency: 'EUR',
+          createdAt: now,
+        });
+        const lineId = newId('financeBankLine');
+        await db()
+          .insert(financeBankLines)
+          .values({
+            id: lineId,
+            burrowId: TEST_BURROW_ID,
+            adminId,
+            bankAccountId: bankAcc.bankAccount.id,
+            statementId: stmtId,
+            bookingDate: '2027-02-01',
+            valueDate: '2027-02-01',
+            amount: -10_000,
+            currency: 'EUR',
+            counterpartyName: 'Belastingdienst',
+            counterpartyIban: 'NL04RABO0200112244',
+            description: 'OB Q4',
+            endToEndId: null,
+            lineHash: randomBytes(16).toString('hex'),
+            status: 'new',
+            createdAt: now,
+            updatedAt: now,
+            waitingSince: now,
+          });
+
+        const preB = await apiCall('finance.bankAnswers', { params: { bankLineId: lineId } }, PRE_B_MINOR);
+        const vatPreB = preB.choices.find((c: { answer: string }) => c.answer === 'vat');
+        expect(vatPreB?.missingRole).toBeNull();
+
+        const current = await apiCall(
+          'finance.bankAnswers',
+          { params: { bankLineId: lineId } },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const vatCurrent = current.choices.find((c: { answer: string }) => c.answer === 'vat');
+        expect(vatCurrent?.missingRole).toBe('vat_settlement');
+
+        if (vatAcc) {
+          await db()
+            .update(financeAccounts)
+            .set({ role: 'vat_settlement' })
+            .where(eq(financeAccounts.id, vatAcc.id));
+        }
+      },
+      'finance.reportsAccountant': async () => {
+        // Eenmanszaak with a balance on 0700 carrying a hidden future role (`private_withdrawals`).
+        const ezId = await createBusiness('InventoryEz', 'nl_small_business');
+        const ezV = await versionOf(ezId);
+        await apiCall(
+          'finance.administrationsUpdate',
+          {
+            params: { administrationId: ezId },
+            body: { expectedVersion: ezV, changes: { formKind: 'eenmanszaak' } },
+          },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const ezV2 = await versionOf(ezId);
+        await apiCall(
+          'finance.accountsUpsert',
+          {
+            params: { administrationId: ezId },
+            body: {
+              expectedVersion: ezV2,
+              accounts: [
+                {
+                  code: '0700',
+                  name: 'Rekening-courant',
+                  type: 'asset',
+                  rgsCode: null,
+                  defaultVatCode: null,
+                  role: null,
+                  activeFrom: null,
+                  activeUntil: null,
+                },
+              ],
+            },
+          },
+          FINANCE_ANSWERS_MINOR,
+        );
+        await setRawRole(ezId, '0700', 'private_withdrawals');
+        await postJournal(ezId, '2027-02-05', [
+          { code: '0700', debit: 12_500, credit: 0 },
+          { code: '1100', debit: 0, credit: 12_500 },
+        ]);
+        const current = await apiCall(
+          'finance.reportsAccountant',
+          { query: { administrationId: ezId, from: '2027-01-01', to: '2027-03-31' } },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const left = current.items.find(
+          (i: { kind: string; accountCode?: string }) =>
+            i.kind === 'left_behind_balance' && i.accountCode === '0700',
+        );
+        expect(left).toBeDefined();
+        expect(left?.role).toBeNull();
+      },
+      'finance.todo': async () => {
+        const preB = await apiCall('finance.todo', { query: { limit: 20 } }, PRE_B_MINOR);
+        expect(preB.strips).toBeUndefined();
+
+        const b = await apiCall('finance.todo', { query: { limit: 20 } }, FINANCE_FORMS_MINOR);
+        expect(Array.isArray(b.strips)).toBe(true);
+      },
     };
 
     const auth = await ownerTurn();
@@ -371,7 +669,10 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         expect(res.isError, JSON.stringify(res)).not.toBe(true);
         // biome-ignore lint/suspicious/noExplicitAny: verified against MCP output schema by callTool
         const out = res.structuredContent as any;
-        expect(out.administration.accounts.find((a: { code: string }) => a.code === '1190')?.role).toBeNull();
+        expect(out.administration.accounts.find((a: { code: string }) => a.code === '0560')?.role).toBeNull();
+        expect(out.administration.accounts.find((a: { code: string }) => a.code === '1190')?.role).toBe(
+          'transit',
+        );
         expect(out.administration.accounts.find((a: { code: string }) => a.code === '1100')?.role).toBe(
           'bank',
         );
@@ -380,7 +681,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         const res = await callTool(t.services, auth, 'finance_report', {
           administrationId: adminId,
           report: 'ledger',
-          accountCode: '1190',
+          accountCode: '0560',
           from: '2027-01-01',
           to: '2027-03-31',
         });
@@ -500,12 +801,12 @@ describe('VAT return and balances equality across minors after new roles are wri
     const vatBefore = await apiCall(
       'finance.reportsVat',
       { query: { administrationId: adminId, period: '2027-Q1' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const tbBefore = await apiCall(
       'finance.reportsTrialBalance',
       { query: { administrationId: adminId, from: '2027-01-01', to: '2027-03-31' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
 
     // Write release B's five new roles straight into the rows.
@@ -518,7 +819,7 @@ describe('VAT return and balances equality across minors after new roles are wri
     const vatCurrent = await apiCall(
       'finance.reportsVat',
       { query: { administrationId: adminId, period: '2027-Q1' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const vatOlder = await apiCall(
       'finance.reportsVat',
@@ -528,7 +829,7 @@ describe('VAT return and balances equality across minors after new roles are wri
     const tbCurrent = await apiCall(
       'finance.reportsTrialBalance',
       { query: { administrationId: adminId, from: '2027-01-01', to: '2027-03-31' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const tbOlder = await apiCall(
       'finance.reportsTrialBalance',
@@ -552,7 +853,7 @@ describe('VAT return and balances equality across minors after new roles are wri
           limit: 50,
         },
       },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const ledgerOlder = await apiCall(
       'finance.reportsLedger',
@@ -608,7 +909,7 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
           ],
         },
       },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     expect(renamed.accounts[0]?.name).toBe('Kruisposten renamed');
     expect(renamed.accounts[0]?.role).toBeNull();
@@ -652,7 +953,7 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
             ],
           },
         },
-        SESSION_PROTOCOL.minor,
+        PRE_B_MINOR,
       ),
     ).rejects.toMatchObject({
       code: 'conflict',
@@ -682,7 +983,7 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
             ],
           },
         },
-        SESSION_PROTOCOL.minor,
+        PRE_B_MINOR,
       ),
     ).rejects.toMatchObject({
       code: 'conflict',
@@ -749,17 +1050,40 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
 
   it('assistant accounts card shows no role change, adds the role-stays note, preserves the role on approval, and refuses type changes', async () => {
     const adminId = await createBusiness('AssistantCardBV');
-    await setRawRole(adminId, '1190', 'transit');
+    const v0 = await versionOf(adminId);
+    await apiCall(
+      'finance.accountsUpsert',
+      {
+        params: { administrationId: adminId },
+        body: {
+          expectedVersion: v0,
+          accounts: [
+            {
+              code: '0560',
+              name: 'Privé-opnamen',
+              type: 'equity',
+              rgsCode: null,
+              defaultVatCode: null,
+              role: null,
+              activeFrom: null,
+              activeUntil: null,
+            },
+          ],
+        },
+      },
+      FINANCE_FORMS_MINOR,
+    );
+    await setRawRole(adminId, '0560', 'private_withdrawals');
     const auth = await ownerTurn();
 
-    // Renaming 1190 through finance_settings (tools.ts sends role: null via AccountRole.nullable().catch(null)):
+    // Renaming 0560 through finance_settings (tools.ts sends role: null via AccountRole.nullable().catch(null)):
     const v = await versionOf(adminId);
     const asked = await callTool(t.services, auth, 'finance_settings', {
       setting: {
         change: 'upsert_accounts',
         administrationId: adminId,
         expectedVersion: v,
-        accounts: [{ code: '1190', name: 'Kruisposten via Dusty', type: 'asset' }],
+        accounts: [{ code: '0560', name: 'Privé-opnamen via Dusty', type: 'equity' }],
       },
     });
     expect(asked.isError, JSON.stringify(asked)).not.toBe(true);
@@ -771,17 +1095,17 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
     if (!card) throw new Error('approval card missing');
     const lines = card.whatHappens ?? [];
     // Shows the rename, never shows a role change arrow, and notes that the role stays.
-    expect(lines.some((l) => l.includes('1190') && l.includes('Kruisposten via Dusty'))).toBe(true);
+    expect(lines.some((l) => l.includes('0560') && l.includes('Privé-opnamen via Dusty'))).toBe(true);
     expect(lines.some((l) => /role.*→/i.test(l))).toBe(false);
-    expect(lines.some((l) => l.includes('1190') && /role stays/i.test(l))).toBe(true);
+    expect(lines.some((l) => l.includes('0560') && /role stays/i.test(l))).toBe(true);
 
-    // Owner approves the card: rename saves and transit stays in Postgres.
+    // Owner approves the card: rename saves and private_withdrawals stays in Postgres.
     const approved = await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
     expect(approved.status).toBe('ok');
     await t.services.background.settle();
-    const after = await storedAccount(adminId, '1190');
-    expect(after?.name).toBe('Kruisposten via Dusty');
-    expect(after?.role).toBe('transit');
+    const after = await storedAccount(adminId, '0560');
+    expect(after?.name).toBe('Privé-opnamen via Dusty');
+    expect(after?.role).toBe('private_withdrawals');
 
     // Trying to change the type of an account with a hidden role is refused up front without creating a card.
     const v2 = await versionOf(adminId);
@@ -790,14 +1114,14 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
         change: 'upsert_accounts',
         administrationId: adminId,
         expectedVersion: v2,
-        accounts: [{ code: '1190', name: 'Kruisposten via Dusty', type: 'expense' }],
+        accounts: [{ code: '0560', name: 'Privé-opnamen via Dusty', type: 'expense' }],
       },
     });
     expect(refused.isError).toBe(true);
     expect(refused.structuredContent).toMatchObject({
       error: {
         code: 'conflict',
-        details: { code: 'role_hidden', accountCode: '1190', field: 'type' },
+        details: { code: 'role_hidden', accountCode: '0560', field: 'type' },
       },
     });
   });

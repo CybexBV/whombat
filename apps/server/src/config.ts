@@ -47,6 +47,11 @@ export const ConfigSchema = z
      * the group `WHOMBAT_ADMIN_GROUP`.
      */
     WHOMBAT_ADMIN_SOCKET: z.string().optional(),
+    /**
+     * This runtime's root socket (`managed/root-socket.ts`): what root on the box may ask it, for remote help on Look
+     * and fix; default `root.sock` beside the admin socket (`/run/whombat/root.sock` in production), created 0600.
+     */
+    WHOMBAT_ROOT_SOCKET: z.string().optional(),
     /** The admin socket's group (the manager's and the backup service's users are its members). */
     WHOMBAT_ADMIN_GROUP: z.string().min(1).max(64).default('whombat-admin'),
     /**
@@ -751,6 +756,9 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
       resolved.NODE_ENV === 'production'
         ? DEFAULT_ADMIN_SOCKET
         : join(defaultWhombatHome(resolved), 'admin.sock');
+  // The root socket beside the admin socket, so a box or a test with its own admin socket has its own.
+  if (!resolved.WHOMBAT_ROOT_SOCKET)
+    resolved.WHOMBAT_ROOT_SOCKET = join(dirname(resolved.WHOMBAT_ADMIN_SOCKET), 'root.sock');
   const result = ConfigSchema.safeParse(resolved);
   if (result.success) issues.push(...productionIssues(resolved, result.data));
   else issues.push(...result.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));

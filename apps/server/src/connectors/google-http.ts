@@ -3,7 +3,7 @@
  * fixed Google host (`GOOGLE_HOSTS`) with a timeout, and Google's error bodies become `GoogleApiError`s that
  * keep the activation link of a turned-off API (`SERVICE_DISABLED` / `accessNotConfigured`).
  */
-import { GoogleApiError, isGoogleUrl } from './types';
+import { GoogleApiError, isGoogleUrl, type RateLimitFacts } from './types';
 
 /** The `fetch` the adapters use (tests pass a mock). */
 export type FetchLike = (url: string, init?: RequestInit) => Promise<Response>;
@@ -85,6 +85,25 @@ const SCOPE_REASONS = new Set([
 ]);
 const RATE_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'RATE_LIMIT_EXCEEDED']);
 
+const code = (value: unknown, max: number): string | null =>
+  typeof value === 'string' && /^[A-Za-z0-9_.]+$/.test(value) ? value.slice(0, max) : null;
+
+/**
+ * What a rate limit's answer says in Google's own codes: its reason, the quota that ran out (an ErrorInfo's
+ * `quota_limit`) and the time in `Retry after <time>`. Nothing from the message but that time.
+ */
+function rateLimitFacts(
+  reasons: ReadonlySet<string>,
+  err: Exclude<GoogleErrorBody['error'], string | undefined> | undefined,
+  message: string,
+): RateLimitFacts {
+  const cause = [...reasons].map((r) => code(r, 60)).find(Boolean) ?? null;
+  const quotaLimit = (err?.details ?? []).map((d) => code(d.metadata?.quota_limit, 80)).find(Boolean) ?? null;
+  const at = /retry after (\d{4}-\d{2}-\d{2}T[\d:.]+Z)/i.exec(message)?.[1];
+  const retryAt = at ? new Date(at) : null;
+  return { cause, quotaLimit, retryAt: retryAt && Number.isFinite(retryAt.getTime()) ? retryAt : null };
+}
+
 /**
  * A Google API error from its status and JSON body. A 403 `SERVICE_DISABLED` / `accessNotConfigured` gives
  * `reason: 'api_disabled'` and the activation link (the ErrorInfo's `activationUrl`, else the Help link,
@@ -121,6 +140,6 @@ export function googleApiError(status: number, body: unknown): GoogleApiError {
   if (status === 401) return new GoogleApiError(status, message, 'unauthorized');
   if (status === 404) return new GoogleApiError(status, message, 'not_found');
   if (status === 429 || [...reasons].some((r) => RATE_REASONS.has(r)))
-    return new GoogleApiError(status, message, 'rate_limited');
+    return new GoogleApiError(status, message, 'rate_limited', null, rateLimitFacts(reasons, err, message));
   return new GoogleApiError(status, message, 'other');
 }

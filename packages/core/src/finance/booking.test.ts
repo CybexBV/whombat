@@ -23,7 +23,7 @@ import {
   withReverseChargeVat,
 } from './booking.js';
 import { emptyInvoiceFields } from './fields.js';
-import { FUTURE_NON_PURCHASE_ROLES, vatItemFromLedgerLine, vatLineMisfits, vatReturn } from './vat-nl.js';
+import { ALL_NON_PURCHASE_ROLES, vatItemFromLedgerLine, vatLineMisfits, vatReturn } from './vat-nl.js';
 
 const account = (
   code: string,
@@ -1471,8 +1471,8 @@ describe('VAT the owner chooses', () => {
     ).toEqual({ ok: false, missing: ['role:vat_reverse_charge'] });
   });
 
-  it('leaves the future non-purchase roles out of reverse-charge drafting, pairing and misfits', () => {
-    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+  it('leaves the non-purchase roles out of reverse-charge drafting, pairing and misfits', () => {
+    for (const role of ALL_NON_PURCHASE_ROLES) {
       for (const type of ['asset', 'expense', 'liability', 'equity'] as const) {
         const extra = account('1190', type, role);
         const chart = [...ACCOUNTS, extra];

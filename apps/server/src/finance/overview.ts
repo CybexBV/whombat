@@ -5,10 +5,11 @@
  * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today
  * and what is owed both ways. Reads only.
  */
-import type { FinanceBusinessFigures, FinanceOwed } from '@whombat/core';
+import type { FinanceBusinessFigures, FinanceOwed, VatFiling } from '@whombat/core';
 import {
   dateOf,
   isCalendarDate,
+  isNoVatReturns,
   profitAndLoss,
   sumMinor,
   vatDueDate,
@@ -19,10 +20,11 @@ import type { Db } from '../db/client';
 import { financeAdministrations, financeBankAccounts } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
+import { overviewResultNotes } from './booking/suspense-clearing';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
-import type { AdministrationRow } from './views';
+import { type AdministrationRow, readsFinanceAnswers, readsFinanceForms } from './views';
 
 /** The same day a year earlier; 29 February becomes the 28th. */
 function yearEarlier(day: string): string {
@@ -96,6 +98,7 @@ async function figuresOf(
   admin: AdministrationRow,
   today: string,
   open: readonly OpenItemRow[],
+  protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
   // The fiscal year that holds today, from its first day or the books' first day when that is later.
   const yearStart = fiscalYearStart(today, admin.fiscalYearStartMonth);
@@ -105,20 +108,34 @@ async function figuresOf(
   const lastFrom = yearEarlier(from);
   const lastYear =
     admin.startDate <= lastFrom ? await resultOver(db, admin, lastFrom, yearEarlier(today)) : null;
-  const vat =
-    admin.baseCurrency === 'EUR'
-      ? await (async () => {
+  const filing = (admin.vatFiling as VatFiling | null) ?? null;
+  const hideVat =
+    admin.baseCurrency !== 'EUR' ||
+    isNoVatReturns(filing) ||
+    (filing === 'unity' && !readsFinanceForms(protocolMinor));
+  const answersOn = readsFinanceAnswers(protocolMinor);
+  const [resultNotes, vat] = await Promise.all([
+    answersOn ? overviewResultNotes(db, admin, from, today) : Promise.resolve(null),
+    hideVat
+      ? Promise.resolve(null)
+      : (async () => {
           const period = vatPeriodOf(today, admin.vatPeriod);
-          const report = await vatReport(db, admin, period);
+          const report = await vatReport(db, admin, period, undefined, protocolMinor);
           const due = report.rubrics.find((r) => r.rubric === '5g');
           return {
             period,
             amount: due?.vat ?? 0,
-            due: vatDueDate(period),
+            ...(filing === 'unity' ? {} : { due: vatDueDate(period) }),
             toReview: report.toReviewCount ?? report.toReview.length,
+            ...(answersOn
+              ? {
+                  incomingWaiting: report.incomingWaiting ?? 0,
+                  incomingOtherAnswers: report.incomingOtherAnswers ?? 0,
+                }
+              : {}),
           };
-        })()
-      : null;
+        })(),
+  ]);
   return {
     administrationId: admin.id,
     currency: admin.baseCurrency,
@@ -128,10 +145,25 @@ async function figuresOf(
       to: today,
       amount: profitAndLoss({ rows: movements.map(toRow) }).result,
       lastYear,
+      ...(resultNotes
+        ? {
+            waitingPayments: resultNotes.waitingPayments,
+            beforeCorporateTax: resultNotes.beforeCorporateTax,
+          }
+        : {}),
     },
     vat,
-    receivable: owed(open.filter((i) => i.administrationId === admin.id && i.side === 'receivable')),
-    payable: owed(open.filter((i) => i.administrationId === admin.id && i.side === 'payable')),
+    // Receipt items stay apart from “owed” until private/cash settlement is wired (they may already be paid in cash).
+    receivable: owed(
+      open.filter(
+        (i) => i.administrationId === admin.id && i.side === 'receivable' && i.documentKind !== 'receipt',
+      ),
+    ),
+    payable: owed(
+      open.filter(
+        (i) => i.administrationId === admin.id && i.side === 'payable' && i.documentKind !== 'receipt',
+      ),
+    ),
   };
 }
 
@@ -141,6 +173,7 @@ export async function financeOverview(
   burrowId: string,
   today: string,
   administrationId?: string,
+  protocolMinor?: number,
 ): Promise<{ businesses: FinanceBusinessFigures[] }> {
   const admins = await db
     .select()
@@ -161,6 +194,7 @@ export async function financeOverview(
     { at: today },
   );
   const businesses: FinanceBusinessFigures[] = [];
-  for (const admin of admins) businesses.push(await figuresOf(db, burrowId, admin, today, open));
+  for (const admin of admins)
+    businesses.push(await figuresOf(db, burrowId, admin, today, open, protocolMinor));
   return { businesses };
 }

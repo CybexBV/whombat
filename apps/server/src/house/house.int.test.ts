@@ -1,7 +1,7 @@
 /**
  * Postgres integration tests for Whombat House (milestone 1a, step 1).
  *
- * Needs Postgres: exercises migration `0077_house`, the commit pipeline and burrow advisory lock,
+ * Needs Postgres: exercises migration `0079_house`, the commit pipeline and burrow advisory lock,
  * session command receipts (`command_receipts`), `house_actions` commit-then-act, continuation fresh-row
  * re-checks, start-up sweep, signed audit events (`events`), chunked 6,000-entity setup & sync,
  * serialized syncs, connection lifecycle outages, shared snapshot live frames, and ephemeral `house`
@@ -734,7 +734,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(dupSetup.t).toBe('error');
     expect(svc.ha.sourcesByConnectionId(haConnId)).toEqual([haSourceId]);
 
-    // Older app (minor 36) gets no House.
+    // Older app (below HOUSE_MINOR) gets no House.
     const olderStatus = await okResult<HouseStatusResponse>(older, 'house.status', { params: B });
     expect(olderStatus.exists).toBe(false);
     const olderOverview = await older.request('house.overview', { params: B });

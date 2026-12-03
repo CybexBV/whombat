@@ -24,11 +24,12 @@ import {
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
+import { vatIncomingPaymentCounts } from '../booking/suspense-clearing';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { entryInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError } from '../module';
-import type { AdministrationRow } from '../views';
+import { type AdministrationRow, readsFinanceAnswers } from '../views';
 
 type Reader = Db | Tx;
 
@@ -117,11 +118,12 @@ export function reversalPairs<Entry>(
  */
 export async function vatReport(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
   period: PeriodKey,
   cursor?: string,
+  protocolMinor?: number,
 ): Promise<VatReport> {
-  const { report, review } = await vatReturnWhole(db, administration, period);
+  const { report, review } = await vatReturnWhole(db, administration, period, protocolMinor);
   const rest = afterReviewCursor(review, cursor);
   const page = rest.slice(0, REVIEW_PAGE);
   const last = page.at(-1);
@@ -136,17 +138,19 @@ export async function vatReport(
 /** The return with every line it waits on, for a file that holds them all. Read in one snapshot. */
 export async function vatReturnWhole(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
   period: PeriodKey,
+  protocolMinor?: number,
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
   requireEuroBooks(administration);
-  return inSnapshot(db, (snapshot) => readVatReport(snapshot, administration, period));
+  return inSnapshot(db, (snapshot) => readVatReport(snapshot, administration, period, protocolMinor));
 }
 
 async function readVatReport(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'>,
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
   period: PeriodKey,
+  protocolMinor?: number,
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
   const { from, to } = periodRange(period);
   const lines = await db
@@ -265,6 +269,15 @@ async function readVatReport(
         a.entryNumber - b.entryNumber ||
         a.lineNo - b.lineNo,
     );
+  const incoming =
+    readsFinanceAnswers(protocolMinor) && administration.startDate
+      ? await vatIncomingPaymentCounts(
+          db,
+          { id: administration.id, startDate: administration.startDate },
+          from,
+          to,
+        )
+      : null;
   return {
     report: {
       administrationId: administration.id,
@@ -273,6 +286,12 @@ async function readVatReport(
       to,
       rubrics: result.rubrics,
       closed: closed.length === months.length,
+      ...(incoming
+        ? {
+            incomingWaiting: incoming.incomingWaiting,
+            incomingOtherAnswers: incoming.incomingOtherAnswers,
+          }
+        : {}),
     },
     review,
   };

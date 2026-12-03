@@ -1,0 +1,405 @@
+/**
+ * Quick answers and "For your accountant" report in fixture mode (release C1).
+ * Kept in its own file so `financeFixtures.ts` stays well under the file-size cap.
+ *
+ * i18n-ignore-file: fixture mode data.
+ */
+import type {
+  AccountantReportItem,
+  AccountRole,
+  BankAnswerChoice,
+  DraftOrigin,
+  FinanceAccountantReport,
+  FinanceBankAnswerBody,
+  FinanceBankAnswers,
+  FinanceBankLine,
+  FinanceProposal,
+  PayrollPart,
+} from '@whombat/core';
+import {
+  currentAccountLimitForYear,
+  currentAccountLimitTriggerCents,
+  defaultPayrollPeriod,
+  extractTaxPaymentReference,
+  formatFiscalYearLabel,
+  isTaxOfficeIban,
+  monthOf,
+  normalizeIban,
+  orderBankAnswers,
+  payrollMonthChoices,
+  suspenseAnswerFor,
+  vatAnswerPeriodChoices,
+  vpbFiscalYearChoices,
+} from '@whombat/core/finance';
+import { addProposal, line, openQuestions, type World } from './financeFixtureWorld';
+
+export function fixtureCanAnswer(world: World, l: FinanceBankLine): boolean {
+  if ((l.status !== 'new' && l.status !== 'proposed') || l.amount === 0) return false;
+  const admin = world.admins.find((a) => a.id === l.administrationId);
+  if (!admin || l.currency.toUpperCase() !== admin.baseCurrency.toUpperCase()) return false;
+  if (l.bookingDate < admin.startDate) return false;
+  const closed = world.closed[admin.id];
+  if (closed && monthOf(l.bookingDate) <= closed) return false;
+  if (openQuestions(world).some((q) => q.bankLineId === l.id)) return false;
+  if (l.status === 'new' && !l.proposalId) return true;
+  const p = l.proposalId ? world.proposals.find((x) => x.id === l.proposalId && x.status === 'draft') : null;
+  if (!p || p.edited || p.version !== 1) return false;
+  return p.origin?.kind === 'fallback';
+}
+
+function findRoleAccount(world: World, adminId: string, role: AccountRole) {
+  const matches = world.accounts.filter((a) => a.administrationId === adminId && a.role === role);
+  return matches.length === 1 ? (matches[0] ?? null) : null;
+}
+
+export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBankAnswers | null {
+  const l = world.lines.find((x) => x.id === bankLineId);
+  if (!l) return null;
+  const admin = world.admins.find((a) => a.id === l.administrationId);
+  if (!admin) return null;
+  const lineIban = normalizeIban(l.counterpartyIban);
+  const isOwnAccount = Boolean(
+    lineIban &&
+      world.banks.some(
+        (b) =>
+          b.administrationId === admin.id && b.id !== l.bankAccountId && normalizeIban(b.iban) === lineIban,
+      ),
+  );
+  const isOtherBusiness = Boolean(
+    lineIban &&
+      !isOwnAccount &&
+      world.banks.some((b) => b.administrationId !== admin.id && normalizeIban(b.iban) === lineIban),
+  );
+  const isTaxOffice = isTaxOfficeIban(l.counterpartyIban);
+  const p = l.proposalId ? world.proposals.find((x) => x.id === l.proposalId && x.status === 'draft') : null;
+  const currentDraft = p ? { id: p.id, version: p.version } : null;
+  const paidByOther = openQuestions(world).find((q) => q.bankLineId === l.id && q.reason === 'paid_by_other');
+
+  const today = new Date().toISOString().slice(0, 10);
+  const skipped = new Set(admin.skippedRoles ?? []);
+  const ordered = paidByOther
+    ? [suspenseAnswerFor(admin.officialFiler)]
+    : orderBankAnswers({
+        amount: l.amount,
+        formKind: admin.formKind ?? null,
+        officialFiler: admin.officialFiler,
+        isOwnAccount,
+        isOtherBusiness,
+        isTaxOffice,
+        hasPayroll: l.amount < 0,
+        vat5gMatched: false,
+        payrollRoomMatched: false,
+      });
+
+  const choices: BankAnswerChoice[] = ordered.flatMap((ans): BankAnswerChoice[] => {
+    switch (ans) {
+      case 'own_transfer': {
+        const acc = findRoleAccount(world, admin.id, 'transit');
+        return [
+          {
+            answer: 'own_transfer',
+            available: acc !== null,
+            missingRole: acc ? null : 'transit',
+            skippedRole: !acc && skipped.has('transit'),
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+          },
+        ];
+      }
+      case 'vat': {
+        const acc = findRoleAccount(world, admin.id, 'vat_settlement');
+        const periods = vatAnswerPeriodChoices(today, admin.vatPeriod, admin.startDate);
+        return [
+          {
+            answer: 'vat',
+            available: acc !== null,
+            missingRole: acc ? null : 'vat_settlement',
+            skippedRole: !acc && skipped.has('vat_settlement'),
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+            defaultPeriod: periods[0] ?? `${today.slice(0, 4)}-Q1`,
+            periods,
+            matched5g: false,
+            matched5gAmount: null,
+          },
+        ];
+      }
+      case 'vpb': {
+        const acc = findRoleAccount(world, admin.id, 'vpb_payable');
+        const fiscalYears = vpbFiscalYearChoices(today, admin.fiscalYearStartMonth, admin.startDate);
+        return [
+          {
+            answer: 'vpb',
+            available: acc !== null,
+            missingRole: acc ? null : 'vpb_payable',
+            skippedRole: !acc && skipped.has('vpb_payable'),
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+            defaultFiscalYear: fiscalYears[0] ?? {
+              from: `${today.slice(0, 4)}-01-01`,
+              to: `${today.slice(0, 4)}-12-31`,
+            },
+            fiscalYears,
+          },
+        ];
+      }
+      case 'payroll': {
+        const periods = payrollMonthChoices(l.bookingDate);
+        const parts = (['net_salary', 'payroll_tax', 'pension'] as const).map((part) => {
+          const code = part === 'net_salary' ? '1750' : part === 'payroll_tax' ? '1760' : '1770';
+          const acc = world.accounts.find((a) => a.administrationId === admin.id && a.code === code) ?? null;
+          return {
+            part,
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+            room: acc ? Math.abs(l.amount) : 0,
+            roundingAllowed: part === 'payroll_tax',
+            canTap: acc !== null,
+            disabledReason: acc ? null : ('no_account' as const),
+            draftRunPeriod: null,
+            defaultPeriod: defaultPayrollPeriod(l.bookingDate, part),
+            periods,
+            matched: false,
+          };
+        });
+        return [
+          {
+            answer: 'payroll',
+            available: parts.some((x) => x.canTap),
+            parts,
+            defaultPart: parts.find((x) => x.canTap)?.part ?? 'net_salary',
+          },
+        ];
+      }
+      case 'current_account': {
+        const acc = findRoleAccount(world, admin.id, 'current_account');
+        const before = 1_240_000;
+        const after = before - l.amount;
+        const year = Number(l.bookingDate.slice(0, 4));
+        const limit = currentAccountLimitForYear(year);
+        return [
+          {
+            answer: 'current_account',
+            available: acc !== null,
+            missingRole: acc ? null : 'current_account',
+            skippedRole: !acc && skipped.has('current_account'),
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+            balanceBefore: acc ? before : null,
+            balanceAfter: acc ? after : null,
+            interestNote: acc !== null && Math.abs(after) > 1_750_000,
+            limitWarning:
+              acc !== null && after > before && after > currentAccountLimitTriggerCents(year) ? limit : null,
+          },
+        ];
+      }
+      case 'for_accountant':
+      case 'decide_later': {
+        const acc = findRoleAccount(world, admin.id, 'suspense');
+        return [
+          {
+            answer: ans,
+            available: acc !== null,
+            missingRole: acc ? null : 'suspense',
+            skippedRole: !acc && skipped.has('suspense'),
+            accountCode: acc?.code ?? null,
+            accountName: acc?.name ?? null,
+          },
+        ];
+      }
+      default:
+        return [];
+    }
+  });
+
+  return {
+    bankLineId: l.id,
+    administrationId: admin.id,
+    administrationName: admin.name,
+    currency: l.currency,
+    amount: l.amount,
+    bookingDate: l.bookingDate,
+    formKind: admin.formKind ?? null,
+    vatFiling: admin.vatFiling ?? null,
+    officialFiler: admin.officialFiler,
+    isTaxOffice,
+    isOwnAccount,
+    paymentReference: extractTaxPaymentReference(l),
+    currentDraft,
+    hasUnbookedDocument: false,
+    paidByOtherQuestionId: paidByOther?.id ?? null,
+    choices,
+  };
+}
+
+const PAYROLL_LABEL: Record<PayrollPart, string> = {
+  net_salary: 'Net salary',
+  payroll_tax: 'Payroll tax',
+  pension: 'Pension',
+};
+
+export function fixtureApplyBankAnswer(
+  world: World,
+  bankLineId: string,
+  b: FinanceBankAnswerBody,
+):
+  | { status: 200; data: { line: FinanceBankLine; proposal: FinanceProposal } }
+  | { status: 404; error: string }
+  | { status: 409; error: string; current?: unknown } {
+  const l = world.lines.find((x) => x.id === bankLineId);
+  if (!l) return { status: 404, error: 'not_found' };
+  const current = l.proposalId ? (world.proposals.find((x) => x.id === l.proposalId) ?? null) : null;
+  const currentDraft = current?.status === 'draft' ? current : null;
+  if (b.expectedDraft === null && currentDraft !== null)
+    return { status: 409, error: 'stale', current: { line: l, proposal: currentDraft } };
+  if (
+    b.expectedDraft !== null &&
+    (!currentDraft ||
+      currentDraft.id !== b.expectedDraft.id ||
+      currentDraft.version !== b.expectedDraft.version)
+  ) {
+    return { status: 409, error: 'stale', current: { line: l, proposal: currentDraft } };
+  }
+
+  let counterCode: string | null = null;
+  let description = `${l.counterpartyName ?? ''} · ${l.description}`;
+  let origin: DraftOrigin;
+
+  switch (b.answer) {
+    case 'own_transfer':
+      counterCode = findRoleAccount(world, l.administrationId, 'transit')?.code ?? null;
+      origin = { kind: 'answer', answer: 'own_transfer' };
+      break;
+    case 'vat':
+      counterCode = findRoleAccount(world, l.administrationId, 'vat_settlement')?.code ?? null;
+      description = `VAT · ${b.vatPeriod}`;
+      origin = { kind: 'answer', answer: 'vat', vatPeriod: b.vatPeriod };
+      break;
+    case 'vpb':
+      counterCode = findRoleAccount(world, l.administrationId, 'vpb_payable')?.code ?? null;
+      description = `Corporate tax (VPB) · ${formatFiscalYearLabel(b.fiscalYear)}`;
+      origin = { kind: 'answer', answer: 'vpb', fiscalYear: b.fiscalYear };
+      break;
+    case 'payroll': {
+      const code = b.part === 'net_salary' ? '1750' : b.part === 'payroll_tax' ? '1760' : '1770';
+      counterCode =
+        world.accounts.find((a) => a.administrationId === l.administrationId && a.code === code)?.code ??
+        null;
+      description = `${PAYROLL_LABEL[b.part]} · ${b.period}`;
+      origin = { kind: 'answer', answer: 'payroll', payroll: { part: b.part, period: b.period } };
+      break;
+    }
+    case 'current_account':
+      counterCode = findRoleAccount(world, l.administrationId, 'current_account')?.code ?? null;
+      origin = { kind: 'answer', answer: 'current_account' };
+      break;
+    case 'for_accountant':
+    case 'decide_later':
+      counterCode = findRoleAccount(world, l.administrationId, 'suspense')?.code ?? '1990';
+      origin = { kind: 'answer', answer: b.answer };
+      break;
+  }
+
+  if (!counterCode) return { status: 409, error: 'missing_role' };
+  if (currentDraft) {
+    currentDraft.status = 'rejected';
+    currentDraft.version += 1;
+  }
+  const bankAcc = world.banks.find((x) => x.id === l.bankAccountId)?.accountCode ?? '1100';
+  const proposal = addProposal(world, l.administrationId, 'bank', l.bookingDate, description.slice(0, 200), [
+    { ...line(bankAcc, l.amount, 'none'), bankLineId: l.id },
+    line(counterCode, -l.amount, 'none'),
+  ]);
+  proposal.bankLineId = l.id;
+  proposal.madeBy = 'person';
+  proposal.origin = origin;
+  l.status = 'proposed';
+  l.proposalId = proposal.id;
+  return { status: 200, data: { line: l, proposal } };
+}
+
+export function fixtureAccountantReport(
+  world: World,
+  adminId: string,
+  from: string,
+  to: string,
+): FinanceAccountantReport | null {
+  const admin = world.admins.find((a) => a.id === adminId);
+  if (!admin) return null;
+  const items: AccountantReportItem[] = [];
+  const accountsByCode = new Map(
+    world.accounts.filter((a) => a.administrationId === admin.id).map((a) => [a.code, a]),
+  );
+  for (const e of world.entries) {
+    if (e.administrationId !== admin.id || e.reversesEntryId || e.entryDate < from || e.entryDate > to)
+      continue;
+    for (const ln of e.lines) {
+      const acc = accountsByCode.get(ln.accountCode);
+      if (acc?.role === 'suspense') {
+        items.push({
+          kind: 'suspense_open',
+          entryId: e.id,
+          entryNumber: e.number,
+          entryDate: e.entryDate,
+          bankLineId: ln.bankLineId ?? null,
+          accountCode: acc.code,
+          accountName: acc.name,
+          debit: ln.debit,
+          credit: ln.credit,
+          counterpartyName: null,
+          description: e.description,
+          answer: 'for_accountant',
+          isFallback: false,
+        });
+      }
+    }
+  }
+  for (const s of world.statements) {
+    const ba = world.banks.find((b) => b.id === s.bankAccountId && b.administrationId === admin.id);
+    if (!ba || !s.gap || s.fromDate < from || s.fromDate > to) continue;
+    items.push({
+      kind: 'statement_gap',
+      bankAccountId: ba.id,
+      bankAccountName: ba.name,
+      statementId: s.id,
+      after: s.gap.after,
+      fromDate: s.fromDate,
+      gap: s.gap.amount,
+    });
+  }
+  // Include a clean illustrative suspense & tax item on the seeded world when entries don't already have one.
+  if (items.length === 0) {
+    const firstEntry = world.entries.find((e) => e.administrationId === admin.id && !e.reversesEntryId);
+    if (firstEntry) {
+      items.push({
+        kind: 'tax_answer',
+        entryId: firstEntry.id,
+        entryNumber: firstEntry.number,
+        entryDate: to,
+        bankLineId: null,
+        accountCode: '1540',
+        accountName: 'BTW afdracht',
+        tax: 'vat',
+        vatPeriod: `${to.slice(0, 4)}-Q1`,
+        fiscalYear: null,
+        debit: 145_000,
+        credit: 0,
+        maskedReference: '•••• 4812',
+        description: `VAT · ${to.slice(0, 4)}-Q1`,
+      });
+    }
+  }
+  return {
+    administrationId: admin.id,
+    from,
+    to,
+    currency: admin.baseCurrency,
+    formKind: admin.formKind ?? null,
+    vatFiling: admin.vatFiling ?? null,
+    officialFiler: admin.officialFiler,
+    suspenseZeroHint: false,
+    suspensePairedByAmount: false,
+    korTurnoverNote: admin.vatFiling === 'kor',
+    items,
+  };
+}

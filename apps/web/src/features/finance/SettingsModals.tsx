@@ -24,8 +24,14 @@ import type {
 } from '@whombat/core';
 import { AccountRole as Roles, AccountType as Types } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { CURRENCY_EXPONENTS, isValidIban, mailFolderKind, normalizeIban } from '@whombat/core/finance';
-import { FINANCE_MAIL_TRIAL_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  CURRENCY_EXPONENTS,
+  isValidIban,
+  mailFolderKind,
+  normalizeIban,
+  rolesFor,
+} from '@whombat/core/finance';
+import { FINANCE_FORMS_MINOR, FINANCE_MAIL_TRIAL_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { type FinanceFormat, useFinanceFormat } from './format';
@@ -88,11 +94,12 @@ function bankMapped(error: unknown): boolean {
  * booked already” wouldn't say that the bank role or a bank account is what can't come to it.
  */
 function bankVat(error: unknown): boolean {
-  return (
-    error instanceof ApiError &&
-    (error.details as { vatBooked?: unknown } | null | undefined)?.vatBooked === true
-  );
+  if (!(error instanceof ApiError)) return false;
+  const details = error.details as { vatBooked?: unknown; reason?: unknown } | null | undefined;
+  return details?.vatBooked === true && details?.reason !== 'vat_role_in_use';
 }
+
+const RELEASE_B_ROLES: ReadonlySet<AccountRole> = new Set(['transit', 'vat_settlement', 'vpb_payable']);
 
 /** The words of a refusal about the bank: why an account can't stop being the bank or become it. */
 function BankRefusal({ error }: { error: unknown }) {
@@ -119,12 +126,15 @@ export function AccountsModal({
   admin: FinanceAdministration;
   onClose: () => void;
 }) {
-  const { t } = useFinanceFormat();
+  const fmt = useFinanceFormat();
+  const { t } = fmt;
+  const formsOn = protocolAtLeast(useSessionProtocol(), FINANCE_FORMS_MINOR);
   const list = useFinanceChart(burrow, admin.id);
   const upsert = useFinanceChange(burrow, f.accountsUpsert);
   const template = useFinanceChange(burrow, f.accountsApplyTemplate);
   const [draft, setDraft] = useState<AccountDraft>(blankAccount);
   const [existing, setExisting] = useState<FinanceAccount | null>(null);
+  const [saveNotes, setSaveNotes] = useState<string[]>([]);
   const version = list.data?.administrationVersion;
   // The chart's version the form's values were read at: a picked row's, or what was on screen when a new account's
   // first field was filled. A refetch doesn't move it, so a change another device made meanwhile is refused as stale
@@ -142,6 +152,7 @@ export function AccountsModal({
   const pick = (a: FinanceAccount) => {
     setExisting(a);
     setReadAt(version ?? null);
+    setSaveNotes([]);
     setDraft({
       code: a.code,
       name: a.name,
@@ -150,10 +161,17 @@ export function AccountsModal({
       activeUntil: a.activeUntil ?? '',
     });
   };
+  const baseRoles: readonly AccountRole[] = formsOn
+    ? rolesFor(admin.formKind ?? null)
+    : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r));
+  // Keep an account's stored role choosable even when the form's list omits it (e.g. pre-B 0700 on an eenmanszaak).
+  const roleChoices: readonly AccountRole[] =
+    draft.role !== '' && !baseRoles.includes(draft.role) ? [...baseRoles, draft.role] : baseRoles;
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const expectedVersion = readAt ?? version;
     if (!expectedVersion || !draft.code.trim() || !draft.name.trim()) return;
+    setSaveNotes([]);
     upsert.mutate(
       {
         params: { administrationId: admin.id },
@@ -173,7 +191,25 @@ export function AccountsModal({
           ],
         },
       },
-      { onSuccess: startOver },
+      {
+        onSuccess: (data) => {
+          const notes: string[] = [];
+          for (const lb of data.leftBehindBalances ?? []) {
+            notes.push(
+              t('fin.acc.leftBehind', {
+                code: lb.accountCode,
+                name: lb.accountName,
+                balance: fmt.money(Math.abs(lb.balance), admin.baseCurrency),
+              }),
+            );
+          }
+          if ((data.freedAnswerDrafts ?? 0) > 0) {
+            notes.push(fmt.tp('fin.acc.freedDrafts', data.freedAnswerDrafts ?? 0));
+          }
+          setSaveNotes(notes);
+          startOver();
+        },
+      },
     );
   };
   return (
@@ -257,7 +293,7 @@ export function AccountsModal({
                 onChange={(e) => edit((d) => ({ ...d, role: e.target.value as AccountRole | '' }))}
               >
                 <option value="">{t('fin.acc.noRole')}</option>
-                {Roles.options.map((x) => (
+                {roleChoices.map((x) => (
                   <option key={x} value={x}>
                     {t(`fin.acc.role.${x}`)}
                   </option>
@@ -275,6 +311,11 @@ export function AccountsModal({
               />
             </div>
           </div>
+          {saveNotes.length > 0 ? (
+            <Notice>
+              <span data-accounts-save-note="">{saveNotes.join(' ')}</span>
+            </Notice>
+          ) : null}
           {bankMapped(upsert.error) || bankVat(upsert.error) ? (
             <BankRefusal error={upsert.error} />
           ) : (

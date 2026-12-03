@@ -19,17 +19,20 @@ import {
   sha256Hex,
 } from '@whombat/core';
 import { checkFields, normalizeInvoiceNumber, ourParty } from '@whombat/core/finance';
-import { and, asc, eq, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeQuestions } from '../../db/schema/index';
-import { creditItem } from '../booking/facts';
+import { creditedInvoiceCandidates, creditedKindsOf, creditItem } from '../booking/facts';
 import { findCounterparty, findOrCreateCounterparty } from '../counterparties';
 import { DOCUMENT_REASONS, type DocumentReason, openQuestionsOf } from './questions';
+import { type LiveTwinInput, liveTwin, liveTwins, NOT_LIVE_DOSSIER_STATUSES } from './twins';
 import type { DossierRow } from './views';
 
+export { type LiveTwinInput, liveTwin, liveTwins };
+
 /** Statuses that stand aside: not a live invoice for duplicates, nothing for booking. */
-const NOT_LIVE: DossierStatus[] = ['duplicate', 'not_invoice'];
+const NOT_LIVE: DossierStatus[] = NOT_LIVE_DOSSIER_STATUSES;
 
 /** Checks whose failure means the amounts don't add up; any other failing check asks the person to check fields. */
 const AMOUNT_CHECKS = new Set<FieldCheck['id']>(['sums', 'vat_per_rate']);
@@ -67,81 +70,30 @@ export async function counterpartyFor(
   return (await findCounterparty(tx, ctx.burrow.id, facts))?.id ?? null;
 }
 
-/** The live dossier in the same administration with the same supplier (or customer), kind and number, if any. */
-export async function liveTwin(
-  tx: Pick<Tx, 'select'>,
-  row: Pick<DossierRow, 'id' | 'burrowId' | 'adminId' | 'counterpartyId' | 'kind' | 'invoiceNumberNorm'>,
-): Promise<DossierRow | null> {
-  if (!row.adminId || !row.counterpartyId || !row.invoiceNumberNorm) return null;
-  const [twin] = await tx
-    .select()
-    .from(financeDossiers)
-    .where(
-      and(
-        eq(financeDossiers.burrowId, row.burrowId),
-        eq(financeDossiers.adminId, row.adminId),
-        eq(financeDossiers.counterpartyId, row.counterpartyId),
-        eq(financeDossiers.kind, row.kind),
-        eq(financeDossiers.invoiceNumberNorm, row.invoiceNumberNorm),
-        notInArray(financeDossiers.status, NOT_LIVE),
-        ne(financeDossiers.id, row.id),
-      ),
-    )
-    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
-    .limit(1);
-  return twin ?? null;
-}
-
-/** The invoice kind a credit note corrects. */
-function invoiceKindOf(kind: DossierKind): DossierKind | null {
-  if (kind === 'purchase_credit_note') return 'purchase_invoice';
-  if (kind === 'sales_credit_note') return 'sales_invoice';
-  return null;
-}
-
 /**
- * The invoice a credit note corrects, by the number it refers to: the same supplier (or customer), the matching invoice
- * kind, in the credit note's administration when it has one. Null unless exactly one fits.
+ * The document a credit note corrects, by the number it refers to: the same supplier (or customer), a matching
+ * document kind (`purchase_invoice` or `receipt` for a purchase credit note; `sales_invoice` for a sales credit note),
+ * in the credit note's administration (or staging). Null unless exactly one fits.
  */
 export async function creditedInvoice(
   tx: Pick<Tx, 'select'>,
   row: Pick<DossierRow, 'id' | 'burrowId' | 'adminId' | 'counterpartyId' | 'kind' | 'fields'>,
 ): Promise<string | null> {
-  const invoiceKind = invoiceKindOf(row.kind as DossierKind);
-  const number = normalizeInvoiceNumber(row.fields.creditedInvoiceNumber);
-  if (!invoiceKind || !number || !row.counterpartyId) return null;
-  const found = await tx
-    .select({ id: financeDossiers.id })
-    .from(financeDossiers)
-    .where(
-      and(
-        eq(financeDossiers.burrowId, row.burrowId),
-        eq(financeDossiers.counterpartyId, row.counterpartyId),
-        eq(financeDossiers.kind, invoiceKind),
-        eq(financeDossiers.invoiceNumberNorm, number),
-        notInArray(financeDossiers.status, [...NOT_LIVE, 'error']),
-        ne(financeDossiers.id, row.id),
-        ...(row.adminId
-          ? [or(eq(financeDossiers.adminId, row.adminId), isNull(financeDossiers.adminId))]
-          : []),
-      ),
-    )
-    .limit(2);
-  return found.length === 1 ? (found[0]?.id ?? null) : null;
+  const found = await creditedInvoiceCandidates(tx, row);
+  return found.length === 1 ? (found[0] ?? null) : null;
 }
 
 /**
- * Whether a credit note may point to this dossier: an invoice of its own side (a purchase credit note to a purchase
- * invoice), in its business when both are in one. Who it is from may differ: a link the owner chose stays theirs.
+ * Whether a credit note may point to this dossier: an invoice (or receipt for a purchase credit note) of its own side,
+ * in its business when both are in one. Who it is from may differ: a link the owner chose stays theirs.
  */
 export function linkFits(
   note: Pick<DossierRow, 'kind' | 'adminId'>,
   invoice: Pick<DossierRow, 'kind' | 'adminId'>,
 ): boolean {
-  const kind = invoiceKindOf(note.kind as DossierKind);
+  const kinds = creditedKindsOf(note.kind);
   return (
-    kind !== null &&
-    invoice.kind === kind &&
+    Boolean(kinds?.includes(invoice.kind as DossierKind)) &&
     !(note.adminId && invoice.adminId && note.adminId !== invoice.adminId)
   );
 }
@@ -195,7 +147,7 @@ export async function linkWaitingCreditNotes(
   invoice: DossierRow,
 ): Promise<string[]> {
   const creditKind: DossierKind | null =
-    invoice.kind === 'purchase_invoice'
+    invoice.kind === 'purchase_invoice' || invoice.kind === 'receipt'
       ? 'purchase_credit_note'
       : invoice.kind === 'sales_invoice'
         ? 'sales_credit_note'

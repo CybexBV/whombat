@@ -2,9 +2,11 @@
  * A mailbox's test run against the fake Gmail (docs/architecture/finance.md, "Mail intake"): it reads the newest mail of
  * the folders asked the way the intake would and says per file what Finance would do (take it into its business, ask
  * which, leave it alone and why, see it has it, or not take it), and it keeps nothing. The assistant's test runs the
- * same. Owner only. Needs Postgres: what it judges by is rows (the archive, suppliers, a private mark), and that it
- * writes none is counted in them.
+ * same. Owner only; root on the box lists the runs, starts one the same way and reads a file of one again through the
+ * root socket. Needs Postgres: what it judges by is rows (the archive, suppliers, a private mark), and that it writes
+ * none is counted in them.
  */
+import { createHash } from 'node:crypto';
 import { googleScopesFor } from '@whombat/core';
 import { MAIL_FOLDER_INBOX } from '@whombat/core/finance';
 import { count, eq } from 'drizzle-orm';
@@ -21,6 +23,7 @@ import {
   financeMailItems,
   principals,
 } from '../../db/schema/index';
+import { rootAnswer } from '../../managed/root-socket';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { minimalPdf, minimalPdfPages } from '../../test/pdf';
@@ -335,5 +338,84 @@ describe('a mailbox’s test run', () => {
     await expect(testMailbox(t.services, TEST_BURROW_ID, { mailbox: 'nobody@example.com' })).rejects.toThrow(
       /you@example.com/,
     );
+  });
+
+  it('lets root on the box list the runs, start one the same way and read one of its files again', async () => {
+    const before = await rows();
+    const root = async <T = Record<string, unknown>>(method: string, path: string, body: unknown = {}) => {
+      const answer = await rootAnswer(t.services, method, path, body);
+      return answer as { status: number; body: T };
+    };
+    type Run = {
+      burrowId: string;
+      settings: unknown;
+      trial: { status: string; items: { fileName: string }[] };
+    };
+    const settings = {
+      connectionId,
+      folders: [{ folderId: MAIL_FOLDER_INBOX, administrationIds: [holding] }],
+    };
+    const first = await root<{ trialId: string }>('POST', '/finance/mail-trials', settings);
+    expect(first.status, JSON.stringify(first.body)).toBe(200);
+    await t.services.background.settle();
+    const listed = await root<{ trials: (Run & { id: string })[] }>('GET', '/finance/mail-trials');
+    expect(listed.body.trials[0]).toMatchObject({
+      id: first.body.trialId,
+      burrowId: TEST_BURROW_ID,
+      settings,
+      trial: { status: 'done' },
+    });
+
+    // Again the same way: by the run's id, as the newest run, or with the folders Finance reads.
+    const again = await root<{ trialId: string }>('POST', '/finance/mail-trials', {
+      like: first.body.trialId,
+    });
+    const newest = await root<{ trialId: string }>('POST', '/finance/mail-trials', {});
+    const saved = await root<{ trialId: string }>('POST', '/finance/mail-trials', { sources: true });
+    await t.services.background.settle();
+    const runOf = async (id: string) => (await root<Run>('GET', `/finance/mail-trials/${id}`)).body;
+    expect((await runOf(again.body.trialId)).settings).toEqual(settings);
+    expect((await runOf(newest.body.trialId)).settings).toEqual(settings);
+    expect((await runOf(saved.body.trialId)).settings).toEqual({
+      connectionId,
+      folders: [{ folderId: label, administrationIds: [holding] }],
+    });
+
+    // A file read again: where it came from, what Finance reads from it and what it would do with it.
+    const run = await runOf(again.body.trialId);
+    const n = run.trial.items.findIndex((i) => i.fileName === 'ask.pdf');
+    const path = `/finance/mail-trials/${again.body.trialId}/files/${n}`;
+    const file = await root<{ read: { rows: string[] }; contentBase64?: string; file: { sha256: string } }>(
+      'GET',
+      path,
+    );
+    expect(file.status, JSON.stringify(file.body)).toBe(200);
+    expect(file.body).toMatchObject({
+      item: { fileName: 'ask.pdf', outcome: 'ask' },
+      mail: { messageId: 'm-ask', folderId: MAIL_FOLDER_INBOX },
+      file: { name: 'ask.pdf', mediaType: 'application/pdf' },
+      read: { format: 'pdf', fields: { invoiceNumber: 'E-2' } },
+      kind: 'purchase_invoice',
+      routing: { decision: 'ask', reason: 'no_evidence' },
+      leftAlone: null,
+      businesses: [{ id: holding, name: 'Voorbeeld Holding B.V.' }],
+    });
+    expect(file.body.read.rows.join('\n')).toContain('E-2');
+    expect(file.body.contentBase64).toBeUndefined();
+    const withBytes = await root<{ contentBase64: string; file: { sha256: string } }>(
+      'GET',
+      `${path}?bytes=1`,
+    );
+    const sha256 = createHash('sha256')
+      .update(Buffer.from(withBytes.body.contentBase64, 'base64'))
+      .digest('hex');
+    expect(sha256).toBe(file.body.file.sha256);
+
+    // Unknown runs and files, and paths it doesn't have, are refused; nothing was written.
+    expect((await root('GET', '/finance/mail-trials/fmt_nobody')).status).toBe(404);
+    expect((await root('GET', `/finance/mail-trials/${again.body.trialId}/files/999`)).status).toBe(404);
+    expect((await root('POST', '/finance/mail-trials', { like: 'fmt_nobody' })).status).toBe(404);
+    expect((await root('GET', '/finance/documents')).status).toBe(404);
+    expect(await rows()).toEqual(before);
   });
 });

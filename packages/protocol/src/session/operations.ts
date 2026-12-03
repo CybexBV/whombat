@@ -724,7 +724,7 @@ const SESSION_SPECS = [
   session('boxPasskey.failed', BoxPasskeyFailedInput, OkOutput, 'app', true, true),
   // What the person has on screen (minor 27; Whombat notifications.md): memory of this session only, no receipt.
   session('viewing.set', ViewingSetInput, OkOutput, 'app', true, true),
-  // Which House room this session currently has open for live frames (minor 37): memory of this session only.
+  // Which House room this session currently has open for live frames (minor 41): memory of this session only.
   session('house.watch', HouseWatchInput, HouseWatchOutput, 'app', true, true),
   // Your passkey (4.20, session minor 25; Whombat one-passkey.md): one passkey under the own-address zone for every
   // Whombat of yours. `begin` is ephemeral; `record` asks control for the passkey's list and changes nothing here.
