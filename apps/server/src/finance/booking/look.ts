@@ -8,16 +8,14 @@
  * - `refuses`: whether approval (`checkDraftFits`) would refuse the draft now (reservation notes excluded);
  * - `reasons`: structured reason codes with the facts the apps' words need (refusal reasons first, then `look` notes).
  *
- * Reasons implemented here:
- * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`, `dossier_not_ready`;
- * - `another_draft_first` (reservation note from `reservations.ts`, not a refusal);
- * - `two_documents` (from per-item opening-direction document count >= 2, not a refusal).
- *
- * Four predicate slots (`LookPredicates`, `DEFAULT_LOOK_PREDICATES`) are left for Builder Z to wire Builder X's
- * predicates: `ownAccountLine`, `batchLine`, `feeNamesParty`, `otherCounterpartyIban`.
+ * Reasons evaluated here:
+ * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
+ *   `dossier_not_ready`, `own_account_line`;
+ * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
+ *   `other_counterparty_iban`.
  */
 import type { AccountRole, AccountType, DraftLookReason } from '@whombat/core';
-import { MoneyRangeError } from '@whombat/core/finance';
+import { MoneyRangeError, normalizeIban } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -29,15 +27,13 @@ import {
   financeCounterparties,
   financeDossierDocuments,
   financeDossiers,
-  financeEntries,
   financeImports,
   financeLines,
   financePeriods,
-  financePostings,
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
-import { normalizeIban } from '../counterparties';
+import { type OwnBankAccount, otherOwnAccount } from '../bank/own-accounts';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -51,7 +47,8 @@ import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import type { ProposalRow } from '../views';
 import { isManualHandWork } from './drafts';
-import { type CreditItem, creditItem } from './facts';
+import { type CreditItem, creditItem, invoiceNumberOfRef, openItems } from './facts';
+import { bankFeeOtherParty, financeDraftOnBatchLine, matchDraftOtherCounterpartyIban } from './match';
 import {
   type ItemSide,
   itemReservationKey,
@@ -61,6 +58,7 @@ import {
   type ReservationResult,
   reserveOpenItems,
 } from './reservations';
+import type { SettledItemFacts } from './settled';
 
 type Reader = Db | Tx;
 
@@ -133,33 +131,24 @@ export interface LookJournalItem {
   /** Signed open amount in the item's own direction (0 when settled or reversed). */
   open: number;
   counterpartyId: string | null;
+  invoiceNumber?: string | null | undefined;
   /** Distinct non-reversed opening-direction documents booked on this item (`>= 2` triggers `two_documents`). */
   documentCount?: number | undefined;
 }
 
-/** Optional open-item facts passed in from a caller that already called `openItems()` (including X's `documentCount`). */
+/** Optional open-item facts passed in from a caller that already called `openItems()` (including `documentCount`). */
 export interface LookOpenItemInput {
   administrationId: string;
   side: ItemSide;
   itemRef: string;
   open: number;
   counterpartyId: string | null;
+  invoiceNumber?: string | null | undefined;
   documentCount?: number | undefined;
 }
 
-/** Shape of settled-item facts from `booking/settled.ts`, carried on the snapshot for callers and predicates. */
-export interface LookSettledItem {
-  adminId: string;
-  side: ItemSide;
-  itemRef: string;
-  invoiceNumber: string | null;
-  paymentReference: string | null;
-  counterpartyId: string | null;
-  counterpartyName: string | null;
-  counterpartyIbans: readonly string[];
-  original: number;
-  lastDate: string;
-}
+/** Settled-item facts from `booking/settled.ts`, carried on the snapshot for callers and predicates. */
+export type LookSettledItem = SettledItemFacts;
 
 export interface LookDossier {
   id: string;
@@ -242,14 +231,60 @@ export interface LookPredicates {
 }
 
 /**
- * Default predicate slots used by `evaluateDraftLook` and `checkDraftLookForApproval`.
- * Builder Z wires Builder X's four predicates here once both branches are merged.
+ * Default predicates used by `evaluateDraftLook` and `checkDraftLookForApproval`:
+ * - `ownAccountLine`: line names another own bank account of the same business (`refuses: true`);
+ * - `batchLine`: Finance's own unedited draft on a known CAMT batch line (`transactionCount > 1`);
+ * - `feeNamesParty`: unedited `bank_fee` draft whose line names a party other than the account's own bank;
+ * - `otherCounterpartyIban`: `match` / `pays_item` draft whose line IBAN belongs to another counterparty on the box.
  */
 export const DEFAULT_LOOK_PREDICATES: LookPredicates = {
-  ownAccountLine: undefined,
-  batchLine: undefined,
-  feeNamesParty: undefined,
-  otherCounterpartyIban: undefined,
+  ownAccountLine: (_draft, line, snapshot) => {
+    const byIban = snapshot.ownIbansByAdmin.get(line.adminId);
+    const source =
+      byIban && byIban.size > 0
+        ? [...byIban.values()]
+        : [...snapshot.bankAccounts.values()].filter((a) => a.adminId === line.adminId);
+    const ownAccounts: OwnBankAccount[] = [];
+    for (const a of source) {
+      const iban = normalizeIban(a.iban);
+      if (!iban) continue;
+      ownAccounts.push({
+        id: a.id,
+        administrationId: a.adminId,
+        iban,
+        name: a.name,
+        accountId: a.accountId,
+        hasStatements: a.hasStatements,
+      });
+    }
+    const own = otherOwnAccount(line, ownAccounts);
+    return own
+      ? { bankAccountId: own.id, bankAccountName: own.name, hasStatements: own.hasStatements }
+      : null;
+  },
+  batchLine: (draft, line) => {
+    const count = financeDraftOnBatchLine(line, draft);
+    return count !== null ? { transactionCount: count } : null;
+  },
+  feeNamesParty: (draft, line, snapshot) => {
+    const account = snapshot.bankAccounts.get(line.bankAccountId);
+    const roles = snapshot.accountRolesByAdmin.get(draft.adminId);
+    let costsAccountCode: string | null = null;
+    if (roles) {
+      for (const [code, role] of roles) {
+        if (role === 'bank_costs') {
+          costsAccountCode = code;
+          break;
+        }
+      }
+    }
+    const partyName = bankFeeOtherParty(line, draft, account?.iban ?? null, costsAccountCode);
+    return partyName !== null ? { partyName } : null;
+  },
+  otherCounterpartyIban: (draft, line, snapshot) => {
+    const holder = matchDraftOtherCounterpartyIban(line, draft, snapshot.counterpartiesByIban);
+    return holder ? { counterpartyId: holder.id, counterpartyName: holder.name } : null;
+  },
 };
 
 export interface DraftLookResult {
@@ -533,10 +568,10 @@ async function readLookSnapshot(
       if (narrow) referencedAccountCodes.add(l.accountCode);
       if (l.itemRef) {
         allItemRefs.add(l.itemRef);
+        const party = partyOfItemRef(l.itemRef);
+        if (party) linkCounterpartyIds.add(party);
         if (d.madeBy !== 'import') {
           linkItemRefs.add(l.itemRef);
-          const party = partyOfItemRef(l.itemRef);
-          if (party) linkCounterpartyIds.add(party);
         }
       }
       if (l.counterpartyId) linkCounterpartyIds.add(l.counterpartyId);
@@ -566,7 +601,7 @@ async function readLookSnapshot(
     bankLineRows,
     dossierRows,
     openQuestionDossiers,
-    journalRows,
+    loadedOpenItems,
     pendingDraftRows,
   ] = await Promise.all([
     db
@@ -597,7 +632,7 @@ async function readLookSnapshot(
           ? and(
               inArray(financeAccounts.adminId, adminIds),
               or(
-                inArray(financeAccounts.role, ['receivables', 'payables']),
+                inArray(financeAccounts.role, ['receivables', 'payables', 'bank_costs']),
                 ...(referencedAccountCodes.size > 0
                   ? [inArray(financeAccounts.code, [...referencedAccountCodes])]
                   : []),
@@ -675,42 +710,9 @@ async function readLookSnapshot(
           .selectDistinct({ dossierId: financeQuestions.dossierId })
           .from(financeQuestions)
           .where(and(inArray(financeQuestions.dossierId, dossierIds), eq(financeQuestions.status, 'open'))),
-    itemRefList.length === 0
+    options.openItems !== undefined || itemRefList.length === 0
       ? []
-      : db
-          .select({
-            adminId: financeLines.adminId,
-            itemRef: sql<string>`${financeLines.itemRef}`,
-            role: sql<string>`${financeAccounts.role}`,
-            balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)`.mapWith(
-              exactCents,
-            ),
-            counterpartyId: sql<string | null>`max(${financeLines.counterpartyId})`,
-            // Distinct non-reversed documents in the side's opening direction (invoice + receipt on one key = 2;
-            // an invoice + its credit note or payment stays 1).
-            documentCount: sql<number>`count(distinct ${financeProposals.dossierId}) filter (
-              where ${financeEntries.reversesEntryId} is null
-                and not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})
-                and (
-                  (${financeAccounts.role} = 'receivables' and ${financeLines.debit} > 0)
-                  or (${financeAccounts.role} = 'payables' and ${financeLines.credit} > 0)
-                )
-            )::int`,
-          })
-          .from(financeLines)
-          .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-          .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-          .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-          .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-          .where(
-            and(
-              inArray(financeLines.adminId, adminIds),
-              isNotNull(financeLines.itemRef),
-              inArray(financeLines.itemRef, itemRefList),
-              inArray(financeAccounts.role, ['receivables', 'payables']),
-            ),
-          )
-          .groupBy(financeLines.adminId, financeLines.itemRef, financeAccounts.role),
+      : openItems(db, adminIds, { itemRefs: itemRefList }),
     itemRefList.length === 0 && (options.openItems?.length ?? 0) === 0
       ? []
       : db
@@ -743,53 +745,68 @@ async function readLookSnapshot(
           .orderBy(asc(financeProposals.createdAt), asc(financeProposals.id)),
   ]);
 
-  // Build journal items map (merging any caller-provided openItems for documentCount and open amounts).
-  const journalItems = new Map<string, LookJournalItem>();
-  for (const row of journalRows) {
-    const side: ItemSide = row.role === 'receivables' ? 'receivable' : 'payable';
-    const key = itemReservationKey(row.adminId, side, row.itemRef);
-    journalItems.set(key, {
-      adminId: row.adminId,
-      side,
-      itemRef: row.itemRef,
-      open: side === 'receivable' ? row.balance : -row.balance,
-      counterpartyId: row.counterpartyId,
-      documentCount: row.documentCount,
-    });
-    if (row.counterpartyId) linkCounterpartyIds.add(row.counterpartyId);
-  }
-  if (options.openItems) {
-    for (const item of options.openItems) {
-      const key = itemReservationKey(item.administrationId, item.side, item.itemRef);
-      const existing = journalItems.get(key);
-      if (!existing) {
-        journalItems.set(key, {
-          adminId: item.administrationId,
-          side: item.side,
-          itemRef: item.itemRef,
-          open: item.open,
-          counterpartyId: item.counterpartyId,
-          ...(item.documentCount !== undefined ? { documentCount: item.documentCount } : {}),
-        });
-      } else if (item.documentCount !== undefined) {
-        existing.documentCount = Math.max(existing.documentCount ?? 0, item.documentCount);
-      }
-      if (item.counterpartyId) linkCounterpartyIds.add(item.counterpartyId);
+  const accountRolesByAdmin = new Map<string, Map<string, string | null>>();
+  const itemSidesByAdmin = new Map<string, Map<string, ItemSide>>();
+  for (const a of accounts) {
+    const roles = accountRolesByAdmin.get(a.adminId) ?? new Map<string, string | null>();
+    roles.set(a.code, a.role);
+    accountRolesByAdmin.set(a.adminId, roles);
+    if (a.role === 'receivables' || a.role === 'payables') {
+      const sides = itemSidesByAdmin.get(a.adminId) ?? new Map<string, ItemSide>();
+      sides.set(a.code, a.role === 'receivables' ? 'receivable' : 'payable');
+      itemSidesByAdmin.set(a.adminId, sides);
     }
   }
 
+  // Build journal items map from `openItems` (carrying `documentCount` and `invoiceNumber`), then check only
+  // referenced item refs absent from `openItems` to tell settled items (`open === 0`) from items not in the books.
+  const journalItems = new Map<string, LookJournalItem>();
+  for (const item of options.openItems ?? loadedOpenItems) {
+    const key = itemReservationKey(item.administrationId, item.side, item.itemRef);
+    journalItems.set(key, {
+      adminId: item.administrationId,
+      side: item.side,
+      itemRef: item.itemRef,
+      open: item.open,
+      counterpartyId: item.counterpartyId,
+      invoiceNumber: item.invoiceNumber ?? invoiceNumberOfRef(item.itemRef),
+      ...(item.documentCount !== undefined ? { documentCount: item.documentCount } : {}),
+    });
+    if (item.counterpartyId) linkCounterpartyIds.add(item.counterpartyId);
+  }
+  const missingJournalRefs = new Set<string>();
+  for (const d of drafts) {
+    const sides = itemSidesByAdmin.get(d.adminId);
+    if (!sides) continue;
+    for (const l of d.lines) {
+      if (!l.itemRef) continue;
+      const side = sides.get(l.accountCode);
+      if (!side) continue;
+      if (!journalItems.has(itemReservationKey(d.adminId, side, l.itemRef))) {
+        missingJournalRefs.add(l.itemRef);
+      }
+    }
+  }
+  const missingJournalRefList = [...missingJournalRefs];
+
   // Distinct normalized IBANs from bank lines for counterparty IBAN lookup.
   const lineIbans = [
-    ...new Set(bankLineRows.flatMap((l) => (l.counterpartyIban ? [normalizeIban(l.counterpartyIban)] : []))),
+    ...new Set(
+      bankLineRows.flatMap((l) => {
+        const norm = normalizeIban(l.counterpartyIban);
+        return norm ? [norm] : [];
+      }),
+    ),
   ];
   const counterpartyIdList = [...linkCounterpartyIds];
   const allBurrowAdminIds = allBurrowAdmins.map((a) => a.id);
 
-  // Wave 2: counterparty lookups, cross-business item refs, document links and linked credit notes.
+  // Wave 2: settled-item existence check, counterparty lookups, cross-business item refs, document links and credit notes.
   const linkedCreditDossiers = dossierRows.filter(
     (d) => (d.kind === 'purchase_credit_note' || d.kind === 'sales_credit_note') && d.relatedDossierId,
   );
   const [
+    settledJournalRows,
     counterpartiesByIbanRows,
     counterpartiesByIdRows,
     itemAdminRows,
@@ -797,6 +814,29 @@ async function readLookSnapshot(
     businessDocsMap,
     creditItems,
   ] = await Promise.all([
+    missingJournalRefList.length === 0
+      ? []
+      : db
+          .select({
+            adminId: financeLines.adminId,
+            itemRef: sql<string>`${financeLines.itemRef}`,
+            role: sql<string>`${financeAccounts.role}`,
+            balance: sql<number>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)`.mapWith(
+              exactCents,
+            ),
+            counterpartyId: sql<string | null>`max(${financeLines.counterpartyId})`,
+          })
+          .from(financeLines)
+          .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+          .where(
+            and(
+              inArray(financeLines.adminId, adminIds),
+              isNotNull(financeLines.itemRef),
+              inArray(financeLines.itemRef, missingJournalRefList),
+              inArray(financeAccounts.role, ['receivables', 'payables']),
+            ),
+          )
+          .groupBy(financeLines.adminId, financeLines.itemRef, financeAccounts.role),
     lineIbans.length === 0
       ? []
       : lineIbans.length <= 50
@@ -817,6 +857,7 @@ async function readLookSnapshot(
                 ),
               ),
             )
+            .orderBy(asc(financeCounterparties.createdAt), asc(financeCounterparties.id))
         : db
             .select({
               id: financeCounterparties.id,
@@ -829,7 +870,8 @@ async function readLookSnapshot(
                 eq(financeCounterparties.burrowId, burrowId),
                 sql`jsonb_array_length(${financeCounterparties.ibans}) > 0`,
               ),
-            ),
+            )
+            .orderBy(asc(financeCounterparties.createdAt), asc(financeCounterparties.id)),
     counterpartyIdList.length === 0
       ? []
       : db
@@ -870,20 +912,23 @@ async function readLookSnapshot(
     Promise.all(linkedCreditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
   ]);
 
-  const baseCurrencyByAdmin = new Map(admins.map((a) => [a.id, a.baseCurrency]));
-  const startDateByAdmin = new Map(admins.map((a) => [a.id, a.startDate]));
-  const accountRolesByAdmin = new Map<string, Map<string, string | null>>();
-  const itemSidesByAdmin = new Map<string, Map<string, ItemSide>>();
-  for (const a of accounts) {
-    const roles = accountRolesByAdmin.get(a.adminId) ?? new Map<string, string | null>();
-    roles.set(a.code, a.role);
-    accountRolesByAdmin.set(a.adminId, roles);
-    if (a.role === 'receivables' || a.role === 'payables') {
-      const sides = itemSidesByAdmin.get(a.adminId) ?? new Map<string, ItemSide>();
-      sides.set(a.code, a.role === 'receivables' ? 'receivable' : 'payable');
-      itemSidesByAdmin.set(a.adminId, sides);
+  for (const row of settledJournalRows) {
+    const side: ItemSide = row.role === 'receivables' ? 'receivable' : 'payable';
+    const key = itemReservationKey(row.adminId, side, row.itemRef);
+    if (!journalItems.has(key)) {
+      journalItems.set(key, {
+        adminId: row.adminId,
+        side,
+        itemRef: row.itemRef,
+        open: side === 'receivable' ? row.balance : -row.balance,
+        counterpartyId: row.counterpartyId,
+        invoiceNumber: invoiceNumberOfRef(row.itemRef),
+      });
     }
   }
+
+  const baseCurrencyByAdmin = new Map(admins.map((a) => [a.id, a.baseCurrency]));
+  const startDateByAdmin = new Map(admins.map((a) => [a.id, a.startDate]));
 
   const bankAccounts = new Map<string, LookBankAccount>();
   const ownIbansByAdmin = new Map<string, Map<string, LookBankAccount>>();
@@ -901,9 +946,12 @@ async function readLookSnapshot(
       hasStatements: Boolean(row.hasStatements),
     };
     bankAccounts.set(account.id, account);
-    const byIban = ownIbansByAdmin.get(account.adminId) ?? new Map<string, LookBankAccount>();
-    byIban.set(normalizeIban(account.iban), account);
-    ownIbansByAdmin.set(account.adminId, byIban);
+    const norm = normalizeIban(account.iban);
+    if (norm) {
+      const byIban = ownIbansByAdmin.get(account.adminId) ?? new Map<string, LookBankAccount>();
+      byIban.set(norm, account);
+      ownIbansByAdmin.set(account.adminId, byIban);
+    }
   }
 
   const bankLines = new Map<string, LookBankLine>(bankLineRows.map((l) => [l.id, l]));
@@ -915,6 +963,7 @@ async function readLookSnapshot(
     if (!counterpartiesById.has(cp.id)) counterpartiesById.set(cp.id, cp);
     for (const rawIban of cp.ibans) {
       const norm = normalizeIban(rawIban);
+      if (!norm) continue;
       const dedupe = `${norm}\0${cp.id}`;
       if (seenIbanParty.has(dedupe)) continue;
       seenIbanParty.add(dedupe);

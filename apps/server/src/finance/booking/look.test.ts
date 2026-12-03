@@ -1,4 +1,6 @@
+import type { DraftLookReasonCode } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { otherOwnAccount } from '../bank/own-accounts';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -513,6 +515,8 @@ describe('evaluateDraftLook', () => {
       const blStatus = pick(lineStatuses);
       const blProposalId = nextInt(6) === 0 ? 'fpr_other' : draftId;
       const blAdminId = nextInt(12) === 0 ? OTHER_ADMIN : ADMIN;
+      const ownSavingsIban = 'NL55INGB0001234567';
+      const isOwnAccountTransfer = nextInt(8) === 0;
       const bl: LookBankLine | null = blId
         ? bankLine({
             id: blId,
@@ -521,10 +525,19 @@ describe('evaluateDraftLook', () => {
             proposalId: blProposalId,
             amount: signedLineAmount,
             currency: lineCurrency,
+            counterpartyIban: isOwnAccountTransfer ? ownSavingsIban : 'NL02BANK0987654321',
           })
         : null;
       const acc = bankAccount({
         accountRole: nextInt(10) === 0 ? 'payables' : 'bank',
+      });
+      const savingsAcc = bankAccount({
+        id: 'fba_savings',
+        iban: ownSavingsIban,
+        name: 'Savings',
+        accountId: 'fac_savings',
+        accountCode: '1110',
+        hasStatements: false,
       });
 
       const journalItems = new Map<string, LookJournalItem>();
@@ -620,7 +633,19 @@ describe('evaluateDraftLook', () => {
       const snapshot = makeSnapshot({
         accountRolesByAdmin: new Map([[ADMIN, roleMap]]),
         bankLines: bl ? new Map([[bl.id, bl]]) : new Map(),
-        bankAccounts: new Map([[acc.id, acc]]),
+        bankAccounts: new Map([
+          [acc.id, acc],
+          [savingsAcc.id, savingsAcc],
+        ]),
+        ownIbansByAdmin: new Map([
+          [
+            ADMIN,
+            new Map([
+              [acc.iban, acc],
+              [savingsAcc.iban, savingsAcc],
+            ]),
+          ],
+        ]),
         journalItems,
         reservations,
         dossiers,
@@ -669,6 +694,30 @@ describe('evaluateDraftLook', () => {
             fitsRefuses = true;
           }
         }
+        if (
+          settles.size > 0 &&
+          bl &&
+          otherOwnAccount(bl, [
+            {
+              id: acc.id,
+              administrationId: acc.adminId,
+              iban: acc.iban,
+              name: acc.name,
+              accountId: acc.accountId,
+              hasStatements: acc.hasStatements,
+            },
+            {
+              id: savingsAcc.id,
+              administrationId: savingsAcc.adminId,
+              iban: savingsAcc.iban,
+              name: savingsAcc.name,
+              accountId: savingsAcc.accountId,
+              hasStatements: savingsAcc.hasStatements,
+            },
+          ]) !== null
+        ) {
+          fitsRefuses = true;
+        }
       }
       if (draft.madeBy !== 'import') {
         const allowedDocs = draft.dossierId
@@ -690,8 +739,245 @@ describe('evaluateDraftLook', () => {
       const look = evaluateDraftLook(draft, snapshot);
       expect(
         look.refuses,
-        `case ${i} (${JSON.stringify({ isBank, hasDossier, itemPresence, blStatus, origin, madeBy, linesBy, edited })})`,
+        `case ${i} (${JSON.stringify({ isBank, hasDossier, itemPresence, blStatus, isOwnAccountTransfer, origin, madeBy, linesBy, edited })})`,
       ).toBe(fitsRefuses);
+    }
+  });
+
+  it('property: covers every DraftLookReason code with default predicates, refusal semantics and ordering', () => {
+    const REFUSAL_CODES = new Set<DraftLookReasonCode>([
+      'item_not_in_books',
+      'item_not_open',
+      'bank_line_mismatch',
+      'draft_outdated',
+      'dossier_not_ready',
+      'own_account_line',
+    ]);
+    const ALL_CODES: DraftLookReasonCode[] = [
+      'item_not_in_books',
+      'item_not_open',
+      'bank_line_mismatch',
+      'draft_outdated',
+      'dossier_not_ready',
+      'own_account_line',
+      'another_draft_first',
+      'two_documents',
+      'batch_line',
+      'fee_names_party',
+      'other_counterparty_iban',
+    ];
+    const seen = new Set<DraftLookReasonCode>();
+
+    let seed = 0x1a2b3c4d;
+    const nextInt = (max: number): number => {
+      seed ^= seed << 13;
+      seed ^= seed >>> 17;
+      seed ^= seed << 5;
+      return (seed >>> 0) % max;
+    };
+
+    const ownMain = bankAccount({ iban: 'NL91ABNA0417164300', name: 'Main ABN' });
+    const ownSavings = bankAccount({
+      id: 'fba_sav',
+      iban: 'NL55INGB0001234567',
+      name: 'Savings',
+      accountId: 'fac_sav',
+      accountCode: '1110',
+      hasStatements: false,
+    });
+    const cp1Iban = 'NL02BANK0987654321';
+    const cp2Iban = 'NL03BANK0555555555';
+
+    for (let i = 0; i < 300; i++) {
+      const mode = i % 6; // ensures bank match, bank fee, dossier, and mixed combinations all run
+      const itemRef = `${CP_1}:INV-ALL-${i}`;
+      const isDossier = mode === 5;
+      const isFee = mode === 4;
+      const draftId = `fpr_all_${i}`;
+      const blId = isDossier ? null : `fbl_all_${i}`;
+      const dosId = isDossier ? `fds_all_${i}` : null;
+
+      const batchCount = !isDossier && nextInt(3) === 0 ? 3 : 1;
+      const lineIbanChoice = nextInt(3);
+      const counterpartyIban =
+        lineIbanChoice === 0 ? cp1Iban : lineIbanChoice === 1 ? cp2Iban : ownSavings.iban;
+      const counterpartyName = isFee
+        ? nextInt(2) === 0
+          ? 'Bakkerij Piet'
+          : 'ABN AMRO Bank'
+        : 'Supplier One';
+      const blMismatch = !isDossier && nextInt(4) === 0;
+      const itemState = nextInt(4); // 0=missing, 1=settled, 2=open1doc, 3=open2docs
+      const hasCompeting = !isDossier && !isFee && itemState >= 2 && nextInt(2) === 0;
+
+      const draft: LookDraft = isDossier
+        ? {
+            id: draftId,
+            burrowId: BURROW,
+            adminId: ADMIN,
+            dossierId: dosId,
+            bankLineId: null,
+            kind: 'purchase',
+            status: 'draft',
+            version: 1,
+            entryDate: '2026-04-10',
+            counterpartyId: CP_1,
+            invoiceNumber: `INV-ALL-${i}`,
+            lines: [
+              line({ accountCode: '4000', debit: 10_000 }),
+              line({ accountCode: '1600', credit: 10_000, counterpartyId: CP_1, itemRef }),
+            ],
+            madeBy: 'rule',
+            origin: null,
+            edited: false,
+            linesBy: 'rule',
+          }
+        : isFee
+          ? bankDraft({
+              id: draftId,
+              bankLineId: blId,
+              origin: { kind: 'bank_fee' },
+              madeBy: 'rule',
+              edited: false,
+              version: 1,
+              counterpartyId: null,
+              invoiceNumber: null,
+              lines: [
+                line({ accountCode: '1100', credit: 1_000, bankLineId: blId }),
+                line({ accountCode: '4900', debit: 1_000 }),
+              ],
+            })
+          : bankDraft({
+              id: draftId,
+              bankLineId: blId,
+              origin: { kind: 'match' },
+              madeBy: 'rule',
+              edited: false,
+              version: 1,
+              lines: [
+                line({ accountCode: '1100', credit: 10_000, bankLineId: blId }),
+                line({ accountCode: '1600', debit: 10_000, counterpartyId: CP_1, itemRef }),
+              ],
+            });
+
+      const bl = blId
+        ? bankLine({
+            id: blId,
+            amount: isFee ? -1_000 : blMismatch ? -9_500 : -10_000,
+            counterpartyName,
+            counterpartyIban: isFee ? null : counterpartyIban,
+            transactionCount: batchCount,
+            proposalId: draftId,
+          })
+        : null;
+
+      const journalItems = new Map<string, LookJournalItem>();
+      if (itemState > 0) {
+        journalItems.set(itemReservationKey(ADMIN, 'payable', itemRef), {
+          adminId: ADMIN,
+          side: 'payable',
+          itemRef,
+          open: itemState === 1 ? 0 : 10_000,
+          counterpartyId: CP_1,
+          documentCount: itemState === 3 ? 2 : 1,
+        });
+      }
+
+      const reservations = hasCompeting
+        ? reserveOpenItems(
+            [{ administrationId: ADMIN, side: 'payable', itemRef, open: 10_000 }],
+            [
+              {
+                id: `fpr_old_${i}`,
+                adminId: ADMIN,
+                status: 'draft',
+                entryDate: '2026-04-01',
+                bankLineId: `fbl_old_${i}`,
+                dossierId: null,
+                lines: draft.lines,
+                createdAt: new Date('2026-04-01T00:00:00Z'),
+              },
+              {
+                id: draft.id,
+                adminId: ADMIN,
+                status: 'draft',
+                entryDate: draft.entryDate,
+                bankLineId: draft.bankLineId,
+                dossierId: null,
+                lines: draft.lines,
+                createdAt: new Date('2026-04-10T00:00:00Z'),
+              },
+            ],
+            {
+              startDateByAdmin: new Map([[ADMIN, '2026-01-01']]),
+              closedPeriods: [],
+              itemSidesByAdmin: new Map([[ADMIN, new Map([['1600', 'payable']])]]),
+            },
+          )
+        : { byItem: new Map(), takenByOlder: new Map() };
+
+      const dosState = nextInt(3); // 0=ready, 1=openQ, 2=booked (draft_outdated)
+      const dossiers = new Map();
+      if (dosId) {
+        dossiers.set(dosId, {
+          id: dosId,
+          adminId: ADMIN,
+          status: dosState === 2 ? 'booked' : 'proposed',
+          kind: 'purchase_invoice',
+          counterpartyId: CP_1,
+          relatedDossierId: null,
+          hasOpenQuestion: dosState === 1,
+          creditItem: null,
+        });
+      }
+
+      const snapshot = makeSnapshot({
+        bankLines: bl ? new Map([[bl.id, bl]]) : new Map(),
+        bankAccounts: new Map([
+          [ownMain.id, ownMain],
+          [ownSavings.id, ownSavings],
+        ]),
+        ownIbansByAdmin: new Map([
+          [
+            ADMIN,
+            new Map([
+              [ownMain.iban, ownMain],
+              [ownSavings.iban, ownSavings],
+            ]),
+          ],
+        ]),
+        journalItems,
+        reservations,
+        counterpartiesByIban: new Map([
+          [cp1Iban, [{ id: CP_1, name: 'Supplier One', ibans: [cp1Iban] }]],
+          [cp2Iban, [{ id: CP_2, name: 'Other Party', ibans: [cp2Iban] }]],
+        ]),
+        dossiers,
+        links: {
+          knownCounterpartyIds: new Set([CP_1, CP_2]),
+          itemAdminIds: itemState > 0 ? new Map([[itemRef, new Set([ADMIN])]]) : new Map(),
+          dossierDocumentIds: new Map(),
+          businessDocumentIds: new Map(),
+        },
+      });
+
+      const result = evaluateDraftLook(draft, snapshot);
+      let sawNote = false;
+      let hasRefusal = false;
+      for (const reason of result.reasons) {
+        seen.add(reason.code);
+        if (REFUSAL_CODES.has(reason.code)) {
+          hasRefusal = true;
+          expect(sawNote, `refusal ${reason.code} appeared after a non-refusal note`).toBe(false);
+        } else {
+          sawNote = true;
+        }
+      }
+      expect(result.refuses).toBe(hasRefusal);
+    }
+
+    for (const code of ALL_CODES) {
+      expect(seen.has(code), `expected property test to exercise reason code "${code}"`).toBe(true);
     }
   });
 });

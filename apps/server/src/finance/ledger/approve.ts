@@ -21,6 +21,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { ApiError, conflict, notFound } from '../../lib/errors';
+import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
@@ -238,8 +239,8 @@ export async function checkDraftFits(
 ): Promise<void> {
   await checkDossier(db, row, lock);
   await checkCreditLink(db, row);
-  await checkBankLine(db, row, baseCurrency, lock);
-  await checkOpenItems(db, row);
+  const line = await checkBankLine(db, row, baseCurrency, lock);
+  await checkOpenItems(db, row, line);
   // Its lines still point only into its business. An import's lines are Whombat's own reading of the business's file.
   if (row.madeBy !== 'import' && (await lineLinkMisfit(db, row)))
     throw financeError('draft_outdated', OUTDATED);
@@ -326,12 +327,18 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
  * draft changed to another amount, or off the bank account, would mark it booked for money that never moved. The bank
  * account's ledger account is still an asset with the bank role or none, as settings first allowed it.
  */
+type CheckedBankLine = {
+  adminId: string;
+  bankAccountId: string;
+  counterpartyIban: string | null;
+};
+
 async function checkBankLine(
   db: Reader,
   row: ProposalRow,
   baseCurrency: string,
   lock = false,
-): Promise<void> {
+): Promise<CheckedBankLine | null> {
   const mismatch = () =>
     financeError(
       'bank_line_mismatch',
@@ -346,6 +353,7 @@ async function checkBankLine(
           amount: financeBankLines.amount,
           currency: financeBankLines.currency,
           bankAccountId: financeBankLines.bankAccountId,
+          counterpartyIban: financeBankLines.counterpartyIban,
         })
         .from(financeBankLines)
         .where(eq(financeBankLines.id, row.bankLineId))
@@ -376,6 +384,9 @@ async function checkBankLine(
       'The bank account is booked on a ledger account that isn’t a bank account any more. Choose a bank account in the chart for it first.',
     );
   if (problem === 'bank_line_mismatch') throw mismatch();
+  return line
+    ? { adminId: line.adminId, bankAccountId: line.bankAccountId, counterpartyIban: line.counterpartyIban }
+    : null;
 }
 
 /**
@@ -383,10 +394,11 @@ async function checkBankLine(
  * - every item the draft names on receivables or payables must exist in the journal in this business and side;
  * - settling past what is open refuses (`settlesPastOpen`);
  * - for any draft except `manual` hand work, the item must still have something open in the payment's direction
- *   (so a payment never pushes an item already open the wrong way further).
+ *   (so a payment never pushes an item already open the wrong way further);
+ * - any draft on an own-account bank line that still settles an item is refused (`draft_outdated`), whoever made it.
  * A payment is any booking of a bank line, whatever kind it was saved as.
  */
-async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
+async function checkOpenItems(db: Reader, row: ProposalRow, line: CheckedBankLine | null): Promise<void> {
   if (!isBankBooking(row, row.lines)) return;
   const withItem = row.lines.filter((l) => l.itemRef);
   if (withItem.length === 0) return;
@@ -439,6 +451,22 @@ async function checkOpenItems(db: Reader, row: ProposalRow): Promise<void> {
       throw financeError('draft_outdated', ITEM_NOT_IN_BOOKS, { reason: 'item_not_in_books' });
     if (problem === 'item_not_open')
       throw financeError('draft_outdated', OUTDATED, { reason: 'item_not_open' });
+  }
+  if (line?.counterpartyIban) {
+    const ownAccounts = await ownBankAccounts(db, [row.adminId]);
+    const own = otherOwnAccount(line, ownAccounts);
+    if (own) {
+      throw financeError(
+        'draft_outdated',
+        `This payment is to your own ${own.name} account: reject this draft, then choose Make a booking or Not to book.`,
+        {
+          reason: 'own_account_line',
+          bankAccountId: own.id,
+          bankAccountName: own.name,
+          hasStatements: own.hasStatements,
+        },
+      );
+    }
   }
 }
 
