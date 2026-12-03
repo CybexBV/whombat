@@ -1,5 +1,5 @@
 /**
- * Hold tracking and trigger matching helpers for `HouseAutomationEngine`.
+ * Hold tracking, restart hold rebuilding, and trigger matching helpers for `HouseAutomationEngine`.
  * Handles immediate and held (`forSeconds`) state, numeric, presence, event, and helper triggers.
  */
 import type { HouseCapabilityState } from '../../domain/house.js';
@@ -15,7 +15,7 @@ import {
 import type { HouseHelperTimerEvent } from './helpers.js';
 import type {
   HouseAutomationCapabilityInfo,
-  HouseAutomationDefinition,
+  HouseAutomationEntry,
   HouseAutomationTrigger,
   HouseHelperId,
   HouseHelperState,
@@ -25,7 +25,7 @@ import type {
 export interface PendingHold {
   key: string;
   automationId: string;
-  automationVersion: number;
+  automationRevision: number;
   triggerIndex: number;
   trigger: HouseAutomationTrigger;
   dueAt: number;
@@ -100,7 +100,120 @@ export function holdStillValid(hold: PendingHold, world: TriggerWorldView): bool
 export interface TriggerMatchCallbacks {
   setHold(hold: PendingHold): void;
   deleteHold(key: string): void;
-  startAutomation(automation: HouseAutomationDefinition, triggerKind: string): void;
+  startAutomation(entry: HouseAutomationEntry, triggerKind: string): void;
+}
+
+/**
+ * Rebuilds in-progress held triggers (`forSeconds`) at startup from current states' `lastChanged`
+ * and helper `changedAt`.
+ * - Stretches with `dueAt > now` are always restored as pending holds.
+ * - Stretches that matured while the engine was down (`lastActiveAt < dueAt <= now`) fire once now.
+ * - Stretches with `dueAt <= lastActiveAt` (already matured before shutdown) or cold starts without
+ *   `lastActiveAt` do not fire overdue holds.
+ */
+export function rebuildHoldsOnStart(input: {
+  automations: Iterable<HouseAutomationEntry>;
+  world: TriggerWorldView;
+  now: number;
+  lastActiveAt: number | undefined;
+  cb: TriggerMatchCallbacks;
+}): { rebuiltHolds: number; firedOverdueHolds: number } {
+  const { automations, world, now, lastActiveAt, cb } = input;
+  let rebuiltHolds = 0;
+  let firedOverdueHolds = 0;
+
+  for (const entry of automations) {
+    if (!entry.enabled) continue;
+    let firedThisAutomation = false;
+
+    entry.program.triggers.forEach((trigger, triggerIndex) => {
+      if (trigger.kind === 'state') {
+        if (trigger.forSeconds === undefined || trigger.from !== undefined) return;
+        const k = capKey(trigger.deviceId, trigger.capabilityId);
+        const info = world.capabilities.get(k);
+        const state = world.capabilityStates.get(k);
+        if (!info || !state || state.lastChanged === null) return;
+        if (!capabilityStateMatches(info.kind, state, trigger.to, trigger.attribute)) return;
+        const changedMs = Date.parse(state.lastChanged);
+        if (!Number.isFinite(changedMs) || changedMs > now) return;
+
+        const dueAt = changedMs + trigger.forSeconds * 1000;
+        if (dueAt > now) {
+          cb.setHold({
+            key: `${entry.id}:${triggerIndex}:${k}`,
+            automationId: entry.id,
+            automationRevision: entry.program.revision,
+            triggerIndex,
+            trigger,
+            dueAt,
+            startedLastChanged: state.lastChanged,
+          });
+          rebuiltHolds += 1;
+        } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
+          firedThisAutomation = true;
+          firedOverdueHolds += 1;
+          cb.startAutomation(entry, 'state');
+        }
+      } else if (trigger.kind === 'numeric') {
+        if (trigger.forSeconds === undefined) return;
+        const k = capKey(trigger.deviceId, trigger.capabilityId);
+        const info = world.capabilities.get(k);
+        const state = world.capabilityStates.get(k);
+        if (!info || !state || state.lastChanged === null) return;
+        const num = readCapabilityNumber(info.kind, state, trigger.attribute);
+        if (!numericInRange(num, trigger.above, trigger.below)) return;
+        const changedMs = Date.parse(state.lastChanged);
+        if (!Number.isFinite(changedMs) || changedMs > now) return;
+
+        const dueAt = changedMs + trigger.forSeconds * 1000;
+        if (dueAt > now) {
+          cb.setHold({
+            key: `${entry.id}:${triggerIndex}:${k}`,
+            automationId: entry.id,
+            automationRevision: entry.program.revision,
+            triggerIndex,
+            trigger,
+            dueAt,
+            startedLastChanged: null,
+          });
+          rebuiltHolds += 1;
+        } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
+          firedThisAutomation = true;
+          firedOverdueHolds += 1;
+          cb.startAutomation(entry, 'numeric');
+        }
+      } else if (trigger.kind === 'helper') {
+        if (trigger.change === 'timer' || trigger.forSeconds === undefined) return;
+        const hs = world.helperStates.get(trigger.helperId);
+        if (!hs || hs.changedAt <= 0 || hs.changedAt > now) return;
+        const matches =
+          trigger.change === 'mode'
+            ? hs.kind === 'mode' && hs.on === trigger.to
+            : hs.kind === 'number' && numericInRange(hs.value, trigger.above, trigger.below);
+        if (!matches) return;
+
+        const dueAt = hs.changedAt + trigger.forSeconds * 1000;
+        if (dueAt > now) {
+          cb.setHold({
+            key: `${entry.id}:${triggerIndex}:helper:${trigger.helperId}`,
+            automationId: entry.id,
+            automationRevision: entry.program.revision,
+            triggerIndex,
+            trigger,
+            dueAt,
+            startedLastChanged: null,
+          });
+          rebuiltHolds += 1;
+        } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
+          firedThisAutomation = true;
+          firedOverdueHolds += 1;
+          cb.startAutomation(entry, 'helper');
+        }
+      }
+    });
+  }
+
+  return { rebuiltHolds, firedOverdueHolds };
 }
 
 /** Evaluates capability state & numeric triggers (and cancels invalidated holds) after a state update. */
@@ -111,7 +224,7 @@ export function processCapabilityStateChange(input: {
   originAutomationId: string | null;
   now: number;
   holds: ReadonlyMap<string, PendingHold>;
-  automations: Iterable<HouseAutomationDefinition>;
+  automations: Iterable<HouseAutomationEntry>;
   cb: TriggerMatchCallbacks;
 }): void {
   const { change, prevState, capInfo, originAutomationId, now, holds, automations, cb } = input;
@@ -132,11 +245,12 @@ export function processCapabilityStateChange(input: {
     }
   }
 
-  for (const automation of automations) {
-    if (!automation.enabled) continue;
-    if (originAutomationId !== null && originAutomationId === automation.id) continue;
+  for (const entry of automations) {
+    if (!entry.enabled) continue;
+    if (originAutomationId !== null && originAutomationId === entry.id) continue;
+    let started = false;
 
-    automation.triggers.forEach((trigger, triggerIndex) => {
+    entry.program.triggers.forEach((trigger, triggerIndex) => {
       if (trigger.kind === 'state') {
         if (trigger.deviceId !== change.deviceId || trigger.capabilityId !== change.capabilityId) return;
         if (!capabilityStateMatches(capInfo.kind, change.state, trigger.to, trigger.attribute)) return;
@@ -146,25 +260,30 @@ export function processCapabilityStateChange(input: {
         ) {
           return;
         }
-        if (
-          trigger.from !== undefined &&
-          (prevState === null ||
-            !capabilityStateMatches(capInfo.kind, prevState, trigger.from, trigger.attribute))
-        ) {
+        if (trigger.from !== undefined) {
+          if (
+            prevState === null ||
+            !capabilityStateMatches(capInfo.kind, prevState, trigger.from, trigger.attribute)
+          ) {
+            return;
+          }
+        } else if (prevState !== null && !prevState.available && trigger.attribute !== 'available') {
+          // Do not fire on unavailable -> X recovery unless `from` explicitly matches `unavailable`.
           return;
         }
         if (trigger.forSeconds !== undefined) {
           cb.setHold({
-            key: `${automation.id}:${triggerIndex}:${k}`,
-            automationId: automation.id,
-            automationVersion: automation.version,
+            key: `${entry.id}:${triggerIndex}:${k}`,
+            automationId: entry.id,
+            automationRevision: entry.program.revision,
             triggerIndex,
             trigger,
             dueAt: now + trigger.forSeconds * 1000,
             startedLastChanged: change.state.lastChanged ?? null,
           });
-        } else {
-          cb.startAutomation(automation, 'state');
+        } else if (!started) {
+          started = true;
+          cb.startAutomation(entry, 'state');
         }
       } else if (trigger.kind === 'numeric') {
         if (trigger.deviceId !== change.deviceId || trigger.capabilityId !== change.capabilityId) return;
@@ -180,34 +299,39 @@ export function processCapabilityStateChange(input: {
         }
         if (trigger.forSeconds !== undefined) {
           cb.setHold({
-            key: `${automation.id}:${triggerIndex}:${k}`,
-            automationId: automation.id,
-            automationVersion: automation.version,
+            key: `${entry.id}:${triggerIndex}:${k}`,
+            automationId: entry.id,
+            automationRevision: entry.program.revision,
             triggerIndex,
             trigger,
             dueAt: now + trigger.forSeconds * 1000,
             startedLastChanged: null,
           });
-        } else {
-          cb.startAutomation(automation, 'numeric');
+        } else if (!started) {
+          started = true;
+          cb.startAutomation(entry, 'numeric');
         }
       }
     });
   }
 }
 
-/** Evaluates capability event triggers (buttons, dimmers, doorbells). */
+/** Evaluates capability event triggers (buttons, dimmers, doorbells), ignoring stale events. */
 export function processCapabilityEvent(input: {
   event: HouseCapabilityEventInput;
+  now: number;
+  eventFreshnessMs: number;
   originAutomationId: string | null;
-  automations: Iterable<HouseAutomationDefinition>;
-  startAutomation(automation: HouseAutomationDefinition, triggerKind: string): void;
+  automations: Iterable<HouseAutomationEntry>;
+  startAutomation(entry: HouseAutomationEntry, triggerKind: string): void;
 }): void {
-  const { event, originAutomationId, automations, startAutomation } = input;
-  for (const automation of automations) {
-    if (!automation.enabled) continue;
-    if (originAutomationId !== null && originAutomationId === automation.id) continue;
-    for (const trigger of automation.triggers) {
+  const { event, now, eventFreshnessMs, originAutomationId, automations, startAutomation } = input;
+  if (now - event.at > eventFreshnessMs) return;
+
+  for (const entry of automations) {
+    if (!entry.enabled) continue;
+    if (originAutomationId !== null && originAutomationId === entry.id) continue;
+    for (const trigger of entry.program.triggers) {
       if (trigger.kind !== 'event') continue;
       if (trigger.deviceId !== event.deviceId || trigger.capabilityId !== event.capabilityId) continue;
       if (
@@ -216,7 +340,7 @@ export function processCapabilityEvent(input: {
       ) {
         continue;
       }
-      startAutomation(automation, 'event');
+      startAutomation(entry, 'event');
       break;
     }
   }
@@ -228,7 +352,7 @@ export function processPresenceTransition(input: {
   next: ReadonlyMap<string, HousePresenceState>;
   now: number;
   holds: ReadonlyMap<string, PendingHold>;
-  automations: Iterable<HouseAutomationDefinition>;
+  automations: Iterable<HouseAutomationEntry>;
   cb: TriggerMatchCallbacks;
 }): void {
   const { prev, next, now, holds, automations, cb } = input;
@@ -239,9 +363,11 @@ export function processPresenceTransition(input: {
     if (!presenceTriggerHolds(next, hold.trigger, hold.personId)) cb.deleteHold(holdKey);
   }
 
-  for (const automation of automations) {
-    if (!automation.enabled) continue;
-    automation.triggers.forEach((trigger, triggerIndex) => {
+  for (const entry of automations) {
+    if (!entry.enabled) continue;
+    let started = false;
+
+    entry.program.triggers.forEach((trigger, triggerIndex) => {
       if (trigger.kind !== 'presence') return;
       let matchedPerson: string | undefined;
       let fired = false;
@@ -271,17 +397,18 @@ export function processPresenceTransition(input: {
       if (!fired) return;
       if (trigger.forSeconds !== undefined) {
         cb.setHold({
-          key: `${automation.id}:${triggerIndex}:presence:${matchedPerson ?? 'house'}`,
-          automationId: automation.id,
-          automationVersion: automation.version,
+          key: `${entry.id}:${triggerIndex}:presence:${matchedPerson ?? 'house'}`,
+          automationId: entry.id,
+          automationRevision: entry.program.revision,
           triggerIndex,
           trigger,
           dueAt: now + trigger.forSeconds * 1000,
           startedLastChanged: null,
           personId: matchedPerson,
         });
-      } else {
-        cb.startAutomation(automation, 'presence');
+      } else if (!started) {
+        started = true;
+        cb.startAutomation(entry, 'presence');
       }
     });
   }
@@ -295,7 +422,7 @@ export function processHelperStateChange(input: {
   originAutomationId: string | null;
   now: number;
   holds: ReadonlyMap<string, PendingHold>;
-  automations: Iterable<HouseAutomationDefinition>;
+  automations: Iterable<HouseAutomationEntry>;
   cb: TriggerMatchCallbacks;
 }): void {
   const { helperId, prev, next, originAutomationId, now, holds, automations, cb } = input;
@@ -313,25 +440,28 @@ export function processHelperStateChange(input: {
     }
   }
 
-  for (const automation of automations) {
-    if (!automation.enabled) continue;
-    if (originAutomationId !== null && automation.id === originAutomationId) continue;
-    automation.triggers.forEach((trigger, triggerIndex) => {
+  for (const entry of automations) {
+    if (!entry.enabled) continue;
+    if (originAutomationId !== null && entry.id === originAutomationId) continue;
+    let started = false;
+
+    entry.program.triggers.forEach((trigger, triggerIndex) => {
       if (trigger.kind !== 'helper' || trigger.helperId !== helperId) return;
       if (trigger.change === 'mode' && prev.kind === 'mode' && next.kind === 'mode') {
         if (prev.on === next.on || next.on !== trigger.to) return;
         if (trigger.forSeconds !== undefined) {
           cb.setHold({
-            key: `${automation.id}:${triggerIndex}:helper:${helperId}`,
-            automationId: automation.id,
-            automationVersion: automation.version,
+            key: `${entry.id}:${triggerIndex}:helper:${helperId}`,
+            automationId: entry.id,
+            automationRevision: entry.program.revision,
             triggerIndex,
             trigger,
             dueAt: now + trigger.forSeconds * 1000,
             startedLastChanged: null,
           });
-        } else {
-          cb.startAutomation(automation, 'helper');
+        } else if (!started) {
+          started = true;
+          cb.startAutomation(entry, 'helper');
         }
       } else if (trigger.change === 'numeric' && prev.kind === 'number' && next.kind === 'number') {
         if (
@@ -342,16 +472,17 @@ export function processHelperStateChange(input: {
         }
         if (trigger.forSeconds !== undefined) {
           cb.setHold({
-            key: `${automation.id}:${triggerIndex}:helper:${helperId}`,
-            automationId: automation.id,
-            automationVersion: automation.version,
+            key: `${entry.id}:${triggerIndex}:helper:${helperId}`,
+            automationId: entry.id,
+            automationRevision: entry.program.revision,
             triggerIndex,
             trigger,
             dueAt: now + trigger.forSeconds * 1000,
             startedLastChanged: null,
           });
-        } else {
-          cb.startAutomation(automation, 'helper');
+        } else if (!started) {
+          started = true;
+          cb.startAutomation(entry, 'helper');
         }
       }
     });
@@ -363,21 +494,21 @@ export function processHelperTimerEvent(input: {
   helperId: HouseHelperId;
   event: HouseHelperTimerEvent;
   originAutomationId: string | null;
-  automations: Iterable<HouseAutomationDefinition>;
-  startAutomation(automation: HouseAutomationDefinition, triggerKind: string): void;
+  automations: Iterable<HouseAutomationEntry>;
+  startAutomation(entry: HouseAutomationEntry, triggerKind: string): void;
 }): void {
   const { helperId, event, originAutomationId, automations, startAutomation } = input;
-  for (const automation of automations) {
-    if (!automation.enabled) continue;
-    if (originAutomationId !== null && automation.id === originAutomationId) continue;
-    for (const trigger of automation.triggers) {
+  for (const entry of automations) {
+    if (!entry.enabled) continue;
+    if (originAutomationId !== null && entry.id === originAutomationId) continue;
+    for (const trigger of entry.program.triggers) {
       if (
         trigger.kind === 'helper' &&
         trigger.helperId === helperId &&
         trigger.change === 'timer' &&
         trigger.event === event
       ) {
-        startAutomation(automation, 'helper');
+        startAutomation(entry, 'helper');
         break;
       }
     }

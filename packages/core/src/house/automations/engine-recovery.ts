@@ -1,6 +1,6 @@
 /**
  * Startup crash-recovery helpers for `HouseAutomationEngine`: settles expired helper timers and
- * replays only idempotent, current-version, allowlist-permitted interrupted actions.
+ * replays only recent, current-revision, idempotent, allowlist-permitted interrupted actions.
  */
 import type { HouseActionCommand } from '../../domain/house.js';
 import {
@@ -53,17 +53,21 @@ export async function restorePersistedHelpers(input: {
         changedAt: input.now,
       };
       input.helperStates.set(helperId, settled);
-      await input.host.onHelperChanged?.(helperId, settled);
+      await input.host.onHelperChanged?.(helperId, settled, input.now);
     } else {
       input.helperStates.set(helperId, state);
     }
   }
 }
 
-/** Reconciles one crash-interrupted action: replays iff current-version, idempotent, and allowlist-permitted. */
+/**
+ * Reconciles one crash-interrupted action: replays iff current-revision, within the replay age
+ * window (`maxReplayAgeMs`), idempotent, and allowlist-permitted.
+ */
 export async function recoverInterruptedAction(input: {
   pending: HouseAutomationPendingAction;
   now: number;
+  maxReplayAgeMs: number;
   report: HouseAutomationStartupReport;
   isCurrent: boolean;
   capabilities: ReadonlyMap<string, HouseAutomationCapabilityInfo>;
@@ -83,8 +87,9 @@ export async function recoverInterruptedAction(input: {
   }): Promise<HouseAutomationExecuteResult>;
   emitEvent(event: HouseAutomationRunEvent): void;
 }): Promise<void> {
-  const { pending, now, report } = input;
-  if (!input.isCurrent) {
+  const { pending, now, maxReplayAgeMs, report } = input;
+  const tooOld = now - pending.startedAt > maxReplayAgeMs;
+  if (!input.isCurrent || tooOld) {
     await input.host.onPendingActionSettled?.(pending.runId, pending.stepIndex, 'stale');
     report.skippedStaleActions.push({ runId: pending.runId, stepIndex: pending.stepIndex });
     input.emitEvent({
@@ -156,7 +161,7 @@ export async function recoverInterruptedAction(input: {
       automationId: pending.automationId,
       sequenceId: pending.sequenceId,
       runId: pending.runId,
-      version: pending.version,
+      revision: pending.revision,
       stepIndex: pending.stepIndex,
       deadlineAt: null,
       durationSeconds: null,
