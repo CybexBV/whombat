@@ -50,7 +50,9 @@ the web app.
     (`suspense-clearing.ts`), the journal's reads, and the payment a
     document's page names (`payment.ts`);
   - `fx/`: the ECB's reference rates ([ECB rates](#ecb-rates)): asking the ECB (`ecb.ts`), the stored rates and
-    `finance_store_fx_rates` (`rates.ts`), and the rounds that keep them (`refresh.ts`);
+    `finance_store_fx_rates` (`rates.ts`), the rounds that keep them (`refresh.ts`), the rate a document takes
+    (`dossier-rate.ts`, `held.ts`) and a credit note's draft against its invoice (`credit-check.ts`,
+    `credit-redraft.ts`);
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
     `accountant-checks.ts`) and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
@@ -1272,8 +1274,8 @@ and are drafted at the rate the owner gives, as [Booking](#booking) says.
 
 **What the box keeps.** `finance_fx_rates` holds each quote as the ECB writes it (units of the currency for one euro,
 `1.0827`), per box, currency and day. `finance_fx_currencies` holds what the box knows of each currency: `known` with
-the last day it is complete through (`covered_through`, which never goes back), or `missing` when the ECB answered it
-doesn't quote it, and when it last asked. Finance's signer writes both (`finance_store_fx_rates`, one of
+the last day it is complete through (`covered_through`, which never goes back and only plans the next request), or
+`missing` when the ECB answered it doesn't quote it, and when it last asked. Finance's signer writes both (`finance_store_fx_rates`, one of
 `FINANCE_COMMANDS`, at most 2,000 quotes a command, so a currency's whole history goes in a few short transactions; a
 day stored again takes the newer quote). The command carries when its request went out (`askedAt`): for a currency
 asked again since, a late answer only fills days the box doesn't have and leaves its state alone.
@@ -1283,15 +1285,19 @@ take the ECB's rate and are still on their way to the books (`new`, `needs_revie
 (`fxCurrenciesInUse`): with none, nothing is asked. A currency it hasn't asked for yet gets its whole history, from the
 ECB's first day (4 January 1999) to the day out, in pages of at most 8,000 currency-days. Then each known currency
 while a day is due: a day is out from 17:00 in Frankfurt (the ECB publishes around 16:00 CET on its working days), and
-counts as covered only once an answer holds its quote, or when the ECB doesn't publish on it (a weekend, or a TARGET
-holiday: New Year's Day, Good Friday, Easter Monday, 1 May, 25 and 26 December; core's `ecbPublishes`). A day still
-missing is asked again every round. The request starts a week before the newest day the box has, so a late or
-corrected quote is caught; currencies near each other are asked together, one more than a week behind alone and once a
+the day due is the last working day out (`dueDay`), so a weekend or a TARGET holiday (New Year's Day, Good Friday,
+Easter Monday, 1 May, 25 and 26 December; core's `ecbPublishes`) never makes the box ask. A currency is complete
+through a day only once an answer holds the quote of every working day up to it (`coveredThrough`): a working day an
+answer skipped, at its end or between two quotes, stays open and is asked again every round. Only once the ECB has gone
+on for more than a week after it is such a day taken as one it published nothing on for that currency. The request
+starts a week before the last day the currency is complete through, so a late or corrected quote is caught: currencies
+whose requests reach back a month at most (`FX_JOINED_DAYS`, 31 days: complete through up to 24 days back) are asked
+together, one further behind alone, and one more than a week behind (a currency the ECB stopped quoting) only once a
 publication day. A currency the ECB doesn't quote is asked again after a week.
 
 **One round at a time.** The round runs every hour for every box (housekeeping's “finance exchange rates”), and soon
-after booking found a ready document it couldn't draft for want of a rate (the `ratesWanted` hand-off, naming the
-currencies, each at most once in ten minutes a box). Both take turns per box (`fxRound`), so two rounds never ask the
+after booking found a ready document that takes the ECB's rate and couldn't draft it for want of one (the
+`ratesWanted` hand-off, naming the currencies, each at most once in ten minutes a box; a receipt never sends it). Both take turns per box (`fxRound`), so two rounds never ask the
 same thing at once. Before each request the round checks again that Finance is on and that a document still wants the
 currency; switched off, it stops and stores nothing more. When it stored anything it drafts the ready documents that
 waited (`draftStrandedDossiers`).
@@ -1306,19 +1312,32 @@ failure: it stores nothing, is logged with the reason, and the next round asks a
 answers were read on 3 December 2026 (`data-api.ecb.europa.eu/help/`, the euro foreign exchange reference rates page).
 
 **Which rate a document takes** (core's `pickEcbRate`, `fx/rates.ts` `ecbRateFor`, `fx/dossier-rate.ts`). An invoice and
-an unlinked credit note take the quote of their own date, else the last one before it within a week (a weekend, a
-TARGET holiday), but only once the box is complete through that date: before that the day's own rate may still come,
-and the document waits. A quote older than a week (a currency the ECB stopped quoting) gives none, and the question for
-a rate stays. A credit note linked to its invoice takes the invoice's rate (`fx/held.ts`): the rate its posted booking
-holds, else its draft's, else the ECB's of the invoice's date. A credit that converted would take back more euros than
-the invoice still has open asks about its link (`credit_link`, `booking/facts.ts` `creditItem`), and approval checks it
-again with the euros the draft holds.
+an unlinked credit note take the quote of their own date. On a day the ECB publishes nothing (a weekend, a TARGET
+holiday) they take the last one before it, stepping back over such days only, at most a week: a Saturday invoice takes
+Friday's quote as soon as it is stored, at any hour. A working day without its stored quote is never stepped over: its
+rate may still come, or the ECB left the currency out that day, and the document waits, or keeps the question for a
+rate. A credit note linked to its invoice takes the invoice's rate (`fx/held.ts`): the rate its posted booking holds,
+else its draft's, else the ECB's of the invoice's date. A credit that converted would take back more euros than the
+invoice still has open asks about its link (`credit_link`, `booking/facts.ts` `creditItem`); at the owner's own rate it
+is measured at that rate.
+
+**A credit note's draft** (`fx/credit-check.ts`, `fx/credit-redraft.ts`). Approval and the draft's live check measure it
+alike, by the credit note's currency rather than by whether a line still names it: in another currency than its books'
+it counts with the euros its draft takes off the item, whatever rate or amounts the draft holds now (a raised rate, or
+amounts typed in euros, that pass what is open make it outdated; a lowered rate that fits doesn't). A draft Whombat made
+of a linked credit note holds its invoice's rate; once the invoice holds another (booked at the owner's rate, its date
+or rate changed), that draft is outdated (`draft_outdated`) in To do and at approval. When the invoice is booked, drafted
+at the owner's rate or its draft changes, such drafts go and their credit notes are planned again, so booking drafts
+them at the invoice's rate now, or asks about the link when that would pass what is open. A draft the owner or the
+assistant made of a credit note, with the rate they gave it, stays theirs; only the euros it takes off the item are
+checked.
 
 **The rounding** (core's `invertEcbRate`). The draft's rate is euros per unit: 1 ÷ the ECB's quote, rounded half up to
 ten decimals, trailing zeros left out (`1.0827` gives `0.9236168837`). Each line's euro amount is its amount in the
 currency at that rate, rounded as drafting always does; a cent the lines then differ by goes onto the rounding account.
 A purchase's reverse-charge pair is kept in the purchase's currency at its rate (core's `withReverseChargeVat` with the
-books' currency), so it converts with the purchase.
+books' currency), so it converts with the purchase; its VAT is reckoned on the foreign amount at that rate, also where a
+pair came to nothing and is left out (core's `reverseChargeMisfits`).
 
 **On the draft.** Its lines in the currency carry the rate (`fxSource: ecb`) and the draft keeps the ECB day
 (`fx_date`, `fxDate` on the wire), which a VAT correction keeps when it keeps the lines. `look` gives it the ready note
@@ -1330,13 +1349,15 @@ takes it, and never together with `lines`. A draft still as booking made it is d
 that rounded to nothing comes back. Any other draft is converted line by line (core's `linesAtFxRate`: each line's own
 amount at the new rate, the cents the lines then differ by on the rounding account, or beside the largest plain line
 without one), with an account or VAT the owner chose kept, but only when that is exact: every line in euros alone is
-rounding of at most a cent a line, the lines balance in their own currency, and no reverse-charge pair stops fitting.
-Otherwise it is refused, and the owner rejects the draft and proposes the booking at their rate. The rate is then the
+rounding of at most a cent a line, the lines balance in their own currency, and no reverse-charge pair stops fitting. A
+reverse-charge pair that came to nothing at the old rate and is worth a cent at the new one is made again. Otherwise it
+is refused, and the owner rejects the draft and proposes the booking at their rate. The rate is then the
 owner's (`manual`) and the draft names no ECB day; the ECB rate the document takes today puts it back on `ecb` with its
 day. A refused rate is `bad_request` with words and a reason the apps word themselves (`details.reason`, core's
 `FINANCE_FX_REFUSALS`: not a rate, no amounts in another currency, more than one, a line that would come to nothing,
 amounts too large, or not exact; `booking/fx-refusal.ts`). After the owner rejected a draft at the ECB's rate, the
-document page offers their own rate beside the ECB's for *Propose a booking*.
+document page offers their own rate beside the ECB's for *Propose a booking*, which refuses a rate too large for the
+amounts or so small the document comes to nothing with the same reasons.
 
 **Older apps.** From session minor 44 (`FINANCE_ECB_RATES_MINOR`) a proposal carries `fxDate`, `readyNotes` may carry
 `ecb_rate`, `dossiersGet` answers `ecbRate` and `proposalsUpdate` takes `fxRate`; below it none of them is sent, also
@@ -2113,14 +2134,18 @@ the CSV files, and the refusals for books kept in another currency.
 
 `fx/ecb-rates.int.test.ts` keeps the ECB's rates against recorded answers of its data service, never the network:
 nothing asked while Finance is off or only a receipt is in another currency, a currency's history once in pages and a
-ready invoice drafted at its date's rate, a day left open until its quote is in, a Sunday invoice at Friday's rate, a
-currency the ECB doesn't quote, failed and unreadable answers, two rounds at once and Finance switched off during one,
-the hand-off per currency, a rate the owner gives on the draft and the ECB's again, the refusals (a split line, a rate
-too large), a reverse-charge pair and a VAT line that comes back, approval at the draft's own rate, and credit notes at
-their invoice's rate (a full credit, and one that would pass what is open after a payment).
+ready invoice drafted at its date's rate, a day left open until its quote is in, a working day skipped between two
+quotes, a Saturday invoice at Friday's rate before 17:00 and no request on a weekend, a Sunday invoice at Friday's
+rate, a currency the ECB doesn't quote, failed and unreadable answers, the hourly and the soon round at once and Finance
+switched off during one, the hand-off per currency and none for a receipt, a rate the owner gives on the draft and the
+ECB's again, the refusals (a split line, a rate too large, an own rate too small), a reverse-charge pair and a VAT line
+that comes back, approval at the draft's own rate, and credit notes at their invoice's rate (a full credit, one that
+would pass what is open after a payment, a raised and a lowered rate, amounts typed in euros, the owner's rate when
+drafting, and a credit note drafted before its invoice is booked at another rate).
 `fx/ecb-older-apps.int.test.ts` covers the stale answers to an app below minor 44. `fx/fx.test.ts` covers reading the
 answer, the pages, when a day is covered and what a round asks; core's `finance/fx.test.ts` the rounding, the ECB's
-working days, the pick across weekends and holidays and the conversion and its refusals; the web's
+working days, the pick across weekends and holidays (never across a working day without its quote) and the conversion,
+a reverse-charge pair that comes back, and its refusals; the web's
 `ecbRates.test.tsx` the document page's ECB line, the own rate after a reject, *Change rate* and its refusals, its
 minor and the To do note.
 

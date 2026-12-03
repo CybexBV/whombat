@@ -9,8 +9,8 @@
  *
  * An invoice in another currency than the books' euros is drafted at the ECB's rate of its invoice date when the box
  * has one, and a credit note linked to its invoice at the rate the invoice holds (`fx/dossier-rate.ts`), the rate's ECB
- * day kept on the draft (`fxDate`); without one it waits for the owner's rate, and booking asks for the rates of its
- * currency (`ratesWanted`).
+ * day kept on the draft (`fxDate`), and drafted again when that rate moves (`fx/credit-redraft.ts`); without one it
+ * waits for the owner's rate, and booking asks for the rates of its currency (`ratesWanted`).
  *
  * Running twice drafts nothing new: only a `ready` dossier gets a draft, and the draft makes it `proposed`. A draft the
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
