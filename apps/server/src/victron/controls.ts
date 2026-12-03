@@ -650,14 +650,27 @@ const TAKEN_OVER_TEXT =
 export const WENT_BACK_TEXT =
   'It switched straight back by itself: something switches it on its own (a rule for temperature, tank level or an alarm, for example). Check what the relay is set to do before changing it.';
 
-/**
- * How long a relay's change must stay before it counts. A relay's function isn't readable over Modbus, and one the GX
- * switches by itself (by temperature, for example) is put back within a second; the GX takes the write all the same.
- */
-const RELAY_HOLD_MS = 2500;
+/** Said of an EV charger that showed the change, then what it had before again. */
+export const EV_WENT_BACK_TEXT =
+  'The EV charger went back to what it had before, so the change didn’t hold. Check that it is online before trying again.';
 
-const holdFor = (path: string, settleMs: number | undefined) =>
-  /^\/Relay\/\d+\/State$/.test(path) ? Math.min(RELAY_HOLD_MS, settleMs ?? RELAY_HOLD_MS) : 0;
+/**
+ * How long a change must stay before it counts; tests shorten them. A relay's function isn't readable over Modbus,
+ * and one the GX switches by itself (by temperature, for example) is put back within a second; the GX takes the write
+ * all the same. The GX's Modbus client shows an EV charger's value asked for at once, before the charger has taken
+ * it, and keeps it until its next read of the charger (about every second), also when the charger never got it (its
+ * Wi-Fi dropped, or it refused).
+ */
+export const HOLD_MS = { relay: 2500, evCharger: 3000 };
+
+function holdFor(c: Pick<Control, 'path' | 'service'>, settleMs: number | undefined): number {
+  const hold = /^\/Relay\/\d+\/State$/.test(c.path)
+    ? HOLD_MS.relay
+    : c.service === 'evcharger'
+      ? HOLD_MS.evCharger
+      : 0;
+  return Math.min(hold, settleMs ?? hold);
+}
 
 /**
  * An EV charger's welded contacts (and, for its current, a mode other than Manual), asked just before a write: they may
@@ -1043,22 +1056,30 @@ export async function setControl(
   const check = await writeAndCheck(link, c.unit, write.reg.address, write.words, {
     taken: (now) => sameValue(shows(now), value),
     lostReadBack: !readsAsAsked,
-    holdMs: holdFor(c.path, settleMs),
+    holdMs: holdFor(c, settleMs),
     ...(settleMs !== undefined ? { settleMs } : {}),
   });
-  if (check.wentBack) throw new VictronError('refused', WENT_BACK_TEXT);
+  if (check.wentBack)
+    throw new VictronError('refused', c.service === 'evcharger' ? EV_WENT_BACK_TEXT : WENT_BACK_TEXT);
+  // An older GX wraps a setpoint past what the exact register holds round onto it, so another controller's larger one
+  // can read as the one asked for: the coarse register must agree before it counts.
+  let taken = check.taken;
+  if (taken && c.control === 'grid_setpoint') {
+    const both = await shownNow(link, listed).catch(() => null);
+    taken = both !== null && !both.rounded && sameValue(both.value, value);
+  }
   // Switched while it was written, the limit may be on either input.
   if (inputLimit && (await activeInput(link, c.unit).catch(() => undefined)) !== c.which)
     throw new ConnectionOutcomeUnknownError(
       'The inverter/charger switched AC input while Whombat changed the limit, so it can’t say which input took it. Check both limits before trying again.',
     );
   // Taken over while it was written (external control, Node-RED): the change may not hold.
-  if (check.taken && (await writeLock(link, c.unit, c.service, c.path)))
+  if (taken && (await writeLock(link, c.unit, c.service, c.path)))
     throw new ConnectionOutcomeUnknownError(TAKEN_OVER_TEXT);
   const after = check.now ? shows(check.now) : null;
   // A setpoint the GX said only rounded before can't be put back from.
   const exact = !shown.rounded;
-  return { control: c, before: shown.value, value, after, taken: check.taken, exact };
+  return { control: c, before: shown.value, value, after, taken, exact };
 }
 
 /** The AC input a VE.Bus system uses now (1 or 2), or undefined. */

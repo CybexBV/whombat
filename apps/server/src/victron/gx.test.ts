@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../connections/request';
 import { ModbusError, ModbusTcpClient } from '../devices/modbus';
+import { localizePhrase } from '../i18n/phrases';
 import type { Services } from '../services';
 import { probeVictron } from './check';
 import {
@@ -8,6 +9,7 @@ import {
   EARTH_TEXT,
   ESS_UNKNOWN_TEXT,
   EV_MANUAL_TEXT,
+  EV_WENT_BACK_TEXT,
   EXTERNAL_TEXT,
   findControl,
   GENERATOR_FAULT_TEXT,
@@ -490,6 +492,37 @@ describe('controls', () => {
     expect(gx.word(100, 'generator', addressOf('generator', '/ManualStart'))).toBe(0);
   });
 
+  it('counts an EV charger’s change only while it still shows a moment later', async () => {
+    const at = addressOf('evcharger', '/StartStop');
+    const charger = deviceOf('evcharger');
+    put(charger, '/StartStop', 1);
+    // The GX shows the stop at once from its own copy; its next read of the charger, which never got it, says it charges.
+    let shownOnce = false;
+    const cached: ModbusLink = {
+      read: async (unit, address, count) => {
+        const out = await link.read(unit, address, count);
+        if (shownOnce && unit === 40 && address === at) {
+          shownOnce = false;
+          put(charger, '/StartStop', 1);
+        }
+        return out;
+      },
+      write: async (unit, address, values) => {
+        await link.write(unit, address, values);
+        if (unit === 40 && address === at) shownOnce = true;
+      },
+    };
+    await expect(
+      setControl(cached, list, { control: 'ev_charging' }, false, { settleMs: 20 }),
+    ).rejects.toThrow(EV_WENT_BACK_TEXT);
+    expect(localizePhrase(EV_WENT_BACK_TEXT, 'nl')).toMatch(/laadpaal/);
+    // One that stays is reported so.
+    expect(await setControl(link, list, { control: 'ev_charging' }, false, { settleMs: 20 })).toMatchObject({
+      taken: true,
+      after: false,
+    });
+  });
+
   it('says a relay that switches back by itself straight away wasn’t switched', async () => {
     const at = addressOf('system', '/Relay/1/State');
     const system = deviceOf('system', 100);
@@ -712,6 +745,26 @@ describe('controls', () => {
     settings.words.set(addressOf('settings', path, true), 40000 & 0xffff);
     const wrapped = await controlOf('grid_setpoint');
     expect([wrapped?.value, wrapped?.rounded]).toEqual([40000, true]);
+    // Another controller's +40 000 W read as the −25 536 W asked for: not counted, as the coarse register disagrees.
+    put(settings, path, 0);
+    const exactAt = addressOf('settings', path, true);
+    const other: ModbusLink = {
+      read: link.read,
+      write: async (unit, address, values) => {
+        await link.write(unit, address, values);
+        if (address === exactAt) {
+          put(settings, path, 40000);
+          settings.words.set(exactAt, 40000 & 0xffff);
+        }
+      },
+    };
+    expect(
+      await setControl(other, list, { control: 'grid_setpoint' }, -25536, { settleMs: 0 }),
+    ).toMatchObject({
+      taken: false,
+    });
+    put(settings, path, 40000);
+    settings.words.set(exactAt, 40000 & 0xffff);
     // Known only rounded: never put back from, and a change from it has no Undo.
     await expect(
       setControl(link, list, { control: 'grid_setpoint' }, 1234, { expect: 40000, settleMs: 0 }),

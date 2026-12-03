@@ -4,6 +4,7 @@ import { ConnectionArgumentError, ConnectionOutcomeUnknownError } from '../conne
 import { ModbusError } from '../devices/modbus';
 import type { Services } from '../services';
 import { EVCS_ADAPTER, VICTRON_ADAPTER } from './adapter';
+import { HOLD_MS } from './controls';
 import { forgetDevices, keptDevices } from './scan';
 import type { ModbusLink } from './session';
 import type { FakeGx } from './testing/fake-gx';
@@ -36,12 +37,17 @@ function ctxFor(port?: number): AdapterContext {
   };
 }
 
+const HOLD = { ...HOLD_MS };
+
 beforeEach(async () => {
   gx = await startWorld();
   services = {} as Services;
+  // A change still shows a moment later on this GX: the real wait isn't needed.
+  Object.assign(HOLD_MS, { relay: 20, evCharger: 20 });
 });
 
 afterEach(async () => {
+  Object.assign(HOLD_MS, HOLD);
   for (const close of opened.splice(0)) close();
   await gx.close();
 });
