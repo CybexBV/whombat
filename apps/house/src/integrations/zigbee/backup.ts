@@ -42,6 +42,47 @@ export function hexToBytes(hex: string): number[] {
   return bytes;
 }
 
+/** Reverses the byte order of a hex string (`aabbcc` → `ccbbaa`). */
+export function reverseHexBytes(hex: string): string {
+  const bytes = hex.match(/../g) ?? [];
+  return bytes.reverse().join('');
+}
+
+/**
+ * Turns Whombat's extended PAN ID (big-endian, the order zigpy, Z-Stack's NIB and deCONZ show) into the bytes
+ * herdsman's adapter compares with the stick. Herdsman's Ember driver compares and forms with the stick's raw
+ * EZSP bytes, which are the reverse; Z-Stack and deCONZ take the big-endian order as it is.
+ */
+export function herdsmanExtendedPanId(extendedPanIdHex: string, adapter: ZigbeeAdapterKind): number[] {
+  return hexToBytes(adapter === 'ember' ? reverseHexBytes(extendedPanIdHex) : extendedPanIdHex);
+}
+
+/**
+ * The backup file herdsman reads to restore a moved network: adapter fields filled in, and for Ember the extended
+ * PAN ID in the stick's byte order, so it matches the controller options and forms the network with the right id.
+ */
+export function backupForHerdsman(
+  backup: OpenCoordinatorBackup,
+  adapter: ZigbeeAdapterKind,
+): OpenCoordinatorBackup {
+  const ready = ensureAdapterBackupFields(backup, adapter);
+  return adapter === 'ember'
+    ? { ...ready, extended_pan_id: reverseHexBytes(ready.extended_pan_id) }
+    : ready;
+}
+
+/**
+ * True for a backup herdsman's own Ember driver wrote (Zigbee2MQTT on an Ember stick): it stores the extended PAN ID
+ * and IEEE addresses in the stick's byte order (emberAdapter `backup()`), the reverse of everyone else's.
+ */
+function isHerdsmanEmberBackup(meta: Record<string, unknown>, internal: Record<string, unknown>): boolean {
+  return (
+    typeof meta.source === 'string' &&
+    meta.source.trim().startsWith('zigbee-herdsman') &&
+    typeof internal.ezspVersion === 'number'
+  );
+}
+
 export function normalizeIeeeAddr(raw: string): string {
   const hex = stripHex(raw);
   return `0x${hex.padStart(16, '0')}`;
@@ -222,10 +263,18 @@ function parseOpenCoordinatorFormat(obj: Record<string, unknown>, nowIso: string
     };
   }
 
+  const internalRaw =
+    meta.internal && typeof meta.internal === 'object' && !Array.isArray(meta.internal)
+      ? (meta.internal as Record<string, unknown>)
+      : {};
+  // Herdsman's Ember backups hold ids in the stick's byte order: turn them into the standard order first.
+  const stickOrder = isHerdsmanEmberBackup(meta, internalRaw);
+  const standardHex = (hex: string) => (stickOrder ? reverseHexBytes(hex) : hex);
+
   if (typeof obj.coordinator_ieee !== 'string') {
     return { ok: false, detail: 'Missing coordinator_ieee.' };
   }
-  const coordinatorIeeeHex = stripHex(obj.coordinator_ieee);
+  const coordinatorIeeeHex = standardHex(stripHex(obj.coordinator_ieee));
   if (!isExactHex(coordinatorIeeeHex, 16) || isBlankIeee(coordinatorIeeeHex)) {
     return { ok: false, detail: 'Invalid coordinator_ieee (expected non-zero 8-byte hex).' };
   }
@@ -238,7 +287,7 @@ function parseOpenCoordinatorFormat(obj: Record<string, unknown>, nowIso: string
   if (typeof obj.extended_pan_id !== 'string') {
     return { ok: false, detail: 'Missing extended_pan_id.' };
   }
-  const extendedPanHex = stripHex(obj.extended_pan_id);
+  const extendedPanHex = standardHex(stripHex(obj.extended_pan_id));
   if (!isExactHex(extendedPanHex, 16) || isBlankIeee(extendedPanHex)) {
     return { ok: false, detail: 'Invalid extended_pan_id (expected non-zero 8-byte hex).' };
   }
@@ -304,7 +353,7 @@ function parseOpenCoordinatorFormat(obj: Record<string, unknown>, nowIso: string
     if (typeof d.ieee_address !== 'string') {
       return { ok: false, detail: `Missing ieee_address on device ${i}.` };
     }
-    const devIeee = stripHex(d.ieee_address);
+    const devIeee = standardHex(stripHex(d.ieee_address));
     if (!isExactHex(devIeee, 16)) {
       return { ok: false, detail: `Invalid ieee_address on device ${i}.` };
     }
@@ -345,10 +394,6 @@ function parseOpenCoordinatorFormat(obj: Record<string, unknown>, nowIso: string
   }
 
   const stackSpecific = extractStackSpecific(obj.stack_specific);
-  const internalRaw =
-    meta.internal && typeof meta.internal === 'object' && !Array.isArray(meta.internal)
-      ? (meta.internal as Record<string, unknown>)
-      : {};
   const internal: OpenCoordinatorBackup['metadata']['internal'] = {
     ...internalRaw,
     date: typeof internalRaw.date === 'string' && internalRaw.date.trim() ? internalRaw.date.trim() : nowIso,

@@ -26,7 +26,13 @@ import type {
   NativeActionResult,
   NativeDevice,
 } from '../integration.js';
-import { ensureAdapterBackupFields, hexToBytes, normalizeIeeeAddr, seedHerdsmanDatabase } from './backup.js';
+import {
+  backupForHerdsman,
+  herdsmanExtendedPanId,
+  hexToBytes,
+  normalizeIeeeAddr,
+  seedHerdsmanDatabase,
+} from './backup.js';
 import {
   buildCapabilityState,
   buildCoordinatorDevice,
@@ -231,7 +237,7 @@ function materializeBackupIfNeeded(dataDir: string, config: ZigbeeConfig): strin
   mkdirSync(dataDir, { recursive: true, mode: 0o700 });
   const backupPath = join(dataDir, 'coordinator_backup.json');
   if (config.coordinatorBackup && !existsSync(backupPath)) {
-    const ready = ensureAdapterBackupFields(config.coordinatorBackup, config.adapter);
+    const ready = backupForHerdsman(config.coordinatorBackup, config.adapter);
     writeFileSync(backupPath, `${JSON.stringify(ready, null, 2)}\n`, { mode: 0o600 });
     try {
       chmodSync(backupPath, 0o600);
@@ -763,7 +769,7 @@ export async function startZigbeeInstance(
     const ctrl = createController({
       network: {
         panID: config.network.panId,
-        extendedPanID: hexToBytes(config.network.extendedPanId),
+        extendedPanID: herdsmanExtendedPanId(config.network.extendedPanId, config.adapter),
         channelList: [config.network.channel],
         networkKey: hexToBytes(config.network.networkKey),
         networkKeyDistribute: false,

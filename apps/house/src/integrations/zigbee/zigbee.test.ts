@@ -1212,6 +1212,107 @@ describe('zigbee backup parsing, adapter preparation, and real herdsman database
     expect(a.networkKey).toMatch(/^[0-9a-f]{32}$/);
     expect(a.networkKey).not.toBe(b.networkKey);
   });
+
+  it('hands herdsman the extended PAN ID in each adapter’s byte order, for zigpy and herdsman Ember backups', async () => {
+    const req = herdsmanRequire();
+    const { BackupUtils } = req('./dist/utils') as {
+      BackupUtils: { fromUnifiedBackup(b: unknown): { networkOptions: { extendedPanId: Buffer } } };
+    };
+
+    /** Starts an instance on `config` and returns the controller options and the backup file herdsman reads. */
+    const startAndCapture = async (config: ZigbeeConfig) => {
+      releaseZigbeeInstanceLock();
+      const dataDir = makeTempDir();
+      let options: ZigbeeControllerOptions | undefined;
+      const instance = await startZigbeeInstance(makeTestContext({ dataDir }), config, recordEvents(), {
+        createController: (opts) => {
+          options = opts;
+          return new FakeController(opts, [
+            new Device({ ieeeAddr: '0x00124b00aabbccdd', type: 'Coordinator', networkAddress: 0 }),
+          ]);
+        },
+        findDefinition: async () => undefined,
+      });
+      await instance.stop();
+      const file = JSON.parse(readFileSync(join(dataDir, 'coordinator_backup.json'), 'utf8')) as {
+        extended_pan_id: string;
+      };
+      const herdsmanView = BackupUtils.fromUnifiedBackup(file);
+      return { options: must(options, 'controller options'), file, herdsmanView };
+    };
+
+    // 1. ZHA (zigpy) writes the extended PAN ID big-endian: Whombat keeps that order.
+    const zha = parseCoordinatorBackup(JSON.stringify(SAMPLE_ZHA_ZIGPY_BACKUP));
+    expect(zha.ok).toBe(true);
+    if (!zha.ok) return;
+    expect(zha.network.extendedPanId).toBe('1122334455667788');
+
+    const onEmber = await startAndCapture({
+      adapter: 'ember',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: zha.network,
+      coordinatorBackup: prepareBackupForAdapter(zha.backup, 'ember'),
+      coordinatorIeee: zha.coordinatorIeee,
+    });
+    // Ember compares and forms with the stick's raw EZSP bytes: reversed in the options and in the backup file.
+    expect(onEmber.options.network.extendedPanID).toEqual([0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11]);
+    expect(onEmber.file.extended_pan_id).toBe('8877665544332211');
+    // emberAdapter forms from the backup only when config and backup bytes agree.
+    expect(
+      Buffer.from(onEmber.options.network.extendedPanID).equals(onEmber.herdsmanView.networkOptions.extendedPanId),
+    ).toBe(true);
+
+    const onZStack = await startAndCapture({
+      adapter: 'zstack',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: zha.network,
+      coordinatorBackup: prepareBackupForAdapter(zha.backup, 'zstack'),
+      coordinatorIeee: zha.coordinatorIeee,
+    });
+    // Z-Stack's NIB parser and deCONZ already read big-endian: passed through as is.
+    expect(onZStack.options.network.extendedPanID).toEqual([0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88]);
+    expect(onZStack.file.extended_pan_id).toBe('1122334455667788');
+
+    // 2. Zigbee2MQTT on an Ember stick: herdsman's own backup is in stick order (ids reversed) and is converted first.
+    const herdsmanEmberBackup = {
+      ...SAMPLE_OPEN_COORDINATOR_BACKUP,
+      metadata: {
+        format: 'zigpy/open-coordinator-backup',
+        version: 1,
+        source: 'zigbee-herdsman@11.3.0',
+        internal: { date: '2026-01-15T11:00:00.000Z', ezspVersion: 13 },
+      },
+      coordinator_ieee: 'ddccbbaa004b1200',
+      extended_pan_id: '8877665544332211',
+      devices: [{ nwk_address: null, ieee_address: 'ccbbaa01008d1500', is_child: false }],
+    };
+    const fromZ2mEmber = parseCoordinatorBackup(JSON.stringify(herdsmanEmberBackup));
+    expect(fromZ2mEmber.ok).toBe(true);
+    if (!fromZ2mEmber.ok) return;
+    expect(fromZ2mEmber.network.extendedPanId).toBe('1122334455667788');
+    expect(fromZ2mEmber.coordinatorIeee).toBe('0x00124b00aabbccdd');
+    expect(fromZ2mEmber.backup.devices[0]?.ieee_address).toBe('00158d0001aabbcc');
+
+    const backOnEmber = await startAndCapture({
+      adapter: 'ember',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: fromZ2mEmber.network,
+      coordinatorBackup: prepareBackupForAdapter(fromZ2mEmber.backup, 'ember'),
+      coordinatorIeee: fromZ2mEmber.coordinatorIeee,
+    });
+    // Moving an Ember network to an Ember stick ends with the very bytes the old stick had.
+    expect(Buffer.from(backOnEmber.options.network.extendedPanID).toString('hex')).toBe('8877665544332211');
+    expect(backOnEmber.file.extended_pan_id).toBe('8877665544332211');
+
+    // A Zigbee2MQTT backup from a Z-Stack stick (znpVersion, no ezspVersion) is big-endian already and stays.
+    const fromZ2mZStack = parseCoordinatorBackup(
+      JSON.stringify({
+        ...SAMPLE_OPEN_COORDINATOR_BACKUP,
+        metadata: { ...SAMPLE_OPEN_COORDINATOR_BACKUP.metadata, internal: { znpVersion: 2 } },
+      }),
+    );
+    expect(fromZ2mZStack.ok && fromZ2mZStack.network.extendedPanId).toBe('aabbccddeeff0011');
+  });
 });
 
 describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loopback', () => {
