@@ -880,7 +880,7 @@ describe('reports', () => {
     expect(vatDueOf('2027', 'quarter')).toBeNull();
     expect(vatDueOf('2027-Q1', 'month')).toBeNull();
     expect(vatDueOf('2027-Q1', 'quarter', 'kor')).toBeNull();
-    expect(vatDueOf('2027-Q1', 'quarter', 'standard', 'USD')).toBeNull();
+    expect(vatDueOf('2027-Q1', 'quarter', 'returns', 'USD')).toBeNull();
   });
 });
 

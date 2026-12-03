@@ -73,7 +73,7 @@ describe('VAT seam and standard Dutch VAT dates', () => {
     expect(vatReturnAppliesForPeriod({ ...BV, baseCurrency: 'USD' }, '2026-Q4')).toBe(false);
     expect(vatReturnAppliesForPeriod({ ...BV, vatFiling: 'mixed' }, '2026-Q4')).toBe(true);
     // Cadence lives in standardVatDueDate, not in vatReturnAppliesForPeriod.
-    expect(vatReturnAppliesForPeriod({ ...BV, vatPeriod: 'quarter' }, '2026-10')).toBe(true);
+    expect(vatReturnAppliesForPeriod(BV, '2026-10')).toBe(true);
     expect(standardVatDueDate({ ...BV, vatPeriod: 'quarter' }, '2026-10')).toBeNull();
     expect(standardVatDueDate({ ...BV, vatPeriod: 'quarter' }, '2026')).toBeNull();
     expect(standardVatDueDate({ ...BV, vatFiling: 'kor' }, '2026-Q4')).toBeNull();

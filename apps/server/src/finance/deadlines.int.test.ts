@@ -584,7 +584,7 @@ describe('Item 11: unpaid sales invoices past their payment term', () => {
         createdAt: currentNow,
         updatedAt: currentNow,
       });
-    const statementId = newId('financeBankStatement');
+    const statementId = newId('financeStatement');
     await db().insert(financeBankStatements).values({
       id: statementId,
       burrowId: TEST_BURROW_ID,
