@@ -893,7 +893,8 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
             status: { kind: 'reading', value: 78, unit: '%' },
           },
         ],
-        stale: false,
+        // As the server does: the heat pump comes from Home Assistant, so the tile dims while it doesn't answer.
+        stale: !haAnswering,
       };
     }
     if (ref.kind === 'door') {
