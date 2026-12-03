@@ -1,13 +1,15 @@
 /**
- * How a receipt was paid, asked only when the bank really didn't pay it: a money-out line of its amount in its days is
- * pointed to instead; a day counts only when the statements cover it without a gap; *Later* waits past what the
- * statements cover and the question comes back after the next one; an answer is read again under the write lock; own
- * money follows the business's form; an unedited own-money draft goes when its account closes; the cash box's role
- * waits for this release's own marker; and a chart change a receipt makes is recorded like any other. Needs Postgres:
- * statements, bank lines, open items, put-offs and drafts are rows the question and its answers read together.
+ * How a receipt was paid, asked only when the bank really didn't pay it: a money-out line of its amount in its days that
+ * could pay it is pointed to instead (an invoice's past its due day); a day counts only when the statements of each
+ * account open on it cover it without a gap; *Later* waits past what the statements cover and the question comes back
+ * after the next one, or on its day once every account closed; an answer is read again under the write lock; own money
+ * follows the business's form; an unedited own-money draft goes when its account closes; the cash box's role waits for
+ * this release's own marker and reuses `Kas` only as the chart editor would; fuel of a closed month keeps its VAT; and a
+ * chart change a receipt makes is recorded like any other. Needs Postgres: statements, bank lines, open items, put-offs
+ * and drafts are rows the question and its answers read together.
  */
-import { newId } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { newId, type VatCode } from '@whombat/core';
+import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { NewerAutomationsGate } from '../../automations/release-gate';
 import {
@@ -26,8 +28,20 @@ import { startFinance } from '../start';
 import { receiptsWorld, typed } from './receipts-world';
 
 const t = useTestServer({ seed: true, app: true });
-const { w, call, setup, typeReceipt, approve, seedBankLine, statement, accountByCode, askOf, answer, book } =
-  receiptsWorld(t);
+const {
+  w,
+  call,
+  setup,
+  typeReceipt,
+  approve,
+  seedBankLine,
+  statement,
+  accountByCode,
+  askOf,
+  answer,
+  book,
+  bookedLines,
+} = receiptsWorld(t);
 const db = () => t.services.db;
 let stop: () => void = () => {};
 
@@ -58,6 +72,48 @@ async function purchaseInvoice(over: Parameters<typeof book>[0], dueDate: string
     .set({ kind: 'purchase_invoice', fields: { ...(row?.fields as object), dueDate } as never })
     .where(eq(financeDossiers.id, id));
   return id;
+}
+
+/** Posts an entry straight into the journal (one transaction: an entry is checked for its lines when it commits). */
+async function postEntry(
+  day: string,
+  lines: { code: string; debit: number; credit: number; vatCode?: VatCode }[],
+) {
+  const entryId = newId('financeEntry');
+  const accounts = await Promise.all(lines.map((l) => accountByCode(l.code)));
+  const [last] = await db()
+    .select({ number: financeEntries.number })
+    .from(financeEntries)
+    .where(eq(financeEntries.adminId, w.adminId))
+    .orderBy(desc(financeEntries.number))
+    .limit(1);
+  await db().transaction(async (tx) => {
+    await tx.insert(financeEntries).values({
+      id: entryId,
+      burrowId: TEST_BURROW_ID,
+      adminId: w.adminId,
+      number: (last?.number ?? 0) + 1,
+      entryDate: day,
+      kind: 'memorial',
+      description: 'Test',
+      lineCount: lines.length,
+      at: new Date(),
+    });
+    await tx.insert(financeLines).values(
+      lines.map((l, i) => ({
+        id: newId('financeLine'),
+        burrowId: TEST_BURROW_ID,
+        entryId,
+        adminId: w.adminId,
+        lineNo: i + 1,
+        accountId: accounts[i]?.id ?? '',
+        debit: l.debit,
+        credit: l.credit,
+        description: 'Test',
+        vatCode: l.vatCode ?? null,
+      })),
+    );
+  });
 }
 
 async function upsertAccount(code: string, change: Record<string, unknown>) {
@@ -382,38 +438,11 @@ describe('each bank account’s own days', () => {
 describe('the first cash box and closed months', () => {
   it('leaves a Kas a closed month shows as it is, as Settings does, and adds a Kas of its own', async () => {
     await setup({ name: 'KasCo', iban: 'NL62KNAB0123456703' });
-    const kas = await accountByCode('1000');
-    const other = await accountByCode('1100');
     // Cash counted into Kas in January, then January closed.
-    const entryId = newId('financeEntry');
-    // One transaction: an entry is checked for its lines when it commits.
-    await db().transaction(async (tx) => {
-      await tx.insert(financeEntries).values({
-        id: entryId,
-        burrowId: TEST_BURROW_ID,
-        adminId: w.adminId,
-        number: 1,
-        entryDate: '2026-01-15',
-        kind: 'memorial',
-        description: 'Kas geteld',
-        lineCount: 2,
-        at: new Date(),
-      });
-      await tx.insert(financeLines).values(
-        [
-          { accountId: kas?.id ?? '', debit: 5000, credit: 0 },
-          { accountId: other?.id ?? '', debit: 0, credit: 5000 },
-        ].map((l, i) => ({
-          id: newId('financeLine'),
-          burrowId: TEST_BURROW_ID,
-          entryId,
-          adminId: w.adminId,
-          lineNo: i + 1,
-          description: 'Kas geteld',
-          ...l,
-        })),
-      );
-    });
+    await postEntry('2026-01-15', [
+      { code: '1000', debit: 5000, credit: 0 },
+      { code: '1100', debit: 0, credit: 5000 },
+    ]);
     const closed = await call('POST', `/administrations/${w.adminId}/periods/2026-01/close`);
     expect(closed.statusCode, closed.body).toBe(200);
 
@@ -433,5 +462,42 @@ describe('the first cash box and closed months', () => {
       .from(financeAccounts)
       .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'cash')));
     expect(added?.code).not.toBe('1000');
+  });
+
+  it('leaves a Kas with VAT booked on it as it is, as Settings does', async () => {
+    await setup({ name: 'BtwKasCo', iban: 'NL35KNAB0123456704' });
+    await postEntry('2026-02-03', [
+      { code: '1000', debit: 1210, credit: 0, vatCode: 'nl_high' },
+      { code: '1100', debit: 0, credit: 1210 },
+    ]);
+    const settings = await upsertAccount('1000', { role: 'cash' });
+    expect(settings.statusCode).toBe(409);
+    expect(settings.json().error.details).toMatchObject({ reason: 'vat_role_in_use', accountCode: '1000' });
+    const receipt = await book({ shop: 'Bakkerij Voorbeeld', date: '2026-02-12', total: 968 });
+    expect((await answer(receipt, { answer: 'cash' })).statusCode).toBe(200);
+    expect((await accountByCode('1000'))?.role).toBeNull();
+  });
+
+  it('keeps fuel’s VAT of a closed month as booked, and lists it for the accountant, when own money paid it', async () => {
+    await setup({ name: 'BrandCo', iban: 'NL08KNAB0123456705' });
+    const fuel = await book({
+      shop: 'Tankstation Voorbeeld',
+      date: '2026-02-10',
+      total: 6050,
+      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+      bought: 'fuel',
+    });
+    expect((await call('POST', `/administrations/${w.adminId}/periods/2026-02/close`)).statusCode).toBe(200);
+    const entries = async () =>
+      (await db().select().from(financeEntries).where(eq(financeEntries.adminId, w.adminId))).length;
+    const before = await entries();
+    const tap = await answer(fuel, { answer: 'own_money' });
+    expect(tap.statusCode, tap.body).toBe(200);
+    await approve(tap.json().proposal);
+    // Only the payment is booked, in March: February's booking keeps its VAT.
+    expect(await entries()).toBe(before + 1);
+    expect((await bookedLines(fuel)).some((l) => l.vatCode === 'nl_high')).toBe(true);
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, fuel));
+    expect(row?.receipt?.checks).toContain('vat_kept_own_money');
   });
 });

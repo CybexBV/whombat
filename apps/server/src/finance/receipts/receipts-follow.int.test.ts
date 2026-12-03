@@ -1,16 +1,20 @@
 /**
  * A receipt and its bank line's payment, one each: the same file can't be typed for a second line once the first pays
- * it; the payment follows the receipt's draft when it is rejected, typed again or drafted late, and *Book all* finds it
- * from the receipt's row. A receipt's fields: one the owner added never drafts from what reading found; one in
- * another currency keeps it; a field edit moves its day, its amounts stay the form's, and another kind forgets it. A
- * hotel bill and a closed month end to end, the root socket's typing counts, and what an app before minor 45 decodes.
- * Needs Postgres: dossiers, documents, drafts, bank lines and the journal are rows the commands change together.
+ * it, and a line keeps the receipt added to it while its payment waits; the payment follows the receipt's draft when it
+ * is edited, rejected, typed again or drafted late, the owner editing or rejecting the payment ends the link, and *Book
+ * all* finds it from the receipt's row. A receipt's fields: one the owner added never drafts from what reading found; its
+ * currency is asked when nobody read it and kept (in its own decimals); a field edit moves its day, its amounts stay the
+ * form's, and another kind forgets it. A hotel bill and a closed month end to end, the accountant's list in the euros
+ * booked, the root socket's typing counts, and what an app before minor 45 decodes with its own schemas. Needs Postgres:
+ * dossiers, documents, drafts, bank lines and the journal are rows the commands change together.
  */
 import { randomBytes } from 'node:crypto';
+import { AccountRole, DraftOrigin, TodoKind } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
 import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   accounts as authAccounts,
   financeBankLines,
@@ -41,6 +45,8 @@ const {
   proposal,
   seedBankLine,
   todo,
+  answer,
+  book,
 } = receiptsWorld(t);
 const db = () => t.services.db;
 let stop: () => void = () => {};
@@ -206,6 +212,43 @@ describe('one receipt, one payment', () => {
     const [payment] = await paymentsOn(lineId);
     expect(payment?.origin).toEqual({ kind: 'pays_item' });
     expect(payment && settles(payment)).toBe(1815);
+  });
+
+  it('keeps the line through an edit of the receipt’s draft, and lets it go when the owner edits or rejects the payment', async () => {
+    const receipt = typed({ date: '2026-03-13', total: 2178, vat: { kind: 'rate', rate: '21' } });
+    const lineA = await seedBankLine(-2178, '2026-03-14');
+    const a = await typeReceipt(receipt, { bankLineId: lineA, expectedDraft: null });
+    // The receipt's own draft edited: its payment follows it still.
+    const draftA = await proposal(a.proposal.id);
+    const edited = await call('PATCH', `/proposals/${draftA.id}`, {
+      expectedVersion: draftA.version,
+      description: 'Kantoorartikelen',
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect((await dossier(a.dossier.id))?.receipt).toMatchObject({ bankLineId: lineA });
+    expect(await paymentsOn(lineA)).toHaveLength(1);
+
+    // The payment edited is the owner's: the receipt stops following it.
+    const [payA] = await paymentsOn(lineA);
+    const ownPayment = await call('PATCH', `/proposals/${payA?.id}`, {
+      expectedVersion: payA?.version,
+      lines: payA?.lines.map((l) => ({ ...l, description: 'Betaling kantoor' })),
+    });
+    expect(ownPayment.statusCode, ownPayment.body).toBe(200);
+    expect((await dossier(a.dossier.id))?.receipt?.bankLineId).toBeUndefined();
+
+    // The payment rejected: the line is free for another receipt.
+    const lineB = await seedBankLine(-2178, '2026-03-15');
+    const b = await typeReceipt(
+      { ...receipt, date: '2026-03-14' },
+      { bankLineId: lineB, expectedDraft: null },
+    );
+    const [payB] = await paymentsOn(lineB);
+    const rejected = await call('POST', `/proposals/${payB?.id}/reject`, { expectedVersion: payB?.version });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    expect((await dossier(b.dossier.id))?.receipt?.bankLineId).toBeUndefined();
+    const c = await typeRaw({ ...receipt, date: '2026-03-15' }, { bankLineId: lineB, expectedDraft: null });
+    expect(c.statusCode, c.body).toBe(200);
   });
 
   it('follows the receipt typed again with another amount', async () => {
@@ -546,10 +589,32 @@ describe('an app before minor 45', () => {
   const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
   /** Receipts' own words: none may reach an app that can't decode them. */
   const NEWER = /"receipt":|"waitsFor"|"item_answer"|"receipt_check"|"bookAfter"|"itemAsk"|"paidBy"/;
+  /** A draft's origin as the minor before receipts knows it: every kind but an own-money or cash answer. */
+  const OLD_ORIGIN = DraftOrigin.nullable().refine((o) => o?.kind !== 'item_answer', 'item_answer');
+  const OLD_PROPOSAL = z.object({ origin: OLD_ORIGIN });
+  /**
+   * The answers as an app at the minor before receipts decodes them, where receipts changed what they may hold: its
+   * schemas drop a key they don't know but refuse a value they don't know, so these are the values as they were then.
+   */
+  const PREVIOUS: Record<string, z.ZodType> = {
+    'finance.accountsList': z.object({
+      accounts: z.array(z.object({ role: AccountRole.exclude(['cash']).nullable() })),
+    }),
+    'finance.proposalsGet': z.object({ proposal: OLD_PROPOSAL }),
+    'finance.proposalsApprove': z.object({ proposal: OLD_PROPOSAL }),
+    'finance.todo': z.object({
+      items: z.array(z.object({ kind: TodoKind.exclude(['item']), proposal: OLD_PROPOSAL.nullable() })),
+    }),
+    'finance.reportsAccountant': z.object({
+      items: z.array(z.object({ kind: z.string().refine((k) => k !== 'receipt_check', 'receipt_check') })),
+    }),
+  };
 
-  async function older(
+  /** Runs an endpoint as an app at `minor` would; its answer decodes with that app's schemas. */
+  async function asApp(
     id: string,
     input: { params?: Record<string, string>; query?: Record<string, unknown>; body?: unknown },
+    minor: number,
   ) {
     const def = routeById.get(id);
     if (!def) throw new Error(`missing route ${id}`);
@@ -572,13 +637,28 @@ describe('an app before minor 45', () => {
         query: input.query ?? {},
         body: input.body,
       },
-      OLD,
+      minor,
     );
     expect(def.endpoint.response.safeParse(result.body).success, JSON.stringify(result.body)).toBe(true);
-    return result.body;
+    const previous = PREVIOUS[id];
+    if (minor < FINANCE_RECEIPTS_MINOR && previous) {
+      const decoded = previous.safeParse(result.body);
+      expect(decoded.success, `${id}: ${decoded.error?.message}`).toBe(true);
+    }
+    // biome-ignore lint/suspicious/noExplicitAny: an answer read as the test needs it
+    return result.body as any;
   }
+  const older = (id: string, input: Parameters<typeof asApp>[1]) => asApp(id, input, OLD);
+  const latest = (id: string, input: Parameters<typeof asApp>[1]) => asApp(id, input, FINANCE_RECEIPTS_MINOR);
+  /** The refusal's details as an app at `minor` gets them. */
+  const refusedAs = (id: string, input: Parameters<typeof asApp>[1], minor: number) =>
+    asApp(id, input, minor).then(
+      () => null,
+      // biome-ignore lint/suspicious/noExplicitAny: a refusal's details as sent
+      (error: { extra?: { details?: any } }) => error.extra?.details ?? null,
+    );
 
-  it('decodes dossiers, drafts that wait, the accountant’s list and refusals without receipts’ fields', async () => {
+  it('decodes dossiers, drafts that wait, To do, the accountant’s list and refusals without receipts’ fields', async () => {
     const lineId = await seedBankLine(-1694, '2026-03-25');
     const out = await typeReceipt(
       typed({
@@ -590,28 +670,75 @@ describe('an app before minor 45', () => {
       }),
       { bankLineId: lineId, expectedDraft: null },
     );
-    const dossierBody = await older('finance.dossiersGet', { params: { dossierId: out.dossier.id } });
-    expect(JSON.stringify(dossierBody)).not.toMatch(NEWER);
-    const waiting = await older('finance.proposalsGet', { params: { proposalId: out.payment.id } });
-    expect(JSON.stringify(waiting)).not.toMatch(NEWER);
+    const dossier = { params: { dossierId: out.dossier.id } };
+    const payment = { params: { proposalId: out.payment.id } };
+    const todoQuery = { query: { administrationId: w.adminId } };
+    // The latest app sees each new value first: what the earlier one doesn't see is left out, not missing.
+    expect((await latest('finance.dossiersGet', dossier)).dossier.receipt).toMatchObject({ total: 1694 });
+    expect(JSON.stringify(await latest('finance.proposalsGet', payment))).toContain('"waitsFor"');
+    expect(JSON.stringify(await latest('finance.todo', todoQuery))).toContain('"bookAfter"');
+    expect(JSON.stringify(await older('finance.dossiersGet', dossier))).not.toMatch(NEWER);
+    expect(JSON.stringify(await older('finance.proposalsGet', payment))).not.toMatch(NEWER);
+    expect(JSON.stringify(await older('finance.todo', todoQuery))).not.toMatch(NEWER);
+
     await approve(out.proposal);
-    const report = await older('finance.reportsAccountant', {
-      query: { administrationId: w.adminId, from: '2026-03-01', to: '2026-03-31' },
-    });
-    expect(JSON.stringify(report)).not.toMatch(NEWER);
+    const period = { query: { administrationId: w.adminId, from: '2026-03-01', to: '2026-03-31' } };
+    expect(JSON.stringify(await latest('finance.reportsAccountant', period))).toContain('"receipt_check"');
+    expect(JSON.stringify(await older('finance.reportsAccountant', period))).not.toMatch(NEWER);
 
     // A stale change answers with the dossier as it is now, as the app reads it.
     const fresh = await typeReceipt(
       typed({ date: '2026-03-26', total: 484, vat: { kind: 'rate', rate: '21' } }),
     );
-    const refused = await older('finance.dossiersUpdateFields', {
+    const stale = {
       params: { dossierId: fresh.dossier.id },
       body: { expectedVersion: fresh.dossier.version + 5, fields: fresh.dossier.fields },
-    }).then(
-      () => null,
-      (error: { extra?: { details?: unknown } }) => error,
-    );
-    expect(refused?.extra?.details).toBeTruthy();
-    expect(JSON.stringify(refused?.extra?.details)).not.toMatch(NEWER);
+    };
+    expect(
+      JSON.stringify(await refusedAs('finance.dossiersUpdateFields', stale, FINANCE_RECEIPTS_MINOR)),
+    ).toMatch(/"receipt":/);
+    const refused = await refusedAs('finance.dossiersUpdateFields', stale, OLD);
+    expect(refused).toBeTruthy();
+    expect(JSON.stringify(refused)).not.toMatch(NEWER);
+  });
+
+  it('shows an own-money draft, its stale approval, its booking and the cash box only to an app that knows them', async () => {
+    const own = await book({ shop: 'Kantoor Voorbeeld', date: '2026-03-27', total: 2541 });
+    const cash = await book({ shop: 'Koffie Voorbeeld', date: '2026-03-28', total: 1331 });
+    const tap = await answer(own, { answer: 'own_money' });
+    expect(tap.statusCode, tap.body).toBe(200);
+    const draft = tap.json().proposal as { id: string; version: number };
+    expect((await answer(cash, { answer: 'cash' })).statusCode).toBe(200);
+    const params = { proposalId: draft.id };
+    const accounts = { params: { administrationId: w.adminId } };
+
+    expect((await latest('finance.proposalsGet', { params })).proposal.origin).toMatchObject({
+      kind: 'item_answer',
+    });
+    expect(JSON.stringify(await latest('finance.accountsList', accounts))).toContain('"role":"cash"');
+    expect((await older('finance.proposalsGet', { params })).proposal.origin).toBeNull();
+    expect(JSON.stringify(await older('finance.accountsList', accounts))).not.toContain('"cash"');
+
+    const stale = {
+      params,
+      body: { expectedVersion: draft.version + 5, idempotencyKey: `rc${randomBytes(10).toString('hex')}` },
+    };
+    expect(
+      (await refusedAs('finance.proposalsApprove', stale, FINANCE_RECEIPTS_MINOR))?.current?.origin,
+    ).toMatchObject({
+      kind: 'item_answer',
+    });
+    const refused = await refusedAs('finance.proposalsApprove', stale, OLD);
+    expect(refused?.code).toBe('stale');
+    expect(OLD_PROPOSAL.safeParse(refused?.current).success).toBe(true);
+    expect(JSON.stringify(refused)).not.toMatch(NEWER);
+
+    // Booked from the earlier app: its answer decodes there too.
+    const posted = await older('finance.proposalsApprove', {
+      params,
+      body: { expectedVersion: draft.version, idempotencyKey: `rc${randomBytes(10).toString('hex')}` },
+    });
+    expect(posted.proposal.status).toBe('posted');
+    expect(JSON.stringify(posted)).not.toMatch(NEWER);
   });
 });

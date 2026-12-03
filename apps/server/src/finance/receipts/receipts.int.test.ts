@@ -3,9 +3,10 @@
  * HEIC photo is refused before it is kept), typing it decides its VAT and drafts it (adding the template's account the
  * chart lacks), typing it from a money-out bank line drafts the line's payment too, which waits for the receipt and books
  * right after it; a booked receipt or invoice nobody paid from the bank asks how it was paid once statements cover it,
- * and each answer (own money, the cash box, not a receipt, later) does what it says; the accountant's list names the
- * receipts to check, and an app before session minor 45 sees none of it. Needs Postgres: the dossiers, drafts, journal,
- * open items and statements' coverage are rows the commands and To do read together under the commit pipeline.
+ * and each answer (own money, the cash box, not a receipt, later) does what it says, fuel's VAT step going with an edit
+ * that pays it another way; the accountant's list names the receipts to check, and an app before session minor 45 sees
+ * none of it. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
+ * and To do read together under the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
 import { type FinanceReceiptTyped, newId } from '@whombat/core';
