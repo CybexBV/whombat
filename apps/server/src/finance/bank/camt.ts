@@ -52,6 +52,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
 import type { Services } from '../../services';
+import { dayBlockedReason, postingBounds } from '../booking/facts';
 import {
   type CamtEntry,
   CamtError,
@@ -992,6 +993,7 @@ export function camtChunks(
         movementOccurrence: e.movementOccurrence,
         position: e.position,
         ...(found?.repeats[i] ? { repeat: true } : {}),
+        ...(e.transactionCount ? { transactionCount: e.transactionCount } : {}),
       });
     }
   }
@@ -1128,6 +1130,8 @@ export async function applyBankChunk(
 ): Promise<Partial<ImportCounts>> {
   const counts = { statements: 0, statementsSkipped: 0, bankLines: 0, bankLinesSkipped: 0 };
   const insertedIds: string[] = [];
+  const bounds = (await postingBounds(tx, [imp.adminId])).get(imp.adminId);
+  const lookedAt = new Date(ctx.now.getTime() + 1);
   for (const [index, head] of work.statements.entries()) {
     const lines = work.lines.filter((l) => l.statement === index);
     const target = await statementTarget(tx, ctx, imp, head, counts);
@@ -1217,17 +1221,22 @@ export async function applyBankChunk(
                 description: l.description,
                 endToEndId: l.endToEndId,
                 bankRef: l.bankRef,
+                transactionCount: l.transactionCount ?? null,
                 lineHash,
                 status: 'new' as const,
                 createdAt: ctx.now,
-                updatedAt: ctx.now,
+                // Lines before the business's first day or in a closed month are skipped by matching and marked
+                // looked-at on arrival so they never fill the catch-up queue.
+                updatedAt: bounds && dayBlockedReason(l.bookingDate, bounds) !== null ? lookedAt : ctx.now,
               })),
             )
             .onConflictDoNothing({ target: [financeBankLines.bankAccountId, financeBankLines.lineHash] })
-            .returning({ id: financeBankLines.id });
+            .returning({ id: financeBankLines.id, bookingDate: financeBankLines.bookingDate });
     counts.bankLines += inserted.length;
     counts.bankLinesSkipped += rows.length - inserted.length;
-    insertedIds.push(...inserted.map((r) => r.id));
+    for (const r of inserted) {
+      if (!bounds || dayBlockedReason(r.bookingDate, bounds) === null) insertedIds.push(r.id);
+    }
   }
   if (insertedIds.length > 0)
     emitFinanceHook(ctx, 'bankLinesStored', { burrowId: ctx.burrow.id, bankLineIds: insertedIds });

@@ -5,14 +5,16 @@
  * receivables or payables account with the same `item_ref`, and what is open is their sum, so a partial payment leaves
  * the rest open and a reversal puts it back. Reads only; inside a command they read the command's transaction.
  */
-import type { AccountRole, OpenItem, VatCode } from '@whombat/core';
+import type { AccountRole, DossierKind, OpenItem, VatCode } from '@whombat/core';
 import {
   type BookingAccount,
   type BookingCounterparty,
   itemRefFor,
+  normalizeIban,
   type OpenItemFacts,
 } from '@whombat/core/finance';
-import { and, asc, desc, eq, inArray, isNotNull, lte, type SQL, sql } from 'drizzle-orm';
+import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -21,6 +23,7 @@ import {
   financeDossiers,
   financeEntries,
   financeLines,
+  financePeriods,
   financePostings,
   financeProposals,
   financeQuestions,
@@ -104,7 +107,7 @@ export async function bookingCounterparty(
 /** An open item with what matching and the report need beside core's facts (`currency` is its books' own). */
 export interface OpenItemRow extends OpenItemFacts {
   administrationId: string;
-  /** The day of its first line. */
+  /** The day of the item's winning active line (or its earliest line when none is active). */
   entryDate: string;
   /**
    * What the item came to in its own direction before payments (invoices and credit notes on it), less what reversals
@@ -115,27 +118,35 @@ export interface OpenItemRow extends OpenItemFacts {
   dossierId: string | null;
   /** The invoice's due date, from its dossier's fields. */
   dueDate: string | null;
+  /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one. */
+  documentKind: DossierKind | null;
+  /** The date on that document (the dossier's `issueDate`), when there is one. */
+  documentDate: string | null;
+  /** Distinct active opening documents (dossiers) booked on this item (>1 when two documents share this number). */
+  documentCount: number;
 }
 
 /**
  * The open items of administrations on a day (every line dated on or before it), with their counterparty's name
- * and IBANs, the invoice number as written, the dossier the first booking came from and the books' currency their
- * amounts are in. Items that are settled (their lines add up to zero) are left out. Read in one snapshot, so an item's
- * balance and its invoice never come from either side of a posting.
+ * and IBANs, the invoice number as written, the dossier the item came from, the document's kind and date, how many
+ * distinct opening documents were booked on it, and the books' currency their amounts are in. Items that are settled
+ * (their lines add up to zero) are left out. Read in one snapshot, so an item's balance and its invoice never come
+ * from either side of a posting.
  */
 export async function openItems(
   db: Reader,
   adminIds: readonly string[],
-  options: { at?: string; side?: 'receivable' | 'payable' } = {},
+  options: { at?: string; side?: 'receivable' | 'payable'; itemRefs?: readonly string[] } = {},
 ): Promise<OpenItemRow[]> {
   if (adminIds.length === 0) return [];
+  if (options.itemRefs && options.itemRefs.length === 0) return [];
   return inSnapshot(db, (snapshot) => readOpenItems(snapshot, adminIds, options));
 }
 
 async function readOpenItems(
   db: Reader,
   adminIds: readonly string[],
-  options: { at?: string; side?: 'receivable' | 'payable' },
+  options: { at?: string; side?: 'receivable' | 'payable'; itemRefs?: readonly string[] },
 ): Promise<OpenItemRow[]> {
   const roles =
     options.side === 'receivable'
@@ -146,6 +157,7 @@ async function readOpenItems(
   const where: SQL[] = [
     inArray(financeLines.adminId, [...adminIds]),
     isNotNull(financeLines.itemRef),
+    ...(options.itemRefs ? [inArray(financeLines.itemRef, [...options.itemRefs])] : []),
     inArray(financeAccounts.role, roles),
     ...(options.at ? [lte(financeEntries.entryDate, options.at)] : []),
   ];
@@ -184,63 +196,101 @@ async function readOpenItems(
     .having(sql`sum(${financeLines.debit} - ${financeLines.credit}) <> 0`);
   if (sums.length === 0) return [];
 
-  // The first booking of each item on its own side: its invoice number as written and the dossier it came from. A
-  // supplier who is also a customer can have the same number on both sides, and each keeps its own invoice.
+  // Reversals and entries reversed as of the date read never supply an item's document details or date.
+  const activeEntry = and(
+    isNull(financeEntries.reversesEntryId),
+    options.at
+      ? sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id} and rev.entry_date <= ${options.at})`
+      : sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})`,
+  );
+  const openingDir = sql`((${financeAccounts.role} = 'receivables' and ${financeLines.debit} > 0) or (${financeAccounts.role} = 'payables' and ${financeLines.credit} > 0))`;
+  // Order: a document's line in the side's opening direction (an invoice beats an earlier credit note or payment),
+  // else another document's line (a standalone credit note), else the earliest line in the opening direction, else
+  // the earliest line.
+  const priority = sql<number>`case
+    when ${financeProposals.dossierId} is not null and ${openingDir} then 1
+    when ${financeProposals.dossierId} is not null then 2
+    when ${openingDir} then 3
+    else 4
+  end`;
   const refs = [...new Set(sums.map((s) => s.itemRef))];
-  const firsts = await db
-    .selectDistinctOn([financeLines.adminId, financeLines.itemRef, financeAccounts.role], {
-      adminId: financeLines.adminId,
-      itemRef: sql<string>`${financeLines.itemRef}`,
-      role: sql<string>`${financeAccounts.role}`,
-      invoiceNumber: financeProposals.invoiceNumber,
-      dossierId: financeProposals.dossierId,
-      paymentReference: sql<string | null>`${financeDossiers.fields} ->> 'paymentReference'`,
-      dueDate: sql<string | null>`${financeDossiers.fields} ->> 'dueDate'`,
-    })
-    .from(financeLines)
-    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-    .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
-    .where(
-      and(
-        inArray(financeLines.adminId, [...adminIds]),
-        inArray(financeLines.itemRef, refs),
-        inArray(financeAccounts.role, roles),
-      ),
-    )
-    .orderBy(
-      financeLines.adminId,
-      financeLines.itemRef,
-      financeAccounts.role,
-      asc(financeEntries.entryDate),
-      asc(financeEntries.number),
-    );
-  const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef} ${f.role}`, f]));
+  const itemFilter = and(
+    inArray(financeLines.adminId, [...adminIds]),
+    inArray(financeLines.itemRef, refs),
+    inArray(financeAccounts.role, roles),
+    ...(options.at ? [lte(financeEntries.entryDate, options.at)] : []),
+    activeEntry,
+  );
   const partyIds = [...new Set(sums.flatMap((s) => (s.counterpartyId ? [s.counterpartyId] : [])))];
-  const parties =
+  const [firsts, docCounts, parties, books] = await Promise.all([
+    db
+      .selectDistinctOn([financeLines.adminId, financeLines.itemRef, financeAccounts.role], {
+        adminId: financeLines.adminId,
+        itemRef: sql<string>`${financeLines.itemRef}`,
+        role: sql<string>`${financeAccounts.role}`,
+        entryDate: financeEntries.entryDate,
+        invoiceNumber: financeProposals.invoiceNumber,
+        dossierId: financeProposals.dossierId,
+        documentKind: financeDossiers.kind,
+        documentDate: sql<string | null>`${financeDossiers.fields} ->> 'issueDate'`,
+        paymentReference: sql<string | null>`${financeDossiers.fields} ->> 'paymentReference'`,
+        dueDate: sql<string | null>`${financeDossiers.fields} ->> 'dueDate'`,
+      })
+      .from(financeLines)
+      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+      .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+      .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+      .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+      .where(itemFilter)
+      .orderBy(
+        financeLines.adminId,
+        financeLines.itemRef,
+        financeAccounts.role,
+        asc(priority),
+        asc(financeEntries.entryDate),
+        asc(financeEntries.number),
+        asc(financeLines.lineNo),
+      ),
+    db
+      .select({
+        adminId: financeLines.adminId,
+        itemRef: sql<string>`${financeLines.itemRef}`,
+        role: sql<string>`${financeAccounts.role}`,
+        count: sql<number>`count(distinct ${financeProposals.dossierId})::int`,
+      })
+      .from(financeLines)
+      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+      .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+      .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+      .where(and(itemFilter, isNotNull(financeProposals.dossierId), openingDir))
+      .groupBy(financeLines.adminId, financeLines.itemRef, financeAccounts.role),
     partyIds.length === 0
       ? []
-      : await db
+      : db
           .select({
             id: financeCounterparties.id,
             name: financeCounterparties.name,
             ibans: financeCounterparties.ibans,
           })
           .from(financeCounterparties)
-          .where(inArray(financeCounterparties.id, partyIds));
+          .where(inArray(financeCounterparties.id, partyIds)),
+    db
+      .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
+      .from(financeAdministrations)
+      .where(inArray(financeAdministrations.id, [...new Set(sums.map((s) => s.adminId))])),
+  ]);
+  const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef} ${f.role}`, f]));
+  const docCount = new Map(docCounts.map((c) => [`${c.adminId} ${c.itemRef} ${c.role}`, c.count]));
   const party = new Map(parties.map((p) => [p.id, p]));
-  const books = await db
-    .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
-    .from(financeAdministrations)
-    .where(inArray(financeAdministrations.id, [...new Set(sums.map((s) => s.adminId))]));
   const currencyOf = new Map(books.map((b) => [b.id, b.currency]));
 
   return sums
     .map((s): OpenItemRow => {
       const side = s.role === 'receivables' ? 'receivable' : 'payable';
-      const f = first.get(`${s.adminId} ${s.itemRef} ${s.role}`);
+      const key = `${s.adminId} ${s.itemRef} ${s.role}`;
+      const f = first.get(key);
       const p = s.counterpartyId ? party.get(s.counterpartyId) : undefined;
       return {
         administrationId: s.adminId,
@@ -256,10 +306,13 @@ async function readOpenItems(
         paymentReference: f?.paymentReference ?? null,
         counterpartyIbans: p?.ibans ?? [],
         endToEndId: null,
-        entryDate: s.firstDate,
+        entryDate: f?.entryDate ?? s.firstDate,
         dossierId: f?.dossierId ?? null,
-        // The fields were checked against the contract when stored; a value that isn't a day is no due date.
+        // The fields were checked against the contract when stored; a value that isn't a day is no date.
         dueDate: f?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(f.dueDate) ? f.dueDate : null,
+        documentKind: (f?.documentKind as DossierKind | null) ?? null,
+        documentDate: f?.documentDate && /^\d{4}-\d{2}-\d{2}$/.test(f.documentDate) ? f.documentDate : null,
+        documentCount: docCount.get(key) ?? 0,
       };
     })
     .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.itemRef.localeCompare(b.itemRef));
@@ -271,7 +324,18 @@ export function invoiceNumberOfRef(itemRef: string): string | null {
   return at >= 0 && at < itemRef.length - 1 ? itemRef.slice(at + 1) : null;
 }
 
-export function toOpenItem(row: OpenItemRow): OpenItem {
+/** The counterparty id part of an item key (`fcp_…:INV2027001`), or null when malformed. */
+export function counterpartyIdOfRef(itemRef: string | null | undefined): string | null {
+  if (!itemRef) return null;
+  const at = itemRef.indexOf(':');
+  return at > 0 ? itemRef.slice(0, at) : null;
+}
+
+/** Whether a caller's session minor knows the bank-line guard fields (`OpenItem.documentKind` / `documentDate`). */
+const readsGuards = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_GUARDS_MINOR;
+
+export function toOpenItem(row: OpenItemRow, protocolMinor?: number): OpenItem {
   return {
     itemRef: row.itemRef,
     side: row.side,
@@ -283,7 +347,137 @@ export function toOpenItem(row: OpenItemRow): OpenItem {
     open: row.open,
     dossierId: row.dossierId,
     dueDate: row.dueDate,
+    ...(readsGuards(protocolMinor) ? { documentKind: row.documentKind, documentDate: row.documentDate } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Posting bounds (first day and closed months) and counterparty IBAN lookup
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A business's posting bounds: its books' first day and its closed months (`YYYY-MM`). */
+export interface PostingBounds {
+  startDate: string;
+  closedMonths: ReadonlySet<string>;
+}
+
+/**
+ * Why a bank line or draft dated on `day` can't post in this business: before the books' first day (`before_start`),
+ * or in a closed month (`closed_period`); null when the day is open to book.
+ */
+export function dayBlockedReason(
+  day: string,
+  bounds: PostingBounds,
+): 'before_start' | 'closed_period' | null {
+  if (day < bounds.startDate) return 'before_start';
+  if (bounds.closedMonths.has(day.slice(0, 7))) return 'closed_period';
+  return null;
+}
+
+/**
+ * Whether a draft dated on `entryDate` can post as far as the business's first day and closed months go.
+ * Drafts on days before the first day or in a closed month can never post and reserve nothing of their items.
+ */
+export function draftDayCanPost(entryDate: string, bounds: PostingBounds): boolean {
+  return dayBlockedReason(entryDate, bounds) === null;
+}
+
+/** Batched read of `PostingBounds` (first day and closed months) per administration. */
+export async function postingBounds(
+  db: Reader,
+  adminIds: readonly string[],
+): Promise<Map<string, PostingBounds>> {
+  const unique = [...new Set(adminIds)];
+  if (unique.length === 0) return new Map();
+  const [admins, closed] = await Promise.all([
+    db
+      .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
+      .from(financeAdministrations)
+      .where(inArray(financeAdministrations.id, unique)),
+    db
+      .select({ adminId: financePeriods.adminId, startsOn: financePeriods.startsOn })
+      .from(financePeriods)
+      .where(and(inArray(financePeriods.adminId, unique), eq(financePeriods.status, 'closed'))),
+  ]);
+  const monthsByAdmin = new Map<string, Set<string>>();
+  for (const row of closed) {
+    const set = monthsByAdmin.get(row.adminId) ?? new Set<string>();
+    set.add(row.startsOn.slice(0, 7));
+    monthsByAdmin.set(row.adminId, set);
+  }
+  const out = new Map<string, PostingBounds>();
+  for (const admin of admins) {
+    out.set(admin.id, {
+      startDate: admin.startDate,
+      closedMonths: monthsByAdmin.get(admin.id) ?? new Set<string>(),
+    });
+  }
+  return out;
+}
+
+/** A counterparty known on the box by an IBAN. */
+export interface CounterpartyIbanHolder {
+  id: string;
+  name: string;
+}
+
+/**
+ * Batched lookup of which counterparties on the box hold each IBAN (normalized, upper case without spaces).
+ * Uses the GIN index on `finance_counterparties.ibans` for small batches (including single-draft approval under lock).
+ */
+export async function counterpartiesByIbans(
+  db: Reader,
+  burrowId: string,
+  ibans: readonly (string | null | undefined)[],
+): Promise<Map<string, CounterpartyIbanHolder[]>> {
+  const wanted = new Set<string>();
+  for (const raw of ibans) {
+    const norm = normalizeIban(raw);
+    if (norm) wanted.add(norm);
+  }
+  if (wanted.size === 0) return new Map();
+  const list = [...wanted];
+  const filter =
+    list.length <= 50
+      ? or(...list.map((iban) => sql`${financeCounterparties.ibans} @> ${JSON.stringify([iban])}::jsonb`))
+      : sql`jsonb_array_length(${financeCounterparties.ibans}) > 0`;
+  const rows = await db
+    .select({
+      id: financeCounterparties.id,
+      name: financeCounterparties.name,
+      ibans: financeCounterparties.ibans,
+    })
+    .from(financeCounterparties)
+    .where(and(eq(financeCounterparties.burrowId, burrowId), filter))
+    .orderBy(asc(financeCounterparties.createdAt), asc(financeCounterparties.id));
+  const out = new Map<string, CounterpartyIbanHolder[]>();
+  for (const row of rows) {
+    for (const raw of row.ibans) {
+      const norm = normalizeIban(raw);
+      if (!norm || !wanted.has(norm)) continue;
+      const holders = out.get(norm) ?? [];
+      if (!holders.some((h) => h.id === row.id)) holders.push({ id: row.id, name: row.name });
+      out.set(norm, holders);
+    }
+  }
+  return out;
+}
+
+/**
+ * Returns the other counterparty when `lineIban` is a known IBAN of another counterparty on the box and of none of
+ * `itemCounterpartyId`'s own IBANs (a payment provider or factor shared by both returns null); null otherwise.
+ */
+export function otherCounterpartyForIban(
+  lineIban: string | null | undefined,
+  itemCounterpartyId: string | null | undefined,
+  holdersByIban: ReadonlyMap<string, readonly CounterpartyIbanHolder[]>,
+): CounterpartyIbanHolder | null {
+  const norm = normalizeIban(lineIban);
+  if (!norm) return null;
+  const holders = holdersByIban.get(norm);
+  if (!holders || holders.length === 0) return null;
+  if (itemCounterpartyId && holders.some((h) => h.id === itemCounterpartyId)) return null;
+  return holders.find((h) => h.id !== itemCounterpartyId) ?? null;
 }
 
 /** Why a credit note's link can't settle the invoice it points to. */

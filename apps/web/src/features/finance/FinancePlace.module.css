@@ -483,6 +483,15 @@ a.todoTitle:focus-visible {
   outline: none;
 }
 
+.matchNone b {
+  color: var(--mut);
+  font-weight: 500;
+}
+
+.right {
+  text-align: right;
+}
+
 @media (max-width: 720px) {
   /* The title keeps Add beside it; the picker has a row of its own under the tabs. */
   .headActs.headActs {

@@ -136,6 +136,20 @@ export function todoItems(world: World): FinanceTodoItem[] {
       p && line && !p.invoiceNumber
         ? world.dossiers.find((x) => x.fields.invoiceNumber === line.description)
         : undefined;
+    const proposal = p && paid ? { ...p, invoiceNumber: paid.fields.invoiceNumber } : p;
+    const draftAccount = (() => {
+      if (!proposal) return null;
+      const chart = world.accounts.filter((a) => a.administrationId === proposal.administrationId);
+      const byCode = new Map(chart.map((a) => [a.code, a]));
+      const primary = proposal.lines
+        .map((l) => (l.placeholder ? undefined : byCode.get(l.accountCode)))
+        .find((a) => a && (a.type === 'expense' || a.type === 'revenue'));
+      if (primary) return { code: primary.code, name: primary.name };
+      const other = proposal.lines
+        .map((l) => (l.placeholder ? undefined : byCode.get(l.accountCode)))
+        .find((a) => a && a.role !== 'bank');
+      return other ? { code: other.code, name: other.name } : null;
+    })();
     return item(place.group, place.key, {
       kind: place.kind,
       administrationId: place.administrationId,
@@ -143,9 +157,10 @@ export function todoItems(world: World): FinanceTodoItem[] {
       question: q,
       dossier: d ? summary(d) : null,
       bankLine: line,
-      proposal: p && paid ? { ...p, invoiceNumber: paid.fields.invoiceNumber } : p,
+      proposal,
       difference: differences.find((x) => x.id === place.differenceId) ?? null,
       checksOk: d ? d.checks.every((c) => c.ok) : null,
+      draftAccount,
       // The fixture's lean: Example Print's invoices went to Trading before.
       suggestedAdministrationId:
         q?.reason === 'choose_administration' && d?.fields.supplier.name === 'Example Print B.V.'

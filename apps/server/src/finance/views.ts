@@ -4,6 +4,7 @@
  */
 import type {
   AccountRole,
+  DraftLookReason,
   FinanceAccount,
   FinanceAdministration,
   FinanceBankAccount,
@@ -11,8 +12,10 @@ import type {
   FinanceLine,
   FinancePeriod,
   FinanceProposal,
+  ProposalItemInfo,
   ProposalProblem,
 } from '@whombat/core';
+import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
@@ -107,7 +110,24 @@ export function toFinancePeriod(
   };
 }
 
-export function toFinanceProposal(row: ProposalRow, problems: readonly ProposalProblem[]): FinanceProposal {
+/** Whether a session at `minor` reads the bank-line guards fields (`origin`, `edited`); outside a session, it does. */
+export const readsFinanceGuards = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_GUARDS_MINOR;
+
+/** Live `look` fields attached to a draft proposal at or above the Finance guards minor. */
+export interface ProposalLookFields {
+  reasons: readonly DraftLookReason[];
+  refuses: boolean;
+  items?: readonly ProposalItemInfo[] | undefined;
+}
+
+export function toFinanceProposal(
+  row: ProposalRow,
+  problems: readonly ProposalProblem[],
+  protocolMinor?: number,
+  look?: ProposalLookFields,
+): FinanceProposal {
+  const guards = readsFinanceGuards(protocolMinor);
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -122,6 +142,19 @@ export function toFinanceProposal(row: ProposalRow, problems: readonly ProposalP
     invoiceNumber: row.invoiceNumber,
     lines: row.lines,
     madeBy: row.madeBy,
+    ...(guards
+      ? {
+          origin: row.origin,
+          edited: row.edited,
+          ...(look
+            ? {
+                lookReasons: [...look.reasons],
+                refuses: look.refuses,
+                ...(look.items && look.items.length > 0 ? { items: [...look.items] } : {}),
+              }
+            : {}),
+        }
+      : {}),
     problems: [...problems],
     rejectReason: row.rejectReason,
     approvedAt: row.approvedAt?.toISOString() ?? null,

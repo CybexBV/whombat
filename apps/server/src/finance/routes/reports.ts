@@ -34,15 +34,15 @@ export const financeReportRoutes: RouteDef[] = [
     return trialBalance(services.db, admin, query.from, query.to);
   }),
 
-  financeRoute(F.reportsLedger, async ({ access, services, query }) => {
+  financeRoute(F.reportsLedger, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
-    return ledgerOf(services.db, admin, query);
+    return ledgerOf(services.db, admin, query, protocolMinor);
   }),
 
-  financeRoute(F.reportsOpenItems, async ({ access, services, query }) => {
+  financeRoute(F.reportsOpenItems, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     const at = query.at ?? dayIn(services.clock(), access.burrow.timeZone);
-    return openItemsOf(services.db, admin, { ...query, at });
+    return openItemsOf(services.db, admin, { ...query, at }, protocolMinor);
   }),
 
   financeRoute(F.reportsVat, async ({ access, services, query }) => {

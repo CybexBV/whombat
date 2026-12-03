@@ -10,6 +10,7 @@ import type {
   FinanceProposal,
   FinanceTodoItem,
 } from '@whombat/core';
+import { bankLineNoteText, draftOriginSubtitle, draftPaidInvoice, lookReasonText } from './lookWords';
 import type { FinanceReport, FinanceSearch } from './search';
 
 /** The kind chip at a row's left. */
@@ -58,6 +59,8 @@ export interface TodoContext {
   account?: (administrationId: string, code: string) => { name: string; type: string } | null;
   /** Whether the box takes Private as the answer which business a document is for. */
   privateOn?: boolean;
+  /** Whether the box speaks Finance guards (session minor 36+): false keeps the earlier subtitle. */
+  guardsOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -74,14 +77,6 @@ export function todoChip(item: FinanceTodoItem): TodoChip {
   if (item.dossier) return KIND_CHIP[item.dossier.kind] ?? 'document';
   if (item.bankLine) return 'bank';
   return 'booking';
-}
-
-/** The invoice number a draft's lines settle: the draft's own, else the open item one of its lines names. */
-function paidInvoice(p: FinanceProposal | null): string | null {
-  if (!p) return null;
-  if (p.invoiceNumber) return p.invoiceNumber;
-  const ref = p.lines.find((l) => l.itemRef)?.itemRef;
-  return ref ? ref.slice(ref.indexOf(':') + 1) || null : null;
 }
 
 function target(item: FinanceTodoItem): TodoTarget | null {
@@ -138,28 +133,53 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     target: open,
   });
 
-  // A draft: ready to book in one press, or held by its problems.
+  // A draft: ready to book in one press, or held by its problems or live `look` reasons.
   if (item.kind === 'draft' && p) {
     if (item.group === 'look') {
       const problem = p.problems[0];
-      return row(
-        problem ? t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) }) : t('fin.todo.checkFails'),
-        openAction,
-      );
+      if (problem) return row(t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) }), openAction);
+      const reasons = p.lookReasons ?? [];
+      if (reasons.length > 0) {
+        const reasonLine = reasons.map((r) => lookReasonText(r, t)).join(' · ');
+        // A non-refusal note (reservation, batch, fee naming a party, other supplier's IBAN) keeps Book usable.
+        const canBook = p.refuses !== true && item.checksOk !== false;
+        const actions: TodoAction[] = canBook
+          ? [{ kind: 'book', proposal: { id: p.id, version: p.version } }, ...openAction]
+          : openAction;
+        return row(reasonLine, actions);
+      }
+      return row(t('fin.todo.checkFails'), openAction);
     }
     let line: string;
     if (item.bankLine) {
-      const number = paidInvoice(p);
-      line = number
-        ? t('fin.todo.paysInvoice', { day: day(item.bankLine.bookingDate), number })
-        : p.madeBy === 'rule'
-          ? t('fin.todo.everyMonth', { day: day(item.bankLine.bookingDate) })
-          : `${day(item.bankLine.bookingDate)} · ${item.bankLine.description}`;
+      const d = day(item.bankLine.bookingDate);
+      const originLine =
+        ctx.guardsOn !== false
+          ? draftOriginSubtitle(p, {
+              place: 'todo',
+              day: d,
+              assistant: ctx.assistant,
+              accountName: item.draftAccount?.name ?? null,
+              t,
+            })
+          : null;
+      if (originLine) {
+        line = originLine;
+      } else {
+        const number = draftPaidInvoice(p);
+        line = number
+          ? t('fin.todo.paysInvoice', { day: d, number })
+          : p.madeBy === 'rule'
+            ? t('fin.todo.everyMonth', { day: d })
+            : `${d} · ${item.bankLine.description}`;
+      }
     } else if (item.dossier) {
-      const account = p.lines
-        .map((l) => ctx.account?.(p.administrationId, l.accountCode))
-        .find((a) => a && (a.type === 'expense' || a.type === 'revenue'));
-      line = [account?.name, t('fin.todo.checksPass'), admin(p.administrationId)?.name]
+      const accountName =
+        item.draftAccount?.name ??
+        p.lines
+          .map((l) => ctx.account?.(p.administrationId, l.accountCode))
+          .find((a) => a && (a.type === 'expense' || a.type === 'revenue'))?.name;
+      line = [accountName, t('fin.todo.checksPass'), admin(p.administrationId)?.name]
         .filter(Boolean)
         .join(' · ');
     } else {
@@ -220,18 +240,39 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   }
   if (item.kind === 'bank_line' && item.bankLine) {
     const line = item.bankLine;
-    const invoice = item.related?.dossier;
-    if (invoice)
+    const notes = line.notes ?? [];
+    const beforeStart = notes.find((n) => n.code === 'before_start');
+    if (beforeStart) {
       return row(
-        t('fin.todo.probablyInvoice', {
-          day: day(line.bookingDate),
-          number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
-        }),
+        [day(line.bookingDate), bankLineNoteText(beforeStart, line.amount, t)].filter(Boolean).join(' · '),
+        [{ kind: 'ignore', bankLineId: line.id }],
+      );
+    }
+    const closedPeriod = notes.find((n) => n.code === 'closed_period');
+    if (closedPeriod) {
+      return row(
+        [day(line.bookingDate), bankLineNoteText(closedPeriod, line.amount, t)].filter(Boolean).join(' · '),
         openAction,
       );
+    }
+    const extraNotes = notes
+      .filter((n) => n.code === 'settled_reference' || n.code === 'batch_line')
+      .map((n) => bankLineNoteText(n, line.amount, t));
+    const invoice = item.related?.dossier;
+    if (invoice) {
+      const base = t('fin.todo.probablyInvoice', {
+        day: day(line.bookingDate),
+        number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '',
+      });
+      return row([base, ...extraNotes].join(' · '), openAction);
+    }
     // A line in another currency than the books' is booked at a rate, which the Bank tab asks for.
     const foreign = admin(line.administrationId)?.baseCurrency !== line.currency;
-    return row(t('fin.todo.noMatch', { day: day(line.bookingDate) }), [
+    const text =
+      extraNotes.length > 0
+        ? [day(line.bookingDate), ...extraNotes].filter(Boolean).join(' · ')
+        : t('fin.todo.noMatch', { day: day(line.bookingDate) });
+    return row(text, [
       ...(foreign ? openAction : [{ kind: 'propose' as const, bankLineId: line.id }]),
       { kind: 'ignore', bankLineId: line.id },
     ]);

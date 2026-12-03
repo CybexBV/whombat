@@ -1,7 +1,8 @@
 /** Bank statements and lines as the apps see them (`@whombat/core` `domain/finance.ts`). Reads only. */
-import type { FinanceBankLine, FinanceBankStatement } from '@whombat/core';
+import type { BankLineNote, FinanceBankLine, FinanceBankStatement } from '@whombat/core';
 import type { financeBankLines, financeBankStatements } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
+import { readsFinanceGuards } from '../views';
 
 export type StatementRow = typeof financeBankStatements.$inferSelect;
 export type BankLineRow = typeof financeBankLines.$inferSelect;
@@ -41,7 +42,12 @@ export function toFinanceBankStatement(
   };
 }
 
-export function toFinanceBankLine(row: BankLineRow): FinanceBankLine {
+export function toFinanceBankLine(
+  row: BankLineRow,
+  protocolMinor?: number,
+  notes?: readonly BankLineNote[],
+): FinanceBankLine {
+  const guards = readsFinanceGuards(protocolMinor);
   return {
     id: row.id,
     administrationId: row.adminId,
@@ -57,5 +63,11 @@ export function toFinanceBankLine(row: BankLineRow): FinanceBankLine {
     endToEndId: row.endToEndId,
     status: row.status,
     proposalId: row.proposalId,
+    ...(guards
+      ? {
+          transactionCount: row.transactionCount,
+          ...(notes !== undefined ? { notes: [...notes] } : {}),
+        }
+      : {}),
   };
 }

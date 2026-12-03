@@ -22,6 +22,7 @@ import type {
   TodoKind,
 } from '../domain/finance.js';
 import { type BankLineFacts, type OpenItemFacts, scoreBankMatch } from './booking.js';
+import { normalizeIban } from './fields.js';
 import { periodRange } from './periods.js';
 
 /** An open question (a `FinanceQuestion` fits; one that isn't open is left out). */
@@ -59,6 +60,10 @@ export interface TodoDraftFacts {
   status?: string | undefined;
   /** What keeps it from being booked; none when one press books it. */
   problems: readonly string[];
+  /** Live `look` reasons; any reason places the draft in `look` rather than `ready`. */
+  lookReasons?: readonly { code: string }[] | undefined;
+  /** Whether approval would refuse the draft now; places the draft in `look`. */
+  refuses?: boolean | undefined;
 }
 
 /** A bank line (a `FinanceBankLine` fits; only `new` and `proposed` ones wait). */
@@ -68,6 +73,7 @@ export interface TodoBankLineFacts {
   status: FinanceBankLine['status'];
   proposalId: string | null;
   bookingDate: string;
+  notes?: readonly { code: string }[] | undefined;
 }
 
 /** A difference with the accountant (a `FinanceDifference` fits; an explained one is left out). */
@@ -89,6 +95,11 @@ export interface TodoFacts {
    * line needs that invoice opened first, so it needs a look rather than a choice.
    */
   relatedDossierOf?: ReadonlyMap<string, string> | undefined;
+  /**
+   * `new` bank lines that can't be answered right now (before the business's first day or in a closed month), by line
+   * id: placed in `look` rather than `choice`.
+   */
+  blockedBankLineIds?: ReadonlySet<string> | undefined;
 }
 
 /** Where one item goes and what it is about, by id; the server fills in the objects. */
@@ -184,10 +195,11 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
     if ((p.dossierId && asked.has(p.dossierId)) || (p.bankLineId && askedLines.has(p.bankLineId))) continue;
     const dossier = p.dossierId ? dossierOf.get(p.dossierId) : undefined;
     const checked = !dossier || (dossier.checksOk && !dossier.problem);
+    const needsLook = Boolean(p.refuses) || (p.lookReasons !== undefined && p.lookReasons.length > 0);
     items.push({
       ...none,
       key: `p:${p.id}`,
-      group: p.problems.length === 0 && checked ? 'ready' : 'look',
+      group: p.problems.length === 0 && checked && !needsLook ? 'ready' : 'look',
       kind: 'draft',
       administrationId: p.administrationId,
       date: p.entryDate,
@@ -199,12 +211,20 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
 
   for (const l of lines) {
     if (askedLines.has(l.id) || drafted.has(l.id)) continue;
-    // A line waiting on a draft that isn't there any more still waits for the owner.
-    const related = l.status === 'new' && !l.proposalId ? (facts.relatedDossierOf?.get(l.id) ?? null) : null;
+    const blocked =
+      l.status === 'new' &&
+      !l.proposalId &&
+      Boolean(
+        facts.blockedBankLineIds?.has(l.id) ||
+          l.notes?.some((n) => n.code === 'before_start' || n.code === 'closed_period'),
+      );
+    // A line waiting on a draft that isn't there any more, or before the first day / in a closed month, waits in look.
+    const related =
+      l.status === 'new' && !l.proposalId && !blocked ? (facts.relatedDossierOf?.get(l.id) ?? null) : null;
     items.push({
       ...none,
       key: `b:${l.id}`,
-      group: l.status === 'new' && !l.proposalId && !related ? 'choice' : 'look',
+      group: l.status === 'new' && !l.proposalId && !related && !blocked ? 'choice' : 'look',
       kind: 'bank_line',
       administrationId: l.administrationId,
       date: l.bookingDate,
@@ -293,7 +313,34 @@ export interface TodoInvoiceFacts {
 export type TodoPaymentFacts = Pick<
   BankLineFacts,
   'amount' | 'currency' | 'counterpartyName' | 'counterpartyIban' | 'description' | 'endToEndId'
-> & { id: string; administrationId: string };
+> & { id: string; administrationId: string; bankAccountId?: string | undefined };
+
+/**
+ * The business's own bank accounts' IBANs: either a set of IBANs (any match excludes the line as an own-account
+ * transfer), or a map from bank account id to IBAN (only another account's IBAN matches when `bankAccountId` is set).
+ */
+export type OwnAccountIbans = ReadonlySet<string> | ReadonlyMap<string, string>;
+
+function isIbanMap(value: OwnAccountIbans): value is ReadonlyMap<string, string> {
+  return 'get' in value && typeof value.get === 'function';
+}
+
+function namesOwnAccount(line: TodoPaymentFacts, ownIbans?: OwnAccountIbans): boolean {
+  if (!ownIbans) return false;
+  const lineIban = normalizeIban(line.counterpartyIban);
+  if (!lineIban) return false;
+  if (isIbanMap(ownIbans)) {
+    for (const [accountId, iban] of ownIbans) {
+      if (line.bankAccountId && accountId === line.bankAccountId) continue;
+      if (normalizeIban(iban) === lineIban) return true;
+    }
+    return false;
+  }
+  for (const iban of ownIbans) {
+    if (normalizeIban(iban) === lineIban) return true;
+  }
+  return false;
+}
 
 /** Which side an invoice's money is on, and which way it goes: a credit note's comes back. */
 const SIDE: Partial<Record<DossierKind, { side: OpenItemFacts['side']; sign: 1 | -1 }>> = {
@@ -306,10 +353,16 @@ const SIDE: Partial<Record<DossierKind, { side: OpenItemFacts['side']; sign: 1 |
 
 /**
  * Whether a bank line pays an invoice that waits: the same business, an invoice that isn't booked, set aside or a copy,
- * exactly its total moving the right way in its currency, and the line naming it (its number, its payment reference)
- * or its party (the IBAN, the name), as matching weighs them (core's `scoreBankMatch`).
+ * not a line naming another of the business's own bank accounts, exactly its total moving the right way in its
+ * currency, and the line naming it (its number, its payment reference) or its party (the IBAN, the name), as matching
+ * weighs them (core's `scoreBankMatch`).
  */
-export function paysInvoice(line: TodoPaymentFacts, invoice: TodoInvoiceFacts): boolean {
+export function paysInvoice(
+  line: TodoPaymentFacts,
+  invoice: TodoInvoiceFacts,
+  ownIbans?: OwnAccountIbans,
+): boolean {
+  if (namesOwnAccount(line, ownIbans)) return false;
   const side = SIDE[invoice.kind];
   if (!side || invoice.totalGross === null || invoice.totalGross === 0 || !invoice.currency) return false;
   if (invoice.administrationId !== line.administrationId || invoice.setAside) return false;
@@ -336,13 +389,22 @@ export function paysInvoice(line: TodoPaymentFacts, invoice: TodoInvoiceFacts): 
 }
 
 /** The one invoice a bank line pays (`paysInvoice`), or null when none or several fit. */
-export function relatedInvoice(line: TodoPaymentFacts, invoices: readonly TodoInvoiceFacts[]): string | null {
-  const fits = invoices.filter((i) => paysInvoice(line, i));
+export function relatedInvoice(
+  line: TodoPaymentFacts,
+  invoices: readonly TodoInvoiceFacts[],
+  ownIbans?: OwnAccountIbans,
+): string | null {
+  if (namesOwnAccount(line, ownIbans)) return null;
+  const fits = invoices.filter((i) => paysInvoice(line, i, ownIbans));
   return fits.length === 1 ? (fits[0]?.id ?? null) : null;
 }
 
 /** The one bank line that pays an invoice (`paysInvoice`), or null when none or several fit. */
-export function relatedPayment(invoice: TodoInvoiceFacts, lines: readonly TodoPaymentFacts[]): string | null {
-  const fits = lines.filter((l) => paysInvoice(l, invoice));
+export function relatedPayment(
+  invoice: TodoInvoiceFacts,
+  lines: readonly TodoPaymentFacts[],
+  ownIbans?: OwnAccountIbans,
+): string | null {
+  const fits = lines.filter((l) => paysInvoice(l, invoice, ownIbans));
   return fits.length === 1 ? (fits[0]?.id ?? null) : null;
 }

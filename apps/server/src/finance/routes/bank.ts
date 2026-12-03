@@ -19,14 +19,20 @@ import {
 } from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
+import { computeBankLineNotes } from '../bank/notes';
 import { type Bounds, lastBefore, lastOf } from '../bank/order';
+import { ownBankAccounts } from '../bank/own-accounts';
 import { type StatementRow, toFinanceBankLine, toFinanceBankStatement } from '../bank/views';
+import { openItems, postingBounds } from '../booking/facts';
+import { loadLookSnapshot } from '../booking/look';
 import { proposalView, withProblems } from '../booking/proposals';
 import { financeBankAct } from '../commands/booking';
 import { afterPage, encodePage } from '../imports/paging';
+import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
-import { listBankLines, waitingBankLines } from '../reads';
+import { queryBankLinePage, waitingBankLines } from '../reads';
 import { exactCents } from '../reports/balances';
+import { readsFinanceGuards } from '../views';
 
 const F = api.finance;
 
@@ -231,36 +237,85 @@ export const financeBankRoutes: RouteDef[] = [
     };
   }),
 
-  financeRoute(F.bankLines, async ({ access, services, query }) => {
-    const list = await listBankLines(services.db, access.burrow.id, query);
-    if (!query.open) return list;
-    // The queue's page, with what it needs whatever page it is: the true counts of what waits, and its lines' drafts.
-    const ids = list.lines.flatMap((l) => (l.proposalId ? [l.proposalId] : []));
-    const drafts =
-      ids.length === 0
-        ? []
-        : await services.db
-            .select()
-            .from(financeProposals)
-            .where(
-              and(
-                eq(financeProposals.burrowId, access.burrow.id),
-                inArray(financeProposals.id, ids),
-                eq(financeProposals.status, 'draft'),
-              ),
-            );
-    return {
-      ...list,
-      waiting: await waitingBankLines(services.db, access.burrow.id, query),
-      proposals: await withProblems(services.db, drafts),
-    };
-  }),
+  financeRoute(F.bankLines, async ({ access, services, query, protocolMinor }) =>
+    inSnapshot(services.db, async (snap) => {
+      const guards = readsFinanceGuards(protocolMinor);
+      const { rows: page, nextCursor } = await queryBankLinePage(snap, access.burrow.id, query);
+      const ids = query.open ? page.flatMap((l) => (l.proposalId ? [l.proposalId] : [])) : [];
+      const [drafts, waiting] = query.open
+        ? await Promise.all([
+            ids.length === 0
+              ? []
+              : snap
+                  .select()
+                  .from(financeProposals)
+                  .where(
+                    and(
+                      eq(financeProposals.burrowId, access.burrow.id),
+                      inArray(financeProposals.id, ids),
+                      eq(financeProposals.status, 'draft'),
+                    ),
+                  ),
+            waitingBankLines(snap, access.burrow.id, query),
+          ])
+        : [[], undefined];
+
+      if (!guards) {
+        const lines = page.map((r) => toFinanceBankLine(r, protocolMinor));
+        if (!query.open) return { lines, nextCursor };
+        return {
+          lines,
+          nextCursor,
+          waiting,
+          proposals: await withProblems(snap, drafts, protocolMinor),
+        };
+      }
+
+      // One batched pass over this snapshot: open items, own accounts and posting bounds loaded once for both
+      // draft `look` reasons and bank-line notes.
+      const newLines = page.filter((l) => l.status === 'new' && !l.proposalId);
+      const newAdminIds = [...new Set(newLines.map((l) => l.adminId))];
+      const draftAdminIds = [...new Set(drafts.map((d) => d.adminId))];
+      const allOpenAdminIds = [...new Set([...newAdminIds, ...draftAdminIds])];
+      const [ownAccounts, boundsByAdmin, allOpenItems] = await Promise.all([
+        newAdminIds.length > 0 ? ownBankAccounts(snap, newAdminIds) : new Map(),
+        newAdminIds.length > 0 ? postingBounds(snap, newAdminIds) : new Map(),
+        allOpenAdminIds.length > 0 ? openItems(snap, allOpenAdminIds) : [],
+      ]);
+      const lookSnap =
+        drafts.length > 0
+          ? await loadLookSnapshot(snap, access.burrow.id, drafts, { openItems: allOpenItems })
+          : undefined;
+      const [notesByLine, proposals] = await Promise.all([
+        computeBankLineNotes(snap, access.burrow.id, page, {
+          ownAccounts,
+          boundsByAdmin,
+          openItems: allOpenItems,
+          openItemAdminIds: new Set(allOpenAdminIds),
+          ...(lookSnap
+            ? { reservations: lookSnap.reservations, reservationAdminIds: new Set(draftAdminIds) }
+            : {}),
+        }),
+        query.open ? withProblems(snap, drafts, protocolMinor, { lookSnapshot: lookSnap }) : [],
+      ]);
+      const lines = page.map((r) => toFinanceBankLine(r, protocolMinor, notesByLine.get(r.id) ?? []));
+      if (!query.open) return { lines, nextCursor };
+      return { lines, nextCursor, waiting, proposals };
+    }),
+  ),
 
   financeRoute(F.bankAct, async (ctx) => {
     const out = await commitAs(ctx, financeBankAct, { bankLineId: ctx.params.bankLineId, act: ctx.body });
-    return {
-      line: toFinanceBankLine(out.line),
-      proposal: out.proposal ? await proposalView(ctx.services.db, out.proposal) : null,
-    };
+    return inSnapshot(ctx.services.db, async (snap) => {
+      const guards = readsFinanceGuards(ctx.protocolMinor);
+      const [notesByLine, proposal] = await Promise.all([
+        guards ? computeBankLineNotes(snap, ctx.access.burrow.id, [out.line]) : null,
+        out.proposal ? proposalView(snap, out.proposal, ctx.protocolMinor) : null,
+      ]);
+      return {
+        line: toFinanceBankLine(out.line, ctx.protocolMinor, notesByLine?.get(out.line.id)),
+        proposal,
+      };
+    });
   }),
 ];
