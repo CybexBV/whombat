@@ -5,7 +5,8 @@
  * whatever rate or amounts it holds now, and a draft that takes nothing off the item, or adds to it, never fits. Such a
  * credit note waits while its invoice isn't booked (`waits`), as it takes the rate the invoice is booked at. A draft
  * following its invoice's rate (`fxFrom`: the invoice's or the ECB's, never one a person gave) no longer fits once the
- * invoice holds another one (`creditRateNow`): booked at the owner's rate, or its rate changed since.
+ * invoice holds another one (`creditRateNow`): booked at the owner's rate, its rate or its ECB day changed since, or
+ * booked holding no rate at all (its euros typed by hand), which only the owner can give the credit note.
  */
 import type { ProposalLine } from '@whombat/core';
 import { sameFxRate } from '@whombat/core/finance';
@@ -14,7 +15,7 @@ import type { Db, Tx } from '../../db/client';
 import { financeDossiers } from '../../db/schema/index';
 import { type CreditItem, creditedKindsOf, creditItem } from '../booking/facts';
 import type { ProposalRow } from '../views';
-import { type HeldRate, invoiceHeldRate } from './held';
+import { type HeldRate, invoiceRate } from './held';
 import { booksCurrencyOf } from './rates';
 
 type DossierRow = typeof financeDossiers.$inferSelect;
@@ -22,8 +23,10 @@ export type CreditDossier = Pick<
   DossierRow,
   'id' | 'burrowId' | 'kind' | 'adminId' | 'counterpartyId' | 'fields' | 'relatedDossierId'
 >;
-// Where its rate came from; a caller that read none has it decided by who made the draft, as before it was kept.
-export type CreditDraft = Pick<ProposalRow, 'lines' | 'madeBy'> & Partial<Pick<ProposalRow, 'fxFrom'>>;
+// Where its rate came from; a caller that read none has it decided by who made the draft, as before it was kept. Its
+// ECB day; a caller that read none has only its rate and source compared.
+export type CreditDraft = Pick<ProposalRow, 'lines' | 'madeBy'> &
+  Partial<Pick<ProposalRow, 'fxFrom' | 'fxDate'>>;
 
 /**
  * The euros a credit note's draft takes off the item it credits: its lines that name an item on that side (payables
@@ -44,27 +47,30 @@ export function draftItemCredit(
 export const rateGiven = (draft: CreditDraft): boolean =>
   draft.fxFrom ? draft.fxFrom === 'person' : draft.madeBy !== 'rule';
 
-/** The rate a draft's lines in `currency` hold: its item line's, else its first line's. */
-export function heldRateIn(lines: readonly ProposalLine[], currency: string): string | null {
+/** The rate a draft's lines in `currency` hold and where it comes from: its item line's, else its first line's. */
+function heldIn(lines: readonly ProposalLine[], currency: string): Pick<HeldRate, 'rate' | 'source'> | null {
   const inCurrency = lines.filter((l) => l.sourceCurrency === currency && l.fxRate);
-  return (inCurrency.find((l) => l.itemRef) ?? inCurrency[0])?.fxRate ?? null;
+  const line = inCurrency.find((l) => l.itemRef) ?? inCurrency[0];
+  return line?.fxRate ? { rate: line.fxRate, source: line.fxSource ?? 'manual' } : null;
 }
 
 /**
- * The rate the invoice a credit note is linked to holds now (`invoiceHeldRate`: its booking's, else its draft's, else
- * the ECB's of its date), when the credit note's draft follows it and holds another one; null otherwise. Drafted at the
- * invoice's rate, it would no longer take back what the invoice put on its item.
+ * What a credit note's draft that follows its invoice's rate should hold now, when not what it holds: the rate the
+ * invoice holds (`invoiceRate`: its booking's, else its draft's, else the ECB's of its date) when that is another rate,
+ * source or ECB day, or `none` once the invoice is booked holding no rate it can follow (its euros typed by hand),
+ * which only the owner can give. Null while the draft holds the invoice's rate, holds none, or doesn't follow it.
+ * Drafted at another, it would no longer take back what the invoice put on its item, or name the wrong day.
  */
 export async function creditRateNow(
   db: Db | Tx,
   dossier: CreditDossier,
   draft: CreditDraft,
-): Promise<HeldRate | null> {
+): Promise<HeldRate | 'none' | null> {
   if (rateGiven(draft) || !dossier.relatedDossierId || !creditedKindsOf(dossier.kind)) return null;
   const currency = dossier.fields.currency;
   const books = await booksCurrencyOf(db, dossier.adminId);
   if (!currency || !books || currency === books) return null;
-  const held = heldRateIn(draft.lines, currency);
+  const held = heldIn(draft.lines, currency);
   if (!held) return null;
   const [invoice] = await db
     .select({
@@ -76,15 +82,22 @@ export async function creditRateNow(
     })
     .from(financeDossiers)
     .where(eq(financeDossiers.id, dossier.relatedDossierId));
-  const now = invoice ? await invoiceHeldRate(db, invoice, books) : null;
-  return now && !sameFxRate(now.rate, held) ? now : null;
+  if (!invoice) return null;
+  const now = await invoiceRate(db, invoice, books);
+  if (!now.held) return now.booked ? 'none' : null;
+  const moved =
+    !sameFxRate(now.held.rate, held.rate) ||
+    now.held.source !== held.source ||
+    (draft.fxDate !== undefined && now.held.source === 'ecb' && now.held.date !== draft.fxDate);
+  return moved ? now.held : null;
 }
 
 /**
  * The link a credit note's draft settles, as approval checks it (`checkCreditLink`) and the live check shows it:
  * `creditItem` with the euros the draft takes off the item (counted for a credit note in another currency than its
  * books'), `ask` when the draft takes nothing off it or adds to it, and when a draft following its invoice's rate holds
- * another than its invoice does now. One that `waits` for its invoice says so before its rate counts.
+ * another than its invoice does now, or its invoice is booked holding none (`creditRateNow`). One that `waits` for its
+ * invoice says so before its rate counts.
  */
 export async function draftCreditItem(
   db: Db | Tx,

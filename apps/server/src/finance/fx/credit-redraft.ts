@@ -1,12 +1,13 @@
 /**
  * A credit note follows its invoice's rate (docs/architecture/finance.md, “ECB rates”). When an invoice in another
  * currency is booked, drafted again (at the owner's rate, or by Whombat after a correction), or its draft changes, the
- * draft of a credit note linked to it that follows its rate (`creditRateNow`) and holds another one follows again:
- * Whombat's own draft goes and the credit note is planned again (booking drafts it at the rate the invoice holds now,
- * or the owner is asked when that would credit more than is still open); one the owner or the assistant edited (an
- * account, a description, its VAT) is converted at that rate (core's `linesAtFxRate`), keeping the edit, and stays as
- * it is when it can't be converted exactly, which approval and the live check then refuse. A rate a person gave the
- * credit note stays theirs.
+ * draft of a credit note linked to it that follows its rate (`creditRateNow`) and holds another one, or another ECB
+ * day, follows again: Whombat's own draft goes and the credit note is planned again (booking drafts it at the rate the
+ * invoice holds now, or the owner is asked when that would credit more than is still open, or for a rate when the
+ * invoice was booked holding none); one the owner or the assistant edited (an account, a description, its VAT) is
+ * converted at that rate and day (core's `linesAtFxRate`), keeping the edit, and stays as it is when it can't be
+ * converted exactly or there is no rate to convert it at, which approval and the live check then refuse until the
+ * owner gives it one. A rate a person gave the credit note stays theirs.
  */
 import { linesAtFxRate } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
@@ -52,14 +53,15 @@ export async function redraftLinkedCredits(
     const now = await creditRateNow(tx, note, draft);
     if (!now) continue;
     if (draft.madeBy !== 'rule') {
-      await convertAt(tx, ctx, draft, now, ownerId);
+      if (now !== 'none') await convertAt(tx, ctx, draft, now, ownerId);
       continue;
     }
     await tx
       .update(financeProposals)
       .set({ status: 'superseded', version: sql`${financeProposals.version} + 1`, updatedAt: ctx.now })
       .where(eq(financeProposals.id, draft.id));
-    // Planned as it stands: `ready` again, and booking drafts it, unless the credit now asks about its link.
+    // Planned as it stands: `ready` again, and booking drafts it, unless the credit now asks about its link, or waits
+    // for the owner's rate.
     await saveDossier(
       tx,
       ctx,
