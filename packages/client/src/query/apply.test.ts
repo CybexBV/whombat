@@ -6,7 +6,7 @@
  *   3. in reverse order (out-of-order delivery: newer `at` wins, tombstones and append-once hold).
  */
 
-import { QueryClient, type QueryKey, QueryObserver } from '@tanstack/query-core';
+import { InfiniteQueryObserver, QueryClient, type QueryKey, QueryObserver } from '@tanstack/query-core';
 import {
   type Activity,
   type AgentProfile,
@@ -59,6 +59,8 @@ import {
   workOverview,
 } from '../test/fixtures';
 import { applyRealtimeEvent, createCacheSyncState } from './apply';
+import { invalidateForResync } from './connect';
+import { clearHouseRoomBuffer, installHouseLiveMerge } from './house';
 import { endpointKey, infiniteEndpointKey, QUERY_ROOT, queryKeys } from './keys';
 
 const NOW = Date.parse(t(30));
@@ -1863,6 +1865,151 @@ cases.push(
       expect(get<{ run: AutomationRun }>(qc, k.automationRun).run.status).toBe('succeeded');
     },
   },
+  {
+    type: 'house.update',
+    name: 'patches house overview room summaries and watched room in place',
+    seed: (qc) => {
+      qc.setQueryData(endpointKey(api.house.overview, { params: B }), {
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        name: 'Thuis',
+        revision: 1,
+        liveVersion: 1,
+        summary: {
+          lightsOn: 0,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        forYou: [],
+        groups: [
+          {
+            id: 'hgp_1',
+            name: 'Beneden',
+            position: 0,
+            rooms: [
+              {
+                id: 'hrm_keuken',
+                groupId: 'hgp_1',
+                name: 'Keuken',
+                icon: null,
+                position: 0,
+                lightsOn: 0,
+                lightsTotal: 2,
+                temperature: 20,
+                tempUnit: 'C',
+                humidity: null,
+                deviceCount: 1,
+                stale: false,
+              },
+            ],
+          },
+        ],
+        doors: [],
+        technical: [],
+        sourcesNotAnswering: [],
+      });
+    },
+    events: [
+      [
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 2,
+          summary: {
+            lightsOn: 1,
+            lightsTotal: 2,
+            insideTemp: { value: 20.5, unit: 'C', stale: false },
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [
+            {
+              id: 'hrm_keuken',
+              groupId: 'hgp_1',
+              name: 'Keuken',
+              icon: null,
+              position: 0,
+              lightsOn: 1,
+              lightsTotal: 2,
+              temperature: 20.5,
+              tempUnit: 'C',
+              humidity: null,
+              deviceCount: 1,
+              stale: false,
+            },
+          ],
+          watchedRoom: null,
+          doors: [],
+          technical: [],
+          sourcesNotAnswering: [],
+        },
+        1,
+      ],
+      [
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 2,
+          revision: 1,
+          liveVersion: 3,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 2,
+            insideTemp: { value: 21, unit: 'C', stale: false },
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [
+            {
+              id: 'hrm_keuken',
+              groupId: 'hgp_1',
+              name: 'Keuken',
+              icon: null,
+              position: 0,
+              lightsOn: 2,
+              lightsTotal: 2,
+              temperature: 21,
+              tempUnit: 'C',
+              humidity: null,
+              deviceCount: 1,
+              stale: false,
+            },
+          ],
+          watchedRoom: null,
+          doors: [],
+          technical: [],
+          sourcesNotAnswering: [],
+        },
+        2,
+      ],
+    ],
+    check: (qc) => {
+      const overview = qc.getQueryData<{ summary: { lightsOn: number } }>(
+        endpointKey(api.house.overview, { params: B }),
+      );
+      expect(overview?.summary.lightsOn).toBe(2);
+    },
+  },
+  {
+    type: 'house.reset',
+    name: 'invalidates house queries when the house changes',
+    seed: (qc) => {
+      qc.setQueryData(endpointKey(api.house.status, { params: B }), { exists: false });
+    },
+    events: [[{ type: 'house.reset', houseId: 'hse_1', serverStartId: 'srv_1', revision: 2 }, 1]],
+    check: (qc) => {
+      expect(qc.getQueryState(endpointKey(api.house.status, { params: B }))?.isInvalidated).toBe(true);
+    },
+  },
 );
 
 function run_(c: Case, steps: Step[]) {
@@ -2091,5 +2238,1265 @@ describe('the needs-you count reads alone (web-efficiency.md WE-07)', () => {
     );
     expect(qc.getQueryState(needsYouKey)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(bootKey)?.isInvalidated).toBe(false);
+  });
+});
+
+describe('compact house.update frames', () => {
+  const baseRoomSummary = {
+    id: 'hrm_keuken',
+    groupId: 'hgp_1',
+    name: 'Keuken',
+    icon: null,
+    position: 0,
+    lightsOn: 1,
+    lightsTotal: 2,
+    temperature: 20.5,
+    tempUnit: 'C' as const,
+    humidity: null,
+    status: null,
+    deviceCount: 4,
+    stale: false,
+  };
+
+  const makeDev = (id: string, name: string) => ({
+    id,
+    placement: 'room' as const,
+    roomId: 'hrm_keuken',
+    name,
+    deviceClass: 'everyday' as const,
+    available: true,
+    stale: false,
+    capabilities: [],
+    extraReadingCount: 0,
+  });
+
+  const makeOverview = (
+    liveVersion = 1,
+    overrides?: { houseId?: string; serverStartId?: string; revision?: number },
+  ) => ({
+    houseId: overrides?.houseId ?? 'hse_1',
+    serverStartId: overrides?.serverStartId ?? 'srv_1',
+    name: 'Thuis',
+    revision: overrides?.revision ?? 1,
+    liveVersion,
+    temperatureUnit: 'C' as const,
+    summary: {
+      lightsOn: 1,
+      lightsTotal: 2,
+      insideTemp: null,
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+    },
+    forYou: [],
+    groups: [{ id: 'hgp_1', name: 'Begane grond', position: 0, rooms: [baseRoomSummary] }],
+    doors: [
+      {
+        deviceId: 'hdv_lock',
+        capabilityId: 'hcp_lock',
+        roomId: 'hrm_hal',
+        roomName: 'Hal',
+        name: 'Voordeur',
+        doorKind: 'lock' as const,
+        open: null,
+        locked: true,
+        alarmState: null,
+        needsCode: false,
+        available: true,
+        stale: false,
+        canAct: true,
+        actions: [],
+      },
+    ],
+    technical: [
+      {
+        deviceId: 'hdv_hp',
+        name: 'Warmtepomp',
+        engine: 'homeassistant' as const,
+        available: true,
+        stale: false,
+        status: { kind: 'on' as const },
+        readings: [],
+        extraReadingCount: 0,
+      },
+    ],
+    sourcesNotAnswering: [],
+  });
+
+  it('patches only devices already in a cached page, never adds devices to a page, and never alters unaffected pages', () => {
+    const qc = new QueryClient();
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+    const roomPage1Key = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+    const roomPage2Key = endpointKey(api.house.room, {
+      params: { ...B, roomId: 'hrm_keuken' },
+      query: { cursor: 'v1:0:hdv_2:Spots' },
+    });
+    const roomInfKey = infiniteEndpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+
+    qc.setQueryData(overviewKey, makeOverview(1));
+    const page1 = {
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      liveVersion: 1,
+      room: baseRoomSummary,
+      devices: [makeDev('hdv_1', 'Eettafel'), makeDev('hdv_2', 'Spots')],
+      totalDevices: 4,
+      nextCursor: 'v1:0:hdv_2:Spots',
+      sourcesNotAnswering: [],
+    };
+    const page2 = {
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      liveVersion: 1,
+      room: baseRoomSummary,
+      devices: [makeDev('hdv_3', 'Oven'), makeDev('hdv_4', 'Vaatafwasser')],
+      totalDevices: 4,
+      nextCursor: null,
+      sourcesNotAnswering: [],
+    };
+    qc.setQueryData(roomPage1Key, page1);
+    qc.setQueryData(roomPage2Key, page2);
+    qc.setQueryData(roomInfKey, { pages: [page1, page2], pageParams: [undefined, 'v1:0:hdv_2:Spots'] });
+
+    // Frame 1: ONLY page-2 device `hdv_3` and an uncached device `hdv_99` changed; room summary unchanged.
+    applyRealtimeEvent(
+      qc,
+      {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 1,
+        revision: 1,
+        liveVersion: 2,
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [baseRoomSummary],
+        watchedRoom: {
+          room: baseRoomSummary,
+          devices: [makeDev('hdv_3', 'Oven (heating)'), makeDev('hdv_99', 'Uncached page 3')],
+        },
+      },
+      { at: t(1), burrowId: BURROW_ID },
+      state,
+    );
+
+    // Page 1 is untouched by reference (never adds hdv_3 or hdv_99!).
+    expect(qc.getQueryData(roomPage1Key)).toBe(page1);
+    // Page 2 patches hdv_3 in place and never adds hdv_99!
+    const patchedPage2 = qc.getQueryData<{ devices: { id: string; name: string }[] }>(roomPage2Key);
+    expect(patchedPage2?.devices.map((d) => [d.id, d.name])).toEqual([
+      ['hdv_3', 'Oven (heating)'],
+      ['hdv_4', 'Vaatafwasser'],
+    ]);
+    // InfiniteData keeps page 1 identical by reference and patches page 2 only!
+    const inf = qc.getQueryData<{ pages: { devices: { id: string; name: string }[] }[] }>(roomInfKey);
+    expect(inf?.pages[0]).toBe(page1);
+    expect(inf?.pages[1]?.devices.map((d) => [d.id, d.name])).toEqual([
+      ['hdv_3', 'Oven (heating)'],
+      ['hdv_4', 'Vaatafwasser'],
+    ]);
+
+    // Omitted doors/technical on overview are preserved.
+    const overview = qc.getQueryData<{ doors: { deviceId: string }[]; technical: { deviceId: string }[] }>(
+      overviewKey,
+    );
+    expect(overview?.doors).toHaveLength(1);
+    expect(overview?.technical).toHaveLength(1);
+  });
+
+  it('keeps whole-house outages out of room sheets and applies watchedRoom outages only to that room', () => {
+    const qc = new QueryClient();
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+    const keukenKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+    const halKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_hal' } });
+
+    qc.setQueryData(overviewKey, makeOverview(1));
+    qc.setQueryData(keukenKey, {
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      liveVersion: 1,
+      room: baseRoomSummary,
+      devices: [makeDev('hdv_1', 'Eettafel')],
+      totalDevices: 1,
+      nextCursor: null,
+      sourcesNotAnswering: [],
+    });
+    qc.setQueryData(halKey, {
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      liveVersion: 1,
+      room: { ...baseRoomSummary, id: 'hrm_hal', name: 'Hal' },
+      devices: [],
+      totalDevices: 0,
+      nextCursor: null,
+      sourcesNotAnswering: [],
+    });
+
+    const victronOutage = {
+      sourceId: 'hsr_vic',
+      engine: 'victron' as const,
+      connectionId: 'cnt_vic',
+      name: 'Victron GX',
+      since: t(1),
+    };
+    const haOutage = {
+      sourceId: 'hsr_ha',
+      engine: 'homeassistant' as const,
+      connectionId: 'cnt_ha',
+      name: 'Home Assistant',
+      since: t(1),
+    };
+
+    // Frame 1: whole-house has Victron outage, watched room (Keuken) has NO outage (`sourcesNotAnswering` omitted).
+    applyRealtimeEvent(
+      qc,
+      {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 1,
+        revision: 1,
+        liveVersion: 2,
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [baseRoomSummary],
+        watchedRoom: { room: baseRoomSummary, devices: [] },
+        sourcesNotAnswering: [victronOutage],
+      },
+      { at: t(1), burrowId: BURROW_ID },
+      state,
+    );
+
+    expect(
+      qc.getQueryData<{ sourcesNotAnswering: { sourceId: string }[] }>(overviewKey)?.sourcesNotAnswering,
+    ).toEqual([victronOutage]);
+    expect(
+      qc.getQueryData<{ sourcesNotAnswering: { sourceId: string }[] }>(keukenKey)?.sourcesNotAnswering,
+    ).toEqual([]);
+    expect(
+      qc.getQueryData<{ sourcesNotAnswering: { sourceId: string }[] }>(halKey)?.sourcesNotAnswering,
+    ).toEqual([]);
+
+    // Frame 2: Keuken's own HA source goes down -> ONLY Keuken gets haOutage; Hal stays empty.
+    applyRealtimeEvent(
+      qc,
+      {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 2,
+        revision: 1,
+        liveVersion: 3,
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [baseRoomSummary],
+        watchedRoom: { room: baseRoomSummary, devices: [], sourcesNotAnswering: [haOutage] },
+        sourcesNotAnswering: [victronOutage, haOutage],
+      },
+      { at: t(2), burrowId: BURROW_ID },
+      state,
+    );
+
+    expect(
+      qc.getQueryData<{ sourcesNotAnswering: { sourceId: string }[] }>(keukenKey)?.sourcesNotAnswering,
+    ).toEqual([haOutage]);
+    expect(
+      qc.getQueryData<{ sourcesNotAnswering: { sourceId: string }[] }>(halKey)?.sourcesNotAnswering,
+    ).toEqual([]);
+  });
+
+  it('invalidates overview and watched room on a sequence gap, and resets expected sequence on resync', () => {
+    const qc = new QueryClient();
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+    const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+
+    qc.setQueryData(overviewKey, makeOverview(1));
+    qc.setQueryData(roomKey, {
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      liveVersion: 1,
+      room: baseRoomSummary,
+      devices: [makeDev('hdv_1', 'Eettafel')],
+      totalDevices: 1,
+      nextCursor: null,
+      sourcesNotAnswering: [],
+    });
+
+    const frame = (seq: number, liveVersion = seq + 1) => ({
+      type: 'house.update' as const,
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      seq,
+      revision: 1,
+      liveVersion,
+      summary: {
+        lightsOn: seq,
+        lightsTotal: 2,
+        insideTemp: null,
+        outsideWeather: null,
+        gridPower: null,
+        needsLookCount: 0,
+      },
+      rooms: [baseRoomSummary],
+      watchedRoom: { room: baseRoomSummary, devices: [] },
+    });
+
+    // seq 1 -> expected (no invalidation).
+    applyRealtimeEvent(qc, frame(1, 2), { at: t(1), burrowId: BURROW_ID }, state);
+    expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(roomKey)?.isInvalidated).toBe(false);
+
+    // seq 3 (missed seq 2) -> invalidates overview AND room!
+    applyRealtimeEvent(qc, frame(3, 4), { at: t(2), burrowId: BURROW_ID }, state);
+    expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(roomKey)?.isInvalidated).toBe(true);
+
+    // Resync resets expected seq so a restarted subscription sending seq 1 does not trigger a gap invalidation.
+    invalidateForResync(qc, { topics: [`house:${BURROW_ID}`], reason: 'reconnect' }, state);
+    qc.setQueryData(overviewKey, makeOverview(5));
+    qc.setQueryData(roomKey, {
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      liveVersion: 5,
+      room: baseRoomSummary,
+      devices: [makeDev('hdv_1', 'Eettafel')],
+      totalDevices: 1,
+      nextCursor: null,
+      sourcesNotAnswering: [],
+    });
+    applyRealtimeEvent(qc, frame(1, 6), { at: t(3), burrowId: BURROW_ID }, state);
+    expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(false);
+    expect(qc.getQueryState(roomKey)?.isInvalidated).toBe(false);
+  });
+
+  it('merges busy-house live frames (every 250 ms) with a 1 s read without ever cancelling the read', async () => {
+    vi.useFakeTimers();
+    const qc = new QueryClient();
+    const offMerge = installHouseLiveMerge(qc);
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+    let fetchCount = 0;
+    let aborted = false;
+
+    const obs = new QueryObserver(qc, {
+      queryKey: overviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: ({ signal }) => {
+        fetchCount += 1;
+        return new Promise((resolve) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+          });
+          setTimeout(() => {
+            // Snapshot taken at t=0 (liveVersion: 10), lands after 1000 ms.
+            resolve({
+              ...makeOverview(10),
+              summary: {
+                lightsOn: 0,
+                lightsTotal: 2,
+                insideTemp: null,
+                outsideWeather: null,
+                gridPower: null,
+                needsLookCount: 0,
+              },
+              groups: [
+                {
+                  id: 'hgp_1',
+                  name: 'Begane grond',
+                  position: 0,
+                  rooms: [{ ...baseRoomSummary, lightsOn: 0 }],
+                },
+              ],
+            });
+          }, 1000);
+        });
+      },
+    });
+    const unsub = obs.subscribe(() => undefined);
+    try {
+      expect(fetchCount).toBe(1);
+      // Frames arrive at 250 ms, 500 ms, 750 ms (liveVersions 11, 12, 13) while the 1 s read is in flight.
+      for (let i = 1; i <= 3; i++) {
+        await vi.advanceTimersByTimeAsync(250);
+        applyRealtimeEvent(
+          qc,
+          {
+            type: 'house.update',
+            houseId: 'hse_1',
+            serverStartId: 'srv_1',
+            seq: i,
+            revision: 1,
+            liveVersion: 10 + i,
+            summary: {
+              lightsOn: i,
+              lightsTotal: 2,
+              insideTemp: { value: 20 + i, unit: 'C', stale: false },
+              outsideWeather: null,
+              gridPower: null,
+              needsLookCount: 0,
+            },
+            rooms: [{ ...baseRoomSummary, lightsOn: i, temperature: 20 + i }],
+            watchedRoom: null,
+          },
+          { at: t(i), burrowId: BURROW_ID },
+          state,
+        );
+      }
+
+      // Advance the final 250 ms so the 1 s read lands (never cancelled, still fetchCount === 1).
+      await vi.advanceTimersByTimeAsync(250);
+      expect(aborted).toBe(false);
+      expect(fetchCount).toBe(1);
+
+      const ov = qc.getQueryData<ReturnType<typeof makeOverview>>(overviewKey);
+      expect(ov?.summary.lightsOn).toBe(3);
+      expect(ov?.groups[0]?.rooms[0]?.lightsOn).toBe(3);
+      expect(ov?.groups[0]?.rooms[0]?.temperature).toBe(23);
+      // Doors/technical weren't in the frames, so the 1 s reply's doors/technical still land intact.
+      expect(ov?.doors).toHaveLength(1);
+      expect(ov?.technical).toHaveLength(1);
+
+      // Even a seq gap while a room read is in flight never cancels the in-flight read (`cancelRefetch: false`).
+      let refetchAborted = false;
+      let resolveGapFetch!: (v: unknown) => void;
+      const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+      let roomFetches = 0;
+      const roomObs = new QueryObserver(qc, {
+        queryKey: roomKey,
+        staleTime: Number.POSITIVE_INFINITY,
+        queryFn: ({ signal }) => {
+          roomFetches += 1;
+          signal.addEventListener('abort', () => {
+            refetchAborted = true;
+          });
+          return new Promise((resolve) => {
+            resolveGapFetch = resolve;
+          });
+        },
+      });
+      const unsubRoom = roomObs.subscribe(() => undefined);
+      try {
+        expect(roomFetches).toBe(1);
+        applyRealtimeEvent(
+          qc,
+          {
+            type: 'house.update',
+            houseId: 'hse_1',
+            serverStartId: 'srv_1',
+            seq: 6,
+            revision: 1,
+            liveVersion: 16,
+            summary: {
+              lightsOn: 2,
+              lightsTotal: 2,
+              insideTemp: null,
+              outsideWeather: null,
+              gridPower: null,
+              needsLookCount: 0,
+            },
+            rooms: [baseRoomSummary],
+            watchedRoom: {
+              room: { ...baseRoomSummary, lightsOn: 2 },
+              devices: [makeDev('hdv_1', 'Eettafel (gap-frame)')],
+            },
+          },
+          { at: t(4), burrowId: BURROW_ID },
+          state,
+        );
+        expect(refetchAborted).toBe(false);
+        expect(roomFetches).toBe(1);
+        resolveGapFetch({
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          liveVersion: 14,
+          room: { ...baseRoomSummary, lightsOn: 0 },
+          devices: [makeDev('hdv_1', 'Eettafel (older-reply)')],
+          totalDevices: 1,
+          nextCursor: null,
+          sourcesNotAnswering: [],
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const mergedRoom = qc.getQueryData<{ devices: { name: string }[] }>(roomKey);
+        expect(mergedRoom?.devices[0]?.name).toBe('Eettafel (gap-frame)');
+      } finally {
+        unsubRoom();
+      }
+    } finally {
+      unsub();
+      offMerge();
+      vi.useRealTimers();
+    }
+  });
+
+  it('buffers frames before a room’s first reply (dropped on unwatch), preserves frames over an older refetch, and merges across infinite pages', async () => {
+    // 1. Frame before the room's first reply (buffered per room, merged when first reply lands, dropped on unwatch):
+    const qc1 = new QueryClient();
+    const off1 = installHouseLiveMerge(qc1);
+    const state1 = createCacheSyncState(() => NOW);
+    const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+
+    let resolveFirst!: (val: unknown) => void;
+    let fetchCount1 = 0;
+    const obs1 = new QueryObserver(qc1, {
+      queryKey: roomKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: () => {
+        fetchCount1 += 1;
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
+        });
+      },
+    });
+    const unsub1 = obs1.subscribe(() => undefined);
+    try {
+      expect(fetchCount1).toBe(1);
+      applyRealtimeEvent(
+        qc1,
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 12,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 2,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
+          watchedRoom: {
+            room: { ...baseRoomSummary, lightsOn: 2 },
+            devices: [makeDev('hdv_1', 'Eettafel (v12 frame)')],
+          },
+        },
+        { at: t(1), burrowId: BURROW_ID },
+        state1,
+      );
+
+      expect(fetchCount1).toBe(1);
+      resolveFirst({
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        liveVersion: 10,
+        room: { ...baseRoomSummary, lightsOn: 0 },
+        devices: [makeDev('hdv_1', 'Eettafel (v10 reply)'), makeDev('hdv_2', 'Spots (v10 reply)')],
+        totalDevices: 2,
+        nextCursor: null,
+        sourcesNotAnswering: [],
+      });
+      await vi.waitFor(() => {
+        const d = qc1.getQueryData<{
+          room: { lightsOn: number };
+          devices: { id: string; name: string }[];
+        }>(roomKey);
+        expect(d?.room.lightsOn).toBe(2);
+        expect(d?.devices.map((x) => [x.id, x.name])).toEqual([
+          ['hdv_1', 'Eettafel (v12 frame)'],
+          ['hdv_2', 'Spots (v10 reply)'],
+        ]);
+      });
+      expect(fetchCount1).toBe(1);
+
+      // Dropping the buffer on unwatch prevents buffered frames from affecting a later fresh open.
+      clearHouseRoomBuffer(qc1, 'hrm_keuken');
+      qc1.removeQueries({ queryKey: roomKey, exact: true });
+      await qc1.fetchQuery({
+        queryKey: roomKey,
+        queryFn: async () => ({
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          liveVersion: 11,
+          room: { ...baseRoomSummary, lightsOn: 1 },
+          devices: [makeDev('hdv_1', 'Eettafel (v11 after unwatch)')],
+          totalDevices: 1,
+          nextCursor: null,
+          sourcesNotAnswering: [],
+        }),
+      });
+      expect(qc1.getQueryData<{ devices: { name: string }[] }>(roomKey)?.devices[0]?.name).toBe(
+        'Eettafel (v11 after unwatch)',
+      );
+    } finally {
+      unsub1();
+      off1();
+    }
+
+    // 2. Refetch started before a frame arrives (cached data present, refetch in flight -> never cancelled, newer frame kept):
+    const qc2 = new QueryClient();
+    const off2 = installHouseLiveMerge(qc2);
+    const state2 = createCacheSyncState(() => NOW);
+    qc2.setQueryData(roomKey, {
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      liveVersion: 10,
+      room: baseRoomSummary,
+      devices: [makeDev('hdv_1', 'Eettafel (v10 initial)'), makeDev('hdv_2', 'Spots (v10 initial)')],
+      totalDevices: 2,
+      nextCursor: null,
+      sourcesNotAnswering: [],
+    });
+
+    let resolveStaleRefetch!: (val: unknown) => void;
+    let fetchCount2 = 0;
+    const obs2 = new QueryObserver(qc2, {
+      queryKey: roomKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: () => {
+        fetchCount2 += 1;
+        return new Promise((resolve) => {
+          resolveStaleRefetch = resolve;
+        });
+      },
+    });
+    const unsub2 = obs2.subscribe(() => undefined);
+    try {
+      void qc2.refetchQueries({ queryKey: roomKey, exact: true });
+      await vi.waitFor(() => expect(fetchCount2).toBe(1));
+
+      applyRealtimeEvent(
+        qc2,
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 12,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 2,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
+          watchedRoom: {
+            room: { ...baseRoomSummary, lightsOn: 2 },
+            devices: [makeDev('hdv_1', 'Eettafel (v12 frame)')],
+          },
+        },
+        { at: t(2), burrowId: BURROW_ID },
+        state2,
+      );
+
+      expect(fetchCount2).toBe(1);
+      resolveStaleRefetch({
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        liveVersion: 11,
+        room: { ...baseRoomSummary, lightsOn: 1 },
+        devices: [makeDev('hdv_1', 'Eettafel (v11 refetch)'), makeDev('hdv_2', 'Spots (v11 refetch)')],
+        totalDevices: 2,
+        nextCursor: null,
+        sourcesNotAnswering: [],
+      });
+      await vi.waitFor(() => {
+        const d = qc2.getQueryData<{ devices: { id: string; name: string }[] }>(roomKey);
+        expect(d?.devices.map((x) => [x.id, x.name])).toEqual([
+          ['hdv_1', 'Eettafel (v12 frame)'],
+          ['hdv_2', 'Spots (v11 refetch)'],
+        ]);
+      });
+      expect(fetchCount2).toBe(1);
+    } finally {
+      unsub2();
+      off2();
+    }
+
+    // 3. Next page loading while frames arrive (both page 1 and page 2 keep newer live patches, page 2 is never cancelled):
+    const qc3 = new QueryClient();
+    const off3 = installHouseLiveMerge(qc3);
+    const state3 = createCacheSyncState(() => NOW);
+    const roomInfKey = infiniteEndpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+    let resolvePage2!: (val: unknown) => void;
+    let page2Fetches = 0;
+
+    const infObs = new InfiniteQueryObserver(qc3, {
+      queryKey: roomInfKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last: { nextCursor?: string | null }) => last.nextCursor ?? undefined,
+      queryFn: ({ pageParam }) => {
+        if (!pageParam) {
+          return Promise.resolve({
+            houseId: 'hse_1',
+            serverStartId: 'srv_1',
+            liveVersion: 10,
+            room: { ...baseRoomSummary, lightsOn: 0 },
+            devices: [makeDev('hdv_1', 'Eettafel (v10)'), makeDev('hdv_2', 'Spots (v10)')],
+            totalDevices: 4,
+            nextCursor: 'v1:0:hdv_2:Spots',
+            sourcesNotAnswering: [],
+          });
+        }
+        page2Fetches += 1;
+        return new Promise((resolve) => {
+          resolvePage2 = (val) => resolve(val as never);
+        });
+      },
+    });
+    const unsub3 = infObs.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => expect(infObs.getCurrentResult().data?.pages).toHaveLength(1));
+
+      const nextPagePromise = infObs.fetchNextPage();
+      await vi.waitFor(() => expect(page2Fetches).toBe(1));
+
+      // While page 2 is loading, a v12 frame updates hdv_1 (page 1) and hdv_3 (page 2).
+      applyRealtimeEvent(
+        qc3,
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 12,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 4,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
+          watchedRoom: {
+            room: { ...baseRoomSummary, lightsOn: 2 },
+            devices: [makeDev('hdv_1', 'Eettafel (v12)'), makeDev('hdv_3', 'Oven (v12)')],
+          },
+        },
+        { at: t(3), burrowId: BURROW_ID },
+        state3,
+      );
+
+      expect(page2Fetches).toBe(1);
+      resolvePage2({
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        liveVersion: 10,
+        room: { ...baseRoomSummary, lightsOn: 0 },
+        devices: [makeDev('hdv_3', 'Oven (v10)'), makeDev('hdv_4', 'Vaatafwasser (v10)')],
+        totalDevices: 4,
+        nextCursor: null,
+        sourcesNotAnswering: [],
+      });
+      await nextPagePromise;
+
+      const inf = qc3.getQueryData<{
+        pages: { room: { lightsOn: number }; devices: { id: string; name: string }[] }[];
+      }>(roomInfKey);
+      expect(inf?.pages).toHaveLength(2);
+      expect(inf?.pages[0]?.room.lightsOn).toBe(2);
+      expect(inf?.pages[0]?.devices.map((d) => [d.id, d.name])).toEqual([
+        ['hdv_1', 'Eettafel (v12)'],
+        ['hdv_2', 'Spots (v10)'],
+      ]);
+      expect(inf?.pages[1]?.room.lightsOn).toBe(2);
+      expect(inf?.pages[1]?.devices.map((d) => [d.id, d.name])).toEqual([
+        ['hdv_3', 'Oven (v12)'],
+        ['hdv_4', 'Vaatafwasser (v10)'],
+      ]);
+      expect(page2Fetches).toBe(1);
+    } finally {
+      unsub3();
+      off3();
+    }
+  });
+
+  it('remove and set up again reads overview once (no loop) and two houses in one QueryClient do not disturb each other', async () => {
+    const qc = new QueryClient();
+    const offMerge = installHouseLiveMerge(qc);
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+    const otherOverviewKey = endpointKey(api.house.overview, { params: { burrow: 'bur_other' } });
+
+    let currentHouse: { houseId: string; revision: number; lightsOn: number } | null = {
+      houseId: 'hse_1',
+      revision: 5,
+      lightsOn: 1,
+    };
+    let reads = 0;
+
+    const obs = new QueryObserver(qc, {
+      queryKey: overviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      retry: false,
+      queryFn: async () => {
+        reads += 1;
+        if (!currentHouse) throw new Error('house_not_found');
+        return {
+          ...makeOverview(10, { houseId: currentHouse.houseId, revision: currentHouse.revision }),
+          summary: {
+            lightsOn: currentHouse.lightsOn,
+            lightsTotal: 2,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+        };
+      },
+    });
+    const unsub = obs.subscribe(() => undefined);
+
+    // Second house in the same QueryClient with a LOWER revision (2) than hse_1's remove reset (6),
+    // and its own live stamps. Resetting or updating hse_1 must not disturb hse_other or make it loop.
+    let otherReads = 0;
+    const otherObs = new QueryObserver(qc, {
+      queryKey: otherOverviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        otherReads += 1;
+        return {
+          ...makeOverview(50, { houseId: 'hse_other', revision: 2 }),
+          summary: {
+            lightsOn: 4,
+            lightsTotal: 6,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+        };
+      },
+    });
+    const unsubOther = otherObs.subscribe(() => undefined);
+
+    try {
+      await vi.waitFor(() => expect(reads).toBe(1));
+      await vi.waitFor(() => expect(otherReads).toBe(1));
+
+      // Live update for hse_other stamps lightsOn: 5 at liveVersion 60.
+      applyRealtimeEvent(
+        qc,
+        {
+          type: 'house.update',
+          houseId: 'hse_other',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 2,
+          liveVersion: 60,
+          summary: {
+            lightsOn: 5,
+            lightsTotal: 6,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [],
+          watchedRoom: null,
+        },
+        { at: t(0), burrowId: 'bur_other' },
+        state,
+      );
+      expect(qc.getQueryData<{ summary: { lightsOn: number } }>(otherOverviewKey)?.summary.lightsOn).toBe(5);
+
+      // Remove hse_1 (reset at revision 6) -> overview fails once; hse_other keeps its v60 stamp and does NOT loop despite revision 2 < 6.
+      currentHouse = null;
+      applyRealtimeEvent(
+        qc,
+        { type: 'house.reset', houseId: 'hse_1', serverStartId: 'srv_1', revision: 6 },
+        { at: t(1), burrowId: BURROW_ID },
+        state,
+      );
+      await vi.waitFor(() => expect(reads).toBe(2));
+      await new Promise((r) => setTimeout(r, 20));
+      const otherReadsAfterRemove = otherReads;
+      // hse_other's v60 stamp survived hse_1's reset (overriding its v50 refetch reply) and did not loop.
+      expect(qc.getQueryData<{ summary: { lightsOn: number } }>(otherOverviewKey)?.summary.lightsOn).toBe(5);
+
+      // Set up a brand-new house (revision 1, lower than the old house's revision 6).
+      currentHouse = { houseId: 'hse_2', revision: 1, lightsOn: 0 };
+      const readsBeforeSetup = reads;
+      applyRealtimeEvent(
+        qc,
+        { type: 'house.reset', houseId: 'hse_2', serverStartId: 'srv_1', revision: 1 },
+        { at: t(2), burrowId: BURROW_ID },
+        state,
+      );
+      await vi.waitFor(() =>
+        expect(qc.getQueryData<{ houseId: string; revision: number }>(overviewKey)?.houseId).toBe('hse_2'),
+      );
+      // Let microtasks flush to verify neither house loops!
+      await new Promise((r) => setTimeout(r, 20));
+      expect(reads).toBe(readsBeforeSetup + 1);
+      expect(otherReads).toBeLessThanOrEqual(otherReadsAfterRemove + 1);
+      expect(qc.getQueryData<{ summary: { lightsOn: number } }>(otherOverviewKey)?.summary.lightsOn).toBe(5);
+
+      // Even a reset with a lower revision for the SAME house id sets minRevision cleanly and clears stamps.
+      currentHouse = { houseId: 'hse_2', revision: 1, lightsOn: 2 };
+      applyRealtimeEvent(
+        qc,
+        { type: 'house.reset', houseId: 'hse_2', serverStartId: 'srv_1', revision: 5 },
+        { at: t(3), burrowId: BURROW_ID },
+        state,
+      );
+      applyRealtimeEvent(
+        qc,
+        { type: 'house.reset', houseId: 'hse_2', serverStartId: 'srv_1', revision: 1 },
+        { at: t(4), burrowId: BURROW_ID },
+        state,
+      );
+      await vi.waitFor(() =>
+        expect(qc.getQueryData<{ summary: { lightsOn: number } }>(overviewKey)?.summary.lightsOn).toBe(2),
+      );
+      const readsAfterReset = reads;
+      await new Promise((r) => setTimeout(r, 20));
+      expect(reads).toBe(readsAfterReset);
+      expect(qc.getQueryData<{ summary: { lightsOn: number } }>(otherOverviewKey)?.summary.lightsOn).toBe(5);
+    } finally {
+      unsub();
+      unsubOther();
+      offMerge();
+    }
+  });
+
+  it('house.reset cancels an in-flight room read so a device renamed during the read shows its new name', async () => {
+    const qc = new QueryClient();
+    const offMerge = installHouseLiveMerge(qc);
+    const state = createCacheSyncState(() => NOW);
+    const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+
+    let fetchCount = 0;
+    let firstAborted = false;
+    let resolveFirst!: (val: unknown) => void;
+
+    const obs = new QueryObserver(qc, {
+      queryKey: roomKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: ({ signal }) => {
+        fetchCount += 1;
+        if (fetchCount === 1) {
+          return new Promise((resolve) => {
+            signal.addEventListener('abort', () => {
+              firstAborted = true;
+            });
+            resolveFirst = resolve;
+          });
+        }
+        return Promise.resolve({
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          liveVersion: 12,
+          room: baseRoomSummary,
+          devices: [makeDev('hdv_1', 'Eettafel nieuw')],
+          totalDevices: 1,
+          nextCursor: null,
+          sourcesNotAnswering: [],
+        });
+      },
+    });
+    const unsub = obs.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => expect(fetchCount).toBe(1));
+
+      // Device is renamed while the first room read is still in flight -> house.reset arrives.
+      applyRealtimeEvent(
+        qc,
+        { type: 'house.reset', houseId: 'hse_1', serverStartId: 'srv_1', revision: 2 },
+        { at: t(1), burrowId: BURROW_ID },
+        state,
+      );
+
+      // Even if the older response still tries to resolve late, the cancelled read is ignored and the new read wins.
+      resolveFirst({
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        liveVersion: 10,
+        room: baseRoomSummary,
+        devices: [makeDev('hdv_1', 'Eettafel oud')],
+        totalDevices: 1,
+        nextCursor: null,
+        sourcesNotAnswering: [],
+      });
+
+      await vi.waitFor(() =>
+        expect(qc.getQueryData<{ devices: { name: string }[] }>(roomKey)?.devices[0]?.name).toBe(
+          'Eettafel nieuw',
+        ),
+      );
+      expect(firstAborted).toBe(true);
+      expect(fetchCount).toBe(2);
+    } finally {
+      unsub();
+      offMerge();
+    }
+  });
+
+  it('treats a house.update whose revision is above cached overview as a reset and never copies it onto the cached overview', async () => {
+    const qc = new QueryClient();
+    const offMerge = installHouseLiveMerge(qc);
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+
+    qc.setQueryData(overviewKey, makeOverview(10, { revision: 1 }));
+    let resolveRefetch!: (val: unknown) => void;
+    let fetches = 0;
+
+    const obs = new QueryObserver(qc, {
+      queryKey: overviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: () => {
+        fetches += 1;
+        return new Promise((resolve) => {
+          resolveRefetch = resolve;
+        });
+      },
+    });
+    const unsub = obs.subscribe(() => undefined);
+
+    try {
+      // Frame carries revision 2 while cached overview is still at revision 1 (reset missed during re-subscribe).
+      applyRealtimeEvent(
+        qc,
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 2,
+          liveVersion: 20,
+          summary: {
+            lightsOn: 9,
+            lightsTotal: 9,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [{ ...baseRoomSummary, lightsOn: 9 }],
+          watchedRoom: null,
+        },
+        { at: t(1), burrowId: BURROW_ID },
+        state,
+      );
+
+      // Cached overview must NOT have revision 2 or lightsOn 9 copied onto it; a re-read is triggered instead.
+      const beforeReply = qc.getQueryData<{ revision: number; summary: { lightsOn: number } }>(overviewKey);
+      expect(beforeReply?.revision).toBe(1);
+      expect(beforeReply?.summary.lightsOn).toBe(1);
+      await vi.waitFor(() => expect(fetches).toBe(1));
+
+      resolveRefetch({
+        ...makeOverview(21, { revision: 2 }),
+        summary: {
+          lightsOn: 2,
+          lightsTotal: 3,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+      });
+      await vi.waitFor(() =>
+        expect(
+          qc.getQueryData<{ revision: number; summary: { lightsOn: number } }>(overviewKey),
+        ).toMatchObject({ revision: 2, summary: { lightsOn: 2 } }),
+      );
+    } finally {
+      unsub();
+      offMerge();
+    }
+  });
+
+  it('clears the version store when serverStartId changes so a restart with the clock behind cannot freeze the overview', async () => {
+    const qc = new QueryClient();
+    const offMerge = installHouseLiveMerge(qc);
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+
+    // Before restart: serverStartId srv_1, liveVersion 9000.
+    qc.setQueryData(overviewKey, makeOverview(9000, { serverStartId: 'srv_1' }));
+    applyRealtimeEvent(
+      qc,
+      {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 1,
+        revision: 1,
+        liveVersion: 9500,
+        summary: {
+          lightsOn: 2,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
+        watchedRoom: null,
+      },
+      { at: t(1), burrowId: BURROW_ID },
+      state,
+    );
+    expect(qc.getQueryData<{ summary: { lightsOn: number } }>(overviewKey)?.summary.lightsOn).toBe(2);
+
+    // Server restarts with clock behind: new serverStartId srv_2, liveVersion 100 (< 9500).
+    // Both a live frame AND a subsequent overview read from srv_2 must update the cache cleanly.
+    applyRealtimeEvent(
+      qc,
+      {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_2',
+        seq: 2,
+        revision: 1,
+        liveVersion: 100,
+        summary: {
+          lightsOn: 0,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [{ ...baseRoomSummary, lightsOn: 0 }],
+        watchedRoom: null,
+      },
+      { at: t(2), burrowId: BURROW_ID },
+      state,
+    );
+    expect(
+      qc.getQueryData<{ serverStartId: string; summary: { lightsOn: number } }>(overviewKey),
+    ).toMatchObject({ serverStartId: 'srv_2', summary: { lightsOn: 0 } });
+
+    // And a fresh overview read from srv_3 with an even lower liveVersion (50) is not overwritten by srv_2's 100.
+    await qc.fetchQuery({
+      queryKey: overviewKey,
+      queryFn: async () => ({
+        ...makeOverview(50, { serverStartId: 'srv_3' }),
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+      }),
+    });
+    expect(
+      qc.getQueryData<{ serverStartId: string; summary: { lightsOn: number } }>(overviewKey),
+    ).toMatchObject({ serverStartId: 'srv_3', summary: { lightsOn: 1 } });
+
+    offMerge();
+  });
+
+  it('leave a room and return within stale time while devices changed: immediate whole-room frame updates the sheet', async () => {
+    const qc = new QueryClient();
+    const offMerge = installHouseLiveMerge(qc);
+    const state = createCacheSyncState(() => NOW);
+    const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+    let roomReads = 0;
+
+    // 1. Open Keuken and load initial room state (v10, Eettafel off).
+    const obs1 = new QueryObserver(qc, {
+      queryKey: roomKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        roomReads += 1;
+        return {
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          liveVersion: 10,
+          room: { ...baseRoomSummary, lightsOn: 0 },
+          devices: [makeDev('hdv_1', 'Eettafel (off)'), makeDev('hdv_2', 'Spots (off)')],
+          totalDevices: 2,
+          nextCursor: null,
+          sourcesNotAnswering: [],
+        };
+      },
+    });
+    const unsub1 = obs1.subscribe(() => undefined);
+    await vi.waitFor(() => expect(qc.getQueryData(roomKey)).toBeDefined());
+    expect(roomReads).toBe(1);
+
+    // 2. Leave Keuken (unmount observer + drop watched room buffer).
+    unsub1();
+    clearHouseRoomBuffer(qc, 'hrm_keuken');
+
+    // 3. Return to Keuken within cache staleTime (no refetch fires) while devices changed on the server.
+    const obs2 = new QueryObserver(qc, {
+      queryKey: roomKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        roomReads += 1;
+        throw new Error('should stay within staleTime');
+      },
+    });
+    const unsub2 = obs2.subscribe(() => undefined);
+    try {
+      expect(roomReads).toBe(1);
+      // Server sends the immediate whole-room frame upon `house.watch('hrm_keuken')` (v15).
+      applyRealtimeEvent(
+        qc,
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 15,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 2,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
+          watchedRoom: {
+            room: { ...baseRoomSummary, lightsOn: 2 },
+            devices: [makeDev('hdv_1', 'Eettafel (on)'), makeDev('hdv_2', 'Spots (on)')],
+          },
+        },
+        { at: t(1), burrowId: BURROW_ID },
+        state,
+      );
+
+      const sheet = qc.getQueryData<{
+        room: { lightsOn: number };
+        devices: { id: string; name: string }[];
+      }>(roomKey);
+      expect(sheet?.room.lightsOn).toBe(2);
+      expect(sheet?.devices.map((d) => [d.id, d.name])).toEqual([
+        ['hdv_1', 'Eettafel (on)'],
+        ['hdv_2', 'Spots (on)'],
+      ]);
+      expect(roomReads).toBe(1);
+    } finally {
+      unsub2();
+      offMerge();
+    }
   });
 });
