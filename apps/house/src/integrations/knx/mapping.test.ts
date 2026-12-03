@@ -701,6 +701,10 @@ describe('KNX grouping, DPT mapping, state updates, and action planning', () => 
         ga('1/1/4', 'Portail', '1.001', ['Lumière', 'Extérieur']),
         ga('1/1/5', 'Slagboom', '1.001', ['Verlichting', 'Oprit']),
         ga('1/1/6', 'Hoftor LED', '1.001', ['Außen', 'Sonstiges']),
+        ga('1/1/13', 'Schwingtor', '1.001', ['Beleuchtung', 'Außen']),
+        ga('1/1/14', 'Torsteuerung', '1.001', ['Beleuchtung', 'Außen']),
+        ga('1/1/15', 'Pforte', '1.001', ['Beleuchtung', 'Garten']),
+        ga('1/1/16', 'Dooropener', '1.001', ['Lighting', 'Hall']),
         ga('1/1/7', 'Schaltaktor Kanal A Licht', '1.001', ['Beleuchtung', 'EG']),
         ga('1/1/8', 'Ventilator', '1.001', ['Licht', 'Bad']),
         ga('1/1/9', 'Türkis LED', '1.001', ['Licht', 'Wohnzimmer']),
@@ -710,7 +714,18 @@ describe('KNX grouping, DPT mapping, state updates, and action planning', () => 
       ],
     };
     const switchDevs = toNativeDevices(groupEtsProject(switchProject));
-    for (const doorName of ['Frontdoor opener', 'Hoftor', 'Tuinhek', 'Portail', 'Slagboom', 'Hoftor LED']) {
+    for (const doorName of [
+      'Frontdoor opener',
+      'Hoftor',
+      'Tuinhek',
+      'Portail',
+      'Slagboom',
+      'Hoftor LED',
+      'Schwingtor',
+      'Torsteuerung',
+      'Pforte',
+      'Dooropener',
+    ]) {
       const dev = switchDevs.find((d) => d.name === doorName);
       const cap = dev?.capabilities[0];
       if (!dev || !cap) throw new Error(`missing ${doorName}`);
@@ -743,13 +758,19 @@ describe('KNX grouping, DPT mapping, state updates, and action planning', () => 
     expect(motorOutlet?.capabilities[0]?.kind).toBe('switch');
     expect(motorOutlet?.capabilities[0]?.meta.deviceClass).toBe('outlet');
 
-    // 2. Cover class: gate/garage word in the device's own name beats a shutter folder across EN, DE, NL, FR.
-    const coverCases: [string, string[], 'gate' | 'garage'][] = [
+    // 2. Cover class: gate/garage/barrier word in the device's own name beats a shutter folder across EN, DE, NL, FR.
+    const coverCases: [string, string[], 'gate' | 'garage' | 'door'][] = [
       ['Drivewaygate', ['Shutters', 'Outside'], 'gate'],
+      ['Barrier', ['Blinds', 'Outside'], 'door'],
       ['Hoftor', ['Rollladen', 'Außen'], 'gate'],
+      ['Schwingtor', ['Jalousie', 'Außen'], 'door'],
+      ['Eingangstor', ['Rollladen', 'Außen'], 'door'],
+      ['Industrietor', ['Rollladen', 'Halle'], 'door'],
+      ['Schranke', ['Rollladen', 'Parkplatz'], 'door'],
       ['Tuinhek', ['Rolluiken', 'Buiten'], 'gate'],
       ['Garagepoort', ['Rolluiken', 'Buiten'], 'garage'],
       ['Portail', ['Volets', 'Extérieur'], 'gate'],
+      ['Barrière', ['Volets', 'Extérieur'], 'door'],
       ['Rolltor', ['Rollladen', 'Garage'], 'gate'],
     ];
     for (const [idx, [name, path, expectedClass]] of coverCases.entries()) {
@@ -847,45 +868,41 @@ describe('KNX grouping, DPT mapping, state updates, and action planning', () => 
     expect(cap.addresses.moveGa).toBeUndefined();
     expect(cap.addresses.positionStatusGa).toBeUndefined();
 
-    // Own close command (KNX 100%) reports closing and never fabricates position: 0 or closed.
+    // Any command written to positionGa (by Whombat or another bus device) reports closing and never fabricates position: 0 or closed.
     const closing = applyTelegramToCapability(
       cap,
       null,
       tg('2/4/1', '5.001', 100),
       '2026-01-15T12:00:00.000Z',
-      true,
     );
     expect(closing?.state.coverState).toBe('closing');
     expect(closing?.state.position).toBeUndefined();
 
-    // Own open command (KNX 0%) reports opening and never fabricates position: 100 or open.
+    // Open write (KNX 0%) from another bus device also reports opening and never fabricates position: 100 or open.
     const opening = applyTelegramToCapability(
       cap,
       closing?.state ?? null,
       tg('2/4/1', '5.001', 0),
       '2026-01-15T12:00:01.000Z',
-      true,
     );
     expect(opening?.state.coverState).toBe('opening');
     expect(opening?.state.position).toBeUndefined();
 
-    // A remote bus report (fromSelf=false) updates the actual reported position and closed/open state.
+    // A GroupValue_Response from the actuator updates the actual reported position and closed/open state.
     const reported = applyTelegramToCapability(
       cap,
       opening?.state ?? null,
       tg('2/4/1', '5.001', 100, ApciType.GROUP_VALUE_RESPONSE),
       '2026-01-15T12:00:05.000Z',
-      false,
     );
     expect(reported?.state).toMatchObject({ position: 0, coverState: 'closed' });
 
-    // Subsequent own open command drops the old final position and reports opening.
+    // Subsequent open write drops the old final position and reports opening.
     const reopening = applyTelegramToCapability(
       cap,
       reported?.state ?? null,
       tg('2/4/1', '5.001', 0),
       '2026-01-15T12:00:06.000Z',
-      true,
     );
     expect(reopening?.state.coverState).toBe('opening');
     expect(reopening?.state.position).toBeUndefined();

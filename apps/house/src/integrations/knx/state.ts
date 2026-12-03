@@ -28,7 +28,6 @@ export function applyTelegramToCapability(
   prev: HouseCapabilityState | null,
   telegram: KnxCemiTelegram,
   timestampIso: string,
-  fromSelf = false,
 ): AppliedTelegram | null {
   if (telegram.apci !== ApciType.GROUP_VALUE_WRITE && telegram.apci !== ApciType.GROUP_VALUE_RESPONSE) {
     return null;
@@ -86,10 +85,11 @@ export function applyTelegramToCapability(
       if (typeof val !== 'number') return null;
       // KNX DPT 5.001: 0% = fully up/open, 100% = fully down/closed. Whombat: 100 = open, 0 = closed.
       const whombatPos = Math.min(100, Math.max(0, Math.round(100 - val)));
-      // For a door-class cover without position feedback, our own position command only starts movement:
-      // report closing/opening and never claim an unreported final position or closed/open state.
+      // For a door-class cover without position feedback, any command written to the position address
+      // (by Whombat or another bus device) only starts movement: report closing/opening and never claim
+      // an unreported final position or closed/open state. Read responses still report actual position.
       if (
-        fromSelf &&
+        telegram.apci === ApciType.GROUP_VALUE_WRITE &&
         !a.positionStatusGa &&
         cap.deviceClass !== null &&
         DOOR_COVER_CLASSES.has(cap.deviceClass)

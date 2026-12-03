@@ -1879,7 +1879,9 @@ describe('KNX integration end-to-end', () => {
       detail: null,
     });
 
-    // 3. Reconnect and verify statusless door-class cover position command shows closing without fabricating position.
+    // 3. Reconnect and verify statusless door-class cover position commands (both Whombat's own write and a
+    //    remote bus device's GroupValue_Write) show closing/opening without fabricating position, while a
+    //    GroupValue_Response reports the real position.
     gw.dropAcks = 0;
     ctx.advance(1100);
     await flushMicrotasks();
@@ -1890,9 +1892,23 @@ describe('KNX integration end-to-end', () => {
       action: { kind: 'door', command: 'close' },
     });
     expect(closeRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    const garageState = inst.stateOf('ga:2/4/1', 'cover:2/4/1');
-    expect(garageState?.coverState).toBe('closing');
-    expect(garageState?.position).toBeUndefined();
+    expect(inst.stateOf('ga:2/4/1', 'cover:2/4/1')).toMatchObject({ coverState: 'closing' });
+    expect(inst.stateOf('ga:2/4/1', 'cover:2/4/1')?.position).toBeUndefined();
+
+    // Another bus device writes 0% (open) on the same position address -> opening, still no made-up position.
+    net.pushBusTelegram(gw, '2/4/1', '5.001', 0, {
+      apci: ApciType.GROUP_VALUE_WRITE,
+      source: '1.1.30',
+    });
+    expect(inst.stateOf('ga:2/4/1', 'cover:2/4/1')).toMatchObject({ coverState: 'opening' });
+    expect(inst.stateOf('ga:2/4/1', 'cover:2/4/1')?.position).toBeUndefined();
+
+    // Actuator replies with GroupValue_Response 100% -> reports actual closed position.
+    net.pushBusTelegram(gw, '2/4/1', '5.001', 100, {
+      apci: ApciType.GROUP_VALUE_RESPONSE,
+      source: '1.1.20',
+    });
+    expect(inst.stateOf('ga:2/4/1', 'cover:2/4/1')).toMatchObject({ position: 0, coverState: 'closed' });
 
     await inst.stop();
     expect(net.openUdpSockets.size).toBe(0);

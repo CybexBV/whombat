@@ -245,7 +245,7 @@ export async function startKnxInstance(
     for (const { deviceKey, cap } of targets) {
       const pairKey = `${deviceKey}\0${cap.key}`;
       const prev = states.get(pairKey) ?? null;
-      const applied = applyTelegramToCapability(cap, prev, telegram, timestampIso, fromSelf);
+      const applied = applyTelegramToCapability(cap, prev, telegram, timestampIso);
       if (!applied) continue;
       states.set(pairKey, applied.state);
       events.state(deviceKey, cap.key, applied.state);

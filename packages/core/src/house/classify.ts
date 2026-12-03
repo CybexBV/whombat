@@ -24,21 +24,38 @@ const DOOR_WORD_RE = new RegExp(HA_SENSITIVE_WORDS, 'i');
 
 /**
  * Compound-aware multilingual door, gate, lock, and barrier matcher layered on top of `HA_SENSITIVE_WORDS`:
- * - English: door(s)/gate(s) and explicit compounds (`Frontdoor`, `Drivewaygate`), excluding `doorbell`, `outdoor`, `indoor`, `irrigate`.
- * - German: listed `-tor` gates (`Hoftor`, `Einfahrtstor`, `Garagentor`, `Rolltor`, …), standalone `Tor`, `Toröffner`, `Torantrieb`
- *   (never bare `-tor` suffixes like `Motor`, `Aktor`, `Ventilator`); `Tür`/`Tuer` and compounds (`Haustür`, `Türöffner`), not `Türkis`.
+ * - English: door(s)/gate(s) compounds (`Frontdoor`, `Drivewaygate`, `Dooropener`, `Doorlock`, `Doorstrike`,
+ *   `Doorrelease`, `Gateopener`), `barrier`, excluding `doorbell`, `outdoor`, `indoor`, `irrigate`, `gateway`.
+ * - German: standalone `Tor` and `-tor` compounds unless preceded by `a/i/o/u/k/c` (keeps `Motor`, `Rotor`, `Aktor`,
+ *   `Faktor`, `Detector`, `Ventilator`, `Radiator`, `Monitor` out, and requires ≥2 leading letters so `Store`/`Stores` stay out),
+ *   with `Tor`/`Tür` endings (`steuerung`, `kontakt`, `status`, `position`, `öffner`, `antrieb`, `schloss`, `verriegelung`, …);
+ *   `Tür`/`Tuer` (not `Türkis`, `natürlich`, `Türme`, `Ouvertüre`, `Statuer`); `Pforte`, `Schranke` (not `Schrank`), `Schloss`, `Verriegelung`.
  * - Dutch: `-hek` (`Tuinhek`, `Toegangshek`, `Oprithek`, never `-thek`/`Bibliotheek`/`Apotheke`), `poort`, `deur`, `slagboom`.
- * - French: `porte`, `portail`, `portillon`, `serrure`, `verrou`.
+ * - French: `porte`, `portail`, `portillon`, `serrure`, `verrou`, `barrière`.
  */
+const TOR_TUR_ENDINGS =
+  '(?:e|es|en|s|öffner|oeffner|antrieb(?:e|s)?|steuerung|kontakt|status|position|schloss|schloß|verriegelung|riegel|sensor|melder|summer|magnet|alarm)';
+
 const COMPOUND_DOOR_WORD_RE = new RegExp(
   [
-    '(?<![\\p{L}])(?:front|back|side|main|entry|entrance|patio|garden|garage|cellar|basement|hall|yard|screen|storm|sliding|trap)?doors?(?![\\p{L}])',
-    '(?<![\\p{L}])(?:driveway|garden|front|back|side|main|entry|entrance|yard|farm|garage|estate|courtyard|sliding|swing)?gates?(?![\\p{L}])',
-    '(?:hof|einfahrts?|zufahrts?|garagen|garten|roll|sektional|schiebe|fl[üu]gel|dreh|falt|kipp|haus|hallen)tor(?:e|es|s|öffner|oeffner|antrieb(?:e|s)?)?(?![\\p{L}])',
-    '(?<![\\p{L}])tor(?:e|es|s|öffner|oeffner|antrieb(?:e|s)?)?(?![\\p{L}])',
-    '(?:tür|tuer)(?:e|en|öffner|oeffner|schloss|schloß|kontakt|antrieb|riegel|sensor|melder|summer|magnet|status|steuerung|alarm)?(?![\\p{L}])',
+    // English door/gate compounds, one-word opener/lock/strike/release forms, and barrier.
+    '(?<![\\p{L}])(?:front|back|side|main|entry|entrance|patio|garden|garage|cellar|basement|hall|yard|screen|storm|sliding|trap|roller)?doors?(?:opener|lock|strike|release)?(?![\\p{L}])',
+    '(?<![\\p{L}])(?:driveway|garden|front|back|side|main|entry|entrance|yard|farm|garage|estate|courtyard|sliding|swing|pedestrian|wicket)?gates?(?:opener|lock|strike|release)?(?![\\p{L}])',
+    '(?<![\\p{L}])barri(?:er|[èe]re)s?(?![\\p{L}])',
+    // German -tor gates (≥2 leading letters so Store/Stores don't match, never preceded by a/i/o/u/k/c),
+    // plus standalone Tor and Tor/Tür compounds.
+    `[\\p{L}]{2,}(?<![aioukc])tor${TOR_TUR_ENDINGS}?(?![\\p{L}])`,
+    `(?<![\\p{L}])tor(?:auf|zu|${TOR_TUR_ENDINGS.slice(3)}?(?![\\p{L}])`,
+    `(?:(?<!ouver)tür|(?<!sta)tuer)${TOR_TUR_ENDINGS}?(?![\\p{L}])`,
+    // German Pforte, Schranke (not Schrank), Schloss, Verriegelung.
+    'pforte(?:n|öffner|oeffner|kontakt)?(?![\\p{L}])',
+    'schranke(?:n(?:anlage|antrieb|steuerung)?)?(?![\\p{L}])',
+    'schlo(?:ss|ß)(?:antrieb|kontakt|steuerung)?(?![\\p{L}])',
+    '(?:ver|ent)riegel(?:ung|n)?(?![\\p{L}])',
+    // Dutch -hek (excluding -thek such as Bibliothek/Apotheke/Mediathek) and slagboom.
     '(?:(?<!t)hek|(?:inrit|oprit)hek)(?:ken|je|jes|opener|motor|slot|werk)?(?![\\p{L}])',
     'slagb(?:oom|omen)(?![\\p{L}])',
+    // French porte, portail, portillon, serrure, verrou.
     '(?<![\\p{L}])(?:portes?|portails?|portillons?|serrures?|(?:d[ée])?verrou(?:s|ill\\p{L}*)?)(?![\\p{L}])',
   ].join('|'),
   'iu',
@@ -157,8 +174,10 @@ export const MATTER_BINARY_CLASSES: ReadonlySet<string> = new Set([
 
 /** True when any of the given strings (name, entity id, room name) matches a door/lock/gate/alarm word. */
 export function matchesDoorWords(...values: readonly (string | null | undefined)[]): boolean {
-  for (const v of values) {
-    if (v && (DOOR_WORD_RE.test(v) || COMPOUND_DOOR_WORD_RE.test(v))) return true;
+  for (const raw of values) {
+    if (!raw) continue;
+    const v = raw.normalize('NFC');
+    if (DOOR_WORD_RE.test(v) || COMPOUND_DOOR_WORD_RE.test(v)) return true;
   }
   return false;
 }
