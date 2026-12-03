@@ -152,7 +152,8 @@ export const automationRunSteps = pgTable(
       .references(() => automationRuns.id),
     idx: integer('idx').notNull(),
     stepId: text('step_id').notNull(),
-    kind: text('kind').$type<AutomationStepKind>().notNull(),
+    /** A house automation's run records its house actions as `house` steps, which the run engine never advances. */
+    kind: text('kind').$type<AutomationStepKind | 'house'>().notNull(),
     name: text('name').notNull(),
     state: text('state').$type<AutomationStepState>().notNull().default('pending'),
     attempt: integer('attempt').notNull().default(0),

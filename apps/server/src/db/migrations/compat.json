@@ -501,6 +501,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House native service (docs/decisions/house-service.md): nullable appliance_state.house_service_token_enc (sealed house socket token) and nullable house_sources.native_instance_id and native_integration with a partial unique index. It also marks the first release that carries the house service: native setup waits until the release a box would go back to recorded at least this schema in runtime_releases. The release before it reads and writes past these columns. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0087_house_automations": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House automations wiring (docs/decisions/house-automations.md): six new tables (house_automations, house_helpers, house_sequences, house_automation_deadlines, house_automation_state, house_automation_alerts) cascading with burrows, houses, and automations. Marks the first release that runs house automations: making, turning on, and running them waits until the release a box would go back to recorded at least this schema in runtime_releases. Earlier releases never read or write these tables. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

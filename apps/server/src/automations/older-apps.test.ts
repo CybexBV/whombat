@@ -14,7 +14,11 @@ import {
   RecipeWhen,
   recipeDefinition,
 } from '@whombat/core';
-import { AUTOMATIONS_WITHOUT_AI_MINOR, decodeTolerant } from '@whombat/protocol/session';
+import {
+  AUTOMATIONS_WITHOUT_AI_MINOR,
+  decodeTolerant,
+  HOUSE_AUTOMATIONS_MINOR,
+} from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import {
@@ -578,6 +582,67 @@ describe('help desk automations, for an app below minor 28', () => {
       expect(answerFor('automations.export', { definition: tickets }, minor)).toEqual({
         definition: tickets,
       });
+    }
+  });
+});
+
+describe('house automations, for an app below minor 50', () => {
+  const lamp = AutomationDefinition.parse({
+    version: 1,
+    conversationId: 'cnv_chat',
+    triggers: [],
+    steps: [],
+    house: {
+      revision: 2,
+      triggers: [{ kind: 'sun', event: 'sunset' }],
+      steps: [
+        { kind: 'capability', deviceId: 'hdv_hall', capabilityId: 'hcp_hall', command: { kind: 'turn_on' } },
+      ],
+    },
+  });
+  const hall: Automation = {
+    ...automation,
+    definition: lamp,
+    draft: null,
+    glance: automation.glance ? { ...automation.glance, source: 'house' } : null,
+    house: {
+      owner: 'house',
+      targetRunner: 'house',
+      placementReasons: [],
+      state: 'running_in_house',
+      revision: 2,
+      houseAckRevision: 2,
+      pendingSince: null,
+    },
+  };
+  const evening: AutomationRun = {
+    ...run,
+    trigger: { ...run.trigger, kind: 'house', summary: 'Sunset' },
+    steps: [step('step_0', 0, 'house')] as AutomationRun['steps'],
+  };
+  const older = HOUSE_AUTOMATIONS_MINOR - 1;
+  const get = (a: Automation, minor: number | undefined) =>
+    (answerFor('automations.get', { automation: a }, minor) as { automation: Automation }).automation;
+
+  it('hides the program and its place, and reads the start and the steps as ones it knows', () => {
+    for (const minor of [older, HELPDESK_AUTOMATIONS_MINOR - 1, MAIL_AUTOMATIONS_MINOR - 1]) {
+      const got = get(hall, minor);
+      expect(got).toMatchObject({ definition: null });
+      expect(got.house).toBeUndefined();
+      expect(got.glance?.source).not.toBe('house');
+      const seen = runFor(evening, minor);
+      expect(seen.trigger.kind).toBe('message_posted');
+      expect(seen.steps.map((s) => s.kind)).not.toContain('house');
+    }
+    // Every other automation stays as it is for that app.
+    expect(get(automation, older)).toEqual(automation);
+    expect(runFor(run, older)).toEqual(run);
+  });
+
+  it('gives everything to an app at minor 50 and outside a session', () => {
+    for (const minor of [HOUSE_AUTOMATIONS_MINOR, undefined]) {
+      expect(get(hall, minor)).toEqual(hall);
+      expect(runFor(evening, minor)).toEqual(evening);
     }
   });
 });

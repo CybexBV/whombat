@@ -575,6 +575,13 @@
       "when": 1796330000000,
       "tag": "0083_house_service",
       "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796340000000,
+      "tag": "0087_house_automations",
+      "breakpoints": true
     }
   ]
 }

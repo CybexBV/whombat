@@ -12,6 +12,8 @@ import {
   FIND_MY_SCHEMA,
   HELPDESK_AUTOMATIONS_LATER,
   HELPDESK_SCHEMA,
+  HOUSE_AUTOMATIONS_LATER,
+  HOUSE_AUTOMATIONS_SCHEMA,
   HOUSE_SERVICE_SCHEMA,
   laterWords,
   MAIL_AUTOMATIONS_LATER,
@@ -25,6 +27,7 @@ import {
   schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
   schemaKnowsHelpdesk,
+  schemaKnowsHouseAutomations,
   schemaKnowsHouseService,
   schemaKnowsThings,
   THING_AUTOMATIONS_LATER,
@@ -467,6 +470,43 @@ describe('Whombat House native service gate', () => {
     expect(await gate('0084_later').houseServiceReady()).toBe(true);
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).houseServiceReady(),
+    ).toBe(true);
+  });
+});
+
+describe('house automations gate', () => {
+  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
+  const update = facts({
+    current: NEXT,
+    lastUpdate: { release: NEXT, from: ME, at: '2026-12-03T06:00:00Z' },
+  });
+  const gate = (schema: string | null) => {
+    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
+    g.follow(() => update);
+    return g;
+  };
+  const lamp = {
+    version: 1,
+    conversationId: 'cnv_chat',
+    triggers: [],
+    steps: [],
+    house: { revision: 1, triggers: [{ kind: 'sun', event: 'sunset' }], steps: [] },
+  };
+
+  it('knows a house automation as newer than the release before it', () => {
+    expect(newerDefinition(lamp)).toBe(true);
+    expect(laterWords(lamp)).toBe(HOUSE_AUTOMATIONS_LATER);
+    expect(newerRun({ trigger: { kind: 'house' }, definition: null })).toBe(true);
+  });
+
+  it('waits until the release a box would go back to recorded HOUSE_AUTOMATIONS_SCHEMA', async () => {
+    expect(schemaKnowsHouseAutomations(HOUSE_SERVICE_SCHEMA)).toBe(false);
+    expect(schemaKnowsHouseAutomations(null)).toBe(false);
+    expect(schemaKnowsHouseAutomations(HOUSE_AUTOMATIONS_SCHEMA)).toBe(true);
+    expect(await gate(HOUSE_SERVICE_SCHEMA).houseAutomationsReady()).toBe(false);
+    expect(await gate(HOUSE_AUTOMATIONS_SCHEMA).houseAutomationsReady()).toBe(true);
+    expect(
+      await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).houseAutomationsReady(),
     ).toBe(true);
   });
 });

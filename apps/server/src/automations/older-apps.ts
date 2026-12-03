@@ -13,12 +13,13 @@ import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
   FIND_MY_MINOR,
   HELPDESK_MINOR,
+  HOUSE_AUTOMATIONS_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
   T3_REVIEW_ROUNDS_MINOR,
   THING_AUTOMATIONS_MINOR,
 } from '@whombat/protocol/session';
 import { ApiError } from '../lib/errors';
-import { newerDefinition, startedByFindMy } from './release-gate';
+import { newerDefinition, startedByFindMy, startedByHouse } from './release-gate';
 
 /** The protocol minor that reads automations started by mail and their `connection_actions` steps. */
 export const MAIL_AUTOMATIONS_MINOR = 3;
@@ -64,6 +65,10 @@ export const HELPDESK_AUTOMATIONS_MINOR = HELPDESK_MINOR;
 export const readsHelpdeskAutomations = (minor: number | undefined) =>
   minor === undefined || minor >= HELPDESK_AUTOMATIONS_MINOR;
 
+/** Whether a session at `minor` reads house automations; outside a session, it does. */
+export const readsHouseAutomations = (minor: number | undefined) =>
+  minor === undefined || minor >= HOUSE_AUTOMATIONS_MINOR;
+
 /** Whether a definition (or draft) has a help desk trigger. */
 function hasHelpdeskTrigger(definition: unknown): boolean {
   const triggers = (definition as { triggers?: { kind?: string }[] } | null)?.triggers;
@@ -80,6 +85,7 @@ function unreadableRounds(definition: unknown, minor: number | undefined): boole
 
 /** Whether an app at `minor` can't read this definition (or draft). */
 function unreadable(definition: unknown, minor: number | undefined): boolean {
+  if (!readsHouseAutomations(minor) && startedByHouse(definition)) return true;
   if (!readsHelpdeskAutomations(minor) && hasHelpdeskTrigger(definition)) return true;
   if (unreadableRounds(definition, minor)) return true;
   if (!readsDirectAutomations(minor) && hasDirectParts(definition)) return true;
@@ -94,7 +100,23 @@ function unreadable(definition: unknown, minor: number | undefined): boolean {
 
 /** An automation as an app at `minor` reads it. */
 export function automationFor(automation: Automation, minor: number | undefined): Automation {
-  if (readsHelpdeskAutomations(minor)) return automation;
+  if (readsHouseAutomations(minor)) return automation;
+  // Older apps below minor 50 do not know `Automation.house`, `definition.house`, or `glance.source = 'house'`.
+  const { house: _house, ...withoutHouse } = automation;
+  automation = withoutHouse;
+  if (automation.glance?.source === 'house') {
+    automation = {
+      ...automation,
+      glance: { ...automation.glance, source: readsThingAutomations(minor) ? 'thing' : 'message' },
+    };
+  }
+  if (readsHelpdeskAutomations(minor)) {
+    return {
+      ...automation,
+      ...(unreadable(automation.definition, minor) ? { definition: null } : {}),
+      ...(unreadable(automation.draft, minor) ? { draft: null } : {}),
+    };
+  }
   // Its glance's source is a tracker's, which every app reads: only the definition is new to it.
   if (readsDirectAutomations(minor))
     return {
@@ -128,6 +150,14 @@ export function automationFor(automation: Automation, minor: number | undefined)
 
 /** A run as an app at `minor` reads it. */
 export function runFor(run: AutomationRun, minor: number | undefined): AutomationRun {
+  if (readsHouseAutomations(minor)) return run;
+  if (run.trigger.kind === 'house') {
+    run = {
+      ...run,
+      trigger: { ...run.trigger, kind: 'message_posted' },
+      steps: run.steps.map((s) => (s.kind === 'house' ? { ...s, kind: 'unknown' } : s)),
+    };
+  }
   if (readsHelpdeskAutomations(minor)) return run;
   // Started by a help desk: an older app reads the trigger as a message (its summary still names the ticket).
   if (run.trigger.kind === 'helpdesk') run = { ...run, trigger: { ...run.trigger, kind: 'message_posted' } };
@@ -217,7 +247,11 @@ for (const op of [
 
 /** An op's answer as an app at `minor` reads it (every other op's as it is). */
 export function answerFor(op: string, body: unknown, minor: number | undefined): unknown {
-  if (readsHelpdeskAutomations(minor) || !body || typeof body !== 'object') return body;
+  if (readsHouseAutomations(minor) || !body || typeof body !== 'object') return body;
+  if (readsHelpdeskAutomations(minor)) {
+    const to = ANSWERS[op];
+    return to ? to(body as Answer, minor) : body;
+  }
   if (readsDirectAutomations(minor)) {
     const to = ANSWERS[op];
     return to ? to(body as Answer, minor) : body;
@@ -236,7 +270,13 @@ export function answerFor(op: string, body: unknown, minor: number | undefined):
 
 /** A live update as an app at `minor` reads it. */
 export function eventFor(event: RealtimeEvent, minor: number | undefined): RealtimeEvent {
-  if (readsHelpdeskAutomations(minor)) return event;
+  if (readsHouseAutomations(minor)) return event;
+  if (readsHelpdeskAutomations(minor)) {
+    if (event.type === 'automation.updated')
+      return { ...event, automation: automationFor(event.automation, minor) };
+    if (event.type === 'automation.run.updated') return { ...event, run: runFor(event.run, minor) };
+    return event;
+  }
   if (readsMoreT3ReviewRounds(minor)) {
     if (event.type === 'automation.updated')
       return { ...event, automation: automationFor(event.automation, minor) };
