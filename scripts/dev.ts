@@ -48,7 +48,7 @@ if (!isSet('WHOMBAT_HOUSE_STATE')) env.WHOMBAT_HOUSE_STATE = join(houseRoot, 'st
 if (!isSet('WHOMBAT_HOUSE_SOCKET')) env.WHOMBAT_HOUSE_SOCKET = join(houseRoot, 'api.sock');
 if (!isSet('WHOMBAT_HOUSE_BACKUP')) env.WHOMBAT_HOUSE_BACKUP = join(houseRoot, 'backup');
 if (!isSet('WHOMBAT_HOUSE_KEY_FILE')) env.WHOMBAT_HOUSE_KEY_FILE = join(houseRoot, 'house.key');
-if (!isSet('WHOMBAT_HOUSE_LISTEN_PORTS')) env.WHOMBAT_HOUSE_LISTEN_PORTS = '44900-44999';
+if (!isSet('WHOMBAT_HOUSE_LISTEN_PORTS')) env.WHOMBAT_HOUSE_LISTEN_PORTS = '21000-21049';
 const forceScriptedDigger = env.WHOMBAT_DIGGER_SCRIPTED === '1' || dotEnv.WHOMBAT_DIGGER_SCRIPTED === '1';
 if (!forceScriptedDigger && !isSet('WHOMBAT_DEV_CLAUDE_CONFIG_DIR') && env.NODE_ENV !== 'production') {
   const localClaude = findLocalClaudeSignIn(env);

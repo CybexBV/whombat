@@ -1,7 +1,7 @@
 // Shared SSDP M-SEARCH discovery helper built on `node:dgram` (no native modules).
 //
-// Binds ONE fixed, declared UDP port (`HOUSE_SSDP_LOCAL_PORT`, default 44899) instead of an ephemeral port so
-// unicast replies to multicast `M-SEARCH` probes pass the house service's default-drop inbound firewall.
+// Binds the FIRST port of the fixed listener block (`21000` of `21000-21049` on the appliance), never port 0,
+// so unicast replies to multicast `M-SEARCH` probes pass the house service's default-drop inbound firewall.
 // Joins `239.255.255.250` and transmits `M-SEARCH` on every home-network IPv4 interface.
 import { createSocket, type Socket } from 'node:dgram';
 import type { SsdpReply } from '../integrations/integration.js';
@@ -11,11 +11,10 @@ export const SSDP_ADDR = '239.255.255.250';
 export const SSDP_PORT = 1900;
 
 /**
- * Fixed, declared UDP port the house service binds for SSDP M-SEARCH unicast replies.
- * Kept immediately below the default 44900-44999 per-instance listener block so it never collides
- * with per-instance callback listeners or privileged ports.
+ * Default fixed UDP port for SSDP M-SEARCH unicast replies: the first port of the appliance's `21000–21049`
+ * listener block (integration instances receive `21001–21049`).
  */
-export const HOUSE_SSDP_LOCAL_PORT = 44899;
+export const HOUSE_SSDP_LOCAL_PORT = 21000;
 
 /** Builds an SSDP M-SEARCH datagram for `searchTarget`. */
 export function buildSsdpSearch(searchTarget: string, mxSeconds: number): Buffer {
@@ -63,8 +62,9 @@ export function parseSsdpReply(raw: string, remoteAddress: string): SsdpReply | 
 }
 
 /**
- * Shared SSDP M-SEARCH client bound to `HOUSE_SSDP_LOCAL_PORT` (44899), joining `239.255.255.250`
- * and sending queries across every home-network IPv4 interface.
+ * Shared SSDP M-SEARCH client bound to a fixed declared port (the first port of `WHOMBAT_HOUSE_LISTEN_PORTS`,
+ * default `21000`; never port 0), joining `239.255.255.250` and sending queries across every home-network IPv4
+ * interface.
  */
 export class SsdpSearcher {
   readonly localPort: number;
@@ -76,7 +76,13 @@ export class SsdpSearcher {
   #closed = false;
 
   constructor(options: { localPort?: number; listInterfaces?: () => string[] } = {}) {
-    this.localPort = options.localPort ?? HOUSE_SSDP_LOCAL_PORT;
+    const port = options.localPort ?? HOUSE_SSDP_LOCAL_PORT;
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+      throw new Error(
+        `SsdpSearcher requires a fixed non-ephemeral local port in 1024-65535 (got ${String(port)}).`,
+      );
+    }
+    this.localPort = port;
     this.#listInterfaces = options.listInterfaces ?? listHomeIpv4Addresses;
   }
 

@@ -328,8 +328,10 @@ export function startHouseService(services: Services): void {
     );
   });
 
-  // Attach live bridges for any existing houses and run an initial startup registry sync.
+  // Reconcile `/var/lib/whombat/house-native` at every server start before syncing native sources so
+  // `whombat-house.service` starts (or stops) right away after a boot or backup restore.
   void (async () => {
+    await syncHouseNativeMarker(services);
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
     for (const h of existing) {
       await svc.refreshBurrow(h.burrowId);
@@ -337,7 +339,6 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
-    await syncHouseNativeMarker(services);
   })().catch((err) => {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
@@ -346,6 +347,7 @@ export function startHouseService(services: Services): void {
   });
 
   services.housekeeping.add('house sync sources', SYNC_EVERY_MS, async () => {
+    await syncHouseNativeMarker(services);
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);

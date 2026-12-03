@@ -8,7 +8,7 @@ import {
   MDNS_PORT,
   parseDnsPacket,
 } from './mdns.js';
-import { buildSsdpSearch, HOUSE_SSDP_LOCAL_PORT, parseSsdpReply } from './ssdp.js';
+import { buildSsdpSearch, HOUSE_SSDP_LOCAL_PORT, parseSsdpReply, SsdpSearcher } from './ssdp.js';
 
 function makeRecord(name: Buffer, type: number, ttl: number, rdata: Buffer): Buffer {
   const meta = Buffer.alloc(10);
@@ -117,9 +117,11 @@ describe('SSDP wire parser', () => {
     expect(parseSsdpReply('NOTIFY * HTTP/1.1\r\nLOCATION: http://192.0.2.30/', '192.0.2.30')).toBeNull();
   });
 
-  it('uses fixed declared firewall-safe ports for mDNS (5353) and SSDP (44899)', () => {
+  it('uses fixed declared firewall-safe ports for mDNS (5353) and SSDP (21000, never port 0)', () => {
     expect(MDNS_PORT).toBe(5353);
-    expect(HOUSE_SSDP_LOCAL_PORT).toBe(44899);
+    expect(HOUSE_SSDP_LOCAL_PORT).toBe(21000);
+    expect(() => new SsdpSearcher({ localPort: 0 })).toThrow(/fixed non-ephemeral/);
+    expect(new SsdpSearcher({ localPort: 21000 }).localPort).toBe(21000);
     // mDNS PTR query keeps the QU bit cleared (0x0001 = IN, multicast reply).
     const query = encodeMdnsPtrQuery('_hap._tcp');
     const qclass = query.readUInt16BE(query.length - 2);

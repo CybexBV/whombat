@@ -41,7 +41,7 @@ import {
   openSerialBridge,
   type SerialBridgeHooks,
 } from '../net/serial.js';
-import { SsdpSearcher } from '../net/ssdp.js';
+import { HOUSE_SSDP_LOCAL_PORT, SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
 
 const SETUP_TTL_MS = 15 * 60 * 1000;
@@ -212,7 +212,7 @@ export class HouseHost {
   readonly #removeTimeoutMs: number;
   readonly #serialOptions?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
   readonly #mdns = new MdnsResponder();
-  readonly #ssdp = new SsdpSearcher();
+  readonly #ssdp: SsdpSearcher;
 
   #localAddress: string | null;
   #paused: boolean;
@@ -223,7 +223,14 @@ export class HouseHost {
   constructor(options: HouseHostOptions) {
     this.store = options.store;
     this.#backupDir = options.backupDir;
-    this.#listenPorts = options.listenPorts ?? null;
+    // The first port of the listener block (e.g. 21000 of 21000-21049) is reserved for shared SSDP searches
+    // so replies return to a port open in the firewall; integrations receive ports starting at `first + 1`.
+    const ssdpPort = options.listenPorts?.first ?? HOUSE_SSDP_LOCAL_PORT;
+    this.#ssdp = new SsdpSearcher({ localPort: ssdpPort });
+    this.#listenPorts =
+      options.listenPorts && options.listenPorts.last > options.listenPorts.first
+        ? { first: options.listenPorts.first + 1, last: options.listenPorts.last }
+        : null;
     this.#localAddress =
       options.localAddress !== undefined ? options.localAddress?.trim() || null : detectLocalIpv4();
     this.#now = options.now ?? (() => Date.now());
@@ -255,6 +262,14 @@ export class HouseHost {
 
   get localAddress(): string | null {
     return this.#localAddress;
+  }
+
+  get ssdpLocalPort(): number {
+    return this.#ssdp.localPort;
+  }
+
+  get instanceListenPorts(): { first: number; last: number } | null {
+    return this.#listenPorts;
   }
 
   /**

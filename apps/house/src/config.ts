@@ -8,6 +8,12 @@ export interface ListenPortRange {
   readonly last: number;
 }
 
+/**
+ * Default fixed listener block matching the appliance (`WHOMBAT_HOUSE_LISTEN_PORTS`):
+ * first port (`21000`) is reserved for shared SSDP M-SEARCH replies; `21001–21049` go to integration instances.
+ */
+export const DEFAULT_LISTEN_PORTS: ListenPortRange = { first: 21000, last: 21049 };
+
 export interface HouseServiceConfig {
   readonly production: boolean;
   readonly stateDir: string;
@@ -84,7 +90,7 @@ export function loadHouseConfig(env: NodeJS.ProcessEnv = process.env): HouseServ
 
   // Never auto-generate a systemd credential in production; in development, create the key under WHOMBAT_HOME.
   const createKeyIfMissing = !production && keyFile !== credKey;
-  const listenPorts = parseListenPorts(env.WHOMBAT_HOUSE_LISTEN_PORTS);
+  const listenPorts = parseListenPorts(env.WHOMBAT_HOUSE_LISTEN_PORTS) ?? DEFAULT_LISTEN_PORTS;
 
   const quarantineFile = resolveEnvPath(env.WHOMBAT_QUARANTINE_FILE, 'WHOMBAT_QUARANTINE_FILE');
   const pausedFlag = ['1', 'true', 'yes', 'on'].includes(

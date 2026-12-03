@@ -670,7 +670,7 @@ describe('HouseHost and HouseSocketServer', () => {
       },
     });
 
-    const listenPorts = { first: 44910, last: 44920 };
+    const listenPorts = { first: 21000, last: 21049 };
     const sock1 = join(dir, 'house1.sock');
     const store1 = new HouseStore({ stateDir: join(dir, 'state'), sealingKey: key });
     const host1 = new HouseHost({
@@ -681,6 +681,8 @@ describe('HouseHost and HouseSocketServer', () => {
       localAddress: '192.0.2.5',
       createContext: () => fakeContext(),
     });
+    expect(host1.ssdpLocalPort).toBe(21000);
+    expect(host1.instanceListenPorts).toEqual({ first: 21001, last: 21049 });
     const server1 = new HouseSocketServer({ host: host1 });
     await server1.listen(sock1);
     host1.setReady(true);
@@ -703,14 +705,15 @@ describe('HouseHost and HouseSocketServer', () => {
     const id1 = (r1 as { ok: true; result: { instanceId: string } }).result.instanceId;
     const id2 = (r2 as { ok: true; result: { instanceId: string } }).result.instanceId;
 
+    // Port 21000 is reserved for SSDP searches; integrations receive 21001+.
     expect(startedContexts[0]).toEqual({
       host: '192.0.2.51',
-      listenerPorts: [44910, 44911],
+      listenerPorts: [21001, 21002],
       localAddress: '192.0.2.10',
     });
     expect(startedContexts[1]).toEqual({
       host: '192.0.2.52',
-      listenerPorts: [44912, 44913],
+      listenerPorts: [21003, 21004],
       localAddress: '192.0.2.10',
     });
 
@@ -718,8 +721,8 @@ describe('HouseHost and HouseSocketServer', () => {
     const moved = await client1.call('network', { localAddress: '192.0.2.99' });
     expect(moved).toMatchObject({ ok: true, result: { localAddress: '192.0.2.99' } });
     expect(startedContexts.slice(2)).toEqual([
-      { host: '192.0.2.51', listenerPorts: [44910, 44911], localAddress: '192.0.2.99' },
-      { host: '192.0.2.52', listenerPorts: [44912, 44913], localAddress: '192.0.2.99' },
+      { host: '192.0.2.51', listenerPorts: [21001, 21002], localAddress: '192.0.2.99' },
+      { host: '192.0.2.52', listenerPorts: [21003, 21004], localAddress: '192.0.2.99' },
     ]);
 
     // Stopping the host for a restart calls stop() (NOT remove()), keeping ports persisted in SQLite.
@@ -752,8 +755,8 @@ describe('HouseHost and HouseSocketServer', () => {
     });
 
     expect(startedContexts.slice(4)).toEqual([
-      { host: '192.0.2.51', listenerPorts: [44910, 44911], localAddress: '192.0.2.99' },
-      { host: '192.0.2.52', listenerPorts: [44912, 44913], localAddress: '192.0.2.99' },
+      { host: '192.0.2.51', listenerPorts: [21001, 21002], localAddress: '192.0.2.99' },
+      { host: '192.0.2.52', listenerPorts: [21003, 21004], localAddress: '192.0.2.99' },
     ]);
 
     // Removing instance 1 calls def.remove(ctx, config) with its ports & config before deleting from SQLite.
@@ -764,14 +767,14 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(removedCalls).toEqual([
       {
         config: { host: '192.0.2.51' },
-        listenerPorts: [44910, 44911],
+        listenerPorts: [21001, 21002],
         localAddress: '192.0.2.99',
       },
     ]);
     expect(store2.getInstance(id1)).toBeNull();
     expect(store2.getInstancePorts(id1)).toEqual([]);
-    // Ports 44910-44911 are now freed while instance 2 keeps 44912-44913.
-    expect(store2.getInstancePorts(id2)).toEqual([44912, 44913]);
+    // Ports 21001-21002 are now freed while instance 2 keeps 21003-21004.
+    expect(store2.getInstancePorts(id2)).toEqual([21003, 21004]);
     client2.close();
   });
 
