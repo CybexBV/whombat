@@ -63,7 +63,7 @@ import {
   runs,
   searchAnswers,
 } from '../db/schema/index';
-import { CACHE_MISS_WARN_AFTER, type CacheJudgement, type StoredUsage } from '../domain/cache-result';
+import type { CacheJudgement, StoredUsage } from '../domain/cache-result';
 import { followDispatch } from '../domain/plan-follow';
 import { personOfAccountIn } from '../domain/turn-person';
 import { stoppableTurn } from '../domain/turn-stop';
@@ -88,6 +88,7 @@ import {
   recordActivity,
 } from './activity';
 import { cappedAtClaim, hiddenAtClaim } from './asker';
+import { CacheNotes } from './cache-notes';
 import { buildDispatchContext, type DispatchRow } from './context';
 import { dispatchScopeOf, runInDispatchScope } from './dispatch-scope';
 import {
@@ -440,7 +441,6 @@ export class RunnerRuntime {
           if (signal?.aborted) return this.giveBack(row, unsent);
           return context;
         } catch (err) {
-          // A retried assessment turn whose assessment is already recorded: done, without a turn or a message.
           // A Finance document read whose owner's consent no longer holds: its read says why, and the turn ends without
           // running (no retry: it would only refuse again).
           if (err instanceof FinanceReadRefused) {
@@ -452,6 +452,7 @@ export class RunnerRuntime {
             );
             continue;
           }
+          // A retried assessment turn whose assessment is already recorded: done, without a turn or a message.
           if (err instanceof AssessmentAlreadyRecorded) {
             await this.finalize(row.id, { outcome: 'done' });
             continue;
@@ -982,7 +983,7 @@ export class RunnerRuntime {
     // A schedule's card that still waits for the turn's reply goes onto it, or out on its own, once the turn ended for
     // good: a retry may still post the reply, and must not find a second message already there.
     if (state !== 'queued') await this.postWaitingCards(row);
-    if (result.cache) this.noteCache(row, result.cache);
+    if (result.cache) this.cacheNotes.note(row, result.cache);
     // What the turn used once ends with the turn, requeued or not (vault-self-serve.md VS-11).
     forgetTurnSecrets(this.services, [id]);
     this.showThinking(row, false);
@@ -1166,35 +1167,8 @@ export class RunnerRuntime {
     }
   }
 
-  /** Resumed turns in a row of each agent whose prompt cache missed (PE-12); a hit starts the count over. */
-  private readonly cacheMisses = new Map<string, number>();
-
-  /**
-   * A resumed chat turn's prompt cache result in the runtime log (PE-12), and a warning when one agent's resumed turns
-   * keep missing within their cache's lifetime: something changes the prefix (a prompt, the tools, the history), and it
-   * costs the session's whole context on every turn.
-   */
-  private noteCache(row: DispatchRow, cache: CacheJudgement) {
-    const fields = {
-      dispatchId: row.id,
-      agentId: row.agentId,
-      cache: cache.result,
-      unreadTokens: cache.unreadTokens,
-      priorContextTokens: cache.priorContextTokens,
-      gapMs: cache.gapMs,
-      ttlMs: cache.ttlMs,
-    };
-    this.services.log.info(fields, `resumed turn: prompt cache ${cache.result}`);
-    if (cache.result === 'hit') this.cacheMisses.delete(row.agentId);
-    if (cache.result !== 'miss') return;
-    const misses = (this.cacheMisses.get(row.agentId) ?? 0) + 1;
-    this.cacheMisses.set(row.agentId, misses);
-    if (misses >= CACHE_MISS_WARN_AFTER)
-      this.services.log.warn(
-        { ...fields, misses },
-        `${misses} resumed turns in a row missed the prompt cache: something changes the prefix (prompt-efficiency.md PE-12)`,
-      );
-  }
+  /** Resumed turns' prompt cache results in the log, and a warning when one agent's keep missing (PE-12). */
+  private readonly cacheNotes = new CacheNotes(() => this.services.log);
 
   /**
    * The cards of schedules a turn made that no reply of it carried (dusty-replies.md): put on its reply, or posted on
