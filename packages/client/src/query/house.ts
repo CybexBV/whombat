@@ -2,14 +2,16 @@
  * Ephemeral Whombat House realtime frames (`house.update`, `house.reset`) applied to TanStack Query caches.
  *
  * - Versions, not cancelling: every House read reply (`house.overview`, `house.room`, `house.device`) and
- *   every `house.update` frame carries a monotonic per-house `liveVersion`. The client never cancels a House
- *   read when live frames arrive; instead, each patched part is stamped with its `liveVersion`, and when a
- *   read reply lands, any cached part whose stamp is newer than the reply's `liveVersion` wins.
+ *   every `house.update` frame carries a monotonic per-house `liveVersion` and a `serverStartId`. The client
+ *   never cancels a House read when live frames arrive; instead, each patched part is stamped with its
+ *   `liveVersion` inside a per-house store, and when a read reply lands, any cached part whose stamp is newer
+ *   than the reply's `liveVersion` wins. When `serverStartId` changes, the house's version store clears so a
+ *   server restart with its clock behind can never freeze the UI.
  * - Pre-first-page and next-page buffer: watched-room patches (room summary, changed devices, room outages)
  *   are kept in a small bounded per-room buffer (dropped on unwatch) so frames arriving before a room's first
  *   page or while a subsequent page loads are merged cleanly into every arriving page.
- * - Sequence gaps and `house.reset` re-read House queries with `cancelRefetch: false` so an in-flight read
- *   finishes instead of looping in a busy house.
+ * - Resets cancel in-flight reads (`cancelRefetch: true`) so a structural change like a rename is never
+ *   swallowed by an older read; sequence gaps and reconnects keep `cancelRefetch: false`.
  */
 import type { InfiniteData, QueryClient } from '@tanstack/query-core';
 import type {
@@ -62,17 +64,22 @@ interface RoomBuffer {
   sourcesNotAnswering?: Stamped<HouseSourceNotAnswering[]>;
 }
 
-interface HouseVersionStore {
+interface HouseBucket {
+  serverStartId: string | null;
   overview: OverviewStamps;
   rooms: Map<string, RoomBuffer>;
   devices: Map<string, Stamped<ProjectedHouseDevice>>;
   minRevision: number;
+}
+
+interface HouseClientStore {
+  houses: Map<string, HouseBucket>;
   merging: boolean;
   refCount: number;
   unsubscribe: (() => void) | null;
 }
 
-const versionStores = new WeakMap<QueryClient, HouseVersionStore>();
+const versionStores = new WeakMap<QueryClient, HouseClientStore>();
 
 /** Per-QueryClient sync state → (burrowKey → last applied `house.update` sequence number). */
 const houseSeqs = new WeakMap<CacheSyncState, Map<string, number>>();
@@ -98,14 +105,11 @@ export function resetHouseSeq(state: CacheSyncState, burrowId?: string): void {
   }
 }
 
-function versionStore(qc: QueryClient): HouseVersionStore {
+function clientStore(qc: QueryClient): HouseClientStore {
   let store = versionStores.get(qc);
   if (!store) {
     store = {
-      overview: { rooms: new Map() },
-      rooms: new Map(),
-      devices: new Map(),
-      minRevision: 0,
+      houses: new Map(),
       merging: false,
       refCount: 0,
       unsubscribe: null,
@@ -113,6 +117,38 @@ function versionStore(qc: QueryClient): HouseVersionStore {
     versionStores.set(qc, store);
   }
   return store;
+}
+
+function getOrCreateBucket(store: HouseClientStore, houseId: string): HouseBucket {
+  let bucket = store.houses.get(houseId);
+  if (!bucket) {
+    bucket = {
+      serverStartId: null,
+      overview: { rooms: new Map() },
+      rooms: new Map(),
+      devices: new Map(),
+      minRevision: 0,
+    };
+    store.houses.set(houseId, bucket);
+  }
+  return bucket;
+}
+
+function clearBucket(bucket: HouseBucket): void {
+  bucket.overview = { rooms: new Map() };
+  bucket.rooms.clear();
+  bucket.devices.clear();
+  bucket.minRevision = 0;
+}
+
+function syncServerStartId(bucket: HouseBucket, serverStartId: string): boolean {
+  if (bucket.serverStartId !== null && bucket.serverStartId !== serverStartId) {
+    clearBucket(bucket);
+    bucket.serverStartId = serverStartId;
+    return true;
+  }
+  bucket.serverStartId = serverStartId;
+  return false;
 }
 
 function setBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
@@ -125,27 +161,33 @@ function setBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
   }
 }
 
-function getOrCreateRoomBuffer(store: HouseVersionStore, roomId: string): RoomBuffer {
-  const existing = store.rooms.get(roomId);
+function getOrCreateRoomBuffer(bucket: HouseBucket, roomId: string): RoomBuffer {
+  const existing = bucket.rooms.get(roomId);
   if (existing) {
     // Refresh LRU order.
-    store.rooms.delete(roomId);
-    store.rooms.set(roomId, existing);
+    bucket.rooms.delete(roomId);
+    bucket.rooms.set(roomId, existing);
     return existing;
   }
   const buf: RoomBuffer = { devices: new Map() };
-  setBounded(store.rooms, roomId, buf, MAX_BUFFERED_ROOMS);
+  setBounded(bucket.rooms, roomId, buf, MAX_BUFFERED_ROOMS);
   return buf;
 }
 
 /** Drops the buffered live patches for an unwatched room (or all rooms when `roomId` is omitted). */
-export function clearHouseRoomBuffer(qc: QueryClient, roomId?: string): void {
+export function clearHouseRoomBuffer(qc: QueryClient, roomId?: string, houseId?: string): void {
   const store = versionStores.get(qc);
   if (!store) return;
-  if (roomId !== undefined) {
-    store.rooms.delete(roomId);
-  } else {
-    store.rooms.clear();
+  if (houseId !== undefined) {
+    const bucket = store.houses.get(houseId);
+    if (!bucket) return;
+    if (roomId !== undefined) bucket.rooms.delete(roomId);
+    else bucket.rooms.clear();
+    return;
+  }
+  for (const bucket of store.houses.values()) {
+    if (roomId !== undefined) bucket.rooms.delete(roomId);
+    else bucket.rooms.clear();
   }
 }
 
@@ -184,10 +226,11 @@ function acceptIncoming<T>(
   return incomingVersion >= current.version;
 }
 
-function mergeOverviewReply(store: HouseVersionStore, reply: HouseOverview): HouseOverview {
+function mergeOverviewReply(bucket: HouseBucket, reply: HouseOverview): HouseOverview {
+  syncServerStartId(bucket, reply.serverStartId);
   const v = reply.liveVersion;
   const rev = reply.revision;
-  const ov = store.overview;
+  const ov = bucket.overview;
   let changed = false;
 
   let summary = reply.summary;
@@ -253,9 +296,9 @@ function mergeOverviewReply(store: HouseVersionStore, reply: HouseOverview): Hou
   };
 }
 
-function absorbRoomPageStamps(store: HouseVersionStore, roomId: string, page: HouseRoomDetail): void {
+function absorbRoomPageStamps(bucket: HouseBucket, roomId: string, page: HouseRoomDetail): void {
   const v = page.liveVersion;
-  const buf = getOrCreateRoomBuffer(store, roomId);
+  const buf = getOrCreateRoomBuffer(bucket, roomId);
   if (acceptIncoming(buf.room, v)) {
     buf.room = { version: v, value: page.room };
   }
@@ -267,16 +310,21 @@ function absorbRoomPageStamps(store: HouseVersionStore, roomId: string, page: Ho
     if (acceptIncoming(existing, v)) {
       setBounded(buf.devices, dev.id, { version: v, value: dev }, MAX_BUFFERED_DEVICES_PER_ROOM);
     }
-    const globalExisting = store.devices.get(dev.id);
+    const globalExisting = bucket.devices.get(dev.id);
     if (acceptIncoming(globalExisting, v)) {
-      setBounded(store.devices, dev.id, { version: v, value: dev }, MAX_STAMPED_DEVICES);
+      setBounded(bucket.devices, dev.id, { version: v, value: dev }, MAX_STAMPED_DEVICES);
     }
   }
 }
 
-function applyRoomBufferToPage(buf: RoomBuffer | undefined, page: HouseRoomDetail): HouseRoomDetail {
+function applyRoomBufferToPage(
+  buf: RoomBuffer | undefined,
+  page: HouseRoomDetail,
+  currentStartId: string | null,
+): HouseRoomDetail {
   if (!buf) return page;
-  const v = page.liveVersion;
+  const sameStart = currentStartId === null || page.serverStartId === currentStartId;
+  const v = sameStart ? page.liveVersion : -1;
   let changed = false;
 
   let room = page.room;
@@ -302,9 +350,12 @@ function applyRoomBufferToPage(buf: RoomBuffer | undefined, page: HouseRoomDetai
     if (sourcesNotAnswering !== page.sourcesNotAnswering) changed = true;
   }
 
-  if (!changed) return page;
+  if (sameStart && !changed) return page;
   return {
     ...page,
+    ...(currentStartId !== null && !sameStart
+      ? { serverStartId: currentStartId, liveVersion: buf.room?.version ?? 0 }
+      : {}),
     room,
     devices: devicesChanged ? devices : page.devices,
     sourcesNotAnswering,
@@ -312,25 +363,35 @@ function applyRoomBufferToPage(buf: RoomBuffer | undefined, page: HouseRoomDetai
 }
 
 function mergeRoomReply(
-  store: HouseVersionStore,
+  store: HouseClientStore,
   roomId: string,
   reply: HouseRoomDetail | InfiniteData<HouseRoomDetail>,
 ): HouseRoomDetail | InfiniteData<HouseRoomDetail> {
   if ('pages' in reply) {
-    // Two passes: first absorb newer stamps from every page (e.g. a fresh page 2), then merge every page
-    // against the room buffer so TanStack's pre-fetch `oldPages` snapshot never clobbers live patches.
-    for (const page of reply.pages) absorbRoomPageStamps(store, roomId, page);
-    const buf = store.rooms.get(roomId);
+    const newestPage = reply.pages.at(-1);
+    if (!newestPage) return reply;
+    const bucket = getOrCreateBucket(store, newestPage.houseId);
+    syncServerStartId(bucket, newestPage.serverStartId);
+    // Two passes: first absorb newer stamps from every page of the current server start, then merge every
+    // page against the room buffer so TanStack's pre-fetch `oldPages` snapshot never clobbers live patches.
+    for (const page of reply.pages) {
+      if (page.houseId !== newestPage.houseId || page.serverStartId !== newestPage.serverStartId) continue;
+      absorbRoomPageStamps(bucket, roomId, page);
+    }
+    const buf = bucket.rooms.get(roomId);
     let anyChanged = false;
     const pages = reply.pages.map((page) => {
-      const next = applyRoomBufferToPage(buf, page);
+      if (page.houseId !== newestPage.houseId) return page;
+      const next = applyRoomBufferToPage(buf, page, bucket.serverStartId);
       if (next !== page) anyChanged = true;
       return next;
     });
     return anyChanged ? { ...reply, pages } : reply;
   }
-  absorbRoomPageStamps(store, roomId, reply);
-  return applyRoomBufferToPage(store.rooms.get(roomId), reply);
+  const bucket = getOrCreateBucket(store, reply.houseId);
+  syncServerStartId(bucket, reply.serverStartId);
+  absorbRoomPageStamps(bucket, roomId, reply);
+  return applyRoomBufferToPage(bucket.rooms.get(roomId), reply, bucket.serverStartId);
 }
 
 function patchDeviceDetailWithProjected(
@@ -352,14 +413,16 @@ function patchDeviceDetailWithProjected(
   };
 }
 
-function mergeDeviceReply(store: HouseVersionStore, reply: HouseDeviceDetail): HouseDeviceDetail {
+function mergeDeviceReply(store: HouseClientStore, reply: HouseDeviceDetail): HouseDeviceDetail {
+  const bucket = getOrCreateBucket(store, reply.houseId);
+  syncServerStartId(bucket, reply.serverStartId);
   const v = reply.liveVersion;
-  const stamp = store.devices.get(reply.device.id);
+  const stamp = bucket.devices.get(reply.device.id);
   if (shouldKeepStamp(stamp, v)) {
     return patchDeviceDetailWithProjected(reply, stamp.value);
   }
   if (acceptIncoming(stamp, v)) {
-    setBounded(store.devices, reply.device.id, { version: v, value: reply.device }, MAX_STAMPED_DEVICES);
+    setBounded(bucket.devices, reply.device.id, { version: v, value: reply.device }, MAX_STAMPED_DEVICES);
   }
   return reply;
 }
@@ -370,7 +433,7 @@ function mergeDeviceReply(store: HouseVersionStore, reply: HouseDeviceDetail): H
  * cancelling in-flight reads. Reference-counted; returns an unsubscribe function.
  */
 export function installHouseLiveMerge(qc: QueryClient): () => void {
-  const store = versionStore(qc);
+  const store = clientStore(qc);
   store.refCount += 1;
   if (!store.unsubscribe) {
     store.unsubscribe = onQueryCacheUpdated(qc, (event) => {
@@ -383,7 +446,8 @@ export function installHouseLiveMerge(qc: QueryClient): () => void {
 
       if (parsed.endpointId === 'house.overview') {
         const reply = data as HouseOverview;
-        const merged = mergeOverviewReply(store, reply);
+        const bucket = getOrCreateBucket(store, reply.houseId);
+        const merged = mergeOverviewReply(bucket, reply);
         if (merged !== reply) {
           store.merging = true;
           try {
@@ -392,11 +456,11 @@ export function installHouseLiveMerge(qc: QueryClient): () => void {
             store.merging = false;
           }
         }
-        if (store.minRevision > reply.revision) {
+        if (bucket.minRevision > reply.revision) {
           queueMicrotask(() => {
             void qc.invalidateQueries(
               { queryKey: event.query.queryKey, exact: true },
-              { cancelRefetch: false },
+              { cancelRefetch: true },
             );
           });
         }
@@ -439,8 +503,8 @@ export function installHouseLiveMerge(qc: QueryClient): () => void {
   };
 }
 
-function ensureHouseMergeListener(qc: QueryClient): HouseVersionStore {
-  const store = versionStore(qc);
+function ensureHouseMergeListener(qc: QueryClient): HouseClientStore {
+  const store = clientStore(qc);
   if (!store.unsubscribe) {
     // Keep one lightweight listener alive on the QueryClient even for direct `applyHouseUpdate` callers.
     installHouseLiveMerge(qc);
@@ -453,9 +517,11 @@ function patchRoomPage(
   watched: HouseWatchedRoomUpdate,
   changedById: ReadonlyMap<string, ProjectedHouseDevice>,
   frameVersion: number,
+  frameServerStartId: string,
   buf: RoomBuffer,
 ): HouseRoomDetail {
-  if (frameVersion < page.liveVersion) return page;
+  const sameStart = page.serverStartId === frameServerStartId;
+  if (sameStart && frameVersion < page.liveVersion) return page;
 
   let devicesChanged = false;
   const nextDevices = page.devices.map((existing) => {
@@ -476,9 +542,10 @@ function patchRoomPage(
     canPatchSources &&
     JSON.stringify(page.sourcesNotAnswering) !== JSON.stringify(watched.sourcesNotAnswering);
 
-  if (!devicesChanged && !roomChanged && !sourcesChanged) return page;
+  if (sameStart && !devicesChanged && !roomChanged && !sourcesChanged) return page;
   return {
     ...page,
+    ...(sameStart ? {} : { serverStartId: frameServerStartId, liveVersion: frameVersion }),
     room: roomChanged ? watched.room : page.room,
     devices: devicesChanged ? nextDevices : page.devices,
     sourcesNotAnswering:
@@ -491,13 +558,38 @@ function patchRoomPage(
 /**
  * Patches cached `house.overview`, watched `house.room` pages, and open `house.device` details from a
  * `house.update` frame, stamping every patched part with `e.liveVersion` and buffering watched-room
- * patches for pages not yet loaded. Never cancels in-flight House reads.
+ * patches for pages not yet loaded. If a frame's revision is above a cached overview's revision, it is
+ * treated as a reset (re-read with cancel) and never copied onto the cached overview.
  */
 export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.update'>): void {
   const store = ensureHouseMergeListener(qc);
+  const bucket = getOrCreateBucket(store, e.houseId);
+  syncServerStartId(bucket, e.serverStartId);
   const v = e.liveVersion;
   const rev = e.revision;
-  const ov = store.overview;
+
+  // A frame above the cached overview's revision means a structural change was missed (e.g. during a
+  // re-subscribe window): treat it as a reset instead of patching stale structure.
+  const cachedOverviews = qc.getQueryCache().findAll({ queryKey: queryKeys.scope('house.overview') });
+  let hasNewerCachedOverview = false;
+  for (const q of cachedOverviews) {
+    const data = q.state.data as HouseOverview | undefined;
+    if (!data || typeof data !== 'object' || data.houseId !== e.houseId) continue;
+    if (rev > data.revision) {
+      applyHouseReset(qc, {
+        houseId: e.houseId,
+        revision: rev,
+        serverStartId: e.serverStartId,
+      });
+      return;
+    }
+    if (data.revision > rev && data.serverStartId === e.serverStartId) {
+      hasNewerCachedOverview = true;
+    }
+  }
+  if (hasNewerCachedOverview || rev < bucket.minRevision) return;
+
+  const ov = bucket.overview;
 
   if (acceptIncoming(ov.summary, v, rev)) {
     ov.summary = { version: v, revision: rev, value: e.summary };
@@ -521,8 +613,10 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
   store.merging = true;
   try {
     patchEndpoint<HouseOverview>(qc, 'house.overview', (d) => {
-      if (d.revision > rev) return d;
-      if (v < d.liveVersion && rev === d.revision) return d;
+      if (d.houseId !== e.houseId) return d;
+      if (d.revision !== rev) return d;
+      const sameStart = d.serverStartId === e.serverStartId;
+      if (sameStart && v < d.liveVersion) return d;
       const canSummary = !ov.summary || v >= ov.summary.version;
       const canDoors = e.doors !== undefined && (!ov.doors || v >= ov.doors.version);
       const canTech = e.technical !== undefined && (!ov.technical || v >= ov.technical.version);
@@ -531,7 +625,7 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
         (!ov.sourcesNotAnswering || v >= ov.sourcesNotAnswering.version);
       return {
         ...d,
-        revision: rev,
+        ...(sameStart ? {} : { serverStartId: e.serverStartId, liveVersion: v }),
         ...(canSummary ? { summary: e.summary } : {}),
         groups: d.groups.map((g) => ({
           ...g,
@@ -551,7 +645,7 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
 
     if (e.watchedRoom) {
       const watched = e.watchedRoom;
-      const buf = getOrCreateRoomBuffer(store, watched.room.id);
+      const buf = getOrCreateRoomBuffer(bucket, watched.room.id);
       if (acceptIncoming(buf.room, v)) {
         buf.room = { version: v, value: watched.room };
       }
@@ -564,8 +658,8 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
         if (acceptIncoming(buf.devices.get(dev.id), v)) {
           setBounded(buf.devices, dev.id, { version: v, value: dev }, MAX_BUFFERED_DEVICES_PER_ROOM);
         }
-        if (acceptIncoming(store.devices.get(dev.id), v)) {
-          setBounded(store.devices, dev.id, { version: v, value: dev }, MAX_STAMPED_DEVICES);
+        if (acceptIncoming(bucket.devices.get(dev.id), v)) {
+          setBounded(bucket.devices, dev.id, { version: v, value: dev }, MAX_STAMPED_DEVICES);
         }
       }
 
@@ -574,24 +668,29 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
         if ('pages' in d) {
           let anyChanged = false;
           const pages = d.pages.map((p) => {
-            const next = patchRoomPage(p, watched, changedById, v, buf);
+            if (p.houseId !== e.houseId) return p;
+            const next = patchRoomPage(p, watched, changedById, v, e.serverStartId, buf);
             if (next !== p) anyChanged = true;
             return next;
           });
           return anyChanged ? { ...d, pages } : d;
         }
-        return patchRoomPage(d, watched, changedById, v, buf);
+        if (d.houseId !== e.houseId) return d;
+        return patchRoomPage(d, watched, changedById, v, e.serverStartId, buf);
       });
 
       if (changedById.size > 0) {
         patchEndpoint<HouseDeviceDetail>(qc, 'house.device', (d, key) => {
+          if (d.houseId !== e.houseId) return d;
           const deviceId = typeof key.params.deviceId === 'string' ? key.params.deviceId : d.device.id;
           const replacement = changedById.get(deviceId);
           if (!replacement) return d;
-          if (v < d.liveVersion) return d;
-          const stamp = store.devices.get(deviceId);
+          const sameStart = d.serverStartId === e.serverStartId;
+          if (sameStart && v < d.liveVersion) return d;
+          const stamp = bucket.devices.get(deviceId);
           if (stamp && stamp.version > v) return d;
-          return patchDeviceDetailWithProjected(d, replacement);
+          const patched = patchDeviceDetailWithProjected(d, replacement);
+          return sameStart ? patched : { ...patched, serverStartId: e.serverStartId, liveVersion: v };
         });
       }
     }
@@ -600,23 +699,49 @@ export function applyHouseUpdate(qc: QueryClient, e: RealtimeEventOf<'house.upda
   }
 }
 
-/** Re-reads House queries without cancelling any in-flight read (`cancelRefetch: false`). */
+export interface InvalidateHouseOptions {
+  /** Cancel in-flight reads (`true` for resets, `false` for sequence gaps and reconnects). */
+  cancelRefetch?: boolean;
+}
+
+/** Re-reads House queries (default `cancelRefetch: false` for sequence gaps and reconnects). */
 export function invalidateHouseQueries(
   qc: QueryClient,
   endpoints: readonly (typeof HOUSE_READS)[number][] = HOUSE_READS,
+  options: InvalidateHouseOptions = {},
 ): void {
+  const { cancelRefetch = false } = options;
   for (const id of endpoints) {
-    void qc.invalidateQueries({ queryKey: queryKeys.scope(id) }, { cancelRefetch: false });
+    const queryKey = queryKeys.scope(id);
+    if (cancelRefetch) {
+      // TanStack's `invalidateQueries(..., { cancelRefetch: true })` only cancels an in-flight fetch
+      // when `state.data !== undefined`; silently cancelling first ensures even an initial room or
+      // overview read in flight is superseded by a reset.
+      void qc.cancelQueries({ queryKey }, { silent: true, revert: false });
+    }
+    void qc.invalidateQueries({ queryKey }, { cancelRefetch });
   }
 }
 
-/** Invalidates all House queries after a `house.reset` structure change frame without cancelling reads. */
-export function applyHouseReset(qc: QueryClient, revision?: number): void {
+export interface HouseResetInput {
+  houseId: string;
+  revision: number;
+  serverStartId?: string;
+}
+
+/**
+ * Resets a house's version store and invalidates House reads with cancel (`cancelRefetch: true`) so an
+ * older in-flight read can never swallow a structural change (rename, add/remove, rebuild).
+ */
+export function applyHouseReset(qc: QueryClient, reset: HouseResetInput): void {
   const store = ensureHouseMergeListener(qc);
-  if (revision !== undefined && revision > store.minRevision) {
-    store.minRevision = revision;
+  const bucket = getOrCreateBucket(store, reset.houseId);
+  clearBucket(bucket);
+  if (reset.serverStartId !== undefined) {
+    bucket.serverStartId = reset.serverStartId;
   }
-  invalidateHouseQueries(qc, HOUSE_READS);
+  bucket.minRevision = reset.revision;
+  invalidateHouseQueries(qc, HOUSE_READS, { cancelRefetch: true });
 }
 
 /** Realtime event handlers for `house.update` and `house.reset`, wired into `query/apply.ts`. */
@@ -636,13 +761,19 @@ export function houseAppliers<C extends { qc: QueryClient; state: CacheSyncState
       applyHouseUpdate(ctx.qc, e);
 
       if (hasSeqGap) {
-        invalidateHouseQueries(ctx.qc, ['house.overview', 'house.room']);
+        invalidateHouseQueries(ctx.qc, ['house.overview', 'house.room'], {
+          cancelRefetch: false,
+        });
       }
       return true;
     },
     'house.reset': (ctx: C, e: RealtimeEventOf<'house.reset'>): boolean => {
       if (!isFresh(ctx, 'house:reset')) return false;
-      applyHouseReset(ctx.qc, e.revision);
+      applyHouseReset(ctx.qc, {
+        houseId: e.houseId,
+        revision: e.revision,
+        serverStartId: e.serverStartId,
+      });
       return true;
     },
   };

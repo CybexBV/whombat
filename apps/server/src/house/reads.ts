@@ -14,6 +14,7 @@ import {
   type HouseDevicesPageResponse,
   type HouseDiscoveredArea,
   type HouseEngineKind,
+  type HouseExcludedEntity,
   type HouseInsideSensorOption,
   type HouseOverview,
   type HousePersonMapping,
@@ -42,7 +43,7 @@ import {
   houseSources,
   houses,
 } from '../db/schema/index';
-import { badRequest, notFound } from '../lib/errors';
+import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import { houseViewerFor, protocolKnowsHouse, requireHouseOwner } from './access';
 import { houseServiceFor } from './service';
@@ -115,7 +116,9 @@ export async function readHouseRoom(
 
   // Validate cursor before loading the snapshot so bad cursors never hit DB/engine reads.
   if (page.cursor !== undefined && !decodeHouseRoomCursor(page.cursor)) {
-    throw badRequest('Invalid room page cursor.');
+    throw new ApiError('bad_request', 'Invalid room page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
   }
 
   const snapshot = await loadHouseSnapshot(services, access.burrow.id, {
@@ -142,11 +145,15 @@ export async function readHouseDevice(
   if (!viewer) throw notFound('Device');
 
   if (page.cursor !== undefined && !/^\d+$/.test(page.cursor)) {
-    throw badRequest('Invalid device page cursor.');
+    throw new ApiError('bad_request', 'Invalid device page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
   }
   const offset = page.cursor ? Number.parseInt(page.cursor, 10) : 0;
   if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw badRequest('Invalid device page cursor.');
+    throw new ApiError('bad_request', 'Invalid device page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
   }
 
   const snapshot = await loadHouseSnapshot(services, access.burrow.id);
@@ -202,6 +209,7 @@ export function buildSettingsDeviceItem(
     id: dev.id,
     name: dev.name,
     nameKey: dev.ownerSetName ? null : (dev.nameKey ?? null),
+    nameNumber: dev.ownerSetName ? null : (dev.nameNumber ?? null),
     placement: dev.placement,
     roomId: dev.roomId,
     deviceClass: dev.deviceClass,
@@ -354,6 +362,38 @@ export async function readHouseSettings(
     confirmed: p.confirmed,
   }));
 
+  const capBySourceEntity = new Map<string, { deviceId: string; name: string }>();
+  for (const cap of capRows) {
+    if (!cap.entityId) continue;
+    const key = `${cap.sourceId}:${cap.entityId}`;
+    if (!capBySourceEntity.has(key)) {
+      capBySourceEntity.set(key, { deviceId: cap.deviceId, name: cap.name });
+    }
+  }
+  const excludedEntities: HouseExcludedEntity[] = [];
+  for (const s of sourceRows) {
+    if (s.engine !== 'homeassistant') continue;
+    const liveAttached = svc.ha.health(s.id) !== null;
+    const records = liveAttached
+      ? svc.ha.excludedEntityRecordsOf(s.id).map((r) => ({
+          entityId: r.entityId,
+          excludedAt: r.excludedAt.toISOString(),
+        }))
+      : (s.excludedEntities ?? []);
+    for (const item of records) {
+      const matched = capBySourceEntity.get(`${s.id}:${item.entityId}`);
+      excludedEntities.push({
+        sourceId: s.id,
+        entityId: item.entityId,
+        excludedAt: item.excludedAt,
+        ...(matched ? { deviceId: matched.deviceId, name: matched.name } : {}),
+      });
+    }
+  }
+  excludedEntities.sort(
+    (a, b) => a.sourceId.localeCompare(b.sourceId) || a.entityId.localeCompare(b.entityId),
+  );
+
   return {
     houseId: house.id,
     name: house.name,
@@ -387,6 +427,7 @@ export async function readHouseSettings(
     peopleMapping,
     counts,
     members: [],
+    excludedEntities,
   };
 }
 
@@ -400,11 +441,15 @@ export async function readHouseDevices(
   await requireHouseOwner(services.db, access);
 
   if (query.cursor !== undefined && !/^\d+$/.test(query.cursor)) {
-    throw badRequest('Invalid devices page cursor.');
+    throw new ApiError('bad_request', 'Invalid devices page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
   }
   const offset = query.cursor ? Number.parseInt(query.cursor, 10) : 0;
   if (!Number.isSafeInteger(offset) || offset < 0) {
-    throw badRequest('Invalid devices page cursor.');
+    throw new ApiError('bad_request', 'Invalid devices page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
   }
 
   const [house] = await services.db

@@ -71,6 +71,7 @@ import {
   closeHouseService,
   hasHouseSyncRetryScheduled,
   recoverPendingHouseActions,
+  saveHouseExcludedEntities,
   setHouseSyncRetryTimingForTest,
   syncHouseSource,
 } from './index';
@@ -1662,21 +1663,32 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       await ownerA.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'house-live-a');
       await ownerB.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'house-live-b');
 
-      // Ensure light starts off before `house.watch` seeds ownerA's baseline.
+      // Ensure light starts off before `house.watch` starts watching Keuken.
       fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'off' });
       await waitFor(() => svc.ha.rawStateOf(haSourceId, 'light.keuken_eiland')?.s === 'off');
 
-      // Owner A opens Keuken (`house.watch` seeds watched-room state BEFORE client reads `house.room`),
-      // which also subscribes non-base `switch.koffiezetapparaat`.
+      // Owner A opens Keuken: no watched-room seed — `house.watch` immediately schedules a frame carrying
+      // EVERY visible device of the room (`lightDeviceId` and `coffeeDeviceId`), while subscribing non-base
+      // `switch.koffiezetapparaat`.
+      const seenBeforeWatch = ownerA.received.length;
       const watchRes = await okResult<{ ok: boolean; roomId: string | null }>(ownerA, 'house.watch', {
         roomId: keukenRoomId,
       });
       expect(watchRes).toEqual({ ok: true, roomId: keukenRoomId });
       await waitFor(() => svc.ha.rawStateOf(haSourceId, 'switch.koffiezetapparaat') !== null);
-      // Re-watch once the non-base switch initial state arrived so the watched-room baseline holds current states.
-      await okResult<{ ok: boolean; roomId: string | null }>(ownerA, 'house.watch', {
-        roomId: keukenRoomId,
-      });
+      const watchFrame = await ownerA.waitFor(
+        (msg) =>
+          ownerA.received.indexOf(msg) >= seenBeforeWatch &&
+          msg.t === 'event' &&
+          msg.topic === houseTopic &&
+          (msg.event as { type?: string }).type === 'house.update',
+      );
+      if (watchFrame.t === 'event') {
+        const wr = (watchFrame.event as { watchedRoom?: { room: { id: string }; devices: { id: string }[] } })
+          .watchedRoom;
+        expect(wr?.room.id).toBe(keukenRoomId);
+        expect(new Set(wr?.devices.map((d) => d.id))).toEqual(new Set([lightDeviceId, coffeeDeviceId]));
+      }
       await okResult<HouseRoomDetail>(ownerA, 'house.room', { params: { ...B, roomId: keukenRoomId } });
 
       // Wait past any earlier throttle window from setup, then push a real state change (`off` -> `on`, brightness 180).
@@ -1684,11 +1696,25 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       let virtualMs = prevClock().getTime() + 2_500;
       m.t.services.clock = () => new Date(virtualMs);
       try {
+        // Re-watch once so ownerA's baseline reflects switch.koffiezetapparaat's initial state cleanly.
+        const seenBeforeSyncWatch = ownerA.received.length;
+        await okResult<{ ok: boolean; roomId: string | null }>(ownerA, 'house.watch', {
+          roomId: keukenRoomId,
+        });
+        await ownerA.waitFor(
+          (msg) =>
+            ownerA.received.indexOf(msg) >= seenBeforeSyncWatch &&
+            msg.t === 'event' &&
+            msg.topic === houseTopic &&
+            (msg.event as { type?: string }).type === 'house.update',
+        );
+        virtualMs += 2_500;
+
         const loadsBefore = snapshotLoads;
         const seenBefore1 = ownerA.received.length;
         const seenBeforeB1 = ownerB.received.length;
-        // Push 1 state change -> BOTH ownerA and ownerB receive `house.update` with `seq: 1`, with ONLY ONE snapshot load!
-        // Because `house.watch` seeded ownerA's watched-room state, frame 1 carries ONLY the changed device (`lightDeviceId`)!
+        // Push 1 state change -> BOTH ownerA and ownerB receive `house.update`, with ONLY ONE snapshot load!
+        // Subsequent frames carry ONLY the changed device (`lightDeviceId`, not the unchanged coffee machine).
         fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', a: { brightness: 180 } });
         const [frameA1, frameB1] = await Promise.all([
           ownerA.waitFor(
@@ -1716,9 +1742,10 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
           const ev = frameA1.event as Record<string, unknown>;
           seqAfter1 = Number(ev.seq ?? 0);
           expect(seqAfter1).toBeGreaterThanOrEqual(1);
+          expect(ev.houseId).toBe(houseId);
+          expect(ev.serverStartId).toBe(svc.serverStartId);
           const wr = ev.watchedRoom as { room: { id: string }; devices: { id: string }[] } | null;
           expect(wr?.room.id).toBe(keukenRoomId);
-          // Only the device that changed since `house.watch` is in the frame (not the unchanged coffee machine!).
           expect(wr?.devices.map((d) => d.id)).toEqual([lightDeviceId]);
         }
 
@@ -1744,15 +1771,30 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
           expect(wr?.devices.map((d) => d.id)).toEqual([coffeeDeviceId]);
         }
 
-        // Adding another topic while keeping `house:<burrowId>` keeps `seq` monotonic (does NOT reset to 1!).
+        // Adding another topic while keeping `house:<burrowId>` keeps `seq` monotonic (does NOT reset to 1!)
+        // AND schedules an immediate follow-up update so changes during the re-subscribe window are never lost.
+        virtualMs += 2_500;
         const burrowTopic = topics.burrow(TEST_BURROW_ID);
+        const seenBeforeResub = ownerA.received.length;
         ownerA.send({ t: 'subscribe', sub: 'house-live-a', topics: [houseTopic, burrowTopic] });
         await ownerA.waitFor(
           (msg) =>
-            ownerA.received.indexOf(msg) >= seenBefore2 &&
+            ownerA.received.indexOf(msg) >= seenBeforeResub &&
             msg.t === 'subscribed' &&
             msg.sub === 'house-live-a',
         );
+        const frameAfterResub = await ownerA.waitFor(
+          (msg) =>
+            ownerA.received.indexOf(msg) >= seenBeforeResub &&
+            msg.t === 'event' &&
+            msg.topic === houseTopic &&
+            (msg.event as { type?: string }).type === 'house.update',
+        );
+        let seqAfterResub = seqAfter1 + 1;
+        if (frameAfterResub.t === 'event') {
+          seqAfterResub = Number((frameAfterResub.event as { seq?: number }).seq ?? 0);
+          expect(seqAfterResub).toBe(seqAfter1 + 2);
+        }
         virtualMs += 2_500;
         const seenBefore3 = ownerA.received.length;
         fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'off' });
@@ -1764,7 +1806,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
             (msg.event as { type?: string }).type === 'house.update',
         );
         if (frameA3.t === 'event') {
-          expect((frameA3.event as { seq?: number }).seq).toBe(seqAfter1 + 2);
+          expect((frameA3.event as { seq?: number }).seq).toBe(seqAfterResub + 1);
           expect((frameA3.event as { liveVersion?: number }).liveVersion).toBeGreaterThan(0);
         }
 
@@ -2007,7 +2049,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
 
       // Even if a live frame is triggered, the non-owner person receives zero house events.
       const svcNow = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
-      svcNow.emitReset(TEST_BURROW_ID, 999);
+      svcNow.emitReset(TEST_BURROW_ID, 999, houseId);
       await m.runtime.events.flushed();
       expect(nonMember.received.some((msg) => msg.t === 'event' && msg.topic === houseTopic)).toBe(false);
     } finally {
@@ -2050,29 +2092,38 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(badPosRooms.t).toBe('error');
     if (badPosRooms.t === 'error') expect(badPosRooms.code).toBe('validation_failed');
 
-    // 3. Bad cursors rejected before loading the snapshot.
+    // 3. Bad cursors rejected before loading the snapshot with declared `details.code: 'invalid_cursor'`.
     const badRoomCursor = await owner.request('house.room', {
       params: { ...B, roomId: keukenRoomId },
       query: { cursor: 'not-a-valid-cursor' },
     });
     expect(badRoomCursor.t).toBe('error');
-    if (badRoomCursor.t === 'error') expect(badRoomCursor.code).toBe('bad_request');
+    if (badRoomCursor.t === 'error') {
+      expect(badRoomCursor.code).toBe('bad_request');
+      expect((badRoomCursor.details as { code?: string } | undefined)?.code).toBe('invalid_cursor');
+    }
 
     const badDeviceCursor = await owner.request('house.device', {
       params: { ...B, deviceId: lightDeviceId },
       query: { cursor: 'abc' },
     });
     expect(badDeviceCursor.t).toBe('error');
-    if (badDeviceCursor.t === 'error') expect(badDeviceCursor.code).toBe('bad_request');
+    if (badDeviceCursor.t === 'error') {
+      expect(badDeviceCursor.code).toBe('bad_request');
+      expect((badDeviceCursor.details as { code?: string } | undefined)?.code).toBe('invalid_cursor');
+    }
 
     const badDevicesCursor = await owner.request('house.devices', {
       params: B,
       query: { filter: 'all', cursor: '-5' },
     });
     expect(badDevicesCursor.t).toBe('error');
-    if (badDevicesCursor.t === 'error') expect(badDevicesCursor.code).toBe('bad_request');
+    if (badDevicesCursor.t === 'error') {
+      expect(badDevicesCursor.code).toBe('bad_request');
+      expect((badDevicesCursor.details as { code?: string } | undefined)?.code).toBe('invalid_cursor');
+    }
 
-    // 4. Victron `nameKey` and owner rename winning across syncs.
+    // 4. Victron `nameKey`, saving unchanged name does NOT pin `ownerSetName`, and owner rename wins across syncs.
     const [vicFlow] = await m.t.services.db
       .select()
       .from(houseDevices)
@@ -2081,6 +2132,18 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(vicFlow?.nameKey).toBe('victron_energy');
     expect(vicFlow?.ownerSetName).toBe(false);
     const vicFlowId = vicFlow?.id ?? '';
+
+    // Saving the UNCHANGED name leaves `ownerSetName: false` and preserves `nameKey`!
+    await okResult(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: vicFlowId, name: vicFlow?.name ?? 'Victron energy', hidden: false },
+    });
+    const [afterUnchangedName] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(eq(houseDevices.id, vicFlowId));
+    expect(afterUnchangedName?.ownerSetName).toBe(false);
+    expect(afterUnchangedName?.nameKey).toBe('victron_energy');
 
     await okResult(owner, 'house.devices.set', {
       params: B,
@@ -2142,6 +2205,372 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(resetsAfterSync2).toHaveLength(0);
     // Clean up extra unmapped area.
     fakeHa.areas.pop();
+  });
+
+  it('verifies round-4 live frames (watch-return, missing-room watch seq, superseded subscribe, cached owner check + DB error skip), declared refusal codes, numbered Victron devices, and persisted exclusions in settings', async () => {
+    const owner = await m.client(mara);
+    const houseTopic = topics.house(TEST_BURROW_ID);
+    const svc = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+
+    // 1. Pre-commit refusals carry declared `details.code`.
+    const dupSetup = await owner.request('house.setup', {
+      params: B,
+      body: { name: 'Dup House', connectionIds: [] },
+    });
+    expect(dupSetup.t).toBe('error');
+    if (dupSetup.t === 'error') {
+      expect((dupSetup.details as { code?: string } | undefined)?.code).toBe('already_exists');
+    }
+    const missingRoomPlace = await owner.request('house.devices.set', {
+      params: B,
+      body: { deviceId: lightDeviceId, placement: 'room', roomId: null },
+    });
+    expect(missingRoomPlace.t).toBe('error');
+    if (missingRoomPlace.t === 'error') {
+      expect((missingRoomPlace.details as { code?: string } | undefined)?.code).toBe('room_required');
+    }
+    const wrongRemoveCode = await owner.request('house.remove', {
+      params: B,
+      body: { name: 'Not The Name' },
+    });
+    expect(wrongRemoveCode.t).toBe('error');
+    if (wrongRemoveCode.t === 'error') {
+      expect((wrongRemoveCode.details as { code?: string } | undefined)?.code).toBe('name_mismatch');
+    }
+
+    // 2. Numbered GX device ("Solar charger 1") keeps `nameKey` + `nameNumber` through Postgres sync & settings,
+    //    and saving an unchanged name preserves both while changing the name clears both.
+    const { smartHomePrincipal } = await import('../automations/home-triggers');
+    const smartActor = await smartHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
+    const { mapVictronOverview } = await import('./victron-engine');
+    const numberedDevices = mapVictronOverview({
+      ...fakeVictronRead(m.t.services.clock()),
+      overview: {
+        ...fakeVictronRead(m.t.services.clock()).overview,
+        devices: [
+          ...fakeVictronRead(m.t.services.clock()).overview.devices,
+          {
+            unit: 1,
+            service: 'com.victronenergy.solarcharger',
+            name: 'Solar charger 1',
+            kind: 'Solar charger',
+            values: { '/Yield/Power': { value: 450, unit: 'W', label: null, writable: false } },
+          },
+        ],
+      },
+    });
+    await m.t.services.pipeline.commit(
+      houseSyncSource,
+      {
+        sourceId: victronSourceId,
+        discovery: {
+          complete: true,
+          groups: [],
+          rooms: [],
+          devices: numberedDevices,
+          people: [],
+          temperatureUnit: 'C',
+        },
+      },
+      { burrowId: TEST_BURROW_ID, actorId: smartActor },
+    );
+    const [scRow] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(
+        and(
+          eq(houseDevices.houseId, houseId),
+          eq(houseDevices.externalId, 'victron:dev:com.victronenergy.solarcharger:1'),
+        ),
+      );
+    expect(scRow?.nameKey).toBe('solar_charger');
+    expect(scRow?.nameNumber).toBe(1);
+    expect(scRow?.ownerSetName).toBe(false);
+
+    // Saving unchanged name keeps `nameKey` and `nameNumber`.
+    const unchangedRes = await okResult<{ device: { nameKey: string | null; nameNumber?: number | null } }>(
+      owner,
+      'house.devices.set',
+      { params: B, body: { deviceId: scRow?.id ?? '', name: 'Solar charger 1' } },
+    );
+    expect(unchangedRes.device.nameKey).toBe('solar_charger');
+    expect(unchangedRes.device.nameNumber).toBe(1);
+
+    // Overview carries `serverStartId` matching `svc.serverStartId` and the numbered technical device.
+    const ovCheck = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
+    expect(ovCheck.serverStartId).toBe(svc.serverStartId);
+    expect(ovCheck.technical?.find((t) => t.deviceId === scRow?.id)).toMatchObject({
+      nameKey: 'solar_charger',
+      nameNumber: 1,
+    });
+
+    // 3. Leaving a room and returning while devices changed immediately delivers the whole room with new state,
+    //    AND watching a deleted/missing room clears only the watch without resetting `seq`!
+    const prevClock = m.t.services.clock;
+    const baseRealMs = Date.now();
+    let offsetMs = 5_000;
+    m.t.services.clock = () => new Date(prevClock().getTime() + offsetMs + (Date.now() - baseRealMs));
+    try {
+      const seen0 = owner.received.length;
+      owner.send({ t: 'subscribe', sub: 'r4-live', topics: [houseTopic] });
+      await owner.waitFor(
+        (msg) => owner.received.indexOf(msg) >= seen0 && msg.t === 'subscribed' && msg.sub === 'r4-live',
+      );
+
+      // Start watching Keuken -> receives frame with seq 1.
+      const seen1 = owner.received.length;
+      await okResult(owner, 'house.watch', { roomId: keukenRoomId });
+      const f1 = await owner.waitFor(
+        (msg) =>
+          owner.received.indexOf(msg) >= seen1 &&
+          msg.t === 'event' &&
+          msg.sub === 'r4-live' &&
+          (msg.event as { type?: string }).type === 'house.update',
+      );
+      const seq1 = f1.t === 'event' ? Number((f1.event as { seq?: number }).seq ?? 0) : 0;
+      expect(seq1).toBe(1);
+
+      // Leave Keuken, toggle light while away, return to Keuken -> immediate frame carries new light state!
+      await okResult(owner, 'house.watch', { roomId: null });
+      fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', a: { brightness: 255 } });
+      await waitFor(() => svc.ha.rawStateOf(haSourceId, 'light.keuken_eiland')?.s === 'on');
+
+      offsetMs += 2_500;
+      const seenReturn = owner.received.length;
+      await okResult(owner, 'house.watch', { roomId: keukenRoomId });
+      const fReturn = await owner.waitFor(
+        (msg) =>
+          owner.received.indexOf(msg) >= seenReturn &&
+          msg.t === 'event' &&
+          msg.sub === 'r4-live' &&
+          (msg.event as { type?: string }).type === 'house.update',
+      );
+      expect(fReturn.t).toBe('event');
+      let seqAfterReturn = 0;
+      if (fReturn.t === 'event') {
+        const ev = fReturn.event as unknown as {
+          seq: number;
+          watchedRoom?: { devices: { id: string; capabilities: { state: { on?: boolean } }[] }[] };
+        };
+        seqAfterReturn = ev.seq;
+        expect(seqAfterReturn).toBe(seq1 + 1);
+        const lightDev = ev.watchedRoom?.devices.find((d) => d.id === lightDeviceId);
+        expect(lightDev?.capabilities[0]?.state.on).toBe(true);
+      }
+
+      // Watch a deleted/missing room id -> `watch.ts` clears ONLY the watch, NOT the session's `seq`!
+      await okResult(owner, 'house.watch', { roomId: 'hrm_missing00000' });
+      offsetMs += 2_500;
+      const seenAfterMissing = owner.received.length;
+      svc.scheduleUpdate(TEST_BURROW_ID, { immediate: true });
+      const fAfterMissing = await owner.waitFor(
+        (msg) =>
+          owner.received.indexOf(msg) >= seenAfterMissing &&
+          msg.t === 'event' &&
+          msg.sub === 'r4-live' &&
+          (msg.event as { type?: string }).type === 'house.update',
+      );
+      let seqAfterMissing = 0;
+      if (fAfterMissing.t === 'event') {
+        seqAfterMissing = Number((fAfterMissing.event as { seq?: number }).seq ?? 0);
+        expect(seqAfterMissing).toBe(seqAfterReturn + 1);
+      }
+
+      // 4. Superseded subscribe (`replacing: true`) does NOT wipe the newer subscription's House `seq`,
+      //    and re-subscribing while keeping `house:` schedules an update without losing changes!
+      offsetMs += 2_500;
+      const seenBeforeBurst = owner.received.length;
+      const burrowTopic = topics.burrow(TEST_BURROW_ID);
+      // Fire two subscribes back-to-back on the SAME sub id so the first is superseded by the second.
+      owner.send({ t: 'subscribe', sub: 'r4-live', topics: [houseTopic] });
+      owner.send({ t: 'subscribe', sub: 'r4-live', topics: [houseTopic, burrowTopic] });
+      await owner.waitFor(
+        (msg) =>
+          owner.received.indexOf(msg) >= seenBeforeBurst && msg.t === 'subscribed' && msg.sub === 'r4-live',
+      );
+      // The kept-house re-subscribe schedules an update whose seq MUST stay monotonic (never reset to 1!).
+      const fAfterBurst = await owner.waitFor(
+        (msg) =>
+          owner.received.indexOf(msg) >= seenBeforeBurst &&
+          msg.t === 'event' &&
+          msg.sub === 'r4-live' &&
+          (msg.event as { type?: string }).type === 'house.update',
+      );
+      if (fAfterBurst.t === 'event') {
+        expect(Number((fAfterBurst.event as { seq?: number }).seq ?? 0)).toBeGreaterThan(seqAfterMissing);
+      }
+
+      // Direct superseded-close test on `SessionEventLog`: closing an older registration with
+      // `{ replacing: true }` after a replacement registered keeps the newer registration's sequence.
+      const supersededSeqs: number[] = [];
+      const supSub1 = await m.runtime.events.subscribe(
+        {
+          accountId: mara.accountId,
+          generation: 0,
+          protocolMinor: HOUSE_MINOR,
+          sessionKey: 'session:r4_superseded:',
+          send: (ev) => {
+            if (ev.event.type === 'house.update') supersededSeqs.push(ev.event.seq);
+            return true;
+          },
+          overflow: () => undefined,
+        },
+        { id: 'sup-sub', topics: [houseTopic], after: null },
+      );
+      offsetMs += 2_500;
+      svc.scheduleUpdate(TEST_BURROW_ID, { immediate: true });
+      await waitFor(() => supersededSeqs.length === 1);
+      expect(supersededSeqs[0]).toBe(1);
+      const supSub2 = await m.runtime.events.subscribe(
+        {
+          accountId: mara.accountId,
+          generation: 0,
+          protocolMinor: HOUSE_MINOR,
+          sessionKey: 'session:r4_superseded:',
+          send: (ev) => {
+            if (ev.event.type === 'house.update') supersededSeqs.push(ev.event.seq);
+            return true;
+          },
+          overflow: () => undefined,
+        },
+        { id: 'sup-sub', topics: [houseTopic], after: null, previousHouseTopics: new Set([houseTopic]) },
+      );
+      // Old registration closes with `{ replacing: true }` AFTER the replacement is registered.
+      supSub1.close({ replacing: true });
+      offsetMs += 2_500;
+      svc.scheduleUpdate(TEST_BURROW_ID, { immediate: true });
+      await waitFor(() => supersededSeqs.length >= 2);
+      expect(supersededSeqs[supersededSeqs.length - 1]).toBeGreaterThan(1);
+      supSub2.close();
+      svc.clearSession('session:r4_superseded:');
+
+      // 5. Cached owner check (resolved once per subscription, re-checked only when people change) AND
+      //    ephemeral House frame DB error skips the frame instead of answering `snapshot_required` (overflow).
+      let overflowCalls = 0;
+      const receivedEvents: unknown[] = [];
+      const errSub = await m.runtime.events.subscribe(
+        {
+          accountId: mara.accountId,
+          generation: 0,
+          protocolMinor: HOUSE_MINOR,
+          sessionKey: 'session:r4_err_skip:',
+          send: (ev) => {
+            receivedEvents.push(ev.event);
+            return true;
+          },
+          overflow: () => {
+            overflowCalls += 1;
+          },
+        },
+        { id: 'err-skip-sub', topics: [houseTopic], after: null },
+      );
+      try {
+        // Count DB selects during two steady-state `house.reset` deliveries -> must be ZERO (cached per sub)!
+        let selectCalls = 0;
+        const origSelect = m.t.services.db.select.bind(m.t.services.db);
+        (m.t.services.db as { select: typeof origSelect }).select = ((
+          ...args: Parameters<typeof origSelect>
+        ) => {
+          selectCalls += 1;
+          return origSelect(...args);
+        }) as typeof origSelect;
+        try {
+          svc.emitReset(TEST_BURROW_ID, 50, houseId);
+          svc.emitReset(TEST_BURROW_ID, 51, houseId);
+          await m.runtime.events.flushed();
+          expect(selectCalls).toBe(0);
+          expect(receivedEvents).toHaveLength(2);
+
+          // A people-change event (`person.updated`) invalidates the cached viewer so the next frame re-checks once.
+          m.t.services.bus.publish({
+            topic: topics.burrow(TEST_BURROW_ID),
+            event: {
+              type: 'person.updated',
+              person: {
+                id: IDS.mara,
+                name: 'Mara',
+                handle: 'mara',
+                initials: 'M',
+                tone: 'sage',
+                isOwner: true,
+              },
+            } as never,
+            eventId: null,
+            at: m.t.services.clock().toISOString(),
+            outboxId: 0,
+          });
+          await m.runtime.events.flushed();
+          const selectsBeforeRecheck = selectCalls;
+          svc.emitReset(TEST_BURROW_ID, 52, houseId);
+          await m.runtime.events.flushed();
+          expect(selectCalls).toBeGreaterThan(selectsBeforeRecheck);
+          const selectsAfterRecheck = selectCalls;
+          // And the subsequent frame hits the fresh cache again with ZERO DB selects!
+          svc.emitReset(TEST_BURROW_ID, 53, houseId);
+          await m.runtime.events.flushed();
+          expect(selectCalls).toBe(selectsAfterRecheck);
+        } finally {
+          (m.t.services.db as { select: typeof origSelect }).select = origSelect;
+        }
+
+        // Inject a one-shot failure into loadSnapshot so prepareLiveFrame rejects during ephemeral delivery.
+        const countBeforeErr = receivedEvents.length;
+        let failOnce = true;
+        svc.bind({
+          syncSource: async (sid) => {
+            await syncHouseSource(m.t.services, sid);
+          },
+          loadSnapshot: async (services, burrowId, opts) => {
+            if (failOnce) {
+              failOnce = false;
+              throw new Error('simulated transient DB error');
+            }
+            return loadHouseSnapshot(services, burrowId, opts);
+          },
+        });
+        offsetMs += 2_500;
+        svc.scheduleUpdate(TEST_BURROW_ID, { immediate: true });
+        await m.runtime.events.flushed();
+        expect(overflowCalls).toBe(0);
+
+        // Next frame delivers cleanly on the SAME still-open subscription!
+        offsetMs += 2_500;
+        svc.scheduleUpdate(TEST_BURROW_ID, { immediate: true });
+        await waitFor(() => receivedEvents.length > countBeforeErr);
+        expect(overflowCalls).toBe(0);
+      } finally {
+        errSub.close();
+        svc.clearSession('session:r4_err_skip:');
+        bindHouseService(m.t.services);
+      }
+    } finally {
+      m.t.services.clock = prevClock;
+    }
+
+    // 6. Excluded entities persisted through commit pipeline show in owner's `house.settings` and survive restart.
+    const excludedAt = new Date('2026-12-03T17:30:00.000Z');
+    await saveHouseExcludedEntities(m.t.services, haSourceId, [
+      { entityId: 'sensor.keuken_temperatuur', excludedAt },
+    ]);
+    // Re-attach through refreshBurrow (as on restart) -> bridge seeds persisted exclusion and settings lists it!
+    svc.ha.detachSource(haSourceId);
+    await svc.refreshBurrow(TEST_BURROW_ID);
+    expect(svc.ha.excludedOversizedEntitiesOf(haSourceId)).toEqual(['sensor.keuken_temperatuur']);
+
+    const settingsWithExcl = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
+    expect(settingsWithExcl.excludedEntities).toEqual([
+      {
+        sourceId: haSourceId,
+        entityId: 'sensor.keuken_temperatuur',
+        excludedAt: excludedAt.toISOString(),
+        deviceId: lightDeviceId,
+        name: 'Temperatuur',
+      },
+    ]);
+
+    // Clear exclusions so later tests start clean.
+    await saveHouseExcludedEntities(m.t.services, haSourceId, []);
+    svc.ha.retryExclusions(haSourceId);
   });
 
   it('marks removed/switched-off Victron and HA connections not answering, drops HA socket cleanly, and removes the house only on exact name', async () => {

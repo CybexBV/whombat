@@ -453,9 +453,22 @@ export function convertClimateLimits(
   };
 }
 
+/** Converts a temperature bound between °C and °F, rounding inward (up) to 0.1° for a minimum limit. */
+function convertTempInwardMin(value: number, from: HouseTempUnit, to: HouseTempUnit): number {
+  if (from === to) return value;
+  return Math.ceil(convertTempExact(value, from, to) * 10 - FLOAT_EPS) / 10;
+}
+
+/** Converts a temperature bound between °C and °F, rounding inward (down) to 0.1° for a maximum limit. */
+function convertTempInwardMax(value: number, from: HouseTempUnit, to: HouseTempUnit): number {
+  if (from === to) return value;
+  return Math.floor(convertTempExact(value, from, to) * 10 + FLOAT_EPS) / 10;
+}
+
 /**
- * Merges device-level and house-level climate limits (each converted from its own stored `unit`) with the
- * capability's own min/max bounds (in `capabilityUnit`), returning the effective range in `houseUnit`.
+ * Merges device-level and house-level climate limits (each converted inward from its own stored `unit` to
+ * 0.1° so shown member bounds never sit outside the real limit) with the capability's own min/max bounds
+ * (in `capabilityUnit`), returning the effective range in `houseUnit`.
  * Never widens: when the merged minimum exceeds the maximum, returns `'none'` (no allowed range for members).
  */
 export function effectiveClimateLimits(
@@ -477,15 +490,15 @@ export function effectiveClimateLimits(
 
   const limitMin =
     deviceLimits?.minTemp !== null && deviceLimits?.minTemp !== undefined
-      ? convertTemp(deviceLimits.minTemp, deviceLimits.unit, toUnit)
+      ? convertTempInwardMin(deviceLimits.minTemp, deviceLimits.unit, toUnit)
       : houseLimits?.minTemp !== null && houseLimits?.minTemp !== undefined
-        ? convertTemp(houseLimits.minTemp, houseLimits.unit, toUnit)
+        ? convertTempInwardMin(houseLimits.minTemp, houseLimits.unit, toUnit)
         : null;
   const limitMax =
     deviceLimits?.maxTemp !== null && deviceLimits?.maxTemp !== undefined
-      ? convertTemp(deviceLimits.maxTemp, deviceLimits.unit, toUnit)
+      ? convertTempInwardMax(deviceLimits.maxTemp, deviceLimits.unit, toUnit)
       : houseLimits?.maxTemp !== null && houseLimits?.maxTemp !== undefined
-        ? convertTemp(houseLimits.maxTemp, houseLimits.unit, toUnit)
+        ? convertTempInwardMax(houseLimits.maxTemp, houseLimits.unit, toUnit)
         : null;
 
   const minCandidates = [limitMin, convertedMin].filter(
@@ -560,18 +573,28 @@ export function resolveClimateTarget(input: ResolveClimateTargetInput): ResolveC
   const devMax =
     typeof input.deviceMax === 'number' && Number.isFinite(input.deviceMax) ? input.deviceMax : null;
 
+  if (devMin !== null && devMax !== null && devMin > devMax + FLOAT_EPS) {
+    return { ok: false, reason: 'device_range' };
+  }
+
   let memMin: number | null = null;
   let memMax: number | null = null;
+  let memMinUnit: HouseTempUnit | null = null;
+  let memMaxUnit: HouseTempUnit | null = null;
   if (!input.isOwner) {
     if (input.deviceLimits?.minTemp !== null && input.deviceLimits?.minTemp !== undefined) {
       memMin = convertTempExact(input.deviceLimits.minTemp, input.deviceLimits.unit, input.sourceUnit);
+      memMinUnit = input.deviceLimits.unit;
     } else if (input.houseLimits?.minTemp !== null && input.houseLimits?.minTemp !== undefined) {
       memMin = convertTempExact(input.houseLimits.minTemp, input.houseLimits.unit, input.sourceUnit);
+      memMinUnit = input.houseLimits.unit;
     }
     if (input.deviceLimits?.maxTemp !== null && input.deviceLimits?.maxTemp !== undefined) {
       memMax = convertTempExact(input.deviceLimits.maxTemp, input.deviceLimits.unit, input.sourceUnit);
+      memMaxUnit = input.deviceLimits.unit;
     } else if (input.houseLimits?.maxTemp !== null && input.houseLimits?.maxTemp !== undefined) {
       memMax = convertTempExact(input.houseLimits.maxTemp, input.houseLimits.unit, input.sourceUnit);
+      memMaxUnit = input.houseLimits.unit;
     }
   }
 
@@ -600,13 +623,37 @@ export function resolveClimateTarget(input: ResolveClimateTargetInput): ResolveC
   }
 
   if (candidate === null) {
+    // When unit conversion applies to a member limit, a target within 0.1° outside that member bound
+    // counts as that exact bound before step rounding and pull-back so rounded UI bounds stay selectable.
+    let effectiveRaw = raw;
+    if (!input.isOwner) {
+      const memMinConverted =
+        memMin !== null && (memMinUnit !== input.targetUnit || input.targetUnit !== input.sourceUnit);
+      if (memMin !== null && memMinConverted && effectiveRaw < memMin) {
+        const diffSource = memMin - effectiveRaw;
+        const diffTarget = convertTempExact(memMin, input.sourceUnit, input.targetUnit) - input.target;
+        if (diffSource <= BOUND_SNAP_EPSILON + FLOAT_EPS || diffTarget <= BOUND_SNAP_EPSILON + FLOAT_EPS) {
+          effectiveRaw = memMin;
+        }
+      }
+      const memMaxConverted =
+        memMax !== null && (memMaxUnit !== input.targetUnit || input.targetUnit !== input.sourceUnit);
+      if (memMax !== null && memMaxConverted && effectiveRaw > memMax) {
+        const diffSource = effectiveRaw - memMax;
+        const diffTarget = input.target - convertTempExact(memMax, input.sourceUnit, input.targetUnit);
+        if (diffSource <= BOUND_SNAP_EPSILON + FLOAT_EPS || diffTarget <= BOUND_SNAP_EPSILON + FLOAT_EPS) {
+          effectiveRaw = memMax;
+        }
+      }
+    }
+
     const step =
       typeof input.step === 'number' && Number.isFinite(input.step) && input.step > 0 ? input.step : null;
     const rawInside =
-      (allowedMin === null || raw >= allowedMin - FLOAT_EPS) &&
-      (allowedMax === null || raw <= allowedMax + FLOAT_EPS);
+      (allowedMin === null || effectiveRaw >= allowedMin - FLOAT_EPS) &&
+      (allowedMax === null || effectiveRaw <= allowedMax + FLOAT_EPS);
 
-    let rounded = step !== null ? Math.round(raw / step) * step : Math.round(raw * 10) / 10;
+    let rounded = step !== null ? Math.round(effectiveRaw / step) * step : Math.round(effectiveRaw * 10) / 10;
 
     if (rawInside) {
       if (allowedMax !== null && rounded > allowedMax + FLOAT_EPS) {

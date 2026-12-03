@@ -19,7 +19,7 @@
  * account reaches them.
  */
 import { randomBytes } from 'node:crypto';
-import { parseTopic, type RealtimeEvent } from '@whombat/core';
+import { type HouseViewer, parseTopic, type RealtimeEvent } from '@whombat/core';
 import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
@@ -35,6 +35,13 @@ import { aboutChannel, authorizeTopic, memberMayReceive, personalize } from '../
 import type { Services } from '../services';
 
 export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing', 'house.update', 'house.reset']);
+/** Events that may alter who is the owner or a member, requiring cached House viewer checks to re-read. */
+const HOUSE_VIEWER_INVALIDATING_EVENTS: ReadonlySet<string> = new Set([
+  'principal.created',
+  'person.updated',
+  'burrow.updated',
+  'channels.changed',
+]);
 const REPLAY_PAGE = 500;
 
 /** `@whombat/protocol` `SnapshotReason`. */
@@ -118,6 +125,8 @@ interface Subscription {
   subscriber: LogSubscriber;
   /** topic → the account's person principal in that topic's burrow */
   topics: Map<string, { principal: PrincipalRow }>;
+  /** house:<burrowId> topic → cached `houseViewerFor` resolution (re-checked when people change). */
+  houseViewers: Map<string, HouseViewer | null>;
   /** Live rows that arrived while the replay ran. */
   buffer: Row[] | null;
   lastId: number;
@@ -190,6 +199,13 @@ export class SessionEventLog {
   }
 
   private onFrame(frame: BusFrame): void {
+    if (HOUSE_VIEWER_INVALIDATING_EVENTS.has(frame.event.type)) {
+      const changedBurrow = burrowOfTopic(frame.topic);
+      for (const sub of this.subs) {
+        if (changedBurrow) sub.houseViewers.delete(`house:${changedBurrow}`);
+        else sub.houseViewers.clear();
+      }
+    }
     if (EPHEMERAL_EVENTS.has(frame.event.type)) {
       this.deliverAll({ id: null, ...frameRow(frame) });
       return;
@@ -237,10 +253,14 @@ export class SessionEventLog {
     sub.buffer = null;
     this.subs.delete(sub);
     if (!wasClosed && !opts?.replacing) {
-      for (const topic of sub.topics.keys()) {
-        if (parseTopic(topic)?.kind === 'house') {
-          houseServiceFor(this.services).clearSubscription(this.houseSubKey(sub));
-          break;
+      const subKey = this.houseSubKey(sub);
+      const stillHeld = [...this.subs].some((other) => !other.closed && this.houseSubKey(other) === subKey);
+      if (!stillHeld) {
+        for (const topic of sub.topics.keys()) {
+          if (parseTopic(topic)?.kind === 'house') {
+            houseServiceFor(this.services).clearSubscription(subKey);
+            break;
+          }
         }
       }
     }
@@ -285,45 +305,60 @@ export class SessionEventLog {
     }
     const viewer = t.principal.id;
     // Live House frames are ephemeral and projected per subscription right before send.
-    // Delivery uses the same `houseViewerFor` check as reads; subscription state advances only after send accepts.
+    // The owner/viewer check is cached per subscription and re-read only when people change; any transient DB
+    // error skips this ephemeral frame instead of answering `snapshot_required` for every topic.
     if (row.event.type === 'house.update' || row.event.type === 'house.reset') {
-      const houseViewer = await houseViewerFor(
-        this.services.db,
-        { burrow: { id: t.principal.burrowId }, principal: t.principal },
-        sub.subscriber.protocolMinor,
-      );
-      if (!houseViewer || sub.closed || !sub.topics.has(row.topic)) return;
-      if (row.event.type === 'house.update') {
-        const subKey = this.houseSubKey(sub);
-        const prepared = await houseServiceFor(this.services).prepareLiveFrame(
-          t.principal.burrowId,
-          houseViewer,
-          { sessionKey: sub.subscriber.sessionKey, subKey },
-          row.event,
-        );
-        if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;
-        const accepted = sub.subscriber.send({
+      try {
+        let houseViewer = sub.houseViewers.get(row.topic);
+        if (houseViewer === undefined) {
+          const freshPrincipal = (await loadPrincipalRow(this.services.db, t.principal.id)) ?? t.principal;
+          houseViewer = await houseViewerFor(
+            this.services.db,
+            { burrow: { id: freshPrincipal.burrowId }, principal: freshPrincipal },
+            sub.subscriber.protocolMinor,
+          );
+          if (sub.closed || !sub.topics.has(row.topic)) return;
+          t.principal = freshPrincipal;
+          sub.houseViewers.set(row.topic, houseViewer);
+        }
+        if (!houseViewer || sub.closed || !sub.topics.has(row.topic)) return;
+        if (row.event.type === 'house.update') {
+          const subKey = this.houseSubKey(sub);
+          const prepared = await houseServiceFor(this.services).prepareLiveFrame(
+            t.principal.burrowId,
+            houseViewer,
+            { sessionKey: sub.subscriber.sessionKey, subKey },
+            row.event,
+          );
+          if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;
+          const accepted = sub.subscriber.send({
+            subscription: sub.id,
+            cursor: null,
+            ephemeral: true,
+            topic: row.topic,
+            event: prepared.event,
+            eventId: null,
+            at: row.at,
+          });
+          if (accepted !== false) prepared.commit();
+          return;
+        }
+        if (sub.closed || !sub.topics.has(row.topic)) return;
+        sub.subscriber.send({
           subscription: sub.id,
           cursor: null,
           ephemeral: true,
           topic: row.topic,
-          event: prepared.event,
+          event: row.event,
           eventId: null,
           at: row.at,
         });
-        if (accepted !== false) prepared.commit();
-        return;
+      } catch (err) {
+        this.services.log.warn(
+          { topic: row.topic, type: row.event.type, err: err instanceof Error ? err.message : String(err) },
+          'house ephemeral frame delivery skipped',
+        );
       }
-      if (sub.closed || !sub.topics.has(row.topic)) return;
-      sub.subscriber.send({
-        subscription: sub.id,
-        cursor: null,
-        ephemeral: true,
-        topic: row.topic,
-        event: row.event,
-        eventId: null,
-        at: row.at,
-      });
       return;
     }
     // A member gets only what is about channels, checked again now: a channel archived since the subscribe is dropped.
@@ -404,10 +439,21 @@ export class SessionEventLog {
       if (authz.ok) topics.set(topic, { principal });
       else denied.push({ topic, reason: denialOf(authz.reason) });
     }
+    const houseViewers = new Map<string, HouseViewer | null>();
+    for (const [topic, { principal }] of topics) {
+      if (parseTopic(topic)?.kind !== 'house') continue;
+      const viewer = await houseViewerFor(
+        this.services.db,
+        { burrow: { id: principal.burrowId }, principal },
+        subscriber.protocolMinor,
+      );
+      houseViewers.set(topic, viewer);
+    }
     const sub: Subscription = {
       id: input.id,
       subscriber,
       topics,
+      houseViewers,
       buffer: [],
       lastId: 0,
       closed: false,
@@ -474,6 +520,13 @@ export class SessionEventLog {
       const buffered = sub.buffer ?? [];
       sub.buffer = null;
       for (const row of buffered) this.enqueue(sub, row);
+      // After a re-subscribe that keeps `house:`, schedule an update so any live change or revision
+      // bump that happened during the subscribe handoff window is delivered in the next frame.
+      for (const topic of grantedHouseTopics) {
+        if (!prevHouse?.has(topic)) continue;
+        const parsed = parseTopic(topic);
+        if (parsed?.kind === 'house') houseSvc.scheduleUpdate(parsed.id);
+      }
       return {
         cursor: this.cursor(subscriber.generation, Math.max(sub.lastId, from)),
         denied,

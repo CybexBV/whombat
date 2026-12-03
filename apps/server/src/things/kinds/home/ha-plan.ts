@@ -26,27 +26,39 @@ import { buttonRefusal } from '../buttons';
 
 const HOUSE_ERROR_CODE_SET: ReadonlySet<string> = new Set(HOUSE_ACTION_ERROR_CODES);
 
-function houseBadRequest(houseCode: HouseActionErrorCode, message: string): ApiError {
-  return new ApiError('bad_request', message, { details: { houseCode } });
+function houseBadRequest(
+  code: HouseActionErrorCode,
+  message: string,
+  extra?: Record<string, unknown>,
+): ApiError {
+  return new ApiError('bad_request', message, { details: { code, ...extra } });
 }
 
-function houseConflict(houseCode: HouseActionErrorCode, message: string): ApiError {
-  return new ApiError('conflict', message, { details: { houseCode } });
+function houseConflict(
+  code: HouseActionErrorCode,
+  message: string,
+  extra?: Record<string, unknown>,
+): ApiError {
+  return new ApiError('conflict', message, { details: { code, ...extra } });
 }
 
-function houseForbidden(houseCode: HouseActionErrorCode, message: string): ApiError {
-  return new ApiError('forbidden', message, { details: { houseCode } });
+function houseForbidden(
+  code: HouseActionErrorCode,
+  message: string,
+  extra?: Record<string, unknown>,
+): ApiError {
+  return new ApiError('forbidden', message, { details: { code, ...extra } });
 }
 
 /** Maps any error thrown during House action validation or planning to a structured `HouseActionErrorCode`. */
 export function houseActionErrorCodeOf(err: unknown): HouseActionErrorCode {
   if (err instanceof ConnectionChangedError) return 'target_changed';
   if (err instanceof ApiError) {
-    const tagged = (err.extra.details as { houseCode?: unknown } | undefined)?.houseCode;
+    const tagged = (err.extra.details as { code?: unknown } | undefined)?.code;
     if (typeof tagged === 'string' && HOUSE_ERROR_CODE_SET.has(tagged)) {
       return tagged as HouseActionErrorCode;
     }
-    if (err.code === 'forbidden') return 'not_allowed';
+    if (err.code === 'forbidden' || err.code === 'not_allowed') return 'not_allowed';
     if (err.code === 'bad_request') return 'unsupported';
     if (err.code === 'not_found') return 'no_entity';
     if (err.code === 'conflict') return 'unavailable';
@@ -253,7 +265,7 @@ export interface PlanHouseCallInput {
 /**
  * Plans a typed Home Assistant `call_service` call for a Whombat House action, checking domain fit,
  * availability, door-word safety, supported features, climate range/limits, and code-protected locks/alarms.
- * Every thrown error carries a structured `details.houseCode` so receipts never carry English prose.
+ * Every thrown error carries a structured `details.code` so callers phrase from codes, never prose.
  */
 export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
   const { entityId, capabilityKind, doorKind, name, state, action } = input;
@@ -526,11 +538,14 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       });
       if (!resolved.ok) {
         if (resolved.reason === 'member_limits') {
-          throw houseForbidden('out_of_range', 'That temperature is outside the limits set for this house.');
+          throw houseForbidden('out_of_range', 'That temperature is outside the limits set for this house.', {
+            reason: 'member_limits',
+          });
         }
         throw houseBadRequest(
           'out_of_range',
           `Choose a temperature from ${reading(min)} to ${reading(max)}.`,
+          { reason: 'device_range' },
         );
       }
       return {

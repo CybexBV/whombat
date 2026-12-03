@@ -874,7 +874,10 @@ export class SessionConnection {
       },
     );
     if (!current()) {
-      result.close();
+      // If a newer subscribe for the same subscription id superseded this one, close with
+      // `replacing: true` so the superseded registration never wipes the newer one's House sequence.
+      const replaced = !this.closed && this.subscriptions.has(msg.sub);
+      result.close({ replacing: replaced });
       return;
     }
     if (result.snapshotRequired || reg.dropped !== null) {

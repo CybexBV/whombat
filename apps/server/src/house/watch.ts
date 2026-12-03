@@ -50,7 +50,8 @@ export const HOUSE_SESSION_HANDLERS = {
       }
       if (!allowedBurrowId) {
         if (rows.length > 0) throw ownerOnlyError(OWNER_ONLY_MESSAGE);
-        svc.clearSession(sessionKey);
+        // House is gone: drop only the watch so this session's subscription sequences stay intact.
+        svc.clearWatch(sessionKey);
         return { ok: true, roomId: null };
       }
       if (isClosed()) {
@@ -78,7 +79,6 @@ export const HOUSE_SESSION_HANDLERS = {
     let matched: {
       burrowId: string;
       roomId: string;
-      viewer: { role: 'owner' } | { role: 'member'; permissions: never };
     } | null = null;
     for (const r of rows) {
       const viewer = await houseViewerFor(
@@ -87,14 +87,15 @@ export const HOUSE_SESSION_HANDLERS = {
         c.principal.protocolMinor,
       );
       if (viewer) {
-        matched = { burrowId: r.burrowId, roomId: r.roomId, viewer: viewer as { role: 'owner' } };
+        matched = { burrowId: r.burrowId, roomId: r.roomId };
         break;
       }
     }
 
     if (!matched) {
       if (rows.length > 0) throw ownerOnlyError(OWNER_ONLY_MESSAGE);
-      svc.clearSession(sessionKey);
+      // Room or house is gone: clear only the watch, not this session's subscription sequences.
+      svc.clearWatch(sessionKey);
       return { ok: true, roomId: null };
     }
 
@@ -105,7 +106,6 @@ export const HOUSE_SESSION_HANDLERS = {
 
     await svc.setWatch(sessionKey, matched.burrowId, matched.roomId, {
       isClosed,
-      viewer: matched.viewer,
     });
     if (isClosed()) {
       svc.clearSession(sessionKey);

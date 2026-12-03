@@ -14,6 +14,7 @@
 import { z } from 'zod';
 import { Count, Cursor, Timestamp } from '../domain/common.js';
 import {
+  HOUSE_ACTION_ERROR_CODES,
   HOUSE_FOR_YOU_MAX,
   HouseActionResult,
   HouseCapabilityKind,
@@ -27,6 +28,7 @@ import {
   HouseGroup,
   HouseMemberPermissions,
   HouseNameKey,
+  HouseNameNumber,
   HouseOverview,
   HousePersonMapping,
   HousePosition,
@@ -56,6 +58,25 @@ export const HOUSE_ROOM_DEVICES_DEFAULT_LIMIT = 40;
 export const HOUSE_ROOM_DEVICES_MAX_LIMIT = 60;
 export const HOUSE_READINGS_DEFAULT_LIMIT = 60;
 export const HOUSE_READINGS_MAX_LIMIT = 100;
+
+/**
+ * Why a House read or mutation was refused before committing, carried in `error.details.code` over REST
+ * and the session alike. Apps phrase from this code in the viewer's language and never show the server's
+ * fallback `message` text.
+ */
+export const HOUSE_ERROR_CODES = [
+  ...HOUSE_ACTION_ERROR_CODES,
+  'owner_only',
+  'stale',
+  'already_exists',
+  'name_mismatch',
+  'has_native_devices',
+  'invalid_group',
+  'room_required',
+  'invalid_cursor',
+] as const;
+export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
+export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
 
 export const HouseStatusResponse = z.discriminatedUnion('exists', [
   z.object({ exists: z.literal(false) }),
@@ -111,6 +132,15 @@ export const HouseMemberPermissionRow = z.object({
 });
 export type HouseMemberPermissionRow = z.infer<typeof HouseMemberPermissionRow>;
 
+export const HouseExcludedEntity = z.object({
+  sourceId: HouseSourceId,
+  entityId: z.string().min(1).max(256),
+  excludedAt: Timestamp,
+  deviceId: HouseDeviceId.nullable().optional(),
+  name: z.string().min(1).max(120).nullable().optional(),
+});
+export type HouseExcludedEntity = z.infer<typeof HouseExcludedEntity>;
+
 export const HouseSettingsResponse = z.object({
   houseId: HouseId,
   name: z.string().min(1).max(80),
@@ -121,6 +151,7 @@ export const HouseSettingsResponse = z.object({
   groups: z.array(HouseGroup),
   rooms: z.array(HouseRoom),
   newAreas: z.array(HouseDiscoveredArea),
+  excludedEntities: z.array(HouseExcludedEntity).default([]),
   insideSensorIds: z.array(HouseCapabilityId),
   insideSensorOptions: z.array(HouseInsideSensorOption),
   climateLimits: HouseClimateLimits.nullable(),
@@ -137,6 +168,7 @@ export const HouseSettingsDeviceItem = z.object({
   id: HouseDeviceId,
   name: z.string().min(1).max(120),
   nameKey: HouseNameKey.nullable().optional(),
+  nameNumber: HouseNameNumber.nullable().optional(),
   placement: HouseDevicePlacement,
   roomId: HouseRoomId.nullable(),
   deviceClass: HouseDeviceClass,

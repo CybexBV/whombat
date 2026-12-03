@@ -49,6 +49,7 @@ CREATE TABLE "house_devices" (
 	"position" integer DEFAULT 0 NOT NULL,
 	"name" text NOT NULL,
 	"name_key" text,
+	"name_number" integer,
 	"owner_set_name" boolean DEFAULT false NOT NULL,
 	"device_class" text DEFAULT 'owner' NOT NULL,
 	"owner_set_class" boolean DEFAULT false NOT NULL,
@@ -129,6 +130,7 @@ CREATE TABLE "house_sources" (
 	"temperature_unit" text DEFAULT 'C' NOT NULL,
 	"weather_entity_id" text,
 	"discovered_areas" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"excluded_entities" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL
 );

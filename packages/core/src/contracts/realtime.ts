@@ -23,6 +23,7 @@ import {
   HouseDoorSummary,
   HouseLiveVersion,
   HouseRoomSummary,
+  HouseServerStartId,
   HouseSourceNotAnswering,
   HouseSummaryLine,
   HouseTechnicalDevice,
@@ -42,6 +43,7 @@ import {
   ConnectionId,
   ConversationId,
   DispatchId,
+  HouseId,
   MessageId,
   NotificationId,
   PrincipalId,
@@ -341,9 +343,11 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
    *   without cancelling (`cancelRefetch: false`); reset the expected sequence when `house` is newly granted.
    */
   ev('house.update', {
+    houseId: HouseId,
     seq: z.number().int().min(1),
     revision: z.number().int().min(1),
     liveVersion: HouseLiveVersion,
+    serverStartId: HouseServerStartId,
     summary: HouseSummaryLine,
     rooms: z.array(HouseRoomSummary),
     watchedRoom: HouseWatchedRoomUpdate.nullable().optional(),
@@ -353,10 +357,12 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
   }),
   /**
    * Short-lived house reset frame when house structure changes (session minor 42; topic `house`). Clients
-   * re-read House queries without cancelling (`cancelRefetch: false`).
+   * clear that house's version store, set its minimum revision to `revision`, and re-read House with cancel.
    */
   ev('house.reset', {
+    houseId: HouseId,
     revision: z.number().int().min(1),
+    serverStartId: HouseServerStartId,
   }),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEvent>;

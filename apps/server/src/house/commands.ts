@@ -46,7 +46,7 @@ import {
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
-import { ApiError, badRequest, conflict, notFound } from '../lib/errors';
+import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import {
   HOUSE_ACTION_COMMANDS,
@@ -60,6 +60,7 @@ import {
   viewerForActor,
 } from './commands-actions';
 import {
+  houseSetExcludedEntities,
   houseSyncSource,
   INSERT_CHUNK_SIZE,
   insertChunked,
@@ -77,6 +78,7 @@ export {
   houseDoor,
   housePruneActions,
   houseRecoverActions,
+  houseSetExcludedEntities,
   houseSettleAction,
   houseSyncSource,
   validateHouseActionTarget,
@@ -103,7 +105,11 @@ export const houseSetup = defineCommand({
       .select({ id: houses.id })
       .from(houses)
       .where(eq(houses.burrowId, ctx.burrow.id));
-    if (existing) throw conflict('A house is already set up on this Whombat.');
+    if (existing) {
+      throw new ApiError('conflict', 'A house is already set up on this Whombat.', {
+        details: { code: 'already_exists' },
+      });
+    }
 
     const houseId = newId('house');
     const initialTempUnit =
@@ -276,7 +282,7 @@ export const houseSetup = defineCommand({
     ctx.after(async () => {
       const svc = houseServiceFor(services);
       await svc.refreshBurrow(burrowId);
-      svc.emitReset(burrowId, 1);
+      svc.emitReset(burrowId, 1, houseId);
     });
 
     return { houseId };
@@ -294,7 +300,9 @@ export const houseRemove = defineCommand({
     const [house] = await tx.select().from(houses).where(eq(houses.burrowId, ctx.burrow.id));
     if (!house) throw notFound('House');
     if (house.name.trim() !== input.name.trim()) {
-      throw badRequest('Type the house’s exact name to remove it.');
+      throw new ApiError('bad_request', 'Type the house’s exact name to remove it.', {
+        details: { code: 'name_mismatch' },
+      });
     }
 
     // Refuse removal while native devices exist.
@@ -304,7 +312,9 @@ export const houseRemove = defineCommand({
       .where(and(eq(houseDevices.houseId, house.id), eq(houseDevices.engine, 'native')))
       .limit(1);
     if (nativeDevs.length > 0) {
-      throw conflict('Remove native house devices before removing House.');
+      throw new ApiError('conflict', 'Remove native house devices before removing House.', {
+        details: { code: 'has_native_devices' },
+      });
     }
 
     const sources = await tx
@@ -324,6 +334,7 @@ export const houseRemove = defineCommand({
 
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
+    const removedHouseId = house.id;
     const nextRev = house.revision + 1;
     ctx.after(async () => {
       const svc = houseServiceFor(services);
@@ -331,7 +342,7 @@ export const houseRemove = defineCommand({
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
       }
-      svc.emitReset(burrowId, nextRev);
+      svc.emitReset(burrowId, nextRev, removedHouseId);
     });
 
     return { removed: true as const };
@@ -437,7 +448,11 @@ export const houseRoomsSet = defineCommand({
       } else {
         targetGroupId = resolvedGroupIdsByIdx[0] ?? null;
       }
-      if (!targetGroupId) throw badRequest(`Room “${draft.name}” needs a valid group.`);
+      if (!targetGroupId) {
+        throw new ApiError('bad_request', `Room “${draft.name}” needs a valid group.`, {
+          details: { code: 'invalid_group' },
+        });
+      }
 
       const existingRoom = draft.id ? existingRoomMap.get(draft.id) : undefined;
       if (draft.id && existingRoom) {
@@ -547,6 +562,7 @@ export const houseRoomsSet = defineCommand({
 
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
+    const houseId = house.id;
     ctx.after(async () => {
       const svc = houseServiceFor(services);
       for (const s of detachedSources) {
@@ -554,7 +570,7 @@ export const houseRoomsSet = defineCommand({
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
       }
       await svc.refreshBurrow(burrowId);
-      svc.emitReset(burrowId, nextRevision);
+      svc.emitReset(burrowId, nextRevision, houseId);
     });
 
     return { houseId: house.id, revision: nextRevision };
@@ -616,10 +632,11 @@ export const houseDevicesSet = defineCommand({
       });
       const services = ctx.services;
       const burrowId = ctx.burrow.id;
+      const houseId = house.id;
       ctx.after(async () => {
         const svc = houseServiceFor(services);
         await svc.refreshBurrow(burrowId);
-        svc.emitReset(burrowId, nextRevision);
+        svc.emitReset(burrowId, nextRevision, houseId);
       });
       return { device: snapshotItem, removed: true };
     }
@@ -632,7 +649,9 @@ export const houseDevicesSet = defineCommand({
     if (nextPlacement !== 'room') {
       nextRoomId = null;
     } else if (!nextRoomId) {
-      throw badRequest('Choose a room for this device.');
+      throw new ApiError('bad_request', 'Choose a room for this device.', {
+        details: { code: 'room_required' },
+      });
     }
 
     let roomName: string | null = null;
@@ -650,14 +669,17 @@ export const houseDevicesSet = defineCommand({
     // Placing an ambiguous device resolves ambiguity.
     const nextAmbiguous = input.placement !== undefined || input.roomId !== undefined ? false : dev.ambiguous;
 
-    const nextOwnerSetName = input.name !== undefined ? true : dev.ownerSetName;
-    const nextNameKey = input.name !== undefined ? null : dev.nameKey;
+    const nameChanged = input.name !== undefined && input.name !== dev.name;
+    const nextOwnerSetName = nameChanged ? true : dev.ownerSetName;
+    const nextNameKey = nameChanged ? null : dev.nameKey;
+    const nextNameNumber = nameChanged ? null : dev.nameNumber;
 
     const [updated] = await tx
       .update(houseDevices)
       .set({
         name: input.name ?? dev.name,
         nameKey: nextNameKey,
+        nameNumber: nextNameNumber,
         ownerSetName: nextOwnerSetName,
         placement: nextPlacement,
         roomId: nextRoomId,
@@ -713,10 +735,11 @@ export const houseDevicesSet = defineCommand({
 
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
+    const houseId = house.id;
     ctx.after(async () => {
       const svc = houseServiceFor(services);
       await svc.refreshBurrow(burrowId);
-      svc.emitReset(burrowId, nextRevision);
+      svc.emitReset(burrowId, nextRevision, houseId);
     });
 
     return {
@@ -866,5 +889,6 @@ export const HOUSE_COMMANDS = [
   houseForYouSet,
   housePeopleSet,
   houseSyncSource,
+  houseSetExcludedEntities,
   ...HOUSE_ACTION_COMMANDS,
 ];

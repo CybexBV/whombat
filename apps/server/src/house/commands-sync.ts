@@ -17,9 +17,11 @@ import {
   HouseDevicePlacement,
   HouseEngineKind,
   HouseNameKey,
+  HouseNameNumber,
   HouseSourceId,
   HouseTempUnit,
   newId,
+  Timestamp,
 } from '@whombat/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -34,7 +36,7 @@ import {
   houseSources,
   houses,
 } from '../db/schema/index';
-import { forbidden } from '../lib/errors';
+import { ApiError } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { DiscoveredCapability, DiscoveredDevice, DiscoveredPerson, EngineDiscovery } from './engine';
 import { type DeviceLifecycleChange, diffSourceDiscovery, initialClassForDevice } from './ha-mapper';
@@ -65,6 +67,7 @@ export const DiscoveredDeviceSchema = z.object({
   ambiguous: z.boolean(),
   name: z.string().min(1).max(120),
   nameKey: HouseNameKey.nullable().optional(),
+  nameNumber: HouseNameNumber.nullable().optional(),
   externalAreaId: z.string().max(256).nullable(),
   defaultPlacement: HouseDevicePlacement,
   capabilities: z.array(DiscoveredCapSchema),
@@ -112,7 +115,9 @@ export const SetupSourceInput = z.object({
 async function requireSmartHomeSigner(tx: Tx, actorId: string): Promise<void> {
   const row = await loadPrincipalRow(tx, actorId);
   if (!smartHomePrincipal.is(row)) {
-    throw forbidden('Only Whombat’s smart home signer updates House from a source.');
+    throw new ApiError('forbidden', 'Only Whombat’s smart home signer updates House from a source.', {
+      details: { code: 'not_allowed' },
+    });
   }
 }
 
@@ -166,6 +171,7 @@ export async function insertDiscoveredDevices(
       position: 0,
       name: dev.name,
       nameKey: dev.nameKey ?? null,
+      nameNumber: dev.nameNumber ?? null,
       ownerSetName: false,
       deviceClass,
       ownerSetClass: false,
@@ -264,6 +270,7 @@ interface DeviceUpdateRow {
   entityId: string | null;
   name: string;
   nameKey: z.output<typeof HouseNameKey> | null;
+  nameNumber: number | null;
   deviceClass: z.output<typeof HouseDeviceClass>;
   unregistered: boolean;
   ambiguous: boolean;
@@ -290,7 +297,7 @@ async function batchUpdateHouseDevices(tx: Tx, rows: readonly DeviceUpdateRow[],
     const values = sql.join(
       chunk.map(
         (r) =>
-          sql`(${r.id}::text, ${r.externalId}::text, ${r.deviceExternalId}::text, ${r.entityId}::text, ${r.name}::text, ${r.nameKey}::text, ${r.deviceClass}::text, ${r.unregistered}::boolean, ${r.ambiguous}::boolean)`,
+          sql`(${r.id}::text, ${r.externalId}::text, ${r.deviceExternalId}::text, ${r.entityId}::text, ${r.name}::text, ${r.nameKey}::text, ${r.nameNumber}::integer, ${r.deviceClass}::text, ${r.unregistered}::boolean, ${r.ambiguous}::boolean)`,
       ),
       sql`, `,
     );
@@ -302,13 +309,14 @@ async function batchUpdateHouseDevices(tx: Tx, rows: readonly DeviceUpdateRow[],
         entity_id = v.entity_id,
         name = v.name,
         name_key = v.name_key,
+        name_number = v.name_number,
         device_class = v.device_class,
         unregistered = v.unregistered,
         ambiguous = v.ambiguous,
         missing_since = NULL,
         gone_at = NULL,
         updated_at = ${nowIso}::timestamptz
-      FROM (VALUES ${values}) AS v(id, external_id, device_external_id, entity_id, name, name_key, device_class, unregistered, ambiguous)
+      FROM (VALUES ${values}) AS v(id, external_id, device_external_id, entity_id, name, name_key, name_number, device_class, unregistered, ambiguous)
       WHERE t.id = v.id
     `);
   });
@@ -446,6 +454,7 @@ export const houseSyncSource = defineCommand({
         : initialClassForDevice(discovered, existing.placement, roomName, src.engine);
       const nextName = existing.ownerSetName ? existing.name : discovered.name;
       const nextNameKey = existing.ownerSetName ? null : (discovered.nameKey ?? null);
+      const nextNameNumber = existing.ownerSetName ? null : (discovered.nameNumber ?? null);
 
       if (
         existing.externalId !== nextDevExternalId ||
@@ -457,6 +466,7 @@ export const houseSyncSource = defineCommand({
         existing.entityId !== discovered.entityId ||
         existing.name !== nextName ||
         (existing.nameKey ?? null) !== nextNameKey ||
+        (existing.nameNumber ?? null) !== nextNameNumber ||
         existing.deviceClass !== nextDeviceClass
       ) {
         if (existing.externalId !== nextDevExternalId) {
@@ -469,6 +479,7 @@ export const houseSyncSource = defineCommand({
           entityId: discovered.entityId,
           name: nextName,
           nameKey: nextNameKey,
+          nameNumber: nextNameNumber,
           deviceClass: nextDeviceClass,
           unregistered: discovered.unregistered,
           ambiguous: nextDevAmbiguous,
@@ -507,6 +518,7 @@ export const houseSyncSource = defineCommand({
         position: 0,
         name: dev.name,
         nameKey: dev.nameKey ?? null,
+        nameNumber: dev.nameNumber ?? null,
         ownerSetName: false,
         deviceClass,
         ownerSetClass: false,
@@ -749,13 +761,47 @@ export const houseSyncSource = defineCommand({
       });
       const services = ctx.services;
       const burrowId = ctx.burrow.id;
+      const houseId = house.id;
       ctx.after(async () => {
         const svc = houseServiceFor(services);
         await svc.refreshBurrow(burrowId);
-        svc.emitReset(burrowId, nextRevision);
+        svc.emitReset(burrowId, nextRevision, houseId);
       });
     }
 
     return { changed: anyChanged };
+  },
+});
+
+/** Persists a Home Assistant source's excluded oversized entities (with timestamps) through the commit pipeline. */
+export const houseSetExcludedEntities = defineCommand({
+  name: 'house.set_excluded_entities',
+  schema: z.object({
+    sourceId: HouseSourceId,
+    excludedEntities: z
+      .array(
+        z.object({
+          entityId: z.string().min(1).max(256),
+          excludedAt: Timestamp,
+        }),
+      )
+      .max(500),
+  }),
+  async apply(tx, ctx, input) {
+    await requireSmartHomeSigner(tx, ctx.actor.id);
+    const [src] = await tx
+      .select()
+      .from(houseSources)
+      .where(and(eq(houseSources.id, input.sourceId), eq(houseSources.burrowId, ctx.burrow.id)));
+    if (!src) return { changed: false };
+    const sorted = [...input.excludedEntities].sort((a, b) => a.entityId.localeCompare(b.entityId));
+    if (canonicalJson(src.excludedEntities ?? []) === canonicalJson(sorted)) {
+      return { changed: false };
+    }
+    await tx
+      .update(houseSources)
+      .set({ excludedEntities: sorted, updatedAt: ctx.now })
+      .where(eq(houseSources.id, src.id));
+    return { changed: true };
   },
 });

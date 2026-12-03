@@ -22195,6 +22195,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "name_number": {
+          "name": "name_number",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
         "owner_set_name": {
           "name": "owner_set_name",
           "type": "boolean",
@@ -22971,6 +22977,13 @@
         },
         "discovered_areas": {
           "name": "discovered_areas",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "excluded_entities": {
+          "name": "excluded_entities",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true,

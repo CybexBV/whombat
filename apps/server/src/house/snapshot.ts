@@ -252,7 +252,12 @@ export async function loadHouseSnapshot(
       roomId: dev.roomId,
       position: dev.position,
       name: dev.name,
-      ...(dev.ownerSetName ? {} : dev.nameKey ? { nameKey: dev.nameKey } : {}),
+      ...(dev.ownerSetName
+        ? {}
+        : {
+            ...(dev.nameKey ? { nameKey: dev.nameKey } : {}),
+            ...(dev.nameNumber != null ? { nameNumber: dev.nameNumber } : {}),
+          }),
       deviceClass: dev.deviceClass,
       ownerSetClass: dev.ownerSetClass,
       hidden: dev.hidden,
@@ -309,6 +314,7 @@ export async function loadHouseSnapshot(
 
   return {
     houseId: house.id,
+    serverStartId: svc.serverStartId,
     name: house.name,
     revision: house.revision,
     liveVersion,

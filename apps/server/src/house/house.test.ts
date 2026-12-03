@@ -1068,6 +1068,138 @@ describe('Victron read-only mapping', () => {
     const unnamedMapped = mapVictronOverview(unnamedRead);
     expect(unnamedMapped.find((d) => d.externalId.endsWith(':229'))?.nameKey).toBe('ev_charger');
 
+    // Numbered GX devices keep `nameNumber` beside `nameKey`, readings with distinct path meanings get
+    // distinct keys, and phases (`L1`–`L3`) live in `phase`.
+    const detailedRead: VictronRead = {
+      ...read,
+      overview: {
+        ...read.overview,
+        devices: [
+          {
+            service: 'solarcharger',
+            unit: 1,
+            kind: 'Solar charger',
+            name: 'Solar charger 1',
+            values: { '/Yield/Power': { value: 400, unit: 'W', label: null, writable: false } },
+          },
+          {
+            service: 'solarcharger',
+            unit: 2,
+            kind: 'Solar charger',
+            name: 'Solar charger 2',
+            values: { '/Yield/Power': { value: 600, unit: 'W', label: null, writable: false } },
+          },
+          {
+            service: 'vebus',
+            unit: 227,
+            kind: 'Inverter/charger',
+            name: 'Inverter/charger',
+            values: {
+              '/Dc/0/Voltage': { value: 52.4, unit: 'V', label: null, writable: false },
+              '/Ac/Out/L1/V': { value: 230, unit: 'V', label: null, writable: false },
+              '/Ac/Out/L1/P': { value: 1100, unit: 'W', label: null, writable: false },
+              '/Ac/Out/L2/P': { value: 900, unit: 'W', label: null, writable: false },
+              '/Ac/ActiveIn/L1/P': { value: 1200, unit: 'W', label: null, writable: false },
+              '/Ac/ActiveIn/CurrentLimit': { value: 16, unit: 'A', label: null, writable: false },
+              '/Ac/In/1/CurrentLimit': { value: 16, unit: 'A', label: null, writable: false },
+              '/Ac/In/2/CurrentLimit': { value: 10, unit: 'A', label: null, writable: false },
+            },
+          },
+          {
+            service: 'genset',
+            unit: 40,
+            kind: 'Generator',
+            name: 'Generator',
+            values: {
+              '/StarterVoltage': { value: 12.8, unit: 'V', label: null, writable: false },
+              '/Engine/CoolantTemperature': { value: 78, unit: '°C', label: null, writable: false },
+              '/Engine/OperatingHours': { value: 142, unit: 'h', label: null, writable: false },
+            },
+          },
+          {
+            service: 'meteo',
+            unit: 30,
+            kind: 'Weather sensor',
+            name: 'Weather sensor',
+            values: {
+              '/CellTemperature': { value: 34, unit: '°C', label: null, writable: false },
+              '/ExternalTemperature': { value: 19, unit: '°C', label: null, writable: false },
+            },
+          },
+          {
+            service: 'motordrive',
+            unit: 50,
+            kind: 'Motor drive',
+            name: 'Motor drive',
+            values: {
+              '/Motor/Temperature': { value: 45, unit: '°C', label: null, writable: false },
+              '/Motor/RPM': { value: 1500, unit: 'RPM', label: null, writable: false },
+            },
+          },
+        ],
+      },
+    };
+    const detailed = mapVictronOverview(detailedRead);
+    const sc1 = detailed.find((d) => d.externalId === 'victron:dev:solarcharger:1');
+    const sc2 = detailed.find((d) => d.externalId === 'victron:dev:solarcharger:2');
+    expect(sc1).toMatchObject({ nameKey: 'solar_charger', nameNumber: 1 });
+    expect(sc2).toMatchObject({ nameKey: 'solar_charger', nameNumber: 2 });
+    const vebus = detailed.find((d) => d.externalId === 'victron:dev:vebus:227');
+    expect(vebus?.capabilities.find((c) => c.externalId.endsWith(':/Dc/0/Voltage'))?.meta).toMatchObject({
+      nameKey: 'dc_voltage',
+    });
+    expect(vebus?.capabilities.find((c) => c.externalId.endsWith(':/Ac/Out/L1/V'))?.meta).toMatchObject({
+      nameKey: 'ac_out_voltage',
+      phase: 'L1',
+    });
+    expect(vebus?.capabilities.find((c) => c.externalId.endsWith(':/Ac/Out/L1/P'))?.meta).toMatchObject({
+      nameKey: 'ac_out_power',
+      phase: 'L1',
+    });
+    expect(vebus?.capabilities.find((c) => c.externalId.endsWith(':/Ac/Out/L2/P'))?.meta).toMatchObject({
+      nameKey: 'ac_out_power',
+      phase: 'L2',
+    });
+    expect(vebus?.capabilities.find((c) => c.externalId.endsWith(':/Ac/ActiveIn/L1/P'))?.meta).toMatchObject({
+      nameKey: 'ac_in_power',
+      phase: 'L1',
+    });
+    expect(
+      vebus?.capabilities.find((c) => c.externalId.endsWith(':/Ac/ActiveIn/CurrentLimit'))?.meta,
+    ).toMatchObject({ nameKey: 'input_current_limit' });
+    expect(
+      vebus?.capabilities.find((c) => c.externalId.endsWith(':/Ac/In/1/CurrentLimit'))?.meta,
+    ).toMatchObject({ nameKey: 'input_current_limit', nameNumber: 1 });
+    expect(
+      vebus?.capabilities.find((c) => c.externalId.endsWith(':/Ac/In/2/CurrentLimit'))?.meta,
+    ).toMatchObject({ nameKey: 'input_current_limit', nameNumber: 2 });
+    const genset = detailed.find((d) => d.externalId === 'victron:dev:genset:40');
+    expect(genset?.capabilities.find((c) => c.externalId.endsWith(':/StarterVoltage'))?.meta).toMatchObject({
+      nameKey: 'starter_voltage',
+    });
+    expect(
+      genset?.capabilities.find((c) => c.externalId.endsWith(':/Engine/CoolantTemperature'))?.meta,
+    ).toMatchObject({ nameKey: 'coolant_temperature' });
+    expect(
+      genset?.capabilities.find((c) => c.externalId.endsWith(':/Engine/OperatingHours'))?.meta,
+    ).toMatchObject({ nameKey: 'operating_hours' });
+    const meteo = detailed.find((d) => d.externalId === 'victron:dev:meteo:30');
+    expect(meteo?.capabilities.find((c) => c.externalId.endsWith(':/CellTemperature'))?.meta).toMatchObject({
+      nameKey: 'cell_temperature',
+    });
+    expect(
+      meteo?.capabilities.find((c) => c.externalId.endsWith(':/ExternalTemperature'))?.meta,
+    ).toMatchObject({ nameKey: 'external_temperature' });
+    const motor = detailed.find((d) => d.externalId === 'victron:dev:motordrive:50');
+    expect(motor?.capabilities.find((c) => c.externalId.endsWith(':/Motor/Temperature'))?.meta).toMatchObject(
+      {
+        nameKey: 'motor_temperature',
+      },
+    );
+    expect(motor?.capabilities.find((c) => c.externalId.endsWith(':/Motor/RPM'))?.meta).toMatchObject({
+      nameKey: 'motor_rpm',
+    });
+
     expect(mapped.every((d) => initialClassForDevice(d, 'technical', null, 'victron') === 'owner')).toBe(
       true,
     );
@@ -1998,6 +2130,7 @@ describe('Home Assistant bridge socket chunking, starting guard, and not_sent ha
       }
       return {
         houseId: 'hse_r3',
+        serverStartId: svc.serverStartId,
         name: 'Thuis',
         revision: 1,
         liveVersion: svc.nextLiveVersion('brw_r3'),
@@ -2050,30 +2183,50 @@ describe('Home Assistant bridge socket chunking, starting guard, and not_sent ha
     svc.resetSubscription('sess:same:sub1', 'sess:same');
     expect(services._published.length).toBeGreaterThan(publishedBeforeReset);
 
-    // 4. Trailing timer cleared on room switch schedules an update instead of dropping it.
+    // 4. Starting to watch a room schedules an immediate update whose first frame carries every visible
+    //    device of the room (no watched-room seed), even right after a prior frame.
     nowRef.value = new Date(nowRef.value.getTime() + 100);
     const fAfterReset = await svc.prepareLiveFrame('brw_r3', { role: 'owner' }, sub1Target);
     expect(fAfterReset?.event.seq).toBe(1);
+    expect(fAfterReset?.event.serverStartId).toBe(svc.serverStartId);
     fAfterReset?.commit();
-    // Create a pending trailing timer on sub1, then switch watched room.
+    // Create a pending trailing timer on sub1, then start watching Room A.
     lampAOn = false;
     expect(await svc.prepareLiveFrame('brw_r3', { role: 'owner' }, sub1Target)).toBeNull();
-    const publishedBeforeSwitch = services._published.length;
-    await svc.setWatch('sess:same', 'brw_r3', 'hrm_a', { viewer: { role: 'owner' } });
-    expect(services._published.length).toBeGreaterThan(publishedBeforeSwitch);
+    const publishedBeforeWatch = services._published.length;
+    await svc.setWatch('sess:same', 'brw_r3', 'hrm_a');
+    expect(services._published.length).toBeGreaterThan(publishedBeforeWatch);
 
-    // 5. Re-watching the SAME room does NOT re-seed: a device change before the duplicate watch is still sent!
-    nowRef.value = new Date(nowRef.value.getTime() + 100);
-    // Flush sub1 so its baseline matches Room A with lampAOn = false.
-    const fSeeded = await svc.prepareLiveFrame('brw_r3', { role: 'owner' }, sub1Target);
-    fSeeded?.commit();
-    // Now Lamp A turns on, and the client re-sends `house.watch` for the SAME room (`hrm_a`)!
+    // Immediate first frame after watch is NOT throttled and carries every visible device of Room A!
+    const fWholeRoom = await svc.prepareLiveFrame('brw_r3', { role: 'owner' }, sub1Target);
+    expect(fWholeRoom).not.toBeNull();
+    expect(fWholeRoom?.event.watchedRoom?.devices.map((d) => d.id)).toEqual(['hdv_a']);
+    fWholeRoom?.commit();
+
+    // 5. Re-watching the SAME room (e.g. after reconnect) also schedules an immediate whole-room frame,
+    //    and `clearWatch` drops only the watch without resetting subscription `seq`!
     lampAOn = true;
-    await svc.setWatch('sess:same', 'brw_r3', 'hrm_a', { viewer: { role: 'owner' } });
-    nowRef.value = new Date(nowRef.value.getTime() + 100);
+    const publishedBeforeRewatch = services._published.length;
+    await svc.setWatch('sess:same', 'brw_r3', 'hrm_a');
+    expect(services._published.length).toBeGreaterThan(publishedBeforeRewatch);
     const fAfterRewatch = await svc.prepareLiveFrame('brw_r3', { role: 'owner' }, sub1Target);
     expect(fAfterRewatch?.event.watchedRoom?.devices.map((d) => d.id)).toEqual(['hdv_a']);
+    expect(fAfterRewatch?.event.watchedRoom?.devices[0]?.capabilities[0]?.state.on).toBe(true);
+    const seqBeforeClearWatch = fAfterRewatch?.event.seq ?? 0;
     fAfterRewatch?.commit();
+
+    // clearWatch clears only the watched room, leaving seq monotonic!
+    svc.clearWatch('sess:same');
+    expect(svc.watchedRoomFor('sess:same', 'brw_r3')).toBeNull();
+    nowRef.value = new Date(nowRef.value.getTime() + 100);
+    const fAfterClearWatch = await svc.prepareLiveFrame('brw_r3', { role: 'owner' }, sub1Target);
+    expect(fAfterClearWatch?.event.seq).toBe(seqBeforeClearWatch + 1);
+    fAfterClearWatch?.commit();
+
+    // Re-watch Room A for the remaining size-cap and throttle-from-start checks.
+    await svc.setWatch('sess:same', 'brw_r3', 'hrm_a');
+    const fRewatchSetup = await svc.prepareLiveFrame('brw_r3', { role: 'owner' }, sub1Target);
+    fRewatchSetup?.commit();
 
     // 6. Throttle counts from when an update STARTED, not from when it finished sending.
     nowRef.value = new Date(nowRef.value.getTime() + 100);
@@ -2303,6 +2456,7 @@ describe('Home Assistant bridge socket chunking, starting guard, and not_sent ha
 
     await waitForCond(
       () =>
+        pool.health(row.id)?.connected === true &&
         bridge.excludedOversizedEntitiesOf('hsr_huge').includes('sensor.huge_blob') &&
         bridge.health('hsr_huge')?.answering === true &&
         bridge.rawStateOf('hsr_huge', 'light.ok_1')?.s === 'on' &&

@@ -5,7 +5,7 @@
  * Victron controls stay read-only through House in milestones 1–3; when the GX does not answer, House
  * keeps the last read marked stale and reports the outage with `downSince`.
  */
-import type { HouseCapabilityMeta, HouseNameKey, HouseSummaryLine } from '@whombat/core';
+import type { HouseCapabilityMeta, HouseNameKey, HousePhase, HouseSummaryLine } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections } from '../db/schema/index';
@@ -75,75 +75,90 @@ const VICTRON_SERVICE_NAME_KEYS: Readonly<Record<string, HouseNameKey>> = {
   platform: 'gx_device',
 };
 
-const VICTRON_PATH_NAME_KEYS: Readonly<Record<string, HouseNameKey>> = {
-  '/Soc': 'state_of_charge',
-  '/Dc/0/Voltage': 'voltage',
-  '/Ac/Out/L1/V': 'voltage',
-  '/StarterVoltage': 'voltage',
-  '/Pv/V': 'pv_voltage',
-  '/Dc/0/Current': 'current',
-  '/Current': 'current',
-  '/SetCurrent': 'set_current',
-  '/MaxCurrent': 'current_limit',
-  '/Ac/ActiveIn/CurrentLimit': 'current_limit',
-  '/Ac/In/CurrentLimit': 'current_limit',
-  '/Ac/In/1/CurrentLimit': 'current_limit',
-  '/Ac/In/2/CurrentLimit': 'current_limit',
-  '/Dc/0/Power': 'power',
-  '/Ac/Power': 'power',
-  '/Ac/L1/Power': 'power',
-  '/Ac/L2/Power': 'power',
-  '/Ac/L3/Power': 'power',
-  '/Ac/Out/L1/P': 'power',
-  '/Ac/Out/L2/P': 'power',
-  '/Ac/Out/L3/P': 'power',
-  '/Ac/ActiveIn/L1/P': 'power',
-  '/Ac/ActiveIn/L2/P': 'power',
-  '/Ac/ActiveIn/L3/P': 'power',
-  '/Ac/In/1/L1/P': 'power',
-  '/Ac/In/L1/P': 'power',
-  '/Yield/Power': 'solar_power',
-  '/History/Daily/0/Yield': 'daily_yield',
-  '/History/Daily/0/MaxPower': 'daily_max_power',
-  '/Dc/0/Temperature': 'temperature',
-  '/Temperature': 'temperature',
-  '/Motor/Temperature': 'temperature',
-  '/Engine/CoolantTemperature': 'temperature',
-  '/CellTemperature': 'temperature',
-  '/ExternalTemperature': 'temperature',
-  '/TargetTemperature': 'target_temperature',
-  '/Humidity': 'humidity',
-  '/TimeToGo': 'time_to_go',
-  '/State': 'state',
-  '/Status': 'status',
-  '/StatusCode': 'status',
-  '/Mode': 'mode',
-  '/Settings/Ess/Mode': 'mode',
-  '/Capacity': 'capacity',
-  '/Level': 'level',
-  '/Remaining': 'remaining',
-  '/Ac/Frequency': 'frequency',
-  '/Ac/Energy/Forward': 'energy_in',
-  '/Ac/L1/Energy/Forward': 'energy_in',
-  '/Ac/L2/Energy/Forward': 'energy_in',
-  '/Ac/L3/Energy/Forward': 'energy_in',
-  '/Ac/Energy/Reverse': 'energy_out',
-  '/Session/Energy': 'session_energy',
-  '/Session/Time': 'session_time',
-  '/Runtime': 'runtime',
-  '/Engine/OperatingHours': 'runtime',
-  '/Irradiance': 'irradiance',
-  '/WindSpeed': 'wind_speed',
-  '/Count': 'count',
-  '/Aggregate': 'total',
+interface VictronPathNameMeta {
+  nameKey: HouseNameKey;
+  phase?: HousePhase;
+  nameNumber?: number;
+}
+
+const VICTRON_PATH_NAME_META: Readonly<Record<string, VictronPathNameMeta>> = {
+  '/Soc': { nameKey: 'state_of_charge' },
+  '/Dc/0/Voltage': { nameKey: 'dc_voltage' },
+  '/Ac/Out/L1/V': { nameKey: 'ac_out_voltage', phase: 'L1' },
+  '/StarterVoltage': { nameKey: 'starter_voltage' },
+  '/Pv/V': { nameKey: 'pv_voltage' },
+  '/System/MinCellVoltage': { nameKey: 'min_cell_voltage' },
+  '/System/MaxCellVoltage': { nameKey: 'max_cell_voltage' },
+  '/Dc/0/Current': { nameKey: 'dc_current' },
+  '/Current': { nameKey: 'current' },
+  '/SetCurrent': { nameKey: 'set_current' },
+  '/MaxCurrent': { nameKey: 'max_current' },
+  '/Ac/ActiveIn/CurrentLimit': { nameKey: 'input_current_limit' },
+  '/Ac/In/CurrentLimit': { nameKey: 'input_current_limit' },
+  '/Ac/In/1/CurrentLimit': { nameKey: 'input_current_limit', nameNumber: 1 },
+  '/Ac/In/2/CurrentLimit': { nameKey: 'input_current_limit', nameNumber: 2 },
+  '/Dc/0/Power': { nameKey: 'dc_power' },
+  '/Ac/Power': { nameKey: 'ac_power' },
+  '/Ac/L1/Power': { nameKey: 'ac_power', phase: 'L1' },
+  '/Ac/L2/Power': { nameKey: 'ac_power', phase: 'L2' },
+  '/Ac/L3/Power': { nameKey: 'ac_power', phase: 'L3' },
+  '/Ac/Out/L1/P': { nameKey: 'ac_out_power', phase: 'L1' },
+  '/Ac/Out/L2/P': { nameKey: 'ac_out_power', phase: 'L2' },
+  '/Ac/Out/L3/P': { nameKey: 'ac_out_power', phase: 'L3' },
+  '/Ac/ActiveIn/L1/P': { nameKey: 'ac_in_power', phase: 'L1' },
+  '/Ac/ActiveIn/L2/P': { nameKey: 'ac_in_power', phase: 'L2' },
+  '/Ac/ActiveIn/L3/P': { nameKey: 'ac_in_power', phase: 'L3' },
+  '/Ac/In/L1/P': { nameKey: 'ac_in_power', phase: 'L1' },
+  '/Ac/In/1/L1/P': { nameKey: 'ac_in_power', phase: 'L1', nameNumber: 1 },
+  '/Ac/Out/NominalInverterPower': { nameKey: 'nominal_inverter_power' },
+  '/Yield/Power': { nameKey: 'solar_power' },
+  '/History/Daily/0/Yield': { nameKey: 'daily_yield' },
+  '/History/Daily/0/MaxPower': { nameKey: 'daily_max_power' },
+  '/Dc/0/Temperature': { nameKey: 'temperature' },
+  '/Temperature': { nameKey: 'temperature' },
+  '/Motor/Temperature': { nameKey: 'motor_temperature' },
+  '/Engine/CoolantTemperature': { nameKey: 'coolant_temperature' },
+  '/CellTemperature': { nameKey: 'cell_temperature' },
+  '/ExternalTemperature': { nameKey: 'external_temperature' },
+  '/TargetTemperature': { nameKey: 'target_temperature' },
+  '/Humidity': { nameKey: 'humidity' },
+  '/TimeToGo': { nameKey: 'time_to_go' },
+  '/State': { nameKey: 'state' },
+  '/Status': { nameKey: 'status' },
+  '/StatusCode': { nameKey: 'status' },
+  '/Mode': { nameKey: 'mode' },
+  '/Settings/Ess/Mode': { nameKey: 'ess_mode' },
+  '/Capacity': { nameKey: 'capacity' },
+  '/Level': { nameKey: 'level' },
+  '/Remaining': { nameKey: 'remaining' },
+  '/Ac/Frequency': { nameKey: 'frequency' },
+  '/Ac/Energy/Forward': { nameKey: 'energy_in' },
+  '/Ac/L1/Energy/Forward': { nameKey: 'energy_in', phase: 'L1' },
+  '/Ac/L2/Energy/Forward': { nameKey: 'energy_in', phase: 'L2' },
+  '/Ac/L3/Energy/Forward': { nameKey: 'energy_in', phase: 'L3' },
+  '/Ac/Energy/Reverse': { nameKey: 'energy_out' },
+  '/History/EnergyIn': { nameKey: 'energy_in' },
+  '/History/EnergyOut': { nameKey: 'energy_out' },
+  '/Session/Energy': { nameKey: 'session_energy' },
+  '/Session/Time': { nameKey: 'session_time' },
+  '/Runtime': { nameKey: 'runtime' },
+  '/Engine/OperatingHours': { nameKey: 'operating_hours' },
+  '/Engine/Speed': { nameKey: 'engine_speed' },
+  '/Motor/RPM': { nameKey: 'motor_rpm' },
+  '/Speed': { nameKey: 'speed' },
+  '/Irradiance': { nameKey: 'irradiance' },
+  '/WindSpeed': { nameKey: 'wind_speed' },
+  '/Count': { nameKey: 'count' },
+  '/Aggregate': { nameKey: 'total' },
 };
 
 function capMeta(
   deviceClass: string | null,
   unit: string | null,
   matter = true,
-  nameKey?: HouseNameKey | null,
+  naming?: VictronPathNameMeta | HouseNameKey | null,
 ): HouseCapabilityMeta {
+  const resolved = typeof naming === 'string' ? { nameKey: naming } : naming;
   return {
     deviceClass,
     unit,
@@ -151,22 +166,39 @@ function capMeta(
     max: null,
     step: null,
     matter,
-    ...(nameKey ? { nameKey } : {}),
+    ...(resolved?.nameKey ? { nameKey: resolved.nameKey } : {}),
+    ...(resolved?.nameNumber !== undefined ? { nameNumber: resolved.nameNumber } : {}),
+    ...(resolved?.phase ? { phase: resolved.phase } : {}),
   };
 }
 
-/** True when Whombat gave this GX device its default kind name (not a custom name configured on the GX). */
-function victronDeviceNameKey(dev: { service: string; name: string; kind: string }): HouseNameKey | null {
+/**
+ * Returns semantic name metadata when Whombat gave this GX device its default kind name
+ * (including a separate `nameNumber` for "Solar charger 1" / "Solar charger 2"), or null when
+ * the GX has a user-set custom name.
+ */
+function victronDeviceNameMeta(dev: {
+  service: string;
+  name: string;
+  kind: string;
+}): { nameKey: HouseNameKey; nameNumber?: number } | null {
   const shortService = dev.service.replace(/^com\.victronenergy\./, '');
   const key = VICTRON_SERVICE_NAME_KEYS[shortService] ?? null;
   if (!key) return null;
   const kindLabel = dev.kind || victronKind(shortService).name;
-  const isDefaultName =
-    !dev.name ||
-    dev.name === kindLabel ||
-    dev.name === dev.service ||
-    (dev.name.startsWith(`${kindLabel} `) && /^\d+$/.test(dev.name.slice(kindLabel.length + 1)));
-  return isDefaultName ? key : null;
+  if (!dev.name || dev.name === kindLabel || dev.name === dev.service) {
+    return { nameKey: key };
+  }
+  if (dev.name.startsWith(`${kindLabel} `)) {
+    const suffix = dev.name.slice(kindLabel.length + 1);
+    if (/^\d+$/.test(suffix)) {
+      const n = Number.parseInt(suffix, 10);
+      if (Number.isSafeInteger(n) && n >= 1 && n <= 999) {
+        return { nameKey: key, nameNumber: n };
+      }
+    }
+  }
+  return null;
 }
 
 /** Converts a `VictronRead` into Technical devices and read-only capabilities. Pure. */
@@ -272,7 +304,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       if (val.value === null || val.value === '') continue;
       const isPower = val.unit === 'W' || val.unit === 'kW';
       const label = path.split('/').filter(Boolean).slice(-1)[0] ?? path;
-      const pathNameKey = VICTRON_PATH_NAME_KEYS[path] ?? null;
+      const pathNameMeta = VICTRON_PATH_NAME_META[path] ?? null;
       caps.push({
         externalId: `${devExt}:${path}`,
         deviceExternalId: devExt,
@@ -282,12 +314,12 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
         kind: isPower ? 'energy' : 'sensor',
         name: label.slice(0, 120),
         readOnly: true,
-        meta: capMeta(isPower ? 'power' : null, val.unit ?? null, pos < 4, pathNameKey),
+        meta: capMeta(isPower ? 'power' : null, val.unit ?? null, pos < 4, pathNameMeta),
         position: pos++,
       });
     }
     if (caps.length === 0) continue;
-    const devNameKey = victronDeviceNameKey(dev);
+    const devNaming = victronDeviceNameMeta(dev);
     out.push({
       externalId: devExt,
       deviceExternalId: devExt,
@@ -295,7 +327,8 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       unregistered: false,
       ambiguous: false,
       name: (dev.name || dev.kind || dev.service).slice(0, 120),
-      ...(devNameKey ? { nameKey: devNameKey } : {}),
+      ...(devNaming ? { nameKey: devNaming.nameKey } : {}),
+      ...(devNaming?.nameNumber !== undefined ? { nameNumber: devNaming.nameNumber } : {}),
       externalAreaId: null,
       defaultPlacement: 'technical',
       capabilities: caps,

@@ -20,7 +20,7 @@ export class HouseWatchReporter {
   private wanted: string | null = null;
   private told: string | null = null;
   private epoch = 0;
-  private sending = false;
+  private inFlight: Promise<void> | null = null;
   private readonly offState: () => void;
   private readonly offMerge: (() => void) | null;
   private closed = false;
@@ -36,7 +36,9 @@ export class HouseWatchReporter {
         this.told = null;
         return;
       }
-      // Every session ready (new or resumed): re-send house.watch for an open room and re-read House (no cancel).
+      // Every session ready (new or resumed): bump epoch so any in-flight call from an earlier
+      // connection knows to retry on the new open session, then re-read House without cancel.
+      this.epoch += 1;
       this.told = null;
       void this.onSessionReady();
     });
@@ -54,7 +56,7 @@ export class HouseWatchReporter {
     if (prev !== null && prev !== roomId && this.options.queryClient) {
       clearHouseRoomBuffer(this.options.queryClient, prev);
     }
-    if (roomId === this.wanted && roomId === this.told) return Promise.resolve();
+    if (roomId === this.wanted && roomId === this.told && !this.inFlight) return Promise.resolve();
     this.wanted = roomId;
     return this.flush();
   }
@@ -78,27 +80,52 @@ export class HouseWatchReporter {
     }
   }
 
-  private async flush(): Promise<void> {
-    if (this.closed || this.sending) return;
-    const state = this.session.state();
-    if (state.status !== 'open' || !protocolAtLeast(state.info.protocol, HOUSE_MINOR)) return;
-    if (this.wanted === this.told) return;
-    const target = this.wanted;
-    const epoch = this.epoch;
-    this.sending = true;
-    let sent = false;
-    try {
-      await sessionOps.houseWatch(this.session, { roomId: target });
-      sent = epoch === this.epoch && this.session.state().status === 'open';
-    } catch {
-      // Next change or session ready will send again.
-    } finally {
-      this.sending = false;
+  private flush(): Promise<void> {
+    if (this.closed) return Promise.resolve();
+    if (this.inFlight) {
+      return this.inFlight.then(() => this.flush());
     }
-    if (!sent) return;
-    this.told = target;
-    if (this.wanted !== this.told) {
-      await this.flush();
+    let run: Promise<void> | null = null;
+    run = (async () => {
+      try {
+        await this.flushLoop();
+      } finally {
+        if (this.inFlight === run) this.inFlight = null;
+      }
+    })();
+    this.inFlight = run;
+    return run;
+  }
+
+  private async flushLoop(): Promise<void> {
+    while (!this.closed) {
+      const state = this.session.state();
+      if (state.status !== 'open' || !protocolAtLeast(state.info.protocol, HOUSE_MINOR)) return;
+      if (this.wanted === this.told) return;
+      const target = this.wanted;
+      const epoch = this.epoch;
+      let sent = false;
+      try {
+        await sessionOps.houseWatch(this.session, { roomId: target });
+        sent = epoch === this.epoch && this.session.state().status === 'open';
+      } catch {
+        // Next change, reconnect, or loop iteration (if epoch/target moved on) will send again.
+      }
+      if (sent) {
+        this.told = target;
+        continue;
+      }
+      // If the call ended unsent while the session is open and either a new connection epoch
+      // arrived or the wanted room changed, flush again immediately.
+      if (
+        !this.closed &&
+        this.session.state().status === 'open' &&
+        this.wanted !== this.told &&
+        (this.epoch !== epoch || this.wanted !== target)
+      ) {
+        continue;
+      }
+      return;
     }
   }
 }

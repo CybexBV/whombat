@@ -53,6 +53,8 @@ export interface DiscoveredDevice {
   name: string;
   /** Semantic key when Whombat named this device itself (e.g. Victron flow / GX kind). */
   nameKey?: HouseNameKey | null;
+  /** Optional number when Whombat numbered identical default devices (e.g. "Solar charger 1" -> 1). */
+  nameNumber?: number | null;
   externalAreaId: string | null;
   /** Default placement hint when newly discovered (Victron defaults to `technical`; HA uses area or `unplaced`). */
   defaultPlacement: 'room' | 'technical' | 'unplaced';

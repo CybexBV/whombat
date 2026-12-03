@@ -130,6 +130,7 @@ describe('realtime over session subscriptions', () => {
     const overviewKey = endpointKey(api.house.overview, { params: { burrow: 'bur_hq' } });
     const makeOverview = () => ({
       houseId: 'hse_1',
+      serverStartId: 'srv_1',
       name: 'Thuis',
       revision: 1,
       liveVersion: serverLiveVersion,
@@ -180,6 +181,8 @@ describe('realtime over session subscriptions', () => {
       // Receive seq 1 frame on house:bur_hq.
       appliance.publish('house:bur_hq', {
         type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
         seq: 1,
         revision: 1,
         liveVersion: 11,
@@ -212,6 +215,8 @@ describe('realtime over session subscriptions', () => {
       // Next frame seq: 2 continues seamlessly without triggering a seq-gap re-read!
       appliance.publish('house:bur_hq', {
         type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
         seq: 2,
         revision: 1,
         liveVersion: 12,
@@ -255,6 +260,8 @@ describe('realtime over session subscriptions', () => {
       const readsAfterReconnect = overviewReads;
       appliance.publish('house:bur_hq', {
         type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
         seq: 1,
         revision: 1,
         liveVersion: 21,
@@ -282,6 +289,75 @@ describe('realtime over session subscriptions', () => {
       watcher.close();
       disconnectCache();
       realtime.disconnect();
+    }
+  });
+
+  it('a reconnect in the middle of an in-flight house.watch still watches on the new session', async () => {
+    const watchedCalls: { attempt: number; roomId: string | null }[] = [];
+    let attempt = 0;
+    let releaseFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      // resolved when attempt 1 reaches the handler
+      releaseFirst = resolve;
+    });
+    let releaseFirstReply!: () => void;
+    const firstReplyGate = new Promise<void>((resolve) => {
+      releaseFirstReply = resolve;
+    });
+
+    const appliance = createFakeAppliance({
+      account: { id: 'acc_mara', name: 'Mara' },
+      handle: async (op, input) => {
+        if (op === 'house.watch') {
+          attempt += 1;
+          const cur = attempt;
+          const roomId = (input as { roomId: string | null }).roomId;
+          watchedCalls.push({ attempt: cur, roomId });
+          if (cur === 1) {
+            releaseFirst();
+            await firstReplyGate;
+          }
+          return { status: 200, body: { ok: true, roomId } };
+        }
+        return { status: 200, body: {} };
+      },
+    });
+    const session = createSecureSession({
+      connector: appliance.connector,
+      backoff: { initialMs: 2, maxMs: 5 },
+    });
+    live.push(session);
+
+    const watcher = new HouseWatchReporter(session);
+    session.connect();
+
+    try {
+      await until(() => session.state().status === 'open');
+      let opens = 0;
+      const off = session.onState((s) => {
+        if (s.status === 'open') opens += 1;
+      });
+      try {
+        // Start house.watch and wait until the first call is in flight on the server.
+        const watchPromise = watcher.set('hrm_keuken');
+        await firstStarted;
+
+        // Drop the connection while house.watch is still in flight; wait for the session to reopen.
+        appliance.faults.dropAll();
+        await until(() => opens >= 1 && session.state().status === 'open');
+
+        // Unblock the stale first handler so the first call settles after reconnect.
+        releaseFirstReply();
+        await watchPromise;
+
+        // HouseWatchReporter must send house.watch again on the reopened session!
+        await until(() => watchedCalls.length >= 2);
+        expect(watchedCalls.map((c) => c.roomId)).toEqual(['hrm_keuken', 'hrm_keuken']);
+      } finally {
+        off();
+      }
+    } finally {
+      watcher.close();
     }
   });
 

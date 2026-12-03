@@ -62,6 +62,10 @@ export const houseSources = pgTable(
     temperatureUnit: text('temperature_unit').$type<HouseTempUnit>().notNull().default('C'),
     weatherEntityId: text('weather_entity_id'),
     discoveredAreas: jsonb('discovered_areas').$type<HouseDiscoveredArea[]>().notNull().default([]),
+    excludedEntities: jsonb('excluded_entities')
+      .$type<{ entityId: string; excludedAt: string }[]>()
+      .notNull()
+      .default([]),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -126,6 +130,7 @@ export const houseDevices = pgTable(
     position: integer('position').notNull().default(0),
     name: text('name').notNull(),
     nameKey: text('name_key').$type<HouseNameKey | null>(),
+    nameNumber: integer('name_number'),
     ownerSetName: boolean('owner_set_name').notNull().default(false),
     deviceClass: text('device_class').$type<HouseDeviceClass>().notNull().default('owner'),
     ownerSetClass: boolean('owner_set_class').notNull().default(false),

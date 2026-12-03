@@ -257,6 +257,8 @@ export function projectCapability(
     kind: cap.kind,
     name: cap.name,
     ...(cap.meta.nameKey ? { nameKey: cap.meta.nameKey } : {}),
+    ...(cap.meta.nameNumber ? { nameNumber: cap.meta.nameNumber } : {}),
+    ...(cap.meta.phase ? { phase: cap.meta.phase } : {}),
     available: cap.available,
     readOnly: cap.readOnly,
     canAct,
@@ -353,6 +355,7 @@ export function projectDevice(
       roomId: device.roomId,
       name: device.name,
       ...(device.nameKey ? { nameKey: device.nameKey } : {}),
+      ...(device.nameKey && device.nameNumber ? { nameNumber: device.nameNumber } : {}),
       ...(projectedClass !== undefined ? { deviceClass: projectedClass } : {}),
       available: device.available,
       stale: device.stale,
@@ -567,15 +570,7 @@ function buildRoomStatus(
     };
   }
 
-  // 7. Button last press (structured timestamp, never raw text).
-  const pressedButton = caps.find(
-    (c) => c.available && c.kind === 'button' && typeof c.state.lastPressedAt === 'string',
-  );
-  if (pressedButton?.state.lastPressedAt) {
-    return { kind: 'pressed', at: pressedButton.state.lastPressedAt };
-  }
-
-  // 8. String status sensor passed through verbatim as the source gave it.
+  // 7. String status sensor passed through verbatim as the source gave it (preferred over button press).
   const textSensor = caps.find(
     (c) =>
       c.available &&
@@ -590,6 +585,14 @@ function buildRoomStatus(
       text: String(textSensor.state.value).trim().slice(0, 200),
       ...(since ? { since } : {}),
     };
+  }
+
+  // 8. Button last press (structured timestamp, never raw text).
+  const pressedButton = caps.find(
+    (c) => c.available && c.kind === 'button' && typeof c.state.lastPressedAt === 'string',
+  );
+  if (pressedButton?.state.lastPressedAt) {
+    return { kind: 'pressed', at: pressedButton.state.lastPressedAt };
   }
 
   return null;
@@ -653,9 +656,6 @@ function buildTechnicalStatus(
     }
     if (cap.kind === 'energy' && typeof cap.state.energyKwh === 'number') {
       return { kind: 'energy', energyKwh: cap.state.energyKwh };
-    }
-    if (cap.kind === 'button' && typeof cap.state.lastPressedAt === 'string') {
-      return { kind: 'pressed', at: cap.state.lastPressedAt };
     }
     if (cap.kind === 'sensor') {
       if (typeof cap.state.value === 'number' && Number.isFinite(cap.state.value)) {
@@ -802,6 +802,8 @@ function buildTechnicalDevice(
         kind: cap.kind,
         name: cap.name,
         ...(cap.nameKey ? { nameKey: cap.nameKey } : {}),
+        ...(cap.nameNumber ? { nameNumber: cap.nameNumber } : {}),
+        ...(cap.phase ? { phase: cap.phase } : {}),
         deviceClass: cap.meta.deviceClass,
         value: val,
         unit: cap.state.unit ?? cap.meta.unit,
@@ -816,6 +818,7 @@ function buildTechnicalDevice(
     deviceId: projected.device.id,
     name: projected.device.name,
     ...(projected.device.nameKey ? { nameKey: projected.device.nameKey } : {}),
+    ...(projected.device.nameNumber ? { nameNumber: projected.device.nameNumber } : {}),
     engine: raw.source.engine,
     available: projected.device.available,
     stale: projected.device.stale,
@@ -1014,6 +1017,7 @@ function projectForYouTiles(
         roomName: found.roomName,
         name: found.device.name,
         ...(found.device.nameKey ? { nameKey: found.device.nameKey } : {}),
+        ...(found.device.nameNumber ? { nameNumber: found.device.nameNumber } : {}),
         capabilityId: primary.id,
         capabilityKind: primary.kind,
         ...(doorKind !== null ? { doorKind, doorActions } : {}),
@@ -1057,6 +1061,7 @@ function projectForYouTiles(
           deviceId: t.deviceId,
           name: t.name,
           ...(t.nameKey ? { nameKey: t.nameKey } : {}),
+          ...(t.nameNumber ? { nameNumber: t.nameNumber } : {}),
           status: t.status,
         }));
       tiles.push({
@@ -1199,6 +1204,7 @@ export function projectOverview(
     name: snapshot.name,
     revision: snapshot.revision,
     liveVersion: snapshot.liveVersion ?? 1,
+    serverStartId: snapshot.serverStartId ?? 'local',
     temperatureUnit: houseTempUnit,
     summary,
     forYou,
@@ -1302,10 +1308,13 @@ export function projectRoom(
   const maxBytes = Math.max(4096, page.maxBytes ?? HOUSE_ROOM_MAX_BYTES);
 
   const liveVersion = snapshot.liveVersion ?? 1;
+  const serverStartId = snapshot.serverStartId ?? 'local';
   // Reserve room for the worst-case encoded keyset cursor (~256 bytes) when budgeting each device.
   const overheadBytes =
     utf8Bytes({
+      houseId: snapshot.houseId,
       liveVersion,
+      serverStartId,
       room: full.room,
       devices: [],
       totalDevices,
@@ -1334,7 +1343,9 @@ export function projectRoom(
   const nextCursor = hasMore && lastKey ? encodeHouseRoomCursor(lastKey) : null;
 
   return {
+    houseId: snapshot.houseId,
     liveVersion,
+    serverStartId,
     room: full.room,
     devices: pageDevices,
     totalDevices,
@@ -1372,7 +1383,9 @@ export function projectDeviceDetail(
   const visibleSourceIds = new Set([raw.source.sourceId]);
 
   return {
+    houseId: snapshot.houseId,
     liveVersion: snapshot.liveVersion ?? 1,
+    serverStartId: snapshot.serverStartId ?? 'local',
     device: projected.device,
     allReadings: slice,
     totalReadings,

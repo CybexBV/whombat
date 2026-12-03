@@ -7,7 +7,13 @@ import { and, eq, lt } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
-import { housePruneActions, houseRecoverActions, houseSyncSource } from './commands';
+import {
+  housePruneActions,
+  houseRecoverActions,
+  houseSetExcludedEntities,
+  houseSyncSource,
+} from './commands';
+import type { ExcludedEntityRecord } from './ha-bridge';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -246,7 +252,34 @@ export async function pruneOldHouseActions(services: Services): Promise<number> 
   return deleted;
 }
 
-/** Binds the House service's snapshot loader, sync handler, and retry canceller (called in startup and tests). */
+/** Persists one Home Assistant source's excluded oversized entities through the commit pipeline. */
+export async function saveHouseExcludedEntities(
+  services: Services,
+  sourceId: string,
+  excluded: readonly ExcludedEntityRecord[],
+): Promise<boolean> {
+  if (services.schemaAccess === 'read-only') return false;
+  const [src] = await services.db
+    .select({ id: houseSources.id, burrowId: houseSources.burrowId })
+    .from(houseSources)
+    .where(eq(houseSources.id, sourceId));
+  if (!src) return false;
+  const actorId = await smartHomePrincipal.ensure(services, src.burrowId);
+  const res = await services.pipeline.commit(
+    houseSetExcludedEntities,
+    {
+      sourceId: src.id,
+      excludedEntities: excluded.map((e) => ({
+        entityId: e.entityId,
+        excludedAt: e.excludedAt.toISOString(),
+      })),
+    },
+    { burrowId: src.burrowId, actorId },
+  );
+  return res.status === 'ok' ? res.result.changed : false;
+}
+
+/** Binds the House service's snapshot loader, sync handler, retry canceller, and exclusion saver. */
 export function bindHouseService(services: Services): void {
   const reg = syncRegistryFor(services);
   reg.closed = false;
@@ -257,6 +290,9 @@ export function bindHouseService(services: Services): void {
     },
     cancelSyncRetry: (sourceId) => {
       cancelHouseSourceSyncRetry(services, sourceId);
+    },
+    saveExclusions: async (sourceId, excluded) => {
+      await saveHouseExcludedEntities(services, sourceId, excluded);
     },
     loadSnapshot: loadHouseSnapshot,
   });
@@ -284,6 +320,7 @@ export function startHouseService(services: Services): void {
     for (const h of existing) {
       await svc.refreshBurrow(h.burrowId);
     }
+    svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
   })().catch((err) => {
     services.log.warn(
@@ -293,6 +330,7 @@ export function startHouseService(services: Services): void {
   });
 
   services.housekeeping.add('house sync sources', SYNC_EVERY_MS, async () => {
+    svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
   });
 

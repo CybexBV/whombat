@@ -2105,8 +2105,8 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     const forMemberC = projectDevice(thermDev, useMember, { houseLimits: houseLimitsF, houseTempUnit: 'C' });
     expect(forOwnerC?.device.capabilities[0]?.climateLimits).toEqual({ minTemp: 7, maxTemp: 30, unit: 'C' });
     expect(forMemberC?.device.capabilities[0]?.climateLimits).toEqual({
-      minTemp: 18.3,
-      maxTemp: 21.7,
+      minTemp: 18.4,
+      maxTemp: 21.6,
       unit: 'C',
     });
 
@@ -2178,5 +2178,306 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     };
     expect(projectDevice(techLockDev, techOnly, { houseLimits: null })).toBeNull();
     expect(projectDevice(techLockDev, techDoors, { houseLimits: null })?.allCapabilities).toHaveLength(2);
+  });
+
+  it('rounds member limits inward to 0.1°, accepts shown ends in both directions, prefers sensor text over button press, propagates nameNumber/phase, and answers owner device-range on inverted device min/max', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const useMember: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true },
+    };
+
+    // Direction 1: 65–71°F limits in a °C house on a °C thermostat (step 0.1 and 1) show 18.4–21.6 and accept both ends.
+    const shownC = effectiveClimateLimits(null, { minTemp: 65, maxTemp: 71, unit: 'F' }, 10, 30, {
+      houseUnit: 'C',
+      capabilityUnit: 'C',
+    });
+    expect(shownC).toEqual({ minTemp: 18.4, maxTemp: 21.6, unit: 'C' });
+    for (const step of [0.1, 1]) {
+      expect(
+        resolveClimateTarget({
+          target: 18.4,
+          targetUnit: 'C',
+          sourceUnit: 'C',
+          deviceMin: 10,
+          deviceMax: 30,
+          step,
+          houseLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: step === 0.1 ? 18.4 : 19 });
+      expect(
+        resolveClimateTarget({
+          target: 21.6,
+          targetUnit: 'C',
+          sourceUnit: 'C',
+          deviceMin: 10,
+          deviceMax: 30,
+          step,
+          houseLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: step === 0.1 ? 21.6 : 21 });
+      // Target within 0.1° of converted member bound snaps to bound before step pull-back (never crosses limit).
+      expect(
+        resolveClimateTarget({
+          target: 18.3,
+          targetUnit: 'C',
+          sourceUnit: 'C',
+          deviceMin: 10,
+          deviceMax: 30,
+          step,
+          houseLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: step === 0.1 ? 18.4 : 19 });
+      expect(
+        resolveClimateTarget({
+          target: 21.7,
+          targetUnit: 'C',
+          sourceUnit: 'C',
+          deviceMin: 10,
+          deviceMax: 30,
+          step,
+          houseLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: step === 0.1 ? 21.6 : 21 });
+      // Clearly outside limits stays refused.
+      expect(
+        resolveClimateTarget({
+          target: 18.0,
+          targetUnit: 'C',
+          sourceUnit: 'C',
+          deviceMin: 10,
+          deviceMax: 30,
+          step,
+          houseLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: false, reason: 'member_limits' });
+    }
+
+    // Direction 2: 18.3–21.7°C limits in a °F house show 65.0–71.0°F and accept both shown ends (on °F and °C thermostats).
+    const shownF = effectiveClimateLimits(null, { minTemp: 18.3, maxTemp: 21.7, unit: 'C' }, 45, 95, {
+      houseUnit: 'F',
+      capabilityUnit: 'F',
+    });
+    expect(shownF).toEqual({ minTemp: 65, maxTemp: 71, unit: 'F' });
+    for (const step of [0.1, 1]) {
+      expect(
+        resolveClimateTarget({
+          target: 65,
+          targetUnit: 'F',
+          sourceUnit: 'F',
+          deviceMin: 45,
+          deviceMax: 95,
+          step,
+          houseLimits: { minTemp: 18.3, maxTemp: 21.7, unit: 'C' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: 65 });
+      expect(
+        resolveClimateTarget({
+          target: 71,
+          targetUnit: 'F',
+          sourceUnit: 'F',
+          deviceMin: 45,
+          deviceMax: 95,
+          step,
+          houseLimits: { minTemp: 18.3, maxTemp: 21.7, unit: 'C' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: 71 });
+      // Within 0.1° of converted member bound (64.94°F / 71.06°F) snaps and pulls back inside.
+      expect(
+        resolveClimateTarget({
+          target: 64.9,
+          targetUnit: 'F',
+          sourceUnit: 'F',
+          deviceMin: 45,
+          deviceMax: 95,
+          step,
+          houseLimits: { minTemp: 18.3, maxTemp: 21.7, unit: 'C' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: 65 });
+    }
+    // Same 18.3–21.7°C limits in a °F house on a °C thermostat (step 0.1 and 1):
+    for (const step of [0.1, 1]) {
+      expect(
+        resolveClimateTarget({
+          target: 65,
+          targetUnit: 'F',
+          sourceUnit: 'C',
+          deviceMin: 10,
+          deviceMax: 30,
+          step,
+          houseLimits: { minTemp: 18.3, maxTemp: 21.7, unit: 'C' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: step === 0.1 ? 18.3 : 19 });
+      expect(
+        resolveClimateTarget({
+          target: 71,
+          targetUnit: 'F',
+          sourceUnit: 'C',
+          deviceMin: 10,
+          deviceMax: 30,
+          step,
+          houseLimits: { minTemp: 18.3, maxTemp: 21.7, unit: 'C' },
+          isOwner: false,
+        }),
+      ).toEqual({ ok: true, temperature: step === 0.1 ? 21.7 : 21 });
+    }
+
+    // Same-unit limits with no conversion do NOT snap outside values.
+    expect(
+      resolveClimateTarget({
+        target: 23.1,
+        targetUnit: 'C',
+        sourceUnit: 'C',
+        deviceMin: 10,
+        deviceMax: 30,
+        step: 0.1,
+        houseLimits: { minTemp: 17, maxTemp: 23, unit: 'C' },
+        isOwner: false,
+      }),
+    ).toEqual({ ok: false, reason: 'member_limits' });
+
+    // Inverted device min > max answers the owner with `device_range`, NEVER `member_limits`.
+    expect(
+      resolveClimateTarget({
+        target: 22,
+        targetUnit: 'C',
+        sourceUnit: 'C',
+        deviceMin: 25,
+        deviceMax: 20,
+        step: 0.5,
+        isOwner: true,
+      }),
+    ).toEqual({ ok: false, reason: 'device_range' });
+    expect(
+      resolveClimateTarget({
+        target: 22,
+        targetUnit: 'C',
+        sourceUnit: 'C',
+        deviceMin: 25,
+        deviceMax: 20,
+        step: 0.5,
+        houseLimits: { minTemp: 18, maxTemp: 23, unit: 'C' },
+        isOwner: false,
+      }),
+    ).toEqual({ ok: false, reason: 'device_range' });
+
+    // Room status prefers a sensor's own text over a button's last press, and nameNumber/phase project cleanly.
+    const pressedAt = '2026-12-03T17:45:00.000Z';
+    const roomSnap: HouseSnapshot = {
+      houseId: 'hse_r4',
+      name: 'Thuis',
+      revision: 1,
+      liveVersion: 1,
+      serverStartId: 'start_r4',
+      temperatureUnit: 'C',
+      climateLimits: null,
+      insideSensorIds: [],
+      groups: [{ id: 'hgp_1', name: 'Begane grond', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_1', groupId: 'hgp_1', name: 'Garage', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [
+        {
+          id: 'hdv_combo',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Charger',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: baseSource('combo'),
+          capabilities: [
+            classifiedCap({
+              id: 'hcp_btn',
+              deviceId: 'hdv_combo',
+              kind: 'button',
+              haDomain: 'button',
+              engine: 'homeassistant',
+              placement: 'room',
+              deviceClass: 'everyday',
+              ownerSetClass: true,
+              name: 'Reset',
+              state: { lastPressedAt: pressedAt },
+            }),
+            classifiedCap({
+              id: 'hcp_txt',
+              deviceId: 'hdv_combo',
+              kind: 'sensor',
+              haDomain: 'sensor',
+              engine: 'homeassistant',
+              placement: 'room',
+              deviceClass: 'everyday',
+              ownerSetClass: false,
+              name: 'Status',
+              state: { value: 'Charging' },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_mppt2',
+          placement: 'technical',
+          roomId: null,
+          name: 'Solar charger 2',
+          nameKey: 'solar_charger',
+          nameNumber: 2,
+          deviceClass: 'owner',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('mppt2'), engine: 'victron' },
+          capabilities: [
+            classifiedCap({
+              id: 'hcp_l2',
+              deviceId: 'hdv_mppt2',
+              kind: 'energy',
+              engine: 'victron',
+              placement: 'technical',
+              deviceClass: 'owner',
+              ownerSetClass: false,
+              name: 'P',
+              meta: { deviceClass: 'power', unit: 'W', matter: true, nameKey: 'ac_out_power', phase: 'L2' },
+              state: { powerW: 1200, value: 1200, unit: 'W' },
+            }),
+          ],
+        },
+      ],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+    const ov = projectOverview(roomSnap, owner, [{ kind: 'technical' }]);
+    expect(ov?.serverStartId).toBe('start_r4');
+    expect(ov?.groups[0]?.rooms[0]?.status).toMatchObject({ kind: 'text', text: 'Charging' });
+    expect(ov?.technical?.[0]?.nameKey).toBe('solar_charger');
+    expect(ov?.technical?.[0]?.nameNumber).toBe(2);
+    expect(ov?.technical?.[0]?.readings[0]?.nameKey).toBe('ac_out_power');
+    expect(ov?.technical?.[0]?.readings[0]?.phase).toBe('L2');
+    const techTile = ov?.forYou[0];
+    expect(techTile?.kind === 'technical' ? techTile.statuses?.[0]?.nameNumber : null).toBe(2);
+    const roomDetail = projectRoom(roomSnap, 'hrm_1', useMember);
+    expect(roomDetail?.houseId).toBe('hse_r4');
+    expect(roomDetail?.serverStartId).toBe('start_r4');
   });
 });

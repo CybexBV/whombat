@@ -798,6 +798,7 @@ export interface ExistingDeviceRow {
   entityId: string | null;
   name: string;
   nameKey?: HouseNameKey | null;
+  nameNumber?: number | null;
   ownerSetName?: boolean;
   placement: HouseDevicePlacement;
   roomId: string | null;

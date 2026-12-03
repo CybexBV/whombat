@@ -49,7 +49,7 @@ import {
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
-import { ApiError, forbidden, notFound } from '../lib/errors';
+import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
 import { houseServiceFor } from './service';
@@ -63,11 +63,12 @@ function normalizeLimits(
 }
 
 function taggedError(
-  code: 'bad_request' | 'conflict' | 'forbidden',
+  httpCode: 'bad_request' | 'conflict' | 'forbidden',
   houseCode: HouseActionErrorCode,
   message: string,
+  extra?: Record<string, unknown>,
 ): ApiError {
-  return new ApiError(code, message, { details: { houseCode } });
+  return new ApiError(httpCode, message, { details: { code: houseCode, ...extra } });
 }
 
 /** Action records are kept for 30 days. */
@@ -76,7 +77,11 @@ export const HOUSE_ACTION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 async function requireSmartHomeSigner(tx: Tx, actorId: string): Promise<void> {
   const row = await loadPrincipalRow(tx, actorId);
   if (!smartHomePrincipal.is(row)) {
-    throw forbidden('Only Whombat’s smart home signer updates House from a source.');
+    throw taggedError(
+      'forbidden',
+      'not_allowed',
+      'Only Whombat’s smart home signer updates House from a source.',
+    );
   }
 }
 
@@ -197,6 +202,7 @@ export async function validateHouseActionTarget(
         resolved.reason === 'member_limits' ? 'forbidden' : 'bad_request',
         'out_of_range',
         'That temperature is outside the allowed range.',
+        { reason: resolved.reason },
       );
     }
   } else if (!viewerCanActCapability(viewer, capForCheck, params.action, effectiveLimits, tempUnits)) {
