@@ -560,6 +560,23 @@ export class GhCliGitHub implements GitHubAdapter {
     }
   }
 
+  async pullRequestsForBranch(repo: string, branch: string): Promise<GhPullRequest[]> {
+    const { owner } = splitRepo(repo);
+    try {
+      const data = await this.get<RawPr[]>(`${repoPath(repo)}/pulls`, {
+        head: `${owner}:${branch}`,
+        state: 'all',
+        sort: 'updated',
+        direction: 'desc',
+        per_page: 10,
+      });
+      return data.map(toPr);
+    } catch (err) {
+      if (err instanceof GitHubError && (err.status === 404 || err.status === 422)) return [];
+      throw wrap(err, `list pull requests for ${branch}`);
+    }
+  }
+
   async closedBy(repo: string, number: number): Promise<string | null> {
     try {
       const issue = await this.get<{ closed_by?: { login: string } | null }>(
@@ -624,6 +641,48 @@ export class GhCliGitHub implements GitHubAdapter {
       return data.map((f) => ({ path: f.filename, add: f.additions, del: f.deletions }));
     } catch (err) {
       throw wrap(err, `list the files of PR #${number}`);
+    }
+  }
+
+  async listCommits(
+    repo: string,
+    opts: { sha?: string; since?: string; limit?: number } = {},
+  ): Promise<GhCommit[]> {
+    try {
+      const query: Record<string, string | number> = {
+        per_page: Math.min(PER_PAGE, Math.max(1, opts.limit ?? PER_PAGE)),
+      };
+      if (opts.sha) query.sha = opts.sha;
+      if (opts.since) query.since = opts.since;
+      const data = await this.get<RawCommit[]>(`${repoPath(repo)}/commits`, query);
+      return data.map(toCommit);
+    } catch (err) {
+      // Unknown branch or empty repository (409): no commits to match.
+      if (err instanceof GitHubError && (err.status === 404 || err.status === 409 || err.status === 422))
+        return [];
+      throw wrap(err, `list commits of ${repo}`);
+    }
+  }
+
+  async commitFiles(repo: string, sha: string): Promise<{ files: string[]; truncated: boolean } | null> {
+    type Raw = { files?: { filename?: string; previous_filename?: string }[] };
+    try {
+      const paths = new Set<string>();
+      for (let page = 1; page <= 5; page++) {
+        const res = await this.request<Raw>('GET', `${repoPath(repo)}/commits/${encodeURIComponent(sha)}`, {
+          query: { per_page: PER_PAGE, page },
+        });
+        if (!Array.isArray(res.data.files)) return { files: [...paths], truncated: true };
+        for (const f of res.data.files) {
+          if (f.filename) paths.add(f.filename);
+          if (f.previous_filename) paths.add(f.previous_filename);
+        }
+        if (!res.next) return { files: [...paths], truncated: false };
+      }
+      return { files: [...paths], truncated: true };
+    } catch (err) {
+      if (err instanceof GitHubError && (err.status === 404 || err.status === 422)) return null;
+      throw wrap(err, `list the files of ${sha.slice(0, 7)}`);
     }
   }
 
