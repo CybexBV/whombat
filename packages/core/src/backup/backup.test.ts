@@ -31,6 +31,7 @@ import {
   BACKUP_NOTE_CODES,
   BACKUP_RECORD_SCHEMAS,
   BACKUP_SCHEMA_BEFORE_FINANCE,
+  BACKUP_SCHEMA_BEFORE_HOUSE,
   BACKUP_SCHEMA_VERSION,
   type BackupCategoryId,
   BackupEntryOrder,
@@ -290,6 +291,117 @@ export const RECORDS: Record<BackupCategoryId, Record<string, unknown>[]> = {
     },
     { type: 'server_ask', server: 'pve-01', asksFirst: 'never', changedBy: 'prn_mara', changedAt: at },
   ],
+  house: [
+    {
+      type: 'house',
+      id: 'hse_home',
+      name: 'Home',
+      temperatureUnit: 'C',
+      insideSensorIds: ['hcp_temp'],
+      climateLimits: { minTemp: 16, maxTemp: 23, unit: 'C' },
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      type: 'house_source',
+      id: 'hsr_ha',
+      engine: 'homeassistant',
+      connectionId: 'con_ha',
+      name: 'Home Assistant',
+      readOnly: false,
+      enabled: true,
+      temperatureUnit: 'C',
+      weatherEntityId: null,
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      type: 'house_group',
+      id: 'hgp_down',
+      name: 'Downstairs',
+      kind: 'rooms',
+      position: 0,
+      externalFloorId: null,
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      type: 'house_room',
+      id: 'hrm_kitchen',
+      groupId: 'hgp_down',
+      name: 'Kitchen',
+      icon: 'utensils',
+      position: 0,
+      externalAreaId: 'area_kitchen',
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      type: 'house_device',
+      id: 'hdv_lamp',
+      sourceId: 'hsr_ha',
+      engine: 'homeassistant',
+      placement: 'room',
+      roomId: 'hrm_kitchen',
+      position: 0,
+      name: 'Table lamp',
+      nameKey: null,
+      nameNumber: null,
+      ownerSetName: false,
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      hidden: false,
+      climateLimits: null,
+      externalId: 'reg_lamp',
+      deviceExternalId: 'dev_lamp',
+      entityId: 'light.table_lamp',
+      unregistered: false,
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      type: 'house_capability',
+      id: 'hcp_lamp',
+      device: 'hdv_lamp',
+      sourceId: 'hsr_ha',
+      kind: 'light',
+      name: 'Table lamp',
+      externalId: 'reg_lamp',
+      deviceExternalId: 'dev_lamp',
+      entityId: 'light.table_lamp',
+      unregistered: false,
+      readOnly: false,
+      meta: { haDomain: 'light', dimmable: true },
+      pairedContactId: null,
+      position: 0,
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      type: 'house_for_you',
+      principalId: 'prn_mara',
+      tiles: [{ kind: 'room', room: 'hrm_kitchen' }],
+      updatedAt: at,
+    },
+    {
+      type: 'house_person_map',
+      id: 'hpm_mara',
+      sourceId: 'hsr_ha',
+      haUserId: 'ha_u_mara',
+      haPersonEntityId: 'person.mara',
+      haName: 'Mara',
+      principalId: 'prn_mara',
+      confirmed: true,
+      updatedAt: at,
+    },
+    {
+      type: 'house_permission',
+      principalId: 'prn_noor',
+      permissions: { see: true, use: true, doors: false, cameras: false, alerts: false, technical: false },
+      defaultForYou: [{ kind: 'room', room: 'hrm_kitchen' }],
+      updatedAt: at,
+    },
+  ],
   files: [
     {
       type: 'file',
@@ -362,7 +474,7 @@ const MANIFEST: BackupFileManifest = {
 };
 
 describe('backup categories and the download panel (CT-335)', () => {
-  it('has ten stable ids, seven on by default, and the panel’s labels', () => {
+  it('has stable category ids, defaults, and the panel’s labels', () => {
     expect(BACKUP_CATEGORY_IDS).toEqual([
       'agents',
       'memories',
@@ -373,14 +485,16 @@ describe('backup categories and the download panel (CT-335)', () => {
       'vault',
       'messages',
       'servers',
+      'house',
       'files',
       'repositories',
     ]);
-    expect(BACKUP_DEFAULT_CATEGORIES).toEqual(BACKUP_CATEGORY_IDS.slice(0, 9));
+    expect(BACKUP_DEFAULT_CATEGORIES).toEqual(BACKUP_CATEGORY_IDS.slice(0, 10));
     expect(backup.BACKUP_CATEGORY_LABELS.settings).toBe('Settings');
     expect(backup.BACKUP_CATEGORY_LABELS.vault).toBe('Your Vault');
+    expect(backup.BACKUP_CATEGORY_LABELS.house).toBe('House');
     expect(sortBackupCategories(['vault', 'agents', 'vault'])).toEqual(['agents', 'vault']);
-    expect(backupIncludesSecrets(['agents', 'memories'])).toBe(false);
+    expect(backupIncludesSecrets(['agents', 'memories', 'house'])).toBe(false);
     expect(backupIncludesSecrets(['vault'])).toBe(true);
   });
 
@@ -486,14 +600,18 @@ describe('backup records (CT-335)', () => {
     if (!home.ok || home.record.type !== 'hermes_home') throw new Error('home');
     expect(home.record.finance).toBe(true);
     // A release before the mark reads up to the schema before it and refuses a newer file (`newer_format`) rather than
-    // drop the mark, so a file holding it is written as the newest; one without it stays readable there.
+    // drop the mark; a file holding a house rises once more so older boxes refuse it rather than drop the house.
     expect(backupSchemaVersionFor({ channels: false, members: false, finance: true })).toBe(
-      BACKUP_SCHEMA_VERSION,
+      BACKUP_SCHEMA_BEFORE_HOUSE,
     );
-    expect(BACKUP_SCHEMA_VERSION).toBeGreaterThan(BACKUP_SCHEMA_BEFORE_FINANCE);
+    expect(BACKUP_SCHEMA_BEFORE_HOUSE).toBeGreaterThan(BACKUP_SCHEMA_BEFORE_FINANCE);
     expect(backupSchemaVersionFor({ channels: true, members: true, access: true })).toBe(
       BACKUP_SCHEMA_BEFORE_FINANCE,
     );
+    expect(backupSchemaVersionFor({ channels: false, members: false, house: true })).toBe(
+      BACKUP_SCHEMA_VERSION,
+    );
+    expect(BACKUP_SCHEMA_VERSION).toBeGreaterThan(BACKUP_SCHEMA_BEFORE_HOUSE);
   });
 
   it('every counted type exists in its category', () => {

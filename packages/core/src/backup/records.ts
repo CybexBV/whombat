@@ -44,6 +44,21 @@ import { ChatSubject, ConversationKind } from '../domain/conversation.js';
 import { DeviceActionChoice } from '../domain/devices.js';
 import { FeedbackAssessmentMode, FeedbackIntake } from '../domain/feedback.js';
 import { HostAsksFirst } from '../domain/hosts.js';
+import {
+  HOUSE_FOR_YOU_MAX,
+  HouseCapabilityKind,
+  HouseCapabilityMeta,
+  HouseClimateLimits,
+  HouseDeviceClass,
+  HouseDevicePlacement,
+  HouseEngineKind,
+  HouseGroupKind,
+  HouseMemberPermissions,
+  HouseNameKey,
+  HouseNameNumber,
+  HousePosition,
+  HouseTempUnit,
+} from '../domain/house.js';
 import { LOCAL_MODEL_KEY_MAX, LOCAL_MODEL_LABEL_MAX, LOCAL_MODEL_URL_MAX } from '../domain/local-model.js';
 import {
   AssistantListens,
@@ -68,6 +83,14 @@ import {
   ConnectionId,
   ConversationId,
   FeedbackIntegrationId,
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseGroupId,
+  HouseId,
+  HousePersonMapId,
+  HouseRoomId,
+  HouseSceneId,
+  HouseSourceId,
   MessageId,
   PrincipalId,
   RepoId,
@@ -120,25 +143,29 @@ import { BackupFileError } from './errors.js';
  * file or a Hermes home; a reader of 8 refuses the file rather than drop the mark and let search and memory have what
  * Finance gave back. A file without the mark is still written as 8 (or 7, or 6).
  */
-export const BACKUP_SCHEMA_VERSION = 9;
+export const BACKUP_SCHEMA_VERSION = 10;
 /** The schema version before members and channels, what a file without either is still written as. */
 export const BACKUP_SCHEMA_BEFORE_MEMBERS = 6;
 /** The schema version before who sees which channel, what a file without a picked channel or an admin is written as. */
 export const BACKUP_SCHEMA_BEFORE_CHANNEL_ACCESS = 7;
 /** The schema version before the Finance mark, what a file without a marked message or Hermes home is written as. */
 export const BACKUP_SCHEMA_BEFORE_FINANCE = 8;
+/** The schema version before Whombat House, what a file without a house is written as. */
+export const BACKUP_SCHEMA_BEFORE_HOUSE = 9;
 
 /**
- * The schema version a new file is written as: 9 only when it holds the Finance mark, 8 when it holds a picked channel
- * or an admin, 7 when it holds a channel or a member, else 6.
+ * The schema version a new file is written as: 10 only when it holds a house, 9 when it holds the Finance mark,
+ * 8 when it holds a picked channel or an admin, 7 when it holds a channel or a member, else 6.
  */
 export function backupSchemaVersionFor(holds: {
   channels: boolean;
   members: boolean;
   access?: boolean;
   finance?: boolean;
+  house?: boolean;
 }): number {
-  if (holds.finance) return BACKUP_SCHEMA_VERSION;
+  if (holds.house) return BACKUP_SCHEMA_VERSION;
+  if (holds.finance) return BACKUP_SCHEMA_BEFORE_HOUSE;
   if (holds.access) return BACKUP_SCHEMA_BEFORE_FINANCE;
   return holds.channels || holds.members ? BACKUP_SCHEMA_BEFORE_CHANNEL_ACCESS : BACKUP_SCHEMA_BEFORE_MEMBERS;
 }
@@ -1044,6 +1071,151 @@ export const BackupServersLine = z.discriminatedUnion('type', [
 ]);
 export type BackupServersLine = z.infer<typeof BackupServersLine>;
 
+/* House (`house.jsonl`) --------------------------------------------------------------------------------------- */
+
+/** The house's own settings (never action records, live state, or room screens' credentials). */
+export const BackupHouseRecord = rec('house', {
+  id: HouseId,
+  name: z.string().min(1).max(80),
+  temperatureUnit: HouseTempUnit.default('C'),
+  insideSensorIds: z.array(HouseCapabilityId).max(100).default([]),
+  climateLimits: HouseClimateLimits.nullable().default(null),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseRecord = z.infer<typeof BackupHouseRecord>;
+
+/** One source attached to the house; matched on restore by its connection (unmatched stays disconnected). */
+export const BackupHouseSourceRecord = rec('house_source', {
+  id: HouseSourceId,
+  engine: HouseEngineKind,
+  connectionId: ConnectionId.nullable().default(null),
+  name: z.string().min(1).max(120),
+  readOnly: z.boolean().default(false),
+  enabled: z.boolean().default(true),
+  temperatureUnit: HouseTempUnit.default('C'),
+  weatherEntityId: z.string().min(1).max(256).nullable().default(null),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseSourceRecord = z.infer<typeof BackupHouseSourceRecord>;
+
+export const BackupHouseGroupRecord = rec('house_group', {
+  id: HouseGroupId,
+  name: z.string().min(1).max(80),
+  kind: HouseGroupKind.default('rooms'),
+  position: HousePosition.default(0),
+  externalFloorId: z.string().min(1).max(256).nullable().default(null),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseGroupRecord = z.infer<typeof BackupHouseGroupRecord>;
+
+export const BackupHouseRoomRecord = rec('house_room', {
+  id: HouseRoomId,
+  groupId: HouseGroupId,
+  name: z.string().min(1).max(80),
+  icon: z.string().min(1).max(40).nullable().default(null),
+  position: HousePosition.default(0),
+  externalAreaId: z.string().min(1).max(256).nullable().default(null),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseRoomRecord = z.infer<typeof BackupHouseRoomRecord>;
+
+export const BackupHouseDeviceRecord = rec('house_device', {
+  id: HouseDeviceId,
+  sourceId: HouseSourceId,
+  engine: HouseEngineKind,
+  placement: HouseDevicePlacement.default('unplaced'),
+  roomId: HouseRoomId.nullable().default(null),
+  position: HousePosition.default(0),
+  name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.nullable().default(null),
+  nameNumber: HouseNameNumber.nullable().default(null),
+  ownerSetName: z.boolean().default(false),
+  deviceClass: HouseDeviceClass.default('owner'),
+  ownerSetClass: z.boolean().default(false),
+  hidden: z.boolean().default(false),
+  climateLimits: HouseClimateLimits.nullable().default(null),
+  externalId: z.string().min(1).max(256),
+  deviceExternalId: z.string().min(1).max(256).nullable().default(null),
+  entityId: z.string().min(1).max(256).nullable().default(null),
+  unregistered: z.boolean().default(false),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseDeviceRecord = z.infer<typeof BackupHouseDeviceRecord>;
+
+export const BackupHouseCapabilityRecord = rec('house_capability', {
+  id: HouseCapabilityId,
+  device: HouseDeviceId,
+  sourceId: HouseSourceId,
+  kind: HouseCapabilityKind,
+  name: z.string().min(1).max(120),
+  externalId: z.string().min(1).max(256),
+  deviceExternalId: z.string().min(1).max(256).nullable().default(null),
+  entityId: z.string().min(1).max(256).nullable().default(null),
+  unregistered: z.boolean().default(false),
+  readOnly: z.boolean().default(false),
+  meta: HouseCapabilityMeta,
+  pairedContactId: HouseCapabilityId.nullable().default(null),
+  position: HousePosition.default(0),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseCapabilityRecord = z.infer<typeof BackupHouseCapabilityRecord>;
+
+/** A pinned House tile reference as stored in `house.jsonl`. */
+export const BackupHouseTileRef = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('room'), room: HouseRoomId }),
+  z.object({ kind: z.literal('device'), device: HouseDeviceId }),
+  z.object({ kind: z.literal('scene'), scene: HouseSceneId }),
+  z.object({ kind: z.literal('door'), device: HouseDeviceId, capability: HouseCapabilityId }),
+  z.object({ kind: z.literal('technical') }),
+]);
+export type BackupHouseTileRef = z.infer<typeof BackupHouseTileRef>;
+
+export const BackupHouseForYouRecord = rec('house_for_you', {
+  principalId: PrincipalId,
+  tiles: z.array(BackupHouseTileRef).max(HOUSE_FOR_YOU_MAX).default([]),
+  updatedAt: Timestamp,
+});
+export type BackupHouseForYouRecord = z.infer<typeof BackupHouseForYouRecord>;
+
+export const BackupHousePersonMapRecord = rec('house_person_map', {
+  id: HousePersonMapId,
+  sourceId: HouseSourceId,
+  haUserId: z.string().min(1).max(128),
+  haPersonEntityId: z.string().min(1).max(256).nullable().default(null),
+  haName: z.string().min(1).max(120),
+  principalId: PrincipalId.nullable().default(null),
+  confirmed: z.boolean().default(false),
+  updatedAt: Timestamp,
+});
+export type BackupHousePersonMapRecord = z.infer<typeof BackupHousePersonMapRecord>;
+
+export const BackupHousePermissionRecord = rec('house_permission', {
+  principalId: PrincipalId,
+  permissions: HouseMemberPermissions,
+  defaultForYou: z.array(BackupHouseTileRef).max(HOUSE_FOR_YOU_MAX).default([]),
+  updatedAt: Timestamp,
+});
+export type BackupHousePermissionRecord = z.infer<typeof BackupHousePermissionRecord>;
+
+export const BackupHouseLine = z.discriminatedUnion('type', [
+  BackupHouseRecord,
+  BackupHouseSourceRecord,
+  BackupHouseGroupRecord,
+  BackupHouseRoomRecord,
+  BackupHouseDeviceRecord,
+  BackupHouseCapabilityRecord,
+  BackupHouseForYouRecord,
+  BackupHousePersonMapRecord,
+  BackupHousePermissionRecord,
+]);
+export type BackupHouseLine = z.infer<typeof BackupHouseLine>;
+
 /* Per category ------------------------------------------------------------------------------------------------ */
 
 /** The line schema of each category's `.jsonl`. */
@@ -1057,6 +1229,7 @@ export const BACKUP_RECORD_SCHEMAS = {
   vault: BackupVaultLine,
   messages: BackupMessagesLine,
   servers: BackupServersLine,
+  house: BackupHouseLine,
   files: BackupFilesLine,
   repositories: BackupRepositoriesLine,
 } as const satisfies Record<BackupCategoryId, z.ZodType>;
@@ -1071,6 +1244,7 @@ export interface BackupCategoryRecords {
   vault: BackupVaultLine;
   messages: BackupMessagesLine;
   servers: BackupServersLine;
+  house: BackupHouseLine;
   files: BackupFilesLine;
   repositories: BackupRepositoriesLine;
 }
@@ -1078,8 +1252,8 @@ export interface BackupCategoryRecords {
 /**
  * Which record types count for a category's `count` (manifest, preview): the things the meta line names. The rest are
  * attached details (destinations, invitations, settings, the agent's notes, conversations, canvases, allowances, widgets,
- * comments, thread runtimes, servers' asks). A `servers_hub` counts as its servers and a `hermes_skills` as its skills:
- * count with `backupRecordCount`.
+ * comments, thread runtimes, servers' asks, house rooms/devices/permissions). A `servers_hub` counts as its servers and
+ * a `hermes_skills` as its skills: count with `backupRecordCount`.
  */
 export const BACKUP_COUNTED_TYPES: Readonly<Record<BackupCategoryId, readonly string[]>> = {
   agents: ['agent'],
@@ -1091,6 +1265,7 @@ export const BACKUP_COUNTED_TYPES: Readonly<Record<BackupCategoryId, readonly st
   vault: ['vault_entry'],
   messages: ['message'],
   servers: ['servers_hub'],
+  house: ['house'],
   files: ['file'],
   repositories: ['repository'],
 };
