@@ -16,8 +16,19 @@ import { outboundConnectOptions } from '../../lib/outbound';
 import type { Services } from '../../services';
 import { KIND_MAX_BYTES, problemOf, ReadProblem } from './read';
 
+/** Maximum WebSocket reply payload for Home Assistant registries on the shared house socket (32 MiB). */
+export const HA_REGISTRY_MAX_BYTES = 32 * 1024 * 1024;
+
 /** A command's answer: its result, or Home Assistant's error code (`unauthorized`, `unknown_command`, `timeout`). */
 export type HaResult = { success: true; result: unknown } | { success: false; code: string; message: string };
+
+/** Handle for an active subscription on a live Home Assistant socket. */
+export interface HaSubscription {
+  readonly id: number;
+  readonly result: HaResult;
+  /** Sends `unsubscribe_events` and detaches the local listener without closing the socket. */
+  unsubscribe(): Promise<void>;
+}
 
 /** The commands of a signed-in socket. */
 export interface HaCommands {
@@ -35,8 +46,8 @@ export interface HaCommands {
 }
 
 /**
- * A socket kept open (the automations' triggers follow entities on it): a subscription that lasts as long as the
- * socket, a ping to tell a socket that went quiet from one that is gone, and the moment it closed.
+ * A socket kept open (shared by smart-home triggers and Whombat House): independent subscriptions with
+ * unsubscribe handles, commands (including `call_service` and registry reads), pings, and close notification.
  */
 export interface HaLive extends HaCommands {
   /** Subscribes: Home Assistant's answer, then every event to `onEvent` until the socket closes. */
@@ -46,8 +57,17 @@ export interface HaLive extends HaCommands {
     onEvent: (event: unknown) => void,
     timeoutMs?: number,
   ): Promise<HaResult>;
+  /** Subscribes and returns a handle whose `unsubscribe()` removes only this subscription on the socket. */
+  subscribeHandle(
+    type: string,
+    data: Record<string, unknown>,
+    onEvent: (event: unknown) => void,
+    timeoutMs?: number,
+  ): Promise<HaSubscription>;
   /** Whether Home Assistant answers a ping in time. */
   ping(timeoutMs?: number): Promise<boolean>;
+  /** True while the underlying socket has not closed. */
+  readonly open: boolean;
   /** Settles once the socket closed, whoever closed it. */
   readonly closed: Promise<void>;
   /**
@@ -164,6 +184,7 @@ export async function haSession(
   if (auth.type !== 'auth_ok') throw new ReadProblem('Home Assistant didn’t let Whombat sign in.');
 
   let nextId = 1;
+  let isOpen = true;
   const pending = new Map<number, Pending>();
   let ended: () => void = () => undefined;
   const closed = new Promise<void>((resolve) => {
@@ -175,6 +196,7 @@ export async function haSession(
       if (id !== null) pending.get(id)?.onMessage(message);
     },
     () => {
+      isOpen = false;
       for (const p of [...pending.values()]) p.onClose();
       pending.clear();
       ended();
@@ -199,33 +221,73 @@ export async function haSession(
     }
   };
 
+  const call = (type: string, data: Record<string, unknown> = {}, ms = timeoutMs): Promise<HaResult> => {
+    const id = nextId++;
+    return new Promise<HaResult>((resolve) => {
+      const done = (r: HaResult) => {
+        clearTimeout(timer);
+        pending.delete(id);
+        resolve(r);
+      };
+      const timer = setTimeout(() => done({ success: false, code: 'timeout', message: '' }), ms);
+      pending.set(id, {
+        onMessage: (m) => {
+          if (m.type === 'result') done(resultOf(m));
+        },
+        onClose: () => done({ success: false, code: 'closed', message: '' }),
+      });
+      if (!send(id, type, data)) done({ success: false, code: 'closed', message: '' });
+    });
+  };
+
+  const subscribeHandle = (
+    type: string,
+    data: Record<string, unknown>,
+    onEvent: (event: unknown) => void,
+    ms = timeoutMs,
+  ): Promise<HaSubscription> => {
+    const id = nextId++;
+    let unsubscribed = false;
+    const unsubscribe = async (): Promise<void> => {
+      if (unsubscribed) return;
+      unsubscribed = true;
+      pending.delete(id);
+      if (!isOpen) return;
+      await call('unsubscribe_events', { subscription: id }, Math.min(ms, 5_000)).catch(() => undefined);
+    };
+    return new Promise<HaSubscription>((resolve) => {
+      let answered = false;
+      const answer = (r: HaResult) => {
+        if (answered) return;
+        answered = true;
+        clearTimeout(timer);
+        if (!r.success || unsubscribed) pending.delete(id);
+        resolve({ id, result: r, unsubscribe });
+      };
+      const timer = setTimeout(() => answer({ success: false, code: 'timeout', message: '' }), ms);
+      pending.set(id, {
+        onMessage: (m) => {
+          if (m.type === 'result') answer(resultOf(m));
+          else if (m.type === 'event') {
+            answer({ success: true, result: null });
+            if (!unsubscribed) onEvent(m.event);
+          }
+        },
+        onClose: () => answer({ success: false, code: 'closed', message: '' }),
+      });
+      if (!send(id, type, data)) answer({ success: false, code: 'closed', message: '' });
+    });
+  };
+
   return {
     haVersion,
+    get open() {
+      return isOpen;
+    },
     closed,
-    subscribe(type, data, onEvent, ms = timeoutMs) {
-      const id = nextId++;
-      return new Promise<HaResult>((resolve) => {
-        let answered = false;
-        const answer = (r: HaResult) => {
-          if (answered) return;
-          answered = true;
-          clearTimeout(timer);
-          if (!r.success) pending.delete(id);
-          resolve(r);
-        };
-        const timer = setTimeout(() => answer({ success: false, code: 'timeout', message: '' }), ms);
-        pending.set(id, {
-          onMessage: (m) => {
-            if (m.type === 'result') answer(resultOf(m));
-            else if (m.type === 'event') {
-              answer({ success: true, result: null });
-              onEvent(m.event);
-            }
-          },
-          onClose: () => answer({ success: false, code: 'closed', message: '' }),
-        });
-        if (!send(id, type, data)) answer({ success: false, code: 'closed', message: '' });
-      });
+    subscribeHandle,
+    async subscribe(type, data, onEvent, ms = timeoutMs) {
+      return (await subscribeHandle(type, data, onEvent, ms)).result;
     },
     ping(ms = timeoutMs) {
       const id = nextId++;
@@ -240,24 +302,7 @@ export async function haSession(
         if (!send(id, 'ping', {})) done(false);
       });
     },
-    call(type, data = {}, ms = timeoutMs) {
-      const id = nextId++;
-      return new Promise<HaResult>((resolve) => {
-        const done = (r: HaResult) => {
-          clearTimeout(timer);
-          pending.delete(id);
-          resolve(r);
-        };
-        const timer = setTimeout(() => done({ success: false, code: 'timeout', message: '' }), ms);
-        pending.set(id, {
-          onMessage: (m) => {
-            if (m.type === 'result') done(resultOf(m));
-          },
-          onClose: () => done({ success: false, code: 'closed', message: '' }),
-        });
-        if (!send(id, type, data)) done({ success: false, code: 'closed', message: '' });
-      });
-    },
+    call,
     collect(type, data, isDone, ms) {
       const id = nextId++;
       return new Promise((resolve) => {
@@ -300,11 +345,17 @@ async function tokenOf(services: Services, row: CatalogConnectionRow, force: boo
   return token;
 }
 
+export interface OpenHomeAssistantOptions {
+  /** Maximum WebSocket frame payload in bytes (default `KIND_MAX_BYTES`; registries use up to `HA_REGISTRY_MAX_BYTES`). */
+  maxPayload?: number;
+}
+
 /** Opens a socket to `<base>/api/websocket` under the connection's policy (not signed in yet). */
 async function openSocket(
   services: Services,
   row: CatalogConnectionRow,
   deadlineMs: number,
+  maxPayload: number,
 ): Promise<MessageBuffer & { clockAheadMs: number | null }> {
   const httpUrl = `${row.baseUrl.replace(/\/+$/, '')}/api/websocket`;
   return externalEffect(
@@ -317,7 +368,7 @@ async function openSocket(
         lookup,
         ...(agent ? { agent } : {}),
         followRedirects: false,
-        maxPayload: KIND_MAX_BYTES,
+        maxPayload,
         handshakeTimeout: deadlineMs,
         perMessageDeflate: false,
         headers: { 'User-Agent': 'Whombat' },
@@ -355,12 +406,17 @@ export async function openHomeAssistant(
   services: Services,
   row: CatalogConnectionRow,
   deadlineMs: number,
+  options: OpenHomeAssistantOptions = {},
 ): Promise<HaLive> {
+  const maxPayload = Math.min(
+    HA_REGISTRY_MAX_BYTES,
+    Math.max(KIND_MAX_BYTES, options.maxPayload ?? KIND_MAX_BYTES),
+  );
   const attempt = async (force: boolean) => {
     const token = await tokenOf(services, row, force);
     let buffer: MessageBuffer & { clockAheadMs: number | null };
     try {
-      buffer = await openSocket(services, row, deadlineMs);
+      buffer = await openSocket(services, row, deadlineMs, maxPayload);
     } catch (err) {
       throw problemOf(err, 'Home Assistant');
     }

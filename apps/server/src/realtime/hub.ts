@@ -54,6 +54,9 @@ export async function authorizeTopic(
     // A burrow's server events (contracts 0.80, CT-339), like `burrow`.
     case 'hosts':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
+    // Live house frames: owner only in step 1a, like `burrow`.
+    case 'house':
+      return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
     case 'me':
       return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
     case 'conv':

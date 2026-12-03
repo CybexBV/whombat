@@ -16,6 +16,7 @@ import { registerPagesRoutes } from './pages/routes';
 import { registerApiRoutes } from './routes/index';
 import { closeSchedules } from './schedules/ticker';
 import type { Services } from './services';
+import { haLivePoolFor } from './things/kinds/ha-live';
 import { protectEventsFor } from './things/kinds/home/protect-events';
 import { onePasswordSyncFor } from './vault/onepassword/sync';
 import { registerOnePasswordStandIn } from './vault/onepassword/testing/routes';
@@ -174,6 +175,7 @@ export async function buildApp({ services, logger }: AppDeps) {
     await services.gateway.close();
     await protectEventsFor(services).close();
     await smartHomeTriggersFor(services).close();
+    haLivePoolFor(services).close();
     await helpdeskTriggersFor(services).close();
     await onePasswordSyncFor(services).close();
     services.guides.close();

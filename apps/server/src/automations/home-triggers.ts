@@ -27,7 +27,7 @@ import { burrowSystemPrincipal } from '../domain/system-principals';
 import { forbidden } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
-import { type HaLive, openHomeAssistant } from '../things/kinds/ha-socket';
+import { haLivePoolFor } from '../things/kinds/ha-live';
 import type { Detection } from '../things/kinds/home/protect-events';
 
 /** `principals.system` of the smart home signer. */
@@ -282,29 +282,20 @@ export interface HomeEntityNow {
 
 /* Following Home Assistant -------------------------------------------------------------------------------------------- */
 
-const OPEN_MS = 15_000;
-const PING_EVERY_MS = 60_000;
-const BACKOFF_FIRST_MS = 5_000;
-const BACKOFF_MAX_MS = 5 * 60_000;
-const STEADY_MS = 60_000;
 /** A sensor that flaps signs at most this many changes per entity in `FLAP_WINDOW_MS`; the rest only update its state. */
 const FLAP_MAX = 20;
 const FLAP_WINDOW_MS = 10 * 60_000;
+const TRIGGERS_SUB_KEY = 'triggers';
 
 const versionOf = (row: Pick<CatalogConnectionRow, 'credentialVersion' | 'updatedAt'>) =>
   `${row.credentialVersion}:${row.updatedAt.getTime()}`;
 
-/** One Home Assistant connection's lasting socket, subscribed to the entities its automations name. */
+/** One Home Assistant connection's trigger subscription on the shared live socket pool. */
 class HomeFollower {
-  #ha: HaLive | null = null;
-  #timer: NodeJS.Timeout | null = null;
-  #pinger: NodeJS.Timeout | null = null;
-  #backoff: number | null = null;
-  #openedAt = 0;
   #closed = false;
   /** Subscribed and given every entity's state once: its states are current. */
   #live = false;
-  /** How far Home Assistant's clock is ahead of the box's, as this socket's answer said; null when it didn't. */
+  /** How far Home Assistant's clock is ahead of the box's, as the shared socket's answer said; null when it didn't. */
   #clockAhead: number | null = null;
   readonly #known = new Map<string, KnownEntity>();
   /** Followed entities Home Assistant removed, or didn't list when the subscription started. */
@@ -325,10 +316,10 @@ class HomeFollower {
   }
 
   start(): void {
-    void this.#open();
+    this.#subscribe();
   }
 
-  /** Follows these entities now: the same ones keep the socket, others subscribe afresh on a new one. */
+  /** Follows these entities now: the same ones keep their subscription, others update only the triggers subscription. */
   follow(watched: Map<string, Set<string>>): void {
     this.#watched = watched;
     forgetUnwatched(this.#known, watched);
@@ -337,10 +328,8 @@ class HomeFollower {
     const key = [...watched.keys()].sort().join(',');
     if (key === this.#key) return;
     this.#key = key;
-    // Another list of entities subscribes afresh on a new socket, after the shortest wait.
-    this.#backoff = null;
-    this.#openedAt = 0;
-    this.#ha?.close();
+    this.#live = false;
+    this.#subscribe();
   }
 
   /**
@@ -355,52 +344,32 @@ class HomeFollower {
   }
 
   close(): void {
+    if (this.#closed) return;
     this.#closed = true;
     this.#live = false;
-    if (this.#timer) clearTimeout(this.#timer);
-    if (this.#pinger) clearInterval(this.#pinger);
-    this.#timer = null;
-    this.#pinger = null;
-    this.#ha?.close();
-    this.#ha = null;
+    haLivePoolFor(this.services).removeSubscription(this.row.id, TRIGGERS_SUB_KEY);
   }
 
-  async #open(): Promise<void> {
+  #subscribe(): void {
     if (this.#closed) return;
-    let ha: HaLive;
-    try {
-      ha = await openHomeAssistant(this.services, this.row, OPEN_MS);
-    } catch {
-      this.#again();
+    const entities = [...this.#watched.keys()].sort();
+    const pool = haLivePoolFor(this.services);
+    if (entities.length === 0) {
+      pool.removeSubscription(this.row.id, TRIGGERS_SUB_KEY);
       return;
     }
-    if (this.#closed) {
-      ha.close();
-      return;
-    }
-    this.#ha = ha;
-    this.#clockAhead = ha.clockAheadMs ?? null;
-    this.#openedAt = Date.now();
-    void ha.closed.then(() => {
-      if (this.#ha === ha) this.#again();
+    pool.setSubscription(this.row, TRIGGERS_SUB_KEY, {
+      type: 'subscribe_entities',
+      data: { entity_ids: entities },
+      onEvent: (event) => this.#event(event),
+      onSubscribed: (clockAheadMs) => {
+        this.#clockAhead = clockAheadMs;
+        this.#live = false;
+      },
+      onDisconnected: () => {
+        this.#live = false;
+      },
     });
-    const entities = [...this.#watched.keys()];
-    const answer = await ha.subscribe(
-      'subscribe_entities',
-      { entity_ids: entities },
-      (event) => this.#event(event),
-      OPEN_MS,
-    );
-    if (!answer.success) {
-      ha.close();
-      return;
-    }
-    this.#pinger = setInterval(() => {
-      void ha.ping(10_000).then((ok) => {
-        if (!ok) ha.close();
-      });
-    }, PING_EVERY_MS);
-    this.#pinger.unref?.();
   }
 
   #event(event: unknown): void {
@@ -424,27 +393,6 @@ class HomeFollower {
       return true;
     });
     if (kept.length) this.watch.sign(this.row, { changes: kept });
-  }
-
-  #again(): void {
-    this.#ha = null;
-    this.#live = false;
-    if (this.#pinger) clearInterval(this.#pinger);
-    this.#pinger = null;
-    if (this.#closed || this.#timer) return;
-    const steady = this.#openedAt && Date.now() - this.#openedAt >= STEADY_MS;
-    // A failure waits longer each time, at most five minutes.
-    this.#backoff = steady
-      ? BACKOFF_FIRST_MS
-      : this.#backoff === null
-        ? BACKOFF_FIRST_MS
-        : Math.min(BACKOFF_MAX_MS, this.#backoff * 2);
-    this.#openedAt = 0;
-    this.#timer = setTimeout(() => {
-      this.#timer = null;
-      void this.#open();
-    }, this.#backoff);
-    this.#timer.unref?.();
   }
 }
 
