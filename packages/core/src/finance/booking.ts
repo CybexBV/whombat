@@ -1247,11 +1247,18 @@ export function reverseChargeMisfits(
  *
  * A purchase is a line on an expense account, or on an asset or the suspense account in a booking with a payable, or,
  * without a receivable or payable, money that goes out to it (a debit). A sale parked on suspense has its receivable.
+ *
+ * A purchase kept in another currency gets its pair in that currency, as drafting books it: the VAT on its foreign
+ * amount, at its rate, given the books' currency (`baseCurrency`). Then a rate changed later converts the pair with it.
  */
 export function withReverseChargeVat(
   lines: readonly ProposalLine[],
   index: number,
-  options: { accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[]; rate?: string | null },
+  options: {
+    accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[];
+    rate?: string | null;
+    baseCurrency?: string | null;
+  },
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
   const byCode = new Map(options.accounts.map((a) => [a.code, a]));
@@ -1298,7 +1305,20 @@ export function withReverseChargeVat(
   // A credit note's line is a credit, and so its VAT goes the other way round. The VAT is on what the line books, as
   // `reverseChargeMisfits` checks it: a foreign line's named base may differ from its euros.
   const sign = signed > 0 ? 1 : -1;
-  const vat = percentOf(Math.abs(signed), rate);
+  const from = knownCurrencyExponent(target.sourceCurrency);
+  const to = options.baseCurrency ? knownCurrencyExponent(options.baseCurrency) : null;
+  const foreign =
+    target.sourceAmount !== null &&
+    target.fxRate !== null &&
+    target.fxSource !== null &&
+    target.sourceCurrency !== options.baseCurrency &&
+    from !== null &&
+    to !== null
+      ? { amount: percentOf(target.sourceAmount, rate), rate: target.fxRate }
+      : null;
+  const vat = foreign
+    ? Math.abs(convertMinor(foreign.amount, foreign.rate, { from: from as number, to: to as number }))
+    : percentOf(Math.abs(signed), rate);
   const shared = {
     description: target.description,
     vatCode: target.vatCode,
@@ -1306,6 +1326,14 @@ export function withReverseChargeVat(
     vatBase: base,
     counterpartyId: target.counterpartyId,
     documentId: target.documentId,
+    ...(foreign
+      ? {
+          sourceCurrency: target.sourceCurrency,
+          sourceAmount: foreign.amount,
+          fxRate: target.fxRate,
+          fxSource: target.fxSource,
+        }
+      : {}),
   };
   const out = checked.map((l, i) => (i === index ? { ...l, vatRate: rate, vatBase: base } : l));
   if (vat === 0) return { ok: true, lines: out };
