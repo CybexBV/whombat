@@ -324,16 +324,12 @@ export function fixtureApplyBankAnswer(
     }
     case 'money_to_you':
       counterCode = findRoleAccount(world, l.administrationId, 'private_withdrawals')?.code ?? null;
-      description = isTaxOfficeIban(l.counterpartyIban)
-        ? 'Money to you · personal tax'
-        : description || 'Money to you';
+      description = isTaxOfficeIban(l.counterpartyIban) ? 'Money to you · personal tax' : 'Money to you';
       origin = { kind: 'answer', answer: 'money_to_you' };
       break;
     case 'money_from_you':
       counterCode = findRoleAccount(world, l.administrationId, 'private_deposits')?.code ?? null;
-      description = isTaxOfficeIban(l.counterpartyIban)
-        ? 'Money from you · personal tax'
-        : description || 'Money from you';
+      description = isTaxOfficeIban(l.counterpartyIban) ? 'Money from you · personal tax' : 'Money from you';
       origin = { kind: 'answer', answer: 'money_from_you' };
       break;
     case 'current_account':

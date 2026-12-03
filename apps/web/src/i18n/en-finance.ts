@@ -83,6 +83,8 @@ export const EN_FINANCE = {
   'fin.err.role_account_type': 'This role doesn’t fit this kind of account.',
   'fin.err.role_not_for_form': 'This role isn’t used for this legal form.',
   'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
+  'fin.err.own_account_line':
+    'This payment is between this business’s own accounts. Choose Own transfer or Not to book.',
   'fin.err.missing_transit_role':
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',

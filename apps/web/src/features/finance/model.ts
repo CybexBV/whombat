@@ -1045,6 +1045,7 @@ export type RefusalKey =
   | 'fin.err.role_account_type'
   | 'fin.err.role_not_for_form'
   | 'fin.err.other_business_account'
+  | 'fin.err.own_account_line'
   | 'fin.err.missing_transit_role'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
@@ -1057,6 +1058,7 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   role_account_type: 'fin.err.role_account_type',
   role_not_for_form: 'fin.err.role_not_for_form',
   other_business_account: 'fin.err.other_business_account',
+  own_account_line: 'fin.err.own_account_line',
   missing_transit_role: 'fin.err.missing_transit_role',
 };
 

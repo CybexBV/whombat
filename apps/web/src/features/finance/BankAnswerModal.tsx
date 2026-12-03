@@ -5,6 +5,7 @@
  */
 import { financeRefusal } from '@whombat/client/finance';
 import { useFinanceBankAnswers, useFinanceChange } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import type {
   BankAnswerChoice,
   FinanceBankAnswerBody,
@@ -14,6 +15,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { formatFiscalYearLabel } from '@whombat/core/finance';
+import { FINANCE_EENMANSZAAK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import css from './BankAnswerModal.module.css';
@@ -37,6 +39,7 @@ export function BankAnswerModal({
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
   const wordFmt = { money: fmt.money, period: fmt.period };
+  const eenmanszaakOn = protocolAtLeast(useSessionProtocol(), FINANCE_EENMANSZAAK_MINOR);
   const read = useFinanceBankAnswers({ params: { burrow, bankLineId: bankLine.id } });
   const answer = useFinanceChange(burrow, api.finance.bankAnswer);
   const data = read.data;
@@ -315,7 +318,7 @@ export function BankAnswerModal({
               <b>{t('fin.ans.payroll')}</b>
               {hasMatched ? <span className={css.badge}>{t('fin.ans.payroll.matchesRoom')}</span> : null}
             </span>
-            {data?.formKind === 'eenmanszaak' ? (
+            {eenmanszaakOn && data?.formKind === 'eenmanszaak' ? (
               <span className={css.sub} data-payroll-eenmanszaak-note="">
                 {t('fin.ans.payroll.eenmanszaakNote')}
               </span>

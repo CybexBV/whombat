@@ -81,6 +81,8 @@ export const NL_FINANCE = {
   'fin.err.role_account_type': 'Deze rol past niet bij dit soort rekening.',
   'fin.err.role_not_for_form': 'Deze rol hoort niet bij deze rechtsvorm.',
   'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
+  'fin.err.own_account_line':
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Eigen overboeking of Niet boeken.',
   'fin.err.missing_transit_role':
     'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
