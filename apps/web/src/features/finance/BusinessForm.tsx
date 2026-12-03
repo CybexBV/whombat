@@ -198,7 +198,11 @@ function Form({
           ...(formsOn ? { formKind: null, vatFiling: null, vatCashScheme: false } : {}),
         },
   );
-  const [chart, setChart] = useState<Chart>('nl_small_business');
+  const [emptyChart, setEmptyChart] = useState(false);
+  const formTemplate: ChartTemplateId = eenmanszaakOn
+    ? templateForForm(draft.formKind ?? null)
+    : 'nl_small_business';
+  const chart: Chart = emptyChart ? 'empty' : formTemplate;
   const [effectiveFrom, setEffectiveFrom] = useState(today());
   const [vatTiming, setVatTiming] = useState<'changed' | 'always'>('changed');
   // What the owner must still fill in, said once they press Save.
@@ -219,9 +223,6 @@ function Form({
   const chooseFormKind = (kind: FormKind) => {
     setSaved(false);
     setFreedCount(0);
-    if (admin === null && chart !== 'empty') {
-      setChart(eenmanszaakOn ? templateForForm(kind) : 'nl_small_business');
-    }
     setDraft((d) => {
       const autoForms = new Set<string | null>([null, '', 'B.V.', 'Eenmanszaak']);
       const nextLegalForm = autoForms.has(d.legalForm)
@@ -599,12 +600,9 @@ function Form({
                 id={id}
                 className={fin.inp}
                 value={chart}
-                onChange={(e) => setChart(e.target.value as Chart)}
+                onChange={(e) => setEmptyChart(e.target.value === 'empty')}
               >
-                <option value="nl_small_business">{t('fin.set.template.nl_small_business')}</option>
-                {eenmanszaakOn ? (
-                  <option value="nl_eenmanszaak">{t('fin.set.template.nl_eenmanszaak')}</option>
-                ) : null}
+                <option value={formTemplate}>{t(`fin.set.template.${formTemplate}`)}</option>
                 <option value="empty">{t('fin.set.template.empty')}</option>
               </select>
             )}

@@ -10,6 +10,7 @@
  */
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { invalidateFinance } from '@whombat/client/query';
 import {
   type FinanceAccount,
   type FinanceAccountantReport,
@@ -22,8 +23,12 @@ import {
 } from '@whombat/core';
 import { FINANCE_ANSWERS_MINOR, FINANCE_EENMANSZAAK_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
+import { fixtureAccountantReport, fixtureApplyBankAnswer } from '../../app/financeFixtureAnswers';
+import { seedWorld } from '../../app/financeFixtureWorld';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE } from '../../i18n/en-finance';
+import { NL_FINANCE } from '../../i18n/nl-finance';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -361,6 +366,189 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
     });
   });
 
+  it('keeps a chosen add_new code across refresh while still free, and clears + disables Save when it is taken', async () => {
+    const user = userEvent.setup();
+    let missingRoles: FinanceTodoStrip['missingRoles'] = ['private_withdrawals', 'private_deposits'];
+    let chartVersion = 12;
+    let extraTaken: FinanceAccount[] = [];
+    const occupied: FinanceAccount[] = Array.from({ length: 11 }, (_, idx) => ({
+      id: newId('financeAccount'),
+      administrationId: HOLD,
+      code: String(560 + idx).padStart(4, '0'),
+      name: `Occupied ${560 + idx}`,
+      type: 'asset',
+      rgsCode: null,
+      defaultVatCode: null,
+      role: null,
+      activeFrom: null,
+      activeUntil: null,
+    }));
+
+    const buildAnswer = () => async (call: RecordedCall & { search: URLSearchParams }, res: Response) => {
+      if (call.method === 'GET' && call.path.endsWith('/administrations')) {
+        const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+        return jsonAnswer({
+          administrations: data.administrations.map((a) =>
+            a.id === HOLD
+              ? { ...a, formKind: 'eenmanszaak', vatFiling: 'returns', version: chartVersion }
+              : a,
+          ),
+        });
+      }
+      if (call.method === 'GET' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
+        const data = (await res.clone().json()) as { accounts: FinanceAccount[] };
+        const extraCodes = new Set([...occupied, ...extraTaken].map((o) => o.code));
+        return jsonAnswer({
+          administrationVersion: chartVersion,
+          accounts: [...data.accounts.filter((a) => !extraCodes.has(a.code)), ...occupied, ...extraTaken],
+          nextCursor: null,
+        });
+      }
+      if (call.method === 'PUT' && call.path.endsWith(`/administrations/${HOLD}/accounts`)) {
+        chartVersion += 1;
+        return jsonAnswer({
+          administrationVersion: chartVersion,
+          accounts: [],
+          leftBehindBalances: [],
+          freedAnswerDrafts: 0,
+        });
+      }
+      if (call.method === 'GET' && call.path.endsWith('/todo')) {
+        const data = (await res.clone().json()) as Record<string, unknown>;
+        return jsonAnswer({
+          ...data,
+          strips: [
+            {
+              administrationId: HOLD,
+              name: 'Studio Refresh',
+              needsForm: false,
+              vatHeldCount: 0,
+              missingRoles,
+              rolesReady: true,
+              bankMappedCodes: ['1100'],
+              vatBlockedCodes: [],
+              balance0700: 0,
+            } satisfies FinanceTodoStrip,
+          ],
+        });
+      }
+      return res;
+    };
+
+    // Case 1: Withdrawals resolved on another device; chosen add_new:0572 for deposits is still free -> kept & saved.
+    const { app, calls } = open('/finance/todo', { answer: buildAnswer() });
+    const wSelect = await waitFor(() => {
+      const sel = document.querySelector(
+        `[data-finance-strip="${HOLD}"] [data-strip-role="private_withdrawals"] select`,
+      ) as HTMLSelectElement | null;
+      if (!sel || sel.disabled) throw new Error('options not loaded');
+      return sel;
+    });
+    const dSelect = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+    ) as HTMLSelectElement;
+    await user.selectOptions(wSelect, 'add_new:0571');
+    await user.selectOptions(dSelect, 'add_new:0572');
+
+    // Another device assigns private_withdrawals to an existing account; refresh queries.
+    missingRoles = ['private_deposits'];
+    chartVersion += 1;
+    await invalidateFinance(app.services.queryClient);
+
+    await waitFor(() => {
+      expect(
+        document.querySelector(`[data-finance-strip="${HOLD}"] [data-strip-role="private_withdrawals"]`),
+      ).toBeNull();
+    });
+    const dSelectAfter = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+    ) as HTMLSelectElement;
+    expect(dSelectAfter.value).toBe('add_new:0572');
+    const saveBtn = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-roles-save]`,
+    ) as HTMLButtonElement;
+    expect(saveBtn.disabled).toBe(false);
+    await user.click(saveBtn);
+    await waitFor(() =>
+      expect(
+        calls.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
+      ).toHaveLength(1),
+    );
+    expect(
+      calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))?.body,
+    ).toMatchObject({
+      accounts: [{ code: '0572', type: 'equity', role: 'private_deposits' }],
+    });
+    app.unmount();
+
+    // Case 2: Another device resolves withdrawals AND occupies 0572 -> selection clears, Save disables until re-chosen.
+    missingRoles = ['private_withdrawals', 'private_deposits'];
+    extraTaken = [];
+    const { app: app2, calls: calls2 } = open('/finance/todo', { answer: buildAnswer() });
+    const wSelect2 = await waitFor(() => {
+      const sel = document.querySelector(
+        `[data-finance-strip="${HOLD}"] [data-strip-role="private_withdrawals"] select`,
+      ) as HTMLSelectElement | null;
+      if (!sel || sel.disabled) throw new Error('options not loaded');
+      return sel;
+    });
+    const dSelect2 = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+    ) as HTMLSelectElement;
+    await user.selectOptions(wSelect2, 'add_new:0571');
+    await user.selectOptions(dSelect2, 'add_new:0572');
+
+    missingRoles = ['private_deposits'];
+    extraTaken = [
+      {
+        id: newId('financeAccount'),
+        administrationId: HOLD,
+        code: '0572',
+        name: 'Taken by other device',
+        type: 'asset',
+        rgsCode: null,
+        defaultVatCode: null,
+        role: null,
+        activeFrom: null,
+        activeUntil: null,
+      },
+    ];
+    chartVersion += 1;
+    await invalidateFinance(app2.services.queryClient);
+
+    await waitFor(() => {
+      const sel = document.querySelector(
+        `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+      ) as HTMLSelectElement | null;
+      if (sel?.value !== '') throw new Error('selection not cleared yet');
+      return sel;
+    });
+    const dSelect2After = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-role="private_deposits"] select`,
+    ) as HTMLSelectElement;
+    expect([...dSelect2After.options].some((o) => o.value === 'add_new:0571')).toBe(true);
+    expect([...dSelect2After.options].some((o) => o.value === 'add_new:0572')).toBe(false);
+    const saveBtn2 = document.querySelector(
+      `[data-finance-strip="${HOLD}"] [data-strip-roles-save]`,
+    ) as HTMLButtonElement;
+    expect(saveBtn2.disabled).toBe(true);
+
+    await user.selectOptions(dSelect2After, 'add_new:0571');
+    expect(saveBtn2.disabled).toBe(false);
+    await user.click(saveBtn2);
+    await waitFor(() =>
+      expect(
+        calls2.filter((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`)),
+      ).toHaveLength(1),
+    );
+    expect(
+      calls2.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`))?.body,
+    ).toMatchObject({
+      accounts: [{ code: '0571', type: 'equity', role: 'private_deposits' }],
+    });
+    app2.unmount();
+  });
+
   it('hides the private-accounts note when no private role is on the strip', async () => {
     const nonPrivateStrip: FinanceTodoStrip = {
       administrationId: HOLD,
@@ -428,29 +616,73 @@ describe('Eenmanszaak BusinessStrip (RolesStep)', () => {
 });
 
 describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsModal', () => {
-  it('auto-selects nl_eenmanszaak for a new eenmanszaak at minor 42 and hides it at minor 40', async () => {
+  it('offers only the chosen form’s template plus empty in BusinessForm, saves the chosen chart, and gates minor 40', async () => {
     const user = userEvent.setup();
-    const { app } = open('/settings?tab=finance&admin=new', { protocolMinor: FINANCE_EENMANSZAAK_MINOR });
+    const { app, calls } = open('/settings?tab=finance&admin=new', {
+      protocolMinor: FINANCE_EENMANSZAAK_MINOR,
+    });
 
     const chartSelect = (await screen.findByLabelText(/Accounts to start with/i)) as HTMLSelectElement;
+    // Before choosing Eenmanszaak (unconfirmed or B.V.), only nl_small_business and empty are offered.
+    expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_small_business', 'empty']);
     expect(chartSelect.value).toBe('nl_small_business');
-    expect([...chartSelect.options].some((o) => o.value === 'nl_eenmanszaak')).toBe(true);
 
-    // Choose Eenmanszaak legal form -> chart switches automatically to nl_eenmanszaak.
-    const ezBtn = document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLButtonElement;
-    await user.click(ezBtn);
-    expect(chartSelect.value).toBe('nl_eenmanszaak');
-
-    // Switching back to B.V. switches chart back to nl_small_business.
+    // Choosing B.V. never offers nl_eenmanszaak.
     const bvBtn = document.querySelector('[data-form-kind="bv"]') as HTMLButtonElement;
     await user.click(bvBtn);
+    expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_small_business', 'empty']);
     expect(chartSelect.value).toBe('nl_small_business');
+
+    // Choosing Eenmanszaak offers only nl_eenmanszaak and empty, and selects nl_eenmanszaak automatically.
+    const ezBtn = document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLButtonElement;
+    await user.click(ezBtn);
+    expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_eenmanszaak', 'empty']);
+    expect(chartSelect.value).toBe('nl_eenmanszaak');
+
+    // Picking empty survives switching form and saves `chart: 'empty'`.
+    await user.selectOptions(chartSelect, 'empty');
+    await user.click(bvBtn);
+    expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_small_business', 'empty']);
+    expect(chartSelect.value).toBe('empty');
+    await user.click(ezBtn);
+    expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_eenmanszaak', 'empty']);
+    expect(chartSelect.value).toBe('empty');
+
+    // Switch back to the eenmanszaak template and save -> sends formKind: 'eenmanszaak' and chart: 'nl_eenmanszaak'.
+    await user.selectOptions(chartSelect, 'nl_eenmanszaak');
+    await user.type(screen.getByLabelText(/Legal name/i), 'Studio Kijk');
+    await user.click(document.querySelector('[data-vat-filing="returns"]') as HTMLButtonElement);
+    await user.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.method === 'POST' && c.path.endsWith('/administrations'))).toBe(true),
+    );
+    const ezCreate = calls.find((c) => c.method === 'POST' && c.path.endsWith('/administrations'));
+    expect(ezCreate?.body).toMatchObject({ formKind: 'eenmanszaak', chart: 'nl_eenmanszaak' });
     app.unmount();
 
-    // At minor 40, nl_eenmanszaak is hidden from the chart picker.
+    // Saving a new eenmanszaak with Empty chart preserves `chart: 'empty'`.
+    const { app: emptyApp, calls: emptyCalls } = open('/settings?tab=finance&admin=new', {
+      protocolMinor: FINANCE_EENMANSZAAK_MINOR,
+    });
+    const emptyChartSel = (await screen.findByLabelText(/Accounts to start with/i)) as HTMLSelectElement;
+    await user.click(document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLButtonElement);
+    await user.selectOptions(emptyChartSel, 'empty');
+    await user.type(screen.getByLabelText(/Legal name/i), 'Studio Leeg');
+    await user.click(document.querySelector('[data-vat-filing="returns"]') as HTMLButtonElement);
+    await user.click(screen.getByRole('button', { name: /^Save$/i }));
+    await waitFor(() =>
+      expect(emptyCalls.some((c) => c.method === 'POST' && c.path.endsWith('/administrations'))).toBe(true),
+    );
+    expect(
+      emptyCalls.find((c) => c.method === 'POST' && c.path.endsWith('/administrations'))?.body,
+    ).toMatchObject({ formKind: 'eenmanszaak', chart: 'empty' });
+    emptyApp.unmount();
+
+    // At minor 40, nl_eenmanszaak stays hidden even after choosing Eenmanszaak.
     open('/settings?tab=finance&admin=new', { protocolMinor: FINANCE_ANSWERS_MINOR });
     const chartSelect40 = (await screen.findByLabelText(/Accounts to start with/i)) as HTMLSelectElement;
-    expect([...chartSelect40.options].some((o) => o.value === 'nl_eenmanszaak')).toBe(false);
+    await user.click(document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLButtonElement);
+    expect([...chartSelect40.options].map((o) => o.value)).toEqual(['nl_small_business', 'empty']);
   });
 
   it('shows private roles and applies nl_eenmanszaak in AccountsModal at minor 42, keeping odd stored 0700 role, and gates minor 40', async () => {
@@ -1164,5 +1396,234 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     await waitFor(() => expect(document.querySelector('[data-finance-tile="result"]')).not.toBeNull());
     expect(document.querySelector('[data-result-before-vpb]')).not.toBeNull();
     expect(screen.getAllByText(/before corporate tax/i).length).toBeGreaterThan(0);
+  });
+
+  it('mirrors server private direction in fixtureAccountantReport, scrubs BV current_account in fixtureApplyBankAnswer, and aligns EN/NL own_account_line copy', () => {
+    const world = seedWorld(Date.now(), 'seeded');
+    const admin = world.admins[0];
+    if (!admin) throw new Error('missing seeded admin');
+    const bank = world.banks.find((b) => b.administrationId === admin.id);
+    if (!bank) throw new Error('missing seeded bank');
+    world.accounts.push(
+      {
+        id: newId('financeAccount'),
+        administrationId: admin.id,
+        code: '0560',
+        name: 'Privé-opnamen',
+        type: 'equity',
+        rgsCode: null,
+        defaultVatCode: null,
+        role: 'private_withdrawals',
+        activeFrom: null,
+        activeUntil: null,
+      },
+      {
+        id: newId('financeAccount'),
+        administrationId: admin.id,
+        code: '0570',
+        name: 'Privé-stortingen',
+        type: 'equity',
+        rgsCode: null,
+        defaultVatCode: null,
+        role: 'private_deposits',
+        activeFrom: null,
+        activeUntil: null,
+      },
+    );
+
+    // Split entry with incoming bank movement (+€100), revenue credit (€120) and private debit (€20) on 0560:
+    // follows bank movement's sign (`from_you`), keeping debit/credit as booked.
+    const splitBankLineId = newId('financeBankLine');
+    world.lines.push({
+      id: splitBankLineId,
+      administrationId: admin.id,
+      bankAccountId: bank.id,
+      statementId: newId('financeStatement'),
+      bookingDate: '2026-05-10',
+      valueDate: '2026-05-10',
+      amount: 10_000,
+      currency: 'EUR',
+      counterpartyName: 'Klant BV',
+      counterpartyIban: null,
+      description: 'Split',
+      endToEndId: null,
+      status: 'booked',
+      proposalId: null,
+    });
+    const splitEntryId = newId('financeEntry');
+    world.entries.push({
+      id: splitEntryId,
+      administrationId: admin.id,
+      number: 901,
+      entryDate: '2026-05-10',
+      description: 'Split incoming',
+      kind: 'bank',
+      dossierId: null,
+      reversesEntryId: null,
+      reversedByEntryId: null,
+      createdAt: '2026-05-10T10:00:00Z',
+      lines: [
+        {
+          id: newId('financeLine'),
+          lineNo: 1,
+          accountCode: bank.accountCode,
+          accountName: 'Bank',
+          debit: 10_000,
+          credit: 0,
+          vatCode: 'none',
+          vatRate: null,
+          vatBase: null,
+          counterpartyId: null,
+          itemRef: null,
+          bankLineId: splitBankLineId,
+          description: null,
+        },
+        {
+          id: newId('financeLine'),
+          lineNo: 2,
+          accountCode: '8000',
+          accountName: 'Omzet',
+          debit: 0,
+          credit: 12_000,
+          vatCode: 'none',
+          vatRate: null,
+          vatBase: null,
+          counterpartyId: null,
+          itemRef: null,
+          bankLineId: null,
+          description: null,
+        },
+        {
+          id: newId('financeLine'),
+          lineNo: 3,
+          accountCode: '0560',
+          accountName: 'Privé-opnamen',
+          debit: 2_000,
+          credit: 0,
+          vatCode: 'none',
+          vatRate: null,
+          vatBase: null,
+          counterpartyId: null,
+          itemRef: null,
+          bankLineId: null,
+          description: null,
+        },
+      ],
+    });
+
+    // Memorial without a bank line crediting 0560 -> falls back to the private line's flow (`from_you`).
+    const memEntryId = newId('financeEntry');
+    world.entries.push({
+      id: memEntryId,
+      administrationId: admin.id,
+      number: 902,
+      entryDate: '2026-05-11',
+      description: 'Memorial credit on 0560',
+      kind: 'memorial',
+      dossierId: null,
+      reversesEntryId: null,
+      reversedByEntryId: null,
+      createdAt: '2026-05-11T10:00:00Z',
+      lines: [
+        {
+          id: newId('financeLine'),
+          lineNo: 1,
+          accountCode: '0560',
+          accountName: 'Privé-opnamen',
+          debit: 0,
+          credit: 5_000,
+          vatCode: 'none',
+          vatRate: null,
+          vatBase: null,
+          counterpartyId: null,
+          itemRef: null,
+          bankLineId: null,
+          description: null,
+        },
+        {
+          id: newId('financeLine'),
+          lineNo: 2,
+          accountCode: '0570',
+          accountName: 'Privé-stortingen',
+          debit: 5_000,
+          credit: 0,
+          vatCode: 'none',
+          vatRate: null,
+          vatBase: null,
+          counterpartyId: null,
+          itemRef: null,
+          bankLineId: null,
+          description: null,
+        },
+      ],
+    });
+
+    const rep = fixtureAccountantReport(world, admin.id, '2026-01-01', '2026-12-31');
+    const splitPriv = rep?.items.find((i) => i.kind === 'private_movement' && i.entryId === splitEntryId);
+    expect(splitPriv).toMatchObject({
+      accountCode: '0560',
+      direction: 'from_you',
+      debit: 2_000,
+      credit: 0,
+      bankLineId: splitBankLineId,
+    });
+    const mem0560 = rep?.items.find(
+      (i) => i.kind === 'private_movement' && i.entryId === memEntryId && i.accountCode === '0560',
+    );
+    const mem0570 = rep?.items.find(
+      (i) => i.kind === 'private_movement' && i.entryId === memEntryId && i.accountCode === '0570',
+    );
+    expect(mem0560).toMatchObject({ direction: 'from_you', debit: 0, credit: 5_000 });
+    expect(mem0570).toMatchObject({ direction: 'to_you', debit: 5_000, credit: 0 });
+
+    // Fixture BV current_account answer always uses fixed BSN-safe descriptions even without an IBAN.
+    if (!world.accounts.some((a) => a.administrationId === admin.id && a.role === 'current_account')) {
+      world.accounts.push({
+        id: newId('financeAccount'),
+        administrationId: admin.id,
+        code: '0700',
+        name: 'Rekening-courant directie',
+        type: 'liability',
+        rgsCode: null,
+        defaultVatCode: null,
+        role: 'current_account',
+        activeFrom: null,
+        activeUntil: null,
+      });
+    }
+    const caNoIbanId = newId('financeBankLine');
+    world.lines.push({
+      id: caNoIbanId,
+      administrationId: admin.id,
+      bankAccountId: bank.id,
+      statementId: newId('financeStatement'),
+      bookingDate: '2026-05-12',
+      valueDate: '2026-05-12',
+      amount: -14_000,
+      currency: 'EUR',
+      counterpartyName: 'Belastingdienst',
+      counterpartyIban: null,
+      description: 'BSN 112233445 aanslag 9988776655',
+      endToEndId: null,
+      status: 'new',
+      proposalId: null,
+    });
+    const caRes = fixtureApplyBankAnswer(world, caNoIbanId, {
+      answer: 'current_account',
+      expectedDraft: null,
+    });
+    expect(caRes.status).toBe(200);
+    if (caRes.status === 200) {
+      expect(caRes.data.proposal.description).toBe('Current account');
+      expect(caRes.data.proposal.description).not.toContain('112233445');
+    }
+
+    // Own-account error tells the owner to reject the draft first, in both English and Dutch.
+    expect(EN_FINANCE['fin.err.own_account_line']).toContain('Reject this draft');
+    expect(EN_FINANCE['fin.err.own_account_line']).toContain('Own transfer');
+    expect(EN_FINANCE['fin.err.own_account_line']).toContain('Not to book');
+    expect(NL_FINANCE['fin.err.own_account_line']).toContain('Wijs dit concept af');
+    expect(NL_FINANCE['fin.err.own_account_line']).toContain('Eigen overboeking');
+    expect(NL_FINANCE['fin.err.own_account_line']).toContain('Niet boeken');
   });
 });

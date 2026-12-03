@@ -83,6 +83,7 @@ function buildRoleOptions(
   existingCodes: ReadonlySet<string>,
   reservedCodes: Set<string>,
   excludedPickCodes: ReadonlySet<string>,
+  keptNewCode?: string,
 ): { options: RoleOption[]; prefill: string } {
   const tpl = templateAccountForRole(role, formKind);
   const bankMapped = new Set(strip.bankMappedCodes);
@@ -117,7 +118,7 @@ function buildRoleOptions(
     });
   }
   if (tpl && !templateFree) {
-    const nextCode = nextFreeCodeAfter(tpl.code, reservedCodes);
+    const nextCode = keptNewCode ?? nextFreeCodeAfter(tpl.code, reservedCodes);
     reservedCodes.add(nextCode);
     options.push({
       value: `add_new:${nextCode}`,
@@ -134,9 +135,10 @@ function buildRoleOptions(
 }
 
 /**
- * Computes per-role choices across all editable rows: reserves every free template code and generated `add_new` code
- * across rows so two rows never propose colliding codes, and removes an account picked in one row from the other rows'
- * choices so one account can never be assigned two roles.
+ * Computes per-role choices across all editable rows: reserves every free template code, keeps any already-chosen
+ * `add_new` code while it is still free, reserves generated `add_new` codes across rows so two rows never propose
+ * colliding codes, and removes an account picked in one row from the other rows' choices so one account can never be
+ * assigned two roles.
  */
 function buildAllRoleOptions(
   editableRoles: readonly AccountRole[],
@@ -152,6 +154,18 @@ function buildAllRoleOptions(
     const tpl = templateAccountForRole(role, formKind);
     if (tpl && !existingCodes.has(tpl.code)) reservedCodes.add(tpl.code);
   }
+  const keptNewCodeByRole = new Map<AccountRole, string>();
+  for (const role of editableRoles) {
+    const tpl = templateAccountForRole(role, formKind);
+    const val = selected[role];
+    if (tpl && existingCodes.has(tpl.code) && val?.startsWith('add_new:')) {
+      const code = val.slice('add_new:'.length);
+      if (code && !reservedCodes.has(code)) {
+        keptNewCodeByRole.set(role, code);
+        reservedCodes.add(code);
+      }
+    }
+  }
   const out = new Map<AccountRole, { options: RoleOption[]; prefill: string }>();
   for (const role of editableRoles) {
     const excludedPickCodes = new Set<string>();
@@ -162,7 +176,17 @@ function buildAllRoleOptions(
     }
     out.set(
       role,
-      buildRoleOptions(role, formKind, accounts, strip, t, existingCodes, reservedCodes, excludedPickCodes),
+      buildRoleOptions(
+        role,
+        formKind,
+        accounts,
+        strip,
+        t,
+        existingCodes,
+        reservedCodes,
+        excludedPickCodes,
+        keptNewCodeByRole.get(role),
+      ),
     );
   }
   return out;
@@ -382,17 +406,35 @@ function RolesStep({
   const [roleErrors, setRoleErrors] = useState<Partial<Record<AccountRole, string>>>({});
   const [pending, setPending] = useState(false);
 
-  // Prefill exact template matches once the chart loads.
+  // Prefill exact template matches once the chart loads, and clear selections that are no longer valid after a refresh.
   useEffect(() => {
     if (!chart.data) return;
     const loadedAccounts = chart.data.accounts;
     setSelected((prev) => {
       let changed = false;
-      const next = { ...prev };
+      const next: Partial<Record<AccountRole, string>> = {};
+      const editableSet = new Set(editableRoles);
+      for (const [k, v] of Object.entries(prev) as [AccountRole, string | undefined][]) {
+        if (editableSet.has(k) && v !== undefined) {
+          next[k] = v;
+        } else {
+          changed = true;
+        }
+      }
       const built = buildAllRoleOptions(editableRoles, admin?.formKind, loadedAccounts, strip, t, next);
       for (const role of editableRoles) {
+        const current = next[role];
+        if (current && !built.get(role)?.options.some((o) => o.value === current)) {
+          delete next[role];
+          changed = true;
+        }
+      }
+      const rebuilt = changed
+        ? buildAllRoleOptions(editableRoles, admin?.formKind, loadedAccounts, strip, t, next)
+        : built;
+      for (const role of editableRoles) {
         if (next[role] !== undefined) continue;
-        const prefill = built.get(role)?.prefill;
+        const prefill = rebuilt.get(role)?.prefill;
         if (prefill) {
           next[role] = prefill;
           changed = true;
@@ -438,8 +480,12 @@ function RolesStep({
   }
 
   const optionsByRole = buildAllRoleOptions(editableRoles, admin?.formKind, accounts, strip, t, selected);
+  const isValidChoice = (role: AccountRole): boolean => {
+    const value = selected[role];
+    return Boolean(value && optionsByRole.get(role)?.options.some((o) => o.value === value));
+  };
   const allChosen =
-    !!chart.data && editableRoles.length > 0 && editableRoles.every((role) => Boolean(selected[role]));
+    !!chart.data && editableRoles.length > 0 && editableRoles.every((role) => isValidChoice(role));
 
   const saveRoles = async () => {
     if (!allChosen || !chart.data || pending) return;
@@ -586,7 +632,7 @@ function RolesStep({
             <select
               id={id}
               className={fin.inp}
-              value={selected[role] ?? ''}
+              value={isValidChoice(role) ? (selected[role] ?? '') : ''}
               disabled={!chart.data || pending}
               onChange={(e) => setSelected((prev) => ({ ...prev, [role]: e.target.value }))}
             >
