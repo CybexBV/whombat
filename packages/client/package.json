@@ -43,6 +43,8 @@
     "./hosts/status": "./src/hosts/status.ts",
     "./hosts/fixtures": "./src/hosts/fixtures.ts",
     "./hosts/mobile": "./src/hosts/guest-mobile.ts",
+    "./house-history": "./src/house-history/index.ts",
+    "./house-history/react": "./src/house-history/react.ts",
     "./house-inventory": "./src/house-inventory/index.ts",
     "./house-inventory/react": "./src/house-inventory/react.ts",
     "./skill-library": "./src/skillLibrary/index.ts",
