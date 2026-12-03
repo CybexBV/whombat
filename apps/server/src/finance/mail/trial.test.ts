@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GoogleApiError } from '../../connectors/types';
-import { isBusy, patiently } from './trial';
+import { BUSY_WAITS_MS, busyWait, isBusy, patiently } from './trial';
 
 const busy = () => new GoogleApiError(429, 'Too many requests', 'rate_limited');
 
@@ -47,6 +47,18 @@ describe('a test run while the mailbox is busy', () => {
     const late = callFailing(busy());
     await expect(patiently(late, [1_000], sleep, () => false)).rejects.toMatchObject({ status: 429 });
     expect(late.calls).toBe(1);
+  });
+
+  it('backs off as Google asks, up to a minute, and waits for the time Gmail names', () => {
+    expect(BUSY_WAITS_MS.at(-1)).toBe(64_000);
+    expect(BUSY_WAITS_MS.reduce((a, b) => a + b, 0)).toBeGreaterThan(60_000);
+    const now = Date.parse('2026-12-03T16:00:00Z');
+    const until = (at: string) =>
+      new GoogleApiError(403, 'User-rate limit exceeded', 'rate_limited', null, { retryAt: new Date(at) });
+    expect(busyWait(busy(), 1_000, now)).toBe(1_000);
+    expect(busyWait(until('2026-12-03T16:00:30Z'), 1_000, now)).toBe(30_000);
+    expect(busyWait(until('2026-12-03T16:00:00.500Z'), 4_000, now)).toBe(4_000);
+    expect(busyWait(until('2026-12-03T16:15:00Z'), 1_000, now)).toBeNull();
   });
 
   it('never asks again after an answer that isn’t busy', async () => {

@@ -990,6 +990,34 @@ describe('errors and checks', () => {
     });
   });
 
+  it('keeps what a rate limit says in Google’s own codes, and when to try again', () => {
+    const user = googleApiError(403, {
+      error: {
+        message: 'User-rate limit exceeded.  Retry after 2026-12-03T16:15:00.000Z',
+        errors: [{ reason: 'rateLimitExceeded', message: 'User-rate limit exceeded for mara@example.com' }],
+      },
+    });
+    expect(user.limit).toEqual({
+      cause: 'rateLimitExceeded',
+      quotaLimit: null,
+      retryAt: new Date('2026-12-03T16:15:00.000Z'),
+    });
+    const quota = googleApiError(429, {
+      error: {
+        message: 'Quota exceeded for quota metric …',
+        details: [
+          { reason: 'RATE_LIMIT_EXCEEDED', metadata: { quota_limit: 'ReadRequestsPerMinutePerUser' } },
+        ],
+      },
+    });
+    expect(quota.limit).toEqual({
+      cause: 'RATE_LIMIT_EXCEEDED',
+      quotaLimit: 'ReadRequestsPerMinutePerUser',
+      retryAt: null,
+    });
+    expect(googleApiError(404, null).limit).toEqual({});
+  });
+
   it('checks a service with one cheap call, and reports a turned-off API', async () => {
     const { workspace, calls } = mockGoogle((c) =>
       c.url.host === 'gmail.googleapis.com'
