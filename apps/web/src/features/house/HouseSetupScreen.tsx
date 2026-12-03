@@ -11,6 +11,7 @@ import type { HouseDeviceClass } from '@whombat/core';
 import { Fragment, useMemo, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
+import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 
@@ -21,6 +22,7 @@ export interface HouseSetupScreenProps {
 export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
   const { t, tag: locale } = useWebI18n();
   const navigate = useNavigateHref();
+  const toast = useToast();
   const protocol = useSessionProtocol();
   const hasPreview = !protocol || houseSetupPreviewAvailable(protocol);
   const setup = useHouseSetup(burrow);
@@ -30,7 +32,8 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
   const [picks, setPicks] = useState<Record<string, HouseDeviceClass>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const previewQuery = useHousePreview(burrow, selectedIds, { enabled: hasPreview });
+  // Preview all eligible sources once and filter locally as sources are toggled.
+  const previewQuery = useHousePreview(burrow, { enabled: hasPreview });
   const preview = previewQuery.data;
 
   const sources = useMemo(() => {
@@ -71,14 +74,18 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
 
   const groupsWithRooms = useMemo(() => {
     if (!preview || preview.rooms.length === 0) return [];
-    const byFloor = new Map<string | null, typeof preview.rooms>();
-    for (const room of preview.rooms) {
+    const activeRooms = preview.rooms.filter((r) => !r.connectionId || effectiveSelected.has(r.connectionId));
+    const activeGroups = preview.groups.filter(
+      (g) => !g.connectionId || effectiveSelected.has(g.connectionId),
+    );
+    const byFloor = new Map<string | null, typeof activeRooms>();
+    for (const room of activeRooms) {
       const list = byFloor.get(room.externalFloorId) ?? [];
       list.push(room);
       byFloor.set(room.externalFloorId, list);
     }
-    const out: { key: string; name: string; rooms: typeof preview.rooms }[] = [];
-    for (const g of preview.groups) {
+    const out: { key: string; name: string; rooms: typeof activeRooms }[] = [];
+    for (const g of activeGroups) {
       const rooms = byFloor.get(g.externalFloorId) ?? [];
       if (rooms.length > 0) out.push({ key: g.externalFloorId ?? g.name, name: g.name, rooms });
     }
@@ -87,7 +94,12 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
       out.push({ key: '__other__', name: t('house.rooms'), rooms: orphan });
     }
     return out;
-  }, [preview, t]);
+  }, [preview, effectiveSelected, t]);
+
+  const activeNeedsWord = useMemo(
+    () => (preview?.needsWord ?? []).filter((item) => effectiveSelected.has(item.connectionId)),
+    [preview, effectiveSelected],
+  );
 
   const kinds: readonly [HouseDeviceClass, string][] = [
     ['everyday', t('house.setup.classEveryday')],
@@ -126,7 +138,7 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
   const onSubmit = async () => {
     setErrorMsg(null);
     const connectionIds = [...effectiveSelected];
-    const deviceClasses = (preview?.needsWord ?? []).flatMap((item) => {
+    const deviceClasses = activeNeedsWord.flatMap((item) => {
       const picked = picks[`${item.connectionId}:${item.externalId}`];
       return picked
         ? [{ connectionId: item.connectionId, externalId: item.externalId, deviceClass: picked }]
@@ -138,6 +150,7 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
         connectionIds,
         ...(deviceClasses.length > 0 ? { deviceClasses } : {}),
       });
+      toast.show(t('house.setup.readyToast'));
       navigate(HOUSE_PATH);
     } catch (err) {
       const ref = houseRefusal(err);
@@ -220,16 +233,16 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
           </section>
         ) : null}
 
-        {preview && preview.needsWord.length > 0 ? (
+        {activeNeedsWord.length > 0 ? (
           <section aria-labelledby="setup-mark-heading">
             <div className={styles.sh}>
               <h2 id="setup-mark-heading">{t('house.setup.needsWordTitle')}</h2>
               <span>{t('house.setup.needsWordHint')}</span>
             </div>
             <div className={styles.rlist}>
-              {preview.needsWord.map((item) => {
+              {activeNeedsWord.map((item) => {
                 const key = `${item.connectionId}:${item.externalId}`;
-                const chosen = picks[key] ?? item.suggestedClass;
+                const chosen = picks[key] ?? (item.suggestedClass === 'door' ? 'door' : null);
                 const detail = [item.roomName, whatLabel(item)].filter(Boolean).join(' · ');
                 return (
                   <div key={key} className={cx(styles.ctl, styles.ctlPad)}>
@@ -264,7 +277,14 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
         ) : null}
 
         <div className={styles.rowEnd}>
-          <button type="button" className={styles.btn} onClick={() => navigate('/connected')}>
+          <button
+            type="button"
+            className={styles.btn}
+            onClick={() => {
+              toast.show(t('house.setup.laterToast'));
+              navigate('/connected');
+            }}
+          >
             {t('house.setup.notNow')}
           </button>
           <button

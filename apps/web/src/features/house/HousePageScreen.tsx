@@ -21,12 +21,13 @@ import {
   useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
-import { useBootstrap, useTheAgent } from '@whombat/client/react';
+import { useBootstrap, useSubscription, useTheAgent } from '@whombat/client/react';
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
   type HouseTile,
   type HouseTileRef,
+  topics,
 } from '@whombat/core';
 import { Fragment, useCallback, useEffect, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
@@ -104,6 +105,8 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const navigate = useNavigateHref();
   const overviewQuery = useHouseOverview({ params: { burrow } });
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
+  // Subscribe to the burrow's live House frames only while a House screen is open.
+  useSubscription(bootstrap?.burrow.id && overviewQuery.data ? topics.house(bootstrap.burrow.id) : null);
   const assistantName = useTheAgent(burrow).words.name;
   const reporter = useHouseWatchReporter();
   const act = useHouseAct(burrow);

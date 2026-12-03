@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '../http/client';
 import { ApiError } from '../http/errors';
+import { applyHouseUpdate, installHouseLiveMerge } from '../query/house';
 import { endpointKey } from '../query/keys';
 import { WhombatClientProvider } from '../react/context';
 import type { ApplianceSession, ConnectionState } from '../session/types';
@@ -31,7 +32,14 @@ import {
   houseShown,
   isHouseStaleRefusal,
 } from './index';
-import { useHouseDevicesSet, useHouseRoomWatch, useHouseTapState, useHouseWatchReporter } from './react';
+import {
+  useHouseDevicePages,
+  useHouseDevicesSet,
+  useHouseRemove,
+  useHouseRoomWatch,
+  useHouseTapState,
+  useHouseWatchReporter,
+} from './react';
 import {
   clearRememberedHouseStatus,
   configureHouseStatusStorage,
@@ -519,5 +527,182 @@ describe('@whombat/client/house React hooks', () => {
       pending: false,
       outcome: { kind: 'failed', errorCode: 'refused', detail: null },
     });
+  });
+
+  it('keeps useHouseDevicePages live-merged without throwing when installHouseLiveMerge is active', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const offMerge = installHouseLiveMerge(qc);
+    const makeCap = (on: boolean) => ({
+      id: 'hcp_1',
+      kind: 'light' as const,
+      name: 'Spots',
+      available: true,
+      readOnly: false,
+      canAct: true,
+      meta: { deviceClass: null, unit: null, min: null, max: null, step: null, matter: true },
+      state: { available: true, stale: false, lastChanged: null, on, cause: null },
+    });
+    const makeDev = (on: boolean) => ({
+      id: 'hdv_1',
+      roomId: 'hrm_keuken',
+      name: 'Spots',
+      placement: 'room' as const,
+      deviceClass: 'everyday' as const,
+      engine: 'homeassistant' as const,
+      sourceId: 'hsr_1',
+      available: true,
+      stale: false,
+      capabilities: [makeCap(on)],
+      extraReadingCount: 0,
+    });
+    const session = makeFakeSession(HOUSE_MINOR, async (op) => {
+      if (op === 'house.device') {
+        return {
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          liveVersion: 1,
+          device: makeDev(false),
+          allReadings: [makeCap(false)],
+          totalReadings: 1,
+          nextCursor: null,
+          sourcesNotAnswering: [],
+        };
+      }
+      throw new Error(`unexpected ${op}`);
+    });
+    const client = createClient({ session });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={client} queryClient={qc}>
+        {children}
+      </WhombatClientProvider>
+    );
+
+    try {
+      const { result } = renderHook(() => useHouseDevicePages('thuis', 'hdv_1'), { wrapper });
+      await waitFor(() => expect(result.current.device?.id).toBe('hdv_1'));
+      expect(result.current.error).toBeNull();
+      expect(result.current.allReadings[0]?.state.on).toBe(false);
+
+      act(() => {
+        applyHouseUpdate(qc, {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 2,
+          summary: null,
+          rooms: [],
+          watchedRoom: {
+            room: {
+              id: 'hrm_keuken',
+              groupId: 'hgp_1',
+              name: 'Keuken',
+              icon: 'kitchen',
+              position: 0,
+              lightsOn: 1,
+              lightsTotal: 1,
+              temperature: 21,
+              tempUnit: 'C',
+              humidity: null,
+              status: null,
+              deviceCount: 1,
+              stale: false,
+            },
+            devices: [makeDev(true)],
+          },
+        });
+      });
+
+      await waitFor(() => expect(result.current.device?.capabilities[0]?.state.on).toBe(true));
+      expect(result.current.allReadings[0]?.state.on).toBe(true);
+    } finally {
+      offMerge();
+    }
+  });
+
+  it('evicts all cached House queries under the whombat scope when useHouseRemove succeeds', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const overviewKey = endpointKey(api.house.overview, { params: { burrow: 'thuis' } });
+    const roomKey = endpointKey(api.house.room, { params: { burrow: 'thuis', roomId: 'hrm_1' } });
+    const settingsKey = endpointKey(api.house.settings, { params: { burrow: 'thuis' } });
+    qc.setQueryData(overviewKey, { houseId: 'hse_1', name: 'House' });
+    qc.setQueryData(roomKey, { houseId: 'hse_1' });
+    qc.setQueryData(settingsKey, { houseId: 'hse_1' });
+
+    const session = makeFakeSession(HOUSE_MINOR, async (op) => {
+      if (op === 'house.remove') return { removed: true };
+      throw new Error(`unexpected ${op}`);
+    });
+    const client = createClient({ session });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={client} queryClient={qc}>
+        {children}
+      </WhombatClientProvider>
+    );
+
+    const { result } = renderHook(() => useHouseRemove('thuis'), { wrapper });
+    await act(async () => {
+      await result.current.mutateAsync({ name: 'House' });
+    });
+
+    expect(qc.getQueryData(overviewKey)).toBeUndefined();
+    expect(qc.getQueryData(roomKey)).toBeUndefined();
+    expect(qc.getQueryData(settingsKey)).toBeUndefined();
+    expect(qc.getQueryData(endpointKey(api.house.status, { params: { burrow: 'thuis' } }))).toEqual({
+      exists: false,
+    });
+  });
+
+  it('uses persisted/remembered house.status on cold start before session protocol is known', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(endpointKey(api.me.get, {}), {
+      account: {
+        id: 'acc_1',
+        email: 'sam@example.com',
+        name: 'Sam',
+        title: '',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+      memberships: [
+        {
+          burrowId: 'bur_1',
+          burrowSlug: 'thuis',
+          burrowName: 'Thuis',
+          principalId: 'prn_1',
+          role: 'owner',
+        },
+      ],
+      preferences: { theme: 'system', timeZone: null },
+    });
+    // Hydrated from mobile SecureBox before session handshake reports protocol minor.
+    qc.setQueryData(endpointKey(api.house.status, { params: { burrow: 'thuis' } }), {
+      exists: true,
+      houseId: 'hse_1',
+      name: 'House',
+      role: 'owner',
+      permissions: { see: true, use: true, doors: true, cameras: true, alerts: true, technical: true },
+    });
+
+    const calls: string[] = [];
+    const connecting: ConnectionState = { status: 'connecting', attempt: 1 };
+    const coldSession: ApplianceSession = {
+      ...makeFakeSession(HOUSE_MINOR, async (op) => {
+        calls.push(op);
+        return { exists: true };
+      }),
+      state: () => connecting,
+    };
+    const client = createClient({ session: coldSession });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={client} queryClient={qc}>
+        {children}
+      </WhombatClientProvider>
+    );
+
+    const { result } = renderHook(() => useHouseStatus('thuis'), { wrapper });
+    expect(result.current.shown).toBe(true);
+    expect(result.current.exists).toBe(true);
+    expect(calls).not.toContain('house.status');
   });
 });

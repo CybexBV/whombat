@@ -289,6 +289,7 @@ const FLAP_WINDOW_MS = 10 * 60_000;
 const TRIGGERS_SUB_KEY = 'triggers';
 const TRIGGERS_REG_SUB_KEY = 'triggers:reg:entity';
 const TRIGGER_EXCLUSION_RETRY_MS = 24 * 60 * 60_000;
+const TRIGGER_EXCLUSION_ERROR_BACKOFF_MS = 60 * 60_000;
 
 function parseTriggerRegistryEvent(event: unknown): { action: string | null; entityIds: string[] } {
   const rec = (event ?? {}) as Record<string, unknown>;
@@ -484,7 +485,14 @@ class HomeFollower {
         this.#excluded.set(entityId, this.services.clock().getTime());
         return;
       }
-      if (res.status !== 'ok') return;
+      if (res.status !== 'ok') {
+        // Back off ~1 hour on transient probe errors so the 30 s tick doesn't open a new 4 MiB socket every tick while HA is down.
+        this.#excluded.set(
+          entityId,
+          this.services.clock().getTime() - TRIGGER_EXCLUSION_RETRY_MS + TRIGGER_EXCLUSION_ERROR_BACKOFF_MS,
+        );
+        return;
+      }
       this.#excluded.delete(entityId);
       this.#syncRegistrySub();
       if (res.present && this.#watched.has(entityId)) {

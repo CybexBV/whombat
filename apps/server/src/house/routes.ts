@@ -103,8 +103,8 @@ export const houseRoutes: RouteDef[] = [
     return readHouseDevices(services, access, query, protocolMinor);
   }),
 
-  route(api.house.preview, async ({ services, access, body, protocolMinor }) => {
-    return previewHouseSetup(services, access, body, protocolMinor);
+  route(api.house.preview, async ({ services, access, protocolMinor }) => {
+    return previewHouseSetup(services, access, protocolMinor);
   }),
 
   route(api.house.setup, async ({ services, access, body, protocolMinor }) => {

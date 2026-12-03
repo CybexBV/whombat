@@ -67,9 +67,13 @@ export function useHouseStatus(burrow: string | null | undefined) {
   const role = useMyRole(burrow);
   const owner = role.known && role.role === 'owner';
   const available = houseAvailable({ protocol, owner });
-  const initial = available ? readRememberedHouseStatus(burrow) : undefined;
+  // On a cold start before the session handshake reports the box's protocol minor (`protocol == null`),
+  // reuse the persisted/remembered status for the owner so tabs and sidebar never jump.
+  const canUseRemembered = owner && (available || protocol == null);
+  const initial = canUseRemembered ? readRememberedHouseStatus(burrow) : undefined;
 
-  const query = useStatusQuery(available && burrow ? { params: { burrow } } : null, {
+  const query = useStatusQuery(burrow ? { params: { burrow } } : null, {
+    enabled: available && Boolean(burrow),
     retry: false,
     staleTime: 60_000,
     ...(initial ? { placeholderData: initial } : {}),
@@ -81,11 +85,15 @@ export function useHouseStatus(burrow: string | null | undefined) {
     }
   }, [burrow, query.data]);
 
-  const houseStatus = query.data ?? initial;
+  const houseStatus = canUseRemembered ? (query.data ?? initial) : undefined;
+  const shown =
+    protocol == null
+      ? owner && houseStatus?.exists === true
+      : houseShown({ protocol, owner, exists: houseStatus?.exists });
   return {
     ...query,
     available,
-    shown: houseShown({ protocol, owner, exists: houseStatus?.exists }),
+    shown,
     exists: houseStatus?.exists === true,
     houseStatus,
   };

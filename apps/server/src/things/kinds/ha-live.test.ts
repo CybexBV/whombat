@@ -1433,6 +1433,57 @@ describe('shared Home Assistant live socket pool', () => {
     );
     await waitFor(() => triggers2.excludedEntities(row.id).length === 0, 2_000);
     triggerHuge = false;
+
+    // Part 3: an error result during exclusion retry backs off (~1 hour) instead of retrying every 30 s tick.
+    let nowMs = Date.parse('2026-12-03T18:00:00Z');
+    const services3 = stubServices({ getRow: () => row, triggerDefs: () => triggerDefs });
+    services3.clock = () => new Date(nowMs);
+    const pool3 = new HaLivePool(services3, makeWsOpener(port), {
+      backoffFirstMs: 50,
+      backoffMaxMs: 200,
+    });
+    setHaLivePoolForTest(services3, pool3);
+    cleanups.push(() => pool3.close());
+
+    triggerHuge = true;
+    triggerDefs = [
+      {
+        triggers: [
+          { kind: 'home_state', connectionId: row.id, entity: 'sensor.th1', to: 'on' },
+          { kind: 'home_state', connectionId: row.id, entity: 'binary_sensor.ok', to: 'on' },
+        ],
+      },
+    ];
+    const triggers3 = new SmartHomeTriggers(services3);
+    cleanups.push(() => triggers3.close());
+    await triggers3.tick();
+    await waitFor(() => triggers3.excludedEntities(row.id).includes('sensor.th1'), 3_000);
+
+    // Intercept probeEntityWithinLimit to return transient error (HA unreachable) and count attempts.
+    let probeCalls = 0;
+    pool3.probeEntityWithinLimit = async () => {
+      probeCalls += 1;
+      return { status: 'error' as const };
+    };
+
+    // Advance past the 24 h retry window so the first due retry runs and returns 'error'.
+    nowMs += 24 * 60 * 60_000 + 1_000;
+    await triggers3.tick();
+    await waitFor(() => probeCalls === 1, 2_000);
+
+    // 30 s later (and 30 min later): must NOT probe again because the error backed off for 1 hour!
+    nowMs += 30_000;
+    await triggers3.tick();
+    nowMs += 30 * 60_000;
+    await triggers3.tick();
+    await new Promise((r) => setTimeout(r, 60));
+    expect(probeCalls).toBe(1);
+
+    // After 1 full hour from the error attempt, the next tick retries once more.
+    nowMs += 31 * 60_000;
+    await triggers3.tick();
+    await waitFor(() => probeCalls === 2, 2_000);
+    triggerHuge = false;
   });
 
   it('does not cache empty logbook answers younger than 15s and shares concurrent in-flight lookups', async () => {

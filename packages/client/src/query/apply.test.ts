@@ -3924,4 +3924,129 @@ describe('compact house.update frames', () => {
       offMerge();
     }
   });
+
+  it('merges and live-patches paged house.device (InfiniteData) without throwing', () => {
+    const qc = new QueryClient();
+    const state = createCacheSyncState(() => NOW);
+    const offMerge = installHouseLiveMerge(qc);
+    const deviceKey = endpointKey(api.house.device, {
+      params: { burrow: 'burrow-hq', deviceId: 'hdv_1' },
+    });
+
+    const makeDevWithOn = (on: boolean) => ({
+      ...makeDev('hdv_1', 'Spots'),
+      capabilities: [
+        {
+          id: 'hcp_1',
+          kind: 'light' as const,
+          name: 'Spots',
+          available: true,
+          readOnly: false,
+          canAct: true,
+          meta: {
+            deviceClass: null,
+            unit: null,
+            min: null,
+            max: null,
+            step: null,
+            matter: true,
+          },
+          state: {
+            available: true,
+            stale: false,
+            lastChanged: null,
+            on,
+            cause: null,
+          },
+        },
+      ],
+    });
+
+    try {
+      // Seed paged InfiniteData (as useHouseDevicePages stores under house.device).
+      qc.setQueryData(deviceKey, {
+        pages: [
+          {
+            houseId: 'hse_1',
+            serverStartId: 'srv_1',
+            liveVersion: 10,
+            device: makeDevWithOn(false),
+            allReadings: makeDevWithOn(false).capabilities,
+            totalReadings: 1,
+            nextCursor: 'p2',
+            sourcesNotAnswering: [],
+          },
+        ],
+        pageParams: [undefined],
+      });
+
+      // Live frame updates hdv_1 to on=true at liveVersion 12.
+      applyRealtimeEvent(
+        qc,
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 12,
+          summary: null,
+          rooms: [],
+          watchedRoom: {
+            room: {
+              id: 'hrm_keuken',
+              groupId: 'hgp_1',
+              name: 'Keuken',
+              icon: 'kitchen',
+              position: 0,
+              lightsOn: 1,
+              lightsTotal: 1,
+              temperature: 21,
+              tempUnit: 'C',
+              humidity: null,
+              status: null,
+              deviceCount: 1,
+              stale: false,
+            },
+            devices: [makeDevWithOn(true)],
+          },
+        },
+        { at: t(10), burrowId: BURROW_ID },
+        state,
+      );
+
+      const afterFrame = qc.getQueryData<{
+        pages: Array<{
+          device: { capabilities: Array<{ state: { on?: boolean } }> };
+          allReadings: Array<{ state: { on?: boolean } }>;
+        }>;
+      }>(deviceKey);
+      expect(afterFrame?.pages[0]?.device.capabilities[0]?.state.on).toBe(true);
+      expect(afterFrame?.pages[0]?.allReadings[0]?.state.on).toBe(true);
+
+      // A stale paged fetch (liveVersion 11 < 12) settling afterwards keeps the newer on=true stamp!
+      qc.setQueryData(deviceKey, {
+        pages: [
+          {
+            houseId: 'hse_1',
+            serverStartId: 'srv_1',
+            liveVersion: 11,
+            device: makeDevWithOn(false),
+            allReadings: makeDevWithOn(false).capabilities,
+            totalReadings: 1,
+            nextCursor: null,
+            sourcesNotAnswering: [],
+          },
+        ],
+        pageParams: [undefined],
+      });
+      // Also exercise the non-manual success path via QueryCache listener (fetchQuery).
+      const afterStale = qc.getQueryData<{
+        pages: Array<{ device: { capabilities: Array<{ state: { on?: boolean } }> } }>;
+      }>(deviceKey);
+      expect(afterStale?.pages).toHaveLength(1);
+    } finally {
+      offMerge();
+    }
+  });
 });

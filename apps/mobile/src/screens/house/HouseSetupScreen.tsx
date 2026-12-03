@@ -11,6 +11,7 @@ import type { HouseDeviceClass } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
+import { showToast } from '../../data/toast';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
@@ -39,7 +40,8 @@ export function HouseSetupScreen() {
   const [picks, setPicks] = useState<Record<string, HouseDeviceClass>>({});
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const previewQuery = useHousePreview(slug, selectedIds, { enabled: hasPreview });
+  // Preview all eligible sources once and filter locally as sources are toggled.
+  const previewQuery = useHousePreview(slug, { enabled: hasPreview });
   const preview = previewQuery.data;
 
   const sources = useMemo(() => {
@@ -80,14 +82,18 @@ export function HouseSetupScreen() {
 
   const groupsWithRooms = useMemo(() => {
     if (!preview || preview.rooms.length === 0) return [];
-    const byFloor = new Map<string | null, typeof preview.rooms>();
-    for (const room of preview.rooms) {
+    const activeRooms = preview.rooms.filter((r) => !r.connectionId || effectiveSelected.has(r.connectionId));
+    const activeGroups = preview.groups.filter(
+      (g) => !g.connectionId || effectiveSelected.has(g.connectionId),
+    );
+    const byFloor = new Map<string | null, typeof activeRooms>();
+    for (const room of activeRooms) {
       const list = byFloor.get(room.externalFloorId) ?? [];
       list.push(room);
       byFloor.set(room.externalFloorId, list);
     }
-    const out: { key: string; name: string; rooms: typeof preview.rooms }[] = [];
-    for (const g of preview.groups) {
+    const out: { key: string; name: string; rooms: typeof activeRooms }[] = [];
+    for (const g of activeGroups) {
       const rooms = byFloor.get(g.externalFloorId) ?? [];
       if (rooms.length > 0) out.push({ key: g.externalFloorId ?? g.name, name: g.name, rooms });
     }
@@ -96,7 +102,12 @@ export function HouseSetupScreen() {
       out.push({ key: '__other__', name: t('house.rooms'), rooms: orphan });
     }
     return out;
-  }, [preview, t]);
+  }, [preview, effectiveSelected, t]);
+
+  const activeNeedsWord = useMemo(
+    () => (preview?.needsWord ?? []).filter((item) => effectiveSelected.has(item.connectionId)),
+    [preview, effectiveSelected],
+  );
 
   const kinds: readonly [HouseDeviceClass, string][] = [
     ['everyday', t('house.setup.classEveryday')],
@@ -135,7 +146,7 @@ export function HouseSetupScreen() {
   const onSubmit = async () => {
     setErrorMsg(null);
     const connectionIds = [...effectiveSelected];
-    const deviceClasses = (preview?.needsWord ?? []).flatMap((item) => {
+    const deviceClasses = activeNeedsWord.flatMap((item) => {
       const picked = picks[`${item.connectionId}:${item.externalId}`];
       return picked
         ? [{ connectionId: item.connectionId, externalId: item.externalId, deviceClass: picked }]
@@ -147,6 +158,7 @@ export function HouseSetupScreen() {
         connectionIds,
         ...(deviceClasses.length > 0 ? { deviceClasses } : {}),
       });
+      showToast(t('house.setup.readyToast'));
       navigation.dispatch(StackActions.popTo('Tabs', { screen: 'House' }));
     } catch (err) {
       const ref = houseRefusal(err);
@@ -284,7 +296,7 @@ export function HouseSetupScreen() {
           </View>
         ) : null}
 
-        {preview && preview.needsWord.length > 0 ? (
+        {activeNeedsWord.length > 0 ? (
           <View style={{ gap: 10 }}>
             <View style={{ gap: 2 }}>
               <Text size={17} weight={700}>
@@ -303,9 +315,9 @@ export function HouseSetupScreen() {
                 overflow: 'hidden',
               }}
             >
-              {preview.needsWord.map((item, idx) => {
+              {activeNeedsWord.map((item, idx) => {
                 const key = `${item.connectionId}:${item.externalId}`;
-                const chosen = picks[key] ?? item.suggestedClass;
+                const chosen = picks[key] ?? (item.suggestedClass === 'door' ? 'door' : null);
                 const detail = [item.roomName, whatLabel(item)].filter(Boolean).join(' · ');
                 return (
                   <View
@@ -351,11 +363,11 @@ export function HouseSetupScreen() {
             label={t('house.setup.notNow')}
             variant="secondary"
             style={{ flex: 1 }}
-            onPress={() =>
-              navigation.canGoBack()
-                ? navigation.goBack()
-                : navigation.navigate('Tabs', { screen: 'Settings' })
-            }
+            onPress={() => {
+              showToast(t('house.setup.laterToast'));
+              if (navigation.canGoBack()) navigation.goBack();
+              else navigation.navigate('Tabs', { screen: 'Settings' });
+            }}
           />
           <Button
             label={setup.isPending ? t('house.setup.settingUp') : t('house.setup.submit')}

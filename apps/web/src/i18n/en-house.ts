@@ -161,6 +161,8 @@ export const EN_HOUSE = {
   'house.setup.submit': 'Set up House',
   'house.setup.settingUp': 'Setting up…',
   'house.setup.loadingPreview': 'Reading rooms and devices…',
+  'house.setup.laterToast': 'You can set it up later from the connection’s page',
+  'house.setup.readyToast': 'House is ready',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Controls, rooms and Home now live in House',
   'house.conn.inHouseBody':

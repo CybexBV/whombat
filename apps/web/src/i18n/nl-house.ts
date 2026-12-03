@@ -163,6 +163,8 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.setup.submit': 'Huis instellen',
   'house.setup.settingUp': 'Instellen…',
   'house.setup.loadingPreview': 'Kamers en apparaten lezen…',
+  'house.setup.laterToast': 'Je kunt dit later altijd instellen op de pagina van de verbinding',
+  'house.setup.readyToast': 'Huis is klaar',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Bediening, kamers en Nu thuis zitten nu in Huis',
   'house.conn.inHouseBody':

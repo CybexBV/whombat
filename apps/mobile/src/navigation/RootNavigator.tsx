@@ -24,8 +24,8 @@ import { leftOut } from '@whombat/client';
 import { useHostsLive } from '@whombat/client/hosts/react';
 import { useHouseStatus } from '@whombat/client/house/status';
 import { type PushOpen, pushKindOf, pushTarget, resolvePushRef } from '@whombat/client/managed';
-import { useMarkNotificationsRead, useSubscription, useWhombat } from '@whombat/client/react';
-import { type LinkRef, topics } from '@whombat/core';
+import { useMarkNotificationsRead, useWhombat } from '@whombat/client/react';
+import type { LinkRef } from '@whombat/core';
 import {
   type ComponentProps,
   type ReactElement,
@@ -192,11 +192,9 @@ function tabScreens(member: boolean): Record<TabName, ReactElement> {
  * service starting over read Needs you, Servers and Connections again. Those frames, `home.changed`, `widget.updated` and a task
  * chat's messages reach the cache through the shared appliers.
  */
-function AssistantLive({ house }: { house: boolean }) {
+function AssistantLive() {
   const { currentBootstrap } = useBurrowBase();
-  const burrowId = currentBootstrap().burrow.id;
-  useHostsLive(burrowId);
-  useSubscription(house ? topics.house(burrowId) : null);
+  useHostsLive(currentBootstrap().burrow.id);
   return null;
 }
 
@@ -215,7 +213,7 @@ function Tabs() {
   const system = tabBarKind(useScreenShape().tabs, Platform.OS) === 'system';
   return (
     <>
-      {role === 'owner' ? <AssistantLive house={house} /> : null}
+      {role === 'owner' ? <AssistantLive /> : null}
       {system ? (
         <GlassTab.Navigator key="system" initialRouteName={initialRouteName} screenLayout={tabLayout}>
           {tabs.map((name) => screens[name])}

@@ -1412,9 +1412,16 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
           deviceCount: 0,
         },
       ],
-      groups: haOn ? seedGroups.map((g) => ({ externalFloorId: g.externalFloorId, name: g.name })) : [],
+      groups: haOn
+        ? seedGroups.map((g) => ({
+            connectionId: HA_CONN_ID,
+            externalFloorId: g.externalFloorId,
+            name: g.name,
+          }))
+        : [],
       rooms: haOn
         ? seedRooms.map((r) => ({
+            connectionId: HA_CONN_ID,
             externalAreaId: `area_${r.id}`,
             externalFloorId: seedGroups.find((g) => g.id === r.groupId)?.externalFloorId ?? null,
             name: r.name,
@@ -1444,7 +1451,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
               name: 'Pomp vijver',
               roomName: 'Tuinhuis',
               what: 'switch',
-              suggestedClass: 'owner',
+              suggestedClass: null,
             },
             {
               connectionId: HA_CONN_ID,
@@ -1452,7 +1459,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
               name: 'Kerstverlichting',
               roomName: 'Buiten',
               what: 'switch',
-              suggestedClass: 'owner',
+              suggestedClass: null,
             },
           ]
         : [],
@@ -1485,10 +1492,8 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       return json(res);
     }
 
-    if (method === 'POST' && matchPath(api.house.preview.path, path)) {
-      const body = await readBody();
-      const ids = Array.isArray(body.connectionIds) ? (body.connectionIds as string[]) : undefined;
-      return json(buildPreview(ids));
+    if (method === 'GET' && matchPath(api.house.preview.path, path)) {
+      return json(buildPreview());
     }
 
     if (method === 'POST' && matchPath(api.house.setup.path, path)) {

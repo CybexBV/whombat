@@ -1,3 +1,4 @@
+import { useIsFocused } from '@react-navigation/native';
 import {
   formatHouseDoorAction,
   formatHouseDoorConfirm,
@@ -19,14 +20,15 @@ import {
   useHouseOverview,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
-import { useBootstrap } from '@whombat/client/react';
+import { useBootstrap, useSubscription } from '@whombat/client/react';
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
   type HouseTile,
   type HouseTileRef,
+  topics,
 } from '@whombat/core';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { showToast } from '../../data/toast';
@@ -110,6 +112,18 @@ export function HouseScreen() {
 
   const overviewQuery = useHouseOverview({ params: { burrow: slug } });
   const { data: bootstrap } = useBootstrap({ params: { burrow: slug } });
+  const focused = useIsFocused();
+  // Subscribe to the burrow's House topic only while this House screen is focused, and re-read on return.
+  useSubscription(
+    focused && bootstrap?.burrow.id && overviewQuery.data ? topics.house(bootstrap.burrow.id) : null,
+  );
+  const wasFocused = useRef(focused);
+  useEffect(() => {
+    if (focused && !wasFocused.current) {
+      void overviewQuery.refetch();
+    }
+    wasFocused.current = focused;
+  }, [focused, overviewQuery.refetch]);
   const reporter = useHouseWatchReporter();
   const doorMutation = useHouseDoor(slug);
   const forYouSet = useHouseForYouSet(slug);

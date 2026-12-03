@@ -158,6 +158,8 @@ export const HOUSE_EN = {
   'house.setup.submit': 'Set up House',
   'house.setup.settingUp': 'Setting up…',
   'house.setup.loadingPreview': 'Reading rooms and devices…',
+  'house.setup.laterToast': 'You can set it up later from the connection’s page',
+  'house.setup.readyToast': 'House is ready',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Controls, rooms and Home now live in House',
   'house.conn.inHouseBody':
@@ -341,6 +343,8 @@ export const HOUSE_NL = {
   'house.setup.submit': 'Huis instellen',
   'house.setup.settingUp': 'Instellen…',
   'house.setup.loadingPreview': 'Kamers en apparaten ophalen…',
+  'house.setup.laterToast': 'Je kunt dit later altijd instellen op de pagina van de verbinding',
+  'house.setup.readyToast': 'Huis is klaar',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Bediening, kamers en Nu thuis zitten nu in Huis',
   'house.conn.inHouseBody':

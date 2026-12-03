@@ -7,8 +7,10 @@
  */
 import {
   classifyCapability,
+  DOOR_COVER_CLASSES,
   decodeHouseRoomCursor,
   type HouseAvailableSource,
+  type HouseDeviceClass,
   type HouseDeviceDetail,
   type HouseDevicesFilter,
   type HouseDevicesPageResponse,
@@ -18,7 +20,6 @@ import {
   type HouseInsideSensorOption,
   type HouseOverview,
   type HousePersonMapping,
-  type HousePreviewBody,
   type HousePreviewGroup,
   type HousePreviewNeedsWord,
   type HousePreviewResponse,
@@ -31,6 +32,7 @@ import {
   type HouseSourceSummary,
   type HouseStatusResponse,
   type HouseTileRef,
+  matchesDoorWords,
   newId,
   projectDeviceDetail,
   projectOverview,
@@ -524,7 +526,6 @@ const PREVIEW_NEEDS_WORD_MAX = 100;
 export async function previewHouseSetup(
   services: Services,
   access: BurrowAccess,
-  body: HousePreviewBody,
   protocolMinor?: number,
 ): Promise<HousePreviewResponse> {
   if (!protocolKnowsHousePreview(protocolMinor)) throw notFound('House');
@@ -542,10 +543,7 @@ export async function previewHouseSetup(
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  const selectedIds =
-    body.connectionIds !== undefined
-      ? new Set(body.connectionIds)
-      : new Set(eligible.map((entry) => entry.row.id));
+  const selectedIds = new Set(eligible.map((entry) => entry.row.id));
 
   const svc = houseServiceFor(services);
   const sources: HousePreviewSource[] = [];
@@ -595,16 +593,19 @@ export async function previewHouseSetup(
 
       for (const floor of discovery.groups) {
         if (groups.length >= PREVIEW_GROUPS_MAX) break;
-        if (seenFloors.has(floor.externalFloorId)) continue;
-        seenFloors.add(floor.externalFloorId);
-        groups.push({ externalFloorId: floor.externalFloorId, name: floor.name });
+        const floorKey = `${row.id}:${floor.externalFloorId}`;
+        if (seenFloors.has(floorKey)) continue;
+        seenFloors.add(floorKey);
+        groups.push({ connectionId: row.id, externalFloorId: floor.externalFloorId, name: floor.name });
       }
       for (const room of discovery.rooms) {
         areaNames.set(room.externalAreaId, room.name);
         if (rooms.length >= PREVIEW_ROOMS_MAX) continue;
-        if (seenAreas.has(room.externalAreaId)) continue;
-        seenAreas.add(room.externalAreaId);
+        const areaKey = `${row.id}:${room.externalAreaId}`;
+        if (seenAreas.has(areaKey)) continue;
+        seenAreas.add(areaKey);
         rooms.push({
+          connectionId: row.id,
           externalAreaId: room.externalAreaId,
           externalFloorId: room.externalFloorId,
           name: room.name,
@@ -616,6 +617,7 @@ export async function previewHouseSetup(
         const roomName = dev.externalAreaId ? (areaNames.get(dev.externalAreaId) ?? null) : null;
         const placement = dev.defaultPlacement === 'technical' ? 'technical' : roomName ? 'room' : 'unplaced';
         let flaggedKind: 'switch' | 'button' | 'cover' | null = null;
+        let suggestedClass: HouseDeviceClass | null = null;
         for (const cap of dev.capabilities) {
           if (cap.kind !== 'switch' && cap.kind !== 'button' && cap.kind !== 'cover') continue;
           const res = classifyCapability({
@@ -634,6 +636,18 @@ export async function previewHouseSetup(
           });
           if (res.needsClass) {
             flaggedKind = cap.kind;
+            suggestedClass = null;
+            break;
+          }
+          const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
+          if (
+            res.doorKind === 'pulse' ||
+            (cap.kind === 'cover' &&
+              !(dc && DOOR_COVER_CLASSES.has(dc)) &&
+              matchesDoorWords(cap.name, cap.entityId, roomName))
+          ) {
+            flaggedKind = cap.kind;
+            suggestedClass = 'door';
             break;
           }
         }
@@ -644,7 +658,7 @@ export async function previewHouseSetup(
             name: dev.name,
             roomName,
             what: flaggedKind,
-            suggestedClass: 'owner',
+            suggestedClass,
           });
         }
       }

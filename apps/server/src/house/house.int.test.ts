@@ -704,14 +704,14 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     // Setup preview reads available sources, floors/areas, and switches needing a word before creating the house,
     // detaching temporary engine state and hiding itself from sessions below HOUSE_SETUP_PREVIEW_MINOR.
     const minor42 = await m.client(mara, { minor: HOUSE_MINOR });
-    const previewOld = await minor42.request('house.preview', { params: B, body: {} });
+    const previewOld = await minor42.request('house.preview', { params: B });
     expect(previewOld.t).toBe('error');
     const preview = await okResult<{
       sources: { connectionId: string; engine: string; selected: boolean; roomCount: number }[];
       groups: { externalFloorId: string | null; name: string }[];
       rooms: { externalAreaId: string; name: string }[];
       needsWord: { connectionId: string; externalId: string; name: string; what: string }[];
-    }>(owner, 'house.preview', { params: B, body: {} });
+    }>(owner, 'house.preview', { params: B });
     expect(preview.sources.map((s) => s.engine).sort()).toEqual(['homeassistant', 'victron']);
     expect(preview.rooms.map((r) => r.name)).toEqual(expect.arrayContaining(['Keuken', 'Woonkamer', 'Hal']));
     expect(preview.needsWord.some((n) => n.what === 'switch')).toBe(true);
@@ -2635,7 +2635,9 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         (msg.event as { type?: string }).type === 'house.update',
     );
     if (afterRapidFrame.t === 'event') {
-      expect(Number((afterRapidFrame.event as { seq?: number }).seq ?? 0)).toBeGreaterThanOrEqual(1);
+      expect(Number((afterRapidFrame.event as { seq?: number }).seq ?? 0)).toBeGreaterThan(
+        freshEvents[0] ?? 0,
+      );
     }
     freshSub.send({ t: 'unsubscribe', sub: 'brand-new-house' });
     await freshSub.close();

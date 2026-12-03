@@ -107,15 +107,7 @@ describe('createHouseFixtureWorld', () => {
     expect(removed.removed).toBe(true);
     expect(api.house.status.response.parse((await call(world, '/house/status')).body).exists).toBe(false);
 
-    const preview = api.house.preview.response.parse(
-      (
-        await call(world, '/house/preview', {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({}),
-        })
-      ).body,
-    );
+    const preview = api.house.preview.response.parse((await call(world, '/house/preview')).body);
     expect(preview.sources).toHaveLength(3);
     expect(preview.rooms).toHaveLength(18);
     expect(preview.needsWord).toHaveLength(4);

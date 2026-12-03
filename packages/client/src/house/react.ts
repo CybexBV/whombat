@@ -22,7 +22,7 @@ import { HOUSE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CallInput, CommitResult, ResponseData } from '../http/types';
 import { HOUSE_READS, installHouseLiveMerge, invalidateHouseQueries } from '../query/house';
-import { endpointKey } from '../query/keys';
+import { endpointKey, queryKeys } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import { HouseWatchReporter } from '../session/house-watch';
@@ -50,28 +50,26 @@ export const useHouseDevice = read(h.device);
 export const useHouseSettings = read(h.settings);
 export const useHouseDevices = read(h.devices);
 
-/** Read-only preview before creating a house (session minor 43+); disabled on older boxes. */
-export function useHousePreview(
-  burrow: string | null | undefined,
-  connectionIds?: readonly string[],
-  options?: { enabled?: boolean },
-) {
+/**
+ * Read-only preview of all eligible sources, rooms, groups and unclassified switches before creating a house
+ * (session minor 43+); disabled on older boxes. Callers filter rooms and switches locally as sources are toggled
+ * so toggling never re-reads Home Assistant registries.
+ */
+export function useHousePreview(burrow: string | null | undefined, options?: { enabled?: boolean }) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
   const supported = !client.session || houseSetupPreviewAvailable(protocol);
   const enabled = Boolean(burrow) && supported && (options?.enabled ?? true);
-  const idsKey = connectionIds ? [...connectionIds].sort().join(',') : '__all__';
   return useQuery<ResponseData<typeof h.preview>, Error>({
-    queryKey: [...endpointKey(h.preview, { params: { burrow: burrow ?? '' } } as never), idsKey],
+    queryKey: endpointKey(h.preview, { params: { burrow: burrow ?? '' } } as never),
     enabled,
     retry: false,
-    staleTime: 15_000,
+    staleTime: 60_000,
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }) =>
       okOrThrow(
         await client.request(h.preview, {
           params: { burrow: burrow ?? '' },
-          body: connectionIds !== undefined ? { connectionIds: [...connectionIds] } : {},
           signal,
         }),
       ),
@@ -380,13 +378,13 @@ export function useHouseRemove(burrow: string) {
   return useMutation<ResponseData<typeof h.remove>, Error, CallInput<typeof h.remove>['body']>({
     mutationFn: async (body) => okOrThrow(await client.request(h.remove, { params: { burrow }, body })),
     onSuccess: () => {
+      for (const id of HOUSE_READS) {
+        if (id === 'house.status') continue;
+        qc.removeQueries({ queryKey: queryKeys.scope(id) });
+      }
+      qc.removeQueries({ queryKey: queryKeys.scope('house.preview') });
       rememberHouseStatus(burrow, { exists: false });
       qc.setQueryData(endpointKey(h.status, { params: { burrow } }), { exists: false });
-      qc.removeQueries({ queryKey: ['house.overview'] });
-      qc.removeQueries({ queryKey: ['house.room'] });
-      qc.removeQueries({ queryKey: ['house.device'] });
-      qc.removeQueries({ queryKey: ['house.settings'] });
-      qc.removeQueries({ queryKey: ['house.devices'] });
     },
   });
 }

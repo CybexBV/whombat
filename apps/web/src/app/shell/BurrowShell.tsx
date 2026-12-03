@@ -216,15 +216,8 @@ function OwnerShell({ burrow }: { burrow: string }) {
   // The shell also listens to the burrow's servers (Whombat ONE-DW30, AP-1275): `hosts.alert`, `hosts.enrollment` and
   // `hosts.resync` refetch Home's Needs you and Watch (the Servers card and pages follow `hosts.server` themselves).
   const realtimeTopics = useMemo(
-    () =>
-      bootstrap
-        ? [
-            ...bootstrap.realtime.topics,
-            topics.hosts(bootstrap.burrow.id),
-            ...(house ? [topics.house(bootstrap.burrow.id)] : []),
-          ]
-        : undefined,
-    [bootstrap, house],
+    () => (bootstrap ? [...bootstrap.realtime.topics, topics.hosts(bootstrap.burrow.id)] : undefined),
+    [bootstrap],
   );
   useBurrowRealtime(burrow, realtimeTopics);
   useShellThemeSync(burrow, bootstrap?.preferences.theme);
