@@ -701,6 +701,23 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const before = await okResult<HouseStatusResponse>(owner, 'house.status', { params: B });
     expect(before.exists).toBe(false);
 
+    // Setup preview reads available sources, floors/areas, and switches needing a word before creating the house,
+    // detaching temporary engine state and hiding itself from sessions below HOUSE_SETUP_PREVIEW_MINOR.
+    const minor42 = await m.client(mara, { minor: HOUSE_MINOR });
+    const previewOld = await minor42.request('house.preview', { params: B, body: {} });
+    expect(previewOld.t).toBe('error');
+    const preview = await okResult<{
+      sources: { connectionId: string; engine: string; selected: boolean; roomCount: number }[];
+      groups: { externalFloorId: string | null; name: string }[];
+      rooms: { externalAreaId: string; name: string }[];
+      needsWord: { connectionId: string; externalId: string; name: string; what: string }[];
+    }>(owner, 'house.preview', { params: B, body: {} });
+    expect(preview.sources.map((s) => s.engine).sort()).toEqual(['homeassistant', 'victron']);
+    expect(preview.rooms.map((r) => r.name)).toEqual(expect.arrayContaining(['Keuken', 'Woonkamer', 'Hal']));
+    expect(preview.needsWord.some((n) => n.what === 'switch')).toBe(true);
+    const svcBefore = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+    expect(svcBefore.ha.sourcesByConnectionId(haConnId)).toEqual([]);
+
     const setup = await okResult<{
       houseId: string;
       name: string;

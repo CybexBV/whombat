@@ -139,7 +139,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 42 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 43 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -246,6 +246,12 @@ export const FINANCE_ADDRESS_MATCH_MINOR = 41;
  * connection page's Controls.
  */
 export const HOUSE_MINOR = 42;
+
+/**
+ * Session protocol minor (major 5) adding House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
+ */
+export const HOUSE_SETUP_PREVIEW_MINOR = 43;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

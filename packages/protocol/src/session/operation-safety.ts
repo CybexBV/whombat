@@ -1031,6 +1031,7 @@ const TABLE = {
   'house.settings': READ,
   'house.devices': READ,
   'house.setup': RECEIPT,
+  'house.preview': NEVER,
   'house.remove': DESTRUCTIVE_NEVER,
   'house.rooms.set': RECEIPT,
   'house.devices.set': RECEIPT,

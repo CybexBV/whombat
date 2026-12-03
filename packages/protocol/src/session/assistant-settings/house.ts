@@ -17,6 +17,7 @@ export const HOUSE_SETTINGS = {
   'house.settings': NONE,
   'house.devices': NONE,
   'house.setup': NONE,
+  'house.preview': NONE,
   'house.remove': NONE,
   'house.rooms.set': NONE,
   'house.devices.set': NONE,

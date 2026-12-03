@@ -212,11 +212,69 @@ export const HouseDevicesPageResponse = z.object({
 });
 export type HouseDevicesPageResponse = z.infer<typeof HouseDevicesPageResponse>;
 
+export const HouseSetupDeviceClassChoice = z.object({
+  connectionId: ConnectionId,
+  externalId: z.string().min(1).max(256),
+  deviceClass: HouseDeviceClass,
+});
+export type HouseSetupDeviceClassChoice = z.infer<typeof HouseSetupDeviceClassChoice>;
+
 export const HouseSetupBody = z.object({
   name: z.string().trim().min(1).max(80),
   connectionIds: z.array(ConnectionId).max(20).default([]),
+  /** Optional owner classifications chosen during setup preview so those devices start marked. */
+  deviceClasses: z.array(HouseSetupDeviceClassChoice).max(200).optional(),
 });
 export type HouseSetupBody = z.infer<typeof HouseSetupBody>;
+
+export const HousePreviewSource = z.object({
+  connectionId: ConnectionId,
+  engine: HouseEngineKind,
+  name: z.string().min(1).max(120),
+  readOnly: z.boolean(),
+  selected: z.boolean(),
+  answering: z.boolean(),
+  roomCount: Count,
+  deviceCount: Count,
+});
+export type HousePreviewSource = z.infer<typeof HousePreviewSource>;
+
+export const HousePreviewGroup = z.object({
+  externalFloorId: z.string().min(1).max(256).nullable(),
+  name: z.string().min(1).max(80),
+});
+export type HousePreviewGroup = z.infer<typeof HousePreviewGroup>;
+
+export const HousePreviewRoom = z.object({
+  externalAreaId: z.string().min(1).max(256),
+  externalFloorId: z.string().min(1).max(256).nullable(),
+  name: z.string().min(1).max(80),
+});
+export type HousePreviewRoom = z.infer<typeof HousePreviewRoom>;
+
+export const HousePreviewNeedsWord = z.object({
+  connectionId: ConnectionId,
+  externalId: z.string().min(1).max(256),
+  name: z.string().min(1).max(120),
+  roomName: z.string().max(80).nullable(),
+  what: z.enum(['switch', 'button', 'cover']),
+  suggestedClass: HouseDeviceClass,
+});
+export type HousePreviewNeedsWord = z.infer<typeof HousePreviewNeedsWord>;
+
+export const HousePreviewBody = z.object({
+  /** Connections to inspect; omit to inspect every active eligible connection in the burrow. */
+  connectionIds: z.array(ConnectionId).max(20).optional(),
+});
+export type HousePreviewBody = z.infer<typeof HousePreviewBody>;
+
+export const HousePreviewResponse = z.object({
+  sources: z.array(HousePreviewSource),
+  groups: z.array(HousePreviewGroup),
+  rooms: z.array(HousePreviewRoom),
+  needsWord: z.array(HousePreviewNeedsWord),
+});
+export type HousePreviewResponse = z.infer<typeof HousePreviewResponse>;
 
 export const HouseSetupResponse = z.object({
   houseId: HouseId,
@@ -432,6 +490,17 @@ export const houseEndpoints = {
     body: HouseSetupBody,
     status: 201,
     response: HouseSetupResponse,
+  }),
+
+  preview: endpoint({
+    id: 'house.preview',
+    method: 'POST',
+    path: '/burrows/:burrow/house/preview',
+    summary:
+      'Preview available sources, rooms, groups and devices needing classification before creating a house',
+    params: z.object({ burrow: BurrowParam }),
+    body: HousePreviewBody,
+    response: HousePreviewResponse,
   }),
 
   remove: endpoint({

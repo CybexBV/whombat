@@ -20,6 +20,7 @@ import {
   houseSetup,
 } from './commands';
 import {
+  previewHouseSetup,
   readHouseDevice,
   readHouseDevices,
   readHouseOverview,
@@ -102,6 +103,10 @@ export const houseRoutes: RouteDef[] = [
     return readHouseDevices(services, access, query, protocolMinor);
   }),
 
+  route(api.house.preview, async ({ services, access, body, protocolMinor }) => {
+    return previewHouseSetup(services, access, body, protocolMinor);
+  }),
+
   route(api.house.setup, async ({ services, access, body, protocolMinor }) => {
     if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
@@ -111,7 +116,7 @@ export const houseRoutes: RouteDef[] = [
       ok(
         await services.pipeline.commit(
           houseSetup,
-          { name: body.name, sources },
+          { name: body.name, sources, ...(body.deviceClasses ? { deviceClasses: body.deviceClasses } : {}) },
           { burrowId: access.burrow.id, actorId: access.principal.id },
         ),
       );
