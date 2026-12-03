@@ -463,6 +463,13 @@ async function startFakeHaForMembers() {
     port,
     serviceCalls,
     pushState,
+    subscribedEntities() {
+      const all = new Set<string>();
+      for (const s of subs.values()) {
+        for (const eid of s.entityIds) all.add(eid);
+      }
+      return all;
+    },
     async close() {
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
@@ -1204,6 +1211,7 @@ describe('Whombat House members (milestone 1b)', () => {
       body: { tiles: [{ kind: 'technical' }] },
     });
     expect(pinnedTech.tiles.map((t) => t.kind)).toEqual(['technical']);
+    await ok(noorClient, 'house.watch', { roomId: null });
   });
 
   it('starts a member’s For you from the owner’s defaultForYou until the member saves their own row', async () => {
@@ -1505,6 +1513,90 @@ describe('Whombat House members (milestone 1b)', () => {
     await m.runtime.events.flushed();
     drainInto(noorSub, noorEvents);
     expect(noorEvents.filter((e) => e.event.type === 'house.update')).toEqual([]);
+  });
+
+  it('refreshes HA base subscriptions when see changes and delivers live frames without reconnecting when first granted see', async () => {
+    // 1. Start with Noor having `see: false` and a non-base device (`fan.living_fan`) in `defaultForYou`.
+    await ok(owner, 'house.permissions.set', {
+      params: B,
+      body: {
+        principalId: noorPrincipalId,
+        permissions: EMPTY_HOUSE_PERMISSIONS,
+        defaultForYou: [{ kind: 'device', deviceId: ids.fan.dev }],
+      },
+    });
+    // Wait until HA base subscriptions settle without `fan.living_fan` (Noor has no `see` yet,
+    // and `fan.living_fan` is not a light/door/climate/temp/technical entity).
+    await waitFor(() => !fakeHa.subscribedEntities().has('fan.living_fan'));
+
+    // 2. Noor connects and subscribes to `me:` + `house:` while `see: false`: `house:` is denied.
+    const houseTopic = topics.house(TEST_BURROW_ID);
+    const noorLive = await m.client(noorIdentity);
+    noorLive.send({
+      t: 'subscribe',
+      sub: 'n-first-see',
+      topics: [topics.me(noorPrincipalId), houseTopic],
+    });
+    const firstAck = await noorLive.waitFor((x) => x.t === 'subscribed' && x.sub === 'n-first-see');
+    expect(firstAck.t === 'subscribed' && firstAck.denied).toEqual([
+      { topic: houseTopic, reason: 'not_found' },
+    ]);
+    const cursorAfterDenied = firstAck.t === 'subscribed' ? firstAck.cursor : undefined;
+    noorLive.received.length = 0;
+
+    // 3. Owner grants `see: true` WITHOUT resending `defaultForYou`:
+    //    - HA base subscriptions refresh to watch `fan.living_fan`;
+    //    - Noor receives `house.changed` on `me:`;
+    //    - Re-subscribing on the same open connection grants `house:` and live HA updates arrive immediately!
+    await ok(owner, 'house.permissions.set', {
+      params: B,
+      body: {
+        principalId: noorPrincipalId,
+        permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true },
+      },
+    });
+    await m.runtime.events.flushed();
+
+    // Pre-picked `defaultForYou` tile (`fan.living_fan`) is now watched in HA!
+    await waitFor(() => fakeHa.subscribedEntities().has('fan.living_fan'));
+
+    const changedMsg = await noorLive.waitFor(
+      (x) =>
+        x.t === 'event' &&
+        x.topic === topics.me(noorPrincipalId) &&
+        (x.event as RealtimeEvent).type === 'house.changed',
+    );
+    const resumeCursor =
+      changedMsg.t === 'event' && 'cursor' in changedMsg ? changedMsg.cursor : cursorAfterDenied;
+
+    // Re-subscribe on the same open connection (no reconnect): `house:` is now accepted.
+    noorLive.send({
+      t: 'subscribe',
+      sub: 'n-first-see',
+      topics: [topics.me(noorPrincipalId), houseTopic],
+      after: resumeCursor,
+    });
+    const secondAck = await noorLive.waitFor((x) => x.t === 'subscribed' && x.sub === 'n-first-see');
+    expect(secondAck.t === 'subscribed' && secondAck.denied).toEqual([]);
+
+    // Push a state change on both `light.living_lamp` and `fan.living_fan` -> live `house.update` arrives!
+    noorLive.received.length = 0;
+    fakeHa.pushState('fan.living_fan', 'on');
+    fakeHa.pushState('light.living_lamp', 'off');
+    const frame = await noorLive.waitFor(
+      (x) => x.t === 'event' && x.topic === houseTopic && (x.event as RealtimeEvent).type === 'house.update',
+    );
+    expect(frame.t === 'event' && (frame.event as RealtimeEvent).type).toBe('house.update');
+
+    // Clean up Noor's defaultForYou so later tests start tidy.
+    await ok(owner, 'house.permissions.set', {
+      params: B,
+      body: {
+        principalId: noorPrincipalId,
+        permissions: EMPTY_HOUSE_PERMISSIONS,
+        defaultForYou: [],
+      },
+    });
   });
 
   it('hides House and house.changed from a member on an app below HOUSE_MEMBERS_MINOR while keeping House working for an owner at HOUSE_MINOR', async () => {

@@ -857,11 +857,16 @@ export const housePermissionsSet = defineCommand({
     if (!target?.memberAccess) throw notFound('Member');
 
     const [existing] = await tx
-      .select({ defaultForYou: housePermissions.defaultForYou })
+      .select({
+        permissions: housePermissions.permissions,
+        defaultForYou: housePermissions.defaultForYou,
+      })
       .from(housePermissions)
       .where(and(eq(housePermissions.houseId, house.id), eq(housePermissions.principalId, target.id)));
 
     const permissions = normalizeHousePermissions(input.permissions);
+    const prevSee = existing ? normalizeHousePermissions(existing.permissions).see : false;
+    const seeChanged = prevSee !== permissions.see;
     if (input.defaultForYou !== undefined) {
       await assertOwnerDefaultTilesExist(tx, house.id, input.defaultForYou);
     }
@@ -920,7 +925,7 @@ export const housePermissionsSet = defineCommand({
         revision: houseRevision,
         hasSee,
       });
-      if (defaultForYouChanged) {
+      if (defaultForYouChanged || seeChanged) {
         await svc.refreshBurrow(burrowId);
       }
     });

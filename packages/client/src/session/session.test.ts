@@ -458,6 +458,100 @@ describe('realtime over session subscriptions', () => {
     }
   });
 
+  it('re-subscribes to a previously denied house: topic on house.changed so a member first given see gets live frames without reconnecting', async () => {
+    let hasSee = false;
+    const appliance = createFakeAppliance({
+      account: { id: 'acc_noor', name: 'Noor' },
+      handle: async () => ({ status: 200, body: {} }),
+      denyTopic: (topic) => (topic === 'house:bur_hq' && !hasSee ? 'not_found' : null),
+    });
+    const session = createSecureSession({
+      connector: appliance.connector,
+      backoff: { initialMs: 2, maxMs: 5 },
+    });
+    live.push(session);
+
+    const qc = new QueryClient();
+    const realtime = createSessionRealtime(session);
+    const disconnectCache = connectRealtimeToQueryClient(realtime, qc);
+
+    const grantedBatches: string[][] = [];
+    const resyncs: ResyncSignal[] = [];
+    const receivedUpdates: number[] = [];
+    realtime.onTopicsGranted?.((t) => grantedBatches.push([...t]));
+    realtime.onResync((s) => resyncs.push(s));
+    realtime.on('house.update', (ev) => receivedUpdates.push(ev.summary.lightsOn));
+
+    const release = realtime.subscribe(['me:prn_noor', 'house:bur_hq']);
+    realtime.connect();
+
+    try {
+      // Initial subscribe grants `me:` and denies `house:` while `see` is false.
+      await until(() => grantedBatches.length === 1);
+      expect(grantedBatches[0]).toEqual(['me:prn_noor']);
+      expect(appliance.stats().connects).toBe(1);
+      expect(appliance.stats().subscribes).toHaveLength(1);
+
+      // A live update while `house:` is denied never reaches the member.
+      appliance.publish('house:bur_hq', {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 1,
+        revision: 1,
+        liveVersion: 1,
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: null,
+        },
+        rooms: [],
+        watchedRoom: null,
+      });
+      await new Promise((r) => setTimeout(r, 15));
+      expect(receivedUpdates).toEqual([]);
+
+      // Owner grants `see`: appliance allows `house:` and publishes `house.changed` on `me:`.
+      // Without reconnecting, the client re-subscribes, gets `house:` granted, and receives live frames.
+      hasSee = true;
+      appliance.publish('me:prn_noor', { type: 'house.changed' });
+
+      await until(() => grantedBatches.some((b) => b.includes('house:bur_hq')));
+      expect(appliance.stats().connects).toBe(1);
+      expect(appliance.stats().subscribes).toHaveLength(2);
+      expect(resyncs).toEqual([]);
+
+      appliance.publish('house:bur_hq', {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 1,
+        revision: 1,
+        liveVersion: 2,
+        summary: {
+          lightsOn: 2,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: null,
+        },
+        rooms: [],
+        watchedRoom: null,
+      });
+      await until(() => receivedUpdates.length === 1);
+      expect(receivedUpdates).toEqual([2]);
+      expect(appliance.stats().connects).toBe(1);
+    } finally {
+      release();
+      disconnectCache();
+      realtime.disconnect();
+    }
+  });
+
   it('after a runtime restart and after falling behind, events keep coming; each is one resync (AP-1097)', async () => {
     const { appliance, session } = world();
     const realtime = createSessionRealtime(session, { validate: false });

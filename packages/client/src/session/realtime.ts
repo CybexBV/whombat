@@ -42,6 +42,7 @@ export function createSessionRealtime(
 ): Realtime {
   const validate = options.validate ?? true;
   const refs = new Map<string, number>();
+  const grantedHouseTopics = new Set<string>();
   let sub: SessionSubscription | null = null;
   let seq = 0;
   let everOpen = session.state().status === 'open';
@@ -89,6 +90,14 @@ export function createSessionRealtime(
           event = decoded.event;
         } else event = e.event as RealtimeEvent;
         if (!refs.has(e.topic)) return;
+        // If a member held a `house:` topic that was denied before `see` was granted, re-subscribe on the same
+        // open connection so the server authorizes `house:` now without reconnecting.
+        if (event.type === 'house.changed' && sub) {
+          const needsHouseReauth = [...refs.keys()].some(
+            (t) => parseTopic(t)?.kind === 'house' && !grantedHouseTopics.has(t),
+          );
+          if (needsHouseReauth) sub.resubscribe?.();
+        }
         seq += 1;
         const frame = {
           op: 'event',
@@ -109,6 +118,13 @@ export function createSessionRealtime(
         resync({ reason: 'snapshot', topics: topics.filter((t) => refs.has(t)) });
       },
       onReady({ resumed, denied, reconnected, newlyGranted }) {
+        const deniedSet = new Set(denied.map((d) => d.topic));
+        grantedHouseTopics.clear();
+        for (const topic of refs.keys()) {
+          if (parseTopic(topic)?.kind === 'house' && !deniedSet.has(topic)) {
+            grantedHouseTopics.add(topic);
+          }
+        }
         if (newlyGranted && newlyGranted.length > 0) {
           emit(listeners.topicsGranted, newlyGranted);
         }
@@ -119,7 +135,6 @@ export function createSessionRealtime(
         if (ready && !resumed) {
           resync({ reason: 'reconnect', topics: [...refs.keys()] });
         } else if (ready && reconnected) {
-          const deniedSet = new Set(denied.map((d) => d.topic));
           const houseTopics = [...refs.keys()].filter(
             (t) => parseTopic(t)?.kind === 'house' && !deniedSet.has(t),
           );
@@ -173,6 +188,7 @@ export function createSessionRealtime(
     disconnect() {
       sub?.close();
       sub = null;
+      grantedHouseTopics.clear();
       offState?.();
       offState = null;
     },
@@ -199,6 +215,7 @@ export function createSessionRealtime(
           if (count > 0) refs.set(topic, count);
           else {
             refs.delete(topic);
+            grantedHouseTopics.delete(topic);
             removed = true;
           }
         }

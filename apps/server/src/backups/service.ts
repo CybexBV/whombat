@@ -273,13 +273,14 @@ export class BackupService {
 
   async setDefaults(access: BurrowAccess, categories: BackupCategoryId[], protocolMinor?: number) {
     const person = requirePerson(access);
+    const knowsHouse = protocolKnowsHouseMembers(protocolMinor);
     const result = await this.services.pipeline.commit(
       setBackupDefaults,
-      { categories },
+      { categories, ...(knowsHouse ? {} : { preserve: ['house'] as BackupCategoryId[] }) },
       { burrowId: access.burrow.id, actorId: person.id },
     );
     if (result.status !== 'ok') throw backupError('people_only');
-    if (!protocolKnowsHouseMembers(protocolMinor)) {
+    if (!knowsHouse) {
       return {
         ...result.result,
         categories: result.result.categories.filter((c) => c !== 'house'),

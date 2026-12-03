@@ -1027,6 +1027,10 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         // Also ends a wait to subscribe again after `snapshot_required`: the newest topics go now, from its cursor.
         if (conn) sendSubscribe(conn, sub);
       },
+      resubscribe() {
+        if (subs.get(sub.id) !== sub) return;
+        if (conn && !conn.draining) sendSubscribe(conn, sub);
+      },
       close() {
         if (subs.get(sub.id) !== sub) return;
         subs.delete(sub.id);

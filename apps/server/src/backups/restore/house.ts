@@ -75,8 +75,6 @@ async function resolveHousePerson(
     .select({
       id: principals.id,
       email: principals.email,
-      handle: principals.handle,
-      name: principals.name,
     })
     .from(principals)
     .where(
@@ -97,19 +95,9 @@ async function resolveHousePerson(
   }
 
   const emailLower = entry.email.toLowerCase();
-  const byEmail = activeMembers.find((m) => m.email?.toLowerCase() === emailLower);
-  if (byEmail) return byEmail.id;
-
-  const handleLower = entry.handle.trim().toLowerCase();
-  if (handleLower.length > 0) {
-    const byHandle = activeMembers.filter((m) => m.handle.trim().toLowerCase() === handleLower);
-    if (byHandle.length === 1 && byHandle[0]) return byHandle[0].id;
-  }
-
-  const nameLower = entry.name.trim().toLowerCase();
-  if (nameLower.length > 0) {
-    const byName = activeMembers.filter((m) => m.name.trim().toLowerCase() === nameLower);
-    if (byName.length === 1 && byName[0]) return byName[0].id;
+  if (emailLower) {
+    const byEmail = activeMembers.find((m) => m.email?.toLowerCase() === emailLower);
+    if (byEmail) return byEmail.id;
   }
 
   return null;

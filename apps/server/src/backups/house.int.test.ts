@@ -34,7 +34,7 @@ import {
 } from '@whombat/core';
 import { HOUSE_MEMBERS_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createBurrow } from '../commands/burrows';
 import {
@@ -327,19 +327,26 @@ let srcTempCapId = '';
 let srcGateDeviceId = '';
 let srcGateContactCapId = '';
 let srcNoorId = '';
+let srcNoorAccountId = '';
+const SRC_NOOR_EMAIL = 'noor@example.com';
 let srcRemovedId = '';
 
 let houseBackupBytes: Buffer = Buffer.alloc(0);
+let multiBackupBytes: Buffer = Buffer.alloc(0);
 
 async function insertMember(opts: {
   burrowId: string;
   invitedById: string;
   name: string;
   access: MemberAccess;
-}): Promise<{ principalId: string; accountId: string }> {
-  const accountId = newId('account');
-  const email = `${accountId}@member.whombat.invalid`;
-  await m.t.services.db.insert(accounts).values({ id: accountId, email, name: opts.name });
+  email?: string;
+  accountId?: string;
+}): Promise<{ principalId: string; accountId: string; email: string }> {
+  const accountId = opts.accountId ?? newId('account');
+  const email = opts.email ?? `${accountId}@member.whombat.invalid`;
+  if (!opts.accountId) {
+    await m.t.services.db.insert(accounts).values({ id: accountId, email, name: opts.name });
+  }
   const { result: principalId } = await m.t.services.pipeline.transact(opts.burrowId, async (session) =>
     insertPerson(session, {
       burrowId: opts.burrowId,
@@ -354,7 +361,7 @@ async function insertMember(opts: {
     .update(principals)
     .set({ memberAccess: opts.access, invitedById: opts.invitedById })
     .where(eq(principals.id, principalId));
-  return { principalId, accountId };
+  return { principalId, accountId, email };
 }
 
 async function ok<T>(client: TestSessionClient, op: string, input: unknown): Promise<T> {
@@ -484,8 +491,10 @@ describe('House backup files', () => {
       invitedById: IDS.mara,
       name: 'Noor',
       access: 'ask',
+      email: SRC_NOOR_EMAIL,
     });
     srcNoorId = noor.principalId;
+    srcNoorAccountId = noor.accountId;
     const ghost = await insertMember({
       burrowId: TEST_BURROW_ID,
       invitedById: IDS.mara,
@@ -637,13 +646,53 @@ describe('House backup files', () => {
     const defOld = await ok<BackupDefaults>(olderOwner, 'backups.defaults', { params: SRC_B });
     expect(defOld.categories).not.toContain('house');
 
-    // 4. Backup WITHOUT `house` keeps schemaVersion <= 9 even though a house exists on this Whombat!
+    // 3b. Saving defaults from an older app (< minor 44) preserves `house` when it was already saved.
+    const savedWithHouse = await ok<BackupDefaults>(owner, 'backups.setDefaults', {
+      params: SRC_B,
+      body: { categories: ['settings', 'house'] },
+    });
+    expect(savedWithHouse.categories).toEqual(['settings', 'house']);
+
+    const savedFromOld = await ok<BackupDefaults>(olderOwner, 'backups.setDefaults', {
+      params: SRC_B,
+      body: { categories: ['settings', 'messages'] },
+    });
+    expect(savedFromOld.categories).toEqual(['settings', 'messages']);
+
+    const defAfterOldSave = await ok<BackupDefaults>(owner, 'backups.defaults', { params: SRC_B });
+    expect(defAfterOldSave.categories).toEqual(['settings', 'messages', 'house']);
+
+    // 4. Backup WITHOUT `house` keeps schemaVersion <= 9 AND strips `house` from `settings.jsonl`'s `backupDefaults`
+    //    so schema-9 servers can parse `settings.jsonl` even when the burrow has `house` in its saved defaults!
     const withoutHouse = await createAndDownload(owner, ['settings']);
     const unpackedNoHouse = await unpackBackup(withoutHouse.bytes, PASSWORD);
     expect(unpackedNoHouse.manifest.schemaVersion).toBeLessThanOrEqual(BACKUP_SCHEMA_BEFORE_HOUSE);
     expect(unpackedNoHouse.names).not.toContain('house.jsonl');
+    const settingsNoHouse = (unpackedNoHouse.textOf('settings.jsonl') ?? '')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { type: string; backupDefaults?: string[] | null })
+      .find((r) => r.type === 'settings');
+    expect(settingsNoHouse?.backupDefaults).toEqual(['settings', 'messages']);
 
-    // 5. Backup WITH `house` rises schemaVersion to 10, holds no secrets, and excludes actions & removed members!
+    // 4b. Multi-category backup WITH `settings`, `house`, and `messages` keeps `house` in `backupDefaults`
+    //     (schemaVersion 10) and lets Test 2 verify `house.reset` + `house.changed` fire right after `house` commits.
+    const withSettingsHouseMessages = await createAndDownload(owner, ['settings', 'house', 'messages']);
+    multiBackupBytes = withSettingsHouseMessages.bytes;
+    const unpackedMulti = await unpackBackup(multiBackupBytes, PASSWORD);
+    expect(unpackedMulti.manifest.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
+    const settingsWithHouse = (unpackedMulti.textOf('settings.jsonl') ?? '')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { type: string; backupDefaults?: string[] | null })
+      .find((r) => r.type === 'settings');
+    expect(settingsWithHouse?.backupDefaults).toEqual(['settings', 'messages', 'house']);
+
+    // 5. Backup WITH `house` alone rises schemaVersion to 10, holds no secrets, and excludes actions & removed members!
+    // Clear the settings-only and multi files first so we stay under BACKUP_FILES_MAX (3).
+    await ok(owner, 'backups.remove', {
+      params: { ...SRC_B, backupFileId: withSettingsHouseMessages.file.id },
+    });
     const withHouse = await createAndDownload(owner, ['house']);
     expect(withHouse.file.includesSecrets).toBe(false);
     houseBackupBytes = withHouse.bytes;
@@ -702,7 +751,7 @@ describe('House backup files', () => {
     const [bRow] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, fresh.burrowId));
     const slug = bRow?.slug as string;
 
-    // Fresh box has a matching HA connection (same catalogId + address) and an active member Noor (re-invited on new box!).
+    // Fresh box has a matching HA connection (same catalogId + address) and an active member Noor matching by email.
     const targetHaConnId = await insertConnection(m.t.services, {
       catalogId: 'homeassistant',
       burrowId: fresh.burrowId,
@@ -715,9 +764,11 @@ describe('House backup files', () => {
       invitedById: fresh.principalId,
       name: 'Noor',
       access: 'ask',
+      email: SRC_NOOR_EMAIL,
+      accountId: srcNoorAccountId,
     });
 
-    const upload = await uploadToBurrow(fresh.burrowId, slug, fresh.principalId, houseBackupBytes);
+    const upload = await uploadToBurrow(fresh.burrowId, slug, fresh.principalId, multiBackupBytes);
     const preview = await ok<BackupRestorePreview>(owner, 'backups.inspect', {
       params: { burrow: slug, stagedBackupId: upload.id },
       body: { password: PASSWORD },
@@ -730,23 +781,66 @@ describe('House backup files', () => {
       different: 0,
     });
 
-    const started = await ok<{ restore: BackupRestoreView }>(owner, 'backups.restore', {
-      params: { burrow: slug, stagedBackupId: upload.id },
-      body: { password: PASSWORD, categories: ['house'], onDifferent: 'keep' },
+    // Record commit calls + bus frames to prove `house.reset` and `house.changed` fire right after `house` commits,
+    // BEFORE later categories (`messages`) start and BEFORE `backup.restored` (never after every category).
+    const restoreTrace: string[] = [];
+    const origCommit = m.t.services.pipeline.commit.bind(m.t.services.pipeline);
+    const commitSpy = vi.spyOn(m.t.services.pipeline, 'commit').mockImplementation((...args) => {
+      const [cmd, input] = args;
+      const cmdName = typeof cmd === 'string' ? cmd : cmd.name;
+      if (cmdName === 'backup.restore_batch') {
+        const cat = (input as { category?: string } | undefined)?.category ?? 'unknown';
+        restoreTrace.push(`batch:${cat}`);
+      } else if (cmdName === 'backup.restored') {
+        restoreTrace.push('backup.restored');
+      }
+      return origCommit(...args);
     });
-    await backupsFor(m.t.services).settle();
-    const done = await ok<{ restore: BackupRestoreView }>(owner, 'backups.getRestore', {
-      params: { burrow: slug, restoreId: started.restore.id },
+    const offTrace = m.t.services.bus.onFrame((frame) => {
+      if (frame.event.type === 'house.reset' && frame.topic === `house:${fresh.burrowId}`) {
+        restoreTrace.push('house.reset');
+      } else if (frame.event.type === 'house.changed' && frame.topic === `me:${targetNoor.principalId}`) {
+        restoreTrace.push('house.changed');
+      }
     });
-    expect(done.restore.status).toBe('done');
-    expect(done.restore.summary?.categories).toContainEqual({
-      id: 'house',
-      added: 1,
-      updated: 0,
-      unchanged: 0,
-      kept: 0,
-      skipped: 0,
-    });
+
+    try {
+      const started = await ok<{ restore: BackupRestoreView }>(owner, 'backups.restore', {
+        params: { burrow: slug, stagedBackupId: upload.id },
+        body: { password: PASSWORD, categories: ['house', 'messages'], onDifferent: 'keep' },
+      });
+      await backupsFor(m.t.services).settle();
+      const done = await ok<{ restore: BackupRestoreView }>(owner, 'backups.getRestore', {
+        params: { burrow: slug, restoreId: started.restore.id },
+      });
+      expect(done.restore.status).toBe('done');
+      expect(done.restore.summary?.categories).toContainEqual({
+        id: 'house',
+        added: 1,
+        updated: 0,
+        unchanged: 0,
+        kept: 0,
+        skipped: 0,
+      });
+    } finally {
+      offTrace();
+      commitSpy.mockRestore();
+    }
+
+    const lastHouseBatch = restoreTrace.lastIndexOf('batch:house');
+    const resetIdx = restoreTrace.indexOf('house.reset');
+    const changedIdx = restoreTrace.indexOf('house.changed');
+    const firstMessagesBatch = restoreTrace.indexOf('batch:messages');
+    const restoredIdx = restoreTrace.indexOf('backup.restored');
+    expect(lastHouseBatch).toBeGreaterThanOrEqual(0);
+    expect(resetIdx).toBeGreaterThan(lastHouseBatch);
+    expect(changedIdx).toBeGreaterThan(lastHouseBatch);
+    expect(firstMessagesBatch).toBeGreaterThan(resetIdx);
+    expect(firstMessagesBatch).toBeGreaterThan(changedIdx);
+    expect(restoredIdx).toBeGreaterThan(firstMessagesBatch);
+    // Fired once (right after `house`), never repeated after later categories.
+    expect(restoreTrace.filter((x) => x === 'house.reset')).toHaveLength(1);
+    expect(restoreTrace.filter((x) => x === 'house.changed')).toHaveLength(1);
 
     // Verify restored DB rows: house, matched source, groups, rooms, devices/limits/classes, pairedContactId, insideSensorIds, For you, mappings, permissions!
     const [restoredHouse] = await m.t.services.db
@@ -905,18 +999,30 @@ describe('House backup files', () => {
     const [bRow] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, fresh.burrowId));
     const slug = bRow?.slug as string;
 
-    // NO HA connection on target; add an unrelated active member (Sam) AND a REMOVED member named Noor!
+    // NO HA connection on target; add:
+    // 1. an unrelated active member (Sam);
+    // 2. an ACTIVE member with the SAME display name and handle ("Noor") but a DIFFERENT email (must get NOTHING!);
+    // 3. a REMOVED member with Noor's email (must also get NOTHING!).
     await insertMember({
       burrowId: fresh.burrowId,
       invitedById: fresh.principalId,
       name: 'Sam',
       access: 'ask',
     });
-    const removedNoor = await insertMember({
+    await insertMember({
       burrowId: fresh.burrowId,
       invitedById: fresh.principalId,
       name: 'Noor',
       access: 'ask',
+      email: 'noor-other@example.com',
+    });
+    const removedNoor = await insertMember({
+      burrowId: fresh.burrowId,
+      invitedById: fresh.principalId,
+      name: 'Noor (removed)',
+      access: 'ask',
+      email: SRC_NOOR_EMAIL,
+      accountId: srcNoorAccountId,
     });
     await m.t.services.db
       .update(principals)

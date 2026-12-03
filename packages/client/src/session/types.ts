@@ -221,6 +221,8 @@ export interface SubscriptionHandlers {
 export interface SessionSubscription {
   /** Change the topic set (sends the difference). */
   setTopics(topics: readonly string[]): void;
+  /** Re-send the current topic set so previously denied topics can be granted without reconnecting. */
+  resubscribe?(): void;
   close(): void;
 }
 

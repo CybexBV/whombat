@@ -302,9 +302,11 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
         await commitBatch(category, batch, 'records');
         tick(batch.length);
       }
-      // Cross-capability links (inside sensors, paired contacts) once all house capabilities are back.
+      // Cross-capability links (inside sensors, paired contacts) once all house capabilities are back,
+      // then refresh engines and send `house.reset` + `house.changed` right away (not after later categories).
       if (category === 'house') {
         await recordsAgain('house', 'later', (t) => t === 'house' || t === 'house_capability');
+        await refreshRestoredHouse(services, job.burrow.id);
       }
       // Schedules' threads, once their messages are back (BF-S09): also for schedules an earlier restore brought back.
       if (category === 'messages') await agentsAgain('threads', (t) => t === 'schedule');
@@ -316,8 +318,15 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
       for (const n of followUps.homeNetworks)
         await addNetwork(services, job.restorer.accountId as string, n).catch(() => {});
     const toSignIn = await checkRestoredConnections(job, followUps.checkConnections);
-    if (chosen.has('house')) {
-      await refreshRestoredHouse(services, job.burrow.id);
+    if (chosen.has('house') && followUps.checkConnections.length > 0) {
+      await houseServiceFor(services)
+        .refreshBurrow(job.burrow.id)
+        .catch((err) => {
+          services.log.warn(
+            { burrowId: job.burrow.id, err: err instanceof Error ? err.message : String(err) },
+            'house refresh after connection check failed',
+          );
+        });
     }
     tick(1);
     const summary: BackupRestoreSummary = {
