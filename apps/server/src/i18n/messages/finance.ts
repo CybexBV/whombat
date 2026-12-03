@@ -230,7 +230,7 @@ export const FINANCE = splitPairs({
   ],
   'finance.card.look.vat_eu_goods_threshold': [
     'EU goods in a KOR or exempt period: an incidental return applies above €10,000 a year, or always if you chose to be taxed on them, and always for new means of transport or excise goods.',
-    'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven € 10.000 per jaar, of altijd als je ervoor koos er btw over te betalen, en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
+    'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven €10.000 per jaar, of altijd als je ervoor koos er btw over te betalen, en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
   ],
   'finance.card.look.vat_gross_in_returns': [
     'This draft puts the VAT in the cost, but the business files VAT returns on this date: split off the VAT before booking.',
@@ -245,12 +245,28 @@ export const FINANCE = splitPairs({
     'Whombat kan niet zien hoe de gecrediteerde factuur is geboekt: check of deze creditnota bruto of met btw moet.',
   ],
   'finance.card.look.kor_threshold_crossed.taxed': [
-    'This sale pushes this year’s KOR turnover past {limit}: end KOR from {date} first, then book this taxed sale.',
-    'Deze verkoop brengt je jaaromzet voor de KOR boven {limit}: beëindig eerst de KOR vanaf {date} en boek deze belaste verkoop daarna.',
+    'This sale takes this year’s KOR turnover past {limit}. End KOR from {date} first, then book it.',
+    'Met deze verkoop komt je omzet voor de KOR dit jaar boven {limit}. Stop eerst de KOR vanaf {date} en boek hem daarna.',
   ],
   'finance.card.look.kor_threshold_crossed.untaxed': [
-    'This sale pushes this year’s KOR turnover past {limit}: this sale itself must be taxed with VAT and KOR ends from {date}.',
-    'Deze verkoop brengt je jaaromzet voor de KOR boven {limit}: deze verkoop zelf moet met btw worden belast en de KOR eindigt vanaf {date}.',
+    'This sale takes this year’s KOR turnover past {limit}, so it needs VAT. Add the VAT first.',
+    'Met deze verkoop komt je omzet voor de KOR dit jaar boven {limit}, dus er hoort btw op. Zet eerst de btw erop.',
+  ],
+  'finance.card.look.kor_threshold_crossed.after_taxed': [
+    'KOR turnover passed {limit} on {date}. End KOR from that day first, then book this sale.',
+    'Je omzet voor de KOR kwam op {date} boven {limit}. Stop eerst de KOR vanaf die dag en boek deze verkoop daarna.',
+  ],
+  'finance.card.look.kor_threshold_crossed.after_untaxed': [
+    'KOR turnover passed {limit} on {date}, so this later sale needs VAT. Add the VAT first.',
+    'Je omzet voor de KOR kwam op {date} boven {limit}, dus op deze latere verkoop hoort btw. Zet eerst de btw erop.',
+  ],
+  'finance.card.look.kor_threshold_crossed.later': [
+    'With this sale, booking {entry} on {date} takes KOR turnover past {limit}. Check the VAT on that sale.',
+    'Met deze verkoop komt je omzet voor de KOR met boeking {entry} op {date} boven {limit}. Kijk de btw op die verkoop na.',
+  ],
+  'finance.card.look.kor_ended_no_vat': [
+    'KOR ended on {date}, so this sale needs VAT. Add the VAT first.',
+    'De KOR stopte op {date}, dus op deze verkoop hoort btw. Zet eerst de btw erop.',
   ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
@@ -471,9 +487,13 @@ export const FINANCE = splitPairs({
   'finance.card.field.icpYearlyPermitDue': ['Yearly ICP permit due date', 'Indiendatum jaaropgaaf ICP'],
   'finance.card.field.euKor': ['EU-wide KOR (EU-KOR)', 'EU-KOR'],
   'finance.card.field.euKorCountries': ['EU-KOR countries', 'EU-KOR-landen'],
+  'finance.card.field.distanceSalesForeignVat': [
+    'Charges the customer’s country’s VAT on goods sent in the EU',
+    'Rekent de btw van het land van de klant bij goederen naar de EU',
+  ],
   'finance.card.field.distanceSalesOptedForeign': [
-    'Voluntary foreign EU VAT below €10,000',
-    'Vrijwillig buitenlandse EU-btw onder € 10.000',
+    'Chose that below €10,000',
+    'Daarvoor gekozen onder €10.000',
   ],
   'finance.card.period.month': ['Monthly', 'Per maand'],
   'finance.card.period.quarter': ['Quarterly', 'Per kwartaal'],

@@ -105,7 +105,10 @@ const DATED_FIELDS = new Set([
   'vatFiling',
   'icpPeriod',
   'icpYearlyPermit',
+  'icpYearlyPermitDue',
   'euKor',
+  'euKorCountries',
+  'distanceSalesForeignVat',
   'distanceSalesOptedForeign',
 ]);
 
@@ -545,7 +548,7 @@ export const financeUpdateAdministration = financeCommand({
       };
     }
     if (Object.keys(changed).length === 0) {
-      return { administration: row, vatSchemes: existingSchemes, freedAnswerDrafts: 0 };
+      return { administration: row, vatSchemes: existingSchemes, freedAnswerDrafts: 0, redraftedDrafts: 0 };
     }
     if (changed.name && (await nameTaken(tx, ctx.burrow.id, nextChanges.name as string, row.id)))
       throw financeError('name_taken', 'Another administration has that name.');
@@ -583,7 +586,7 @@ export const financeUpdateAdministration = financeCommand({
       await replaceVatSchemes(tx, ctx.burrow.id, row.id, finalSchemes, ctx.now);
     }
     // Purchase drafts nobody changed follow the scheme of their day.
-    const redrafted =
+    const redraftedDrafts =
       schemesChanged || changed.vatFiling
         ? await redraftForSchemeChange(
             tx,
@@ -628,14 +631,14 @@ export const financeUpdateAdministration = financeCommand({
         version: updated.version,
         fields: Object.keys(changed).length,
         ...(freedAnswerDrafts > 0 ? { freedAnswerDrafts } : {}),
-        ...(redrafted > 0 ? { redraftedDrafts: redrafted } : {}),
+        ...(redraftedDrafts > 0 ? { redraftedDrafts } : {}),
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
     if (Object.keys(changed).some((f) => HOME_REFRESH_ADMIN_FIELDS.has(f))) {
       publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
-    return { administration: updated, vatSchemes: finalSchemes, freedAnswerDrafts };
+    return { administration: updated, vatSchemes: finalSchemes, freedAnswerDrafts, redraftedDrafts };
   },
 });
 

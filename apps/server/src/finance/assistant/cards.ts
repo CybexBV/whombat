@@ -25,6 +25,7 @@ import {
 import {
   currencyExponent,
   FORM_SPECIFIC_ROLES,
+  korReasonBlocksBook,
   minorToDecimal,
   roleFitsAccountType,
   rolesFor,
@@ -242,7 +243,7 @@ async function dossierAt(db: Db, burrowId: string, dossierId: string, expectedVe
 /* Booking ---------------------------------------------------------------------------------------------------------- */
 
 /** One plain line on a posting card for a live `look` reason (non-refusal reasons; refusals fail in `checkDraftFits`). */
-function lookCardLine(reason: DraftLookReason, t: Words): string[] {
+function lookCardLine(reason: DraftLookReason, t: Words, locale: string | null | undefined): string[] {
   switch (reason.code) {
     case 'another_draft_first':
       return [t('finance.card.look.another_draft_first')];
@@ -325,15 +326,34 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
             : 'finance.card.look.vat_credit_note_unknown',
         ),
       ];
-    case 'kor_threshold_crossed':
+    case 'kor_threshold_crossed': {
+      const vars = {
+        limit: cardMoney(reason.limit, 'EUR'),
+        date: cardDay(reason.effectiveFrom, locale),
+        entry: reason.crossingEntryNumber ?? '',
+      };
+      if (reason.crossing === 'later') return [t('finance.card.look.kor_threshold_crossed.later', vars)];
+      if (reason.crossing === 'after') {
+        return [
+          t(
+            reason.taxed
+              ? 'finance.card.look.kor_threshold_crossed.after_taxed'
+              : 'finance.card.look.kor_threshold_crossed.after_untaxed',
+            vars,
+          ),
+        ];
+      }
       return [
         t(
           reason.taxed
             ? 'finance.card.look.kor_threshold_crossed.taxed'
             : 'finance.card.look.kor_threshold_crossed.untaxed',
-          { limit: cardMoney(reason.limit, 'EUR'), date: reason.effectiveFrom },
+          vars,
         ),
       ];
+    }
+    case 'kor_ended_no_vat':
+      return [t('finance.card.look.kor_ended_no_vat', { date: cardDay(reason.endedOn, locale) })];
     default:
       return [];
   }
@@ -359,7 +379,14 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
     await checkDraftFits(snap, row, currency);
     const business = admin?.name ?? null;
     const lookReasons = view.lookReasons ?? [];
-    const lookLines = lookReasons.flatMap((r) => lookCardLine(r, t));
+    // Nor one held for VAT after the KOR's end (*Book* refuses it too): the assistant adds the VAT first.
+    const held = lookReasons.filter((r) => korReasonBlocksBook(r));
+    if (held.length > 0) {
+      throw financeError('needs_look', 'This sale needs VAT before it can be booked.', {
+        reasons: held as unknown as JsonValue,
+      });
+    }
+    const lookLines = lookReasons.flatMap((r) => lookCardLine(r, t, ask.locale));
     const booked = await bookingLines(snap, row.adminId, row.lines, currency, t);
     return card(ask, t, {
       attempt: 'post a booking in Finance',
@@ -725,6 +752,7 @@ const FIELD_LABELS = [
   'icpYearlyPermitDue',
   'euKor',
   'euKorCountries',
+  'distanceSalesForeignVat',
   'distanceSalesOptedForeign',
   'officialFiler',
   'officialFilerNote',
@@ -773,6 +801,7 @@ function fieldValue(
     (field === 'vatCashScheme' ||
       field === 'icpYearlyPermit' ||
       field === 'euKor' ||
+      field === 'distanceSalesForeignVat' ||
       field === 'distanceSalesOptedForeign') &&
     typeof value === 'boolean'
   ) {

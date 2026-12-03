@@ -21,7 +21,7 @@ import type {
   VatPeriod,
   VatSchemePeriod,
 } from '@whombat/core';
-import { vatFilingFromSchemes } from '@whombat/core/finance';
+import { korReasonBlocksBook, vatFilingFromSchemes } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
@@ -122,13 +122,25 @@ export function filterLookReasonsForMinor(
   const out: DraftLookReason[] = [];
   let hasVatNoReturns = false;
   let hasVatSaleInNoReturns = false;
+  let hasOutdated = false;
   for (const r of reasons) {
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) continue;
     if (!knowsNumberless && r.code === 'pending_twin') continue;
     if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
-    // Older apps know no words for a KOR threshold crossing: taxed sales fall back to `vat_sale_in_no_returns` /
-    // `vat_no_returns`; untaxed crossing sales are omitted while *Book all* still skips them.
+    // Older apps know no words for the KOR's end. A sale held for VAT (untaxed from the crossing on, or after KOR
+    // ended) shows as `draft_outdated`, a reason every app knows and refuses to book; a taxed crossing sale falls back
+    // to `vat_sale_in_no_returns` / `vat_no_returns`; a sale before a later crossing is left out.
+    if (
+      !knowsIcp &&
+      (r.code === 'kor_ended_no_vat' || (r.code === 'kor_threshold_crossed' && korReasonBlocksBook(r)))
+    ) {
+      if (!hasOutdated) {
+        out.push({ code: 'draft_outdated' });
+        hasOutdated = true;
+      }
+      continue;
+    }
     if (!knowsIcp && r.code === 'kor_threshold_crossed') {
       if (r.taxed) {
         if (knowsVatScheme) {
@@ -151,6 +163,10 @@ export function filterLookReasonsForMinor(
         hasVatNoReturns = true;
       }
       continue;
+    }
+    if (r.code === 'draft_outdated') {
+      if (hasOutdated) continue;
+      hasOutdated = true;
     }
     if (r.code === 'vat_no_returns') hasVatNoReturns = true;
     if (r.code === 'vat_sale_in_no_returns') hasVatSaleInNoReturns = true;
@@ -222,6 +238,7 @@ export function toFinanceAdministration(
           icpYearlyPermitDue: row.icpYearlyPermitDue ?? null,
           euKor: row.euKor ?? false,
           euKorCountries: row.euKorCountries ?? [],
+          distanceSalesForeignVat: row.distanceSalesForeignVat ?? false,
           distanceSalesOptedForeign: row.distanceSalesOptedForeign ?? false,
         }
       : {}),

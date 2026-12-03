@@ -5,7 +5,7 @@
  * result and writes nothing; a stale version is refused with the proposal as it is now. Reversing a posted entry is the
  * only way to undo one. Both emit their event (ids and versions only) and tell the owner's apps.
  */
-import type { AccountRole, JsonObject, JsonValue, ProposalLine } from '@whombat/core';
+import type { AccountRole, DraftLookReason, JsonObject, JsonValue, ProposalLine } from '@whombat/core';
 import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -28,6 +28,7 @@ import { checkPayrollBoundForApproval } from '../booking/answers-payroll';
 import { isManualHandWork } from '../booking/drafts';
 import { creditItem } from '../booking/facts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
+import { korReasonsHoldingBook } from '../booking/look-kor';
 import { liveTwins } from '../documents/twins';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
@@ -85,6 +86,15 @@ async function proposalFor(tx: Tx, burrowId: string, id: string, lock: boolean):
   const [row] = lock ? await q.for('update') : await q;
   if (!row) throw notFound('Proposal');
   return row;
+}
+
+/** Refuses an approval with the draft's `look` reasons as the saving app knows them (newer ones downgraded or left out). */
+function refuseForLook(reasons: readonly DraftLookReason[], protocolMinor: number | undefined): never {
+  const shown = filterLookReasonsForMinor(reasons, protocolMinor);
+  throw financeError('needs_look', 'This draft needs a look before booking.', {
+    ...(shown[0] ? { reason: shown[0] as unknown as JsonObject } : {}),
+    reasons: shown as unknown as JsonValue,
+  });
 }
 
 /** Approves and posts a proposal (see the header). `ownerId` is the approver: only the owner approves. */
@@ -157,14 +167,11 @@ export async function approveAndPost(
       }
       throw error;
     }
-    if (look.reasons.length > 0) {
-      // As the saving app knows them: reasons newer than its session minor are downgraded or left out.
-      const shown = filterLookReasonsForMinor(look.reasons, input.protocolMinor);
-      throw financeError('needs_look', 'This draft needs a look before booking.', {
-        ...(shown[0] ? { reason: shown[0] as unknown as JsonObject } : {}),
-        reasons: shown as unknown as JsonValue,
-      });
-    }
+    if (look.reasons.length > 0) refuseForLook(look.reasons, input.protocolMinor);
+  } else {
+    // *Book* (and the assistant's card) never posts a sale without VAT from the KOR crossing on or after KOR ended.
+    const held = await korReasonsHoldingBook(tx, row, admin);
+    if (held.length > 0) refuseForLook(held, input.protocolMinor);
   }
   const snapshot: ApprovedSnapshot = {
     version: row.version,
@@ -225,7 +232,8 @@ export async function approveAndPost(
     ...(row.dossierId ? (['dossiers'] as const) : []),
     ...(row.bankLineId ? (['bank'] as const) : []),
   ]);
-  if (admin.baseCurrency === 'EUR') publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  // *Book all* refreshes the Inbox once when it ends (the app asks for it), not once per draft.
+  if (admin.baseCurrency === 'EUR' && !input.bookAll) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return { proposal, entryId: posted.entryId, replay: false };
 }
 

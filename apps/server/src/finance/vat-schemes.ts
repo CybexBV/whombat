@@ -21,7 +21,6 @@ import type {
 import {
   applyVatFilingRecords,
   applyVatSchemeChange,
-  classifyKorCrossingDraft,
   classifyNoReturnsVatDraft,
   classifyPurchaseBooking,
   documentVatTotal,
@@ -606,29 +605,22 @@ export function evaluateVatSchemeLook(
         periodEndedAt: period?.endsOn ?? null,
         currentScheme: vatSchemeOfFiling(adminVat.vatFiling),
       });
-      const turnoverBefore =
-        schemeOnDay === 'kor' ? snapshot.korLook?.turnoverBeforeByDraft.get(draft.id) : undefined;
-      const korCrossing =
-        turnoverBefore !== undefined
-          ? classifyKorCrossingDraft({
-              entryDate: draft.entryDate,
-              lines: draft.lines,
-              accountOf,
-              turnoverBefore,
-            })
-          : null;
-      if (korCrossing) {
-        // When a crossing sale already charges VAT as Belastingdienst requires, replace `vat_sale_in_no_returns`
-        // with `kor_threshold_crossed` so the owner sees why it's taxed and confirms ending KOR from the day before.
+      const korReason = snapshot.korLook?.reasonByDraft.get(draft.id);
+      if (korReason?.code === 'kor_threshold_crossed') {
+        // A crossing sale that already charges VAT, as the tax office requires, replaces `vat_sale_in_no_returns`
+        // with `kor_threshold_crossed`, so the owner sees why it's taxed and ends KOR from the crossing day.
         for (const r of out.lookReasons) {
-          if (korCrossing.taxed && r.code === 'vat_sale_in_no_returns') continue;
+          if (korReason.taxed && r.code === 'vat_sale_in_no_returns') continue;
           notes.push(r);
         }
-        notes.push(korCrossing);
+        notes.push(korReason);
       } else {
         notes.push(...out.lookReasons);
       }
       readyNotes.push(...out.readyNotes);
+    } else if (snapshot.korLook?.reasonByDraft.get(draft.id)?.code === 'kor_ended_no_vat') {
+      // A sale without VAT from the day KOR ended needs VAT before it is booked.
+      notes.push(snapshot.korLook.reasonByDraft.get(draft.id) as DraftLookReason);
     } else if (
       isGrossDraftOfTaxedPurchase({
         dossierKind: (dossier?.kind as DossierKind | undefined) ?? null,

@@ -9,6 +9,7 @@ import { financeAdminChanges, financeAdministrations } from '../../db/schema/ind
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { addressFinderFor } from '../address';
+import { financeKorEnd } from '../commands/kor-end';
 import {
   financeApplyTemplate,
   financeClosePeriod,
@@ -120,6 +121,18 @@ export const financeSettingsRoutes: RouteDef[] = [
     return {
       administration: toFinanceAdministration(out.administration, ctx.protocolMinor, out.vatSchemes),
       ...(readsFinanceForms(ctx.protocolMinor) ? { freedAnswerDrafts: out.freedAnswerDrafts } : {}),
+    };
+  }),
+
+  financeRoute(F.korEnd, async (ctx) => {
+    const out = await commitAs(ctx, financeKorEnd, {
+      administrationId: ctx.params.administrationId,
+      ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
+    });
+    return {
+      administration: toFinanceAdministration(out.administration, ctx.protocolMinor, out.vatSchemes),
+      redraftedDrafts: out.redraftedDrafts,
     };
   }),
 

@@ -15,7 +15,7 @@ import {
   QuestionReason as Reasons,
   topics,
 } from '@whombat/core';
-import { unaddressedExceededThresholdCount } from '@whombat/core/finance';
+import { unaddressedExceededThresholdCount, unaddressedThresholdSince } from '@whombat/core/finance';
 import { FINANCE_ANSWERS_MINOR, FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { and, count, eq, gte, inArray, min, sql } from 'drizzle-orm';
 import {
@@ -35,6 +35,7 @@ import { dayIn } from './dates';
 import { financeEnabled } from './module';
 import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { loadVatSchemes } from './vat-schemes';
+import { readsFinanceIcp } from './views';
 
 /** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>`, `<adminId>:waiting_lines` or `<adminId>:vat_threshold`). */
 export const FINANCE_REF_KIND = 'finance';
@@ -282,11 +283,8 @@ export async function vatThresholdGroups(
     if (!notes || notes.length === 0) continue;
     const n = unaddressedExceededThresholdCount(notes);
     if (n <= 0) continue;
-    const crossingDays = notes
-      .flatMap((item) => (item.status === 'exceeded' && item.crossingDay ? [item.crossingDay] : []))
-      .sort();
-    const earliestDay = crossingDays[0];
-    const since = earliestDay ? new Date(`${earliestDay}T00:00:00Z`) : admin.updatedAt;
+    // The item's time is when the first of these thresholds was passed (the start of the year when that isn't known).
+    const since = new Date(`${unaddressedThresholdSince(notes) ?? `${today.slice(0, 4)}-01-01`}T00:00:00Z`);
     groups.push({ adminId: admin.id, business: admin.name, count: n, since });
   }
   return groups.sort((a, b) => a.since.getTime() - b.since.getTime() || a.adminId.localeCompare(b.adminId));
@@ -397,8 +395,24 @@ function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
   };
 }
 
+const isThresholdItem = (i: NeedsYouItem) =>
+  i.ref?.kind === FINANCE_REF_KIND && i.ref.id.endsWith(':vat_threshold');
+
+function dropThresholdItems(overview: HomeOverview): HomeOverview {
+  return {
+    ...overview,
+    ...(Array.isArray(overview.needsYou)
+      ? { needsYou: overview.needsYou.filter((i) => !isThresholdItem(i)) }
+      : {}),
+    ...(Array.isArray(overview.needsYouList)
+      ? { needsYouList: overview.needsYouList.filter((i) => !isThresholdItem(i)) }
+      : {}),
+  };
+}
+
 /**
  * `home.overview` as an app at `minor` reads it:
+ * - below minor 50 (`FINANCE_ICP_MINOR`): no VAT threshold item (those apps have no page showing thresholds);
  * - below minor 30 (`FINANCE_MINOR`): no *Open* button and older-app guidance on every Finance item;
  * - minor 30–32: question items open Questions (`/finance/questions?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
  * - minor 33–39: question items keep To do (`/finance/todo?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
@@ -410,8 +424,13 @@ export async function financeAnswerFor(
   body: unknown,
   minor: number | undefined,
 ): Promise<unknown> {
-  if (op !== 'home.overview' || readsWaitingFilter(minor) || !body || typeof body !== 'object') return body;
-  const overview = body as HomeOverview;
+  if (op !== 'home.overview' || !body || typeof body !== 'object') return body;
+  // An app before the thresholds has no page that shows them: their item is left out.
+  const withoutThresholds = readsFinanceIcp(minor)
+    ? (body as HomeOverview)
+    : dropThresholdItems(body as HomeOverview);
+  if (readsWaitingFilter(minor)) return withoutThresholds;
+  const overview = withoutThresholds;
   const has = (list: unknown) =>
     Array.isArray(list) && (list as NeedsYouItem[]).some((i) => i.ref?.kind === FINANCE_REF_KIND);
   if (!has(overview.needsYou) && !has(overview.needsYouList)) return body;
