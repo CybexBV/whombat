@@ -2,6 +2,8 @@
 // confirms via Supervision (`Success` / `Working`) or reports the new value back within the confirmation
 // window. Door commands (Door Lock, Barrier Operator, and any switch or cover used as a door, gate or garage
 // door) transmit at most once with a ~10 s deadline and never stay queued or retry inside zwave-js.
+// Once such a command was handed to zwave-js, only a refusal that proves nothing went out is "failed";
+// anything else may have reached the door and is "not confirmed".
 import type { HouseActionErrorCode, HouseCapabilityState, HouseRgb } from '@whombat/core';
 import { ZWaveErrorCodes, type ZWaveNode } from 'zwave-js';
 import type { IntegrationContext, NativeActionRequest, NativeActionResult } from '../integration.js';
@@ -67,6 +69,8 @@ export interface ValueUpdateNotice {
 export interface ZwaveActionNode {
   readonly id: number;
   readonly status: ZwaveNodeStatusName;
+  /** A No Operation frame: changes nothing on the device; true when it answered. */
+  ping(): Promise<boolean>;
   getValue(valueId: ZwaveValueKeyParts): unknown;
   setValue(valueId: ZwaveValueKeyParts, value: unknown): Promise<SetValueOutcome | undefined>;
   setBinarySwitchOnce(
@@ -116,6 +120,9 @@ export function wrapZwaveNodeForActions(
     id: node.id,
     get status() {
       return statusOf();
+    },
+    ping() {
+      return node.ping();
     },
     getValue(vid) {
       return node.getValue({
@@ -448,11 +455,55 @@ async function sendDoorOnceAndConfirm(params: {
     },
     (err) => {
       if (settled) return;
-      finish(confirmed ? done() : mapErrorToResult(err, keys));
+      finish(confirmed ? done() : mapDoorErrorToResult(err, keys));
     },
   );
 
   return finalPromise;
+}
+
+/**
+ * A door command already went to zwave-js: a dropped connection or a stick error can come after the frame
+ * went out, so only errors that prove the device never got it (it can't do this, no such endpoint, a value
+ * out of range) are failures; everything else is "not confirmed".
+ */
+function mapDoorErrorToResult(err: unknown, keys?: ZwaveSecurityKeys): NativeActionResult {
+  const mapped = mapErrorToResult(err, keys);
+  if (mapped.outcome !== 'failed') return mapped;
+  if (
+    mapped.errorCode === 'unsupported' ||
+    mapped.errorCode === 'no_entity' ||
+    mapped.errorCode === 'out_of_range'
+  ) {
+    return mapped;
+  }
+  return notConfirmed(mapped.detail);
+}
+
+/** True for a command that opens, closes or unlocks something: these are sent once and may ping a dead node. */
+function isDoorAction(binding: ZwaveCapabilityBinding, action: NativeActionRequest['action']): boolean {
+  if (action.kind === 'door') return true;
+  if (binding.type === 'barrier_operator') return true;
+  return (binding.type === 'multilevel_cover' || binding.type === 'window_covering') && binding.isDoor;
+}
+
+/** Pings within `ms` (and the context's signal); false when the device didn't answer in time. */
+function pingWithin(ctx: IntegrationContext, node: ZwaveActionNode, ms: number): Promise<boolean> {
+  if (ctx.signal.aborted) return Promise.resolve(false);
+  return new Promise<boolean>((resolve) => {
+    let settled = false;
+    const finish = (answered: boolean) => {
+      if (settled) return;
+      settled = true;
+      timer.cancel();
+      ctx.signal.removeEventListener('abort', onAbort);
+      resolve(answered);
+    };
+    const timer = ctx.setTimeout(() => finish(false), ms);
+    const onAbort = () => finish(false);
+    ctx.signal.addEventListener('abort', onAbort, { once: true });
+    node.ping().then(finish, () => finish(false));
+  });
 }
 
 function buildRgbTarget(color: ColorBinding, rgb: HouseRgb): Record<number, number> {
@@ -554,11 +605,19 @@ export interface ExecuteActionOptions {
 export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionResult> {
   const { ctx, node, binding, currentState, req, keys } = opts;
   const confirmTimeoutMs = opts.confirmTimeoutMs ?? DEFAULT_CONFIRM_TIMEOUT_MS;
-  const doorDeadlineMs = opts.doorDeadlineMs ?? DEFAULT_DOOR_DEADLINE_MS;
+  let doorDeadlineMs = opts.doorDeadlineMs ?? DEFAULT_DOOR_DEADLINE_MS;
   const { action } = req;
 
   if (node.status === 'dead') {
-    return fail('unavailable', 'Node is not reachable');
+    if (!isDoorAction(binding, action)) return fail('unavailable', 'Node is not reachable');
+    // zwave-js marks a device that listens only when spoken to (a lock, a gate) dead after one missed reply,
+    // and a door would then stay out of reach. A ping changes nothing on the device: try one within the
+    // command's own deadline, and send the command only when the device answered it.
+    const started = ctx.now();
+    if (!(await pingWithin(ctx, node, doorDeadlineMs))) {
+      return fail('unavailable', 'The device did not answer');
+    }
+    doorDeadlineMs = Math.max(1, doorDeadlineMs - (ctx.now() - started));
   }
 
   switch (binding.type) {

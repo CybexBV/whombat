@@ -41,7 +41,11 @@ function createFakeActionNode(opts: {
   onStopWc?: (ep: number, param: number) => Promise<{ status: number } | undefined>;
   /** Answers the single-send Binary Switch, Multilevel Switch and Window Covering sets used for doors. */
   onSetOnce?: () => Promise<SetValueOutcome | undefined>;
+  /** Answers a ping; an answered ping marks the device alive, as zwave-js does. */
+  onPing?: () => Promise<boolean>;
 }) {
+  let status: ZwaveNodeStatusName = opts.status ?? 'alive';
+  let pings = 0;
   const listeners = new Set<(notice: ValueUpdateNotice) => void>();
   const sent: { vid: ZwaveValueKeyParts; value: unknown }[] = [];
   const doorSent: {
@@ -54,7 +58,15 @@ function createFakeActionNode(opts: {
 
   const node: ZwaveActionNode = {
     id: opts.id,
-    status: opts.status ?? 'alive',
+    get status() {
+      return status;
+    },
+    async ping() {
+      pings++;
+      const answered = opts.onPing ? await opts.onPing() : false;
+      if (answered) status = 'alive';
+      return answered;
+    },
     getValue: () => undefined,
     async setValue(vid, value) {
       sent.push({ vid, value });
@@ -98,6 +110,9 @@ function createFakeActionNode(opts: {
     node,
     sent,
     doorSent,
+    get pings() {
+      return pings;
+    },
     emitReport(notice: ValueUpdateNotice) {
       for (const fn of listeners) fn(notice);
     },
@@ -804,5 +819,156 @@ describe('zwave action safety and confirmation', () => {
       { vid: { commandClass: 112, endpoint: 0, property: 2 }, value: 25 },
       { vid: { commandClass: 135, endpoint: 0, property: 80, propertyKey: 2 }, value: true },
     ]);
+  });
+
+  it('pings a door marked dead once before its command, within the same deadline', async () => {
+    const ctx = fakeContext();
+    const lock = mapZwaveNode({
+      id: 5,
+      status: 'dead',
+      values: [
+        {
+          commandClass: ZWAVE_CC.DoorLock,
+          endpoint: 0,
+          property: 'currentMode',
+          value: ZWAVE_DOOR_LOCK_MODE.Secured,
+        },
+      ],
+    });
+    const capKey = 'node:5:cc98:ep0:currentMode';
+    const binding = must(lock.bindings.get(capKey), 'binding');
+    const state = must(lock.states.get(capKey), 'state');
+    const unlock = {
+      deviceKey: 'node:5',
+      capabilityKey: capKey,
+      kind: 'lock' as const,
+      action: { kind: 'door' as const, command: 'unlock' as const },
+    };
+
+    // zwave-js marked the lock dead after one missed reply; it answers the ping, so the unlock goes out once,
+    // with what is left of the 10 s.
+    let answerPing: (answered: boolean) => void = () => {};
+    const answers = createFakeActionNode({
+      id: 5,
+      status: 'dead',
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => ({ status: 255 }),
+      onPing: () => new Promise<boolean>((resolve) => (answerPing = resolve)),
+    });
+    const answeredRes = executeZwaveAction({
+      ctx,
+      node: answers.node,
+      binding,
+      currentState: state,
+      req: unlock,
+    });
+    await new Promise((r) => setImmediate(r));
+    expect(answers.doorSent).toHaveLength(0);
+    ctx.advance(3000);
+    answerPing(true);
+    expect(await answeredRes).toMatchObject({ outcome: 'done' });
+    expect(answers.pings).toBe(1);
+    expect(answers.doorSent).toHaveLength(1);
+    expect(answers.doorSent[0]?.options?.expire).toBe(DEFAULT_DOOR_DEADLINE_MS - 3000);
+
+    // No answer to the ping within the deadline: nothing is sent.
+    const silent = createFakeActionNode({
+      id: 5,
+      status: 'dead',
+      onSetValue: async () => undefined,
+      onPing: () => new Promise<boolean>(() => {}),
+    });
+    const silentRes = executeZwaveAction({
+      ctx,
+      node: silent.node,
+      binding,
+      currentState: state,
+      req: unlock,
+    });
+    await new Promise((r) => setImmediate(r));
+    ctx.advance(DEFAULT_DOOR_DEADLINE_MS);
+    expect(await silentRes).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+    expect(silent.doorSent).toHaveLength(0);
+
+    // A ping that fails at once: nothing is sent either.
+    const refused = createFakeActionNode({ id: 5, status: 'dead', onSetValue: async () => undefined });
+    expect(
+      await executeZwaveAction({ ctx, node: refused.node, binding, currentState: state, req: unlock }),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+    expect(refused.pings).toBe(1);
+    expect(refused.doorSent).toHaveLength(0);
+
+    // Everyday controls on a dead device are still refused without a ping.
+    const sw = mapZwaveNode({
+      id: 7,
+      status: 'dead',
+      values: [{ commandClass: ZWAVE_CC.BinarySwitch, endpoint: 0, property: 'currentValue', value: false }],
+    });
+    const swKey = 'node:7:cc37:ep0:currentValue';
+    const plug = createFakeActionNode({ id: 7, status: 'dead', onSetValue: async () => ({ status: 255 }) });
+    expect(
+      await executeZwaveAction({
+        ctx,
+        node: plug.node,
+        binding: must(sw.bindings.get(swKey)),
+        currentState: must(sw.states.get(swKey)),
+        req: { deviceKey: 'node:7', capabilityKey: swKey, kind: 'switch', action: { kind: 'turn_on' } },
+      }),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+    expect(plug.pings).toBe(0);
+    expect(plug.sent).toHaveLength(0);
+  });
+
+  it('answers not confirmed when the connection drops after a door command went to zwave-js', async () => {
+    const ctx = fakeContext();
+    const garage = mapZwaveNode({
+      id: 6,
+      status: 'alive',
+      values: [
+        {
+          commandClass: ZWAVE_CC.BarrierOperator,
+          endpoint: 0,
+          property: 'currentState',
+          value: ZWAVE_BARRIER_STATE.Closed,
+        },
+      ],
+    });
+    const capKey = 'node:6:cc102:ep0:currentState';
+    const binding = must(garage.bindings.get(capKey), 'binding');
+    const state = must(garage.states.get(capKey), 'state');
+    const open = {
+      deviceKey: 'node:6',
+      capabilityKey: capKey,
+      kind: 'cover' as const,
+      action: { kind: 'door' as const, command: 'open' as const },
+    };
+    const run = (err: Error) => {
+      const fake = createFakeActionNode({
+        id: 6,
+        onSetValue: async () => undefined,
+        onSetBarrier: async () => {
+          throw err;
+        },
+      });
+      return executeZwaveAction({ ctx, node: fake.node, binding, currentState: state, req: open });
+    };
+
+    // The frame may have gone out before the stick's connection dropped: never "failed".
+    for (const err of [
+      new ZWaveError('The serial port closed', ZWaveErrorCodes.Driver_SerialPortClosed),
+      new ZWaveError('The driver was destroyed', ZWaveErrorCodes.Driver_Destroyed),
+      new Error('socket hang up'),
+    ]) {
+      expect(await run(err)).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
+    }
+    // Errors that prove the device never got it stay failures.
+    expect(await run(new ZWaveError('not supported', ZWaveErrorCodes.CC_NotSupported))).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'unsupported',
+    });
+    expect(await run(new ZWaveError('Invalid value', ZWaveErrorCodes.Argument_Invalid))).toMatchObject({
+      outcome: 'failed',
+      errorCode: 'out_of_range',
+    });
   });
 });
