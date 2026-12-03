@@ -1144,10 +1144,10 @@ export async function setControl(
   // The GX's copy of an EV charger's setting can be one the charger never took: never “already so” from it.
   // An ESS mode is never written again on any path: writing it restarts BatteryLife's state, which ends a recharge
   // to the minimum charge under way (a battery at 18% of a 20% minimum stops charging from the grid).
+  // An `expect` was checked above: an ESS mode asked with one is left alone just the same.
   if (
-    (leaveIfSame || c.control === 'ess_mode') &&
+    ((leaveIfSame && expect === undefined) || c.control === 'ess_mode') &&
     c.service !== 'evcharger' &&
-    expect === undefined &&
     !shown.rounded &&
     sameValue(shown.value, value)
   )

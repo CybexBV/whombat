@@ -405,6 +405,13 @@ describe('controls', () => {
     const same = await setControl(link, list, { control: 'ess_mode' }, 'optimized', { settleMs: 0 });
     expect(same).toMatchObject({ unchanged: true, before: 'optimized' });
     expect(gx.word(100, 'settings', 2900)).toBe(12);
+    // Asked with what it expects (an Undo, Put it back): left alone just the same.
+    const expected = await setControl(link, list, { control: 'ess_mode' }, 'optimized', {
+      expect: 'optimized',
+      settleMs: 0,
+    });
+    expect(expected).toMatchObject({ unchanged: true });
+    expect(gx.word(100, 'settings', 2900)).toBe(12);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
