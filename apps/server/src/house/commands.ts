@@ -65,12 +65,25 @@ import {
   viewerForActor,
 } from './commands-actions';
 import {
+  HOUSE_ASSISTANT_COMMANDS,
+  houseAssistantAct,
+  houseAssistantDoor,
+  houseAssistantSceneRun,
+} from './commands-assistant';
+import {
   HOUSE_INVENTORY_COMMANDS,
   houseInventoryDecide,
   houseInventoryPruneTokens,
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
+import {
+  HOUSE_SCENE_COMMANDS,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
+  houseSettleSceneActions,
+} from './commands-scenes';
 import {
   houseSetExcludedEntities,
   houseSyncSource,
@@ -89,6 +102,9 @@ export {
   HOUSE_ACTION_RETENTION_MS,
   HOUSE_INVENTORY_COMMANDS,
   houseAct,
+  houseAssistantAct,
+  houseAssistantDoor,
+  houseAssistantSceneRun,
   houseDoor,
   houseInventoryDecide,
   houseInventoryPruneTokens,
@@ -96,8 +112,12 @@ export {
   houseInventorySetToken,
   housePruneActions,
   houseRecoverActions,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
   houseSetExcludedEntities,
   houseSettleAction,
+  houseSettleSceneActions,
   houseSyncSource,
   validateHouseActionTarget,
 };
@@ -1064,4 +1084,6 @@ export const HOUSE_COMMANDS = [
   houseSetExcludedEntities,
   ...HOUSE_ACTION_COMMANDS,
   ...HOUSE_INVENTORY_COMMANDS,
+  ...HOUSE_SCENE_COMMANDS,
+  ...HOUSE_ASSISTANT_COMMANDS,
 ];

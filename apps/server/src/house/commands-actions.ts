@@ -26,7 +26,6 @@ import {
   type HouseTempUnit,
   type HouseViewer,
   newId,
-  normalizeHousePermissions,
   parseTempUnit,
   resolveClimateTarget,
   Timestamp,
@@ -45,17 +44,15 @@ import {
   houseActions,
   houseCapabilities,
   houseDevices,
-  housePermissions,
   houseRooms,
   houseSources,
   houses,
-  principals,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
-import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
+import { houseViewerForPrincipal } from './access';
 import { houseServiceFor } from './service';
 import { evaluateDeviceVisibility } from './visibility';
 
@@ -95,36 +92,7 @@ export async function viewerForActor(
   burrowId: string,
   actorId: string,
 ): Promise<HouseViewer | null> {
-  const owner = await thePerson(db, burrowId);
-  if (owner && owner.id === actorId) return { role: 'owner' };
-
-  const [row] = await db
-    .select({
-      permissions: housePermissions.permissions,
-      memberAccess: principals.memberAccess,
-      memberRemovedAt: principals.memberRemovedAt,
-      kind: principals.kind,
-      system: principals.system,
-    })
-    .from(houses)
-    .innerJoin(
-      housePermissions,
-      and(eq(housePermissions.houseId, houses.id), eq(housePermissions.principalId, actorId)),
-    )
-    .innerJoin(principals, eq(principals.id, housePermissions.principalId))
-    .where(and(eq(houses.burrowId, burrowId), eq(principals.burrowId, burrowId)));
-
-  if (
-    row?.kind !== 'person' ||
-    row.system !== null ||
-    row.memberAccess === null ||
-    row.memberRemovedAt !== null
-  ) {
-    return null;
-  }
-  const permissions = normalizeHousePermissions(row.permissions);
-  if (!permissions.see) return null;
-  return { role: 'member', permissions };
+  return houseViewerForPrincipal(db, burrowId, actorId);
 }
 
 /**
@@ -260,7 +228,7 @@ export async function validateHouseActionTarget(
     }
     const resolved = resolveClimateTarget({
       target: params.action.temperature,
-      targetUnit: house.temperatureUnit,
+      targetUnit: params.action.unit ?? house.temperatureUnit,
       sourceUnit: capabilityUnit,
       deviceMin: cap.meta.min ?? (capabilityUnit === 'F' ? 45 : 7),
       deviceMax: cap.meta.max ?? (capabilityUnit === 'F' ? 95 : 35),
@@ -355,7 +323,12 @@ async function prepareAndRunHouseAction(
   tx: Tx,
   ctx: ApplyContext,
   op: 'house.act' | 'house.door',
-  input: { deviceId: string; capabilityId: string; action: HouseActionCommand },
+  input: {
+    deviceId: string;
+    capabilityId: string;
+    action: HouseActionCommand;
+    expectedCallTarget?: string | null;
+  },
 ): Promise<HouseActionResult> {
   const checked = await validateHouseActionTarget(tx, {
     burrowId: ctx.burrow.id,
@@ -383,7 +356,7 @@ async function prepareAndRunHouseAction(
       .select()
       .from(catalogConnections)
       .where(eq(catalogConnections.id, src.connectionId));
-    const writable = assertHaWritable(conn);
+    const writable = assertHaWritable(conn, input.expectedCallTarget ?? undefined);
     boundCallTarget = callTarget(writable);
 
     // Validate domain/service fit against live HA state and source unit before committing intent.
@@ -398,7 +371,10 @@ async function prepareAndRunHouseAction(
       deviceClimateLimits: deviceLimits,
       houseClimateLimits: houseLimits,
       isOwner: viewer.role === 'owner',
-      targetTemperatureUnit: house.temperatureUnit,
+      targetTemperatureUnit:
+        input.action.kind === 'set_temperature'
+          ? (input.action.unit ?? house.temperatureUnit)
+          : house.temperatureUnit,
       temperatureUnit: capabilityUnit,
     });
     doorAuditTitle = preview.title;
@@ -547,6 +523,7 @@ export const houseAct = defineCommand({
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     action: HouseEverydayAction,
+    expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.act', input);
@@ -559,6 +536,7 @@ export const houseDoor = defineCommand({
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     action: HouseDoorCommand,
+    expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.door', input);

@@ -140,9 +140,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43 is
  * Whombat House for members (`house.permissions.set`, `house.changed`, member allowlist for House ops, and the `house`
  * backup category; apps below minor 43 get no House for members and no `house` category in backup lists); minor 44 is
- * the owner's Home Assistant inventory (`house.inventory.*`, owner only).
+ * the owner's Home Assistant inventory (`house.inventory.*`, owner only); minor 45 adds Whombat scenes (`house.scenes`,
+ * `house.scene.set`, `house.scene.remove`, `house.scene.run`, per-room All off, and room scene lists).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 44 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -262,6 +263,13 @@ export const HOUSE_MEMBERS_MINOR = 43;
  * Older apps below this minor get `not_found` from inventory ops.
  */
 export const HOUSE_INVENTORY_MINOR = 44;
+
+/**
+ * Session protocol minor (major 5) with Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`,
+ * `house.scene.run`, per-room built-in All off, and `HouseRoomDetail.scenes`). Apps below this minor omit room
+ * scenes and receive `not_found` for the scene operations.
+ */
+export const HOUSE_SCENES_MINOR = 45;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

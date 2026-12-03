@@ -22,6 +22,7 @@ import type {
   HouseInventoryStoredSnapshot,
   HouseMemberPermissions,
   HouseNameKey,
+  HouseSceneAction,
   HouseTempUnit,
   HouseTileRef,
 } from '@whombat/core';
@@ -244,6 +245,24 @@ export const housePermissions = pgTable(
   (t) => [primaryKey({ name: 'house_permissions_pk', columns: [t.houseId, t.principalId] })],
 );
 
+export const houseScenes = pgTable(
+  'house_scenes',
+  {
+    id: text('id').primaryKey(),
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').references(() => houseRooms.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    icon: text('icon'),
+    position: integer('position').notNull().default(0),
+    actions: jsonb('actions').$type<HouseSceneAction[]>().notNull().default([]),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [index('house_scenes_house_pos_idx').on(t.houseId, t.position)],
+);
+
 export const houseActions = pgTable(
   'house_actions',
   {
@@ -255,7 +274,8 @@ export const houseActions = pgTable(
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
     requestId: text('request_id'),
-    op: text('op').$type<'house.act' | 'house.door'>().notNull(),
+    op: text('op').$type<'house.act' | 'house.door' | 'house.scene.run'>().notNull(),
+    sceneId: text('scene_id'),
     actorId: text('actor_id')
       .notNull()
       .references(() => principals.id, { onDelete: 'cascade' }),

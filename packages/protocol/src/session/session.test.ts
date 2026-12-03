@@ -46,6 +46,7 @@ import {
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_SCENES_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -126,7 +127,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_INVENTORY_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_SCENES_MINOR });
+    expect(HOUSE_SCENES_MINOR).toBe(45);
     expect(HOUSE_INVENTORY_MINOR).toBe(44);
     expect(HOUSE_MEMBERS_MINOR).toBe(43);
     expect(HOUSE_MINOR).toBe(42);

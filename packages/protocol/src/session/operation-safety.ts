@@ -1018,8 +1018,9 @@ const TABLE = {
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
 
-  // Whombat House (session minor 42): reads are safe; everyday actions and settings edits use receipts; doors and
-  // removing the house are never resent automatically by an app; `house.watch` is session-ephemeral.
+  // Whombat House (session minor 42; scenes in minor 45): reads are safe; everyday actions, scene edits and scene runs
+  // commit first under receipts; removing a scene is destructive; doors and removing the house are never resent
+  // automatically by an app; `house.watch` is session-ephemeral.
   'house.status': READ,
   'house.overview': READ,
   'house.room': READ,
@@ -1027,6 +1028,10 @@ const TABLE = {
   'house.watch': NEVER,
   'house.act': RECEIPT,
   'house.door': DESTRUCTIVE_NEVER,
+  'house.scenes': READ,
+  'house.scene.set': RECEIPT,
+  'house.scene.remove': DESTRUCTIVE,
+  'house.scene.run': RECEIPT,
   'house.forYou.set': RECEIPT,
   'house.settings': READ,
   'house.devices': READ,

@@ -21,6 +21,7 @@ import {
   type HouseOverview,
   type HousePersonMapping,
   type HouseRoomDetail,
+  type HouseScenesPageResponse,
   type HouseSettingsCounts,
   type HouseSettingsDeviceItem,
   type HouseSettingsResponse,
@@ -31,6 +32,7 @@ import {
   projectDeviceDetail,
   projectOverview,
   projectRoom,
+  projectScenes,
   viewerPermissions,
 } from '@whombat/core';
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
@@ -50,7 +52,13 @@ import {
 } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
-import { houseViewerFor, protocolKnowsHouse, protocolKnowsHouseFor, requireHouseOwner } from './access';
+import {
+  houseViewerFor,
+  protocolKnowsHouse,
+  protocolKnowsHouseFor,
+  protocolKnowsHouseScenes,
+  requireHouseOwner,
+} from './access';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -153,9 +161,53 @@ export async function readHouseRoom(
   const detail = projectRoom(snapshot, roomId, viewer, {
     cursor: page.cursor,
     limit: page.limit,
+    includeScenes: protocolKnowsHouseScenes(protocolMinor),
   });
   if (!detail) throw notFound('Room');
   return detail;
+}
+
+export async function readHouseScenes(
+  services: Services,
+  access: BurrowAccess,
+  query: { roomId?: string; includeBuiltIn?: boolean; cursor?: string; limit?: number } = {},
+  protocolMinor?: number,
+): Promise<HouseScenesPageResponse> {
+  if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+  const viewer = await houseViewerFor(services.db, access, protocolMinor);
+  if (!viewer) throw notFound('House');
+
+  if (query.cursor !== undefined && !/^\d+$/.test(query.cursor)) {
+    throw new ApiError('bad_request', 'Invalid scenes page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
+  }
+  const offset = query.cursor ? Number.parseInt(query.cursor, 10) : 0;
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new ApiError('bad_request', 'Invalid scenes page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
+  }
+
+  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!snapshot) throw notFound('House');
+
+  const page = projectScenes(snapshot, viewer, {
+    roomId: query.roomId,
+    includeBuiltIn: query.includeBuiltIn,
+    offset,
+    limit: query.limit,
+  });
+  if (!page) throw notFound('House');
+  return {
+    houseId: snapshot.houseId,
+    revision: snapshot.revision,
+    liveVersion: snapshot.liveVersion ?? 0,
+    serverStartId: snapshot.serverStartId ?? '',
+    scenes: page.scenes,
+    totalScenes: page.totalScenes,
+    nextCursor: page.nextCursor,
+  };
 }
 
 export async function readHouseDevice(

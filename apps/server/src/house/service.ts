@@ -13,6 +13,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
+  classifyCapability,
   type HouseOverview,
   type HouseSnapshot,
   type HouseSummaryLine,
@@ -32,6 +33,8 @@ import {
   houseDevices,
   houseForYou,
   housePermissions,
+  houseRooms,
+  houseScenes,
   houseSources,
   houses,
 } from '../db/schema/index';
@@ -62,6 +65,63 @@ interface SubFrameState {
 }
 
 export type HouseLiveFrameTarget = string | { sessionKey?: string; subKey: string };
+
+const READING_CAPABILITY_KINDS = new Set(['sensor', 'binary', 'energy', 'camera']);
+
+/**
+ * Decides whether a Home Assistant capability joins House's always-on base subscription set.
+ * Classifies each capability the same way `snapshot.ts` does so contact sensors only subscribe
+ * their contact entities (not battery, voltage, or link quality) while doors, contacts, and
+ * controls on owner-marked door devices stay subscribed from startup.
+ */
+export function isBaseHouseCapability(params: {
+  cap: Pick<typeof houseCapabilities.$inferSelect, 'id' | 'kind' | 'name' | 'entityId' | 'readOnly' | 'meta'>;
+  dev: Pick<
+    typeof houseDevices.$inferSelect,
+    'id' | 'engine' | 'placement' | 'deviceClass' | 'ownerSetClass'
+  >;
+  sourceReadOnly: boolean;
+  roomName: string | null;
+  insideSensorSet: ReadonlySet<string>;
+  forYouDeviceIds: ReadonlySet<string>;
+  sceneCapIds: ReadonlySet<string>;
+  /** Contacts paired with a pulse door, which show whether that door is open. */
+  pairedContactIds?: ReadonlySet<string>;
+}): boolean {
+  const { cap, dev, sourceReadOnly, roomName, insideSensorSet, forYouDeviceIds, sceneCapIds } = params;
+  const classification = classifyCapability({
+    kind: cap.kind,
+    engine: dev.engine,
+    placement: dev.placement,
+    deviceClass: dev.deviceClass,
+    ownerSetClass: dev.ownerSetClass,
+    entityDeviceClass: cap.meta.deviceClass,
+    haDomain: cap.meta.haDomain,
+    name: cap.name,
+    entityId: cap.entityId,
+    roomName,
+    readOnly: cap.readOnly || sourceReadOnly,
+    needsCode: cap.meta.needsCode,
+  });
+  const isOwnerMarkedDoorControl =
+    dev.ownerSetClass && dev.deviceClass === 'door' && !READING_CAPABILITY_KINDS.has(cap.kind);
+
+  return (
+    cap.kind === 'light' ||
+    cap.kind === 'lock' ||
+    cap.kind === 'alarm' ||
+    classification.doorKind !== null ||
+    classification.isContact ||
+    isOwnerMarkedDoorControl ||
+    params.pairedContactIds?.has(cap.id) === true ||
+    dev.placement === 'technical' ||
+    insideSensorSet.has(cap.id) ||
+    forYouDeviceIds.has(dev.id) ||
+    sceneCapIds.has(cap.id) ||
+    cap.kind === 'climate' ||
+    (cap.kind === 'sensor' && (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'))
+  );
+}
 
 export interface PreparedLiveFrame {
   event: RealtimeEventOf<'house.update'>;
@@ -160,6 +220,7 @@ export class HouseService {
       splitGraceMs?: number;
       exclusionRetryMs?: number;
       victronReader?: VictronReader;
+      onStateChanged?: (sourceId: string) => void;
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -168,6 +229,7 @@ export class HouseService {
       splitGraceMs: options.splitGraceMs,
       exclusionRetryMs: options.exclusionRetryMs,
       onStateChanged: (sourceId) => {
+        options.onStateChanged?.(sourceId);
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -300,6 +362,10 @@ export class HouseService {
       .select()
       .from(houseDevices)
       .where(eq(houseDevices.houseId, house.id));
+    const roomRows = await this.services.db
+      .select({ id: houseRooms.id, name: houseRooms.name })
+      .from(houseRooms)
+      .where(eq(houseRooms.houseId, house.id));
     const caps = await this.services.db
       .select()
       .from(houseCapabilities)
@@ -312,6 +378,10 @@ export class HouseService {
       .select({ permissions: housePermissions.permissions, defaultForYou: housePermissions.defaultForYou })
       .from(housePermissions)
       .where(eq(housePermissions.houseId, house.id));
+    const sceneRows = await this.services.db
+      .select({ actions: houseScenes.actions })
+      .from(houseScenes)
+      .where(eq(houseScenes.houseId, house.id));
 
     const forYouDeviceIds = new Set<string>();
     for (const fy of forYouRows) {
@@ -325,8 +395,13 @@ export class HouseService {
         if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
       }
     }
+    const sceneCapIds = new Set<string>();
+    for (const scene of sceneRows) {
+      for (const item of scene.actions) sceneCapIds.add(item.capabilityId);
+    }
     const insideSensorSet = new Set(house.insideSensorIds);
     const deviceById = new Map(devices.map((d) => [d.id, d]));
+    const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
 
     // Watched rooms for this burrow.
     const watchedRoomIds = new Set<string>();
@@ -376,26 +451,21 @@ export class HouseService {
           const dev = deviceById.get(cap.deviceId);
           if (!dev || dev.hidden || dev.goneAt) continue;
 
-          const isBase =
-            cap.kind === 'light' ||
-            cap.kind === 'lock' ||
-            cap.kind === 'alarm' ||
-            dev.deviceClass === 'door' ||
-            cap.meta.doorKind != null ||
-            cap.meta.isContact === true ||
-            pairedContactIds.has(cap.id) ||
-            (cap.kind === 'binary' &&
-              (cap.meta.deviceClass === 'door' ||
-                cap.meta.deviceClass === 'garage_door' ||
-                cap.meta.deviceClass === 'lock')) ||
-            dev.placement === 'technical' ||
-            insideSensorSet.has(cap.id) ||
-            forYouDeviceIds.has(dev.id) ||
-            cap.kind === 'climate' ||
-            (cap.kind === 'sensor' &&
-              (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'));
-
-          if (isBase) baseEntities.push(cap.entityId);
+          const roomName = dev.roomId ? (roomNameById.get(dev.roomId) ?? null) : null;
+          if (
+            isBaseHouseCapability({
+              cap,
+              dev,
+              sourceReadOnly: src.readOnly,
+              roomName,
+              insideSensorSet,
+              forYouDeviceIds,
+              sceneCapIds,
+              pairedContactIds,
+            })
+          ) {
+            baseEntities.push(cap.entityId);
+          }
 
           if (dev.placement === 'room' && dev.roomId && watchedRoomIds.has(dev.roomId)) {
             const list = roomEntityMap.get(dev.roomId) ?? [];

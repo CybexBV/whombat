@@ -2,17 +2,24 @@
  * Access and protocol checks for Whombat House.
  *
  * Owners see House from `HOUSE_MINOR` (42); members see House from `HOUSE_MEMBERS_MINOR` (43) when the
- * owner granted them `see` in `house_permissions`. Management ops stay strictly owner-only (never admins).
+ * owner granted them `see` in `house_permissions`. Management ops stay strictly owner-only (never admins). Apps below
+ * `HOUSE_SCENES_MINOR` (45) receive no Whombat scenes. `houseViewerForPrincipal` resolves the same viewer outside a
+ * session, so Dusty's house tools and committed taps follow each person's exact House permissions.
  */
 import { type HouseViewer, normalizeHousePermissions } from '@whombat/core';
-import { HOUSE_INVENTORY_MINOR, HOUSE_MEMBERS_MINOR, HOUSE_MINOR } from '@whombat/protocol/session';
+import {
+  HOUSE_INVENTORY_MINOR,
+  HOUSE_MEMBERS_MINOR,
+  HOUSE_MINOR,
+  HOUSE_SCENES_MINOR,
+} from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
 import { housePermissions, houses, principals } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
-import type { PrincipalRow } from '../read/principals';
+import { loadPrincipalRow, type PrincipalRow } from '../read/principals';
 
 const OWNER_ONLY_MESSAGE = 'House is for the owner of this Whombat only.';
 
@@ -50,10 +57,29 @@ export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
 }
 
+/** True when the asking app knows Whombat scenes (or when called outside a versioned session). */
+export function protocolKnowsHouseScenes(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_SCENES_MINOR;
+}
+
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */
 export async function requireHouseOwner(db: Db | Tx, access: HouseAccessSubject): Promise<void> {
   const viewer = await houseViewerFor(db, access);
   if (viewer?.role !== 'owner') throw ownerOnlyError(OWNER_ONLY_MESSAGE);
+}
+
+/**
+ * Resolves a House viewer for any person principal in `burrowId`, outside a versioned session (Dusty's house tools,
+ * committed taps and scenes): the same rules as `houseViewerFor`, so a member's House permissions are read in one place.
+ */
+export async function houseViewerForPrincipal(
+  db: Db | Tx,
+  burrowId: string,
+  principalId: string,
+): Promise<HouseViewer | null> {
+  const principal = await loadPrincipalRow(db, principalId);
+  if (!principal || principal.burrowId !== burrowId) return null;
+  return houseViewerFor(db, { burrow: { id: burrowId }, principal });
 }
 
 /**

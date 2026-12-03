@@ -6,7 +6,7 @@
  * `house.status` and `not_found` from every other op; apps below `HOUSE_INVENTORY_MINOR` get `not_found` from
  * `house.inventory.*`.
  */
-import { api } from '@whombat/core';
+import { api, projectSceneById } from '@whombat/core';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
 import {
@@ -14,6 +14,7 @@ import {
   protocolKnowsHouse,
   protocolKnowsHouseFor,
   protocolKnowsHouseMembers,
+  protocolKnowsHouseScenes,
   requireHouseOwner,
 } from './access';
 import {
@@ -26,6 +27,9 @@ import {
   housePermissionsSet,
   houseRemove,
   houseRoomsSet,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
   houseSetup,
 } from './commands';
 import {
@@ -40,11 +44,13 @@ import {
   readHouseDevices,
   readHouseOverview,
   readHouseRoom,
+  readHouseScenes,
   readHouseSettings,
   readHouseStatus,
 } from './reads';
 
 import { houseServiceFor } from './service';
+import { loadHouseSnapshot } from './snapshot';
 
 function detachPreDiscovered(
   services: import('../services').Services,
@@ -99,6 +105,48 @@ export const houseRoutes: RouteDef[] = [
     }
     return ok(
       await services.pipeline.commit(houseDoor, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house.scenes, async ({ services, access, query, protocolMinor }) => {
+    return readHouseScenes(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['scene.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    const saved = ok(
+      await services.pipeline.commit(houseSceneSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+    const snapshot = await loadHouseSnapshot(services, access.burrow.id);
+    if (!snapshot) throw notFound('House');
+    const scene = projectSceneById(snapshot, saved.sceneId, { role: 'owner' });
+    if (!scene) throw notFound('Scene');
+    return { scene, revision: saved.revision };
+  }),
+
+  route(api.house['scene.remove'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseSceneRemove, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['scene.run'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseSceneRun, body, {
         burrowId: access.burrow.id,
         actorId: access.principal.id,
       }),
