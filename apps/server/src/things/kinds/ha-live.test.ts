@@ -9,7 +9,7 @@ import { automations } from '../../db/schema/index';
 import { HomeAssistantBridgeEngine } from '../../house/ha-bridge';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
-import { HaLivePool, setHaLivePoolForTest } from './ha-live';
+import { HaLivePool, type HaOpener, setHaLivePoolForTest } from './ha-live';
 import { bufferMessages, HA_REGISTRY_MAX_BYTES, haSession, type OpenHomeAssistantOptions } from './ha-socket';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from './home/ha-plan';
 import { KIND_MAX_BYTES } from './read';
