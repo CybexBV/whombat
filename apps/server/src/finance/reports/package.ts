@@ -53,6 +53,7 @@ import {
   financeReferenceBalances,
   financeReferenceVat,
 } from '../../db/schema/index';
+import { tServer } from '../../i18n/catalog';
 import { ApiError, badRequest } from '../../lib/errors';
 import type { FinanceArchive } from '../archive';
 import { openItems } from '../booking/facts';
@@ -113,6 +114,8 @@ export interface PeriodPackageSection {
 export interface PeriodPackageOptions {
   now?: Date;
   signal?: AbortSignal;
+  /** Locale for human-readable omission messages in `manifest.json` (defaults to English). */
+  locale?: string;
   /** The size of the pieces the ZIP is sent in (see `streamZip`). */
   pieceBytes?: number;
   journalPageRows?: number;
@@ -548,11 +551,9 @@ function isFinanceCode(err: unknown, code: string): boolean {
 
 const CSV = 'text/csv; charset=utf-8';
 
-const LEFT_OUT: Record<'missing_file' | 'unreadable' | 'photo_metadata', string> = {
-  missing_file: 'The original isn’t in the archive on disk.',
-  unreadable: 'The original couldn’t be read from the archive.',
-  photo_metadata: 'A photo whose location and camera details Whombat can’t take out; it stays in Files.',
-};
+function leftOutMessage(locale: string, reason: 'missing_file' | 'unreadable' | 'photo_metadata'): string {
+  return tServer(locale, `finance.package.omitted.${reason}`);
+}
 
 /**
  * Streams a complete accountant period package ZIP for `admin` and `period` (`YYYY-Q[1-4]` or `YYYY`).
@@ -571,6 +572,7 @@ export async function* streamPeriodPackage(
   const bounds = packagePeriodBounds(admin, period);
   const exp = currencyExponent(admin.baseCurrency);
   const now = options.now ?? new Date();
+  const locale = options.locale ?? 'en';
   const pageRows = options.journalPageRows ?? DEFAULT_JOURNAL_PAGE_ROWS;
   const extraSections = options.extraSections ?? [];
   const sectionCtx: PeriodPackageSectionContext = {
@@ -843,7 +845,7 @@ export async function* streamPeriodPackage(
           section: 'originals',
           reason: copy.reason,
           documentId: plan.documentId,
-          message: LEFT_OUT[copy.reason],
+          message: leftOutMessage(locale, copy.reason),
         });
         continue;
       }

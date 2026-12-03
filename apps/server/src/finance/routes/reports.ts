@@ -6,6 +6,7 @@
  */
 import { api } from '@whombat/core';
 import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import { burrowLocale } from '../../i18n/locale';
 import { ApiError } from '../../lib/errors';
 import { STREAM_DATA_CHUNK_BYTES } from '../../managed/session/streams';
 import { commitAs } from '../../routes/burrows';
@@ -124,6 +125,7 @@ export const financeReportRoutes: RouteDef[] = [
     const today = dayIn(services.clock(), access.burrow.timeZone);
     const fileName = packageFileName(admin, query.period);
     const archive = financeArchive(services);
+    const locale = await burrowLocale(services);
     const stream = new RawStream(
       (signal) =>
         streamPeriodPackage(
@@ -135,7 +137,7 @@ export const financeReportRoutes: RouteDef[] = [
           today,
           access.burrow.timeZone,
           // Pieces the size of one session DATA frame, so none is split in two.
-          { now: services.clock(), signal, pieceBytes: STREAM_DATA_CHUNK_BYTES },
+          { now: services.clock(), signal, locale, pieceBytes: STREAM_DATA_CHUNK_BYTES },
         ),
       {
         onStart: (stop) => whenFinanceOff(services, burrowId, stop),

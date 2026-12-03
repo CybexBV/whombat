@@ -563,6 +563,30 @@ export async function loadPackageOriginals(
   return drafts.map((p, i) => ({ ...p, packagePath: paths[i] as string }));
 }
 
+const EVIDENCE_CELL_MAX_ITEMS = 200;
+const EVIDENCE_CELL_MAX_CHARS = 16_000;
+
+/** Joins unique non-empty values into one CSV cell, capped well under Excel's 32,767-character limit. */
+function cappedList(values: readonly (string | null | undefined)[]): string {
+  const all = [...new Set(values.filter((v): v is string => Boolean(v)))];
+  if (all.length === 0) return '';
+  const kept: string[] = [];
+  let chars = 0;
+  for (const item of all) {
+    const add = kept.length === 0 ? item.length : 2 + item.length;
+    if (
+      kept.length >= EVIDENCE_CELL_MAX_ITEMS ||
+      (kept.length > 0 && chars + add > EVIDENCE_CELL_MAX_CHARS)
+    ) {
+      const rest = all.length - kept.length;
+      return `${kept.join('; ')}; (+${rest} more; see manifest.json)`;
+    }
+    kept.push(item);
+    chars += add;
+  }
+  return kept.join('; ');
+}
+
 /** Formats `originals/evidence.csv` linking every packaged original to its dossiers, entries, imports and hashes. */
 export function formatEvidenceCsv(outcomes: readonly PackagedOriginalOutcome[]): string {
   const header = [
@@ -587,31 +611,27 @@ export function formatEvidenceCsv(outcomes: readonly PackagedOriginalOutcome[]):
     'original sha256',
     'packaged sha256',
   ];
-  const rows = outcomes.map(({ plan, packagedSha256, exifStripped }) => {
-    const uniq = (values: readonly (string | null | undefined)[]) =>
-      [...new Set(values.filter((v): v is string => Boolean(v)))].join('; ');
-    return [
-      plan.packagePath,
-      plan.folder,
-      plan.documentId,
-      plan.originalName,
-      plan.mediaType,
-      plan.day,
-      uniq(plan.evidence.dossiers.map((d) => d.dossierId)),
-      uniq(plan.evidence.dossiers.map((d) => d.kind)),
-      uniq(plan.evidence.dossiers.map((d) => d.status)),
-      uniq(plan.evidence.dossiers.map((d) => d.role)),
-      uniq(plan.evidence.dossiers.map((d) => d.counterpartyName)),
-      uniq(plan.evidence.dossiers.map((d) => d.invoiceNumber)),
-      uniq(plan.evidence.entries.map((e) => String(e.entryNumber))),
-      uniq(plan.evidence.entries.map((e) => e.entryId)),
-      uniq(plan.evidence.imports.map((i) => `${i.importId} (${i.kind})`)),
-      uniq(plan.evidence.bankStatements.map((s) => s.statementRef)),
-      plan.firstSource ?? '',
-      exifStripped ? 'yes' : 'no',
-      plan.originalSha256,
-      packagedSha256,
-    ];
-  });
+  const rows = outcomes.map(({ plan, packagedSha256, exifStripped }) => [
+    plan.packagePath,
+    plan.folder,
+    plan.documentId,
+    plan.originalName,
+    plan.mediaType,
+    plan.day,
+    cappedList(plan.evidence.dossiers.map((d) => d.dossierId)),
+    cappedList(plan.evidence.dossiers.map((d) => d.kind)),
+    cappedList(plan.evidence.dossiers.map((d) => d.status)),
+    cappedList(plan.evidence.dossiers.map((d) => d.role)),
+    cappedList(plan.evidence.dossiers.map((d) => d.counterpartyName)),
+    cappedList(plan.evidence.dossiers.map((d) => d.invoiceNumber)),
+    cappedList(plan.evidence.entries.map((e) => String(e.entryNumber))),
+    cappedList(plan.evidence.entries.map((e) => e.entryId)),
+    cappedList(plan.evidence.imports.map((i) => `${i.importId} (${i.kind})`)),
+    cappedList(plan.evidence.bankStatements.map((s) => s.statementRef)),
+    plan.firstSource ?? '',
+    exifStripped ? 'yes' : 'no',
+    plan.originalSha256,
+    packagedSha256,
+  ]);
   return toCsv([header, ...rows]);
 }
