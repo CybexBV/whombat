@@ -265,6 +265,15 @@ export function managerRefusal(path: string, message: string): ManagerCallError 
 }
 
 export class FakeManager implements ManagerPort {
+  /** Native House marker calls recorded in order (`POST /v1/house/native`). */
+  houseNativeCalls: boolean[] = [];
+  houseNativeEnabled: boolean | null = null;
+  houseNativeFails: ManagerCallError | null = null;
+  async houseNative(enabled: boolean) {
+    if (this.houseNativeFails) throw this.houseNativeFails;
+    this.houseNativeCalls.push(enabled);
+    this.houseNativeEnabled = enabled;
+  }
   /** Control's feedback drop behind this manager. */
   readonly feedback = new FakeFeedbackControl();
   async feedbackCards(request: z.input<typeof RuntimeFeedbackCardsRequest>) {

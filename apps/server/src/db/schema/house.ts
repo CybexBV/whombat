@@ -17,6 +17,7 @@ import type {
   HouseDiscoveredArea,
   HouseEngineKind,
   HouseGroupKind,
+  HouseIntegrationId,
   HouseMemberPermissions,
   HouseNameKey,
   HouseTempUnit,
@@ -56,6 +57,8 @@ export const houseSources = pgTable(
       .references(() => burrows.id, { onDelete: 'cascade' }),
     engine: text('engine').$type<HouseEngineKind>().notNull(),
     connectionId: text('connection_id').references(() => catalogConnections.id, { onDelete: 'set null' }),
+    nativeInstanceId: text('native_instance_id'),
+    nativeIntegration: text('native_integration').$type<HouseIntegrationId | null>(),
     name: text('name').notNull(),
     readOnly: boolean('read_only').notNull().default(false),
     enabled: boolean('enabled').notNull().default(true),
@@ -74,6 +77,9 @@ export const houseSources = pgTable(
     uniqueIndex('house_sources_house_conn_uidx')
       .on(t.houseId, t.connectionId)
       .where(isNotNull(t.connectionId)),
+    uniqueIndex('house_sources_house_native_uidx')
+      .on(t.houseId, t.nativeInstanceId)
+      .where(isNotNull(t.nativeInstanceId)),
   ],
 );
 

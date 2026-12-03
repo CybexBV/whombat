@@ -495,6 +495,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House (docs/decisions/house.md): new tables for the household (houses, house_sources, house_groups, house_rooms, house_devices, house_capabilities, house_for_you, house_people_map, house_permissions, house_actions). Live device state never enters these tables. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0083_house_service": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House native service (docs/decisions/house-service.md): nullable appliance_state.house_service_token_enc (sealed house socket token) and nullable house_sources.native_instance_id and native_integration with a partial unique index. It also marks the first release that carries the house service: native setup waits until the release a box would go back to recorded at least this schema in runtime_releases. The release before it reads and writes past these columns. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

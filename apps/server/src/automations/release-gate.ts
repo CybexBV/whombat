@@ -91,6 +91,12 @@ export const HELPDESK_SCHEMA = '0061_helpdesk_triggers';
  */
 export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
 
+/**
+ * The first schema of a release carrying the native house service: native setup and attaching native sources wait
+ * until the release a box would go back to recorded this migration or a later one in `runtime_releases`.
+ */
+export const HOUSE_SERVICE_SCHEMA = '0083_house_service';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -265,6 +271,10 @@ export const schemaKnowsCareSteps = (schema: string | null): boolean =>
 export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_ROLES_SCHEMA;
 
+/** Whether a recorded schema is `HOUSE_SERVICE_SCHEMA` or later. */
+export const schemaKnowsHouseService = (schema: string | null): boolean =>
+  schema !== null && schema >= HOUSE_SERVICE_SCHEMA;
+
 /**
  * Whether this box may make, turn on and run automations the release before them can't run. Off in production until
  * the managed runtime follows the manager's update facts (`follow`) and they name a release that knows them.
@@ -289,6 +299,8 @@ export class NewerAutomationsGate {
   readonly #knowsChannelAccess = new Set<string>();
   /** Releases found there with a schema that masks and gates release B's Finance account roles. */
   readonly #knowsFinanceRoles = new Set<string>();
+  /** Releases found there with a schema that carries the native house service. */
+  readonly #knowsHouseService = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -380,6 +392,15 @@ export class NewerAutomationsGate {
    */
   async financeRolesReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsFinanceRoles, this.#knowsFinanceRoles);
+  }
+
+  /**
+   * Whether native House integrations may be set up or attached: only while the release the box would go back to
+   * recorded `HOUSE_SERVICE_SCHEMA` or later in `runtime_releases`, so a rollback never leaves native house state
+   * without a house service to run it.
+   */
+  async houseServiceReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsHouseService, this.#knowsHouseService);
   }
 
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {
