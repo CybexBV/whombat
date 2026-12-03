@@ -3,6 +3,8 @@
 
 export const KNX_MULTICAST_ADDRESS = '224.0.23.12';
 export const KNX_DEFAULT_PORT = 3671;
+/** Declared UDP port bound by KNX/IP discovery so unicast SEARCH_RESPONSE packets pass the house firewall without colliding with routing on 3671. */
+export const KNX_DISCOVERY_PORT = 3672;
 export const KNXNETIP_HEADER_SIZE = 6;
 export const KNXNETIP_VERSION = 0x10;
 export const MAX_KNX_FRAME_BYTES = 8192;

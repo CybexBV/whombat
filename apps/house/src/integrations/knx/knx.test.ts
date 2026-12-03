@@ -16,11 +16,14 @@ import {
   buildTunnellingRequest,
   CemiMessageCode,
   DibType,
+  decodeHPAI,
   encodeHPAI,
   HostProtocol,
   KNX_DEFAULT_PORT,
+  KNX_DISCOVERY_PORT,
   KNX_MULTICAST_ADDRESS,
   type KnxCemiTelegram,
+  type KnxHPAI,
   KnxStatus,
   parseConnectionStateResponse,
   parseDisconnectRequest,
@@ -34,7 +37,12 @@ import {
   wrapKnxFrame,
 } from './protocol.js';
 import type { KnxConfig } from './setup.js';
-import type { KnxTcpSocket, KnxTransportFactory, KnxUdpSocket } from './transport.js';
+import {
+  type KnxTcpSocket,
+  type KnxTransportFactory,
+  type KnxUdpSocket,
+  selectHomeNetworkIpv4,
+} from './transport.js';
 
 const enc = new TextEncoder();
 
@@ -128,6 +136,7 @@ class FakeKnxNetwork {
   readonly gateways: FakeGatewaySpec[] = [];
   readonly openUdpSockets = new Set<FakeUdpHandle>();
   readonly openTcpSockets = new Set<FakeTcpHandle>();
+  readonly searchRequests: { serviceType: number; hpai: KnxHPAI | null; boundPort: number }[] = [];
   readonly routingWrites: { ga: string; shortData: number; payload: Uint8Array }[] = [];
   readonly routingReads: string[] = [];
   private nowFn: () => number;
@@ -270,6 +279,11 @@ class FakeKnxNetwork {
         frame.serviceType === ServiceType.SEARCH_REQUEST ||
         frame.serviceType === ServiceType.SEARCH_REQUEST_EXTENDED
       ) {
+        this.searchRequests.push({
+          serviceType: frame.serviceType,
+          hpai: decodeHPAI(frame.body, 0),
+          boundPort: sock.localAddress().port,
+        });
         const isExt = frame.serviceType === ServiceType.SEARCH_REQUEST_EXTENDED;
         for (const gw of this.gateways) {
           if (!gw.online) continue;
@@ -571,7 +585,7 @@ describe('KNX integration end-to-end', () => {
     expect(knx.sharing).toBe('shared');
     expect(knx.network.homePorts).toContain(3671);
     expect(knx.network.udpBroadcast).toBe(true);
-    expect(knx.network.udpListen).toEqual([{ port: 3671, multicast: '224.0.23.12' }]);
+    expect(knx.network.udpListen).toEqual([{ port: 3671, multicast: '224.0.23.12' }, { port: 3672 }]);
 
     const textMd = readFileSync(join(import.meta.dirname, 'TEXT.md'), 'utf8');
     for (const key of knx.textKeys) {
@@ -632,8 +646,34 @@ describe('KNX integration end-to-end', () => {
 
     expect(found[1]?.key).toBe('knx:00ef26500699');
     expect(found[1]?.model).toContain('secure only');
+    // Search requests bound the declared discovery port (3672) and announced it in their HPAI.
+    expect(net.searchRequests).toHaveLength(2);
+    const declaredUdpPorts = new Set((knx.network.udpListen ?? []).map((u) => u.port));
+    for (const req of net.searchRequests) {
+      expect(req.boundPort).toBe(KNX_DISCOVERY_PORT);
+      expect(req.hpai?.port).toBe(KNX_DISCOVERY_PORT);
+      expect(declaredUdpPorts.has(req.hpai?.port ?? -1)).toBe(true);
+    }
     // Discovery closed its UDP socket.
     expect(net.openUdpSockets.size).toBe(0);
+  });
+
+  it('selects home-network IPv4 interfaces and skips loopback, VPN, and container bridges', () => {
+    const selected = selectHomeNetworkIpv4({
+      lo: [{ family: 'IPv4', internal: true, address: '127.0.0.1' }],
+      tailscale0: [{ family: 'IPv4', internal: false, address: '100.64.10.2' }],
+      wg0: [{ family: 'IPv4', internal: false, address: '10.99.0.1' }],
+      docker0: [{ family: 'IPv4', internal: false, address: '172.17.0.1' }],
+      'br-12345': [{ family: 'IPv4', internal: false, address: '172.20.0.1' }],
+      veth99a: [{ family: 'IPv4', internal: false, address: '10.88.0.5' }],
+      incusbr0: [{ family: 'IPv4', internal: false, address: '10.42.0.1' }],
+      eth0: [
+        { family: 'IPv6', internal: false, address: 'fe80::1' },
+        { family: 'IPv4', internal: false, address: '10.100.0.10' },
+      ],
+      wlan0: [{ family: 'IPv4', internal: false, address: '192.168.50.12' }],
+    });
+    expect(selected).toEqual(['10.100.0.10', '192.168.50.12']);
   });
 
   it('completes setup from a found interface with ETS XML import and choose step', async () => {

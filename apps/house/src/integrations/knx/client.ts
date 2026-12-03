@@ -16,6 +16,7 @@ import {
   CemiMessageCode,
   HostProtocol,
   KNX_DEFAULT_PORT,
+  KNX_DISCOVERY_PORT,
   KNX_MULTICAST_ADDRESS,
   type KnxCemiTelegram,
   type KnxDescriptionDibs,
@@ -166,7 +167,8 @@ function mergeDiscovered(a: DiscoveredKnxInterface, b: DiscoveredKnxInterface): 
 }
 
 /**
- * Sends KNX/IP Search Request (v1 + v2 extended) to the KNX multicast group and collects responses.
+ * Sends KNX/IP Search Request (v1 + v2 extended) to the KNX multicast group from the declared
+ * discovery port (3672) on each home-network interface and collects unicast responses.
  * Always closes its socket when `waitMs` elapses or `ctx.signal` aborts.
  */
 export async function discoverKnxInterfaces(
@@ -177,7 +179,8 @@ export async function discoverKnxInterfaces(
   if (ctx.signal.aborted) return [];
   let sock: KnxUdpSocket;
   try {
-    sock = await transport.openUdp({ broadcast: true, signal: ctx.signal });
+    // Bind the declared discovery UDP port so unicast SEARCH_RESPONSE replies pass the house firewall.
+    sock = await transport.openUdp({ port: KNX_DISCOVERY_PORT, broadcast: true, signal: ctx.signal });
   } catch (err) {
     ctx.log.warn('knx: failed to open discovery socket', { error: String(err) });
     return [];
@@ -185,8 +188,7 @@ export async function discoverKnxInterfaces(
 
   const found = new Map<string, DiscoveredKnxInterface>();
   try {
-    const local = sock.localAddress();
-    const hpai: KnxHPAI = { protocol: HostProtocol.IPV4_UDP, host: local.host, port: local.port };
+    const endpoints = sock.localAddresses ? sock.localAddresses() : [sock.localAddress()];
 
     sock.onMessage((data, rinfo) => {
       const frame = parseKnxFrame(data);
@@ -209,10 +211,16 @@ export async function discoverKnxInterfaces(
       // Discovery ignores transient socket errors and returns what was collected.
     });
 
-    await sock.send(buildSearchRequest(hpai), KNX_DEFAULT_PORT, KNX_MULTICAST_ADDRESS).catch(() => {});
-    await sock
-      .send(buildSearchRequestExtended(hpai), KNX_DEFAULT_PORT, KNX_MULTICAST_ADDRESS)
-      .catch(() => {});
+    for (const local of endpoints) {
+      if (local.host && local.host !== '0.0.0.0') {
+        sock.setMulticastInterface?.(local.host);
+      }
+      const hpai: KnxHPAI = { protocol: HostProtocol.IPV4_UDP, host: local.host, port: local.port };
+      await sock.send(buildSearchRequest(hpai), KNX_DEFAULT_PORT, KNX_MULTICAST_ADDRESS).catch(() => {});
+      await sock
+        .send(buildSearchRequestExtended(hpai), KNX_DEFAULT_PORT, KNX_MULTICAST_ADDRESS)
+        .catch(() => {});
+    }
 
     await waitWithAbort(ctx, waitMs);
   } finally {

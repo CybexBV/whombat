@@ -4,7 +4,7 @@ import type { HouseNativeFound } from '@whombat/core';
 import { type AnyIntegration, defineIntegration } from '../integration.js';
 import { type DiscoveredKnxInterface, discoverKnxInterfaces } from './client.js';
 import { startKnxInstance } from './instance.js';
-import { KNX_DEFAULT_PORT, KNX_MULTICAST_ADDRESS } from './protocol.js';
+import { KNX_DEFAULT_PORT, KNX_DISCOVERY_PORT, KNX_MULTICAST_ADDRESS } from './protocol.js';
 import {
   beginKnxSetup,
   continueKnxSetup,
@@ -36,7 +36,7 @@ export function createKnxIntegration(transport: KnxTransportFactory = nodeKnxTra
     configVersion: KNX_CONFIG_VERSION,
     sharing: 'shared',
     network: {
-      udpListen: [{ port: KNX_DEFAULT_PORT, multicast: KNX_MULTICAST_ADDRESS }],
+      udpListen: [{ port: KNX_DEFAULT_PORT, multicast: KNX_MULTICAST_ADDRESS }, { port: KNX_DISCOVERY_PORT }],
       udpBroadcast: true,
       homePorts: [KNX_DEFAULT_PORT],
     },

@@ -6,6 +6,10 @@ import os from 'node:os';
 
 export interface KnxUdpSocket {
   localAddress(): { host: string; port: number };
+  /** All home-network IPv4 addresses bound to this socket's port (for multi-homed discovery announcements). */
+  localAddresses?(): { host: string; port: number }[];
+  /** Selects the outgoing interface for multicast datagrams on multi-homed hosts. */
+  setMulticastInterface?(ifaceAddress: string): void;
   send(data: Uint8Array, port: number, host: string): Promise<void>;
   onMessage(handler: (data: Uint8Array, rinfo: { address: string; port: number }) => void): void;
   onError(handler: (err: Error) => void): void;
@@ -39,18 +43,63 @@ export interface KnxTransportFactory {
   openTcp(opts: KnxTcpOpenOptions): Promise<KnxTcpSocket>;
 }
 
-/** Picks a non-loopback IPv4 interface address for HPAI announcements, falling back to 0.0.0.0. */
-function detectLocalIpv4(): string {
-  const ifaces = os.networkInterfaces();
-  for (const entries of Object.values(ifaces)) {
-    if (!entries) continue;
+const VIRTUAL_IFACE_RE =
+  /^(?:lo\d*|tailscale\d*|wg\d*|tun\d*|tap\d*|docker\d*|br-|podman\d*|cni\d*|veth|virbr\d*|incusbr\d*|lxdbr\d*|flannel|weave|kube)/i;
+
+function ipv4Octets(ip: string): [number, number, number, number] | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  const nums = parts.map((p) => Number.parseInt(p, 10));
+  if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return [nums[0] as number, nums[1] as number, nums[2] as number, nums[3] as number];
+}
+
+function isPrivateRfc1918(ip: string): boolean {
+  const o = ipv4Octets(ip);
+  if (!o) return false;
+  return o[0] === 10 || (o[0] === 172 && o[1] >= 16 && o[1] <= 31) || (o[0] === 192 && o[1] === 168);
+}
+
+function isCgnat(ip: string): boolean {
+  const o = ipv4Octets(ip);
+  return o !== null && o[0] === 100 && o[1] >= 64 && o[1] <= 127;
+}
+
+function isLinkLocal(ip: string): boolean {
+  const o = ipv4Octets(ip);
+  return o !== null && o[0] === 169 && o[1] === 254;
+}
+
+export interface NetworkInterfaceEntryLike {
+  family: string | number;
+  internal: boolean;
+  address: string;
+}
+
+/**
+ * Selects home-network IPv4 addresses from `os.networkInterfaces()` for multicast membership and
+ * HPAI announcements: prefers RFC 1918 addresses on non-virtual interfaces and excludes loopback,
+ * VPN/Tailscale (CGNAT 100.64.0.0/10), and container bridges.
+ */
+export function selectHomeNetworkIpv4(
+  ifaces: Readonly<Record<string, readonly NetworkInterfaceEntryLike[] | undefined>>,
+): string[] {
+  const preferred: string[] = [];
+  const fallback: string[] = [];
+  const seen = new Set<string>();
+
+  for (const [name, entries] of Object.entries(ifaces)) {
+    if (!entries || VIRTUAL_IFACE_RE.test(name)) continue;
     for (const entry of entries) {
-      if (entry.family === 'IPv4' && !entry.internal && entry.address) {
-        return entry.address;
-      }
+      if ((entry.family !== 'IPv4' && entry.family !== 4) || entry.internal || !entry.address) continue;
+      if (isCgnat(entry.address) || seen.has(entry.address)) continue;
+      seen.add(entry.address);
+      if (isPrivateRfc1918(entry.address)) preferred.push(entry.address);
+      else if (!isLinkLocal(entry.address)) fallback.push(entry.address);
     }
   }
-  return '0.0.0.0';
+
+  return preferred.length > 0 ? preferred : fallback;
 }
 
 export const nodeKnxTransport: KnxTransportFactory = {
@@ -91,12 +140,37 @@ export const nodeKnxTransport: KnxTransportFactory = {
         if (closed) return;
         bound = true;
         socket.off('error', onStartupError);
+        const homeIps = selectHomeNetworkIpv4(os.networkInterfaces());
         try {
           if (opts.broadcast) socket.setBroadcast(true);
           if (opts.multicastGroup) {
-            socket.addMembership(opts.multicastGroup);
+            let joined = 0;
+            for (const ip of homeIps) {
+              try {
+                socket.addMembership(opts.multicastGroup, ip);
+                joined++;
+              } catch {
+                // Skip interfaces that do not support multicast membership.
+              }
+            }
+            if (joined === 0) {
+              socket.addMembership(opts.multicastGroup);
+            }
+            if (homeIps[0]) {
+              try {
+                socket.setMulticastInterface(homeIps[0]);
+              } catch {
+                // Keep OS default multicast route if setting interface fails.
+              }
+            }
             socket.setMulticastTTL(16);
             socket.setMulticastLoopback(false);
+          } else if (homeIps[0]) {
+            try {
+              socket.setMulticastInterface(homeIps[0]);
+            } catch {
+              // Ignore when interface cannot be pinned for multicast sends.
+            }
           }
         } catch (err) {
           close();
@@ -105,11 +179,27 @@ export const nodeKnxTransport: KnxTransportFactory = {
         }
 
         const addr = socket.address();
-        const host = addr.address === '0.0.0.0' || addr.address === '::' ? detectLocalIpv4() : addr.address;
         const port = addr.port;
+        const primaryHost =
+          addr.address === '0.0.0.0' || addr.address === '::' ? (homeIps[0] ?? '0.0.0.0') : addr.address;
+        const allHosts =
+          addr.address === '0.0.0.0' || addr.address === '::'
+            ? homeIps.length > 0
+              ? homeIps
+              : ['0.0.0.0']
+            : [addr.address];
 
         resolve({
-          localAddress: () => ({ host, port }),
+          localAddress: () => ({ host: primaryHost, port }),
+          localAddresses: () => allHosts.map((host) => ({ host, port })),
+          setMulticastInterface(ifaceAddress) {
+            if (closed) return;
+            try {
+              socket.setMulticastInterface(ifaceAddress);
+            } catch {
+              // Ignore interface pinning failures on hosts with unusual routing tables.
+            }
+          },
           send(data, targetPort, targetHost) {
             return new Promise((res, rej) => {
               if (closed) {
