@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { FinancePackageManifest, newId } from '@whombat/core';
 import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAccounts,
@@ -62,6 +62,14 @@ function differences(entries: ReturnType<typeof readZipEntries>): Record<string,
   const [head, ...rows] = text.trimEnd().split('\r\n');
   const columns = must(head, 'header').split(',');
   // The test's own values hold no commas or quotes.
+  return rows.map((r) => Object.fromEntries(r.split(',').map((v, i) => [columns[i] ?? String(i), v])));
+}
+
+/** The rows of a `reports/comparison*.csv` as objects by column. */
+function comparisonCsv(entries: ReturnType<typeof readZipEntries>, path: string): Record<string, string>[] {
+  const text = must(entries.get(path), path).bytes.toString('utf8');
+  const [head, ...rows] = text.trimEnd().split('\r\n');
+  const columns = must(head, 'header').split(',');
   return rows.map((r) => Object.fromEntries(r.split(',').map((v, i) => [columns[i] ?? String(i), v])));
 }
 
@@ -455,8 +463,14 @@ describe('the period package’s periods and differences', () => {
       ['2027-Q1', 'account', '1300', 'explained', 'Timing on 31 March'],
       ['2027-Q4', 'account', '1300', 'explained', 'Timing on 31 December'],
     ]);
+    // The year's own comparison calls the December balance explained too, as its differences do.
+    expect(
+      comparisonCsv(yEntries, 'reports/comparison.csv')
+        .filter((r) => r.scope === 'account' && r.status !== 'same')
+        .map((r) => [r.key, r.status]),
+    ).toEqual([['1300', 'explained']]);
 
-    // An annual filer exporting a past quarter gets its Q1 wrapper once (never duplicated for 2027-03).
+    // An annual filer's quarter lists the balance differences its year package would for those days: none on 31 March.
     const jaar = await createAdmin('Jaar', { vatPeriod: 'year' });
     await post(jaar, '2027-01-15', sale(100_000), 'sales', 'Annual Q1 sale');
     await m.t.services.db.insert(financeReferenceBalances).values([
@@ -486,9 +500,100 @@ describe('the period package’s periods and differences', () => {
       },
     ]);
     const jaarEntries = readZipEntries((await downloadPackage(jaar, '2027-Q1')).bytes);
-    expect(differences(jaarEntries).map((r) => [r.period, r.scope, r.key, r.status])).toEqual([
-      ['2027-Q1', 'account', '1300', 'open'],
+    expect(differences(jaarEntries)).toEqual([]);
+    expect(comparisonCsv(jaarEntries, 'reports/comparison.csv').filter((r) => r.scope === 'account')).toEqual(
+      [],
+    );
+    const jaarYear = readZipEntries((await downloadPackage(jaar, '2027')).bytes);
+    expect(differences(jaarYear).filter((r) => r.to === '2027-03-31')).toEqual([]);
+  });
+
+  it('keeps an explained balance with its day and account when the business files monthly, and in an annual filer’s Q4', async () => {
+    const at = new Date('2028-01-05T10:00:00Z');
+    const balances = (adminId: string, periodEnd: string, rows: [string, number][]) =>
+      m.t.services.db.insert(financeReferenceBalances).values(
+        rows.map(([accountCode, balance]) => ({
+          burrowId: TEST_BURROW_ID,
+          adminId,
+          periodEnd,
+          accountCode,
+          balance,
+          createdAt: at,
+        })),
+      );
+    const explainBalance = async (adminId: string, period: string, explanation: string) => {
+      const acc = must(
+        (await compare(adminId, period)).find((r) => r.scope === 'account' && r.key === '1300'),
+        `${period} 1300`,
+      );
+      expect(
+        await owner.request('finance.differencesExplain', {
+          params: { ...B, differenceId: must(acc.differenceId, `${period} id`) },
+          body: { ours: acc.ours, theirs: must(acc.theirs, `${period} theirs`), explanation },
+        }),
+      ).toMatchObject({ t: 'result' });
+    };
+    const listed = (entries: ReturnType<typeof readZipEntries>) =>
+      differences(entries).map((r) => [r.period, r.scope, r.key, r.status, r.explanation]);
+    const balance1300 = (entries: ReturnType<typeof readZipEntries>) =>
+      must(
+        comparisonCsv(entries, 'reports/comparison.csv').find(
+          (r) => r.scope === 'account' && r.key === '1300',
+        ),
+        '1300 in comparison.csv',
+      ).status;
+
+    // Explained on 31 March under Q1 while filing quarterly; then the business files monthly, and March owns the day.
+    const vaker = await createAdmin('Vaker');
+    await post(vaker, '2027-01-15', sale(100_000), 'sales', 'Q1 sale');
+    await balances(vaker, '2027-03-31', [
+      ['1300', 116_000],
+      ['8000', -100_000],
+      ['1500', -21_000],
     ]);
+    await explainBalance(vaker, '2027-Q1', 'Timing on 31 March');
+    await m.t.services.db
+      .update(financeAdministrations)
+      .set({ vatPeriod: 'month' })
+      .where(eq(financeAdministrations.id, vaker));
+    const monthly = readZipEntries((await downloadPackage(vaker, '2027-Q1')).bytes);
+    expect(listed(monthly)).toEqual([['2027-03', 'account', '1300', 'explained', 'Timing on 31 March']]);
+    expect(manifestOf(monthly).summary.openDifferences).toBe(0);
+    expect(balance1300(monthly)).toBe('explained');
+
+    // The accountant's balance moves: the explanation shows as an earlier one, with the figures it was given for.
+    await m.t.services.db
+      .update(financeReferenceBalances)
+      .set({ balance: 115_000 })
+      .where(
+        and(
+          eq(financeReferenceBalances.adminId, vaker),
+          eq(financeReferenceBalances.periodEnd, '2027-03-31'),
+          eq(financeReferenceBalances.accountCode, '1300'),
+        ),
+      );
+    const moved = differences(readZipEntries((await downloadPackage(vaker, '2027-Q1')).bytes));
+    expect(moved.map((r) => [r.period, r.key, r.status, r.accountant])).toEqual([
+      ['2027-03', '1300', 'open', '1150.00'],
+    ]);
+    expect(moved[0]?.['earlier explanation']).toBe('Timing on 31 March');
+    expect(moved[0]?.['earlier accountant']).toBe('1160.00');
+
+    // An annual filer explains 31 December on its year in Compare, then downloads Q4.
+    const jaar = await createAdmin('JaarVier', { vatPeriod: 'year' });
+    await post(jaar, '2027-11-15', sale(100_000), 'sales', 'Q4 sale');
+    await balances(jaar, '2027-12-31', [
+      ['1300', 116_000],
+      ['8000', -100_000],
+      ['1500', -21_000],
+    ]);
+    await explainBalance(jaar, '2027', 'Timing on 31 December');
+    const q4 = readZipEntries((await downloadPackage(jaar, '2027-Q4')).bytes);
+    expect(listed(q4)).toEqual([['2027-Q4', 'account', '1300', 'explained', 'Timing on 31 December']]);
+    expect(balance1300(q4)).toBe('explained');
+    const year = readZipEntries((await downloadPackage(jaar, '2027')).bytes);
+    expect(listed(year)).toEqual([['2027', 'account', '1300', 'explained', 'Timing on 31 December']]);
+    expect(balance1300(year)).toBe('explained');
   });
 });
 
