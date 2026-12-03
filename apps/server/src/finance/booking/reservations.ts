@@ -358,7 +358,9 @@ export async function loadItemReservations(
     db
       .select({ id: financeAdministrations.id, startDate: financeAdministrations.startDate })
       .from(financeAdministrations)
-      .where(and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, adminIds))),
+      .where(
+        and(eq(financeAdministrations.burrowId, burrowId), inArray(financeAdministrations.id, adminIds)),
+      ),
     db
       .select({
         adminId: financeAccounts.adminId,

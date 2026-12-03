@@ -5,7 +5,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { newId, type ProposalLine } from '@whombat/core';
-import { itemRefFor } from '@whombat/core/finance';
+import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -180,10 +180,13 @@ async function seedDossier(kind: string, invoiceNumber: string, relatedDossierId
       status: 'proposed',
       version: 1,
       fields: {
+        ...emptyInvoiceFields(),
+        documentType: kind === 'receipt' ? 'receipt' : kind.includes('credit') ? 'credit_note' : 'invoice',
         invoiceNumber,
         issueDate: '2026-04-05',
         currency: 'EUR',
-        totalAmount: 10_000,
+        totalGross: 10_000,
+        amountDue: 10_000,
       },
       counterpartyId: acme,
       invoiceNumberNorm: invoiceNumber.toUpperCase(),

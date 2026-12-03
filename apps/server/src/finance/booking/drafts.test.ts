@@ -12,7 +12,12 @@ import {
   stripNonItemRefs,
 } from './drafts';
 
-const line = (accountCode: string, debit: number, credit: number, extra: Partial<ProposalLine> = {}): ProposalLine => ({
+const line = (
+  accountCode: string,
+  debit: number,
+  credit: number,
+  extra: Partial<ProposalLine> = {},
+): ProposalLine => ({
   accountCode,
   debit,
   credit,
@@ -45,7 +50,11 @@ type DraftState = {
 
 const baseLines = () => [line('1100', 0, 1000), line('1600', 1000, 0, { itemRef: 'fcp_a:INV1' })];
 
-function makeDraft(origin: DraftOrigin | null, madeBy: ProposalRow['madeBy'], linesBy?: ProposalRow['madeBy'] | null): DraftState {
+function makeDraft(
+  origin: DraftOrigin | null,
+  madeBy: ProposalRow['madeBy'],
+  linesBy?: ProposalRow['madeBy'] | null,
+): DraftState {
   return {
     origin,
     edited: false,
@@ -233,7 +242,11 @@ describe('full authorship table: who made and changed a draft vs hand work and u
     {
       name: 'owner edits lines of a fallback draft, then saves a note -> stays hand work',
       build: () =>
-        save(save(makeDraft({ kind: 'fallback' }, 'person'), 'person', { lines: editedLines() }), 'person', {}),
+        save(
+          save(makeDraft({ kind: 'fallback' }, 'person'), 'person', { lines: editedLines() }),
+          'person',
+          {},
+        ),
       handWork: true,
       manualHandWork: false,
       unedited: false,
@@ -370,7 +383,11 @@ describe('nextDraftAuthorship and line comparison', () => {
     });
     // Lines:
     expect(
-      nextDraftAuthorship(start, { ...start, lines: [line('1100', 0, 1000), line('4220', 1000, 0)] }, 'person'),
+      nextDraftAuthorship(
+        start,
+        { ...start, lines: [line('1100', 0, 1000), line('4220', 1000, 0)] },
+        'person',
+      ),
     ).toEqual({
       edited: true,
       linesBy: 'person',

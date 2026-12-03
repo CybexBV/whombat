@@ -7,7 +7,12 @@ import type { FinanceBankLine, FinanceProposal } from '@whombat/core';
 import { itemRefFor, relatedPayment, type TodoInvoiceFacts } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
-import { financeAccounts, financeBankLines, financeCounterparties, financeProposals } from '../../db/schema/index';
+import {
+  financeAccounts,
+  financeBankLines,
+  financeCounterparties,
+  financeProposals,
+} from '../../db/schema/index';
 import { toFinanceBankLine } from '../bank/views';
 import { type DossierRow, isSetAside, SALES_KINDS } from '../documents/views';
 import { withProblems } from './proposals';
@@ -41,7 +46,9 @@ export async function dossierPayment(
       and(eq(financeProposals.dossierId, dossier.id), inArray(financeProposals.status, ['draft', 'posted'])),
     );
   const refs = new Set(
-    own.flatMap((p) => p.lines.flatMap((l) => (l.itemRef && itemCodes.has(l.accountCode) ? [l.itemRef] : []))),
+    own.flatMap((p) =>
+      p.lines.flatMap((l) => (l.itemRef && itemCodes.has(l.accountCode) ? [l.itemRef] : [])),
+    ),
   );
   const named = itemRefFor(dossier.counterpartyId, f.invoiceNumber);
   if (named) refs.add(named);

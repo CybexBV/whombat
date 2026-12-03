@@ -73,7 +73,11 @@ function line(
   };
 }
 
-async function seedBankLine(input: { amount: number; bookingDate: string; description: string }): Promise<string> {
+async function seedBankLine(input: {
+  amount: number;
+  bookingDate: string;
+  description: string;
+}): Promise<string> {
   const documentId = newId('financeDocument');
   const sha = randomBytes(32).toString('hex');
   await db()
@@ -107,22 +111,24 @@ async function seedBankLine(input: { amount: number; bookingDate: string; descri
     createdAt: now(),
   });
   const id = newId('financeBankLine');
-  await db().insert(financeBankLines).values({
-    id,
-    burrowId: TEST_BURROW_ID,
-    statementId,
-    bankAccountId,
-    adminId,
-    bookingDate: input.bookingDate,
-    amount: input.amount,
-    currency: 'EUR',
-    counterpartyName: null,
-    counterpartyIban: null,
-    description: input.description,
-    lineHash: randomBytes(16).toString('hex'),
-    createdAt: now(),
-    updatedAt: now(),
-  });
+  await db()
+    .insert(financeBankLines)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      statementId,
+      bankAccountId,
+      adminId,
+      bookingDate: input.bookingDate,
+      amount: input.amount,
+      currency: 'EUR',
+      counterpartyName: null,
+      counterpartyIban: null,
+      description: input.description,
+      lineHash: randomBytes(16).toString('hex'),
+      createdAt: now(),
+      updatedAt: now(),
+    });
   return id;
 }
 
@@ -197,28 +203,30 @@ describe('draft origins at every storeDraftProposal call site', () => {
   it('sets match, bank_fee, fallback, manual on bank-line drafts and null on dossier/memorial drafts', async () => {
     // 1. Dossier draft -> origin null, linesBy 'rule'
     const dossierId = newId('financeDossier');
-    await db().insert(financeDossiers).values({
-      id: dossierId,
-      burrowId: TEST_BURROW_ID,
-      adminId,
-      kind: 'purchase_invoice',
-      status: 'ready',
-      counterpartyId: acme,
-      fields: {
-        ...emptyInvoiceFields(),
-        documentType: 'invoice',
-        currency: 'EUR',
-        invoiceNumber: 'INV-100',
-        issueDate: '2027-03-01',
-        supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
-        totalNet: 1000,
-        totalVat: 210,
-        totalGross: 1210,
-        vat: [{ vatCode: null, rate: '21', base: 1000, vat: 210 }],
-      },
-      createdAt: now(),
-      updatedAt: now(),
-    });
+    await db()
+      .insert(financeDossiers)
+      .values({
+        id: dossierId,
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        kind: 'purchase_invoice',
+        status: 'ready',
+        counterpartyId: acme,
+        fields: {
+          ...emptyInvoiceFields(),
+          documentType: 'invoice',
+          currency: 'EUR',
+          invoiceNumber: 'INV-100',
+          issueDate: '2027-03-01',
+          supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+          totalNet: 1000,
+          totalVat: 210,
+          totalGross: 1210,
+          vat: [{ vatCode: null, rate: '21', base: 1000, vat: 210 }],
+        },
+        createdAt: now(),
+        updatedAt: now(),
+      });
     await draftReadyDossiers(m.t.services, { burrowId: TEST_BURROW_ID, dossierIds: [dossierId] });
     const [dossierDraft] = await db()
       .select()
@@ -456,7 +464,11 @@ describe('updateProposal edited and linesBy per field and authorship scenarios',
     expect(isHandWork(noted)).toBe(false);
 
     // 3. Owner manual draft, then assistant change saved by an older runtime after rollback (madeBy changed, linesBy untouched).
-    const bl2 = await seedBankLine({ amount: -1900, bookingDate: '2027-03-12', description: 'Rollback test' });
+    const bl2 = await seedBankLine({
+      amount: -1900,
+      bookingDate: '2027-03-12',
+      description: 'Rollback test',
+    });
     const ownManual = await ok(owner, 'finance.proposalsCreate', {
       params: B,
       body: {
@@ -481,7 +493,10 @@ describe('updateProposal edited and linesBy per field and authorship scenarios',
 });
 
 describe('VAT correction copy keeps origin only when original posted unedited at version 1', () => {
-  async function postBankFee(description: string, beforeApprove?: (id: string, version: number) => Promise<number>) {
+  async function postBankFee(
+    description: string,
+    beforeApprove?: (id: string, version: number) => Promise<number>,
+  ) {
     const bankLineId = await seedBankLine({ amount: -1000, bookingDate: '2027-03-15', description });
     await matchStoredBankLines(m.t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [bankLineId] });
     const [draft] = await db()
@@ -558,15 +573,13 @@ describe('protocol minor 36 gating on proposalsGet and proposalsList', () => {
     expect('origin' in get35).toBe(false);
     expect('edited' in get35).toBe(false);
 
-    const list36 = (
-      await ok(owner, 'finance.proposalsList', { params: B, query: { bankLineId } })
-    ).proposals as Record<string, unknown>[];
+    const list36 = (await ok(owner, 'finance.proposalsList', { params: B, query: { bankLineId } }))
+      .proposals as Record<string, unknown>[];
     expect(list36[0]?.origin).toEqual({ kind: 'bank_fee' });
     expect(list36[0]?.edited).toBe(false);
 
-    const list35 = (
-      await ok(older, 'finance.proposalsList', { params: B, query: { bankLineId } })
-    ).proposals as Record<string, unknown>[];
+    const list35 = (await ok(older, 'finance.proposalsList', { params: B, query: { bankLineId } }))
+      .proposals as Record<string, unknown>[];
     expect(list35).toHaveLength(1);
     expect('origin' in (list35[0] as object)).toBe(false);
     expect('edited' in (list35[0] as object)).toBe(false);
@@ -618,28 +631,30 @@ describe('one item-drop helper and dossier payment lookup', () => {
   it('dossierPayment reads an item only on a receivables or payables line', async () => {
     const dossierId = newId('financeDossier');
     const ref = itemRefFor(acme, 'INV-PAY-ONLY-AP');
-    await db().insert(financeDossiers).values({
-      id: dossierId,
-      burrowId: TEST_BURROW_ID,
-      adminId,
-      kind: 'purchase_invoice',
-      status: 'ready',
-      counterpartyId: acme,
-      fields: {
-        ...emptyInvoiceFields(),
-        documentType: 'invoice',
-        currency: 'EUR',
-        invoiceNumber: 'INV-PAY-ONLY-AP',
-        issueDate: '2027-03-22',
-        supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
-        totalNet: 2000,
-        totalVat: 420,
-        totalGross: 2420,
-        vat: [{ vatCode: null, rate: '21', base: 2000, vat: 420 }],
-      },
-      createdAt: now(),
-      updatedAt: now(),
-    });
+    await db()
+      .insert(financeDossiers)
+      .values({
+        id: dossierId,
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        kind: 'purchase_invoice',
+        status: 'ready',
+        counterpartyId: acme,
+        fields: {
+          ...emptyInvoiceFields(),
+          documentType: 'invoice',
+          currency: 'EUR',
+          invoiceNumber: 'INV-PAY-ONLY-AP',
+          issueDate: '2027-03-22',
+          supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+          totalNet: 2000,
+          totalVat: 420,
+          totalGross: 2420,
+          vat: [{ vatCode: null, rate: '21', base: 2000, vat: 420 }],
+        },
+        createdAt: now(),
+        updatedAt: now(),
+      });
 
     // A bank line whose draft was stored before A1 with an itemRef left on an expense account (4220).
     const blId = await seedBankLine({

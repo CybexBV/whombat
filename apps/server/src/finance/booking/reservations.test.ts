@@ -182,15 +182,9 @@ describe('reserveOpenItems', () => {
       itemRef: 'fcp_acme:NEG',
       open: -4_000,
     };
-    const bigCredit = draft('fpr_big_cn', '2027-03-10T09:00:00Z', [
-      line('1600', 12_000, 0, 'fcp_acme:POS'),
-    ]);
-    const refund1 = draft('fpr_ref1', '2027-03-10T09:00:00Z', [
-      line('1600', 0, 3_000, 'fcp_acme:NEG'),
-    ]);
-    const refund2 = draft('fpr_ref2', '2027-03-10T10:00:00Z', [
-      line('1600', 0, 2_500, 'fcp_acme:NEG'),
-    ]);
+    const bigCredit = draft('fpr_big_cn', '2027-03-10T09:00:00Z', [line('1600', 12_000, 0, 'fcp_acme:POS')]);
+    const refund1 = draft('fpr_ref1', '2027-03-10T09:00:00Z', [line('1600', 0, 3_000, 'fcp_acme:NEG')]);
+    const refund2 = draft('fpr_ref2', '2027-03-10T10:00:00Z', [line('1600', 0, 2_500, 'fcp_acme:NEG')]);
 
     const res = reserveOpenItems([positive, negative], [bigCredit, refund1, refund2], facts());
     expect(res.byItem.get(itemReservationKey(ADMIN_A, 'payable', 'fcp_acme:POS'))?.remaining).toBe(0);

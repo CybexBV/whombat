@@ -167,7 +167,7 @@ beforeAll(async () => {
   });
 
   for (let a = 1; a <= 49; a++) {
-    const adminId = newId('financeAdmin');
+    const adminId = newId('financeAdministration');
     const accId = newId('financeAccount');
     const baId = newId('financeBankAccount');
     const stmtId = newId('financeStatement');

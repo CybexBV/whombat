@@ -105,10 +105,18 @@ export function sameProposalLines(a: readonly ProposalLine[], b: readonly Propos
  * the lines themselves change. A description change alone leaves both as they were.
  */
 export function nextDraftAuthorship(
-  before: Pick<ProposalRow, 'entryDate' | 'counterpartyId' | 'invoiceNumber' | 'lines' | 'edited' | 'linesBy'>,
+  before: Pick<
+    ProposalRow,
+    'entryDate' | 'counterpartyId' | 'invoiceNumber' | 'lines' | 'edited' | 'linesBy'
+  >,
   after: Pick<ProposalRow, 'entryDate' | 'counterpartyId' | 'invoiceNumber' | 'lines'>,
   changer: 'person' | 'assistant',
-): { edited: boolean; linesBy: ProposalRow['madeBy'] | null; linesChanged: boolean; bookingChanged: boolean } {
+): {
+  edited: boolean;
+  linesBy: ProposalRow['madeBy'] | null;
+  linesChanged: boolean;
+  bookingChanged: boolean;
+} {
   const linesChanged = !sameProposalLines(before.lines, after.lines);
   const bookingChanged =
     linesChanged ||
@@ -128,7 +136,9 @@ export function stripNonItemRefs(
   lines: readonly ProposalLine[],
   itemAccountCodes: ReadonlySet<string>,
 ): ProposalLine[] {
-  return lines.map((l) => (l.itemRef !== null && !itemAccountCodes.has(l.accountCode) ? { ...l, itemRef: null } : l));
+  return lines.map((l) =>
+    l.itemRef !== null && !itemAccountCodes.has(l.accountCode) ? { ...l, itemRef: null } : l,
+  );
 }
 
 /**
