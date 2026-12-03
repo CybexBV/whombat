@@ -36,7 +36,7 @@ export async function settleRefusal(
 ): Promise<string | null> {
   if (args.action !== 'settle' || typeof args.threadId !== 'string') return null;
   const threadId = args.threadId;
-  if (await planWaiting(services.db, connection.id, threadId))
+  if (await planWaiting(services, connection, threadId))
     return 'That thread’s plan waits for the person’s go-ahead. Leave it open until they answer.';
   const ask = (tool: string, a: Record<string, unknown>) =>
     callT3(services, connection, tool, a).catch((err: unknown) => {

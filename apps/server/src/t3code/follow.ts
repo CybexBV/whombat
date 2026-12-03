@@ -72,7 +72,8 @@ import { loadPrincipalRow, shortName } from '../read/principals';
 import type { DispatchRow } from '../runtime/context';
 import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
-import { takeFinishLine, withFinishBrief, withFinishLineUpdate } from './brief';
+import { readLastAnswer } from './answer';
+import { isPlanWait, takeFinishLine, withFinishBrief, withFinishLineUpdate } from './brief';
 import { publishHandoffs } from './handoffs';
 import { recordLaunchAnswered, retryCommit } from './launches';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
@@ -117,7 +118,10 @@ export const followT3Thread = defineCommand({
       originDispatchId: Id.nullable().optional(),
       /** The repository of the project it starts in (`project-repo.ts`; '' for none); absent: not looked up. */
       repo: z.string().max(200).optional(),
-      /** How far the job goes (`pr`, `landed`, `beta`); absent keeps the watch's line on a send, none on a new watch. */
+      /**
+       * How far the job goes (`pr`, `landed`, `beta`). Absent: a job at work or a plan's go-ahead keeps its line; new
+       * work for a thread whose job was over, and a new watch, have none.
+       */
       finishLine: T3FinishLine.optional(),
     }),
     z.object({
@@ -127,6 +131,8 @@ export const followT3Thread = defineCommand({
       key: Key,
       /** A report's turn saw it: a hand-over a person still waits for is left for their wake. */
       report: z.boolean().optional(),
+      /** The end it saw is a plan that waits for the person's go-ahead. */
+      planWaits: z.boolean().optional(),
     }),
     z.object({
       how: z.literal('stop'),
@@ -146,7 +152,14 @@ export const followT3Thread = defineCommand({
     if (input.how === 'seen') {
       const rows = await tx
         .update(t3Watches)
-        .set({ seenKey: input.key })
+        .set({
+          seenKey: input.key,
+          ...(input.planWaits
+            ? {
+                goAheadSince: sql`coalesce(${t3Watches.goAheadSince}, ${ctx.now.toISOString()}::timestamptz)`,
+              }
+            : {}),
+        })
         .where(and(where, eq(t3Watches.agentId, ctx.actor.id), notTheirs))
         .returning({ state: t3Watches.state });
       return { watching: rows[0]?.state === 'watching' };
@@ -239,7 +252,11 @@ export const followT3Thread = defineCommand({
           ...(input.title ? { title: input.title } : {}),
           ...(input.merge ? { merge: { state: 'wanted' as const } } : {}),
           ...(input.repo !== undefined ? { repo: input.repo } : {}),
-          ...(input.finishLine !== undefined ? { finishLine: input.finishLine } : {}),
+          // An answer or a message to a job at work, and the go-ahead on its plan, keep its finish line; new work for a
+          // thread whose job was over has only the line it was given (a question has none).
+          finishLine:
+            input.finishLine ??
+            sql`case when ${t3Watches.state} = 'watching' or ${t3Watches.goAheadSince} is not null then ${t3Watches.finishLine} else null end`,
           // The job's track goes on through answers and messages; work on a thread whose job was over starts it anew.
           progress: sql`case when ${t3Watches.state} = 'idle' then null else ${t3Watches.progress} end`,
         },
@@ -413,6 +430,8 @@ async function applyFinishMove(
     );
   if (!row?.wakes || !row.runEndedAt || row.goAheadSince) return { dispatchId: null, later: false };
   if (row.finish?.told === finish.state) return { dispatchId: null, later: false };
+  // The state told must still be the job's: new work handed over since cleared it, and is a job of its own.
+  if (row.finish?.state !== finish.state) return { dispatchId: null, later: false };
   if (await busyThere(tx, row)) return { dispatchId: null, later: true };
   // Never overwrite a queued wake on this watch before its turn has run (different watches still coalesce via wakeFor).
   if (row.dispatchId) {
@@ -771,6 +790,27 @@ async function launchRepo(
   }
 }
 
+/** Whether a thread's last answer is a plan that waits for the person's go-ahead; false when it can't be read. */
+async function planAnswered(
+  services: Services,
+  call: { burrowId: string; connectionId: string },
+  threadId: string,
+  items: number,
+): Promise<boolean> {
+  try {
+    const [connection] = await services.db
+      .select()
+      .from(catalogConnections)
+      .where(
+        and(eq(catalogConnections.id, call.connectionId), eq(catalogConnections.burrowId, call.burrowId)),
+      );
+    if (!connection) return false;
+    return isPlanWait(await readLastAnswer(services, connection as CatalogConnectionRow, threadId, items));
+  } catch {
+    return false;
+  }
+}
+
 /**
  * What one of the agent's calls to T3 Code means for the threads Whombat watches for it: committed as
  * the agent, after the call. Arming the watch is retried when a commit fails so a started job isn't left
@@ -854,7 +894,16 @@ export async function followT3Call(
     }
     // Only a watch there is to change: most reads are of threads nobody watches, or show what is known already.
     const [watch] = await services.db
-      .select({ seenKey: t3Watches.seenKey, state: t3Watches.state })
+      .select({
+        seenKey: t3Watches.seenKey,
+        state: t3Watches.state,
+        finishLine: t3Watches.finishLine,
+        wakes: t3Watches.wakes,
+        councilId: t3Watches.councilId,
+        delegationTaskId: t3Watches.delegationTaskId,
+        goAheadSince: t3Watches.goAheadSince,
+        items: t3Watches.items,
+      })
       .from(t3Watches)
       .where(
         and(
@@ -864,6 +913,17 @@ export async function followT3Call(
       );
     if (!watch) return;
     if (meaning.how === 'stop' ? watch.state === 'idle' : watch.seenKey === meaning.key) return;
+    // The agent read a job's end itself before the watcher did: a plan that stops for the person's go-ahead waits all
+    // the same, so this turn can't send it on.
+    const planWaits =
+      meaning.how === 'seen' &&
+      meaning.key.startsWith('done:') &&
+      !!watch.finishLine &&
+      watch.wakes &&
+      !watch.councilId &&
+      !watch.delegationTaskId &&
+      !watch.goAheadSince &&
+      (await planAnswered(services, call, meaning.threadId, watch.items));
     await services.pipeline.commit(
       followT3Thread,
       meaning.how === 'stop'
@@ -879,6 +939,7 @@ export async function followT3Call(
             threadId: meaning.threadId,
             key: meaning.key,
             ...(call.reportTurn ? { report: true } : {}),
+            ...(planWaits ? { planWaits: true } : {}),
           },
       opts,
     );

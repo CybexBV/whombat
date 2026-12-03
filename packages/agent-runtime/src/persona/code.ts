@@ -59,7 +59,7 @@ export function codeLines(ctx: Connections): string[] {
       ? ''
       : ' Once the job you handed a thread you started is finished (done, and it waits for no build, deploy, pull request or answer), settle that thread: t3_thread_organize {threadId, action "settle"}. Not before, and never the person’s own threads.';
   const finishLine =
-    ' For a change (not a question), pass finishLine ("pr", "landed" or "beta") in t3_thread_launch (or t3_thread_send when a look thread starts changing code): what the person asked this time, else what they said they usually want, else "beta" in Whombat’s own repository and "landed" elsewhere; Whombat adds how to land, so don’t write it.';
+    ' For a change (not a question), pass finishLine ("pr", "landed" or "beta") in t3_thread_launch, and in t3_thread_send when you send a finished thread new changes to make: what the person asked this time, else what they said they usually want, else "beta" in Whombat’s own repository and "landed" elsewhere; Whombat adds how to land, so don’t write it.';
   const plan =
     ctx.outside || ctx.dispatch?.trigger === 'automation'
       ? ''

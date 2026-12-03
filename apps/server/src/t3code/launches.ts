@@ -66,8 +66,8 @@ export function t3RequestTarget(tool: T3IdempotentTool, args: Readonly<Record<st
 
 /**
  * Deterministic `clientRequestId` for one agent call to T3 Code: `wb-` + the first 40 hex chars of sha256 over the
- * burrow, dispatch, tool, target and per-attempt ordinal. A retried turn keeps its dispatch id and call order, so it
- * sends the same id and T3 Code returns the thread it already started. Pure.
+ * burrow, the first turn of the retry chain, tool, target and the call's place in its claim. A retried turn makes the
+ * same calls in the same order, so it sends the same ids and T3 Code returns the thread it already started. Pure.
  */
 export function t3ClientRequestId(input: {
   burrowId: string;
@@ -84,8 +84,8 @@ export function t3ClientRequestId(input: {
 }
 
 /**
- * Per-attempt call counts in memory, keyed by dispatch id + attempt: cleared on restart so a retried attempt counts
- * from 1 again and reproduces the same request ids.
+ * Call counts in memory, keyed by dispatch id + claim time: each claim of a turn counts from 1 again and reproduces
+ * the same request ids, also after a restart, which clears them.
  */
 const attemptOrdinals = new Map<string, Map<string, number>>();
 
@@ -125,6 +125,35 @@ function releaseOrdinalIfLatest(
 /** Clears the in-memory per-attempt counters (used in tests to simulate a server restart). */
 export function resetLaunchOrdinals(): void {
   attemptOrdinals.clear();
+}
+
+/** How far a retry chain is followed back to its first turn. */
+const RETRY_CHAIN_MAX = 10;
+
+/**
+ * The turn a call belongs to, for its request id: when it was claimed (each claim counts its calls anew), and the first
+ * turn of its retry chain. “Try again” and the requeue after a usage limit are new turns that carry the failed one on
+ * (`retry_of_id`); hashing the first one gives their calls that turn's ids, so T3 Code returns the thread it started.
+ */
+async function turnOfCall(
+  services: Services,
+  dispatchId: string,
+): Promise<{ firstId: string; claimedAt: number | null }> {
+  const [row] = await services.db
+    .select({ claimedAt: dispatches.claimedAt, retryOfId: dispatches.retryOfId })
+    .from(dispatches)
+    .where(eq(dispatches.id, dispatchId));
+  let firstId = dispatchId;
+  let previous = row?.retryOfId ?? null;
+  for (let hops = 0; previous && hops < RETRY_CHAIN_MAX; hops++) {
+    firstId = previous;
+    const [earlier] = await services.db
+      .select({ retryOfId: dispatches.retryOfId })
+      .from(dispatches)
+      .where(eq(dispatches.id, previous));
+    previous = earlier?.retryOfId ?? null;
+  }
+  return { firstId, claimedAt: row?.claimedAt?.getTime() ?? null };
 }
 
 /**
@@ -358,19 +387,14 @@ export async function prepareT3Call(
   },
 ): Promise<{ ok: true; args: Record<string, unknown> } | { ok: false; message: string }> {
   if (!isT3IdempotentTool(call.tool)) return { ok: true, args: call.args };
-  let attempt = call.dispatch.attempts;
-  if (typeof attempt !== 'number') {
-    const [row] = await services.db
-      .select({ attempts: dispatches.attempts })
-      .from(dispatches)
-      .where(eq(dispatches.id, call.dispatch.id));
-    attempt = row?.attempts ?? 0;
-  }
+  const turn = await turnOfCall(services, call.dispatch.id);
+  // Counted per claim: a requeued turn may get its attempt number back, but every claim has a time of its own.
+  const attempt = turn.claimedAt ?? call.dispatch.attempts ?? 0;
   const target = t3RequestTarget(call.tool, call.args);
   const ordinal = takeOrdinal(call.dispatch.id, attempt, call.tool, target);
   const requestId = t3ClientRequestId({
     burrowId: call.burrowId,
-    dispatchId: call.dispatch.id,
+    dispatchId: turn.firstId,
     tool: call.tool,
     target,
     ordinal,
@@ -446,6 +470,16 @@ export async function recordLaunchAnswered(
       't3 launch: could not mark a launch answered',
     );
   }
+}
+
+/** Marks a launch T3 Code refused for good as answered without a thread, so nobody is told it may not have started. */
+export async function launchRefused(
+  services: Services,
+  call: { burrowId: string; agentId: string; connectionId: string },
+  args: Record<string, unknown>,
+): Promise<void> {
+  if (typeof args.clientRequestId !== 'string' || !args.clientRequestId) return;
+  await recordLaunchAnswered(services, { ...call, requestId: args.clientRequestId, threadId: null });
 }
 
 /**

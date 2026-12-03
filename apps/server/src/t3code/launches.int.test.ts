@@ -312,6 +312,21 @@ describe('idempotent clientRequestId, launch_sent and launch_answered', () => {
     expect(replayRes).toMatchObject({ status: 'ok', isError: false });
     expect(lastCall('t3_thread_launch')?.args.clientRequestId).toBe(expectedLaunchId);
     await retry.end();
+
+    // “Try again” is a new turn that carries the first one on: its launch goes out with the first turn's id.
+    const again = await openTurn({ attempts: 1 });
+    await db()
+      .update(dispatches)
+      .set({ trigger: 'retry', retryOfId: turn.id })
+      .where(eq(dispatches.id, again.id));
+    const againRes = await again.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Add launch records',
+      message: 'Implement it.',
+    });
+    expect(againRes).toMatchObject({ status: 'ok', isError: false });
+    expect(lastCall('t3_thread_launch')?.args.clientRequestId).toBe(expectedLaunchId);
+    await again.end();
   });
 
   it('registers t3code.launch_sent, t3code.launch_answered and t3code.launch_told on the pipeline', () => {

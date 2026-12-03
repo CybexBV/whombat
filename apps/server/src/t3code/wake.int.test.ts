@@ -1199,11 +1199,11 @@ describe('the plan stop and its go-ahead guard', () => {
     expect(resultMsg?.text).not.toContain(PLAN_WAIT_MARKER);
     for (const w of await wakes()) await done(w.id);
 
-    // Another pass and a quiet pass keep the plan waiting, never re-wake and never settle.
+    // Another pass and a quiet pass keep the plan waiting, never re-wake and never settle; the watch goes quiet.
     await pass();
     await quietPass();
     expect(await wakes()).toHaveLength(beforeWakes + 1);
-    expect((await watchOf(threadId))?.state).toBe('watching');
+    expect((await watchOf(threadId))?.state).toBe('idle');
     expect((await watchOf(threadId))?.goAheadSince).not.toBeNull();
     expect(t3.threads.get(threadId)?.settled).toBe(false);
 
@@ -1248,5 +1248,24 @@ describe('the plan stop and its go-ahead guard', () => {
     for (const w of await wakes()) await done(w.id);
     expect(await settleAs(threadId)).toMatchObject({ status: 'ok', isError: false });
     expect(t3.threads.get(threadId)?.settled).toBe(true);
+  });
+
+  it('holds a plan the launching turn read itself, and that turn can’t send it on', async () => {
+    const a = await turn({ trigger: 'dm' });
+    const started = await a.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Another big change',
+      message: 'Redesign the keys.',
+      finishLine: 'beta',
+    });
+    const threadId = JSON.parse(started.content).threadId as string;
+    t3.finish(threadId, `Plan:\n1. Rotate the keys.\n\n${PLAN_WAIT_MARKER}`);
+    await a.call('t3_thread_wait', { threadId, timeoutMs: 1000 });
+    expect((await watchOf(threadId))?.goAheadSince).not.toBeNull();
+    expect(await a.call('t3_thread_send', { threadId, message: 'Go ahead.' })).toMatchObject({
+      status: 'blocked',
+      message: GO_AHEAD_REFUSAL,
+    });
+    await a.end();
   });
 });

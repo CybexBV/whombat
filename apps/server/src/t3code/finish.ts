@@ -42,7 +42,7 @@ export const RELEASE_LATE_MS = 3 * 3_600_000;
 /** Stop checking a landed `beta` job quietly this long after it landed. */
 export const BETA_STOP_MS = 7 * 86_400_000;
 /** Bound for the quick check at the run's end so it never delays the `finished` wake. */
-export const FINISH_AT_END_TIMEOUT_MS = 5_000;
+export const FINISH_AT_END_TIMEOUT_MS = 10_000;
 
 /** Optional seams used by tests to control build commit, update facts, channel, boot time and timeout. */
 export interface FinishCheckOptions {
@@ -559,7 +559,11 @@ async function inspectFinish(
         if (err instanceof GitHubError && err.status === 404) return null;
         throw err;
       });
-      if (ghPr) {
+      // A thread keeps its linked pull request for life: one merged before this job was handed over is an earlier
+      // job's, never proof that this one landed.
+      const mergedBefore =
+        ghPr?.merged === true && Date.parse(ghPr.mergedAt ?? '') < watch.armedAt.getTime() - 60_000;
+      if (ghPr && !mergedBefore) {
         if (ghPr.merged) {
           prState = 'merged';
           mergeCommit = ghPr.mergeCommitSha;
@@ -655,7 +659,7 @@ async function inspectFinish(
 /**
  * Quick bounded check when a thread's run ends (`watch.ts` `#check`): returns the initial `T3FinishUpdate` for the
  * `finished` wake and records `t3_watches.finish` so the follower does not wake again for the same state. On any error
- * or timeout returns `not_landed` and lets the follower check again.
+ * or timeout returns null (the wake says nothing of the finish) and lets the follower check at its next pass.
  */
 export async function finishAtEnd(
   services: Services,
@@ -672,19 +676,12 @@ export async function finishAtEnd(
   try {
     decision = await withTimeout(inspectFinish(services, watch, progress, null, now, opts), timeoutMs);
   } catch (err) {
+    // Unknown is not “not landed”: the wake says nothing of the finish, and the follower looks at its next pass.
     services.log.debug(
       { err: err instanceof Error ? err.message : String(err), threadId: watch.threadId },
       't3 watch: finish check at run end failed',
     );
-    decision = {
-      state: 'not_landed',
-      commit: null,
-      landedAt: null,
-      until: null,
-      tell: false,
-      terminal: false,
-      quietStop: false,
-    };
+    return null;
   }
   const stored: T3WatchFinish = {
     state: decision.state,
@@ -692,8 +689,8 @@ export async function finishAtEnd(
     ...(decision.landedAt ? { landedAt: decision.landedAt } : {}),
     ...(decision.until ? { until: decision.until } : {}),
     checkedAt: now.toISOString(),
-    // Leave `not_landed` untold so the 24-hour stop still wakes the agent once if nothing ever lands.
-    ...(decision.state === 'not_landed' ? {} : { told: decision.state }),
+    // The finished wake tells this state, `not_landed` too: nothing is told twice.
+    told: decision.state,
   };
   await dbWrite(services.db, (w) =>
     w

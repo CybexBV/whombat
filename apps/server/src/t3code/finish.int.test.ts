@@ -402,7 +402,7 @@ describe('finish-line follower and wakes', () => {
     expect(await finishWakes()).toHaveLength(before24h + 1);
   });
 
-  it('finishAtEnd records the initial state and falls back to not_landed on timeout or failure', async () => {
+  it('finishAtEnd records the initial state and says nothing on a timeout or failure', async () => {
     useFinishOverridesForTests(w.services, {
       buildSha: () => OLD_BUILD,
       channel: async () => 'development',
@@ -436,7 +436,7 @@ describe('finish-line follower and wakes', () => {
     await followFinishLines(w.services);
     expect(await finishWakes()).toHaveLength(0);
 
-    // Timeout / failure fallback returns not_landed without setting told.
+    // A failed check says nothing of the finish and writes nothing: the follower looks at its next pass.
     await seedEndedWatch({
       threadId: 'mcp:at-end-fail',
       finishLine: 'beta',
@@ -447,10 +447,8 @@ describe('finish-line follower and wakes', () => {
       const failRow = await watchOf('mcp:at-end-fail');
       if (!failRow) throw new Error('expected watch');
       const fallback = await finishAtEnd(w.services, failRow, { ...EMPTY_PROGRESS, branch: 't3/fail' });
-      expect(fallback).toEqual({ line: 'beta', state: 'not_landed', commit: null, until: null });
-      const stored = (await watchOf('mcp:at-end-fail'))?.finish;
-      expect(stored?.state).toBe('not_landed');
-      expect(stored?.told).toBeUndefined();
+      expect(fallback).toBeNull();
+      expect((await watchOf('mcp:at-end-fail'))?.finish).toBeNull();
     } finally {
       fake().loggedOut = false;
     }
@@ -590,7 +588,36 @@ describe('finish-line follower and wakes', () => {
       told: 'landed',
     });
 
-    // 4. finishAtEnd respects its short timeout and returns not_landed without blocking.
+    // 3b. The thread's linked pull request merged for an earlier job, before this one was handed over: not this job's
+    // landing.
+    const earlierPrNum = await fake().simulateOpenPullRequest({
+      repo: OWN_REPOSITORY,
+      head: 't3/earlier-job',
+      title: 'Earlier job',
+      login: 'mara',
+    });
+    await fake().simulateClose({
+      repo: OWN_REPOSITORY,
+      number: earlierPrNum,
+      login: 'mara',
+      merged: true,
+      at: new Date(w.now().getTime() - 2 * 3_600_000).toISOString(),
+    });
+    await seedEndedWatch({
+      threadId: 'mcp:earlier-pr',
+      finishLine: 'landed',
+      branch: 't3/earlier-job',
+      pr: {
+        number: earlierPrNum,
+        repo: OWN_REPOSITORY,
+        url: `https://github.com/${OWN_REPOSITORY}/pull/${earlierPrNum}`,
+        state: 'merged',
+      },
+    });
+    await followFinishLines(w.services);
+    expect((await watchOf('mcp:earlier-pr'))?.finish?.state).toBe('not_landed');
+
+    // 4. finishAtEnd respects its short timeout and says nothing, without blocking.
     await seedEndedWatch({
       threadId: 'mcp:at-end-timeout',
       finishLine: 'beta',
@@ -614,6 +641,6 @@ describe('finish-line follower and wakes', () => {
         channel: () => new Promise(() => {}),
       },
     );
-    expect(timedOut).toEqual({ line: 'beta', state: 'not_landed', commit: null, until: null });
+    expect(timedOut).toBeNull();
   });
 });
