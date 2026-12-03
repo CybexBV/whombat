@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { VAT_RETURN_PERIODS_MAX } from '../domain/finance-deadlines.js';
 import { previousVatPeriod } from './answers.js';
 import {
   activeDeadlineReminders,
@@ -27,7 +28,6 @@ import {
   vatReturnAppliesForPeriod,
   vatReturnPeriods,
 } from './deadlines.js';
-import { VAT_RETURN_PERIODS_MAX } from '../domain/finance-deadlines.js';
 import { placeTodo } from './todo.js';
 
 const BV: DeadlineAdminFacts = {
