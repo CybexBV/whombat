@@ -5,15 +5,6 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
-- Finance: pay an invoice with one tap from a bank line in To do or on the Bank tab. Whombat lists open invoices
-  (credit notes and receipts included) with what stays open, warns when a name, account or amount looks off, and puts
-  the draft straight into Ready to book.
-- Finance now records each business’s legal form and how it files VAT (including KOR, exempt, fiscal unity, mixed and
-  cash scheme), adds accounts for transfers between your own accounts, VAT settlements and corporate tax, and offers
-  Own transfer as a one-tap answer on bank lines while catching transfers already booked through their other leg.
-  Invoices with VAT wait until you say how each business files VAT.
-- Finance: receipts and documents without a number can be paid from the bank too, and a photo and the mailed invoice
-  of the same purchase are caught as one.
 - Finance books bank payments more carefully: it no longer puts a payment on the wrong invoice because of a short
   number, an invoice that is already paid, a move between your own accounts, a payment that bundles several, or a
   shop payment that just says “kosten”. A payment made before its invoice waits for that invoice, and Book all skips
