@@ -133,6 +133,10 @@ type NixConfig struct {
 	CableRevertUnit string
 	WiredMatch      []string
 	SysDir          string
+	// The house service (house.nix): its unit (default whombat-house.service), run from the runtime profile's house/,
+	// and where the running one's command line is read (default /proc). Neither is in the helper's configuration file.
+	HouseUnit string
+	ProcDir   string
 }
 
 // Nix is the real activator.
@@ -169,6 +173,12 @@ func NewNix(c NixConfig, r Runner) *Nix {
 	}
 	if c.CurrentSystemLink == "" {
 		c.CurrentSystemLink = "/run/current-system"
+	}
+	if c.HouseUnit == "" {
+		c.HouseUnit = "whombat-house.service"
+	}
+	if c.ProcDir == "" {
+		c.ProcDir = "/proc"
 	}
 	if r == nil {
 		r = ExecRunner{}
@@ -299,8 +309,69 @@ func (n *Nix) RestartRuntime(ctx context.Context) error {
 	if len(n.C.RuntimeUnits) == 0 {
 		return errors.New("no runtime units configured")
 	}
+	// The house service first, without waiting for it: the runtime's readiness check waits for it by itself.
+	n.followHouse(ctx)
 	_, err := n.R.Run(ctx, nil, append([]string{n.C.Systemctl, "restart", "--"}, n.C.RuntimeUnits...)...)
 	return err
+}
+
+// followHouse puts the house service on the house/ of the runtime profile as it is now. It isn't part of the runtime's
+// target, because a restart cuts its connections to the devices in the house: a release that didn't change house/
+// leaves it running. A release (or a rollback) that did restarts it, one that has none stops it, and a house that isn't
+// running is started (its own unit decides whether it may run: its program, the owner's choice, no restore waiting).
+// Best effort: the house service never holds up the runtime.
+func (n *Nix) followHouse(ctx context.Context) {
+	loaded, pid := n.houseUnit(ctx)
+	if !loaded {
+		return
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(n.profile(n.C.RuntimeProfileName), "house"))
+	if err != nil {
+		if pid != 0 {
+			_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "stop", "--no-block", "--", n.C.HouseUnit)
+		}
+		return
+	}
+	switch {
+	case pid == 0:
+		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "start", "--no-block", "--", n.C.HouseUnit)
+	case !n.runsFrom(pid, want):
+		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "restart", "--no-block", "--", n.C.HouseUnit)
+	}
+}
+
+// houseUnit says whether the box has the house unit at all and the main process it runs now (0: none).
+func (n *Nix) houseUnit(ctx context.Context) (loaded bool, pid int) {
+	out, err := n.R.Run(ctx, nil, n.C.Systemctl, "show", "-p", "LoadState", "-p", "MainPID", "--", n.C.HouseUnit)
+	if err != nil {
+		return false, 0
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch k {
+		case "LoadState":
+			loaded = v == "loaded"
+		case "MainPID":
+			pid, _ = strconv.Atoi(v)
+		}
+	}
+	return loaded, pid
+}
+
+// runsFrom says whether process pid runs a program from dir: the house unit's main process is Node with the bundle's
+// path as its argument. What can't be read counts as another program, so the house is restarted rather than left
+// on an old one.
+func (n *Nix) runsFrom(pid int, dir string) bool {
+	b, err := os.ReadFile(filepath.Join(n.C.ProcDir, strconv.Itoa(pid), "cmdline"))
+	if err != nil {
+		return false
+	}
+	for _, arg := range strings.Split(string(b), "\x00") {
+		if strings.HasPrefix(arg, dir+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // StartBackupRestore starts the root restore unit for a checkpoint and returns at once.
@@ -312,10 +383,14 @@ func (n *Nix) StartBackupRestore(ctx context.Context, checkpoint string) error {
 	return err
 }
 
-// RestartAfterRestore restarts the hosts service (when the box has one) and the runtime.
+// RestartAfterRestore restarts the hosts service and the house service (when the box has them) and the runtime. The
+// house service always restarts: it reads the house's restored state only when it starts.
 func (n *Nix) RestartAfterRestore(ctx context.Context) error {
 	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "try-restart", "--", "whombat-hosts.service")
 	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "start", "--no-block", "--", "whombat-hosts.service")
+	if loaded, _ := n.houseUnit(ctx); loaded {
+		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "restart", "--no-block", "--", n.C.HouseUnit)
+	}
 	return n.RestartRuntime(ctx)
 }
 
