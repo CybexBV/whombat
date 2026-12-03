@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- A business's settings in Finance ask its legal form once: choosing B.V. or Eenmanszaak in the list is enough.
 - Finance can recognise a business by its address: turn on “Recognise invoices by address” for a business, add the
   other addresses its invoices go to, and invoices sent there go to that business, also when they don’t name it.
 - Finance reads more invoices right by itself: totals that add up, your business on the invoice even when its columns
