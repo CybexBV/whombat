@@ -11,7 +11,7 @@
  * MCP tools.
  */
 import { AccountRole, api, MCP_TOOLS, newId } from '@whombat/core';
-import { FINANCE_FORMS_MINOR, FINANCE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -40,6 +40,9 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor } from '../test/tokens';
 import { financeCreateAdministration, financeSetEnabled } from './commands/settings';
+
+/** An app from before release B: it knows none of B's roles. */
+const PRE_B_MINOR = FINANCE_FORMS_MINOR - 1;
 
 const t = useTestServer({ seed: true });
 const db = () => t.services.db;
@@ -284,7 +287,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         const current = await apiCall(
           'finance.accountsList',
           { params: { administrationId: adminId }, query: { limit: 200 } },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(current.accounts.find((a: { code: string }) => a.code === '1190')?.role).toBeNull();
         expect(current.accounts.find((a: { code: string }) => a.code === '1100')?.role).toBe('bank');
@@ -318,7 +321,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
               ],
             },
           },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(current.accounts[0]?.role).toBeNull();
         expect((await storedAccount(adminId, '1190'))?.role).toBe('transit');
@@ -376,7 +379,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
               limit: 50,
             },
           },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(current.account.role).toBeNull();
 
@@ -396,7 +399,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         expect(older.account.role).toBeNull();
       },
       'finance.administrationsList': async () => {
-        const preB = await apiCall('finance.administrationsList', {}, SESSION_PROTOCOL.minor);
+        const preB = await apiCall('finance.administrationsList', {}, PRE_B_MINOR);
         const preRow = preB.administrations.find((a: { id: string }) => a.id === adminId);
         expect(preRow?.skippedRoles).toBeUndefined();
 
@@ -408,7 +411,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         const preB = await apiCall(
           'finance.administrationsGet',
           { params: { administrationId: adminId } },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(preB.administration.skippedRoles).toBeUndefined();
 
@@ -443,7 +446,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
               chart: 'empty',
             },
           },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(preB.administration.skippedRoles).toBeUndefined();
 
@@ -484,7 +487,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
             params: { administrationId: adminId },
             body: { expectedVersion: v1, changes: { registrationId: '11223344' } },
           },
-          SESSION_PROTOCOL.minor,
+          PRE_B_MINOR,
         );
         expect(preB.administration.skippedRoles).toBeUndefined();
 
@@ -500,7 +503,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         expect(b.administration.skippedRoles).toEqual(['vat_settlement']);
       },
       'finance.todo': async () => {
-        const preB = await apiCall('finance.todo', { query: { limit: 20 } }, SESSION_PROTOCOL.minor);
+        const preB = await apiCall('finance.todo', { query: { limit: 20 } }, PRE_B_MINOR);
         expect(preB.strips).toBeUndefined();
 
         const b = await apiCall('finance.todo', { query: { limit: 20 } }, FINANCE_FORMS_MINOR);
@@ -647,12 +650,12 @@ describe('VAT return and balances equality across minors after new roles are wri
     const vatBefore = await apiCall(
       'finance.reportsVat',
       { query: { administrationId: adminId, period: '2027-Q1' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const tbBefore = await apiCall(
       'finance.reportsTrialBalance',
       { query: { administrationId: adminId, from: '2027-01-01', to: '2027-03-31' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
 
     // Write release B's five new roles straight into the rows.
@@ -665,7 +668,7 @@ describe('VAT return and balances equality across minors after new roles are wri
     const vatCurrent = await apiCall(
       'finance.reportsVat',
       { query: { administrationId: adminId, period: '2027-Q1' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const vatOlder = await apiCall(
       'finance.reportsVat',
@@ -675,7 +678,7 @@ describe('VAT return and balances equality across minors after new roles are wri
     const tbCurrent = await apiCall(
       'finance.reportsTrialBalance',
       { query: { administrationId: adminId, from: '2027-01-01', to: '2027-03-31' } },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const tbOlder = await apiCall(
       'finance.reportsTrialBalance',
@@ -699,7 +702,7 @@ describe('VAT return and balances equality across minors after new roles are wri
           limit: 50,
         },
       },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     const ledgerOlder = await apiCall(
       'finance.reportsLedger',
@@ -755,7 +758,7 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
           ],
         },
       },
-      SESSION_PROTOCOL.minor,
+      PRE_B_MINOR,
     );
     expect(renamed.accounts[0]?.name).toBe('Kruisposten renamed');
     expect(renamed.accounts[0]?.role).toBeNull();
@@ -799,7 +802,7 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
             ],
           },
         },
-        SESSION_PROTOCOL.minor,
+        PRE_B_MINOR,
       ),
     ).rejects.toMatchObject({
       code: 'conflict',
@@ -829,7 +832,7 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
             ],
           },
         },
-        SESSION_PROTOCOL.minor,
+        PRE_B_MINOR,
       ),
     ).rejects.toMatchObject({
       code: 'conflict',
