@@ -58,8 +58,14 @@ describe('KNX DPT normalization and codecs', () => {
     expect(half.payload[0]).toBe(128);
     expect(decodeDpt('5.001', 0, half.payload)).toBe(50);
 
+    expect(encodeDpt('5.003', 0).payload).toEqual(new Uint8Array([0]));
+    expect(decodeDpt('5.003', 0, new Uint8Array([0]))).toBe(0);
+    expect(encodeDpt('5.003', 360).payload).toEqual(new Uint8Array([255]));
+    expect(decodeDpt('5.003', 0, new Uint8Array([255]))).toBe(360);
     const angle = encodeDpt('5.003', 180);
-    expect(decodeDpt('5.003', 0, angle.payload)).toBe(180);
+    const decodedAngle = decodeDpt('5.003', 0, angle.payload);
+    expect(typeof decodedAngle).toBe('number');
+    expect(Math.abs(Number(decodedAngle) - 180)).toBeLessThanOrEqual(1);
     expect(decodeDpt('5.001', 0, new Uint8Array(0))).toBeNull();
   });
 

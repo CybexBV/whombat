@@ -6,6 +6,8 @@ import os from 'node:os';
 
 export interface KnxUdpSocket {
   localAddress(): { host: string; port: number };
+  /** Local IPv4+port on the same subnet as `peerHost`, or `{ host: '0.0.0.0', port: 0 }` (KNX route-back) when off-subnet. */
+  localAddressForPeer?(peerHost: string): { host: string; port: number };
   /** All home-network IPv4 addresses bound to this socket's port (for multi-homed discovery announcements). */
   localAddresses?(): { host: string; port: number }[];
   /** Selects the outgoing interface for multicast datagrams on multi-homed hosts. */
@@ -74,6 +76,58 @@ export interface NetworkInterfaceEntryLike {
   family: string | number;
   internal: boolean;
   address: string;
+  netmask?: string;
+}
+
+function ipv4ToUint32(ip: string): number | null {
+  const o = ipv4Octets(ip);
+  if (!o) return null;
+  return ((o[0] << 24) | (o[1] << 16) | (o[2] << 8) | o[3]) >>> 0;
+}
+
+function maskPrefixBits(mask: number): number {
+  let m = mask >>> 0;
+  let bits = 0;
+  while (m !== 0) {
+    bits += m & 1;
+    m >>>= 1;
+  }
+  return bits;
+}
+
+/**
+ * Picks the local IPv4 address sharing a subnet with `peerHost` (longest-prefix match),
+ * or returns `'0.0.0.0'` (for KNXnet/IP route-back HPAI `0.0.0.0:0`) when `peerHost` is off-subnet.
+ */
+export function selectLocalIpv4ForPeer(
+  peerHost: string,
+  ifaces: Readonly<Record<string, readonly NetworkInterfaceEntryLike[] | undefined>>,
+): string {
+  const peer = ipv4ToUint32(peerHost);
+  if (peer === null) return '0.0.0.0';
+
+  let bestIp: string | null = null;
+  let bestBits = -1;
+
+  for (const [name, entries] of Object.entries(ifaces)) {
+    if (!entries || VIRTUAL_IFACE_RE.test(name)) continue;
+    for (const entry of entries) {
+      if ((entry.family !== 'IPv4' && entry.family !== 4) || entry.internal || !entry.address) continue;
+      if (isCgnat(entry.address)) continue;
+      const ip = ipv4ToUint32(entry.address);
+      const mask = entry.netmask ? ipv4ToUint32(entry.netmask) : null;
+      if (ip === null || mask === null || mask === 0) continue;
+      if ((ip & mask) >>> 0 === (peer & mask) >>> 0) {
+        const bits = maskPrefixBits(mask);
+        if (bits > bestBits) {
+          bestBits = bits;
+          bestIp = entry.address;
+        }
+      }
+    }
+  }
+
+  return bestIp ?? '0.0.0.0';
 }
 
 /**
@@ -140,7 +194,8 @@ export const nodeKnxTransport: KnxTransportFactory = {
         if (closed) return;
         bound = true;
         socket.off('error', onStartupError);
-        const homeIps = selectHomeNetworkIpv4(os.networkInterfaces());
+        const ifaces = os.networkInterfaces();
+        const homeIps = selectHomeNetworkIpv4(ifaces);
         try {
           if (opts.broadcast) socket.setBroadcast(true);
           if (opts.multicastGroup) {
@@ -191,6 +246,10 @@ export const nodeKnxTransport: KnxTransportFactory = {
 
         resolve({
           localAddress: () => ({ host: primaryHost, port }),
+          localAddressForPeer(peerHost) {
+            const matched = selectLocalIpv4ForPeer(peerHost, os.networkInterfaces());
+            return matched !== '0.0.0.0' ? { host: matched, port } : { host: '0.0.0.0', port: 0 };
+          },
           localAddresses: () => allHosts.map((host) => ({ host, port })),
           setMulticastInterface(ifaceAddress) {
             if (closed) return;

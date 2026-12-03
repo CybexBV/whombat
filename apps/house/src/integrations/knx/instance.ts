@@ -15,18 +15,30 @@ import {
   type KnxCapabilityConfig,
   planKnxAction,
   readableAddressesOf,
+  statusAddressForWrite,
   toNativeDevices,
 } from './mapping.js';
 import { ApciType, type KnxCemiTelegram } from './protocol.js';
-import type { KnxConfig } from './setup.js';
+import { DEFAULT_KNX_CLIENT_ADDRESS, type KnxConfig } from './setup.js';
 import type { KnxTransportFactory } from './transport.js';
 
 /** Delay between startup GroupValue_Read requests (~10 telegrams/sec, well under TP1 bus capacity). */
 export const KNX_STARTUP_READ_PACE_MS = 100;
+/** Grace window after the last routing startup read before marking routing not answering. */
+export const KNX_ROUTING_ANSWER_TIMEOUT_MS = 2000;
+/** Timeout waiting for a status group address confirmation after sending a multicast routing write. */
+export const KNX_ROUTING_CONFIRM_TIMEOUT_MS = 2000;
+export const KNX_ROUTING_PROBE_INTERVAL_MS = 30_000;
 
 interface CapTarget {
   deviceKey: string;
   cap: KnxCapabilityConfig;
+}
+
+interface RoutingConfirmWaiter {
+  ga: string;
+  timer: { cancel(): void };
+  resolve(confirmed: boolean): void;
 }
 
 function collectListeningAddresses(cap: KnxCapabilityConfig): string[] {
@@ -91,13 +103,46 @@ export async function startKnxInstance(
   }
 
   let stopped = false;
+  let reportedHealth: boolean | null = null;
   let readQueueTimer: { cancel(): void } | null = null;
   let readQueueIndex = 0;
+
+  // Routing liveness: multicast sockets bind even when no KNX router answers, so track remote bus replies.
+  let sawRemoteBusTraffic = false;
+  let routingAnswering = true;
+  let routingSilenceTimer: { cancel(): void } | null = null;
+  let routingProbeTimer: { cancel(): void } | null = null;
+  const routingConfirmWaiters = new Set<RoutingConfirmWaiter>();
+
+  const emitHealth = (healthy: boolean) => {
+    if (stopped || reportedHealth === healthy) return;
+    reportedHealth = healthy;
+    events.health(healthy);
+  };
 
   const cancelReadQueue = () => {
     if (readQueueTimer) {
       readQueueTimer.cancel();
       readQueueTimer = null;
+    }
+  };
+
+  const cancelRoutingTimers = () => {
+    if (routingSilenceTimer) {
+      routingSilenceTimer.cancel();
+      routingSilenceTimer = null;
+    }
+    if (routingProbeTimer) {
+      routingProbeTimer.cancel();
+      routingProbeTimer = null;
+    }
+  };
+
+  const cancelConfirmWaiters = () => {
+    for (const w of [...routingConfirmWaiters]) {
+      routingConfirmWaiters.delete(w);
+      w.timer.cancel();
+      w.resolve(false);
     }
   };
 
@@ -125,13 +170,78 @@ export async function startKnxInstance(
     }
   };
 
-  const handleTelegram = (telegram: KnxCemiTelegram) => {
+  const startRoutingSilenceCheck = () => {
+    if (stopped || config.mode !== 'routing' || readableGas.length === 0 || sawRemoteBusTraffic) return;
+    if (routingSilenceTimer) return;
+    routingSilenceTimer = ctx.setTimeout(() => {
+      routingSilenceTimer = null;
+      if (stopped || !client.isConnected() || sawRemoteBusTraffic) return;
+      routingAnswering = false;
+      markStatesStale();
+      emitHealth(false);
+      // Periodically probe the first readable status address so health recovers when the router answers again.
+      if (!routingProbeTimer) {
+        routingProbeTimer = ctx.setInterval(() => {
+          if (stopped || !client.isConnected() || sawRemoteBusTraffic) return;
+          const probeGa = readableGas[0];
+          if (!probeGa) return;
+          void client.sendGroupTelegram({
+            destinationAddress: probeGa,
+            apci: ApciType.GROUP_VALUE_READ,
+            retry: false,
+            expectConfirm: false,
+          });
+        }, KNX_ROUTING_PROBE_INTERVAL_MS);
+      }
+    }, KNX_ROUTING_ANSWER_TIMEOUT_MS);
+  };
+
+  const waitForRoutingStatusConfirm = (statusGa: string): { promise: Promise<boolean>; cancel(): void } => {
+    let waiter: RoutingConfirmWaiter | null = null;
+    const promise = new Promise<boolean>((resolve) => {
+      const finish = (confirmed: boolean) => {
+        if (!waiter || !routingConfirmWaiters.has(waiter)) return;
+        routingConfirmWaiters.delete(waiter);
+        waiter.timer.cancel();
+        resolve(confirmed);
+      };
+      const timer = ctx.setTimeout(() => finish(false), KNX_ROUTING_CONFIRM_TIMEOUT_MS);
+      waiter = { ga: statusGa, timer, resolve: finish };
+      routingConfirmWaiters.add(waiter);
+    });
+    return {
+      promise,
+      cancel() {
+        if (waiter && routingConfirmWaiters.has(waiter)) {
+          routingConfirmWaiters.delete(waiter);
+          waiter.timer.cancel();
+          waiter.resolve(false);
+        }
+      },
+    };
+  };
+
+  const handleTelegram = (telegram: KnxCemiTelegram, fromSelf: boolean) => {
     if (stopped) return;
     if (telegram.apci !== ApciType.GROUP_VALUE_WRITE && telegram.apci !== ApciType.GROUP_VALUE_RESPONSE) {
       return;
     }
     const ga = telegram.destinationAddress;
-    knownGas.add(ga);
+
+    if (!fromSelf) {
+      sawRemoteBusTraffic = true;
+      knownGas.add(ga);
+      cancelRoutingTimers();
+      if (config.mode === 'routing' && !routingAnswering) {
+        routingAnswering = true;
+        clearStatesStale();
+        emitHealth(true);
+      }
+      for (const w of [...routingConfirmWaiters]) {
+        if (w.ga === ga) w.resolve(true);
+      }
+    }
+
     const targets = targetsByGa.get(ga);
     if (!targets) return;
 
@@ -156,7 +266,10 @@ export async function startKnxInstance(
     while (readQueueIndex < readableGas.length && knownGas.has(readableGas[readQueueIndex] as string)) {
       readQueueIndex++;
     }
-    if (readQueueIndex >= readableGas.length) return;
+    if (readQueueIndex >= readableGas.length) {
+      startRoutingSilenceCheck();
+      return;
+    }
 
     readQueueTimer = ctx.setTimeout(() => {
       readQueueTimer = null;
@@ -164,7 +277,10 @@ export async function startKnxInstance(
       while (readQueueIndex < readableGas.length && knownGas.has(readableGas[readQueueIndex] as string)) {
         readQueueIndex++;
       }
-      if (readQueueIndex >= readableGas.length) return;
+      if (readQueueIndex >= readableGas.length) {
+        startRoutingSilenceCheck();
+        return;
+      }
       const ga = readableGas[readQueueIndex] as string;
       readQueueIndex++;
       void client
@@ -185,24 +301,28 @@ export async function startKnxInstance(
     host: config.host,
     port: config.port,
     multicastAddress: config.multicastAddress,
-    ...(config.individualAddress && config.individualAddress !== '0.0.0'
-      ? { sourceAddress: config.individualAddress }
-      : {}),
+    // Always use Whombat's own clientAddress (default 15.15.250), never the router's individualAddress.
+    sourceAddress: config.clientAddress || DEFAULT_KNX_CLIENT_ADDRESS,
     onTelegram: handleTelegram,
     onHealth(connected) {
       if (stopped) return;
       if (connected) {
+        sawRemoteBusTraffic = false;
+        routingAnswering = true;
+        cancelRoutingTimers();
         clearStatesStale();
-        events.health(true);
+        emitHealth(true);
         // Query any status/sensor addresses whose state is still unknown, paced one at a time.
         cancelReadQueue();
         readQueueIndex = 0;
         scheduleNextRead();
       } else {
         cancelReadQueue();
+        cancelRoutingTimers();
+        cancelConfirmWaiters();
         knownGas.clear();
         markStatesStale();
-        events.health(false);
+        emitHealth(false);
       }
     },
   });
@@ -217,6 +337,8 @@ export async function startKnxInstance(
     stopped = true;
     ctx.signal.removeEventListener('abort', onAbort);
     cancelReadQueue();
+    cancelRoutingTimers();
+    cancelConfirmWaiters();
     await client.stop();
   };
 
@@ -229,7 +351,7 @@ export async function startKnxInstance(
       return states.get(`${deviceKey}\0${capabilityKey}`) ?? null;
     },
     async act(req: NativeActionRequest): Promise<NativeActionResult> {
-      if (stopped || !client.isConnected()) {
+      if (stopped || !client.isConnected() || (config.mode === 'routing' && !routingAnswering)) {
         return { outcome: 'failed', errorCode: 'not_reached', detail: null };
       }
       const pairKey = `${req.deviceKey}\0${req.capabilityKey}`;
@@ -241,6 +363,35 @@ export async function startKnxInstance(
       const plan = planKnxAction(cap, states.get(pairKey) ?? null, req.action);
       if (!plan.ok) {
         return { outcome: 'failed', errorCode: plan.errorCode, detail: null };
+      }
+
+      if (config.mode === 'routing') {
+        let allConfirmed = true;
+        for (const write of plan.writes) {
+          const confirmGa = statusAddressForWrite(cap, write.ga);
+          const waiter = confirmGa ? waitForRoutingStatusConfirm(confirmGa) : null;
+          const res = await client.sendGroupTelegram({
+            destinationAddress: write.ga,
+            apci: ApciType.GROUP_VALUE_WRITE,
+            shortData: write.shortData,
+            payload: write.payload,
+            retry: false,
+            expectConfirm: false,
+          });
+          if (res.outcome === 'failed') {
+            waiter?.cancel();
+            return { outcome: 'failed', errorCode: res.reason, detail: res.detail };
+          }
+          if (!waiter) {
+            allConfirmed = false;
+          } else {
+            const confirmed = await waiter.promise;
+            if (!confirmed) allConfirmed = false;
+          }
+        }
+        return allConfirmed
+          ? { outcome: 'done', errorCode: null, detail: null }
+          : { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null };
       }
 
       for (const write of plan.writes) {

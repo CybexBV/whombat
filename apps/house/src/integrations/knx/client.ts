@@ -2,6 +2,7 @@
 // and UDP multicast routing). Keeps strictly one tunnel connection per instance and reconnects with backoff.
 import type { IntegrationContext } from '../integration.js';
 import {
+  ApciType,
   buildCemiGroupTelegram,
   buildConnectionStateRequest,
   buildConnectRequest,
@@ -166,6 +167,11 @@ function mergeDiscovered(a: DiscoveredKnxInterface, b: DiscoveredKnxInterface): 
   };
 }
 
+export function udpHpaiForPeer(sock: KnxUdpSocket, peerHost: string): KnxHPAI {
+  const local = sock.localAddressForPeer ? sock.localAddressForPeer(peerHost) : sock.localAddress();
+  return { protocol: HostProtocol.IPV4_UDP, host: local.host, port: local.port };
+}
+
 /**
  * Sends KNX/IP Search Request (v1 + v2 extended) to the KNX multicast group from the declared
  * discovery port (3672) on each home-network interface and collects unicast responses.
@@ -180,7 +186,7 @@ export async function discoverKnxInterfaces(
   let sock: KnxUdpSocket;
   try {
     // Bind the declared discovery UDP port so unicast SEARCH_RESPONSE replies pass the house firewall.
-    sock = await transport.openUdp({ port: KNX_DISCOVERY_PORT, broadcast: true, signal: ctx.signal });
+    sock = await transport.openUdp({ port: KNX_DISCOVERY_PORT, signal: ctx.signal });
   } catch (err) {
     ctx.log.warn('knx: failed to open discovery socket', { error: String(err) });
     return [];
@@ -277,8 +283,7 @@ async function probeUdpInterface(
   }
 
   try {
-    const local = sock.localAddress();
-    const hpai: KnxHPAI = { protocol: HostProtocol.IPV4_UDP, host: local.host, port: local.port };
+    const hpai = udpHpaiForPeer(sock, host);
     const messageListeners: ((data: Uint8Array) => void)[] = [];
     const errorListeners: (() => void)[] = [];
     sock.onMessage((data) => {
@@ -508,9 +513,10 @@ export interface KnxBusClientOptions {
   host: string;
   port: number;
   multicastAddress: string;
-  /** Source individual address used in multicast routing indications (default 15.15.250). */
+  /** Client's own individual address for multicast routing indications (default 15.15.250; never the router's). */
   sourceAddress?: string;
-  onTelegram(telegram: KnxCemiTelegram): void;
+  /** `fromSelf` is true for our own confirmed/sent writes reflected locally (does not prove remote bus replies). */
+  onTelegram(telegram: KnxCemiTelegram, fromSelf: boolean): void;
   onHealth(connected: boolean): void;
 }
 
@@ -618,8 +624,7 @@ export class KnxBusClient {
     this.connected = false;
 
     if (ch !== null && this.udpSock && this.opts.mode === 'tunnel_udp') {
-      const local = this.udpSock.localAddress();
-      const hpai: KnxHPAI = { protocol: HostProtocol.IPV4_UDP, host: local.host, port: local.port };
+      const hpai = udpHpaiForPeer(this.udpSock, this.opts.host);
       await this.udpSock
         .send(buildDisconnectRequest(ch, hpai), this.opts.port, this.opts.host)
         .catch(() => {});
@@ -683,13 +688,38 @@ export class KnxBusClient {
     }
   }
 
-  private handleDisconnect(reason: string): void {
+  private handleDisconnect(reason: string, sendBestEffortDisconnect = false): void {
     if (this.stopped) return;
     this.ctx.log.warn('knx: connection lost', { mode: this.opts.mode, reason });
+    const oldChannel = this.channelId;
     this.connected = false;
     this.channelId = null;
     this.clearHeartbeatTimers();
     this.failPendingSends('not_reached', null);
+
+    // Best-effort DISCONNECT_REQUEST before closing so a one-slot gateway frees our channel immediately.
+    if (sendBestEffortDisconnect && oldChannel !== null) {
+      if (this.opts.mode === 'tunnel_udp' && this.udpSock) {
+        const oldSock = this.udpSock;
+        this.udpSock = null;
+        this.dataEndpoint = null;
+        const hpai = udpHpaiForPeer(oldSock, this.opts.host);
+        void oldSock
+          .send(buildDisconnectRequest(oldChannel, hpai), this.opts.port, this.opts.host)
+          .catch(() => {})
+          .finally(() => oldSock.close());
+      } else if (this.opts.mode === 'tunnel_tcp' && this.tcpSock) {
+        const oldSock = this.tcpSock;
+        this.tcpSock = null;
+        this.tcpFramer.reset();
+        const tcpHpai: KnxHPAI = { protocol: HostProtocol.IPV4_TCP, host: '0.0.0.0', port: 0 };
+        void oldSock
+          .write(buildDisconnectRequest(oldChannel, tcpHpai))
+          .catch(() => {})
+          .finally(() => oldSock.close());
+      }
+    }
+
     this.closeSockets();
     this.reportHealth(false);
     this.scheduleReconnect();
@@ -772,7 +802,7 @@ export class KnxBusClient {
     if (!cemi?.isGroupAddress) return;
     if (cemi.sourceAddress === this.routingSource) return;
     if (cemi.messageCode === CemiMessageCode.L_DATA_IND) {
-      this.deliverTelegram(cemi);
+      this.deliverTelegram(cemi, false);
     }
   }
 
@@ -788,7 +818,7 @@ export class KnxBusClient {
       }
     }
     try {
-      const cemi = buildCemiGroupTelegram({
+      const cemiBytes = buildCemiGroupTelegram({
         messageCode: CemiMessageCode.L_DATA_IND,
         sourceAddress: this.routingSource,
         destinationAddress: opts.destinationAddress,
@@ -796,7 +826,23 @@ export class KnxBusClient {
         shortData: opts.shortData,
         payload: opts.payload,
       });
-      await this.udpSock.send(buildRoutingIndication(cemi), this.opts.port, this.opts.multicastAddress);
+      await this.udpSock.send(buildRoutingIndication(cemiBytes), this.opts.port, this.opts.multicastAddress);
+      if (opts.apci === ApciType.GROUP_VALUE_WRITE) {
+        // Reflect our own sent write locally so capabilities without a status address update their state.
+        this.deliverTelegram(
+          {
+            messageCode: CemiMessageCode.L_DATA_IND,
+            confirmError: false,
+            sourceAddress: this.routingSource,
+            destinationAddress: opts.destinationAddress,
+            isGroupAddress: true,
+            apci: opts.apci,
+            shortData: opts.shortData ?? 0,
+            payload: opts.payload ?? new Uint8Array(0),
+          },
+          true,
+        );
+      }
       return { outcome: 'done', detail: null };
     } catch (err) {
       return { outcome: 'failed', reason: 'not_reached', detail: err instanceof Error ? err.message : null };
@@ -819,8 +865,7 @@ export class KnxBusClient {
     sock.onMessage((data) => this.onTunnelFrameBytes(data, 'udp'));
     sock.onError((err) => this.handleDisconnect(err.message));
 
-    const local = sock.localAddress();
-    const hpai: KnxHPAI = { protocol: HostProtocol.IPV4_UDP, host: local.host, port: local.port };
+    const hpai = udpHpaiForPeer(sock, this.opts.host);
 
     const resp = await this.awaitConnectResponse(() =>
       sock.send(buildConnectRequest(hpai, hpai), this.opts.port, this.opts.host),
@@ -925,7 +970,7 @@ export class KnxBusClient {
       if (resp.status === KnxStatus.E_NO_ERROR) {
         this.missedHeartbeats = 0;
       } else {
-        this.handleDisconnect(`connection state ${knxStatusName(resp.status)}`);
+        this.handleDisconnect(`connection state ${knxStatusName(resp.status)}`, true);
       }
       return;
     }
@@ -998,6 +1043,10 @@ export class KnxBusClient {
           if (req.cemi.confirmError) {
             this.finishInFlight({ outcome: 'failed', reason: 'refused', detail: 'L_Data.con error' });
           } else {
+            // Treat a positive L_Data.con write like an incoming write so statusless switches update state.
+            if (req.cemi.isGroupAddress && req.cemi.apci === ApciType.GROUP_VALUE_WRITE) {
+              this.deliverTelegram(req.cemi, true);
+            }
             this.finishInFlight({ outcome: 'done', detail: null });
           }
         }
@@ -1005,7 +1054,7 @@ export class KnxBusClient {
       }
 
       if (req.cemi.messageCode === CemiMessageCode.L_DATA_IND && req.cemi.isGroupAddress) {
-        this.deliverTelegram(req.cemi);
+        this.deliverTelegram(req.cemi, false);
       }
     }
   }
@@ -1017,9 +1066,9 @@ export class KnxBusClient {
       .catch(() => {});
   }
 
-  private deliverTelegram(cemi: KnxCemiTelegram): void {
+  private deliverTelegram(cemi: KnxCemiTelegram, fromSelf: boolean): void {
     try {
-      this.opts.onTelegram(cemi);
+      this.opts.onTelegram(cemi, fromSelf);
     } catch (err) {
       this.ctx.log.warn('knx: ignored error handling bus telegram', { error: String(err) });
     }
@@ -1037,8 +1086,7 @@ export class KnxBusClient {
     if (this.channelId === null) return;
     const ch = this.channelId;
     if (this.opts.mode === 'tunnel_udp' && this.udpSock) {
-      const local = this.udpSock.localAddress();
-      const hpai: KnxHPAI = { protocol: HostProtocol.IPV4_UDP, host: local.host, port: local.port };
+      const hpai = udpHpaiForPeer(this.udpSock, this.opts.host);
       void this.udpSock
         .send(buildConnectionStateRequest(ch, hpai), this.opts.port, this.opts.host)
         .catch(() => {});
@@ -1053,7 +1101,7 @@ export class KnxBusClient {
       if (this.stopped || !this.connected) return;
       this.missedHeartbeats++;
       if (this.missedHeartbeats >= MAX_MISSED_HEARTBEATS) {
-        this.handleDisconnect('heartbeat timed out');
+        this.handleDisconnect('heartbeat timed out', true);
       } else {
         this.sendHeartbeat();
       }
@@ -1063,7 +1111,7 @@ export class KnxBusClient {
   private drainTunnelQueue(): void {
     if (this.inFlight || this.sendQueue.length === 0 || !this.connected || this.channelId === null) return;
     const next = this.sendQueue.shift() as PendingSend;
-    const seq = this.opts.mode === 'tunnel_tcp' ? 0 : this.sendSeq;
+    const seq = this.sendSeq;
     let cemi: Uint8Array;
     try {
       cemi = buildCemiGroupTelegram({
@@ -1111,6 +1159,7 @@ export class KnxBusClient {
       this.finishInFlight({ outcome: 'failed', reason: 'not_reached', detail: null });
       return;
     }
+    this.sendSeq = (this.sendSeq + 1) & 0xff;
     void this.tcpSock
       .write(flight.frame)
       .then(() => {
@@ -1159,10 +1208,10 @@ export class KnxBusClient {
         // KNXnet/IP 03_08_04: retransmit once with the same sequence counter for non-door commands.
         this.sendUdpTunnelFlight(flight);
       } else {
-        // Never resend a door/gate command (or after the single allowed retry): report not confirmed
-        // and reconnect the tunnel so both sides resynchronize sequence numbers to zero.
+        // Never resend a door/gate command (or after the single allowed retry): send best-effort
+        // DISCONNECT_REQUEST on the old channel and reconnect so both sides resynchronize cleanly.
         this.finishInFlight({ outcome: 'not_confirmed', detail: null });
-        this.handleDisconnect('tunnelling ACK timed out');
+        this.handleDisconnect('tunnelling ACK timed out', true);
       }
     }, ACK_TIMEOUT_MS);
   }

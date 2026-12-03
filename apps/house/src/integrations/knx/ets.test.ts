@@ -40,11 +40,7 @@ const SAMPLE_PROJECT_ZERO_XML = `<?xml version="1.0" encoding="utf-8"?>
             <Line Address="1">
               <DeviceInstance Id="P-01A2-0_DI-1" Address="10">
                 <ComObjectInstanceRefs>
-                  <ComObjectInstanceRef DatapointType="DPST-9-4">
-                    <Connectors>
-                      <Send GroupAddressRefId="P-01A2-0_GA-4"/>
-                    </Connectors>
-                  </ComObjectInstanceRef>
+                  <ComObjectInstanceRef DatapointType="DPST-9-4" Links="GA-4"/>
                 </ComObjectInstanceRefs>
               </DeviceInstance>
             </Line>
@@ -66,7 +62,7 @@ const SAMPLE_PROJECT_ZERO_XML = `<?xml version="1.0" encoding="utf-8"?>
           <Space Type="Building" Name="House">
             <Space Type="Floor" Name="Ground">
               <Space Type="Room" Name="Living room">
-                <Function Id="P-01A2-0_F-1" Name="Main spot" Type="FT-8">
+                <Function Id="P-01A2-0_F-1" Name="Main spot" Type="FT-2">
                   <GroupAddressRef RefId="P-01A2-0_GA-1" Role="SwitchOnOff"/>
                   <GroupAddressRef RefId="P-01A2-0_GA-2" Role="InfoOnOff"/>
                   <GroupAddressRef RefId="P-01A2-0_GA-3" Role="DimmingValue"/>
@@ -146,13 +142,72 @@ describe('ETS import parsers (XML, CSV, .knxproj)', () => {
       {
         id: 'P-01A2-0_F-1',
         name: 'Main spot',
-        type: 'FT-8',
+        type: 'FT-2',
         roomName: 'Living room',
         groupAddresses: [
           { address: '1/0/1', role: 'SwitchOnOff' },
           { address: '1/0/2', role: 'InfoOnOff' },
           { address: '1/0/3', role: 'DimmingValue' },
         ],
+      },
+    ]);
+  });
+
+  it('resolves ETS 5 (schema 14) Connectors Send/Receive DPT fallbacks', () => {
+    const ets5Xml = `<?xml version="1.0" encoding="utf-8"?>
+<KNX xmlns="http://knx.org/xml/project/14">
+  <Project Id="P-00B1">
+    <ProjectInformation Name="ETS 5 House"/>
+    <Installations>
+      <Installation Name="">
+        <Topology>
+          <Area Address="1">
+            <Line Address="1">
+              <DeviceInstance Id="P-00B1-0_DI-1" Address="5">
+                <ComObjectInstanceRefs>
+                  <ComObjectInstanceRef DatapointType="DPST-9-1">
+                    <Connectors>
+                      <Send GroupAddressRefId="P-00B1-0_GA-10"/>
+                      <Receive GroupAddressRefId="P-00B1-0_GA-11"/>
+                    </Connectors>
+                  </ComObjectInstanceRef>
+                </ComObjectInstanceRefs>
+              </DeviceInstance>
+            </Line>
+          </Area>
+        </Topology>
+        <GroupAddresses>
+          <GroupRanges>
+            <GroupRange Name="Climate">
+              <GroupAddress Id="P-00B1-0_GA-10" Address="6145" Name="Study temperature"/>
+              <GroupAddress Id="P-00B1-0_GA-11" Address="6146" Name="Study setpoint"/>
+            </GroupRange>
+          </GroupRanges>
+        </GroupAddresses>
+      </Installation>
+    </Installations>
+  </Project>
+</KNX>`;
+    const archive = zipSync({ 'P-00B1/0.xml': enc.encode(ets5Xml) });
+    const res = parseEtsFile('ets5.knxproj', archive);
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.project.groupAddresses).toEqual([
+      {
+        id: 'P-00B1-0_GA-10',
+        address: '3/0/1',
+        name: 'Study temperature',
+        dpt: '9.001',
+        groupPath: ['Climate'],
+        description: null,
+      },
+      {
+        id: 'P-00B1-0_GA-11',
+        address: '3/0/2',
+        name: 'Study setpoint',
+        dpt: '9.001',
+        groupPath: ['Climate'],
+        description: null,
       },
     ]);
   });

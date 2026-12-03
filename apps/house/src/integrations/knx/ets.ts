@@ -172,6 +172,21 @@ export function parseGroupAddressXml(xmlText: string): EtsParseResult {
   return { ok: false, reason: 'invalid_file', detail: 'Not an ETS GroupAddress-Export XML file' };
 }
 
+function lookupFallbackDpt(
+  id: string | null,
+  fallbackDptByGaId?: ReadonlyMap<string, string>,
+): string | null {
+  if (!id || !fallbackDptByGaId) return null;
+  const direct = fallbackDptByGaId.get(id);
+  if (direct) return direct;
+  // ETS 6 (schema 20+) stores short ids (`GA-4`) in ComObjectInstanceRef/@Links while GroupAddress/@Id is `P-xxxx-0_GA-4`.
+  const sep = id.lastIndexOf('_');
+  if (sep > 0) {
+    return fallbackDptByGaId.get(id.slice(sep + 1)) ?? null;
+  }
+  return null;
+}
+
 function collectGroupRanges(
   container: Record<string, unknown>,
   path: string[],
@@ -198,7 +213,7 @@ function collectGroupRanges(
     if (id && idToAddress) idToAddress.set(id, address);
     const name = attrStr(ga, 'Name') ?? address;
     const rawDpt = attrStr(ga, 'DPTs') ?? attrStr(ga, 'DatapointType');
-    const dpt = normalizeDpt(rawDpt) ?? (id ? (fallbackDptByGaId?.get(id) ?? null) : null);
+    const dpt = normalizeDpt(rawDpt) ?? lookupFallbackDpt(id, fallbackDptByGaId);
     const description = attrStr(ga, 'Description');
     out.push({ id, address, name, dpt, groupPath: path, description });
   }
@@ -566,11 +581,13 @@ function parseKnxProjectXml(xmlText: string, format: 'xml' | 'knxproj'): EtsPars
   const groupAddresses: EtsGroupAddress[] = [];
   const functions: EtsFunction[] = [];
   const idToAddress = new Map<string, string>();
-  const fallbackDptByGaId = new Map<string, string>();
 
   for (const rawInst of installationList) {
     const inst = asRec(rawInst);
     if (!inst) continue;
+
+    // Fresh per-installation map so short Links ids (`GA-1`) never collide across installations.
+    const fallbackDptByGaId = new Map<string, string>();
 
     // Pass 1: collect fallback DPTs from DeviceInstance ComObjectInstanceRefs when GA omits DatapointType.
     collectComObjectDpts(inst.Topology, fallbackDptByGaId);
@@ -609,13 +626,22 @@ function collectComObjectDpts(node: unknown, out: Map<string, string>): void {
     if (!ref) continue;
     const dpt = normalizeDpt(attrStr(ref, 'DatapointType'));
     if (!dpt) continue;
+    // ETS 6 (schema 20+): space-separated short GA ids in `@Links` (e.g. `GA-1 GA-5`).
+    const links = attrStr(ref, 'Links');
+    if (links) {
+      for (const linkId of links.split(/\s+/)) {
+        if (linkId && !out.has(linkId)) out.set(linkId, dpt);
+      }
+    }
+    // ETS 4/5 (schema <= 14): `<Connectors><Send GroupAddressRefId="..."/><Receive .../></Connectors>`.
     const connectors = asRec(ref.Connectors);
-    if (!connectors) continue;
-    for (const dir of ['Send', 'Receive'] as const) {
-      for (const rawConn of asArray(connectors[dir])) {
-        const conn = asRec(rawConn);
-        const gaRefId = attrStr(conn, 'GroupAddressRefId');
-        if (gaRefId && !out.has(gaRefId)) out.set(gaRefId, dpt);
+    if (connectors) {
+      for (const dir of ['Send', 'Receive'] as const) {
+        for (const rawConn of asArray(connectors[dir])) {
+          const conn = asRec(rawConn);
+          const gaRefId = attrStr(conn, 'GroupAddressRefId');
+          if (gaRefId && !out.has(gaRefId)) out.set(gaRefId, dpt);
+        }
       }
     }
   }

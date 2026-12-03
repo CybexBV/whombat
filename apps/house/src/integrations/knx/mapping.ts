@@ -1,18 +1,18 @@
-// Grouping ETS group addresses into logical KNX devices, mapping datapoint types to Whombat's house model,
-// translating incoming bus telegrams to capability state, and planning KNX write telegrams for actions.
-import type {
-  HouseActionCommand,
-  HouseActionErrorCode,
-  HouseCapabilityMeta,
-  HouseCapabilityState,
-  HouseCoverState,
-  HouseRgb,
-} from '@whombat/core';
+// Grouping ETS group addresses into logical KNX devices and mapping datapoint types to Whombat's house model.
+import { type HouseCapabilityMeta, HouseNameKey, matchesDoorWords } from '@whombat/core';
 import { z } from 'zod';
 import type { NativeCapability, NativeDevice } from '../integration.js';
-import { decodeDpt, dptMainType, encodeDpt, isSupportedDpt, normalizeDpt } from './dpt.js';
+import { dptMainType, isSupportedDpt, normalizeDpt } from './dpt.js';
 import type { EtsFunction, EtsGroupAddress, EtsProject } from './ets.js';
-import { ApciType, type KnxCemiTelegram } from './protocol.js';
+
+export {
+  type AppliedTelegram,
+  applyTelegramToCapability,
+  type KnxActionPlan,
+  type KnxPlannedWrite,
+  planKnxAction,
+  statusAddressForWrite,
+} from './state.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Sealed configuration schemas for mapped KNX devices and capabilities
@@ -70,6 +70,8 @@ export const KnxCapabilityConfigSchema = z.object({
     'scene',
   ]),
   name: z.string().min(1).max(120),
+  /** Set only when Whombat assigns a generic reading name; omitted when the ETS group address gives its own name. */
+  nameKey: HouseNameKey.nullable().optional(),
   readOnly: z.boolean(),
   deviceClass: z.string().max(64).nullable(),
   unit: z.string().max(32).nullable(),
@@ -111,6 +113,11 @@ const ROLE_GROUP_RE =
 
 const LIGHT_WORD_RE =
   /\b(light|lights|lamp|lamps|spot|spots|ceiling|pendant|chandelier|sconce|strip|led|verlichting|licht|plafondlamp|wandlamp|staanlamp|beleuchtung|leuchte|lichtband|dimmer|dimmable)\b/i;
+
+const SWITCH_FOLDER_WORD_RE =
+  /\b(switch|switching|schakelen|schakelaar|schalten|outlet|socket|stopcontact|steckdose)\b/i;
+
+const SCENE_NUMBER_RE = /(?:scene|sc[èe]ne|szene)[\s#_-]*(\d{1,2})\b/i;
 
 const OUTLET_WORD_RE = /\b(outlet|socket|plug|stopcontact|wandcontactdoos|steckdose)\b/i;
 
@@ -215,6 +222,22 @@ const TRAILING_ROLE_RE = new RegExp(
       'leistung',
       'energy',
       'energie',
+      'co2',
+      'pressure',
+      'luchtdruk',
+      'voltage',
+      'spanning',
+      'current',
+      'stroom',
+      'frequency',
+      'frequentie',
+      'motion',
+      'beweging',
+      'bewegung',
+      'occupancy',
+      'presence',
+      'aanwezigheid',
+      'präsenz',
       'mode',
       'modus',
       'betriebsart',
@@ -392,6 +415,17 @@ function scopeKeyForGroupPath(groupPath: readonly string[]): string {
   return effective.map(normalizeKeyText).join('/');
 }
 
+function extractSceneNumber(name: string, description: string | null): number | null {
+  for (const text of [name, description]) {
+    if (!text) continue;
+    const m = SCENE_NUMBER_RE.exec(text);
+    if (!m) continue;
+    const num = Number.parseInt(m[1] as string, 10);
+    if (num >= 1 && num <= 64) return num - 1;
+  }
+  return null;
+}
+
 function buildCapabilitiesForGroup(
   deviceName: string,
   members: readonly GaWithRole[],
@@ -399,31 +433,33 @@ function buildCapabilitiesForGroup(
 ): KnxCapabilityConfig[] {
   const caps: KnxCapabilityConfig[] = [];
   const used = new Set<string>();
+  const suggestedRoom = etsFn?.roomName ?? inferSuggestedRoom(members[0]?.ga.groupPath ?? []);
+  const ownText = [deviceName, ...members.map((m) => m.ga.name)].join(' ');
   const contextText = [
     deviceName,
     etsFn?.roomName ?? '',
     ...members.flatMap((m) => [m.ga.name, ...m.ga.groupPath]),
   ].join(' ');
+  // Safety: never let a device whose own name or room matches door/gate/lock words map as a light or outlet.
+  const isDoorSensitive = matchesDoorWords(deviceName, suggestedRoom, ...members.map((m) => m.ga.name));
 
-  // 1. Cover: 1.008 (up/down), 1.009 (open/close), 3.008 (blinds step), ETS function FT-3/FT-9,
-  //    or cover-named 5.001/5.003 position/tilt.
+  // 1. Cover: DPTs decide (1.008 up/down, 1.009 open/close, 3.008 blinds step, or cover-named 5.001/5.003,
+  //    or knx_master.xml FT-3 Sunblind alongside cover/position DPTs).
   const hasCoverMove = members.some(
     (m) =>
       m.dpt === '1.008' ||
       m.dpt === '1.009' ||
       m.dpt === '3.008' ||
       (m.role && /moveupdown|stopstep|shutter|blind|slat/i.test(m.role)) ||
-      etsFn?.type === 'FT-3' ||
-      etsFn?.type === 'FT-9' ||
-      (COVER_WORD_RE.test(contextText) && (m.dpt === '5.001' || m.dpt === '5.003')),
+      ((etsFn?.type === 'FT-3' || COVER_WORD_RE.test(contextText)) &&
+        (m.dpt === '5.001' || m.dpt === '5.003')),
   );
   if (hasCoverMove) {
     const cap = buildCoverCapability(deviceName, contextText, members, used);
     if (cap) caps.push(cap);
   }
 
-  // 2. Climate: has HVAC mode (20.102/20.105) or a setpoint (9.001 named setpoint or multiple 9.001s
-  //    or ETS heating function FT-4/FT-5/FT-6 with 9.001).
+  // 2. Climate: DPTs decide — HVAC mode (20.102/20.105) or a 9.001 setpoint.
   const tempMembers = members.filter((m) => !used.has(m.ga.address) && m.dpt === '9.001');
   const hvacModeMembers = members.filter(
     (m) => !used.has(m.ga.address) && (m.dpt === '20.102' || m.dpt === '20.105'),
@@ -451,12 +487,17 @@ function buildCapabilitiesForGroup(
     const hasLightDpt = lightSwitchCandidates.some(
       (m) => m.dpt === '5.001' || m.dpt === '3.007' || m.dpt === '7.600' || m.dpt === '232.600',
     );
-    const isEtsLightFn =
-      etsFn?.type === 'FT-1' || etsFn?.type === 'FT-2' || etsFn?.type === 'FT-7' || etsFn?.type === 'FT-8';
-    const isLight = hasLightDpt || isEtsLightFn || LIGHT_WORD_RE.test(contextText);
+    // Only knx_master.xml FT-1 (Switchable Light) and FT-2 (Dimmable Light) act as light hints; DPTs decide otherwise.
+    const isEtsLightFn = etsFn?.type === 'FT-1' || etsFn?.type === 'FT-2';
+    // A parent folder counts as a light hint only when it is purely lighting (not mixed e.g. "Verlichting en schakelen").
+    const hasPureLightFolder = members.some((m) =>
+      m.ga.groupPath.some((seg) => LIGHT_WORD_RE.test(seg) && !SWITCH_FOLDER_WORD_RE.test(seg)),
+    );
+    const isLight =
+      !isDoorSensitive && (hasLightDpt || isEtsLightFn || LIGHT_WORD_RE.test(ownText) || hasPureLightFolder);
     const cap = isLight
       ? buildLightCapability(deviceName, lightSwitchCandidates, used)
-      : buildSwitchCapability(deviceName, contextText, lightSwitchCandidates, used);
+      : buildSwitchCapability(deviceName, contextText, lightSwitchCandidates, used, isDoorSensitive);
     if (cap) caps.push(cap);
   }
 
@@ -566,8 +607,16 @@ function buildClimateCapability(
     }
   }
 
+  // Prefer DPT 20.105 (HVAC controller mode) when present; otherwise use DPT 20.102 (operating mode).
+  const orderedModes = [...modeMembers].sort((x, y) =>
+    x.dpt === '20.105' ? -1 : y.dpt === '20.105' ? 1 : 0,
+  );
   let modeDpt: string | null = null;
-  for (const m of modeMembers) {
+  for (const m of orderedModes) {
+    if (modeDpt && m.dpt !== modeDpt) {
+      used.add(m.ga.address);
+      continue;
+    }
     modeDpt ??= m.dpt;
     if (m.isStatus && !addresses.modeStatusGa) {
       addresses.modeStatusGa = { ga: m.ga.address, dpt: m.dpt };
@@ -586,11 +635,13 @@ function buildClimateCapability(
     addresses.setpointStatusGa?.ga;
   if (!primaryGa) return null;
 
+  // Match the Home Assistant bridge (`ha-mapper.ts`): Whombat's house model carries `hvacModes` without
+  // separate climate presets, so DPT 20.102 exposes `heat`/`off` (while still accepting KNX mode names on act).
   const hvacModes =
     modeDpt === '20.105'
       ? ['auto', 'heat', 'cool', 'off', 'fan_only', 'dry']
       : modeDpt === '20.102'
-        ? ['auto', 'comfort', 'standby', 'eco', 'frost_protection']
+        ? ['heat', 'off']
         : undefined;
 
   return {
@@ -690,6 +741,7 @@ function buildSwitchCapability(
   contextText: string,
   candidates: readonly GaWithRole[],
   used: Set<string>,
+  isDoorSensitive: boolean,
 ): KnxCapabilityConfig | null {
   const addresses: KnxCapabilityAddresses = {};
   for (const m of candidates) {
@@ -707,8 +759,8 @@ function buildSwitchCapability(
   const primaryGa = addresses.switchGa?.ga ?? addresses.switchStatusGa?.ga;
   if (!primaryGa) return null;
 
-  // Report outlet class when clear; leave generic switches unclassified so the server decides everyday vs door.
-  const deviceClass = OUTLET_WORD_RE.test(contextText) ? 'outlet' : null;
+  // Report outlet class only when clear and not door-sensitive; leave other switches unclassified for the server.
+  const deviceClass = !isDoorSensitive && OUTLET_WORD_RE.test(contextText) ? 'outlet' : null;
   return {
     key: `switch:${primaryGa}`,
     kind: 'switch',
@@ -721,140 +773,195 @@ function buildSwitchCapability(
   };
 }
 
+interface StandaloneReadingSpec {
+  kind: 'sensor' | 'energy';
+  deviceClass: string;
+  unit: string;
+  matter: boolean;
+  nameKey: HouseNameKey;
+  englishName: string;
+}
+
+const STANDALONE_READING_BY_DPT: Readonly<Record<string, StandaloneReadingSpec>> = {
+  '9.001': {
+    kind: 'sensor',
+    deviceClass: 'temperature',
+    unit: '°C',
+    matter: true,
+    nameKey: 'temperature',
+    englishName: 'Temperature',
+  },
+  '14.068': {
+    kind: 'sensor',
+    deviceClass: 'temperature',
+    unit: '°C',
+    matter: true,
+    nameKey: 'temperature',
+    englishName: 'Temperature',
+  },
+  '9.004': {
+    kind: 'sensor',
+    deviceClass: 'illuminance',
+    unit: 'lx',
+    matter: true,
+    nameKey: 'illuminance',
+    englishName: 'Illuminance',
+  },
+  '9.007': {
+    kind: 'sensor',
+    deviceClass: 'humidity',
+    unit: '%',
+    matter: true,
+    nameKey: 'humidity',
+    englishName: 'Humidity',
+  },
+  '9.008': {
+    kind: 'sensor',
+    deviceClass: 'co2',
+    unit: 'ppm',
+    matter: true,
+    nameKey: 'co2',
+    englishName: 'CO2',
+  },
+  '9.006': {
+    kind: 'sensor',
+    deviceClass: 'pressure',
+    unit: 'Pa',
+    matter: false,
+    nameKey: 'pressure',
+    englishName: 'Pressure',
+  },
+  '9.005': {
+    kind: 'sensor',
+    deviceClass: 'wind_speed',
+    unit: 'm/s',
+    matter: false,
+    nameKey: 'wind_speed',
+    englishName: 'Wind speed',
+  },
+  '9.028': {
+    kind: 'sensor',
+    deviceClass: 'wind_speed',
+    unit: 'km/h',
+    matter: false,
+    nameKey: 'wind_speed',
+    englishName: 'Wind speed',
+  },
+  '14.056': {
+    kind: 'energy',
+    deviceClass: 'power',
+    unit: 'W',
+    matter: true,
+    nameKey: 'power',
+    englishName: 'Power',
+  },
+  '9.024': {
+    kind: 'energy',
+    deviceClass: 'power',
+    unit: 'kW',
+    matter: true,
+    nameKey: 'power',
+    englishName: 'Power',
+  },
+  '13.010': {
+    kind: 'energy',
+    deviceClass: 'energy',
+    unit: 'Wh',
+    matter: true,
+    nameKey: 'energy',
+    englishName: 'Energy',
+  },
+  '13.013': {
+    kind: 'energy',
+    deviceClass: 'energy',
+    unit: 'kWh',
+    matter: true,
+    nameKey: 'energy',
+    englishName: 'Energy',
+  },
+  '14.027': {
+    kind: 'sensor',
+    deviceClass: 'voltage',
+    unit: 'V',
+    matter: false,
+    nameKey: 'voltage',
+    englishName: 'Voltage',
+  },
+  '9.020': {
+    kind: 'sensor',
+    deviceClass: 'voltage',
+    unit: 'mV',
+    matter: false,
+    nameKey: 'voltage',
+    englishName: 'Voltage',
+  },
+  '14.019': {
+    kind: 'sensor',
+    deviceClass: 'current',
+    unit: 'A',
+    matter: false,
+    nameKey: 'current',
+    englishName: 'Current',
+  },
+  '9.021': {
+    kind: 'sensor',
+    deviceClass: 'current',
+    unit: 'mA',
+    matter: false,
+    nameKey: 'current',
+    englishName: 'Current',
+  },
+  '14.033': {
+    kind: 'sensor',
+    deviceClass: 'frequency',
+    unit: 'Hz',
+    matter: false,
+    nameKey: 'frequency',
+    englishName: 'Frequency',
+  },
+};
+
+/**
+ * Keeps the ETS group address name when the installer gave the reading its own name; assigns `nameKey`
+ * only when Whombat is naming an unnamed address or a generic "<device> <reading>" suffix on a device.
+ */
+function readingNameAndKey(
+  ga: EtsGroupAddress,
+  deviceName: string,
+  nameKey: HouseNameKey,
+  englishFallback: string,
+): { name: string; nameKey?: HouseNameKey } {
+  const raw = ga.name.trim();
+  if (!raw || raw === ga.address || normalizeKeyText(raw) === normalizeKeyText(englishFallback)) {
+    return { name: englishFallback, nameKey };
+  }
+  const stripped = extractBaseName(raw);
+  if (
+    normalizeKeyText(stripped) === normalizeKeyText(deviceName) &&
+    normalizeKeyText(raw) !== normalizeKeyText(stripped)
+  ) {
+    return { name: englishFallback, nameKey };
+  }
+  return { name: raw.slice(0, 120) };
+}
+
 function buildStandaloneCapability(m: GaWithRole, deviceName: string): KnxCapabilityConfig | null {
   const { dpt, ga } = m;
   const label = (ga.name || deviceName).slice(0, 120);
   const fullText = `${deviceName} ${ga.name} ${ga.groupPath.join(' ')}`;
 
-  if (dpt === '9.001' || dpt === '14.068') {
+  const spec = STANDALONE_READING_BY_DPT[dpt];
+  if (spec) {
+    const named = readingNameAndKey(ga, deviceName, spec.nameKey, spec.englishName);
     return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
+      key: `${spec.kind}:${ga.address}`,
+      kind: spec.kind,
+      name: named.name,
+      ...(named.nameKey ? { nameKey: named.nameKey } : {}),
       readOnly: true,
-      deviceClass: 'temperature',
-      unit: '°C',
-      matter: true,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '9.004') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'illuminance',
-      unit: 'lx',
-      matter: true,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '9.007') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'humidity',
-      unit: '%',
-      matter: true,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '9.008') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'co2',
-      unit: 'ppm',
-      matter: true,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '9.006') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'pressure',
-      unit: 'Pa',
-      matter: false,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '9.005' || dpt === '9.028') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'wind_speed',
-      unit: dpt === '9.028' ? 'km/h' : 'm/s',
-      matter: false,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '14.056' || dpt === '9.024') {
-    return {
-      key: `energy:${ga.address}`,
-      kind: 'energy',
-      name: label,
-      readOnly: true,
-      deviceClass: 'power',
-      unit: dpt === '9.024' ? 'kW' : 'W',
-      matter: true,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '13.010' || dpt === '13.013') {
-    return {
-      key: `energy:${ga.address}`,
-      kind: 'energy',
-      name: label,
-      readOnly: true,
-      deviceClass: 'energy',
-      unit: dpt === '13.010' ? 'Wh' : 'kWh',
-      matter: true,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '14.027' || dpt === '9.020') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'voltage',
-      unit: dpt === '9.020' ? 'mV' : 'V',
-      matter: false,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '14.019' || dpt === '9.021') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'current',
-      unit: dpt === '9.021' ? 'mA' : 'A',
-      matter: false,
-      addresses: { valueGa: { ga: ga.address, dpt } },
-    };
-  }
-  if (dpt === '14.033') {
-    return {
-      key: `sensor:${ga.address}`,
-      kind: 'sensor',
-      name: label,
-      readOnly: true,
-      deviceClass: 'frequency',
-      unit: 'Hz',
-      matter: false,
+      deviceClass: spec.deviceClass,
+      unit: spec.unit,
+      matter: spec.matter,
       addresses: { valueGa: { ga: ga.address, dpt } },
     };
   }
@@ -871,6 +978,9 @@ function buildStandaloneCapability(m: GaWithRole, deviceName: string): KnxCapabi
     };
   }
   if (dpt === '17.001' || dpt === '18.001') {
+    // Never default to scene 1: require an explicit scene number (1..64) in the name or description, else skip.
+    const sceneNumber = extractSceneNumber(ga.name, ga.description);
+    if (sceneNumber === null) return null;
     return {
       key: `scene:${ga.address}`,
       kind: 'scene',
@@ -879,15 +989,26 @@ function buildStandaloneCapability(m: GaWithRole, deviceName: string): KnxCapabi
       deviceClass: null,
       unit: null,
       matter: true,
-      addresses: { valueGa: { ga: ga.address, dpt }, sceneNumber: 0 },
+      addresses: { valueGa: { ga: ga.address, dpt }, sceneNumber },
     };
   }
   if (dptMainType(dpt) === 1) {
     const info = inferBinaryDeviceClass(dpt, fullText);
+    const binKey: HouseNameKey | null =
+      info.deviceClass === 'motion'
+        ? 'motion'
+        : info.deviceClass === 'occupancy'
+          ? 'occupancy'
+          : info.isContact
+            ? 'contact'
+            : null;
+    const binEnglish = binKey === 'motion' ? 'Motion' : binKey === 'occupancy' ? 'Occupancy' : 'Contact';
+    const named = binKey ? readingNameAndKey(ga, deviceName, binKey, binEnglish) : { name: label };
     return {
       key: `binary:${ga.address}`,
       kind: 'binary',
-      name: label,
+      name: named.name,
+      ...(named.nameKey ? { nameKey: named.nameKey } : {}),
       readOnly: true,
       deviceClass: info.deviceClass,
       unit: null,
@@ -900,10 +1021,12 @@ function buildStandaloneCapability(m: GaWithRole, deviceName: string): KnxCapabi
   // Generic numeric sensor for any other supported numeric DPT (5.004, 5.010, 7.xxx, 12.xxx, 13.xxx, 14.xxx).
   const main = dptMainType(dpt);
   if (main === 5 || main === 7 || main === 9 || main === 12 || main === 13 || main === 14) {
+    const named = readingNameAndKey(ga, deviceName, 'sensor', 'Sensor');
     return {
       key: `sensor:${ga.address}`,
       kind: 'sensor',
-      name: label,
+      name: named.name,
+      ...(named.nameKey ? { nameKey: named.nameKey } : {}),
       readOnly: true,
       deviceClass: null,
       unit: dpt === '5.004' ? '%' : null,
@@ -940,9 +1063,11 @@ function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
   if (cap.max !== undefined) meta.max = cap.max;
   if (cap.step !== undefined) meta.step = cap.step;
   if (cap.isContact) meta.isContact = true;
+  if (cap.nameKey) meta.nameKey = cap.nameKey;
 
   if (cap.kind === 'light') {
-    meta.supportsBrightness = Boolean(cap.addresses.brightnessGa || cap.addresses.dimmingGa);
+    // Only an absolute DPT 5.001 brightness address gives slider brightness support (3.007 alone does not).
+    meta.supportsBrightness = Boolean(cap.addresses.brightnessGa);
     meta.supportsColorTemp = Boolean(cap.addresses.colorTempGa);
     meta.supportsColor = Boolean(cap.addresses.rgbGa);
     if (meta.supportsColorTemp) {
@@ -1003,409 +1128,4 @@ export function readableAddressesOf(devices: readonly KnxDeviceConfig[]): string
     }
   }
   return out;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Incoming telegram -> HouseCapabilityState
-// ---------------------------------------------------------------------------------------------------------------
-
-export interface AppliedTelegram {
-  state: HouseCapabilityState;
-  pressed?: boolean;
-}
-
-/**
- * Applies an incoming KNX group telegram (GroupValue_Write or GroupValue_Response) to one capability's
- * current state. Returns null when the telegram does not apply to this capability or fails to decode.
- */
-export function applyTelegramToCapability(
-  cap: KnxCapabilityConfig,
-  prev: HouseCapabilityState | null,
-  telegram: KnxCemiTelegram,
-  timestampIso: string,
-): AppliedTelegram | null {
-  if (telegram.apci !== ApciType.GROUP_VALUE_WRITE && telegram.apci !== ApciType.GROUP_VALUE_RESPONSE) {
-    return null;
-  }
-  const ga = telegram.destinationAddress;
-  const a = cap.addresses;
-  const base: HouseCapabilityState = prev
-    ? { ...prev, available: true, stale: false, lastChanged: timestampIso }
-    : { available: true, stale: false, lastChanged: timestampIso };
-
-  if (cap.kind === 'light') {
-    const swRef = a.switchStatusGa ?? a.switchGa;
-    if (swRef && swRef.ga === ga) {
-      const val = decodeDpt(swRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'boolean') return null;
-      return { state: { ...base, on: val } };
-    }
-    const brRef = a.brightnessStatusGa ?? a.brightnessGa;
-    if (brRef && brRef.ga === ga) {
-      const val = decodeDpt(brRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'number') return null;
-      const pct = Math.min(100, Math.max(0, Math.round(val)));
-      const on = a.switchStatusGa ? base.on : pct > 0;
-      return { state: { ...base, brightness: pct, ...(on !== undefined ? { on } : {}) } };
-    }
-    const ctRef = a.colorTempStatusGa ?? a.colorTempGa;
-    if (ctRef && ctRef.ga === ga) {
-      const val = decodeDpt(ctRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'number' || val <= 0) return null;
-      return { state: { ...base, colorTempK: Math.round(val) } };
-    }
-    const rgbRef = a.rgbStatusGa ?? a.rgbGa;
-    if (rgbRef && rgbRef.ga === ga) {
-      const val = decodeDpt(rgbRef.dpt, telegram.shortData, telegram.payload);
-      if (!Array.isArray(val)) return null;
-      return { state: { ...base, rgb: val as HouseRgb } };
-    }
-    return null;
-  }
-
-  if (cap.kind === 'switch') {
-    const swRef = a.switchStatusGa ?? a.switchGa;
-    if (swRef && swRef.ga === ga) {
-      const val = decodeDpt(swRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'boolean') return null;
-      return { state: { ...base, on: val } };
-    }
-    return null;
-  }
-
-  if (cap.kind === 'cover') {
-    const posRef = a.positionStatusGa ?? a.positionGa;
-    if (posRef && posRef.ga === ga) {
-      const val = decodeDpt(posRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'number') return null;
-      // KNX DPT 5.001: 0% = fully up/open, 100% = fully down/closed. Whombat: 100 = open, 0 = closed.
-      const whombatPos = Math.min(100, Math.max(0, Math.round(100 - val)));
-      const coverState: HouseCoverState = whombatPos === 0 ? 'closed' : 'open';
-      return { state: { ...base, position: whombatPos, coverState } };
-    }
-    const tiltRef = a.tiltStatusGa ?? a.tiltGa;
-    if (tiltRef && tiltRef.ga === ga) {
-      const val = decodeDpt(tiltRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'number') return null;
-      const whombatTilt =
-        tiltRef.dpt === '5.003'
-          ? Math.min(100, Math.max(0, Math.round(100 - (val / 360) * 100)))
-          : Math.min(100, Math.max(0, Math.round(100 - val)));
-      return { state: { ...base, tilt: whombatTilt } };
-    }
-    if (!posRef && a.moveGa && a.moveGa.ga === ga) {
-      const val = decodeDpt(a.moveGa.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'boolean') return null;
-      return { state: { ...base, coverState: val ? 'closing' : 'opening' } };
-    }
-    if (!posRef && a.stopGa && a.stopGa.ga === ga) {
-      return { state: { ...base, coverState: 'stopped' } };
-    }
-    return null;
-  }
-
-  if (cap.kind === 'climate') {
-    if (a.temperatureGa && a.temperatureGa.ga === ga) {
-      const val = decodeDpt(a.temperatureGa.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'number') return null;
-      return { state: { ...base, temperature: val, unit: '°C' } };
-    }
-    const spRef = a.setpointStatusGa ?? a.setpointGa;
-    if (spRef && spRef.ga === ga) {
-      const val = decodeDpt(spRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'number') return null;
-      return { state: { ...base, targetTemp: val, unit: '°C' } };
-    }
-    const modeRef = a.modeStatusGa ?? a.modeGa;
-    if (modeRef && modeRef.ga === ga) {
-      const val = decodeDpt(modeRef.dpt, telegram.shortData, telegram.payload);
-      if (typeof val !== 'string') return null;
-      const on = val !== 'off' && val !== 'frost_protection';
-      return { state: { ...base, hvacMode: val, on } };
-    }
-    return null;
-  }
-
-  if (cap.kind === 'sensor' && a.valueGa && a.valueGa.ga === ga) {
-    const val = decodeDpt(a.valueGa.dpt, telegram.shortData, telegram.payload);
-    if (typeof val !== 'number') return null;
-    return {
-      state: {
-        ...base,
-        value: val,
-        ...(cap.unit ? { unit: cap.unit } : {}),
-        ...(cap.deviceClass === 'temperature' ? { temperature: val } : {}),
-      },
-    };
-  }
-
-  if (cap.kind === 'binary' && a.valueGa && a.valueGa.ga === ga) {
-    const val = decodeDpt(a.valueGa.dpt, telegram.shortData, telegram.payload);
-    if (typeof val !== 'boolean') return null;
-    return {
-      state: {
-        ...base,
-        on: val,
-        value: val,
-        ...(cap.isContact ? { contactOpen: val } : {}),
-      },
-    };
-  }
-
-  if (cap.kind === 'energy' && a.valueGa && a.valueGa.ga === ga) {
-    const val = decodeDpt(a.valueGa.dpt, telegram.shortData, telegram.payload);
-    if (typeof val !== 'number') return null;
-    if (cap.deviceClass === 'power') {
-      const watts = cap.unit === 'kW' ? Math.round(val * 1000) : Math.round(val);
-      const direction = watts > 15 ? 'import' : watts < -15 ? 'export' : 'idle';
-      return {
-        state: {
-          ...base,
-          value: val,
-          unit: cap.unit ?? 'W',
-          powerW: watts,
-          direction,
-        },
-      };
-    }
-    const kwh = cap.unit === 'Wh' ? Math.round((val / 1000) * 1000) / 1000 : val;
-    return {
-      state: {
-        ...base,
-        value: val,
-        unit: cap.unit ?? 'kWh',
-        energyKwh: kwh,
-      },
-    };
-  }
-
-  if (cap.kind === 'button' && a.valueGa && a.valueGa.ga === ga) {
-    const val = decodeDpt(a.valueGa.dpt, telegram.shortData, telegram.payload);
-    if (val !== true) return null;
-    return { state: { ...base, lastPressedAt: timestampIso }, pressed: true };
-  }
-
-  return null;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// HouseActionCommand -> planned KNX writes
-// ---------------------------------------------------------------------------------------------------------------
-
-export interface KnxPlannedWrite {
-  ga: string;
-  shortData: number;
-  payload: Uint8Array;
-}
-
-export type KnxActionPlan =
-  | { ok: true; writes: KnxPlannedWrite[]; isDoor: boolean }
-  | { ok: false; errorCode: HouseActionErrorCode };
-
-function encodeWrite(ref: KnxAddressRef, value: unknown): KnxPlannedWrite {
-  const enc = encodeDpt(ref.dpt, value);
-  return { ga: ref.ga, shortData: enc.shortData, payload: enc.payload };
-}
-
-const DOOR_COVER_CLASSES = new Set(['door', 'gate', 'garage']);
-
-export function planKnxAction(
-  cap: KnxCapabilityConfig,
-  currentState: HouseCapabilityState | null,
-  action: HouseActionCommand,
-): KnxActionPlan {
-  if (cap.readOnly) return { ok: false, errorCode: 'read_only' };
-  const a = cap.addresses;
-  const isDoor =
-    action.kind === 'door' ||
-    (cap.kind === 'cover' && cap.deviceClass !== null && DOOR_COVER_CLASSES.has(cap.deviceClass));
-
-  if (cap.kind === 'light') {
-    if (action.kind === 'turn_on') {
-      const writes: KnxPlannedWrite[] = [];
-      if (action.brightness !== undefined) {
-        if (action.brightness === 0) {
-          if (a.switchGa) writes.push(encodeWrite(a.switchGa, false));
-          else if (a.brightnessGa) writes.push(encodeWrite(a.brightnessGa, 0));
-          else return { ok: false, errorCode: 'unsupported' };
-          return { ok: true, writes, isDoor: false };
-        }
-        if (a.brightnessGa) writes.push(encodeWrite(a.brightnessGa, action.brightness));
-        else if (a.switchGa) writes.push(encodeWrite(a.switchGa, true));
-        else return { ok: false, errorCode: 'unsupported' };
-      }
-      if (action.colorTempK !== undefined) {
-        if (!a.colorTempGa) return { ok: false, errorCode: 'unsupported' };
-        writes.push(encodeWrite(a.colorTempGa, action.colorTempK));
-      }
-      if (action.rgb !== undefined) {
-        if (!a.rgbGa) return { ok: false, errorCode: 'unsupported' };
-        writes.push(encodeWrite(a.rgbGa, action.rgb));
-      }
-      if (writes.length === 0) {
-        if (a.switchGa) writes.push(encodeWrite(a.switchGa, true));
-        else if (a.brightnessGa) writes.push(encodeWrite(a.brightnessGa, 100));
-        else if (a.dimmingGa) writes.push(encodeWrite(a.dimmingGa, { control: 1, stepCode: 1 }));
-        else return { ok: false, errorCode: 'unsupported' };
-      }
-      return { ok: true, writes, isDoor: false };
-    }
-    if (action.kind === 'turn_off') {
-      if (a.switchGa) return { ok: true, writes: [encodeWrite(a.switchGa, false)], isDoor: false };
-      if (a.brightnessGa) return { ok: true, writes: [encodeWrite(a.brightnessGa, 0)], isDoor: false };
-      if (a.dimmingGa) {
-        return { ok: true, writes: [encodeWrite(a.dimmingGa, { control: 0, stepCode: 1 })], isDoor: false };
-      }
-      return { ok: false, errorCode: 'unsupported' };
-    }
-    if (action.kind === 'toggle') {
-      if (typeof currentState?.on !== 'boolean') return { ok: false, errorCode: 'unknown_state' };
-      const target = !currentState.on;
-      if (a.switchGa) return { ok: true, writes: [encodeWrite(a.switchGa, target)], isDoor: false };
-      if (a.brightnessGa) {
-        return { ok: true, writes: [encodeWrite(a.brightnessGa, target ? 100 : 0)], isDoor: false };
-      }
-      return { ok: false, errorCode: 'unsupported' };
-    }
-    if (action.kind === 'set_brightness') {
-      if (action.brightness < 0 || action.brightness > 100) return { ok: false, errorCode: 'out_of_range' };
-      if (a.brightnessGa) {
-        return { ok: true, writes: [encodeWrite(a.brightnessGa, action.brightness)], isDoor: false };
-      }
-      if (a.dimmingGa) {
-        if (action.brightness === 0 && a.switchGa) {
-          return { ok: true, writes: [encodeWrite(a.switchGa, false)], isDoor: false };
-        }
-        const cur = currentState?.brightness ?? (currentState?.on ? 50 : 0);
-        const diff = action.brightness - cur;
-        const control: 0 | 1 = diff >= 0 ? 1 : 0;
-        const abs = Math.abs(diff);
-        const stepCode = abs >= 50 ? 1 : abs >= 25 ? 2 : abs >= 12 ? 3 : abs >= 6 ? 4 : abs > 0 ? 5 : 0;
-        return { ok: true, writes: [encodeWrite(a.dimmingGa, { control, stepCode })], isDoor: false };
-      }
-      return { ok: false, errorCode: 'unsupported' };
-    }
-    if (action.kind === 'set_color_temp') {
-      if (!a.colorTempGa) return { ok: false, errorCode: 'unsupported' };
-      if (action.colorTempK < 2000 || action.colorTempK > 6500) {
-        return { ok: false, errorCode: 'out_of_range' };
-      }
-      return { ok: true, writes: [encodeWrite(a.colorTempGa, action.colorTempK)], isDoor: false };
-    }
-    if (action.kind === 'set_color') {
-      if (!a.rgbGa) return { ok: false, errorCode: 'unsupported' };
-      return { ok: true, writes: [encodeWrite(a.rgbGa, action.rgb)], isDoor: false };
-    }
-    return { ok: false, errorCode: 'unsupported' };
-  }
-
-  if (cap.kind === 'switch') {
-    if (!a.switchGa) return { ok: false, errorCode: 'read_only' };
-    if (action.kind === 'turn_on') {
-      return { ok: true, writes: [encodeWrite(a.switchGa, true)], isDoor: false };
-    }
-    if (action.kind === 'turn_off') {
-      return { ok: true, writes: [encodeWrite(a.switchGa, false)], isDoor: false };
-    }
-    if (action.kind === 'toggle') {
-      if (typeof currentState?.on !== 'boolean') return { ok: false, errorCode: 'unknown_state' };
-      return { ok: true, writes: [encodeWrite(a.switchGa, !currentState.on)], isDoor: false };
-    }
-    if (action.kind === 'door' && action.command === 'open') {
-      return { ok: true, writes: [encodeWrite(a.switchGa, true)], isDoor: true };
-    }
-    return { ok: false, errorCode: 'unsupported' };
-  }
-
-  if (cap.kind === 'cover') {
-    const cmd =
-      action.kind === 'door'
-        ? action.command === 'open' || action.command === 'close' || action.command === 'stop'
-          ? action.command
-          : null
-        : action.kind === 'set_cover'
-          ? (action.command ?? null)
-          : null;
-
-    if (action.kind === 'door' && !cmd) return { ok: false, errorCode: 'unsupported' };
-
-    if (cmd === 'open') {
-      if (a.moveGa) return { ok: true, writes: [encodeWrite(a.moveGa, false)], isDoor };
-      if (a.positionGa) return { ok: true, writes: [encodeWrite(a.positionGa, 0)], isDoor };
-      return { ok: false, errorCode: 'unsupported' };
-    }
-    if (cmd === 'close') {
-      if (a.moveGa) return { ok: true, writes: [encodeWrite(a.moveGa, true)], isDoor };
-      if (a.positionGa) return { ok: true, writes: [encodeWrite(a.positionGa, 100)], isDoor };
-      return { ok: false, errorCode: 'unsupported' };
-    }
-    if (cmd === 'stop') {
-      if (!a.stopGa) return { ok: false, errorCode: 'unsupported' };
-      if (a.stopGa.dpt === '3.008') {
-        return { ok: true, writes: [encodeWrite(a.stopGa, { control: 0, stepCode: 0 })], isDoor };
-      }
-      // DPT 1.010: 0 = stop; DPT 1.007/1.001: 1 = step/stop pulse.
-      const stopVal = a.stopGa.dpt !== '1.010';
-      return { ok: true, writes: [encodeWrite(a.stopGa, stopVal)], isDoor };
-    }
-    if (action.kind === 'set_cover') {
-      const writes: KnxPlannedWrite[] = [];
-      if (action.position !== undefined) {
-        if (!a.positionGa) return { ok: false, errorCode: 'unsupported' };
-        if (action.position < 0 || action.position > 100) return { ok: false, errorCode: 'out_of_range' };
-        writes.push(encodeWrite(a.positionGa, 100 - action.position));
-      }
-      if (action.tilt !== undefined) {
-        if (!a.tiltGa) return { ok: false, errorCode: 'unsupported' };
-        if (action.tilt < 0 || action.tilt > 100) return { ok: false, errorCode: 'out_of_range' };
-        const tiltVal =
-          a.tiltGa.dpt === '5.003' ? Math.round(((100 - action.tilt) / 100) * 360) : 100 - action.tilt;
-        writes.push(encodeWrite(a.tiltGa, tiltVal));
-      }
-      if (writes.length > 0) return { ok: true, writes, isDoor };
-    }
-    return { ok: false, errorCode: 'unsupported' };
-  }
-
-  if (cap.kind === 'climate') {
-    if (action.kind === 'set_temperature') {
-      if (!a.setpointGa) return { ok: false, errorCode: 'unsupported' };
-      if (
-        (typeof cap.min === 'number' && action.temperature < cap.min) ||
-        (typeof cap.max === 'number' && action.temperature > cap.max)
-      ) {
-        return { ok: false, errorCode: 'out_of_range' };
-      }
-      return { ok: true, writes: [encodeWrite(a.setpointGa, action.temperature)], isDoor: false };
-    }
-    if (action.kind === 'set_climate_mode') {
-      if (!a.modeGa) return { ok: false, errorCode: 'unsupported' };
-      try {
-        return { ok: true, writes: [encodeWrite(a.modeGa, action.mode)], isDoor: false };
-      } catch {
-        return { ok: false, errorCode: 'unsupported' };
-      }
-    }
-    return { ok: false, errorCode: 'unsupported' };
-  }
-
-  if (cap.kind === 'button') {
-    if (!a.valueGa) return { ok: false, errorCode: 'unsupported' };
-    if (action.kind === 'press' || (action.kind === 'door' && action.command === 'open')) {
-      return { ok: true, writes: [encodeWrite(a.valueGa, true)], isDoor };
-    }
-    return { ok: false, errorCode: 'unsupported' };
-  }
-
-  if (cap.kind === 'scene') {
-    if (!a.valueGa) return { ok: false, errorCode: 'unsupported' };
-    if (action.kind === 'activate_scene') {
-      const sceneNum = a.sceneNumber ?? 0;
-      const val = a.valueGa.dpt === '18.001' ? { scene: sceneNum, learn: false } : sceneNum;
-      return { ok: true, writes: [encodeWrite(a.valueGa, val)], isDoor: false };
-    }
-    return { ok: false, errorCode: 'unsupported' };
-  }
-
-  return { ok: false, errorCode: 'unsupported' };
 }

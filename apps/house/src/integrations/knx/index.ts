@@ -37,7 +37,6 @@ export function createKnxIntegration(transport: KnxTransportFactory = nodeKnxTra
     sharing: 'shared',
     network: {
       udpListen: [{ port: KNX_DEFAULT_PORT, multicast: KNX_MULTICAST_ADDRESS }, { port: KNX_DISCOVERY_PORT }],
-      udpBroadcast: true,
       homePorts: [KNX_DEFAULT_PORT],
     },
     configSchema: KnxConfigSchema,

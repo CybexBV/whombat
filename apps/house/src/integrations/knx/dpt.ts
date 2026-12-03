@@ -206,8 +206,8 @@ export function encodeDpt(dpt: string, value: unknown): EncodedDpt {
       const pct = Math.min(100, Math.max(0, num));
       byte = Math.round((pct / 100) * 255);
     } else if (norm === '5.003') {
-      const deg = Math.min(358.6, Math.max(0, num));
-      byte = Math.min(255, Math.round((deg / 360) * 256));
+      const deg = Math.min(360, Math.max(0, num));
+      byte = Math.round((deg / 360) * 255);
     } else {
       byte = Math.min(255, Math.max(0, Math.round(num)));
     }
@@ -323,7 +323,7 @@ export function decodeDpt(dpt: string, shortData: number, payload: Uint8Array): 
     if (payload.length < 1) return null;
     const raw = payload[0] as number;
     if (norm === '5.001') return Math.round((raw / 255) * 100);
-    if (norm === '5.003') return Math.round((raw / 256) * 360);
+    if (norm === '5.003') return Math.round((raw / 255) * 360);
     return raw;
   }
 

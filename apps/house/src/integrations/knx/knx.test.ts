@@ -6,7 +6,12 @@ import { describe, expect, it } from 'vitest';
 import { fakeContext, recordEvents } from '../testing.js';
 import { encodeDpt } from './dpt.js';
 import { createKnxIntegration } from './index.js';
-import { KNX_STARTUP_READ_PACE_MS } from './instance.js';
+import {
+  KNX_ROUTING_ANSWER_TIMEOUT_MS,
+  KNX_ROUTING_CONFIRM_TIMEOUT_MS,
+  KNX_ROUTING_PROBE_INTERVAL_MS,
+  KNX_STARTUP_READ_PACE_MS,
+} from './instance.js';
 import {
   ApciType,
   buildCemiGroupTelegram,
@@ -36,12 +41,13 @@ import {
   ServiceType,
   wrapKnxFrame,
 } from './protocol.js';
-import type { KnxConfig } from './setup.js';
+import { DEFAULT_KNX_CLIENT_ADDRESS, type KnxConfig } from './setup.js';
 import {
   type KnxTcpSocket,
   type KnxTransportFactory,
   type KnxUdpSocket,
   selectHomeNetworkIpv4,
+  selectLocalIpv4ForPeer,
 } from './transport.js';
 
 const enc = new TextEncoder();
@@ -75,16 +81,28 @@ interface FakeGatewaySpec {
   ackStatus?: number;
   /** When true, TCP data chunks are split byte-by-byte to test stream reassembly. */
   splitTcpChunks?: boolean;
-  /** Recorded group writes received from Whombat. */
+  /** Recorded bus group writes accepted from Whombat (duplicates counted once). */
   receivedWrites: { ga: string; shortData: number; payload: Uint8Array; seq: number }[];
+  /** Every raw TUNNELLING_REQUEST frame received on the wire (including UDP retries). */
+  rawTunnelPackets: { ga: string; seq: number; kind: 'udp' | 'tcp' }[];
+  /** Number of duplicate UDP TUNNELLING_REQUEST retries detected by sequence counter. */
+  duplicateRetries: number;
+  /** Number of TUNNELLING_ACK packets sent by Whombat to this gateway. */
+  tunnellingAcksFromClient: number;
   /** Recorded group reads received from Whombat. */
   receivedReads: { ga: string; at: number }[];
   /** Number of DISCONNECT_REQUEST packets received from Whombat. */
   disconnects: number;
+  /** Last control-endpoint HPAI sent by Whombat in CONNECT_REQUEST. */
+  lastConnectControlHpai: KnxHPAI | null;
   /** Active tunnel channel id (if connected). */
   activeChannelId: number | null;
   /** Gateway's outgoing sequence counter on UDP tunnel. */
   gwSeq: number;
+  /** Next expected client sequence counter on tunnel. */
+  expectedClientSeq: number;
+  /** Most recently accepted client sequence counter on UDP tunnel (for duplicate detection). */
+  lastAcceptedClientSeq: number | null;
 }
 
 function buildDibsForGateway(gw: FakeGatewaySpec, includeExtended: boolean): Uint8Array {
@@ -137,8 +155,8 @@ class FakeKnxNetwork {
   readonly openUdpSockets = new Set<FakeUdpHandle>();
   readonly openTcpSockets = new Set<FakeTcpHandle>();
   readonly searchRequests: { serviceType: number; hpai: KnxHPAI | null; boundPort: number }[] = [];
-  readonly routingWrites: { ga: string; shortData: number; payload: Uint8Array }[] = [];
-  readonly routingReads: string[] = [];
+  readonly routingWrites: { source: string; ga: string; shortData: number; payload: Uint8Array }[] = [];
+  readonly routingReads: { source: string; ga: string }[] = [];
   private nowFn: () => number;
   private nextPort = 51000;
   private nextChannel = 10;
@@ -150,7 +168,17 @@ class FakeKnxNetwork {
   addGateway(
     spec: Omit<
       FakeGatewaySpec,
-      'receivedWrites' | 'receivedReads' | 'disconnects' | 'activeChannelId' | 'gwSeq'
+      | 'receivedWrites'
+      | 'rawTunnelPackets'
+      | 'duplicateRetries'
+      | 'tunnellingAcksFromClient'
+      | 'receivedReads'
+      | 'disconnects'
+      | 'lastConnectControlHpai'
+      | 'activeChannelId'
+      | 'gwSeq'
+      | 'expectedClientSeq'
+      | 'lastAcceptedClientSeq'
     >,
   ): FakeGatewaySpec {
     const gw: FakeGatewaySpec = {
@@ -158,10 +186,16 @@ class FakeKnxNetwork {
       answerHeartbeat: true,
       ...spec,
       receivedWrites: [],
+      rawTunnelPackets: [],
+      duplicateRetries: 0,
+      tunnellingAcksFromClient: 0,
       receivedReads: [],
       disconnects: 0,
+      lastConnectControlHpai: null,
       activeChannelId: null,
       gwSeq: 0,
+      expectedClientSeq: 0,
+      lastAcceptedClientSeq: null,
     };
     this.gateways.push(gw);
     return gw;
@@ -305,12 +339,13 @@ class FakeKnxNetwork {
         if (!cemi) return;
         if (cemi.apci === ApciType.GROUP_VALUE_WRITE) {
           this.routingWrites.push({
+            source: cemi.sourceAddress,
             ga: cemi.destinationAddress,
             shortData: cemi.shortData,
             payload: cemi.payload,
           });
         } else if (cemi.apci === ApciType.GROUP_VALUE_READ) {
-          this.routingReads.push(cemi.destinationAddress);
+          this.routingReads.push({ source: cemi.sourceAddress, ga: cemi.destinationAddress });
         }
         return;
       }
@@ -337,6 +372,7 @@ class FakeKnxNetwork {
     }
 
     if (serviceType === ServiceType.CONNECT_REQUEST) {
+      gw.lastConnectControlHpai = decodeHPAI(body, 0);
       const status = gw.connectStatus ?? KnxStatus.E_NO_ERROR;
       if (status !== KnxStatus.E_NO_ERROR) {
         sendReply(wrapKnxFrame(ServiceType.CONNECT_RESPONSE, new Uint8Array([0, status])));
@@ -345,6 +381,8 @@ class FakeKnxNetwork {
       const ch = this.nextChannel++;
       gw.activeChannelId = ch;
       gw.gwSeq = 0;
+      gw.expectedClientSeq = 0;
+      gw.lastAcceptedClientSeq = null;
       const respBody = new Uint8Array(14);
       respBody[0] = ch;
       respBody[1] = KnxStatus.E_NO_ERROR;
@@ -383,22 +421,40 @@ class FakeKnxNetwork {
 
     if (serviceType === ServiceType.TUNNELLING_ACK) {
       parseTunnellingAck(body);
+      gw.tunnellingAcksFromClient++;
       return;
     }
 
     if (serviceType === ServiceType.TUNNELLING_REQUEST) {
       const req = parseTunnellingRequest(body);
       if (!req) return;
-      this.recordTelegram(gw, req.cemi, req.seq);
+      gw.rawTunnelPackets.push({ ga: req.cemi.destinationAddress, seq: req.seq, kind });
 
       if (kind === 'udp') {
+        const isDuplicate = gw.lastAcceptedClientSeq !== null && req.seq === gw.lastAcceptedClientSeq;
+        if (isDuplicate) {
+          gw.duplicateRetries++;
+        } else if (req.seq !== gw.expectedClientSeq) {
+          // Out-of-sequence packet per KNX 03_08_04: discard silently.
+          return;
+        }
+
+        const ackStatus = gw.ackStatus ?? KnxStatus.E_NO_ERROR;
+        if (!isDuplicate && ackStatus === KnxStatus.E_NO_ERROR) {
+          this.recordTelegram(gw, req.cemi, req.seq);
+          gw.lastAcceptedClientSeq = req.seq;
+          gw.expectedClientSeq = (req.seq + 1) & 0xff;
+        }
+
         if (gw.dropAcks && gw.dropAcks > 0) {
           gw.dropAcks--;
           return;
         }
-        const ackStatus = gw.ackStatus ?? KnxStatus.E_NO_ERROR;
         sendReply(buildTunnellingAck(req.channelId, req.seq, ackStatus));
         if (ackStatus !== KnxStatus.E_NO_ERROR) return;
+      } else {
+        this.recordTelegram(gw, req.cemi, req.seq);
+        gw.expectedClientSeq = (req.seq + 1) & 0xff;
       }
 
       if (req.cemi.apci === ApciType.GROUP_VALUE_WRITE && !gw.dropConfirm) {
@@ -450,6 +506,13 @@ class FakeUdpHandle implements KnxUdpSocket {
 
   localAddress() {
     return { host: '192.0.2.5', port: this.port };
+  }
+
+  localAddressForPeer(peerHost: string) {
+    const matched = selectLocalIpv4ForPeer(peerHost, {
+      eth0: [{ family: 'IPv4', internal: false, address: '192.0.2.5', netmask: '255.255.255.0' }],
+    });
+    return matched === '0.0.0.0' ? { host: '0.0.0.0', port: 0 } : { host: matched, port: this.port };
   }
 
   async send(data: Uint8Array, port: number, host: string): Promise<void> {
@@ -570,7 +633,8 @@ const HOUSE_XML_EXPORT = `<?xml version="1.0" encoding="utf-8"?>
     <GroupAddress Name="Heat pump power" Address="6/0/1" DPTs="DPST-14-56"/>
     <GroupAddress Name="Heat pump energy" Address="6/0/2" DPTs="DPST-13-13"/>
     <GroupAddress Name="Doorbell" Address="6/0/3" DPTs="DPST-1-17"/>
-    <GroupAddress Name="Night scene" Address="6/0/4" DPTs="DPST-17-1"/>
+    <GroupAddress Name="Night scene 3" Address="6/0/4" DPTs="DPST-17-1"/>
+    <GroupAddress Name="Unnumbered scene" Address="6/0/5" DPTs="DPST-17-1"/>
   </GroupRange>
 </GroupAddress-Export>`;
 
@@ -584,7 +648,7 @@ describe('KNX integration end-to-end', () => {
     expect(knx.id).toBe('knx');
     expect(knx.sharing).toBe('shared');
     expect(knx.network.homePorts).toContain(3671);
-    expect(knx.network.udpBroadcast).toBe(true);
+    expect(knx.network.udpBroadcast).toBeUndefined();
     expect(knx.network.udpListen).toEqual([{ port: 3671, multicast: '224.0.23.12' }, { port: 3672 }]);
 
     const textMd = readFileSync(join(import.meta.dirname, 'TEXT.md'), 'utf8');
@@ -674,6 +738,22 @@ describe('KNX integration end-to-end', () => {
       wlan0: [{ family: 'IPv4', internal: false, address: '192.168.50.12' }],
     });
     expect(selected).toEqual(['10.100.0.10', '192.168.50.12']);
+
+    // Peer-subnet local IPv4 selection (longest-prefix match, else 0.0.0.0 route-back, never VPN/Docker).
+    const ifaces = {
+      lo: [{ family: 'IPv4', internal: true, address: '127.0.0.1', netmask: '255.0.0.0' }],
+      tailscale0: [{ family: 'IPv4', internal: false, address: '100.64.10.2', netmask: '255.192.0.0' }],
+      docker0: [{ family: 'IPv4', internal: false, address: '172.17.0.1', netmask: '255.255.0.0' }],
+      eth0: [{ family: 'IPv4', internal: false, address: '10.100.0.10', netmask: '255.255.0.0' }],
+      eth1: [{ family: 'IPv4', internal: false, address: '10.100.5.10', netmask: '255.255.255.0' }],
+      wlan0: [{ family: 'IPv4', internal: false, address: '192.0.2.5', netmask: '255.255.255.0' }],
+    };
+    expect(selectLocalIpv4ForPeer('192.0.2.20', ifaces)).toBe('192.0.2.5');
+    expect(selectLocalIpv4ForPeer('10.100.5.42', ifaces)).toBe('10.100.5.10'); // /24 beats /16
+    expect(selectLocalIpv4ForPeer('10.100.9.42', ifaces)).toBe('10.100.0.10');
+    expect(selectLocalIpv4ForPeer('198.51.100.10', ifaces)).toBe('0.0.0.0'); // off-subnet -> route-back
+    expect(selectLocalIpv4ForPeer('100.64.10.5', ifaces)).toBe('0.0.0.0'); // skips VPN
+    expect(selectLocalIpv4ForPeer('172.17.0.2', ifaces)).toBe('0.0.0.0'); // skips Docker
   });
 
   it('completes setup from a found interface with ETS XML import and choose step', async () => {
@@ -732,45 +812,91 @@ describe('KNX integration end-to-end', () => {
     expect(cfg.devices.length).toBe(pickedKeys.length);
   });
 
-  it('completes setup from a typed address and from blank form (TCP tunnelling & multicast routing)', async () => {
+  it('completes setup from a typed address and blank form, and refuses non-standard ports, multicast, or router clientAddress', async () => {
     const ctx = fakeContext();
     const net = new FakeKnxNetwork(() => ctx.now());
-    net.addGateway({
+    const gw = net.addGateway({
       host: '198.51.100.10',
-      port: 3672,
-      name: 'Enertex IP Secure',
+      port: KNX_DEFAULT_PORT,
+      name: 'Enertex IP Router',
       individualAddress: '1.1.1',
       serialHex: '00ef26500701',
       mac: [0x00, 0x11, 0x22, 0x33, 0x44, 0x77],
       supportedFamilies: [
         [ServiceFamily.CORE, 2],
         [ServiceFamily.TUNNELLING, 2],
+        [ServiceFamily.ROUTING, 1],
       ],
     });
     const knx = createKnxIntegration(net.transport());
 
-    // Typed address with custom port.
-    const typed = await knx.beginSetup(ctx, { found: null, host: '198.51.100.10:3672' });
+    // Typed custom port is refused cleanly with knx.unsupported_port_hint.
+    const badPort = await knx.beginSetup(ctx, { found: null, host: '198.51.100.10:3672' });
+    expect(badPort).toMatchObject({
+      kind: 'error',
+      errorCode: 'refused',
+      hintKey: 'knx.unsupported_port_hint',
+    });
+
+    // Typed standard host succeeds and announces route-back 0.0.0.0:0 HPAI because 198.51.100.10 is off 192.0.2.0/24.
+    const typed = await knx.beginSetup(ctx, { found: null, host: '198.51.100.10' });
     expect(typed.kind).toBe('step');
     if (typed.kind === 'step') expect(typed.step.kind).toBe('file');
+    expect(gw.lastConnectControlHpai).toEqual({
+      protocol: HostProtocol.IPV4_UDP,
+      host: '0.0.0.0',
+      port: 0,
+    });
 
     // Blank form -> TCP tunnelling.
     const formStep = await knx.beginSetup(ctx, { found: null, host: null });
     expect(formStep.kind).toBe('step');
     if (formStep.kind !== 'step' || formStep.step.kind !== 'form') return;
 
-    const afterTcp = await knx.continueSetup(ctx, formStep.state, {
+    // Non-standard port / multicast passed to form are refused cleanly.
+    const badFormPort = await knx.continueSetup(ctx, formStep.state, {
       kind: 'form',
       values: { host: '198.51.100.10', port: 3672, mode: 'tunnel_tcp' },
+    });
+    expect(badFormPort).toMatchObject({
+      kind: 'error',
+      errorCode: 'refused',
+      hintKey: 'knx.unsupported_port_hint',
+    });
+
+    const badFormMulticast = await knx.continueSetup(ctx, formStep.state, {
+      kind: 'form',
+      values: { host: '', mode: 'routing', multicast: '239.0.0.1' },
+    });
+    expect(badFormMulticast).toMatchObject({
+      kind: 'error',
+      errorCode: 'refused',
+      hintKey: 'knx.unsupported_port_hint',
+    });
+
+    const afterTcp = await knx.continueSetup(ctx, formStep.state, {
+      kind: 'form',
+      values: { host: '198.51.100.10', mode: 'tunnel_tcp' },
     });
     expect(afterTcp.kind).toBe('step');
     if (afterTcp.kind !== 'step') return;
     expect(afterTcp.step.kind).toBe('file');
 
-    // Blank form -> Multicast routing (no host needed).
+    // Multicast routing refuses clientAddress equal to router's own individualAddress (1.1.1).
+    const collidingRouting = await knx.continueSetup(ctx, formStep.state, {
+      kind: 'form',
+      values: { host: '198.51.100.10', mode: 'routing', clientAddress: '1.1.1' },
+    });
+    expect(collidingRouting).toMatchObject({
+      kind: 'error',
+      errorCode: 'refused',
+      hintKey: 'knx.invalid_client_address_hint',
+    });
+
+    // Blank form -> Multicast routing (no host needed) with distinct clientAddress.
     const afterRouting = await knx.continueSetup(ctx, formStep.state, {
       kind: 'form',
-      values: { host: '', port: 3671, mode: 'routing', multicast: '224.0.23.12' },
+      values: { host: '', mode: 'routing', clientAddress: '15.15.200' },
     });
     expect(afterRouting.kind).toBe('step');
     if (afterRouting.kind !== 'step') return;
@@ -972,7 +1098,12 @@ describe('KNX integration end-to-end', () => {
     const gate = findDev('Gate relay');
     const heatPump = findDev('Heat pump');
     const doorbell = findDev('Doorbell');
-    const nightScene = findDev('Night scene');
+    const nightScene = findDev('Night scene 3');
+    // Unnumbered scene was skipped during import.
+    expect(inst.devices().find((d) => d.name === 'Unnumbered scene')).toBeUndefined();
+    // Same-subnet UDP tunnel advertised local 192.0.2.5 in CONNECT_REQUEST HPAI.
+    expect(gw.lastConnectControlHpai?.host).toBe('192.0.2.5');
+    expect((gw.lastConnectControlHpai?.port ?? 0) > 0).toBe(true);
 
     // Bus state updates across types + duplicate sequence ACK ignored without double delivery.
     const dupSeq = gw.gwSeq;
@@ -1004,7 +1135,8 @@ describe('KNX integration end-to-end', () => {
     expect(inst.stateOf(thermo.key, capKey(thermo))).toMatchObject({
       temperature: 21.5,
       targetTemp: 22,
-      hvacMode: 'eco',
+      hvacMode: 'heat',
+      on: true,
     });
     expect(inst.stateOf(frontDoor.key, capKey(frontDoor))).toMatchObject({ contactOpen: true });
     expect(inst.stateOf(heatPump.key, capKey(heatPump, 0))).toMatchObject({
@@ -1015,7 +1147,7 @@ describe('KNX integration end-to-end', () => {
     expect(rec.pressed).toHaveLength(1);
     expect(rec.pressed[0]?.deviceKey).toBe(doorbell.key);
 
-    // Everyday actions: light toggle, brightness, relative dimming fallback, blind position, climate, button, scene.
+    // Everyday actions: light with dedicated status GA stays authoritative on status GA after own write.
     expect(
       await inst.act({
         deviceKey: ceiling.key,
@@ -1025,7 +1157,10 @@ describe('KNX integration end-to-end', () => {
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '1/0/1', shortData: 0 });
+    expect(inst.stateOf(ceiling.key, capKey(ceiling))?.on).toBe(true);
 
+    // Statusless light (no switchStatusGa) updates state on positive L_Data.con so toggle works immediately,
+    // and rejects set_brightness because it only has 3.007 relative dimming (no 5.001).
     expect(
       await inst.act({
         deviceKey: reading.key,
@@ -1033,8 +1168,26 @@ describe('KNX integration end-to-end', () => {
         kind: 'light',
         action: { kind: 'set_brightness', brightness: 80 },
       }),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'unsupported' });
+    expect(
+      await inst.act({
+        deviceKey: reading.key,
+        capabilityKey: capKey(reading),
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(gw.receivedWrites.at(-1)?.ga).toBe('1/0/6');
+    expect(inst.stateOf(reading.key, capKey(reading))?.on).toBe(true);
+    expect(
+      await inst.act({
+        deviceKey: reading.key,
+        capabilityKey: capKey(reading),
+        kind: 'light',
+        action: { kind: 'toggle' },
+      }),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '1/0/5', shortData: 0 });
+    expect(inst.stateOf(reading.key, capKey(reading))?.on).toBe(false);
 
     expect(
       await inst.act({
@@ -1059,9 +1212,10 @@ describe('KNX integration end-to-end', () => {
         deviceKey: thermo.key,
         capabilityKey: capKey(thermo),
         kind: 'climate',
-        action: { kind: 'set_climate_mode', mode: 'comfort' },
+        action: { kind: 'set_climate_mode', mode: 'off' },
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '3/0/4', payload: new Uint8Array([4]) });
 
     expect(
       await inst.act({
@@ -1071,6 +1225,7 @@ describe('KNX integration end-to-end', () => {
         action: { kind: 'activate_scene' },
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '6/0/4', payload: new Uint8Array([2]) });
 
     // Action error codes: no_entity, read_only, unknown_state, out_of_range, unsupported.
     expect(
@@ -1139,8 +1294,11 @@ describe('KNX integration end-to-end', () => {
     expect(await unconfPromise).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
     gw.dropConfirm = false;
 
-    // Ordinary light command retries ONCE when first UDP ACK is dropped.
+    // Ordinary light command retries ONCE with the same sequence number when first UDP ACK is dropped;
+    // gateway deduplicates the repeat so only ONE bus write executes.
     const writesBeforeRetry = gw.receivedWrites.length;
+    const rawBeforeRetry = gw.rawTunnelPackets.length;
+    const dupsBeforeRetry = gw.duplicateRetries;
     gw.dropAcks = 1;
     const retryPromise = inst.act({
       deviceKey: ceiling.key,
@@ -1152,10 +1310,15 @@ describe('KNX integration end-to-end', () => {
     ctx.advance(1100);
     await flushMicrotasks();
     expect(await retryPromise).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(gw.receivedWrites.length - writesBeforeRetry).toBe(2);
+    expect(gw.rawTunnelPackets.length - rawBeforeRetry).toBe(2);
+    expect(gw.rawTunnelPackets.at(-1)?.seq).toBe(gw.rawTunnelPackets.at(-2)?.seq);
+    expect(gw.duplicateRetries - dupsBeforeRetry).toBe(1);
+    expect(gw.receivedWrites.length - writesBeforeRetry).toBe(1);
 
-    // Door command NEVER resends when UDP ACK is dropped!
+    // Door command NEVER resends when UDP ACK is dropped, and ACK timeout sends best-effort DISCONNECT_REQUEST!
     const writesBeforeDoor = gw.receivedWrites.length;
+    const rawBeforeDoor = gw.rawTunnelPackets.length;
+    const disconnectsBeforeDoor = gw.disconnects;
     gw.dropAcks = 5;
     const doorPromise = inst.act({
       deviceKey: garage.key,
@@ -1167,7 +1330,9 @@ describe('KNX integration end-to-end', () => {
     ctx.advance(1500);
     await flushMicrotasks();
     expect(await doorPromise).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
+    expect(gw.rawTunnelPackets.length - rawBeforeDoor).toBe(1);
     expect(gw.receivedWrites.length - writesBeforeDoor).toBe(1);
+    expect(gw.disconnects).toBe(disconnectsBeforeDoor + 1);
     gw.dropAcks = 0;
 
     // Wait for tunnel resync reconnect after door ACK timeout, then test pulse door switch open.
@@ -1213,7 +1378,7 @@ describe('KNX integration end-to-end', () => {
       <GroupAddress Id="GA-2" Address="2050" Name="Fb" DatapointType="DPST-1-1"/>
     </GroupRange></GroupRanges></GroupAddresses>
     <Locations><Space Type="Room" Name="Kitchen">
-      <Function Id="F-1" Name="Kitchen spots" Type="FT-7">
+      <Function Id="F-1" Name="Kitchen spots" Type="FT-1">
         <GroupAddressRef RefId="GA-1" Role="SwitchOnOff"/>
         <GroupAddressRef RefId="GA-2" Role="InfoOnOff"/>
       </Function>
@@ -1246,7 +1411,7 @@ describe('KNX integration end-to-end', () => {
     expect(c2.step.choices).toEqual([{ key: 'ga:1/0/1', name: 'Hall · Hall lamp (1/0/1)', chosen: true }]);
   });
 
-  it('supports TCP tunnelling with split chunks and clean DISCONNECT_REQUEST on stop', async () => {
+  it('supports TCP tunnelling with split chunks, incrementing sequence counter without ACK, and clean DISCONNECT_REQUEST on stop', async () => {
     const ctx = fakeContext();
     const net = new FakeKnxNetwork(() => ctx.now());
     const gw = net.addGateway({
@@ -1269,6 +1434,7 @@ describe('KNX integration end-to-end', () => {
       port: 3671,
       multicastAddress: KNX_MULTICAST_ADDRESS,
       individualAddress: '1.1.2',
+      clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
       serialNumber: '00ef26500900',
       name: 'TCP Router',
       devices: [
@@ -1302,21 +1468,41 @@ describe('KNX integration end-to-end', () => {
     net.pushBusTelegram(gw, '1/0/2', '1.001', true);
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: true });
 
-    const res = await inst.act({
+    // Send 3 TCP tunnel writes and verify sequence counter increments 0, 1, 2 with zero TUNNELLING_ACK sent.
+    for (const kind of ['turn_off', 'turn_on', 'turn_off'] as const) {
+      const res = await inst.act({
+        deviceKey: 'ga:1/0/1',
+        capabilityKey: 'light:1/0/1',
+        kind: 'light',
+        action: { kind },
+      });
+      expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    }
+    expect(gw.rawTunnelPackets.map((p) => p.seq)).toEqual([0, 1, 2]);
+    expect(gw.tunnellingAcksFromClient).toBe(0);
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '1/0/1', shortData: 0 });
+
+    // After gateway disconnect + reconnect, TCP sequence counter resets to 0.
+    net.pushGatewayDisconnect(gw);
+    await flushMicrotasks();
+    ctx.advance(1_100);
+    await flushMicrotasks();
+    net.pushBusTelegram(gw, '1/0/2', '1.001', false);
+    const afterReconnect = await inst.act({
       deviceKey: 'ga:1/0/1',
       capabilityKey: 'light:1/0/1',
       kind: 'light',
-      action: { kind: 'turn_off' },
+      action: { kind: 'turn_on' },
     });
-    expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
-    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '1/0/1', shortData: 0 });
+    expect(afterReconnect).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.rawTunnelPackets.at(-1)?.seq).toBe(0);
 
     await inst.stop();
     expect(gw.disconnects).toBe(1);
     expect(net.openTcpSockets.size).toBe(0);
   });
 
-  it('supports UDP multicast routing (224.0.23.12:3671), ignores own echoes, and respects ROUTING_BUSY', async () => {
+  it('supports UDP multicast routing with distinct clientAddress, status confirmation, and ROUTING_BUSY', async () => {
     const ctx = fakeContext();
     const net = new FakeKnxNetwork(() => ctx.now());
     const knx = createKnxIntegration(net.transport());
@@ -1325,7 +1511,8 @@ describe('KNX integration end-to-end', () => {
       host: '',
       port: 3671,
       multicastAddress: KNX_MULTICAST_ADDRESS,
-      individualAddress: '15.15.250',
+      individualAddress: '1.1.0',
+      clientAddress: '15.15.200',
       serialNumber: '',
       name: 'KNX/IP Routing',
       devices: [
@@ -1348,6 +1535,26 @@ describe('KNX integration end-to-end', () => {
             },
           ],
         },
+        {
+          key: 'ga:1/0/10',
+          name: 'Hall light',
+          suggestedRoom: 'Hall',
+          capabilities: [
+            {
+              key: 'light:1/0/10',
+              kind: 'light',
+              name: 'Hall light',
+              readOnly: false,
+              deviceClass: null,
+              unit: null,
+              matter: true,
+              addresses: {
+                switchGa: { ga: '1/0/10', dpt: '1.001' },
+                switchStatusGa: { ga: '1/0/11', dpt: '1.001' },
+              },
+            },
+          ],
+        },
       ],
     };
 
@@ -1355,13 +1562,18 @@ describe('KNX integration end-to-end', () => {
     const inst = await knx.start(ctx, config, rec);
     expect(rec.healths).toEqual([true]);
 
-    // Own echoed multicast packet is ignored; other participant's packet updates state.
-    net.pushRoutingTelegram('1/0/1', '1.001', true, '15.15.250');
+    // Startup read uses clientAddress (15.15.200), never the router's individualAddress (1.1.0).
+    ctx.advance(KNX_STARTUP_READ_PACE_MS);
+    await flushMicrotasks();
+    expect(net.routingReads[0]).toEqual({ source: '15.15.200', ga: '1/0/1' });
+
+    // Own echoed multicast packet (from clientAddress) is ignored; router's own 1.1.0 telegram IS accepted!
+    net.pushRoutingTelegram('1/0/1', '1.001', true, '15.15.200');
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toBeNull();
-    net.pushRoutingTelegram('1/0/1', '1.001', true, '1.1.30');
+    net.pushRoutingTelegram('1/0/1', '1.001', true, '1.1.0');
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: true });
 
-    // ROUTING_BUSY delays outgoing write cleanly.
+    // ROUTING_BUSY delays outgoing write; statusless capability updates state locally and returns not_confirmed.
     net.pushRoutingBusy(200);
     const actPromise = inst.act({
       deviceKey: 'ga:1/0/1',
@@ -1372,15 +1584,114 @@ describe('KNX integration end-to-end', () => {
     await flushMicrotasks();
     expect(net.routingWrites).toHaveLength(0);
     ctx.advance(250);
-    expect(await actPromise).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(await actPromise).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
     expect(net.routingWrites).toHaveLength(1);
-    expect(net.routingWrites[0]).toMatchObject({ ga: '1/0/1', shortData: 0 });
+    expect(net.routingWrites[0]).toMatchObject({ source: '15.15.200', ga: '1/0/1', shortData: 0 });
+    expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: false });
+
+    // Capability with dedicated status GA returns done when status GA answers within timeout...
+    const confirmedPromise = inst.act({
+      deviceKey: 'ga:1/0/10',
+      capabilityKey: 'light:1/0/10',
+      kind: 'light',
+      action: { kind: 'turn_on' },
+    });
+    await flushMicrotasks();
+    net.pushRoutingTelegram('1/0/11', '1.001', true, '1.1.30');
+    expect(await confirmedPromise).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(inst.stateOf('ga:1/0/10', 'light:1/0/10')).toMatchObject({ on: true });
+
+    // ...and returns not_confirmed when the status GA does not answer within KNX_ROUTING_CONFIRM_TIMEOUT_MS.
+    const timedOutPromise = inst.act({
+      deviceKey: 'ga:1/0/10',
+      capabilityKey: 'light:1/0/10',
+      kind: 'light',
+      action: { kind: 'turn_off' },
+    });
+    await flushMicrotasks();
+    ctx.advance(KNX_ROUTING_CONFIRM_TIMEOUT_MS + 100);
+    expect(await timedOutPromise).toEqual({
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
+      detail: null,
+    });
 
     await inst.stop();
     expect(net.openUdpSockets.size).toBe(0);
   });
 
-  it('recovers from heartbeat timeout, gateway disconnect, and malformed packets, and stops on signal abort', async () => {
+  it('marks multicast routing unhealthy when startup reads go unanswered and recovers when bus traffic arrives', async () => {
+    const ctx = fakeContext();
+    const net = new FakeKnxNetwork(() => ctx.now());
+    const knx = createKnxIntegration(net.transport());
+    const config: KnxConfig = {
+      mode: 'routing',
+      host: '',
+      port: 3671,
+      multicastAddress: KNX_MULTICAST_ADDRESS,
+      individualAddress: '1.1.0',
+      clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
+      serialNumber: '',
+      name: 'Silent Routing',
+      devices: [
+        {
+          key: 'ga:1/0/1',
+          name: 'Hall light',
+          suggestedRoom: 'Hall',
+          capabilities: [
+            {
+              key: 'light:1/0/1',
+              kind: 'light',
+              name: 'Hall light',
+              readOnly: false,
+              deviceClass: null,
+              unit: null,
+              matter: true,
+              addresses: {
+                switchGa: { ga: '1/0/1', dpt: '1.001' },
+                switchStatusGa: { ga: '1/0/2', dpt: '1.001' },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const rec = recordEvents();
+    const inst = await knx.start(ctx, config, rec);
+    expect(rec.healths).toEqual([true]);
+
+    // Advance past startup read + silence timeout with zero remote answers -> unhealthy, actions fail not_reached.
+    ctx.advance(KNX_STARTUP_READ_PACE_MS);
+    await flushMicrotasks();
+    expect(net.routingReads).toHaveLength(1);
+    ctx.advance(KNX_ROUTING_ANSWER_TIMEOUT_MS + 100);
+    await flushMicrotasks();
+    expect(rec.healths).toEqual([true, false]);
+    expect(
+      await inst.act({
+        deviceKey: 'ga:1/0/1',
+        capabilityKey: 'light:1/0/1',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'not_reached' });
+
+    // Periodic probe fires every KNX_ROUTING_PROBE_INTERVAL_MS while silent.
+    ctx.advance(KNX_ROUTING_PROBE_INTERVAL_MS + 100);
+    await flushMicrotasks();
+    expect(net.routingReads.length).toBeGreaterThanOrEqual(2);
+
+    // Remote bus telegram restores routing health immediately.
+    net.pushRoutingTelegram('1/0/2', '1.001', true, '1.1.25');
+    expect(rec.healths).toEqual([true, false, true]);
+    expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: true, stale: false });
+
+    await inst.stop();
+    expect(net.openUdpSockets.size).toBe(0);
+  });
+
+  it('recovers from heartbeat timeout (sending best-effort DISCONNECT_REQUEST), gateway disconnect, and malformed packets, and stops on signal abort', async () => {
     const ctx = fakeContext();
     const net = new FakeKnxNetwork(() => ctx.now());
     const gw = net.addGateway({
@@ -1402,6 +1713,7 @@ describe('KNX integration end-to-end', () => {
       port: 3671,
       multicastAddress: KNX_MULTICAST_ADDRESS,
       individualAddress: '1.1.50',
+      clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
       serialNumber: '00ef26500950',
       name: 'Flaky Gateway',
       devices: [
@@ -1435,12 +1747,13 @@ describe('KNX integration end-to-end', () => {
     net.pushRawUdp(gw, new Uint8Array([0xff, 0x00, 0x01]));
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: true, stale: false });
 
-    // Gateway stops answering heartbeats and goes offline.
+    // Gateway stops answering heartbeats: 60s + 3x 10s timeouts -> sends best-effort DISCONNECT_REQUEST,
+    // marks unhealthy and stale.
+    const discBeforeHeartbeat = gw.disconnects;
     gw.answerHeartbeat = false;
-    gw.online = false;
-    // 60s heartbeat + 3x 10s timeouts = 90s -> marks unhealthy and stale.
     ctx.advance(90_500);
     await flushMicrotasks();
+    expect(gw.disconnects).toBe(discBeforeHeartbeat + 1);
     expect(rec.healths).toEqual([true, false]);
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')?.stale).toBe(true);
     expect(
@@ -1452,7 +1765,8 @@ describe('KNX integration end-to-end', () => {
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_reached' });
 
-    // First reconnect attempt at +1s fails (connect timeout 3s) -> backs off to 2s.
+    // Gateway goes fully offline before first reconnect attempt (+1s fails after 3s connect timeout -> backs off to 2s).
+    gw.online = false;
     ctx.advance(1_000);
     await flushMicrotasks();
     ctx.advance(3_100);
