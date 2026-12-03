@@ -5,9 +5,9 @@
  * supersedes the older one. Approving and posting is the ledger's (`ledger/approve.ts`).
  */
 import { type DraftOrigin, newId, type ProposalKind, type ProposalLine } from '@whombat/core';
-import { and, eq, sql } from 'drizzle-orm';
-import type { Tx } from '../../db/client';
-import { financeProposals } from '../../db/schema/index';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
+import { financeAccounts, financeProposals } from '../../db/schema/index';
 import type { ProposalRow } from '../views';
 
 export interface DraftProposalInput {
@@ -121,6 +121,39 @@ export function nextDraftAuthorship(
     linesChanged,
     bookingChanged,
   };
+}
+
+/** Drops `itemRef` on every line whose account is not a receivables or payables account (`itemAccountCodes`). */
+export function stripNonItemRefs(
+  lines: readonly ProposalLine[],
+  itemAccountCodes: ReadonlySet<string>,
+): ProposalLine[] {
+  return lines.map((l) => (l.itemRef !== null && !itemAccountCodes.has(l.accountCode) ? { ...l, itemRef: null } : l));
+}
+
+/**
+ * Drops a line's `itemRef` whenever its account in `adminId` doesn't hold the `receivables` or `payables` role.
+ * Shared by `createProposal` and `updateProposal` so neither an older app nor the assistant can leave an open-item
+ * reference on an expense, revenue or suspense line.
+ */
+export async function dropNonItemRefs(
+  db: Db | Tx,
+  adminId: string,
+  lines: readonly ProposalLine[],
+): Promise<ProposalLine[]> {
+  const codes = [...new Set(lines.flatMap((l) => (l.itemRef !== null ? [l.accountCode] : [])))];
+  if (codes.length === 0) return [...lines];
+  const accounts = await db
+    .select({ code: financeAccounts.code })
+    .from(financeAccounts)
+    .where(
+      and(
+        eq(financeAccounts.adminId, adminId),
+        inArray(financeAccounts.code, codes),
+        inArray(financeAccounts.role, ['receivables', 'payables']),
+      ),
+    );
+  return stripNonItemRefs(lines, new Set(accounts.map((a) => a.code)));
 }
 
 /** Stores `input` as a new draft, superseding the current draft of the same dossier or bank line. Inside a command. */

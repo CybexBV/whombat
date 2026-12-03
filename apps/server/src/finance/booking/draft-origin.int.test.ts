@@ -7,7 +7,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { newId, type ProposalLine } from '@whombat/core';
-import { emptyInvoiceFields } from '@whombat/core/finance';
+import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import { FINANCE_GUARDS_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -570,5 +570,121 @@ describe('protocol minor 36 gating on proposalsGet and proposalsList', () => {
     expect(list35).toHaveLength(1);
     expect('origin' in (list35[0] as object)).toBe(false);
     expect('edited' in (list35[0] as object)).toBe(false);
+  });
+});
+
+describe('one item-drop helper and dossier payment lookup', () => {
+  it('drops itemRef on non-receivables/payables lines in createProposal and updateProposal', async () => {
+    const ref = itemRefFor(acme, 'INV-DROP-1');
+    const created = await ok(owner, 'finance.proposalsCreate', {
+      params: B,
+      body: {
+        administrationId: adminId,
+        kind: 'memorial',
+        entryDate: '2027-03-21',
+        description: 'Drop on create',
+        counterpartyId: acme,
+        invoiceNumber: 'INV-DROP-1',
+        lines: [
+          line('4220', 1000, 0, { counterpartyId: acme, itemRef: ref }),
+          line('1600', 0, 1000, { counterpartyId: acme, itemRef: ref }),
+        ],
+      },
+    });
+    const p = created.proposal as { id: string; version: number; lines: ProposalLine[] };
+    expect(p.lines.map((l) => [l.accountCode, l.itemRef])).toEqual([
+      ['4220', null],
+      ['1600', ref],
+    ]);
+
+    // Move the payables line off 1600 onto 1100 while still sending the old itemRef (as an older app would).
+    const updated = await ok(owner, 'finance.proposalsUpdate', {
+      params: { ...B, proposalId: p.id },
+      body: {
+        expectedVersion: p.version,
+        lines: [
+          line('4220', 1000, 0, { counterpartyId: acme, itemRef: null }),
+          line('1100', 0, 1000, { counterpartyId: acme, itemRef: ref }),
+        ],
+      },
+    });
+    const p2 = updated.proposal as { lines: ProposalLine[] };
+    expect(p2.lines.map((l) => [l.accountCode, l.itemRef])).toEqual([
+      ['4220', null],
+      ['1100', null],
+    ]);
+  });
+
+  it('dossierPayment reads an item only on a receivables or payables line', async () => {
+    const dossierId = newId('financeDossier');
+    const ref = itemRefFor(acme, 'INV-PAY-ONLY-AP');
+    await db().insert(financeDossiers).values({
+      id: dossierId,
+      burrowId: TEST_BURROW_ID,
+      adminId,
+      kind: 'purchase_invoice',
+      status: 'ready',
+      counterpartyId: acme,
+      fields: {
+        ...emptyInvoiceFields(),
+        documentType: 'invoice',
+        currency: 'EUR',
+        invoiceNumber: 'INV-PAY-ONLY-AP',
+        issueDate: '2027-03-22',
+        supplier: { ...emptyInvoiceFields().supplier, name: 'Acme Supplies B.V.' },
+        totalNet: 2000,
+        totalVat: 420,
+        totalGross: 2420,
+        vat: [{ vatCode: null, rate: '21', base: 2000, vat: 420 }],
+      },
+      createdAt: now(),
+      updatedAt: now(),
+    });
+
+    // A bank line whose draft was stored before A1 with an itemRef left on an expense account (4220).
+    const blId = await seedBankLine({
+      amount: -2420,
+      bookingDate: '2027-03-23',
+      description: 'Payment',
+    });
+    const staleDraft = await ok(owner, 'finance.proposalsCreate', {
+      params: B,
+      body: {
+        administrationId: adminId,
+        kind: 'bank',
+        entryDate: '2027-03-23',
+        description: 'Expense',
+        bankLineId: blId,
+        lines: [line('1100', 0, 2420), line('4220', 2420, 0)],
+      },
+    });
+    const staleId = (staleDraft.proposal as { id: string }).id;
+    // Simulate a pre-A1 draft row carrying itemRef on 4220 (expense, not payables).
+    await db()
+      .update(financeProposals)
+      .set({
+        lines: [
+          line('1100', 0, 2420, { bankLineId: blId }),
+          line('4220', 2420, 0, { counterpartyId: acme, itemRef: ref }),
+        ],
+      })
+      .where(eq(financeProposals.id, staleId));
+
+    const ignored = await ok(owner, 'finance.dossiersGet', { params: { ...B, dossierId } });
+    expect(ignored.payment).toBeNull();
+
+    // Once that itemRef is on 1600 (payables), dossierPayment finds the payment.
+    await db()
+      .update(financeProposals)
+      .set({
+        lines: [
+          line('1100', 0, 2420, { bankLineId: blId }),
+          line('1600', 2420, 0, { counterpartyId: acme, itemRef: ref }),
+        ],
+      })
+      .where(eq(financeProposals.id, staleId));
+
+    const found = await ok(owner, 'finance.dossiersGet', { params: { ...B, dossierId } });
+    expect((found.payment as { bankLine: { id: string } } | null)?.bankLine.id).toBe(blId);
   });
 });

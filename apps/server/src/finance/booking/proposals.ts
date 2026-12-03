@@ -43,7 +43,7 @@ import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
-import { nextDraftAuthorship, storeDraftProposal } from './drafts';
+import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
 
 type Reader = Db | Tx;
 
@@ -289,7 +289,7 @@ export async function createProposal(
           input.lines,
         )
       : input.lines;
-  const lines = await withBankLine(tx, line?.id ?? null, kept);
+  const lines = await dropNonItemRefs(tx, admin.id, await withBankLine(tx, line?.id ?? null, kept));
   await checkLineLinks(tx, {
     burrowId,
     adminId: admin.id,
@@ -389,12 +389,16 @@ export async function updateProposal(
   const lines =
     input.lines === undefined
       ? undefined
-      : await withBankLine(
+      : await dropNonItemRefs(
           tx,
-          row.bankLineId,
-          madeBy === 'assistant'
-            ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
-            : input.lines,
+          row.adminId,
+          await withBankLine(
+            tx,
+            row.bankLineId,
+            madeBy === 'assistant'
+              ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
+              : input.lines,
+          ),
         );
   const nextEntryDate = input.entryDate ?? row.entryDate;
   const nextCounterpartyId = input.counterpartyId !== undefined ? input.counterpartyId : row.counterpartyId;

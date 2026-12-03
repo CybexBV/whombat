@@ -9,6 +9,7 @@ import {
   isUnedited,
   nextDraftAuthorship,
   sameProposalLines,
+  stripNonItemRefs,
 } from './drafts';
 
 const line = (accountCode: string, debit: number, credit: number, extra: Partial<ProposalLine> = {}): ProposalLine => ({
@@ -431,5 +432,25 @@ describe('protocol minor gating for origin and edited', () => {
     const older = toFinanceProposal(row, [], FINANCE_GUARDS_MINOR - 1);
     expect('origin' in older).toBe(false);
     expect('edited' in older).toBe(false);
+  });
+});
+
+describe('stripNonItemRefs', () => {
+  it('keeps itemRef on receivables/payables accounts and drops it on every other account', () => {
+    const out = stripNonItemRefs(
+      [
+        line('1600', 1000, 0, { itemRef: 'fcp_a:INV1' }),
+        line('1300', 0, 500, { itemRef: 'fcp_b:S1' }),
+        line('4220', 500, 0, { itemRef: 'fcp_a:INV1' }),
+        line('1100', 0, 1000, { itemRef: 'fcp_a:INV1' }),
+      ],
+      new Set(['1300', '1600']),
+    );
+    expect(out.map((l) => [l.accountCode, l.itemRef])).toEqual([
+      ['1600', 'fcp_a:INV1'],
+      ['1300', 'fcp_b:S1'],
+      ['4220', null],
+      ['1100', null],
+    ]);
   });
 });
