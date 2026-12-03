@@ -256,3 +256,52 @@ export function financeJpeg(
     size: saved.size,
   };
 }
+
+const IMAGE_ENDING = /\.(jpe?g|png|webp|hei[cf]|avif|gif|bmp|tiff?|dng)$/i;
+
+/**
+ * What a file chosen with *Choose file* is: a photo (converted to JPEG like the camera's, so where and with what it was
+ * taken stays on the phone), a document sent as it is, or neither said by its type or name (converted when the phone
+ * reads it as a picture, else sent as it is).
+ */
+export function pickedFileKind(asset: {
+  name: string;
+  mimeType?: string | null;
+}): 'photo' | 'file' | 'unknown' {
+  const type = (asset.mimeType ?? '').toLowerCase();
+  if (type.startsWith('image/') || IMAGE_ENDING.test(asset.name)) return 'photo';
+  if ((type && type !== 'application/octet-stream') || /\.[A-Za-z0-9]{1,5}$/.test(asset.name)) return 'file';
+  return 'unknown';
+}
+
+/** A document picker's file, as it is picked. */
+export interface ChosenFile {
+  uri: string;
+  name: string;
+  mimeType?: string | null;
+  size?: number | null;
+}
+
+/**
+ * The files of one *Choose file* for Finance, in the pick's order: photos converted by `convert` (one it can't convert
+ * isn't sent: its name is in `failed`), documents as they are, and a file that says neither converted when it can be,
+ * else sent as it is.
+ */
+export async function prepareChosenFiles<F extends { name: string }>(
+  chosen: readonly ChosenFile[],
+  convert: (file: ChosenFile, index: number) => Promise<F | null>,
+  asIs: (file: ChosenFile) => F | null,
+): Promise<{ photos: F[]; files: F[]; failed: string[] }> {
+  const out: { photos: F[]; files: F[]; failed: string[] } = { photos: [], files: [], failed: [] };
+  for (const [index, file] of chosen.entries()) {
+    const kind = pickedFileKind(file);
+    const converted = kind === 'file' ? null : await convert(file, index);
+    if (converted) out.photos.push(converted);
+    else if (kind === 'photo') out.failed.push(file.name || 'photo');
+    else {
+      const sent = asIs(file);
+      if (sent) out.files.push(sent);
+    }
+  }
+  return out;
+}
