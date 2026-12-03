@@ -20,6 +20,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -140,6 +141,9 @@ func Stage(dir string, l coverage.Layout, uid, gid int) (*Export, error) {
 	if len(key) != KeySize || !sameSum(key, mf.KeySHA256) {
 		return nil, errors.New("the house's export: its key isn't the one its manifest names")
 	}
+	if err := RemoveLeftovers(l, uid); err != nil {
+		return nil, err
+	}
 	// The folders first and the store last: the unit takes the folders only with a staged store, so a store staged
 	// is one whose folders are there too. An export without folders leaves none staged from an earlier restore.
 	if mf.DataSHA256 != "" {
@@ -175,6 +179,42 @@ func StagedPath(l coverage.Layout) string {
 	return ""
 }
 
+// stagingName is the temporary name a staged file has until it is whole and on disk.
+func stagingName(name string) string {
+	b := make([]byte, 8)
+	_, _ = rand.Read(b)
+	return "." + name + "-" + hex.EncodeToString(b)
+}
+
+// IsLeftover says whether name in the house's data directory is a staged file a power cut stopped half written.
+func IsLeftover(name string) bool {
+	return strings.HasPrefix(name, "."+coverage.HouseStagedFile+"-") || strings.HasPrefix(name, "."+coverage.HouseStagedData+"-")
+}
+
+// RemoveLeftovers removes the staged files a power cut stopped half written: as big as the store, and nothing else
+// ever removes them.
+func RemoveLeftovers(l coverage.Layout, uid int) error {
+	dfd, err := openDir(l.Persist, filepath.Base(l.HouseData()), uid)
+	if err != nil {
+		return err
+	}
+	d := os.NewFile(uintptr(dfd), l.HouseData())
+	defer d.Close()
+	names, err := d.Readdirnames(-1)
+	if err != nil {
+		return fmt.Errorf("%s: %w", l.HouseData(), err)
+	}
+	for _, n := range names {
+		if !IsLeftover(n) {
+			continue
+		}
+		if err := unix.Unlinkat(dfd, n, 0); err != nil && !errors.Is(err, unix.ENOENT) {
+			return fmt.Errorf("%s: %w", filepath.Join(l.HouseData(), n), err)
+		}
+	}
+	return nil
+}
+
 func removeStaged(l coverage.Layout, uid int, name string) error {
 	dfd, err := openDir(l.Persist, filepath.Base(l.HouseData()), uid)
 	if err != nil {
@@ -203,9 +243,7 @@ func stageFile(src, wantSum, name string, l coverage.Layout, uid, gid int) error
 		return err
 	}
 	defer unix.Close(dfd)
-	b := make([]byte, 8)
-	_, _ = rand.Read(b)
-	tmp := "." + name + "-" + hex.EncodeToString(b)
+	tmp := stagingName(name)
 	fd, err := unix.Openat(dfd, tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o600)
 	if err != nil {
 		return fmt.Errorf("%s: %w", l.HouseData(), err)

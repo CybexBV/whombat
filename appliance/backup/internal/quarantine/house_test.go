@@ -93,13 +93,13 @@ var errCut = errors.New("the power went")
 // cutAt stops the restore or undo at its k-th house step (-1: never) and returns the number of steps taken.
 func cutAt(t *testing.T, k int) *int {
 	n := 0
-	houseStep = func() {
+	houseStep = func(string, ...string) {
 		if n == k {
 			panic(errCut)
 		}
 		n++
 	}
-	t.Cleanup(func() { houseStep = func() {} })
+	t.Cleanup(func() { houseStep = func(string, ...string) {} })
 	return &n
 }
 
@@ -163,6 +163,8 @@ func TestHouseRestoreKeepsAnEarlierStagedStore(t *testing.T) {
 				t.Fatalf("the checkpoint's house key stays without its store: %v", err)
 			}
 		}
+		// A staging the power cut, half written (houseIsBack checks it is gone).
+		write(t, filepath.Join(l.HouseData(), "."+coverage.HouseStagedFile+"-0123456789abcdef"), "half B")
 		if err := Undo(context.Background(), c, nil, j); err != nil {
 			t.Fatal(err)
 		}
@@ -255,5 +257,45 @@ func TestHouseSetAsideWithoutAJournal(t *testing.T) {
 	if read(filepath.Join(l.HouseData(), coverage.HouseStoreFile)) != "a store" ||
 		read(filepath.Join(l.Secrets(), coverage.HouseKeyFile)) != "its key" {
 		t.Fatal("a store went with no journal to keep it")
+	}
+}
+
+// Every rename or removal in the house's directory, or in the restore's folder there, is on the disk (the directory
+// synced) before the journal records it, and before the undo's journal goes.
+func TestHouseSyncsBeforeTheJournal(t *testing.T) {
+	for _, usable := range []bool{true, false} {
+		c := houseBox(t)
+		houseDir := c.Layout().HouseData()
+		dirty := map[string]bool{}
+		check := func(at string) {
+			for d := range dirty {
+				t.Fatalf("usable %v: %s comes while %s isn't on the disk", usable, at, d)
+			}
+		}
+		houseStep = func(op string, paths ...string) {
+			switch op {
+			case "rename", "remove", "mkdir":
+				for _, p := range paths {
+					if op == "remove" {
+						delete(dirty, p) // a folder removed has nothing left to write
+					}
+					if d := filepath.Dir(p); strings.HasPrefix(d, houseDir) {
+						dirty[d] = true
+					}
+				}
+			case "sync":
+				delete(dirty, paths[0])
+			case "save":
+				check("a journal entry")
+			}
+		}
+		t.Cleanup(func() { houseStep = func(string, ...string) {} })
+		j := restoreB(t, c, usable)
+		check("the end of the restore")
+		if err := Undo(context.Background(), c, nil, j); err != nil {
+			t.Fatal(err)
+		}
+		check("the end of the undo")
+		houseIsBack(t, c, "undone")
 	}
 }

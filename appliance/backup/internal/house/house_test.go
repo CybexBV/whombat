@@ -210,6 +210,30 @@ func TestReadExport(t *testing.T) {
 }
 
 // The restored secrets already hold the key: it stays as it is (its file isn't written again).
+// What a power cut left half staged (as big as the store) goes when staging starts again; other files stay.
+func TestStageRemovesLeftovers(t *testing.T) {
+	l := layout(t)
+	left := []string{stagingName(coverage.HouseStagedFile), stagingName(coverage.HouseStagedData)}
+	for _, n := range append([]string{".house.db-journal-copy", "house.db"}, left...) {
+		if err := os.WriteFile(filepath.Join(l.HouseData(), n), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := Stage(export(t, []byte("store"), bytes.Repeat([]byte{7}, KeySize), nil), l, os.Getuid(), os.Getgid()); err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range left {
+		if _, err := os.Lstat(filepath.Join(l.HouseData(), n)); !os.IsNotExist(err) {
+			t.Fatalf("%s stays: %v", n, err)
+		}
+	}
+	for _, n := range []string{".house.db-journal-copy", "house.db", coverage.HouseStagedFile} {
+		if _, err := os.Lstat(filepath.Join(l.HouseData(), n)); err != nil {
+			t.Fatalf("%s: %v", n, err)
+		}
+	}
+}
+
 func TestStageKeepsTheRestoredKey(t *testing.T) {
 	l := layout(t)
 	key := bytes.Repeat([]byte{9}, KeySize)

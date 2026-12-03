@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/backup/internal/house"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/coverage"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/pgtool"
@@ -113,15 +114,27 @@ func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 // undoHouse removes what the restore staged for the house (only once what an earlier restore staged is set aside:
 // until then the staged files are that one's) and puts back what it set aside, their key coming back with the
 // secrets. What it set aside comes back only once the journal no longer calls the staged files this restore's, so a
-// later undo never takes an earlier restore's for them.
+// later undo never takes an earlier restore's for them. Half-staged files a power cut left are never anyone's.
 func undoHouse(c *state.Config, j *Journal) error {
-	if j.HouseStaging {
-		for _, n := range houseStaged {
-			if err := houseRemove(filepath.Join(c.Layout().HouseData(), n)); err != nil {
+	l := c.Layout()
+	ents, err := os.ReadDir(l.HouseData())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, e := range ents {
+		if house.IsLeftover(e.Name()) {
+			if err := houseRemove(filepath.Join(l.HouseData(), e.Name())); err != nil {
 				return err
 			}
 		}
-		if err := syncFS(c.Persist); err != nil {
+	}
+	if j.HouseStaging {
+		for _, n := range houseStaged {
+			if err := houseRemove(filepath.Join(l.HouseData(), n)); err != nil {
+				return err
+			}
+		}
+		if err := syncHouse(c, j); err != nil {
 			return err
 		}
 		j.HouseStaging = false
@@ -133,7 +146,10 @@ func undoHouse(c *state.Config, j *Journal) error {
 	if j.HouseAside == "" {
 		return nil
 	}
-	return putHouseBack(j.HouseAside, c.Layout().HouseData())
+	if err := putHouseBack(j.HouseAside, l.HouseData()); err != nil {
+		return err
+	}
+	return syncHouse(c, j)
 }
 
 // settleCollisions handles an entry that is both set aside and in its source, which only a move a power cut stopped

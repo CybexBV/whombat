@@ -708,18 +708,20 @@ const houseAsidePrefix = ".whombat-set-aside-"
 // houseStaged are the files a restore stages for the house service.
 var houseStaged = []string{coverage.HouseStagedFile, coverage.HouseStagedData}
 
-// houseStep runs before each change a restore or its undo makes to the house's things (a rename, a removal, a journal
-// entry). Tests stop there to check that an undo puts the house back from every point a power cut could leave.
-var houseStep = func() {}
+// houseStep runs before each change a restore or its undo makes to the house's things: op is "rename", "remove",
+// "mkdir", "sync" or "save" (a journal entry), with the paths it touches. Tests stop there to check that an undo puts
+// the house back from every point a power cut could leave, and that the journal records no change before it is on
+// the disk.
+var houseStep = func(op string, paths ...string) {}
 
 func houseRename(from, to string) error {
-	houseStep()
+	houseStep("rename", from, to)
 	return os.Rename(from, to)
 }
 
 // houseRemove removes a file; one that isn't there is fine.
 func houseRemove(p string) error {
-	houseStep()
+	houseStep("remove", p)
 	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
@@ -727,8 +729,37 @@ func houseRemove(p string) error {
 }
 
 func (j *Journal) houseSave() error {
-	houseStep()
+	houseStep("save")
 	return j.save()
+}
+
+// syncHouse writes the house's directory and the restore's folder in it to disk, so their renames are there after a
+// power cut before the journal records them: also when /persist/house is a filesystem of its own, which syncing
+// /persist doesn't reach.
+func syncHouse(c *state.Config, j *Journal) error {
+	if err := syncFS(c.Persist); err != nil {
+		return err
+	}
+	dirs := []string{c.Layout().HouseData()}
+	if j != nil && j.HouseAside != "" {
+		dirs = append(dirs, j.HouseAside)
+	}
+	for _, d := range dirs {
+		houseStep("sync", d)
+		fd, err := unix.Open(d, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // gone, or not made yet: nothing of it to write
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", d, err)
+		}
+		err = unix.Fsync(fd)
+		unix.Close(fd)
+		if err != nil {
+			return fmt.Errorf("%s: %w", d, err)
+		}
+	}
+	return nil
 }
 
 // houseAsideDir is the restore's folder in the house's directory: recorded in its journal, then made (root's, 0700).
@@ -740,7 +771,7 @@ func houseAsideDir(c *state.Config, j *Journal) (string, error) {
 			return "", err
 		}
 	}
-	houseStep()
+	houseStep("mkdir", j.HouseAside)
 	if err := os.Mkdir(j.HouseAside, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
 		return "", err
 	}
@@ -770,7 +801,7 @@ func setHouseStagedAside(c *state.Config, j *Journal) error {
 			return err
 		}
 	}
-	if err := syncFS(c.Persist); err != nil {
+	if err := syncHouse(c, j); err != nil {
 		return err
 	}
 	j.HouseStaging = true
@@ -819,7 +850,7 @@ func setHouseAside(c *state.Config, j *Journal, log func(string, ...any)) error 
 		moved++
 	}
 	if moved > 0 {
-		if err := syncFS(c.Persist); err != nil {
+		if err := syncHouse(c, j); err != nil {
 			return err
 		}
 		logf(log, "set the house's store and folders aside in %s", j.HouseAside)
