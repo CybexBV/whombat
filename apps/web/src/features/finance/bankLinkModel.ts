@@ -125,6 +125,20 @@ export function fromWords(a: Pick<FinanceBankLinkAccount, 'from' | 'status'>, w:
   return w.t('fin.link.acct.from', { date: w.day(a.from) });
 }
 
+/**
+ * A key for each account a link gives, as a list shows them: its account in the books, else its IBAN, else its name;
+ * one IBAN can have an account per currency, so a key that comes again gets its count.
+ */
+export function accountKeys(accounts: readonly FinanceBankLinkAccount[]): string[] {
+  const seen = new Map<string, number>();
+  return accounts.map((a) => {
+    const base = a.bankAccountId ?? a.iban ?? a.name;
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    return n === 1 ? base : `${base}:${n}`;
+  });
+}
+
 /** The account in the books a link covers for this bank account, if any. */
 export function linkedAccount(
   links: readonly FinanceBankLink[] | undefined,

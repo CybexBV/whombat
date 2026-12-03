@@ -25,6 +25,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { useNow } from '../messaging/useRoom';
 import s from './BankLink.module.css';
 import {
+  accountKeys,
   accountTone,
   accountWords,
   consentWords,
@@ -166,6 +167,7 @@ function LinkRows({
   onOpen: () => void;
 }) {
   const { t } = fmt;
+  const keys = accountKeys(link.accounts);
   return (
     <>
       <button
@@ -196,16 +198,7 @@ function LinkRows({
         </div>
       ) : (
         link.accounts.map((a, i) => (
-          // One IBAN can have an account per currency, and one without an IBAN has no other key; the order is the
-          // provider's.
-          <AccountRow
-            key={`${a.bankAccountId ?? a.iban ?? 'n'}:${i}`}
-            burrow={burrow}
-            linkId={link.id}
-            account={a}
-            now={now}
-            fmt={fmt}
-          />
+          <AccountRow key={keys[i]} burrow={burrow} linkId={link.id} account={a} now={now} fmt={fmt} />
         ))
       )}
     </>

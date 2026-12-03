@@ -2,6 +2,7 @@
 import type { FinanceBankLink, FinanceBankLinkAccount, FinanceTodoBankLink } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
+  accountKeys,
   accountTone,
   accountWords,
   consentWords,
@@ -38,6 +39,16 @@ const account = (o: Partial<FinanceBankLinkAccount> = {}): FinanceBankLinkAccoun
 });
 
 describe('an account the bank link gives', () => {
+  it('has a key of its own in a list, also beside an account of the same IBAN in another currency', () => {
+    const keys = accountKeys([
+      account(),
+      account({ bankAccountId: null, status: 'not_in_books' }),
+      account({ bankAccountId: null, status: 'not_in_books' }),
+      account({ iban: null, bankAccountId: null, name: 'Creditcard' }),
+    ]);
+    expect(new Set(keys).size).toBe(4);
+  });
+
   it('says up to which day it is in the books, or that it comes once days settle', () => {
     expect(accountWords(account(), words)).toContain('fin.link.acct.current');
     expect(accountWords(account(), words)).toContain('day:2026-11-28');
