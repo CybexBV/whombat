@@ -39,6 +39,7 @@ import { dispatchPerson } from '../runtime/person';
 import { takeFinishLine } from '../t3code/brief';
 import { followT3Call, t3CallArgs } from '../t3code/follow';
 import { goAheadRefusal } from '../t3code/go-ahead';
+import { prepareT3Call, retryableLaunchFailure } from '../t3code/launches';
 import { openQuestionRefusal } from '../t3code/open-question';
 import { settleRefusal } from '../t3code/settle';
 import { callT3 } from '../things/kinds/business/t3code';
@@ -384,13 +385,26 @@ export const CONNECTION_TOOL_HANDLERS: {
           afterYesOf(callWordsFor(c.row.catalogId), tool.name, args),
         ),
       };
+    if (c.row.catalogId === 't3code') {
+      const prepared = await prepareT3Call(services, {
+        burrowId: ctx.burrowId,
+        agentId: ctx.agentId,
+        connectionId: c.row.id,
+        dispatch: ctx.dispatch,
+        personId: person?.id ?? null,
+        tool: tool.name,
+        args,
+      });
+      if (!prepared.ok) return { status: 'blocked', eventId: null, message: prepared.message };
+      args = prepared.args;
+    }
     const conversation = await loadConversationRow(services.db, ctx.dispatch.conversationId);
     const where = conversation
       ? conversation.kind === 'dm'
         ? 'A DM'
         : conversationLabel(conversation)
       : null;
-    const result = await executeConnectionCall(services, {
+    const callInput = {
       burrowId: ctx.burrowId,
       agentId: ctx.agentId,
       connectionId: c.row.id,
@@ -406,7 +420,11 @@ export const CONNECTION_TOOL_HANDLERS: {
       change: input.change ?? null,
       target,
       others,
-    });
+    };
+    let result = await executeConnectionCall(services, callInput);
+    // A launch carries a deterministic clientRequestId, so retrying once on a passing failure can't start a second thread.
+    if (c.row.catalogId === 't3code' && tool.name === 't3_thread_launch' && retryableLaunchFailure(result))
+      result = await executeConnectionCall(services, callInput);
     if (result.kind === 'failed') return failed(result.reason, result.message);
     let out = result.output;
     // A report turn's thread list shows only its own threads and their reviews (OT-12).

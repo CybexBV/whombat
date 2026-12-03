@@ -73,6 +73,7 @@ import { outsidersTurn } from '../runtime/person';
 import type { Services } from '../services';
 import { takeFinishLine, withFinishBrief, withFinishLineUpdate } from './brief';
 import { publishHandoffs } from './handoffs';
+import { recordLaunchAnswered, retryCommit } from './launches';
 import { PERSON_WORDS_MARK, personWordsOfTurn, withPersonWords } from './person-words';
 import { projectIdOf, repoOfProject } from './project-repo';
 import { postJobResult } from './result';
@@ -716,7 +717,9 @@ async function launchRepo(
 
 /**
  * What one of the agent's calls to T3 Code means for the threads Whombat watches for it: committed as
- * the agent, after the call. A failure here never fails the call: the watch is a convenience.
+ * the agent, after the call. Arming the watch is retried when a commit fails so a started job isn't left
+ * unwatched, and a launch's answer marks its launch record answered. A failure still never fails the call
+ * itself, because the thread is already running in T3 Code.
  */
 export async function followT3Call(
   services: Services,
@@ -735,9 +738,20 @@ export async function followT3Call(
     args: Record<string, unknown>;
     finishLine?: T3FinishLine;
     output: { content: string; structured?: unknown; isError: boolean };
+    /** Override retry waits for arming commits (tests inject short waits instead of sleeping). */
+    armWaits?: readonly number[];
   },
 ): Promise<void> {
-  if (call.output.isError) return;
+  const requestId =
+    call.tool === 't3_thread_launch' && typeof call.args.clientRequestId === 'string'
+      ? call.args.clientRequestId
+      : '';
+  if (call.output.isError) {
+    // T3 Code refused the launch: the agent read why, and the person is never told it may not have started.
+    if (requestId)
+      await recordLaunchAnswered(services, { ...call, requestId, threadId: null }, call.armWaits);
+    return;
+  }
   let body: unknown = call.output.structured;
   if (body === undefined) {
     try {
@@ -751,30 +765,33 @@ export async function followT3Call(
   const opts = { burrowId: call.burrowId, actorId: call.agentId };
   try {
     if (meaning.how === 'arm') {
+      if (requestId)
+        await recordLaunchAnswered(
+          services,
+          { ...call, requestId, threadId: meaning.threadId },
+          call.armWaits,
+        );
       // The thread has this turn's person's words now: a later message of the turn doesn't repeat them.
       if (typeof call.args.message === 'string' && call.args.message.includes(PERSON_WORDS_MARK))
         rememberWords(call.dispatch.id, meaning.threadId);
       if (typeof call.args.message === 'string' && call.args.message.includes(REVIEWED_COMMITS_MARK))
         rememberWords(call.dispatch.id, commitRulesKey(meaning.threadId));
-      await services.pipeline.commit(
-        followT3Thread,
-        {
-          how: 'arm',
-          connectionId: call.connectionId,
-          threadId: meaning.threadId,
-          title: meaning.title,
-          conversationId: call.dispatch.conversationId,
-          threadRootId: call.dispatch.threadRootId ?? null,
-          personId: call.personId,
-          wakes: handsOver(call.dispatch),
-          originDispatchId: call.dispatch.id,
-          ...(call.reportTurn ? { report: true } : {}),
-          ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
-          ...(call.tool === 't3_thread_launch' ? await launchRepo(services, call, body) : {}),
-          ...(call.finishLine ? { finishLine: call.finishLine } : {}),
-        },
-        opts,
-      );
+      const armInput = {
+        how: 'arm' as const,
+        connectionId: call.connectionId,
+        threadId: meaning.threadId,
+        title: meaning.title,
+        conversationId: call.dispatch.conversationId,
+        threadRootId: call.dispatch.threadRootId ?? null,
+        personId: call.personId,
+        wakes: handsOver(call.dispatch),
+        originDispatchId: call.dispatch.id,
+        ...(call.reportTurn ? { report: true } : {}),
+        ...((await mergeAsked(services.db, call)) ? { merge: true } : {}),
+        ...(call.tool === 't3_thread_launch' ? await launchRepo(services, call, body) : {}),
+        ...(call.finishLine ? { finishLine: call.finishLine } : {}),
+      };
+      await retryCommit(() => services.pipeline.commit(followT3Thread, armInput, opts), call.armWaits);
       // The thread shows it at once, not at the watcher's next read.
       await publishHandoffs(services, call.burrowId, call.dispatch.conversationId);
       return;
