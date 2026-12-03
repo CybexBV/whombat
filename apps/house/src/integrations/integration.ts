@@ -111,7 +111,10 @@ export interface InstanceEvents {
   health(answering: boolean): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
-  /** The instance's config changed on its own (a hub got a new address over DHCP) so the host can store it. */
+  /**
+   * The instance's config changed on its own (for example a hub moved to a new DHCP address and confirmed its
+   * identity there). The host validates it with `configSchema`, refuses identity changes, and re-seals it.
+   */
   config?(config: unknown): void;
 }
 
