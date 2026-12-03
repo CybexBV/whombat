@@ -1,9 +1,13 @@
 /**
- * *Book all* timing test at A1's stated size:
+ * Timing and scale tests at A1's stated size:
  * - 1 busy business with 5,000 bank lines, 1,000 open items and 200 pending bank-line drafts;
  * - 49 more businesses on the same box with 100 bank lines each (50 administrations total);
- * - *Book all* across 100 clean pending drafts must finish under 20 s total, with every single approval under 2 s
- *   and `loadSingleDraftLookSnapshot` reading only that draft's own business, line and item by index.
+ * - Each batched read (`finance.todo`, `finance.bankLines`, `finance.proposalsList`, `finance.proposalsGet`,
+ *   and the assistant's `finance_post` card) completes under 1.5 s;
+ * - *Book all* across 100 clean pending drafts finishes under 20 s total, with every single approval under 2 s
+ *   and `loadSingleDraftLookSnapshot` reading only that draft's own business, line and item by index;
+ * - `TODO_SCAN` filters by business in SQL and counts pre-start lines apart, so 5,100 pre-start lines or another
+ *   business's lines never push current lines off To do.
  * Needs Postgres: verifies indexed SQL query plans and write-lock latency at realistic table sizes.
  */
 import { randomBytes } from 'node:crypto';
@@ -11,6 +15,8 @@ import { newId, type ProposalLine } from '@whombat/core';
 import { itemRefFor } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { AgentAuth } from '../../auth/agent-tokens';
+import { sendMessage } from '../../commands/messages';
 import {
   financeAccounts,
   financeAdministrations,
@@ -23,17 +29,25 @@ import {
   financeLines,
   financeProposals,
 } from '../../db/schema/index';
+import { callTool } from '../../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
-import { sessionFor } from '../../test/tokens';
+import { agentTokenFor, sessionFor } from '../../test/tokens';
 import { financeApproveProposal } from '../commands/booking';
 import { LOOK_CHECK_BUDGET_MS, loadSingleDraftLookSnapshot } from './look';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
+const CHAT = IDS.dmDusty;
+const READ_BOUND_MS = 1_500;
 
+let ownerCookie = '';
 let busyAdmin = '';
+let busyBankAccountId = '';
+let busyStmtId = '';
+let lastExtraAdmin = '';
 let cleanProposalIds: string[] = [];
+let cardProposalId = '';
 
 const db = () => t.services.db;
 
@@ -70,12 +84,12 @@ async function insertInChunks<T>(items: readonly T[], size: number, fn: (chunk: 
 }
 
 beforeAll(async () => {
-  const owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  ownerCookie = (await sessionFor(t.services, IDS.mara)).cookie;
   const call = (method: string, path: string, payload?: unknown) =>
     t.api.inject({
       method,
       url: `${BASE}${path}`,
-      headers: { cookie: owner },
+      headers: { cookie: ownerCookie },
       ...(payload === undefined ? {} : { payload }),
     });
 
@@ -109,6 +123,7 @@ beforeAll(async () => {
   });
   expect(createdBank.statusCode, createdBank.body).toBeLessThan(300);
   const busyBankAccount = createdBank.json().bankAccount.id as string;
+  busyBankAccountId = busyBankAccount;
 
   const accounts = await db()
     .select({ id: financeAccounts.id, code: financeAccounts.code })
@@ -150,7 +165,7 @@ beforeAll(async () => {
   const statements: Array<typeof financeBankStatements.$inferInsert> = [];
   const extraBankLines: Array<typeof financeBankLines.$inferInsert> = [];
 
-  const busyStmtId = newId('financeStatement');
+  busyStmtId = newId('financeStatement');
   statements.push({
     id: busyStmtId,
     burrowId: TEST_BURROW_ID,
@@ -168,6 +183,7 @@ beforeAll(async () => {
 
   for (let a = 1; a <= 49; a++) {
     const adminId = newId('financeAdministration');
+    if (a === 49) lastExtraAdmin = adminId;
     const accId = newId('financeAccount');
     const baId = newId('financeBankAccount');
     const stmtId = newId('financeStatement');
@@ -313,6 +329,7 @@ beforeAll(async () => {
       const cp = counterparties[i % counterparties.length] as (typeof counterparties)[number];
       const propId = newId('financeProposal');
       if (i < 100) cleanProposalIds.push(propId);
+      if (i === 150) cardProposalId = propId;
       const createdAt = new Date(now.getTime() + i * 1_000);
       busyBankLines.push({
         id: lineId,
@@ -404,7 +421,66 @@ beforeAll(async () => {
   });
 }, 60_000);
 
-describe('*Book all* timing at stated A1 scale', () => {
+describe('A1 timing and scale bounds', () => {
+  const get = (path: string) =>
+    t.api.inject({ method: 'GET', url: `${BASE}${path}`, headers: { cookie: ownerCookie } });
+
+  it('reads To do, bankLines, proposalsList, proposalsGet and the assistant card each under 1.5 s', async () => {
+    const tTodoAll = performance.now();
+    const todoAll = await get('/todo?group=ready&limit=50');
+    const todoAllMs = performance.now() - tTodoAll;
+    expect(todoAll.statusCode, todoAll.body).toBe(200);
+    expect(todoAll.json().items.length).toBe(50);
+    expect(todoAllMs).toBeLessThan(READ_BOUND_MS);
+
+    const tTodoAdmin = performance.now();
+    const todoAdmin = await get(`/todo?administrationId=${busyAdmin}&group=ready&limit=50`);
+    const todoAdminMs = performance.now() - tTodoAdmin;
+    expect(todoAdmin.statusCode, todoAdmin.body).toBe(200);
+    expect(todoAdmin.json().items.length).toBe(50);
+    expect(todoAdminMs).toBeLessThan(READ_BOUND_MS);
+
+    const tBankLines = performance.now();
+    const bankLines = await get(`/bank/lines?administrationId=${busyAdmin}&open=true&limit=200`);
+    const bankLinesMs = performance.now() - tBankLines;
+    expect(bankLines.statusCode, bankLines.body).toBe(200);
+    expect(bankLines.json().lines.length).toBe(200);
+    expect(bankLinesMs).toBeLessThan(READ_BOUND_MS);
+
+    const tProposalsList = performance.now();
+    const proposalsList = await get(`/proposals?administrationId=${busyAdmin}&status=draft&limit=200`);
+    const proposalsListMs = performance.now() - tProposalsList;
+    expect(proposalsList.statusCode, proposalsList.body).toBe(200);
+    expect(proposalsList.json().proposals.length).toBe(200);
+    expect(proposalsListMs).toBeLessThan(READ_BOUND_MS);
+
+    const tProposalGet = performance.now();
+    const proposalGet = await get(`/proposals/${cleanProposalIds[0]}`);
+    const proposalGetMs = performance.now() - tProposalGet;
+    expect(proposalGet.statusCode, proposalGet.body).toBe(200);
+    expect(proposalGet.json().proposal.id).toBe(cleanProposalIds[0]);
+    expect(proposalGetMs).toBeLessThan(READ_BOUND_MS);
+
+    // Assistant's posting card pre-check (`askPost`) on a busy-business draft.
+    const msg = await t.commit(IDS.mara, sendMessage, { conversationId: CHAT, text: 'Post draft' });
+    if (msg.status !== 'ok') throw new Error(`not posted: ${msg.status}`);
+    const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, CHAT, {
+      trigger: 'dm',
+      messageId: msg.result.id,
+    });
+    const auth: AgentAuth = { dispatchId, agentId: IDS.dusty, burrowId: t.burrowId };
+    const tCard = performance.now();
+    const card = await callTool(t.services, auth, 'finance_post', {
+      proposalId: cardProposalId,
+      expectedVersion: 1,
+      idempotencyKey: 'timing-card-read-1',
+    });
+    const cardMs = performance.now() - tCard;
+    expect(card.isError).not.toBe(true);
+    expect((card.structuredContent as { status?: string } | undefined)?.status).toBe('pending_approval');
+    expect(cardMs).toBeLessThan(READ_BOUND_MS);
+  }, 30_000);
+
   it('approves 100 drafts sequentially under 20 s total (< 2 s each) reading only each draft’s own item, line and counterparty', async () => {
     // First prove `loadSingleDraftLookSnapshot` stays scoped strictly to the single draft.
     const [first] = await db()
@@ -442,4 +518,48 @@ describe('*Book all* timing at stated A1 scale', () => {
     expect(totalMs).toBeLessThan(20_000);
     expect(maxSingleMs).toBeLessThan(LOOK_CHECK_BUDGET_MS);
   }, 60_000);
+
+  it('counts pre-start lines apart and filters TODO_SCAN by business so old or other-business lines never push current ones off To do', async () => {
+    // Insert 5,100 pre-start `new` lines in `busyAdmin` with older `createdAt` than every current line.
+    const earlier = new Date('2025-06-01T08:00:00Z');
+    const preStartLines: Array<typeof financeBankLines.$inferInsert> = Array.from({ length: 5_100 }, (_, i) => ({
+      id: newId('financeBankLine'),
+      burrowId: TEST_BURROW_ID,
+      statementId: busyStmtId,
+      bankAccountId: busyBankAccountId,
+      adminId: busyAdmin,
+      bookingDate: '2025-06-01',
+      amount: -500,
+      currency: 'EUR',
+      counterpartyName: 'Old Vendor',
+      counterpartyIban: null,
+      description: `Pre-start line ${i}`,
+      lineHash: `pre-start-${i}`,
+      status: 'new',
+      createdAt: earlier,
+      updatedAt: earlier,
+    }));
+    await insertInChunks(preStartLines, 1_000, (chunk) => db().insert(financeBankLines).values(chunk));
+
+    // Current lines in `busyAdmin` still appear in `choice`, and pre-start lines appear in `look` with `before_start`.
+    const busyChoice = await get(`/todo?administrationId=${busyAdmin}&group=choice&limit=50`);
+    expect(busyChoice.statusCode, busyChoice.body).toBe(200);
+    const busyChoiceBody = busyChoice.json() as { items: Array<{ bankLine?: { bookingDate: string } }>; counts: { choice: number; look: number } };
+    expect(busyChoiceBody.items.length).toBe(50);
+    expect(busyChoiceBody.items.every((i) => (i.bankLine?.bookingDate ?? '') >= '2026-01-01')).toBe(true);
+    expect(busyChoiceBody.counts.choice).toBeGreaterThanOrEqual(4_800);
+
+    const busyLook = await get(`/todo?administrationId=${busyAdmin}&group=look&limit=10`);
+    expect(busyLook.statusCode, busyLook.body).toBe(200);
+    const busyLookBody = busyLook.json() as {
+      items: Array<{ bankLine?: { notes?: Array<{ code: string }> } }>;
+    };
+    expect(busyLookBody.items.some((i) => i.bankLine?.notes?.some((n) => n.code === 'before_start'))).toBe(true);
+
+    // Entity 49 sits behind 10,000+ lines in other businesses, yet SQL business filtering returns all 100 of its lines.
+    const extraChoice = await get(`/todo?administrationId=${lastExtraAdmin}&group=choice&limit=50`);
+    expect(extraChoice.statusCode, extraChoice.body).toBe(200);
+    expect(extraChoice.json().counts.choice).toBe(100);
+    expect(extraChoice.json().items.length).toBe(50);
+  }, 30_000);
 });
