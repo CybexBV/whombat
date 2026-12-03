@@ -35,6 +35,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { eventFor } from '../../automations/older-apps';
 import { principals } from '../../db/schema/index';
 import { hostsEventFor } from '../../hosts/older-apps';
+import { houseServiceFor } from '../../house/service';
 import { presenceFor } from '../../realtime/presence-tracker';
 import type { SessionScope } from '../claim';
 import type { SessionTransport } from '../direct/transport';
@@ -558,7 +559,10 @@ export class SessionConnection {
     this.budget.wakeAll();
     this.runtime.sessions.detach(this);
     this.scope.closed = true;
-    if (this.scope.presenceKey) presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
+    if (this.scope.presenceKey) {
+      presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
+      houseServiceFor(this.runtime.services).clearSession(this.scope.presenceKey);
+    }
     await this.sendChain.catch(() => {});
     await this.channel.close().catch(() => this.channel.abort());
     this.finish(reason);
@@ -827,6 +831,7 @@ export class SessionConnection {
         accountId: principal.account.id,
         generation: principal.authzGeneration,
         protocolMinor: this.minor,
+        sessionKey: this.scope.presenceKey,
         send: (e) => {
           if (reg.dropped !== null || !current()) return;
           if (e.ephemeral || e.cursor === null) {

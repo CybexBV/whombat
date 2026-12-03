@@ -24,6 +24,7 @@ import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
+import { houseServiceFor, protocolKnowsHouse } from '../house/index';
 import { configuredAccountLocale } from '../i18n/locale';
 import { eventForMember, memberActivityFacts } from '../members/approval-view';
 import { isMemberRow } from '../members/session';
@@ -33,7 +34,7 @@ import { fillFrame } from '../realtime/fill';
 import { aboutChannel, authorizeTopic, memberMayReceive, personalize } from '../realtime/hub';
 import type { Services } from '../services';
 
-export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing']);
+export const EPHEMERAL_EVENTS: ReadonlySet<string> = new Set(['typing', 'house.update', 'house.reset']);
 const REPLAY_PAGE = 500;
 
 /** `@whombat/protocol` `SnapshotReason`. */
@@ -96,6 +97,8 @@ export interface LogSubscriber {
   generation: number;
   /** The session protocol minor of the subscriber's app: one from before channels gets nothing about one. */
   protocolMinor?: number;
+  /** Identifies this live connection so ephemeral per-session projections (such as House watched rooms) know it. */
+  sessionKey?: string;
   send(event: LogEvent): void;
   /** The subscription fell too far behind and was dropped: answer `snapshot_required{overflow}`. */
   overflow(subscription: string, cursor: string): void;
@@ -265,6 +268,29 @@ export class SessionEventLog {
       sub.lastId = row.id;
     }
     const viewer = t.principal.id;
+    // Live House frames are ephemeral and projected per receiving session right before send.
+    if (row.event.type === 'house.update' || row.event.type === 'house.reset') {
+      if (isMemberRow(t.principal) || !protocolKnowsHouse(sub.subscriber.protocolMinor)) return;
+      const event =
+        row.event.type === 'house.update'
+          ? await houseServiceFor(this.services).projectLiveFrame(
+              t.principal.burrowId,
+              { role: 'owner' },
+              sub.subscriber.sessionKey,
+            )
+          : row.event;
+      if (!event || sub.closed || !sub.topics.has(row.topic)) return;
+      sub.subscriber.send({
+        subscription: sub.id,
+        cursor: null,
+        ephemeral: true,
+        topic: row.topic,
+        event,
+        eventId: null,
+        at: row.at,
+      });
+      return;
+    }
     // A member gets only what is about channels, checked again now: a channel archived since the subscribe is dropped.
     if (
       isMemberRow(t.principal) &&
@@ -321,6 +347,11 @@ export class SessionEventLog {
     const topics = new Map<string, { principal: PrincipalRow }>();
     const denied: { topic: string; reason: TopicDenial }[] = [];
     for (const topic of new Set(input.topics)) {
+      const parsedTopic = parseTopic(topic);
+      if (parsedTopic?.kind === 'house' && !protocolKnowsHouse(subscriber.protocolMinor)) {
+        denied.push({ topic, reason: 'not_found' });
+        continue;
+      }
       const found = await this.principalFor(subscriber.accountId, topic);
       if (!found.principal) {
         denied.push({ topic, reason: found.reason });
@@ -402,9 +433,10 @@ export class SessionEventLog {
     const db = this.services.db;
     let burrowId: string | null = null;
     switch (parsed.kind) {
-      // The servers' topic is named by its burrow, like the burrow's own.
+      // The servers' and house's topics are named by their burrow, like the burrow's own.
       case 'burrow':
       case 'hosts':
+      case 'house':
         burrowId = parsed.id;
         break;
       case 'me': {
