@@ -283,6 +283,7 @@ export const HouseServiceExportParams = z.object({
 });
 export const HouseServiceExportResult = z.object({
   path: z.string().min(1),
+  dir: z.string().regex(/^[0-9a-f]{16}$/),
   storeVersion: z.number().int().min(1),
   storeFloor: z.number().int().min(1),
   writtenAt: Timestamp,

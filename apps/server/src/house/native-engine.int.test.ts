@@ -585,6 +585,7 @@ class FakeHouseSocketServer {
         const nowIso = new Date().toISOString();
         this.sendOk(socket, req.id, {
           path: '/tmp/fake-backup',
+          dir: '0123456789abcdef',
           storeVersion: 1,
           storeFloor: 1,
           writtenAt: nowIso,
@@ -1308,27 +1309,31 @@ describe('Whombat House native engine & session ops', () => {
         maxResponseBytes: 64 * 1024,
       });
       expect(drainRes.status).toBe(200);
-      expect(existsSync(join(backup1, 'house.db'))).toBe(true);
-      expect(existsSync(join(backup1, 'house.key'))).toBe(true);
       expect(existsSync(join(backup1, 'manifest.json'))).toBe(true);
       const exportedManifest = JSON.parse(readFileSync(join(backup1, 'manifest.json'), 'utf8')) as {
         format: string;
+        dir: string;
         storeVersion: number;
         dbSha256: string;
         keySha256: string;
         writtenAt: string;
         checkpointId: string | null;
       };
+      // The appliance's backup reads only the folder the manifest names.
+      expect(exportedManifest.dir).toMatch(/^[0-9a-f]{16}$/);
+      const exported1 = join(backup1, exportedManifest.dir);
+      expect(existsSync(join(exported1, 'house.db'))).toBe(true);
+      expect(existsSync(join(exported1, 'house.key'))).toBe(true);
       expect(exportedManifest.format).toBe('whombat.house-backup/1');
       expect(exportedManifest.checkpointId).toBe('real-bkp-1');
       expect(exportedManifest.dbSha256).toBe(
         createHash('sha256')
-          .update(readFileSync(join(backup1, 'house.db')))
+          .update(readFileSync(join(exported1, 'house.db')))
           .digest('hex'),
       );
       expect(exportedManifest.keySha256).toBe(
         createHash('sha256')
-          .update(readFileSync(join(backup1, 'house.key')))
+          .update(readFileSync(join(exported1, 'house.key')))
           .digest('hex'),
       );
       expect(Number.isNaN(Date.parse(exportedManifest.writtenAt))).toBe(false);
@@ -1351,8 +1356,8 @@ describe('Whombat House native engine & session ops', () => {
       const sock2 = join(realDir, 'house2.sock');
       const key2 = join(realDir, 'house2.key');
       mkdirSync(state2, { recursive: true });
-      copyFileSync(join(backup1, 'house.db'), join(state2, 'house.db'));
-      copyFileSync(join(backup1, 'house.key'), key2);
+      copyFileSync(join(exported1, 'house.db'), join(state2, 'house.db'));
+      copyFileSync(join(exported1, 'house.key'), key2);
 
       m.t.services.maintenance.quarantined = true;
       const child2 = spawn(process.execPath, [bundlePath], {
