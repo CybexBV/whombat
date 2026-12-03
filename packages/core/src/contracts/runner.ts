@@ -504,9 +504,53 @@ export const T3_PERSON_SAID_COUNT = 5;
 /** The longest of the person's own messages to a T3 Code thread its update carries. */
 export const T3_PERSON_SAID_MAX = 2000;
 
-/** What a T3 Code thread did that woke the agent: it finished, it asks a question, it waits for a permission. */
-export const T3ThreadEvent = z.enum(['finished', 'asks', 'approval']);
+/**
+ * What a T3 Code thread did that woke the agent: it finished, it asks a question, it waits for a permission, or the
+ * job's finish line moved after its run ended (`finish`: Whombat saw it land, or this Whombat runs it now).
+ */
+export const T3ThreadEvent = z.enum(['finished', 'asks', 'approval', 'finish']);
 export type T3ThreadEvent = z.infer<typeof T3ThreadEvent>;
+
+/**
+ * How far a job handed to T3 Code goes (Whombat docs/decisions/factory.md): `pr` a pull request ready for review,
+ * `landed` on the repository's main branch, `beta` landed and released to Beta. The agent chooses it per job; the
+ * thread is told in its brief, and Whombat checks the end itself.
+ */
+export const T3FinishLine = z.enum(['pr', 'landed', 'beta']);
+export type T3FinishLine = z.infer<typeof T3FinishLine>;
+
+/**
+ * Where a job with a finish line stands, as Whombat checked it itself (never on the thread's word alone):
+ * - `pr_ready`: its pull request is open on GitHub (the `pr` line's end).
+ * - `not_landed`: the run ended and nothing of it is on the main branch.
+ * - `landed`: the merge is on the main branch (`commit`): the `landed` line's end, a `beta` line's step.
+ * - `release_waits`: landed and released; this Whombat takes it when its update window opens (`until`).
+ * - `in_beta`: this Whombat runs a build that contains the merge: the `beta` line's end.
+ * - `landed_only`: landed, but this Whombat can't show it runs it (a change only to the system image, the hosts
+ *   service or the hosted web parts, another repository, or a Whombat that follows Production).
+ * - `release_late`: landed, and this Whombat still doesn't run it hours later with no update waiting.
+ */
+export const T3FinishState = z.enum([
+  'pr_ready',
+  'not_landed',
+  'landed',
+  'release_waits',
+  'in_beta',
+  'landed_only',
+  'release_late',
+]);
+export type T3FinishState = z.infer<typeof T3FinishState>;
+
+/** A job's finish line and where it stands, as a wake tells it. */
+export const T3FinishUpdate = z.object({
+  line: T3FinishLine,
+  state: T3FinishState,
+  /** The merge on the main branch (a full commit id), once Whombat found it. */
+  commit: z.string().min(7).max(64).nullable(),
+  /** `release_waits`: when this Whombat's update window lets it take the release. */
+  until: Timestamp.nullable(),
+});
+export type T3FinishUpdate = z.infer<typeof T3FinishUpdate>;
 
 /**
  * One question of a T3 Code thread's question request, as T3 Code asks it. Its `id` keys the answer whole: T3 Code often
@@ -558,6 +602,13 @@ export const T3ThreadUpdate = z.object({
    * the chat, not a council's or a delegation's): the agent doesn't list them again.
    */
   card: z.boolean().default(false),
+  /**
+   * The job's lead stopped with its plan and waits for the person's go-ahead (Whombat docs/decisions/factory.md): the
+   * agent tells them the plan in short and asks; only a turn the person's own message started sends it on.
+   */
+  plan: z.boolean().default(false),
+  /** The job's finish line and where Whombat found it stands; null for a job without one. */
+  finish: T3FinishUpdate.nullable().default(null),
   at: Timestamp,
 });
 export type T3ThreadUpdate = z.infer<typeof T3ThreadUpdate>;

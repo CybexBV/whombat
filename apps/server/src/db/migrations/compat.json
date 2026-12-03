@@ -465,6 +465,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable columns on finance_administrations (form_kind, vat_filing, vat_cash_scheme, skipped_roles) and finance_bank_lines (ignored_at) that nothing reads or writes until release B, serving as the release gate's marker in runtime_releases for release B's account roles. The release before it never reads or writes them and its inserts leave them null. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0076_t3_factory": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "The build factory (docs/decisions/factory.md): a new table t3_launches, and nullable columns on t3_watches (finish_line, finish, go_ahead_since). The release before it never reads or writes them: its inserts leave the columns null and it never touches the table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

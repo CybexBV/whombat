@@ -85,6 +85,7 @@ import {
 } from '../things/kinds/business/t3code';
 import { list, rec, str } from '../things/words';
 import { readLastAnswer } from './answer';
+import { followFinishLines } from './finish';
 import { type T3Moved, t3ThreadMoved, waitsForTurn } from './follow';
 import {
   HANDOFF_RECEIPT_SHOWN_MS,
@@ -95,6 +96,7 @@ import {
   shownSteps,
 } from './handoff';
 import { publishHandoffs } from './handoffs';
+import { sweepLaunches } from './launches';
 import { mergePromptJobs } from './merge';
 import {
   checksOf,
@@ -272,8 +274,16 @@ export class T3Watcher {
         'delegation sweep failed',
       ),
     );
+    // The agent's launches that never had an answer (docs/decisions/factory.md): told once, never sent again blind.
+    await sweepLaunches(this.services).catch((err: unknown) =>
+      this.services.log.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        't3 watch: launches could not be swept',
+      ),
+    );
     const now = this.services.clock().getTime();
-    // A task still at work keeps its watch however long it runs: its list can't end without hearing from it.
+    // A task still at work keeps its watch however long it runs: its list can't end without hearing from it. A job
+    // whose plan waits for the person's go-ahead keeps it too: it isn't over.
     await dbWrite(db, (w) =>
       w
         .update(t3Watches)
@@ -282,6 +292,7 @@ export class T3Watcher {
           and(
             eq(t3Watches.state, 'watching'),
             lt(t3Watches.armedAt, new Date(now - T3_WATCH_DAYS * DAY)),
+            isNull(t3Watches.goAheadSince),
             sql`not exists (select 1 from ${delegationTasks} where ${delegationTasks.id} = ${t3Watches.delegationTaskId} and ${delegationTasks.state} = 'working')`,
           ),
         ),
@@ -317,6 +328,13 @@ export class T3Watcher {
       this.services.log.warn(
         { err: err instanceof Error ? err.message : String(err) },
         't3 watch: ended jobs’ pull requests could not be followed',
+      ),
+    );
+    // Jobs with a finish line whose run ended: Whombat checks for itself that they landed and reached this Whombat.
+    await followFinishLines(this.services).catch((err: unknown) =>
+      this.services.log.warn(
+        { err: err instanceof Error ? err.message : String(err) },
+        't3 watch: finish lines could not be followed',
       ),
     );
     // A prompt's “Merge into main when it’s done”: once its job is done, its pull request merges when the checks pass.
@@ -719,6 +737,8 @@ export class T3Watcher {
       reported: false,
       personSaid: [],
       card: false,
+      plan: false,
+      finish: null,
       at: this.services.clock().toISOString(),
       ...over,
     };
