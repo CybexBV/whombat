@@ -97,14 +97,26 @@ const ENCODINGS = [
 
 function accepted(header: string | string[] | undefined): Set<string> {
   const out = new Set<string>();
+  const excluded = new Set<string>();
+  let wildcard = false;
   const value = Array.isArray(header) ? header.join(',') : (header ?? '');
   for (const part of value.split(',')) {
     const [rawName = '', ...params] = part.trim().split(';');
     const name = rawName.trim().toLowerCase();
+    if (!name) continue;
     const q = params.map((p) => /^\s*q\s*=\s*([0-9.]+)\s*$/i.exec(p)?.[1]).find((v) => v !== undefined);
-    if (!name || (q !== undefined && Number(q) <= 0)) continue;
-    if (name === '*') for (const e of ENCODINGS) out.add(e.name);
-    else out.add(name);
+    if (q !== undefined && Number(q) <= 0) {
+      excluded.add(name);
+      out.delete(name);
+      continue;
+    }
+    if (name === '*') wildcard = true;
+    else if (!excluded.has(name)) out.add(name);
+  }
+  if (wildcard && !excluded.has('*')) {
+    for (const e of ENCODINGS) {
+      if (!excluded.has(e.name)) out.add(e.name);
+    }
   }
   return out;
 }

@@ -1742,11 +1742,11 @@ describe('secure session: streams', () => {
     const s2 = await session.openResource({ kind: 'attachment', burrow: 'b', attachmentId: 'att_2' });
     const it1 = s1.chunks[Symbol.asyncIterator]();
     const it2 = s2.chunks[Symbol.asyncIterator]();
-    // Advance stream 1 across chunk 0 -> chunk 1 so chunk 0's post-yield expansion claims the full 1.25 MiB
-    // connection extra window while stream 1 stays open (2 MiB > 1.5 MiB window), then pause stream 1.
+    // Advance stream 1 across chunk 0 -> chunk 1 so chunk 0's post-yield expansion claims its 1.75 MiB extra
+    // window on the 4 MiB box while stream 1 stays open, then pause stream 1.
     expect((await it1.next()).done).toBe(false);
     expect((await it1.next()).done).toBe(false);
-    // Stream 2 runs to completion while stream 1 stays paused, staying within its 256 KiB baseline window.
+    // Stream 2 runs to completion while stream 1 stays paused using the remaining shared connection budget.
     let s2Bytes = 0;
     for (;;) {
       const n = await it2.next();

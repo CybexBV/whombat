@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type WebSocket from 'ws';
 import { WebSocketServer } from 'ws';
 import { FakeManager } from '../testing';
-import { RelayClient, ticketLabel } from './relay-client';
+import { createRelayDnsCache, RelayClient, ticketLabel } from './relay-client';
 
 class Relay {
   server: Server = createServer();
@@ -576,5 +576,83 @@ describe('outbound relay dial efficiency', () => {
     } finally {
       await workerB.close();
     }
+  });
+
+  it('redeclares immediately on welcome if a refresh switched workers while connecting', async () => {
+    const workerA = new Relay();
+    const workerB = new Relay();
+    const workerAUrl = await workerA.listen();
+    const workerBUrl = await workerB.listen();
+    // Delay worker A's welcome by holding the first control socket briefly so a refresh lands while connecting.
+    let releaseWelcome!: () => void;
+    const welcomeGate = new Promise<void>((r) => {
+      releaseWelcome = r;
+    });
+    const origWss = workerA.wss;
+    origWss.removeAllListeners('connection');
+    origWss.on('connection', (ws) => {
+      ws.once('message', () => {
+        workerA.controls.push(ws);
+        void welcomeGate.then(() => {
+          if (ws.readyState === ws.OPEN) {
+            ws.send(
+              JSON.stringify({
+                t: 'welcome',
+                v: 1,
+                conn: 'conn-ctl-a',
+                heartbeatMs: 20_000,
+                maxMessage: 262_144,
+              }),
+            );
+          }
+        });
+      });
+    });
+    const manager = new FakeManager();
+    manager.relayUrl = workerAUrl;
+    const rc = new RelayClient({
+      manager,
+      log,
+      accept: () => true,
+      onStream: () => {},
+      backoff: { baseMs: 5, maxMs: 20 },
+    });
+    try {
+      rc.start();
+      await until(() => workerA.controls.length === 1);
+      expect(rc.status).toBe('connecting');
+      // Worker B becomes assigned while worker A has not sent welcome yet.
+      manager.relayUrl = workerBUrl;
+      await rc.refresh(true);
+      // Force the cached ticket to worker B while still connecting (refresh returns early before connected).
+      await (rc as unknown as { fetchAndKeepTicket: () => Promise<unknown> }).fetchAndKeepTicket();
+      releaseWelcome();
+      await until(() => workerB.controls.length === 1);
+      expect(rc.stats.redeclares).toBeGreaterThanOrEqual(1);
+    } finally {
+      rc.stop();
+      await workerA.close();
+      await workerB.close();
+    }
+  });
+
+  it('caches hostname DNS lookups and invalidates them on error', async () => {
+    let calls = 0;
+    const resolver = ((_host: string, opts: { all?: boolean }, cb: (...args: unknown[]) => void) => {
+      calls += 1;
+      if (opts.all) cb(null, [{ address: '203.0.113.10', family: 4 }]);
+      else cb(null, '203.0.113.10', 4);
+    }) as never;
+    const dns = createRelayDnsCache(60_000, resolver);
+    const lookupAll = () =>
+      new Promise<unknown>((resolve, reject) =>
+        dns.lookup('relay.example.com', { all: true }, (err, addrs) => (err ? reject(err) : resolve(addrs))),
+      );
+    expect(await lookupAll()).toEqual([{ address: '203.0.113.10', family: 4 }]);
+    expect(await lookupAll()).toEqual([{ address: '203.0.113.10', family: 4 }]);
+    expect(calls).toBe(1);
+    dns.invalidate('relay.example.com');
+    expect(await lookupAll()).toEqual([{ address: '203.0.113.10', family: 4 }]);
+    expect(calls).toBe(2);
   });
 });

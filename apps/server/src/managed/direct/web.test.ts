@@ -178,6 +178,11 @@ describe('a page file on the direct listener', () => {
       const br3 = await get('/', { 'accept-encoding': 'br', 'if-none-match': String(br2.headers.etag) });
       expect(br3.status).toBe(200);
       expect(brotliDecompressSync(br3.body).toString()).toBe(html3);
+
+      // An explicitly excluded encoding (q=0) is never re-enabled by a wildcard (*;q=1).
+      const noBr = await get('/', { 'accept-encoding': 'br;q=0, *;q=1' });
+      expect(noBr.status).toBe(200);
+      expect(noBr.headers['content-encoding']).toBe('gzip');
     } finally {
       srv.closeAllConnections();
       srv.close();

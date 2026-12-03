@@ -632,7 +632,7 @@ export class DirectListener {
     let total = 0;
     let expectedLen = 0;
     let handedOff = false;
-    const finishPeek = (peeked: string | null) => {
+    const finishPeek = (peeked: string | null, assembled?: Buffer) => {
       if (handedOff) return;
       handedOff = true;
       stream.off('data', onData);
@@ -641,7 +641,9 @@ export class DirectListener {
       stream.off('close', onClose);
       stream.pause();
       if (total > 0)
-        stream.unshift(chunks.length === 1 ? (chunks[0] as Buffer) : Buffer.concat(chunks, total));
+        stream.unshift(
+          assembled ?? (chunks.length === 1 ? (chunks[0] as Buffer) : Buffer.concat(chunks, total)),
+        );
       startTls(peeked);
     };
     const onData = (chunk: Buffer | string) => {
@@ -677,7 +679,7 @@ export class DirectListener {
       }
       if (total < expectedLen) return;
       const full = chunks.length === 1 ? (chunks[0] as Buffer) : Buffer.concat(chunks, total);
-      finishPeek(parseClientHelloSni(full));
+      finishPeek(parseClientHelloSni(full), full);
     };
     const onEnd = () => {
       clearHandshake();
