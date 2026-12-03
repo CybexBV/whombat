@@ -60,6 +60,13 @@ import {
   viewerForActor,
 } from './commands-actions';
 import {
+  HOUSE_INVENTORY_COMMANDS,
+  houseInventoryDecide,
+  houseInventoryPruneTokens,
+  houseInventorySaveSnapshot,
+  houseInventorySetToken,
+} from './commands-inventory';
+import {
   houseSetExcludedEntities,
   houseSyncSource,
   INSERT_CHUNK_SIZE,
@@ -74,8 +81,13 @@ import { houseServiceFor } from './service';
 
 export {
   HOUSE_ACTION_RETENTION_MS,
+  HOUSE_INVENTORY_COMMANDS,
   houseAct,
   houseDoor,
+  houseInventoryDecide,
+  houseInventoryPruneTokens,
+  houseInventorySaveSnapshot,
+  houseInventorySetToken,
   housePruneActions,
   houseRecoverActions,
   houseSetExcludedEntities,
@@ -891,4 +903,5 @@ export const HOUSE_COMMANDS = [
   houseSyncSource,
   houseSetExcludedEntities,
   ...HOUSE_ACTION_COMMANDS,
+  ...HOUSE_INVENTORY_COMMANDS,
 ];

@@ -21,4 +21,9 @@ export const HOUSE_SETTINGS = {
   'house.rooms.set': NONE,
   'house.devices.set': NONE,
   'house.people.set': NONE,
+  'house.inventory.read': NONE,
+  'house.inventory.refresh': NONE,
+  'house.inventory.token': NONE,
+  'house.inventory.decide': NONE,
+  'house.inventory.related': NONE,
 } as const satisfies Record<HouseApiOpName | 'house.watch', AssistantSetting>;

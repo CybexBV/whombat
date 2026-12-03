@@ -1035,6 +1035,14 @@ const TABLE = {
   'house.rooms.set': RECEIPT,
   'house.devices.set': RECEIPT,
   'house.people.set': RECEIPT,
+
+  // Whombat House inventory (provisional minor 45): reads are safe; refresh and decisions use receipts; the admin token
+  // op carries a secret and is never resent automatically by an app.
+  'house.inventory.read': READ,
+  'house.inventory.refresh': RECEIPT,
+  'house.inventory.token': NEVER,
+  'house.inventory.decide': RECEIPT,
+  'house.inventory.related': READ,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

@@ -507,6 +507,8 @@ export const SECRET_API_OPS: readonly string[] = [
   'teamReports.act',
   // Whombat Finance (Whombat finance.md): every change to the owner's books (`finance.ts`).
   ...FINANCE_SECRET_OPS,
+  // Whombat House inventory: the owner's short-lived Home Assistant admin token is never kept in receipts or logs.
+  'house.inventory.token',
 ];
 
 /**
