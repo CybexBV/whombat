@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { SettingsPageId } from '@whombat/client';
 import { deskScreenLine, deskSectionShown } from '@whombat/client/desk';
 import { useDesk, useDeskScreens } from '@whombat/client/desk/react';
+import { useHouseStatus } from '@whombat/client/house/status';
 import { updateReady, type WhombatOverview, whombatOverview } from '@whombat/client/managed';
 import { placeNewsShown, useChannels, useSessionProtocol } from '@whombat/client/react';
 import Constants from 'expo-constants';
@@ -122,9 +123,10 @@ export function useSettingsPagesHere(): SettingsPageId[] {
   const screens = useScreensLine() !== null;
   // People where the Whombat takes members: it answers its channels (members-channels.md).
   const people = useChannels(mode === 'managed' ? slug : null).data !== undefined;
+  const house = useHouseStatus(slug).available;
   return useMemo(
-    () => phonePagesHere({ managed: mode === 'managed', news, screens, people }),
-    [mode, news, screens, people],
+    () => phonePagesHere({ managed: mode === 'managed', news, screens, people, house }),
+    [mode, news, screens, people, house],
   );
 }
 

@@ -218,11 +218,13 @@ export function projectCapability(
     meta = { ...meta, unit: formatTempUnit(houseUnit) };
   }
 
+  const climateStep = cap.meta.step ?? (capUnit === 'F' ? 1 : 0.5);
   const mergedLimits: EffectiveClimateLimits | undefined =
     cap.kind === 'climate'
       ? effectiveClimateLimits(opts.deviceLimits, opts.houseLimits, cap.meta.min, cap.meta.max, {
           houseUnit,
           capabilityUnit: capUnit,
+          step: climateStep,
         })
       : undefined;
   // The owner sees the device's own range (converted to the house unit); members see the merged limits.

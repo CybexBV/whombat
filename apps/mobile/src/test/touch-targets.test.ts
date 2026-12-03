@@ -363,6 +363,15 @@ const FILES: Record<string, number> = {
   // (44dp).
   'src/screens/connect/FoundOnNetwork.tsx': 2,
   'src/screens/connect/ConnectionChanges.tsx': 0,
+  // Whombat House on the phone: gear (44dp), For you tiles (96dp), Add tile (96dp), room rows (56dp),
+  // sheet back buttons (44dp), and climate −/+ steppers (44dp); the rest is Button and Switch.
+  'src/screens/house/HouseScreen.tsx': 6,
+  'src/screens/house/HouseRoomSheet.tsx': 3,
+  'src/screens/house/HouseTechnicalSheet.tsx': 0,
+  'src/screens/house/HousePickSheet.tsx': 0,
+  'src/screens/house/HouseSettingsSheet.tsx': 1,
+  'src/screens/house/HouseSetupScreen.tsx': 0,
+  'src/screens/house/HouseConnectionCard.tsx': 0,
 };
 
 interface Site {
@@ -395,6 +404,10 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/thing/Controls.tsx': 1,
   // A check's switch in What Whombat watches (quiet-notices-mobile.md AP-4865).
   'src/screens/thing/WhatWhombatWatches.tsx': 1,
+  // Whombat House: light/control switches, inside-temp sensor toggle, and setup source switches.
+  'src/screens/house/HouseRoomSheet.tsx': 2,
+  'src/screens/house/HouseSettingsSheet.tsx': 1,
+  'src/screens/house/HouseSetupScreen.tsx': 1,
 };
 
 /** Finds every `<Touchable ...>` / `<Pressable ...>` (or `tags`) opening tag and its prop text (brace-depth aware). */

@@ -36,6 +36,7 @@ export type TabParamList = {
   /** `room`: the channel to show (a link to it); otherwise the room shown last, else the first. */
   ChatRoom: { room?: string } | undefined;
   NeedsYou: undefined;
+  House: undefined;
   Automations: undefined;
   Settings: undefined;
 };
@@ -283,6 +284,8 @@ export type RootStackParamList = {
   SettingsDesk: { part?: string; desk?: string } | undefined;
   /** Settings → News and weather: where the Whombat is, for the weather, and the news sources it reads. */
   SettingsNews: undefined;
+  SettingsHouse: undefined;
+  HouseSetup: { back?: string } | undefined;
   /**
    * Settings → Screens → a screen (desk-display-android.md AP-6004): `screen` its id (`box`, `out_…`, `scr_…`), `part`
    * one of the box's parts (`bar`, `lock`, `night`, `talk`; checked by the page).
@@ -554,6 +557,7 @@ export const LINKING_SCREENS = {
       // Needs you (NYL-05, NYL-09), Watch's old address, and the inbox's, where pushes, unknown paths and the inbox's
       // own links land (AP-1351).
       NeedsYou: { path: 'needs-you', alias: ['watch', 'inbox'] },
+      House: 'house',
       Automations: 'automations',
       Settings: 'settings',
     },
@@ -624,6 +628,8 @@ export const LINKING_SCREENS = {
   // Screens (AP-5860, AP-6000): the web's `?tab=screen`.
   SettingsDesk: { path: 'settings/screen', alias: ['settings/screens'] },
   SettingsNews: 'settings/news',
+  SettingsHouse: 'settings/house',
+  HouseSetup: 'house/setup',
   // Screens → a screen and its layout (AP-6004, AP-6010): the web's `/settings/screens/:id(/layout)`.
   SettingsScreen: 'settings/screens/:screen',
   SettingsScreenLayout: 'settings/screens/:screen/layout',
@@ -1059,10 +1065,14 @@ function assistantScreenUrl(
   query: Map<string, string>,
 ): string | null {
   // The burrow-less form first, then after a burrow (a first segment that isn't a screen's).
-  const bare = /^\/(home|connections|needs-you|watch|things|chats|done)(?:\/([^/]+))?\/?$/.exec(pathname);
+  const bare = /^\/(home|house|connections|needs-you|watch|things|chats|done)(?:\/([^/]+))?\/?$/.exec(
+    pathname,
+  );
   const old = bare
     ? null
-    : /^\/([^/]+)\/(home|connections|needs-you|watch|things|chats|done)(?:\/([^/]+))?\/?$/.exec(pathname);
+    : /^\/([^/]+)\/(home|house|connections|needs-you|watch|things|chats|done)(?:\/([^/]+))?\/?$/.exec(
+        pathname,
+      );
   if (!bare && (!old?.[1] || BURROW_SECTIONS.includes(old[1]))) return null;
   const base = `${APP_SCHEME}://`;
   const section = bare ? bare[1] : old?.[2];
@@ -1101,6 +1111,8 @@ function assistantScreenUrl(
     case 'home':
     case 'connections':
       return id ? null : overviewAddressUrl(query);
+    case 'house':
+      return id === 'setup' ? `${base}house/setup` : id ? null : `${base}house`;
     // The one Needs you list (NYL-05), Watch's address too; `?item=` opens that item (a push, a link; NYL-09).
     case 'needs-you':
     case 'watch': {

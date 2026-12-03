@@ -764,7 +764,7 @@ export class HouseService {
       return;
     }
     const elapsed = now - st.lastSentAt;
-    if (elapsed >= this.#frameThrottleMs && !st.timer) {
+    if ((elapsed < 0 || elapsed >= this.#frameThrottleMs) && !st.timer) {
       st.lastSentAt = now;
       st.pending = false;
       this.#publishUpdateTrigger(burrowId);
@@ -772,7 +772,7 @@ export class HouseService {
     }
     st.pending = true;
     if (!st.timer) {
-      const wait = Math.max(1, this.#frameThrottleMs - elapsed);
+      const wait = Math.min(this.#frameThrottleMs, Math.max(1, this.#frameThrottleMs - Math.max(0, elapsed)));
       st.timer = setTimeout(() => {
         if (!st) return;
         st.timer = null;
@@ -867,7 +867,7 @@ export class HouseService {
     if (subKey && minSubInterval > 0) {
       const last = this.#subLastFrame.get(subKey) ?? 0;
       const elapsed = startedAt - last;
-      if (last > 0 && elapsed < minSubInterval) {
+      if (last > 0 && elapsed >= 0 && elapsed < minSubInterval) {
         // Never drop changes inside the throttle window: schedule a trailing frame for when it ends.
         this.#scheduleSubTrailing(subKey, burrowId, Math.max(1, minSubInterval - elapsed));
         return null;

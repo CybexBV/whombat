@@ -16,7 +16,7 @@ import {
   phoneSheet,
   swipeEdgeLabel,
 } from './needsYou';
-import { HOME_TAB, INBOX_TAB, knownTab, TABS, tabWords } from './shell';
+import { BASE_TABS, HOME_TAB, INBOX_TAB, knownTab, TABS, tabWords } from './shell';
 
 const restart: NeedsYouItem = {
   id: 'approval:31',
@@ -66,8 +66,9 @@ describe('the phone’s one layout (one-layout-android.md AP-2640)', () => {
   it('has Chat, Inbox, Automations and Settings, and opens on Chat', () => {
     // Needs you replaces Watch (needs-you-list.md NYL-05); Settings ends the bar (settings-tab-android.md AP-2620).
     // Servers and Connections are places, not tabs.
-    expect(TABS).toEqual(['ChatRoom', 'NeedsYou', 'Automations', 'Settings']);
-    expect(TABS.map((t) => tabWords()[t])).toEqual(['Chat', 'Inbox', 'Automations', 'Settings']);
+    expect(BASE_TABS).toEqual(['ChatRoom', 'NeedsYou', 'Automations', 'Settings']);
+    expect(TABS).toEqual(['ChatRoom', 'NeedsYou', 'House', 'Automations', 'Settings']);
+    expect(TABS.map((t) => tabWords()[t])).toEqual(['Chat', 'Inbox', 'House', 'Automations', 'Settings']);
     expect(HOME_TAB).toBe('ChatRoom');
     // “The inbox” of a link or a push that names no item is the Inbox (NYL-09).
     expect(INBOX_TAB).toBe('NeedsYou');

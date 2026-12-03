@@ -250,6 +250,12 @@ export const FINANCE_ADDRESS_MATCH_MINOR = 41;
 export const HOUSE_MINOR = 42;
 
 /**
+ * Session protocol minor (major 5) adding House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
+ */
+export const HOUSE_SETUP_PREVIEW_MINOR = 43;
+
+/**
  * Session protocol minor (major 5, provisional 46) with Whombat House's native integration setup
  * (`house.native.found`, `house.native.setupBegin`, `house.native.setupContinue`, `house.native.setupCancel`,
  * `house.native.instances`, `house.native.instanceRemove`, and the `house-setup-file` upload target).

@@ -39,6 +39,7 @@ export const PERSISTED_ENDPOINTS: ReadonlySet<string> = new Set([
   'chats.threads',
   'chats.unread',
   'home.overview',
+  'house.status',
 ]);
 
 /**
