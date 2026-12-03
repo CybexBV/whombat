@@ -171,15 +171,18 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`from`), and a change locks the passkey's copies again. Three failed tries, or newer backups waiting two days, are
   one Inbox item (`box.offsite_copy`); `whombat_backup`'s status names the copy for the assistant.
   [offsite-copy.md](../decisions/offsite-copy.md)
-- **The house's export** ([house-appliance.md](../decisions/house-appliance.md)): the house service writes its store's
-  copy, its key, its integrations' folders as `data.tar` and their manifest into `/persist/house-backup` at the server's
-  request while a checkpoint drains, and the checkpoint takes that folder as the source `house`, noting when the house
-  service didn't answer and its part is from earlier. A restore checks the export against its manifest, stages the
-  store as `/persist/house/restore-staged.db` and the folders as `restore-staged-data.tar`, and puts the key back in
+- **The house's export** ([house-appliance.md](../decisions/house-appliance.md)): at the server's request while a
+  checkpoint drains, the house service writes its store's copy, its key and its integrations' folders as `data.tar`
+  into a new folder of `/persist/house-backup`, then swaps in the manifest naming that folder, and the checkpoint takes
+  `/persist/house-backup` as the source `house`, noting when the house service didn't answer and its part is from
+  earlier. A snapshot taken while a new export is written still has the manifest naming the older, whole one. A
+  restore checks the files of the folder the manifest names against it, stages the store as
+  `/persist/house/restore-staged.db` and the folders as `restore-staged-data.tar`, and puts the key back in
   `/persist/secrets`; the house unit swaps both in when it next starts, which is only after the quarantine ended, and an
-  undone restore removes them. Without a usable export the house's store and folders go aside with the rest, and come
-  back with their key when the restore is undone. A restore stops the house service first and starts it again when it
-  is undone.
+  undone restore removes them. The restore first sets aside what an earlier restore staged and the house hasn't taken
+  yet, and without a usable export the house's store and folders too, in a folder of its own inside `/persist/house`
+  (renames a power cut can't tear); undone, they come back with their key, which went aside with the secrets. A
+  restore stops the house service first and starts it again when it is undone.
 
 ## What is protected
 

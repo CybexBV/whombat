@@ -34,6 +34,7 @@ func Undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 }
 
 func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal) error {
+	j.reload()
 	var errs []error
 	sources := filesSources(c.Layout())
 	if j.Prepared && !j.Emptied {
@@ -77,20 +78,8 @@ func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 			_ = os.Remove(hostsStaged)
 		}
 	}
-	for _, n := range []string{coverage.HouseStagedFile, coverage.HouseStagedData} {
-		if houseStaged := filepath.Join(c.Layout().HouseData(), n); fileExists(houseStaged) {
-			_ = os.Remove(houseStaged)
-		}
-	}
-	// The house's store and folders, when the restore set them aside (its key comes back with the secrets).
-	if src := filepath.Join(j.dir, houseAside); fileExists(src) {
-		if err := settleCollisions(src, c.Layout().HouseData(), true); err != nil {
-			errs = append(errs, err)
-		} else if err := moveInto(ctx, src, c.Layout().HouseData()); err != nil {
-			errs = append(errs, fmt.Errorf("put %s back: %w", c.Layout().HouseData(), err))
-		} else {
-			_ = os.Remove(src)
-		}
+	if err := undoHouse(c, j); err != nil {
+		errs = append(errs, fmt.Errorf("put %s back: %w", c.Layout().HouseData(), err))
 	}
 	if admin != nil && j.AsideDB != "" {
 		if exists, err := admin.Exists(ctx, j.AsideDB); err != nil {
@@ -119,6 +108,32 @@ func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 	}
 	dropBound(c, j.Stamp)
 	return os.RemoveAll(j.dir)
+}
+
+// undoHouse removes what the restore staged for the house (only once what an earlier restore staged is set aside:
+// until then the staged files are that one's) and puts back what it set aside, their key coming back with the
+// secrets. What it set aside comes back only once the journal no longer calls the staged files this restore's, so a
+// later undo never takes an earlier restore's for them.
+func undoHouse(c *state.Config, j *Journal) error {
+	if j.HouseStaging {
+		for _, n := range houseStaged {
+			if err := houseRemove(filepath.Join(c.Layout().HouseData(), n)); err != nil {
+				return err
+			}
+		}
+		if err := syncFS(c.Persist); err != nil {
+			return err
+		}
+		j.HouseStaging = false
+		if err := j.houseSave(); err != nil {
+			j.HouseStaging = true
+			return err
+		}
+	}
+	if j.HouseAside == "" {
+		return nil
+	}
+	return putHouseBack(j.HouseAside, c.Layout().HouseData())
 }
 
 // settleCollisions handles an entry that is both set aside and in its source, which only a move a power cut stopped
@@ -159,11 +174,17 @@ func keepQuarantined(c *state.Config, err error) error {
 	return err
 }
 
-// Cleanup removes what a finished restore set aside: the folder and the set-aside database.
+// Cleanup removes what a finished restore set aside: the folder, the house's set aside in its directory, and the
+// set-aside database.
 func Cleanup(ctx context.Context, admin *pgtool.Admin, j *Journal) error {
 	if admin != nil && j.AsideDB != "" {
 		if err := admin.DropDB(ctx, j.AsideDB); err != nil {
 			return fmt.Errorf("drop %s: %w", j.AsideDB, err)
+		}
+	}
+	if j.HouseAside != "" {
+		if err := os.RemoveAll(j.HouseAside); err != nil {
+			return err
 		}
 	}
 	return os.RemoveAll(j.dir)
