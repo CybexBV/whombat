@@ -568,7 +568,7 @@ function colorOf(
   if ((name === 'Indexed' || name === 'I') && Array.isArray(cs) && [1, 2, 4, 8].includes(bits)) {
     const base = colorOf(doc, cs[1], 8);
     const high = doc.resolve(cs[2]);
-    if (!base || base.type !== 2 || typeof high !== 'number' || high < 0 || high > 255) return null;
+    if (base?.type !== 2 || typeof high !== 'number' || high < 0 || high > 255) return null;
     const lookupValue = cs[3];
     let lookup: Uint8Array | null = null;
     const direct = doc.resolve(lookupValue);
@@ -606,7 +606,7 @@ function pictureOf(doc: PdfDocument, obj: PdfObject, budgets: ScanBudgets): Omit
   const last = filters.at(-1);
   if (last === 'DCTDecode' || last === 'DCT') {
     const jpeg = decodeStream(doc, obj, ['DCTDecode', 'DCT']);
-    if (!jpeg || jpeg[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg.length > budgets.maxImageBytes) return null;
+    if (jpeg?.[0] !== 0xff || jpeg[1] !== 0xd8 || jpeg.length > budgets.maxImageBytes) return null;
     return { mediaType: 'image/jpeg', ext: 'jpg', bytes: jpeg, width, height };
   }
   if (filters.some((f) => f !== 'FlateDecode' && f !== 'Fl')) return null;
