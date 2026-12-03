@@ -8,7 +8,12 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { financeRefusal, yearEndOfRefusal } from '@whombat/client/finance';
-import { putFinanceYearEnd, useFinanceChange, useFinanceYearEnd } from '@whombat/client/finance/react';
+import {
+  putFinanceYearEnd,
+  rereadFinanceYearEnd,
+  useFinanceChange,
+  useFinanceYearEnd,
+} from '@whombat/client/finance/react';
 import type {
   FinanceAdministration,
   FinanceYearEnd,
@@ -93,6 +98,9 @@ function YearEndCard({
   const [saved, setSaved] = useState(false);
   const [stale, setStale] = useState(false);
   const [bad, setBad] = useState<ReadonlySet<YearEndNumber>>(new Set());
+  // A handover on its way, until the list is read again after it: the inputs are read-only meanwhile, as that read can
+  // take the card off the list (a period short of the year's last quarter) with anything typed in it.
+  const [handing, setHanding] = useState(false);
   const save = useFinanceChange(burrow, f.yearEndSave);
   const { draft, texts } = form;
   const exp = expOf(form.base);
@@ -131,6 +139,18 @@ function YearEndCard({
     setBad(wrong);
     if (wrong.size > 0) return;
     const answers = editedAnswers(sent.edited, yearEndFieldsFor(sent.base.formKind), sent.draft, values);
+    if (handOver !== undefined) setHanding(true);
+    try {
+      await send(sent, answers, handOver);
+    } finally {
+      if (handOver !== undefined) {
+        await rereadFinanceYearEnd(qc, burrow, c.administrationId).catch(() => undefined);
+        setHanding(false);
+      }
+    }
+  };
+
+  const send = async (sent: YearEndForm, answers: Record<string, unknown>, handOver?: boolean) => {
     try {
       const res = await save.mutateAsync({
         body: {
@@ -173,6 +193,7 @@ function YearEndCard({
       ]}
       onChange={(v) => set({ [key]: v })}
       name={key}
+      locked={handing}
     />
   );
   const number = (key: YearEndNumber, label: string, hint?: string) => {
@@ -197,6 +218,7 @@ function YearEndCard({
             inputMode={max === undefined ? 'decimal' : 'numeric'}
             data-year-end-field={key}
             aria-invalid={bad.has(key) || undefined}
+            readOnly={handing}
             value={texts[key]}
             onChange={(e) => setText(key, e.target.value)}
           />
@@ -212,6 +234,7 @@ function YearEndCard({
           className={fin.inp}
           maxLength={2000}
           data-year-end-field={key}
+          readOnly={handing}
           value={draft[key] ?? ''}
           onChange={(e) => set({ [key]: e.target.value === '' ? null : e.target.value })}
         />
@@ -275,6 +298,7 @@ function YearEndCard({
           }))}
           onChange={(v) => set({ car: v })}
           name="car"
+          locked={handing}
         />
         {draft.car === 'business' ? (
           <>
@@ -308,6 +332,7 @@ function YearEndCard({
                       type="date"
                       className={fin.inp}
                       data-year-end-field="dividendDate"
+                      readOnly={handing}
                       value={draft.dividendDate ?? ''}
                       onChange={(e) => set({ dividendDate: e.target.value === '' ? null : e.target.value })}
                     />
@@ -360,6 +385,7 @@ function YearEndCard({
                   }))}
                   onChange={(v) => set({ currentAccountEnd: v })}
                   name="currentAccountEnd"
+                  locked={handing}
                 />
                 {draft.currentAccountEnd === 'owner_owes' || draft.currentAccountEnd === 'bv_owes'
                   ? number('currentAccountEndAmount', t('fin.ye.q.caEndAmount'))
@@ -456,6 +482,7 @@ function Choice<V extends string | boolean>({
   options,
   onChange,
   name,
+  locked,
 }: {
   label: string;
   hint?: string | undefined;
@@ -463,6 +490,8 @@ function Choice<V extends string | boolean>({
   options: readonly { value: V; label: string }[];
   onChange: (value: V | null) => void;
   name: string;
+  /** Read-only for now, as a handover goes. */
+  locked: boolean;
 }) {
   return (
     <div className={cx(fin.fld, fin.full)} data-year-end-field={name}>
@@ -476,6 +505,7 @@ function Choice<V extends string | boolean>({
             className={strip.choice}
             aria-pressed={value === o.value}
             data-choice={String(o.value)}
+            disabled={locked}
             onClick={() => onChange(value === o.value ? null : o.value)}
           >
             {o.label}

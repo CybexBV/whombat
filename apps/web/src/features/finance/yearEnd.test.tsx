@@ -363,6 +363,27 @@ describe('the year-end checklist', () => {
     expect(value(card, 'dgaSalary')).toBe('58000.00');
   });
 
+  it('keeps the inputs read-only while a handover is on its way, so nothing typed leaves with the card', async () => {
+    const user = userEvent.setup();
+    const handing = held();
+    // The third quarter ends before the year's last: the open checklist shows, and leaves the list once handed over.
+    const { calls } = open(REPORTS.replace('%222026%22', '%222026-Q3%22'), FINANCE_YEAR_END_MINOR, {
+      before: async (method, path) => {
+        if (method === 'POST' && isYearEnd(path)) await handing.promise;
+      },
+    });
+    const card = await card2026();
+    await user.type(field(card, 'dgaSalary'), '58000');
+    await user.click(card.querySelector('[data-year-end-hand="hand"]') as HTMLElement);
+    await waitFor(() => expect(saves(calls)).toHaveLength(1));
+    await user.type(field(card, 'note'), 'Moved office in May');
+    expect(value(card, 'note')).toBe('');
+    expect(choose(card, 'car', 'none').hasAttribute('disabled')).toBe(true);
+    handing.release();
+    await waitFor(() => expect(document.querySelector('[data-year-end="2026"]')).toBeNull());
+    expect(sent(calls, 0)).toMatchObject({ handedOver: true, answers: { dgaSalary: 5_800_000 } });
+  });
+
   it('refuses a save under a legal form changed elsewhere as stale and keeps the typing, without a refresh', async () => {
     const user = userEvent.setup();
     const { calls, services } = open(REPORTS);

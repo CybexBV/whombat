@@ -340,22 +340,25 @@ export function putFinanceCurrent(
   }
 }
 
+/** The cached year-end lists of one business, whatever Reports' period. */
+const yearEndListsOf =
+  (burrow: string, administrationId: string) =>
+  (q: { queryKey: readonly unknown[] }): boolean => {
+    const key = parseKey(q.queryKey);
+    return (
+      key?.endpointId === f.yearEnd.id &&
+      key.params.burrow === burrow &&
+      key.query.administrationId === administrationId
+    );
+  };
+
 /**
  * A year-end checklist as the box has it now (a save's answer, a stale refusal's), put in every list of its business
  * that holds its year: the card shows it at once instead of the list from before while that is read again.
  */
 export function putFinanceYearEnd(qc: QueryClient, burrow: string, checklist: FinanceYearEnd): void {
   qc.setQueriesData<ResponseData<typeof f.yearEnd>>(
-    {
-      predicate: (q) => {
-        const key = parseKey(q.queryKey);
-        return (
-          key?.endpointId === f.yearEnd.id &&
-          key.params.burrow === burrow &&
-          key.query.administrationId === checklist.administrationId
-        );
-      },
-    },
+    { predicate: yearEndListsOf(burrow, checklist.administrationId) },
     (old) =>
       old && {
         ...old,
@@ -365,6 +368,21 @@ export function putFinanceYearEnd(qc: QueryClient, burrow: string, checklist: Fi
             : c,
         ),
       },
+  );
+}
+
+/**
+ * Waits until a business's year-end lists on screen are read again after a change: the read the change started when one
+ * is on its way, else one of their own. A handover can take a checklist off a list, and its card with it.
+ */
+export async function rereadFinanceYearEnd(
+  qc: QueryClient,
+  burrow: string,
+  administrationId: string,
+): Promise<void> {
+  await qc.refetchQueries(
+    { predicate: yearEndListsOf(burrow, administrationId), type: 'active' },
+    { cancelRefetch: false },
   );
 }
 
