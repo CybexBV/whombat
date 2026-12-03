@@ -4,7 +4,8 @@
  * (core's `linesAtFxRate`). Dollars stay without one, so the question for a rate shows too.
  */
 import type { FinanceAdministration, FinanceDossier, FinanceEcbRate, FinanceProposal } from '@whombat/core';
-import { linesAtFxRate } from '@whombat/core/finance';
+import type { FinanceFxRefusal } from '@whombat/core/contracts';
+import { linesAtFxRate, sameFxRate } from '@whombat/core/finance';
 
 /** Made-up ECB rates, euros per unit. */
 const ECB_RATES: Readonly<Record<string, string>> = { GBP: '1.1990407674', CHF: '1.0638297872' };
@@ -25,18 +26,18 @@ export function fixtureEcbRate(
 
 /**
  * A draft's lines at `rate` and the ECB day it then names: the ECB's when `rate` is the document's ECB rate, else the
- * owner's. Null when the lines can't take it.
+ * owner's. Why not, as the box says it, when the lines can't take it.
  */
 export function fixtureAtRate(
   p: Pick<FinanceProposal, 'lines'>,
   rate: string,
   ecb: FinanceEcbRate | null,
-): Pick<FinanceProposal, 'lines' | 'fxDate'> | null {
-  const isEcb = ecb !== null && Number(ecb.rate) === Number(rate);
+): Pick<FinanceProposal, 'lines' | 'fxDate'> | { refused: FinanceFxRefusal } {
+  const isEcb = ecb !== null && sameFxRate(ecb.rate, rate);
   const out = linesAtFxRate(p.lines, isEcb ? ecb.rate : rate, {
     baseCurrency: 'EUR',
     roundingCode: ROUNDING_CODE,
     source: isEcb ? 'ecb' : 'manual',
   });
-  return out.ok ? { lines: out.lines, fxDate: isEcb ? ecb.date : null } : null;
+  return out.ok ? { lines: out.lines, fxDate: isEcb ? ecb.date : null } : { refused: `fx_${out.refusal}` };
 }

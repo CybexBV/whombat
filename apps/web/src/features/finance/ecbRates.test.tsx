@@ -15,6 +15,7 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 import { fxRateText } from './format';
 import { draftRateOf, rateInput } from './fxRate';
 import { readyNoteText } from './lookWords';
+import { refusalKey } from './model';
 
 // pdf.js needs a real browser; the page beside the booking isn't what these tests are about.
 vi.mock('../messaging/pdf', () => ({
@@ -96,17 +97,25 @@ async function draftInPounds(services: AppServices): Promise<FinanceProposal> {
   return out.proposal as FinanceProposal;
 }
 
+/** The café's invoice in pounds with its draft rejected: the page offers to propose it again. */
+async function rejectedInPounds(services: AppServices): Promise<FinanceDossier> {
+  await inPounds(services);
+  const draft = await draftOf(services);
+  await call(services, f.proposalsReject, {
+    params: { burrow, proposalId: draft.id },
+    body: { expectedVersion: draft.version },
+  });
+  const { dossier } = (await call(services, f.dossiersGet, { params })) as { dossier: FinanceDossier };
+  return dossier;
+}
+const proposed = (sent: ReturnType<typeof world>['sent']) =>
+  sent.find((c) => c.method === 'POST' && c.path.endsWith('/dossiers/fds_fxcafe/act'))?.body;
+
 describe('an invoice the ECB has a rate for', () => {
   it('names the ECB’s rate and its day instead of asking one, and Propose a booking sends no rate', async () => {
     const user = userEvent.setup();
     const { services, sent } = world();
-    await inPounds(services);
-    const draft = await draftOf(services);
-    await call(services, f.proposalsReject, {
-      params: { burrow, proposalId: draft.id },
-      body: { expectedVersion: draft.version },
-    });
-    const { dossier } = (await call(services, f.dossiersGet, { params })) as { dossier: FinanceDossier };
+    const dossier = await rejectedInPounds(services);
     renderApp('/finance/documents/fds_fxcafe', services);
 
     await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
@@ -116,16 +125,29 @@ describe('an invoice the ECB has a rate for', () => {
     const note = booking().querySelector('[data-ecb-rate]');
     expect(note?.getAttribute('data-ecb-rate')).toBe(dossier.fields.issueDate);
     expect(note?.textContent).toContain('1.19904');
-    expect(within(booking()).queryByRole('textbox', { name: 'EUR for 1 GBP' })).toBeNull();
     expect(propose.disabled).toBe(false);
     await user.click(propose);
     await waitFor(() =>
-      expect(
-        sent.find((c) => c.method === 'POST' && c.path.endsWith('/dossiers/fds_fxcafe/act'))?.body,
-      ).toEqual({
-        action: 'ready',
-        expectedVersion: dossier.version,
-      }),
+      expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version }),
+    );
+  });
+
+  it('takes the owner’s own rate after they rejected the draft at the ECB’s', async () => {
+    const user = userEvent.setup();
+    const { services, sent } = world();
+    const dossier = await rejectedInPounds(services);
+    renderApp('/finance/documents/fds_fxcafe', services);
+
+    await waitFor(() => expect(booking()?.dataset.financeBooking).toBe('none'));
+    const own = await within(booking()).findByRole('textbox', { name: 'EUR for 1 GBP' });
+    const propose = within(booking()).getByRole('button', { name: 'Propose a booking' }) as HTMLButtonElement;
+    await user.type(own, 'abc');
+    expect(propose.disabled).toBe(true);
+    await user.clear(own);
+    await user.type(own, '1.17');
+    await user.click(propose);
+    await waitFor(() =>
+      expect(proposed(sent)).toEqual({ action: 'ready', expectedVersion: dossier.version, fxRate: '1.17' }),
     );
   });
 });
@@ -161,6 +183,24 @@ describe('the rate on a draft', () => {
     expect(changed.fxDate).not.toBeNull();
     // £74.38 at the ECB's rate.
     expect(changed.lines.find((l) => l.accountCode === '4120')?.debit).toBe(8918);
+  });
+
+  it('says why the box refused a rate, in the dialog', async () => {
+    const user = userEvent.setup();
+    const { services } = world();
+    await draftInPounds(services);
+    renderApp('/finance/documents/fds_fxcafe', services);
+    await waitFor(() => expect(booking()?.querySelector('[data-draft-rate]')).toBeTruthy());
+    await user.click(within(booking()).getByRole('button', { name: 'Change rate' }));
+    const dialog = await screen.findByRole('dialog');
+    const input = within(dialog).getByRole('textbox', { name: 'EUR for 1 GBP' });
+    await user.clear(input);
+    await user.type(input, '0.00001');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    // Every amount would come to nothing: the dialog says so, not that a field is wrong.
+    expect(await within(dialog).findByText(/would come to nothing/)).toBeTruthy();
+    for (const reason of ['fx_not_a_rate', 'fx_too_large', 'fx_not_faithful'] as const)
+      expect(refusalKey({ code: 'bad_request', status: 400, reason })).toBe(`fin.err.${reason}`);
   });
 
   it('offers no Change rate on a box before the ECB rates minor', async () => {

@@ -635,7 +635,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           const at = d
             ? fixtureAtRate(p, fxRate, fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)))
             : null;
-          if (!at) return refuse(400, 'bad_request', 'fx_rate');
+          if (!at || 'refused' in at)
+            return refuse(400, 'bad_request', 'fx_rate', at ? { reason: at.refused } : {});
           Object.assign(changes, at, { madeBy: 'person', edited: true });
         } else if (changes.lines && !changes.lines.some((l) => l.fxSource === 'ecb')) changes.fxDate = null;
         Object.assign(p, changes, { version: p.version + 1, updatedAt: new Date().toISOString() });

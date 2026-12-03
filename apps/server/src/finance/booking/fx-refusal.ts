@@ -3,6 +3,7 @@
  * the apps word themselves (`details.reason`, `fx_<refusal>`): a document's draft at another rate, or a document
  * proposed at the owner's rate.
  */
+import type { FinanceFxRefusal } from '@whombat/core/contracts';
 import type { FxChangeRefusal } from '@whombat/core/finance';
 import { ApiError } from '../../lib/errors';
 
@@ -15,10 +16,11 @@ export const FX_CHANGE_WORDS = {
   too_small: 'At this rate a line would come to nothing. Check the rate.',
   too_large: 'At this rate the amounts would be too large. Check the rate.',
   not_faithful:
-    'Whombat can’t convert this draft again exactly: amounts in it were changed by hand, or a line would book differently at this rate. Reject the draft and propose the booking again, then give the rate.',
+    'Whombat can’t convert this draft exactly: amounts in it were changed by hand, or a line would book differently at this rate. Reject the draft, then propose the booking again with your rate.',
 } as const;
 
 /** A refused rate: `bad_request`, with its reason for the apps. */
 export function fxRefusal(refusal: FxChangeRefusal): ApiError {
-  return new ApiError('bad_request', FX_CHANGE_WORDS[refusal], { details: { reason: `fx_${refusal}` } });
+  const reason: FinanceFxRefusal = `fx_${refusal}`;
+  return new ApiError('bad_request', FX_CHANGE_WORDS[refusal], { details: { reason } });
 }

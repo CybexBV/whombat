@@ -3,6 +3,7 @@
  * rate its lines in that currency carry, where it comes from, and the ECB day a draft at the ECB's rate names. Pure.
  */
 import type { FinanceProposal, ProposalLine } from '@whombat/core';
+import { sameFxRate } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 
 export interface DraftRate {
@@ -22,7 +23,7 @@ export function draftRateOf(proposal: Pick<FinanceProposal, 'lines' | 'fxDate'>)
   if (!first?.sourceCurrency || !first.fxRate) return null;
   const currency = first.sourceCurrency;
   const rate = first.fxRate;
-  if (foreign.some((l) => l.sourceCurrency !== currency || Number(l.fxRate) !== Number(rate))) return null;
+  if (foreign.some((l) => l.sourceCurrency !== currency || !sameFxRate(l.fxRate, rate))) return null;
   const source = foreign.every((l) => l.fxSource === first.fxSource) ? (first.fxSource ?? null) : null;
   return { currency, rate, source, date: source === 'ecb' ? (proposal.fxDate ?? null) : null };
 }

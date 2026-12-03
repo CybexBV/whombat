@@ -104,6 +104,14 @@ export const EN_FINANCE = {
     'This import can’t run: its preview found a problem. Look at the problems first.',
   'fin.err.import_unfinished':
     'An import of the opening balance hasn’t finished. Run it again to the end first, in Finance → Import.',
+  'fin.err.fx_not_a_rate': 'The rate must be a number above zero.',
+  'fin.err.fx_no_foreign_lines': 'This draft has no amounts in another currency.',
+  'fin.err.fx_currencies':
+    'This draft has amounts in more than one other currency, so one rate can’t convert it.',
+  'fin.err.fx_too_small': 'At this rate a line would come to nothing. Check the rate.',
+  'fin.err.fx_too_large': 'At this rate the amounts would be too large. Check the rate.',
+  'fin.err.fx_not_faithful':
+    'Whombat can’t convert this draft exactly: amounts in it were changed by hand, or a line would book differently at this rate. Reject the draft, then propose the booking again with your rate.',
   'fin.err.not_found': 'This isn’t here any more.',
   'fin.err.invalid': 'Something in it isn’t right. Check the fields.',
   'fin.err.failed': 'That didn’t work. Try again.',
@@ -311,6 +319,7 @@ export const EN_FINANCE = {
   'fin.dos.fx.why': 'Every amount in {currency} is converted again at this rate.',
   'fin.dos.fx.ecbIs': 'The ECB’s rate of {date} is {rate} {base} for 1 {currency}.',
   'fin.dos.fx.useEcb': 'Use the ECB’s rate',
+  'fin.dos.fx.ownAfterReject': 'Rather use your own rate? Type it here before you propose the booking.',
   'fin.dos.booked': 'Booked as entry {n}.',
   'fin.dos.sameAsTitle': 'Which document is this the same as?',
   'fin.dos.sameAsNone': 'No other document of this business to choose.',

@@ -467,6 +467,24 @@ describe('a draft the owner changes', () => {
     expect(chooseVatLines(draft, 0, 'eu_services', CHART, null)).toEqual({ ok: false, missing: ['rate'] });
   });
 
+  it('keeps a purchase’s reverse-charge pair in its own currency, so a new rate converts it too', () => {
+    const dollars = { sourceCurrency: 'USD', sourceAmount: 10000, fxRate: '0.9', fxSource: 'ecb' } as const;
+    const inUsd = [
+      full('4500', 9000, 0, { vatCode: 'review', vatRate: '0', vatBase: 9000, ...dollars }),
+      full('1600', 0, 9000, { itemRef: 'fcp_acme:2027001', ...dollars }),
+    ];
+    const chosen = chooseVatLines(inUsd, 0, 'non_eu_services', CHART, '21', 'EUR');
+    if (!chosen.ok) throw new Error('not chosen');
+    const pair = chosen.lines.filter((l) => l.accountCode === '1520' || l.accountCode === '1530');
+    expect(pair.map((l) => [l.debit, l.credit, l.sourceCurrency, l.sourceAmount, l.fxRate])).toEqual([
+      [1890, 0, 'USD', 2100, '0.9'],
+      [0, 1890, 'USD', 2100, '0.9'],
+    ]);
+    const rows = draftRows(inUsd, null, 'en-GB');
+    const withVat = rowsToLines(rowsWithVat(rows, 1, 'non_eu_services', CHART, 'en-GB', 2, 'EUR'), 'x');
+    expect(withVat?.find((l) => l.accountCode === '1520')).toMatchObject({ debit: 1890, sourceAmount: 2100 });
+  });
+
   it('puts a reverse-charge code chosen on the supplier’s VAT line on the purchase, at a Dutch rate', () => {
     // A German supplier charged 19% on a service: Whombat left the purchase and its VAT line for review.
     const german = [

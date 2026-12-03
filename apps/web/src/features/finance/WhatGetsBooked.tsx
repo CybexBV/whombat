@@ -103,6 +103,9 @@ export function WhatGetsBooked({
   const atEcb = foreign && ecbRate?.currency === invoiceCurrency;
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
+  // After the owner turned down a draft at the ECB's rate, the booking may be proposed at their own rate instead.
+  const ownOffered = atEcb && !!lastRejected;
+  const ownRate = foreign && (!atEcb || ownOffered) ? fxRate : null;
   const rateChangeOn = protocolAtLeast(useSessionProtocol(), FINANCE_ECB_RATES_MINOR);
   const party = partyOf(dossier) ?? t('fin.docs.unnamed');
   const chips = checkChips(dossier.checks);
@@ -112,14 +115,16 @@ export function WhatGetsBooked({
       type="button"
       className={cx(fin.btn, fin.small)}
       data-propose=""
-      disabled={propose.isPending || (foreign && !atEcb && !fxRate)}
+      disabled={
+        propose.isPending || (foreign && !atEcb && !fxRate) || (ownOffered && !!fxText.trim() && !fxRate)
+      }
       onClick={() =>
         propose.mutate({
           params: { dossierId: dossier.id },
           body: {
             action: 'ready',
             expectedVersion: dossier.version,
-            ...(foreign && !atEcb && fxRate ? { fxRate } : {}),
+            ...(ownRate ? { fxRate: ownRate } : {}),
           },
         })
       }
@@ -127,26 +132,35 @@ export function WhatGetsBooked({
       {t('fin.dos.propose')}
     </button>
   ) : null;
+  const rateInput = (from: string, base: string) => (
+    <div className={fin.fld}>
+      <label htmlFor={`fin-fx-${dossier.id}`}>{t('fin.dos.fxRate', { currency: from, base })}</label>
+      <input
+        id={`fin-fx-${dossier.id}`}
+        className={cx(fin.inp, fin.inpMono)}
+        inputMode="decimal"
+        value={fxText}
+        onChange={(e) => setFxText(e.target.value)}
+      />
+    </div>
+  );
   const rateField =
     canPropose && foreign && atEcb && ecbRate && currency ? (
-      <EcbRateNote ecbRate={ecbRate} base={currency} />
+      <>
+        <EcbRateNote ecbRate={ecbRate} base={currency} />
+        {ownOffered ? (
+          <div className={fin.form} data-fx-rate="own">
+            <p className={cx(fin.txt, fin.full)}>{t('fin.dos.fx.ownAfterReject')}</p>
+            {rateInput(invoiceCurrency, currency)}
+          </div>
+        ) : null}
+      </>
     ) : canPropose && foreign ? (
       <div className={fin.form} data-fx-rate="">
         <p className={cx(fin.txt, fin.full)}>
           {t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
         </p>
-        <div className={fin.fld}>
-          <label htmlFor={`fin-fx-${dossier.id}`}>
-            {t('fin.dos.fxRate', { currency: invoiceCurrency, base: currency })}
-          </label>
-          <input
-            id={`fin-fx-${dossier.id}`}
-            className={cx(fin.inp, fin.inpMono)}
-            inputMode="decimal"
-            value={fxText}
-            onChange={(e) => setFxText(e.target.value)}
-          />
-        </div>
+        {rateInput(invoiceCurrency, currency)}
       </div>
     ) : null;
   const tail = (
@@ -327,6 +341,7 @@ export function WhatGetsBooked({
           proposal={vatLine.proposal}
           index={vatLine.index}
           accounts={chart}
+          base={currency ?? null}
           onClose={() => setVatLine(null)}
         />
       ) : null}
@@ -393,12 +408,15 @@ function ChooseVat({
   proposal,
   index,
   accounts,
+  base,
   onClose,
 }: {
   burrow: string;
   proposal: FinanceProposal;
   index: number;
   accounts: readonly FinanceAccount[];
+  /** The books' currency: a purchase in another one gets its reverse-charge pair in its own currency too. */
+  base: string | null;
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
@@ -407,9 +425,9 @@ function ChooseVat({
   const [ownRate, setOwnRate] = useState('21');
   const rate = proposal.lines[index]?.vatRate ?? null;
   const asked =
-    code && isReverseCharge(code) ? chooseVatLines(proposal.lines, index, code, accounts, null) : null;
+    code && isReverseCharge(code) ? chooseVatLines(proposal.lines, index, code, accounts, null, base) : null;
   const needsRate = !!asked && !asked.ok && asked.missing.includes('rate');
-  const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate) : null;
+  const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate, base) : null;
   const noAccount = !!chosen && !chosen.ok && chosen.missing.some((m) => m.startsWith('role:'));
   const unchanged = !!chosen && !chosen.ok && chosen.missing.includes('unchanged');
   return (

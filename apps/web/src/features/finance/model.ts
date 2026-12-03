@@ -29,7 +29,12 @@ import type {
   VatRubricRow,
 } from '@whombat/core';
 import { QuestionReason as Reasons, VatRubric as Rubrics, VatCode as VatCodes } from '@whombat/core';
-import { FINANCE_ERROR_CODES, type FinanceErrorCode } from '@whombat/core/contracts';
+import {
+  FINANCE_ERROR_CODES,
+  FINANCE_FX_REFUSALS,
+  type FinanceErrorCode,
+  type FinanceFxRefusal,
+} from '@whombat/core/contracts';
 import {
   type AmountNotation,
   addDays,
@@ -481,7 +486,8 @@ export type VatChoiceMissing = ReverseChargeMissing | 'unchanged';
  * is the purchase's, chosen on it or on the VAT line beside it: it goes onto the purchase line alone, whose VAT is
  * worked out there, and the supplier's VAT line keeps waiting for the owner (that VAT isn't the buyer's to deduct). A
  * choice that would leave the draft as it is (a VAT line whose purchase doesn't wait for its VAT) is `unchanged`, so
- * nothing is saved that looks like an answer.
+ * nothing is saved that looks like an answer. A purchase in another currency than the books' (`baseCurrency`) gets its
+ * pair in that currency too, at the purchase's rate, so a new rate on the draft converts the pair with it.
  */
 export function chooseVatLines(
   lines: readonly ProposalLine[],
@@ -489,8 +495,9 @@ export function chooseVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  baseCurrency: string | null = null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: VatChoiceMissing[] } {
-  const out = chosenVatLines(lines, index, code, accounts, rate);
+  const out = chosenVatLines(lines, index, code, accounts, rate, baseCurrency);
   if (out.ok && JSON.stringify(out.lines) === JSON.stringify(lines))
     return { ok: false, missing: ['unchanged'] };
   return out;
@@ -502,10 +509,11 @@ function chosenVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  baseCurrency: string | null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
   if (!target || !isReverseCharge(code))
-    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate, baseCurrency });
   const roles = new Map(accounts.map((a) => [a.code, a.role]));
   const onVat = (l: ProposalLine) => VAT_ACCOUNT_ROLES.includes(roles.get(l.accountCode));
   const base = (l: ProposalLine) => (l.vatBase === null ? null : Math.abs(l.vatBase));
@@ -519,7 +527,7 @@ function chosenVatLines(
   const chosen = lines.map((l, i) =>
     i === main ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) } : l,
   );
-  return withReverseChargeVat(chosen, main, { accounts, rate });
+  return withReverseChargeVat(chosen, main, { accounts, rate, baseCurrency });
 }
 
 /* A draft's lines, changed by the owner --------------------------------------------------------------------------- */
@@ -752,7 +760,8 @@ function vatPairKeys(rows: readonly DraftRow[], key: number, accounts: readonly 
  * as rows right after it, at the line's rate or else the general 21%, for the owner to see and change; the VAT the
  * supplier charged on it goes to review. The rows of an earlier reverse-charge code go: another such code makes them
  * again from the line as it is now, any other code leaves them out. A row that can't be read yet (a blank one, an
- * amount half typed) takes no part and keeps nothing out.
+ * amount half typed) takes no part and keeps nothing out. A row still in another currency than the books'
+ * (`baseCurrency`) gets its VAT rows in that currency too.
  */
 export function rowsWithVat(
   rows: readonly DraftRow[],
@@ -761,6 +770,7 @@ export function rowsWithVat(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  baseCurrency: string | null = null,
 ): DraftRow[] {
   const pair = vatPairKeys(rows, key, accounts);
   const next = rows
@@ -776,7 +786,7 @@ export function rowsWithVat(
   const out = withReverseChargeVat(
     readable.map((x) => x.line),
     index,
-    { accounts, rate: '21' },
+    { accounts, rate: '21', baseCurrency },
   );
   if (!out.ok) return next;
   const added = out.lines.length - readable.length;
@@ -813,6 +823,7 @@ export function rowsWithAmount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  baseCurrency: string | null = null,
 ): DraftRow[] {
   return rowsWithVatAgain(
     rows.map((r) => (r.key === key ? { ...r, ...amount } : r)),
@@ -820,6 +831,7 @@ export function rowsWithAmount(
     accounts,
     locale,
     exponent,
+    baseCurrency,
   );
 }
 
@@ -835,6 +847,7 @@ export function rowsWithAccount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  baseCurrency: string | null = null,
 ): DraftRow[] {
   return rowsWithVatAgain(
     rows.map((r) => (r.key === key ? { ...r, account } : r)),
@@ -842,6 +855,7 @@ export function rowsWithAccount(
     accounts,
     locale,
     exponent,
+    baseCurrency,
   );
 }
 
@@ -851,9 +865,12 @@ function rowsWithVatAgain(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent: number,
+  baseCurrency: string | null,
 ): DraftRow[] {
   const code = rows.find((r) => r.key === key)?.vatCode;
-  return code && isReverseCharge(code) ? rowsWithVat(rows, key, code, accounts, locale, exponent) : rows;
+  return code && isReverseCharge(code)
+    ? rowsWithVat(rows, key, code, accounts, locale, exponent, baseCurrency)
+    : rows;
 }
 
 /* Reports --------------------------------------------------------------------------------------------------------- */
@@ -1036,6 +1053,7 @@ export function lastClosed(periods: readonly FinancePeriod[]): FinancePeriod | n
 
 export type RefusalKey =
   | `fin.err.${FinanceErrorCode}`
+  | `fin.err.${FinanceFxRefusal}`
   | 'fin.err.look_timeout'
   | 'fin.err.before_start'
   | 'fin.err.closed_month'
@@ -1058,6 +1076,8 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   role_not_for_form: 'fin.err.role_not_for_form',
   other_business_account: 'fin.err.other_business_account',
   missing_transit_role: 'fin.err.missing_transit_role',
+  // Why a rate the owner gave was refused.
+  ...Object.fromEntries(FINANCE_FX_REFUSALS.map((r) => [r, `fin.err.${r}` as const])),
 };
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */

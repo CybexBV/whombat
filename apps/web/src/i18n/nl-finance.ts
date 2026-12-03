@@ -102,6 +102,14 @@ export const NL_FINANCE = {
     'Deze import kan niet draaien: het voorbeeld vond een probleem. Bekijk eerst de problemen.',
   'fin.err.import_unfinished':
     'Een import van de beginbalans is nog niet klaar. Laat hem eerst tot het eind draaien, in Financiën → Importeren.',
+  'fin.err.fx_not_a_rate': 'De koers moet een getal boven nul zijn.',
+  'fin.err.fx_no_foreign_lines': 'Dit concept heeft geen bedragen in een andere valuta.',
+  'fin.err.fx_currencies':
+    'Dit concept heeft bedragen in meer dan één andere valuta, dus één koers kan het niet omrekenen.',
+  'fin.err.fx_too_small': 'Bij deze koers wordt een regel nul. Controleer de koers.',
+  'fin.err.fx_too_large': 'Bij deze koers worden de bedragen te groot. Controleer de koers.',
+  'fin.err.fx_not_faithful':
+    'Whombat kan dit concept niet precies omrekenen: er zijn bedragen met de hand aangepast, of een regel zou bij deze koers anders geboekt worden. Wijs het concept af en stel de boeking opnieuw voor met je eigen koers.',
   'fin.err.not_found': 'Dit is er niet meer.',
   'fin.err.invalid': 'Er klopt iets niet. Controleer de velden.',
   'fin.err.failed': 'Dat lukte niet. Probeer het opnieuw.',
@@ -312,6 +320,7 @@ export const NL_FINANCE = {
   'fin.dos.fx.why': 'Elk bedrag in {currency} wordt opnieuw omgerekend tegen deze koers.',
   'fin.dos.fx.ecbIs': 'De ECB-koers van {date} is {rate} {base} voor 1 {currency}.',
   'fin.dos.fx.useEcb': 'ECB-koers gebruiken',
+  'fin.dos.fx.ownAfterReject': 'Liever je eigen koers? Vul hem hier in voordat je de boeking voorstelt.',
   'fin.dos.booked': 'Geboekt als boeking {n}.',
   'fin.dos.sameAsTitle': 'Met welk document is dit hetzelfde?',
   'fin.dos.sameAsNone': 'Er is geen ander document van dit bedrijf om te kiezen.',
