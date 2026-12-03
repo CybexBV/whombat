@@ -886,13 +886,6 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           }
         />
         <Stack.Screen
-          name="SettingsCouncil"
-          getComponent={() =>
-            (require('../screens/CouncilSetupScreen') as typeof import('../screens/CouncilSetupScreen'))
-              .CouncilSetupScreen
-          }
-        />
-        <Stack.Screen
           name="PullRequest"
           getComponent={() =>
             (require('../screens/PullRequestScreen') as typeof import('../screens/PullRequestScreen'))

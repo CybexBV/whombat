@@ -23,8 +23,8 @@ const base = {
   question: 'Is the Settings page easy to use on a phone?',
   seats: SEATS,
   project: true,
-  rounds: 3,
-  target: 9,
+  rounds: null,
+  target: null,
   goAllTheWay: false,
 };
 
@@ -82,12 +82,26 @@ describe('the lead thread’s brief', () => {
   it('stops an improving council at the agreed plan unless the person said to go all the way', () => {
     const asks = leadBrief({ ...base, kind: 'improve' });
     expect(asks).toContain('Then stop');
-    expect(asks).toContain('at most 3 rounds');
-    expect(asks).toContain('9/10 from every one');
     expect(asks).toContain('pull request’s description');
     expect(asks).toContain('Never production');
     const goes = leadBrief({ ...base, kind: 'improve', goAllTheWay: true });
     expect(goes).not.toContain('Then stop');
+  });
+});
+
+describe('how the council runs', () => {
+  it('leaves the rounds and when to stop to the lead’s council skill', () => {
+    const brief = leadBrief({ ...base, kind: 'improve' });
+    expect(brief).toContain('as many rounds as your council skill allows');
+    expect(brief).toContain('no score to reach');
+    expect(brief).not.toMatch(/\d\/10 from every one/);
+  });
+
+  it('tells the lead the rounds and the score the person asked for', () => {
+    const brief = leadBrief({ ...base, kind: 'improve', rounds: 2, target: 8.5 });
+    expect(brief).toContain('at most 2 rounds');
+    expect(brief).toContain('8.5/10 from every one');
+    expect(brief).not.toContain('as many rounds as your council skill allows');
   });
 });
 

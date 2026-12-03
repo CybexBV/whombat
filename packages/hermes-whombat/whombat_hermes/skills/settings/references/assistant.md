@@ -52,8 +52,6 @@ Whether (your name) checks your upcoming plans and incoming mail, which calendar
 
 ## Settings → (your name) → Council (`agent.council`)
 
-The councils (your name) can ask: which AIs sit on each, with which model and effort, and the default.
+The council (your name) can ask: which AIs sit on it, with which model and effort. It is T3 Code’s council skill, which also decides how it runs: change it in T3 Code.
 
-- Go back to Whombat’s own choice for the council — `councils.resetSetup` · change, always asks
-- Change the council: its AIs, models, effort and score — `councils.saveSetup` · change
 - Read the council: who sits on it, with which model and effort — `councils.setup` · read

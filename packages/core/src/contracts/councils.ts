@@ -85,7 +85,7 @@ export const councilEndpoints = {
     method: 'POST',
     path: '/burrows/:burrow/councils/setup',
     summary:
-      'Keep the council: who sits on it with which model and effort, the seat that builds, its rounds and the score to reach. 400 (validation_failed, with the reason) when its seats break the rules (two companies at least, no model twice).',
+      'Keep the council as an app from before sets it (its seats, the seat that builds, its rounds and a score): kept and read back, but every council runs by T3 Code’s council skill. 400 (validation_failed, with the reason) when its seats break the rules (two companies at least, no model twice).',
     params: B,
     body: SaveCouncilSetupBody,
     response: SaveCouncilSetupResponse,

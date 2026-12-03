@@ -6,7 +6,7 @@
  * result; `council_tell` sends the lead on; finishing posts the conclusion and tells the person once; Stop tells the
  * lead to stop; a reviewer that runs out of time counts as didn't answer. Postgres because each step is a commit.
  */
-import { api, buildPath, CouncilCard, type CouncilStage } from '@whombat/core';
+import { api, buildPath, COUNCIL_ROUNDS_MOST, CouncilCard, type CouncilStage } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -274,7 +274,7 @@ describe('a council that improves a project', () => {
       text: 'I asked the council to look at it.',
     });
     expect(card.note).toBeNull();
-    expect(card).toMatchObject({ live: true, stage: 'research', what: 'improve', target: 9 });
+    expect(card).toMatchObject({ live: true, stage: 'research', what: 'improve', target: null });
     expect(card.members.map((m) => [m.role, m.name, m.state, m.waiting])).toEqual(
       SEATS.map(([name]) => ['member', name, 'working', true]),
     );
@@ -921,7 +921,7 @@ describe('the person’s council (CNL-50…CNL-54)', () => {
     expect(view.setup.seats).toEqual(view.automatic);
   });
 
-  it('sits T3 Code’s council with the person’s rounds and score, the lead on the chat’s own AI, unless members are named for it', async () => {
+  it('runs T3 Code’s council by its skill, whatever Settings saved, the lead on the chat’s own AI, unless members are named for it', async () => {
     await stopAll();
     const before = launches().length;
     const a = await turn();
@@ -943,14 +943,34 @@ describe('the person’s council (CNL-50…CNL-54)', () => {
       instanceId: 'claudeAgent',
       model: 'claude-opus-5-5',
     });
-    expect(String(led[0]?.args.message)).toContain('at most 2 rounds');
+    // The rounds and score saved in Settings don't count either: how it runs is the skill's.
+    expect(String(led[0]?.args.message)).not.toContain('at most 2 rounds');
+    expect(String(led[0]?.args.message)).not.toContain('8.5/10');
     expect(String(led[0]?.args.message)).toContain('skill’s members');
     expect(await councilRow(res.councilId)).toMatchObject({
       builderSeat: 0,
-      roundsMax: 2,
-      target: 8.5,
+      roundsMax: COUNCIL_ROUNDS_MOST,
+      target: null,
       setupName: 'T3 Code',
     });
+    await stopAll();
+
+    // Rounds and a score the person asked for this one council are told to the lead.
+    const asked = await turn();
+    const theirs = await asked.call('council_start', {
+      kind: 'improve',
+      title: 'Two rounds',
+      question: 'Make it better.',
+      intro: 'I asked the council to look at it.',
+      project: 'Demo site',
+      rounds: 2,
+      target: 8.5,
+    });
+    await asked.end();
+    const told = String(launches().at(-1)?.args.message);
+    expect(told).toContain('at most 2 rounds');
+    expect(told).toContain('8.5/10');
+    expect(await councilRow(theirs.councilId)).toMatchObject({ roundsMax: 2, target: 8.5 });
     await stopAll();
 
     const b = await turn();

@@ -34,7 +34,7 @@ import {
   t3Projects,
   tellLead,
 } from './run';
-import { lastT3Council, theCouncil } from './setups';
+import { lastT3Council } from './setups';
 
 type Refusal = Extract<CouncilStartOutput, { status: 'refused' }>;
 const refuse = (reason: Refusal['reason'], message: string): Refusal => ({
@@ -110,9 +110,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
     return refuse('unavailable', 'T3 Code can’t be reached now, so the council can’t start.');
   }
   // Who sits on it: the members the person named for this council alone, else always T3 Code's own council (its lead
-  // sits its skill's members; Whombat starts with the ones it sat last time and follows). Settings keeps only the rounds
-  // and the score.
-  const setup = input.members?.length ? null : await theCouncil(services.db, ctx.burrowId);
+  // sits its skill's members; Whombat starts with the ones it sat last time and follows). How it runs is the skill's too.
   const t3Council = !input.members?.length;
   const seats = t3Council
     ? t3CouncilSeats(providers, await lastT3Council(services.db, ctx.burrowId))
@@ -131,11 +129,7 @@ const councilStart: ToolHandler<'council_start'> = async (ctx, input) => {
   }
   if (input.kind === 'improve' && !project)
     return refuse('no_project', 'A council that improves something needs its project in T3 Code: name it.');
-  const made = councilDefaults({
-    kind: input.kind,
-    target: input.target ?? setup?.target,
-    rounds: input.rounds ?? setup?.rounds,
-  });
+  const made = councilDefaults({ target: input.target, rounds: input.rounds });
   // The lead is the chat's own AI, as this turn runs it; only a company T3 Code can't run gives way to the first seat.
   const builderSeat = 0;
   const agent = await loadPrincipalRow(services.db, ctx.agentId);

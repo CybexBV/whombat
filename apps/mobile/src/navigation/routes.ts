@@ -244,11 +244,6 @@ export type RootStackParamList = {
    */
   SettingsAgent: { part?: string; key?: string } | undefined;
   /**
-   * The council of Settings → the assistant → Council being changed: its seats, builder, rounds and score (Whombat
-   * council.md CNL-50…CNL-54; app council-phone.md).
-   */
-  SettingsCouncil: undefined;
-  /**
    * The Settings list's pages (docs/decisions/settings-pages.md, `settings/pages.ts`): Profile, Notifications, Look and
    * language, Sign-in and security (on a Whombat the same page as `Devices`, `at` opening it at its passkeys), AI and
    * model (`SettingsAi`), What the assistant may do, Skills and prompts, How it's doing, Network and access, Updates,
@@ -599,9 +594,8 @@ export const LINKING_SCREENS = {
   Internet: 'internet',
   AuditLog: 'log',
   // Settings' pages (docs/decisions/settings-pages.md): each page's own address, beside the older ones it always had.
-  // The assistant's page, at a part (`?part=council`), and the council being changed.
-  SettingsAgent: 'settings/agent',
-  SettingsCouncil: 'settings/agent/council',
+  // The assistant's page, at a part (`?part=council`); an older app's `settings/agent/council` opens that part too.
+  SettingsAgent: { path: 'settings/agent', alias: ['settings/agent/:part'] },
   SettingsProfile: { path: 'settings/profile', alias: ['settings/you'] },
   SettingsNotifications: 'settings/notifications',
   SettingsLook: 'settings/look',

@@ -1,17 +1,14 @@
 /**
- * Settings → Neo → Council in the demo world (Whombat docs/decisions/council.md; app council-phone.md): T3 Code's own
- * council (GPT 6.2 Sol, Claude Opus 5.5, Muse Wonder Full 1.0 and Gemini 4 Neon, all thinking extra hard) with Mara's
- * rounds and score, and what T3 Code runs (Codex, Claude, Muse, Antigravity). Save and “Use the usual rounds and score”
- * change it in memory as the server does: a council of one company is refused with the server's words, and whatever
- * seats are saved, T3 Code's council sits. Pure TypeScript over `Response`.
+ * Settings → Neo → Council in the demo world (Whombat docs/decisions/council.md; app council-phone.md), to read: T3
+ * Code's own council (GPT 6.2 Sol, Claude Opus 5.5, Muse Wonder Full 1.0 and Gemini 4 Neon, all thinking extra hard),
+ * with a council row an older app saved or none, and what T3 Code runs (Codex, Claude, Muse, Antigravity). Pure
+ * TypeScript over `Response`.
  */
-import {
-  type CouncilProviderOption,
-  type CouncilSeatSetup,
-  type CouncilSetup,
-  type CouncilSetupResponse,
-  councilSeatsProblem,
-  type SaveCouncilSetupBody,
+import type {
+  CouncilProviderOption,
+  CouncilSeatSetup,
+  CouncilSetup,
+  CouncilSetupResponse,
 } from '@whombat/core';
 
 /** What T3 Code runs on Mara's computer. */
@@ -99,7 +96,7 @@ export const COUNCIL_AUTOMATIC: CouncilSeatSetup[] = [
   { provider: 'antigravity', model: 'gemini-4-neon', effort: 'xhigh' },
 ];
 
-/** Mara's council: T3 Code's, up to 3 rounds and 9/10. */
+/** Mara's saved council: T3 Code's seats as an older app saved them. */
 function seededSetup(updatedAt: string): CouncilSetup {
   return { seats: COUNCIL_AUTOMATIC, builder: 0, rounds: 3, target: 9, updatedAt };
 }
@@ -108,56 +105,34 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 }
 
-const refuse = (message: string) => json({ error: { code: 'validation_failed', message } }, 400);
-
 export interface CouncilSetupFixtures {
-  handle(id: string | undefined, init?: RequestInit): Response | null;
+  handle(id: string | undefined): Response | null;
 }
 
 export interface CouncilSetupFixtureOptions {
   now: () => Date;
   /** How T3 Code is: `ready` with its choices, else none to choose from. */
   t3?: CouncilSetupResponse['t3'];
-  /** Start with no rounds and score set (the usual ones). */
+  /** Start with no council saved. */
   empty?: boolean;
 }
 
 export function createCouncilSetupFixtures(options: CouncilSetupFixtureOptions): CouncilSetupFixtures {
   const { now } = options;
   const t3 = options.t3 ?? 'ready';
-  let setup: CouncilSetup | null = options.empty
+  const setup: CouncilSetup | null = options.empty
     ? null
     : seededSetup(new Date(now().getTime() - 3 * 86_400_000).toISOString());
   return {
-    handle(id, init) {
-      switch (id) {
-        case 'councils.setup':
-          // As the server: T3 Code's council sits on the person's too, with their rounds and score.
-          return json({
-            setup: setup ? { ...setup, seats: COUNCIL_AUTOMATIC, builder: 0 } : null,
-            automatic: COUNCIL_AUTOMATIC,
-            options: t3 === 'ready' ? COUNCIL_PROVIDER_OPTIONS : null,
-            t3,
-          } satisfies CouncilSetupResponse);
-        case 'councils.saveSetup': {
-          const body = JSON.parse(String(init?.body ?? '{}')) as SaveCouncilSetupBody;
-          const problem = councilSeatsProblem(body.seats);
-          if (problem) return refuse(problem);
-          setup = {
-            seats: body.seats,
-            builder: Math.min(body.builder, body.seats.length - 1),
-            rounds: body.rounds,
-            target: body.target,
-            updatedAt: now().toISOString(),
-          };
-          return json({ setup });
-        }
-        case 'councils.resetSetup':
-          setup = null;
-          return json({ setup: null });
-        default:
-          return null;
-      }
+    handle(id) {
+      if (id !== 'councils.setup') return null;
+      // As the server: T3 Code's council sits on the saved one too.
+      return json({
+        setup: setup ? { ...setup, seats: COUNCIL_AUTOMATIC, builder: 0 } : null,
+        automatic: COUNCIL_AUTOMATIC,
+        options: t3 === 'ready' ? COUNCIL_PROVIDER_OPTIONS : null,
+        t3,
+      } satisfies CouncilSetupResponse);
     },
   };
 }

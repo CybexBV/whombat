@@ -14,6 +14,8 @@ them once they have been tried on Beta.
 - When your assistant asks before a change that can cut power or take something down, the warning now shows in your
   Inbox and on the approval itself, not only in the chat.
 - Victron Energy, Freshdesk, Freshservice, SABnzbd and NZBHydra2 now show their own logos, not a plain icon.
+- The council works exactly like your council in T3 Code: its council skill decides who sits, how many rounds it
+  runs and when it stops. Settings → your assistant → Council shows who sits; change the skill in T3 Code to change it.
 
 ## 2 December 2026
 

@@ -7,7 +7,7 @@
  * Whombat's: the rounds, the plan, the build and the fixes are the lead's.
  */
 import { createHash } from 'node:crypto';
-import { COUNCIL_ANSWER_MAX, COUNCIL_ROUNDS_DEFAULT, newId } from '@whombat/core';
+import { COUNCIL_ANSWER_MAX, COUNCIL_ROUNDS_ASKED_MAX, COUNCIL_ROUNDS_MOST, newId } from '@whombat/core';
 import { and, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { projectRepoOf } from '../chats/thread-repo';
 import type { CommitOptions } from '../commit/types';
@@ -295,7 +295,7 @@ export async function launchLead(
     seats: council.seats,
     t3Council: council.setupName === T3_COUNCIL,
     project: !!council.projectId,
-    rounds: council.roundsMax,
+    rounds: askedRounds(council.roundsMax),
     target: council.target,
     goAllTheWay: council.goAllTheWay,
     personWords,
@@ -842,17 +842,22 @@ export async function retryStops(services: Services): Promise<void> {
   );
 }
 
-/** A new council's id, rounds and target as the agent asked (`council_start`). */
-export function councilDefaults(input: {
-  kind: string;
-  target?: number | undefined;
-  rounds?: number | undefined;
-}) {
+/**
+ * A new council's id, rounds and target (`council_start`): only what the person asked for this council. Without a
+ * number its rounds and when it stops are T3 Code's council skill's: Whombat keeps it to the most rounds a title names
+ * and has no score to reach.
+ */
+export function councilDefaults(input: { target?: number | undefined; rounds?: number | undefined }) {
   return {
     id: newId('council'),
-    roundsMax: input.rounds ?? COUNCIL_ROUNDS_DEFAULT,
-    target: input.kind === 'improve' ? (input.target ?? 9) : (input.target ?? null),
+    roundsMax: input.rounds ?? COUNCIL_ROUNDS_MOST,
+    target: input.target ?? null,
   };
+}
+
+/** The rounds the person asked for, which the lead is told; null: its council skill decides them. */
+export function askedRounds(roundsMax: number): number | null {
+  return roundsMax <= COUNCIL_ROUNDS_ASKED_MAX ? roundsMax : null;
 }
 
 /** A council's step failed: say so in the log and go on; the next pass or event tries it again. */

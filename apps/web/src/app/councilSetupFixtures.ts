@@ -1,22 +1,18 @@
 /**
- * Mara's council in fixture mode (Settings → the assistant → Council; Whombat council.md): T3 Code's own council sits on
- * it (GPT 6.2 Sol, Claude Opus 5.5, Muse Wonder Full 1.0 and Gemini 4 Neon, all at Extra high), with Mara's rounds and
- * score, or none set (the usual ones); and what T3 Code runs now: Codex, Claude, Muse and Antigravity with their models
- * and efforts. Save and reset change the council in memory as the server does: the same rules (400 with the words), the
- * seats always T3 Code's, reset back to none. None set from the start: `VITE_FIXTURE_COUNCIL_SETUP=none` or
+ * Mara's council in fixture mode (Settings → the assistant → Council; Whombat council.md), to read: T3 Code's own council
+ * sits on it (GPT 6.2 Sol, Claude Opus 5.5, Muse Wonder Full 1.0 and Gemini 4 Neon, all at Extra high), with a council
+ * row saved by an older app or none; and what T3 Code runs now: Codex, Claude, Muse and Antigravity with their models and
+ * efforts. None saved from the start: `VITE_FIXTURE_COUNCIL_SETUP=none` or
  * `localStorage['whombat:fixture-council-setup'] = 'none'`.
  */
-import { councilSetupProblem } from '@whombat/client';
 import type { CouncilProviderOption, CouncilSeatSetup, CouncilSetup } from '@whombat/core';
-import type { CouncilSetupResponse, SaveCouncilSetupBody } from '@whombat/core/contracts';
+import type { CouncilSetupResponse } from '@whombat/core/contracts';
 import { burrow } from '@whombat/fixtures';
 
 const B = `/api/v1/burrows/${burrow.slug}/councils/setup`;
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-
-const refused = (message: string) => json({ error: { code: 'validation_failed', message } }, 400);
 
 /** What T3 Code runs, as its providers list them: the strongest model first. */
 export const COUNCIL_PROVIDER_OPTIONS: CouncilProviderOption[] = [
@@ -115,7 +111,7 @@ const T3_COUNCIL: CouncilSeatSetup[] = [
   seat('antigravity', 'gemini-4-neon', 'xhigh'),
 ];
 
-/** Mara's council: T3 Code's, up to 3 rounds and 9/10. */
+/** Mara's saved council: T3 Code's seats as an older app saved them. */
 function seeded(): CouncilSetup {
   return {
     seats: T3_COUNCIL,
@@ -141,17 +137,17 @@ function councilSetupSeeded(option: boolean | undefined): boolean {
 }
 
 export interface CouncilSetupWorldOptions {
-  /** Start with Mara's rounds and score (default) or with none set, the usual ones. */
+  /** Start with Mara's saved council (default) or with none saved. */
   seeded?: boolean;
   /** What T3 Code says (default `ready`): not connected or unreachable answer no options. */
   t3?: CouncilSetupResponse['t3'];
 }
 
 export function createCouncilSetupFixtures(options: CouncilSetupWorldOptions = {}) {
-  let setup: CouncilSetup | null = councilSetupSeeded(options.seeded) ? seeded() : null;
+  const setup: CouncilSetup | null = councilSetupSeeded(options.seeded) ? seeded() : null;
   const t3 = options.t3 ?? 'ready';
 
-  // As the server: T3 Code's council sits on the person's too, with their rounds and score.
+  // As the server: T3 Code's council sits on the saved one too.
   const automatic = t3 === 'ready' ? T3_COUNCIL : [];
   const answer = (): CouncilSetupResponse => ({
     setup: setup && automatic.length >= 2 ? { ...setup, seats: automatic, builder: 0 } : setup,
@@ -162,26 +158,8 @@ export function createCouncilSetupFixtures(options: CouncilSetupWorldOptions = {
 
   async function handle(req: Request): Promise<Response | null> {
     const path = new URL(req.url, 'http://fixtures.local').pathname;
-    if (path !== B && path !== `${B}/reset`) return null;
-    if (req.method === 'GET' && path === B) return json(answer());
-    if (req.method !== 'POST') return null;
-    if (path === `${B}/reset`) {
-      setup = null;
-      return json({ setup: null });
-    }
-    const body = (await req.json()) as Partial<SaveCouncilSetupBody>;
-    // The seats a client sends are kept as the server keeps them; T3 Code's council sits whatever they are.
-    const draft = { seats: body.seats ?? [], builder: body.builder ?? 0 };
-    const problem = councilSetupProblem(draft);
-    if (problem) return refused(problem);
-    setup = {
-      seats: draft.seats,
-      builder: draft.builder,
-      rounds: body.rounds ?? 3,
-      target: body.target ?? 9,
-      updatedAt: new Date().toISOString(),
-    };
-    return json({ setup });
+    if (path !== B || req.method !== 'GET') return null;
+    return json(answer());
   }
 
   return { handle };

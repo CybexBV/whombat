@@ -1,9 +1,8 @@
 /**
- * The person's council (docs/decisions/council.md): one per Whombat. Who sits on it is always T3 Code's own council, so
- * `council.save_setup` keeps only what the person chooses, its rounds and score (the seats a client sends are kept but
- * never sit); `council.reset_setup` forgets them. The person's, in Settings → the assistant → Council, or the assistant's
- * settings tools on their word, which run as them. Settings reads it with who T3 Code's council sits and what T3 Code
- * can run.
+ * The person's council (docs/decisions/council.md): one per Whombat, and always T3 Code's own council, by its skill:
+ * who sits and how it runs (its rounds, when it stops). Settings → the assistant → Council reads who it sits and what T3
+ * Code can run. `council.save_setup` and `council.reset_setup` stay for apps from before, which still offer rounds and a
+ * score: what they save is kept and shown to them, and never changes a council.
  */
 import {
   type CouncilSetup,

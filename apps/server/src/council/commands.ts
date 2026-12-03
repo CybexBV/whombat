@@ -14,6 +14,7 @@ import {
   COUNCIL_HISTORY_MAX,
   COUNCIL_NOTE_MAX,
   COUNCIL_PLAN_MAX,
+  COUNCIL_ROUNDS_MOST,
   COUNCIL_SHOT_NOTE_MAX,
   COUNCIL_SHOTS_MAX,
   CouncilKind,
@@ -167,7 +168,7 @@ export const startCouncil = defineCommand({
     lead: Seat.nullable().default(null),
     setupName: z.string().min(1).max(40).nullable(),
     target: z.number().min(0).max(10).nullable(),
-    roundsMax: z.number().int().min(1).max(5),
+    roundsMax: z.number().int().min(1).max(COUNCIL_ROUNDS_MOST),
     goAllTheWay: z.boolean(),
   }),
   async apply(tx, ctx, input): Promise<{ council: CouncilRow; lead: CouncilMemberRow }> {

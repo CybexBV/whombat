@@ -149,7 +149,7 @@ describe('who sits on a council', () => {
     });
   });
 
-  it('seats Antigravity’s Gemini 4 Neon at its xhigh thought level, four seats in all', () => {
+  it('seats the skill’s three: Sol, Opus and Antigravity’s Gemini 4 Neon at its xhigh thought level', () => {
     const antigravity = {
       providerInstanceId: 'antigravity',
       displayName: 'Antigravity',
@@ -168,10 +168,9 @@ describe('who sits on a council', () => {
     expect(pick.ok && pick.seats.map((s) => s.model)).toEqual([
       'gpt-6.1-sol',
       'claude-opus-5-5',
-      'muse-wonder-full-1.0',
       'gemini-4-neon',
     ]);
-    expect(pick.ok && pick.seats[3]?.options).toEqual([{ id: 'thought_level', value: 'xhigh' }]);
+    expect(pick.ok && pick.seats[2]?.options).toEqual([{ id: 'thought_level', value: 'xhigh' }]);
     // Its thought level reads as its thinking in Settings too.
     expect(providerOptions(all).at(-1)?.models[1]).toMatchObject({
       efforts: ['low', 'high', 'xhigh'],

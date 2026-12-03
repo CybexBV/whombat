@@ -1,6 +1,6 @@
 ---
 name: council
-description: The council — put a question or a goal to several AI models of different companies at once, each working on its own in T3 Code, led there by one thread to one answer, plan or result (review something, research something, improve a project until they score it high enough). Use when the person asks for the council, or for several AIs to look at something independently.
+description: The council — put a question or a goal to several AI models of different companies at once, each working on its own in T3 Code, led there by one thread to one answer, plan or result (review something, research something, improve a project until they are satisfied). Use when the person asks for the council, or for several AIs to look at something independently.
 ---
 
 # The council
@@ -15,11 +15,10 @@ and its score on the council's card while it works, and wakes you when the lead 
 
 ## The person's council
 
-Who sits on the council is always T3 Code's own council: the members its council skill names, at the efforts it gives
-them. Whombat follows who its lead starts. To change who sits for good, the person changes that skill in T3 Code;
-Whombat can't. In Settings → the assistant → Council they choose only the rounds and the score to reach. To change those
-for them, read it with `settings_read` `councils.setup` and change it with `settings_change` `councils.saveSetup` (the
-whole council, as read, with the change), or open the page with `settings_open` `agent.council`.
+The council is always T3 Code's own council, by its council skill: who sits (the members it names, at the efforts it
+gives them) and how it runs (how many rounds, when it stops, whether there is a score to reach). Whombat follows who its
+lead starts. To change any of that for good, the person changes the skill in T3 Code; Whombat can't. Settings → the
+assistant → Council shows who sits (`settings_read` `councils.setup`, or open it with `settings_open` `agent.council`).
 
 ## When
 
@@ -33,7 +32,7 @@ whole council, as read, with the change), or open the page with `settings_open` 
 `council_start` with:
 - `kind`: `review` (each reviews and scores, one round, nothing is changed), `research` (each researches, one answer
   they agree on), `improve` (each looks and proposes, one plan they agree on, the person's go-ahead, then the lead
-  builds it and the reviewers check and score the result until the target).
+  builds it and the reviewers check and score the result until they are satisfied).
 - `title`: what it is about, in the person's words (“Improve the Settings page”).
 - `intro`: your words for the person, shown above the council's card: what you asked the council, in a sentence or
   two (“I asked the council whether the Settings page reads well on a phone.”).
@@ -46,8 +45,8 @@ whole council, as read, with the change), or open the page with `settings_open` 
   Claude and ChatGPT, high effort”), pass `members` (provider, and a model and an effort when they said one). One
   company may sit twice with different models, but different companies make a better council: suggest that when they
   ask for two of one.
-- `target` and `rounds` only when they gave a number (else the council's own); `goAllTheWay` when they said to build
-  without asking first.
+- `rounds` and `target` only when they gave a number for this council (“at most two rounds”, “until they all give it
+  9”); else the skill decides. `goAllTheWay` when they said to build without asking first.
 
 Your intro and the card under it say what you asked and who sits on it: post nothing else, and end your turn with the
 no-reply word.

@@ -55,9 +55,15 @@ export type CouncilMark = z.infer<typeof CouncilMark>;
 export const COUNCIL_MEMBERS_MAX = 4;
 /** At least this many providers make a council. */
 export const COUNCIL_PROVIDERS_MIN = 2;
-/** Rounds to agree and rounds to check, each (CNL-12); the person may ask for up to `COUNCIL_ROUNDS_ASKED_MAX`. */
+/**
+ * Rounds to agree and rounds to check, each: how many is T3 Code's council skill's to decide, and the person may ask for
+ * up to `COUNCIL_ROUNDS_ASKED_MAX` for one council. `COUNCIL_ROUNDS_DEFAULT` is only for a lead without that skill.
+ * `COUNCIL_ROUNDS_MOST` is the most rounds a reviewer's title names: a council that follows the skill is held to it from
+ * outside.
+ */
 export const COUNCIL_ROUNDS_DEFAULT = 3;
 export const COUNCIL_ROUNDS_ASKED_MAX = 5;
+export const COUNCIL_ROUNDS_MOST = 10;
 /** The longest question, plan, note and answer Whombat keeps. */
 export const COUNCIL_QUESTION_MAX = 4000;
 export const COUNCIL_PLAN_MAX = 8000;
@@ -160,7 +166,7 @@ export const CouncilCard = z.object({
   stage: CouncilStage,
   /** The round of the stage (1 while it has none). */
   round: z.number().int().min(1).max(10),
-  /** The most rounds to agree, and to check. */
+  /** The most rounds to agree, and to check (never more than `COUNCIL_ROUNDS_ASKED_MAX` here; clients don't show it). */
   roundsMax: z.number().int().min(1).max(COUNCIL_ROUNDS_ASKED_MAX),
   /** The score every member must give the result (`improve`), or null. */
   target: CouncilScore.nullable(),
@@ -197,8 +203,8 @@ export const CouncilSeatSetup = z.object({
 export type CouncilSeatSetup = z.infer<typeof CouncilSeatSetup>;
 
 /**
- * The person's council (CNL-50…CNL-54): one per Whombat, its seats in order, the seat that builds, the most rounds to
- * agree and to check, and the score to reach. None set: Whombat's own seats (CNL-04).
+ * The person's council as apps from before save it: its seats in order, the seat that builds, the most rounds to agree
+ * and to check, and a score to reach. Every council runs by T3 Code's council skill, so none of it changes a council.
  */
 export const CouncilSetup = z.object({
   seats: z.array(CouncilSeatSetup).min(2).max(COUNCIL_MEMBERS_MAX),

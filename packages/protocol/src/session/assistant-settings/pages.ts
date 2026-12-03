@@ -73,7 +73,7 @@ export const SETTINGS_PAGES = {
     where: 'Settings → {assistant} → Council',
     path: 'settings?tab=agent&part=council',
     about:
-      'the councils {assistant} can ask: which AIs sit on each, with which model and effort, and the default',
+      'the council {assistant} can ask: which AIs sit on it, with which model and effort. It is T3 Code’s council skill, which also decides how it runs: change it in T3 Code',
   },
   connections: {
     where: 'Settings → Connections',
@@ -262,7 +262,8 @@ export const SETTINGS_PAGES_NL: Record<SettingsPageId, Pick<SettingsPage, 'where
   },
   'agent.council': {
     where: 'Instellingen → {assistant} → Raad',
-    about: 'de raden die {assistant} kan raadplegen: welke AI’s meedoen, welk model en welke inspanning',
+    about:
+      'de raad die {assistant} kan raadplegen: welke AI’s erin zitten, met welk model en welke inspanning. Het is de raadvaardigheid van T3 Code, die ook bepaalt hoe hij werkt: pas die aan in T3 Code',
   },
   connections: {
     where: 'Instellingen → Koppelingen',

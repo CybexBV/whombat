@@ -52,7 +52,7 @@ export function councilWords(locale?: string | null) {
     /** The thread in T3 Code that runs the council: it starts the reviewers, and builds and fixes. */
     builder: w.builder,
     stop: w.stop,
-    /** The live card's link to Settings → the assistant → Council: the rounds and score of the next council. */
+    /** The live card's link to Settings → the assistant → Council: who T3 Code's council sits. */
     changeCouncil: w.changeCouncil,
     plan: w.plan,
     /** A member's answer, folded on its row (CNL-64). */
