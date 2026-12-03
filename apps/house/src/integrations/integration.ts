@@ -105,14 +105,17 @@ export interface NativeDevice {
   capabilities: NativeCapability[];
 }
 
+/** Optional machine reason passed with `events.health(false, reason)` when an integration needs owner action. */
+export type InstanceHealthReason = 'auth_revoked';
+
 /** What an instance tells the host while it runs. */
 export interface InstanceEvents {
   /** The full device list changed (a light was added to the bridge, a KNX project was imported again). */
   devices(devices: NativeDevice[]): void;
   /** One capability's state changed. `lastChanged` is the device's own time when it says, else the host's. */
   state(deviceKey: string, capabilityKey: string, state: HouseCapabilityState): void;
-  /** The hub or device answers again, or stopped answering. */
-  health(answering: boolean): void;
+  /** The hub or device answers again, or stopped answering (with an optional reason such as `'auth_revoked'`). */
+  health(answering: boolean, reason?: InstanceHealthReason): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
 }

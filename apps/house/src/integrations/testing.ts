@@ -4,6 +4,7 @@
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
+  InstanceHealthReason,
   IntegrationContext,
   MdnsService,
   NativeDevice,
@@ -96,6 +97,7 @@ export interface RecordedEvents extends InstanceEvents {
   deviceLists: NativeDevice[][];
   states: { deviceKey: string; capabilityKey: string; state: HouseCapabilityState }[];
   healths: boolean[];
+  healthReasons: (InstanceHealthReason | undefined)[];
   pressed: { deviceKey: string; capabilityKey: string; kind: string; at: number }[];
 }
 
@@ -104,10 +106,14 @@ export function recordEvents(): RecordedEvents {
     deviceLists: [],
     states: [],
     healths: [],
+    healthReasons: [],
     pressed: [],
     devices: (d) => rec.deviceLists.push(d),
     state: (deviceKey, capabilityKey, state) => rec.states.push({ deviceKey, capabilityKey, state }),
-    health: (a) => rec.healths.push(a),
+    health: (a, reason) => {
+      rec.healths.push(a);
+      rec.healthReasons.push(reason);
+    },
     event: (deviceKey, capabilityKey, e) => rec.pressed.push({ deviceKey, capabilityKey, ...e }),
   };
   return rec;
