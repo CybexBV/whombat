@@ -1006,6 +1006,9 @@ const TABLE = {
   'finance.reportsVat': READ,
   'finance.reportsComparison': READ,
   'finance.reportsAccountant': READ,
+  // The year-end checklist (session minor 48): reading it is safe; saving is the owner's own words, never resent.
+  'finance.yearEnd': READ,
+  'finance.yearEndSave': NEVER,
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,

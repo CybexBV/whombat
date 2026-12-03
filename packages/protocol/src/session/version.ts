@@ -139,9 +139,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
- * account roles, and *Money to you* / *Money from you* quick answers on bank lines).
+ * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Finance's year-end
+ * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 43 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 44 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -256,6 +257,12 @@ export const HOUSE_MINOR = 42;
  * private roles are masked to none and the private quick-answer choices are omitted from `finance.bankAnswers`.
  */
 export const FINANCE_EENMANSZAAK_MINOR = 43;
+
+/**
+ * Session protocol minor (major 5) for Finance's year-end checklist: `finance.yearEnd` (read), the owner-only
+ * `finance.yearEndSave` and To do's `yearEnd` rows. Below it To do leaves `yearEnd` out and the web shows no checklist.
+ */
+export const FINANCE_YEAR_END_MINOR = 44;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

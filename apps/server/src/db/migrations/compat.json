@@ -495,6 +495,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House (docs/decisions/house.md): new tables for the household (houses, house_sources, house_groups, house_rooms, house_devices, house_capabilities, house_for_you, house_people_map, house_permissions, house_actions). Live device state never enters these tables. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0081_finance_year_end": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_year_ends holding the owner's year-end checklist per business and fiscal year (answers, when it was handed to the accountant, a version). The release before it never reads or writes this table, so a rollback keeps every checklist for the update after. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }
