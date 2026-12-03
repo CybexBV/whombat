@@ -40,9 +40,10 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { opsCommand } from '../lib/guards.ts';
-import { expandHome, REPO_DIR, TMP_DIR } from '../lib/paths.ts';
+import { candidateLock } from '../ship/prune.ts';
+import { expandHome, REPO_DIR } from '../lib/paths.ts';
 import { must, type RunOptions, run } from '../lib/proc.ts';
 import * as cand from './candidate-plan.ts';
 import * as plan from './hermes-latest-plan.ts';
@@ -434,7 +435,8 @@ async function main(): Promise<number> {
       return tried.code === 0 ? 0 : 1;
     }
     if (onto !== base) {
-      const lock = join(process.env.TMPDIR ?? TMP_DIR, 'dev-candidate.lock');
+      const lock = candidateLock();
+      mkdirSync(dirname(lock), { recursive: true });
       const pushed = await run(
         'flock',
         ['-w', '7200', lock, 'git', '-C', wt, 'push', '-q', 'origin', `${onto}:refs/heads/main`],

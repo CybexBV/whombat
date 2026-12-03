@@ -297,9 +297,13 @@ export function unionListed(
   return { beta: [...new Set(beta.flat())], production: [...new Set(production.flat())] };
 }
 
-/** The candidate's lock (whombat-ops `candidate` holds it for a whole run): `WB_CANDIDATE_LOCK`, else its default. */
+/**
+ * The candidate's lock (whombat-ops `candidate` holds it for a whole run): `WB_CANDIDATE_LOCK`, else its default, one
+ * place for every shell whatever its TMPDIR.
+ */
 export const candidateLock = (env = process.env) =>
-  env.WB_CANDIDATE_LOCK || join(env.TMPDIR || join(homedir(), '.cache', 'wb-tmp'), 'dev-candidate.lock');
+  env.WB_CANDIDATE_LOCK ||
+  join(env.XDG_STATE_HOME || join(homedir(), '.local', 'state'), 'whombat', 'candidate.lock');
 
 /**
  * `release/ship prune [--dry-run]`: the channels from releases.whombat.com and, when `WHOMBAT_RELEASES_DIR` names it,
