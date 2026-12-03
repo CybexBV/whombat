@@ -840,7 +840,7 @@ export async function* streamPeriodPackage(
           data: copy.data(stripResult),
           compress: !alreadyCompressed(plan.mediaType),
           zip64: mayNeedZip64(plan.originalSize),
-          mtime: new Date(plan.receivedAt),
+          mtime: plan.receivedAt ? new Date(plan.receivedAt) : now,
           onWritten: (s) => {
             if (stripResult.stripped) exifStrippedPhotos += 1;
             packagedOriginals.push({

@@ -186,5 +186,23 @@ describe('Finance period package contracts', () => {
       })),
     };
     expect(FinancePackageManifest.parse(leftOut)).toEqual(leftOut);
+
+    // An original linked only by this business's dossier or booking carries neutral provenance.
+    const neutralOriginal = {
+      ...manifest,
+      files: [
+        {
+          ...manifest.files[0]!,
+          source: {
+            ...manifest.files[0]!.source,
+            originalName: 'document.pdf',
+            firstSource: null,
+            receivedAt: null,
+            sources: [],
+          },
+        },
+      ],
+    };
+    expect(FinancePackageManifest.parse(neutralOriginal)).toEqual(neutralOriginal);
   });
 });

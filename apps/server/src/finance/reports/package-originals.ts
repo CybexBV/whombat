@@ -41,8 +41,8 @@ export interface PackagedOriginalPlan {
   mediaType: string;
   originalSha256: string;
   originalSize: number;
-  firstSource: SourceKind;
-  receivedAt: string;
+  firstSource: SourceKind | null;
+  receivedAt: string | null;
   folder: FinanceArchiveFolder;
   day: FinanceDate;
   packagePath: string;
@@ -257,6 +257,33 @@ export async function loadPackageOriginals(
   const arrivedFrom = new Date(Date.parse(`${from}T00:00:00Z`) - DAY_MS).toISOString();
   const arrivedTo = new Date(Date.parse(`${to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
 
+  // Matches `sourceOf(a, s.source_ref)`: this business's own source, or one naming no business.
+  const sourceBelongsTo = (alias: string): SQL => {
+    const ref = sql.raw(`${alias}.source_ref`);
+    return sql`(${ref} is null
+      or (jsonb_typeof(${ref}->'adminIds') = 'array'
+        and (jsonb_array_length(${ref}->'adminIds') = 0 or ${ref}->'adminIds' ? ${a}))
+      or (coalesce(jsonb_typeof(${ref}->'adminIds'), '') <> 'array'
+        and (coalesce(jsonb_typeof(${ref}->'administrationId'), '') <> 'string'
+          or ${ref}->>'administrationId' = ${a})))`;
+  };
+  // Arrival time for this business alone: its earliest own source, else its dossier link when another business
+  // received the file first, else the archive row's receipt time only when no source rows exist at all.
+  const ownArrival = (docAlias: string, linkAlias: string): SQL => {
+    const dId = sql.raw(`${docAlias}.id`);
+    const dRec = sql.raw(`${docAlias}.received_at`);
+    const ddAt = sql.raw(`${linkAlias}.created_at`);
+    return sql`coalesce(
+      (select min(s.seen_at) from finance_document_sources s
+        where s.burrow_id = ${burrowId} and s.document_id = ${dId} and ${sourceBelongsTo('s')}),
+      case
+        when exists (select 1 from finance_document_sources s where s.burrow_id = ${burrowId} and s.document_id = ${dId})
+          then ${ddAt}
+        else ${dRec}
+      end
+    )`;
+  };
+
   const entriesIn: SQL = sql`select e.id, e.posting_id from finance_entries e
     where e.admin_id = ${a} and e.entry_date >= ${from} and e.entry_date <= ${to}`;
   const linesIn: SQL = sql`select l.document_id, l.bank_line_id from finance_lines l
@@ -269,7 +296,7 @@ export async function loadPackageOriginals(
       join finance_documents d on d.id = dd.document_id
       where dd.burrow_id = ${burrowId} and x.admin_id = ${a} and ${dossierShelf.kept('x')}
         and ((${dossierShelf.issueDay('x')} >= ${from} and ${dossierShelf.issueDay('x')} <= ${to})
-          or (${dossierShelf.issueDay('x')} is null and d.received_at >= ${arrivedFrom}::timestamptz and d.received_at < ${arrivedTo}::timestamptz))
+          or (${dossierShelf.issueDay('x')} is null and ${ownArrival('d', 'dd')} >= ${arrivedFrom}::timestamptz and ${ownArrival('d', 'dd')} < ${arrivedTo}::timestamptz))
     union
     select dd.document_id from (${entriesIn}) e
       join finance_postings p on p.id = e.posting_id
@@ -296,7 +323,7 @@ export async function loadPackageOriginals(
     select dd.document_id, dd.role, x.id as dossier_id, x.kind, x.status, x.related_dossier_id,
       ${dossierShelf.folder('x')} as folder, ${dossierShelf.issueDay('x')} as issue_day,
       left(${dossierShelf.party('x', 'c')}, 200) as party, left(x.fields->>'invoiceNumber', 80) as invoice_number,
-      d.received_at
+      ${ownArrival('d', 'dd')} as received_at
     from finance_dossier_documents dd
     join finance_dossiers x on x.id = dd.dossier_id
     join finance_documents d on d.id = dd.document_id
@@ -492,12 +519,14 @@ export async function loadPackageOriginals(
       entries.some((e) => e.link === 'bank_statement' || e.link === 'import')
         ? 'imports'
         : 'other');
-    const receivedAt = asDate(doc.received_at);
+    const ownReceivedAt = own[0] ? asDate(own[0].seen_at) : all.length === 0 ? asDate(doc.received_at) : null;
+    const firstSource: SourceKind | null = own[0]?.source ?? (all.length === 0 ? doc.first_source : null);
     const day: FinanceDate =
       dMeta?.day ??
       stmts.map((s) => s.fromDate).sort()[0] ??
       importDayByDoc.get(doc.id) ??
-      dayIn(receivedAt, timeZone);
+      entries[0]?.entryDate ??
+      (ownReceivedAt ? dayIn(ownReceivedAt, timeZone) : from);
     return {
       documentId: doc.id,
       archivePath: doc.path,
@@ -505,8 +534,8 @@ export async function loadPackageOriginals(
       mediaType: doc.media_type,
       originalSha256: doc.sha256,
       originalSize: Number(doc.size),
-      firstSource: own[0]?.source ?? doc.first_source,
-      receivedAt: receivedAt.toISOString(),
+      firstSource,
+      receivedAt: ownReceivedAt ? ownReceivedAt.toISOString() : null,
       folder,
       day,
       sources: own.map((s) => ({
@@ -578,7 +607,7 @@ export function formatEvidenceCsv(outcomes: readonly PackagedOriginalOutcome[]):
       uniq(plan.evidence.entries.map((e) => e.entryId)),
       uniq(plan.evidence.imports.map((i) => `${i.importId} (${i.kind})`)),
       uniq(plan.evidence.bankStatements.map((s) => s.statementRef)),
-      plan.firstSource,
+      plan.firstSource ?? '',
       exifStripped ? 'yes' : 'no',
       plan.originalSha256,
       packagedSha256,

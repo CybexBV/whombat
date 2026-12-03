@@ -19,7 +19,11 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAccounts,
   financeAdministrations,
+  financeDocuments,
+  financeDocumentSources,
+  financeEntries,
   financeImports,
+  financeLines,
   financeReferenceBalances,
 } from '../../db/schema/index';
 import { TEST_WAYS, type TestSessionClient } from '../../managed/testing';
@@ -534,7 +538,190 @@ describe('the period package’s originals', () => {
       'cited',
     );
     expect(cited.path).toBe('originals/purchases/2027-01-20_document.pdf');
-    expect((cited.source as { sources: unknown[] }).sources).toEqual([]);
+    expect(cited.source).toMatchObject({ firstSource: null, receivedAt: null, sources: [] });
+  });
+
+  it('selects and describes a shared original by this business’s own receipt time and source across a quarter boundary', async () => {
+    const alpha = await createAdmin('AlphaBoundary');
+    const beta = await createAdmin('BetaBoundary');
+    const sharedBytes = Buffer.from('%PDF-1.4\n% Undated receipt across quarter boundary\n%%EOF\n');
+    const marchAt = new Date('2027-03-28T10:00:00Z');
+    const aprilAt = new Date('2027-04-02T14:00:00Z');
+
+    // Beta received the bytes by mail in Q1 (March); Alpha uploads the same bytes in Q2 (April).
+    const sharedId = await upload('beta-march-secret.pdf', sharedBytes, beta);
+    expect(await upload('alpha-april-receipt.pdf', sharedBytes, alpha)).toBe(sharedId);
+    // Pin the archive row and Beta's source to Q1/mail, and Alpha's source to Q2/upload.
+    await m.t.services.db
+      .update(financeDocuments)
+      .set({ firstSource: 'mail', receivedAt: marchAt })
+      .where(eq(financeDocuments.id, sharedId));
+    const sources = await m.t.services.db
+      .select()
+      .from(financeDocumentSources)
+      .where(eq(financeDocumentSources.documentId, sharedId));
+    for (const s of sources) {
+      const ref = s.sourceRef as { administrationId?: string };
+      if (ref.administrationId === beta) {
+        await m.t.services.db
+          .update(financeDocumentSources)
+          .set({ source: 'mail', seenAt: marchAt })
+          .where(eq(financeDocumentSources.id, s.id));
+      } else if (ref.administrationId === alpha) {
+        await m.t.services.db
+          .update(financeDocumentSources)
+          .set({ source: 'upload', seenAt: aprilAt })
+          .where(eq(financeDocumentSources.id, s.id));
+      }
+    }
+    // Alpha has an unposted undated dossier for this shared document.
+    await linkDossier({
+      adminId: alpha,
+      documentId: sharedId,
+      kind: 'receipt',
+      status: 'ready',
+      issueDate: null,
+      createdAt: aprilAt,
+    });
+
+    // A second document received only by Beta in March, linked to an undated Alpha dossier in April.
+    const betaDossierDoc = await upload(
+      'beta-only-dossier.pdf',
+      Buffer.from('%PDF-1.4\n% Beta dossier doc\n%%EOF\n'),
+      beta,
+    );
+    await m.t.services.db
+      .update(financeDocuments)
+      .set({ firstSource: 'mail', receivedAt: marchAt })
+      .where(eq(financeDocuments.id, betaDossierDoc));
+    await m.t.services.db
+      .update(financeDocumentSources)
+      .set({ source: 'mail', seenAt: marchAt })
+      .where(eq(financeDocumentSources.documentId, betaDossierDoc));
+    await linkDossier({
+      adminId: alpha,
+      documentId: betaDossierDoc,
+      kind: 'purchase_invoice',
+      status: 'ready',
+      issueDate: null,
+      createdAt: new Date('2027-04-05T10:00:00Z'),
+    });
+
+    // A third document received only by Beta in March, linked only on an Alpha booking line in April.
+    const betaOnlyId = await upload('beta-only-march.pdf', Buffer.from('%PDF-1.4\n% Beta only\n%%EOF\n'), beta);
+    await m.t.services.db
+      .update(financeDocuments)
+      .set({ firstSource: 'mail', receivedAt: marchAt })
+      .where(eq(financeDocuments.id, betaOnlyId));
+    await m.t.services.db
+      .update(financeDocumentSources)
+      .set({ source: 'mail', seenAt: marchAt })
+      .where(eq(financeDocumentSources.documentId, betaOnlyId));
+    const [expAcc] = await m.t.services.db
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(sql`${financeAccounts.adminId} = ${alpha} and ${financeAccounts.code} = '4220'`);
+    const [apAcc] = await m.t.services.db
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(sql`${financeAccounts.adminId} = ${alpha} and ${financeAccounts.code} = '1600'`);
+    const entryId = newId('financeEntry');
+    await m.t.services.db.transaction(async (tx) => {
+      await tx.insert(financeEntries).values({
+        id: entryId,
+        burrowId: TEST_BURROW_ID,
+        adminId: alpha,
+        number: 1,
+        entryDate: '2027-04-10',
+        kind: 'purchase',
+        description: 'April booking citing shared file',
+        lineCount: 2,
+        at: aprilAt,
+      });
+      await tx.insert(financeLines).values([
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          adminId: alpha,
+          entryId,
+          lineNo: 1,
+          accountId: must(expAcc, '4220').id,
+          description: 'Expense',
+          debit: 5_000,
+          credit: 0,
+          documentId: betaOnlyId,
+        },
+        {
+          id: newId('financeLine'),
+          burrowId: TEST_BURROW_ID,
+          adminId: alpha,
+          entryId,
+          lineNo: 2,
+          accountId: must(apAcc, '1600').id,
+          description: 'Payable',
+          debit: 0,
+          credit: 5_000,
+        },
+      ]);
+    });
+
+    // Alpha's Q1 package must include none of these Q2 files.
+    const q1Manifest = manifestOf(readZipEntries((await downloadPackage(alpha, '2027-Q1')).bytes));
+    expect(
+      q1Manifest.files.some(
+        (f) =>
+          f.source.kind === 'archive_document' &&
+          [sharedId, betaDossierDoc, betaOnlyId].includes(f.source.documentId),
+      ),
+    ).toBe(false);
+
+    // Alpha's Q2 package includes all three with Alpha's own dates and provenance (never Beta's March date or mail source).
+    const q2Entries = readZipEntries((await downloadPackage(alpha, '2027-Q2')).bytes);
+    const q2Manifest = manifestOf(q2Entries);
+    const sharedFile = must(
+      q2Manifest.files.find((f) => f.source.kind === 'archive_document' && f.source.documentId === sharedId),
+      'shared Q2 file',
+    );
+    expect(sharedFile.path).toBe('originals/receipts/2027-04-02_alpha-april-receipt.pdf');
+    expect(sharedFile.source).toMatchObject({
+      originalName: 'alpha-april-receipt.pdf',
+      day: '2027-04-02',
+      firstSource: 'upload',
+      receivedAt: aprilAt.toISOString(),
+    });
+
+    const dossierOnlyFile = must(
+      q2Manifest.files.find(
+        (f) => f.source.kind === 'archive_document' && f.source.documentId === betaDossierDoc,
+      ),
+      'dossier-only Q2 file',
+    );
+    expect(dossierOnlyFile.path).toBe('originals/purchases/2027-04-05_document.pdf');
+    expect(dossierOnlyFile.source).toMatchObject({
+      originalName: 'document.pdf',
+      day: '2027-04-05',
+      firstSource: null,
+      receivedAt: null,
+      sources: [],
+    });
+
+    const lineOnlyFile = must(
+      q2Manifest.files.find((f) => f.source.kind === 'archive_document' && f.source.documentId === betaOnlyId),
+      'line-only Q2 file',
+    );
+    expect(lineOnlyFile.path).toBe('originals/other/2027-04-10_document.pdf');
+    expect(lineOnlyFile.source).toMatchObject({
+      originalName: 'document.pdf',
+      day: '2027-04-10',
+      firstSource: null,
+      receivedAt: null,
+      sources: [],
+    });
+    const manifestText = must(q2Entries.get('manifest.json'), 'q2 manifest').bytes.toString('utf8');
+    expect(manifestText).not.toContain('2027-03-28');
+    expect(manifestText).not.toContain('beta-march-secret');
+    expect(manifestText).not.toContain('beta-only-dossier');
+    expect(manifestText).not.toContain('beta-only-march');
   });
 
   it('lists an original it can’t read or clean as left out, never as an empty or uncleaned file', async () => {
