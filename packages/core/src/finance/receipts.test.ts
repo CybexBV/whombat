@@ -190,10 +190,12 @@ describe('receiptDecision', () => {
     expect(receiptDecision(typed(), 'mixed').checks).toEqual(['mixed_split']);
   });
 
-  it('lists a staff member’s hotel stay', () => {
-    expect(receiptDecision(typed({ bought: 'hotel', stay: 'staff' }), 'returns').checks).toContain(
-      'staff_stay',
-    );
+  it('lists a staff member’s hotel stay, only where its VAT could be deducted', () => {
+    const stay = typed({ bought: 'hotel', stay: 'staff' });
+    expect(receiptDecision(stay, 'returns').checks).toContain('staff_stay');
+    expect(receiptDecision(stay, 'kor').checks).not.toContain('staff_stay');
+    expect(receiptDecision(stay, 'exempt').checks).not.toContain('staff_stay');
+    expect(receiptDecision({ ...stay, abroad: true }, 'returns').checks).not.toContain('staff_stay');
   });
 });
 

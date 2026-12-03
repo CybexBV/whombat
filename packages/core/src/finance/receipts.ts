@@ -159,7 +159,7 @@ export function receiptDecision(
   const never = noReturns || abroad || horeca;
   const checks: ReceiptCheck[] = [];
   if (!never && typed.total > RECEIPT_SIMPLE_MAX) checks.push('over_100');
-  if (typed.bought === 'hotel' && typed.stay === 'staff') checks.push('staff_stay');
+  if (!never && typed.bought === 'hotel' && typed.stay === 'staff') checks.push('staff_stay');
   if (!never && typed.bought === 'gift')
     checks.push(typed.giftFor === 'staff' ? 'staff_provision' : 'gift_threshold');
   const no = (why: Exclude<ReceiptDecision['why'], null>): ReceiptDecision => ({

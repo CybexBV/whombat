@@ -406,55 +406,6 @@ describe('a receipt’s fields', () => {
     expect(draft?.lines.some((l) => l.sourceCurrency === 'GBP')).toBe(true);
   });
 
-  it('lists a receipt in pounds for the accountant in the euros it was booked at', async () => {
-    const out = await typeReceipt(
-      typed({
-        shop: 'Hotel Example Ltd',
-        date: '2026-03-17',
-        total: 5000,
-        currency: 'GBP',
-        abroad: true,
-        bought: 'hotel',
-        stay: 'staff',
-        hotelFood: 0,
-        vat: { kind: 'none' },
-      }),
-    );
-    expect(out.dossier.receipt.checks).toContain('staff_stay');
-    await t.services.background.settle();
-    const now = await dossier(out.dossier.id);
-    const ready = await call('POST', `/dossiers/${out.dossier.id}/act`, {
-      action: 'ready',
-      expectedVersion: now?.version,
-      fxRate: '1.17',
-    });
-    expect(ready.statusCode, ready.body).toBe(200);
-    const [draft] = await db()
-      .select()
-      .from(financeProposals)
-      .where(and(eq(financeProposals.dossierId, out.dossier.id), eq(financeProposals.status, 'draft')));
-    await approve({ id: draft?.id ?? '', version: draft?.version ?? 0 });
-    const list = await call(
-      'GET',
-      `/reports/accountant?administrationId=${w.adminId}&from=2026-01-01&to=2026-12-31`,
-    );
-    const item = list
-      .json()
-      .items.find(
-        (i: { kind: string; dossierId?: string }) =>
-          i.kind === 'receipt_check' && i.dossierId === out.dossier.id,
-      );
-    // £50.00 at 1.17: what the books hold, in their own currency, on the list and in its CSV alike.
-    expect(item).toMatchObject({ kind: 'receipt_check', total: 5850 });
-    const csv = await call(
-      'GET',
-      `/exports/csv?administrationId=${w.adminId}&report=accountant&from=2026-01-01&to=2026-12-31`,
-    );
-    expect(csv.statusCode, csv.body).toBe(200);
-    const row = csv.body.split('\n').find((l: string) => l.includes('Hotel Example Ltd'));
-    expect(row).toContain('58.50');
-  });
-
   it('moves a typed receipt’s day with its fields, keeps its amounts the form’s, and forgets it as another kind', async () => {
     const out = await typeReceipt(
       typed({ date: '2026-03-20', total: 1210, vat: { kind: 'rate', rate: '21' } }),
@@ -516,6 +467,53 @@ describe('a receipt’s fields', () => {
     );
     expect(out.proposal.entryDate).toBe('2026-02-01');
     expect(out.dossier.receipt.checks).toContain('late_month');
+  });
+
+  it('lists a receipt in pounds for the accountant in the euros it was booked at', async () => {
+    const out = await typeReceipt(
+      // January is closed (above): drafted in February, for the accountant to see.
+      typed({
+        shop: 'Shop Example Ltd',
+        date: '2026-01-25',
+        total: 5000,
+        currency: 'GBP',
+        abroad: true,
+        vat: { kind: 'none' },
+      }),
+    );
+    expect(out.dossier.receipt.checks).toEqual(['late_month']);
+    await t.services.background.settle();
+    const now = await dossier(out.dossier.id);
+    const ready = await call('POST', `/dossiers/${out.dossier.id}/act`, {
+      action: 'ready',
+      expectedVersion: now?.version,
+      fxRate: '1.17',
+    });
+    expect(ready.statusCode, ready.body).toBe(200);
+    const [draft] = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, out.dossier.id), eq(financeProposals.status, 'draft')));
+    await approve({ id: draft?.id ?? '', version: draft?.version ?? 0 });
+    const list = await call(
+      'GET',
+      `/reports/accountant?administrationId=${w.adminId}&from=2026-01-01&to=2026-12-31`,
+    );
+    const item = list
+      .json()
+      .items.find(
+        (i: { kind: string; dossierId?: string }) =>
+          i.kind === 'receipt_check' && i.dossierId === out.dossier.id,
+      );
+    // £50.00 at 1.17: what the books hold, in their own currency, on the list and in its CSV alike.
+    expect(item).toMatchObject({ kind: 'receipt_check', total: 5850 });
+    const csv = await call(
+      'GET',
+      `/exports/csv?administrationId=${w.adminId}&report=accountant&from=2026-01-01&to=2026-12-31`,
+    );
+    expect(csv.statusCode, csv.body).toBe(200);
+    const row = csv.body.split('\n').find((l: string) => l.includes('Shop Example Ltd'));
+    expect(row).toContain('58.50');
   });
 
   it('counts typing per business and month on the root socket, receipts only', async () => {
