@@ -1978,6 +1978,124 @@ describe('Home Assistant bridge socket chunking, starting guard, and not_sent ha
     trailing?.commit();
   });
 
+  it('sends the whole room at once when a session opens it again while an older frame is still on its way', async () => {
+    const nowRef = { value: new Date('2026-12-03T18:00:00.000Z') };
+    const services = makeStubServices(makeStubRow(1), nowRef) as Services & { _published: unknown[] };
+    const svc = new HouseService(services, { frameThrottleMs: 60 });
+    cleanups.push(() => svc.close());
+
+    const makeSnapshot = (): HouseSnapshot => ({
+      houseId: 'hse_unit',
+      name: 'Thuis',
+      revision: 1,
+      temperatureUnit: 'C',
+      timeZone: 'Europe/Amsterdam',
+      insideSensorIds: [],
+      climateLimits: null,
+      groups: [{ id: 'hgp_1', name: 'Begane grond', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_1', groupId: 'hgp_1', name: 'Keuken', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [
+        {
+          id: 'hdv_1',
+          placement: 'room',
+          roomId: 'hrm_1',
+          position: 0,
+          name: 'Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: {
+            engine: 'homeassistant',
+            sourceId: 'hsr_1',
+            externalId: 'dev:1',
+            deviceExternalId: '1',
+            entityId: 'light.lamp',
+            unregistered: false,
+            ambiguous: false,
+            temperatureUnit: 'C',
+          },
+          capabilities: [
+            {
+              id: 'hcp_1',
+              deviceId: 'hdv_1',
+              kind: 'light',
+              name: 'Lamp',
+              available: true,
+              readOnly: false,
+              seenWith: 'see',
+              actedWith: 'use',
+              meta: { deviceClass: null, unit: null, min: null, max: null, step: null, matter: true },
+              source: {
+                engine: 'homeassistant',
+                sourceId: 'hsr_1',
+                externalId: 'reg_1',
+                deviceExternalId: '1',
+                entityId: 'light.lamp',
+                unregistered: false,
+                ambiguous: false,
+                temperatureUnit: 'C',
+              },
+              state: { available: true, stale: false, lastChanged: nowRef.value.toISOString(), on: true },
+            },
+          ],
+        },
+      ],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    });
+
+    // The next snapshot load waits until the test lets it finish, as a slow database read would.
+    let holdNextLoad = false;
+    let finishLoad: (() => void) | null = null;
+    svc.bind({
+      syncSource: async () => undefined,
+      loadSnapshot: async () => {
+        if (holdNextLoad) {
+          holdNextLoad = false;
+          await new Promise<void>((resolve) => {
+            finishLoad = resolve;
+          });
+        }
+        return makeSnapshot();
+      },
+    });
+    const target = { sessionKey: 'sess:again', subKey: 'sess:again:sub' };
+
+    await svc.setWatch('sess:again', 'brw_unit', 'hrm_1');
+    const first = await svc.prepareLiveFrame('brw_unit', { role: 'owner' }, target);
+    expect(first?.event.watchedRoom?.devices.map((d) => d.id)).toEqual(['hdv_1']);
+    first?.commit();
+
+    // A later frame starts while the session watches the room, and its snapshot is slow to load.
+    nowRef.value = new Date(nowRef.value.getTime() + 100);
+    holdNextLoad = true;
+    const older = svc.prepareLiveFrame('brw_unit', { role: 'owner' }, target);
+    await waitForCond(() => finishLoad !== null);
+    // The app opens the room again before that frame went out, and the frame is sent after the watch.
+    await svc.setWatch('sess:again', 'brw_unit', 'hrm_1');
+    (finishLoad as (() => void) | null)?.();
+    const olderFrame = await older;
+    expect(olderFrame).not.toBeNull();
+    olderFrame?.commit();
+
+    // The watch's own frame still goes out at once and carries the whole room, not a diff against the older frame.
+    const whole = await svc.prepareLiveFrame('brw_unit', { role: 'owner' }, target);
+    expect(whole).not.toBeNull();
+    expect(whole?.event.seq).toBe((olderFrame?.event.seq ?? 0) + 1);
+    expect(whole?.event.watchedRoom?.devices.map((d) => d.id)).toEqual(['hdv_1']);
+  });
+
   it('keeps liveVersion monotonic across restarts, schedules pending trailing updates on reset or room switch, counts throttle from frame start, avoids re-seeding on same-room re-watch, isolates per-subscription seq/throttle, and caps large frames cleanly', async () => {
     const nowRef = { value: new Date('2026-12-03T18:00:00.000Z') };
     const row = makeStubRow(1);

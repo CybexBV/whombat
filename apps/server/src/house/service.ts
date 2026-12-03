@@ -85,6 +85,11 @@ export class HouseService {
 
   /** sessionKey → currently watched room. */
   readonly #watches = new Map<string, WatchEntry>();
+  /**
+   * sessionKey → how many times its watch changed. A frame made before a change is sent after it, so this tells
+   * its commit not to hold back or shrink the frame the new watch asked for.
+   */
+  readonly #watchChanges = new Map<string, number>();
   /** sessionKey → active subscription keys belonging to that session. */
   readonly #sessionSubs = new Map<string, Set<string>>();
   /** subKey → owning sessionKey (for cleanup). */
@@ -552,6 +557,7 @@ export class HouseService {
   }
 
   #clearWatchedBaseline(sessionKey: string): void {
+    this.#watchChanges.set(sessionKey, (this.#watchChanges.get(sessionKey) ?? 0) + 1);
     for (const subKey of this.#subKeysForSession(sessionKey)) {
       const state = this.#subFrameState.get(subKey);
       if (state) {
@@ -586,6 +592,7 @@ export class HouseService {
     }
     this.#sessionSubs.delete(sessionKey);
     this.clearWatch(sessionKey);
+    this.#watchChanges.delete(sessionKey);
   }
 
   watchedRoomFor(sessionKey: string | undefined, burrowId: string): string | null {
@@ -852,6 +859,7 @@ export class HouseService {
     }
 
     const watchedRoomId = this.watchedRoomFor(sessionKey, burrowId);
+    const watchChange = sessionKey ? (this.#watchChanges.get(sessionKey) ?? 0) : 0;
     const snapshot = await this.#loadSharedSnapshot(burrowId, watchedRoomId, triggerEvent);
     if (!snapshot || this.#closed) return null;
 
@@ -956,15 +964,20 @@ export class HouseService {
         if (committed || this.#closed) return;
         committed = true;
         if (subKey) {
+          // The session's watch changed while this frame was being made: the watch already asked for a frame of
+          // its own, which must go out at once and carry the whole room, so this older frame neither starts the
+          // throttle window nor becomes the room baseline.
+          const watchMoved =
+            sessionKey !== undefined && (this.#watchChanges.get(sessionKey) ?? 0) !== watchChange;
           this.#subSeq.set(subKey, nextSeq);
-          this.#subLastFrame.set(subKey, startedAt);
+          if (!watchMoved) this.#subLastFrame.set(subKey, startedAt);
           this.#clearSubTrailingTimer(subKey, { schedule: false });
           this.#subFrameState.set(subKey, {
             burrowId,
             revision: overview.revision,
-            watchedRoomId: nextWatchedRoomId,
-            watchedDeviceHashes: nextWatchedHashes,
-            watchedSourcesHash: nextWatchedSourcesHash,
+            watchedRoomId: watchMoved ? null : nextWatchedRoomId,
+            watchedDeviceHashes: watchMoved ? new Map() : nextWatchedHashes,
+            watchedSourcesHash: watchMoved ? null : nextWatchedSourcesHash,
             doorsHash,
             technicalHash,
             sourcesHash,

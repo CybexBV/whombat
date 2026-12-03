@@ -175,7 +175,9 @@ commit pipeline in commit-then-act form:
   in the next frame. Starting `house.watch` clears the watched-room diff baseline and schedules an immediate update
   carrying every visible device of the room (over multiple frames if size-capped); watching a gone room or house clears
   only the watch (`clearWatch`) without resetting `seq`. Per-subscription sequence, throttle timestamp (measured from
-  update start), and diff baselines advance only after `subscriber.send` accepts the frame; changes inside the throttle
+  update start), and diff baselines advance only after `subscriber.send` accepts the frame; a frame made before the
+  session's watch changed but sent after it starts no throttle window and sets no watched-room baseline, so the
+  watch's own whole-room frame still goes out at once and whole; changes inside the throttle
   window go out on a trailing frame (rescheduled if cleared by a subscription reset or room switch), and size-capped
   overflow devices stay unrecorded for the next frame.
 - On the client (`packages/client/src/query/house.ts` and `packages/client/src/session/house-watch.ts`), each house owns

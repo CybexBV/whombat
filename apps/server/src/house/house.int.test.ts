@@ -678,6 +678,17 @@ async function okResult<T>(
   return ans.output as T;
 }
 
+type LiveWatchedRoom = {
+  room: { id: string };
+  devices: { id: string; capabilities: { state: { on?: boolean; brightness?: number } }[] }[];
+};
+
+/** The watched room a live `house.update` frame carries: `undefined` when it carries none, `null` when it says none. */
+function watchedRoomOf(msg: { t: string; event?: unknown }): LiveWatchedRoom | null | undefined {
+  if (msg.t !== 'event' || (msg.event as { type?: string }).type !== 'house.update') return undefined;
+  return (msg.event as { watchedRoom?: LiveWatchedRoom | null }).watchedRoom;
+}
+
 describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Victron)', () => {
   let keukenRoomId = '';
   let woonkamerRoomId = '';
@@ -1676,16 +1687,21 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       });
       expect(watchRes).toEqual({ ok: true, roomId: keukenRoomId });
       await waitFor(() => svc.ha.rawStateOf(haSourceId, 'switch.koffiezetapparaat') !== null);
+      // The light change above can start a frame before the watch does (its throttle timer runs out first on a
+      // busy machine), and that frame may arrive after the watch's answer. The watch's own frame is the first one
+      // that carries the room; any frame before it was made before the watch and carries no room at all.
       const watchFrame = await ownerA.waitFor(
         (msg) =>
           ownerA.received.indexOf(msg) >= seenBeforeWatch &&
           msg.t === 'event' &&
           msg.topic === houseTopic &&
-          (msg.event as { type?: string }).type === 'house.update',
+          watchedRoomOf(msg) != null,
       );
-      if (watchFrame.t === 'event') {
-        const wr = (watchFrame.event as { watchedRoom?: { room: { id: string }; devices: { id: string }[] } })
-          .watchedRoom;
+      for (const msg of ownerA.received.slice(seenBeforeWatch, ownerA.received.indexOf(watchFrame))) {
+        if (msg.t === 'event' && msg.topic === houseTopic) expect(watchedRoomOf(msg)).toBeUndefined();
+      }
+      {
+        const wr = watchedRoomOf(watchFrame);
         expect(wr?.room.id).toBe(keukenRoomId);
         expect(new Set(wr?.devices.map((d) => d.id))).toEqual(new Set([lightDeviceId, coffeeDeviceId]));
       }
@@ -1696,17 +1712,19 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       let virtualMs = prevClock().getTime() + 2_500;
       m.t.services.clock = () => new Date(virtualMs);
       try {
-        // Re-watch once so ownerA's baseline reflects switch.koffiezetapparaat's initial state cleanly.
+        // Re-watch once so ownerA's baseline reflects switch.koffiezetapparaat's initial state cleanly. The re-watch
+        // sends the whole room again; a frame the coffee machine's first state started may arrive before it.
         const seenBeforeSyncWatch = ownerA.received.length;
         await okResult<{ ok: boolean; roomId: string | null }>(ownerA, 'house.watch', {
           roomId: keukenRoomId,
         });
+        const wholeRoom = [lightDeviceId, coffeeDeviceId].sort().join();
         await ownerA.waitFor(
           (msg) =>
             ownerA.received.indexOf(msg) >= seenBeforeSyncWatch &&
             msg.t === 'event' &&
             msg.topic === houseTopic &&
-            (msg.event as { type?: string }).type === 'house.update',
+            (watchedRoomOf(msg)?.devices.map((d) => d.id) ?? []).sort().join() === wholeRoom,
         );
         virtualMs += 2_500;
 
@@ -1925,6 +1943,10 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       expect(svc.watchedRoomFor(closingScope.presenceKey, TEST_BURROW_ID)).toBeNull();
     } finally {
       bindHouseService(m.t.services);
+      // Close both sessions, so a failed attempt leaves no watched room behind for its retry or the next test.
+      ownerA.close();
+      ownerB.close();
+      await Promise.all([ownerA.closed, ownerB.closed]);
     }
   });
 
@@ -2317,46 +2339,48 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         (msg) => owner.received.indexOf(msg) >= seen0 && msg.t === 'subscribed' && msg.sub === 'r4-live',
       );
 
-      // Start watching Keuken -> receives frame with seq 1.
+      // Start watching Keuken -> receives a frame carrying the room. On a busy machine a frame the subscribe or an
+      // earlier change started can arrive first; it carries no room, and every frame counts on from seq 1.
+      type R4Msg = (typeof owner.received)[number];
+      const isR4Update = (msg: R4Msg): msg is Extract<R4Msg, { t: 'event' }> =>
+        msg.t === 'event' &&
+        msg.sub === 'r4-live' &&
+        (msg.event as { type?: string }).type === 'house.update';
       const seen1 = owner.received.length;
       await okResult(owner, 'house.watch', { roomId: keukenRoomId });
-      const f1 = await owner.waitFor(
+      await owner.waitFor(
         (msg) =>
           owner.received.indexOf(msg) >= seen1 &&
-          msg.t === 'event' &&
-          msg.sub === 'r4-live' &&
-          (msg.event as { type?: string }).type === 'house.update',
+          isR4Update(msg) &&
+          watchedRoomOf(msg)?.room.id === keukenRoomId,
       );
-      const seq1 = f1.t === 'event' ? Number((f1.event as { seq?: number }).seq ?? 0) : 0;
-      expect(seq1).toBe(1);
 
-      // Leave Keuken, toggle light while away, return to Keuken -> immediate frame carries new light state!
+      // Leave Keuken, change the light while away, return to Keuken -> immediate frame carries new light state!
       await okResult(owner, 'house.watch', { roomId: null });
       fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', a: { brightness: 255 } });
-      await waitFor(() => svc.ha.rawStateOf(haSourceId, 'light.keuken_eiland')?.s === 'on');
+      // Wait for this change itself: the light is already on from earlier steps, only its brightness is new.
+      await waitFor(() => svc.ha.rawStateOf(haSourceId, 'light.keuken_eiland')?.a.brightness === 255);
 
       offsetMs += 2_500;
       const seenReturn = owner.received.length;
       await okResult(owner, 'house.watch', { roomId: keukenRoomId });
+      // The change while away can send its own frame before the watch does; that frame carries no room.
       const fReturn = await owner.waitFor(
         (msg) =>
           owner.received.indexOf(msg) >= seenReturn &&
-          msg.t === 'event' &&
-          msg.sub === 'r4-live' &&
-          (msg.event as { type?: string }).type === 'house.update',
+          isR4Update(msg) &&
+          watchedRoomOf(msg)?.room.id === keukenRoomId,
       );
-      expect(fReturn.t).toBe('event');
-      let seqAfterReturn = 0;
-      if (fReturn.t === 'event') {
-        const ev = fReturn.event as unknown as {
-          seq: number;
-          watchedRoom?: { devices: { id: string; capabilities: { state: { on?: boolean } }[] }[] };
-        };
-        seqAfterReturn = ev.seq;
-        expect(seqAfterReturn).toBe(seq1 + 1);
-        const lightDev = ev.watchedRoom?.devices.find((d) => d.id === lightDeviceId);
-        expect(lightDev?.capabilities[0]?.state.on).toBe(true);
-      }
+      // Leaving and returning keeps counting on from seq 1, one by one, with no reset and no gap.
+      const r4Seqs = owner.received
+        .slice(seen0, owner.received.indexOf(fReturn) + 1)
+        .filter(isR4Update)
+        .map((msg) => Number((msg.event as { seq?: number }).seq ?? 0));
+      expect(r4Seqs).toEqual(r4Seqs.map((_, i) => i + 1));
+      const seqAfterReturn = r4Seqs.at(-1) ?? 0;
+      const lightDev = watchedRoomOf(fReturn)?.devices.find((d) => d.id === lightDeviceId);
+      expect(lightDev?.capabilities[0]?.state.on).toBe(true);
+      expect(lightDev?.capabilities[0]?.state.brightness).toBe(100);
 
       // Watch a deleted/missing room id -> `watch.ts` clears ONLY the watch, NOT the session's `seq`!
       await okResult(owner, 'house.watch', { roomId: 'hrm_missing00000' });
