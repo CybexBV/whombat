@@ -16,6 +16,7 @@ import type {
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
+  HouseTextKey,
 } from '@whombat/core';
 import type { z } from 'zod';
 
@@ -135,7 +136,10 @@ export interface IntegrationInstance {
   stateOf(deviceKey: string, capabilityKey: string): HouseCapabilityState | null;
   act(req: NativeActionRequest): Promise<NativeActionResult>;
   /** A camera capability's still picture (a DoorBird's camera), or null when the device has none right now. */
-  still?(deviceKey: string, capabilityKey: string): Promise<{ contentType: string; bytes: Uint8Array } | null>;
+  still?(
+    deviceKey: string,
+    capabilityKey: string,
+  ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
@@ -146,6 +150,8 @@ export type SetupResult<Config> =
   | {
       kind: 'error';
       errorCode: HouseSetupErrorCode;
+      /** Optional catalog key giving specific guidance for this refusal. */
+      hintKey?: HouseTextKey;
       detail: string | null;
       step: HouseSetupStep | null;
       state: unknown;

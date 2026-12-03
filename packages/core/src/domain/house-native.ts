@@ -149,6 +149,8 @@ export const HouseSetupTurn = z.discriminatedUnion('kind', [
     kind: z.literal('error'),
     setupId: z.string().min(1).max(64),
     errorCode: HouseSetupErrorCode,
+    /** Optional catalog key giving specific guidance for this error (such as using ETS group address export). */
+    hintKey: HouseTextKey.optional(),
     /** The device's or hub's own words, shown under More detail. */
     detail: z.string().max(300).nullable(),
     step: HouseSetupStep.nullable(),

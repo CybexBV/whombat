@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@whombat/core": "workspace:*",
+    "fast-xml-parser": "^5.12.1",
+    "fflate": "^0.8.3",
     "zod": "^4.6.5"
   },
   "devDependencies": {
