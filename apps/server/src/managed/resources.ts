@@ -53,6 +53,7 @@ import { openConsoleStream } from '../hosts/console';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
 import { pageSetPreview } from '../pages/cover';
 import { liveChannel } from '../realtime/hub';
+import { RawStream } from '../routes/define';
 import type { Services } from '../services';
 import { imageViewer, thingPicture } from '../things/image-route';
 import { DictationError, voiceTypingFor } from '../voice/service';
@@ -402,6 +403,35 @@ export async function openExport(
     };
   }
   const out = await dispatcher.runApi(op, ctx.principal, parsed.data as { params: unknown });
+  if (out.raw?.body instanceof RawStream) {
+    const rawStream = out.raw.body;
+    const contentType = out.raw.headers['content-type'] ?? 'application/octet-stream';
+    const name = /filename="([^"]+)"/.exec(out.raw.headers['content-disposition'] ?? '')?.[1];
+    return {
+      meta: { kind: 'export', contentType, ...(name ? { name } : {}) },
+      run: async () => {
+        const ac = new AbortController();
+        let stopped = false;
+        const forget = rawStream.options.onStart?.(() => {
+          stopped = true;
+          ac.abort();
+          void ctx.stream.reset(STREAM_RESET.forbidden);
+        });
+        try {
+          if (rawStream.options.checkReady && !(await rawStream.options.checkReady())) {
+            ac.abort();
+            return ctx.stream.reset(STREAM_RESET.forbidden);
+          }
+          await pump(ctx, rawStream.open(ac.signal));
+        } catch (err) {
+          if (!stopped) throw err;
+        } finally {
+          ac.abort();
+          forget?.();
+        }
+      },
+    };
+  }
   let bytes: Uint8Array;
   let contentType = 'application/json';
   let name: string | undefined;
