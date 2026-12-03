@@ -231,8 +231,8 @@
   .wbtn.scene { background: var(--sf2); }
   .wstat { margin-top: auto; padding: 0 4px 6px; font-size: 16px; color: var(--mut); display: flex; flex-wrap: wrap; }
   .wstat span + span::before { content: '·'; margin: 0 8px; }
-  .talk { margin-top: auto; height: 64px; border-radius: 20px; border: 1px solid var(--line2); background: none; display: flex; align-items: center; gap: 12px; padding: 0 18px; font-size: 17px; color: var(--ink2); cursor: pointer; }
-  .talk .dusty { width: 38px; height: 38px; border-radius: 50%; background: linear-gradient(140deg, #c9a37f, #8a6346); display: grid; place-items: center; color: #fff6ec; font: 700 16px var(--sans); }
+  .pin { margin: 6px 0 16px; font: 500 22px var(--mono); letter-spacing: .3em; color: var(--ink2); }
+  .wnote { margin-top: auto; padding: 0 4px 6px; font-size: 15px; color: var(--mut); }
   .wall .dialog { width: 420px; }
   .wall .dialog h2 { font-size: 24px; }
   .wall .dialog .btn { height: 52px; font-size: 17px; padding: 0 22px; }
@@ -243,6 +243,7 @@
   <h1>House <span>· design reference, made-up household</span></h1>
   <div class="seg">Show <div id="seg-view">
     <button data-v="sam">Sam · web</button>
+    <button data-v="samphone">Sam · phone</button>
     <button data-v="anna">Anna · phone</button>
     <button data-v="mara">Mara · phone</button>
     <button data-v="tijn">Tijn · phone</button>
@@ -257,20 +258,21 @@
   <h2>What this shows</h2>
   <p>A made-up household and house: its rooms and groups, a kitchen wall screen. What Anna, Mara and Tijn see first comes from their rooms; they change it themselves.</p>
   <ol>
-    <li><b>One place, only when there is a house</b><span>House sits in the menu once a house is connected. Home Assistant, Victron and Protect move into it, so Connections gets shorter. Without a house, nothing changes.</span></li>
+    <li><b>One place, only when there is a house</b><span>House joins the menu once the owner sets up a house from Home Assistant, Victron or Protect. Without a house, nothing changes.</span></li>
     <li><b>The page households already build</b><span>A line of what matters, what needs you, the people, your rooms in your own groups, doors and gates. Home Assistant’s new default came out the same way.</span></li>
     <li><b>“For you” is each person’s own</b><span>The top row differs per person and fills itself from their rooms. They pin or remove things, or ask Dusty: “Put the garden lights on my page.” The rest of the page is the same for everyone.</span></li>
-    <li><b>Members see the house and their chats</b><span>Anna, Mara and Tijn get Chat and House on their phones, nothing else. You choose what each may do: here Mara and Tijn see the gate but don’t open it.</span></li>
-    <li><b>Where you are is yours to share</b><span>People share their own location. Tijn doesn’t, so the page says so instead of showing it.</span></li>
+    <li><b>Members see the house and their chats</b><span>Anna, Mara and Tijn get Chat, House and Settings on their phones, nothing else. You choose what each may do: here Mara and Tijn see the gate but don’t open it.</span></li>
+    <li><b>Where you are is yours to share</b><span>People share Home or Away themselves. Tijn doesn’t, so the page says so instead of showing it.</span></li>
     <li><b>Every light says why it’s on</b><span>Open a room: “On since 17:48 · Lights on at sunset”, or the person who switched it. No more haunted house.</span></li>
     <li><b>Calm unless something needs you</b><span>One line for the warm freezer, shown to the people who look after it. Nothing when all is well.</span></li>
-    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, calendar, the driveway camera, the gates and your two scenes, with big buttons and a confirm before a gate opens.</span></li>
+    <li><b>Wall screens belong to a room</b><span>The kitchen screen is “Keuken”, not someone’s account: clock, weather, the family calendar, a driveway still, the kitchen’s lights and safe scenes. The gate asks for the screen’s PIN; there is no Dusty here.</span></li>
     <li><b>The technical part stays yours</b><span>The heat pump, the solar panels and the rest fold into one row only you see, with More detail behind it.</span></li>
   </ol>
 </div>
 
 <script>
 const ICON = {
+  gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
   server: '<rect x="2" y="2" width="20" height="8" rx="2"/><rect x="2" y="14" width="20" height="8" rx="2"/><path d="M6 6h.01M6 18h.01"/>',
@@ -345,9 +347,9 @@ const DOORS = [
   { id: 'voordeur', name: 'Voordeur', icon: 'door', state: 'Locked' },
 ];
 const PEOPLE = {
-  sam: { name: 'Sam', init: 'S', av: 'background:#cfe3f2;color:#274257', where: 'Home · Kantoor Sam' },
+  sam: { name: 'Sam', init: 'S', av: 'background:#cfe3f2;color:#274257', where: 'Home' },
   anna: { name: 'Anna', init: 'A', av: 'background:#f2dccf;color:#5b3a2a', where: 'Home' },
-  mara: { name: 'Mara', init: 'M', av: 'background:#ead2f0;color:#3e2a44', where: 'Away · 14 min from home' },
+  mara: { name: 'Mara', init: 'M', av: 'background:#ead2f0;color:#3e2a44', where: 'Away' },
   tijn: { name: 'Tijn', init: 'T', av: 'background:#d6ecd9;color:#2a4a33', where: null },
 };
 // What each person may do, set by the owner.
@@ -364,9 +366,9 @@ const FOR = {
   mara: ['mara', 'kidsbad', 'chill', 'scene:evening'],
   tijn: ['tijn', 'kidsbad', 'chill', 'zolder'],
 };
-const SCENES = { morning: { name: 'Goedemorgen', icon: 'sun', line: 'Blinds up · kitchen lights' }, evening: { name: 'Goedenavond', icon: 'moon', line: 'Doors locked · lights down' } };
+const SCENES = { morning: { name: 'Goedemorgen', icon: 'sun', line: 'Blinds up · kitchen lights' }, evening: { name: 'Goedenavond', icon: 'moon', line: 'Lights down · blinds closed' } };
 
-const state = { view: ['sam','anna','mara','tijn','wall'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'sam', theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark', sheet: null, confirm: null, toast: null, set: {} };
+const state = { view: ['sam','samphone','anna','mara','tijn','wall'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'sam', theme: (window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) ? 'light' : 'dark', sheet: null, confirm: null, toast: null, set: {} };
 ROOMS.forEach((r) => { state.set[r.id] = { lights: r.lights.map((l) => !!l[1]), climate: r.climate ?? null }; });
 const doorState = Object.fromEntries(DOORS.map((d) => [d.id, d.state]));
 const room = (id) => ROOMS.find((r) => r.id === id);
@@ -374,19 +376,20 @@ const onCount = (id) => state.set[id].lights.filter(Boolean).length;
 const totalOn = () => ROOMS.reduce((n, r) => n + onCount(r.id), 0);
 const roomLine = (r) => {
   const n = onCount(r.id);
+  const note = r.warn && !mayFor().alerts ? null : r.note;
+  r = { ...r, note };
   if (r.note && !n) return r.note;
   const base = n ? (n === 1 ? '1 light on' : `${n} lights on`) : 'Lights off';
   return r.note ? `${base} · ${r.note}` : base;
 };
 const deg = (t) => (t == null ? '' : `${t.toFixed(1)}°`);
-const who = () => (state.view === 'wall' ? null : state.view);
+const who = () => (state.view === 'wall' ? null : state.view === 'samphone' ? 'sam' : state.view);
 const mayFor = () => MAY[who()] || MAY.sam;
 
 function summaryHtml(short) {
   const parts = [`<span>${totalOn()} lights on</span>`, '<span>21.4° inside</span>'];
   if (!short) parts.push('<span>4° outside, wind 3 Bft</span>');
   if (mayFor().alerts) parts.unshift('<span class="warn">1 thing needs a look</span>');
-  else parts.unshift('<span>All quiet</span>');
   if (who() === 'sam' && !short) parts.push('<span>1.2 kW from the grid</span>');
   return `<div class="sum">${parts.join('')}</div>`;
 }
@@ -411,7 +414,7 @@ function tileHtml(key) {
   const lit = n > 0;
   return `<div class="tile${lit ? ' lit' : ''}" data-act="room" data-id="${r.id}" role="button" tabindex="0" aria-label="${r.name}">
     <div class="top"><span class="ic">${ic(r.icon)}</span><span class="nm">${r.name}</span></div>
-    <div class="ln${r.warn ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
+    <div class="ln${r.warn && mayFor().alerts ? ' warn' : ''}">${[deg(r.t), roomLine(r)].filter(Boolean).join(' · ')}</div>
     ${r.lights.length ? `<button class="qa" data-act="all" data-id="${r.id}" aria-pressed="${lit}" aria-label="${lit ? 'Turn off' : 'Turn on'} the lights in ${r.name}">${ic('bulb')}</button>` : ''}
   </div>`;
 }
@@ -478,7 +481,7 @@ function sheetHtml() {
   return `<div class="scrim" data-act="close"></div><div class="sheet" role="dialog" aria-label="${r.name}">
     <div class="shd"><span class="ic" style="width:40px;height:40px;border-radius:11px;background:var(--sf2);display:grid;place-items:center">${ic(r.icon)}</span><div><h2>${r.name}</h2><small>${[r.g, deg(r.t)].filter(Boolean).join(' · ')}</small></div><button class="btn sq" data-act="close" aria-label="Close">${ic('x')}</button></div>
     <div class="sbd">${r.lights.length ? `<h3>Lights</h3>${lights}` : ''}${covers ? `<h3>Blinds and windows</h3>${covers}` : ''}${clim}${extra}${note}${irr}
-      <div class="asknote"><span class="dusty">D</span>Ask Dusty about ${r.name}: “Turn everything off here at 23:00.”</div></div></div>`;
+      ${who() === 'sam' ? `<div class="asknote"><span class="dusty">D</span>Ask Dusty about ${r.name}: “Turn everything off here at 23:00.”</div>` : ''}</div></div>`;
 }
 
 function overlaysHtml() {
@@ -486,7 +489,7 @@ function overlaysHtml() {
   if (state.confirm) {
     const d = DOORS.find((x) => x.id === state.confirm);
     const verb = d.state === 'Locked' ? 'Unlock' : 'Open';
-    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${d.state === 'Locked' ? `${d.name} unlocks until you lock it again.` : 'The gate opens now.'}</p>
+    h += `<div class="scrim top" data-act="cancel"></div><div class="dialog" role="alertdialog" aria-label="${verb} ${d.name}"><h2>${verb} ${d.name}?</h2><p>${state.view === 'wall' ? 'Type this screen’s PIN first.' : d.state === 'Locked' ? `${d.name} unlocks until you lock it again.` : `${d.name} opens now.`}</p>${state.view === 'wall' ? '<div class="pin" aria-label="PIN">● ● ○ ○</div>' : ''}
       <div class="row"><button class="btn" data-act="cancel">Cancel</button><button class="btn primary" data-act="doit" data-id="${d.id}">${verb}</button></div></div>`;
   }
   if (state.toast) h += `<div class="toast" role="status">${state.toast}</div>`;
@@ -511,7 +514,7 @@ function webHtml() {
       </aside>
       <main class="pane">
         <div class="hhead"><div><h1>House</h1>${summaryHtml()}</div>
-          <div class="hacts"><span class="ask">${'<span class="dusty">D</span>'}Ask Dusty about the house…</span><button class="btn sq" aria-label="Add a device">${ic('plus')}</button></div></div>
+          <div class="hacts"><span class="ask">${'<span class="dusty">D</span>'}Ask Dusty about the house…</span><button class="btn sq" aria-label="House settings" data-act="settings">${ic('gear')}</button></div></div>
         <div class="hbody">
           ${forYouHtml('sam', false)}
           ${alertHtml()}
@@ -534,9 +537,10 @@ function phoneHtml(person) {
       <span><b>${r.name}</b><small class="${n ? 'lit' : ''}">${roomLine(r)}</small></span><span class="tmp">${deg(r.t)}</span></button>`;
   }).join('')}</div>`).join('');
   const caption = {
-    anna: ['Anna on the phone', 'Anna’s row starts with the office, the kitchen, the garden watering and both scenes, plus the gate that opens every day.', ['Chat and House only, nothing else of Whombat', 'Sees the freezer line too', 'No technical part']],
-    mara: ['Mara on the phone', 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom, the chill room and Goedenavond.', ['Sees the gates but can’t open them (your choice)', 'No alerts about the freezer or the heating', 'Shares where they are']],
-    tijn: ['Tijn on the phone', 'Tijn’s room, the kids’ bathroom, the chill room and the attic.', ['Doesn’t share where they are, and the page says so', 'Same rooms as everyone, with Tijn’s own row on top', 'Can ask Dusty in a chat: “Turn my lights off at 23:00”']],
+    sam: ['Sam on the phone', 'The owner’s phone gets House as a tab of its own, between Inbox and Automations.', ['The web page’s sections in one column', 'House settings at the top of the page', 'Technical folded at the bottom']],
+    anna: ['Anna on the phone', 'Anna’s row starts with the office, the kitchen, the garden watering and both scenes, plus the gate that opens every day.', ['Chat, House and Settings, nothing else of Whombat', 'Sees the freezer line too', 'No technical part']],
+    mara: ['Mara on the phone', 'Mara’s own room first: lights, blinds and temperature. Then the kids’ bathroom, the chill room and Goedenavond.', ['Sees the gates but can’t open them (your choice)', 'No alerts about the freezer or the heating', 'Shares Home or Away']],
+    tijn: ['Tijn on the phone', 'Tijn’s room, the kids’ bathroom, the chill room and the attic.', ['Doesn’t share where they are, and the page says so', 'Same rooms as everyone, with Tijn’s own row on top', 'Uses lights, blinds and temperature; the doors stay closed to them']],
   }[person];
   return `<div class="phonewrap">
     <div class="app phone" data-theme="${state.theme}">
@@ -549,7 +553,9 @@ function phoneHtml(person) {
         <section class="hsec">${doorsHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>
         <section class="hsec">${peopleHtml().replace('<section>', '<div>').replace(/<\/section>$/, '</div>')}</section>
       </div>
-      <nav class="ptabs" aria-label="Tabs"><a href="#">${ic('chat')}Chat</a><a href="#" aria-current="page">${ic('house')}House</a></nav>
+      <nav class="ptabs" aria-label="Tabs">${person === 'sam'
+        ? `<a href="#">${ic('chat')}Chat</a><a href="#">${ic('inbox')}Inbox</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('zap')}Automations</a><a href="#">${ic('gear')}Settings</a>`
+        : `<a href="#">${ic('chat')}Chat</a><a href="#" aria-current="page">${ic('house')}House</a><a href="#">${ic('gear')}Settings</a>`}</nav>
       ${sheetHtml()}${overlaysHtml()}
     </div>
     <div class="caption"><h3>${caption[0]}</h3><p>${caption[1]}</p><ul>${caption[2].map((x) => `<li>${x}</li>`).join('')}</ul></div>
@@ -562,22 +568,22 @@ function wallHtml() {
     <div class="wcol">
       <div class="wcard"><div class="clock">18:42</div><div class="date">Wednesday 3 December</div>
         <div class="wx">${ic('cloud')}<span><b>4°</b></span><span>Light rain<small>Wind 3 Bft · 7° tomorrow</small></span></div></div>
-      <div class="wcard cal"><h3>Today</h3><div><span>08:00</span>Bins out</div><div><span>16:30</span>Football practice</div><div><span>19:30</span>Dinner with friends</div></div>
+      <div class="wcard cal"><h3>Family calendar · today</h3><div><span>08:00</span>Bins out</div><div><span>16:30</span>Football practice</div><div><span>19:30</span>Dinner with friends</div></div>
       <div class="wstat"><span>${totalOn()} lights on</span><span>Doors closed</span><span>21.4° inside</span></div>
     </div>
-    <div class="wcol"><div class="cam"><span class="lbl"><i></i>Oprit · live</span></div>
+    <div class="wcol"><div class="cam"><span class="lbl"><i></i>Oprit · still</span></div>
       <div class="wbtns"><button class="wbtn scene" data-act="scene" data-id="Goedemorgen">${ic('sun')}<span><b>Goedemorgen</b><small>Blinds up · kitchen lights</small></span></button>
-      <button class="wbtn scene" data-act="scene" data-id="Goedenavond">${ic('moon')}<span><b>Goedenavond</b><small>Doors locked · lights down</small></span></button></div></div>
-    <div class="wcol"><div class="wbtns">${DOORS.slice(0, 3).map(btn).join('')}<button class="wbtn">${ic('shield')}<span><b>Alarm</b><small>Off</small></span></button></div>
+      <button class="wbtn scene" data-act="scene" data-id="Goedenavond">${ic('moon')}<span><b>Goedenavond</b><small>Lights down · blinds closed</small></span></button></div></div>
+    <div class="wcol"><div class="wbtns">${DOORS.slice(0, 2).map(btn).join('')}</div>
       <div class="wcard" style="padding:16px 20px"><h3>Keuken</h3><div style="display:flex;gap:10px;flex-wrap:wrap">${room('keuken').lights.map((l, i) => `<button class="btn" data-act="light" data-id="keuken" data-i="${i}" aria-pressed="${state.set.keuken.lights[i]}" style="height:52px;font-size:16px;${state.set.keuken.lights[i] ? 'background:var(--lit-dot);border-color:var(--lit-dot);color:#fff8ea' : ''}">${ic('bulb')}${l[0]}</button>`).join('')}</div></div>
-      <button class="talk"><span class="dusty">D</span>Hold to talk to Dusty</button></div>
+      <p class="wnote">The gate and the garage door ask for this screen’s PIN.</p></div>
     ${overlaysHtml()}
   </div>`;
 }
 
 const stage = document.getElementById('stage');
 function render() {
-  stage.innerHTML = state.view === 'sam' ? webHtml() : state.view === 'wall' ? wallHtml() : phoneHtml(state.view);
+  stage.innerHTML = state.view === 'sam' ? webHtml() : state.view === 'wall' ? wallHtml() : phoneHtml(who());
   for (const [id, key] of [['seg-view', 'view'], ['seg-theme', 'theme']]) {
     document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === state[key])));
   }
@@ -612,6 +618,7 @@ stage.addEventListener('click', (e) => {
   if (act === 'cancel') { state.confirm = null; render(); return; }
   if (act === 'doit') { state.confirm = null; const dd = DOORS.find((d) => d.id === id); const lockable = dd.state === 'Locked'; doorState[id] = lockable ? 'Unlocked' : 'Open'; toast(`${dd.name} ${lockable ? 'is unlocked' : 'is opening'}`); return; }
   if (act === 'scene') { toast(`${id} is on`); return; }
+  if (act === 'settings') { toast('House settings: sources, rooms and groups, members’ permissions, wall screens'); return; }
   if (act === 'edit') { toast('Pick what goes in your row, or ask Dusty'); return; }
 });
 stage.addEventListener('keydown', (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.tile[role="button"]')) { e.preventDefault(); e.target.click(); } });

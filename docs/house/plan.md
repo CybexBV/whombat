@@ -1,163 +1,263 @@
 # Whombat House (plan)
 
-Status: proposed 3 December 2026. Its choices are recorded in `docs/decisions/house.md` (HOU-01…) and, once
-accepted, in `DECISIONS.md`.
+Status: proposed 3 December 2026, revised after the council's first round. Its choices are recorded in
+`docs/decisions/house.md` (HOU-01…) and, once accepted, in `DECISIONS.md`. The visual reference is
+`docs/design-handoff/house/house.html` (a made-up household: Sam the owner, Anna, Mara, Tijn).
 
 ## The goal
 
 Whombat replaces Home Assistant fully. A household runs its house from Whombat: the owner, a partner and children,
-on their phones, on the web and on wall screens. Home Assistant is only a bridge while a house moves over, and it is
+on their phones, on the web and on wall screens. Home Assistant is a bridge while a house moves over, and it is
 switched off at the end.
 
 "Replace" means what a household uses, not all of Home Assistant:
 
 - **Integrations.** Home Assistant ships about 1,560 built-in integrations. About 900 are device or hub integrations
-  that homes use. Home Assistant's own public numbers (about 600,000 homes that share them): 129 device integrations
-  are used by at least 1% of homes, and 326 by at least 0.1%. Whombat builds the ones homes use, starting with a
-  real large house (65 integrations, 236 devices, about 6,000 entities), then the most used, then on request.
-- **The rest of a house.** Automations, scenes and schedules; history and energy; who is home; cameras; an alarm;
-  the bridge to Apple Home; wall screens. Whombat already has part of this: automations, push, Find My, UniFi
-  Protect, Victron, the desk screen and its screens editor.
+  in use. Home Assistant's public numbers (about 594,000 homes): 129 device integrations are used by at least 1% of
+  homes, 326 by at least 0.1%. Whombat builds what a real house uses first, then the open standards (Zigbee, Z-Wave,
+  Matter), then what people ask for. There is no promise to build all 129.
+- **The rest of a house.** Automations, scenes, schedules and small helpers; history and energy; who is home;
+  camera stills; an alarm mode; the bridge to Apple Home; wall screens.
 
-What makes it Whombat's: a house shown as rooms, not devices; each member's own page; plain words for why something
-is on; setup by talking to Dusty; the few readings that matter per device instead of hundreds of entities.
+What makes it Whombat's: a house shown as rooms, not devices; each person's own row; plain words for why something is
+on; setup by talking to Dusty; the few readings that matter per device instead of hundreds of entities.
 
 ## What people see
 
-The visual reference is `docs/design-handoff/house/house.html` (made-up household: Sam the owner, Anna, Mara, Tijn).
-
-- **One place, only when there is a house.** House joins the menu once a house is connected. Home Assistant,
-  Victron, Protect and later the house's own integrations move under it, so Connections gets shorter. Without a house
-  nothing changes.
+- **House appears once the owner sets up a house.** The owner sets it up from a Home Assistant, Victron or Protect
+  connection's page, or by asking Dusty. Then House joins the places: on the web after Servers; on the owner's phone
+  as a tab (Chat · Inbox · House · Automations · Settings); on a member's phone as Chat · House · Settings. Without a
+  house nothing changes. The connections stay in Connections too.
 - **The House page**, top to bottom:
-  - one line: what needs a look, lights on, inside temperature, outside weather;
-  - **For you**: each person's own row of tiles (rooms, devices, scenes, a gate). It fills itself from the person's
-    rooms; they pin or remove tiles, or ask Dusty ("put the garden lights on my page");
-  - a calm alert line only when something needs someone (the pool's chlorine is low), shown to the people who look
-    after it;
-  - **People**: who is home, for those who share it;
-  - **Rooms** in the owner's own groups, each tile a room with its temperature and its lights;
-  - **Doors and gates**, with a confirm before one opens;
-  - **Technical** (owner only): heat pump, solar, batteries, the climate system, folded with More detail.
-- **A room** opens a sheet: its lights with why each is on ("On since 17:48 · Lights on at sunset", or the person
-  who switched it), blinds, temperature, and Ask Dusty.
-- **Members** get Chat and House on their phones, nothing else of Whombat. The owner decides per member what they may
-  do: see the house, use rooms, open doors and gates, get house alerts, see the technical part.
-- **Where you are is yours to share.** Each person turns sharing on for themselves. A person who doesn't share is
-  shown as "Not sharing where they are".
-- **Wall screens belong to a room**, not to a person. A kitchen screen shows the clock, weather, today's calendar,
-  the driveway camera, doors and gates, two scenes and the kitchen's lights, with "Hold to talk to Dusty". Anyone in
-  the house may use it for what the house allows on wall screens.
+  - one line: what needs a look (only for people who get alerts), lights on, inside temperature, outside weather;
+  - **For you**: the person's own row of tiles (rooms, devices, scenes, a gate they may open). It starts from the
+    rooms the owner gave them, at most eight tiles; they pin or remove tiles themselves;
+  - an alert line when something needs someone (the freezer is warm), only for people who get alerts;
+  - **People**: Home or Away, only for people who share it;
+  - **Rooms** in the owner's groups, each tile a room with its temperature and lights;
+  - **Doors and gates**, for people who may open them, with a confirm;
+  - **Technical** (owner, or a member given it): heat pump, solar, battery, folded with More detail;
+  - **House settings** (owner only): the sources (the connections that feed the house), rooms and groups, members'
+    permissions, wall screens.
+- **A room** opens a sheet: its lights with why each is on ("On since 17:48 · Lights on at sunset", "On since 18:20 ·
+  Anna", or just "On since 17:48" when the cause isn't known), blinds, temperature.
+- **Wall screens belong to a room.** A kitchen screen shows the clock, weather, the shared family calendar, a
+  driveway still, the kitchen's lights and safe scenes. Doors, locks and the alarm are off on wall screens unless the
+  owner turns them on, and then they need the screen's PIN. There is no Dusty on a wall screen.
 
-## How it's built
+## Who may do what
 
-### The house model (`packages/core`)
+The owner sets each member's house permissions; nobody else does (not admins). A member starts with none.
 
-Whombat's own model, the same whatever runs the devices:
+| Permission | What it allows |
+|---|---|
+| `see` | The House place: rooms, their temperatures, which lights are on. |
+| `use` (needs `see`) | Lights, switches, fans, blinds and windows that aren't doors, room temperature within the owner's limits, and Whombat scenes whose every action they may do. |
+| `doors` | Locks, gates, garage doors and the alarm mode, each with a confirm. |
+| `cameras` | Camera stills. |
+| `alerts` | The alert line, alert notes on tiles, and house alert pushes. |
+| `technical` | The Technical section. |
 
-- **House**: rooms in groups, people, the owner's choices (what members may do, wall screens, alerts).
-- **Device**: a thing in a room with a few **capabilities**, each a typed reading or control: `light` (on, brightness,
-  colour), `cover` (position, tilt), `climate` (temperature, target, mode), `switch`, `sensor` (a number with its
-  unit and kind), `binary` (open, motion, leak…), `lock`, `gate`, `camera`, `media`, `energy` (power, energy, its
-  direction), `scene`. A device shows its few readings that matter; the rest goes under More detail.
-- **Events**: a change of state with its cause (a person, an automation, a schedule, the device itself), kept so a
-  light can say why it is on.
-- **Permissions** per member: `see`, `use`, `doors`, `alerts`, `technical`.
+- **Everything a member can't see is "not found"**, the same in reads, live frames, replays, For you, images and
+  Dusty's answers. Revoking a permission drops it from their open views at once.
+- **Someone tapping a light is that person acting**, not the assistant: no approval card. The tap is signed as them.
+- **Sensitive actions confirm on the box.** Opening a door asks the box for a one-time confirm (bound to the session,
+  the action, the device and its source, good for a minute); the second call runs it, the box checks the permission
+  again, and the answer says what the device did or that it couldn't be confirmed. A gate pulse whose result is
+  uncertain is never sent again by itself.
+- **Home Assistant scenes and scripts are opaque**: only the owner runs them, never members, wall screens or
+  automations. Whombat's own scenes are checked action by action against the caller.
+- **A connection on Look only** gives the house no controls.
+- **Dusty in the house.** In the first milestone only the owner's turns get Dusty's house tools. Once a house exists,
+  a member's turn no longer gets the write tools of the connections that feed it (Home Assistant, Victron, Protect).
+  In the second milestone members' turns get house tools that check the asking member's permissions. Members still
+  never make automations.
+- **Where you are is yours to share.** Each person turns sharing on in their own Settings, from the Whombat app:
+  Home or Away only, from a geofence around the box's place on their phone, no coordinates stored. Find My and Home
+  Assistant's people never feed House. Someone not sharing is "Not sharing where they are".
 
-All of it is Zod in `@whombat/core`, pure. The session operations (`house.*`) are new ops with a new session protocol
-minor; members get them through their allowlist only as far as their permissions reach.
+## Where data lives
 
-### Two engines behind one interface
+- **The server's database** (through the commit pipeline) owns the household: the house, rooms and groups, which
+  device is in which room, each device's Whombat id and its source, For you, permissions, sharing, wall screens,
+  automation definitions, and the record of what Whombat itself did (who, what, when, through which source).
+- **Each engine owns its devices' state.** The Home Assistant bridge reads Home Assistant; the house service keeps its
+  own pairings, native devices, live state, causes, history and a copy of the house automations it runs. Device
+  state is never written into the server's database, and device rows never move between stores.
+- **The audit log gets meaningful events only**: a person's or Dusty's action, a door, a lock, the alarm, an
+  automation's run, an alert, a source that stopped working. Everyday state changes stay with the engine.
+- **Stable ids.** Rooms, groups, devices and scenes have Whombat ids. A device's source is a separate mapping
+  (`engine`, external id). Moving a device to another engine changes only the mapping; For you, wall screens and
+  automations keep pointing at the same device.
 
-The server's house module (`apps/server/src/house/`) talks to an **engine**, never to a device:
+## The house model (`packages/core`)
 
-1. **The Home Assistant bridge** (first): built on the existing Home Assistant connection (`ha-socket.ts`,
-   `ha-controls.ts`, `ha-house.ts`). It reads areas, devices and entities and maps them to the house model; it acts
-   through Home Assistant's services; it reads the logbook's context for "why it's on".
-2. **`whombat-house`** (next): Whombat's own house service, below.
+Zod, pure, the same whatever runs the devices:
 
-A house may use both at once while it moves: each device comes from one engine.
+- **House**: rooms in groups, devices outside rooms (a charger, the watering) in an "Other" group, people, the owner's
+  choices.
+- **Device**: a thing with a room, a source and a few **capabilities**: `light` (on, brightness, colour temperature,
+  colour), `switch`, `fan`, `cover` (position, tilt; a `door`, `gate` or `garage` cover needs `doors`), `climate`
+  (temperature, target with the owner's limits, mode), `lock`, `alarm`, `valve`, `sensor` (number, unit, kind),
+  `binary` (open, motion, leak…), `camera` (still), `media`, `energy` (power, energy, direction), `button`, `scene`.
+  Each capability says whether it is available, read-only, its ranges and steps, and whether it needs a confirm.
+- **A device shows the readings that matter.** On the bridge: entities without a category that aren't hidden or
+  disabled, mapped by domain and device class, at most a handful per device; the rest is under More detail.
+- **Causes**: what Whombat did is in its own record; other causes come from the engine when it knows them.
 
-### The house service (`apps/house`, `whombat-house`)
+## The engines
 
-A program of its own on the box, in TypeScript on Node 24, in this repository and in the runtime bundle:
+The server's house module (`apps/server/src/house/`) talks to engines through one interface (Zod in core):
 
-- **Owns the devices**: the integrations, pairings, the device registry, current state, history, and the
-  automations that stay inside the house.
-- **Its own store**: an SQLite file of its own (`node:sqlite`) under the box's persistent data, in Whombat's backup
-  and restore. Like the hosts hub: the server's database stays the server's; the house's state is the house
-  service's.
-- **The server is its only client**, over a local socket with a Zod contract that accepts the previous version, so
-  the two can restart at different times. Only meaningful events cross over; the server signs them as the house's
-  principal, as it does for Home Assistant today.
-- **Keeps running when the server doesn't.** Its own unit, its own user, protected memory, outside the runtime's
-  restart group: a runtime update restarts it only when its own build changed. Lights, schedules and the house's
-  direct automations keep working while the server, Dusty, the internet or Whombat Link are down.
-- **The appliance opens for it**: mDNS and SSDP discovery, multicast for KNX and Matter, its own local-network rules,
-  a radio stick or network coordinator passed through. Only the house service gets them.
+1. **The Home Assistant bridge**, in the server, on the existing connection. It stays there for good and is removed
+   when the last house has moved off. It reads Home Assistant's registries (areas, floors, devices, entities) over its
+   socket, keeps one lasting socket per connection subscribed to the mapped entities only (shared with the smart-home
+   triggers), never reads every state, and works with a non-admin Home Assistant user. It acts through its own house
+   action executor. For "why it's on" it reads Home Assistant's logbook for the open room only, around each light's
+   last change, cached, and maps Home Assistant users to people through a list the owner sets.
+2. **The server's own kinds**: Victron and Protect stay where they are and feed the house's Technical section and
+   camera stills through the same interface.
+3. **The house service** (`whombat-house`), from milestone 3, for every native integration.
 
-### Integrations
+## The first milestone's contract
 
-Every integration is Whombat's own, **rebuilt in TypeScript, not ported** from Home Assistant:
+Session operations, all in `@whombat/protocol` with their Zod shapes in `@whombat/core`, on the next session protocol
+minor after `main`'s when it lands:
 
-- From the **maker's documentation** first.
-- **Home Assistant's code is read for quirks** (firmware that reports wrong values, devices that drop the
-  connection), never copied. Its tests' recorded device replies (Apache 2.0) may be reused, with credit.
-- **Maintained MIT or Apache libraries** are used where they exist: `zigbee-herdsman`, `zwave-js`, `@matter/main`,
-  `knxultimate`, `@2colors/esphome-native-api`, `sonos`, `modbus-serial`, `hap-nodejs`. Where a library is stale or its
-  licence doesn't fit (Hue, Chromecast, HomeKit devices, Nibe), Whombat writes its own.
-- Each integration is a module with the same shape: what it finds on the network, how it is set up (Dusty asks for
-  what it needs and fills a card), how it reads (push or poll), its devices and capabilities, its actions with
-  their limits, and tests against recorded replies. No integration reads another's state.
-- Cloud integrations sign in with Cybex's own developer accounts (Miele, Home Connect, Netatmo, SmartThings…).
-- Simple Modbus or HTTP devices can stay a device description instead of code, as today.
+| Op | Who | What |
+|---|---|---|
+| `house.status` | everyone | Is there a house, and what may this viewer do: cheap, for the menu. |
+| `house.overview` | `see` | The House page for this viewer: summary, For you, rooms, doors, Technical, as far as their permissions reach. |
+| `house.room` | `see` | One room's devices, their readings and why each light is on. |
+| `house.act` | `use`, `doors` | One typed action on one device or scene. A sensitive one first answers with a confirm; the second call with it runs. |
+| `house.forYou.set` | `see` | The viewer's own For you row. |
+| `house.setup` | owner | Set up a house from its sources, or take it away. |
+| `house.rooms.set` | owner | Rename, group, order rooms; move a device to a room. |
+| `house.permissions.set` | owner | A member's house permissions, rooms and For you start. |
 
-### Automations
+- **Live updates**: a `house` topic, projected per viewer by their permissions (members' sessions get it although
+  other burrow-wide frames stay dropped), with room summaries and only the open room's devices, at most about one
+  frame a second per session.
+- **Members** get the first five ops in their allowlist, each with a guard on its input.
+- **Older apps** (below the minor) get no House and keep today's Connections. A backup file names the new schema.
+- **The release gate**: House isn't offered to members while the release the box would go back to doesn't know the
+  house tables.
+- **Copy** in English and Dutch; new colours (`lit`, `lit-ink`, `lit-dot`) are tokens in `@whombat/tokens` with
+  contrast tests; a What's new line; an architecture page `docs/architecture/house.md`.
+- **Visual check**: the app against `house.html#sam` at 1440×900 and `#anna` at 390×844, in both themes.
 
-- People make automations in Whombat, in the one Automations list.
-- **House automations run in the house service**: a trigger in the house, conditions on the house, actions on the
-  house (lights, switches, covers, climate, scenes). The server hands them down with their limits; the house service
-  runs them at once and keeps a record the server reads and signs.
+## The house service
+
+A program of its own on the box, in TypeScript on Node 24, in this repository:
+
+- **Its own Nix package** (`pkgs.whombat-house`, built only from `apps/house` and what it imports), linked into the
+  runtime as `house/`. The update helper restarts `whombat-house.service` only when that path changed, and on a
+  rollback. The unit is outside the runtime target and outside the boot check; a host release brings the unit first,
+  and the unit does nothing while its program is missing.
+- **Its own user and place**: `/persist/house` (a subvolume with a quota), hidden from the agent, the containers and
+  the other services; its socket `/run/whombat-house/api.sock` (0660), which checks that the peer is the server's
+  user. The contract is Zod JSON lines, versioned, accepting the previous version. `pnpm dev` runs it too.
+- **Memory**: a protected floor and a hard cap (`MemoryMin` 128M, `MemoryHigh` 768M, `MemoryMax` 1G).
+- **Its store**: SQLite (`node:sqlite`). Migrations only add, with a floor, like the server's database. History is
+  bounded: raw changes for 14 days, hourly figures and energy for two years. Secrets (cloud tokens, app keys, pairing
+  keys) are sealed with a key the box keeps outside the store.
+- **Backup and restore**: an exporter (`VACUUM INTO`) the backup asks for, like the hosts hub's, in every backup and
+  every backup file. A restored house service starts in quarantine: no device is touched until the owner confirms the
+  old box is off.
+- **Network**: its own rules, on the home network only: mDNS, SSDP, KNX multicast, Matter, and a fixed block of ports
+  for its listeners (Apple Home bridge, NibeGW, Sonos callbacks, webhooks); outbound to private addresses, link-local
+  and multicast, and to public addresses on 443 for cloud integrations; never the box's own services. It rebinds
+  after a network move.
+- **Release gate**: no device moves to the house service and no house automation runs while the release the box
+  would go back to doesn't know the house service at this store version.
+
+## Integrations
+
+- **Rebuilt, not ported.** Each is written in TypeScript from the maker's documentation, around Whombat's model.
+  Home Assistant's code is read for quirks, never copied; its recorded device replies may be reused with credit in
+  `THIRD_PARTY_NOTICES.md`. The `nibe` library's per-model register tables aren't copied: Nibe's own register export
+  is the source.
+- **Compiled into the house service** and shipped in Whombat's signed release. Nothing is loaded at run time: no
+  plugins, no generated programs, no Home Assistant custom components. Simple Modbus or HTTP devices can still be a
+  device description for built-in drivers, which Dusty writes and the owner switches on.
+- **Libraries**: maintained MIT, Apache, ISC or MPL-2.0 libraries where they exist (zigbee-herdsman, zwave-js,
+  matter.js, knxultimate, esphome-native-api, sonos, modbus-serial, hap-nodejs, hap-controller); Whombat writes its own
+  where one is stale (Hue, Chromecast) or missing (Nibe). Native modules (`serialport`) are built in the house
+  service's own package, without build tools in the box.
+- **One shape**: what it finds on the network; how it is set up, in steps (a card Dusty fills, a button to press on
+  the hub, a PIN, a sign-in, a file to import such as a KNX project, a pairing window); several instances (five Hue
+  bridges); push or poll; its devices and capabilities; actions with limits; whether it can share a device with Home
+  Assistant or must take it over; tests against recorded replies.
+- **Cloud sign-ins**, per maker: a public client (PKCE or device code) where the maker offers one; otherwise a
+  sign-in broker in control (private repository) with Cybex's registration, and for boxes without Link the person's
+  own client. No secret ships in the box. The legal texts name each service.
+
+## Automations
+
+- People make automations in Whombat's one Automations list.
+- **House automations** run in the house service: triggers in the house (a state, a state held for a time, a number
+  crossing a line, sunrise and sunset with an offset, a schedule, a button), conditions (state, presence, time, sun,
+  a helper), actions (lights, switches, fans, climate within limits, covers that aren't doors, gates or garages,
+  Whombat scenes whose actions pass the same list, a helper, a notice to people with `alerts`), and what happens when
+  it starts again while running (restart or ignore). No ten-minute default cooldown; a limit on runs per hour stops a
+  loop. Helpers: a mode switch, a number, a timer. Scripts become named sequences.
+- The server hands down only automations without an Ask step, as a versioned copy with exact targets and limits;
+  the house service runs them at once, also while the server is down, and keeps a record the server reads and
+  signs. Turning one off reaches the house service at once or, if it can't be reached, before anything else does. A
+  missed schedule doesn't run late. An interrupted action runs again only when it comes out the same twice.
 - Automations that need Dusty, mail or an approval stay in the server.
-- Locks, alarms, gates and valves stay out of automations that run by themselves until recovery is proven.
+- **Locks, alarms, gates, garages and valves never act by themselves**: DAU-03 stays.
 
-### Moving off Home Assistant
+## Moving a device off Home Assistant
 
-- The Home Assistant bridge gives a house everything on day one.
-- Whombat reads the Home Assistant house (areas, devices, automations, scenes) and offers to move it room by room: a
-  device whose integration Whombat has is set up on the house service and taken off the bridge.
-- Home Assistant automations are shown and explained; Dusty offers each as a Whombat automation once its devices have
+- **One device, one active source.** Moving changes the device's source, nothing else.
+- **Per integration**: one that can share a device with Home Assistant moves device by device; one that must take it
+  over (NibeGW sends to one address, HomeKit devices pair with one controller, a radio network moves whole) moves as a
+  whole, with a step that switches it off on Home Assistant's side.
+- **Before a move** Whombat lists what depends on the device: Home Assistant automations, scripts and scenes, its
+  Apple Home bridge, Whombat automations and widgets. Whombat automations and widgets are rewritten to the same
+  device in the same commit (tested like AR-59). Home Assistant automations that name it are switched off in Home
+  Assistant after the owner's yes. A device that a Whombat automation names in a way the house can't express isn't
   moved.
-- When nothing is left on the bridge, Whombat says so and the owner can switch Home Assistant off.
+- **Each move can go back**: the old source stays configured until the owner confirms the device works.
+- **Switching Home Assistant off is a test**: an inventory of what the house uses (integrations, custom ones,
+  automations, scripts, helpers, notifications, the Apple Home bridge) marks each as moved, decided by the owner, or
+  blocking. The house counts as moved when the agreed list works with Home Assistant off, after a reboot and with the
+  internet off.
 
 ## The order to build in
 
-Each step lands on `main` and goes to Beta. Step 1 gives members something real before the house service exists.
+Each step lands on `main` and goes to Beta.
 
-1. **The house model and House on the Home Assistant bridge.** Contracts, the server's house module, the House page
-   on the web and phones, rooms, For you, people, doors with a confirm, why it's on, members' permissions, Dusty's
-   house tools.
-2. **Wall screens per room**, with controls, and sharing where you are from the Whombat app.
-3. **The house service**: the process, its store, the contract, the appliance package and unit, backup and restore,
-   discovery and the network rules, the integration framework, and the Home Assistant bridge moved into it.
-4. **The first integrations**: Hue, Shelly, HomeWizard, ESPHome, KNX, Nibe. A real room runs on them through a server
-   restart and a restore onto a spare box.
-5. **House automations in the house service**, scenes, schedules, history and energy.
-6. **The rest of the real house**: Sonos, Cast, Miele, Home Connect, Netatmo, SmartThings, MELCloud, Motion Blinds,
-   Roomba, Samsung, LG and Sony TVs, Denon and HEOS, DLNA, printers, DoorBird, Twinkly, Apple TV, HomeKit devices; the
-   Apple Home bridge; camera streams; the alarm.
-7. **Radios**: Zigbee on a network coordinator, Z-Wave, Matter paired from the phone apps, Thread through existing
-   border routers.
-8. **The most used integrations**: the rest of the 129 used by at least 1% of homes, then on request.
-9. **Locks and alarms in automations**, once recovery is proven in real houses.
-10. **Moving off**: the import, the room-by-room move, and switching Home Assistant off.
+1. **House on the Home Assistant bridge.** The model and contract; the server's house module; set up a house; House
+   on the web and phones; rooms and groups from Home Assistant's areas and floors; For you; room sheets; why it's on;
+   doors with the box's confirm; members' permissions; Technical from Victron; Dusty's house tools for the owner.
+2. **Members and screens.** Members' Dusty house tools; sharing Home or Away from the app and People; house alerts as
+   checks; room screens with controls, stills and a PIN for doors.
+3. **The house service.** The program, its package and unit, its store, backup and restore, quarantine, the release
+   gate, its network rules, the socket contract, the integration framework with discovery and setup steps.
+4. **The first native room.** Hue, Shelly and HomeWizard, and moving a device with its way back. A real room runs on
+   them through a server restart, a house service update, and a restore onto a spare box.
+5. **The harder local ones.** ESPHome's own API, KNX with a project import, Nibe over NibeGW and Modbus.
+6. **House automations.** The inventory of the real house's automations and scripts first; then triggers,
+   conditions, actions, helpers, sequences, scenes, history and energy.
+7. **The rest of the real house.** The Apple Home bridge; Sonos; Motion Blinds; DoorBird; the alarm mode; cloud
+   sign-ins and Miele, Home Connect, Netatmo, SmartThings, MELCloud; HomeKit devices; Apple TV.
+8. **Switching Home Assistant off** in the real house: the inventory, the test, the bridge's removal from that house.
+9. **Open standards**: Matter (paired with a code shared from Apple or Google Home first), Zigbee on a network
+   coordinator, Z-Wave, Thread through existing border routers.
+10. **On request**: integrations people ask for, most used first.
+
+Left out until someone asks: live camera video, TVs, printers, DLNA, Twinkly, Roomba, Chromecast, talking to Dusty on
+a wall screen, unattended locks and alarms.
 
 ## Risks
 
-- **Upkeep never stops.** Makers change their APIs. Every integration has recorded-reply tests; a box reports an
-  integration that stopped working; builders fix it in the next release.
-- **Cloud sign-ins** need Cybex's own developer accounts, and some makers are slow or say no.
-- **A box that stops stops the house's automations.** Switches bound directly to lights (Zigbee bindings, KNX)
-  keep working; safety stays on the devices. Turning on the house suggests night update hours.
-- **Scope.** The list of integrations is long. The order above delivers the real house first; the most used come
-  next; the long tail waits for requests.
+- **Upkeep never stops.** Every integration has recorded-reply tests. A box reports an integration that stopped
+  working through Reports to the Whombat Team, with the owner's consent, sending only the integration, its version
+  and an error code.
+- **Cloud makers** can be slow or refuse a registration; such a maker is a named blocker for the move, not a silent
+  gap.
+- **A box that stops stops the house's automations.** Switches bound directly to lights (KNX, Zigbee bindings) keep
+  working; safety stays on the devices; turning on house automations suggests night update hours.
+- **Scope.** The real house first; open standards next; the long tail waits for requests.
