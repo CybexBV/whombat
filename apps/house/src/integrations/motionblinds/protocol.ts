@@ -20,10 +20,10 @@ export const MOTION_DEVICE_TYPE = {
   DoubleRollerRf: '10000002',
   WifiCurtain: '22000000',
   WifiTubularBlind: '22000002',
-  WifiReceiver: '22000005',
+  WifiGarageGate: '22000005',
 } as const;
 
-/** Blind category integers reported in `data.type`. */
+/** Blind category integers reported in `data.type` (named after the documented protocol & motionblinds library). */
 export const BLIND_TYPE = {
   RollerBlind: 1,
   VenetianBlind: 2,
@@ -39,15 +39,15 @@ export const BLIND_TYPE = {
   Curtain: 12,
   CurtainLeft: 13,
   CurtainRight: 14,
-  VerticalBlind: 15,
+  RollerTiltMotor: 15,
   DoubleRoller: 17,
-  TiltBlind: 21,
-  TiltOnlyBlind: 22,
+  VerticalBlindLeft: 21,
+  WoodShutter: 22,
   DualShade: 27,
-  VerticalBlindLeft: 28,
+  VerticalBlind: 28,
   VerticalBlindRight: 29,
   Switch: 43,
-  TwoMotorBlind: 57,
+  TriangleBlind: 57,
 } as const;
 
 export type BlindTypeCode = (typeof BLIND_TYPE)[keyof typeof BLIND_TYPE];
@@ -57,6 +57,8 @@ export const MOTION_OPERATION = {
   CloseDown: 0,
   OpenUp: 1,
   Stop: 2,
+  /** Single-impulse command supported by some direct Wi-Fi garage gate controllers (`22000005`). */
+  Impulse: 3,
   StatusQuery: 5,
 } as const;
 
@@ -77,27 +79,28 @@ export const WIRELESS_MODE = {
   BiDirectionalWithLimitState: 4,
 } as const;
 
-/** Blind types that physically support slat/vane tilt via `currentAngle` / `targetAngle`. */
+/** Blind types that physically support slat/vane tilt via `currentAngle` / `targetAngle` (or `currentPosition` on WoodShutter). */
 export const TILT_BLIND_TYPES: ReadonlySet<number> = new Set([
   BLIND_TYPE.VenetianBlind,
   BLIND_TYPE.ShangriLaBlind,
   BLIND_TYPE.DayNightBlind,
   BLIND_TYPE.DimmingBlind,
-  BLIND_TYPE.VerticalBlind,
+  BLIND_TYPE.RollerTiltMotor,
   BLIND_TYPE.DoubleRoller,
-  BLIND_TYPE.TiltBlind,
-  BLIND_TYPE.TiltOnlyBlind,
   BLIND_TYPE.VerticalBlindLeft,
+  BLIND_TYPE.WoodShutter,
+  BLIND_TYPE.DualShade,
+  BLIND_TYPE.VerticalBlind,
   BLIND_TYPE.VerticalBlindRight,
 ]);
 
 /** Blind types that support slat tilt only (no lift/position travel). */
-export const TILT_ONLY_BLIND_TYPES: ReadonlySet<number> = new Set([BLIND_TYPE.TiltOnlyBlind]);
+export const TILT_ONLY_BLIND_TYPES: ReadonlySet<number> = new Set([BLIND_TYPE.WoodShutter]);
 
 /** Blind types driven by two independent motors (`_T` and `_B`). DoubleRoller (17) is a single motor with tilt. */
 export const DUAL_MOTOR_BLIND_TYPES: ReadonlySet<number> = new Set([
   BLIND_TYPE.TopDownBottomUp,
-  BLIND_TYPE.TwoMotorBlind,
+  BLIND_TYPE.TriangleBlind,
 ]);
 
 /** Normalizes a Motion Blinds MAC address to lowercase hex without separators. */
@@ -118,6 +121,18 @@ export function isBridgeDeviceType(deviceType: string): boolean {
 /** True when `deviceType` identifies a TDBU dual-motor RF blind (`10000001`). DoubleRoller (`10000002`) is single-motor. */
 export function isDualMotorDeviceType(deviceType: string): boolean {
   return deviceType.trim() === MOTION_DEVICE_TYPE.TdbuBlindRf;
+}
+
+/** Maximum slat/vane angle in degrees for a blind type (90° for Shangri-La and Double Roller, 180° for others). */
+export function blindMaxAngle(blindType: number | null, deviceType: string): number {
+  if (
+    blindType === BLIND_TYPE.ShangriLaBlind ||
+    blindType === BLIND_TYPE.DoubleRoller ||
+    deviceType.trim() === MOTION_DEVICE_TYPE.DoubleRollerRf
+  ) {
+    return 90;
+  }
+  return 180;
 }
 
 /**
@@ -171,19 +186,19 @@ export function whombatToGatewayPosition(position: number): number {
 }
 
 /**
- * Converts a gateway slat angle (0–180 degrees) into Whombat's tilt percentage (0–100), matching Home Assistant's
- * bridge (`100 - angle * 100 / 180`: 0° -> 100, 90° -> 50, 180° -> 0) so moving blinds off HA keeps tilt direction.
+ * Converts a gateway slat angle (`0..maxAngle` degrees) into Whombat's tilt percentage (0–100), matching Home
+ * Assistant's bridge (`100 - angle * 100 / maxAngle`: 0° -> 100, half -> 50, maxAngle -> 0).
  */
-export function gatewayAngleToWhombatTilt(rawAngle: number): number {
-  return clamp(Math.round(100 - (rawAngle * 100) / 180), 0, 100);
+export function gatewayAngleToWhombatTilt(rawAngle: number, maxAngle = 180): number {
+  return clamp(Math.round(100 - (rawAngle * 100) / maxAngle), 0, 100);
 }
 
 /**
- * Converts Whombat's tilt percentage (0–100) into the gateway's slat angle (0–180 degrees), matching Home Assistant's
- * bridge (`180 - tilt * 180 / 100`: 100 -> 0°, 50 -> 90°, 0 -> 180°).
+ * Converts Whombat's tilt percentage (0–100) into the gateway's slat angle (`0..maxAngle` degrees), matching Home
+ * Assistant's bridge (`maxAngle - tilt * maxAngle / 100`: 100 -> 0°, 50 -> half, 0 -> maxAngle).
  */
-export function whombatTiltToGatewayAngle(tilt: number): number {
-  return clamp(Math.round(180 - (tilt * 180) / 100), 0, 180);
+export function whombatTiltToGatewayAngle(tilt: number, maxAngle = 180): number {
+  return clamp(Math.round(maxAngle - (tilt * maxAngle) / 100), 0, maxAngle);
 }
 
 /** Raw battery values at or above 100 V (10000 centivolts) indicate a mains-powered AC motor, not a battery. */
@@ -242,7 +257,7 @@ export const BlindDataSchema = z
     batteryLevel: numericField,
     wirelessMode: numericField,
     RSSI: numericField,
-    // Dual-motor (Top-Down Bottom-Up & two-motor) fields:
+    // Dual-motor (Top-Down Bottom-Up & TriangleBlind) fields:
     operation_T: numericField,
     operation_B: numericField,
     currentPosition_T: numericField,
@@ -404,8 +419,8 @@ export function gatewayModelName(deviceType: string): string {
       return 'Wi-Fi Curtain Motor';
     case MOTION_DEVICE_TYPE.WifiTubularBlind:
       return 'Wi-Fi Blind Motor';
-    case MOTION_DEVICE_TYPE.WifiReceiver:
-      return 'Wi-Fi Receiver';
+    case MOTION_DEVICE_TYPE.WifiGarageGate:
+      return 'Wi-Fi Garage Gate';
     default:
       return 'Wi-Fi Bridge';
   }

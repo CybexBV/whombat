@@ -1,7 +1,8 @@
 // UDP client and multicast discovery for Coulisse Motion Blinds gateways.
-// Serializes unicast requests per gateway with a priority queue so Stop and control commands jump ahead of queued
-// status reads, collects multi-packet GetDeviceList replies split near 1 KB, suppresses stale id-less replies after a
-// timeout, and sends multicast discovery from declared port 32101 while also discovering gateways from Heartbeats.
+// Serializes unicast requests per gateway with a priority queue where Stop cancels unsent moves for the same motor or
+// rail and preempts in-flight reads immediately, queues each read attempt separately, merges multi-packet
+// GetDeviceList replies split near 1 KB, suppresses stale id-less replies after a timeout, accepts acks forwarded from
+// port 32101, and sends multicast discovery from declared port 32101 while also discovering from Heartbeats.
 import type { IntegrationContext } from '../integration.js';
 import {
   type DeviceListEntry,
@@ -9,6 +10,7 @@ import {
   type GetDeviceListAck,
   gatewayDisplayName,
   gatewayModelName,
+  MOTION_OPERATION,
   MOTIONBLINDS_COMMAND_PORT,
   MOTIONBLINDS_MULTICAST_GROUP,
   MOTIONBLINDS_MULTICAST_PORT,
@@ -19,7 +21,7 @@ import {
   type WriteDeviceAck,
   type WriteDeviceData,
 } from './protocol.js';
-import type { UdpPacket, UdpSocketHandle, UdpTransport } from './transport.js';
+import { parseIpv4, type UdpPacket, type UdpSocketHandle, type UdpTransport } from './transport.js';
 
 export const DEFAULT_REQUEST_TIMEOUT_MS = 2500;
 export const DEFAULT_READ_RETRY_DELAY_MS = 250;
@@ -33,6 +35,7 @@ export const DEFAULT_DEVICE_LIST_SPLIT_GAP_MS = 200;
 export const DEFAULT_IDLESS_IGNORE_WINDOW_MS = 5000;
 
 export type RequestPriority = 'urgent' | 'high' | 'normal';
+type TaskKind = 'read' | 'move' | 'stop' | 'other';
 
 export class MotionTimeoutError extends Error {
   constructor(msgType: string) {
@@ -54,6 +57,22 @@ export class MotionAbortError extends Error {
   constructor() {
     super('Motion Blinds request aborted');
     this.name = 'MotionAbortError';
+  }
+}
+
+/** Rejected on an unsent move command dropped because a Stop was queued for the same motor or rail. */
+export class MotionCancelledError extends Error {
+  constructor() {
+    super('Motion Blinds move cancelled by Stop');
+    this.name = 'MotionCancelledError';
+  }
+}
+
+/** Internal signal used when an urgent Stop preempts an in-flight read so the read re-queues cleanly behind Stop. */
+class MotionPreemptedError extends Error {
+  constructor() {
+    super('Motion Blinds read preempted by Stop');
+    this.name = 'MotionPreemptedError';
   }
 }
 
@@ -158,12 +177,41 @@ export async function discoverMotionGateways(
   return [...found.values()].sort((a, b) => a.mac.localeCompare(b.mac));
 }
 
+function writeTargetKey(mac: string, data: WriteDeviceData): string {
+  const norm = normalizeMac(mac);
+  if (data.operation_T !== undefined || data.targetPosition_T !== undefined) return `${norm}:top`;
+  if (data.operation_B !== undefined || data.targetPosition_B !== undefined) return `${norm}:bottom`;
+  return `${norm}:single`;
+}
+
+function classifyWriteTask(data: WriteDeviceData): TaskKind {
+  if (
+    data.operation === MOTION_OPERATION.Stop ||
+    data.operation_T === MOTION_OPERATION.Stop ||
+    data.operation_B === MOTION_OPERATION.Stop
+  ) {
+    return 'stop';
+  }
+  if (
+    data.operation === MOTION_OPERATION.StatusQuery ||
+    data.operation_T === MOTION_OPERATION.StatusQuery ||
+    data.operation_B === MOTION_OPERATION.StatusQuery
+  ) {
+    return 'other';
+  }
+  return 'move';
+}
+
 interface ActiveExchange {
+  kind: TaskKind;
   onMessage(msg: MotionIncomingMessage, packet: UdpPacket): void;
+  preempt(): void;
   abort(): void;
 }
 
 interface QueuedTask {
+  kind: TaskKind;
+  targetKey?: string;
   run: () => Promise<void>;
   reject: (err: Error) => void;
 }
@@ -179,8 +227,9 @@ export interface MotionClientOptions {
 }
 
 /**
- * Serialized unicast UDP client for one Motion Blinds gateway with priority queueing (`urgent` Stop -> `high`
- * commands -> `normal` reads), multi-packet `GetDeviceList` reassembly, and stale id-less reply suppression.
+ * Serialized unicast UDP client for one Motion Blinds gateway with priority queueing (`Stop` cancels unsent moves for
+ * the same motor/rail and preempts in-flight reads immediately), separate per-attempt read queueing, multi-packet
+ * `GetDeviceList` reassembly, and stale id-less reply suppression.
  */
 export class MotionBlindsClient {
   private readonly ctx: IntegrationContext;
@@ -195,6 +244,7 @@ export class MotionBlindsClient {
   private readonly clock = new MsgIdClock();
 
   private socket: UdpSocketHandle | null = null;
+  private lastResponderIp: string | null = null;
   private closed = false;
   private active: ActiveExchange | null = null;
   private busy = false;
@@ -214,6 +264,9 @@ export class MotionBlindsClient {
     this.splitThresholdBytes = opts.splitThresholdBytes ?? DEFAULT_DEVICE_LIST_SPLIT_BYTES;
     this.splitGapMs = opts.splitGapMs ?? DEFAULT_DEVICE_LIST_SPLIT_GAP_MS;
     this.idlessIgnoreWindowMs = opts.idlessIgnoreWindowMs ?? DEFAULT_IDLESS_IGNORE_WINDOW_MS;
+    if (parseIpv4(opts.host) !== null) {
+      this.lastResponderIp = opts.host;
+    }
     this.onAbort = () => {
       void this.close();
     };
@@ -225,9 +278,38 @@ export class MotionBlindsClient {
     return this.host;
   }
 
-  /** Updates the gateway IP/hostname (e.g. when a matching Heartbeat arrives from a new DHCP address). */
+  /** Returns the last confirmed IPv4 address that answered a unicast request (used for hostname configs). */
+  getLastResponderIp(): string | null {
+    return this.lastResponderIp;
+  }
+
+  /** Updates the gateway IP/hostname after verified DHCP migration. */
   setHost(host: string): void {
     this.host = host;
+    this.lastResponderIp = parseIpv4(host) !== null ? host : null;
+  }
+
+  /**
+   * Feeds a UDP datagram into the active exchange (used both by the client's own socket and by the instance's
+   * port-32101 listener for gateways that send acks to port 32101). Ignores packets from unrelated IPv4 senders.
+   */
+  handleIncomingPacket(packet: UdpPacket, source: 'client' | 'multicast' = 'multicast'): void {
+    if (this.closed || !this.active) return;
+    const expectedIp =
+      parseIpv4(this.host) !== null ? this.host : source === 'multicast' ? this.lastResponderIp : null;
+    if (expectedIp && packet.address !== expectedIp) {
+      return;
+    }
+    const msg = parseMotionMessage(packet.payload);
+    if (!msg) return;
+    if (
+      msg.msgType !== 'GetDeviceListAck' &&
+      msg.msgType !== 'ReadDeviceAck' &&
+      msg.msgType !== 'WriteDeviceAck'
+    ) {
+      return;
+    }
+    this.active.onMessage(msg, packet);
   }
 
   private async ensureSocket(): Promise<UdpSocketHandle> {
@@ -239,9 +321,7 @@ export class MotionBlindsClient {
       throw new MotionAbortError();
     }
     sock.onMessage((packet) => {
-      const msg = parseMotionMessage(packet.payload);
-      if (!msg) return;
-      this.active?.onMessage(msg, packet);
+      this.handleIncomingPacket(packet, 'client');
     });
     sock.onError((err) => {
       this.ctx.log.warn('motionblinds udp client error', { host: this.host, error: err.message });
@@ -250,12 +330,36 @@ export class MotionBlindsClient {
     return sock;
   }
 
-  private enqueue<T>(priority: RequestPriority, fn: () => Promise<T>): Promise<T> {
+  private cancelQueuedMovesFor(targetKey: string): void {
+    for (const q of [this.highQueue, this.urgentQueue]) {
+      for (let i = q.length - 1; i >= 0; i--) {
+        const item = q[i];
+        if (item && item.kind === 'move' && item.targetKey === targetKey) {
+          q.splice(i, 1);
+          item.reject(new MotionCancelledError());
+        }
+      }
+    }
+  }
+
+  private enqueue<T>(
+    priority: RequestPriority,
+    meta: { kind: TaskKind; targetKey?: string },
+    fn: () => Promise<T>,
+  ): Promise<T> {
     if (this.closed || this.ctx.signal.aborted) {
       return Promise.reject(new MotionAbortError());
     }
+
+    // Stop safety: drop any unsent move queued for the same motor/rail so Stop can never be overtaken.
+    if (meta.kind === 'stop' && meta.targetKey) {
+      this.cancelQueuedMovesFor(meta.targetKey);
+    }
+
     return new Promise<T>((resolve, reject) => {
       const task: QueuedTask = {
+        kind: meta.kind,
+        targetKey: meta.targetKey,
         run: async () => {
           try {
             resolve(await fn());
@@ -268,6 +372,10 @@ export class MotionBlindsClient {
       if (priority === 'urgent') this.urgentQueue.push(task);
       else if (priority === 'high') this.highQueue.push(task);
       else this.normalQueue.push(task);
+      // Preempt any in-flight read immediately after queueing Stop so Stop runs next without waiting ~5 s.
+      if (meta.kind === 'stop' && this.active?.kind === 'read') {
+        this.active.preempt();
+      }
       this.pump();
     });
   }
@@ -322,11 +430,16 @@ export class MotionBlindsClient {
   private async exchangeSingle<T extends ReadDeviceAck | WriteDeviceAck>(
     msgType: 'ReadDevice' | 'WriteDevice',
     ackType: 'ReadDeviceAck' | 'WriteDeviceAck',
+    kind: TaskKind,
     mac: string,
     buildPayload: (msgId: string) => Record<string, unknown>,
     timeoutMs: number,
   ): Promise<T> {
     const sock = await this.ensureSocket();
+    // If an urgent Stop arrived while ensureSocket() was resolving, yield immediately before even sending the read.
+    if (kind === 'read' && this.urgentQueue.length > 0) {
+      throw new MotionPreemptedError();
+    }
     const msgId = this.clock.next(this.ctx.now());
     const wantMac = normalizeMac(mac);
     const payload = JSON.stringify(buildPayload(msgId));
@@ -338,10 +451,13 @@ export class MotionBlindsClient {
         this.ctx.signal.removeEventListener('abort', onAbort);
         if (this.active === exchange) this.active = null;
       };
-      const finishResolve = (msg: T) => {
+      const finishResolve = (msg: T, senderAddress: string) => {
         if (settled) return;
         settled = true;
         cleanup();
+        if (senderAddress && parseIpv4(senderAddress) !== null) {
+          this.lastResponderIp = senderAddress;
+        }
         resolve(msg);
       };
       const finishReject = (err: Error) => {
@@ -353,17 +469,22 @@ export class MotionBlindsClient {
       const onAbort = () => finishReject(new MotionAbortError());
 
       const exchange: ActiveExchange = {
-        onMessage: (msg) => {
+        kind,
+        onMessage: (msg, packet) => {
           if (msg.msgType !== ackType) return;
           if (normalizeMac(msg.mac) !== wantMac) return;
           if (msg.msgID) {
             if (msg.msgID !== msgId) return;
           } else if (!this.mayAcceptIdless(ackType, wantMac)) {
-            // Suppress id-less replies briefly after an earlier timeout on this blind so a late packet
-            // from the previous command cannot falsely confirm the current one.
+            // Suppress id-less replies briefly after an earlier timeout or preempted read on this blind
+            // so a late packet from the previous exchange cannot falsely confirm the current one.
             return;
           }
-          finishResolve(msg as T);
+          finishResolve(msg as T, packet.address);
+        },
+        preempt: () => {
+          this.markTimeoutForIdless(ackType, wantMac);
+          finishReject(new MotionPreemptedError());
         },
         abort: onAbort,
       };
@@ -384,6 +505,9 @@ export class MotionBlindsClient {
 
   private async exchangeDeviceListOnce(timeoutMs: number): Promise<GetDeviceListAck> {
     const sock = await this.ensureSocket();
+    if (this.urgentQueue.length > 0) {
+      throw new MotionPreemptedError();
+    }
     const msgId = this.clock.next(this.ctx.now());
     const payload = JSON.stringify({ msgType: 'GetDeviceList', msgID: msgId });
 
@@ -391,6 +515,7 @@ export class MotionBlindsClient {
       let settled = false;
       let merged: GetDeviceListAck | null = null;
       let mergedMac = '';
+      let responderIp = '';
       const mergedEntries = new Map<string, DeviceListEntry>();
       let gapTimer: { cancel(): void } | null = null;
 
@@ -405,6 +530,9 @@ export class MotionBlindsClient {
         if (settled) return;
         settled = true;
         cleanup();
+        if (responderIp && parseIpv4(responderIp) !== null) {
+          this.lastResponderIp = responderIp;
+        }
         resolve({ ...ack, data: [...mergedEntries.values()] });
       };
       const finishReject = (err: Error) => {
@@ -416,6 +544,7 @@ export class MotionBlindsClient {
       const onAbort = () => finishReject(new MotionAbortError());
 
       const exchange: ActiveExchange = {
+        kind: 'read',
         onMessage: (msg, packet) => {
           if (msg.msgType !== 'GetDeviceListAck') return;
           const ackMac = normalizeMac(msg.mac);
@@ -425,6 +554,7 @@ export class MotionBlindsClient {
             timeoutTimer.cancel();
             merged = msg;
             mergedMac = ackMac;
+            responderIp = packet.address;
           } else if (msg.token) {
             merged = { ...merged, token: msg.token };
           }
@@ -447,6 +577,7 @@ export class MotionBlindsClient {
             finishResolve(merged);
           }
         },
+        preempt: () => finishReject(new MotionPreemptedError()),
         abort: onAbort,
       };
       this.active = exchange;
@@ -466,34 +597,39 @@ export class MotionBlindsClient {
 
   /**
    * Queries the gateway's paired devices and current session token, merging multi-packet replies when the gateway
-   * splits a large device list near 1 KB.
+   * splits a large device list near 1 KB. Each attempt queues separately so Stop never waits behind retries.
    */
-  getDeviceList(
+  async getDeviceList(
     opts: { attempts?: number; timeoutMs?: number; priority?: RequestPriority } = {},
   ): Promise<GetDeviceListAck> {
     const attempts = Math.max(1, opts.attempts ?? 2);
     const timeoutMs = opts.timeoutMs ?? this.requestTimeoutMs;
     const priority = opts.priority ?? 'normal';
-    return this.enqueue(priority, async () => {
-      let lastErr: Error | null = null;
-      for (let i = 0; i < attempts; i++) {
-        if (i > 0) await this.wait(this.readRetryDelayMs);
-        try {
-          return await this.exchangeDeviceListOnce(timeoutMs);
-        } catch (err) {
-          if (err instanceof MotionTimeoutError && i + 1 < attempts) {
-            lastErr = err;
-            continue;
-          }
-          throw err;
+    let lastErr: Error | null = null;
+    let preemptions = 0;
+
+    for (let i = 0; i < attempts; ) {
+      if (i > 0) await this.wait(this.readRetryDelayMs);
+      try {
+        return await this.enqueue(priority, { kind: 'read' }, () => this.exchangeDeviceListOnce(timeoutMs));
+      } catch (err) {
+        if (err instanceof MotionPreemptedError && preemptions < 4) {
+          preemptions++;
+          continue; // Yielded to an urgent Stop; re-queue cleanly behind it without burning a retry.
         }
+        if (err instanceof MotionTimeoutError && i + 1 < attempts) {
+          lastErr = err;
+          i++;
+          continue;
+        }
+        throw err;
       }
-      throw lastErr ?? new MotionTimeoutError('GetDeviceList');
-    });
+    }
+    throw lastErr ?? new MotionTimeoutError('GetDeviceList');
   }
 
-  /** Reads the gateway's current status for one blind motor. */
-  readDevice(
+  /** Reads the gateway's current status for one blind motor. Each attempt queues separately and yields to Stop. */
+  async readDevice(
     mac: string,
     deviceType: string,
     opts: { attempts?: number; timeoutMs?: number; priority?: RequestPriority } = {},
@@ -501,36 +637,44 @@ export class MotionBlindsClient {
     const attempts = Math.max(1, opts.attempts ?? 2);
     const timeoutMs = opts.timeoutMs ?? this.requestTimeoutMs;
     const priority = opts.priority ?? 'normal';
-    return this.enqueue(priority, async () => {
-      let lastErr: Error | null = null;
-      for (let i = 0; i < attempts; i++) {
-        if (i > 0) await this.wait(this.readRetryDelayMs);
-        try {
-          return await this.exchangeSingle<ReadDeviceAck>(
+    let lastErr: Error | null = null;
+    let preemptions = 0;
+
+    for (let i = 0; i < attempts; ) {
+      if (i > 0) await this.wait(this.readRetryDelayMs);
+      try {
+        return await this.enqueue(priority, { kind: 'read' }, () =>
+          this.exchangeSingle<ReadDeviceAck>(
             'ReadDevice',
             'ReadDeviceAck',
+            'read',
             mac,
             (msgId) => ({ msgType: 'ReadDevice', mac, deviceType, msgID: msgId }),
             timeoutMs,
-          );
-        } catch (err) {
-          if (err instanceof MotionTimeoutError && i + 1 < attempts) {
-            lastErr = err;
-            continue;
-          }
-          throw err;
+          ),
+        );
+      } catch (err) {
+        if (err instanceof MotionPreemptedError && preemptions < 4) {
+          preemptions++;
+          continue; // Yielded to an urgent Stop; re-queue cleanly behind it.
         }
+        if (err instanceof MotionTimeoutError && i + 1 < attempts) {
+          lastErr = err;
+          i++;
+          continue;
+        }
+        throw err;
       }
-      throw lastErr ?? new MotionTimeoutError('ReadDevice');
-    });
+    }
+    throw lastErr ?? new MotionTimeoutError('ReadDevice');
   }
 
   /**
    * Sends a `WriteDevice` command carrying the AES-128-ECB `AccessToken`.
-   * Defaults to `attempts: 1` and `priority: 'high'` so movement commands jump ahead of queued reads and are never
-   * resent automatically on timeout.
+   * Stop commands automatically run at `urgent` priority, cancel any unsent moves for the same motor/rail, and
+   * preempt in-flight reads immediately. Control commands default to `attempts: 1` (never resent on timeout).
    */
-  writeDevice(
+  async writeDevice(
     mac: string,
     deviceType: string,
     accessToken: string,
@@ -539,15 +683,20 @@ export class MotionBlindsClient {
   ): Promise<WriteDeviceAck> {
     const attempts = Math.max(1, opts.attempts ?? 1);
     const timeoutMs = opts.timeoutMs ?? this.requestTimeoutMs;
-    const priority = opts.priority ?? 'high';
-    return this.enqueue(priority, async () => {
-      let lastErr: Error | null = null;
-      for (let i = 0; i < attempts; i++) {
-        if (i > 0) await this.wait(this.readRetryDelayMs);
-        try {
-          return await this.exchangeSingle<WriteDeviceAck>(
+    const taskKind = classifyWriteTask(data);
+    const priority: RequestPriority =
+      opts.priority ?? (taskKind === 'stop' ? 'urgent' : taskKind === 'other' ? 'normal' : 'high');
+    const targetKey = writeTargetKey(mac, data);
+    let lastErr: Error | null = null;
+
+    for (let i = 0; i < attempts; i++) {
+      if (i > 0) await this.wait(this.readRetryDelayMs);
+      try {
+        return await this.enqueue(priority, { kind: taskKind, targetKey }, () =>
+          this.exchangeSingle<WriteDeviceAck>(
             'WriteDevice',
             'WriteDeviceAck',
+            taskKind,
             mac,
             (msgId) => ({
               msgType: 'WriteDevice',
@@ -558,17 +707,17 @@ export class MotionBlindsClient {
               data,
             }),
             timeoutMs,
-          );
-        } catch (err) {
-          if (err instanceof MotionTimeoutError && i + 1 < attempts) {
-            lastErr = err;
-            continue;
-          }
-          throw err;
+          ),
+        );
+      } catch (err) {
+        if (err instanceof MotionTimeoutError && i + 1 < attempts) {
+          lastErr = err;
+          continue;
         }
+        throw err;
       }
-      throw lastErr ?? new MotionTimeoutError('WriteDevice');
-    });
+    }
+    throw lastErr ?? new MotionTimeoutError('WriteDevice');
   }
 
   /** Closes the client socket and aborts any in-flight or queued exchanges (idempotent). */

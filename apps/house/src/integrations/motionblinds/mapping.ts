@@ -5,12 +5,14 @@ import type {
   HouseActionErrorCode,
   HouseCapabilityState,
   HouseCoverState,
+  HouseNameKey,
 } from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import {
   BLIND_TYPE,
   type BlindData,
   batteryLevelToPercent,
+  blindMaxAngle,
   DUAL_MOTOR_BLIND_TYPES,
   gatewayAngleToWhombatTilt,
   gatewayToWhombatPosition,
@@ -36,6 +38,14 @@ export const CAP_BATTERY_TOP = 'battery_top';
 export const CAP_BATTERY_BOTTOM = 'battery_bottom';
 export const CAP_SIGNAL = 'signal';
 
+/** Tracks an in-progress movement so cached ReadDevice replies do not overwrite `opening` / `closing`. */
+export interface PendingTravel {
+  direction: 'opening' | 'closing';
+  startPosition: number | null;
+  targetPosition: number;
+  untilMs: number;
+}
+
 export interface BlindRecord {
   /** Normalized lowercase hex MAC address (stable Whombat device key). */
   mac: string;
@@ -48,6 +58,8 @@ export interface BlindRecord {
   currentStateTop: number | null;
   currentStateBottom: number | null;
   dualMotor: boolean;
+  /** True when a WoodShutter (type 22) reports its slat tilt through `currentPosition` instead of `currentAngle`. */
+  woodShutterUsesPosition: boolean;
   hasBattery: boolean;
   hasDualBattery: boolean;
   hasSignal: boolean;
@@ -58,6 +70,9 @@ export interface BlindRecord {
   positionBottom: number | null;
   coverStateTop: HouseCoverState;
   coverStateBottom: HouseCoverState;
+  travel: PendingTravel | null;
+  travelTop: PendingTravel | null;
+  travelBottom: PendingTravel | null;
   batteryPercent: number | null;
   batteryTopPercent: number | null;
   batteryBottomPercent: number | null;
@@ -77,6 +92,7 @@ export function createBlindRecord(rawMac: string, deviceType: string): BlindReco
     currentStateTop: null,
     currentStateBottom: null,
     dualMotor: isDualMotorDeviceType(deviceType),
+    woodShutterUsesPosition: false,
     hasBattery: false,
     hasDualBattery: false,
     hasSignal: false,
@@ -87,6 +103,9 @@ export function createBlindRecord(rawMac: string, deviceType: string): BlindReco
     positionBottom: null,
     coverStateTop: 'unknown',
     coverStateBottom: 'unknown',
+    travel: null,
+    travelTop: null,
+    travelBottom: null,
     batteryPercent: null,
     batteryTopPercent: null,
     batteryBottomPercent: null,
@@ -97,28 +116,32 @@ export function createBlindRecord(rawMac: string, deviceType: string): BlindReco
 }
 
 /**
- * Maps a Motion Blinds `BlindType` to Whombat's cover `deviceClass`.
+ * Maps a Motion Blinds `BlindType` and `deviceType` to Whombat's cover `deviceClass`.
+ * Direct Wi-Fi garage gates (`22000005`) are always `garage` regardless of `blindType`.
  * Returns `null` when the blind's `type` has not been read yet or is unrecognized so the server keeps it owner-only
  * instead of exposing an unread roller gate as an everyday blind.
  */
-export function blindDeviceClass(blindType: number | null): string | null {
+export function blindDeviceClass(blindType: number | null, deviceType = ''): string | null {
+  if (deviceType.trim() === MOTION_DEVICE_TYPE.WifiGarageGate) {
+    return 'garage';
+  }
   switch (blindType) {
     case BLIND_TYPE.RollerBlind:
     case BLIND_TYPE.RomanBlind:
     case BLIND_TYPE.HoneycombBlind:
     case BLIND_TYPE.TopDownBottomUp:
-    case BLIND_TYPE.DualShade:
-    case BLIND_TYPE.TwoMotorBlind:
+    case BLIND_TYPE.TriangleBlind:
       return 'shade';
     case BLIND_TYPE.VenetianBlind:
     case BLIND_TYPE.ShangriLaBlind:
     case BLIND_TYPE.DayNightBlind:
     case BLIND_TYPE.DimmingBlind:
-    case BLIND_TYPE.VerticalBlind:
+    case BLIND_TYPE.RollerTiltMotor:
     case BLIND_TYPE.DoubleRoller:
-    case BLIND_TYPE.TiltBlind:
-    case BLIND_TYPE.TiltOnlyBlind:
     case BLIND_TYPE.VerticalBlindLeft:
+    case BLIND_TYPE.WoodShutter:
+    case BLIND_TYPE.DualShade:
+    case BLIND_TYPE.VerticalBlind:
     case BLIND_TYPE.VerticalBlindRight:
       return 'blind';
     case BLIND_TYPE.RollerShutter:
@@ -139,8 +162,33 @@ export function blindDeviceClass(blindType: number | null): string | null {
   }
 }
 
+/** Shared generic `HouseNameKey` for a single cover capability based on its `deviceClass`. */
+function coverNameKey(deviceClass: string | null): HouseNameKey {
+  switch (deviceClass) {
+    case 'shade':
+      return 'shade';
+    case 'blind':
+      return 'blind';
+    case 'curtain':
+      return 'curtain';
+    case 'shutter':
+      return 'shutter';
+    case 'awning':
+      return 'awning';
+    case 'gate':
+      return 'gate';
+    case 'garage':
+      return 'garage_door';
+    default:
+      return 'cover';
+  }
+}
+
 /** Human-readable model label for a blind's `type` and `deviceType`. */
 export function blindModelName(blindType: number | null, deviceType: string): string {
+  if (deviceType.trim() === MOTION_DEVICE_TYPE.WifiGarageGate) {
+    return 'Garage gate';
+  }
   switch (blindType) {
     case BLIND_TYPE.RollerBlind:
       return 'Roller blind';
@@ -170,24 +218,24 @@ export function blindModelName(blindType: number | null, deviceType: string): st
       return 'Curtain (left)';
     case BLIND_TYPE.CurtainRight:
       return 'Curtain (right)';
-    case BLIND_TYPE.VerticalBlind:
-      return 'Vertical blind';
+    case BLIND_TYPE.RollerTiltMotor:
+      return 'Roller tilt motor';
     case BLIND_TYPE.DoubleRoller:
       return 'Double roller';
-    case BLIND_TYPE.TiltBlind:
-      return 'Tilt blind';
-    case BLIND_TYPE.TiltOnlyBlind:
-      return 'Tilt-only blind';
-    case BLIND_TYPE.DualShade:
-      return 'Dual shade';
     case BLIND_TYPE.VerticalBlindLeft:
       return 'Vertical blind (left)';
+    case BLIND_TYPE.WoodShutter:
+      return 'Wood shutter';
+    case BLIND_TYPE.DualShade:
+      return 'Dual shade';
+    case BLIND_TYPE.VerticalBlind:
+      return 'Vertical blind';
     case BLIND_TYPE.VerticalBlindRight:
       return 'Vertical blind (right)';
     case BLIND_TYPE.Switch:
       return 'Shutter switch';
-    case BLIND_TYPE.TwoMotorBlind:
-      return 'Two-motor blind';
+    case BLIND_TYPE.TriangleBlind:
+      return 'Triangle blind';
     default:
       if (deviceType.trim() === MOTION_DEVICE_TYPE.WifiCurtain) return 'Curtain';
       if (deviceType.trim() === MOTION_DEVICE_TYPE.TdbuBlindRf) return 'Top-down bottom-up blind';
@@ -204,16 +252,29 @@ export function isTdbuBlind(record: BlindRecord): boolean {
   );
 }
 
+/** True when this blind is a Triangle blind (type 57) with top/bottom sequencing constraints. */
+export function isTriangleBlind(record: BlindRecord): boolean {
+  return record.blindType === BLIND_TYPE.TriangleBlind;
+}
+
+/** True when `wirelessMode` prevents numeric position and tilt controls (uni-directional or mechanical limits). */
+function modeLacksPositionAndTilt(wirelessMode: number | null): boolean {
+  return (
+    wirelessMode === WIRELESS_MODE.UniDirectional ||
+    wirelessMode === WIRELESS_MODE.BiDirectionalMechanicalLimits
+  );
+}
+
 /** True when `wirelessMode` allows position reporting/setting given the motor's `currentState`. */
 function positionValidForMode(wirelessMode: number | null, currentState: number | null): boolean {
-  if (wirelessMode === WIRELESS_MODE.UniDirectional) return false;
+  if (modeLacksPositionAndTilt(wirelessMode)) return false;
   if (wirelessMode === WIRELESS_MODE.BiDirectionalWithLimitState) {
     return currentState !== null && currentState >= 3;
   }
   return true;
 }
 
-/** True when this blind (or TDBU rail) supports setting and reporting a numeric position. */
+/** True when this blind (or dual rail) supports setting and reporting a numeric position. */
 export function blindSupportsPosition(
   record: BlindRecord,
   channel: 'single' | 'top' | 'bottom' = 'single',
@@ -231,14 +292,21 @@ export function blindSupportsPosition(
 /** True when this blind physically tilts slats or vanes. */
 export function blindSupportsTilt(record: BlindRecord): boolean {
   if (record.dualMotor) return false;
-  if (record.wirelessMode === WIRELESS_MODE.UniDirectional) return false;
+  if (modeLacksPositionAndTilt(record.wirelessMode)) return false;
   if (record.blindType !== null) return TILT_BLIND_TYPES.has(record.blindType);
   return record.deviceType.trim() === MOTION_DEVICE_TYPE.DoubleRollerRf;
 }
 
-/** True when this blind is a gate (`RollerGate`), whose commands must never be automatically retried. */
+/**
+ * True when this blind is (or might be) a gate or garage door whose commands must never be auto-retried:
+ * RollerGate (type 7), direct Wi-Fi Garage Gate (`22000005`), or an unread type (`blindType === null`).
+ */
 export function isGateBlind(record: BlindRecord): boolean {
-  return record.blindType === BLIND_TYPE.RollerGate;
+  return (
+    record.blindType === BLIND_TYPE.RollerGate ||
+    record.deviceType.trim() === MOTION_DEVICE_TYPE.WifiGarageGate ||
+    record.blindType === null
+  );
 }
 
 function defaultBlindName(record: BlindRecord): string {
@@ -268,6 +336,31 @@ function deriveCoverState(
     default:
       return 'unknown';
   }
+}
+
+export type BlindDataSource = 'report' | 'read' | 'write_ack';
+
+function resolveCoverStateWithTravel(
+  position: number | null,
+  operation: number | undefined,
+  tiltFallback: number | null,
+  travel: PendingTravel | null,
+  source: BlindDataSource,
+  nowMs: number,
+): { coverState: HouseCoverState; travel: PendingTravel | null } {
+  // Multicast Report comes from the motor once movement finishes: always clear travel and settle state.
+  if (source === 'report') {
+    return { coverState: deriveCoverState(position, operation, tiltFallback), travel: null };
+  }
+  const effectivePos = position ?? tiltFallback;
+  if (travel && nowMs < travel.untilMs) {
+    if (effectivePos !== null && effectivePos === travel.targetPosition) {
+      return { coverState: deriveCoverState(position, operation, tiltFallback), travel: null };
+    }
+    // Keep `opening` / `closing` while travel is active so cached pre-command ReadDevice replies do not override it.
+    return { coverState: travel.direction, travel };
+  }
+  return { coverState: deriveCoverState(position, operation, tiltFallback), travel: null };
 }
 
 function hasDualFields(data: BlindData): boolean {
@@ -300,11 +393,24 @@ export interface BlindUpdateDiff {
   changedCapabilities: string[];
 }
 
+export interface ApplyBlindDataOptions {
+  source?: BlindDataSource;
+  nowMs?: number;
+}
+
 /**
  * Merges a gateway `ReadDeviceAck`, `WriteDeviceAck` or `Report` `data` object into `record`.
- * Updates `lastChanged` only when an observable value changed so safety-net polls do not reset timestamps.
+ * Preserves active `opening`/`closing` travel state against cached pre-command reads until a `Report` arrives or
+ * `travel.untilMs` passes, and updates `lastChanged` only when an observable value changed.
  */
-export function applyBlindData(record: BlindRecord, data: BlindData, nowIso: string): BlindUpdateDiff {
+export function applyBlindData(
+  record: BlindRecord,
+  data: BlindData,
+  nowIso: string,
+  opts: ApplyBlindDataOptions = {},
+): BlindUpdateDiff {
+  const source: BlindDataSource = opts.source ?? 'read';
+  const nowMs = opts.nowMs ?? Date.parse(nowIso);
   const beforeDevice = JSON.stringify(toNativeDevice(record));
   const beforeStates = capabilityStatesOf(record, false);
 
@@ -323,8 +429,9 @@ export function applyBlindData(record: BlindRecord, data: BlindData, nowIso: str
     record.dualMotor = true;
   }
 
-  const uniDirectional = record.wirelessMode === WIRELESS_MODE.UniDirectional;
-  const tiltOnly = record.blindType !== null && TILT_ONLY_BLIND_TYPES.has(record.blindType);
+  const noPosOrTilt = modeLacksPositionAndTilt(record.wirelessMode);
+  const isWoodShutter = record.blindType === BLIND_TYPE.WoodShutter;
+  const maxAngle = blindMaxAngle(record.blindType, record.deviceType);
 
   if (record.dualMotor) {
     const topPosValid = positionValidForMode(record.wirelessMode, record.currentStateTop);
@@ -340,28 +447,82 @@ export function applyBlindData(record: BlindRecord, data: BlindData, nowIso: str
       record.positionBottom = null;
     }
     if (data.currentPosition_T !== undefined || data.operation_T !== undefined || !topPosValid) {
-      record.coverStateTop = deriveCoverState(record.positionTop, data.operation_T);
+      const resolved = resolveCoverStateWithTravel(
+        record.positionTop,
+        data.operation_T,
+        null,
+        record.travelTop,
+        source,
+        nowMs,
+      );
+      record.coverStateTop = resolved.coverState;
+      record.travelTop = resolved.travel;
     }
     if (data.currentPosition_B !== undefined || data.operation_B !== undefined || !botPosValid) {
-      record.coverStateBottom = deriveCoverState(record.positionBottom, data.operation_B);
+      const resolved = resolveCoverStateWithTravel(
+        record.positionBottom,
+        data.operation_B,
+        null,
+        record.travelBottom,
+        source,
+        nowMs,
+      );
+      record.coverStateBottom = resolved.coverState;
+      record.travelBottom = resolved.travel;
+    }
+  } else if (isWoodShutter) {
+    // WoodShutter (22) is tilt-only; some motors report slat tilt through `currentPosition` instead of `currentAngle`.
+    record.position = null;
+    if (!noPosOrTilt) {
+      if (typeof data.currentPosition === 'number') {
+        record.woodShutterUsesPosition = true;
+        record.tilt = gatewayToWhombatPosition(data.currentPosition);
+      } else if (typeof data.currentAngle === 'number') {
+        record.tilt = gatewayAngleToWhombatTilt(data.currentAngle, maxAngle);
+      }
+    } else {
+      record.tilt = null;
+    }
+    if (
+      data.currentPosition !== undefined ||
+      data.currentAngle !== undefined ||
+      data.operation !== undefined ||
+      noPosOrTilt
+    ) {
+      const resolved = resolveCoverStateWithTravel(
+        null,
+        data.operation,
+        record.tilt,
+        record.travel,
+        source,
+        nowMs,
+      );
+      record.coverState = resolved.coverState;
+      record.travel = resolved.travel;
     }
   } else {
-    const posValid = !tiltOnly && positionValidForMode(record.wirelessMode, record.currentState);
+    const posValid = positionValidForMode(record.wirelessMode, record.currentState);
     if (posValid && typeof data.currentPosition === 'number') {
       record.position = gatewayToWhombatPosition(data.currentPosition);
     } else if (!posValid) {
       record.position = null;
     }
-    if (!uniDirectional && blindSupportsTilt(record) && typeof data.currentAngle === 'number') {
-      record.tilt = gatewayAngleToWhombatTilt(data.currentAngle);
+    if (!noPosOrTilt && blindSupportsTilt(record) && typeof data.currentAngle === 'number') {
+      record.tilt = gatewayAngleToWhombatTilt(data.currentAngle, maxAngle);
+    } else if (noPosOrTilt) {
+      record.tilt = null;
     }
-    if (
-      data.currentPosition !== undefined ||
-      data.operation !== undefined ||
-      (tiltOnly && data.currentAngle !== undefined) ||
-      !posValid
-    ) {
-      record.coverState = deriveCoverState(record.position, data.operation, tiltOnly ? record.tilt : null);
+    if (data.currentPosition !== undefined || data.operation !== undefined || !posValid) {
+      const resolved = resolveCoverStateWithTravel(
+        record.position,
+        data.operation,
+        null,
+        record.travel,
+        source,
+        nowMs,
+      );
+      record.coverState = resolved.coverState;
+      record.travel = resolved.travel;
     }
   }
 
@@ -421,11 +582,51 @@ export function applyBlindData(record: BlindRecord, data: BlindData, nowIso: str
   };
 }
 
+/** Clears an active travel state on `capabilityKey` (on travel timeout or Stop) and settles `coverState`. */
+export function settleBlindTravel(record: BlindRecord, capabilityKey: string, nowIso: string): boolean {
+  const settledFrom = (
+    pos: number | null,
+    tiltFallback: number | null,
+    prevTravel: PendingTravel | null,
+  ): HouseCoverState => {
+    if (pos !== null || tiltFallback !== null) return deriveCoverState(pos, undefined, tiltFallback);
+    if (prevTravel) return prevTravel.direction === 'opening' ? 'open' : 'closed';
+    return 'unknown';
+  };
+
+  if (capabilityKey === CAP_COVER_TOP) {
+    const prevTravel = record.travelTop;
+    record.travelTop = null;
+    const next = settledFrom(record.positionTop, null, prevTravel);
+    if (record.coverStateTop === next) return false;
+    record.coverStateTop = next;
+    record.lastChanged = nowIso;
+    return true;
+  }
+  if (capabilityKey === CAP_COVER_BOTTOM) {
+    const prevTravel = record.travelBottom;
+    record.travelBottom = null;
+    const next = settledFrom(record.positionBottom, null, prevTravel);
+    if (record.coverStateBottom === next) return false;
+    record.coverStateBottom = next;
+    record.lastChanged = nowIso;
+    return true;
+  }
+  const prevTravel = record.travel;
+  record.travel = null;
+  const tiltFallback = record.blindType === BLIND_TYPE.WoodShutter ? record.tilt : null;
+  const next = settledFrom(record.position, tiltFallback, prevTravel);
+  if (record.coverState === next) return false;
+  record.coverState = next;
+  record.lastChanged = nowIso;
+  return true;
+}
+
 /** Converts one `BlindRecord` into its `NativeDevice` description for the house service host. */
 export function toNativeDevice(record: BlindRecord): NativeDevice {
   const model = blindModelName(record.blindType, record.deviceType);
   const capabilities: NativeCapability[] = [];
-  const dc = blindDeviceClass(record.blindType);
+  const dc = blindDeviceClass(record.blindType, record.deviceType);
 
   if (record.dualMotor) {
     capabilities.push(
@@ -436,6 +637,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
         readOnly: false,
         meta: {
           deviceClass: dc,
+          nameKey: 'top',
           supportsPosition: blindSupportsPosition(record, 'top'),
           supportsTilt: false,
           supportsStop: true,
@@ -451,6 +653,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
         readOnly: false,
         meta: {
           deviceClass: dc,
+          nameKey: 'bottom',
           supportsPosition: blindSupportsPosition(record, 'bottom'),
           supportsTilt: false,
           supportsStop: true,
@@ -468,6 +671,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
       readOnly: false,
       meta: {
         deviceClass: dc,
+        nameKey: coverNameKey(dc),
         supportsPosition: blindSupportsPosition(record, 'single'),
         supportsTilt: blindSupportsTilt(record),
         supportsStop: true,
@@ -485,14 +689,21 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
         kind: 'sensor',
         name: 'Top battery',
         readOnly: true,
-        meta: { deviceClass: 'battery', unit: '%', min: 0, max: 100, matter: false },
+        meta: { deviceClass: 'battery', unit: '%', min: 0, max: 100, matter: false, nameKey: 'top_battery' },
       },
       {
         key: CAP_BATTERY_BOTTOM,
         kind: 'sensor',
         name: 'Bottom battery',
         readOnly: true,
-        meta: { deviceClass: 'battery', unit: '%', min: 0, max: 100, matter: false },
+        meta: {
+          deviceClass: 'battery',
+          unit: '%',
+          min: 0,
+          max: 100,
+          matter: false,
+          nameKey: 'bottom_battery',
+        },
       },
     );
   } else if (record.hasBattery) {
@@ -511,7 +722,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
       kind: 'sensor',
       name: 'Signal',
       readOnly: true,
-      meta: { deviceClass: 'signal_strength', unit: 'dBm', matter: false },
+      meta: { deviceClass: 'signal_strength', unit: 'dBm', matter: false, nameKey: 'signal_strength' },
     });
   }
 
@@ -599,17 +810,25 @@ export type PlannedBlindAction =
   | {
       ok: true;
       data: WriteDeviceData;
-      /** True when this is a Stop command that should jump ahead of queued status reads and commands. */
+      /** True when this is a Stop command that cancels unsent moves for the same motor/rail and preempts reads. */
       isStop: boolean;
-      /** Optimistic moving state applied right after WriteDeviceAck if the blind has not arrived yet. */
+      /** Optimistic moving state applied right after WriteDeviceAck until a Report arrives or travel times out. */
       optimisticCoverState?: HouseCoverState;
-      /** Target Whombat position (0–100) this command aims for, used to skip optimistic moving if already reached. */
+      /** Target Whombat position (0–100) this command aims for, used to detect arrival and skip redundant travel. */
       targetPosition?: number;
     }
   | {
       ok: false;
       errorCode: HouseActionErrorCode;
     };
+
+/** Checks TriangleBlind (type 57) sequencing rules: bottom moves only while top is closed (0); top only while bottom is open (100). */
+function violatesTriangleConstraint(record: BlindRecord, isTop: boolean, isBottom: boolean): boolean {
+  if (!isTriangleBlind(record)) return false;
+  if (isBottom && record.positionTop !== 0) return true;
+  if (isTop && record.positionBottom !== 100) return true;
+  return false;
+}
 
 /** Translates a Whombat `HouseActionCommand` on one capability into the gateway's `WriteDeviceData` payload. */
 export function planBlindAction(
@@ -629,6 +848,9 @@ export function planBlindAction(
   const buildOp = (
     op: typeof MOTION_OPERATION.OpenUp | typeof MOTION_OPERATION.CloseDown | typeof MOTION_OPERATION.Stop,
   ): PlannedBlindAction => {
+    if (op !== MOTION_OPERATION.Stop && violatesTriangleConstraint(record, isTop, isBottom)) {
+      return { ok: false, errorCode: 'out_of_range' };
+    }
     const data: WriteDeviceData = isTop
       ? { operation_T: op }
       : isBottom
@@ -693,6 +915,9 @@ export function planBlindAction(
     if (!Number.isFinite(pos) || pos < 0 || pos > 100) {
       return { ok: false, errorCode: 'out_of_range' };
     }
+    if (violatesTriangleConstraint(record, isTop, isBottom)) {
+      return { ok: false, errorCode: 'out_of_range' };
+    }
     // Top-down bottom-up rails share one window frame (100 = top, 0 = bottom): refuse targets that would cross.
     if (isTdbuBlind(record)) {
       if (isBottom && record.positionTop !== null && pos > record.positionTop) {
@@ -723,7 +948,12 @@ export function planBlindAction(
     if (!Number.isFinite(tilt) || tilt < 0 || tilt > 100) {
       return { ok: false, errorCode: 'out_of_range' };
     }
-    data.targetAngle = whombatTiltToGatewayAngle(tilt);
+    if (record.blindType === BLIND_TYPE.WoodShutter && record.woodShutterUsesPosition) {
+      data.targetPosition = whombatToGatewayPosition(tilt);
+    } else {
+      const maxAngle = blindMaxAngle(record.blindType, record.deviceType);
+      data.targetAngle = whombatTiltToGatewayAngle(tilt, maxAngle);
+    }
   }
 
   return {
