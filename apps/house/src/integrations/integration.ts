@@ -36,7 +36,11 @@ export interface NetworkNeeds {
   homePorts: number[];
   /** Cloud host names it reaches on 443 (milestone 8 only; empty for local integrations). */
   cloudHosts?: string[];
-  /** How many ports of the house service's fixed listener block it needs (a callback server, an event push). */
+  /**
+   * How many ports of the house service's fixed listener block it needs (a callback server, an event push). They are
+   * the integration's own, kept for good: its setups and every instance get the same ones, so an integration with
+   * several instances shares them through one listener of its own that tells instances apart by path.
+   */
   listenerPorts?: number;
   /** True when it uses a serial device plugged into the box (a Zigbee or Z-Wave USB stick). */
   serial?: boolean;
@@ -93,7 +97,10 @@ export interface IntegrationContext {
   readonly dataDir?: string;
   /** Optional per-instance persistent key-value store provided by the host. */
   store?: InstanceStore;
-  /** Fixed listener ports assigned to this instance from `WHOMBAT_HOUSE_LISTEN_PORTS`, stable across restarts. */
+  /**
+   * The integration's listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS` (`network.listenerPorts` of them), the same for
+   * its setups and every instance, across restarts and updates.
+   */
   listenerPorts?: readonly number[];
   /** The box's own address on the home network, for callback URLs; updated when the network moves. */
   localAddress?: string | null;
@@ -175,6 +182,13 @@ export interface NativeActionRequest {
   kind: HouseCapabilityKind;
   /** Already checked and resolved by the server (permissions, climate limits, rounding to the device's step). */
   action: HouseActionCommand;
+  /**
+   * Milliseconds since the epoch: the action may start only before it (10 s after the person asked for a door, 20 s
+   * for anything else). `signal` aborts then. Send a command at most once and never after the signal: the person has
+   * been told "not confirmed" by then.
+   */
+  notAfter: number;
+  signal: AbortSignal;
 }
 
 export interface NativeActionResult {

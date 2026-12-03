@@ -1,7 +1,7 @@
 // IntegrationContext factory, discovery scan runner, staging dir helpers, and abort-deadline runner.
 import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HouseIntegrationId, HouseNativeFound } from '@whombat/core';
+import { type HouseIntegrationId, HouseNativeFound } from '@whombat/core';
 import type {
   AnyIntegration,
   InstanceStore,
@@ -36,6 +36,41 @@ export interface BuildContextOptions {
   store?: InstanceStore;
   serial?: boolean;
   dataDir?: string;
+  /** Told when one of the integration's timers throws, so only its own instance goes down. */
+  onFault?: (err: unknown) => void;
+}
+
+export function errorText(err: unknown): string {
+  return (err instanceof Error ? err.message : String(err)).slice(0, 300);
+}
+
+/** Thrown by {@link runWithAbortDeadline} when the hook didn't answer within its deadline and grace. */
+export class DeadlinePassedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DeadlinePassedError';
+  }
+}
+
+export const TIMED_OUT: unique symbol = Symbol('timed out');
+
+/**
+ * Waits for `work` at most `ms`. A later answer (or failure) is dropped: the caller has moved on, and the promise is
+ * still handled so it never becomes an unhandled rejection.
+ */
+export async function settleWithin<T>(work: Promise<T>, ms: number): Promise<T | typeof TIMED_OUT> {
+  let timer: NodeJS.Timeout | null = null;
+  try {
+    return await Promise.race([
+      work,
+      new Promise<typeof TIMED_OUT>((resolve) => {
+        timer = setTimeout(() => resolve(TIMED_OUT), Math.max(0, ms));
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 /** Builds an `IntegrationContext` for a running instance, setup turn, discovery scan, or removal hook. */
@@ -59,10 +94,27 @@ export function buildIntegrationContext(
     : undefined;
   const dataDir = opts.dataDir;
 
+  // An integration's timer that throws (or an async one that rejects) must never reach the process: it is the
+  // integration's fault, so only its own instance is restarted.
+  const fault = (err: unknown) => {
+    if (opts.onFault) opts.onFault(err);
+    else deps.log.error('integration timer failed', { scope, err: errorText(err) });
+  };
+  const guarded = (fn: () => void) => (): void => {
+    try {
+      const out = fn() as unknown;
+      if (out instanceof Promise) out.catch(fault);
+    } catch (err) {
+      fault(err);
+    }
+  };
+
   if (deps.createContext) {
     const base = deps.createContext(signal, scope);
     return {
       ...base,
+      setTimeout: (fn, ms) => base.setTimeout(guarded(fn), ms),
+      setInterval: (fn, ms) => base.setInterval(guarded(fn), ms),
       signal,
       ...(listenerPorts !== undefined ? { listenerPorts } : {}),
       ...(store !== undefined ? { store } : {}),
@@ -90,9 +142,10 @@ export function buildIntegrationContext(
     now: () => deps.now(),
     setTimeout: (fn, ms) => {
       if (signal.aborted) return { cancel() {} };
+      const run = guarded(fn);
       const t = setTimeout(() => {
         timers.delete(t);
-        if (!signal.aborted) fn();
+        if (!signal.aborted) run();
       }, ms);
       t.unref?.();
       timers.add(t);
@@ -105,8 +158,9 @@ export function buildIntegrationContext(
     },
     setInterval: (fn, ms) => {
       if (signal.aborted) return { cancel() {} };
+      const run = guarded(fn);
       const t = setInterval(() => {
-        if (!signal.aborted) fn();
+        if (!signal.aborted) run();
       }, ms);
       t.unref?.();
       timers.add(t);
@@ -160,7 +214,7 @@ export async function runWithAbortDeadline<T>(
       deadlineTimer = setTimeout(() => {
         controller.abort();
         graceTimer = setTimeout(() => {
-          done(false, new Error(timeoutMessage));
+          done(false, new DeadlinePassedError(timeoutMessage));
         }, graceMs);
         graceTimer.unref?.();
       }, deadlineMs);
@@ -235,6 +289,8 @@ export function promoteStagingDataDir(
   }
 }
 
+const DISCOVER_GRACE_MS = 500;
+
 export async function runIntegrationDiscovery(opts: {
   targets: readonly AnyIntegration[];
   timeoutMs: number;
@@ -252,13 +308,18 @@ export async function runIntegrationDiscovery(opts: {
         const ctx = opts.buildContext(controller.signal, `discover:${def.id}`, {
           serial: Boolean(def.network.serial),
         });
-        const found = await def.discover?.(ctx);
-        return found ?? [];
+        // A search that ignores its signal still ends on time: what it finds later is dropped.
+        const found = await settleWithin(
+          Promise.resolve().then(() => def.discover?.(ctx)),
+          opts.timeoutMs + DISCOVER_GRACE_MS,
+        );
+        if (found === TIMED_OUT) {
+          opts.log.warn('integration discovery ran past its time', { integration: def.id });
+          return [];
+        }
+        return Array.isArray(found) ? found : [];
       } catch (err) {
-        opts.log.warn('integration discovery failed', {
-          integration: def.id,
-          err: err instanceof Error ? err.message : String(err),
-        });
+        opts.log.warn('integration discovery failed', { integration: def.id, err: errorText(err) });
         return [];
       } finally {
         clearTimeout(timer);
@@ -269,7 +330,11 @@ export async function runIntegrationDiscovery(opts: {
 
   const dedup = new Map<string, HouseNativeFound>();
   for (const list of results) {
-    for (const item of list) {
+    for (const raw of list) {
+      // Something an integration found that doesn't fit the contract is left out, not sent on.
+      const parsed = HouseNativeFound.safeParse(raw);
+      if (!parsed.success) continue;
+      const item = parsed.data;
       const id = `${item.integration}:${item.key}`;
       if (dedup.has(id)) continue;
       dedup.set(id, { ...item, alreadySetUp: opts.isAlreadySetUp(item.integration, item.key) });
