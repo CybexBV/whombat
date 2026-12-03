@@ -2,7 +2,13 @@ import { ThingPageNotice, ThingPagePanel, ThingPageTab } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
-import { type Control, EXTERNAL_TEXT, RELAY_ONE_TEXT } from '../../../victron/controls';
+import {
+  type Control,
+  EXTERNAL_TEXT,
+  GRID_STATE_NOTES,
+  INVERTER_LIMIT_NOTE,
+  RELAY_ONE_TEXT,
+} from '../../../victron/controls';
 import { alarmsOf, type DeviceReading, type GxOverview } from '../../../victron/overview';
 import type { VictronValue } from '../../../victron/read';
 import { slotProblems } from '../slots';
@@ -801,6 +807,45 @@ describe('the Victron controls', () => {
     expect(describeSet({ target: 'input_limit@227/vebus#1', value: 12.35 })?.refused).toMatch(/0\.1 A/);
     expect(describeSet({ target: 'input_limit@227/vebus#1', value: '12.5' })?.refused).toBeUndefined();
     expect(describeSet({ target: 'nonsense', value: true })).toBeNull();
+  });
+
+  it('keeps the power-cut note whole in the page’s short answer, before the grid-state note', () => {
+    const limit = control({
+      control: 'max_discharge_power',
+      unit: 100,
+      service: 'settings',
+      device: 'ESS',
+      value: 3000,
+      min: 0,
+      max: 1_000_000,
+      none: true,
+      unit_label: 'W',
+    });
+    const done = setResult(
+      {
+        control: limit,
+        before: 3000,
+        value: 500,
+        after: 500,
+        taken: true,
+        exact: true,
+        note: `${INVERTER_LIMIT_NOTE} ${GRID_STATE_NOTES[259]}`,
+      },
+      'max_discharge_power@100/settings',
+      { gx: 'c0619ab1d2e3' },
+    );
+    expect(done.message.length).toBeLessThanOrEqual(200);
+    expect(done.message).toContain(INVERTER_LIMIT_NOTE);
+    expect(done.message.endsWith('.')).toBe(true);
+    // Changing a limit that is already set says it before, too; a feed-in limit's amount needs no confirm.
+    const panel = essLimitsPanel([limit, ...CONTROLS], { buttons: { row: ROW } });
+    const items = panel?.groups[0]?.items ?? [];
+    expect(
+      items.find((i) => i.id === 'max_discharge_power@100/settings-amount')?.stepper?.button.confirm,
+    ).toMatchObject({ body: INVERTER_LIMIT_NOTE });
+    expect(
+      items.find((i) => i.id === 'max_charge_current@100/settings-amount')?.stepper?.button.confirm,
+    ).toBeUndefined();
   });
 
   it('says before an inverter limit is set from the page that it doesn’t hold in a power cut', () => {

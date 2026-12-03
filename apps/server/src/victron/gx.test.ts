@@ -889,7 +889,7 @@ describe('controls', () => {
     const recharging = await setControl(link, list, { control: 'max_discharge_power' }, 2500, {
       settleMs: 0,
     });
-    expect(recharging.note).toMatch(/recharging the battery now.*power cut/);
+    expect(recharging.note).toMatch(/power cut.*recharging the battery now/);
   });
 
   it('leaves the grid setpoint alone while another controller sets the grid target', async () => {

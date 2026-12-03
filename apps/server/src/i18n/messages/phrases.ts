@@ -360,6 +360,10 @@ export const PHRASES = splitPairs({
   'phrase.changeAcInputLimit': ['Change the AC input limit?', 'Limiet van de AC-ingang veranderen?'],
   'phrase.changeAcInputNLimit': ['Change the AC input {n} limit?', 'Limiet van AC-ingang {n} veranderen?'],
   'phrase.changeIt': ['Change it', 'Veranderen'],
+  'phrase.changeInverterPowerLimit': [
+    'Change the inverter power limit?',
+    'Limiet omvormervermogen veranderen?',
+  ],
   'phrase.essMode': ['ESS mode', 'ESS-modus'],
   'phrase.essLimits': ['ESS limits', 'ESS-limieten'],
   'phrase.lowestBatteryCharge': ['Lowest battery charge', 'Laagste acculading'],
@@ -371,6 +375,7 @@ export const PHRASES = splitPairs({
   'phrase.feedInDc': ['Feed in excess DC solar', 'Overschot DC-zon terugleveren'],
   'phrase.feedInAc': ['Feed in excess AC solar', 'Overschot AC-zon terugleveren'],
   'phrase.setALimit': ['Set a limit', 'Limiet instellen'],
+  'phrase.setTheLimit': ['Set the limit', 'Limiet instellen'],
   'phrase.removeLimit': ['Remove limit', 'Limiet weghalen'],
   'phrase.chargerOnly': ['Charger only', 'Alleen laden'],
   'phrase.inverterOnly': ['Inverter only', 'Alleen omvormen'],

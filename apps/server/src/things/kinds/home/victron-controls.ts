@@ -462,6 +462,7 @@ function limitAmountTile(c: Control, ctx: ControlsViewCtx): ThingControl | null 
   const press = pressTarget(c);
   const value = writable(c, c.value);
   const range = stepperOf(c, value);
+  const note = changeNote(c, value);
   return {
     id: clip(`${target}-amount`, 200),
     label: clip(`${controlLabel(c)} amount`, 60),
@@ -471,7 +472,21 @@ function limitAmountTile(c: Control, ctx: ControlsViewCtx): ThingControl | null 
       value,
       ...range,
       ...(c.unit_label ? { unit: c.unit_label.slice(0, 8) } : {}),
-      button: button(ctx.buttons, { action: VICTRON_SET, target: press, label: 'Set the limit' }),
+      button: button(ctx.buttons, {
+        action: VICTRON_SET,
+        target: press,
+        label: 'Set the limit',
+        // The inverter power limit doesn't hold in a power cut: said before each change, whatever the stepper holds.
+        ...(note
+          ? {
+              confirm: {
+                title: clip(`Change the ${controlLabel(c).toLowerCase()}?`, 80),
+                body: note,
+                button: 'Change it',
+              },
+            }
+          : {}),
+      }),
     },
   };
 }
@@ -666,8 +681,25 @@ export function setResult(change: ControlChange, target: string, place: Record<s
         expect: change.after as ThingButtonValue,
       }
     : undefined;
-  const after = change.note ? ` ${change.note}` : '';
-  return { message: `${title}.${after}`, title, ...(detail ? { detail } : {}), ...(undo ? { undo } : {}) };
+  return {
+    message: withNotes(`${title}.`, change.note),
+    title,
+    ...(detail ? { detail } : {}),
+    ...(undo ? { undo } : {}),
+  };
+}
+
+/** The most a page action's answer holds (`ThingActionResponse.message`). */
+const ANSWER_MAX = 200;
+
+/** An answer with as many of a change's notes as fit whole, in their order: never a sentence cut off halfway. */
+export function withNotes(said: string, note: string | undefined): string {
+  let out = said;
+  for (const sentence of note ? note.split(/(?<=[.!?])\s+/) : []) {
+    if (out.length + 1 + sentence.length > ANSWER_MAX) break;
+    out = `${out} ${sentence}`;
+  }
+  return out;
 }
 
 /** The `set` action: one control, in a write session of its own, read back. */

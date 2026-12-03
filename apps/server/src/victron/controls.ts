@@ -183,7 +183,7 @@ export const PASSTHROUGH_NOTE =
  * Said after a grid setpoint or discharge limit is saved while the system uses the grid by itself (its system state):
  * a scheduled charge, a recharge to the minimum or Sustain charge from the grid whatever the setting says.
  */
-const GRID_STATE_NOTES: Readonly<Record<number, string>> = {
+export const GRID_STATE_NOTES: Readonly<Record<number, string>> = {
   257: 'The system holds the battery up now (Sustain), so it may draw from the grid until that ends, whatever this is set to.',
   258: 'The system is recharging the battery now, so it draws from the grid until that ends, whatever this is set to.',
   259: 'A scheduled charge window is on now, so the schedule may keep using the grid until the window ends, whatever this is set to.',
@@ -1231,7 +1231,8 @@ export async function setControl(
   // The limit holds only while the grid is there: said with the change, so nobody counts on it in a power cut.
   const limitNote =
     taken && c.control === 'max_discharge_power' && value !== 'none' ? INVERTER_LIMIT_NOTE : undefined;
-  const note = [grid, limitNote].filter(Boolean).join(' ') || undefined;
+  // The power-cut caveat first: the page's answer is short, and it is the one someone could rely on wrongly.
+  const note = [limitNote, grid].filter(Boolean).join(' ') || undefined;
   return { control: c, before: shown.value, value, after, taken, exact, ...(note ? { note } : {}) };
 }
 
