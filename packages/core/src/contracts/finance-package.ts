@@ -1,8 +1,8 @@
 /**
- * Contracts for Finance's period package for the accountant (`finance.exportsPackage`, session minor 46):
- * a streamed ZIP archive per quarter or year containing the CSV reports, originals by folder (with photo
- * EXIF stripped in the packaged copy while archive originals stay byte-for-byte), evidence links,
- * "For your accountant", differences and explanations, and `manifest.json` with room for future VAT-filing
+ * Contracts for Finance's period package for the accountant (`finance.exportsPackage`, from
+ * `FINANCE_PERIOD_PACKAGE_MINOR`): a streamed ZIP archive per quarter or fiscal year containing the CSV reports,
+ * originals by folder (a photo's copy without its metadata while the archive's original stays as it is), evidence
+ * links, "For your accountant", differences and explanations, and `manifest.json` with room for future VAT-filing
  * records. Kept in its own file so `finance.ts` stays under the file-size cap.
  */
 import { z } from 'zod';
@@ -62,7 +62,10 @@ export const FinancePackageFileSource = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('differences'),
     period: PackagePeriodKey,
+    /** The months, quarters and calendar years inside the package's dates whose differences it holds. */
     subPeriods: z.array(z.string()),
+    /** Periods whose accountant's figures were half imported: not compared until the import is done. */
+    waitingPeriods: z.array(z.string()).optional(),
   }),
   z.object({
     kind: z.literal('evidence_index'),
@@ -152,11 +155,21 @@ export const FinancePackageManifestFile = z.object({
 });
 export type FinancePackageManifestFile = z.infer<typeof FinancePackageManifestFile>;
 
-/** A file or report omitted from the package with its structured reason. */
+/**
+ * A file or report omitted from the package with its structured reason: an original missing from the archive or that
+ * can't be read, or a photo whose metadata Whombat can't take out (`photo_metadata`), among them.
+ */
 export const FinancePackageOmission = z.object({
   path: z.string().min(1),
   section: FinancePackageSectionId,
-  reason: z.enum(['vat_not_eur', 'no_retained_earnings', 'missing_file', 'too_large']),
+  reason: z.enum([
+    'vat_not_eur',
+    'no_retained_earnings',
+    'missing_file',
+    'unreadable',
+    'photo_metadata',
+    'too_large',
+  ]),
   documentId: FinanceDocumentId.optional(),
   message: z.string().min(1),
 });

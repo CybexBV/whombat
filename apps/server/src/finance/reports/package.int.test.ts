@@ -1,33 +1,39 @@
 /**
- * Integration tests for Finance's period package for the accountant (`finance.exportsPackage`, session minor 46):
- * - Full quarterly (`2027-Q1`) and yearly (`2027`) streamed ZIP packages over a real encrypted owner session;
- * - Exact parity with `finance.exportsCsv`, inclusion of item 8's *For your accountant* list and all open/explained
- *   differences (rolling up sub-period explanations on a yearly package);
+ * Integration tests for Finance's period package for the accountant (`finance.exportsPackage`):
+ * - Full quarterly (`2027-Q1`) and yearly (`2027`) streamed ZIP packages over a real encrypted owner session, read
+ *   with a strict reader (no STORE entry with a data descriptor, every CRC and size checked);
+ * - Exact parity with `finance.exportsCsv`, inclusion of item 8's *For your accountant* list and the differences
+ *   Compare shows, with their explanations (rolling up sub-period explanations on a yearly package);
  * - Folder placement (`purchases`, `sales`, `receipts`, `other`, `imports`), exclusion of duplicates / put-aside /
  *   other-quarter / other-business documents, and `originals/evidence.csv` + `manifest.json` integrity;
  * - Lossless photo EXIF/metadata stripping (JPEG, PNG, WebP) in the packaged copy while archive originals on disk
  *   stay byte-for-byte intact;
  * - Owner-only access (members & admins refused `unknown_op`), request-vs-stream refusal (`use_export_stream`),
- *   Finance off refusal, and mid-stream switch-off cutoff (`STREAM_RESET.forbidden`);
+ *   Finance off refusal, and a switch-off that cuts a package mid-stream (`STREAM_RESET.forbidden`);
  * - Non-EUR (`USD`) omission of VAT/comparison reports, missing-original graceful omission, extensible `extraSections`
  *   hook for item 14 (`vat_filing`), and realistic scale streaming (160 documents / ~40 MiB + 600 journal lines)
- *   proving bounded heap memory without buffering the archive.
+ *   proving bounded memory (heap and buffers) with one original open at a time.
  *
  * Needs Postgres: reads real journal entries, dossiers, bank statements, differences and imports inside a snapshot,
  * runs commands through the commit pipeline, streams from the on-disk archive, and verifies real session controls.
+ * The package's periods, differences, scale of a year, provenance and left-out files are in
+ * `package-periods.int.test.ts`.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { mkdtemp, open, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { crc32, inflateRawSync } from 'node:zlib';
-import { FinancePackageManifest, newId, type ProposalLine } from '@whombat/core';
+import { FinancePackageManifest, newId } from '@whombat/core';
 import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import { eq } from 'drizzle-orm';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAdministrations,
   financeBankAccounts,
@@ -39,26 +45,19 @@ import {
   financeDossiers,
   financeEntries,
   financeLines,
-  principals,
 } from '../../db/schema/index';
 import { STREAM_RESET } from '../../managed/ports';
-import { TEST_WAYS, type TestSessionClient, testIdentity } from '../../managed/testing';
+import { TEST_WAYS, type TestSessionClient } from '../../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { makeJpeg } from '../../test/feedback';
+import { B, line, must, type Ok, packageKit, sha } from '../../test/finance-package';
 import { useManagedRuntime } from '../../test/managed';
-import { financeArchive } from '../archive';
+import { readZipEntries } from '../../test/zip';
+import { type FinanceArchive, financeArchive } from '../archive';
 import { type PeriodPackageSection, streamPeriodPackage } from './package';
 import { utf8Source } from './zip-stream';
 
 const m = useManagedRuntime({ seed: true });
-const B = { burrow: 'burrow-hq' };
-const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
-function must<T>(v: T | null | undefined, label = 'value'): T {
-  if (v === null || v === undefined) throw new Error(`missing ${label}`);
-  return v;
-}
-type Ok = { t: 'result'; output: Record<string, unknown> };
-
 const EOCD_SIG = 0x06054b50;
 const CENTRAL_SIG = 0x02014b50;
 const LOCAL_SIG = 0x04034b50;
@@ -66,209 +65,22 @@ const LOCAL_SIG = 0x04034b50;
 let owner: TestSessionClient;
 let adminId = '';
 let otherAdminId = '';
+const {
+  switchTo,
+  createAdmin,
+  joined,
+  upload,
+  post,
+  exportCsv,
+  downloadPackage,
+  readArchiveBytes,
+  linkDossier,
+} = packageKit(m, () => owner);
+const readZip = readZipEntries;
 
-async function switchTo(enabled: boolean): Promise<void> {
-  expect(await owner.request('finance.setEnabled', { params: B, body: { enabled } })).toMatchObject({
-    t: 'result',
-    output: { enabled },
-  });
-}
-
-async function createAdmin(name: string, baseCurrency = 'EUR'): Promise<string> {
-  const made = (await owner.request('finance.administrationsCreate', {
-    params: B,
-    body: {
-      name,
-      legalName: `${name} B.V.`,
-      legalForm: 'B.V.',
-      country: 'NL',
-      registrationId: '12345678',
-      vatId: baseCurrency === 'EUR' ? 'NL000099998B57' : null,
-      vatTaxNumber: null,
-      tradeNames: [],
-      addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
-      formerNames: [],
-      baseCurrency,
-      fiscalYearStartMonth: 1,
-      startDate: '2027-01-01',
-      vatPeriod: 'quarter',
-      officialFiler: 'accountant',
-      officialFilerNote: null,
-    },
-  })) as unknown as Ok;
-  expect(made, JSON.stringify(made)).toMatchObject({ t: 'result' });
-  return (made.output.administration as { id: string }).id;
-}
-
-async function joined(name: string, role: 'member' | 'admin'): Promise<TestSessionClient> {
-  const made = (await owner.request('members.invite', { name, access: 'talk', role })) as unknown as Ok;
-  expect(made, JSON.stringify(made)).toMatchObject({ t: 'result' });
-  const c = await m.client(testIdentity());
-  const answer = (await c.request('enroll.invite.accept', {
-    secret: (made.output as { secret: string }).secret,
-    name,
-    endpoint: { label: `${name}’s device`, platform: 'web' },
-  })) as unknown as Ok;
-  const [p] = await m.t.services.db
-    .select()
-    .from(principals)
-    .where(eq(principals.accountId, answer.output.accountId as string));
-  expect(p?.memberAccess).not.toBeNull();
-  return c;
-}
-
-async function upload(name: string, bytes: Uint8Array): Promise<string> {
-  const reserved = (await owner.request('finance.documentsUpload', {
-    params: B,
-    body: { name, size: bytes.length },
-  })) as unknown as Ok;
-  expect(reserved, JSON.stringify(reserved)).toMatchObject({ t: 'result' });
-  const uploadId = (reserved.output.upload as { id: string }).id;
-  const opened = await owner.open({
-    kind: 'upload',
-    target: { type: 'finance-document', ...B, uploadId },
-    size: bytes.length,
-    chunkSize: 1_048_576,
-  });
-  expect(opened.answer).toMatchObject({ t: 'opened' });
-  owner.send({
-    t: 'chunk',
-    stream: opened.stream,
-    index: 0,
-    offset: 0,
-    size: bytes.length,
-    sha256: sha(bytes),
-  });
-  await owner.writeWithCredit(opened.stream, bytes);
-  await owner.waitFor((x) => x.t === 'chunk_ack' && x.stream === opened.stream);
-  owner.frame({ type: 'end', streamId: opened.stream });
-  const done = await owner.waitFor(
-    (x) => (x.t === 'stream_done' || x.t === 'error') && x.stream === opened.stream,
-  );
-  expect(done, JSON.stringify(done)).toMatchObject({ t: 'stream_done' });
-  return (done as unknown as { output: { document: { id: string } } }).output.document.id;
-}
-
-function line(
-  accountCode: string,
-  debit: number,
-  credit: number,
-  extra: Partial<ProposalLine> = {},
-): ProposalLine {
-  return {
-    accountCode,
-    debit,
-    credit,
-    description: 'Package test',
-    vatCode: null,
-    vatRate: null,
-    vatBase: null,
-    sourceCurrency: null,
-    sourceAmount: null,
-    fxRate: null,
-    fxSource: null,
-    counterpartyId: null,
-    itemRef: null,
-    documentId: null,
-    bankLineId: null,
-    ...extra,
-  };
-}
-
-async function post(
-  targetAdminId: string,
-  entryDate: string,
-  lines: ProposalLine[],
-  kind: 'purchase' | 'sales' | 'memorial' = 'memorial',
-  description = 'Test entry',
-  extra: Record<string, unknown> = {},
-): Promise<string> {
-  const made = (await owner.request('finance.proposalsCreate', {
-    params: B,
-    body: { administrationId: targetAdminId, kind, entryDate, description, lines, ...extra },
-  })) as unknown as Ok;
-  expect(made, JSON.stringify(made)).toMatchObject({ t: 'result' });
-  const proposalId = (made.output.proposal as { id: string }).id;
-  const approved = (await owner.request('finance.proposalsApprove', {
-    params: { ...B, proposalId },
-    body: { expectedVersion: 1, idempotencyKey: `approve-${proposalId}` },
-  })) as unknown as Ok;
-  expect(approved, JSON.stringify(approved)).toMatchObject({ t: 'result' });
-  return (approved.output.entry as { id: string }).id;
-}
-
-async function exportCsv(
-  targetAdminId: string,
-  report: string,
-  query: Record<string, string>,
-): Promise<string> {
-  const opened = await owner.open({
-    kind: 'export',
-    op: 'finance.exportsCsv',
-    input: { params: B, query: { administrationId: targetAdminId, report, ...query } },
-  });
-  expect(opened.answer, `${report}: ${JSON.stringify(opened.answer)}`).toMatchObject({ t: 'opened' });
-  const got = await owner.readStream(opened.stream);
-  expect(got.reset).toBeNull();
-  return Buffer.from(got.bytes).toString('utf8');
-}
-
-async function downloadPackage(targetAdminId: string, period: string) {
-  const opened = await owner.open({
-    kind: 'export',
-    op: 'finance.exportsPackage',
-    input: { params: B, query: { administrationId: targetAdminId, period } },
-  });
-  expect(opened.answer, JSON.stringify(opened.answer)).toMatchObject({
-    t: 'opened',
-    meta: { kind: 'export', contentType: 'application/zip' },
-  });
-  const got = await owner.readStream(opened.stream);
-  expect(got.reset).toBeNull();
-  return {
-    meta: (opened.answer as { meta: { name?: string; size?: number; contentType?: string } }).meta,
-    bytes: Buffer.from(got.bytes),
-  };
-}
-
-function readZip(zip: Buffer): Map<string, { bytes: Buffer; method: number; crc32: number }> {
-  let eocd = -1;
-  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--) {
-    if (zip.readUInt32LE(i) === EOCD_SIG) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd < 0) throw new Error('EOCD not found');
-  const totalEntries = zip.readUInt16LE(eocd + 10);
-  const cdOffset = zip.readUInt32LE(eocd + 16);
-  const out = new Map<string, { bytes: Buffer; method: number; crc32: number }>();
-  let at = cdOffset;
-  for (let i = 0; i < totalEntries; i++) {
-    expect(zip.readUInt32LE(at)).toBe(CENTRAL_SIG);
-    const method = zip.readUInt16LE(at + 10);
-    const entryCrc = zip.readUInt32LE(at + 16);
-    const compSize = zip.readUInt32LE(at + 20);
-    const uncompSize = zip.readUInt32LE(at + 24);
-    const nameLen = zip.readUInt16LE(at + 28);
-    const extraLen = zip.readUInt16LE(at + 30);
-    const commentLen = zip.readUInt16LE(at + 32);
-    const localOff = zip.readUInt32LE(at + 42);
-    const name = zip.toString('utf8', at + 46, at + 46 + nameLen);
-    at += 46 + nameLen + extraLen + commentLen;
-
-    expect(zip.readUInt32LE(localOff)).toBe(LOCAL_SIG);
-    const localNameLen = zip.readUInt16LE(localOff + 26);
-    const localExtraLen = zip.readUInt16LE(localOff + 28);
-    const dataStart = localOff + 30 + localNameLen + localExtraLen;
-    const compressed = zip.subarray(dataStart, dataStart + compSize);
-    const bytes = method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed);
-    expect(bytes.length).toBe(uncompSize);
-    expect(crc32(bytes) >>> 0).toBe(entryCrc);
-    out.set(name, { bytes, method, crc32: entryCrc });
-  }
-  return out;
-}
+// A full collection on demand, so the memory test measures what stays, not garbage waiting to be collected.
+setFlagsFromString('--expose-gc');
+const collect = runInNewContext('gc') as () => void;
 
 /** Reads the Central Directory and extracts one named entry from a large ZIP file without loading the whole file. */
 async function inspectZipOnDisk(
@@ -381,55 +193,6 @@ function makeWebpWithExif(exifMarker: string, xmpMarker: string): Buffer {
   riff.writeUInt32LE(4 + body.length, 4);
   riff.write('WEBP', 8, 4, 'ascii');
   return Buffer.concat([riff, body]);
-}
-
-async function readArchiveBytes(path: string): Promise<Buffer> {
-  const s = await financeArchive(m.t.services).open(path);
-  if (!s) throw new Error(`archive file missing: ${path}`);
-  const chunks: Uint8Array[] = [];
-  for await (const c of s) chunks.push(c as Uint8Array);
-  return Buffer.concat(chunks);
-}
-
-async function linkDossier(opts: {
-  adminId: string;
-  documentId: string;
-  kind: string;
-  status: string;
-  issueDate: string;
-  invoiceNumber?: string | null;
-  counterpartyId?: string | null;
-  setAsideAt?: Date | null;
-  duplicateOf?: string | null;
-}): Promise<string> {
-  const id = newId('financeDossier');
-  const now = new Date('2027-02-01T10:00:00Z');
-  await m.t.services.db.insert(financeDossiers).values({
-    id,
-    burrowId: TEST_BURROW_ID,
-    adminId: opts.adminId,
-    kind: opts.kind,
-    status: opts.status,
-    fields: {
-      ...emptyInvoiceFields(),
-      issueDate: opts.issueDate,
-      invoiceNumber: opts.invoiceNumber ?? null,
-    },
-    counterpartyId: opts.counterpartyId ?? null,
-    invoiceNumberNorm: opts.invoiceNumber ? opts.invoiceNumber.toLowerCase() : null,
-    setAsideAt: opts.setAsideAt ?? null,
-    duplicateOf: opts.duplicateOf ?? null,
-    createdAt: now,
-    updatedAt: now,
-  });
-  await m.t.services.db.insert(financeDossierDocuments).values({
-    burrowId: TEST_BURROW_ID,
-    dossierId: id,
-    documentId: opts.documentId,
-    role: 'original',
-    createdAt: now,
-  });
-  return id;
 }
 
 // Seeded fixture handles shared across Q1/year tests.
@@ -796,9 +559,9 @@ describe('Finance period package for the accountant', () => {
 
     // 3. `accountant/differences.csv` carries both the explained difference (with explanation) and open differences.
     const diffCsv = must(entries.get('accountant/differences.csv'), 'differences csv').bytes.toString('utf8');
-    expect(diffCsv).toContain('2027-Q1,vat_rubric,1a,');
+    expect(diffCsv).toContain('2027-Q1,2027-01-01,2027-03-31,vat_rubric,1a,');
     expect(diffCsv).toContain('Credit note booked in April by accountant');
-    expect(diffCsv).toContain('2027-Q1,vat_rubric,5b,');
+    expect(diffCsv).toContain('2027-Q1,2027-01-01,2027-03-31,vat_rubric,5b,');
     expect(manifest.summary.explainedDifferences).toBeGreaterThanOrEqual(1);
     expect(manifest.summary.openDifferences).toBeGreaterThanOrEqual(1);
 
@@ -909,7 +672,6 @@ describe('Finance period package for the accountant', () => {
         yield {
           name: 'vat-filing/2027-Q1-return.json',
           data: utf8Source(body),
-          method: 'deflate',
           onWritten: (s) =>
             record({
               path: 'vat-filing/2027-Q1-return.json',
@@ -1005,13 +767,17 @@ describe('Finance period package for the accountant', () => {
         t: 'opened',
         meta: { kind: 'export', contentType: 'application/zip' },
       });
+      // The first window of the package arrives before Finance is switched off: the cut comes mid-stream.
+      const received = () => (owner.streamData.get(opened.stream) ?? []).reduce((n, c) => n + c.length, 0);
+      await vi.waitFor(() => expect(received()).toBeGreaterThan(0));
       await switchTo(false);
       owner.autoCredit = true;
-      const received = (owner.streamData.get(opened.stream) ?? []).reduce((n, c) => n + c.length, 0);
-      if (received > 0) owner.frame({ type: 'credit', streamId: opened.stream, credit: received });
+      owner.frame({ type: 'credit', streamId: opened.stream, credit: received() });
       const got = await owner.readStream(opened.stream);
       expect(got.reset).toBe(STREAM_RESET.forbidden);
+      expect(got.bytes.length).toBeGreaterThan(0);
       expect(got.bytes.length).toBeLessThan(bigPdf.length);
+      expect(owner.received.some((x) => x.t === 'stream_done' && x.stream === opened.stream)).toBe(false);
     } finally {
       owner.autoCredit = true;
       await switchTo(true);
@@ -1020,7 +786,7 @@ describe('Finance period package for the accountant', () => {
 
   it('omits EUR-only reports for a USD business and records missing disk files without failing', async () => {
     await switchTo(true);
-    const usdAdmin = await createAdmin('DollarCo', 'USD');
+    const usdAdmin = await createAdmin('DollarCo', { baseCurrency: 'USD' });
     // Insert a document row pointing at a non-existent archive blob to simulate a missing file on disk.
     const missingDocId = newId('financeDocument');
     const now = new Date('2027-02-01T10:00:00Z');
@@ -1080,6 +846,23 @@ describe('Finance period package for the accountant', () => {
       .where(eq(financeAdministrations.id, scaleAdminId));
 
     const archive = financeArchive(m.t.services);
+    // Every chunk read from the archive, by file: the originals must be read one after another, never side by side.
+    const reads: string[] = [];
+    const counted = Object.create(archive) as FinanceArchive;
+    counted.open = async (path, range) => {
+      const s = await archive.open(path, range);
+      if (!s) return s;
+      return (async function* () {
+        try {
+          for await (const c of s) {
+            reads.push(path);
+            yield c as Uint8Array;
+          }
+        } finally {
+          s.destroy();
+        }
+      })() as unknown as Readable;
+    };
     const now = new Date('2027-02-01T10:00:00Z');
     const DOC_COUNT = 160;
     const PHOTO_COUNT = 40;
@@ -1233,19 +1016,25 @@ describe('Finance period package for the accountant', () => {
       await tx.insert(financeLines).values(lineRows);
     });
 
-    // Stream the entire ~40 MiB package directly to disk and sample V8 heap growth.
+    // Stream the entire ~40 MiB package directly to disk and sample what stays in memory (the heap and the buffers
+    // outside it) after a collection, so garbage not yet collected doesn't count and a buffered package does.
     const tempDir = await mkdtemp(join(tmpdir(), 'whombat-pkg-scale-'));
     const zipPath = join(tempDir, 'scale-2027-Q1.zip');
+    const retained = () => {
+      collect();
+      const u = process.memoryUsage();
+      return u.heapUsed + u.arrayBuffers;
+    };
     try {
-      const baseHeap = process.memoryUsage().heapUsed;
-      let peakHeapDelta = 0;
+      const baseRetained = retained();
+      let peakRetainedDelta = 0;
       let totalBytes = 0;
       let chunkCount = 0;
       const ws = createWriteStream(zipPath);
 
       for await (const chunk of streamPeriodPackage(
         m.t.services.db,
-        archive,
+        counted,
         TEST_BURROW_ID,
         must(scaleAdmin, 'scaleAdmin'),
         '2027-Q1',
@@ -1259,8 +1048,8 @@ describe('Finance period package for the accountant', () => {
           await new Promise<void>((resolve) => ws.once('drain', resolve));
         }
         if (chunkCount % 64 === 0) {
-          const delta = process.memoryUsage().heapUsed - baseHeap;
-          if (delta > peakHeapDelta) peakHeapDelta = delta;
+          const delta = retained() - baseRetained;
+          if (delta > peakRetainedDelta) peakRetainedDelta = delta;
         }
       }
       await new Promise<void>((resolve, reject) => {
@@ -1272,8 +1061,12 @@ describe('Finance period package for the accountant', () => {
       expect(diskStat.size).toBe(totalBytes);
       // 160 files * ~250 KiB = ~40 MiB archive on disk.
       expect(diskStat.size).toBeGreaterThan(38 * 1024 * 1024);
-      // Streaming must not buffer the ~40 MiB package in heap (allow generous GC headroom below archive size).
-      expect(peakHeapDelta).toBeLessThan(30 * 1024 * 1024);
+      // Streaming must not keep the ~40 MiB package in memory, in the heap or in buffers.
+      expect(peakRetainedDelta).toBeLessThan(16 * 1024 * 1024);
+      // One original open at a time: each file's reads come together (a photo's two passes one after the other).
+      const runs = reads.filter((p, i) => p !== reads[i - 1]);
+      expect(new Set(runs).size).toBe(runs.length);
+      expect(runs.length).toBe(DOC_COUNT);
 
       const { entryNames, extracted } = await inspectZipOnDisk(zipPath, [
         'manifest.json',

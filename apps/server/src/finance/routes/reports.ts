@@ -5,6 +5,9 @@
  * journal, and every change goes through a command (`../commands/reports`).
  */
 import { api } from '@whombat/core';
+import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import { ApiError } from '../../lib/errors';
+import { STREAM_DATA_CHUNK_BYTES } from '../../managed/session/streams';
 import { commitAs } from '../../routes/burrows';
 import { Raw, RawStream, type RouteDef } from '../../routes/define';
 import { financeArchive } from '../archive';
@@ -107,7 +110,13 @@ export const financeReportRoutes: RouteDef[] = [
     });
   }),
 
-  financeRoute(F.exportsPackage, async ({ access, services, query }) => {
+  financeRoute(F.exportsPackage, async ({ access, services, query, protocolMinor }) => {
+    // An app from before the package can't read what it is sent (its manifest, what was left out): it updates first.
+    // Without a session minor (the assistant, a test) it is today's.
+    if (protocolMinor !== undefined && protocolMinor < FINANCE_PERIOD_PACKAGE_MINOR)
+      throw new ApiError('unavailable', 'Update the Whombat app, then try again.', {
+        details: { code: 'update_app' },
+      });
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     // Validate the period up front so a bad period is refused before opening the export stream.
     packagePeriodBounds(admin, query.period);
@@ -125,7 +134,8 @@ export const financeReportRoutes: RouteDef[] = [
           query.period,
           today,
           access.burrow.timeZone,
-          { now: services.clock(), signal },
+          // Pieces the size of one session DATA frame, so none is split in two.
+          { now: services.clock(), signal, pieceBytes: STREAM_DATA_CHUNK_BYTES },
         ),
       {
         onStart: (stop) => whenFinanceOff(services, burrowId, stop),

@@ -1,257 +1,271 @@
 /**
- * Lossless streaming EXIF and metadata stripping for photos packaged into an accountant period package.
+ * The period package's copies of originals: photos lose their metadata (EXIF, XMP, comments, GPS) on the way out, while
+ * the originals in the archive stay byte for byte as they are (FIN-20). Only the copy streamed into the ZIP passes
+ * through these read-only transforms, each without holding the file in memory:
  *
- * Originals in Finance's archive stay byte-for-byte intact on disk; only the copy streamed into the ZIP
- * passes through these read-only transforms:
- * - JPEG (`image/jpeg`): removes APP1 (EXIF, XMP), non-ICC APP2, APP3..APP13, APP15 and COM (`0xFFFE`) segments
- *   while keeping JFIF (APP0), ICC color profiles (APP2 `ICC_PROFILE\0`), Adobe color transform (APP14) and all
- *   image data (baseline and progressive scans) untouched in O(1) memory.
- * - PNG (`image/png`): removes `eXIf`, `tEXt`, `zTXt`, `iTXt` and `tIME` chunks in O(1) memory.
- * - WebP (`image/webp`): removes `EXIF` and `XMP ` RIFF chunks from extended `VP8X` files, clears the EXIF/XMP
- *   feature flags in `VP8X` and updates the 4-byte RIFF container size in O(1) memory.
- * - All other file types (PDF, XML, CSV, GIF, etc.) pass straight through byte-for-byte.
+ * - JPEG: drops APP1 (EXIF, XMP), non-ICC APP2, APP3..APP13, APP15 and comments, keeping JFIF (APP0), the ICC profile,
+ *   Adobe's APP14 and every image byte. A photo turned by its EXIF Orientation keeps it, in a new APP1 that holds only
+ *   that tag, so it still shows upright.
+ * - PNG: keeps the chunks that make up the image and its colours, and drops every other ancillary chunk (`eXIf`, text,
+ *   time, private chunks); an `eXIf` Orientation is kept the same way.
+ * - WebP: keeps the image, animation, alpha and ICC chunks inside the RIFF size, drops EXIF, XMP, unknown chunks and
+ *   bytes after the RIFF container, fixes the RIFF size and `VP8X` flags; an EXIF Orientation is kept the same way.
+ * - HEIC and AVIF: `heif-strip.ts`.
+ *
+ * What a file is comes from its first bytes (a HEIC is often stored as `application/octet-stream`), not only from its
+ * stored type. A photo is read through its cleaner once before its entry starts (`preparePackageCopy`), so one that
+ * can't be cleaned (an image format Whombat can't clean, or a broken file) is left out of the package with a reason in
+ * the manifest instead of going out with its metadata. Every other file passes through byte for byte.
  */
+import { crc32 } from 'node:zlib';
+import { type ByteSource, CannotClean, ChunkReader } from './chunk-reader';
+import { type HeifPlan, isHeif, planHeif, writeHeif } from './heif-strip';
+
+export { CannotClean } from './chunk-reader';
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
-const PNG_STRIP_CHUNKS = new Set(['eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME']);
+/** PNG's image chunks and the ancillary chunks about colour, transparency, size and animation: nothing about who or where. */
+const PNG_KEEP = new Set([
+  'IHDR',
+  'PLTE',
+  'IDAT',
+  'IEND',
+  'tRNS',
+  'cHRM',
+  'gAMA',
+  'iCCP',
+  'sBIT',
+  'sRGB',
+  'cICP',
+  'mDCV',
+  'mDCv',
+  'cLLI',
+  'cLLi',
+  'bKGD',
+  'hIST',
+  'pHYs',
+  'sPLT',
+  'acTL',
+  'fcTL',
+  'fdAT',
+]);
+/** WebP's image, alpha, animation and colour profile chunks. */
+const WEBP_KEEP = new Set(['VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
 const ICC_PROFILE_PREFIX = Buffer.from('ICC_PROFILE\0', 'ascii');
+/** An EXIF block larger than this is dropped without looking for its Orientation. */
+const EXIF_READ_MAX = 1024 * 1024;
+/** How much of a file is read to tell what it is. */
+const HEAD_BYTES = 64;
 
 export interface ExifStripResult {
   stripped: boolean;
 }
 
-/** Whether `mediaType` is a raster photo format that may carry EXIF/XMP metadata. */
-export function isExifBearingMediaType(mediaType: string): boolean {
+/** What a file is, for its copy in the package. */
+export type FileKind = 'jpeg' | 'png' | 'webp' | 'heif' | 'uncleanable' | 'plain';
+
+const startsWith = (head: Buffer, bytes: readonly number[]) => bytes.every((b, i) => head[i] === b);
+
+/**
+ * What the file is, from its first bytes and its stored type: a photo Whombat cleans, an image format that can carry
+ * metadata Whombat can't take out (TIFF and the camera raw files built on it, GIF, JPEG 2000, JPEG XL, an image of an
+ * unknown kind), or a file that isn't a photo.
+ */
+export function fileKindOf(head: Buffer, mediaType: string): FileKind {
+  if (startsWith(head, [0xff, 0xd8, 0xff])) return 'jpeg';
+  if (startsWith(head, [...PNG_SIG])) return 'png';
+  if (head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') return 'webp';
+  if (isHeif(head)) return 'heif';
+  const ascii = head.toString('latin1', 0, 12);
+  if (
+    ascii.startsWith('II*\0') ||
+    ascii.startsWith('MM\0*') ||
+    ascii.startsWith('GIF8') ||
+    startsWith(head, [0x00, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20]) ||
+    startsWith(head, [0xff, 0x4f, 0xff, 0x51]) ||
+    startsWith(head, [0xff, 0x0a]) ||
+    ascii.startsWith('\0\0\0\x0cJXL ')
+  )
+    return 'uncleanable';
   const base = mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
-  return base === 'image/jpeg' || base === 'image/png' || base === 'image/webp';
+  // A bitmap, an icon or a drawing carries no camera metadata.
+  if (base === 'image/bmp' || base === 'image/x-icon' || base === 'image/svg+xml') return 'plain';
+  if (base.startsWith('image/')) return 'uncleanable';
+  return 'plain';
 }
 
-/**
- * Small pull-based byte reader over an async/sync chunk source, keeping at most the unread remainder of the
- * current chunk plus a tiny lookahead window in memory.
- */
-class ChunkReader {
-  private readonly iter: AsyncIterator<Uint8Array>;
-  private buf: Buffer = Buffer.alloc(0);
-  private pos = 0;
-  private eof = false;
+/* Orientation ------------------------------------------------------------------------------------------------------- */
 
-  constructor(source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>) {
-    const asyncIter = (source as AsyncIterable<Uint8Array>)[Symbol.asyncIterator];
-    if (typeof asyncIter === 'function') {
-      this.iter = asyncIter.call(source);
-    } else {
-      const syncIter = (source as Iterable<Uint8Array>)[Symbol.iterator]();
-      this.iter = {
-        next: async () => syncIter.next(),
-        return: async () => ({ value: undefined, done: true }),
-      };
-    }
+/** The Orientation (IFD0 tag 0x0112) of an EXIF TIFF block, and its byte order; null without one. */
+export function exifOrientation(tiff: Buffer): { orientation: number; littleEndian: boolean } | null {
+  if (tiff.length < 8) return null;
+  const order = tiff.toString('latin1', 0, 2);
+  const le = order === 'II';
+  if (!le && order !== 'MM') return null;
+  const u16 = (o: number) => (le ? tiff.readUInt16LE(o) : tiff.readUInt16BE(o));
+  const u32 = (o: number) => (le ? tiff.readUInt32LE(o) : tiff.readUInt32BE(o));
+  if (u16(2) !== 42) return null;
+  const ifd = u32(4);
+  if (ifd < 8 || ifd + 2 > tiff.length) return null;
+  const count = u16(ifd);
+  for (let i = 0; i < count; i++) {
+    const e = ifd + 2 + i * 12;
+    if (e + 12 > tiff.length) return null;
+    if (u16(e) !== 0x0112) continue;
+    if (u16(e + 2) !== 3 || u32(e + 4) < 1) return null;
+    const v = u16(e + 8);
+    return v >= 1 && v <= 8 ? { orientation: v, littleEndian: le } : null;
   }
+  return null;
+}
 
-  private async pull(): Promise<boolean> {
-    if (this.eof) return false;
+/** An EXIF TIFF block holding only an Orientation tag, in the byte order the original used. */
+export function orientationTiff(orientation: number, littleEndian: boolean): Buffer {
+  const b = Buffer.alloc(26);
+  b.write(littleEndian ? 'II' : 'MM', 0, 'latin1');
+  const w16 = (v: number, o: number) => (littleEndian ? b.writeUInt16LE(v, o) : b.writeUInt16BE(v, o));
+  const w32 = (v: number, o: number) => (littleEndian ? b.writeUInt32LE(v, o) : b.writeUInt32BE(v, o));
+  w16(42, 2);
+  w32(8, 4); // IFD0 right after the header
+  w16(1, 8); // one entry
+  w16(0x0112, 10); // Orientation
+  w16(3, 12); // SHORT
+  w32(1, 14); // one value
+  w16(orientation, 18); // the value, left in its 4-byte field
+  w32(0, 22); // no next IFD
+  return b;
+}
+
+const EXIF_HEADER = Buffer.from('Exif\0\0', 'latin1');
+
+/** The Orientation to keep from an EXIF block (with or without its `Exif\0\0` header); null when it is upright. */
+function orientationToKeep(exif: Buffer): Buffer | null {
+  const tiff = exif.subarray(0, 4).equals(EXIF_HEADER.subarray(0, 4)) ? exif.subarray(6) : exif;
+  const found = exifOrientation(tiff);
+  if (!found || found.orientation === 1) return null;
+  return orientationTiff(found.orientation, found.littleEndian);
+}
+
+/* JPEG ---------------------------------------------------------------------------------------------------------------- */
+
+/**
+ * Entropy-coded scan data, copied in bulk up to the next marker that isn't a stuffed byte (`FF 00`) or a restart
+ * (`FF D0`..`FF D7`). Returns true positioned at that marker's `FF`, false at the end of the file.
+ */
+async function* scanData(reader: ChunkReader): AsyncGenerator<Uint8Array, boolean> {
+  for (;;) {
+    const avail = reader.peekAvailable();
+    if (avail.length < 2) {
+      if (await reader.pullMore()) continue;
+      if (avail.length > 0) {
+        reader.advance(avail.length);
+        yield avail;
+      }
+      return false;
+    }
+    let from = 0;
+    let end = avail.length;
+    let atMarker = false;
     for (;;) {
-      const next = await this.iter.next();
-      if (next.done) {
-        this.eof = true;
-        return false;
+      const ff = avail.indexOf(0xff, from);
+      if (ff === -1) break;
+      if (ff === avail.length - 1) {
+        end = ff; // the byte after it decides: read more first
+        break;
       }
-      const chunk = next.value;
-      if (chunk.byteLength === 0) continue;
-      const incoming = Buffer.isBuffer(chunk)
-        ? chunk
-        : Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-      if (this.pos >= this.buf.length) {
-        this.buf = incoming;
-        this.pos = 0;
-      } else {
-        this.buf = Buffer.concat([this.buf.subarray(this.pos), incoming]);
-        this.pos = 0;
+      const next = avail[ff + 1] as number;
+      if (next === 0x00 || (next >= 0xd0 && next <= 0xd7)) {
+        from = ff + 2;
+        continue;
       }
-      return true;
-    }
-  }
-
-  /** Ensures at least `n` bytes are buffered, returning how many are available (`< n` only at EOF). */
-  async ensure(n: number): Promise<number> {
-    while (this.buf.length - this.pos < n) {
-      if (!(await this.pull())) break;
-    }
-    return this.buf.length - this.pos;
-  }
-
-  /** Reads exactly `n` bytes, or null if fewer remain before EOF. */
-  async readExact(n: number): Promise<Buffer | null> {
-    if (n === 0) return Buffer.alloc(0);
-    const avail = await this.ensure(n);
-    if (avail < n) return null;
-    const out = Buffer.from(this.buf.subarray(this.pos, this.pos + n));
-    this.pos += n;
-    return out;
-  }
-
-  /** Reads up to `n` bytes (returns fewer only at EOF). */
-  async readUpTo(n: number): Promise<Buffer> {
-    if (n <= 0) return Buffer.alloc(0);
-    const avail = await this.ensure(n);
-    const take = Math.min(n, avail);
-    if (take === 0) return Buffer.alloc(0);
-    const out = Buffer.from(this.buf.subarray(this.pos, this.pos + take));
-    this.pos += take;
-    return out;
-  }
-
-  /** Streams `remaining` bytes directly in bounded chunks without copying into one buffer. */
-  async *forwardBytes(remaining: number): AsyncGenerator<Uint8Array> {
-    let left = remaining;
-    while (left > 0) {
-      if (this.pos >= this.buf.length) {
-        if (!(await this.pull())) break;
+      if (next === 0xff) {
+        from = ff + 1; // fill bytes before a marker
+        continue;
       }
-      const take = Math.min(left, this.buf.length - this.pos);
-      yield this.buf.subarray(this.pos, this.pos + take);
-      this.pos += take;
-      left -= take;
+      end = ff;
+      atMarker = true;
+      break;
     }
-  }
-
-  /** Discards `remaining` bytes without buffering them. */
-  async skipBytes(remaining: number): Promise<number> {
-    let left = remaining;
-    let skipped = 0;
-    while (left > 0) {
-      if (this.pos >= this.buf.length) {
-        if (!(await this.pull())) break;
-      }
-      const take = Math.min(left, this.buf.length - this.pos);
-      this.pos += take;
-      left -= take;
-      skipped += take;
+    if (end > 0) {
+      const out = avail.subarray(0, end);
+      reader.advance(end);
+      yield out;
     }
-    return skipped;
-  }
-
-  /** Streams all remaining buffered + unread bytes as-is. */
-  async *forwardRest(): AsyncGenerator<Uint8Array> {
-    if (this.pos < this.buf.length) {
-      yield this.buf.subarray(this.pos);
-      this.pos = this.buf.length;
-    }
-    while (await this.pull()) {
-      yield this.buf.subarray(this.pos);
-      this.pos = this.buf.length;
-    }
-  }
-
-  /** Returns the current unread slice without advancing. */
-  peekAvailable(): Buffer {
-    return this.buf.subarray(this.pos);
-  }
-
-  advance(n: number): void {
-    this.pos += n;
-  }
-
-  async pullMore(): Promise<boolean> {
-    return this.pull();
-  }
-
-  async close(): Promise<void> {
-    await this.iter.return?.();
+    if (atMarker) return true;
   }
 }
 
-/**
- * Lossless streaming EXIF/XMP/IPTC/comment stripper for JPEG.
- * Keeps SOI, APP0 (JFIF), APP2 ICC_PROFILE, APP14 (Adobe), tables, frames, scans and EOI intact.
- */
+/** A JPEG without its metadata (see the header). Throws `CannotClean` on a layout it can't follow. */
 export async function* stripJpegMetadata(
-  source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  source: ByteSource,
   result: ExifStripResult,
 ): AsyncGenerator<Uint8Array> {
   const reader = new ChunkReader(source);
   try {
-    const soi = await reader.readUpTo(2);
-    if (soi.length < 2 || soi[0] !== 0xff || soi[1] !== 0xd8) {
-      if (soi.length > 0) yield soi;
-      yield* reader.forwardRest();
-      return;
-    }
+    const soi = await reader.readExact(2);
+    if (soi?.[0] !== 0xff || soi[1] !== 0xd8) throw new CannotClean('Not a JPEG.');
     yield soi;
-
-    let pendingMarker: number | null = null;
+    let orientationKept = false;
 
     for (;;) {
-      let marker: number;
-      if (pendingMarker !== null) {
-        marker = pendingMarker;
-        pendingMarker = null;
-      } else {
-        // Expect 0xFF marker prefix (with optional 0xFF fill bytes).
-        const prefix = await reader.readExact(1);
-        if (!prefix) return;
-        if (prefix[0] !== 0xff) {
-          // Malformed byte stream outside scan: emit untouched so we never corrupt an unusual file.
-          yield prefix;
-          yield* reader.forwardRest();
-          return;
-        }
-        let nextByte = await reader.readExact(1);
-        while (nextByte && nextByte[0] === 0xff) {
-          nextByte = await reader.readExact(1);
-        }
-        if (!nextByte) {
-          yield Buffer.from([0xff]);
-          return;
-        }
-        marker = nextByte[0] as number;
-      }
+      // A marker: 0xFF, any fill bytes, then its code. A file that stops here was cut short: what came is all of it.
+      const prefix = await reader.readExact(1);
+      if (!prefix) return;
+      if (prefix[0] !== 0xff) throw new CannotClean('Bytes outside any JPEG segment.');
+      let next = await reader.readExact(1);
+      while (next && next[0] === 0xff) next = await reader.readExact(1);
+      if (!next) return;
+      const marker = next[0] as number;
 
-      // EOI: end of image.
       if (marker === 0xd9) {
         yield Buffer.from([0xff, 0xd9]);
-        // Drop any trailing metadata/MPF thumbnails after EOI.
-        const trailing = await reader.skipBytes(Number.MAX_SAFE_INTEGER);
-        if (trailing > 0) result.stripped = true;
+        // Whatever follows the image (a second picture, trailing metadata) stays out.
+        if ((await reader.skipBytes(Number.MAX_SAFE_INTEGER)) > 0) result.stripped = true;
         return;
       }
-
-      // Standalone markers without a length field (TEM, RST0..RST7, SOI, stuffed 0x00).
+      // Markers without a length (TEM, RST0..RST7, SOI).
       if (marker === 0x00 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
         yield Buffer.from([0xff, marker]);
         continue;
       }
 
       const lenBuf = await reader.readExact(2);
-      if (!lenBuf) {
-        yield Buffer.from([0xff, marker]);
-        return;
-      }
+      if (!lenBuf) return;
       const segLen = lenBuf.readUInt16BE(0);
-      if (segLen < 2) {
-        yield Buffer.from([0xff, marker, lenBuf[0] as number, lenBuf[1] as number]);
-        yield* reader.forwardRest();
-        return;
-      }
+      if (segLen < 2) throw new CannotClean('A JPEG segment shorter than its length field.');
       const payloadLen = segLen - 2;
 
-      // APP1 (EXIF, XMP), APP3..APP13 (IPTC, Meta, Photoshop), APP15, COM (comment): strip.
-      const stripAlways =
-        marker === 0xe1 || marker === 0xfe || (marker >= 0xe3 && marker <= 0xed) || marker === 0xef;
+      if (marker === 0xe1) {
+        // EXIF or XMP: dropped. The first EXIF block's Orientation comes back alone, so the photo shows upright.
+        const payload = await reader.readExact(payloadLen);
+        result.stripped = true;
+        if (!payload) return;
+        if (!orientationKept && payload.subarray(0, 4).equals(EXIF_HEADER.subarray(0, 4))) {
+          const tiff = orientationToKeep(payload);
+          if (tiff) {
+            orientationKept = true;
+            const seg = Buffer.alloc(4 + EXIF_HEADER.length + tiff.length);
+            seg.writeUInt16BE(0xffe1, 0);
+            seg.writeUInt16BE(2 + EXIF_HEADER.length + tiff.length, 2);
+            EXIF_HEADER.copy(seg, 4);
+            tiff.copy(seg, 4 + EXIF_HEADER.length);
+            yield seg;
+          }
+        }
+        continue;
+      }
 
-      if (stripAlways) {
+      // APP3..APP13 (IPTC, Photoshop and others), APP15 and comments: dropped.
+      if (marker === 0xfe || (marker >= 0xe3 && marker <= 0xed) || marker === 0xef) {
         await reader.skipBytes(payloadLen);
         result.stripped = true;
         continue;
       }
 
-      // APP2: keep only ICC color profiles (`ICC_PROFILE\0`); drop FlashPix/MPF/other APP2.
+      // APP2: only an ICC colour profile stays; FlashPix, MPF and others go.
       if (marker === 0xe2) {
-        const peekLen = Math.min(ICC_PROFILE_PREFIX.length, payloadLen);
-        const head = await reader.readUpTo(peekLen);
-        const isIcc = head.length === ICC_PROFILE_PREFIX.length && head.equals(ICC_PROFILE_PREFIX);
-        if (!isIcc) {
+        const head = await reader.readUpTo(Math.min(ICC_PROFILE_PREFIX.length, payloadLen));
+        if (!(head.length === ICC_PROFILE_PREFIX.length && head.equals(ICC_PROFILE_PREFIX))) {
           await reader.skipBytes(payloadLen - head.length);
           result.stripped = true;
           continue;
@@ -262,96 +276,62 @@ export async function* stripJpegMetadata(
         continue;
       }
 
-      // Keep this segment's header + payload.
       yield Buffer.from([0xff, marker, lenBuf[0] as number, lenBuf[1] as number]);
       yield* reader.forwardBytes(payloadLen);
-
-      // Start of Scan (0xDA): stream entropy-coded scan data until next non-stuffed, non-RST marker.
-      if (marker === 0xda) {
-        scanLoop: for (;;) {
-          let avail = reader.peekAvailable();
-          if (avail.length === 0) {
-            if (!(await reader.pullMore())) return;
-            avail = reader.peekAvailable();
-          }
-          const ff = avail.indexOf(0xff);
-          if (ff === -1) {
-            const out = Buffer.from(avail);
-            reader.advance(avail.length);
-            yield out;
-            continue;
-          }
-          if (ff > 0) {
-            const out = Buffer.from(avail.subarray(0, ff));
-            reader.advance(ff);
-            yield out;
-          }
-          // We are positioned right at 0xFF. Consume any consecutive 0xFF fill bytes.
-          let ffCount = 0;
-          for (;;) {
-            const b = await reader.readExact(1);
-            if (!b) {
-              if (ffCount > 0) yield Buffer.alloc(ffCount, 0xff);
-              return;
-            }
-            const byte = b[0] as number;
-            if (byte === 0xff) {
-              ffCount += 1;
-              continue;
-            }
-            if (byte === 0x00) {
-              // Byte-stuffed 0xFF inside entropy-coded data.
-              const stuffed = Buffer.allocUnsafe(ffCount + 1);
-              stuffed.fill(0xff, 0, ffCount);
-              stuffed[ffCount] = 0x00;
-              yield stuffed;
-              break;
-            }
-            if (byte >= 0xd0 && byte <= 0xd7) {
-              // Restart marker inside scan data.
-              yield Buffer.from([0xff, byte]);
-              break;
-            }
-            // Any other marker ends the entropy scan; handle it in the outer loop.
-            pendingMarker = byte;
-            break scanLoop;
-          }
-        }
-      }
+      // Start of Scan: its entropy-coded data follows the header.
+      if (marker === 0xda && !(yield* scanData(reader))) return;
     }
   } finally {
     await reader.close();
   }
 }
 
-/**
- * Lossless streaming metadata stripper for PNG: removes `eXIf`, `tEXt`, `zTXt`, `iTXt` and `tIME` chunks
- * while forwarding `IHDR`, `PLTE`, `IDAT`, `IEND` and color/display chunks verbatim in O(1) memory.
- */
+/* PNG ----------------------------------------------------------------------------------------------------------------- */
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(type, 4, 'latin1');
+  data.copy(out, 8);
+  out.writeUInt32BE(crc32(out.subarray(4, 8 + data.length)), 8 + data.length);
+  return out;
+}
+
+/** A PNG without its metadata (see the header). Throws `CannotClean` on a layout it can't follow. */
 export async function* stripPngMetadata(
-  source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  source: ByteSource,
   result: ExifStripResult,
 ): AsyncGenerator<Uint8Array> {
   const reader = new ChunkReader(source);
   try {
-    const sig = await reader.readUpTo(8);
-    if (sig.length < 8 || !sig.equals(PNG_SIG)) {
-      if (sig.length > 0) yield sig;
-      yield* reader.forwardRest();
-      return;
-    }
+    const sig = await reader.readExact(8);
+    if (!sig?.equals(PNG_SIG)) throw new CannotClean('Not a PNG.');
     yield sig;
+    let orientationKept = false;
 
     for (;;) {
       const header = await reader.readUpTo(8);
-      if (header.length === 0) return;
-      if (header.length < 8) {
-        yield header;
-        return;
-      }
+      if (header.length < 8) return; // cut short
       const length = header.readUInt32BE(0);
-      const type = header.toString('ascii', 4, 8);
-      if (PNG_STRIP_CHUNKS.has(type)) {
+      if (length > 0x7fffffff) throw new CannotClean('A PNG chunk longer than PNG allows.');
+      const type = header.toString('latin1', 4, 8);
+      const critical = (type.charCodeAt(0) & 0x20) === 0;
+      if (type === 'eXIf') {
+        result.stripped = true;
+        if (!orientationKept && length <= EXIF_READ_MAX) {
+          const data = await reader.readExact(length);
+          await reader.skipBytes(4);
+          const tiff = data ? orientationToKeep(data) : null;
+          if (tiff) {
+            orientationKept = true;
+            yield pngChunk('eXIf', tiff);
+          }
+        } else {
+          await reader.skipBytes(length + 4);
+        }
+        continue;
+      }
+      if (!PNG_KEEP.has(type) && !critical) {
         await reader.skipBytes(length + 4);
         result.stripped = true;
         continue;
@@ -359,8 +339,7 @@ export async function* stripPngMetadata(
       yield header;
       yield* reader.forwardBytes(length + 4);
       if (type === 'IEND') {
-        const trailing = await reader.skipBytes(Number.MAX_SAFE_INTEGER);
-        if (trailing > 0) result.stripped = true;
+        if ((await reader.skipBytes(Number.MAX_SAFE_INTEGER)) > 0) result.stripped = true;
         return;
       }
     }
@@ -369,126 +348,239 @@ export async function* stripPngMetadata(
   }
 }
 
-/**
- * Lossless streaming EXIF/XMP stripper for WebP: inspects RIFF chunk headers in pass 1 (skipping payloads),
- * and only rewrites the RIFF size and `VP8X` EXIF/XMP flags in pass 2 when `EXIF` or `XMP ` chunks are present.
- */
-export async function* stripWebpMetadata(
-  open: () => Promise<AsyncIterable<Uint8Array> | Iterable<Uint8Array> | null>,
+/* WebP ---------------------------------------------------------------------------------------------------------------- */
+
+export interface WebpPlan {
+  /** The RIFF size the copy gets. */
+  riffSize: number;
+  /** The Orientation-only EXIF chunk's data, written where the EXIF chunk was; null to drop EXIF whole. */
+  orientation: Buffer | null;
+}
+
+interface WebpChunk {
+  fourcc: string;
+  size: number;
+  padded: number;
+}
+
+/** Walks the chunks inside the RIFF size, refusing any that runs past it or past the file. */
+async function* webpChunks(reader: ChunkReader): AsyncGenerator<WebpChunk, void> {
+  const riff = await reader.readExact(12);
+  if (riff?.toString('latin1', 0, 4) !== 'RIFF' || riff.toString('latin1', 8, 12) !== 'WEBP')
+    throw new CannotClean('Not a WebP.');
+  const end = 8 + riff.readUInt32LE(4);
+  while (reader.position < end) {
+    if (reader.position + 8 > end) throw new CannotClean('A WebP chunk header runs past the RIFF size.');
+    const ch = await reader.readExact(8);
+    if (!ch) throw new CannotClean('A WebP file cut short.');
+    const size = ch.readUInt32LE(4);
+    const padded = size + (size & 1);
+    if (reader.position + padded > end) throw new CannotClean('A WebP chunk runs past the RIFF size.');
+    const at = reader.position;
+    yield { fourcc: ch.toString('latin1', 0, 4), size, padded };
+    // A caller that didn't read the chunk's data has it skipped here.
+    if (reader.position < at + padded) {
+      const left = at + padded - reader.position;
+      if ((await reader.skipBytes(left)) < left) throw new CannotClean('A WebP file cut short.');
+    }
+  }
+}
+
+/** Pass one: the copy's RIFF size and the Orientation to keep. Throws `CannotClean` on a broken file. */
+export async function planWebp(source: ByteSource): Promise<WebpPlan> {
+  const reader = new ChunkReader(source);
+  try {
+    let riffSize = 4; // 'WEBP'
+    let extended = false;
+    let orientation: Buffer | null = null;
+    for await (const ch of webpChunks(reader)) {
+      if (ch.fourcc === 'VP8X') {
+        if (ch.size < 1) throw new CannotClean('A VP8X chunk without its flags.');
+        extended = true;
+        riffSize += 8 + ch.padded;
+      } else if (ch.fourcc === 'EXIF') {
+        if (!orientation && extended && ch.size <= EXIF_READ_MAX) {
+          const data = await reader.readExact(ch.size);
+          orientation = data ? orientationToKeep(data) : null;
+          if (orientation) riffSize += 8 + orientation.length;
+        }
+      } else if (WEBP_KEEP.has(ch.fourcc)) {
+        riffSize += 8 + ch.padded;
+      }
+    }
+    return { riffSize, orientation };
+  } finally {
+    await reader.close();
+  }
+}
+
+/** Pass two: the WebP with the plan applied (see the header). */
+export async function* writeWebp(
+  source: ByteSource,
+  plan: WebpPlan,
   result: ExifStripResult,
 ): AsyncGenerator<Uint8Array> {
-  // Pass 1: inspect RIFF chunk headers only (O(1) memory).
-  const first = await open();
-  if (!first) return;
-  let needsStrip = false;
-  let keptPayloadSize = 4; // 'WEBP'
-  const scan = new ChunkReader(first);
+  const reader = new ChunkReader(source);
   try {
-    const riff = await scan.readUpTo(12);
-    if (
-      riff.length === 12 &&
-      riff.toString('ascii', 0, 4) === 'RIFF' &&
-      riff.toString('ascii', 8, 12) === 'WEBP'
-    ) {
-      let valid = true;
-      for (;;) {
-        const ch = await scan.readUpTo(8);
-        if (ch.length === 0) break;
-        if (ch.length < 8) {
-          valid = false;
-          break;
-        }
-        const fourcc = ch.toString('ascii', 0, 4);
-        const size = ch.readUInt32LE(4);
-        const padded = size + (size & 1);
-        const skipped = await scan.skipBytes(padded);
-        if (skipped < size) {
-          valid = false;
-          break;
-        }
-        if (fourcc === 'EXIF' || fourcc === 'XMP ') {
-          needsStrip = true;
-        } else {
-          keptPayloadSize += 8 + skipped;
-        }
+    const header = Buffer.alloc(12);
+    header.write('RIFF', 0, 'latin1');
+    header.writeUInt32LE(plan.riffSize, 4);
+    header.write('WEBP', 8, 'latin1');
+    yield header;
+    let orientationWritten = false;
+    for await (const ch of webpChunks(reader)) {
+      const head = Buffer.alloc(8);
+      head.write(ch.fourcc, 0, 'latin1');
+      head.writeUInt32LE(ch.size, 4);
+      if (ch.fourcc === 'VP8X') {
+        const flags = await reader.readExact(1);
+        if (!flags) throw new CannotClean('A WebP file cut short.');
+        // EXIF (0x08) stays set only for the Orientation; XMP (0x04) goes.
+        const kept = ((flags[0] as number) & ~(0x08 | 0x04)) | (plan.orientation ? 0x08 : 0);
+        if (kept !== flags[0]) result.stripped = true;
+        yield head;
+        yield Buffer.from([kept]);
+        yield* reader.forwardBytes(ch.padded - 1);
+      } else if (ch.fourcc === 'EXIF' && plan.orientation && !orientationWritten) {
+        orientationWritten = true;
+        result.stripped = true;
+        head.writeUInt32LE(plan.orientation.length, 4);
+        yield head;
+        yield plan.orientation; // 26 bytes: even, so no padding
+      } else if (WEBP_KEEP.has(ch.fourcc)) {
+        yield head;
+        yield* reader.forwardBytes(ch.padded);
+      } else {
+        result.stripped = true;
       }
-      if (!valid) needsStrip = false;
     }
-  } finally {
-    await scan.close();
-  }
-
-  // Pass 2: stream either untouched or with EXIF/XMP chunks removed and RIFF/VP8X updated.
-  const second = await open();
-  if (!second) return;
-  if (!needsStrip) {
-    for await (const chunk of second) yield chunk;
-    return;
-  }
-
-  const reader = new ChunkReader(second);
-  try {
-    const riff = await reader.readExact(12);
-    if (!riff) return;
-    const newHeader = Buffer.from(riff);
-    newHeader.writeUInt32LE(keptPayloadSize, 4);
-    yield newHeader;
-    result.stripped = true;
-
-    for (;;) {
-      const ch = await reader.readUpTo(8);
-      if (ch.length === 0) return;
-      if (ch.length < 8) {
-        yield ch;
-        return;
-      }
-      const fourcc = ch.toString('ascii', 0, 4);
-      const size = ch.readUInt32LE(4);
-      const padded = size + (size & 1);
-      if (fourcc === 'EXIF' || fourcc === 'XMP ') {
-        await reader.skipBytes(padded);
-        continue;
-      }
-      if (fourcc === 'VP8X' && size >= 10) {
-        const payload = await reader.readExact(padded);
-        if (!payload) return;
-        // Clear bit 3 (0x08 EXIF) and bit 2 (0x04 XMP) in VP8X flags byte 0.
-        payload[0] = (payload[0] as number) & ~(0x08 | 0x04);
-        yield ch;
-        yield payload;
-        continue;
-      }
-      yield ch;
-      yield* reader.forwardBytes(padded);
-    }
+    // Bytes after the RIFF container aren't part of the image.
+    if ((await reader.skipBytes(Number.MAX_SAFE_INTEGER)) > 0) result.stripped = true;
   } finally {
     await reader.close();
   }
 }
 
+/* The package's copy ------------------------------------------------------------------------------------------------ */
+
+type PhotoPlan =
+  | { kind: 'jpeg' }
+  | { kind: 'png' }
+  | { kind: 'webp'; plan: WebpPlan }
+  | { kind: 'heif'; plan: HeifPlan };
+
+/** Reads a cleaner's output through, only to see that the photo can be cleaned. */
+async function drain(source: AsyncIterable<Uint8Array>): Promise<number> {
+  let bytes = 0;
+  for await (const chunk of source) bytes += chunk.byteLength;
+  return bytes;
+}
+
+async function planPhoto(kind: 'jpeg' | 'png' | 'webp' | 'heif', source: ByteSource): Promise<PhotoPlan> {
+  if (kind === 'jpeg') {
+    await drain(stripJpegMetadata(source, { stripped: false }));
+    return { kind };
+  }
+  if (kind === 'png') {
+    await drain(stripPngMetadata(source, { stripped: false }));
+    return { kind };
+  }
+  if (kind === 'webp') return { kind, plan: await planWebp(source) };
+  return { kind, plan: await planHeif(source) };
+}
+
+function writePhoto(
+  plan: PhotoPlan,
+  source: ByteSource,
+  result: ExifStripResult,
+): AsyncGenerator<Uint8Array> {
+  if (plan.kind === 'jpeg') return stripJpegMetadata(source, result);
+  if (plan.kind === 'png') return stripPngMetadata(source, result);
+  if (plan.kind === 'webp') return writeWebp(source, plan.plan, result);
+  return writeHeif(source, plan.plan, result);
+}
+
+export type OpenOriginal = () => Promise<ByteSource | null>;
+
+/** An original ready to stream into the package, or why it is left out. */
+export type PackageCopy =
+  | {
+      ok: true;
+      kind: FileKind;
+      /** The copy's bytes; `result.stripped` says whether metadata came out. Use once. */
+      data: (result: ExifStripResult) => AsyncGenerator<Uint8Array>;
+      /** Lets go of the file when the copy is never read. */
+      close: () => Promise<void>;
+    }
+  | { ok: false; reason: 'missing_file' | 'unreadable' | 'photo_metadata' };
+
 /**
- * Streams a document for the period package, stripping EXIF/metadata on photos while streaming all other
- * file types byte-for-byte. `result.stripped` is set to `true` if any metadata segment/chunk was removed.
+ * Opens an original for the package before its entry starts: a file that isn't there is missing, one that can't be
+ * opened or read is unreadable, and a photo is read through its cleaner once (see the header). Anything that fails
+ * while the copy streams later throws, which ends the package rather than leaving a short file in it.
  */
+export async function preparePackageCopy(mediaType: string, open: OpenOriginal): Promise<PackageCopy> {
+  let first: ByteSource | null;
+  try {
+    first = await open();
+  } catch {
+    return { ok: false, reason: 'unreadable' };
+  }
+  if (!first) return { ok: false, reason: 'missing_file' };
+  const reader = new ChunkReader(first);
+  let handedOver = false;
+  try {
+    try {
+      await reader.ensure(HEAD_BYTES);
+    } catch {
+      return { ok: false, reason: 'unreadable' };
+    }
+    const kind = fileKindOf(Buffer.from(reader.peekAvailable().subarray(0, HEAD_BYTES)), mediaType);
+    if (kind === 'uncleanable') return { ok: false, reason: 'photo_metadata' };
+    if (kind === 'plain') {
+      handedOver = true;
+      return {
+        ok: true,
+        kind,
+        data: async function* () {
+          try {
+            yield* reader.forwardRest();
+          } finally {
+            await reader.close();
+          }
+        },
+        close: () => reader.close(),
+      };
+    }
+    let plan: PhotoPlan;
+    try {
+      plan = await planPhoto(kind, reader.forwardRest());
+    } catch (err) {
+      return { ok: false, reason: err instanceof CannotClean ? 'photo_metadata' : 'unreadable' };
+    }
+    return {
+      ok: true,
+      kind,
+      data: async function* (result) {
+        const again = await open();
+        if (!again) throw new Error('The original could not be read again.');
+        yield* writePhoto(plan, again, result);
+      },
+      close: async () => {},
+    };
+  } finally {
+    if (!handedOver) await reader.close();
+  }
+}
+
+/** The package's copy of a file as one stream; throws when it would be left out (for tests and one-off use). */
 export async function* streamForPackage(
   mediaType: string,
-  open: () => Promise<AsyncIterable<Uint8Array> | Iterable<Uint8Array> | null>,
+  open: OpenOriginal,
   result: ExifStripResult,
 ): AsyncGenerator<Uint8Array> {
-  const base = mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
-  if (base === 'image/webp') {
-    yield* stripWebpMetadata(open, result);
-    return;
-  }
-  const source = await open();
-  if (!source) return;
-  if (base === 'image/jpeg') {
-    yield* stripJpegMetadata(source, result);
-    return;
-  }
-  if (base === 'image/png') {
-    yield* stripPngMetadata(source, result);
-    return;
-  }
-  for await (const chunk of source) yield chunk;
+  const copy = await preparePackageCopy(mediaType, open);
+  if (!copy.ok)
+    throw copy.reason === 'photo_metadata' ? new CannotClean('Left out.') : new Error(copy.reason);
+  yield* copy.data(result);
 }

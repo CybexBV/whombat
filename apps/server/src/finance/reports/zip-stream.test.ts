@@ -1,8 +1,15 @@
-import { createHash } from 'node:crypto';
-import { inflateRawSync } from 'node:zlib';
-import { describe, expect, it } from 'vitest';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash, randomBytes } from 'node:crypto';
+import { closeSync, openSync } from 'node:fs';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { crc32 } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EOCD_SIG, readZipEntries } from '../../test/zip';
 import {
-  shouldStoreEntry,
+  alreadyCompressed,
+  mayNeedZip64,
   streamZip,
   toDosDateTime,
   utf8Source,
@@ -10,57 +17,71 @@ import {
   type ZipWrittenStats,
 } from './zip-stream';
 
-const EOCD_SIG = 0x06054b50;
-const CENTRAL_SIG = 0x02014b50;
-const LOCAL_SIG = 0x04034b50;
-
-/** Minimal strict ZIP reader (supports bit-3 data descriptors, STORE and DEFLATE, UTF-8 names). */
-export function readZipEntries(zip: Buffer): Map<string, { bytes: Buffer; method: number; crc32: number }> {
-  let eocd = -1;
-  for (let i = zip.length - 22; i >= Math.max(0, zip.length - 22 - 0xffff); i--) {
-    if (zip.readUInt32LE(i) === EOCD_SIG) {
-      eocd = i;
-      break;
-    }
-  }
-  if (eocd < 0) throw new Error('EOCD not found');
-  const totalEntries = zip.readUInt16LE(eocd + 10);
-  const cdOffset = zip.readUInt32LE(eocd + 16);
-  const out = new Map<string, { bytes: Buffer; method: number; crc32: number }>();
-  let at = cdOffset;
-  for (let i = 0; i < totalEntries; i++) {
-    expect(zip.readUInt32LE(at)).toBe(CENTRAL_SIG);
-    const method = zip.readUInt16LE(at + 10);
-    const crc32 = zip.readUInt32LE(at + 16);
-    const compSize = zip.readUInt32LE(at + 20);
-    const uncompSize = zip.readUInt32LE(at + 24);
-    const nameLen = zip.readUInt16LE(at + 28);
-    const extraLen = zip.readUInt16LE(at + 30);
-    const commentLen = zip.readUInt16LE(at + 32);
-    const localOff = zip.readUInt32LE(at + 42);
-    const name = zip.toString('utf8', at + 46, at + 46 + nameLen);
-    at += 46 + nameLen + extraLen + commentLen;
-
-    expect(zip.readUInt32LE(localOff)).toBe(LOCAL_SIG);
-    const localNameLen = zip.readUInt16LE(localOff + 26);
-    const localExtraLen = zip.readUInt16LE(localOff + 28);
-    const dataStart = localOff + 30 + localNameLen + localExtraLen;
-    const compressed = zip.subarray(dataStart, dataStart + compSize);
-    const bytes = method === 0 ? Buffer.from(compressed) : inflateRawSync(compressed);
-    expect(bytes.length).toBe(uncompSize);
-    out.set(name, { bytes, method, crc32 });
-  }
-  return out;
-}
-
 async function collect(stream: AsyncIterable<Uint8Array>): Promise<Buffer> {
   const parts: Uint8Array[] = [];
   for await (const chunk of stream) parts.push(chunk);
   return Buffer.concat(parts);
 }
 
+/** A program on the PATH, or null (the independent readers are checked where they are installed). */
+function tool(name: string): string | null {
+  const found = spawnSync('which', [name], { encoding: 'utf8' });
+  return found.status === 0 ? found.stdout.trim() || null : null;
+}
+
+const python = tool('python3');
+const unzip = tool('unzip');
+const jar = tool('jar');
+
+const PY_CHECK = [
+  'import sys, zipfile',
+  'z = zipfile.ZipFile(sys.argv[1])',
+  'bad = z.testzip()',
+  'assert bad is None, bad',
+  'print(len(z.infolist()))',
+].join('\n');
+
+let dir = '';
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'whombat-zip-'));
+});
+afterAll(async () => {
+  if (dir) await rm(dir, { recursive: true, force: true });
+});
+
+/**
+ * Writes `zip` to disk and checks it with every independent reader installed; returns the entry count Python saw.
+ * `streaming: false` leaves out Java's streaming reader, which picks a data descriptor's width by the bytes it read
+ * rather than by the local header, so it reads a ZIP64 entry right only once that entry did pass 4 GiB.
+ */
+async function checkWithReaders(zip: Buffer, label: string, streaming = true): Promise<number | null> {
+  const file = join(dir, `${label}.zip`);
+  await writeFile(file, zip);
+  let count: number | null = null;
+  if (python) count = Number(execFileSync(python, ['-I', '-c', PY_CHECK, file], { encoding: 'utf8' }).trim());
+  if (unzip) execFileSync(unzip, ['-tqq', file], { stdio: 'pipe' });
+  // `jar t` reads standard input through `ZipInputStream`, which goes from local header to local header and checks
+  // each entry's CRC and sizes against its data descriptor.
+  if (jar && streaming) {
+    const input = openSync(file, 'r');
+    try {
+      const listed = spawnSync(jar, ['t'], {
+        stdio: [input, 'pipe', 'pipe'],
+        encoding: 'utf8',
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      expect(listed.status, `${label}: ${listed.stderr}`).toBe(0);
+      const names = listed.stdout.trim().split('\n').filter(Boolean);
+      if (count !== null) expect(names.length, `${label}: jar`).toBe(count);
+    } finally {
+      closeSync(input);
+    }
+  }
+  return count;
+}
+
 describe('zip-stream', () => {
-  it('streams deflated and stored entries with UTF-8 names and accurate onWritten stats', async () => {
+  it('streams compressed and already-compressed entries with UTF-8 names and accurate onWritten stats', async () => {
     const written: ZipWrittenStats[] = [];
     const csvText = 'account,amount\r\n4000,125.50\r\n'.repeat(200);
     const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF\n');
@@ -69,20 +90,18 @@ describe('zip-stream', () => {
       yield {
         name: 'reports/winst-en-verlies-é.csv',
         data: utf8Source(csvText),
-        method: 'deflate',
         onWritten: (s) => written.push(s),
       };
       yield {
         name: 'originals/purchases/2027-01-10_factuur.pdf',
         data: [pdfBytes.subarray(0, 10), pdfBytes.subarray(10)],
-        method: 'store',
+        compress: false,
         onWritten: (s) => written.push(s),
       };
       // Manifest written last using stats collected from earlier entries.
       yield {
         name: 'manifest.json',
         data: utf8Source(JSON.stringify({ count: written.length, files: written.map((w) => w.name) })),
-        method: 'deflate',
       };
     }
 
@@ -94,9 +113,9 @@ describe('zip-stream', () => {
       'originals/purchases/2027-01-10_factuur.pdf',
       'manifest.json',
     ]);
-    expect(parsed.get('reports/winst-en-verlies-é.csv')?.method).toBe(8);
+    // Every entry is DEFLATE so streaming readers find where it ends; an original is uncompressed blocks.
+    for (const e of parsed.values()) expect(e.method).toBe(8);
     expect(parsed.get('reports/winst-en-verlies-é.csv')?.bytes.toString('utf8')).toBe(csvText);
-    expect(parsed.get('originals/purchases/2027-01-10_factuur.pdf')?.method).toBe(0);
     expect(parsed.get('originals/purchases/2027-01-10_factuur.pdf')?.bytes).toEqual(pdfBytes);
     expect(JSON.parse(parsed.get('manifest.json')?.bytes.toString('utf8') ?? '')).toEqual({
       count: 2,
@@ -107,7 +126,81 @@ describe('zip-stream', () => {
     expect(written[0]?.sha256).toBe(createHash('sha256').update(csvText).digest('hex'));
     expect(written[0]?.compressedSize).toBeLessThan(written[0]?.size ?? 0);
     expect(written[1]?.size).toBe(pdfBytes.length);
+    expect(written[1]?.compressedSize).toBeGreaterThanOrEqual(pdfBytes.length);
+    expect(written[1]?.crc32).toBe(crc32(pdfBytes) >>> 0);
     expect(written[1]?.sha256).toBe(createHash('sha256').update(pdfBytes).digest('hex'));
+  });
+
+  it('writes archives that independent readers, streaming ones included, accept', async () => {
+    const random = randomBytes(300_000);
+    const zip = await collect(
+      streamZip([
+        { name: 'reports/journal.csv', data: utf8Source('number,date\r\n1,2027-01-02\r\n'.repeat(500)) },
+        {
+          name: 'originals/purchases/factuur.pdf',
+          data: [random.subarray(0, 1), random.subarray(1)],
+          compress: false,
+        },
+        { name: 'originals/other/leeg.txt', data: [] },
+        { name: 'originals/other/café ünïcode.pdf', data: [Buffer.from('%PDF-1.4\n')], compress: false },
+        { name: 'manifest.json', data: utf8Source('{}\n') },
+      ]),
+    );
+    const parsed = readZipEntries(zip);
+    expect(parsed.get('originals/purchases/factuur.pdf')?.bytes).toEqual(random);
+    expect(parsed.get('originals/other/leeg.txt')?.bytes.length).toBe(0);
+    const count = await checkWithReaders(zip, 'mixed');
+    if (count !== null) expect(count).toBe(5);
+  });
+
+  it('switches to ZIP64 end records past 65,535 entries', async () => {
+    const COUNT = 65_536;
+    function* entries(): Generator<ZipStreamEntry> {
+      for (let i = 0; i < COUNT; i++) yield { name: `f/${i}.txt`, data: [Buffer.from(String(i))] };
+    }
+    const zip = await collect(streamZip(entries()));
+    const eocd = zip.length - 22;
+    expect(zip.readUInt32LE(eocd)).toBe(EOCD_SIG);
+    expect(zip.readUInt16LE(eocd + 10)).toBe(0xffff);
+    const parsed = readZipEntries(zip);
+    expect(parsed.size).toBe(COUNT);
+    expect(parsed.get('f/65535.txt')?.bytes.toString()).toBe('65535');
+    const count = await checkWithReaders(zip, 'many');
+    if (count !== null) expect(count).toBe(COUNT);
+  }, 60_000);
+
+  it('declares ZIP64 in the local header of an entry that may pass 4 GiB', async () => {
+    const big = randomBytes(70_000);
+    const zip = await collect(
+      streamZip([
+        { name: 'small.csv', data: utf8Source('a,b\r\n') },
+        { name: 'originals/huge-scan.pdf', data: [big], compress: false, zip64: true },
+        { name: 'manifest.json', data: utf8Source('{}') },
+      ]),
+    );
+    const parsed = readZipEntries(zip);
+    expect(parsed.get('originals/huge-scan.pdf')?.zip64Local).toBe(true);
+    expect(parsed.get('originals/huge-scan.pdf')?.bytes).toEqual(big);
+    expect(parsed.get('small.csv')?.zip64Local).toBe(false);
+    await checkWithReaders(zip, 'zip64-entry', false);
+
+    expect(mayNeedZip64(4_000_000_000)).toBe(false);
+    expect(mayNeedZip64(4_290_000_000)).toBe(true);
+  });
+
+  it('sends its output in full pieces rather than many small writes', async () => {
+    const parts: Buffer[] = [];
+    for (let i = 0; i < 2_000; i++) parts.push(randomBytes(500));
+    const pieces: Uint8Array[] = [];
+    for await (const p of streamZip([{ name: 'photo.jpg', data: parts, compress: false }], {
+      pieceBytes: 65_504,
+    }))
+      pieces.push(p);
+    // About 1 MB in pieces of 65,504 bytes: every piece but the last is full.
+    expect(pieces.length).toBeLessThan(20);
+    for (const p of pieces.slice(0, -1)) expect(p.byteLength).toBe(65_504);
+    const parsed = readZipEntries(Buffer.concat(pieces));
+    expect(parsed.get('photo.jpg')?.bytes).toEqual(Buffer.concat(parts));
   });
 
   it('rejects duplicate or unsafe entry paths', async () => {
@@ -124,19 +217,26 @@ describe('zip-stream', () => {
     ).rejects.toThrow(/Duplicate/);
   });
 
-  it('chooses store for already-compressed formats and deflate for text', () => {
-    expect(shouldStoreEntry('application/pdf')).toBe(true);
-    expect(shouldStoreEntry('image/jpeg')).toBe(true);
-    expect(shouldStoreEntry('image/png')).toBe(true);
-    expect(shouldStoreEntry('image/webp')).toBe(true);
-    expect(shouldStoreEntry('text/csv; charset=utf-8')).toBe(false);
-    expect(shouldStoreEntry('application/json')).toBe(false);
-    expect(shouldStoreEntry('application/xml')).toBe(false);
+  it('knows which formats are compressed already', () => {
+    expect(alreadyCompressed('application/pdf')).toBe(true);
+    expect(alreadyCompressed('image/jpeg')).toBe(true);
+    expect(alreadyCompressed('image/png')).toBe(true);
+    expect(alreadyCompressed('image/webp')).toBe(true);
+    expect(alreadyCompressed('text/csv; charset=utf-8')).toBe(false);
+    expect(alreadyCompressed('application/json')).toBe(false);
+    expect(alreadyCompressed('application/xml')).toBe(false);
   });
 
-  it('clamps MS-DOS dates cleanly', () => {
-    const dt = toDosDateTime(new Date('2027-03-31T14:30:20Z'));
-    expect(dt.dosDate).toBe(((2027 - 1980) << 9) | (3 << 5) | 31);
-    expect(dt.dosTime).toBe((14 << 11) | (30 << 5) | 10);
+  it('packs MS-DOS dates, in the box’s time zone when given', () => {
+    const at = new Date('2027-03-31T14:30:20Z');
+    const utc = toDosDateTime(at);
+    expect(utc.dosDate).toBe(((2027 - 1980) << 9) | (3 << 5) | 31);
+    expect(utc.dosTime).toBe((14 << 11) | (30 << 5) | 10);
+    // Summer time in Amsterdam: two hours ahead of UTC.
+    const local = toDosDateTime(at, 'Europe/Amsterdam');
+    expect(local.dosTime).toBe((16 << 11) | (30 << 5) | 10);
+    // Late in the evening UTC is the next day there.
+    const nextDay = toDosDateTime(new Date('2027-12-31T23:30:00Z'), 'Europe/Amsterdam');
+    expect(nextDay.dosDate).toBe(((2028 - 1980) << 9) | (1 << 5) | 1);
   });
 });

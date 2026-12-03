@@ -1,0 +1,398 @@
+/**
+ * Integration tests for Finance's period package (`finance.exportsPackage`), beside `package.int.test.ts`:
+ * - one set of dates for every file of a fiscal year that starts in July (VAT returns by quarter inside it);
+ * - differences as Compare shows them now: resolved ones gone, a period's new ones found without opening Compare, an
+ *   explanation beside the figures it was given for, and a half-done import of the accountant's figures waiting;
+ * - a year of more than 65,535 entries read without one query parameter per entry;
+ * - file names and sources only from the business the package is for;
+ * - originals that can't be read or cleaned listed as left out, and a file only a line cites in `other`;
+ * - an app from before the package refused, while its CSV exports go on working.
+ *
+ * Needs Postgres: postings, Compare's stored differences, imports and documents are read in the package's snapshot,
+ * and the package streams over a real session.
+ */
+import { chmod } from 'node:fs/promises';
+import { join } from 'node:path';
+import { FinancePackageManifest, newId } from '@whombat/core';
+import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import { eq, sql } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import {
+  financeAccounts,
+  financeAdministrations,
+  financeImports,
+  financeReferenceBalances,
+} from '../../db/schema/index';
+import { TEST_WAYS, type TestSessionClient } from '../../managed/testing';
+import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { B, line, must, type Ok, packageKit } from '../../test/finance-package';
+import { useManagedRuntime } from '../../test/managed';
+import { readZipEntries } from '../../test/zip';
+import { financeArchive } from '../archive';
+import { inSnapshot } from './balances';
+import { loadPackageOriginals } from './package-originals';
+
+const m = useManagedRuntime({ seed: true });
+let owner: TestSessionClient;
+const { switchTo, createAdmin, upload, post, exportCsv, downloadPackage, archivePathOf, linkDossier } =
+  packageKit(m, () => owner);
+
+function manifestOf(entries: ReturnType<typeof readZipEntries>) {
+  return FinancePackageManifest.parse(
+    JSON.parse(must(entries.get('manifest.json'), 'manifest').bytes.toString('utf8')),
+  );
+}
+
+/** The rows of `accountant/differences.csv` as objects by column. */
+function differences(entries: ReturnType<typeof readZipEntries>): Record<string, string>[] {
+  const text = must(entries.get('accountant/differences.csv'), 'differences').bytes.toString('utf8');
+  const [head, ...rows] = text.trimEnd().split('\r\n');
+  const columns = must(head, 'header').split(',');
+  // The test's own values hold no commas or quotes.
+  return rows.map((r) => Object.fromEntries(r.split(',').map((v, i) => [columns[i] ?? String(i), v])));
+}
+
+async function setReferenceVat(administrationId: string, period: string, rubrics: unknown[]): Promise<void> {
+  expect(
+    await owner.request('finance.referenceSetVat', {
+      params: B,
+      body: { administrationId, period, rubrics },
+    }),
+  ).toMatchObject({ t: 'result' });
+}
+
+/** Opens Compare for a period, as the owner would (it keeps the stored differences up to date). */
+async function compare(administrationId: string, period: string) {
+  const cmp = (await owner.request('finance.reportsComparison', {
+    params: B,
+    query: { administrationId, period },
+  })) as unknown as Ok;
+  expect(cmp, JSON.stringify(cmp)).toMatchObject({ t: 'result' });
+  return cmp.output.rows as {
+    scope: string;
+    key: string;
+    ours: number;
+    theirs: number | null;
+    differenceId: string | null;
+  }[];
+}
+
+const sale = (amount: number) => [
+  line('1300', amount + (amount * 21) / 100, 0),
+  line('8000', 0, amount, { vatCode: 'nl_high', vatBase: amount }),
+  line('1500', 0, (amount * 21) / 100, { vatCode: 'nl_high', vatBase: amount }),
+];
+
+beforeAll(async () => {
+  m.runtime.trust.ways = () => TEST_WAYS;
+  owner = await m.client(await m.enroll(IDS.mara));
+  await switchTo(true);
+});
+
+describe('the period package’s periods and differences', () => {
+  it('gives every file of a fiscal year from July the same dates, with a VAT return per quarter', async () => {
+    const zomer = await createAdmin('Zomer', { fiscalYearStartMonth: 7, startDate: '2027-07-01' });
+    await post(zomer, '2027-11-10', sale(100_000), 'sales', 'November sale');
+    await post(zomer, '2028-01-15', sale(50_000), 'sales', 'January sale');
+
+    const entries = readZipEntries((await downloadPackage(zomer, '2027')).bytes);
+    const manifest = manifestOf(entries);
+    expect(manifest.range).toEqual({ from: '2027-07-01', to: '2028-06-30' });
+    // Never the calendar year 2027's VAT return: its quarters inside the fiscal year, each named after its own.
+    expect(entries.has('reports/vat.csv')).toBe(false);
+    for (const q of ['2027-Q3', '2027-Q4', '2028-Q1', '2028-Q2']) {
+      expect(entries.has(`reports/vat-${q}.csv`), q).toBe(true);
+      expect(entries.has(`reports/comparison-${q}.csv`), q).toBe(true);
+    }
+    // The January sale is in the journal and in the VAT return of its quarter, as Reports exports it.
+    expect(must(entries.get('reports/journal.csv'), 'journal').bytes.toString('utf8')).toContain(
+      'January sale',
+    );
+    expect(must(entries.get('reports/vat-2028-Q1.csv'), 'vat').bytes.toString('utf8')).toBe(
+      await exportCsv(zomer, 'vat', { period: '2028-Q1' }),
+    );
+    expect(must(entries.get('reports/vat-2027-Q4.csv'), 'vat').bytes.toString('utf8')).toBe(
+      await exportCsv(zomer, 'vat', { period: '2027-Q4' }),
+    );
+    // Every file says its dates, and none reaches outside the package's.
+    for (const f of manifest.files) {
+      const s = f.source as { from?: string; to?: string };
+      if (s.from) expect(s.from >= manifest.range.from, f.path).toBe(true);
+      if (s.to) expect(s.to <= manifest.range.to, f.path).toBe(true);
+      if (f.path.startsWith('reports/vat') || f.path.startsWith('reports/comparison')) {
+        expect(s.from, f.path).toBeDefined();
+        expect(s.to, f.path).toBeDefined();
+      }
+    }
+    const diffSource = must(
+      manifest.files.find((f) => f.path === 'accountant/differences.csv'),
+      'differences source',
+    ).source as { subPeriods: string[] };
+    expect(diffSource.subPeriods).not.toContain('2027');
+    expect(diffSource.subPeriods).toContain('2028-Q1');
+  });
+
+  it('shows the differences Compare shows now, with explanations beside their figures', async () => {
+    const nu = await createAdmin('Nu');
+    await post(nu, '2027-01-10', sale(100_000), 'sales', 'Q1 sale');
+    await post(nu, '2027-04-10', sale(10_000), 'sales', 'Q2 sale');
+
+    // Q1: the accountant's 1a differs; the owner explains it; then 5b differs too, and the accountant's 5b is fixed
+    // later without Compare being opened again.
+    await setReferenceVat(nu, '2027-Q1', [
+      { rubric: '1a', base: 99_000, vat: 20_800 },
+      { rubric: '5b', base: null, vat: 4_000 },
+    ]);
+    const rows = await compare(nu, '2027-Q1');
+    const oneA = must(
+      rows.find((r) => r.key === '1a'),
+      '1a',
+    );
+    expect(
+      await owner.request('finance.differencesExplain', {
+        params: { ...B, differenceId: must(oneA.differenceId, '1a id') },
+        body: {
+          ours: oneA.ours,
+          theirs: must(oneA.theirs, '1a theirs'),
+          explanation: 'Rounding at the accountant',
+        },
+      }),
+    ).toMatchObject({ t: 'result' });
+    const ours5b = must(
+      rows.find((r) => r.key === '5b'),
+      '5b',
+    ).ours;
+    // The accountant's figures change: 5b now agrees, 1a moves away from what was explained.
+    await setReferenceVat(nu, '2027-Q1', [
+      { rubric: '1a', base: 99_000, vat: 20_700 },
+      { rubric: '5b', base: null, vat: ours5b },
+    ]);
+    // Q2: a difference nobody looked at in Compare yet.
+    await setReferenceVat(nu, '2027-Q2', [{ rubric: '1a', base: 10_000, vat: 2_000 }]);
+
+    const year = differences(readZipEntries((await downloadPackage(nu, '2027')).bytes));
+    const q1 = year.filter((r) => r.period === '2027-Q1');
+    expect(q1.find((r) => r.key === '5b')).toBeUndefined();
+    const moved = must(
+      q1.find((r) => r.key === '1a'),
+      'Q1 1a',
+    );
+    expect(moved.status).toBe('open');
+    expect(moved.explanation).toBe('');
+    expect(moved['earlier explanation']).toBe('Rounding at the accountant');
+    expect(moved['earlier accountant']).toBe('208.00');
+    expect(moved.accountant).toBe('207.00');
+    const q2 = must(
+      year.find((r) => r.period === '2027-Q2' && r.key === '1a'),
+      'Q2 1a',
+    );
+    expect(q2.status).toBe('open');
+    expect([q2.from, q2.to]).toEqual(['2027-04-01', '2027-06-30']);
+  });
+
+  it('shows a period whose accountant’s figures are half imported as waiting, not its old differences', async () => {
+    const half = await createAdmin('Half');
+    await post(half, '2027-02-10', sale(100_000), 'sales', 'Q1 sale');
+    await setReferenceVat(half, '2027-Q1', [{ rubric: '1a', base: 90_000, vat: 18_900 }]);
+    expect((await compare(half, '2027-Q1')).some((r) => r.key === '1a' && r.differenceId)).toBe(true);
+
+    // An audit file of the accountant's balances for Q1 stopped half way: Compare waits for Q1.
+    const docId = await upload('accountant-q1.xaf', Buffer.from('<auditfile>half</auditfile>\n'), half);
+    const importId = newId('financeImport');
+    const at = new Date('2027-04-02T10:00:00Z');
+    await m.t.services.db.insert(financeImports).values({
+      id: importId,
+      burrowId: TEST_BURROW_ID,
+      adminId: half,
+      kind: 'xaf',
+      documentId: docId,
+      target: 'reference',
+      status: 'running',
+      preview: { from: '2027-01-01', to: '2027-03-31' } as never,
+      createdAt: at,
+      updatedAt: at,
+    });
+    await m.t.services.db.insert(financeReferenceBalances).values({
+      burrowId: TEST_BURROW_ID,
+      adminId: half,
+      importId,
+      periodEnd: '2027-01-31',
+      accountCode: '1300',
+      balance: 1_000,
+      createdAt: at,
+    });
+
+    const entries = readZipEntries((await downloadPackage(half, '2027-Q1')).bytes);
+    const rows = differences(entries);
+    expect(rows.filter((r) => r.status === 'open')).toEqual([]);
+    expect(rows.find((r) => r.period === '2027-Q1')?.status).toBe('waiting');
+    const source = must(
+      manifestOf(entries).files.find((f) => f.path === 'accountant/differences.csv'),
+      'differences',
+    ).source as { waitingPeriods?: string[] };
+    expect(source.waitingPeriods).toContain('2027-Q1');
+  });
+});
+
+describe('the period package’s originals', () => {
+  it('reads a year of more than 65,535 entries without a parameter per entry', async () => {
+    const big = await createAdmin('Groot');
+    const doc = await upload('year-summary.pdf', Buffer.from('%PDF-1.4\n% A whole year\n%%EOF\n'), big);
+    const [account] = await m.t.services.db
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(sql`${financeAccounts.adminId} = ${big} and ${financeAccounts.code} = '4220'`);
+    const accountId = must(account, '4220').id;
+    const COUNT = 70_000;
+    await m.t.services.db.transaction(async (tx) => {
+      await tx.execute(sql`
+        insert into finance_entries (id, burrow_id, admin_id, number, entry_date, kind, description, line_count, at)
+        select ${`fen_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, n,
+          date '2027-01-01' + (n % 365), 'memorial', 'Scale entry', 2, now()
+        from generate_series(1, ${sql.raw(String(COUNT))}) as n`);
+      await tx.execute(sql`
+        insert into finance_lines (id, burrow_id, entry_id, admin_id, line_no, account_id, debit, credit, description,
+          document_id)
+        select ${`fln_${big}_`}::text || n || '_' || side, ${TEST_BURROW_ID}, ${`fen_${big}_`}::text || n, ${big},
+          side, ${accountId}, case side when 1 then 100 else 0 end, case side when 2 then 100 else 0 end, 'Scale line',
+          case side when 1 then ${doc} end
+        from generate_series(1, ${sql.raw(String(COUNT))}) as n cross join generate_series(1, 2) as side`);
+    });
+    const [admin] = await m.t.services.db
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, big));
+    const plans = await inSnapshot(m.t.services.db, (tx) =>
+      loadPackageOriginals(
+        tx,
+        TEST_BURROW_ID,
+        must(admin, 'admin'),
+        '2027-01-01',
+        '2027-12-31',
+        ['2027'],
+        'UTC',
+      ),
+    );
+    const plan = must(
+      plans.find((p) => p.documentId === doc),
+      'plan',
+    );
+    expect(plan.evidence.entries).toHaveLength(COUNT);
+    // Cited only on lines, in no dossier, statement or import: it goes in `other`.
+    expect(plan.folder).toBe('other');
+  }, 60_000);
+
+  it('names and traces a file only through the business the package is for', async () => {
+    const alpha = await createAdmin('Alpha');
+    const beta = await createAdmin('Beta');
+    const bytes = Buffer.from('%PDF-1.4\n% One supplier bill\n%%EOF\n');
+    // The same bytes came in for Beta first, under a name that is Beta's business.
+    const shared = await upload('beta-client-confidential.pdf', bytes, beta);
+    expect(await upload('supplier-bill.pdf', bytes, alpha)).toBe(shared);
+    await linkDossier({
+      adminId: alpha,
+      documentId: shared,
+      kind: 'purchase_invoice',
+      status: 'booked',
+      issueDate: '2027-01-12',
+      invoiceNumber: 'SUP-1',
+    });
+    // Another file only Beta uploaded, that sits in one of Alpha's dossiers.
+    const betaOnly = await upload('beta-payroll.pdf', Buffer.from('%PDF-1.4\n% Payroll\n%%EOF\n'), beta);
+    await linkDossier({
+      adminId: alpha,
+      documentId: betaOnly,
+      kind: 'purchase_invoice',
+      status: 'ready',
+      issueDate: '2027-01-20',
+      invoiceNumber: 'SUP-2',
+    });
+
+    const entries = readZipEntries((await downloadPackage(alpha, '2027-Q1')).bytes);
+    const manifest = manifestOf(entries);
+    const said = [
+      ...entries.keys(),
+      must(entries.get('manifest.json'), 'manifest').bytes.toString('utf8'),
+    ].join('\n');
+    const evidence = must(entries.get('originals/evidence.csv'), 'evidence').bytes.toString('utf8');
+    for (const text of [said, evidence]) {
+      expect(text).not.toContain('beta-client');
+      expect(text).not.toContain('beta-payroll');
+    }
+    const bill = must(
+      manifest.files.find((f) => f.source.kind === 'archive_document' && f.source.documentId === shared),
+      'bill',
+    );
+    expect(bill.path).toBe('originals/purchases/2027-01-12_supplier-bill.pdf');
+    expect(bill.source).toMatchObject({ originalName: 'supplier-bill.pdf' });
+    expect((bill.source as { sources: { name: string | null }[] }).sources.map((s) => s.name)).toEqual([
+      'supplier-bill.pdf',
+    ]);
+    const cited = must(
+      manifest.files.find((f) => f.source.kind === 'archive_document' && f.source.documentId === betaOnly),
+      'cited',
+    );
+    expect(cited.path).toBe('originals/purchases/2027-01-20_document.pdf');
+    expect((cited.source as { sources: unknown[] }).sources).toEqual([]);
+  });
+
+  it('lists an original it can’t read or clean as left out, never as an empty or uncleaned file', async () => {
+    const gamma = await createAdmin('Gamma');
+    // A TIFF photo: Whombat can't take its metadata out.
+    const tiff = Buffer.concat([
+      Buffer.from([0x49, 0x49, 0x2a, 0x00, 0x08, 0, 0, 0]),
+      Buffer.from('GPS-TIFF-SECRET'),
+    ]);
+    const tiffDoc = await upload('scan.tif', tiff, gamma);
+    await linkDossier({
+      adminId: gamma,
+      documentId: tiffDoc,
+      kind: 'receipt',
+      status: 'ready',
+      issueDate: '2027-02-01',
+    });
+    // A PDF whose file is there but can't be opened.
+    const locked = await upload('locked.pdf', Buffer.from('%PDF-1.4\n% Locked\n%%EOF\n'), gamma);
+    await linkDossier({
+      adminId: gamma,
+      documentId: locked,
+      kind: 'purchase_invoice',
+      status: 'ready',
+      issueDate: '2027-02-02',
+      invoiceNumber: 'LCK-1',
+    });
+    const lockedPath = join(financeArchive(m.t.services).root, await archivePathOf(locked));
+    await chmod(lockedPath, 0o000);
+    try {
+      const { bytes: zip } = await downloadPackage(gamma, '2027-Q1');
+      const entries = readZipEntries(zip);
+      const manifest = manifestOf(entries);
+      expect(zip.includes(Buffer.from('GPS-TIFF-SECRET'))).toBe(false);
+      expect([...entries.keys()].some((n) => n.endsWith('scan.tif') || n.endsWith('locked.pdf'))).toBe(false);
+      expect(manifest.omitted).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ section: 'originals', reason: 'photo_metadata', documentId: tiffDoc }),
+          expect.objectContaining({ section: 'originals', reason: 'missing_file', documentId: locked }),
+        ]),
+      );
+      expect(manifest.summary.originals).toBe(0);
+    } finally {
+      await chmod(lockedPath, 0o600);
+    }
+  });
+});
+
+describe('an app from before the period package', () => {
+  it('is refused the package and keeps its CSV exports', async () => {
+    const older = await m.client(await m.enroll(IDS.mara), { minor: FINANCE_PERIOD_PACKAGE_MINOR - 1 });
+    const delta = await createAdmin('Delta');
+    const opened = await older.open({
+      kind: 'export',
+      op: 'finance.exportsPackage',
+      input: { params: B, query: { administrationId: delta, period: '2027-Q1' } },
+    });
+    expect(opened.answer).toMatchObject({ t: 'error', details: { code: 'update_app' } });
+    const csv = await exportCsv(delta, 'profit_loss', { from: '2027-01-01', to: '2027-03-31' }, older);
+    expect(csv.length).toBeGreaterThan(0);
+  });
+});

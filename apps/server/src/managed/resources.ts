@@ -412,6 +412,12 @@ export async function openExport(
       run: async () => {
         const ac = new AbortController();
         let stopped = false;
+        // A reset from either side (the peer cancelled, or the stream was stopped here) stops the producer at once,
+        // also while it reads and writes nothing, rather than at its next write.
+        ctx.stream.onReset(() => {
+          stopped = true;
+          ac.abort();
+        });
         const forget = rawStream.options.onStart?.(() => {
           stopped = true;
           ac.abort();

@@ -1,16 +1,20 @@
 /**
- * Originals & evidence-link resolution for Finance's period package (`package.ts`).
+ * Originals and their evidence links for Finance's period package (`package.ts`), read inside its snapshot:
  *
- * Collects every archived document belonging to an administration for `[from, to]` inside one snapshot:
- * 1. Live non-duplicate, non-set-aside dossiers of the administration whose document day falls in `[from, to]`.
- * 2. Every document cited as evidence by journal entries dated in `[from, to]` (directly on `finance_lines`,
- *    through the entry's posting/proposal dossier, through a bank line's statement, or through `entry.import_id`),
- *    so every document referenced in `reports/journal.csv` is present in `originals/`.
- * 3. Bank statements overlapping `[from, to]` and completed imports covering `[from, to]`.
+ * 1. The business's dossiers whose document day falls in `[from, to]` (the invoice's day, else the day it arrived),
+ *    placed as Files places them (`shelf.ts`: a duplicate's copy and mail put aside stay out).
+ * 2. Every document the journal entries of `[from, to]` cite: on a line, through the entry's dossier, through a bank
+ *    line's statement, or through the import that posted it, so every document `reports/journal.csv` names is there.
+ * 3. Bank statements overlapping `[from, to]` and imports done for `[from, to]`.
  *
- * Places each document once in its folder (`purchases`, `sales`, `receipts`, `other`, `imports`, matching
- * `shelf.ts`), assigns a deterministic collision-free path under `originals/<folder>/`, and records full
- * evidence links and source provenance for `originals/evidence.csv` and `manifest.json`.
+ * Each query is bounded by the business and the dates, never by a list of ids, so a year of 70,000 entries is no
+ * different to read than a quarter of ten, and only the dossiers of the period (with the fields the package names,
+ * not their whole read) come back. Each document is placed once in its folder (`purchases`, `sales`, `receipts`,
+ * `other`, `imports`) under a name that is unique in the archive even ignoring case.
+ *
+ * The same bytes stored for two businesses are one document in the archive, with a source per time they came in. The
+ * package names and traces a file only through this business's sources: a document whose first name came with another
+ * business's upload or mail gets this business's own name for it, or a neutral one.
  */
 import {
   type DossierKind,
@@ -20,37 +24,24 @@ import {
   toCsv,
 } from '@whombat/core';
 import type { FinancePackageEvidence, FinancePackageFileSource } from '@whombat/core/contracts';
-import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import {
-  financeBankLines,
-  financeBankStatements,
-  financeCounterparties,
-  financeDocumentSources,
-  financeDocuments,
-  financeDossierDocuments,
-  financeDossiers,
-  financeEntries,
-  financeImports,
-  financeLines,
-  financePostings,
-  financeProposals,
-} from '../../db/schema/index';
 import { dayIn } from '../dates';
+import { dossierShelf, FOLDER_ORDER } from '../shelf';
 import type { AdministrationRow } from '../views';
 
 type Reader = Db | Tx;
-
-const FOLDER_ORDER: readonly FinanceArchiveFolder[] = ['purchases', 'sales', 'receipts', 'other', 'imports'];
+type SourceKind = 'upload' | 'mail' | 'import';
 
 export interface PackagedOriginalPlan {
   documentId: string;
   archivePath: string;
+  /** The name the package uses: this business's own name for the file, or a neutral one (see the header). */
   originalName: string;
   mediaType: string;
   originalSha256: string;
   originalSize: number;
-  firstSource: 'upload' | 'mail' | 'import';
+  firstSource: SourceKind;
   receivedAt: string;
   folder: FinanceArchiveFolder;
   day: FinanceDate;
@@ -66,45 +57,95 @@ export interface PackagedOriginalOutcome {
   exifStripped: boolean;
 }
 
-function dossierFolder(kind: string, status: string): FinanceArchiveFolder {
-  if (status === 'not_invoice' || kind === 'other') return 'other';
-  if (kind === 'purchase_invoice' || kind === 'purchase_credit_note') return 'purchases';
-  if (kind === 'sales_invoice' || kind === 'sales_credit_note') return 'sales';
-  if (kind === 'receipt') return 'receipts';
-  return 'other';
-}
-
 function folderRank(folder: FinanceArchiveFolder): number {
   const i = FOLDER_ORDER.indexOf(folder);
   return i >= 0 ? i : FOLDER_ORDER.length;
 }
 
-/** Sanitizes an original file name into a safe single path segment preserving its extension. */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/** An original's name as one safe path segment, keeping its extension. */
 export function sanitizeFileName(raw: string): string {
-  const base = raw
-    .replace(/\\/g, '/')
-    .split('/')
-    .pop()
-    ?.replace(/[\p{Cc}<>:"|?*]/gu, '_')
+  let clean = (raw.replace(/\\/g, '/').split('/').pop() ?? '')
+    .replace(/[\p{Cc}<>:"|?*]/gu, '_')
+    .replace(/\s+/g, ' ')
+    .trim()
+    // A leading dot hides a file; a trailing dot or space is dropped by Windows.
     .replace(/^\.+/, '')
-    .trim();
-  const clean = (base || 'document').replace(/\s+/g, ' ');
-  if (clean.length <= 120) return clean;
+    .replace(/[. ]+$/, '');
+  if (!clean) return 'document';
   const dot = clean.lastIndexOf('.');
+  const stem = dot > 0 ? clean.slice(0, dot) : clean;
+  if (WINDOWS_RESERVED.test(stem)) clean = `_${clean}`;
+  if (clean.length <= 120) return clean;
   if (dot > 0 && clean.length - dot <= 16) {
-    const ext = clean.slice(dot);
+    const ext = clean.slice(clean.lastIndexOf('.'));
     return `${clean.slice(0, 120 - ext.length)}${ext}`;
   }
   return clean.slice(0, 120);
 }
 
-function withCollisionSuffix(name: string, docId: string): string {
-  const suffix = docId.replace(/^fdc_/, '').slice(0, 8) || docId.slice(-8);
+/** `name` with `_<suffix>` before its extension. */
+function withSuffix(name: string, suffix: string): string {
   const dot = name.lastIndexOf('.');
-  if (dot > 0 && name.length - dot <= 16) {
-    return `${name.slice(0, dot)}_${suffix}${name.slice(dot)}`;
-  }
+  if (dot > 0 && name.length - dot <= 16) return `${name.slice(0, dot)}_${suffix}${name.slice(dot)}`;
   return `${name}_${suffix}`;
+}
+
+/**
+ * The package paths of originals in their order: `originals/<folder>/<day>_<name>`, then with the start of the
+ * document's id, then with a counter after that, until the path is unique ignoring case.
+ */
+export function packagePaths(
+  plans: readonly { folder: FinanceArchiveFolder; day: string; originalName: string; documentId: string }[],
+): string[] {
+  const used = new Set<string>();
+  return plans.map((p) => {
+    const base = `${p.day}_${sanitizeFileName(p.originalName)}`;
+    const short = p.documentId.replace(/^[a-z]+_/, '').slice(0, 8) || p.documentId.slice(-8);
+    let candidate = `originals/${p.folder}/${base}`;
+    if (used.has(candidate.toLowerCase())) candidate = `originals/${p.folder}/${withSuffix(base, short)}`;
+    for (let n = 2; used.has(candidate.toLowerCase()); n++) {
+      candidate = `originals/${p.folder}/${withSuffix(base, `${short}-${n}`)}`;
+    }
+    used.add(candidate.toLowerCase());
+    return candidate;
+  });
+}
+
+const EXTENSIONS: Record<string, string> = {
+  'application/pdf': '.pdf',
+  'application/xml': '.xml',
+  'text/xml': '.xml',
+  'text/csv': '.csv',
+  'text/plain': '.txt',
+  'image/jpeg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'image/avif': '.avif',
+  'image/heic': '.heic',
+};
+
+/** A name that says nothing but what the file is. */
+function neutralName(mediaType: string, originalName: string): string {
+  const base = mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
+  const ext = EXTENSIONS[base] ?? /\.[a-z0-9]{1,5}$/i.exec(originalName)?.[0]?.toLowerCase() ?? '';
+  return `document${ext}`;
+}
+
+/** The businesses a source names: an upload's business, a mail folder's businesses; null when it names none. */
+function sourceBusinesses(ref: Record<string, unknown> | null): string[] | null {
+  if (!ref) return null;
+  if (Array.isArray(ref.adminIds)) return ref.adminIds.filter((x): x is string => typeof x === 'string');
+  if (typeof ref.administrationId === 'string') return [ref.administrationId];
+  return null;
+}
+
+/** Whether a source belongs to `adminId`: it names that business, or no business at all. */
+function sourceOf(adminId: string, ref: Record<string, unknown> | null): boolean {
+  const named = sourceBusinesses(ref);
+  return named === null || named.length === 0 || named.includes(adminId);
 }
 
 interface EntryLink {
@@ -114,9 +155,84 @@ interface EntryLink {
   link: 'line' | 'dossier' | 'bank_statement' | 'import';
 }
 
+interface DossierRow extends Record<string, unknown> {
+  document_id: string;
+  role: FinancePackageEvidence['dossiers'][number]['role'];
+  dossier_id: string;
+  kind: string;
+  status: string;
+  related_dossier_id: string | null;
+  folder: FinanceArchiveFolder;
+  issue_day: string | null;
+  party: string | null;
+  invoice_number: string | null;
+  received_at: Date | string;
+}
+
+interface EntryRow extends Record<string, unknown> {
+  entry_id: string;
+  number: number;
+  entry_date: string;
+  dossier_id: string | null;
+  import_id: string | null;
+}
+
+interface LineRow extends Record<string, unknown> {
+  entry_id: string;
+  number: number;
+  entry_date: string;
+  document_id: string | null;
+  statement_id: string | null;
+  statement_doc_id: string | null;
+  statement_ref: string | null;
+  statement_from: string | null;
+  statement_to: string | null;
+}
+
+interface StatementRow extends Record<string, unknown> {
+  id: string;
+  document_id: string;
+  statement_ref: string;
+  from_date: string;
+  to_date: string;
+}
+
+interface ImportRow extends Record<string, unknown> {
+  id: string;
+  kind: string;
+  document_id: string;
+  target: 'books' | 'reference';
+  status: string;
+  preview: Record<string, unknown> | null;
+  created_at: Date | string;
+}
+
+interface DocumentRow extends Record<string, unknown> {
+  id: string;
+  path: string;
+  original_name: string;
+  media_type: string;
+  sha256: string;
+  size: number;
+  first_source: SourceKind;
+  received_at: Date | string;
+}
+
+interface SourceRow extends Record<string, unknown> {
+  document_id: string;
+  source: SourceKind;
+  source_ref: Record<string, unknown> | null;
+  seen_at: Date | string;
+}
+
+const asDate = (v: Date | string): Date => (v instanceof Date ? v : new Date(v));
+const dateText = (v: unknown): string =>
+  v instanceof Date ? v.toISOString().slice(0, 10) : String(v).slice(0, 10);
+const DAY_MS = 86_400_000;
+
 /**
- * Loads all original documents for `admin` in `[from, to]` along with their folder placement,
- * source provenance and evidence links. Runs inside the caller's snapshot transaction.
+ * Loads the originals of `admin` for `[from, to]` with their folder, name, provenance and evidence links. Runs inside
+ * the caller's snapshot transaction.
  */
 export async function loadPackageOriginals(
   db: Reader,
@@ -128,104 +244,92 @@ export async function loadPackageOriginals(
   timeZone: string,
 ): Promise<PackagedOriginalPlan[]> {
   const subPeriodSet = new Set(subPeriods);
+  const a = admin.id;
+  // A day the box's clock gives is at most a day from UTC's: arrival times a day either side are read, then sorted
+  // out by the box's day here.
+  const arrivedFrom = new Date(Date.parse(`${from}T00:00:00Z`) - DAY_MS).toISOString();
+  const arrivedTo = new Date(Date.parse(`${to}T00:00:00Z`) + 2 * DAY_MS).toISOString();
 
-  // 1. Live non-duplicate, non-set-aside dossiers of this administration.
-  const allDossierDocs = await db
-    .select({
-      documentId: financeDossierDocuments.documentId,
-      role: financeDossierDocuments.role,
-      dossierId: financeDossiers.id,
-      kind: financeDossiers.kind,
-      status: financeDossiers.status,
-      fields: financeDossiers.fields,
-      relatedDossierId: financeDossiers.relatedDossierId,
-      counterpartyName: financeCounterparties.name,
-      receivedAt: financeDocuments.receivedAt,
-    })
-    .from(financeDossierDocuments)
-    .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
-    .innerJoin(financeDocuments, eq(financeDocuments.id, financeDossierDocuments.documentId))
-    .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
-    .where(
-      and(
-        eq(financeDossierDocuments.burrowId, burrowId),
-        eq(financeDossiers.adminId, admin.id),
-        ne(financeDossiers.status, 'duplicate'),
-        sql`not (${financeDossiers.status} = 'not_invoice' and ${financeDossiers.setAsideAt} is not null)`,
-      ),
-    );
+  const entriesIn: SQL = sql`select e.id, e.posting_id from finance_entries e
+    where e.admin_id = ${a} and e.entry_date >= ${from} and e.entry_date <= ${to}`;
+  const linesIn: SQL = sql`select l.document_id, l.bank_line_id from finance_lines l
+    join finance_entries e on e.id = l.entry_id
+    where l.admin_id = ${a} and e.entry_date >= ${from} and e.entry_date <= ${to}`;
+  // Documents of the period's dossiers, of the dossiers its entries posted, and on its entries' lines.
+  const dossierDocs: SQL = sql`(
+    select dd.document_id from finance_dossier_documents dd
+      join finance_dossiers x on x.id = dd.dossier_id
+      join finance_documents d on d.id = dd.document_id
+      where dd.burrow_id = ${burrowId} and x.admin_id = ${a} and ${dossierShelf.kept('x')}
+        and ((${dossierShelf.issueDay('x')} >= ${from} and ${dossierShelf.issueDay('x')} <= ${to})
+          or (${dossierShelf.issueDay('x')} is null and d.received_at >= ${arrivedFrom}::timestamptz and d.received_at < ${arrivedTo}::timestamptz))
+    union
+    select dd.document_id from (${entriesIn}) e
+      join finance_postings p on p.id = e.posting_id
+      join finance_proposals pr on pr.id = p.proposal_id
+      join finance_dossier_documents dd on dd.dossier_id = pr.dossier_id
+    union
+    select l.document_id from (${linesIn}) l where l.document_id is not null)`;
+  // Everything the package may hold: those, the statements' files and the business's imports' files.
+  const candidateDocs: SQL = sql`(
+    select document_id from ${dossierDocs} dossier_docs
+    union
+    select s.document_id from finance_bank_statements s
+      where s.admin_id = ${a} and s.from_date <= ${to} and s.to_date >= ${from}
+    union
+    select s.document_id from (${linesIn}) l
+      join finance_bank_lines bl on bl.id = l.bank_line_id
+      join finance_bank_statements s on s.id = bl.statement_id
+    union
+    select i.document_id from finance_imports i where i.admin_id = ${a})`;
+
+  // 1. The dossiers (this business's, kept) of every document that may be in the period: all of a document's dossiers
+  // count for its folder and its links, as in Files.
+  const dossierRows = await db.execute<DossierRow>(sql`
+    select dd.document_id, dd.role, x.id as dossier_id, x.kind, x.status, x.related_dossier_id,
+      ${dossierShelf.folder('x')} as folder, ${dossierShelf.issueDay('x')} as issue_day,
+      left(${dossierShelf.party('x', 'c')}, 200) as party, left(x.fields->>'invoiceNumber', 80) as invoice_number,
+      d.received_at
+    from finance_dossier_documents dd
+    join finance_dossiers x on x.id = dd.dossier_id
+    join finance_documents d on d.id = dd.document_id
+    left join finance_counterparties c on c.id = x.counterparty_id
+    where dd.burrow_id = ${burrowId} and x.admin_id = ${a} and ${dossierShelf.kept('x')}
+      and dd.document_id in ${dossierDocs}`);
 
   const dossiersByDoc = new Map<string, FinancePackageEvidence['dossiers']>();
-  const dossiersById = new Map<string, (typeof allDossierDocs)[number][]>();
+  const docsByDossier = new Map<string, string[]>();
   const dossierDocMeta = new Map<string, { folder: FinanceArchiveFolder; day: FinanceDate }>();
   const includedDocIds = new Set<string>();
 
-  for (const row of allDossierDocs) {
-    const issueDate =
-      typeof row.fields?.issueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(row.fields.issueDate)
-        ? row.fields.issueDate
-        : null;
-    const day = issueDate ?? dayIn(row.receivedAt, timeZone);
-    const folder = dossierFolder(row.kind, row.status);
-    const party =
-      row.counterpartyName ??
-      (row.kind.startsWith('sales')
-        ? (row.fields?.buyer?.name ?? null)
-        : (row.fields?.supplier?.name ?? null));
-
-    const entry = {
-      dossierId: row.dossierId,
+  for (const row of dossierRows) {
+    const issueDate = row.issue_day;
+    const day = issueDate ?? dayIn(asDate(row.received_at), timeZone);
+    const list = dossiersByDoc.get(row.document_id) ?? [];
+    list.push({
+      dossierId: row.dossier_id,
       kind: row.kind as DossierKind,
       status: row.status as DossierStatus,
       role: row.role,
-      counterpartyName: party?.slice(0, 200) ?? null,
-      invoiceNumber: row.fields?.invoiceNumber?.slice(0, 80) ?? null,
+      counterpartyName: row.party,
+      invoiceNumber: row.invoice_number,
       issueDate,
-      relatedDossierId: row.relatedDossierId,
-    };
-    const list = dossiersByDoc.get(row.documentId) ?? [];
-    list.push(entry);
-    dossiersByDoc.set(row.documentId, list);
-
-    const byId = dossiersById.get(row.dossierId) ?? [];
-    byId.push(row);
-    dossiersById.set(row.dossierId, byId);
-
-    const prev = dossierDocMeta.get(row.documentId);
-    if (!prev || folderRank(folder) < folderRank(prev.folder) || (folder === prev.folder && day < prev.day)) {
-      dossierDocMeta.set(row.documentId, { folder, day });
+      relatedDossierId: row.related_dossier_id,
+    });
+    dossiersByDoc.set(row.document_id, list);
+    docsByDossier.set(row.dossier_id, [...(docsByDossier.get(row.dossier_id) ?? []), row.document_id]);
+    const prev = dossierDocMeta.get(row.document_id);
+    if (
+      !prev ||
+      folderRank(row.folder) < folderRank(prev.folder) ||
+      (row.folder === prev.folder && day < prev.day)
+    ) {
+      dossierDocMeta.set(row.document_id, { folder: row.folder, day });
     }
-
-    if (day >= from && day <= to) {
-      includedDocIds.add(row.documentId);
-    }
+    if (day >= from && day <= to) includedDocIds.add(row.document_id);
   }
 
-  // 2. Journal entries in `[from, to]` and every evidence document they link to.
-  const entriesInRange = await db
-    .select({
-      entryId: financeEntries.id,
-      entryNumber: financeEntries.number,
-      entryDate: financeEntries.entryDate,
-      importId: financeEntries.importId,
-      dossierId: financeProposals.dossierId,
-    })
-    .from(financeEntries)
-    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-    .where(
-      and(
-        eq(financeEntries.adminId, admin.id),
-        gte(financeEntries.entryDate, from),
-        lte(financeEntries.entryDate, to),
-      ),
-    )
-    .orderBy(asc(financeEntries.number));
-
-  const entryIds = entriesInRange.map((e) => e.entryId);
-  const entryMetaById = new Map(entriesInRange.map((e) => [e.entryId, e]));
   const entriesByDoc = new Map<string, EntryLink[]>();
-
   const addEntryLink = (docId: string, link: EntryLink) => {
     includedDocIds.add(docId);
     const list = entriesByDoc.get(docId) ?? [];
@@ -235,117 +339,93 @@ export async function loadPackageOriginals(
     }
   };
 
-  // Dossier documents linked via entry -> posting -> proposal -> dossier.
-  const entryImportIds = new Set<string>();
-  for (const e of entriesInRange) {
-    if (e.dossierId) {
-      for (const dd of dossiersById.get(e.dossierId) ?? []) {
-        addEntryLink(dd.documentId, {
-          entryId: e.entryId,
-          entryNumber: e.entryNumber,
-          entryDate: e.entryDate,
-          link: 'dossier',
-        });
-      }
-    }
-    if (e.importId) entryImportIds.add(e.importId);
+  // 2. The period's entries that posted a dossier or came from an import: only those, with what links them.
+  const entryRows = await db.execute<EntryRow>(sql`
+    select e.id as entry_id, e.number, e.entry_date, pr.dossier_id, e.import_id
+    from finance_entries e
+    left join finance_postings p on p.id = e.posting_id
+    left join finance_proposals pr on pr.id = p.proposal_id
+    where e.admin_id = ${a} and e.entry_date >= ${from} and e.entry_date <= ${to}
+      and (pr.dossier_id is not null or e.import_id is not null)
+    order by e.number`);
+  const entriesByImport = new Map<string, EntryLink[]>();
+  for (const e of entryRows) {
+    const link = { entryId: e.entry_id, entryNumber: Number(e.number), entryDate: dateText(e.entry_date) };
+    for (const docId of e.dossier_id ? (docsByDossier.get(e.dossier_id) ?? []) : [])
+      addEntryLink(docId, { ...link, link: 'dossier' });
+    if (e.import_id)
+      entriesByImport.set(e.import_id, [
+        ...(entriesByImport.get(e.import_id) ?? []),
+        { ...link, link: 'import' },
+      ]);
   }
 
-  // Direct line document links and bank-line statement links.
-  if (entryIds.length > 0) {
-    const lineEvidence = await db
-      .select({
-        entryId: financeLines.entryId,
-        documentId: financeLines.documentId,
-        bankLineId: financeLines.bankLineId,
-        statementDocId: financeBankStatements.documentId,
-      })
-      .from(financeLines)
-      .leftJoin(financeBankLines, eq(financeBankLines.id, financeLines.bankLineId))
-      .leftJoin(financeBankStatements, eq(financeBankStatements.id, financeBankLines.statementId))
-      .where(and(eq(financeLines.adminId, admin.id), inArray(financeLines.entryId, entryIds)));
-
-    for (const row of lineEvidence) {
-      const e = entryMetaById.get(row.entryId);
-      if (!e) continue;
-      if (row.documentId) {
-        addEntryLink(row.documentId, {
-          entryId: e.entryId,
-          entryNumber: e.entryNumber,
-          entryDate: e.entryDate,
-          link: 'line',
-        });
-      }
-      if (row.statementDocId) {
-        addEntryLink(row.statementDocId, {
-          entryId: e.entryId,
-          entryNumber: e.entryNumber,
-          entryDate: e.entryDate,
-          link: 'bank_statement',
-        });
-      }
-    }
-  }
-
-  // 3. Bank statements overlapping `[from, to]`.
-  const statements = await db
-    .select({
-      id: financeBankStatements.id,
-      documentId: financeBankStatements.documentId,
-      statementRef: financeBankStatements.statementRef,
-      fromDate: financeBankStatements.fromDate,
-      toDate: financeBankStatements.toDate,
-    })
-    .from(financeBankStatements)
-    .where(
-      and(
-        eq(financeBankStatements.adminId, admin.id),
-        lte(financeBankStatements.fromDate, to),
-        gte(financeBankStatements.toDate, from),
-      ),
-    )
-    .orderBy(asc(financeBankStatements.fromDate), asc(financeBankStatements.statementRef));
-
+  // The period's lines that cite a document or a bank line, with the bank line's statement.
   const statementsByDoc = new Map<string, FinancePackageEvidence['bankStatements']>();
-  for (const s of statements) {
-    includedDocIds.add(s.documentId);
-    const list = statementsByDoc.get(s.documentId) ?? [];
-    list.push({
-      statementId: s.id,
-      statementRef: s.statementRef,
-      fromDate: s.fromDate,
-      toDate: s.toDate,
-    });
-    statementsByDoc.set(s.documentId, list);
+  const addStatement = (docId: string, s: FinancePackageEvidence['bankStatements'][number]) => {
+    includedDocIds.add(docId);
+    const list = statementsByDoc.get(docId) ?? [];
+    if (!list.some((x) => x.statementId === s.statementId)) {
+      list.push(s);
+      statementsByDoc.set(docId, list);
+    }
+  };
+  const lineRows = await db.execute<LineRow>(sql`
+    select l.entry_id, e.number, e.entry_date, l.document_id, s.id as statement_id,
+      s.document_id as statement_doc_id, s.statement_ref, s.from_date as statement_from, s.to_date as statement_to
+    from finance_lines l
+    join finance_entries e on e.id = l.entry_id
+    left join finance_bank_lines bl on bl.id = l.bank_line_id
+    left join finance_bank_statements s on s.id = bl.statement_id
+    where l.admin_id = ${a} and e.entry_date >= ${from} and e.entry_date <= ${to}
+      and (l.document_id is not null or l.bank_line_id is not null)
+    order by e.number, l.line_no`);
+  for (const row of lineRows) {
+    const link = {
+      entryId: row.entry_id,
+      entryNumber: Number(row.number),
+      entryDate: dateText(row.entry_date),
+    };
+    if (row.document_id) addEntryLink(row.document_id, { ...link, link: 'line' });
+    if (row.statement_doc_id && row.statement_id && row.statement_ref) {
+      addEntryLink(row.statement_doc_id, { ...link, link: 'bank_statement' });
+      addStatement(row.statement_doc_id, {
+        statementId: row.statement_id,
+        statementRef: row.statement_ref,
+        fromDate: dateText(row.statement_from),
+        toDate: dateText(row.statement_to),
+      });
+    }
   }
 
-  // 4. Completed imports covering `[from, to]` or cited by entries in `[from, to]`.
-  const allImports = await db
-    .select({
-      id: financeImports.id,
-      kind: financeImports.kind,
-      documentId: financeImports.documentId,
-      target: financeImports.target,
-      status: financeImports.status,
-      preview: financeImports.preview,
-      createdAt: financeImports.createdAt,
-    })
-    .from(financeImports)
-    .where(eq(financeImports.adminId, admin.id))
-    .orderBy(asc(financeImports.createdAt));
+  // 3. Bank statements overlapping the period.
+  const statements = await db.execute<StatementRow>(sql`
+    select s.id, s.document_id, s.statement_ref, s.from_date, s.to_date from finance_bank_statements s
+    where s.admin_id = ${a} and s.from_date <= ${to} and s.to_date >= ${from}
+    order by s.from_date, s.statement_ref`);
+  for (const s of statements) {
+    addStatement(s.document_id, {
+      statementId: s.id,
+      statementRef: s.statement_ref,
+      fromDate: dateText(s.from_date),
+      toDate: dateText(s.to_date),
+    });
+  }
 
+  // 4. Imports done for the period, or that posted its entries.
+  const imports = await db.execute<ImportRow>(sql`
+    select i.id, i.kind, i.document_id, i.target, i.status, i.preview, i.created_at from finance_imports i
+    where i.admin_id = ${a} order by i.created_at`);
   const importsByDoc = new Map<string, FinancePackageEvidence['imports']>();
   const importDayByDoc = new Map<string, FinanceDate>();
-
-  for (const imp of allImports) {
-    const citedByEntry = entryImportIds.has(imp.id);
-    const preview = imp.preview as Record<string, unknown> | null;
-    const pFrom =
-      typeof preview?.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(preview.from) ? preview.from : null;
-    const pTo = typeof preview?.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(preview.to) ? preview.to : null;
+  for (const imp of imports) {
+    const cited = entriesByImport.get(imp.id) ?? [];
+    const preview = imp.preview;
+    const day = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+    const pFrom = day(preview?.from);
+    const pTo = day(preview?.to);
     const pPeriod = typeof preview?.period === 'string' ? preview.period : null;
-    const createdDay = dayIn(imp.createdAt, timeZone);
-
+    const createdDay = dayIn(asDate(imp.created_at), timeZone);
     const overlapsSpan = pFrom && pTo ? pFrom <= to && pTo >= from : false;
     const matchesPeriod = pPeriod ? subPeriodSet.has(pPeriod) : false;
     const matchesStartDate =
@@ -354,125 +434,103 @@ export async function loadPackageOriginals(
       admin.startDate >= from &&
       admin.startDate <= to;
     const matchesCreated = !pFrom && !pTo && !pPeriod && createdDay >= from && createdDay <= to;
-
     const inPeriod =
-      citedByEntry ||
+      cited.length > 0 ||
       (imp.status === 'done' && (overlapsSpan || matchesPeriod || matchesStartDate || matchesCreated));
     if (!inPeriod) continue;
-
-    includedDocIds.add(imp.documentId);
-    const list = importsByDoc.get(imp.documentId) ?? [];
-    list.push({ importId: imp.id, kind: imp.kind, target: imp.target });
-    importsByDoc.set(imp.documentId, list);
-    const impDay = pFrom && pFrom >= from && pFrom <= to ? pFrom : createdDay;
-    if (!importDayByDoc.has(imp.documentId)) importDayByDoc.set(imp.documentId, impDay);
-
-    if (citedByEntry) {
-      for (const e of entriesInRange) {
-        if (e.importId === imp.id) {
-          addEntryLink(imp.documentId, {
-            entryId: e.entryId,
-            entryNumber: e.entryNumber,
-            entryDate: e.entryDate,
-            link: 'import',
-          });
-        }
-      }
-    }
+    includedDocIds.add(imp.document_id);
+    importsByDoc.set(imp.document_id, [
+      ...(importsByDoc.get(imp.document_id) ?? []),
+      { importId: imp.id, kind: imp.kind, target: imp.target },
+    ]);
+    if (!importDayByDoc.has(imp.document_id))
+      importDayByDoc.set(imp.document_id, pFrom && pFrom >= from && pFrom <= to ? pFrom : createdDay);
+    for (const link of cited) addEntryLink(imp.document_id, link);
   }
 
   if (includedDocIds.size === 0) return [];
 
-  const docIds = [...includedDocIds];
-  const [docRows, sourceRows] = await Promise.all([
-    db
-      .select()
-      .from(financeDocuments)
-      .where(and(eq(financeDocuments.burrowId, burrowId), inArray(financeDocuments.id, docIds))),
-    db
-      .select({
-        documentId: financeDocumentSources.documentId,
-        source: financeDocumentSources.source,
-        sourceRef: financeDocumentSources.sourceRef,
-        seenAt: financeDocumentSources.seenAt,
-      })
-      .from(financeDocumentSources)
-      .where(
-        and(
-          eq(financeDocumentSources.burrowId, burrowId),
-          inArray(financeDocumentSources.documentId, docIds),
-        ),
-      )
-      .orderBy(asc(financeDocumentSources.seenAt)),
-  ]);
-
-  const sourcesByDoc = new Map<
-    string,
-    Extract<FinancePackageFileSource, { kind: 'archive_document' }>['sources']
-  >();
+  // The documents and their sources: read for everything the package may hold, kept for what it does hold.
+  const docRows = (
+    await db.execute<DocumentRow>(sql`
+      select d.id, d.path, d.original_name, d.media_type, d.sha256, d.size, d.first_source, d.received_at
+      from finance_documents d
+      where d.burrow_id = ${burrowId} and d.id in ${candidateDocs}`)
+  ).filter((d) => includedDocIds.has(d.id));
+  const sourceRows = await db.execute<SourceRow>(sql`
+    select s.document_id, s.source, s.source_ref, s.seen_at from finance_document_sources s
+    where s.burrow_id = ${burrowId} and s.document_id in ${candidateDocs}
+    order by s.seen_at, s.id`);
+  const sourcesByDoc = new Map<string, SourceRow[]>();
   for (const s of sourceRows) {
-    const ref = s.sourceRef as Record<string, unknown> | null;
-    const name = typeof ref?.name === 'string' ? ref.name.slice(0, 255) : null;
-    const list = sourcesByDoc.get(s.documentId) ?? [];
-    list.push({ source: s.source, name, seenAt: s.seenAt.toISOString() });
-    sourcesByDoc.set(s.documentId, list);
+    if (includedDocIds.has(s.document_id))
+      sourcesByDoc.set(s.document_id, [...(sourcesByDoc.get(s.document_id) ?? []), s]);
   }
 
-  // Build sortable plans before assigning collision-free file names.
-  const draftPlans = docRows.map((doc) => {
-    const dMeta = dossierDocMeta.get(doc.id);
-    const folder: FinanceArchiveFolder = dMeta?.folder ?? 'imports';
-    const receivedDay = dayIn(doc.receivedAt, timeZone);
-    const stmtDay = statementsByDoc.get(doc.id)?.[0]?.fromDate ?? null;
-    const day: FinanceDate = dMeta?.day ?? stmtDay ?? importDayByDoc.get(doc.id) ?? receivedDay;
+  const drafts = docRows.map((doc) => {
+    const all = sourcesByDoc.get(doc.id) ?? [];
+    const own = all.filter((s) => sourceOf(a, s.source_ref));
+    const nameOf = (s: SourceRow | undefined) =>
+      typeof s?.source_ref?.name === 'string' && s.source_ref.name.trim() ? s.source_ref.name : null;
+    // The archive keeps the name the file first came with; when that was another business's, it isn't used here.
+    const firstIsOwn = all.length === 0 || (all[0] !== undefined && own.includes(all[0]));
+    const originalName = firstIsOwn
+      ? doc.original_name
+      : (own.map(nameOf).find((n) => n !== null) ?? neutralName(doc.media_type, doc.original_name));
+    const stmts = statementsByDoc.get(doc.id) ?? [];
+    const imps = importsByDoc.get(doc.id) ?? [];
     const entries = (entriesByDoc.get(doc.id) ?? []).sort(
-      (a, b) => a.entryNumber - b.entryNumber || a.link.localeCompare(b.link),
+      (x, y) => x.entryNumber - y.entryNumber || x.link.localeCompare(y.link),
     );
-    const dossiers = (dossiersByDoc.get(doc.id) ?? []).sort((a, b) => a.dossierId.localeCompare(b.dossierId));
+    const dMeta = dossierDocMeta.get(doc.id);
+    // A file that isn't in a dossier is a statement or an import's file, or one attached straight to a line.
+    const folder: FinanceArchiveFolder =
+      dMeta?.folder ??
+      (stmts.length > 0 ||
+      imps.length > 0 ||
+      entries.some((e) => e.link === 'bank_statement' || e.link === 'import')
+        ? 'imports'
+        : 'other');
+    const receivedAt = asDate(doc.received_at);
+    const day: FinanceDate =
+      dMeta?.day ??
+      stmts.map((s) => s.fromDate).sort()[0] ??
+      importDayByDoc.get(doc.id) ??
+      dayIn(receivedAt, timeZone);
     return {
       documentId: doc.id,
       archivePath: doc.path,
-      originalName: doc.originalName,
-      mediaType: doc.mediaType,
+      originalName: originalName.slice(0, 255),
+      mediaType: doc.media_type,
       originalSha256: doc.sha256,
-      originalSize: doc.size,
-      firstSource: doc.firstSource,
-      receivedAt: doc.receivedAt.toISOString(),
+      originalSize: Number(doc.size),
+      firstSource: own[0]?.source ?? doc.first_source,
+      receivedAt: receivedAt.toISOString(),
       folder,
       day,
-      sources: sourcesByDoc.get(doc.id) ?? [],
+      sources: own.map((s) => ({
+        source: s.source,
+        name: nameOf(s)?.slice(0, 255) ?? null,
+        seenAt: asDate(s.seen_at).toISOString(),
+      })),
       evidence: {
-        dossiers,
+        dossiers: (dossiersByDoc.get(doc.id) ?? []).sort((x, y) => x.dossierId.localeCompare(y.dossierId)),
         entries,
-        imports: importsByDoc.get(doc.id) ?? [],
-        bankStatements: statementsByDoc.get(doc.id) ?? [],
+        imports: imps,
+        bankStatements: stmts,
       },
     };
   });
 
-  draftPlans.sort(
-    (a, b) =>
-      folderRank(a.folder) - folderRank(b.folder) ||
-      a.day.localeCompare(b.day) ||
-      a.originalName.localeCompare(b.originalName) ||
-      a.documentId.localeCompare(b.documentId),
+  drafts.sort(
+    (x, y) =>
+      folderRank(x.folder) - folderRank(y.folder) ||
+      x.day.localeCompare(y.day) ||
+      x.originalName.localeCompare(y.originalName) ||
+      x.documentId.localeCompare(y.documentId),
   );
-
-  // Assign deterministic, collision-free ZIP paths under `originals/<folder>/`.
-  const usedPaths = new Set<string>();
-  return draftPlans.map((p) => {
-    const baseName = `${p.day}_${sanitizeFileName(p.originalName)}`;
-    let candidate = `originals/${p.folder}/${baseName}`;
-    if (usedPaths.has(candidate.toLowerCase())) {
-      candidate = `originals/${p.folder}/${withCollisionSuffix(baseName, p.documentId)}`;
-    }
-    let bump = 2;
-    while (usedPaths.has(candidate.toLowerCase())) {
-      candidate = `originals/${p.folder}/${withCollisionSuffix(baseName, `${p.documentId}_${bump++}`)}`;
-    }
-    usedPaths.add(candidate.toLowerCase());
-    return { ...p, packagePath: candidate };
-  });
+  const paths = packagePaths(drafts);
+  return drafts.map((p, i) => ({ ...p, packagePath: paths[i] as string }));
 }
 
 /** Formats `originals/evidence.csv` linking every packaged original to its dossiers, entries, imports and hashes. */

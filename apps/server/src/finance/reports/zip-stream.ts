@@ -1,15 +1,21 @@
 /**
- * Streaming ZIP writer (PKWARE APPNOTE 6.3.x, zero external dependencies) for Finance's period package.
+ * Streaming ZIP writer (PKWARE APPNOTE 6.3.x, no external dependencies) for Finance's period package.
  *
- * Streams each entry directly into bounded chunks using data descriptors (general-purpose bit 3 + UTF-8 bit 11),
- * native `zlib.crc32` and `zlib.createDeflateRaw` (DEFLATE for text/CSV/JSON/XML, STORE for already-compressed
- * formats such as PDF, JPEG, PNG, WebP, GIF, ZIP). Never buffers the whole archive or any individual file in memory,
- * and computes each entry's exact uncompressed byte count and SHA-256 in the same single pass so `manifest.json`
- * can be written last with verified sizes and hashes. Automatically upgrades central-directory offsets and EOCD
- * records to ZIP64 when counts or offsets exceed 32-bit limits.
+ * Every entry is DEFLATE (method 8) with a data descriptor after its data (general-purpose bit 3, UTF-8 names bit 11):
+ * text is compressed, and a file that is already compressed (PDF, photos, archives) is written as DEFLATE's
+ * uncompressed blocks (level 0). Streaming readers (Java's `ZipInputStream`, Apache Commons Compress) refuse STORE
+ * entries whose sizes only follow the data, because nothing marks where such data ends; DEFLATE marks its own end.
+ *
+ * Nothing is held whole in memory: each entry's bytes pass through once, with their CRC-32, exact size and SHA-256
+ * counted on the way, so `manifest.json` can be written last with verified sizes and hashes. Output leaves in pieces of
+ * a fixed size (64 KiB by default) rather than as the many small writes a photo's scan data makes. An entry that may
+ * reach 4 GiB says so (`zip64`): its local header then carries the ZIP64 extra field, and its data descriptor holds
+ * 8-byte sizes, so a reader going through the file from the start reads it right. The central directory and its end
+ * record switch to ZIP64 when the count of entries or an offset needs it.
  */
 import { createHash } from 'node:crypto';
 import { createDeflateRaw, crc32 as zlibCrc32 } from 'node:zlib';
+import { inPieces } from '../../lib/pieces';
 
 const LOCAL_FILE_HEADER_SIG = 0x04034b50;
 const DATA_DESCRIPTOR_SIG = 0x08074b50;
@@ -18,7 +24,6 @@ const ZIP64_EOCD_SIG = 0x06064b50;
 const ZIP64_LOCATOR_SIG = 0x07064b50;
 const EOCD_SIG = 0x06054b50;
 
-const METHOD_STORE = 0;
 const METHOD_DEFLATE = 8;
 
 /** Bit 3 (data descriptor follows data) | Bit 11 (UTF-8 filename). */
@@ -26,6 +31,12 @@ const FLAG_DATA_DESC_UTF8 = 0x0808;
 
 const MAX_U16 = 0xffff;
 const MAX_U32 = 0xffffffffn;
+const ZIP64_EXTRA_ID = 0x0001;
+const VERSION_DEFLATE = 20;
+const VERSION_ZIP64 = 45;
+
+/** The size output pieces have unless the caller asks for another. */
+export const ZIP_PIECE_BYTES = 64 * 1024;
 
 const ALREADY_COMPRESSED_TYPES = new Set([
   'application/pdf',
@@ -33,14 +44,25 @@ const ALREADY_COMPRESSED_TYPES = new Set([
   'image/png',
   'image/webp',
   'image/gif',
+  'image/avif',
+  'image/heic',
+  'image/heif',
   'application/zip',
   'application/gzip',
 ]);
 
-/** Whether an entry of `mediaType` should be stored uncompressed rather than deflated. */
-export function shouldStoreEntry(mediaType: string): boolean {
+/** Whether a file of `mediaType` is compressed already, so compressing it again only costs time. */
+export function alreadyCompressed(mediaType: string): boolean {
   const base = mediaType.split(';')[0]?.trim().toLowerCase() ?? '';
   return ALREADY_COMPRESSED_TYPES.has(base);
+}
+
+/**
+ * Whether an entry of up to `bytes` may pass 4 GiB once written: DEFLATE's uncompressed blocks add 5 bytes per block,
+ * and compressing random bytes adds about as little, so a margin of 1% is far more than either needs.
+ */
+export function mayNeedZip64(bytes: number): boolean {
+  return bytes + Math.ceil(bytes / 100) + 1024 >= Number(MAX_U32);
 }
 
 /** One entry to stream into the ZIP archive. */
@@ -49,9 +71,11 @@ export interface ZipStreamEntry {
   name: string;
   /** Async or sync source of raw (uncompressed) bytes. */
   data: AsyncIterable<Uint8Array> | Iterable<Uint8Array>;
-  /** `'store'` (method 0) or `'deflate'` (method 8, default). */
-  method?: 'store' | 'deflate';
-  /** Entry modification timestamp (UTC). Defaults to the writer's timestamp. */
+  /** False writes DEFLATE's uncompressed blocks (for files compressed already); true (default) compresses. */
+  compress?: boolean;
+  /** True when the entry may reach 4 GiB (see `mayNeedZip64`); an entry that passes it without saying so fails. */
+  zip64?: boolean;
+  /** Entry modification time. Defaults to the writer's `now`. */
   mtime?: Date;
   /** Called immediately after the entry finishes streaming with its exact uncompressed size and SHA-256. */
   onWritten?: (stats: ZipWrittenStats) => void;
@@ -67,24 +91,53 @@ export interface ZipWrittenStats {
 
 interface CentralEntry {
   nameBytes: Buffer;
-  method: number;
   dosTime: number;
   dosDate: number;
   crc32: number;
   compressedSize: bigint;
   uncompressedSize: bigint;
   localHeaderOffset: bigint;
-  zip64DataDescriptor: boolean;
+  zip64: boolean;
 }
 
-/** MS-DOS packed date and time in UTC (clamped to 1980..2107). */
-export function toDosDateTime(date: Date): { dosTime: number; dosDate: number } {
-  const year = Math.min(2107, Math.max(1980, date.getUTCFullYear()));
-  const month = date.getUTCMonth() + 1;
-  const day = date.getUTCDate();
-  const hours = date.getUTCHours();
-  const minutes = date.getUTCMinutes();
-  const seconds = date.getUTCSeconds();
+const partsFormats = new Map<string, Intl.DateTimeFormat>();
+
+function wallClock(date: Date, timeZone: string | undefined): number[] {
+  if (!timeZone) {
+    return [
+      date.getUTCFullYear(),
+      date.getUTCMonth() + 1,
+      date.getUTCDate(),
+      date.getUTCHours(),
+      date.getUTCMinutes(),
+      date.getUTCSeconds(),
+    ];
+  }
+  let format = partsFormats.get(timeZone);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    });
+    partsFormats.set(timeZone, format);
+  }
+  const parts = new Map(format.formatToParts(date).map((p) => [p.type, Number(p.value)]));
+  return (['year', 'month', 'day', 'hour', 'minute', 'second'] as const).map((k) => parts.get(k) ?? 0);
+}
+
+/**
+ * MS-DOS packed date and time (clamped to 1980..2107). ZIP keeps no time zone, and unpacking tools show the time as
+ * the local time where they run, so it is written in the box's time zone when one is given.
+ */
+export function toDosDateTime(date: Date, timeZone?: string): { dosTime: number; dosDate: number } {
+  const [y = 1980, month = 1, day = 1, hours = 0, minutes = 0, seconds = 0] = wallClock(date, timeZone);
+  const year = Math.min(2107, Math.max(1980, y));
   const dosTime = ((hours & 0x1f) << 11) | ((minutes & 0x3f) << 5) | ((seconds >> 1) & 0x1f);
   const dosDate = (((year - 1980) & 0x7f) << 9) | ((month & 0x0f) << 5) | (day & 0x1f);
   return { dosTime, dosDate };
@@ -109,10 +162,11 @@ function validateEntryName(name: string): string {
  */
 async function* deflateWithBackpressure(
   source: AsyncIterable<Uint8Array> | Iterable<Uint8Array>,
+  level: number,
   onInput: (chunk: Uint8Array) => void,
   signal?: AbortSignal,
 ): AsyncGenerator<Uint8Array> {
-  const deflater = createDeflateRaw({ level: 6 });
+  const deflater = createDeflateRaw({ level, chunkSize: ZIP_PIECE_BYTES });
   let aborted = false;
   let writerError: unknown = null;
 
@@ -168,15 +222,33 @@ async function* deflateWithBackpressure(
   if (writerError) throw writerError;
 }
 
+/** The ZIP64 extended information extra field: the 8-byte values whose 32-bit fields hold 0xFFFFFFFF. */
+function zip64Extra(values: readonly bigint[]): Buffer {
+  const extra = Buffer.alloc(4 + values.length * 8);
+  extra.writeUInt16LE(ZIP64_EXTRA_ID, 0);
+  extra.writeUInt16LE(values.length * 8, 2);
+  values.forEach((v, i) => {
+    extra.writeBigUInt64LE(v, 4 + i * 8);
+  });
+  return extra;
+}
+
 /**
- * Streams a complete ZIP archive from an async or sync sequence of entries.
+ * Streams a complete ZIP archive from an async or sync sequence of entries, in pieces of `pieceBytes`.
  *
  * Each entry is streamed on demand as the consumer pulls chunks. Callers may yield `manifest.json` as the final
  * entry after inspecting the `onWritten` callbacks of every preceding entry.
  */
 export async function* streamZip(
   entries: AsyncIterable<ZipStreamEntry> | Iterable<ZipStreamEntry>,
-  options: { now?: Date; signal?: AbortSignal } = {},
+  options: { now?: Date; signal?: AbortSignal; timeZone?: string; pieceBytes?: number } = {},
+): AsyncGenerator<Uint8Array> {
+  yield* inPieces(zipParts(entries, options), options.pieceBytes ?? ZIP_PIECE_BYTES);
+}
+
+async function* zipParts(
+  entries: AsyncIterable<ZipStreamEntry> | Iterable<ZipStreamEntry>,
+  options: { now?: Date; signal?: AbortSignal; timeZone?: string },
 ): AsyncGenerator<Uint8Array> {
   const defaultNow = options.now ?? new Date();
   const signal = options.signal;
@@ -198,24 +270,27 @@ export async function* streamZip(
     const nameBytes = Buffer.from(cleanName, 'utf8');
     if (nameBytes.byteLength > MAX_U16) throw new Error(`ZIP entry name too long: "${cleanName}"`);
 
-    const method = entry.method === 'store' ? METHOD_STORE : METHOD_DEFLATE;
-    const { dosTime, dosDate } = toDosDateTime(entry.mtime ?? defaultNow);
+    const zip64 = entry.zip64 === true;
+    const { dosTime, dosDate } = toDosDateTime(entry.mtime ?? defaultNow, options.timeZone);
     const localHeaderOffset = offset;
 
-    // Local File Header (30 bytes + filename). Sizes and CRC are 0 here and written in the Data Descriptor.
-    const localHeader = Buffer.allocUnsafe(30 + nameBytes.byteLength);
+    // Local File Header (30 bytes + name + extra). CRC and sizes follow the data in the data descriptor; a ZIP64
+    // entry's extra field holds zeros for its sizes, which tells a reader the descriptor's sizes are 8 bytes each.
+    const extra = zip64 ? zip64Extra([0n, 0n]) : Buffer.alloc(0);
+    const localHeader = Buffer.allocUnsafe(30 + nameBytes.byteLength + extra.byteLength);
     localHeader.writeUInt32LE(LOCAL_FILE_HEADER_SIG, 0);
-    localHeader.writeUInt16LE(20, 4); // version needed to extract (2.0)
+    localHeader.writeUInt16LE(zip64 ? VERSION_ZIP64 : VERSION_DEFLATE, 4); // version needed to extract
     localHeader.writeUInt16LE(FLAG_DATA_DESC_UTF8, 6);
-    localHeader.writeUInt16LE(method, 8);
+    localHeader.writeUInt16LE(METHOD_DEFLATE, 8);
     localHeader.writeUInt16LE(dosTime, 10);
     localHeader.writeUInt16LE(dosDate, 12);
     localHeader.writeUInt32LE(0, 14); // crc32 (in data descriptor)
     localHeader.writeUInt32LE(0, 18); // compressed size (in data descriptor)
     localHeader.writeUInt32LE(0, 22); // uncompressed size (in data descriptor)
     localHeader.writeUInt16LE(nameBytes.byteLength, 26);
-    localHeader.writeUInt16LE(0, 28); // extra field length
+    localHeader.writeUInt16LE(extra.byteLength, 28);
     nameBytes.copy(localHeader, 30);
+    extra.copy(localHeader, 30 + nameBytes.byteLength);
     yield emit(localHeader);
 
     let crc = 0;
@@ -229,28 +304,20 @@ export async function* streamZip(
       hash.update(chunk);
     };
 
-    if (method === METHOD_STORE) {
-      for await (const chunk of entry.data) {
-        if (signal?.aborted) throw new Error('ZIP stream aborted');
-        const buf = chunk instanceof Uint8Array ? chunk : new Uint8Array(chunk);
-        if (buf.byteLength === 0) continue;
-        observeInput(buf);
-        compressedSize += BigInt(buf.byteLength);
-        yield emit(buf);
-      }
-    } else {
-      for await (const out of deflateWithBackpressure(entry.data, observeInput, signal)) {
-        if (out.byteLength === 0) continue;
-        compressedSize += BigInt(out.byteLength);
-        yield emit(out);
-      }
+    const level = entry.compress === false ? 0 : 6;
+    for await (const out of deflateWithBackpressure(entry.data, level, observeInput, signal)) {
+      if (out.byteLength === 0) continue;
+      compressedSize += BigInt(out.byteLength);
+      yield emit(out);
     }
 
-    const zip64DataDescriptor = compressedSize >= MAX_U32 || uncompressedSize >= MAX_U32;
-    const desc = Buffer.allocUnsafe(zip64DataDescriptor ? 24 : 16);
+    if (!zip64 && (compressedSize >= MAX_U32 || uncompressedSize >= MAX_U32)) {
+      throw new Error(`ZIP entry "${cleanName}" passed 4 GiB without being declared ZIP64`);
+    }
+    const desc = Buffer.allocUnsafe(zip64 ? 24 : 16);
     desc.writeUInt32LE(DATA_DESCRIPTOR_SIG, 0);
     desc.writeUInt32LE(crc >>> 0, 4);
-    if (zip64DataDescriptor) {
+    if (zip64) {
       desc.writeBigUInt64LE(compressedSize, 8);
       desc.writeBigUInt64LE(uncompressedSize, 16);
     } else {
@@ -261,14 +328,13 @@ export async function* streamZip(
 
     central.push({
       nameBytes,
-      method,
       dosTime,
       dosDate,
       crc32: crc >>> 0,
       compressedSize,
       uncompressedSize,
       localHeaderOffset,
-      zip64DataDescriptor,
+      zip64,
     });
 
     entry.onWritten?.({
@@ -291,37 +357,29 @@ export async function* streamZip(
     if (needUncomp64) extraFields.push(c.uncompressedSize);
     if (needComp64) extraFields.push(c.compressedSize);
     if (needOff64) extraFields.push(c.localHeaderOffset);
-    const extraLen = extraFields.length > 0 ? 4 + extraFields.length * 8 : 0;
+    const extra = extraFields.length > 0 ? zip64Extra(extraFields) : Buffer.alloc(0);
+    const version = extra.byteLength > 0 || c.zip64 ? VERSION_ZIP64 : VERSION_DEFLATE;
 
-    const header = Buffer.allocUnsafe(46 + c.nameBytes.byteLength + extraLen);
+    const header = Buffer.allocUnsafe(46 + c.nameBytes.byteLength + extra.byteLength);
     header.writeUInt32LE(CENTRAL_DIR_HEADER_SIG, 0);
-    header.writeUInt16LE(extraLen > 0 || c.zip64DataDescriptor ? 45 : 20, 4); // version made by
-    header.writeUInt16LE(extraLen > 0 || c.zip64DataDescriptor ? 45 : 20, 6); // version needed
+    header.writeUInt16LE(version, 4); // version made by
+    header.writeUInt16LE(version, 6); // version needed
     header.writeUInt16LE(FLAG_DATA_DESC_UTF8, 8);
-    header.writeUInt16LE(c.method, 10);
+    header.writeUInt16LE(METHOD_DEFLATE, 10);
     header.writeUInt16LE(c.dosTime, 12);
     header.writeUInt16LE(c.dosDate, 14);
     header.writeUInt32LE(c.crc32, 16);
     header.writeUInt32LE(needComp64 ? 0xffffffff : Number(c.compressedSize), 20);
     header.writeUInt32LE(needUncomp64 ? 0xffffffff : Number(c.uncompressedSize), 24);
     header.writeUInt16LE(c.nameBytes.byteLength, 28);
-    header.writeUInt16LE(extraLen, 30);
+    header.writeUInt16LE(extra.byteLength, 30);
     header.writeUInt16LE(0, 32); // comment length
     header.writeUInt16LE(0, 34); // disk number start
     header.writeUInt16LE(0, 36); // internal attrs
     header.writeUInt32LE(0, 38); // external attrs
     header.writeUInt32LE(needOff64 ? 0xffffffff : Number(c.localHeaderOffset), 42);
     c.nameBytes.copy(header, 46);
-    if (extraLen > 0) {
-      let at = 46 + c.nameBytes.byteLength;
-      header.writeUInt16LE(0x0001, at);
-      header.writeUInt16LE(extraFields.length * 8, at + 2);
-      at += 4;
-      for (const val of extraFields) {
-        header.writeBigUInt64LE(val, at);
-        at += 8;
-      }
-    }
+    extra.copy(header, 46 + c.nameBytes.byteLength);
     yield emit(header);
   }
 
@@ -334,8 +392,8 @@ export async function* streamZip(
     const z64 = Buffer.allocUnsafe(56);
     z64.writeUInt32LE(ZIP64_EOCD_SIG, 0);
     z64.writeBigUInt64LE(44n, 4); // size of remaining zip64 EOCD record
-    z64.writeUInt16LE(45, 12); // version made by
-    z64.writeUInt16LE(45, 14); // version needed
+    z64.writeUInt16LE(VERSION_ZIP64, 12); // version made by
+    z64.writeUInt16LE(VERSION_ZIP64, 14); // version needed
     z64.writeUInt32LE(0, 16); // disk number
     z64.writeUInt32LE(0, 20); // disk with central dir
     z64.writeBigUInt64LE(entryCount, 24);

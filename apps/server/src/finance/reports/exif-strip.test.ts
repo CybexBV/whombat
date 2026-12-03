@@ -1,9 +1,17 @@
+import { randomBytes } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import jpeg from 'jpeg-js';
 import { PNG } from 'pngjs';
 import { describe, expect, it } from 'vitest';
-import { makeJpeg } from '../../test/feedback';
-import { type ExifStripResult, streamForPackage } from './exif-strip';
+import { GIF, makeJpeg } from '../../test/feedback';
+import {
+  CannotClean,
+  type ExifStripResult,
+  exifOrientation,
+  orientationTiff,
+  preparePackageCopy,
+  streamForPackage,
+} from './exif-strip';
 
 async function collect(source: AsyncIterable<Uint8Array>): Promise<Buffer> {
   const parts: Uint8Array[] = [];
@@ -68,6 +76,73 @@ function makeWebpWithExif(exifMarker: string, xmpMarker: string): Buffer {
   riff.writeUInt32LE(4 + body.length, 4);
   riff.write('WEBP', 8, 4, 'ascii');
   return Buffer.concat([riff, body]);
+}
+
+const u16 = (v: number) => {
+  const b = Buffer.alloc(2);
+  b.writeUInt16BE(v);
+  return b;
+};
+const u32 = (v: number) => {
+  const b = Buffer.alloc(4);
+  b.writeUInt32BE(v);
+  return b;
+};
+function box(type: string, payload: Buffer): Buffer {
+  return Buffer.concat([u32(8 + payload.length), Buffer.from(type, 'latin1'), payload]);
+}
+function fullBox(type: string, version: number, payload: Buffer): Buffer {
+  return box(type, Buffer.concat([Buffer.from([version, 0, 0, 0]), payload]));
+}
+
+/**
+ * A HEIF file shaped as phones write them: `ftyp`, `meta` (handler, primary item, `iloc`, `iinf` with an image item,
+ * an Exif item and an XMP item) and `mdat` holding the three items' bytes. `method` 2 places the Exif item by reference,
+ * which the cleaner doesn't follow.
+ */
+function makeHeif(brand: 'heic' | 'avif', exifMarker: string, xmpMarker: string, method = 0) {
+  const ftyp = box(
+    'ftyp',
+    Buffer.concat([Buffer.from(brand), u32(0), Buffer.from('mif1'), Buffer.from(brand)]),
+  );
+  const image = randomBytes(300);
+  const exif = Buffer.concat([u32(6), Buffer.from(`Exif\0\0MM\0*\0\0\0\x08${exifMarker}`, 'latin1')]);
+  const xmp = Buffer.from(`<x:xmpmeta>${xmpMarker}</x:xmpmeta>`);
+  const hdlr = fullBox('hdlr', 0, Buffer.concat([u32(0), Buffer.from('pict'), Buffer.alloc(13)]));
+  const pitm = fullBox('pitm', 0, u16(1));
+  const infe = (id: number, type: string, extra = '') =>
+    fullBox('infe', 2, Buffer.concat([u16(id), u16(0), Buffer.from(type), Buffer.from(`\0${extra}`)]));
+  const iinf = fullBox(
+    'iinf',
+    0,
+    Buffer.concat([
+      u16(3),
+      infe(1, brand === 'avif' ? 'av01' : 'hvc1'),
+      infe(2, 'Exif'),
+      infe(3, 'mime', 'application/rdf+xml\0'),
+    ]),
+  );
+  // iloc version 1: 4-byte offsets and lengths, no base offset, a construction method per item.
+  const item = (id: number, how: number, off: number, len: number) =>
+    Buffer.concat([u16(id), u16(how), u16(0), u16(1), u32(off), u32(len)]);
+  const iloc = (start: number) =>
+    fullBox(
+      'iloc',
+      1,
+      Buffer.concat([
+        Buffer.from([0x44, 0x00]),
+        u16(3),
+        item(1, 0, start, image.length),
+        item(2, method, start + image.length, exif.length),
+        item(3, 0, start + image.length + exif.length, xmp.length),
+      ]),
+    );
+  const metaOf = (start: number) => fullBox('meta', 0, Buffer.concat([hdlr, pitm, iloc(start), iinf]));
+  const start = ftyp.length + metaOf(0).length + 8;
+  const file = Buffer.concat([ftyp, metaOf(start), box('mdat', Buffer.concat([image, exif, xmp]))]);
+  const exifAt: [number, number] = [start + image.length, start + image.length + exif.length];
+  const xmpAt: [number, number] = [exifAt[1], exifAt[1] + xmp.length];
+  return { file, image, exifAt, xmpAt };
 }
 
 describe('exif-strip', () => {
@@ -158,5 +233,187 @@ describe('exif-strip', () => {
     const out = await collect(streamForPackage('application/pdf', async () => [pdf], result));
     expect(result.stripped).toBe(false);
     expect(out).toEqual(pdf);
+  });
+  it('keeps a JPEG’s Orientation in a minimal EXIF block while the rest of its metadata goes', async () => {
+    // EXIF with Orientation 6 (turn 90° clockwise to show) and a GPS marker further in the block.
+    const tiff = Buffer.concat([orientationTiff(6, false), Buffer.from('GPS-52.09-5.12-PORTRAIT', 'latin1')]);
+    const payload = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff]);
+    const seg = Buffer.alloc(4);
+    seg.writeUInt16BE(0xffe1, 0);
+    seg.writeUInt16BE(payload.length + 2, 2);
+    const base = makeJpeg(8, 6);
+    const original = Buffer.concat([base.subarray(0, 2), seg, payload, base.subarray(2)]);
+    const result: ExifStripResult = { stripped: false };
+    const out = await collect(streamForPackage('image/jpeg', async () => tinyChunks(original, 5), result));
+
+    expect(result.stripped).toBe(true);
+    expect(out.includes(Buffer.from('GPS-52.09-5.12-PORTRAIT'))).toBe(false);
+    // The copy's APP1 holds only the Orientation, still 6.
+    expect(out.readUInt16BE(2)).toBe(0xffe1);
+    const app1 = out.subarray(4, 2 + out.readUInt16BE(4));
+    expect(app1.subarray(2, 8).toString('latin1')).toBe('Exif\0\0');
+    expect(exifOrientation(app1.subarray(8))).toEqual({ orientation: 6, littleEndian: false });
+    expect(Buffer.from(jpeg.decode(out).data)).toEqual(Buffer.from(jpeg.decode(original).data));
+  });
+
+  it('copies a JPEG’s scan data in bulk rather than byte by byte', async () => {
+    const w = 400;
+    const h = 300;
+    const data = randomBytes(w * h * 4);
+    const photo = Buffer.from(jpeg.encode({ width: w, height: h, data }, 90).data);
+    expect(photo.length).toBeGreaterThan(100_000);
+    const pieces: Uint8Array[] = [];
+    for await (const p of streamForPackage('image/jpeg', async () => [photo], { stripped: false }))
+      pieces.push(p);
+    expect(Buffer.concat(pieces)).toEqual(photo);
+    // Random pixels stuff many 0xFF bytes; a piece per stuffed byte would be thousands.
+    expect(pieces.length).toBeLessThan(40);
+  });
+
+  it('drops a WebP’s bytes after its RIFF container and keeps its Orientation', async () => {
+    const tiff = Buffer.concat([orientationTiff(8, true), Buffer.from('WEBP-GPS-TRAILING', 'latin1')]);
+    const vp8x = Buffer.alloc(10);
+    vp8x[0] = 0x08 | 0x04;
+    const body = Buffer.concat([
+      riffChunk('VP8X', vp8x),
+      riffChunk('VP8 ', Buffer.from([0x30, 0x01, 0x00, 0x9d, 0x01, 0x2a, 0x04, 0x00, 0x04, 0x00])),
+      riffChunk('EXIF', Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), tiff])),
+      riffChunk('XMP ', Buffer.from('<xmp>WEBP-XMP-TRAILING</xmp>')),
+    ]);
+    const riff = Buffer.alloc(12);
+    riff.write('RIFF', 0, 'latin1');
+    riff.writeUInt32LE(4 + body.length, 4);
+    riff.write('WEBP', 8, 'latin1');
+    // One byte after the container used to make the file look broken, and go out untouched.
+    const original = Buffer.concat([riff, body, Buffer.from([0])]);
+    const result: ExifStripResult = { stripped: false };
+    const out = await collect(streamForPackage('image/webp', async () => tinyChunks(original, 9), result));
+
+    expect(result.stripped).toBe(true);
+    expect(out.includes(Buffer.from('WEBP-GPS-TRAILING'))).toBe(false);
+    expect(out.includes(Buffer.from('WEBP-XMP-TRAILING'))).toBe(false);
+    expect(out.readUInt32LE(4)).toBe(out.length - 8);
+    expect(out[20]).toBe(0x08); // EXIF flag kept for the Orientation, XMP flag cleared
+    const exifAt = out.indexOf('EXIF');
+    const exif = out.subarray(exifAt + 8, exifAt + 8 + out.readUInt32LE(exifAt + 4));
+    expect(exifOrientation(exif)).toEqual({ orientation: 8, littleEndian: true });
+  });
+
+  it('streams a large VP8X chunk instead of reading it into memory', async () => {
+    const vp8x = randomBytes(2 * 1024 * 1024);
+    vp8x[0] = 0x08;
+    const body = Buffer.concat([
+      riffChunk('VP8X', vp8x),
+      riffChunk('EXIF', Buffer.from('Exif\0\0MM\0*\0\0\0\x08VP8X-BIG-GPS', 'latin1')),
+    ]);
+    const riff = Buffer.alloc(12);
+    riff.write('RIFF', 0, 'latin1');
+    riff.writeUInt32LE(4 + body.length, 4);
+    riff.write('WEBP', 8, 'latin1');
+    const original = Buffer.concat([riff, body]);
+    const pieces: Uint8Array[] = [];
+    for await (const p of streamForPackage('image/webp', async () => tinyChunks(original, 64 * 1024), {
+      stripped: false,
+    }))
+      pieces.push(p);
+    expect(Math.max(...pieces.map((p) => p.byteLength))).toBeLessThanOrEqual(64 * 1024);
+    const out = Buffer.concat(pieces);
+    expect(out.includes(Buffer.from('VP8X-BIG-GPS'))).toBe(false);
+    expect(out[20]).toBe(0);
+    expect(out.subarray(21, 20 + vp8x.length)).toEqual(vp8x.subarray(1));
+  });
+
+  it('keeps a PNG’s image and colour chunks, its Orientation, and drops private chunks', async () => {
+    const png = new PNG({ width: 4, height: 4 });
+    png.data.fill(200);
+    const base = PNG.sync.write(png);
+    const iend = base.length - 12;
+    const exif = pngChunk('eXIf', Buffer.concat([orientationTiff(3, false), Buffer.from('PNG-GPS-ORIENT')]));
+    const priv = pngChunk('prVt', Buffer.from('PRIVATE-CAMERA-SERIAL'));
+    const original = Buffer.concat([base.subarray(0, iend), exif, priv, base.subarray(iend)]);
+    const result: ExifStripResult = { stripped: false };
+    const out = await collect(streamForPackage('image/png', async () => tinyChunks(original, 13), result));
+    expect(result.stripped).toBe(true);
+    expect(out.includes(Buffer.from('PNG-GPS-ORIENT'))).toBe(false);
+    expect(out.includes(Buffer.from('PRIVATE-CAMERA-SERIAL'))).toBe(false);
+    const at = out.indexOf('eXIf');
+    expect(exifOrientation(out.subarray(at + 4, at + 4 + out.readUInt32BE(at - 4)))?.orientation).toBe(3);
+    expect(PNG.sync.read(out).data).toEqual(PNG.sync.read(original).data);
+  });
+
+  it('clears the Exif and XMP items of HEIC and AVIF photos, wherever they are stored', async () => {
+    for (const [brand, mediaType] of [
+      ['heic', 'application/octet-stream'],
+      ['avif', 'image/avif'],
+    ] as const) {
+      const { file, image, exifAt, xmpAt } = makeHeif(brand, 'HEIF-GPS-52.1-5.1', 'HEIF-XMP-OWNER');
+      const result: ExifStripResult = { stripped: false };
+      const out = await collect(streamForPackage(mediaType, async () => tinyChunks(file, 17), result));
+      expect(result.stripped, brand).toBe(true);
+      expect(out.length).toBe(file.length);
+      expect(out.includes(Buffer.from('HEIF-GPS-52.1-5.1'))).toBe(false);
+      expect(out.includes(Buffer.from('HEIF-XMP-OWNER'))).toBe(false);
+      // Everything else is where it was: the boxes, the image data.
+      expect(out.subarray(0, exifAt[0])).toEqual(file.subarray(0, exifAt[0]));
+      expect(out.indexOf(image)).toBe(file.indexOf(image));
+      expect(out.subarray(exifAt[0], exifAt[1]).every((b) => b === 0)).toBe(true);
+      expect(out.subarray(xmpAt[0], xmpAt[1]).every((b) => b === 0)).toBe(true);
+    }
+  });
+
+  it('leaves out photos it can’t clean, before their entry starts', async () => {
+    const tiff = Buffer.concat([Buffer.from('II*\0\x08\0\0\0', 'latin1'), Buffer.from('TIFF-GPS')]);
+    const broken = Buffer.concat([makeJpeg(4, 4).subarray(0, 2), Buffer.from('not a segment')]);
+    const byReference = makeHeif('heic', 'REF-GPS', 'REF-XMP', 2).file;
+    for (const [label, bytes, mediaType] of [
+      ['tiff', tiff, 'application/octet-stream'],
+      ['gif', GIF, 'image/gif'],
+      ['broken jpeg', broken, 'image/jpeg'],
+      ['heic by reference', byReference, 'image/heic'],
+      ['unknown image', Buffer.from('????'), 'image/x-unknown'],
+    ] as const) {
+      const copy = await preparePackageCopy(mediaType, async () => [bytes]);
+      expect(copy, label).toEqual({ ok: false, reason: 'photo_metadata' });
+    }
+    await expect(
+      collect(streamForPackage('image/tiff', async () => [tiff], { stripped: false })),
+    ).rejects.toThrow(CannotClean);
+  });
+
+  it('opens a file before its entry: missing is left out, a plain file is read once, a photo twice', async () => {
+    expect(await preparePackageCopy('application/pdf', async () => null)).toEqual({
+      ok: false,
+      reason: 'missing_file',
+    });
+    const refused = async () => {
+      throw new Error('EACCES');
+    };
+    expect(await preparePackageCopy('application/pdf', refused)).toEqual({ ok: false, reason: 'unreadable' });
+    const failsOnRead = async function* () {
+      yield* [];
+      throw new Error('EIO');
+    };
+    expect(await preparePackageCopy('application/pdf', async () => failsOnRead())).toEqual({
+      ok: false,
+      reason: 'unreadable',
+    });
+
+    let opens = 0;
+    const pdf = Buffer.from('%PDF-1.4\n%%EOF\n');
+    const plain = await preparePackageCopy('application/pdf', async () => {
+      opens += 1;
+      return [pdf];
+    });
+    if (!plain.ok) throw new Error('expected a copy');
+    expect(await collect(plain.data({ stripped: false }))).toEqual(pdf);
+    expect(opens).toBe(1);
+
+    opens = 0;
+    const photo = makeJpeg(4, 4, 'TWICE-GPS');
+    const copy = await preparePackageCopy('image/jpeg', async () => (++opens > 1 ? null : [photo]));
+    if (!copy.ok) throw new Error('expected a copy');
+    // The file going away between the check and the copy fails the package rather than leaving an empty file in it.
+    await expect(collect(copy.data({ stripped: false }))).rejects.toThrow();
+    expect(opens).toBe(2);
   });
 });

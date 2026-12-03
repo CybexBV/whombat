@@ -1,25 +1,27 @@
 /**
- * Streamed period package for the accountant (`finance.exportsPackage`, session minor 46).
+ * The period package for the accountant (`finance.exportsPackage`): one ZIP per quarter (`2027-Q1`) or fiscal year
+ * (`2027`), streamed, with:
+ * - `reports/`: profit & loss, trial balance, the journal (read in pages), open items, and for books in EUR the VAT
+ *   return and the comparison with the accountant's figures;
+ * - `accountant/`: the *For your accountant* list, and the differences with the accountant's figures with the owner's
+ *   explanations, as Compare shows them now;
+ * - `originals/`: the period's originals by folder as Files places them, a photo's copy without its metadata (the
+ *   archive's original stays as it is), and `originals/evidence.csv` linking each file to its dossiers, entries,
+ *   imports and statements;
+ * - `manifest.json`, last, with every file's size, SHA-256, dates and source, what was left out and why, and room for
+ *   later sections (`PeriodPackageSection`).
  *
- * Builds a single ZIP archive per quarter (`2027-Q1`) or year (`2027`) containing:
- * - `reports/`: profit & loss, trial balance, journal (streamed in pages), open items, VAT return (EUR),
- *   and comparison with the accountant's figures (EUR);
- * - `accountant/`: item 8's *For your accountant* list and all differences with owner explanations;
- * - `originals/`: archived originals by folder (`purchases`, `sales`, `receipts`, `other`, `imports`)
- *   with photo EXIF/metadata stripped on the packaged copy while archive originals stay byte-for-byte on disk,
- *   plus `originals/evidence.csv` linking every file to its dossiers, entries, imports and statements;
- * - `manifest.json` written last with every file's verified size, SHA-256, source, evidence links, omissions,
- *   and a reserved `vat_filing` section slot (plus extensible `PeriodPackageSection` contributors) for item 14.
+ * Every file covers the package's dates. The ledger CSVs (one account's lines) aren't in it: the journal holds every
+ * line with its account, so an accountant can make any of them.
  *
- * Snapshot & memory design:
- * - Reads report summaries, chart snapshot, `maxEntryNumber` and original metadata inside one short repeatable-read
- *   snapshot, then releases the database transaction before streaming files over the network.
- * - `reports/journal.csv` streams append-only entries (`number <= maxEntryNumber`) in pages of 1,000 lines using
- *   the snapshot's chart map, and each archive original streams from disk one file at a time through `streamZip`.
+ * Its figures and the list of originals are read in one short snapshot before the first byte goes out; the journal
+ * then streams entries up to the snapshot's last number, and each original streams from disk one at a time.
  */
 import {
   csvField,
+  type FinanceComparison,
   type FinanceDate,
+  type FinancePackageFileSource,
   type FinancePackageManifest,
   type FinancePackageManifestFile,
   type FinancePackageOmission,
@@ -43,14 +45,21 @@ import {
 } from '@whombat/core/finance';
 import { and, asc, eq, gt, gte, inArray, lte, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeAccounts, financeDifferences, financeEntries, financeLines } from '../../db/schema/index';
+import {
+  financeAccounts,
+  financeDifferences,
+  financeEntries,
+  financeLines,
+  financeReferenceBalances,
+  financeReferenceVat,
+} from '../../db/schema/index';
 import { ApiError, badRequest } from '../../lib/errors';
 import type { FinanceArchive } from '../archive';
 import { openItems } from '../booking/facts';
 import type { AdministrationRow } from '../views';
 import { accountantReport } from './accountant';
 import { fiscalYearStart, inSnapshot, trialBalance } from './balances';
-import { compareFigures, comparisonView, storedDifferences } from './comparison';
+import { compareFigures, comparisonView, type DifferenceRow, referenceImportUnderway } from './comparison';
 import {
   formatAccountantCsv,
   formatComparisonCsv,
@@ -61,7 +70,7 @@ import {
   JOURNAL_CSV_HEADER,
   journalCsvRow,
 } from './csv';
-import { type ExifStripResult, streamForPackage } from './exif-strip';
+import { type ExifStripResult, preparePackageCopy } from './exif-strip';
 import {
   formatEvidenceCsv,
   loadPackageOriginals,
@@ -69,7 +78,7 @@ import {
   type PackagedOriginalPlan,
 } from './package-originals';
 import { vatReturnWhole } from './vat';
-import { shouldStoreEntry, streamZip, utf8Source, type ZipStreamEntry } from './zip-stream';
+import { alreadyCompressed, mayNeedZip64, streamZip, utf8Source, type ZipStreamEntry } from './zip-stream';
 
 /** How many journal lines are read per query page when streaming `reports/journal.csv`. */
 const DEFAULT_JOURNAL_PAGE_ROWS = 1_000;
@@ -104,9 +113,18 @@ export interface PeriodPackageSection {
 export interface PeriodPackageOptions {
   now?: Date;
   signal?: AbortSignal;
+  /** The size of the pieces the ZIP is sent in (see `streamZip`). */
+  pieceBytes?: number;
   journalPageRows?: number;
   /** Additional package sections to include (room for item 14's `vat_filing` section). */
   extraSections?: readonly PeriodPackageSection[];
+}
+
+/** One VAT return (and comparison) in the package, with its dates. */
+export interface PackageVatPeriod {
+  period: string;
+  from: FinanceDate;
+  to: FinanceDate;
 }
 
 export interface PackagePeriodBounds {
@@ -118,13 +136,19 @@ export interface PackagePeriodBounds {
    * start (e.g. `fiscalYearStartMonth = 2`), so trial balance and P&L never fail across the boundary.
    */
   trialSpans: { from: FinanceDate; to: FinanceDate; suffix: string }[];
-  /** `period` itself plus every quarter/month key overlapping `[from, to]` (for differences and imports). */
+  /**
+   * The VAT returns and comparisons in the package, which together cover `[from, to]` exactly. VAT runs by calendar,
+   * so a fiscal year starting in July is its four quarters (its twelve months when the business files monthly or its
+   * year doesn't start on a quarter), never the calendar year of the same number.
+   */
+  vatPeriods: PackageVatPeriod[];
+  /** Every month, quarter and calendar year lying wholly inside `[from, to]`: whose differences and imports belong. */
   subPeriods: string[];
 }
 
-/** Resolves a quarter (`2027-Q1`) or year (`2027`) into book dates, trial-balance spans and sub-period keys. */
+/** Resolves a quarter (`2027-Q1`) or fiscal year (`2027`) into its dates, trial-balance spans and periods. */
 export function packagePeriodBounds(
-  admin: Pick<AdministrationRow, 'fiscalYearStartMonth'>,
+  admin: Pick<AdministrationRow, 'fiscalYearStartMonth' | 'vatPeriod'>,
   period: PackagePeriodKey,
 ): PackagePeriodBounds {
   const kind = periodKind(period);
@@ -133,17 +157,28 @@ export function packagePeriodBounds(
   }
   const range =
     kind === 'quarter' ? periodRange(period) : fiscalYearRange(Number(period), admin.fiscalYearStartMonth);
+  const months =
+    kind === 'quarter'
+      ? monthsOfPeriod(period)
+      : monthsOfFiscalYear(Number(period), admin.fiscalYearStartMonth);
 
-  const subSet = new Set<string>([period]);
-  if (kind === 'quarter') {
-    for (const m of monthsOfPeriod(period)) subSet.add(m);
-  } else {
-    const months = monthsOfFiscalYear(Number(period), admin.fiscalYearStartMonth);
-    for (const m of months) {
-      subSet.add(m);
-      subSet.add(vatPeriodOf(`${m}-01`, 'quarter'));
-    }
+  const inside = (key: string) => {
+    const r = periodRange(key);
+    return r.from >= range.from && r.to <= range.to;
+  };
+  const candidates = new Set<string>();
+  for (const m of months) {
+    candidates.add(m);
+    candidates.add(vatPeriodOf(`${m}-01`, 'quarter'));
+    candidates.add(vatPeriodOf(`${m}-01`, 'year'));
   }
+  const subPeriods = [...candidates].filter(inside).sort();
+  const quarters = subPeriods.filter((k) => periodKind(k) === 'quarter');
+  const vatKeys = subPeriods.includes(period)
+    ? [period]
+    : admin.vatPeriod !== 'month' && quarters.length * 3 === months.length
+      ? quarters
+      : months;
 
   const fromFy = fiscalYearOf(range.from, admin.fiscalYearStartMonth);
   const toFy = fiscalYearOf(range.to, admin.fiscalYearStartMonth);
@@ -164,7 +199,8 @@ export function packagePeriodBounds(
     from: range.from,
     to: range.to,
     trialSpans,
-    subPeriods: [...subSet],
+    vatPeriods: vatKeys.map((key) => ({ period: key, ...periodRange(key) })),
+    subPeriods,
   };
 }
 
@@ -183,15 +219,149 @@ export function packageFileName(admin: Pick<AdministrationRow, 'name'>, period: 
 
 interface DifferenceExportRow {
   period: string;
-  scope: 'account' | 'vat_rubric';
-  key: string;
+  from: FinanceDate;
+  to: FinanceDate;
+  scope: 'account' | 'vat_rubric' | null;
+  key: string | null;
   name: string | null;
-  ours: number;
+  ours: number | null;
   theirs: number | null;
-  difference: number;
-  status: 'open' | 'explained';
+  difference: number | null;
+  status: 'open' | 'explained' | 'waiting';
+  /** The owner's explanation of these figures. */
   explanation: string | null;
   explainedAt: string | null;
+  /** An explanation the owner gave before the figures changed, with the figures it was for when they're known. */
+  earlierExplanation: string | null;
+  earlierOurs: number | null;
+  earlierTheirs: number | null;
+}
+
+/** Compare's view of each period that has figures to compare, with the stored differences it was made from. */
+interface LiveComparisons {
+  views: Map<string, FinanceComparison>;
+  stored: Map<string, DifferenceRow[]>;
+}
+
+/**
+ * Reads Compare's view of each of the package's periods (`subPeriods`) as Compare would show it now, without writing:
+ * a period with no figures of the accountant's, no stored differences and no import under way has nothing to show and
+ * isn't compared. Every VAT period is compared, for its own `comparison.csv`.
+ */
+async function liveComparisons(
+  tx: Db | Tx,
+  admin: AdministrationRow,
+  bounds: PackagePeriodBounds,
+  stop: () => void,
+): Promise<LiveComparisons> {
+  const covered = bounds.subPeriods;
+  const ends = [...new Set(covered.map((k) => periodRange(k).to))];
+  const storedRows = await tx
+    .select()
+    .from(financeDifferences)
+    .where(and(eq(financeDifferences.adminId, admin.id), inArray(financeDifferences.periodKey, covered)))
+    .orderBy(asc(financeDifferences.periodKey), asc(financeDifferences.scope), asc(financeDifferences.key));
+  const refVat = await tx
+    .selectDistinct({ period: financeReferenceVat.periodKey })
+    .from(financeReferenceVat)
+    .where(and(eq(financeReferenceVat.adminId, admin.id), inArray(financeReferenceVat.periodKey, covered)));
+  const refEnds = await tx
+    .selectDistinct({ end: financeReferenceBalances.periodEnd })
+    .from(financeReferenceBalances)
+    .where(
+      and(eq(financeReferenceBalances.adminId, admin.id), inArray(financeReferenceBalances.periodEnd, ends)),
+    );
+  const stored = new Map<string, DifferenceRow[]>();
+  for (const d of storedRows) stored.set(d.periodKey, [...(stored.get(d.periodKey) ?? []), d]);
+  const withVat = new Set(refVat.map((r) => r.period));
+  const withBalances = new Set(refEnds.map((r) => String(r.end)));
+  const vatKeys = new Set(bounds.vatPeriods.map((v) => v.period));
+
+  const views = new Map<string, FinanceComparison>();
+  for (const key of covered) {
+    stop();
+    const end = periodRange(key).to;
+    const compared =
+      vatKeys.has(key) ||
+      stored.has(key) ||
+      withVat.has(key) ||
+      withBalances.has(end) ||
+      (await referenceImportUnderway(tx, admin.id, end)) !== null;
+    if (!compared) continue;
+    const figures = await compareFigures(tx, admin, key);
+    views.set(key, comparisonView(admin.id, key, figures, stored.get(key) ?? []));
+  }
+  return { views, stored };
+}
+
+/**
+ * The rows of `accountant/differences.csv`: what Compare shows open or explained now for each period, and a period
+ * whose accountant's figures are half imported as waiting (its figures aren't compared until the import is done). A
+ * difference that went away or was resolved isn't there; an explanation stays beside the figures it was given for.
+ */
+function differenceRows(live: LiveComparisons): DifferenceExportRow[] {
+  const rows: DifferenceExportRow[] = [];
+  for (const [period, view] of [...live.views].sort(([a], [b]) => a.localeCompare(b))) {
+    const { from, to } = periodRange(period);
+    const none = { explanation: null, explainedAt: null, earlierExplanation: null, earlierOurs: null };
+    if (view.waiting) {
+      rows.push({
+        period,
+        from,
+        to,
+        scope: null,
+        key: null,
+        name: null,
+        ours: null,
+        theirs: null,
+        difference: null,
+        status: 'waiting',
+        ...none,
+        earlierTheirs: null,
+      });
+      continue;
+    }
+    const stored = new Map((live.stored.get(period) ?? []).map((d) => [`${d.scope} ${d.key}`, d]));
+    for (const r of view.rows) {
+      if (r.status !== 'open' && r.status !== 'explained') continue;
+      const d = stored.get(`${r.scope} ${r.key}`);
+      const base = {
+        period,
+        from,
+        to,
+        scope: r.scope,
+        key: r.key,
+        name: r.name,
+        ours: r.ours,
+        theirs: r.theirs,
+        difference: r.difference,
+      };
+      if (r.status === 'explained') {
+        rows.push({
+          ...base,
+          status: 'explained',
+          ...none,
+          explanation: d?.explanation ?? null,
+          explainedAt: d?.explainedAt?.toISOString() ?? null,
+          earlierTheirs: null,
+        });
+        continue;
+      }
+      // An explanation of figures that changed since: the figures it was for are known while the row still says
+      // explained (Compare not opened since); once Compare reopened it, only the words remain.
+      const earlierFor = d?.status === 'explained';
+      rows.push({
+        ...base,
+        status: 'open',
+        ...none,
+        explainedAt: d?.explanation ? (d.explainedAt?.toISOString() ?? null) : null,
+        earlierExplanation: d?.explanation ?? null,
+        earlierOurs: earlierFor ? d.ours : null,
+        earlierTheirs: earlierFor ? d.theirs : null,
+      });
+    }
+  }
+  return rows;
 }
 
 function formatDifferencesCsv(rows: readonly DifferenceExportRow[], exp: number): string {
@@ -199,6 +369,8 @@ function formatDifferencesCsv(rows: readonly DifferenceExportRow[], exp: number)
   return toCsv([
     [
       'period',
+      'from',
+      'to',
       'scope',
       'key',
       'name',
@@ -208,9 +380,14 @@ function formatDifferencesCsv(rows: readonly DifferenceExportRow[], exp: number)
       'status',
       'explanation',
       'explained at',
+      'earlier explanation',
+      'earlier whombat',
+      'earlier accountant',
     ],
     ...rows.map((r) => [
       r.period,
+      r.from,
+      r.to,
       r.scope,
       r.key,
       r.name,
@@ -220,6 +397,9 @@ function formatDifferencesCsv(rows: readonly DifferenceExportRow[], exp: number)
       r.status,
       r.explanation,
       r.explainedAt,
+      r.earlierExplanation,
+      money(r.earlierOurs),
+      money(r.earlierTheirs),
     ]),
   ]);
 }
@@ -327,6 +507,14 @@ function isFinanceCode(err: unknown, code: string): boolean {
   return details?.code === code;
 }
 
+const CSV = 'text/csv; charset=utf-8';
+
+const LEFT_OUT: Record<'missing_file' | 'unreadable' | 'photo_metadata', string> = {
+  missing_file: 'The original isn’t in the archive on disk.',
+  unreadable: 'The original couldn’t be read from the archive.',
+  photo_metadata: 'A photo whose location and camera details Whombat can’t take out; it stays in Files.',
+};
+
 /**
  * Streams a complete accountant period package ZIP for `admin` and `period` (`YYYY-Q[1-4]` or `YYYY`).
  * Never buffers the whole archive or any individual file in memory.
@@ -355,6 +543,9 @@ export async function* streamPeriodPackage(
     today,
     exp,
   };
+  const stop = () => {
+    if (options.signal?.aborted) throw new Error('Period package stream aborted');
+  };
 
   // Phase 1: capture all report figures, chart snapshot, append-only journal cutoff and original metadata
   // in one short repeatable-read transaction, then release the connection before streaming bytes.
@@ -364,7 +555,6 @@ export async function* streamPeriodPackage(
       .from(financeAccounts)
       .where(eq(financeAccounts.adminId, admin.id));
     const chartMap = new Map(accounts.map((a) => [a.id, { code: a.code, name: a.name }]));
-    const nameByCode = new Map(accounts.map((a) => [a.code, a.name]));
 
     const [maxRow] = await tx
       .select({ max: sql<number>`coalesce(max(${financeEntries.number}), 0)::int` })
@@ -380,6 +570,7 @@ export async function* streamPeriodPackage(
     }[] = [];
 
     for (const span of bounds.trialSpans) {
+      stop();
       try {
         const tb = await trialBalance(tx, admin, span.from, span.to);
         trialResults.push({ span, tb });
@@ -404,33 +595,31 @@ export async function* streamPeriodPackage(
       }
     }
 
+    stop();
     const openItemsList = await openItems(tx, [admin.id], { at: bounds.to });
 
-    let vatReportData: Awaited<ReturnType<typeof vatReturnWhole>> | null = null;
-    let comparisonData: ReturnType<typeof comparisonView> | null = null;
-    let vatOmittedReason: 'vat_not_eur' | null = null;
-
+    const vatReturns: {
+      vat: PackageVatPeriod;
+      data: Awaited<ReturnType<typeof vatReturnWhole>>;
+      comparison: FinanceComparison;
+    }[] = [];
+    let differences: DifferenceExportRow[] = [];
+    let waitingPeriods: string[] = [];
     if (admin.baseCurrency === 'EUR') {
-      vatReportData = await vatReturnWhole(tx, admin, period);
-      const compared = await compareFigures(tx, admin, period);
-      const storedForPeriod = await storedDifferences(tx, admin.id, period);
-      comparisonData = comparisonView(admin.id, period, compared, storedForPeriod);
-    } else {
-      vatOmittedReason = 'vat_not_eur';
+      const live = await liveComparisons(tx, admin, bounds, stop);
+      for (const vat of bounds.vatPeriods) {
+        stop();
+        const comparison = live.views.get(vat.period);
+        if (!comparison) throw new Error(`No comparison read for ${vat.period}.`);
+        vatReturns.push({ vat, data: await vatReturnWhole(tx, admin, vat.period), comparison });
+      }
+      differences = differenceRows(live);
+      waitingPeriods = differences.filter((d) => d.status === 'waiting').map((d) => d.period);
     }
 
-    const storedAllDiffs = await tx
-      .select()
-      .from(financeDifferences)
-      .where(
-        and(
-          eq(financeDifferences.adminId, admin.id),
-          inArray(financeDifferences.periodKey, bounds.subPeriods),
-        ),
-      )
-      .orderBy(asc(financeDifferences.periodKey), asc(financeDifferences.scope), asc(financeDifferences.key));
-
+    stop();
     const accountantData = await accountantReport(tx, burrowId, admin, bounds.from, bounds.to, today);
+    stop();
     const originals = await loadPackageOriginals(
       tx,
       burrowId,
@@ -443,68 +632,23 @@ export async function* streamPeriodPackage(
 
     const extraData = new Map<string, unknown>();
     for (const sec of extraSections) {
+      stop();
       extraData.set(sec.id, await sec.readSnapshot(tx, sectionCtx));
     }
 
     return {
       chartMap,
-      nameByCode,
       maxEntryNumber,
       trialResults,
       openItemsList,
-      vatReportData,
-      comparisonData,
-      vatOmittedReason,
-      storedAllDiffs,
+      vatReturns,
+      differences,
+      waitingPeriods,
       accountantData,
       originals,
       extraData,
     };
   });
-
-  // Merge live comparison differences (for `period`) with stored differences (across `period` and sub-periods).
-  const differenceRows: DifferenceExportRow[] = [];
-  const diffSeen = new Set<string>();
-  if (snapshot.comparisonData && !snapshot.comparisonData.waiting) {
-    for (const r of snapshot.comparisonData.rows) {
-      if (r.status !== 'open' && r.status !== 'explained') continue;
-      const k = `${period}|${r.scope}|${r.key}`;
-      diffSeen.add(k);
-      differenceRows.push({
-        period,
-        scope: r.scope,
-        key: r.key,
-        name: r.name,
-        ours: r.ours,
-        theirs: r.theirs,
-        difference: r.difference,
-        status: r.status,
-        explanation: r.explanation ?? null,
-        explainedAt: r.explainedAt ?? null,
-      });
-    }
-  }
-  for (const d of snapshot.storedAllDiffs) {
-    const k = `${d.periodKey}|${d.scope}|${d.key}`;
-    if (diffSeen.has(k)) continue;
-    diffSeen.add(k);
-    differenceRows.push({
-      period: d.periodKey,
-      scope: d.scope,
-      key: d.key,
-      name: d.scope === 'account' ? (snapshot.nameByCode.get(d.key) ?? null) : null,
-      ours: d.ours,
-      theirs: d.theirs,
-      difference: d.ours - d.theirs,
-      status: d.status,
-      explanation: d.explanation,
-      explainedAt: d.explainedAt?.toISOString() ?? null,
-    });
-  }
-  differenceRows.sort(
-    (a, b) =>
-      a.period.localeCompare(b.period) || a.scope.localeCompare(b.scope) || a.key.localeCompare(b.key),
-  );
 
   // Phase 2: stream every entry into the ZIP, collecting exact sizes, SHA-256 digests and EXIF status for `manifest.json`.
   const manifestFiles: FinancePackageManifestFile[] = [];
@@ -514,6 +658,16 @@ export async function* streamPeriodPackage(
 
   const recordFile = (file: FinancePackageManifestFile) => manifestFiles.push(file);
   const recordOmission = (item: FinancePackageOmission) => omitted.push(item);
+  const csvEntry = (
+    path: string,
+    section: FinancePackageSectionId,
+    text: string,
+    source: FinancePackageFileSource,
+  ): ZipStreamEntry => ({
+    name: path,
+    data: utf8Source(text),
+    onWritten: (s) => recordFile({ path, section, mediaType: CSV, size: s.size, sha256: s.sha256, source }),
+  });
 
   async function* packageEntries(): AsyncGenerator<ZipStreamEntry> {
     // 1. Profit & loss and Trial balance (one file each, or split across a broken fiscal-year boundary).
@@ -527,37 +681,17 @@ export async function* streamPeriodPackage(
         recordOmission({ path: tbPath, section: 'reports', reason, message });
         continue;
       }
-      const plCsv = formatProfitLossCsv(tr.tb, exp);
-      yield {
-        name: plPath,
-        data: utf8Source(plCsv),
-        method: 'deflate',
-        onWritten: (s) =>
-          recordFile({
-            path: plPath,
-            section: 'reports',
-            mediaType: 'text/csv; charset=utf-8',
-            size: s.size,
-            sha256: s.sha256,
-            source: { kind: 'report', report: 'profit_loss', from: tr.span.from, to: tr.span.to },
-          }),
-      };
-
-      const tbCsv = formatTrialBalanceCsv(tr.tb, exp);
-      yield {
-        name: tbPath,
-        data: utf8Source(tbCsv),
-        method: 'deflate',
-        onWritten: (s) =>
-          recordFile({
-            path: tbPath,
-            section: 'reports',
-            mediaType: 'text/csv; charset=utf-8',
-            size: s.size,
-            sha256: s.sha256,
-            source: { kind: 'report', report: 'trial_balance', from: tr.span.from, to: tr.span.to },
-          }),
-      };
+      const span = { from: tr.span.from, to: tr.span.to };
+      yield csvEntry(plPath, 'reports', formatProfitLossCsv(tr.tb, exp), {
+        kind: 'report',
+        report: 'profit_loss',
+        ...span,
+      });
+      yield csvEntry(tbPath, 'reports', formatTrialBalanceCsv(tr.tb, exp), {
+        kind: 'report',
+        report: 'trial_balance',
+        ...span,
+      });
     }
 
     // 2. Journal CSV — streamed page by page using the append-only entry cutoff from the snapshot.
@@ -574,12 +708,11 @@ export async function* streamPeriodPackage(
         pageRows,
         options.signal,
       ),
-      method: 'deflate',
       onWritten: (s) =>
         recordFile({
           path: 'reports/journal.csv',
           section: 'reports',
-          mediaType: 'text/csv; charset=utf-8',
+          mediaType: CSV,
           size: s.size,
           sha256: s.sha256,
           source: { kind: 'report', report: 'journal', from: bounds.from, to: bounds.to },
@@ -587,24 +720,15 @@ export async function* streamPeriodPackage(
     };
 
     // 3. Open items as of period end.
-    const openCsv = formatOpenItemsCsv(snapshot.openItemsList, exp);
-    yield {
-      name: 'reports/open-items.csv',
-      data: utf8Source(openCsv),
-      method: 'deflate',
-      onWritten: (s) =>
-        recordFile({
-          path: 'reports/open-items.csv',
-          section: 'reports',
-          mediaType: 'text/csv; charset=utf-8',
-          size: s.size,
-          sha256: s.sha256,
-          source: { kind: 'report', report: 'open_items', to: bounds.to },
-        }),
-    };
+    yield csvEntry('reports/open-items.csv', 'reports', formatOpenItemsCsv(snapshot.openItemsList, exp), {
+      kind: 'report',
+      report: 'open_items',
+      to: bounds.to,
+    });
 
-    // 4. VAT return & comparison (EUR books only; recorded in `omitted` otherwise).
-    if (snapshot.vatOmittedReason === 'vat_not_eur') {
+    // 4. VAT returns and comparisons (EUR books only; recorded in `omitted` otherwise), one per VAT period, each
+    // named after its period when there are more.
+    if (admin.baseCurrency !== 'EUR') {
       const msg = 'Dutch VAT return and comparison apply only to books kept in EUR.';
       recordOmission({ path: 'reports/vat.csv', section: 'reports', reason: 'vat_not_eur', message: msg });
       recordOmission({
@@ -613,155 +737,112 @@ export async function* streamPeriodPackage(
         reason: 'vat_not_eur',
         message: msg,
       });
-    } else if (snapshot.vatReportData && snapshot.comparisonData) {
+    } else {
       const filing = (admin.vatFiling as VatFiling | null) ?? null;
-      const vatCsv = formatVatCsv(
-        snapshot.vatReportData.report,
-        snapshot.vatReportData.review,
-        filing,
-        admin.vatCashScheme,
-        exp,
-      );
-      yield {
-        name: 'reports/vat.csv',
-        data: utf8Source(vatCsv),
-        method: 'deflate',
-        onWritten: (s) =>
-          recordFile({
-            path: 'reports/vat.csv',
-            section: 'reports',
-            mediaType: 'text/csv; charset=utf-8',
-            size: s.size,
-            sha256: s.sha256,
-            source: { kind: 'report', report: 'vat', period },
-          }),
-      };
-
-      const cmpCsv = formatComparisonCsv(snapshot.comparisonData, exp);
-      yield {
-        name: 'reports/comparison.csv',
-        data: utf8Source(cmpCsv),
-        method: 'deflate',
-        onWritten: (s) =>
-          recordFile({
-            path: 'reports/comparison.csv',
-            section: 'reports',
-            mediaType: 'text/csv; charset=utf-8',
-            size: s.size,
-            sha256: s.sha256,
-            source: { kind: 'report', report: 'comparison', period },
-          }),
-      };
+      const several = snapshot.vatReturns.length > 1;
+      for (const { vat, data, comparison } of snapshot.vatReturns) {
+        const suffix = several ? `-${vat.period}` : '';
+        const dates = { period: vat.period, from: vat.from, to: vat.to };
+        const vatCsv = formatVatCsv(data.report, data.review, filing, admin.vatCashScheme, exp);
+        yield csvEntry(`reports/vat${suffix}.csv`, 'reports', vatCsv, {
+          kind: 'report',
+          report: 'vat',
+          ...dates,
+        });
+        yield csvEntry(`reports/comparison${suffix}.csv`, 'reports', formatComparisonCsv(comparison, exp), {
+          kind: 'report',
+          report: 'comparison',
+          ...dates,
+        });
+      }
     }
 
-    // 5. Accountant section: Item 8's *For your accountant* list + differences and explanations.
-    const acctCsv = formatAccountantCsv(snapshot.accountantData, exp);
-    yield {
-      name: 'accountant/for-your-accountant.csv',
-      data: utf8Source(acctCsv),
-      method: 'deflate',
-      onWritten: (s) =>
-        recordFile({
-          path: 'accountant/for-your-accountant.csv',
-          section: 'accountant',
-          mediaType: 'text/csv; charset=utf-8',
-          size: s.size,
-          sha256: s.sha256,
-          source: { kind: 'accountant_list', from: bounds.from, to: bounds.to },
-        }),
-    };
+    // 5. Accountant section: the *For your accountant* list, and the differences with their explanations.
+    yield csvEntry(
+      'accountant/for-your-accountant.csv',
+      'accountant',
+      formatAccountantCsv(snapshot.accountantData, exp),
+      { kind: 'accountant_list', from: bounds.from, to: bounds.to },
+    );
+    yield csvEntry(
+      'accountant/differences.csv',
+      'accountant',
+      formatDifferencesCsv(snapshot.differences, exp),
+      {
+        kind: 'differences',
+        period,
+        subPeriods: bounds.subPeriods,
+        ...(snapshot.waitingPeriods.length > 0 ? { waitingPeriods: snapshot.waitingPeriods } : {}),
+      },
+    );
 
-    const diffsCsv = formatDifferencesCsv(differenceRows, exp);
-    yield {
-      name: 'accountant/differences.csv',
-      data: utf8Source(diffsCsv),
-      method: 'deflate',
-      onWritten: (s) =>
-        recordFile({
-          path: 'accountant/differences.csv',
-          section: 'accountant',
-          mediaType: 'text/csv; charset=utf-8',
-          size: s.size,
-          sha256: s.sha256,
-          source: { kind: 'differences', period, subPeriods: bounds.subPeriods },
-        }),
-    };
-
-    // 6. Archived originals by folder — streamed one file at a time with photo EXIF stripped on the packaged copy.
+    // 6. The originals by folder, one at a time: each is opened (and a photo checked) before its entry starts, so a
+    // file that can't be read or cleaned is listed as left out rather than written empty or with its metadata.
     for (const plan of snapshot.originals) {
-      const diskSize = await archive.size(plan.archivePath);
-      if (diskSize === null) {
+      stop();
+      const copy = await preparePackageCopy(plan.mediaType, async () => {
+        const stream = await archive.open(plan.archivePath);
+        return stream ? (stream as AsyncIterable<Uint8Array>) : null;
+      });
+      if (!copy.ok) {
         recordOmission({
           path: plan.packagePath,
           section: 'originals',
-          reason: 'missing_file',
+          reason: copy.reason,
           documentId: plan.documentId,
-          message: 'Original file is missing from the archive on disk.',
+          message: LEFT_OUT[copy.reason],
         });
         continue;
       }
       const stripResult: ExifStripResult = { stripped: false };
-      yield {
-        name: plan.packagePath,
-        data: streamForPackage(
-          plan.mediaType,
-          async () => {
-            const stream = await archive.open(plan.archivePath);
-            if (!stream) return null;
-            return stream as AsyncIterable<Uint8Array>;
+      try {
+        yield {
+          name: plan.packagePath,
+          data: copy.data(stripResult),
+          compress: !alreadyCompressed(plan.mediaType),
+          zip64: mayNeedZip64(plan.originalSize),
+          mtime: new Date(plan.receivedAt),
+          onWritten: (s) => {
+            if (stripResult.stripped) exifStrippedPhotos += 1;
+            packagedOriginals.push({
+              plan,
+              packagedSha256: s.sha256,
+              packagedSize: s.size,
+              exifStripped: stripResult.stripped,
+            });
+            recordFile({
+              path: plan.packagePath,
+              section: 'originals',
+              mediaType: plan.mediaType,
+              size: s.size,
+              sha256: s.sha256,
+              source: {
+                kind: 'archive_document',
+                documentId: plan.documentId,
+                originalName: plan.originalName,
+                folder: plan.folder,
+                day: plan.day,
+                firstSource: plan.firstSource,
+                receivedAt: plan.receivedAt,
+                sources: plan.sources,
+              },
+              originalSha256: plan.originalSha256,
+              exifStripped: stripResult.stripped,
+              evidence: plan.evidence,
+            });
           },
-          stripResult,
-        ),
-        method: shouldStoreEntry(plan.mediaType) ? 'store' : 'deflate',
-        mtime: new Date(plan.receivedAt),
-        onWritten: (s) => {
-          if (stripResult.stripped) exifStrippedPhotos += 1;
-          packagedOriginals.push({
-            plan,
-            packagedSha256: s.sha256,
-            packagedSize: s.size,
-            exifStripped: stripResult.stripped,
-          });
-          recordFile({
-            path: plan.packagePath,
-            section: 'originals',
-            mediaType: plan.mediaType,
-            size: s.size,
-            sha256: s.sha256,
-            source: {
-              kind: 'archive_document',
-              documentId: plan.documentId,
-              originalName: plan.originalName,
-              folder: plan.folder,
-              day: plan.day,
-              firstSource: plan.firstSource,
-              receivedAt: plan.receivedAt,
-              sources: plan.sources,
-            },
-            originalSha256: plan.originalSha256,
-            exifStripped: stripResult.stripped,
-            evidence: plan.evidence,
-          });
-        },
-      };
+        };
+      } finally {
+        await copy.close();
+      }
     }
 
     // 7. Evidence index linking every packaged original to dossiers, entries, imports, statements and hashes.
-    const evidenceCsv = formatEvidenceCsv(packagedOriginals);
-    yield {
-      name: 'originals/evidence.csv',
-      data: utf8Source(evidenceCsv),
-      method: 'deflate',
-      onWritten: (s) =>
-        recordFile({
-          path: 'originals/evidence.csv',
-          section: 'originals',
-          mediaType: 'text/csv; charset=utf-8',
-          size: s.size,
-          sha256: s.sha256,
-          source: { kind: 'evidence_index', from: bounds.from, to: bounds.to },
-        }),
-    };
+    yield csvEntry('originals/evidence.csv', 'originals', formatEvidenceCsv(packagedOriginals), {
+      kind: 'evidence_index',
+      from: bounds.from,
+      to: bounds.to,
+    });
 
     // 8. Extensible sections (room for item 14's `vat_filing` records).
     for (const sec of extraSections) {
@@ -815,22 +896,23 @@ export async function* streamPeriodPackage(
         originals: packagedOriginals.length,
         exifStrippedPhotos,
         accountantItems: snapshot.accountantData.items.length,
-        openDifferences: differenceRows.filter((d) => d.status === 'open').length,
-        explainedDifferences: differenceRows.filter((d) => d.status === 'explained').length,
+        openDifferences: snapshot.differences.filter((d) => d.status === 'open').length,
+        explainedDifferences: snapshot.differences.filter((d) => d.status === 'explained').length,
         omittedFiles: omitted.length,
       },
       files: manifestFiles,
       omitted,
     };
 
-    yield {
-      name: 'manifest.json',
-      data: utf8Source(`${JSON.stringify(manifest, null, 2)}\n`),
-      method: 'deflate',
-    };
+    yield { name: 'manifest.json', data: utf8Source(`${JSON.stringify(manifest, null, 2)}\n`) };
   }
 
-  yield* streamZip(packageEntries(), { now, ...(options.signal ? { signal: options.signal } : {}) });
+  yield* streamZip(packageEntries(), {
+    now,
+    timeZone,
+    ...(options.signal ? { signal: options.signal } : {}),
+    ...(options.pieceBytes ? { pieceBytes: options.pieceBytes } : {}),
+  });
 }
 
 export type { PackagedOriginalPlan };
