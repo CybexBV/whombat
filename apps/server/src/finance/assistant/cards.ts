@@ -311,6 +311,18 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
       return [t(`finance.card.look.payroll_period_paid.${reason.part}`)];
     case 'payroll_period_exceeds':
       return [t('finance.card.look.payroll_period_exceeds', { period: reason.period })];
+    case 'vat_sale_in_no_returns':
+      return [t('finance.card.look.vat_sale_in_no_returns')];
+    case 'vat_eu_goods_threshold':
+      return [t('finance.card.look.vat_eu_goods_threshold')];
+    case 'vat_credit_note_scheme':
+      return [
+        t(
+          reason.why === 'booked_with_vat'
+            ? 'finance.card.look.vat_credit_note_booked_with_vat'
+            : 'finance.card.look.vat_credit_note_unknown',
+        ),
+      ];
     default:
       return [];
   }
@@ -684,6 +696,7 @@ const FIELD_LABELS = [
   'legalForm',
   'formKind',
   'vatFiling',
+  'vatSchemes',
   'vatCashScheme',
   'country',
   'registrationId',
@@ -708,6 +721,18 @@ function fieldValue(field: (typeof FIELD_LABELS)[number], value: unknown, t: Wor
   }
   if (field === 'vatFiling' && typeof value === 'string') {
     return t(`finance.card.vatFiling.${value}` as ServerMessageKey);
+  }
+  if (field === 'vatSchemes' && Array.isArray(value)) {
+    const formatted = value
+      .filter(
+        (v): v is { startsOn: string; endsOn: string | null; scheme: string } =>
+          typeof v === 'object' && v !== null && typeof (v as { startsOn?: unknown }).startsOn === 'string',
+      )
+      .map((p) => {
+        const name = t(`finance.card.vatScheme.${p.scheme}` as ServerMessageKey);
+        return p.endsOn ? `${name} (${p.startsOn} – ${p.endsOn})` : `${name} (${p.startsOn} →)`;
+      });
+    return formatted.length > 0 ? formatted.join(', ') : t('finance.card.field.empty');
   }
   if (field === 'vatCashScheme' && typeof value === 'boolean') {
     return t(value ? 'finance.card.yes' : 'finance.card.no');

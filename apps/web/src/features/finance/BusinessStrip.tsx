@@ -8,7 +8,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFinanceChart } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
-import { useWhombat } from '@whombat/client/react';
+import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import type {
   AccountRole,
   FinanceAccount,
@@ -28,6 +28,7 @@ import {
   nextFreeCodeAfter,
   roleFitsAccountType,
 } from '@whombat/core/finance';
+import { FINANCE_VAT_SCHEME_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import s from './BusinessStrip.module.css';
@@ -153,6 +154,7 @@ function FormStep({
 }) {
   const { t } = fmt;
   const { client } = useWhombat();
+  const vatSchemeOn = protocolAtLeast(useSessionProtocol(), FINANCE_VAT_SCHEME_MINOR);
   const qc = useQueryClient();
   const [formKind, setFormKind] = useState<FormKind | null>(null);
   const [vatFiling, setVatFiling] = useState<VatFiling | null>(null);
@@ -255,8 +257,8 @@ function FormStep({
           </p>
         ) : null}
         {vatFiling === 'kor' || vatFiling === 'exempt' ? (
-          <p className={s.warn} data-strip-kor-warn="">
-            {t('fin.biz.vatKorWarning')}
+          <p className={vatSchemeOn ? s.note : s.warn} data-strip-kor-warn="">
+            {t(vatSchemeOn ? 'fin.biz.vatKorSchemeNote' : 'fin.biz.vatKorWarning')}
           </p>
         ) : null}
         {vatFiling === 'mixed' ? (

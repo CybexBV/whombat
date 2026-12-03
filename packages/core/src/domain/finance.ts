@@ -41,7 +41,9 @@ import {
   PostalAddress,
   VatFiling,
   VatPeriod,
+  VatPeriodScheme,
   VatRate,
+  VatSchemePeriod,
 } from './finance-types.js';
 
 export * from './finance-imports.js';
@@ -89,6 +91,8 @@ export const FinanceAdministration = z.object({
   formKind: FormKind.nullable().optional(),
   /** Confirmed VAT filing status; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
   vatFiling: VatFiling.nullable().optional(),
+  /** Dated VAT scheme periods ordered by `startsOn` (omitted below FINANCE_VAT_SCHEME_MINOR). */
+  vatSchemes: z.array(VatSchemePeriod).max(50).optional(),
   /** Counts VAT by payment date (kasstelsel); false by default (omitted below FINANCE_FORMS_MINOR). */
   vatCashScheme: z.boolean().optional(),
   /** Roles the owner chose to skip on the setup strip (omitted below FINANCE_FORMS_MINOR). */
@@ -783,6 +787,20 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     remaining: NonNegativeAmount,
     currency: CurrencyCode,
   }),
+  // Dated VAT scheme live `look` reasons (from FINANCE_VAT_SCHEME_MINOR; mapped to `vat_no_returns` on minors 39–42).
+  z.object({
+    code: z.literal('vat_sale_in_no_returns'),
+    vatScheme: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_eu_goods_threshold'),
+    vatScheme: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_credit_note_scheme'),
+    vatScheme: z.enum(['kor', 'exempt']),
+    why: z.enum(['booked_with_vat', 'unknown_invoice']),
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -810,6 +828,12 @@ export const DraftReadyNote = z.discriminatedUnion('code', [
   /** Incoming line answered to suspense or current account when the business files VAT or hasn't confirmed yet. */
   z.object({
     code: z.literal('incoming_not_counted_vat'),
+  }),
+  /** Reverse-charged purchase in a KOR/exempt period booked with VAT owed and no input VAT for an incidental return. */
+  z.object({
+    code: z.literal('incidental_vat_return'),
+    vatScheme: z.enum(['kor', 'exempt']),
+    kind: z.enum(['reverse_charge', 'eu_goods']),
   }),
 ]);
 export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
@@ -1193,6 +1217,8 @@ export const VatReport = z.object({
   incomingWaiting: z.number().int().min(0).optional(),
   /** Incoming bank lines in this period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
   incomingOtherAnswers: z.number().int().min(0).optional(),
+  /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `mixed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
+  vatScheme: VatPeriodScheme.nullable().optional(),
 });
 export type VatReport = z.infer<typeof VatReport>;
 
@@ -1403,6 +1429,8 @@ export const FinanceBusinessFigures = z.object({
       incomingWaiting: z.number().int().min(0).optional(),
       /** Incoming bank lines in this VAT period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
       incomingOtherAnswers: z.number().int().min(0).optional(),
+      /** Dated VAT scheme covering this VAT period (`standard`, `kor`, `exempt`, `mixed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
+      scheme: VatPeriodScheme.nullable().optional(),
     })
     .nullable(),
   /** Owed to the business (receivables) today. */

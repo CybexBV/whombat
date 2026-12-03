@@ -22,7 +22,7 @@ import type {
   FinancePeriod,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fiscalYearOf, isNoVatReturns } from '@whombat/core/finance';
+import { fiscalYearOf, isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
 import { Book, Building2, Check, Landmark, Mail, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -153,7 +153,9 @@ function Businesses({ admins, fmt }: { admins: FinanceAdministration[]; fmt: Fin
                 {[
                   a.legalForm,
                   a.registrationId ? t('fin.kvk', { number: a.registrationId }) : null,
-                  isNoVatReturns(a.vatFiling) ? null : t(`fin.vatEvery.${a.vatPeriod}`),
+                  isNoVatScheme(vatSchemeOn(a.vatSchemes, today(), a.vatFiling))
+                    ? null
+                    : t(`fin.vatEvery.${a.vatPeriod}`),
                 ]
                   .filter(Boolean)
                   .join(' · ')}

@@ -18,6 +18,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_VAT_SCHEME_MINOR,
   SESSION_PROTOCOL,
 } from './version.js';
 
@@ -44,8 +45,9 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
     expect(FINANCE_FORMS_MINOR).toBe(39);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
+    expect(FINANCE_VAT_SCHEME_MINOR).toBe(43);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
-    expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
+    expect(FINANCE_VAT_SCHEME_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });
 
   it('keeps every change out of receipts and never resends one by itself', () => {

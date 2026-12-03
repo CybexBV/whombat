@@ -83,6 +83,22 @@ export type FormKind = z.infer<typeof FormKind>;
 export const VatFiling = z.enum(['returns', 'mixed', 'unity', 'kor', 'exempt']);
 export type VatFiling = z.infer<typeof VatFiling>;
 
+/** Dated VAT scheme on a calendar day: standard returns, KOR (small-business scheme) or wholly exempt. */
+export const VatScheme = z.enum(['standard', 'kor', 'exempt']);
+export type VatScheme = z.infer<typeof VatScheme>;
+
+/** One dated VAT scheme period of a business (`endsOn` is null while the period stays open-ended). */
+export const VatSchemePeriod = z.object({
+  startsOn: FinanceDate,
+  endsOn: FinanceDate.nullable(),
+  scheme: VatScheme,
+});
+export type VatSchemePeriod = z.infer<typeof VatSchemePeriod>;
+
+/** Which VAT scheme covers a multi-day range (a VAT return period, Overview period or profit & loss span). */
+export const VatPeriodScheme = z.enum(['standard', 'kor', 'exempt', 'mixed']);
+export type VatPeriodScheme = z.infer<typeof VatPeriodScheme>;
+
 /** Who files the official returns for an administration while Whombat keeps its books in shadow. */
 export const OfficialFiler = z.enum(['accountant', 'whombat', 'other']);
 export type OfficialFiler = z.infer<typeof OfficialFiler>;

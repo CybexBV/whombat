@@ -10,7 +10,13 @@
  * or in none), a ledger is read page after page to its end, the VAT return holds every line it waits on, and a file
  * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
-import { type AccountantReportItem, type PeriodKey, toCsv, type VatFiling } from '@whombat/core';
+import {
+  type AccountantReportItem,
+  type PeriodKey,
+  toCsv,
+  type VatFiling,
+  type VatPeriodScheme,
+} from '@whombat/core';
 import {
   currencyExponent,
   formatFiscalYearLabel,
@@ -18,6 +24,8 @@ import {
   minorToDecimal,
   periodRange,
   profitAndLoss,
+  rangeIncludesKor,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -25,6 +33,7 @@ import { financeAccounts, financeEntries, financeLines } from '../../db/schema/i
 import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
 import { financeError } from '../module';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
@@ -78,13 +87,30 @@ function tooManyLines(): never {
 export function vatFilingReportNote(
   vatFiling: VatFiling | null | undefined,
   vatCashScheme: boolean | null | undefined,
+  periodScheme?: VatPeriodScheme | null,
+  includesKor?: boolean,
 ): string | null {
   const parts: string[] = [];
-  if (vatFiling === 'kor' || vatFiling === 'exempt') {
+  const effectiveScheme =
+    periodScheme !== undefined
+      ? periodScheme
+      : vatFiling === 'kor' || vatFiling === 'exempt'
+        ? vatFiling
+        : null;
+  if (effectiveScheme === 'kor' || effectiveScheme === 'exempt') {
     parts.push(
-      'Drafts that split off VAT wait for you, since this business can’t deduct it. A purchase from abroad can still need an occasional return, EU supplies and their listing aren’t covered, and a period before KOR or the exemption may still need its return: your accountant handles these until Whombat does.',
+      'Purchases in this period are booked gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
     );
-    if (vatFiling === 'kor') {
+    if (effectiveScheme === 'kor') {
+      parts.push(
+        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+      );
+    }
+  } else if (effectiveScheme === 'mixed') {
+    parts.push(
+      'This period crosses a VAT scheme change: check the split between standard returns and KOR or exempt days with your accountant.',
+    );
+    if (includesKor) {
       parts.push(
         'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
       );
@@ -96,7 +122,7 @@ export function vatFilingReportNote(
       'Part of this business’s sales are exempt: input VAT is shown in full and your accountant applies the split.',
     );
   }
-  if (vatCashScheme) {
+  if (vatCashScheme && effectiveScheme !== 'kor' && effectiveScheme !== 'exempt') {
     parts.push('VAT is counted by invoice date, not payment date (cash scheme).');
   }
   return parts.length > 0 ? parts.join(' ') : null;
@@ -360,12 +386,21 @@ async function csvOf(
       const period = needPeriod();
       // Every line the return waits on, not the first page the screen shows: a file that left some out would read as
       // a return with fewer to decide.
-      const { report: vat, review } = await vatReturnWhole(db, administration, period);
+      const [{ report: vat, review }, schemes] = await Promise.all([
+        vatReturnWhole(db, administration, period),
+        loadAdminVatSchemes(db, administration),
+      ]);
       if (review.length > limits.maxRows) tooManyLines();
       const filing = (administration.vatFiling as VatFiling | null) ?? null;
-      const filingNote = vatFilingReportNote(filing, administration.vatCashScheme);
+      const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing);
+      const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing);
+      const filingNote = vatFilingReportNote(filing, administration.vatCashScheme, periodScheme, hasKor);
+      const label =
+        periodScheme === 'kor' || periodScheme === 'exempt' || periodScheme === 'mixed'
+          ? periodScheme
+          : (filing ?? null);
       const filingRow: Cell[][] = filingNote
-        ? [['vat filing', filing ?? null, null, null, null, null, filingNote]]
+        ? [['vat filing', label, null, null, null, null, filingNote]]
         : [];
       rows = [
         ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],

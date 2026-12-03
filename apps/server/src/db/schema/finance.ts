@@ -25,6 +25,7 @@ import type {
   PostalAddress,
   ProposalLine,
   VatCode,
+  VatScheme,
 } from '@whombat/core/domain';
 import { sql } from 'drizzle-orm';
 import {
@@ -946,3 +947,29 @@ export const financeMilestones = pgTable('finance_milestones', {
   key: text('key').primaryKey(),
   at: ts('at').notNull().defaultNow(),
 });
+
+/**
+ * Dated VAT scheme periods of a business (`standard`, `kor`, `exempt`), ordered by `starts_on`. `ends_on` is null
+ * while the period runs open-ended. Non-overlap is enforced by the commit pipeline; `finance_administrations.vat_filing`
+ * mirrors the scheme active today so older runtimes stay consistent.
+ */
+export const financeVatSchemes = pgTable(
+  'finance_vat_schemes',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    startsOn: day('starts_on').notNull(),
+    endsOn: day('ends_on'),
+    scheme: text('scheme').$type<VatScheme>().notNull(),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_vat_schemes_pk', columns: [t.adminId, t.startsOn] }),
+    index('finance_vat_schemes_burrow_idx').on(t.burrowId, t.adminId),
+    check('finance_vat_schemes_scheme', sql`${t.scheme} in ('standard', 'kor', 'exempt')`),
+    check('finance_vat_schemes_span', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`),
+  ],
+);

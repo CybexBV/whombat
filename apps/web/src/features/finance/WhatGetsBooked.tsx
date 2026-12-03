@@ -14,13 +14,14 @@ import {
 } from '@whombat/client/finance/react';
 import type {
   FinanceAccount,
+  FinanceAdministration,
   FinanceBankLine,
   FinanceDossier,
   FinanceProposal,
   VatCode,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fiscalYearOf, isReverseCharge, monthOf } from '@whombat/core/finance';
+import { fiscalYearOf, isNoVatScheme, isReverseCharge, monthOf, vatSchemeOn } from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { EditDraft } from './EditDraft';
@@ -43,6 +44,7 @@ export function WhatGetsBooked({
   dossier,
   proposal,
   payment,
+  admin,
   currency,
   startMonth,
   assistant,
@@ -53,6 +55,7 @@ export function WhatGetsBooked({
   dossier: FinanceDossier;
   proposal: FinanceProposal | null;
   payment: DossierPayment | null;
+  admin?: Pick<FinanceAdministration, 'vatFiling' | 'vatSchemes'> | null;
   /** The business's own currency, which the booking's amounts are in. */
   currency: string | undefined;
   /** The month its fiscal year starts in, which the months are read by. */
@@ -297,6 +300,7 @@ export function WhatGetsBooked({
           burrow={burrow}
           proposal={proposal}
           currency={currency}
+          admin={admin}
           onClose={() => setChanging(false)}
         />
       ) : null}
@@ -306,6 +310,10 @@ export function WhatGetsBooked({
           proposal={vatLine.proposal}
           index={vatLine.index}
           accounts={chart}
+          noInputVat={Boolean(
+            admin &&
+              isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)),
+          )}
           onClose={() => setVatLine(null)}
         />
       ) : null}
@@ -372,12 +380,14 @@ function ChooseVat({
   proposal,
   index,
   accounts,
+  noInputVat,
   onClose,
 }: {
   burrow: string;
   proposal: FinanceProposal;
   index: number;
   accounts: readonly FinanceAccount[];
+  noInputVat: boolean;
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
@@ -386,9 +396,11 @@ function ChooseVat({
   const [ownRate, setOwnRate] = useState('21');
   const rate = proposal.lines[index]?.vatRate ?? null;
   const asked =
-    code && isReverseCharge(code) ? chooseVatLines(proposal.lines, index, code, accounts, null) : null;
+    code && isReverseCharge(code)
+      ? chooseVatLines(proposal.lines, index, code, accounts, null, noInputVat)
+      : null;
   const needsRate = !!asked && !asked.ok && asked.missing.includes('rate');
-  const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate) : null;
+  const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate, noInputVat) : null;
   const noAccount = !!chosen && !chosen.ok && chosen.missing.some((m) => m.startsWith('role:'));
   const unchanged = !!chosen && !chosen.ok && chosen.missing.includes('unchanged');
   return (

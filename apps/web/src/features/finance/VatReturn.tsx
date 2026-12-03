@@ -12,9 +12,15 @@ import {
   useSetEntryVat,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import type { FinanceAccount, FinanceAdministration, VatReport } from '@whombat/core';
+import type { FinanceAccount, FinanceAdministration, VatPeriodScheme, VatReport } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { isNoVatReturns, monthOf } from '@whombat/core/finance';
+import {
+  isNoVatReturns,
+  isNoVatScheme,
+  monthOf,
+  rangeIncludesKor,
+  vatSchemeForRange,
+} from '@whombat/core/finance';
 import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Info, List } from 'lucide-react';
 import { useState } from 'react';
@@ -67,18 +73,35 @@ export function VatReturn({
   const review = pages.flatMap((p) => p.toReview);
   // All of them, also those past this page (an older box gives only the page).
   const reviewCount = report.toReviewCount ?? review.length;
+  const vatSchemeAware = report.vatScheme !== undefined || admin.vatSchemes !== undefined;
+  const periodScheme: VatPeriodScheme | null =
+    report.vatScheme ??
+    (admin.vatSchemes ? vatSchemeForRange(admin.vatSchemes, report.from, report.to, admin.vatFiling) : null);
+  const noReturnsPeriod = periodScheme ? isNoVatScheme(periodScheme) : isNoVatReturns(admin.vatFiling);
+  const hasKor = periodScheme
+    ? periodScheme === 'kor' ||
+      (periodScheme === 'mixed' &&
+        rangeIncludesKor(admin.vatSchemes, report.from, report.to, admin.vatFiling))
+    : admin.vatFiling === 'kor';
   // Read from the period key by core's rule, so a yearly return is due 31 March; none for a period that isn't one of
-  // the business's own return periods or when the business files in a fiscal unity, is on KOR or is wholly exempt.
-  const dueDay = vatDueOf(report.period, admin.vatPeriod, admin.vatFiling);
+  // the business's own return periods or when the period is under KOR/exempt or the business files in a fiscal unity.
+  const dueDay = vatDueOf(report.period, admin.vatPeriod, admin.vatFiling, periodScheme);
   const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
   return (
     <>
-      {isNoVatReturns(admin.vatFiling) ? (
+      {noReturnsPeriod ? (
         <Notice warn>
-          <span data-vat-no-returns-note={admin.vatFiling}>
-            {t('fin.rep.vatNoReturnsNote')}
-            {admin.vatFiling === 'kor' ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          <span data-vat-no-returns-note={periodScheme ?? admin.vatFiling ?? undefined}>
+            {t(vatSchemeAware ? 'fin.rep.vatSchemeNoReturnsNote' : 'fin.rep.vatNoReturnsNote')}
+            {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          </span>
+        </Notice>
+      ) : periodScheme === 'mixed' ? (
+        <Notice warn>
+          <span data-vat-scheme-mixed-note="">
+            {t('fin.rep.vatSchemeMixedNote')}
+            {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>
         </Notice>
       ) : admin.vatFiling === 'unity' ? (

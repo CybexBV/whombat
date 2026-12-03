@@ -16,6 +16,7 @@ import type {
   PostalAddress,
   VatFiling,
   VatPeriod,
+  VatSchemePeriod,
 } from '@whombat/core';
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
@@ -28,8 +29,10 @@ import {
   SHORT_NAME_MAX,
   shortNameOf,
   streetParts,
+  vatFilingForScheme,
+  vatSchemeOn,
 } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_FORMS_MINOR, FINANCE_VAT_SCHEME_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -38,6 +41,7 @@ import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
+import { VatSchemesField } from './VatSchemesField';
 
 const f = api.finance;
 
@@ -187,6 +191,7 @@ function Form({
   const protocol = useSessionProtocol();
   const lookup = financeAddressLookup(protocol);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const vatSchemeOnBox = protocolAtLeast(protocol, FINANCE_VAT_SCHEME_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
       ? draftOf(admin)
@@ -203,6 +208,7 @@ function Form({
     legalName: boolean;
     startDate: boolean;
     formVat: boolean;
+    vatSchemes: boolean;
   } | null>(null);
   const [saved, setSaved] = useState(false);
   const [freedCount, setFreedCount] = useState(0);
@@ -228,10 +234,26 @@ function Form({
       return { ...d, formKind: kind, legalForm: nextLegalForm };
     });
   };
+  const setVatSchemes = (next: VatSchemePeriod[]) => {
+    setSaved(false);
+    setFreedCount(0);
+    setDraft((d) => {
+      if (next.length === 0) return { ...d, vatSchemes: next };
+      const active = vatSchemeOn(next, today(), d.vatFiling) ?? 'standard';
+      return {
+        ...d,
+        vatSchemes: next,
+        vatFiling: vatFilingForScheme(active, d.vatFiling ?? null),
+      };
+    });
+  };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
-  const vatChanged = admin !== null && VAT_FIELDS.some((k) => k in changes);
+  const vatSchemesEdited = vatSchemeOnBox && 'vatSchemes' in changes;
+  const vatChanged =
+    admin !== null && VAT_FIELDS.some((k) => k in changes && !(k === 'vatFiling' && vatSchemesEdited));
   const leavingNoReturns =
     formsOn &&
+    !vatSchemesEdited &&
     admin !== null &&
     isNoVatReturns(admin.vatFiling) &&
     draft.vatFiling !== null &&
@@ -256,12 +278,15 @@ function Form({
         draft.formKind === undefined ||
         draft.vatFiling === null ||
         draft.vatFiling === undefined);
+    const vatSchemesMissing =
+      admin !== null && vatSchemesEdited && (draft.vatSchemes?.length ?? 0) === 0 && draft.vatFiling !== null;
     const lacking = {
       legalName: !draft.legalName.trim(),
       startDate: !draft.startDate,
       formVat: formVatMissing,
+      vatSchemes: vatSchemesMissing,
     };
-    if (lacking.legalName || lacking.startDate || lacking.formVat) {
+    if (lacking.legalName || lacking.startDate || lacking.formVat || lacking.vatSchemes) {
       setMissing(lacking);
       return;
     }
@@ -273,6 +298,9 @@ function Form({
         delete payload.vatFiling;
         delete payload.vatCashScheme;
         delete payload.skippedRoles;
+      }
+      if (!vatSchemeOnBox || !payload.vatSchemes?.length) {
+        delete payload.vatSchemes;
       }
       create.mutate({ body: { ...payload, chart } }, { onSuccess: back });
       return;
@@ -430,8 +458,8 @@ function Form({
               </p>
             ) : null}
             {draft.vatFiling === 'kor' || draft.vatFiling === 'exempt' ? (
-              <p className={stripCss.warn} data-biz-kor-warn="">
-                {t('fin.biz.vatKorWarning')}
+              <p className={vatSchemeOnBox ? stripCss.note : stripCss.warn} data-biz-kor-warn="">
+                {t(vatSchemeOnBox ? 'fin.biz.vatKorSchemeNote' : 'fin.biz.vatKorWarning')}
               </p>
             ) : null}
             {draft.vatFiling === 'mixed' ? (
@@ -494,6 +522,14 @@ function Form({
             </label>
             <div className={fin.hint}>{t('fin.biz.vatCashSchemeHint')}</div>
           </div>
+        ) : null}
+        {vatSchemeOnBox ? (
+          <VatSchemesField
+            schemes={draft.vatSchemes ?? []}
+            defaultStartDate={draft.startDate || today()}
+            fmt={fmt}
+            onChange={setVatSchemes}
+          />
         ) : null}
         {leavingNoReturns ? (
           <div className={cx(fin.fld, fin.full)} data-vat-leave-timing="">
@@ -649,7 +685,9 @@ function Form({
                 ? 'fin.biz.missingLegalName'
                 : missing.startDate
                   ? 'fin.biz.missingStart'
-                  : 'fin.biz.missingFormVat',
+                  : missing.vatSchemes
+                    ? 'fin.biz.vatSchemeEmpty'
+                    : 'fin.biz.missingFormVat',
           )}
         </p>
       ) : null}
@@ -960,6 +998,7 @@ const FIELD_WORDS: Record<string, string> = {
   vatTaxNumber: 'fin.biz.vatTax',
   vatPeriod: 'fin.biz.vatEvery',
   vatFiling: 'fin.biz.vatFiling',
+  vatSchemes: 'fin.biz.vatSchemes',
   vatCashScheme: 'fin.biz.vatCashScheme',
   skippedRoles: 'fin.biz.skippedRoles',
   addresses: 'fin.biz.address',

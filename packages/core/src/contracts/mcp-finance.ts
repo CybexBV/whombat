@@ -52,8 +52,10 @@ import {
   VatCode,
   VatFiling,
   VatPeriod,
+  VatPeriodScheme,
   VatRate,
   VatReport,
+  VatSchemePeriod,
 } from '../domain/finance.js';
 import { FinanceAccountantReport } from '../domain/finance-answers.js';
 import { commitOutcome } from './errors.js';
@@ -256,7 +258,9 @@ export const FinanceReportOutput = z.discriminatedUnion('report', [
     vat: VatReport,
     /** How this business files VAT returns (null while unconfirmed). */
     vatFiling: VatFiling.nullable().optional(),
-    /** Present when `vatFiling` is kor/exempt/unity/mixed or cash scheme is on: carry this note when explaining the return. */
+    /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `mixed`, or null while unconfirmed). */
+    vatScheme: VatPeriodScheme.nullable().optional(),
+    /** Present when `vatFiling` or `vatScheme` is kor/exempt/mixed/unity or cash scheme is on: carry this note when explaining the return. */
     note: z.string().optional(),
   }),
   z.object({ report: z.literal('comparison'), comparison: FinanceComparison }),
@@ -398,6 +402,11 @@ export const FinanceAdministrationFacts = z.object({
   vatPeriod: VatPeriod.optional().describe('quarter when left out'),
   formKind: FormKind.nullable().optional(),
   vatFiling: VatFiling.nullable().optional().describe('unity = fiscale eenheid'),
+  vatSchemes: z
+    .array(VatSchemePeriod)
+    .max(50)
+    .optional()
+    .describe('Dated VAT scheme periods (standard, kor, exempt)'),
   vatCashScheme: z.boolean().optional().describe('kasstelsel (VAT by payment date)'),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });

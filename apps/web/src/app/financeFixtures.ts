@@ -34,6 +34,7 @@ import {
   searchedAmount,
   VAT_NL_RUBRIC_COVERAGE,
   vatPeriodOf,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
 import {
@@ -41,6 +42,7 @@ import {
   fixtureApplyBankAnswer,
   fixtureBankAnswers,
   fixtureCanAnswer,
+  syncFixtureAdminVatSchemes,
 } from './financeFixtureAnswers';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
@@ -246,9 +248,15 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.administrationsUpdate.id: {
         const a = adminOf(params.administrationId);
         if (!a) return notFound();
-        const b = await body<{ expectedVersion: number; changes: Partial<FinanceAdministration> }>(req);
+        const b = await body<{
+          expectedVersion: number;
+          changes: Partial<FinanceAdministration>;
+          effectiveFrom?: string;
+        }>(req);
         if (b.expectedVersion !== a.version) return stale(a);
+        const prevFiling = a.vatFiling ?? null;
         Object.assign(a, b.changes, { version: a.version + 1, updatedAt: new Date().toISOString() });
+        syncFixtureAdminVatSchemes(a, b.changes, prevFiling, b.effectiveFrom, today());
         return json({ administration: a });
       }
       case f.accountsList.id: {
@@ -1300,7 +1308,9 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.reportsVat.id: {
         const period = q('period') as string;
         const range = periodRange(period);
-        const closed = world.closed[q('administrationId') as string];
+        const adminId = q('administrationId') as string;
+        const admin = adminOf(adminId);
+        const closed = world.closed[adminId];
         const rubrics: VatRubricRow[] = RUBRIC_ROWS.map(([rubric, base, vat]) => ({
           rubric,
           base,
@@ -1310,11 +1320,13 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           lineCount: base || vat ? 3 : 0,
           coverage: VAT_NL_RUBRIC_COVERAGE[rubric],
         }));
+        const vatScheme = vatSchemeForRange(admin?.vatSchemes, range.from, range.to, admin?.vatFiling);
         return json({
-          administrationId: q('administrationId'),
+          administrationId: adminId,
           period,
           from: range.from,
           to: range.to,
+          ...(vatScheme ? { vatScheme } : {}),
           rubrics,
           // Two of the business's purchase lines, as the mock's review card has them.
           // Lines answered from the page leave it: their entry is reversed and its corrected copy is fine.

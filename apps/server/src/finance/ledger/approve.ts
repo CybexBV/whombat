@@ -113,6 +113,7 @@ export async function approveAndPost(
       id: financeAdministrations.id,
       startDate: financeAdministrations.startDate,
       baseCurrency: financeAdministrations.baseCurrency,
+      vatFiling: financeAdministrations.vatFiling,
       ledgerOfRecord: financeAdministrations.ledgerOfRecord,
     })
     .from(financeAdministrations)

@@ -9,11 +9,26 @@
  * owner or the assistant wrote.
  * The check itself is pure; `problemFacts` reads what it needs inside the command's transaction.
  */
-import type { AccountRole, AccountType, ProposalLine, ProposalProblem, VatCode } from '@whombat/core';
-import { dutchVatMisfits, fxMisfits, reverseChargeMisfits, vatLineMisfits } from '@whombat/core/finance';
+import type {
+  AccountRole,
+  AccountType,
+  ProposalLine,
+  ProposalProblem,
+  VatCode,
+  VatFiling,
+} from '@whombat/core';
+import {
+  dutchVatMisfits,
+  fxMisfits,
+  isNoVatScheme,
+  reverseChargeMisfits,
+  vatLineMisfits,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
-import { financeAccounts, financePeriods } from '../../db/schema/index';
+import { financeAccounts, financeDossiers, financePeriods } from '../../db/schema/index';
+import { creditedInvoiceBooking, loadAdminVatSchemes } from '../vat-schemes';
 import { bankLedgerAccountIds, checkedRole } from './bank-accounts';
 import { dossierInvoiceLines } from './invoice-lines';
 
@@ -41,6 +56,8 @@ export interface ProblemFacts {
    * VAT may be rounded on its own. None when it books no invoice.
    */
   invoiceLines?: (code: VatCode) => number;
+  /** True when the entry date falls in a KOR/exempt period (or credits a no-input RC invoice): accepts due-only RC VAT. */
+  noInputVat?: boolean;
 }
 
 type CheckedLine = Pick<ProposalLine, 'accountCode' | 'debit' | 'credit' | 'vatCode' | 'placeholder'> &
@@ -102,6 +119,7 @@ export function proposalProblems(
       lines.map(fullLine),
       [...facts.accounts.values()].map(chartAccount),
       facts.baseCurrency,
+      { allowNoInputVat: facts.noInputVat === true },
     ).length > 0
   )
     found.add('vat_review');
@@ -186,16 +204,16 @@ export async function inClosedPeriod(tx: Tx, adminId: string, day: string): Prom
  */
 export async function problemFacts(
   tx: Tx,
-  administration: { id: string; startDate: string; baseCurrency: string },
+  administration: { id: string; startDate: string; baseCurrency: string; vatFiling?: string | null },
   entryDate: string,
   codes: readonly string[],
   dossierId: string | null = null,
 ): Promise<ProblemFacts> {
   const unique = [...new Set(codes)];
-  const rows =
+  const [rows, bank, closed, schemes, dossierLines, dossierRow] = await Promise.all([
     unique.length === 0
       ? []
-      : await tx
+      : tx
           .select({
             id: financeAccounts.id,
             code: financeAccounts.code,
@@ -205,14 +223,42 @@ export async function problemFacts(
             activeUntil: financeAccounts.activeUntil,
           })
           .from(financeAccounts)
-          .where(and(eq(financeAccounts.adminId, administration.id), inArray(financeAccounts.code, unique)));
-  const bank = await bankLedgerAccountIds(tx, [administration.id]);
+          .where(and(eq(financeAccounts.adminId, administration.id), inArray(financeAccounts.code, unique))),
+    bankLedgerAccountIds(tx, [administration.id]),
+    inClosedPeriod(tx, administration.id, entryDate),
+    loadAdminVatSchemes(tx, administration),
+    dossierId
+      ? dossierInvoiceLines(tx, [dossierId])
+      : Promise.resolve(new Map<string, (c: VatCode) => number>()),
+    dossierId
+      ? tx
+          .select({
+            id: financeDossiers.id,
+            burrowId: financeDossiers.burrowId,
+            adminId: financeDossiers.adminId,
+            kind: financeDossiers.kind,
+            counterpartyId: financeDossiers.counterpartyId,
+            relatedDossierId: financeDossiers.relatedDossierId,
+            fields: financeDossiers.fields,
+          })
+          .from(financeDossiers)
+          .where(eq(financeDossiers.id, dossierId))
+          .limit(1)
+      : Promise.resolve([]),
+  ]);
+  let noInputVat = isNoVatScheme(
+    vatSchemeOn(schemes, entryDate, (administration.vatFiling as VatFiling | null) ?? null),
+  );
+  if (!noInputVat && dossierRow[0]?.kind === 'purchase_credit_note') {
+    noInputVat = (await creditedInvoiceBooking(tx, dossierRow[0])) === 'reverse_charge_no_input';
+  }
   return {
     entryDate,
     startDate: administration.startDate,
     accounts: new Map(rows.map((r) => [r.code, { ...r, role: checkedRole(r, bank) }])),
-    closed: await inClosedPeriod(tx, administration.id, entryDate),
+    closed,
     baseCurrency: administration.baseCurrency,
-    invoiceLines: dossierId ? (await dossierInvoiceLines(tx, [dossierId])).get(dossierId) : undefined,
+    invoiceLines: dossierId ? dossierLines.get(dossierId) : undefined,
+    noInputVat,
   };
 }

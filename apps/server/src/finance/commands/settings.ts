@@ -21,6 +21,7 @@ import {
   type JsonValue,
   MonthKey,
   newId,
+  type VatFiling,
 } from '@whombat/core';
 import {
   addDays,
@@ -80,6 +81,12 @@ import {
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
 import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
+import {
+  loadAdminVatSchemes,
+  replaceVatSchemes,
+  resolveVatSchemesOnCreate,
+  resolveVatSchemesOnUpdate,
+} from '../vat-schemes';
 import {
   type AccountRow,
   type AdministrationRow,
@@ -205,9 +212,16 @@ export async function lockAdministration(tx: Tx, burrowId: string, id: string): 
   return row;
 }
 
-function checkVersion(row: AdministrationRow, expected: number, protocolMinor?: number): void {
-  if (row.version !== expected)
-    throw staleError(toFinanceAdministration(row, protocolMinor) as unknown as JsonObject);
+async function checkVersion(
+  tx: Tx,
+  row: AdministrationRow,
+  expected: number,
+  protocolMinor?: number,
+): Promise<void> {
+  if (row.version !== expected) {
+    const schemes = await loadAdminVatSchemes(tx, row);
+    throw staleError(toFinanceAdministration(row, protocolMinor, schemes) as unknown as JsonObject);
+  }
 }
 
 async function recordChange(
@@ -379,7 +393,13 @@ export const financeCreateAdministration = financeCommand({
       throw conflict(`Finance keeps at most ${FINANCE_ADMINISTRATIONS_MAX} administrations.`);
     if (await nameTaken(tx, burrowId, input.name, null))
       throw financeError('name_taken', 'Another administration has that name.');
-    const { chart, ...facts } = input;
+    const { chart, vatSchemes: inputVatSchemes, ...facts } = input;
+    const resolvedSchemes = resolveVatSchemesOnCreate({
+      startDate: facts.startDate,
+      vatFiling: facts.vatFiling ?? null,
+      vatSchemes: inputVatSchemes,
+      today: today(ctx),
+    });
     const formKind = facts.formKind ?? null;
     const adjustedLegalForm = resolveLegalFormForKind(facts.legalForm, formKind, undefined);
     const legalForm = adjustedLegalForm !== undefined ? adjustedLegalForm : facts.legalForm;
@@ -391,7 +411,7 @@ export const financeCreateAdministration = financeCommand({
         ...facts,
         legalForm,
         formKind,
-        vatFiling: facts.vatFiling ?? null,
+        vatFiling: resolvedSchemes.vatFiling,
         vatCashScheme: facts.vatCashScheme ?? false,
         skippedRoles: facts.skippedRoles ?? [],
         ledgerOfRecord: { kind: 'whombat' },
@@ -403,6 +423,9 @@ export const financeCreateAdministration = financeCommand({
       })
       .returning();
     if (!row) throw new Error('administration not stored');
+    if (resolvedSchemes.periods.length > 0) {
+      await replaceVatSchemes(tx, burrowId, row.id, resolvedSchemes.periods, ctx.now);
+    }
     const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
     const accounts =
       chart === 'empty'
@@ -438,8 +461,10 @@ export const financeUpdateAdministration = financeCommand({
   assistant: askUpdateAdministration,
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(row, input.expectedVersion, input.protocolMinor);
-    const nextChanges = { ...input.changes };
+    await checkVersion(tx, row, input.expectedVersion, input.protocolMinor);
+    const existingSchemes = await loadAdminVatSchemes(tx, row);
+    const { vatSchemes: inputVatSchemes, ...restChanges } = input.changes;
+    const nextChanges = { ...restChanges };
     // Free-text legalForm rule: untouched default or empty takes the confirmed form's words (cleared for Other).
     if (nextChanges.formKind !== undefined && nextChanges.formKind !== row.formKind) {
       const autoLegalForm = resolveLegalFormForKind(
@@ -461,7 +486,22 @@ export const financeUpdateAdministration = financeCommand({
           : (row.skippedRoles ?? []).filter((r) => !roleVisibleTo(r, input.protocolMinor));
       nextChanges.skippedRoles = [...new Set([...hidden, ...nextChanges.skippedRoles])] as AccountRole[];
     }
-    const current = toFinanceAdministration(row) as unknown as Record<string, JsonValue>;
+    const nowDay = today(ctx);
+    const explicitFrom = input.effectiveFrom !== undefined ? countsFrom(ctx, input.effectiveFrom) : undefined;
+    const schemeResolution = await resolveVatSchemesOnUpdate(tx, row, existingSchemes, {
+      nextStartDate: nextChanges.startDate ?? row.startDate,
+      nextVatFiling: nextChanges.vatFiling as VatFiling | null | undefined,
+      nextVatSchemes: inputVatSchemes,
+      explicitEffectiveFrom: explicitFrom,
+      today: nowDay,
+    });
+    if (schemeResolution.syncedVatFiling !== undefined) {
+      nextChanges.vatFiling = schemeResolution.syncedVatFiling;
+    }
+    const current = toFinanceAdministration(row, undefined, existingSchemes) as unknown as Record<
+      string,
+      JsonValue
+    >;
     // Compare against the full stored skippedRoles (including hidden ones) so no spurious diff appears.
     current.skippedRoles = (row.skippedRoles ?? []) as JsonValue;
     const changed: Record<string, { from: JsonValue; to: JsonValue }> = {};
@@ -470,7 +510,18 @@ export const financeUpdateAdministration = financeCommand({
       const from = current[field] ?? null;
       if (JSON.stringify(from) !== JSON.stringify(to)) changed[field] = { from, to: to as JsonValue };
     }
-    if (Object.keys(changed).length === 0) return { administration: row, freedAnswerDrafts: 0 };
+    const schemesChanged =
+      schemeResolution.periods !== null &&
+      JSON.stringify(existingSchemes) !== JSON.stringify(schemeResolution.periods);
+    if (schemesChanged) {
+      changed.vatSchemes = {
+        from: existingSchemes as unknown as JsonValue,
+        to: schemeResolution.periods as unknown as JsonValue,
+      };
+    }
+    if (Object.keys(changed).length === 0) {
+      return { administration: row, vatSchemes: existingSchemes, freedAnswerDrafts: 0 };
+    }
     if (changed.name && (await nameTaken(tx, ctx.burrow.id, nextChanges.name as string, row.id)))
       throw financeError('name_taken', 'Another administration has that name.');
     // The books' currency, their years and their first day are what every entry was booked in: an opening balance is
@@ -495,13 +546,18 @@ export const financeUpdateAdministration = financeCommand({
       if (changed.startDate) await refuseWhileOpeningUnfinished(tx, row.id);
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
-    const from = dated ? countsFrom(ctx, input.effectiveFrom) : null;
+    const from =
+      schemeResolution.schemeEffectiveFrom ?? (dated ? countsFrom(ctx, input.effectiveFrom) : null);
     const [updated] = await tx
       .update(financeAdministrations)
       .set({ ...nextChanges, version: row.version + 1, updatedAt: ctx.now })
       .where(eq(financeAdministrations.id, row.id))
       .returning();
     if (!updated) throw notFound('Administration');
+    const finalSchemes = schemeResolution.periods ?? existingSchemes;
+    if (schemesChanged || (schemeResolution.periods !== null && existingSchemes.length === 0)) {
+      await replaceVatSchemes(tx, ctx.burrow.id, row.id, finalSchemes, ctx.now);
+    }
     await recordChange(tx, ctx, row, updated.version, changed, from);
     // Moving the books' first day earlier opens `new` bank lines in the newly open span for matching.
     if (changed.startDate && updated.startDate < row.startDate) {
@@ -540,7 +596,7 @@ export const financeUpdateAdministration = financeCommand({
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
     if (changed.startDate) publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    return { administration: updated, freedAnswerDrafts };
+    return { administration: updated, vatSchemes: finalSchemes, freedAnswerDrafts };
   },
 });
 
@@ -888,7 +944,7 @@ export const financeUpsertAccounts = financeCommand({
   assistant: askAccounts,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(admin, input.expectedVersion, input.protocolMinor);
+    await checkVersion(tx, admin, input.expectedVersion, input.protocolMinor);
     const from = countsFrom(ctx, input.effectiveFrom);
     const codes = input.accounts.map((a) => a.code);
     if (new Set(codes).size !== codes.length) throw badRequest('Each account code may appear once.');
@@ -1110,7 +1166,7 @@ export const financeApplyTemplate = financeCommand({
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(admin, input.expectedVersion);
+    await checkVersion(tx, admin, input.expectedVersion);
     const from = countsFrom(ctx, input.effectiveFrom);
     const existing = await tx
       .select({ code: financeAccounts.code, role: financeAccounts.role })

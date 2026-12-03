@@ -25,6 +25,7 @@ import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '.
 import { inSnapshot } from '../reports/balances';
 import { maskAccount, roleVisibleTo } from '../roles';
 import { financeStatus } from '../status';
+import { loadAdminVatSchemes, loadVatSchemes } from '../vat-schemes';
 import {
   readsFinanceForms,
   toFinanceAccount,
@@ -55,7 +56,12 @@ export const financeSettingsRoutes: RouteDef[] = [
       .from(financeAdministrations)
       .where(eq(financeAdministrations.burrowId, access.burrow.id))
       .orderBy(asc(financeAdministrations.name));
-    return { administrations: rows.map((row) => toFinanceAdministration(row, protocolMinor)) };
+    const schemes = await loadVatSchemes(services.db, rows);
+    return {
+      administrations: rows.map((row) =>
+        toFinanceAdministration(row, protocolMinor, schemes.get(row.id) ?? []),
+      ),
+    };
   }),
 
   // Only the postcode and number leave the box, for the business form's address (`../address`).
@@ -65,14 +71,17 @@ export const financeSettingsRoutes: RouteDef[] = [
 
   financeRoute(F.administrationsGet, async ({ access, services, params, protocolMinor }) => {
     const row = await administrationOf(services.db, access.burrow.id, params.administrationId);
-    const changes = await services.db
-      .select()
-      .from(financeAdminChanges)
-      .where(eq(financeAdminChanges.adminId, row.id))
-      .orderBy(desc(financeAdminChanges.version), desc(financeAdminChanges.at))
-      .limit(FINANCE_LIST_MAX);
+    const [changes, schemes] = await Promise.all([
+      services.db
+        .select()
+        .from(financeAdminChanges)
+        .where(eq(financeAdminChanges.adminId, row.id))
+        .orderBy(desc(financeAdminChanges.version), desc(financeAdminChanges.at))
+        .limit(FINANCE_LIST_MAX),
+      loadAdminVatSchemes(services.db, row),
+    ]);
     return {
-      administration: toFinanceAdministration(row, protocolMinor),
+      administration: toFinanceAdministration(row, protocolMinor, schemes),
       changes: changes.map(
         (c): FinanceAdministrationChange => ({
           id: c.id,
@@ -88,7 +97,8 @@ export const financeSettingsRoutes: RouteDef[] = [
 
   financeRoute(F.administrationsCreate, async (ctx) => {
     const row = await commitAs(ctx, financeCreateAdministration, ctx.body);
-    return { administration: toFinanceAdministration(row, ctx.protocolMinor) };
+    const schemes = await loadAdminVatSchemes(ctx.services.db, row);
+    return { administration: toFinanceAdministration(row, ctx.protocolMinor, schemes) };
   }),
 
   financeRoute(F.administrationsUpdate, async (ctx) => {
@@ -98,7 +108,7 @@ export const financeSettingsRoutes: RouteDef[] = [
       ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
     });
     return {
-      administration: toFinanceAdministration(out.administration, ctx.protocolMinor),
+      administration: toFinanceAdministration(out.administration, ctx.protocolMinor, out.vatSchemes),
       ...(readsFinanceForms(ctx.protocolMinor) ? { freedAnswerDrafts: out.freedAnswerDrafts } : {}),
     };
   }),

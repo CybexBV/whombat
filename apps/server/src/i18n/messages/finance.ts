@@ -220,6 +220,22 @@ export const FINANCE = splitPairs({
     'This is more than {period} still owes.',
     'Dit is meer dan er voor {period} nog openstaat.',
   ],
+  'finance.card.look.vat_sale_in_no_returns': [
+    'This sale carries VAT in a KOR or exempt period: check it before booking.',
+    'Deze verkoop bevat btw in een KOR- of vrijgestelde periode: bekijk hem voor je boekt.',
+  ],
+  'finance.card.look.vat_eu_goods_threshold': [
+    'EU goods in a KOR or exempt period: an incidental return applies above €10,000 a year (unless opted in), and always for new means of transport or excise goods.',
+    'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven € 10.000 per jaar (tenzij je ervoor koos), en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
+  ],
+  'finance.card.look.vat_credit_note_booked_with_vat': [
+    'This credit note credits an invoice that was booked with VAT: check how its VAT should be booked.',
+    'Deze creditnota hoort bij een factuur die met btw is geboekt: check hoe de btw geboekt moet worden.',
+  ],
+  'finance.card.look.vat_credit_note_unknown': [
+    'Whombat can’t tell how the credited invoice was booked: check whether this credit note should be gross or with VAT.',
+    'Whombat kan niet zien hoe de gecrediteerde factuur is geboekt: check of deze creditnota bruto of met btw moet.',
+  ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
     'Een conceptboeking voor {business} afwijzen',
@@ -405,6 +421,10 @@ export const FINANCE = splitPairs({
   'finance.card.field.legalForm': ['Legal form', 'Rechtsvorm'],
   'finance.card.field.formKind': ['Business form', 'Ondernemingsvorm'],
   'finance.card.field.vatFiling': ['VAT filing', 'Btw-aangifte'],
+  'finance.card.field.vatSchemes': ['VAT scheme periods', 'Btw-regeling perioden'],
+  'finance.card.vatScheme.standard': ['Standard VAT', 'Normale btw'],
+  'finance.card.vatScheme.kor': ['KOR', 'KOR'],
+  'finance.card.vatScheme.exempt': ['Wholly exempt', 'Volledig vrijgesteld'],
   'finance.card.field.vatCashScheme': ['Cash scheme (kasstelsel)', 'Kasstelsel'],
   'finance.card.formKind.bv': ['BV', 'BV'],
   'finance.card.formKind.eenmanszaak': ['Eenmanszaak', 'Eenmanszaak'],

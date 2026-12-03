@@ -5,15 +5,18 @@
  * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today
  * and what is owed both ways. Reads only.
  */
-import type { FinanceBusinessFigures, FinanceOwed, VatFiling } from '@whombat/core';
+import type { FinanceBusinessFigures, FinanceOwed, VatFiling, VatSchemePeriod } from '@whombat/core';
 import {
   dateOf,
   isCalendarDate,
   isNoVatReturns,
+  isNoVatScheme,
+  periodRange,
   profitAndLoss,
   sumMinor,
   vatDueDate,
   vatPeriodOf,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db } from '../db/client';
@@ -24,7 +27,13 @@ import { overviewResultNotes } from './booking/suspense-clearing';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
-import { type AdministrationRow, readsFinanceAnswers, readsFinanceForms } from './views';
+import { loadVatSchemes } from './vat-schemes';
+import {
+  type AdministrationRow,
+  readsFinanceAnswers,
+  readsFinanceForms,
+  readsFinanceVatScheme,
+} from './views';
 
 /** The same day a year earlier; 29 February becomes the 28th. */
 function yearEarlier(day: string): string {
@@ -98,6 +107,7 @@ async function figuresOf(
   admin: AdministrationRow,
   today: string,
   open: readonly OpenItemRow[],
+  schemes: readonly VatSchemePeriod[],
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
   // The fiscal year that holds today, from its first day or the books' first day when that is later.
@@ -109,23 +119,27 @@ async function figuresOf(
   const lastYear =
     admin.startDate <= lastFrom ? await resultOver(db, admin, lastFrom, yearEarlier(today)) : null;
   const filing = (admin.vatFiling as VatFiling | null) ?? null;
+  const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
+  const period = vatPeriodOf(today, admin.vatPeriod);
+  const span = periodRange(period);
+  const periodScheme = vatSchemeForRange(schemes, span.from, span.to, filing);
   const hideVat =
     admin.baseCurrency !== 'EUR' ||
-    isNoVatReturns(filing) ||
-    (filing === 'unity' && !readsFinanceForms(protocolMinor));
+    (!knowsVatScheme &&
+      (isNoVatReturns(filing) || (filing === 'unity' && !readsFinanceForms(protocolMinor))));
   const answersOn = readsFinanceAnswers(protocolMinor);
+  const omitDue = filing === 'unity' || isNoVatScheme(periodScheme);
   const [resultNotes, vat] = await Promise.all([
     answersOn ? overviewResultNotes(db, admin, from, today) : Promise.resolve(null),
     hideVat
       ? Promise.resolve(null)
       : (async () => {
-          const period = vatPeriodOf(today, admin.vatPeriod);
           const report = await vatReport(db, admin, period, undefined, protocolMinor);
           const due = report.rubrics.find((r) => r.rubric === '5g');
           return {
             period,
             amount: due?.vat ?? 0,
-            ...(filing === 'unity' ? {} : { due: vatDueDate(period) }),
+            ...(omitDue ? {} : { due: vatDueDate(period) }),
             toReview: report.toReviewCount ?? report.toReview.length,
             ...(answersOn
               ? {
@@ -133,6 +147,7 @@ async function figuresOf(
                   incomingOtherAnswers: report.incomingOtherAnswers ?? 0,
                 }
               : {}),
+            ...(knowsVatScheme ? { scheme: periodScheme } : {}),
           };
         })(),
   ]);
@@ -188,13 +203,18 @@ export async function financeOverview(
   if (administrationId && admins.length === 0) throw notFound('Administration');
   if (!isCalendarDate(today)) throw new RangeError('today is not a day');
   // Open items as the reports read them: every one of them, on today.
-  const open = await openItems(
-    db,
-    admins.map((a) => a.id),
-    { at: today },
-  );
+  const [open, schemesByAdmin] = await Promise.all([
+    openItems(
+      db,
+      admins.map((a) => a.id),
+      { at: today },
+    ),
+    loadVatSchemes(db, admins),
+  ]);
   const businesses: FinanceBusinessFigures[] = [];
   for (const admin of admins)
-    businesses.push(await figuresOf(db, burrowId, admin, today, open, protocolMinor));
+    businesses.push(
+      await figuresOf(db, burrowId, admin, today, open, schemesByAdmin.get(admin.id) ?? [], protocolMinor),
+    );
   return { businesses };
 }
