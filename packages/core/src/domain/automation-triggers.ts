@@ -6,6 +6,17 @@
 import { z } from 'zod';
 import { ConnectionId } from '../ids.js';
 
+/** What to do with a local time that does not exist (spring forward) or happens twice (fall back). */
+export const DstPolicy = z
+  .object({
+    /** `shift`: run at the same wall-clock distance after the gap (02:30 → 03:30); `skip`: not that day. */
+    skipped: z.enum(['shift', 'skip']).default('shift'),
+    /** `once`: the first of the two; `twice`: both. */
+    repeated: z.enum(['once', 'twice']).default('once'),
+  })
+  .strict();
+export type DstPolicy = z.infer<typeof DstPolicy>;
+
 /** A Home Assistant entity id: `binary_sensor.water_leak`. */
 export const HomeEntityId = z
   .string()

@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { isTimeZone, parseCron } from '../../automations/schedule.js';
-import { AutomationId, DstPolicy } from '../../domain/automation.js';
+import { DstPolicy } from '../../domain/automation-triggers.js';
 import {
   HouseActionCommand,
   HouseCapabilityGate,
@@ -20,7 +20,14 @@ import {
   HouseEngineKind,
   HouseTempUnit,
 } from '../../domain/house.js';
-import { HouseCapabilityId, HouseDeviceId, HouseRoomId, HouseSceneId, PrincipalId } from '../../ids.js';
+import {
+  AutomationId,
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseRoomId,
+  HouseSceneId,
+  PrincipalId,
+} from '../../ids.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits & Defaults

@@ -18,6 +18,7 @@ import { directActionProblem, directDraftProblems, homeWhenText, protectWhenText
 import { ExprError, parseExpr, referencedSteps } from './expr.js';
 import { findMyWhenText } from './findmy.js';
 import { helpdeskSummary, helpdeskTriggerProblems } from './helpdesk.js';
+import { houseProgramProblems } from './house.js';
 import { mailTriggerProblems, mailWhenText } from './mail.js';
 import { checkSchedule, describeSchedule, ScheduleError } from './schedule.js';
 import { templatePaths } from './template.js';
@@ -124,6 +125,12 @@ export function mailDefinitionProblems(def: AutomationDefinition): string[] {
 /** Semantic checks of a definition that already matches the schema. */
 export function definitionProblems(def: AutomationDefinition, now = Date.now()): string[] {
   const problems: string[] = [];
+  if (!def.house) {
+    if (def.triggers.length < 1) problems.push('triggers: choose at least one trigger.');
+    if (def.steps.length < 1) problems.push('steps: add at least one step.');
+  } else {
+    problems.push(...houseProgramProblems(def.house));
+  }
   const ids = new Map<string, number>();
   def.steps.forEach((s, i) => {
     if (ids.has(s.id)) problems.push(`steps[${i}]: the id “${s.id}” is used twice.`);

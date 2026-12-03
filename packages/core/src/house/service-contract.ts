@@ -16,7 +16,9 @@ import {
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseCapabilityState,
+  HouseClimateLimits,
   HouseSourceDownReason,
+  HouseTempUnit,
 } from '../domain/house.js';
 import {
   HouseIntegrationId,
@@ -26,9 +28,32 @@ import {
   HouseSetupTurn,
   HouseTextKey,
 } from '../domain/house-native.js';
+import {
+  AutomationId,
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseRoomId,
+  PrincipalId,
+} from '../ids.js';
+import {
+  HouseAlarmStatus,
+  HouseAutomationCapabilityInfo,
+  HouseAutomationEntry,
+  HouseDeadlineId,
+  HouseHelperDefinition,
+  HouseHelperId,
+  HouseHelperOperation,
+  HouseHelperState,
+  HouseNoticeSeverity,
+  HousePresenceState,
+  HouseSceneDefinition,
+  HouseSequenceDefinition,
+  HouseSequenceId,
+  HouseSpot,
+} from './automations/model.js';
 
 /** Current house-service socket protocol version. */
-export const HOUSE_SERVICE_PROTOCOL_VERSION = 1;
+export const HOUSE_SERVICE_PROTOCOL_VERSION = 2;
 
 /** Maximum line size accepted on an unauthenticated socket before `hello` succeeds (16 KiB). */
 export const HOUSE_SERVICE_UNAUTH_MAX_LINE_BYTES = 16 * 1024;
@@ -173,6 +198,8 @@ export const HouseServiceHelloParams = z.object({
   quarantined: z.boolean().default(false),
   /** Box's own LAN IPv4 address for integration callback URLs, when known by the server. */
   localAddress: z.string().trim().max(255).nullable().optional(),
+  /** When true, holds new automation triggers until `automations.sync` delivers the newest revisions. */
+  syncAutomations: z.boolean().optional(),
 });
 export const HouseServiceHelloResult = z.object({
   v: z.number().int().min(1),
@@ -311,6 +338,171 @@ export const HouseServiceNetworkResult = z.object({
 export type HouseServiceNetworkResult = z.infer<typeof HouseServiceNetworkResult>;
 
 // ---------------------------------------------------------------------------------------------------------------
+// House automations sync & runtime schemas (protocol v2)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseServiceCapabilityMapping = z.object({
+  instanceId: HouseServiceId,
+  deviceKey: z.string().min(1).max(200),
+  capabilityKey: z.string().min(1).max(200),
+  info: HouseAutomationCapabilityInfo,
+});
+export type HouseServiceCapabilityMapping = z.infer<typeof HouseServiceCapabilityMapping>;
+
+export const HouseServiceHelperEntry = z.object({
+  definition: HouseHelperDefinition,
+  state: HouseHelperState,
+});
+export type HouseServiceHelperEntry = z.infer<typeof HouseServiceHelperEntry>;
+
+export const HouseServiceAutomationRunStepRecord = z.object({
+  stepIndex: z.number().int().nonnegative(),
+  actionKind: z.string().min(1).max(40),
+  outcome: z.enum(['succeeded', 'failed', 'refused', 'uncertain', 'skipped']),
+  refusalCode: z.string().max(64).nullable().optional(),
+  at: z.number().int().nonnegative(),
+});
+export type HouseServiceAutomationRunStepRecord = z.infer<typeof HouseServiceAutomationRunStepRecord>;
+
+export const HouseServiceAutomationRunRecord = z.object({
+  runId: z.string().min(1).max(80),
+  automationId: AutomationId.nullable(),
+  sequenceId: HouseSequenceId.nullable(),
+  revision: z.number().int().min(1),
+  triggerKind: z.string().min(1).max(40),
+  status: z.enum(['running', 'succeeded', 'failed', 'stopped']),
+  stopReason: z.string().max(64).nullable().optional(),
+  refusalCode: z.string().max(64).nullable().optional(),
+  startedAt: z.number().int().nonnegative(),
+  finishedAt: z.number().int().nonnegative().nullable(),
+  steps: z.array(HouseServiceAutomationRunStepRecord).max(100),
+});
+export type HouseServiceAutomationRunRecord = z.infer<typeof HouseServiceAutomationRunRecord>;
+
+export const HouseServiceAutomationNoticeRecord = z.object({
+  ownerKey: z.string().min(1).max(120),
+  automationId: AutomationId.nullable(),
+  sequenceId: HouseSequenceId.nullable(),
+  runId: z.string().min(1).max(80),
+  occurredAt: z.number().int().nonnegative(),
+  title: z.string().max(120).optional(),
+  message: z.string().min(1).max(500),
+  roomId: HouseRoomId.nullable().optional(),
+  severity: HouseNoticeSeverity,
+  delayed: z.boolean().default(false),
+});
+export type HouseServiceAutomationNoticeRecord = z.infer<typeof HouseServiceAutomationNoticeRecord>;
+
+export const HouseServiceAutomationsSyncParams = z.object({
+  automations: z.array(HouseAutomationEntry),
+  removedIds: z.array(AutomationId).default([]),
+  sequences: z.array(HouseSequenceDefinition).default([]),
+  scenes: z.array(HouseSceneDefinition).default([]),
+  capabilities: z.array(HouseServiceCapabilityMapping).default([]),
+  helpers: z.array(HouseServiceHelperEntry).default([]),
+  spot: HouseSpot.nullable().optional(),
+  presence: z.record(z.string().min(1).max(80), HousePresenceState).optional(),
+  climateLimits: HouseClimateLimits.nullable().optional(),
+  tempUnit: HouseTempUnit.optional(),
+  alarmStatus: HouseAlarmStatus.optional(),
+});
+export type HouseServiceAutomationsSyncParams = z.infer<typeof HouseServiceAutomationsSyncParams>;
+
+export const HouseServiceAutomationsSyncResult = z.object({
+  ackRevisions: z.record(z.string(), z.number().int().min(1)),
+  stoppedIds: z.array(AutomationId),
+  helpers: z.record(z.string(), HouseHelperState),
+  unsyncedRuns: z.array(HouseServiceAutomationRunRecord),
+  pendingNotices: z.array(HouseServiceAutomationNoticeRecord),
+});
+export type HouseServiceAutomationsSyncResult = z.infer<typeof HouseServiceAutomationsSyncResult>;
+
+export const HouseServiceAutomationsUpsertParams = z.object({
+  entry: HouseAutomationEntry,
+  capabilities: z.array(HouseServiceCapabilityMapping).optional(),
+});
+export type HouseServiceAutomationsUpsertParams = z.infer<typeof HouseServiceAutomationsUpsertParams>;
+
+export const HouseServiceAutomationsUpsertResult = z.object({
+  automationId: AutomationId,
+  revision: z.number().int().min(1),
+  stopped: z.boolean(),
+});
+export type HouseServiceAutomationsUpsertResult = z.infer<typeof HouseServiceAutomationsUpsertResult>;
+
+export const HouseServiceAutomationsRemoveParams = z.object({
+  automationId: AutomationId,
+  revision: z.number().int().min(1).optional(),
+});
+export type HouseServiceAutomationsRemoveParams = z.infer<typeof HouseServiceAutomationsRemoveParams>;
+
+export const HouseServiceAutomationsRemoveResult = z.object({
+  automationId: AutomationId,
+  removed: z.boolean(),
+  stopped: z.boolean(),
+});
+export type HouseServiceAutomationsRemoveResult = z.infer<typeof HouseServiceAutomationsRemoveResult>;
+
+export const HouseServiceAutomationsPresenceParams = z.object({
+  personId: PrincipalId.optional(),
+  state: HousePresenceState.optional(),
+  all: z.record(z.string().min(1).max(80), HousePresenceState).optional(),
+});
+export type HouseServiceAutomationsPresenceParams = z.infer<typeof HouseServiceAutomationsPresenceParams>;
+
+export const HouseServiceAutomationsPresenceResult = z.object({
+  applied: z.boolean(),
+});
+export type HouseServiceAutomationsPresenceResult = z.infer<typeof HouseServiceAutomationsPresenceResult>;
+
+export const HouseServiceAutomationsSpotParams = z.object({
+  spot: HouseSpot.nullable(),
+});
+export type HouseServiceAutomationsSpotParams = z.infer<typeof HouseServiceAutomationsSpotParams>;
+
+export const HouseServiceAutomationsSpotResult = z.object({
+  applied: z.boolean(),
+});
+export type HouseServiceAutomationsSpotResult = z.infer<typeof HouseServiceAutomationsSpotResult>;
+
+export const HouseServiceAutomationsHelperParams = z.object({
+  helperId: HouseHelperId,
+  definition: HouseHelperDefinition.optional(),
+  state: HouseHelperState.optional(),
+  changedAt: z.number().int().nonnegative().optional(),
+  operation: HouseHelperOperation.optional(),
+  remove: z.boolean().optional(),
+});
+export type HouseServiceAutomationsHelperParams = z.infer<typeof HouseServiceAutomationsHelperParams>;
+
+export const HouseServiceAutomationsHelperResult = z.object({
+  applied: z.boolean(),
+  state: HouseHelperState.nullable(),
+});
+export type HouseServiceAutomationsHelperResult = z.infer<typeof HouseServiceAutomationsHelperResult>;
+
+export const HouseServiceAutomationsRunNowParams = z.object({
+  automationId: AutomationId,
+});
+export type HouseServiceAutomationsRunNowParams = z.infer<typeof HouseServiceAutomationsRunNowParams>;
+
+export const HouseServiceAutomationsRunNowResult = z.object({
+  started: z.boolean(),
+});
+export type HouseServiceAutomationsRunNowResult = z.infer<typeof HouseServiceAutomationsRunNowResult>;
+
+export const HouseServiceAutomationsAckRunsParams = z.object({
+  runIds: z.array(z.string().min(1).max(80)).max(200),
+});
+export const HouseServiceAutomationsAckResult = z.object({
+  acked: z.number().int().min(0),
+});
+
+export const HouseServiceAutomationsAckNoticesParams = z.object({
+  ownerKeys: z.array(z.string().min(1).max(120)).max(200),
+});
+
+// ---------------------------------------------------------------------------------------------------------------
 // Wire frames: Requests, Responses, and Pushes
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -337,6 +529,43 @@ export const HouseServiceRequest = z.discriminatedUnion('method', [
   z.object({ ...reqBase, method: z.literal('export'), params: HouseServiceExportParams }),
   z.object({ ...reqBase, method: z.literal('quarantine'), params: HouseServiceQuarantineParams }),
   z.object({ ...reqBase, method: z.literal('network'), params: HouseServiceNetworkParams }),
+  z.object({ ...reqBase, method: z.literal('automations.sync'), params: HouseServiceAutomationsSyncParams }),
+  z.object({
+    ...reqBase,
+    method: z.literal('automations.upsert'),
+    params: HouseServiceAutomationsUpsertParams,
+  }),
+  z.object({
+    ...reqBase,
+    method: z.literal('automations.remove'),
+    params: HouseServiceAutomationsRemoveParams,
+  }),
+  z.object({
+    ...reqBase,
+    method: z.literal('automations.presence'),
+    params: HouseServiceAutomationsPresenceParams,
+  }),
+  z.object({ ...reqBase, method: z.literal('automations.spot'), params: HouseServiceAutomationsSpotParams }),
+  z.object({
+    ...reqBase,
+    method: z.literal('automations.helper'),
+    params: HouseServiceAutomationsHelperParams,
+  }),
+  z.object({
+    ...reqBase,
+    method: z.literal('automations.runNow'),
+    params: HouseServiceAutomationsRunNowParams,
+  }),
+  z.object({
+    ...reqBase,
+    method: z.literal('automations.ackRuns'),
+    params: HouseServiceAutomationsAckRunsParams,
+  }),
+  z.object({
+    ...reqBase,
+    method: z.literal('automations.ackNotices'),
+    params: HouseServiceAutomationsAckNoticesParams,
+  }),
 ]);
 export type HouseServiceRequest = z.infer<typeof HouseServiceRequest>;
 export type HouseServiceMethod = HouseServiceRequest['method'];
@@ -398,6 +627,33 @@ export const HouseServicePush = z.discriminatedUnion('event', [
       at: z.number().int(),
     }),
   }),
+  z.object({
+    ...pushBase,
+    event: z.literal('automation_run'),
+    run: HouseServiceAutomationRunRecord,
+  }),
+  z.object({
+    ...pushBase,
+    event: z.literal('automation_notice'),
+    notice: HouseServiceAutomationNoticeRecord,
+  }),
+  z.object({
+    ...pushBase,
+    event: z.literal('automation_helper'),
+    helperId: HouseHelperId,
+    state: HouseHelperState,
+    changedAt: z.number().int().nonnegative(),
+  }),
+  z.object({
+    ...pushBase,
+    event: z.literal('automation_deadline_failed'),
+    deadlineId: HouseDeadlineId,
+    kindOfDeadline: z.enum(['watering', 'siren']),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    automationId: AutomationId.nullable(),
+    at: z.number().int().nonnegative(),
+  }),
 ]);
 export type HouseServicePush = z.infer<typeof HouseServicePush>;
 
@@ -422,6 +678,15 @@ export const HOUSE_SERVICE_RESULT_SCHEMAS = {
   export: HouseServiceExportResult,
   quarantine: HouseServiceQuarantineResult,
   network: HouseServiceNetworkResult,
+  'automations.sync': HouseServiceAutomationsSyncResult,
+  'automations.upsert': HouseServiceAutomationsUpsertResult,
+  'automations.remove': HouseServiceAutomationsRemoveResult,
+  'automations.presence': HouseServiceAutomationsPresenceResult,
+  'automations.spot': HouseServiceAutomationsSpotResult,
+  'automations.helper': HouseServiceAutomationsHelperResult,
+  'automations.runNow': HouseServiceAutomationsRunNowResult,
+  'automations.ackRuns': HouseServiceAutomationsAckResult,
+  'automations.ackNotices': HouseServiceAutomationsAckResult,
 } as const;
 
 export type HouseServiceResultMap = {

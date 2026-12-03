@@ -18,6 +18,7 @@ import type {
   RecipeJob,
 } from '../domain/automation.js';
 import { type CoreTranslator, coreTranslator, coreWords } from '../i18n/catalog.js';
+import { houseAutomationGlance } from './house.js';
 import { mailWhenText } from './mail.js';
 import { mergesFix, recipeOf, repliesToCustomer, writesBack } from './recipes.js';
 import { describeSchedule } from './schedule.js';
@@ -253,6 +254,7 @@ export function automationGlance(
   locale?: string | null,
 ): AutomationGlance {
   const tr = coreTranslator(locale ?? names.locale);
+  if (definition.house) return houseAutomationGlance(definition, names, tr);
   const recipe = recipeOf(definition);
   if (recipe) return recipeGlance(recipe, names, tr);
   const [first, ...others] = definition.triggers;

@@ -42,6 +42,7 @@ import {
 } from './direct.js';
 import { findMyTriggerDetail, findMyWhenText } from './findmy.js';
 import { helpdeskTriggerDetail, helpdeskWhenText } from './helpdesk.js';
+import { houseAutomationFlow, housePlanSections } from './house.js';
 import { mailTriggerDetail, mailWhenText } from './mail.js';
 import { recipeOf } from './recipes.js';
 import { describeSchedule } from './schedule.js';
@@ -474,6 +475,9 @@ export function planSections(
   locale?: string | null,
 ): AutomationPlanSection[] {
   const tr = translatorOf(names, locale);
+  if (definition.house) {
+    return housePlanSections(definition, grants, names, tr);
+  }
   const label = (id: keyof typeof LABEL_KEYS) => tr.t(LABEL_KEYS[id]);
   const does = definition.steps.flatMap((s) => doesLine(s, names, tr) ?? []);
   const posts = postsLines(definition, names, tr);
@@ -507,7 +511,7 @@ export function planSections(
 
 /** What the agent is asked in each of its steps, word for word (“What Dusty is asked”). */
 export function planPrompts(definition: AutomationDefinition): AutomationPlanPrompt[] {
-  return definition.steps.flatMap((s) =>
+  const outer = definition.steps.flatMap((s) =>
     s.kind === 'dispatch_agent'
       ? [
           {
@@ -517,6 +521,17 @@ export function planPrompts(definition: AutomationDefinition): AutomationPlanPro
         ]
       : [],
   );
+  const house = (definition.house?.steps ?? []).flatMap((s) =>
+    s.kind === 'foreign' && s.stepKind === 'dispatch_agent' && typeof s.payload.prompt === 'string'
+      ? [
+          {
+            step: clip(s.id ?? STEP_KIND_LABELS.dispatch_agent, 80),
+            text: s.payload.prompt.slice(0, STEP_TEXT_MAX),
+          },
+        ]
+      : [],
+  );
+  return [...outer, ...house];
 }
 
 /** What “Try it” does: on a recent issue, pull request or report when something like that starts it, else once now. */
@@ -734,6 +749,7 @@ export function automationFlow(
   locale?: string | null,
 ): AutomationFlowItem[] {
   const tr = translatorOf(names, locale);
+  if (definition.house) return houseAutomationFlow(definition, names, tr);
   // A mark names the place: a tracker connection the viewer can't see is just “the tracker”.
   const connection = (id: string) => names.connectionLabel?.(id) ?? tr.t('plan.theTracker');
   const recipe = recipeOf(definition);

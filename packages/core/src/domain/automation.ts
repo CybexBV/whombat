@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { coreWords, tCore } from '../i18n/catalog.js';
 import {
   ApprovalId,
+  AutomationId,
   AutomationPlanId,
   BurrowId,
   ConnectionId,
@@ -20,8 +21,9 @@ import {
   MessageId,
   PrincipalId,
 } from '../ids.js';
+import { HouseAutomationProgram } from '../house/automations/model.js';
 import { MergeMethod } from './approval.js';
-import { HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
+import { DstPolicy, HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
 import { FIND_MY_PLACE_MAX, FindMyPersonId } from './hosts-findmy.js';
 import { ThingIncidentTarget } from './incidents.js';
@@ -41,10 +43,7 @@ export const AUTOMATION_DEFINITION_MAX_BYTES = 64 * 1024;
 export const AUTOMATION_MAX_STEPS = 20;
 export const AUTOMATION_MAX_TRIGGERS = 4;
 
-export const AutomationId = z
-  .string()
-  .regex(/^aut_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an aut_ id' })
-  .describe('aut_ id');
+export { AutomationId };
 export const AutomationRunId = z
   .string()
   .regex(/^arn_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an arn_ id' })
@@ -94,17 +93,6 @@ export const ReactionAddedTrigger = z
     value: z.string().min(1).max(32),
   })
   .strict();
-
-/** What to do with a local time that does not exist (spring forward) or happens twice (fall back). */
-export const DstPolicy = z
-  .object({
-    /** `shift`: run at the same wall-clock distance after the gap (02:30 → 03:30); `skip`: not that day. */
-    skipped: z.enum(['shift', 'skip']).default('shift'),
-    /** `once`: the first of the two; `twice`: both. */
-    repeated: z.enum(['once', 'twice']).default('once'),
-  })
-  .strict();
-export type DstPolicy = z.infer<typeof DstPolicy>;
 
 export const CronSchedule = z
   .object({
@@ -1120,8 +1108,8 @@ export const AutomationDefinition = z
     version: z.literal(AUTOMATION_DEFINITION_VERSION),
     /** The room runs post in when their trigger has none (schedules, webhooks, GitHub, manual runs). */
     conversationId: ConversationId,
-    triggers: z.array(AutomationTrigger).min(1).max(AUTOMATION_MAX_TRIGGERS),
-    steps: z.array(AutomationStep).min(1).max(AUTOMATION_MAX_STEPS),
+    triggers: z.array(AutomationTrigger).max(AUTOMATION_MAX_TRIGGERS),
+    steps: z.array(AutomationStep).max(AUTOMATION_MAX_STEPS),
     limits: AutomationLimits.default({
       runTimeoutMinutes: 7 * 24 * 60,
       maxConcurrentRuns: 1,
@@ -1138,6 +1126,11 @@ export const AutomationDefinition = z
      * strict schema must still accept them. Every run tells as it posts.
      */
     tell: z.enum(['brief', 'each_run']).optional(),
+    /**
+     * House automation program when this automation acts on Whombat House. The list row owns `id`, `name`,
+     * `enabled`, and the outer version; `house.revision` rises on edits, toggles, and moves.
+     */
+    house: HouseAutomationProgram.optional(),
   })
   .strict();
 export type AutomationDefinition = z.infer<typeof AutomationDefinition>;
@@ -1235,6 +1228,7 @@ export const AutomationSource = z.enum([
   'mail',
   'findmy',
   'thing',
+  'house',
   'schedule',
   'message',
   'reaction',
@@ -1310,6 +1304,41 @@ export type AutomationGlance = z.infer<typeof AutomationGlance>;
 export const AutomationTalk = z.object({ conversationId: ConversationId, threadRootId: MessageId });
 export type AutomationTalk = z.infer<typeof AutomationTalk>;
 
+/** Where a house automation executes: inside the native house service or in the Whombat server. */
+export const HouseAutomationRunnerKind = z.enum(['house', 'server']);
+export type HouseAutomationRunnerKind = z.infer<typeof HouseAutomationRunnerKind>;
+
+/** Live placement and transition state of a house automation shown on the Automations list and detail screen. */
+export const HouseAutomationRuntimeState = z.enum([
+  'running_in_house',
+  'running_in_server',
+  'turning_off',
+  'moving_to_house',
+  'moving_to_server',
+  'off',
+  'draft',
+]);
+export type HouseAutomationRuntimeState = z.infer<typeof HouseAutomationRuntimeState>;
+
+/** Runtime ownership and sync metadata attached to house automations in `Automation`. */
+export const AutomationHouseState = z.object({
+  /** Which engine currently owns execution of this automation, or null when off or still a draft. */
+  owner: HouseAutomationRunnerKind.nullable(),
+  /** Which engine placement chooses for this automation once any move finishes. */
+  targetRunner: HouseAutomationRunnerKind,
+  /** Placement reason codes explaining why `targetRunner` was chosen. */
+  placementReasons: z.array(z.string().min(1).max(64)).max(16).default([]),
+  /** Current runtime state shown to the owner (`running_in_house`, `turning_off`, `moving_to_house`, …). */
+  state: HouseAutomationRuntimeState,
+  /** Current program revision (`HouseAutomationProgram.revision`). */
+  revision: z.number().int().min(1),
+  /** Last revision confirmed by the house service, or null when never synced there. */
+  houseAckRevision: z.number().int().min(0).nullable().default(null),
+  /** Timestamp when a pending turn-off or move began (null when settled). */
+  pendingSince: Timestamp.nullable().default(null),
+});
+export type AutomationHouseState = z.infer<typeof AutomationHouseState>;
+
 export const Automation = z.object({
   id: AutomationId,
   burrowId: BurrowId,
@@ -1371,6 +1400,8 @@ export const Automation = z.object({
   waitingPlanId: AutomationPlanId.nullable().default(null),
   /** The thread of its latest plan, where “Talk about it” goes (3.9). Null when it has no plan. */
   talk: AutomationTalk.nullable().default(null),
+  /** House automation ownership and transition state (absent for non-house automations and older apps). */
+  house: AutomationHouseState.optional(),
 });
 export type Automation = z.infer<typeof Automation>;
 
@@ -1414,6 +1445,7 @@ export const AutomationTriggerInfo = z.object({
     'home_state',
     'protect',
     'helpdesk',
+    'house',
   ]),
   /** “Mara in #bugs”, “Every day at 09:00”, “Webhook delivery 7f3c…”. */
   summary: z.string().max(200),
@@ -1445,6 +1477,7 @@ export const AutomationRunStep = z.object({
       'tracker_decision',
       'connection_actions',
       'run_action',
+      'house',
       // A kind this version doesn't know (a finished run of an older version's step): shown as an earlier step.
       'unknown',
     ])
@@ -1546,6 +1579,7 @@ export const STEP_KIND_LABELS: Record<AutomationStepKind, string> = stepKindLabe
 
 /** What a step kind is called; a kind this version doesn't know (an older version's) is “An earlier step”. */
 export function stepKindLabel(kind: string, locale?: string | null): string {
+  if (kind === 'house') return tCore(locale, 'plan.stepKind.house');
   const labels: Record<string, string> = stepKindLabels(locale);
   return Object.hasOwn(labels, kind) ? (labels[kind] as string) : tCore(locale, 'stepKind.earlier');
 }

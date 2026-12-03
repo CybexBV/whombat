@@ -139,9 +139,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House);
  * minor 46 (provisional) is Whombat House's native house service setup (`house.native.*` ops and the
- * `house-setup-file` upload target for large setup file imports; owner only).
+ * `house-setup-file` upload target for large setup file imports; owner only);
+ * minor 50 (provisional) wires house automations into Whombat's one Automations list (`AutomationDefinition.house`,
+ * `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for helpers, sequences,
+ * presence, house spot, and house automation watch checks; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 50 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -255,6 +258,13 @@ export const HOUSE_MINOR = 42;
  * `house.native.instances`, `house.native.instanceRemove`, and the `house-setup-file` upload target).
  */
 export const HOUSE_NATIVE_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5, provisional 50) with wired house automations (`AutomationDefinition.house`,
+ * `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for helpers, sequences,
+ * presence, spot, and house automation watch checks). Older apps below this minor do not receive house definitions.
+ */
+export const HOUSE_AUTOMATIONS_MINOR = 50;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

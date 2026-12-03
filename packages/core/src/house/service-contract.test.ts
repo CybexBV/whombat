@@ -96,5 +96,41 @@ describe('house service socket contract', () => {
       downSince: '2026-12-03T20:00:00.000Z',
     });
     expect(push.event).toBe('health_changed');
+
+    const syncReq = HouseServiceRequest.parse({
+      kind: 'req',
+      id: 'req-4',
+      v: HOUSE_SERVICE_PROTOCOL_VERSION,
+      method: 'automations.sync',
+      params: {
+        automations: [],
+        removedIds: ['aut_old1'],
+        sequences: [],
+        scenes: [],
+        capabilities: [],
+        helpers: [],
+        spot: { lat: 52.37, lon: 4.89, timeZone: 'Europe/Amsterdam' },
+        presence: { prn_owner: 'home' },
+      },
+    });
+    expect(syncReq.method).toBe('automations.sync');
+
+    const runPush = HouseServicePush.parse({
+      kind: 'push',
+      v: HOUSE_SERVICE_PROTOCOL_VERSION,
+      event: 'automation_run',
+      run: {
+        runId: 'hrun_1',
+        automationId: 'aut_1',
+        sequenceId: null,
+        revision: 2,
+        triggerKind: 'state',
+        status: 'succeeded',
+        startedAt: 1_700_000_000_000,
+        finishedAt: 1_700_000_000_100,
+        steps: [{ stepIndex: 0, actionKind: 'capability', outcome: 'succeeded', at: 1_700_000_000_050 }],
+      },
+    });
+    expect(runPush.event).toBe('automation_run');
   });
 });

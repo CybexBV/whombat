@@ -27,4 +27,12 @@ export const HOUSE_SETTINGS = {
   'house.native.setupCancel': NONE,
   'house.native.instances': NONE,
   'house.native.instanceRemove': NONE,
+  'house.automations.helpers': NONE,
+  'house.automations.helperSet': NONE,
+  'house.automations.sequences': NONE,
+  'house.automations.sequenceSet': NONE,
+  'house.automations.presenceSet': NONE,
+  'house.automations.spotSet': NONE,
+  'house.automations.watch': NONE,
+  'house.automations.setWatch': NONE,
 } as const satisfies Record<HouseApiOpName | 'house.watch', AssistantSetting>;

@@ -31,6 +31,7 @@ import { type TrackerItemKind, type TrackerRecipeWords, UNKNOWN_TRACKER_WORDS } 
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
 import { mailRecipeName, mailTriggerProblems, mailWhenText } from './mail.js';
 import { describeSchedule } from './schedule.js';
+import { houseTriggerSummary } from './house.js';
 import { trackerItemKind, triggerSummary } from './validate.js';
 
 // The words the server adds to an assessment, for cards and pull requests, live beside it.
@@ -999,6 +1000,10 @@ export function describeAutomation(
           ? { connection: names.connectionLabel?.(when.connectionId) }
           : {}),
     });
+  }
+  if (definition.house) {
+    const n = definition.house.steps.length;
+    return `${houseTriggerSummary(definition.house)} · then ${n} step${n === 1 ? '' : 's'}`;
   }
   const n = definition.steps.length;
   return `${triggerSummary(definition.triggers, names.conversationTitle, names.connectionLabel)} · then ${n} step${n === 1 ? '' : 's'}`;

@@ -47,6 +47,16 @@ import {
   HouseSetupTurn,
   HouseTextKey,
 } from '../domain/house-native.js';
+import {
+  HouseHelperDefinition,
+  HouseHelperId,
+  HouseHelperOperation,
+  HouseHelperState,
+  HousePresenceState,
+  HouseSequenceDefinition,
+  HouseSequenceId,
+  HouseSpot,
+} from '../house/automations/model.js';
 import { HouseServiceId } from '../house/service-contract.js';
 import {
   ConnectionId,
@@ -90,6 +100,9 @@ export const HOUSE_ERROR_CODES = [
   'already_exists',
   'name_mismatch',
   'has_native_devices',
+  'has_house_automations',
+  'automation_not_allowed',
+  'automation_invalid',
   'invalid_group',
   'room_required',
   'invalid_cursor',
@@ -385,6 +398,113 @@ export const HouseNativeInstanceRemoveBody = z.object({
 });
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// House automations supporting state: helpers, sequences, presence, spot, watch checks (provisional minor 50)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_AUTOMATION_WATCH_CHECK_IDS = [
+  'house.automation_failed',
+  'house.automation_refused',
+  'house.automation_deadline_failed',
+] as const;
+export const HouseAutomationWatchCheckId = z.enum(HOUSE_AUTOMATION_WATCH_CHECK_IDS);
+export type HouseAutomationWatchCheckId = z.infer<typeof HouseAutomationWatchCheckId>;
+
+export const HouseHelperView = z.object({
+  definition: HouseHelperDefinition,
+  state: HouseHelperState,
+});
+export type HouseHelperView = z.infer<typeof HouseHelperView>;
+
+export const HouseAutomationsHelpersResponse = z.object({
+  helpers: z.array(HouseHelperView),
+});
+export type HouseAutomationsHelpersResponse = z.infer<typeof HouseAutomationsHelpersResponse>;
+
+export const HouseAutomationsHelperSetBody = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('upsert'), definition: HouseHelperDefinition }).strict(),
+  z.object({ action: z.literal('remove'), helperId: HouseHelperId }).strict(),
+  z
+    .object({
+      action: z.literal('operate'),
+      helperId: HouseHelperId,
+      operation: HouseHelperOperation,
+    })
+    .strict(),
+]);
+export type HouseAutomationsHelperSetBody = z.infer<typeof HouseAutomationsHelperSetBody>;
+
+export const HouseAutomationsHelperSetResponse = z.object({
+  helper: HouseHelperView.nullable(),
+  removed: z.boolean().optional(),
+});
+export type HouseAutomationsHelperSetResponse = z.infer<typeof HouseAutomationsHelperSetResponse>;
+
+export const HouseAutomationsSequencesResponse = z.object({
+  sequences: z.array(HouseSequenceDefinition),
+});
+export type HouseAutomationsSequencesResponse = z.infer<typeof HouseAutomationsSequencesResponse>;
+
+export const HouseAutomationsSequenceSetBody = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('upsert'), sequence: HouseSequenceDefinition }).strict(),
+  z.object({ action: z.literal('remove'), sequenceId: HouseSequenceId }).strict(),
+]);
+export type HouseAutomationsSequenceSetBody = z.infer<typeof HouseAutomationsSequenceSetBody>;
+
+export const HouseAutomationsSequenceSetResponse = z.object({
+  sequence: HouseSequenceDefinition.nullable(),
+  removed: z.boolean().optional(),
+});
+export type HouseAutomationsSequenceSetResponse = z.infer<typeof HouseAutomationsSequenceSetResponse>;
+
+export const HouseAutomationsPresenceSetBody = z.object({
+  personId: PrincipalId,
+  state: HousePresenceState,
+});
+export type HouseAutomationsPresenceSetBody = z.infer<typeof HouseAutomationsPresenceSetBody>;
+
+export const HouseAutomationsPresenceSetResponse = z.object({
+  personId: PrincipalId,
+  state: HousePresenceState,
+  updatedAt: Timestamp,
+});
+export type HouseAutomationsPresenceSetResponse = z.infer<typeof HouseAutomationsPresenceSetResponse>;
+
+export const HouseAutomationsSpotSetBody = z.object({
+  spot: HouseSpot.nullable(),
+});
+export type HouseAutomationsSpotSetBody = z.infer<typeof HouseAutomationsSpotSetBody>;
+
+export const HouseAutomationsSpotSetResponse = z.object({
+  spot: HouseSpot.nullable(),
+});
+export type HouseAutomationsSpotSetResponse = z.infer<typeof HouseAutomationsSpotSetResponse>;
+
+export const HouseAutomationWatchCheckView = z.object({
+  id: HouseAutomationWatchCheckId,
+  title: z.string(),
+  on: z.boolean(),
+  startsOn: z.boolean(),
+});
+export type HouseAutomationWatchCheckView = z.infer<typeof HouseAutomationWatchCheckView>;
+
+export const HouseAutomationsWatchResponse = z.object({
+  checks: z.array(HouseAutomationWatchCheckView),
+});
+export type HouseAutomationsWatchResponse = z.infer<typeof HouseAutomationsWatchResponse>;
+
+export const HouseAutomationsSetWatchBody = z.object({
+  checkId: HouseAutomationWatchCheckId,
+  on: z.boolean(),
+});
+export type HouseAutomationsSetWatchBody = z.infer<typeof HouseAutomationsSetWatchBody>;
+
+export const HouseAutomationsSetWatchResponse = z.object({
+  checkId: HouseAutomationWatchCheckId,
+  on: z.boolean(),
+});
+export type HouseAutomationsSetWatchResponse = z.infer<typeof HouseAutomationsSetWatchResponse>;
+
 export const houseEndpoints = {
   status: endpoint({
     id: 'house.status',
@@ -607,6 +727,83 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseNativeInstanceRemoveBody,
     response: z.object({ removed: z.boolean() }),
+  }),
+
+  'automations.helpers': endpoint({
+    id: 'house.automations.helpers',
+    method: 'GET',
+    path: '/burrows/:burrow/house/automations/helpers',
+    summary: 'List house automation helpers and their current runtime states (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseAutomationsHelpersResponse,
+  }),
+
+  'automations.helperSet': endpoint({
+    id: 'house.automations.helperSet',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/helpers',
+    summary: 'Create, update, remove, or operate on a house automation helper (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsHelperSetBody,
+    response: HouseAutomationsHelperSetResponse,
+  }),
+
+  'automations.sequences': endpoint({
+    id: 'house.automations.sequences',
+    method: 'GET',
+    path: '/burrows/:burrow/house/automations/sequences',
+    summary: 'List named house automation sequences (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseAutomationsSequencesResponse,
+  }),
+
+  'automations.sequenceSet': endpoint({
+    id: 'house.automations.sequenceSet',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/sequences',
+    summary: 'Create, update, or remove a named house automation sequence (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsSequenceSetBody,
+    response: HouseAutomationsSequenceSetResponse,
+  }),
+
+  'automations.presenceSet': endpoint({
+    id: 'house.automations.presenceSet',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/presence',
+    summary: 'Update a person’s Home/Away/Unknown presence for house automations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsPresenceSetBody,
+    response: HouseAutomationsPresenceSetResponse,
+  }),
+
+  'automations.spotSet': endpoint({
+    id: 'house.automations.spotSet',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/spot',
+    summary: 'Set or clear the house geographic spot for sunrise and sunset automations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsSpotSetBody,
+    response: HouseAutomationsSpotSetResponse,
+  }),
+
+  'automations.watch': endpoint({
+    id: 'house.automations.watch',
+    method: 'GET',
+    path: '/burrows/:burrow/house/automations/watch',
+    summary: 'Read What Whombat watches settings for house automations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseAutomationsWatchResponse,
+  }),
+
+  'automations.setWatch': endpoint({
+    id: 'house.automations.setWatch',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/watch',
+    summary: 'Turn a house automation watch check on or off (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsSetWatchBody,
+    response: HouseAutomationsSetWatchResponse,
   }),
 } as const;
 

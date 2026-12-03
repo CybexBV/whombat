@@ -188,6 +188,9 @@ export const ID_PREFIXES = {
   houseScene: 'hsc',
   houseAction: 'hac',
   housePersonMap: 'hpm',
+  houseHelper: 'hhp',
+  houseSequence: 'hsq',
+  houseDeadline: 'hdl',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
@@ -263,6 +266,10 @@ export const ChangeId = idSchema('chg');
 export const WidgetId = idSchema('wdg');
 export const DeviceSkillProposalId = idSchema('dvp');
 export const AutomationPlanId = idSchema('apl');
+export const AutomationId = z
+  .string()
+  .regex(/^aut_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an aut_ id' })
+  .describe('aut_ id');
 /** A tracker's feature request put to the person, with its card (TA-44, CT-1636). */
 export const FeatureRequestId = idSchema('tfr');
 /** A server task Whombat follows until it ends (task-feedback.md TF-11, CT-880). */
