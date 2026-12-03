@@ -474,8 +474,8 @@ export const PHRASES = splitPairs({
     'De accu laadt nu bij tot zijn minimum, dus het systeem neemt stroom van het net tot hij zover is, wat hier ook staat.',
   ],
   'phrase.victronGridScheduled': [
-    'A scheduled charge runs now, so the system charges from the grid until it ends, whatever this is set to.',
-    'Er loopt nu een geplande laadbeurt, dus het systeem laadt van het net tot die klaar is, wat hier ook staat.',
+    'A scheduled charge window is on now, so the schedule may keep using the grid until the window ends, whatever this is set to.',
+    'Er loopt nu een gepland laadvenster, dus het schema kan het net blijven gebruiken tot het venster voorbij is, wat hier ook staat.',
   ],
   'phrase.victronNoteDvcc': [
     'It holds only the chargers DVCC controls, and only while DVCC is on.',

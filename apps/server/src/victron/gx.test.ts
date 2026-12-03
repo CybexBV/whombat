@@ -877,8 +877,8 @@ describe('controls', () => {
     expect(plain.note).toBeUndefined();
     put(deviceOf('system'), '/SystemState/State', 259);
     const during = await setControl(link, list, { control: 'grid_setpoint' }, 50, { settleMs: 0 });
-    expect(during).toMatchObject({ taken: true, note: expect.stringMatching(/scheduled charge/) });
-    expect(localizePhrase(during.note ?? '', 'nl')).toMatch(/geplande laadbeurt/);
+    expect(during).toMatchObject({ taken: true, note: expect.stringMatching(/scheduled charge window/) });
+    expect(localizePhrase(during.note ?? '', 'nl')).toMatch(/gepland laadvenster/);
   });
 
   it('leaves the grid setpoint alone while another controller sets the grid target', async () => {

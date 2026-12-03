@@ -419,6 +419,9 @@ describe('the Victron controls', () => {
       (t) => t.id === 'input_limit@227/vebus',
     );
     expect(limit?.stepper?.button.confirm?.body).toMatch(/both/);
+    // The stepper's confirm opens whatever value it holds: 0 A's passthrough is said there too, in both languages.
+    expect(limit?.stepper?.button.confirm?.body).toMatch(/At 0 A .*without a limit/);
+    expect(localizePhrase(limit?.stepper?.button.confirm?.body ?? '', 'nl')).toMatch(/Bij 0 A/);
     expect(localizePhrase(limit?.stepper?.button.confirm?.body ?? '', 'nl')).toMatch(/allebei/);
     expect(localizePhrase(limit?.stepper?.button.confirm?.title ?? '', 'nl')).toMatch(/veranderen/);
   });

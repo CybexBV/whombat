@@ -8,6 +8,7 @@ import type { PreparedChange } from '../connections/changes';
 import {
   AUTOSTART_NOTE,
   AUTOSTART_OFF_NOTE,
+  BOTH_INPUTS_NOTE,
   boolValue,
   CHARGER_ONLY_NOTE,
   controlWord,
@@ -254,9 +255,7 @@ export const VICTRON_CALL_WORDS: CallWords = {
       args.control === 'input_limit' &&
       (typeof args.service !== 'string' || args.service === 'vebus')
     )
-      return num(args.value) === 0
-        ? PASSTHROUGH_NOTE
-        : 'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
+      return num(args.value) === 0 ? `${BOTH_INPUTS_NOTE} ${PASSTHROUGH_NOTE}` : BOTH_INPUTS_NOTE;
     if (tool === 'victron_set' && args.control === 'generator' && boolValue(args.value) === true)
       return 'It runs until you stop it or the GX ends it itself.';
     if (tool === 'victron_set' && args.control === 'generator_autostart')
