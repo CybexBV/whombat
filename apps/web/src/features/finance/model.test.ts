@@ -876,9 +876,11 @@ describe('reports', () => {
     expect(vatDueOf('2028-01', 'month')).toBe('2028-02-29');
     // A yearly return is due by the end of March, not the end of January.
     expect(vatDueOf('2027', 'year')).toBe('2028-03-31');
-    // A period that isn't one of the business's own return periods has no due date.
+    // A period that isn't one of the business's own return periods or a non-EUR business has no due date.
     expect(vatDueOf('2027', 'quarter')).toBeNull();
     expect(vatDueOf('2027-Q1', 'month')).toBeNull();
+    expect(vatDueOf('2027-Q1', 'quarter', 'kor')).toBeNull();
+    expect(vatDueOf('2027-Q1', 'quarter', 'standard', 'USD')).toBeNull();
   });
 });
 
@@ -961,6 +963,12 @@ describe('refusals', () => {
     );
     expect(refusalKey({ code: 'closed_period', status: 409, reason: 'closed_period' })).toBe(
       'fin.err.closed_month',
+    );
+    expect(refusalKey({ code: 'bad_request', status: 400, reason: 'vat_period_mismatch' })).toBe(
+      'fin.err.vat_period_mismatch',
+    );
+    expect(refusalKey({ code: 'bad_request', status: 400, reason: 'obligation_not_applicable' })).toBe(
+      'fin.err.obligation_not_applicable',
     );
     expect(refusalKey({ code: 'not_found', status: 404 })).toBe('fin.err.not_found');
     expect(refusalKey({ code: 'validation_failed', status: 400 })).toBe('fin.err.invalid');

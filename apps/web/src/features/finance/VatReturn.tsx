@@ -15,7 +15,7 @@ import {
 import { useSessionProtocol } from '@whombat/client/react';
 import type { FinanceAccount, FinanceAdministration, VatReport } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { isNoVatReturns, isWeekendDate, monthOf } from '@whombat/core/finance';
+import { isNoVatReturns, isWeekendDate, monthOf, standardVatDueDate } from '@whombat/core/finance';
 import { FINANCE_DEADLINES_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Info, List } from 'lucide-react';
 import { useState } from 'react';
@@ -23,7 +23,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
-import { vatCoverage, vatDueOf, vatLines } from './model';
+import { vatCoverage, vatLines } from './model';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
 import { EmptyCard, fin, Notice, Refusal, TabLink, useRefusalWords } from './parts';
 
@@ -73,14 +73,20 @@ export function VatReturn({
   const review = pages.flatMap((p) => p.toReview);
   // All of them, also those past this page (an older box gives only the page).
   const reviewCount = report.toReviewCount ?? review.length;
-  // Read from the period key by core's rule, so a yearly return is due 31 March; an owner-entered tax-office
-  // notice date wins when present; none when the business files in a fiscal unity, is on KOR or is wholly exempt.
-  const standardDue = vatDueOf(report.period, admin.vatPeriod, admin.vatFiling);
-  const resolvedVat = deadlinesOn
-    ? deadlines.data?.businesses
-        .find((b) => b.administrationId === admin.id)
-        ?.deadlines.find((d) => d.kind === 'vat' && d.period === report.period)
+  // Use core's single VAT seam (`standardVatDueDate`) and resolved notice/filer overrides when available.
+  const business = deadlinesOn
+    ? deadlines.data?.businesses.find((b) => b.administrationId === admin.id)
     : undefined;
+  const resolvedVat = business?.deadlines.find((d) => d.kind === 'vat' && d.period === report.period);
+  const vatFiler =
+    resolvedVat?.filer ?? business?.obligations.find((o) => o.kind === 'vat')?.filer ?? admin.officialFiler;
+  const vatFilerKey =
+    vatFiler === 'accountant'
+      ? 'fin.rep.vatDueAccountant'
+      : vatFiler === 'other'
+        ? 'fin.rep.vatDueOther'
+        : 'fin.rep.vatDueWhombat';
+  const standardDue = standardVatDueDate(admin, report.period);
   const dueDay = resolvedVat ? resolvedVat.dueDate : standardDue;
   const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
@@ -107,10 +113,12 @@ export function VatReturn({
           <div className={fin.label}>{t(hero.toPay < 0 ? 'fin.rep.hero.claim' : 'fin.rep.hero.pay')}</div>
           <div className={pg.big}>{fmt.whole(Math.abs(hero.toPay))}</div>
           {due && dueDay ? (
-            <div className={pg.heroSub} data-vat-due={dueDay}>
-              {admin.officialFiler === 'accountant'
-                ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
-                : t('fin.rep.hero.due', { date: due })}
+            <div className={pg.heroSub} data-vat-due={dueDay} data-vat-filer={vatFiler}>
+              {deadlinesOn
+                ? t('fin.rep.vatDue', { date: due, filer: t(vatFilerKey) })
+                : admin.officialFiler === 'accountant'
+                  ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
+                  : t('fin.rep.hero.due', { date: due })}
               {deadlinesOn && isWeekendDate(dueDay) ? ` · ${t('fin.fig.vatWeekend')}` : ''}
             </div>
           ) : null}

@@ -36,17 +36,15 @@ import {
   currencyExponent,
   decimalToMinor,
   fiscalYearOf,
-  hidesVatDueDate,
   isReverseCharge,
   minorToDecimal,
   parseAmount,
   parseDecimalText,
-  periodKind,
   periodRange,
   proposalLine,
   type ReverseChargeMissing,
   reverseChargePair,
-  vatDueDate,
+  standardVatDueDate,
   vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
@@ -1011,13 +1009,16 @@ export function comparisonSources(
 }
 
 /**
- * The last day a return for this period is due, by core's rule (the end of the month after a month or a quarter,
- * 31 March after a year), or null when the period isn't a return period of the cadence the business files now or when
- * the business files in a fiscal unity, is on KOR or is wholly exempt.
+ * The last day a return for this period is due, via core's `standardVatDueDate` (and its single VAT-return
+ * seam `vatReturnAppliesForPeriod`): null when the period has no VAT return or doesn't match `cadence`.
  */
-export function vatDueOf(period: string, cadence: VatPeriod, vatFiling?: VatFiling | null): string | null {
-  if (hidesVatDueDate(vatFiling)) return null;
-  return periodKind(period) === cadence ? vatDueDate(period) : null;
+export function vatDueOf(
+  period: string,
+  cadence: VatPeriod,
+  vatFiling?: VatFiling | null,
+  baseCurrency = 'EUR',
+): string | null {
+  return standardVatDueDate({ baseCurrency, vatFiling: vatFiling ?? null, vatPeriod: cadence }, period);
 }
 
 /* Months ---------------------------------------------------------------------------------------------------------- */
@@ -1046,6 +1047,8 @@ export type RefusalKey =
   | 'fin.err.role_not_for_form'
   | 'fin.err.other_business_account'
   | 'fin.err.missing_transit_role'
+  | 'fin.err.vat_period_mismatch'
+  | 'fin.err.obligation_not_applicable'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1058,6 +1061,8 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   role_not_for_form: 'fin.err.role_not_for_form',
   other_business_account: 'fin.err.other_business_account',
   missing_transit_role: 'fin.err.missing_transit_role',
+  vat_period_mismatch: 'fin.err.vat_period_mismatch',
+  obligation_not_applicable: 'fin.err.obligation_not_applicable',
 };
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */

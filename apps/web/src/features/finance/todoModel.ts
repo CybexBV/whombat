@@ -13,6 +13,7 @@ import type {
   PeriodKey,
 } from '@whombat/core';
 import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import { deadlinePeriodLabel } from './format';
 import {
   bankLineNoteText,
   draftOriginSubtitle,
@@ -87,6 +88,7 @@ export interface TodoContext {
   period: (key: string) => string;
   admins: readonly (Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'> & {
     officialFiler?: FinanceAdministration['officialFiler'];
+    fiscalYearStartMonth?: FinanceAdministration['fiscalYearStartMonth'];
   })[];
   /** The assistant's name, for a draft it made. */
   assistant: string;
@@ -234,7 +236,9 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
 
   if (item.kind === 'deadline' && item.deadline) {
     const dl = item.deadline;
-    const dlTitle = `${t(`fin.dl.kind.${dl.kind}`)} · ${ctx.period(dl.period)}`;
+    const biz = admin(dl.administrationId);
+    const dlPeriod = deadlinePeriodLabel(dl.kind, dl.period, biz?.fiscalYearStartMonth ?? 1, ctx.period);
+    const dlTitle = `${t(`fin.dl.kind.${dl.kind}`)} · ${dlPeriod}`;
     const duePart = dl.overdue
       ? plural('fin.todo.deadlineOverdue', Math.abs(dl.daysUntil), { day: day(dl.dueDate) })
       : dl.daysUntil === 0
@@ -244,8 +248,8 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       duePart,
       dl.weekend && dl.kind === 'vat' ? t('fin.todo.deadlineWeekend', { payBy: day(dl.payByDate) }) : null,
       dl.dateSource === 'notice' ? t('fin.todo.deadlineNotice') : null,
-      t(`fin.filer.${dl.filer}`),
-      admin(dl.administrationId)?.name,
+      dl.kind !== 'handover' ? t(`fin.filer.${dl.filer}`) : null,
+      biz?.name,
     ].filter(Boolean);
     return {
       key: item.key,

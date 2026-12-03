@@ -24,16 +24,20 @@ import {
   activeDeadlineReminders,
   addDays,
   addMonths,
+  capDeadlineList,
   daysBetween,
   fiscalYearOf,
+  isAllowedDeadlineYear,
   isOverdueSalesInvoice,
   monthOf,
+  obligationApplicability,
   periodKind,
   pickNextDeadline,
   resolveBusinessDeadlines,
   type StoredDeadlineFacts,
   type StoredDeadlineFilerFacts,
   vatPeriodOf,
+  vatReturnAppliesForPeriod,
 } from '@whombat/core/finance';
 import { dayOf, HOLD, type World } from './financeFixtureWorld';
 
@@ -87,7 +91,9 @@ export interface FixtureDeadlinesStore {
     adminId: string,
     body: FinanceDeadlineSetBody,
     today: string,
-  ): { ok: true; data: FinanceDeadlineSetAnswer } | { ok: false; status: 400 | 404; message: string };
+  ):
+    | { ok: true; data: FinanceDeadlineSetAnswer }
+    | { ok: false; status: 400 | 404; message: string; reason?: string };
   setFiler(
     adminId: string,
     body: FinanceDeadlineFilerSetBody,
@@ -146,7 +152,7 @@ export function createFixtureDeadlines(world: World, startedAt: number): Fixture
     return {
       administrationId: admin.id,
       obligations: resolved.obligations,
-      deadlines: resolved.deadlines,
+      deadlines: capDeadlineList(resolved.deadlines),
     };
   }
 
@@ -163,13 +169,21 @@ export function createFixtureDeadlines(world: World, startedAt: number): Fixture
     adminId: string,
     body: FinanceDeadlineSetBody,
     today: string,
-  ): { ok: true; data: FinanceDeadlineSetAnswer } | { ok: false; status: 400 | 404; message: string } {
+  ):
+    | { ok: true; data: FinanceDeadlineSetAnswer }
+    | { ok: false; status: 400 | 404; message: string; reason?: string } {
     const admin = world.admins.find((a) => a.id === adminId);
     if (!admin) return { ok: false, status: 404, message: 'Not here.' };
     const pKind = periodKind(body.period);
     if (!pKind) return { ok: false, status: 400, message: 'Not a valid period.' };
+    if (!isAllowedDeadlineYear(Number(body.period.slice(0, 4)))) {
+      return { ok: false, status: 400, message: 'Year must be between 1900 and 2999.' };
+    }
     if (ANNUAL_KINDS.has(body.kind) && pKind !== 'year') {
       return { ok: false, status: 400, message: 'Annual dates take a year (YYYY).' };
+    }
+    if (body.dueDate && !isAllowedDeadlineYear(Number(body.dueDate.slice(0, 4)))) {
+      return { ok: false, status: 400, message: 'Year must be between 1900 and 2999.' };
     }
     const key = `${admin.id}:${body.kind}:${body.period}`;
     const existing = rows.get(key) ?? null;
@@ -181,7 +195,36 @@ export function createFixtureDeadlines(world: World, startedAt: number): Fixture
           ? (existing?.doneAt ?? new Date().toISOString())
           : null
         : (existing?.doneAt ?? null);
-    if (nextDueDate === null && nextNote === null && nextDoneAt === null) {
+    const isClearingAll = nextDueDate === null && nextNote === null && nextDoneAt === null;
+    if (!isClearingAll) {
+      if (ANNUAL_KINDS.has(body.kind) && obligationApplicability(admin, body.kind) === 'not_applicable') {
+        return {
+          ok: false,
+          status: 400,
+          message: 'This filing does not apply to this business.',
+          reason: 'obligation_not_applicable',
+        };
+      }
+      if (body.kind === 'vat') {
+        if (!vatReturnAppliesForPeriod(admin, body.period)) {
+          return {
+            ok: false,
+            status: 400,
+            message: 'This filing does not apply to this business.',
+            reason: 'obligation_not_applicable',
+          };
+        }
+        if (!existing && pKind !== admin.vatPeriod) {
+          return {
+            ok: false,
+            status: 400,
+            message: 'That isn’t one of this business’s VAT periods.',
+            reason: 'vat_period_mismatch',
+          };
+        }
+      }
+    }
+    if (isClearingAll) {
       rows.delete(key);
     } else {
       rows.set(key, {

@@ -9,19 +9,26 @@ import { useFinanceChange, useFinanceDeadlines } from '@whombat/client/finance/r
 import type {
   DeadlineKind,
   FinanceAdministration,
+  FinanceAdministrationChange,
   FinanceDeadlineItem,
   FinanceObligation,
   OfficialFiler,
   PeriodKey,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { defaultAnnualPeriodFor, vatPeriodOf } from '@whombat/core/finance';
+import {
+  allowedVatPeriods,
+  defaultAnnualPeriodFor,
+  isAllowedDeadlineYear,
+  vatPeriodChangesFrom,
+  vatPeriodOf,
+} from '@whombat/core/finance';
 import { CalendarClock, Plus } from 'lucide-react';
 import { useId, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import css from './BusinessDeadlines.module.css';
-import type { FinanceFormat } from './format';
+import { deadlinePeriodLabel, type FinanceFormat } from './format';
 import { fin, Refusal, today } from './parts';
 
 const f = api.finance;
@@ -30,10 +37,12 @@ const FILERS: readonly OfficialFiler[] = ['accountant', 'whombat', 'other'];
 export function BusinessDeadlines({
   burrow,
   admin,
+  changes,
   fmt,
 }: {
   burrow: string;
   admin: FinanceAdministration;
+  changes?: readonly FinanceAdministrationChange[] | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -42,6 +51,7 @@ export function BusinessDeadlines({
   const setFiler = useFinanceChange(burrow, f.deadlineFilerSet);
   const business = read.data?.businesses.find((b) => b.administrationId === admin.id);
   const currentDay = read.data?.today ?? today();
+  const vatPeriodOptions = allowedVatPeriods(admin, vatPeriodChangesFrom(changes ?? []), currentDay);
 
   return (
     <section className={cx(fin.card, fin.cardGap)} data-finance-deadlines="">
@@ -55,7 +65,11 @@ export function BusinessDeadlines({
         </div>
       </div>
       <Refusal error={setDeadline.error ?? setFiler.error} />
-      {business ? (
+      {read.isError && !business ? (
+        <div className={css.body} role="alert" data-deadlines-error="">
+          <p className={fin.formError}>{t('fin.loadFailed')}</p>
+        </div>
+      ) : business ? (
         <div className={css.body}>
           {business.obligations.map((ob) => (
             <ObligationSection
@@ -63,6 +77,7 @@ export function BusinessDeadlines({
               admin={admin}
               obligation={ob}
               deadlines={business.deadlines.filter((d) => d.kind === ob.kind)}
+              vatPeriodOptions={ob.kind === 'vat' ? vatPeriodOptions : []}
               todayDay={currentDay}
               busy={setDeadline.isPending || setFiler.isPending}
               onSaveDeadline={(body, onOk) =>
@@ -86,8 +101,19 @@ export function BusinessDeadlines({
   );
 }
 
-function defaultPeriodFor(kind: DeadlineKind, admin: FinanceAdministration, todayDay: string): PeriodKey {
-  if (kind === 'vat' || kind === 'handover') return vatPeriodOf(todayDay, admin.vatPeriod);
+function defaultPeriodFor(
+  kind: DeadlineKind,
+  admin: FinanceAdministration,
+  todayDay: string,
+  vatPeriodOptions: readonly PeriodKey[],
+): PeriodKey {
+  if (kind === 'vat') {
+    const cur = vatPeriodOf(todayDay, admin.vatPeriod);
+    if (vatPeriodOptions.includes(cur)) return cur;
+    return vatPeriodOptions[vatPeriodOptions.length - 1] ?? cur;
+  }
+  if (kind === 'handover') return vatPeriodOf(todayDay, admin.vatPeriod);
+  if (kind === 'ib') return defaultAnnualPeriodFor(todayDay, 1, admin.startDate);
   return defaultAnnualPeriodFor(todayDay, admin.fiscalYearStartMonth, admin.startDate);
 }
 
@@ -112,6 +138,7 @@ function ObligationSection({
   admin,
   obligation,
   deadlines,
+  vatPeriodOptions,
   todayDay,
   busy,
   onSaveDeadline,
@@ -121,6 +148,7 @@ function ObligationSection({
   admin: FinanceAdministration;
   obligation: FinanceObligation;
   deadlines: FinanceDeadlineItem[];
+  vatPeriodOptions: readonly PeriodKey[];
   todayDay: string;
   busy: boolean;
   onSaveDeadline: (
@@ -158,18 +186,31 @@ function ObligationSection({
 
   const openNew = () =>
     setEditing({
-      period: defaultPeriodFor(obligation.kind, admin, todayDay),
+      period: defaultPeriodFor(obligation.kind, admin, todayDay, vatPeriodOptions),
       dueDate: '',
       note: '',
       periodEditable: true,
     });
 
+  // Start empty for a standard VAT row so saving unchanged never converts a standard date into a notice date.
   const openEdit = (d: FinanceDeadlineItem) =>
     setEditing({
       period: d.period,
-      dueDate: d.noticeDueDate ?? d.dueDate ?? '',
+      dueDate: d.noticeDueDate ?? '',
       note: d.note ?? '',
       periodEditable: false,
+    });
+
+  const periodLabel = (d: FinanceDeadlineItem) =>
+    deadlinePeriodLabel(d.kind, d.period, admin.fiscalYearStartMonth, fmt.period);
+
+  const removeRow = (d: FinanceDeadlineItem) =>
+    onSaveDeadline({
+      kind: d.kind,
+      period: d.period,
+      dueDate: null,
+      note: null,
+      done: false,
     });
 
   return (
@@ -218,10 +259,51 @@ function ObligationSection({
         ) : null}
       </div>
 
-      {obligation.applicability === 'not_applicable' ? (
-        <p className={css.rule}>{notApplicableReason(obligation.kind, admin, t)}</p>
-      ) : obligation.applicability === 'unconfirmed' ? (
-        <p className={css.rule}>{t('fin.dl.unconfirmedHint')}</p>
+      {obligation.applicability === 'not_applicable' || obligation.applicability === 'unconfirmed' ? (
+        <>
+          <p className={css.rule}>
+            {obligation.applicability === 'not_applicable'
+              ? notApplicableReason(obligation.kind, admin, t)
+              : t('fin.dl.unconfirmedHint')}
+          </p>
+          {deadlines.length > 0 ? (
+            <div className={css.list}>
+              {deadlines.map((d) => (
+                <div
+                  key={`${d.kind}:${d.period}`}
+                  className={css.itemRow}
+                  data-deadline-row={`${d.kind}:${d.period}`}
+                >
+                  <div className={css.itemMain}>
+                    <div className={css.itemTop}>
+                      <b>{periodLabel(d)}</b>
+                      {d.noticeDueDate ? <span className={fin.mutd}>{fmt.day(d.noticeDueDate)}</span> : null}
+                      {d.doneAt ? (
+                        <span className={css.badge} data-deadline-done="">
+                          {t('fin.dl.done')}
+                        </span>
+                      ) : null}
+                    </div>
+                    {d.note ? <div className={css.itemMeta}>{d.note}</div> : null}
+                  </div>
+                  {d.id !== null ? (
+                    <div className={css.acts}>
+                      <button
+                        type="button"
+                        className={fin.linkish}
+                        disabled={busy}
+                        data-deadline-clear={`${d.kind}:${d.period}`}
+                        onClick={() => removeRow(d)}
+                      >
+                        {t('fin.dl.removeDate')}
+                      </button>
+                    </div>
+                  ) : null}
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </>
       ) : (
         <>
           <p className={css.rule} data-deadline-rule={obligation.kind}>
@@ -239,11 +321,13 @@ function ObligationSection({
                 >
                   <div className={css.itemMain}>
                     <div className={css.itemTop}>
-                      <b>{fmt.period(d.period)}</b>
+                      <b>{periodLabel(d)}</b>
                       {d.dueDate ? (
                         <span className={d.overdue ? fin.warnText : undefined} data-deadline-due={d.dueDate}>
                           {fmt.day(d.dueDate)}
                         </span>
+                      ) : d.noticeDueDate ? (
+                        <span className={fin.mutd}>{fmt.day(d.noticeDueDate)}</span>
                       ) : null}
                       {d.dateSource !== 'none' ? (
                         <span className={css.badge} data-deadline-source={d.dateSource}>
@@ -282,18 +366,20 @@ function ObligationSection({
                         {d.doneAt ? t('fin.dl.reopen') : t('fin.dl.markDone')}
                       </button>
                     ) : null}
-                    <button
-                      type="button"
-                      className={cx(fin.btn, fin.small)}
-                      disabled={busy}
-                      data-deadline-edit={`${d.kind}:${d.period}`}
-                      onClick={() => openEdit(d)}
-                    >
-                      {d.kind === 'vat' && d.dateSource === 'standard'
-                        ? t('fin.dl.enterNotice')
-                        : t('fin.dl.changeDate')}
-                    </button>
-                    {d.noticeDueDate !== null ? (
+                    {d.standardDueDate !== null || d.dueDate !== null ? (
+                      <button
+                        type="button"
+                        className={cx(fin.btn, fin.small)}
+                        disabled={busy}
+                        data-deadline-edit={`${d.kind}:${d.period}`}
+                        onClick={() => openEdit(d)}
+                      >
+                        {d.kind === 'vat' && d.dateSource === 'standard'
+                          ? t('fin.dl.enterNotice')
+                          : t('fin.dl.changeDate')}
+                      </button>
+                    ) : null}
+                    {d.standardDueDate !== null && d.noticeDueDate !== null ? (
                       <button
                         type="button"
                         className={fin.linkish}
@@ -304,12 +390,20 @@ function ObligationSection({
                             kind: d.kind,
                             period: d.period,
                             dueDate: null,
-                            note: null,
-                            ...(d.standardDueDate ? {} : { done: false }),
                           })
                         }
                       >
-                        {d.standardDueDate ? t('fin.dl.useStandard') : t('fin.dl.removeDate')}
+                        {t('fin.dl.useStandard')}
+                      </button>
+                    ) : d.id !== null && (d.standardDueDate === null || d.dueDate === null) ? (
+                      <button
+                        type="button"
+                        className={fin.linkish}
+                        disabled={busy}
+                        data-deadline-clear={`${d.kind}:${d.period}`}
+                        onClick={() => removeRow(d)}
+                      >
+                        {t('fin.dl.removeDate')}
                       </button>
                     ) : null}
                   </div>
@@ -322,6 +416,7 @@ function ObligationSection({
             <DeadlineEditor
               kind={obligation.kind}
               isAnnual={isAnnual}
+              vatPeriodOptions={vatPeriodOptions}
               editing={editing}
               busy={busy}
               onChange={setEditing}
@@ -343,7 +438,7 @@ function ObligationSection({
               onCancel={() => setEditing(null)}
               fmt={fmt}
             />
-          ) : (
+          ) : obligation.kind !== 'vat' || vatPeriodOptions.length > 0 ? (
             <div>
               <button
                 type="button"
@@ -356,7 +451,7 @@ function ObligationSection({
                 {t('fin.dl.addDate')}
               </button>
             </div>
-          )}
+          ) : null}
         </>
       )}
     </div>
@@ -366,6 +461,7 @@ function ObligationSection({
 function DeadlineEditor({
   kind,
   isAnnual,
+  vatPeriodOptions,
   editing,
   busy,
   onChange,
@@ -375,6 +471,7 @@ function DeadlineEditor({
 }: {
   kind: DeadlineKind;
   isAnnual: boolean;
+  vatPeriodOptions: readonly PeriodKey[];
   editing: { period: string; dueDate: string; note: string; periodEditable: boolean };
   busy: boolean;
   onChange: (next: { period: string; dueDate: string; note: string; periodEditable: boolean }) => void;
@@ -386,32 +483,57 @@ function DeadlineEditor({
   const periodId = useId();
   const dateId = useId();
   const noteId = useId();
-  const validPeriod = isAnnual
-    ? /^\d{4}$/.test(editing.period.trim())
-    : /^\d{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$/.test(editing.period.trim());
-  const canSave = validPeriod && /^\d{4}-\d{2}-\d{2}$/.test(editing.dueDate.trim()) && !busy;
+  const useVatPicker = kind === 'vat' && editing.periodEditable;
+  const trimmedPeriod = editing.period.trim();
+  const trimmedDate = editing.dueDate.trim();
+  const validPeriod = useVatPicker
+    ? vatPeriodOptions.includes(trimmedPeriod)
+    : (isAnnual ? /^\d{4}$/.test(trimmedPeriod) : /^\d{4}(-(0[1-9]|1[0-2]|Q[1-4]))?$/.test(trimmedPeriod)) &&
+      isAllowedDeadlineYear(Number(trimmedPeriod.slice(0, 4)));
+  const validDate =
+    /^\d{4}-\d{2}-\d{2}$/.test(trimmedDate) && isAllowedDeadlineYear(Number(trimmedDate.slice(0, 4)));
+  const canSave = validPeriod && validDate && !busy;
 
   return (
     <div className={css.editor} data-deadline-editor={kind}>
       <div className={css.editorFields}>
         <div className={css.editorField}>
           <label htmlFor={periodId}>{t(isAnnual ? 'fin.dl.year' : 'fin.dl.period')}</label>
-          <input
-            id={periodId}
-            className={cx(fin.inp, fin.inpMono, css.periodInp)}
-            value={editing.period}
-            disabled={!editing.periodEditable || busy}
-            placeholder={isAnnual ? '2026' : '2026-Q4'}
-            maxLength={10}
-            data-deadline-input="period"
-            onChange={(e) => onChange({ ...editing, period: e.target.value.toUpperCase() })}
-          />
+          {useVatPicker ? (
+            <select
+              id={periodId}
+              className={cx(fin.inp, css.periodInp)}
+              value={editing.period}
+              disabled={busy}
+              data-deadline-input="period"
+              onChange={(e) => onChange({ ...editing, period: e.target.value })}
+            >
+              {vatPeriodOptions.map((p) => (
+                <option key={p} value={p}>
+                  {fmt.period(p)}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id={periodId}
+              className={cx(fin.inp, fin.inpMono, css.periodInp)}
+              value={editing.period}
+              disabled={!editing.periodEditable || busy}
+              placeholder={isAnnual ? '2026' : '2026-Q4'}
+              maxLength={10}
+              data-deadline-input="period"
+              onChange={(e) => onChange({ ...editing, period: e.target.value.toUpperCase() })}
+            />
+          )}
         </div>
         <div className={css.editorField}>
           <label htmlFor={dateId}>{t('fin.dl.dueDate')}</label>
           <input
             id={dateId}
             type="date"
+            min="1900-01-01"
+            max="2999-12-31"
             className={cx(fin.inp, fin.dateNarrow)}
             value={editing.dueDate}
             disabled={busy}

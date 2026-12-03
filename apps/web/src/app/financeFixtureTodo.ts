@@ -26,8 +26,8 @@ import {
   overdueInvoiceTodoKey,
   placeTodo,
   profitAndLoss,
+  standardVatDueDate,
   stripRolesFor,
-  vatDueDate,
   vatPeriodOf,
   vatReturnAppliesForPeriod,
 } from '@whombat/core/finance';
@@ -373,7 +373,7 @@ export function businessFigures(
   const resolved = answers.deadlines?.resolvedFor(a.id, today) ?? null;
   const resolvedVat = resolved?.deadlines.find((d) => d.kind === 'vat' && d.period === period);
   const vatDue = vatReturnAppliesForPeriod(a, period)
-    ? (resolvedVat?.dueDate ?? vatDueDate(period))
+    ? (resolvedVat?.dueDate ?? standardVatDueDate(a, period) ?? undefined)
     : undefined;
   const overdueSalesCount = answers.items.filter((i) => isOverdueSalesInvoice(i, today)).length;
   const nextDeadline = answers.deadlines?.nextDeadlineFor(a.id, today) ?? null;

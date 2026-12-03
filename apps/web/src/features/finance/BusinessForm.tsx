@@ -164,7 +164,9 @@ export function BusinessForm({ burrow, adminId }: { burrow: string; adminId: str
         // A new version (saved here, or the current one after a stale refusal) starts the form again from it.
         <>
           <Form key={admin.version} burrow={burrow} admin={admin} fmt={fmt} onStale={() => setStale(true)} />
-          {deadlinesOn ? <BusinessDeadlines burrow={burrow} admin={admin} fmt={fmt} /> : null}
+          {deadlinesOn ? (
+            <BusinessDeadlines burrow={burrow} admin={admin} changes={detail.data?.changes} fmt={fmt} />
+          ) : null}
         </>
       ) : detail.isError ? (
         <EmptyCard title={t('fin.loadFailed')} />

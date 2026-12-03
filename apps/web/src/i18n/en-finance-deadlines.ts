@@ -78,6 +78,10 @@ export const EN_FINANCE_DEADLINES = {
   'fin.dl.kvkNotEz': 'An eenmanszaak does not file annual accounts at KVK.',
   'fin.dl.unconfirmedHint': 'Confirm this business’s legal form above to see whether this applies.',
 
+  // Refusals for deadlines
+  'fin.err.vat_period_mismatch': 'That isn’t one of this business’s VAT periods.',
+  'fin.err.obligation_not_applicable': 'This filing does not apply to this business.',
+
   // Usual rules shown beside each obligation (verified 2026-12-03 against belastingdienst.nl and kvk.nl)
   'fin.dl.rule.vat':
     'Whombat computes only standard Dutch VAT dates (last day of the month after a month or quarter, or 31 March for a yearly return) and treats them as not moving for a weekend: a payment must arrive by then, so pay before a weekend. A date from the tax office’s notice wins.',

@@ -189,6 +189,58 @@ describe('todoModel for overdue sales invoices and deadlines', () => {
       search: { admin: HOLD, report: 'vat', period: '2026-Q3' },
     });
   });
+
+  it('formats broken fiscal years on VPB/KVK and omits filer label on handover rows', () => {
+    const brokenCtx = {
+      ...ctx,
+      admins: [
+        {
+          id: HOLD,
+          name: 'Voorbeeld Holding',
+          legalName: 'Voorbeeld Holding B.V.',
+          baseCurrency: 'EUR',
+          fiscalYearStartMonth: 7,
+        },
+      ],
+    };
+    const vpbRow = todoRow(
+      todoStub({
+        key: `deadline:${HOLD}:vpb:2025`,
+        kind: 'deadline',
+        date: '2026-11-30',
+        deadline: {
+          ...SAMPLE_DEADLINE,
+          kind: 'vpb',
+          period: '2025',
+          dueDate: '2026-11-30',
+          dateSource: 'notice',
+          weekend: false,
+          payByDate: '2026-11-30',
+        },
+      }),
+      brokenCtx,
+    );
+    expect(vpbRow.title).toContain('2025/2026');
+
+    const handoverRow = todoRow(
+      todoStub({
+        key: `deadline:${HOLD}:handover:2026-Q3`,
+        kind: 'deadline',
+        date: '2026-10-10',
+        deadline: {
+          ...SAMPLE_DEADLINE,
+          kind: 'handover',
+          period: '2026-Q3',
+          dueDate: '2026-10-10',
+          dateSource: 'notice',
+          weekend: false,
+          payByDate: '2026-10-10',
+        },
+      }),
+      brokenCtx,
+    );
+    expect(handoverRow.line).not.toContain('fin.filer.');
+  });
 });
 
 describe('To do filters and Mark done', () => {
@@ -310,6 +362,82 @@ describe('Overview deadlines and overdue sales', () => {
     expect(document.querySelector('[data-overview-deadline]')).toBeNull();
     expect(document.querySelector('[data-owed-overdue]')).toBeNull();
   });
+
+  it('shows broken fiscal year labels on VPB and omits filer on handover in Overview', async () => {
+    const vpbOverview = open('/finance', {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/administrations')) {
+          const body = (await res.json()) as { administrations: Array<Record<string, unknown>> };
+          body.administrations = body.administrations.map((a) =>
+            a.id === HOLD ? { ...a, fiscalYearStartMonth: 7 } : a,
+          );
+          return jsonAnswer(body);
+        }
+        if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+          const body = (await res.json()) as { businesses: Array<Record<string, unknown>> };
+          body.businesses[0] = {
+            ...body.businesses[0],
+            nextDeadline: {
+              kind: 'vpb',
+              period: '2025',
+              dueDate: '2026-11-30',
+              dateSource: 'notice',
+              filer: 'accountant',
+              weekend: false,
+              payByDate: '2026-11-30',
+              overdue: false,
+              daysUntil: 20,
+            },
+          };
+          return jsonAnswer(body);
+        }
+        return res;
+      },
+    });
+    const vpbBar = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-finance-business="${HOLD}"] [data-overview-deadline="vpb"]`,
+      );
+      if (!el) throw new Error('not yet');
+      return el;
+    });
+    expect(vpbBar.textContent).toContain('2025/2026');
+    vpbOverview.app.unmount();
+
+    const handoverOverview = open('/finance', {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+          const body = (await res.json()) as { businesses: Array<Record<string, unknown>> };
+          body.businesses[0] = {
+            ...body.businesses[0],
+            nextDeadline: {
+              kind: 'handover',
+              period: '2026-Q3',
+              dueDate: '2026-10-10',
+              dateSource: 'notice',
+              filer: 'accountant',
+              weekend: false,
+              payByDate: '2026-10-10',
+              overdue: false,
+              daysUntil: 10,
+            },
+          };
+          return jsonAnswer(body);
+        }
+        return res;
+      },
+    });
+    const handoverBar = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-finance-business="${HOLD}"] [data-overview-deadline="handover"]`,
+      );
+      if (!el) throw new Error('not yet');
+      return el;
+    });
+    expect(handoverBar.textContent?.toLowerCase()).toContain('10 oct');
+    expect(handoverBar.textContent?.toLowerCase()).not.toMatch(/10 oct.*(accountant|whombat|someone else)/i);
+    handoverOverview.app.unmount();
+  });
 });
 
 describe('Settings → Finance → Business deadlines', () => {
@@ -352,13 +480,15 @@ describe('Settings → Finance → Business deadlines', () => {
       ).toEqual({ kind: 'vpb', filer: 'other' }),
     );
 
-    // Enter a VAT notice date -> overrides standard date.
+    // Enter a VAT notice date -> editor starts empty for a standard row, then overrides standard date.
     const editVat = card.querySelector('[data-deadline-edit="vat:2026-Q3"]') as HTMLButtonElement;
     await user.click(editVat);
     const editor = card.querySelector('[data-deadline-editor="vat"]') as HTMLElement;
     const dueInput = editor.querySelector('[data-deadline-input="dueDate"]') as HTMLInputElement;
-    await user.clear(dueInput);
+    expect(dueInput.value).toBe('');
+    const noteInput = editor.querySelector('[data-deadline-input="note"]') as HTMLInputElement;
     await user.type(dueInput, '2026-10-20');
+    await user.type(noteInput, 'Extension letter');
     await user.click(editor.querySelector('[data-deadline-save]') as HTMLButtonElement);
     await waitFor(() =>
       expect(
@@ -368,7 +498,7 @@ describe('Settings → Finance → Business deadlines', () => {
             c.path.endsWith(`/administrations/${HOLD}/deadlines`) &&
             (c.body as { kind?: string }).kind === 'vat',
         )?.body,
-      ).toMatchObject({ kind: 'vat', period: '2026-Q3', dueDate: '2026-10-20' }),
+      ).toMatchObject({ kind: 'vat', period: '2026-Q3', dueDate: '2026-10-20', note: 'Extension letter' }),
     );
     await waitFor(() =>
       expect(
@@ -378,15 +508,28 @@ describe('Settings → Finance → Business deadlines', () => {
       ).toBe('notice'),
     );
 
-    // Clear the notice date back to standard.
+    // Use standard date reverts to standard while keeping the saved note.
     const clearBtn = card.querySelector('[data-deadline-clear="vat:2026-Q3"]') as HTMLButtonElement;
     await user.click(clearBtn);
+    await waitFor(() =>
+      expect(
+        calls.filter(
+          (c) =>
+            c.method === 'PUT' &&
+            c.path.endsWith(`/administrations/${HOLD}/deadlines`) &&
+            (c.body as { dueDate?: unknown }).dueDate === null,
+        )[0]?.body,
+      ).toEqual({ kind: 'vat', period: '2026-Q3', dueDate: null }),
+    );
     await waitFor(() =>
       expect(
         card
           .querySelector('[data-deadline-row="vat:2026-Q3"] [data-deadline-source]')
           ?.getAttribute('data-deadline-source'),
       ).toBe('standard'),
+    );
+    expect(card.querySelector('[data-deadline-row="vat:2026-Q3"]')?.textContent).toContain(
+      'Extension letter',
     );
 
     // Mark a deadline done (shadow only: never says File).
@@ -401,6 +544,138 @@ describe('Settings → Finance → Business deadlines', () => {
     await waitFor(() => expect(screen.getByDisplayValue('Voorbeeld Holding')).toBeTruthy());
     expect(document.querySelector('[data-finance-deadlines]')).toBeNull();
   });
+
+  it('offers only in-force VAT periods, shows Remove on inapplicable/cadence-changed rows, labels broken years, and shows read errors', async () => {
+    const user = userEvent.setup();
+    const { app, calls } = open(`/settings?tab=finance&admin=${HOLD}`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith(`/finance/administrations/${HOLD}`)) {
+          const body = (await res.json()) as {
+            administration: Record<string, unknown>;
+            changes: unknown[];
+          };
+          body.administration = {
+            ...body.administration,
+            formKind: 'eenmanszaak',
+            fiscalYearStartMonth: 7,
+            vatPeriod: 'quarter',
+            startDate: '2026-01-01',
+          };
+          body.changes = [
+            {
+              id: 'fch_switch',
+              administrationId: HOLD,
+              version: 2,
+              effectiveFrom: '2027-01-01',
+              changed: { vatPeriod: { from: 'year', to: 'quarter' } },
+              at: '2027-01-02T10:00:00.000Z',
+            },
+          ];
+          return jsonAnswer(body);
+        }
+        if (call.method === 'GET' && call.path.endsWith('/finance/deadlines')) {
+          return jsonAnswer({
+            today: '2027-03-10',
+            businesses: [
+              {
+                administrationId: HOLD,
+                obligations: [
+                  { kind: 'vat', applicability: 'applies', filer: 'accountant', filerCustom: false },
+                  { kind: 'handover', applicability: 'optional', filer: 'accountant', filerCustom: false },
+                  { kind: 'ib', applicability: 'applies', filer: 'accountant', filerCustom: false },
+                  { kind: 'vpb', applicability: 'not_applicable', filer: 'accountant', filerCustom: false },
+                  { kind: 'kvk', applicability: 'not_applicable', filer: 'accountant', filerCustom: false },
+                ],
+                deadlines: [
+                  {
+                    id: 'fdl_oldvat',
+                    administrationId: HOLD,
+                    kind: 'vat',
+                    period: '2026',
+                    dueDate: '2027-03-31',
+                    standardDueDate: null,
+                    noticeDueDate: '2027-03-31',
+                    dateSource: 'notice',
+                    filer: 'accountant',
+                    weekend: false,
+                    payByDate: '2027-03-31',
+                    note: 'Prior yearly notice',
+                    doneAt: null,
+                    reminded: true,
+                    overdue: false,
+                    daysUntil: 21,
+                  },
+                  {
+                    id: 'fdl_oldvpb',
+                    administrationId: HOLD,
+                    kind: 'vpb',
+                    period: '2025',
+                    dueDate: null,
+                    standardDueDate: null,
+                    noticeDueDate: '2026-11-30',
+                    dateSource: 'none',
+                    filer: 'accountant',
+                    weekend: false,
+                    payByDate: null,
+                    note: 'Saved before form fix',
+                    doneAt: null,
+                    reminded: false,
+                    overdue: false,
+                    daysUntil: null,
+                  },
+                ],
+              },
+            ],
+          });
+        }
+        return res;
+      },
+    });
+
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-finance-deadlines]');
+      if (!el?.querySelector('[data-deadline-row="vat:2026"]')) throw new Error('not loaded');
+      return el;
+    });
+
+    // Prior-cadence stored VAT notice row shows Remove (not Use standard date).
+    const oldVatRemove = card.querySelector('[data-deadline-clear="vat:2026"]') as HTMLButtonElement;
+    expect(oldVatRemove.textContent).toBe('Remove');
+
+    // Stored row under not_applicable VPB shows broken fiscal year 2025/2026 and Remove (no Add button).
+    const vpbSection = card.querySelector('[data-deadline-kind="vpb"]') as HTMLElement;
+    expect(vpbSection.textContent).toContain('2025/2026');
+    expect(vpbSection.querySelector('[data-deadline-add="vpb"]')).toBeNull();
+    const removeVpb = vpbSection.querySelector('[data-deadline-clear="vpb:2025"]') as HTMLButtonElement;
+    await user.click(removeVpb);
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/deadlines`))?.body,
+      ).toEqual({ kind: 'vpb', period: '2025', dueDate: null, note: null, done: false }),
+    );
+
+    // Add date on VAT offers only in-force periods from the cadence timeline (2026 yearly, 2027-Q1 quarterly).
+    await user.click(card.querySelector('[data-deadline-add="vat"]') as HTMLButtonElement);
+    const periodSelect = card.querySelector(
+      '[data-deadline-editor="vat"] select[data-deadline-input="period"]',
+    ) as HTMLSelectElement;
+    const optionValues = [...periodSelect.options].map((o) => o.value);
+    expect(optionValues).toContain('2026');
+    expect(optionValues).toContain('2027-Q1');
+    expect(optionValues).not.toContain('2026-Q4');
+    expect(optionValues).not.toContain('2027-03');
+    app.unmount();
+
+    // Failed deadlines read shows an error state rather than a blank card.
+    const failed = open(`/settings?tab=finance&admin=${HOLD}`, {
+      answer: (call, res) =>
+        call.method === 'GET' && call.path.endsWith('/finance/deadlines')
+          ? jsonAnswer({ error: { code: 'internal', message: 'Boom' } }, 500)
+          : res,
+    });
+    await waitFor(() => expect(document.querySelector('[data-deadlines-error]')).toBeTruthy());
+    failed.app.unmount();
+  });
 });
 
 describe('VAT return deadline display', () => {
@@ -408,5 +683,61 @@ describe('VAT return deadline display', () => {
     open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`);
     await waitFor(() => expect(document.body.textContent).toContain('31 Oct'));
     expect(document.body.textContent?.toLowerCase()).toContain('weekend');
+  });
+
+  it('shows an owner-entered notice override and per-obligation VAT filer on the VAT return', async () => {
+    const view = open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/deadlines')) {
+          const body = (await res.json()) as {
+            today: string;
+            businesses: Array<{
+              administrationId: string;
+              obligations: Array<Record<string, unknown>>;
+              deadlines: Array<Record<string, unknown>>;
+            }>;
+          };
+          const biz = body.businesses.find((b) => b.administrationId === HOLD);
+          if (biz) {
+            biz.obligations = biz.obligations.map((o) =>
+              o.kind === 'vat' ? { ...o, filer: 'whombat', filerCustom: true } : o,
+            );
+            biz.deadlines = [
+              ...biz.deadlines.filter((d) => !(d.kind === 'vat' && d.period === '2026-Q3')),
+              {
+                id: 'fdl_notice',
+                administrationId: HOLD,
+                kind: 'vat',
+                period: '2026-Q3',
+                dueDate: '2026-11-16',
+                standardDueDate: '2026-10-31',
+                noticeDueDate: '2026-11-16',
+                dateSource: 'notice',
+                filer: 'whombat',
+                weekend: false,
+                payByDate: '2026-11-16',
+                note: null,
+                doneAt: null,
+                reminded: false,
+                overdue: false,
+                daysUntil: 54,
+              },
+            ];
+          }
+          return jsonAnswer(body);
+        }
+        return res;
+      },
+    });
+    const dueEl = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-vat-due="2026-11-16"]');
+      if (!el) throw new Error('notice date not rendered yet');
+      return el;
+    });
+    expect(dueEl.textContent).toContain('16 Nov');
+    expect(dueEl.textContent?.toLowerCase()).not.toContain('weekend');
+    expect(dueEl.getAttribute('data-vat-filer')).toBe('whombat');
+    expect(dueEl.textContent?.toLowerCase()).toContain('you file it');
+    view.app.unmount();
   });
 });

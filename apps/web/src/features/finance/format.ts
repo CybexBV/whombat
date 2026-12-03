@@ -4,6 +4,7 @@
  * time zone (`9 Apr 2027`), months and VAT periods, an IBAN in groups of four and “10 min ago”. Pure, so it is tested
  * on its own; `useFinanceFormat` binds it to the page's language.
  */
+import type { DeadlineKind } from '@whombat/core';
 import { currencyExponent, MoneyRangeError, minorToDecimal, sumMinor } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import { useMemo } from 'react';
@@ -115,6 +116,23 @@ export function periodName(
   if (q) return quarter(Number(q[2]), q[1] as string);
   if (/^\d{4}-\d{2}$/.test(key)) return monthName(key, locale);
   return key;
+}
+
+/**
+ * Period label for a tax, KVK or handover deadline: shows both years (`2025/2026`) for VPB and KVK when
+ * the business uses a broken fiscal year (`fiscalYearStartMonth > 1`), else the ordinary period label.
+ */
+export function deadlinePeriodLabel(
+  kind: DeadlineKind,
+  period: string,
+  fiscalYearStartMonth: number,
+  formatPeriod: (key: string) => string,
+): string {
+  if ((kind === 'vpb' || kind === 'kvk') && fiscalYearStartMonth > 1 && /^\d{4}$/.test(period)) {
+    const year = Number(period);
+    return `${year}/${year + 1}`;
+  }
+  return formatPeriod(period);
 }
 
 /** An IBAN in groups of four, as a bank prints it. */

@@ -594,7 +594,16 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.deadlinesSet.id: {
         const b = await body<FinanceDeadlineSetBody>(req);
         const res = deadlines.set(params.administrationId as string, b, today());
-        if (!res.ok) return res.status === 404 ? notFound() : refuse(400, 'bad_request', res.message);
+        if (!res.ok) {
+          return res.status === 404
+            ? notFound()
+            : refuse(
+                400,
+                'bad_request',
+                res.reason ?? 'invalid',
+                res.reason ? { reason: res.reason } : undefined,
+              );
+        }
         return json(res.data);
       }
       case f.deadlineFilerSet.id: {

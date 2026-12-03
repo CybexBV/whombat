@@ -15,7 +15,7 @@ export const NL_FINANCE_DEADLINES = {
     other: 'Vervaldatum {day} · {count} dagen te laat',
   },
   'fin.todo.overduePart': '{open} van {original} staat nog open',
-  'fin.todo.deadlineDone': 'Geregeld',
+  'fin.todo.deadlineDone': 'Markeer als geregeld',
   'fin.todo.deadlineDue': 'Uiterlijk {day}',
   'fin.todo.deadlineDueToday': 'Vandaag uiterlijk ({day})',
   'fin.todo.deadlineOverdue': {
@@ -51,13 +51,13 @@ export const NL_FINANCE_DEADLINES = {
   'fin.dl.applies': 'Geldt',
   'fin.dl.optional': 'Optioneel',
   'fin.dl.notApplicable': 'Geldt niet',
-  'fin.dl.unconfirmed': 'Bevestig eerst rechtsvorm hierboven',
-  'fin.dl.whoFiles': 'Wie dient in',
+  'fin.dl.unconfirmed': 'Bevestig eerst de rechtsvorm hierboven',
+  'fin.dl.whoFiles': 'Wie doet aangifte',
   'fin.dl.filerDefault': 'Standaard van bedrijf ({filer})',
   'fin.dl.source.standard': 'Standaarddatum',
   'fin.dl.source.notice': 'Uit brief',
   'fin.dl.done': 'Geregeld',
-  'fin.dl.markDone': 'Geregeld',
+  'fin.dl.markDone': 'Markeer als geregeld',
   'fin.dl.reopen': 'Weer openzetten',
   'fin.dl.enterNotice': 'Datum uit brief invullen',
   'fin.dl.changeDate': 'Wijzigen',
@@ -81,6 +81,10 @@ export const NL_FINANCE_DEADLINES = {
   'fin.dl.vpbNotEz': 'Vennootschapsbelasting geldt niet voor een eenmanszaak.',
   'fin.dl.kvkNotEz': 'Een eenmanszaak deponeert geen jaarrekening bij KVK.',
   'fin.dl.unconfirmedHint': 'Bevestig hierboven de rechtsvorm van dit bedrijf om te zien of dit geldt.',
+
+  // Refusals for deadlines
+  'fin.err.vat_period_mismatch': 'Dat is geen btw-tijdvak van dit bedrijf.',
+  'fin.err.obligation_not_applicable': 'Deze verplichting geldt niet voor dit bedrijf.',
 
   // Usual rules shown beside each obligation (verified 2026-12-03 against belastingdienst.nl and kvk.nl)
   'fin.dl.rule.vat':

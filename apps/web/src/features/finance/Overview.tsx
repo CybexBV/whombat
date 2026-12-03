@@ -25,7 +25,7 @@ import { Icon } from '../../components/Icon';
 import { useNow } from '../messaging/useRoom';
 import deadlineCss from './BusinessDeadlines.module.css';
 import stripCss from './BusinessStrip.module.css';
-import type { FinanceFormat } from './format';
+import { deadlinePeriodLabel, type FinanceFormat } from './format';
 import { waitingRows } from './model';
 import { businessesWords, Chevron, Dot, fin, readingWords, TabLink } from './parts';
 import { type FinanceSearch, STAGING } from './search';
@@ -313,13 +313,20 @@ function FiguresCard({
             <span className={cx(deadlineCss.ovText, figures.nextDeadline.overdue && fin.warnText)}>
               {t(figures.nextDeadline.overdue ? 'fin.dl.ovOverdue' : 'fin.dl.ovNext', {
                 kind: t(`fin.dl.kind.${figures.nextDeadline.kind}`),
-                period: fmt.period(figures.nextDeadline.period),
+                period: deadlinePeriodLabel(
+                  figures.nextDeadline.kind,
+                  figures.nextDeadline.period,
+                  admin?.fiscalYearStartMonth ?? 1,
+                  fmt.period,
+                ),
                 day: fmt.dayShort(figures.nextDeadline.dueDate),
               })}
               {figures.nextDeadline.weekend && figures.nextDeadline.kind === 'vat'
                 ? ` (${t('fin.dl.ovWeekend')})`
                 : ''}
-              {` · ${t(`fin.filer.${figures.nextDeadline.filer}`)}`}
+              {figures.nextDeadline.kind !== 'handover'
+                ? ` · ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
+                : ''}
             </span>
           ) : (
             <span className={deadlineCss.ovText}>{t('fin.dl.ovNone')}</span>
