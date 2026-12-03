@@ -20,6 +20,7 @@
       "!pnpm-lock.yaml",
       "!scripts/i18n/source-hashes.json",
       "!apps/server/src/victron/registers.gen.ts",
+      "!apps/server/src/finance/bank-link/fixtures",
       "!appliance",
       "!hosts"
     ]

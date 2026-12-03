@@ -29,7 +29,7 @@
         "cardReferenceType": null,
         "cardReference": null,
         "bankTransactionCode": "PMNT-ICDT-ESCT",
-        "amount": -121.0,
+        "amount": -121.00,
         "additionalInformation": null
       }
     },
