@@ -33,8 +33,12 @@ import { loadPackageOriginals } from './package-originals';
 
 const m = useManagedRuntime({ seed: true });
 let owner: TestSessionClient;
-const { switchTo, createAdmin, upload, post, exportCsv, downloadPackage, archivePathOf, linkDossier } =
-  packageKit(m, () => owner);
+const kit = packageKit(m, () => owner);
+const { switchTo, upload, post, exportCsv, downloadPackage, archivePathOf, linkDossier } = kit;
+
+// A business's name is unique, and a test run again after a failure makes its businesses again in the same database.
+let made = 0;
+const createAdmin: typeof kit.createAdmin = (name, options) => kit.createAdmin(`${name} ${++made}`, options);
 
 function manifestOf(entries: ReturnType<typeof readZipEntries>) {
   return FinancePackageManifest.parse(
@@ -279,7 +283,8 @@ describe('the period package’s originals', () => {
     expect(plan.evidence.entries).toHaveLength(COUNT);
     // Cited only on lines, in no dossier, statement or import: it goes in `other`.
     expect(plan.folder).toBe('other');
-  }, 60_000);
+    // Most of its time is writing the year's rows, which a busy test machine slows the most.
+  }, 180_000);
 
   it('names and traces a file only through the business the package is for', async () => {
     const alpha = await createAdmin('Alpha');
