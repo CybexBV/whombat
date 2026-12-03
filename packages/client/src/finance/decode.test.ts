@@ -1075,8 +1075,8 @@ const FinanceBankAnswers40 = F.bankAnswers.response.extend({
   choices: z.array(BankAnswerChoice40),
 });
 
-describe('Finance eenmanszaak (minor 40 → 42) tolerant decoding', () => {
-  it('decodes minor-42 eenmanszaak administration, proposals, and accountant private_movement cleanly with minor-40 schemas', () => {
+describe('Finance eenmanszaak (minor 40 → 43) tolerant decoding', () => {
+  it('decodes minor-43 eenmanszaak administration, proposals, and accountant private_movement cleanly with minor-40 schemas', () => {
     const ezAdmin42 = {
       id: ADMIN_ID,
       name: 'Studio Voorbeeld',
@@ -1096,7 +1096,7 @@ describe('Finance eenmanszaak (minor 40 → 42) tolerant decoding', () => {
       vatPeriod: 'quarter' as const,
       vatFiling: 'returns' as const,
       vatCashScheme: false,
-      // Below minor 42 the server masks private_withdrawals/private_deposits out of skippedRoles.
+      // Below minor 43 the server masks private_withdrawals/private_deposits out of skippedRoles.
       skippedRoles: ['transit' as const],
       ledgerOfRecord: { kind: 'whombat' as const },
       chartTemplate: 'nl_eenmanszaak',
@@ -1181,7 +1181,7 @@ describe('Finance eenmanszaak (minor 40 → 42) tolerant decoding', () => {
     if (decRep.ok) expect(decRep.skipped).toEqual([]);
   });
 
-  it('tolerantly drops minor-42 bank answer choices (money_to_you / money_from_you) on a minor-40 client', () => {
+  it('tolerantly drops minor-43 bank answer choices (money_to_you / money_from_you) on a minor-40 client', () => {
     const picker42 = {
       bankLineId: LINE_ID,
       administrationId: ADMIN_ID,

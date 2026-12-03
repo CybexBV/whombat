@@ -748,7 +748,7 @@ describe('2. Pre-B eenmanszaak, odd-role edits, role rules, closed-month assignm
       description: 'Test line',
     });
 
-    // At minor 42, strip asks for private_withdrawals + private_deposits and reports balance0700.
+    // At minor 43, strip asks for private_withdrawals + private_deposits and reports balance0700.
     const todo42 = await apiCall('finance.todo', { query: { administrationId: ezId, limit: 20 } });
     expect(todo42.strips[0]?.missingRoles).toEqual(
       expect.arrayContaining(['private_withdrawals', 'private_deposits']),
@@ -1203,7 +1203,7 @@ describe('3. Quick answers Money to you / Money from you, tax ordering, BSN safe
     expect(taxOutChoices.choices.map((c: { answer: string }) => c.answer)).not.toContain('current_account');
     expect(taxOutChoices.choices.map((c: { answer: string }) => c.answer)).not.toContain('money_from_you');
 
-    // Below minor 42, finance.bankAnswers omits money_to_you.
+    // Below minor 43, finance.bankAnswers omits money_to_you.
     const taxOutChoices40 = await apiCall(
       'finance.bankAnswers',
       { params: { bankLineId: taxOutId } },

@@ -185,7 +185,7 @@ months.
   routes, `listAccounts`, `ledgerOf`, `finance_overview` and `finance_report`), `maskAccount` (`roles.ts`) sends as
   none any role the caller's session minor or this runtime doesn't know (`ACCOUNT_ROLE_MINOR`: `transit`,
   `vat_settlement` and `vpb_payable` open at minor 39; `private_withdrawals` and `private_deposits` open at
-  `FINANCE_EENMANSZAAK_MINOR` 42). On a chart save the
+  `FINANCE_EENMANSZAAK_MINOR` 43). On a chart save the
   route passes the caller's session minor, and `resolveAccountSave` runs before any diff or check: a save sending none
   keeps a stored role the caller or runtime can't see, while replacing such a role or changing that account's type is
   refused (`role_hidden`, with `accountCode` and `field`); visible roles clear as normal. The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
@@ -326,7 +326,9 @@ upload meant for an import.
   (`Voorbeeld Holding BV` under a contact person), else its first line. Once the buyer's VAT id is read, the one other
   VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above it; a buyer's VAT id
   is never worked out that way.
-- The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers and names).
+- The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers, names and
+  addresses). One of their addresses under a person's name or under none is the buyer's address, never on the
+  owner's own sale or in an issuer's footer.
   Their identifiers and their names with a legal form are the buyer's wherever they stand, once someone else is plainly
   the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK footer they stay the supplier's.
   The buyer's address is the street and postcode line right under that name. Then the one other VAT id and KvK number
@@ -366,7 +368,12 @@ the pages' text and works out the dossier:
    business's VAT tax number counts as its VAT id (a BV's is the same `NL…B01`, and owners often fill in only one). An
    invoice dated before a business changed its VAT id is compared with the VAT id the business had that day (from
    `finance_admin_changes`, read by their days: the change saved last counts from its day on, and before every change's
-   day the business had the VAT id its first saved change started from).
+   day the business had the VAT id its first saved change started from). An address matches by its postcode and house
+   number, the letter after the number too when both write one (`12G` is not `12H`). A business the owner lets its
+   address decide (`matchByAddress`, off by default; the business form's “Recognise invoices by address”, with the
+   business's other addresses below its first) gets an invoice sent to one of its addresses without its name (rule
+   `buyer_address`), unless a name on the invoice points to another business or two such businesses share the
+   address. An app below minor 41 gets that rule as none and never sees the field.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
@@ -528,6 +535,14 @@ It never sends, marks, moves or labels anything.
   messages are the gaps the owner sees in the source's counts (`counts.gone`: messages Finance couldn't read) until
   they mark them dealt with. A broken connection shows `needs_reconnect`, a deleted label
   `folder_gone`, a provider failure `unavailable`.
+- **A busy mailbox is waited for, not failed** (`mail/busy.ts`, shared with the test run). While Gmail says it is busy
+  (a rate limit, a 408 or a 5xx), each call is asked again after 1, 2, 4, 8, 16, 32 and 64 seconds, or at the later time
+  Gmail names (at most two minutes away), at most three minutes of waiting in all per run. A rate limit that outlasts
+  that ends the run where it is: the message being read gets no record and the place doesn't move, so the next run
+  reads it. The source shows `unavailable` only when the rate limit lasted half an hour without the reading moving on.
+  A fault (408, 5xx) that outlasts the waits is a failed read of that message, so one message can't hold up the
+  folder. A run that outlives the sign-in it started with (Google refuses it with a 401; its sign-ins last an hour)
+  buys a new one once and asks again.
 - **Quiet polls write nothing.** When Gmail's history only moved, the place is saved at most once an hour.
 - **The owner's change wins.** A write of the reader names the source's `updatedAt` as it read it. When the owner
   changed the source meanwhile (a backfill, another folder), the write is refused and the reader starts again from the
@@ -574,7 +589,11 @@ stops by itself after 10 minutes, and lists at most 200 documents (`more` counts
 its settings and where each listed file came from, for root on the box: the root socket (`managed/root-socket.ts`)
 lists the runs, starts one the same way as another, as the newest or with the saved folders, and reads one file of a
 run again from the mailbox, answering everything Finance reads from it (fields, evidence, pages, the rows the field
-reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked.
+reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked. It also lists
+the businesses and changes, as the owner and through the commit pipeline, a business's addresses and whether its
+address decides, when the owner asked support to. The same way it lists the mail sources with their counts and adds or
+changes one, with the steps the Mail dialog's save takes (`mail/save-source.ts`: the owner's own connection, the folder
+checked with the provider and named as it names it, read right after).
 
 The dialog offers **Test run** beside its buttons (only on a box at minor 35): it reads the folders ticked (or the
 source's one) with the businesses chosen, then shows the run in place of the form: progress and counts while it reads,
@@ -1152,7 +1171,7 @@ all three.
 
 **`finance.bankAnswers` and `finance.bankAnswer`** (`booking/answers-read.ts`, `booking/answers-command.ts`,
 `commands/booking.ts`, owner-only, no assistant tool) read and apply quick answers on a bank line. `finance.bankAnswers`
-(gated on `FINANCE_ANSWERS_MINOR` 40, with `money_to_you` and `money_from_you` from `FINANCE_EENMANSZAAK_MINOR` 42)
+(gated on `FINANCE_ANSWERS_MINOR` 40, with `money_to_you` and `money_from_you` from `FINANCE_EENMANSZAAK_MINOR` 43)
 evaluates every answer allowed for the business's `formKind` (`BANK_ANSWER_SPECS`: `own_transfer`, `vat`, `vpb`,
 `payroll`, `money_to_you`, `money_from_you`, `current_account`, `for_accountant` / `decide_later`), ordered by live
 signals (verified tax-office IBANs — putting `money_to_you` / `money_from_you` first on an eenmanszaak unless the
@@ -1161,7 +1180,7 @@ on the cash scheme, or a payroll liability room matches — VAT 5g match within 
 only the accountant's 5g, payroll-liability balance match, BV vs eenmanszaak vs other), returning period choices, current-account
 balance preview, payroll room (offered only when a posted non-reversed, non-opening entry credited a payroll liability
 in the last 13 months), and role/missing-role status. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
-`own_transfer`, `FINANCE_ANSWERS_MINOR` 40 for BV/shared answers, and `FINANCE_EENMANSZAAK_MINOR` 42 for
+`own_transfer`, `FINANCE_ANSWERS_MINOR` 40 for BV/shared answers, and `FINANCE_EENMANSZAAK_MINOR` 43 for
 `money_to_you` / `money_from_you`) builds a VAT-`none` draft on a `new` line in the books' currency, in an open month,
 on or after the first day: `own_transfer` (bank ↔ `transit`, never on `other_business_account`), `vat` (bank ↔
 `vat_settlement`, storing `vatPeriod`, never writing BSN/RSIN), `vpb` (bank ↔ `vpb_payable`, storing `fiscalYear`),
@@ -1753,12 +1772,13 @@ its chart template. Its chart dialog saves an account against the chart it showe
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
 refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`
 (adding `private_withdrawals` and `private_deposits` and applying `nl_eenmanszaak` for an eenmanszaak from
-`FINANCE_EENMANSZAAK_MINOR` 42), keeps an account's stored role selectable even when `rolesFor` omits it, and reports
+`FINANCE_EENMANSZAAK_MINOR` 43), keeps an account's stored role selectable even when `rolesFor` omits it, and reports
 any left-behind balance or freed answer drafts after saving. A business's form opens on the same page
-(`?tab=finance&admin=<id|new>`); from minor 39 it asks `formKind`, `vatFiling` (hiding cadence on `kor`/`exempt`) and
-`vatCashScheme`, syncs untouched `legalForm`, offers only the chosen form's template (`templateForForm(formKind)` at
-minor 42, `nl_small_business` below 42) plus *Empty chart* on creation, and
-when leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
+(`?tab=finance&admin=<id|new>`); from minor 39 its one legal form choice also sets `formKind` (`formKindOf`: B.V. and
+N.V. `bv`, Eenmanszaak `eenmanszaak`, any other form `other`; an unconfirmed business takes it from the form it shows),
+it asks `vatFiling` (hiding cadence on `kor`/`exempt`) and `vatCashScheme`, offers only the chosen form's template
+(`templateForForm(formKind)` at minor 43, `nl_small_business` below 43) plus *Empty chart* on creation, and when
+leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
 always so” (sending the start date) before saving. A change that touches VAT asks from which day it counts. It shows the business's first
 address; one cleared is left out when saved and the others stay (`savedDraft`, which also trims what was typed and
 makes an empty short name from the legal name, `shortNameOf`). On a

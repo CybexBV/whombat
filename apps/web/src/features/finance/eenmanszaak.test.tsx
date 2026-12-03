@@ -769,23 +769,22 @@ describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsM
     expect(chartSelect.value).toBe('nl_small_business');
 
     // Choosing B.V. never offers nl_eenmanszaak.
-    const bvBtn = document.querySelector('[data-form-kind="bv"]') as HTMLButtonElement;
-    await user.click(bvBtn);
+    const legalForm = screen.getByRole('combobox', { name: /Legal form/i });
+    await user.selectOptions(legalForm, 'B.V.');
     expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_small_business', 'empty']);
     expect(chartSelect.value).toBe('nl_small_business');
 
     // Choosing Eenmanszaak offers only nl_eenmanszaak and empty, and selects nl_eenmanszaak automatically.
-    const ezBtn = document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLButtonElement;
-    await user.click(ezBtn);
+    await user.selectOptions(legalForm, 'Eenmanszaak');
     expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_eenmanszaak', 'empty']);
     expect(chartSelect.value).toBe('nl_eenmanszaak');
 
     // Picking empty survives switching form and saves `chart: 'empty'`.
     await user.selectOptions(chartSelect, 'empty');
-    await user.click(bvBtn);
+    await user.selectOptions(legalForm, 'B.V.');
     expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_small_business', 'empty']);
     expect(chartSelect.value).toBe('empty');
-    await user.click(ezBtn);
+    await user.selectOptions(legalForm, 'Eenmanszaak');
     expect([...chartSelect.options].map((o) => o.value)).toEqual(['nl_eenmanszaak', 'empty']);
     expect(chartSelect.value).toBe('empty');
 
@@ -806,7 +805,7 @@ describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsM
       protocolMinor: FINANCE_EENMANSZAAK_MINOR,
     });
     const emptyChartSel = (await screen.findByLabelText(/Accounts to start with/i)) as HTMLSelectElement;
-    await user.click(document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLButtonElement);
+    await user.selectOptions(screen.getByRole('combobox', { name: /Legal form/i }), 'Eenmanszaak');
     await user.selectOptions(emptyChartSel, 'empty');
     await user.type(screen.getByLabelText(/Legal name/i), 'Studio Leeg');
     await user.click(document.querySelector('[data-vat-filing="returns"]') as HTMLButtonElement);
@@ -822,11 +821,11 @@ describe('Eenmanszaak settings: BusinessForm, FinanceSettingsPage, and AccountsM
     // At minor 40, nl_eenmanszaak stays hidden even after choosing Eenmanszaak.
     open('/settings?tab=finance&admin=new', { protocolMinor: FINANCE_ANSWERS_MINOR });
     const chartSelect40 = (await screen.findByLabelText(/Accounts to start with/i)) as HTMLSelectElement;
-    await user.click(document.querySelector('[data-form-kind="eenmanszaak"]') as HTMLButtonElement);
+    await user.selectOptions(screen.getByRole('combobox', { name: /Legal form/i }), 'Eenmanszaak');
     expect([...chartSelect40.options].map((o) => o.value)).toEqual(['nl_small_business', 'empty']);
   });
 
-  it('shows private roles and applies nl_eenmanszaak in AccountsModal at minor 42, keeping odd stored 0700 role, and gates minor 40', async () => {
+  it('shows private roles and applies nl_eenmanszaak in AccountsModal at minor 43, keeping odd stored 0700 role, and gates minor 40', async () => {
     const user = userEvent.setup();
     const { app, calls } = open('/settings?tab=finance', {
       protocolMinor: FINANCE_EENMANSZAAK_MINOR,
@@ -1148,7 +1147,7 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
     expect(list.querySelector('[data-answer-choice="current_account"]')).toBeNull();
     expect(list.querySelector('[data-answer-choice="payroll"]')?.textContent).toContain('For employees only');
 
-    // Payroll button itself renders data-payroll-eenmanszaak-note for an eenmanszaak at minor 42.
+    // Payroll button itself renders data-payroll-eenmanszaak-note for an eenmanszaak at minor 43.
     expect(list.querySelector('[data-payroll-eenmanszaak-note]')?.textContent).toContain('Money to you');
 
     // Click Money to you -> submits finance.bankAnswer with money_to_you.

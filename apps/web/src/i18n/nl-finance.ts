@@ -240,6 +240,7 @@ export const NL_FINANCE = {
   'fin.dos.why.seller_registration_id': 'Waarom: het KVK-nummer van de afzender, {value}, is van {business}.',
   'fin.dos.why.seller_legal_name_and_address':
     'Waarom: de naam en het adres van de afzender zijn van {business}.',
+  'fin.dos.why.buyer_address': 'Waarom: de factuur is gestuurd naar het adres van {business}.',
   'fin.dos.why.mail_source': 'Waarom: het kwam binnen via een mailbox die alleen voor {business} leest.',
   'fin.dos.why.person': 'Waarom: jij koos {business}.',
   'fin.dos.why.assistant': 'Waarom: {assistant} koos {business}.',
@@ -754,6 +755,14 @@ export const NL_FINANCE = {
   'fin.biz.addressFailed': 'Het adres kon nu niet worden opgezocht.',
   'fin.biz.addressByHand': 'Typ het adres zelf',
   'fin.biz.addressByPostcode': 'Zoek het op met de postcode',
+  'fin.biz.matchByAddress': 'Facturen herkennen aan het adres',
+  'fin.biz.matchByAddressHint':
+    'Facturen die naar een van deze adressen gaan, horen bij {business}, ook als de naam er niet op staat.',
+  'fin.biz.matchByAddressHintNew':
+    'Facturen die naar een van deze adressen gaan, horen bij dit bedrijf, ook als de naam er niet op staat.',
+  'fin.biz.otherAddresses': 'Andere adressen',
+  'fin.biz.otherAddress': 'Adres {n}',
+  'fin.biz.addAddress': 'Adres toevoegen',
   'fin.biz.formerNames': 'Vroegere namen',
   'fin.biz.until': 'Tot {date} · oude facturen op deze naam komen nog steeds hier',
   'fin.biz.addFormer': 'Vroegere naam toevoegen',

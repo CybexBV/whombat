@@ -4,6 +4,7 @@ import {
   notifyManager,
   type Query,
   type QueryCache,
+  type QueryCacheNotifyEvent,
   type QueryClient,
   type QueryKey,
 } from '@tanstack/query-core';
@@ -11,6 +12,7 @@ import type { Bootstrap, MeResponse, Principal } from '@whombat/core';
 import { endpointScope, type ParsedKey, parseKey, QUERY_ROOT } from './keys';
 
 const endpointIndexes = new WeakMap<QueryCache, Map<string, Set<Query>>>();
+const cacheUpdateListeners = new WeakMap<QueryCache, Set<(event: QueryCacheNotifyEvent) => void>>();
 
 /** Keep endpoint lookups proportional to their entries, rather than every screen visited in this session. */
 function endpointIndex(cache: QueryCache): Map<string, Set<Query>> {
@@ -34,10 +36,38 @@ function endpointIndex(cache: QueryCache): Map<string, Set<Query>> {
   };
   for (const query of cache.getAll()) update(query, true);
   cache.subscribe((event) => {
-    if (event.type === 'added' || event.type === 'removed') update(event.query, event.type === 'added');
+    if (event.type === 'added' || event.type === 'removed') {
+      update(event.query, event.type === 'added');
+    } else if (event.type === 'updated') {
+      const listeners = cacheUpdateListeners.get(cache);
+      if (listeners) {
+        for (const listener of listeners) listener(event);
+      }
+    }
   });
   endpointIndexes.set(cache, index);
   return index;
+}
+
+/**
+ * Registers a listener for `'updated'` QueryCache events piggybacking on the endpoint index's single
+ * cache subscription so extra cache subscribers are never added per consumer.
+ */
+export function onQueryCacheUpdated(
+  qc: QueryClient,
+  listener: (event: QueryCacheNotifyEvent) => void,
+): () => void {
+  const cache = qc.getQueryCache();
+  endpointIndex(cache);
+  let set = cacheUpdateListeners.get(cache);
+  if (!set) {
+    set = new Set();
+    cacheUpdateListeners.set(cache, set);
+  }
+  set.add(listener);
+  return () => {
+    set.delete(listener);
+  };
 }
 
 /**

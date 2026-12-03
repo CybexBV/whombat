@@ -45,7 +45,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
     expect(FINANCE_FORMS_MINOR).toBe(39);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
-    expect(FINANCE_EENMANSZAAK_MINOR).toBe(42);
+    expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_EENMANSZAAK_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });

@@ -29,6 +29,7 @@ import {
   CHANNEL_ACCESS_MINOR,
   DISK_USAGE_MINOR,
   EXPOSURE_MINOR,
+  FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ADDRESS_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
@@ -43,6 +44,7 @@ import {
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
   HELPDESK_MINOR,
+  HOUSE_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -124,8 +126,10 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_EENMANSZAAK_MINOR });
-    expect(FINANCE_EENMANSZAAK_MINOR).toBe(42);
+    expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
+    expect(HOUSE_MINOR).toBe(42);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
+    expect(FINANCE_ADDRESS_MATCH_MINOR).toBe(41);
     expect(FINANCE_FORMS_MINOR).toBe(39);
     expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
     expect(FINANCE_PAYS_ITEM_MINOR).toBe(37);

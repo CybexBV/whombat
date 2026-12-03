@@ -29,7 +29,7 @@ behind the code around it. `docs/decisions/README.md` says which decision file c
 | Connections and the Vault | [connections.md](architecture/connections.md), `connections-catalog.md`, `connect-in-chat.md`, `vault-simplify.md` |
 | Servers and the hosts service | [servers.md](architecture/servers.md), `one-whombat-servers.md`, [hosts/CLAUDE.md](../hosts/CLAUDE.md), [hosts/README.md](../hosts/README.md) |
 | Finance (the owner's books) | [finance.md](architecture/finance.md), `finance.md` |
-| Whombat House (the house, its devices, the house service) | plan [house/plan.md](house/plan.md), `house.md`, reference `design-handoff/house/house.html` |
+| Whombat House (the house, its devices, the house service) | [house.md](architecture/house.md), plan [house/plan.md](house/plan.md), `house.md`, reference `design-handoff/house/house.html` |
 | What Whombat watches, looks, incidents | [watching.md](architecture/watching.md), `watch-defaults.md`, `monitoring.md`, `look-research.md` |
 | Chat, the Inbox, Home, search, files, Feedback, shared links | [server-features.md](architecture/server-features.md), `chat-channel.md`, `inbox.md`, `needs-you-list.md`, guide [feedback.md](feedback.md) |
 | The desk screen | [box-and-sessions.md](architecture/box-and-sessions.md) (“The desk screen”), `desk-display.md` |
