@@ -1,7 +1,7 @@
 # What's new, waiting to land
 
-A branch puts its What's new lines here, in a file of its own named after the branch (`docs/changelog.d/<branch>.md`),
-instead of in `docs/changelog.md`. When the branch lands on `main`, the maintainers' landing step moves the lines into
+A maintainer's branch puts its What's new lines here, in a file of its own named after the branch with each `/` as
+`-` (`t3/victron` writes `docs/changelog.d/t3-victron.md`), instead of in `docs/changelog.md`. When the branch lands on `main`, the maintainers' landing step moves the lines into
 `docs/changelog.md` under that day's date and removes the file. So two branches never edit the same lines, and a line
 always sits under the day it reached `main`, however long its branch took.
 
@@ -13,4 +13,5 @@ says. A long line goes on below the first, indented two spaces:
   device on your GX.
 ```
 
-A pull request may also add its line to `docs/changelog.md` directly, under the day it lands.
+A pull request adds its line to `docs/changelog.md` directly, under the day it lands: it is merged without the
+landing step, and a file left here reaches nobody (a release refuses to go out while one waits on `main`).
