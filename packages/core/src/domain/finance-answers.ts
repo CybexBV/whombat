@@ -26,6 +26,7 @@ import {
   PayrollPart,
   PayrollPeriod,
   PeriodKey,
+  ReceiptCheck,
   VatFiling,
 } from './finance.js';
 
@@ -371,6 +372,18 @@ export const AccountantReportItem = z.discriminatedUnion('kind', [
     currency: CurrencyCode,
     counterpartyName: Text(200).nullable(),
     description: Text(200),
+  }),
+  // A posted receipt whose typed facts leave a case to the accountant (from FINANCE_RECEIPTS_MINOR).
+  z.object({
+    kind: z.literal('receipt_check'),
+    dossierId: FinanceDossierId,
+    entryId: FinanceEntryId,
+    entryNumber: z.number().int().min(1),
+    entryDate: FinanceDate,
+    shop: Text(200),
+    date: FinanceDate,
+    total: MinorAmount,
+    checks: z.array(ReceiptCheck).min(1).max(10),
   }),
 ]);
 export type AccountantReportItem = z.infer<typeof AccountantReportItem>;

@@ -36,6 +36,7 @@ import {
 import { notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { financeCommand } from '../module';
+import { isReceiptUpload, receiptUploadDossier } from '../receipts/intake';
 import { kindAndRouting, routingAdministrations } from '../routing/facts';
 import { leavesAlone } from './leave-alone';
 import { counterpartyFor, creditedInvoice, linkWaitingCreditNotes } from './plan';
@@ -111,6 +112,12 @@ export const financeStoreExtraction = financeCommand({
 
     if (sources.every(onlyToKeep)) {
       const next = keptDossier(ctx, input, keptIn(sources));
+      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
+      await attach(tx, ctx, saved.row.id, document.id, role);
+      return { dossierId: saved.row.id, joined: false, skipped: false };
+    }
+    if (sources.some(isReceiptUpload)) {
+      const next = await receiptUploadDossier(tx, ctx, input, sources);
       const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
       await attach(tx, ctx, saved.row.id, document.id, role);
       return { dossierId: saved.row.id, joined: false, skipped: false };
@@ -337,7 +344,7 @@ async function keepPages(
     .where(eq(financeDocuments.id, documentId));
 }
 
-async function attach(
+export async function attach(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   dossierId: string,

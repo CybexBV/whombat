@@ -6,6 +6,7 @@ import type {
   AccountRole,
   DraftLookReason,
   DraftLookReasonCode,
+  DraftOrigin,
   DraftReadyNote,
   FinanceAccount,
   FinanceAdministration,
@@ -25,6 +26,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_RECEIPTS_MINOR,
 } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -52,6 +54,10 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads stage 1c's receipts with their payment and own money. */
+export const readsFinanceReceipts = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_RECEIPTS_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -93,14 +99,26 @@ export function filterLookReasonsForMinor(
   const knowsForms = readsFinanceForms(protocolMinor);
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers) return [...reasons];
-  return reasons.filter((r) => {
-    if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) return false;
-    if (!knowsNumberless && r.code === 'pending_twin') return false;
-    if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
-    if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) return false;
-    return true;
-  });
+  const knowsReceipts = readsFinanceReceipts(protocolMinor);
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsReceipts) return [...reasons];
+  return reasons
+    .filter((r) => {
+      if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) return false;
+      if (!knowsNumberless && r.code === 'pending_twin') return false;
+      if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
+      if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) return false;
+      return true;
+    })
+    .map((r) => {
+      if (knowsReceipts || r.code !== 'item_not_in_books' || r.waitsFor === undefined) return r;
+      const { waitsFor: _, ...rest } = r;
+      return rest;
+    });
+}
+
+/** A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts. */
+export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
+  return origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor) ? null : origin;
 }
 
 /** Filters `DraftReadyNote` items down to what a caller's session minor knows. */
@@ -250,7 +268,7 @@ export function toFinanceProposal(
     madeBy: row.madeBy,
     ...(guards
       ? {
-          origin: row.origin,
+          origin: originForMinor(row.origin, protocolMinor),
           edited: row.edited,
           ...(look
             ? {

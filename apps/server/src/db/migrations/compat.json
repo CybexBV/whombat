@@ -483,6 +483,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0083_finance_receipts": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_dossiers.receipt (jsonb, a typed receipt's facts) and a new table finance_item_waits (own-money questions put off). The release before it never reads or writes them: its inserts leave receipt null and its saves leave it as it was, and it never touches the table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

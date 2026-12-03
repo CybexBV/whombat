@@ -30,6 +30,7 @@ import { dossierUsesDossierKey } from '../documents/twins';
 import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
+import { receiptDraftFacts } from '../receipts/draft';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
 import { bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
@@ -69,7 +70,10 @@ export async function draftFromDossier(
   const credited = await creditItem(tx, dossier);
   if (credited.link === 'ask') return { missing: ['credit_link'] };
   const chart = await bookingChart(tx, ctx.burrow.id, dossier.adminId);
-  const counterparty = await bookingCounterparty(tx, chart, dossier.counterpartyId);
+  const learned = await bookingCounterparty(tx, chart, dossier.counterpartyId);
+  // A typed receipt books on the account for what was bought, on a day in an open month.
+  const receipt = await receiptDraftFacts(tx, chart, dossier, learned);
+  const counterparty = receipt ? receipt.counterparty : learned;
   const [useDossierKey, kept] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
     keptTildeKey(tx, dossier),
@@ -86,6 +90,7 @@ export async function draftFromDossier(
     useDossierKey,
     keptTildeKey: kept,
     ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
+    ...(receipt?.fallbackAccountCode ? { fallbackAccountCode: receipt.fallbackAccountCode } : {}),
   });
   if (!built.ok) return { missing: built.missing };
   let lines = built.lines;
@@ -102,7 +107,7 @@ export async function draftFromDossier(
       burrowId: ctx.burrow.id,
       adminId: dossier.adminId,
       kind: built.kind,
-      entryDate: built.entryDate,
+      entryDate: receipt?.entryDate ?? built.entryDate,
       description: built.description,
       lines,
       madeBy,

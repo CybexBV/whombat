@@ -55,7 +55,11 @@ import { areTwins, isSameKindNumberedTwin, NOT_LIVE_DOSSIER_STATUSES, recordAcce
 import { type DossierRow, isSetAside, toFinanceDossier } from './views';
 
 /** The dossier, locked for this change, or not found. */
-async function lockDossier(tx: Tx, ctx: Pick<ApplyContext, 'burrow'>, id: string): Promise<DossierRow> {
+export async function lockDossier(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow'>,
+  id: string,
+): Promise<DossierRow> {
   const [row] = await tx
     .select()
     .from(financeDossiers)
@@ -66,7 +70,7 @@ async function lockDossier(tx: Tx, ctx: Pick<ApplyContext, 'burrow'>, id: string
 }
 
 /** A change against another version than the dossier's: refused with the dossier as it is now. */
-async function expectVersion(tx: Tx, row: DossierRow, expected: number): Promise<void> {
+export async function expectVersion(tx: Tx, row: DossierRow, expected: number): Promise<void> {
   if (row.version !== expected) throw staleError((await toFinanceDossier(tx, row)) as unknown as JsonValue);
 }
 
@@ -88,7 +92,7 @@ function refuseBooking(row: DossierRow): void {
  * transaction (booking drafts again once the dossier is ready); one the owner or the assistant made is theirs, so the
  * change waits until they reject it. Tells the owner's apps when a draft went.
  */
-async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, ownerId: string): Promise<void> {
+export async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, ownerId: string): Promise<void> {
   refuseBooked(row);
   const live = await tx
     .select({ id: financeProposals.id, status: financeProposals.status, madeBy: financeProposals.madeBy })

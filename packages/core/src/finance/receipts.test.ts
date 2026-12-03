@@ -1,0 +1,184 @@
+import { describe, expect, it } from 'vitest';
+import type { FinanceReceiptTyped } from '../domain/finance.js';
+import { checkFields, emptyInvoiceFields } from './fields.js';
+import {
+  hotelRoomRate,
+  itemAskDay,
+  itemAsksNow,
+  itemLaterUntil,
+  openReceiptDay,
+  receiptAccount,
+  receiptDecision,
+  receiptFields,
+  receiptParts,
+  receiptVatGroups,
+  statementsCover,
+} from './receipts.js';
+
+const typed = (over: Partial<FinanceReceiptTyped> = {}): FinanceReceiptTyped => ({
+  shop: 'Corner Shop',
+  date: '2027-03-04',
+  total: 1210,
+  vat: { kind: 'amounts', parts: [{ rate: '21', vat: 210 }] },
+  bought: 'office',
+  shopAddress: true,
+  abroad: false,
+  typingSeconds: 20,
+  ...over,
+});
+
+describe('receiptParts', () => {
+  it('works the base out from the printed VAT', () => {
+    expect(receiptParts(typed())).toEqual({ ok: true, parts: [{ rate: '21', base: 1000, vat: 210 }] });
+  });
+
+  it('puts rounding on the largest part and a larger rest on a part without VAT', () => {
+    const rounding = receiptParts(typed({ total: 1212 }));
+    expect(rounding).toEqual({ ok: true, parts: [{ rate: '21', base: 1002, vat: 210 }] });
+    const deposit = receiptParts(typed({ total: 1260 }));
+    expect(deposit).toEqual({
+      ok: true,
+      parts: [
+        { rate: '21', base: 1000, vat: 210 },
+        { rate: null, base: 50, vat: 0 },
+      ],
+    });
+  });
+
+  it('splits two rates and refuses VAT the total can’t hold', () => {
+    const two = receiptParts(
+      typed({
+        total: 1210 + 545,
+        vat: {
+          kind: 'amounts',
+          parts: [
+            { rate: '21', vat: 210 },
+            { rate: '9', vat: 45 },
+          ],
+        },
+      }),
+    );
+    expect(two).toEqual({
+      ok: true,
+      parts: [
+        { rate: '21', base: 1000, vat: 210 },
+        { rate: '9', base: 500, vat: 45 },
+      ],
+    });
+    expect(receiptParts(typed({ total: 1000 }))).toEqual({ ok: false, reason: 'vat_over_total' });
+  });
+
+  it('works VAT out from a rate alone, half up', () => {
+    expect(receiptParts(typed({ total: 1000, vat: { kind: 'rate', rate: '21' } }))).toEqual({
+      ok: true,
+      parts: [{ rate: '21', base: 826, vat: 174 }],
+    });
+  });
+
+  it('keeps a hotel’s food apart without VAT', () => {
+    const out = receiptParts(
+      typed({ bought: 'hotel', total: 13_100, hotelFood: 1_000, vat: { kind: 'rate', rate: '21' } }),
+    );
+    expect(out).toEqual({
+      ok: true,
+      parts: [
+        { rate: '21', base: 10_000, vat: 2_100 },
+        { rate: null, base: 1_000, vat: 0 },
+      ],
+    });
+    expect(receiptParts(typed({ bought: 'hotel', total: 500, hotelFood: 600 }))).toEqual({
+      ok: false,
+      reason: 'food_over_total',
+    });
+  });
+});
+
+describe('receiptDecision', () => {
+  it('deducts a small Dutch receipt with the shop’s address', () => {
+    expect(receiptDecision(typed(), 'returns')).toMatchObject({ deductible: true, checks: [] });
+    expect(receiptDecision(typed(), null).deductible).toBe(true);
+  });
+
+  it('never deducts under the KOR, abroad, over €100, without an address or in horeca', () => {
+    expect(receiptDecision(typed(), 'kor').why).toBe('no_returns');
+    expect(receiptDecision(typed({ abroad: true }), 'returns').why).toBe('abroad');
+    const big = receiptDecision(typed({ total: 12_100, vat: { kind: 'rate', rate: '21' } }), 'returns');
+    expect(big).toMatchObject({ deductible: false, why: 'over_100', checks: ['over_100'] });
+    expect(receiptDecision(typed({ shopAddress: false }), 'returns').why).toBe('no_address');
+    expect(receiptDecision(typed({ bought: 'food_drink', horeca: true, deduct: true }), 'returns').why).toBe(
+      'horeca',
+    );
+  });
+
+  it('leaves gifts and food elsewhere undeducted unless the owner deducts, and lists them', () => {
+    expect(receiptDecision(typed({ bought: 'gift', giftFor: 'relation' }), 'returns').why).toBe('by_choice');
+    expect(
+      receiptDecision(typed({ bought: 'gift', giftFor: 'relation', deduct: true }), 'returns'),
+    ).toMatchObject({
+      deductible: true,
+      checks: ['gift_threshold'],
+    });
+    expect(receiptDecision(typed({ bought: 'food_drink', deduct: true }), 'mixed').checks).toEqual([
+      'staff_provision',
+      'mixed_split',
+    ]);
+  });
+
+  it('lists a staff member’s hotel stay', () => {
+    expect(receiptDecision(typed({ bought: 'hotel', stay: 'staff' }), 'returns').checks).toContain(
+      'staff_stay',
+    );
+  });
+});
+
+describe('receiptFields', () => {
+  it('gives fields whose checks pass, booked with or without VAT', () => {
+    const parts = receiptParts(typed({ total: 1260 }));
+    if (!parts.ok) throw new Error('parts');
+    for (const deductible of [true, false]) {
+      const fields = receiptFields(
+        emptyInvoiceFields(),
+        typed({ total: 1260 }),
+        receiptVatGroups(parts.parts, deductible),
+        'EUR',
+      );
+      expect(fields.totalGross).toBe(1260);
+      const failing = checkFields(fields).filter((c) => !c.ok && c.id !== 'required');
+      expect(failing).toEqual([]);
+    }
+  });
+});
+
+describe('accounts, days and the own-money question', () => {
+  it('picks the template account per choice', () => {
+    expect(receiptAccount({ bought: 'fuel' })?.code).toBe('4310');
+    expect(receiptAccount({ bought: 'gift', giftFor: 'staff' })?.code).toBe('4030');
+    expect(receiptAccount({ bought: 'other' })).toBeNull();
+  });
+
+  it('starts a hotel room at 21% from 2026', () => {
+    expect(hotelRoomRate('2025-12-31')).toBe('9');
+    expect(hotelRoomRate('2026-01-01')).toBe('21');
+  });
+
+  it('drafts a receipt of a closed month on the next open month’s first day', () => {
+    expect(openReceiptDay('2027-03-04', new Set())).toBe('2027-03-04');
+    expect(openReceiptDay('2027-03-04', new Set(['2027-03', '2027-04']))).toBe('2027-05-01');
+  });
+
+  it('asks once statements cover the day, and again after a put-off', () => {
+    expect(statementsCover(['2027-03-31', null, '2027-03-20'])).toBe('2027-03-20');
+    expect(statementsCover([null])).toBeNull();
+    const receipt = { documentKind: 'receipt' as const, documentDate: '2027-03-04', dueDate: null };
+    expect(itemAskDay(receipt)).toBe('2027-03-07');
+    expect(itemAsksNow(receipt, '2027-03-06', null)).toBe(false);
+    expect(itemAsksNow(receipt, '2027-03-07', null)).toBe(true);
+    expect(itemAsksNow(receipt, null, null)).toBe(false);
+    const until = itemLaterUntil({ ...receipt, covered: '2027-03-10' });
+    expect(until).toBe('2027-05-03');
+    expect(itemAsksNow(receipt, '2027-04-30', until)).toBe(false);
+    const invoice = { documentKind: 'purchase_invoice' as const, documentDate: '2027-03-04', dueDate: null };
+    expect(itemAskDay(invoice)).toBe('2027-04-03');
+    expect(itemLaterUntil({ ...invoice, covered: '2027-04-05' })).toBe('2027-04-19');
+  });
+});

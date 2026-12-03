@@ -16,6 +16,7 @@ import type {
   DraftOrigin,
   FieldCheck,
   FieldEvidence,
+  FinanceReceiptFacts,
   FinanceRouting,
   ImportPreview,
   ImportProblem,
@@ -300,7 +301,7 @@ export const financeUploads = pgTable(
     sha256: text('sha256'),
     /** The administration the person uploaded it in, as a hint for routing. */
     adminId: text('admin_id').references(() => financeAdministrations.id),
-    purpose: text('purpose').$type<'dossier' | 'import' | 'keep'>().notNull(),
+    purpose: text('purpose').$type<'dossier' | 'import' | 'keep' | 'receipt'>().notNull(),
     status: text('status').$type<'uploading' | 'stored'>().notNull().default('uploading'),
     documentId: text('document_id').references(() => financeDocuments.id),
     createdAt: ts('created_at').notNull(),
@@ -342,6 +343,8 @@ export const financeDossiers = pgTable(
      * It counts only while the status is `not_invoice`; the owner's reopen clears both.
      */
     privateAt: ts('private_at'),
+    /** A receipt the owner typed: what they typed, whether its VAT is deducted, its checks and typing seconds. */
+    receipt: jsonb('receipt').$type<FinanceReceiptFacts>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -946,3 +949,22 @@ export const financeMilestones = pgTable('finance_milestones', {
   key: text('key').primaryKey(),
   at: ts('at').notNull().defaultNow(),
 });
+
+/**
+ * An open receipt's or invoice's own-money question the owner put off (*Later*): it asks again once the business's
+ * statements cover `until`. Gone once the item is settled or answered.
+ */
+export const financeItemWaits = pgTable(
+  'finance_item_waits',
+  {
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    itemRef: text('item_ref').notNull(),
+    burrowId: burrowId(),
+    until: day('until').notNull(),
+    createdAt: ts('created_at').notNull(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ name: 'finance_item_waits_pk', columns: [t.adminId, t.itemRef] })],
+);

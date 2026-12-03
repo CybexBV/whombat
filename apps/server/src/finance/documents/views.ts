@@ -21,6 +21,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
+import { readsFinanceReceipts } from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 export type QuestionRow = typeof financeQuestions.$inferSelect;
@@ -93,6 +94,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     proposalId: proposals[0]?.id ?? null,
     problem: row.problem ?? null,
     ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
+    ...(row.receipt ? { receipt: row.receipt } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -139,4 +141,11 @@ export function toFinanceDossierSummary(
 /** Whether the dossier is put aside (by Finance, or as private by the owner) and the owner hasn't reopened it. */
 export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): boolean {
   return row.status === 'not_invoice' && row.setAsideAt !== null;
+}
+
+/** A dossier as a caller's session minor reads it: a typed receipt's facts are left out below the receipts minor. */
+export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
+  if (dossier.receipt === undefined || readsFinanceReceipts(protocolMinor)) return dossier;
+  const { receipt: _, ...rest } = dossier;
+  return rest;
 }

@@ -13,6 +13,7 @@ import type {
   FieldCheck,
   FinanceBankLine,
   FinanceDossierSummary,
+  FinanceItemAsk,
   FinanceProposal,
   FinanceRouting,
   FinanceTodoItem,
@@ -23,6 +24,7 @@ import type {
 } from '@whombat/core';
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import {
+  compareTodo,
   placeTodo,
   relatedInvoice,
   relatedPayment,
@@ -60,10 +62,17 @@ import { withProblems } from './booking/proposals';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
+import { loadItemAsks } from './receipts/items';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
 import { roleVisibleTo } from './roles';
-import { readsFinanceAnswers, readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from './views';
+import {
+  readsFinanceAnswers,
+  readsFinanceForms,
+  readsFinanceGuards,
+  readsFinancePaysItem,
+  readsFinanceReceipts,
+} from './views';
 
 type Reader = Db | Tx;
 
@@ -566,7 +575,13 @@ export async function financeTodo(
     });
     const inScope = (adminId: string | null) =>
       query.staging ? adminId === null : query.administrationId ? adminId === query.administrationId : true;
-    const scoped = placed.items.filter((i) => inScope(i.administrationId));
+    // Open receipts and invoices the bank shows no payment of ask how they were paid (from the receipts minor).
+    const asks =
+      readsFinanceReceipts(protocolMinor) && !query.staging ? await loadItemAsks(snapshot, burrowId) : [];
+    const itemAsks = new Map(asks.map((a) => [a.place.key, a.ask]));
+    const allPlaced =
+      asks.length > 0 ? [...placed.items, ...asks.map((a) => a.place)].sort(compareTodo) : placed.items;
+    const scoped = allPlaced.filter((i) => inScope(i.administrationId));
     // Documents still being read aren't To do yet; the overview says how many there are.
     const asked = new Set(gathered.questions.map((q) => q.dossierId));
     const reading = gathered.dossiers.filter(
@@ -595,6 +610,7 @@ export async function financeTodo(
         lookSnap,
         protocolMinor,
         guards,
+        itemAsks,
       }),
       forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
@@ -628,6 +644,7 @@ async function fill(
     lookSnap: Awaited<ReturnType<typeof loadLookSnapshot>> | undefined;
     protocolMinor: number | undefined;
     guards: boolean;
+    itemAsks: ReadonlyMap<string, FinanceItemAsk>;
   },
 ): Promise<FinanceTodoItem[]> {
   const { gathered, drafts, toBookViews, ownIbansByAdmin, protocolMinor, guards } = ctx;
@@ -788,6 +805,9 @@ async function fill(
               ? pickDraftAccount(proposal, accountsByAdmin.get(proposal.administrationId))
               : null,
           }
+        : {}),
+      ...(place.kind === 'item' && ctx.itemAsks.has(place.key)
+        ? { itemAsk: ctx.itemAsks.get(place.key) as FinanceItemAsk }
         : {}),
     };
   });

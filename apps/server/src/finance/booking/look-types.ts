@@ -173,6 +173,8 @@ export interface LookSnapshot {
   allCounterparties?: readonly LookCounterparty[] | undefined;
   dossiers: ReadonlyMap<string, LookDossier>;
   links: LookLinkFacts;
+  /** Pending document drafts that open items bank drafts pay before the journal has them (`look-receipts.ts`). */
+  itemOpeners?: ReadonlyMap<string, string> | undefined;
 }
 
 /**

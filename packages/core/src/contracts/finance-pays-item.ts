@@ -14,16 +14,21 @@ import {
   FinanceProposalId,
   MinorAmount,
 } from '../domain/finance.js';
-import { BurrowParam, endpoint } from './endpoint.js';
+import { BurrowParam, endpoint, QueryBool } from './endpoint.js';
 
 const B = z.object({ burrow: BurrowParam });
 const P = '/burrows/:burrow/finance';
 const ExpectedVersion = z.number().int().min(1);
 const SEARCH_MAX = 100;
 
-/** Search query for the *Pays an invoice* picker (`finance.bankPayItems`, session minor 37). */
+/**
+ * Search query for the *Pays an invoice* picker (`finance.bankPayItems`, session minor 37). `receipts` (from
+ * FINANCE_RECEIPTS_MINOR): only open receipt items whose open amount after pending drafts is what the line pays, for
+ * *Add receipt*.
+ */
 export const FinanceBankPayItemsQuery = z.object({
   q: z.string().trim().max(SEARCH_MAX).optional(),
+  receipts: QueryBool.optional(),
 });
 export type FinanceBankPayItemsQuery = z.infer<typeof FinanceBankPayItemsQuery>;
 

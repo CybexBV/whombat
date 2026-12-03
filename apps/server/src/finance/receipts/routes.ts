@@ -1,0 +1,40 @@
+/**
+ * The routes of receipts with their payment and own money: typing a receipt (`finance.receiptType`) and answering how
+ * an open receipt or invoice was paid (`finance.itemAnswer`). Both are the owner's, from session minor 45.
+ */
+import { api } from '@whombat/core';
+import { commitAs } from '../../routes/burrows';
+import type { RouteDef } from '../../routes/define';
+import { proposalView } from '../booking/proposals';
+import { toFinanceDossier } from '../documents/views';
+import { inSnapshot } from '../ledger/snapshot';
+import { financeRoute } from '../module';
+import { financeItemAnswer } from './items';
+import { financeReceiptType } from './type';
+
+const F = api.finance;
+
+export const financeReceiptRoutes: RouteDef[] = [
+  financeRoute(F.receiptType, async (ctx) => {
+    const out = await commitAs(ctx, financeReceiptType, ctx.body);
+    return inSnapshot(ctx.services.db, async (snap) => {
+      const [dossier, proposal, payment] = await Promise.all([
+        toFinanceDossier(snap, out.dossier),
+        out.proposal ? proposalView(snap, out.proposal, ctx.protocolMinor) : null,
+        out.payment ? proposalView(snap, out.payment, ctx.protocolMinor) : null,
+      ]);
+      return { dossier, proposal, payment };
+    });
+  }),
+
+  financeRoute(F.itemAnswer, async (ctx) => {
+    const out = await commitAs(ctx, financeItemAnswer, ctx.body);
+    return {
+      proposal: out.proposal
+        ? await inSnapshot(ctx.services.db, (snap) =>
+            proposalView(snap, out.proposal as NonNullable<typeof out.proposal>, ctx.protocolMinor),
+          )
+        : null,
+    };
+  }),
+];

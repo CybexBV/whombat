@@ -15,6 +15,8 @@
  *   GET  /finance/mail-trials/<id>/files/<n>    the run's file n (its items count from 0) read again from the mailbox:
  *                                               everything Finance reads from it and what it would do with it;
  *                                               `?bytes=1` adds the file itself
+ *   GET  /finance/receipt-typing                receipts typed per business and month, and the seconds it took
+ *                                               (counts only)
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -25,6 +27,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
 import { financeMailTrialsFor } from '../finance/mail/trial';
+import { receiptTyping } from '../finance/receipts/typing';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 
@@ -95,6 +98,10 @@ export async function rootAnswer(
 ): Promise<Answer> {
   const { pathname, searchParams } = new URL(url, 'http://root');
   const parts = pathname.split('/').filter(Boolean);
+  if (parts[0] === 'finance' && parts[1] === 'receipt-typing' && parts.length === 2)
+    return method === 'GET'
+      ? ok({ typing: await receiptTyping(services.db) })
+      : problem(405, 'method_not_allowed', 'GET.');
   const trials = financeMailTrialsFor(services);
   if (parts[0] !== 'finance' || parts[1] !== 'mail-trials') return problem(404, 'not_found', 'No such path.');
   const [, , id, what, n, ...extra] = parts;

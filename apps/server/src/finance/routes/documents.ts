@@ -13,7 +13,7 @@ import { toFinanceDocument } from '../archive';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
-import { toFinanceDossier } from '../documents/views';
+import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { financeRoute } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
@@ -96,24 +96,30 @@ export const financeDocumentRoutes: RouteDef[] = [
   financeRoute(F.dossiersGet, async ({ access, services, params, protocolMinor }) => {
     const row = await dossierOf(services.db, access.burrow.id, params.dossierId);
     return {
-      dossier: await toFinanceDossier(services.db, row),
+      dossier: dossierForMinor(await toFinanceDossier(services.db, row), protocolMinor),
       payment: await dossierPayment(services.db, row, protocolMinor),
     };
   }),
 
   financeRoute(F.dossiersUpdateFields, async (ctx) => ({
-    dossier: await commitAs(ctx, financeUpdateDossierFields, {
-      dossierId: ctx.params.dossierId,
-      ...ctx.body,
-    }),
+    dossier: dossierForMinor(
+      await commitAs(ctx, financeUpdateDossierFields, { dossierId: ctx.params.dossierId, ...ctx.body }),
+      ctx.protocolMinor,
+    ),
   })),
 
   financeRoute(F.dossiersRoute, async (ctx) => ({
-    dossier: await commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+    dossier: dossierForMinor(
+      await commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+      ctx.protocolMinor,
+    ),
   })),
 
   financeRoute(F.dossiersAct, async (ctx) => ({
-    dossier: await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
+    dossier: dossierForMinor(
+      await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
+      ctx.protocolMinor,
+    ),
   })),
 
   financeRoute(F.questionsList, async ({ access, services, query, protocolMinor }) =>

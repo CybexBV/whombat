@@ -70,7 +70,7 @@ export function financeError(
         ? 'too_large'
         : code === 'not_built'
           ? 'not_implemented'
-          : code === 'upload_mismatch'
+          : code === 'upload_mismatch' || code === 'unsupported_photo'
             ? 'bad_request'
             : 'conflict';
   return code === 'owner_only'

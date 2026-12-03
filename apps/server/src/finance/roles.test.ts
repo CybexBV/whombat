@@ -1,6 +1,6 @@
 import { AccountRole, type FinanceAccount } from '@whombat/core';
 import { FUTURE_NON_PURCHASE_ROLES, NON_PURCHASE_ACCOUNT_ROLES } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_FORMS_MINOR, FINANCE_MINOR, FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import {
   ACCOUNT_ROLE_MINOR,
@@ -26,10 +26,14 @@ const account = (over: Partial<FinanceAccount> = {}): FinanceAccount => ({
 });
 
 describe('account role visibility and masking', () => {
-  it('maps pre-B roles to FINANCE_MINOR, release-B roles to FINANCE_FORMS_MINOR, and private roles to null', () => {
+  it('maps pre-B roles to FINANCE_MINOR, release-B roles to FINANCE_FORMS_MINOR, cash to FINANCE_RECEIPTS_MINOR, and private roles to null', () => {
     for (const role of AccountRole.options) {
       expect(ACCOUNT_ROLE_MINOR[role], role).toBe(
-        NEW_RELEASE_B_ROLES.has(role) ? FINANCE_FORMS_MINOR : FINANCE_MINOR,
+        role === 'cash'
+          ? FINANCE_RECEIPTS_MINOR
+          : NEW_RELEASE_B_ROLES.has(role)
+            ? FINANCE_FORMS_MINOR
+            : FINANCE_MINOR,
       );
     }
     for (const role of NON_PURCHASE_ACCOUNT_ROLES) {

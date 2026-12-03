@@ -38,6 +38,7 @@ import {
   FINANCE_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   FINANCE_TODO_MINOR,
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
@@ -122,7 +123,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ANSWERS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_RECEIPTS_MINOR });
+    expect(FINANCE_RECEIPTS_MINOR).toBeGreaterThan(FINANCE_ANSWERS_MINOR);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
     expect(FINANCE_FORMS_MINOR).toBe(39);
     expect(FINANCE_NUMBERLESS_MINOR).toBe(38);

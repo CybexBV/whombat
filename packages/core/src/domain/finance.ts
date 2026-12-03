@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -45,6 +46,7 @@ import {
 } from './finance-types.js';
 
 export * from './finance-imports.js';
+export * from './finance-receipt-types.js';
 export * from './finance-types.js';
 
 const Name = z.string().trim().min(1).max(200);
@@ -178,6 +180,8 @@ export const AccountRole = z.enum([
   'transit',
   'vat_settlement',
   'vpb_payable',
+  // The business's cash box (from FINANCE_RECEIPTS_MINOR): what *Paid from the business's cash* books against.
+  'cash',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 
@@ -478,6 +482,8 @@ export const FinanceDossier = z.object({
   private: z.boolean().optional(),
   /** Why its document couldn't be read, while that holds (status `error`, or `needs_review` for `no_text`). */
   problem: DossierProblem.nullable().optional(),
+  /** A receipt the owner typed: what they typed, its VAT decision and checks (from FINANCE_RECEIPTS_MINOR). */
+  receipt: FinanceReceiptFacts.optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -614,6 +620,8 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('own_transfer') }),
   z.object({ kind: z.literal('fallback') }),
   z.object({ kind: z.literal('manual') }),
+  // The owner's answer to how an open receipt or invoice was paid (from FINANCE_RECEIPTS_MINOR).
+  z.object({ kind: z.literal('item_answer'), answer: z.enum(['own_money', 'cash']) }),
   z.object({
     kind: z.literal('answer'),
     answer: DraftAnswer,
@@ -638,6 +646,8 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     code: z.literal('item_not_in_books'),
     itemRef: Text(140),
     side: z.enum(['receivable', 'payable']),
+    /** The pending document draft that opens the item; *Book all* books it first (from FINANCE_RECEIPTS_MINOR). */
+    waitsFor: FinanceProposalId.optional(),
   }),
   z.object({
     code: z.literal('item_not_open'),
@@ -1275,11 +1285,11 @@ export const TodoGroup = z.enum(['ready', 'choice', 'look']);
 export type TodoGroup = z.infer<typeof TodoGroup>;
 
 /** What a To do item is about. One item per subject: a question about a dossier hides the dossier's own item. */
-export const TodoKind = z.enum(['question', 'dossier', 'bank_line', 'draft', 'difference']);
+export const TodoKind = z.enum(['question', 'dossier', 'bank_line', 'draft', 'difference', 'item']);
 export type TodoKind = z.infer<typeof TodoKind>;
 
 export const FinanceTodoItem = z.object({
-  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`). */
+  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `i:<dossier>`). */
   key: Text(80),
   group: TodoGroup,
   kind: TodoKind,
@@ -1307,6 +1317,8 @@ export const FinanceTodoItem = z.object({
     .nullable(),
   /** The draft's main account (code and name), so To do names it without loading charts (from the Finance guards minor). */
   draftAccount: z.object({ code: AccountCode, name: Name }).nullable().optional(),
+  /** Kind `item`: the open receipt or invoice the bank shows no payment of (from FINANCE_RECEIPTS_MINOR). */
+  itemAsk: FinanceItemAsk.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

@@ -1,8 +1,10 @@
 /**
  * Every Finance command, one list per part (`settings`, `documents`, `booking`, `bank`, `imports`, `reports`,
- * `mail`), registered with the pipeline in `commands/index.ts`.
+ * `mail`) and receipts' own (`../receipts`), registered with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
+import { financeItemAnswer } from '../receipts/items';
+import { financeReceiptType } from '../receipts/type';
 import { FINANCE_BANK_COMMANDS } from './bank';
 import { FINANCE_BOOKING_COMMANDS } from './booking';
 import { FINANCE_DOCUMENT_COMMANDS } from './documents';
@@ -19,4 +21,6 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   ...FINANCE_IMPORTS_COMMANDS,
   ...FINANCE_REPORTS_COMMANDS,
   ...FINANCE_MAIL_COMMANDS,
+  financeReceiptType,
+  financeItemAnswer,
 ] as CommandDef[];

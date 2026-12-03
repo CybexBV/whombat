@@ -84,6 +84,7 @@ import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
+import { financeReceiptEndpoints } from './finance-receipts.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -176,6 +177,8 @@ export const FINANCE_ERROR_CODES = [
   // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
   // reason on that row and carry on with the rest.
   'needs_look',
+  // A receipt photo in a format browsers can't show (HEIC, HEIF): convert it to JPEG first (from FINANCE_RECEIPTS_MINOR).
+  'unsupported_photo',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -367,9 +370,10 @@ export type FinancePeriodAnswer = z.infer<typeof FinancePeriodAnswer>;
 /**
  * What an uploaded document is for: an invoice or receipt becomes a dossier; a statement or audit file waits for an
  * import; a document only to keep (a contract, a letter from the tax office) is kept with its business, read but asked
- * nothing about (`keep`, session minor 32).
+ * nothing about (`keep`, session minor 32); a receipt the owner added (`receipt`, from FINANCE_RECEIPTS_MINOR) becomes
+ * a receipt dossier in the business it was added in.
  */
-export const FinanceUploadPurpose = z.enum(['dossier', 'import', 'keep']);
+export const FinanceUploadPurpose = z.enum(['dossier', 'import', 'keep', 'receipt']);
 export type FinanceUploadPurpose = z.infer<typeof FinanceUploadPurpose>;
 
 export const FinanceDocumentUploadBody = z.strictObject({
@@ -1330,6 +1334,7 @@ export const financeEndpoints = {
     response: FinanceBankActAnswer,
   }),
   ...financePaysItemEndpoints,
+  ...financeReceiptEndpoints,
   ...financeAnswerEndpoints,
   bankAnswer: endpoint({
     id: 'finance.bankAnswer',

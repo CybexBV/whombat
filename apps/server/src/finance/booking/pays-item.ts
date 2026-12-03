@@ -343,6 +343,8 @@ export function buildBankPayItemChoices(input: {
   holdersByIban: ReadonlyMap<string, readonly CounterpartyIbanHolder[]>;
   allCounterparties: readonly { id: string; name: string }[];
   q?: string | undefined;
+  /** *Add receipt*: only receipts whose open amount after pending drafts is what the line pays. */
+  receipts?: boolean | undefined;
 }): { items: BankPayItemChoice[]; total: number } {
   const { line, reservations } = input;
   const lineCurr = line.currency.toUpperCase();
@@ -369,6 +371,7 @@ export function buildBankPayItemChoices(input: {
     const remaining = res ? res.remaining : item.open;
     const holder = remaining === 0 ? res?.holders[0] : undefined;
     if (remaining === 0 && !holder) continue;
+    if (input.receipts && (item.documentKind !== 'receipt' || Math.abs(remaining) !== absLine)) continue;
     if (remaining !== 0 && item.currency.toUpperCase() === lineCurr && Math.abs(remaining) === absLine) {
       exactRemainingCount += 1;
     }
@@ -549,7 +552,7 @@ export async function readBankPayItems(
   db: Db,
   burrowId: string,
   bankLineId: string,
-  query: { q?: string | undefined } = {},
+  query: { q?: string | undefined; receipts?: boolean | undefined } = {},
 ): Promise<FinanceBankPayItems> {
   return inSnapshot(db, async (snap) => {
     const [line] = await snap
@@ -658,6 +661,7 @@ export async function readBankPayItems(
       holdersByIban,
       allCounterparties: counterpartyRows,
       q: query.q,
+      receipts: query.receipts,
     });
 
     return {
@@ -674,21 +678,27 @@ export async function readBankPayItems(
 // Tap command implementation (`finance.bankPayItem`)
 // ---------------------------------------------------------------------------------------------------------------
 
+/** A bank line locked for a payment the owner picks, with what drafting it needs. */
+export interface PaysItemLine {
+  line: BankLineRow;
+  chart: Awaited<ReturnType<typeof bookingChart>>;
+  bankAccountCode: string;
+}
+
 /**
- * Executes one *Pays an invoice* tap inside the command's write-lock transaction: re-reads the line, any replaced
- * draft, the item and its reservations, refuses with words when anything changed, drafts the payment with origin
- * `pays_item` (`madeBy: 'person'`, `linesBy: 'rule'`), supersedes the replaced draft and marks the line `proposed`.
+ * Locks a bank line for a payment the owner picks (*Pays an invoice*, or *Add receipt*): refuses as `stale` when the
+ * line's draft isn't the one the app showed (`replacesDraft`), and with words when the line can't be paid here.
  */
-export async function payBankLineItem(
+export async function lockPaysItemLine(
   tx: Tx,
   ctx: ApplyContext,
-  input: FinanceBankPayItemBody & { bankLineId: string },
-  ownerId: string,
-): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
+  bankLineId: string,
+  replacesDraft: { id: string; version: number } | null,
+): Promise<PaysItemLine> {
   const [line] = await tx
     .select()
     .from(financeBankLines)
-    .where(and(eq(financeBankLines.id, input.bankLineId), eq(financeBankLines.burrowId, ctx.burrow.id)))
+    .where(and(eq(financeBankLines.id, bankLineId), eq(financeBankLines.burrowId, ctx.burrow.id)))
     .for('update');
   if (!line) throw notFound('Bank line');
 
@@ -728,12 +738,12 @@ export async function payBankLineItem(
   // (e.g. a draft appeared, or another device's answer replaced the fallback) always refuses as `stale`.
   const currentLive = liveDrafts[0] ?? null;
   const draftMatches =
-    input.replacesDraft === null
+    replacesDraft === null
       ? liveDrafts.length === 0
       : liveDrafts.length === 1 &&
         currentLive !== null &&
-        currentLive.id === input.replacesDraft.id &&
-        currentLive.version === input.replacesDraft.version;
+        currentLive.id === replacesDraft.id &&
+        currentLive.version === replacesDraft.version;
   if (!draftMatches) {
     throw staleError({
       line: toFinanceBankLine(line),
@@ -758,44 +768,20 @@ export async function payBankLineItem(
       missing: ['role:bank'],
     });
   }
+  return { line, chart, bankAccountCode };
+}
 
-  // Re-read the chosen item and its reservations under the write lock.
-  const rawItems = await openItems(tx, [line.adminId], { side: input.side, itemRefs: [input.itemRef] });
-  const item = rawItems.find((i) => i.side === input.side && i.itemRef === input.itemRef);
-  if (!item) {
-    throw financeError('stale', 'That invoice is no longer open. Look again, then choose.');
-  }
-  const reservations = await loadItemReservations(tx, ctx.burrow.id, [item], {
-    exceptBankLineId: line.id,
-    itemRefs: new Set([input.itemRef]),
-  });
-  const remaining =
-    reservations.byItem.get(itemReservationKey(line.adminId, item.side, item.itemRef))?.remaining ??
-    item.open;
-  const settles = item.side === 'receivable' ? line.amount : -line.amount;
-  if (remaining === 0 || Math.sign(settles) !== Math.sign(remaining)) {
-    throw financeError('stale', 'What is open on that invoice changed. Look again, then choose.');
-  }
-
-  const built = buildPaymentProposal({
-    bankLine: bankLineFacts(line),
-    bankAccountCode,
-    item: { ...item, open: remaining },
-    accounts: chart.booking,
-    baseCurrency: chart.administration.baseCurrency,
-    fx: null,
-  });
-  if (!built.ok) {
-    throw financeError('proposal_problems', 'Whombat can’t make a booking from this line by itself.', {
-      problems: [],
-      missing: built.missing,
-    });
-  }
-
-  if (item.dossierId !== input.dossierId || remaining !== input.open || built.applied !== input.applied) {
-    throw financeError('stale', 'What is open on that invoice changed. Look again, then choose.');
-  }
-
+/**
+ * Stores the owner's pick as the line's payment draft (origin `pays_item`, `madeBy: 'person'`, `linesBy: 'rule'`),
+ * superseding the line's replaced draft, and marks the line `proposed`.
+ */
+export async function storeLinePayment(
+  tx: Tx,
+  ctx: ApplyContext,
+  line: BankLineRow,
+  built: Extract<ReturnType<typeof buildPaymentProposal>, { ok: true }>,
+  ownerId: string,
+): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
   // Stores the new draft and supersedes any replaced draft in the same transaction.
   const proposal = await storeDraftProposal(
     tx,
@@ -842,4 +828,62 @@ export async function payBankLineItem(
   publishHomeChanged(ctx, [ownerId], ['needsYou']);
 
   return { line: updatedLine, proposal };
+}
+
+/**
+ * Executes one *Pays an invoice* tap inside the command's write-lock transaction: re-reads the line, any replaced
+ * draft, the item and its reservations, refuses with words when anything changed, drafts the payment with origin
+ * `pays_item` (`madeBy: 'person'`, `linesBy: 'rule'`), supersedes the replaced draft and marks the line `proposed`.
+ */
+export async function payBankLineItem(
+  tx: Tx,
+  ctx: ApplyContext,
+  input: FinanceBankPayItemBody & { bankLineId: string },
+  ownerId: string,
+): Promise<{ line: BankLineRow; proposal: ProposalRow }> {
+  const { line, chart, bankAccountCode } = await lockPaysItemLine(
+    tx,
+    ctx,
+    input.bankLineId,
+    input.replacesDraft,
+  );
+
+  // Re-read the chosen item and its reservations under the write lock.
+  const rawItems = await openItems(tx, [line.adminId], { side: input.side, itemRefs: [input.itemRef] });
+  const item = rawItems.find((i) => i.side === input.side && i.itemRef === input.itemRef);
+  if (!item) {
+    throw financeError('stale', 'That invoice is no longer open. Look again, then choose.');
+  }
+  const reservations = await loadItemReservations(tx, ctx.burrow.id, [item], {
+    exceptBankLineId: line.id,
+    itemRefs: new Set([input.itemRef]),
+  });
+  const remaining =
+    reservations.byItem.get(itemReservationKey(line.adminId, item.side, item.itemRef))?.remaining ??
+    item.open;
+  const settles = item.side === 'receivable' ? line.amount : -line.amount;
+  if (remaining === 0 || Math.sign(settles) !== Math.sign(remaining)) {
+    throw financeError('stale', 'What is open on that invoice changed. Look again, then choose.');
+  }
+
+  const built = buildPaymentProposal({
+    bankLine: bankLineFacts(line),
+    bankAccountCode,
+    item: { ...item, open: remaining },
+    accounts: chart.booking,
+    baseCurrency: chart.administration.baseCurrency,
+    fx: null,
+  });
+  if (!built.ok) {
+    throw financeError('proposal_problems', 'Whombat can’t make a booking from this line by itself.', {
+      problems: [],
+      missing: built.missing,
+    });
+  }
+
+  if (item.dossierId !== input.dossierId || remaining !== input.open || built.applied !== input.applied) {
+    throw financeError('stale', 'What is open on that invoice changed. Look again, then choose.');
+  }
+
+  return storeLinePayment(tx, ctx, line, built, ownerId);
 }

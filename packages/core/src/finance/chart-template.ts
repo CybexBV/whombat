@@ -48,7 +48,7 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('0700', 'Rekening-courant directie', 'liability', 'current_account'),
   a('0999', 'Beginbalans', 'equity', 'opening_balance'),
   // Cash, bank, receivables and short-term debt.
-  a('1000', 'Kas', 'asset'),
+  a('1000', 'Kas', 'asset', 'cash'),
   a('1100', 'Bank', 'asset', 'bank'),
   a('1190', 'Kruisposten', 'asset', 'transit'),
   a('1300', 'Debiteuren', 'asset', 'receivables'),
@@ -69,6 +69,7 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('4000', 'Lonen en salarissen', 'expense', 'wages'),
   a('4010', 'Sociale lasten', 'expense', 'employer_charges'),
   a('4020', 'Pensioenlasten', 'expense', 'pension_costs'),
+  a('4030', 'Overige personeelskosten', 'expense'),
   a('4100', 'Huur', 'expense'),
   a('4110', 'Gas, water en elektra', 'expense', null, 'nl_high'),
   a('4200', 'Kantoorbenodigdheden', 'expense', null, 'nl_high'),
@@ -78,6 +79,8 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('4300', 'Autokosten', 'expense', null, 'nl_high'),
   a('4310', 'Brandstof', 'expense', null, 'nl_high'),
   a('4400', 'Reis- en verblijfkosten', 'expense'),
+  a('4410', 'Representatiekosten', 'expense'),
+  a('4420', 'Relatiegeschenken', 'expense'),
   a('4500', 'Reclame- en advertentiekosten', 'expense', null, 'nl_high'),
   a('4600', 'Accountants- en advieskosten', 'expense', null, 'nl_high'),
   a('4610', 'Administratiekosten', 'expense', null, 'nl_high'),
@@ -133,6 +136,7 @@ const FORM_NEUTRAL_ROLES: readonly AccountRole[] = AccountRole.options.filter(
  */
 export const ROLE_ACCOUNT_TYPES: Partial<Record<AccountRole, readonly AccountType[]>> = {
   transit: ['asset'],
+  cash: ['asset'],
   vat_settlement: ['asset', 'liability'],
   vpb_payable: ['liability'],
   current_account: ['asset', 'liability'],
