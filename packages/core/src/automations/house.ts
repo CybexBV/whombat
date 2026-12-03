@@ -89,7 +89,8 @@ export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: strin
       }
       return tr.t('houseAuto.when.numericBelow', { below: trigger.below ?? 0 });
     case 'sun': {
-      const base = trigger.event === 'sunrise' ? tr.t('houseAuto.when.sunrise') : tr.t('houseAuto.when.sunset');
+      const base =
+        trigger.event === 'sunrise' ? tr.t('houseAuto.when.sunrise') : tr.t('houseAuto.when.sunset');
       if (!trigger.offsetMinutes) return base;
       const mins = Math.abs(trigger.offsetMinutes);
       return trigger.offsetMinutes < 0
@@ -199,7 +200,11 @@ export function houseStepSummary(
       }
       if (step.stepKind === 'dispatch_agent') {
         const prompt = typeof step.payload.prompt === 'string' ? step.payload.prompt : null;
-        return { title: tr.t('houseAuto.step.foreignAgent', { agent: agentName }), detail: prompt, icon: 'agent' };
+        return {
+          title: tr.t('houseAuto.step.foreignAgent', { agent: agentName }),
+          detail: prompt,
+          icon: 'agent',
+        };
       }
       if (step.stepKind === 'request_approval') {
         const title = typeof step.payload.title === 'string' ? step.payload.title : null;
@@ -228,7 +233,9 @@ export function houseAutomationGlance(
   const [first, ...others] = program.triggers;
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
   const firstText = first ? houseTriggerText(first, tag) : tr.t('glance.manual');
-  const trigger = others.length ? tr.t('glance.andMore', { trigger: firstText, n: others.length }) : firstText;
+  const trigger = others.length
+    ? tr.t('glance.andMore', { trigger: firstText, n: others.length })
+    : firstText;
   const does: AutomationDoes[] = [];
   if (
     program.steps.some(
@@ -306,7 +313,8 @@ export function housePlanSections(
   const asks: AutomationPlanLine[] = [];
   for (const step of program.steps) {
     if (step.kind === 'foreign' && step.stepKind === 'request_approval') {
-      const title = typeof step.payload.title === 'string' ? step.payload.title : tr.t('houseAuto.step.foreignApproval');
+      const title =
+        typeof step.payload.title === 'string' ? step.payload.title : tr.t('houseAuto.step.foreignApproval');
       asks.push(line(title));
     }
   }

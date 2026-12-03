@@ -94,7 +94,8 @@ export function checkHouseForeignStepAllowed(
     return {
       ok: false,
       code: 'foreign_house_action_refused',
-      message: 'A foreign step cannot carry house device or action fields; use a house capability step instead.',
+      message:
+        'A foreign step cannot carry house device or action fields; use a house capability step instead.',
     };
   }
   if (normalizedKind === 'post_message') {
