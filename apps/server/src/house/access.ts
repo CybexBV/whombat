@@ -1,12 +1,15 @@
 /**
  * Access and protocol checks for Whombat House.
  *
- * In milestone 1a only the box's owner uses House and apps below `HOUSE_MINOR` (42) receive no House.
+ * Owners see House from `HOUSE_MINOR` (42); members see House from `HOUSE_MEMBERS_MINOR` (44) when the
+ * owner granted them `see` in `house_permissions`. Management ops stay strictly owner-only (never admins).
  */
-import type { HouseViewer } from '@whombat/core';
-import { HOUSE_MINOR } from '@whombat/protocol/session';
+import { type HouseViewer, normalizeHousePermissions } from '@whombat/core';
+import { HOUSE_MEMBERS_MINOR, HOUSE_MINOR } from '@whombat/protocol/session';
+import { and, eq } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
+import { housePermissions, houses, principals } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import type { PrincipalRow } from '../read/principals';
@@ -17,12 +20,29 @@ export type HouseAccessSubject =
   | BurrowAccess
   | {
       burrow: { id: string };
-      principal: Pick<PrincipalRow, 'id' | 'kind' | 'memberAccess' | 'system'>;
+      principal: Pick<PrincipalRow, 'id' | 'kind' | 'memberAccess' | 'system'> & {
+        memberRemovedAt?: Date | null;
+      };
     };
 
-/** True when the asking app knows House (or when called outside a versioned session). */
+/** True when the asking app knows House for the owner (or when called outside a versioned session). */
 export function protocolKnowsHouse(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_MINOR;
+}
+
+/** True when the asking app knows House for members and the `house` backup category. */
+export function protocolKnowsHouseMembers(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_MEMBERS_MINOR;
+}
+
+/** True when the asking app knows House for this principal (owner >= 42, member >= 44). */
+export function protocolKnowsHouseFor(
+  principal: Pick<PrincipalRow, 'memberAccess'>,
+  protocolMinor?: number,
+): boolean {
+  return principal.memberAccess !== null
+    ? protocolKnowsHouseMembers(protocolMinor)
+    : protocolKnowsHouse(protocolMinor);
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */
@@ -32,18 +52,45 @@ export async function requireHouseOwner(db: Db | Tx, access: HouseAccessSubject)
 }
 
 /**
- * Resolves a viewer for House reads, topic subscriptions, live frames, and `house.watch`
- * (owner only in milestone 1a; any other person row, including an older non-member row, gets null).
+ * Resolves a viewer for House reads, topic subscriptions, live frames, actions, For you, and `house.watch`:
+ * - owner: `{ role: 'owner' }` at minor >= 42;
+ * - active member with `see: true` in `house_permissions`: `{ role: 'member', permissions }` at minor >= 44;
+ * - removed members, members without `see`, older non-member rows, system signers, or older apps: `null`.
  */
 export async function houseViewerFor(
   db: Db | Tx,
   access: HouseAccessSubject,
   protocolMinor?: number,
 ): Promise<HouseViewer | null> {
-  if (!protocolKnowsHouse(protocolMinor)) return null;
   const p = access.principal;
-  if (p.kind !== 'person' || p.memberAccess !== null || p.system !== null) return null;
-  const owner = await thePerson(db, access.burrow.id);
-  if (owner?.id !== p.id) return null;
-  return { role: 'owner' };
+  if (p.kind !== 'person' || p.system !== null) return null;
+
+  if (p.memberAccess === null) {
+    if (!protocolKnowsHouse(protocolMinor)) return null;
+    const owner = await thePerson(db, access.burrow.id);
+    if (owner?.id !== p.id) return null;
+    return { role: 'owner' };
+  }
+
+  if (!protocolKnowsHouseMembers(protocolMinor)) return null;
+  if (p.memberRemovedAt != null) return null;
+
+  const [row] = await db
+    .select({
+      permissions: housePermissions.permissions,
+      memberAccess: principals.memberAccess,
+      memberRemovedAt: principals.memberRemovedAt,
+    })
+    .from(houses)
+    .innerJoin(
+      housePermissions,
+      and(eq(housePermissions.houseId, houses.id), eq(housePermissions.principalId, p.id)),
+    )
+    .innerJoin(principals, eq(principals.id, housePermissions.principalId))
+    .where(and(eq(houses.burrowId, access.burrow.id), eq(principals.burrowId, access.burrow.id)));
+
+  if (!row || row.memberAccess === null || row.memberRemovedAt !== null) return null;
+  const permissions = normalizeHousePermissions(row.permissions);
+  if (!permissions.see) return null;
+  return { role: 'member', permissions };
 }

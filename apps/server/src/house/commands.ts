@@ -18,6 +18,7 @@ import {
   HouseDeviceId,
   HouseDevicePlacement,
   HouseGroupDraft,
+  HouseMemberPermissions,
   HousePersonMapId,
   HousePosition,
   HouseRoomDraft,
@@ -26,9 +27,11 @@ import {
   HouseTempUnit,
   HouseTileRef,
   newId,
+  normalizeHousePermissions,
   PrincipalId,
+  topics,
 } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
@@ -39,6 +42,7 @@ import {
   houseForYou,
   houseGroups,
   housePeopleMap,
+  housePermissions,
   houseRooms,
   houseSources,
   houses,
@@ -47,6 +51,7 @@ import {
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
+import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import {
   HOUSE_ACTION_COMMANDS,
@@ -71,6 +76,7 @@ import {
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { houseServiceFor } from './service';
+import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer } from './visibility';
 
 export {
   HOUSE_ACTION_RETENTION_MS,
@@ -321,6 +327,13 @@ export const houseRemove = defineCommand({
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
       .where(eq(houseSources.houseId, house.id));
+    const permRows = await tx
+      .select({ principalId: housePermissions.principalId, permissions: housePermissions.permissions })
+      .from(housePermissions)
+      .where(eq(housePermissions.houseId, house.id));
+    const notifiedMemberIds = permRows
+      .filter((p) => normalizeHousePermissions(p.permissions).see)
+      .map((p) => p.principalId);
 
     await tx.delete(houses).where(eq(houses.id, house.id));
 
@@ -332,6 +345,10 @@ export const houseRemove = defineCommand({
       payload: { houseId: house.id, name: house.name },
     });
 
+    for (const memberId of notifiedMemberIds) {
+      ctx.publish(topics.me(memberId), { type: 'house.changed' });
+    }
+
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
     const removedHouseId = house.id;
@@ -341,6 +358,15 @@ export const houseRemove = defineCommand({
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
+      }
+      for (const memberId of notifiedMemberIds) {
+        svc.notifyMemberChanged({
+          burrowId,
+          principalId: memberId,
+          houseId: removedHouseId,
+          revision: nextRev,
+          hasSee: false,
+        });
       }
       svc.emitReset(burrowId, nextRev, removedHouseId);
     });
@@ -749,7 +775,7 @@ export const houseDevicesSet = defineCommand({
   },
 });
 
-/** Saves up to eight pinned For you tiles for the calling person. */
+/** Saves up to eight pinned For you tiles for the calling person (own row only). */
 export const houseForYouSet = defineCommand({
   name: 'house.forYou.set',
   schema: z.object({
@@ -757,9 +783,19 @@ export const houseForYouSet = defineCommand({
   }),
   async apply(tx, ctx, input) {
     const viewer = await viewerForActor(tx, ctx.burrow.id, ctx.actor.id);
-    if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
+    if (!viewer) {
+      const actor = await loadPrincipalRow(tx, ctx.actor.id);
+      if (actor && actor.kind === 'person' && actor.memberAccess !== null) {
+        throw notFound('House');
+      }
+      throw ownerOnlyError('House is for the owner of this Whombat only.');
+    }
     const [house] = await tx.select({ id: houses.id }).from(houses).where(eq(houses.burrowId, ctx.burrow.id));
     if (!house) throw notFound('House');
+
+    if (viewer.role === 'member') {
+      await assertTilesVisibleToViewer(tx, house.id, viewer, input.tiles);
+    }
 
     await tx
       .insert(houseForYou)
@@ -781,6 +817,124 @@ export const houseForYouSet = defineCommand({
     });
 
     return { houseId: house.id };
+  },
+});
+
+/** Sets one active member's House permissions and starting For you tiles (owner only, never admins). */
+export const housePermissionsSet = defineCommand({
+  name: 'house.permissions.set',
+  schema: z.object({
+    principalId: PrincipalId,
+    permissions: HouseMemberPermissions,
+    defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX).optional(),
+  }),
+  async apply(tx, ctx, input) {
+    await requireOwnerActor(tx, ctx);
+    const [house] = await tx
+      .select({ id: houses.id, revision: houses.revision })
+      .from(houses)
+      .where(eq(houses.burrowId, ctx.burrow.id));
+    if (!house) throw notFound('House');
+
+    const [target] = await tx
+      .select({
+        id: principals.id,
+        name: principals.name,
+        memberAccess: principals.memberAccess,
+        memberRole: principals.memberRole,
+      })
+      .from(principals)
+      .where(
+        and(
+          eq(principals.id, input.principalId),
+          eq(principals.burrowId, ctx.burrow.id),
+          eq(principals.kind, 'person'),
+          isNull(principals.system),
+          isNotNull(principals.memberAccess),
+          isNull(principals.memberRemovedAt),
+        ),
+      );
+    if (!target?.memberAccess) throw notFound('Member');
+
+    const [existing] = await tx
+      .select({ defaultForYou: housePermissions.defaultForYou })
+      .from(housePermissions)
+      .where(and(eq(housePermissions.houseId, house.id), eq(housePermissions.principalId, target.id)));
+
+    const permissions = normalizeHousePermissions(input.permissions);
+    if (input.defaultForYou !== undefined) {
+      await assertOwnerDefaultTilesExist(tx, house.id, input.defaultForYou);
+    }
+    const defaultForYou = input.defaultForYou ?? ((existing?.defaultForYou ?? []) as HouseTileRef[]);
+    const defaultForYouChanged =
+      input.defaultForYou !== undefined &&
+      JSON.stringify(existing?.defaultForYou ?? []) !== JSON.stringify(defaultForYou);
+
+    await tx
+      .insert(housePermissions)
+      .values({
+        houseId: house.id,
+        principalId: target.id,
+        permissions,
+        defaultForYou,
+        updatedAt: ctx.now,
+      })
+      .onConflictDoUpdate({
+        target: [housePermissions.houseId, housePermissions.principalId],
+        set: {
+          permissions,
+          defaultForYou,
+          updatedAt: ctx.now,
+        },
+      });
+
+    await ctx.emit({
+      type: 'house.permissions_set',
+      kind: 'System',
+      text: null,
+      where: null,
+      aboutId: target.id,
+      payload: {
+        houseId: house.id,
+        principalId: target.id,
+        permissions,
+        defaultForYouCount: defaultForYou.length,
+      },
+    });
+
+    // Content-free signal on this member's own `me:` topic only.
+    ctx.publish(topics.me(target.id), { type: 'house.changed' });
+
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    const houseId = house.id;
+    const houseRevision = house.revision;
+    const targetId = target.id;
+    const hasSee = permissions.see;
+    ctx.after(async () => {
+      const svc = houseServiceFor(services);
+      svc.notifyMemberChanged({
+        burrowId,
+        principalId: targetId,
+        houseId,
+        revision: houseRevision,
+        hasSee,
+      });
+      if (defaultForYouChanged) {
+        await svc.refreshBurrow(burrowId);
+      }
+    });
+
+    return {
+      member: {
+        principalId: target.id,
+        name: target.name,
+        access: target.memberAccess,
+        role: target.memberRole === 'admin' ? ('admin' as const) : ('member' as const),
+        permissions,
+        defaultForYou,
+      },
+    };
   },
 });
 
@@ -888,6 +1042,7 @@ export const HOUSE_COMMANDS = [
   houseDevicesSet,
   houseForYouSet,
   housePeopleSet,
+  housePermissionsSet,
   houseSyncSource,
   houseSetExcludedEntities,
   ...HOUSE_ACTION_COMMANDS,
