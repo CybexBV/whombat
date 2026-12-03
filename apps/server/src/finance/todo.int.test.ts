@@ -477,7 +477,6 @@ describe('live look reasons, bank-line notes, draftAccount and minor-35 gating',
     await db().insert(financePeriods).values({
       burrowId: TEST_BURROW_ID,
       adminId: trading,
-      periodKey: '2027-01',
       startsOn: '2027-01-01',
       endsOn: '2027-01-31',
       status: 'closed',

@@ -106,7 +106,7 @@ const LINE_ENTRY_ID_1 = newId('financeLine');
 const LINE_ENTRY_ID_2 = newId('financeLine');
 const ACCOUNT_ID_1 = newId('financeAccount');
 const ACCOUNT_ID_2 = newId('financeAccount');
-const USER_ID = newId('user');
+const USER_ID = newId('principal');
 const NOW = '2026-12-03T10:00:00.000Z';
 
 const proposal36 = {
