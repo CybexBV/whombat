@@ -22,9 +22,18 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   Running (`apps/server/src/agent-services/`).
 - **`whombat` CLI** (`apps/cli`) is the runtime bundle's `bin/whombat`, run by the appliance's update helper:
   `schema-check`, `migrate` and `version`.
+- **The house service** (`apps/house`, `whombat-house`; [House](house.md)) runs Whombat House's own integrations. On
+  the box it is its own unit (`appliance/nix/modules/house.nix`), run from the runtime bundle's `house/` but outside the
+  runtime's target, so a server update doesn't restart it: it starts only once the house has a native source (the
+  marker `/var/lib/whombat/house-native`, which the server asks the manager to write with `POST /v1/house/native`) and
+  no restore's quarantine stands. It runs as its own user with its store in `/persist/house`, its sealing key as the
+  credential `house.key` (`/persist/secrets/house.key`), its socket `/run/whombat-house/api.sock` for the server only,
+  and a network chain of its own: the home network on its interfaces, the box's resolver, public addresses on 443;
+  inbound only its discovery ports and its listener block (21000–21049) from the home network
+  ([house-appliance.md](../decisions/house-appliance.md)).
 
-The appliance's units run the bundle's server, runner and agent-net; `pnpm dev` runs the same three as a development
-box (see [Development](development.md)).
+The appliance's units run the bundle's server, runner and agent-net, and the house service when the house needs it;
+`pnpm dev` runs the server, runner and agent-net as a development box (see [Development](development.md)).
 
 ## Repository layout
 

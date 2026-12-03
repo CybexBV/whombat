@@ -39,6 +39,13 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`appliance/manager/internal/daemon/heartbeat_updates.go`). When control sees a newer release in that channel it
   answers `checkUpdates`, and the manager reads its channel at once, as at its hourly look; a read in the last two
   minutes isn't repeated. The admin panel shows the channel and the check-in from the same heartbeat.
+- **The house service in updates** ([house-appliance.md](../decisions/house-appliance.md)): the runtime bundle
+  carries it as `house/`, so it moves with every runtime release and a rollback brings the previous one back with the
+  previous runtime. The update helper restarts it only when the profile's `house/` is another than the one its running
+  process was started from (a release that didn't change it leaves the devices' connections alone), starts it when it
+  isn't running and stops it when a release has none. Once the house has a native source, `whombat-house-check` (in the
+  manager's healthy units) passes only when the house service said it is ready, so a release whose house service
+  doesn't come up goes back.
 
 ## Backups
 
@@ -163,6 +170,12 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   (`from`), and a change locks the passkey's copies again. Three failed tries, or newer backups waiting two days, are
   one Inbox item (`box.offsite_copy`); `whombat_backup`'s status names the copy for the assistant.
   [offsite-copy.md](../decisions/offsite-copy.md)
+- **The house's export** ([house-appliance.md](../decisions/house-appliance.md)): the house service writes its store's
+  copy, its key and their manifest into `/persist/house-backup` at the server's request while a checkpoint drains, and
+  the checkpoint takes that folder as the source `house`. A restore checks the export against its manifest, stages the
+  store as `/persist/house/restore-staged.db` and puts the key back in `/persist/secrets`; the house unit swaps the
+  staged store in when it next starts, which is only after the quarantine ended, and an undone restore removes it. An
+  in-app restore stops the house service first.
 
 ## What is protected
 
