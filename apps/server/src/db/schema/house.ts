@@ -6,6 +6,7 @@
  * own live state.
  */
 import type {
+  DeskScreenSize,
   HouseActionCommand,
   HouseActionErrorCode,
   HouseActionState,
@@ -26,6 +27,7 @@ import { isNotNull, sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text, uniqueIndex } from 'drizzle-orm/pg-core';
 import { ts } from './common';
 import { catalogConnections } from './connections-catalog';
+import { applianceEndpoints } from './managed';
 import { principals } from './principals';
 import { burrows } from './tenancy';
 
@@ -252,7 +254,7 @@ export const houseActions = pgTable(
       .notNull()
       .references(() => burrows.id, { onDelete: 'cascade' }),
     requestId: text('request_id'),
-    op: text('op').$type<'house.act' | 'house.door'>().notNull(),
+    op: text('op').$type<'house.act' | 'house.door' | 'screen.house.act'>().notNull(),
     actorId: text('actor_id')
       .notNull()
       .references(() => principals.id, { onDelete: 'cascade' }),
@@ -275,5 +277,42 @@ export const houseActions = pgTable(
     uniqueIndex('house_actions_request_uidx')
       .on(t.burrowId, t.actorId, t.op, t.requestId)
       .where(isNotNull(t.requestId)),
+  ],
+);
+
+/**
+ * Enrolled Whombat House room screens: each room screen binds a `room_screen` endpoint and a dedicated
+ * `system: 'room_screen'` signing principal to one room (or unassigned if that room was deleted).
+ */
+export const houseRoomScreens = pgTable(
+  'house_room_screens',
+  {
+    id: text('id').primaryKey(),
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    roomId: text('room_id').references(() => houseRooms.id, { onDelete: 'set null' }),
+    endpointId: text('endpoint_id')
+      .notNull()
+      .references(() => applianceEndpoints.id, { onDelete: 'cascade' }),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    device: text('device'),
+    cameraDeviceId: text('camera_device_id').references(() => houseDevices.id, { onDelete: 'set null' }),
+    size: jsonb('size').$type<DeskScreenSize | null>(),
+    lastSeenAt: ts('last_seen_at'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    index('house_room_screens_house_idx').on(t.houseId),
+    index('house_room_screens_room_idx').on(t.roomId).where(isNotNull(t.roomId)),
+    uniqueIndex('house_room_screens_endpoint_uidx').on(t.endpointId),
+    uniqueIndex('house_room_screens_principal_uidx').on(t.principalId),
   ],
 );
