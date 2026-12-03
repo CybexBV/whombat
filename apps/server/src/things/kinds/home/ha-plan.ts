@@ -8,19 +8,51 @@
  */
 import {
   DOOR_COVER_CLASSES,
-  type EffectiveClimateLimits,
+  HOUSE_ACTION_ERROR_CODES,
   type HouseActionCommand,
+  type HouseActionErrorCode,
   type HouseCapabilityKind,
+  type HouseClimateLimits,
   type HouseDoorKind,
   type HouseTempUnit,
   matchesDoorWords,
-  withinClimateLimits,
+  resolveClimateTarget,
 } from '@whombat/core';
-import { keepTarget } from '../../../connections/call-target';
+import { ConnectionChangedError, keepTarget } from '../../../connections/call-target';
 import type { CatalogConnectionRow } from '../../../connections/types';
-import { badRequest, conflict, forbidden } from '../../../lib/errors';
+import { ApiError, badRequest, conflict } from '../../../lib/errors';
 import { num, str } from '../../words';
 import { buttonRefusal } from '../buttons';
+
+const HOUSE_ERROR_CODE_SET: ReadonlySet<string> = new Set(HOUSE_ACTION_ERROR_CODES);
+
+function houseBadRequest(houseCode: HouseActionErrorCode, message: string): ApiError {
+  return new ApiError('bad_request', message, { details: { houseCode } });
+}
+
+function houseConflict(houseCode: HouseActionErrorCode, message: string): ApiError {
+  return new ApiError('conflict', message, { details: { houseCode } });
+}
+
+function houseForbidden(houseCode: HouseActionErrorCode, message: string): ApiError {
+  return new ApiError('forbidden', message, { details: { houseCode } });
+}
+
+/** Maps any error thrown during House action validation or planning to a structured `HouseActionErrorCode`. */
+export function houseActionErrorCodeOf(err: unknown): HouseActionErrorCode {
+  if (err instanceof ConnectionChangedError) return 'target_changed';
+  if (err instanceof ApiError) {
+    const tagged = (err.extra.details as { houseCode?: unknown } | undefined)?.houseCode;
+    if (typeof tagged === 'string' && HOUSE_ERROR_CODE_SET.has(tagged)) {
+      return tagged as HouseActionErrorCode;
+    }
+    if (err.code === 'forbidden') return 'not_allowed';
+    if (err.code === 'bad_request') return 'unsupported';
+    if (err.code === 'not_found') return 'no_entity';
+    if (err.code === 'conflict') return 'unavailable';
+  }
+  return 'failed';
+}
 
 /** A planned Home Assistant service call and its human-readable words. */
 export interface HaServiceCall {
@@ -75,16 +107,16 @@ export function assertHaWritable(
   expectedTarget?: string,
 ): CatalogConnectionRow {
   if (row?.catalogId !== 'homeassistant') {
-    throw conflict('Home Assistant connection is no longer available.');
+    throw houseConflict('source_changed', 'Home Assistant connection is no longer available.');
   }
   if (row.status !== 'active') {
-    throw conflict('Home Assistant connection is not active.');
+    throw houseConflict('source_changed', 'Home Assistant connection is not active.');
   }
   if (expectedTarget !== undefined) {
     keepTarget(row, expectedTarget, row.id);
   }
   const refusal = buttonRefusal({ row });
-  if (refusal) throw forbidden(refusal);
+  if (refusal) throw houseForbidden('read_only', refusal);
   return row;
 }
 
@@ -206,35 +238,50 @@ export interface PlanHouseCallInput {
   name: string;
   state: HaEntityStateSnapshot | null;
   action: HouseActionCommand;
-  /** Effective climate target temperature limits for this viewer (in the entity's temperature unit). */
-  climateLimits?: EffectiveClimateLimits;
-  /** Source temperature unit (`C` or `F`) used for thermostat default min/max/step when HA omits them. */
+  /** Device-level member climate limits (in their own stored unit). */
+  deviceClimateLimits?: HouseClimateLimits | null;
+  /** House-level member climate limits (in their own stored unit). */
+  houseClimateLimits?: HouseClimateLimits | null;
+  /** True when acting as the box owner (member limits do not apply; device bounds still hold). */
+  isOwner?: boolean;
+  /** Unit of `action.temperature` when different from `temperatureUnit` (defaults to `temperatureUnit`). */
+  targetTemperatureUnit?: HouseTempUnit;
+  /** Source temperature unit (`C` or `F`) used by the entity and for thermostat defaults when HA omits them. */
   temperatureUnit?: HouseTempUnit;
 }
 
 /**
  * Plans a typed Home Assistant `call_service` call for a Whombat House action, checking domain fit,
  * availability, door-word safety, supported features, climate range/limits, and code-protected locks/alarms.
+ * Every thrown error carries a structured `details.houseCode` so receipts never carry English prose.
  */
 export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
   const { entityId, capabilityKind, doorKind, name, state, action } = input;
   const domain = entityDomain(entityId);
-  if (!domain) throw badRequest(`${name} has no valid Home Assistant entity.`);
-  if (state?.s === 'unavailable') throw conflict(`${name} isn’t answering Home Assistant just now.`);
+  if (!domain) throw houseBadRequest('no_entity', `${name} has no valid Home Assistant entity.`);
+  if (state?.s === 'unavailable') {
+    throw houseConflict('unavailable', `${name} isn’t answering Home Assistant just now.`);
+  }
   const attrs = state?.a ?? {};
   const baseData: Record<string, unknown> = { entity_id: entityId };
 
   // Door commands (via `house.door`).
   if (action.kind === 'door') {
-    if (!doorKind) throw badRequest(`${name} is not a door control.`);
+    if (!doorKind) throw houseBadRequest('not_allowed', `${name} is not a door control.`);
     if (!state || state.s === 'unknown') {
-      throw conflict(`${name}’s state is unknown just now; try again once Home Assistant reports it.`);
+      throw houseConflict(
+        'unknown_state',
+        `${name}’s state is unknown just now; try again once Home Assistant reports it.`,
+      );
     }
     if (doorKind === 'lock') {
-      if (domain !== 'lock') throw badRequest(`${name} cannot run lock commands.`);
-      if (str(attrs.code_format)) throw conflict(`${name} needs its code in Home Assistant.`);
-      if (action.command !== 'lock' && action.command !== 'unlock')
-        throw badRequest(`${name} only supports Lock and Unlock.`);
+      if (domain !== 'lock') throw houseBadRequest('unsupported', `${name} cannot run lock commands.`);
+      if (str(attrs.code_format)) {
+        throw houseConflict('needs_code', `${name} needs its code in Home Assistant.`);
+      }
+      if (action.command !== 'lock' && action.command !== 'unlock') {
+        throw houseBadRequest('unsupported', `${name} only supports Lock and Unlock.`);
+      }
       return {
         domain: 'lock',
         service: action.command,
@@ -245,7 +292,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     if (doorKind === 'cover') {
-      if (domain !== 'cover') throw badRequest(`${name} cannot run cover commands.`);
+      if (domain !== 'cover') throw houseBadRequest('unsupported', `${name} cannot run cover commands.`);
       const mapping: Record<string, { service: string; bit: number; doing: string; done: string }> = {
         open: { service: 'open_cover', bit: 1, doing: 'Opening', done: 'Opened' },
         close: { service: 'close_cover', bit: 2, doing: 'Closing', done: 'Closed' },
@@ -253,7 +300,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
       const spec = mapping[action.command];
       const features = num(attrs.supported_features) ?? 0;
-      if (!spec || !(features & spec.bit)) throw badRequest(`${name} can’t do that.`);
+      if (!spec || !(features & spec.bit)) throw houseBadRequest('unsupported', `${name} can’t do that.`);
       return {
         domain: 'cover',
         service: spec.service,
@@ -264,7 +311,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     if (doorKind === 'pulse') {
-      if (action.command !== 'open') throw badRequest(`${name} only supports Open.`);
+      if (action.command !== 'open') throw houseBadRequest('unsupported', `${name} only supports Open.`);
       if (domain === 'button' || domain === 'input_button') {
         return {
           domain,
@@ -285,11 +332,15 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
           everyday: false,
         };
       }
-      throw badRequest(`${name} cannot be pulsed.`);
+      throw houseBadRequest('unsupported', `${name} cannot be pulsed.`);
     }
     if (doorKind === 'alarm') {
-      if (domain !== 'alarm_control_panel') throw badRequest(`${name} cannot run alarm commands.`);
-      if (str(attrs.code_format)) throw conflict(`${name} needs its code in Home Assistant.`);
+      if (domain !== 'alarm_control_panel') {
+        throw houseBadRequest('unsupported', `${name} cannot run alarm commands.`);
+      }
+      if (str(attrs.code_format)) {
+        throw houseConflict('needs_code', `${name} needs its code in Home Assistant.`);
+      }
       const alarmMap: Record<string, { service: string; bit: number; doing: string; done: string }> = {
         arm_home: { service: 'alarm_arm_home', bit: 1, doing: 'Arming', done: 'Armed home' },
         arm_away: { service: 'alarm_arm_away', bit: 2, doing: 'Arming', done: 'Armed away' },
@@ -297,8 +348,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
       const spec = alarmMap[action.command];
       const features = num(attrs.supported_features);
-      if (!spec || features === null || (spec.bit && !(features & spec.bit)))
-        throw badRequest(`${name} can’t do that.`);
+      if (!spec || features === null || (spec.bit && !(features & spec.bit))) {
+        throw houseBadRequest('unsupported', `${name} can’t do that.`);
+      }
       return {
         domain: 'alarm_control_panel',
         service: spec.service,
@@ -308,7 +360,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         everyday: false,
       };
     }
-    throw badRequest(`${name} is not a supported door control.`);
+    throw houseBadRequest('unsupported', `${name} is not a supported door control.`);
   }
 
   // Everyday and owner actions (via `house.act`): never allow door entities or door-word matches here.
@@ -320,16 +372,16 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     (domain === 'cover' && DOOR_COVER_CLASSES.has(entityDeviceClass)) ||
     (DOOR_WORD_GUARD_DOMAINS.has(domain) && matchesDoorWords(entityId, name, str(attrs.friendly_name)))
   ) {
-    throw badRequest('Door, lock and gate controls must use house.door.');
+    throw houseBadRequest('not_allowed', 'Door, lock and gate controls must use house.door.');
   }
   if (state?.s === 'unknown' && !PRESS_DOMAINS[domain]) {
-    throw conflict(`${name} isn’t answering Home Assistant just now.`);
+    throw houseConflict('unknown_state', `${name} isn’t answering Home Assistant just now.`);
   }
 
   switch (action.kind) {
     case 'toggle': {
-      if (!SWITCH_DOMAINS.has(domain)) throw badRequest(`${name} can’t be toggled.`);
-      if (!state) throw conflict(`${name} isn’t answering Home Assistant just now.`);
+      if (!SWITCH_DOMAINS.has(domain)) throw houseBadRequest('unsupported', `${name} can’t be toggled.`);
+      if (!state) throw houseConflict('unknown_state', `${name} isn’t answering Home Assistant just now.`);
       const on = state.s !== 'on';
       return {
         domain,
@@ -341,8 +393,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'turn_on': {
-      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve')
-        throw badRequest(`${name} can’t be turned on.`);
+      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve') {
+        throw houseBadRequest('unsupported', `${name} can’t be turned on.`);
+      }
       const extra: Record<string, unknown> = {};
       if (domain === 'light') {
         if (action.brightness !== undefined) extra.brightness_pct = Math.round(action.brightness);
@@ -359,8 +412,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'turn_off': {
-      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve')
-        throw badRequest(`${name} can’t be turned off.`);
+      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve') {
+        throw houseBadRequest('unsupported', `${name} can’t be turned off.`);
+      }
       return {
         domain,
         service: domain === 'valve' ? 'close_valve' : 'turn_off',
@@ -371,7 +425,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'set_brightness': {
-      if (domain !== 'light') throw badRequest(`${name} has no brightness control.`);
+      if (domain !== 'light') throw houseBadRequest('unsupported', `${name} has no brightness control.`);
       const pct = Math.round(Math.min(100, Math.max(0, action.brightness)));
       return {
         domain: 'light',
@@ -383,7 +437,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'set_color_temp': {
-      if (domain !== 'light') throw badRequest(`${name} has no colour temperature control.`);
+      if (domain !== 'light') {
+        throw houseBadRequest('unsupported', `${name} has no colour temperature control.`);
+      }
       return {
         domain: 'light',
         service: 'turn_on',
@@ -394,7 +450,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'set_color': {
-      if (domain !== 'light') throw badRequest(`${name} has no colour control.`);
+      if (domain !== 'light') throw houseBadRequest('unsupported', `${name} has no colour control.`);
       return {
         domain: 'light',
         service: 'turn_on',
@@ -405,10 +461,10 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'set_cover': {
-      if (domain !== 'cover') throw badRequest(`${name} is not a cover.`);
+      if (domain !== 'cover') throw houseBadRequest('unsupported', `${name} is not a cover.`);
       const features = num(attrs.supported_features) ?? 0;
       if (action.position !== undefined) {
-        if (!(features & 4)) throw badRequest(`${name} can’t set a position.`);
+        if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set a position.`);
         const pos = Math.round(Math.min(100, Math.max(0, action.position)));
         return {
           domain: 'cover',
@@ -420,7 +476,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         };
       }
       if (action.tilt !== undefined) {
-        if (!(features & 128)) throw badRequest(`${name} can’t set a tilt.`);
+        if (!(features & 128)) throw houseBadRequest('unsupported', `${name} can’t set a tilt.`);
         const tilt = Math.round(Math.min(100, Math.max(0, action.tilt)));
         return {
           domain: 'cover',
@@ -432,9 +488,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         };
       }
       const cmd = action.command;
-      if (!cmd) throw badRequest('Say how to move this cover.');
+      if (!cmd) throw houseBadRequest('unsupported', 'Say how to move this cover.');
       const bit = { open: 1, close: 2, stop: 8 }[cmd];
-      if (!bit || !(features & bit)) throw badRequest(`${name} can’t do that.`);
+      if (!bit || !(features & bit)) throw houseBadRequest('unsupported', `${name} can’t do that.`);
       const service = cmd === 'open' ? 'open_cover' : cmd === 'close' ? 'close_cover' : 'stop_cover';
       return {
         domain: 'cover',
@@ -446,36 +502,53 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'set_temperature': {
-      if (domain !== 'climate') throw badRequest(`${name} is not a thermostat.`);
-      if (!state) throw conflict(`${name} isn’t answering Home Assistant just now.`);
-      if (num(attrs.temperature) === null) throw conflict(`${name} keeps a range, not one temperature.`);
-      const isF = input.temperatureUnit === 'F';
+      if (domain !== 'climate') throw houseBadRequest('unsupported', `${name} is not a thermostat.`);
+      if (!state) throw houseConflict('unavailable', `${name} isn’t answering Home Assistant just now.`);
+      if (num(attrs.temperature) === null) {
+        throw houseConflict('unsupported', `${name} keeps a range, not one temperature.`);
+      }
+      const sourceUnit = input.temperatureUnit ?? 'C';
+      const targetUnit = input.targetTemperatureUnit ?? sourceUnit;
+      const isF = sourceUnit === 'F';
       const min = num(attrs.min_temp) ?? (isF ? 45 : 7);
       const max = num(attrs.max_temp) ?? (isF ? 95 : 35);
       const step = num(attrs.target_temp_step) ?? (isF ? 1 : 0.5);
-      if (!Number.isFinite(action.temperature) || action.temperature < min || action.temperature > max) {
-        throw badRequest(`Choose a temperature from ${reading(min)} to ${reading(max)}.`);
+      const resolved = resolveClimateTarget({
+        target: action.temperature,
+        targetUnit,
+        sourceUnit,
+        deviceMin: min,
+        deviceMax: max,
+        step,
+        deviceLimits: input.deviceClimateLimits ?? null,
+        houseLimits: input.houseClimateLimits ?? null,
+        isOwner: input.isOwner ?? false,
+      });
+      if (!resolved.ok) {
+        if (resolved.reason === 'member_limits') {
+          throw houseForbidden('out_of_range', 'That temperature is outside the limits set for this house.');
+        }
+        throw houseBadRequest(
+          'out_of_range',
+          `Choose a temperature from ${reading(min)} to ${reading(max)}.`,
+        );
       }
-      if (!withinClimateLimits(action.temperature, input.climateLimits ?? null)) {
-        throw forbidden('That temperature is outside the limits set for this house.');
-      }
-      const rounded = Math.round(action.temperature / step) * step;
       return {
         domain: 'climate',
         service: 'set_temperature',
-        data: { ...baseData, temperature: Math.round(rounded * 10) / 10 },
-        message: `Set ${name} to ${reading(rounded)}°.`,
-        title: `Set ${name} to ${reading(rounded)}°`,
+        data: { ...baseData, temperature: resolved.temperature },
+        message: `Set ${name} to ${reading(resolved.temperature)}°.`,
+        title: `Set ${name} to ${reading(resolved.temperature)}°`,
         everyday: true,
       };
     }
     case 'set_climate_mode': {
-      if (domain !== 'climate') throw badRequest(`${name} is not a thermostat.`);
+      if (domain !== 'climate') throw houseBadRequest('unsupported', `${name} is not a thermostat.`);
       const modes = Array.isArray(attrs.hvac_modes)
         ? attrs.hvac_modes.filter((m): m is string => typeof m === 'string')
         : null;
       if (modes && modes.length > 0 && !modes.includes(action.mode)) {
-        throw badRequest(`${name} does not support mode “${action.mode}”.`);
+        throw houseBadRequest('unsupported', `${name} does not support mode “${action.mode}”.`);
       }
       return {
         domain: 'climate',
@@ -489,7 +562,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     case 'press': {
       const press = PRESS_DOMAINS[domain];
       if (!press || (capabilityKind !== 'button' && capabilityKind !== 'scene')) {
-        throw badRequest(`${name} can’t be pressed.`);
+        throw houseBadRequest('unsupported', `${name} can’t be pressed.`);
       }
       return {
         domain,
@@ -502,7 +575,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     }
     case 'activate_scene': {
       if (domain !== 'scene' && domain !== 'script') {
-        throw badRequest(`${name} is not a scene or script.`);
+        throw houseBadRequest('unsupported', `${name} is not a scene or script.`);
       }
       return {
         domain,
@@ -516,7 +589,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     case 'set_value': {
       if (domain === 'number' || domain === 'input_number') {
         if (typeof action.value !== 'number' || !Number.isFinite(action.value)) {
-          throw badRequest('Provide a number.');
+          throw houseBadRequest('unsupported', 'Provide a number.');
         }
         return {
           domain,
@@ -528,7 +601,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         };
       }
       if (domain === 'select' || domain === 'input_select') {
-        if (typeof action.value !== 'string') throw badRequest('Choose an option.');
+        if (typeof action.value !== 'string') throw houseBadRequest('unsupported', 'Choose an option.');
         return {
           domain,
           service: 'select_option',
@@ -539,7 +612,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         };
       }
       if (domain === 'text' || domain === 'input_text') {
-        if (typeof action.value !== 'string') throw badRequest('Provide text.');
+        if (typeof action.value !== 'string') throw houseBadRequest('unsupported', 'Provide text.');
         return {
           domain,
           service: 'set_value',
@@ -549,7 +622,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
           everyday: false,
         };
       }
-      throw badRequest(`${name} does not accept that value.`);
+      throw houseBadRequest('unsupported', `${name} does not accept that value.`);
     }
   }
 }

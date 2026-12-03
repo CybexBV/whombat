@@ -4,27 +4,30 @@
  *   both the commit transaction and the `complete` continuation run the same fresh-row classification,
  *   permission, door-action, climate-limit, and missing/ambiguous checks; the continuation calls the
  *   engine outside the burrow lock catching every error, and settles via `house.settle_action`.
- *   Receipts hold only `{ actionId, outcome, error? }`.
+ *   Receipts hold only `{ actionId, outcome, errorCode?, detail? }`.
  * - `house.recover_actions`: startup sweep turning open `pending` actions into `not_confirmed` without resending.
  * - `house.prune_actions`: drops action records older than 30 days.
  */
 import {
   classifyCapability,
-  convertClimateLimits,
-  convertTemp,
   doorActionsForCapability,
   effectiveClimateLimits,
   type HouseActionCommand,
+  type HouseActionErrorCode,
+  HouseActionErrorCode as HouseActionErrorCodeSchema,
   type HouseActionOutcome,
   HouseActionOutcome as HouseActionOutcomeSchema,
   type HouseActionResult,
   HouseCapabilityId,
+  type HouseClimateLimits,
   HouseDeviceId,
   HouseDoorCommand,
   HouseEverydayAction,
+  type HouseTempUnit,
   type HouseViewer,
   newId,
   parseTempUnit,
+  resolveClimateTarget,
   Timestamp,
   viewerCanActCapability,
 } from '@whombat/core';
@@ -46,10 +49,26 @@ import {
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
-import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
+import { ApiError, forbidden, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
-import { assertHaWritable, planHouseHaCall } from '../things/kinds/home/ha-plan';
+import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
 import { houseServiceFor } from './service';
+
+function normalizeLimits(
+  limits: HouseClimateLimits | null | undefined,
+  fallbackUnit: HouseTempUnit,
+): HouseClimateLimits | null {
+  if (!limits) return null;
+  return limits.unit ? limits : { ...limits, unit: fallbackUnit };
+}
+
+function taggedError(
+  code: 'bad_request' | 'conflict' | 'forbidden',
+  houseCode: HouseActionErrorCode,
+  message: string,
+): ApiError {
+  return new ApiError(code, message, { details: { houseCode } });
+}
 
 /** Action records are kept for 30 days. */
 export const HOUSE_ACTION_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
@@ -99,18 +118,22 @@ export async function validateHouseActionTarget(
     .from(houseDevices)
     .where(and(eq(houseDevices.id, params.deviceId), eq(houseDevices.houseId, house.id)));
   if (!dev || dev.hidden || dev.goneAt !== null) throw notFound('Device');
-  if (dev.ambiguous || dev.missingSince !== null) throw conflict(`${dev.name} is currently unavailable.`);
+  if (dev.ambiguous || dev.missingSince !== null) {
+    throw taggedError('conflict', 'unavailable', `${dev.name} is currently unavailable.`);
+  }
 
   const [cap] = await db
     .select()
     .from(houseCapabilities)
     .where(and(eq(houseCapabilities.id, params.capabilityId), eq(houseCapabilities.deviceId, dev.id)));
   if (!cap) throw notFound('Capability');
-  if (cap.ambiguous || cap.missingSince !== null) throw conflict(`${cap.name} is currently unavailable.`);
+  if (cap.ambiguous || cap.missingSince !== null) {
+    throw taggedError('conflict', 'unavailable', `${cap.name} is currently unavailable.`);
+  }
 
   const [src] = await db.select().from(houseSources).where(eq(houseSources.id, dev.sourceId));
-  if (!src?.enabled) throw conflict('This device’s source is not enabled.');
-  if (src.readOnly) throw forbidden('This device is read only through House.');
+  if (!src?.enabled) throw taggedError('conflict', 'source_changed', 'This device’s source is not enabled.');
+  if (src.readOnly) throw taggedError('forbidden', 'read_only', 'This device is read only through House.');
 
   const roomName = dev.roomId
     ? ((await db.select({ name: houseRooms.name }).from(houseRooms).where(eq(houseRooms.id, dev.roomId)))[0]
@@ -133,23 +156,19 @@ export async function validateHouseActionTarget(
   });
 
   if (params.op === 'house.act' && classification.doorKind !== null) {
-    throw badRequest('Door, lock and gate controls must use house.door.');
+    throw taggedError('bad_request', 'not_allowed', 'Door, lock and gate controls must use house.door.');
   }
   if (params.op === 'house.door' && classification.doorKind === null) {
-    throw badRequest('This control is not a door, lock or gate.');
+    throw taggedError('bad_request', 'not_allowed', 'This control is not a door, lock or gate.');
   }
 
   const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;
   const tempUnits = { houseUnit: house.temperatureUnit, capabilityUnit };
+  const deviceLimits = normalizeLimits(dev.climateLimits, house.temperatureUnit);
+  const houseLimits = normalizeLimits(house.climateLimits, house.temperatureUnit);
   const effectiveLimits =
     cap.kind === 'climate'
-      ? effectiveClimateLimits(
-          dev.climateLimits ?? null,
-          house.climateLimits ?? null,
-          cap.meta.min,
-          cap.meta.max,
-          tempUnits,
-        )
+      ? effectiveClimateLimits(deviceLimits, houseLimits, cap.meta.min, cap.meta.max, tempUnits)
       : null;
 
   const capForCheck = {
@@ -158,18 +177,51 @@ export async function validateHouseActionTarget(
     modeActedWith: classification.modeActedWith,
     meta: { ...cap.meta, doorKind: classification.doorKind },
   };
-  if (!viewerCanActCapability(viewer, capForCheck, params.action, effectiveLimits, tempUnits)) {
-    throw forbidden('You are not allowed to run that control.');
+  if (params.action.kind === 'set_temperature') {
+    if (!viewerCanActCapability(viewer, capForCheck, undefined, effectiveLimits, tempUnits)) {
+      throw taggedError('forbidden', 'not_allowed', 'You are not allowed to run that control.');
+    }
+    const resolved = resolveClimateTarget({
+      target: params.action.temperature,
+      targetUnit: house.temperatureUnit,
+      sourceUnit: capabilityUnit,
+      deviceMin: cap.meta.min ?? (capabilityUnit === 'F' ? 45 : 7),
+      deviceMax: cap.meta.max ?? (capabilityUnit === 'F' ? 95 : 35),
+      step: cap.meta.step ?? (capabilityUnit === 'F' ? 1 : 0.5),
+      deviceLimits,
+      houseLimits,
+      isOwner: viewer.role === 'owner',
+    });
+    if (!resolved.ok) {
+      throw taggedError(
+        resolved.reason === 'member_limits' ? 'forbidden' : 'bad_request',
+        'out_of_range',
+        'That temperature is outside the allowed range.',
+      );
+    }
+  } else if (!viewerCanActCapability(viewer, capForCheck, params.action, effectiveLimits, tempUnits)) {
+    throw taggedError('forbidden', 'not_allowed', 'You are not allowed to run that control.');
   }
   if (params.action.kind === 'door') {
     const allowed = doorActionsForCapability(capForCheck);
     const doorCommand = params.action.command;
     if (!allowed.some((a) => a.kind === doorCommand)) {
-      throw badRequest(`${cap.name} does not support that door action.`);
+      throw taggedError('bad_request', 'unsupported', `${cap.name} does not support that door action.`);
     }
   }
 
-  return { viewer, house, dev, cap, src, classification, effectiveLimits, capabilityUnit };
+  return {
+    viewer,
+    house,
+    dev,
+    cap,
+    src,
+    classification,
+    deviceLimits,
+    houseLimits,
+    effectiveLimits,
+    capabilityUnit,
+  };
 }
 
 /** Settles an action intent once its `complete` continuation finishes. */
@@ -179,7 +231,8 @@ export const houseSettleAction = defineCommand({
     actionId: z.string().min(1).max(64),
     outcome: HouseActionOutcomeSchema,
     haContextId: z.string().max(128).nullable(),
-    error: z.string().max(300).nullable(),
+    errorCode: HouseActionErrorCodeSchema.nullable(),
+    detail: z.string().max(300).nullable(),
     auditText: z.string().max(200).nullable(),
   }),
   async apply(tx, ctx, input) {
@@ -195,7 +248,8 @@ export const houseSettleAction = defineCommand({
       .set({
         state: input.outcome,
         haContextId: input.haContextId,
-        error: input.error,
+        errorCode: input.errorCode,
+        errorDetail: input.detail,
         settledAt: ctx.now,
       })
       .where(eq(houseActions.id, row.id));
@@ -211,6 +265,7 @@ export const houseSettleAction = defineCommand({
         deviceId: row.deviceId,
         capabilityId: row.capabilityId,
         outcome: input.outcome,
+        ...(input.errorCode ? { errorCode: input.errorCode } : {}),
         ...(input.haContextId ? { haContextId: input.haContextId } : {}),
       },
     });
@@ -232,19 +287,19 @@ async function prepareAndRunHouseAction(
     capabilityId: input.capabilityId,
     action: input.action,
   });
-  const { viewer, house, dev, cap, src, classification, effectiveLimits, capabilityUnit } = checked;
+  const { viewer, house, dev, cap, src, classification, deviceLimits, houseLimits, capabilityUnit } = checked;
 
   const svc = houseServiceFor(ctx.services);
   const srcHealth = svc.sourceHealthFor(src.id, src.engine);
   if (srcHealth && !srcHealth.answering) {
-    throw conflict(`${src.name} is not answering just now.`);
+    throw taggedError('conflict', 'not_answering', `${src.name} is not answering just now.`);
   }
 
   let boundCallTarget: string | null = null;
   let doorAuditTitle = `${cap.name}`;
   if (src.engine === 'homeassistant') {
     if (!src.connectionId || !cap.entityId) {
-      throw conflict('This device has no Home Assistant entity.');
+      throw taggedError('conflict', 'no_entity', 'This device has no Home Assistant entity.');
     }
     const [conn] = await tx
       .select()
@@ -254,25 +309,18 @@ async function prepareAndRunHouseAction(
     boundCallTarget = callTarget(writable);
 
     // Validate domain/service fit against live HA state and source unit before committing intent.
-    // Member climate limits restrict members only; the owner is bounded by the device's own range.
     const rawState = svc.ha.rawStateOf(src.id, cap.entityId);
-    let previewAction = input.action;
-    let previewLimits = viewer.role === 'owner' ? null : effectiveLimits;
-    if (previewAction.kind === 'set_temperature' && house.temperatureUnit !== capabilityUnit) {
-      previewAction = {
-        ...previewAction,
-        temperature: convertTemp(previewAction.temperature, house.temperatureUnit, capabilityUnit),
-      };
-      previewLimits = convertClimateLimits(previewLimits, house.temperatureUnit, capabilityUnit);
-    }
     const preview = planHouseHaCall({
       entityId: cap.entityId,
       capabilityKind: cap.kind,
       doorKind: classification.doorKind,
       name: cap.name,
       state: rawState ? { s: rawState.s, a: rawState.a } : null,
-      action: previewAction,
-      climateLimits: previewLimits,
+      action: input.action,
+      deviceClimateLimits: deviceLimits,
+      houseClimateLimits: houseLimits,
+      isOwner: viewer.role === 'owner',
+      targetTemperatureUnit: house.temperatureUnit,
       temperatureUnit: capabilityUnit,
     });
     doorAuditTitle = preview.title;
@@ -296,7 +344,8 @@ async function prepareAndRunHouseAction(
     callTarget: boundCallTarget,
     state: 'pending',
     haContextId: null,
-    error: null,
+    errorCode: null,
+    errorDetail: null,
     createdAt: ctx.now,
     settledAt: null,
   });
@@ -304,11 +353,12 @@ async function prepareAndRunHouseAction(
   // Defer session receipt completion until the continuation finishes outside the burrow lock.
   scope?.deferResult?.();
 
-  // Result object populated by `complete` before `Pipeline.commit` returns: holds outcome and action id only.
+  // Result object populated by `complete` before `Pipeline.commit` returns: holds outcome, action id, and codes only.
   const result: HouseActionResult = {
     actionId,
     outcome: 'not_confirmed',
-    error: null,
+    errorCode: null,
+    detail: null,
   };
 
   const services = ctx.services;
@@ -324,7 +374,8 @@ async function prepareAndRunHouseAction(
   ctx.complete(async () => {
     let outcome: HouseActionOutcome = 'not_confirmed';
     let haContextId: string | null = null;
-    let error: string | null = null;
+    let errorCode: HouseActionErrorCode | null = null;
+    let detail: string | null = null;
 
     try {
       // Re-run the full fresh-row classification, permission, missing/ambiguous, and door-action check.
@@ -339,17 +390,17 @@ async function prepareAndRunHouseAction(
 
       if (rechecked.src.id !== sourceId || rechecked.src.engine !== engineKind) {
         outcome = 'failed';
-        error = 'Device source changed before the action could be sent.';
+        errorCode = 'source_changed';
       } else {
         const runtimeSvc = houseServiceFor(services);
         const freshHealth = runtimeSvc.sourceHealthFor(rechecked.src.id, rechecked.src.engine);
         const engine = runtimeSvc.engineFor(rechecked.src.engine);
         if (!engine) {
           outcome = 'failed';
-          error = 'No engine is available for this device.';
+          errorCode = 'no_engine';
         } else if (freshHealth && !freshHealth.answering) {
           outcome = 'failed';
-          error = `${rechecked.src.name} is not answering just now.`;
+          errorCode = 'not_answering';
         } else {
           const sent = await externalEffect(`${op}.engine`, () =>
             engine.act({
@@ -362,23 +413,28 @@ async function prepareAndRunHouseAction(
               doorKind: rechecked.classification.doorKind,
               name: rechecked.cap.name,
               action: actionPayload,
-              climateLimits: rechecked.viewer.role === 'owner' ? null : rechecked.effectiveLimits,
+              deviceClimateLimits: rechecked.deviceLimits,
+              houseClimateLimits: rechecked.houseLimits,
+              isOwner: rechecked.viewer.role === 'owner',
               houseTempUnit: rechecked.house.temperatureUnit,
               sourceTempUnit: rechecked.capabilityUnit,
             }),
           );
           outcome = sent.outcome;
           haContextId = sent.haContextId;
-          error = sent.error;
+          errorCode = sent.errorCode;
+          detail = sent.detail;
         }
       }
     } catch (err) {
       outcome = 'failed';
-      error = (err instanceof Error ? err.message : 'Action failed.').slice(0, 300);
+      errorCode = houseActionErrorCodeOf(err);
+      detail = null;
     }
 
     result.outcome = outcome;
-    result.error = error;
+    result.errorCode = errorCode;
+    result.detail = detail;
 
     try {
       const settled = await services.pipeline.commit(
@@ -387,7 +443,8 @@ async function prepareAndRunHouseAction(
           actionId,
           outcome,
           haContextId,
-          error,
+          errorCode,
+          detail,
           auditText: op === 'house.door' ? doorAuditTitle : null,
         },
         { burrowId, actorId, onBehalfOf },
@@ -454,7 +511,8 @@ export const houseRecoverActions = defineCommand({
       .update(houseActions)
       .set({
         state: 'not_confirmed',
-        error: 'Whombat restarted before this action was confirmed.',
+        errorCode: 'restarted',
+        errorDetail: null,
         settledAt: ctx.now,
       })
       .where(

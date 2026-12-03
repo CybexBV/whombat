@@ -24,7 +24,7 @@ import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
-import { houseServiceFor, protocolKnowsHouse } from '../house/index';
+import { houseServiceFor, houseViewerFor, protocolKnowsHouse } from '../house/index';
 import { configuredAccountLocale } from '../i18n/locale';
 import { eventForMember, memberActivityFacts } from '../members/approval-view';
 import { isMemberRow } from '../members/session';
@@ -129,9 +129,11 @@ interface Subscription {
 export type SubscribeResult = {
   cursor: string;
   denied: { topic: string; reason: TopicDenial }[];
+  /** Granted `house:` topics on this subscription (so `setTopics` keeping them preserves their sequence). */
+  grantedHouseTopics: string[];
   /** Set: nothing was subscribed; refetch snapshots, then subscribe `after: cursor`. */
   snapshotRequired: SnapshotReason | null;
-  close(): void;
+  close(opts?: { replacing?: boolean }): void;
 };
 
 export class SessionEventLog {
@@ -229,10 +231,23 @@ export class SessionEventLog {
     }
   }
 
-  private closeSubscription(sub: Subscription): void {
+  private closeSubscription(sub: Subscription, opts?: { replacing?: boolean }): void {
+    const wasClosed = sub.closed;
     sub.closed = true;
     sub.buffer = null;
     this.subs.delete(sub);
+    if (!wasClosed && !opts?.replacing) {
+      for (const topic of sub.topics.keys()) {
+        if (parseTopic(topic)?.kind === 'house') {
+          houseServiceFor(this.services).clearSubscription(this.houseSubKey(sub));
+          break;
+        }
+      }
+    }
+  }
+
+  private houseSubKey(sub: { id: string; subscriber: { sessionKey?: string } }): string {
+    return sub.subscriber.sessionKey ? `${sub.subscriber.sessionKey}:${sub.id}` : sub.id;
   }
 
   private overflow(sub: Subscription): void {
@@ -269,16 +284,21 @@ export class SessionEventLog {
       sub.lastId = row.id;
     }
     const viewer = t.principal.id;
-    // Live House frames are ephemeral and projected per receiving session right before send.
-    // Session frame state and sequence advance only after `subscriber.send` accepts the frame.
+    // Live House frames are ephemeral and projected per subscription right before send.
+    // Delivery uses the same `houseViewerFor` check as reads; subscription state advances only after send accepts.
     if (row.event.type === 'house.update' || row.event.type === 'house.reset') {
-      if (isMemberRow(t.principal) || !protocolKnowsHouse(sub.subscriber.protocolMinor)) return;
+      const houseViewer = await houseViewerFor(
+        this.services.db,
+        { burrow: { id: t.principal.burrowId }, principal: t.principal },
+        sub.subscriber.protocolMinor,
+      );
+      if (!houseViewer || sub.closed || !sub.topics.has(row.topic)) return;
       if (row.event.type === 'house.update') {
-        const sessionKey = sub.subscriber.sessionKey ?? sub.id;
+        const subKey = this.houseSubKey(sub);
         const prepared = await houseServiceFor(this.services).prepareLiveFrame(
           t.principal.burrowId,
-          { role: 'owner' },
-          sessionKey,
+          houseViewer,
+          { sessionKey: sub.subscriber.sessionKey, subKey },
           row.event,
         );
         if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;
@@ -343,7 +363,13 @@ export class SessionEventLog {
   /** `subscribe{topics, after}` for an enrolled account. */
   async subscribe(
     subscriber: LogSubscriber,
-    input: { id: string; topics: readonly string[]; after: string | null },
+    input: {
+      id: string;
+      topics: readonly string[];
+      after: string | null;
+      /** House topics already held by this subscription id before a `setTopics` re-subscribe. */
+      previousHouseTopics?: ReadonlySet<string>;
+    },
   ): Promise<SubscribeResult> {
     const nothing = () => {};
     await this.writer;
@@ -356,6 +382,7 @@ export class SessionEventLog {
       return {
         cursor: this.cursor(subscriber.generation),
         denied: [],
+        grantedHouseTopics: [],
         snapshotRequired: decision.snapshot,
         close: nothing,
       };
@@ -420,14 +447,29 @@ export class SessionEventLog {
       if (sub.closed) snapshotRequired = 'overflow';
       if (snapshotRequired) {
         this.closeSubscription(sub);
-        return { cursor: this.cursor(subscriber.generation), denied, snapshotRequired, close: nothing };
+        return {
+          cursor: this.cursor(subscriber.generation),
+          denied,
+          grantedHouseTopics: [],
+          snapshotRequired,
+          close: nothing,
+        };
       }
-      // Restart the per-session House sequence at 1 whenever the session's House subscription (re)starts.
-      for (const topic of topics.keys()) {
-        if (parseTopic(topic)?.kind === 'house') {
-          houseServiceFor(this.services).resetSessionSubscription(subscriber.sessionKey ?? sub.id);
-          break;
+      // Keep a subscription's House sequence while it keeps the `house:` topic; start at 1 only when the
+      // topic is new to this subscription, and clear subscription state when `house:` is dropped.
+      const grantedHouseTopics = [...topics.keys()].filter((t) => parseTopic(t)?.kind === 'house');
+      const subKey = this.houseSubKey(sub);
+      const prevHouse = input.previousHouseTopics;
+      const houseSvc = houseServiceFor(this.services);
+      if (grantedHouseTopics.length > 0) {
+        const hasNewHouseTopic = grantedHouseTopics.some((t) => !prevHouse?.has(t));
+        if (hasNewHouseTopic) {
+          houseSvc.resetSubscription(subKey, subscriber.sessionKey);
+        } else {
+          houseSvc.trackSubscription(subKey, subscriber.sessionKey);
         }
+      } else if (prevHouse && prevHouse.size > 0) {
+        houseSvc.clearSubscription(subKey);
       }
       const buffered = sub.buffer ?? [];
       sub.buffer = null;
@@ -435,8 +477,9 @@ export class SessionEventLog {
       return {
         cursor: this.cursor(subscriber.generation, Math.max(sub.lastId, from)),
         denied,
+        grantedHouseTopics,
         snapshotRequired: null,
-        close: () => this.closeSubscription(sub),
+        close: (opts?: { replacing?: boolean }) => this.closeSubscription(sub, opts),
       };
     } catch (err) {
       // A replay that fails never hands its caller a close function.

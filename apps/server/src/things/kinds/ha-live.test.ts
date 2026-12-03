@@ -9,7 +9,7 @@ import { automations } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { HaLivePool, setHaLivePoolForTest } from './ha-live';
 import { bufferMessages, HA_REGISTRY_MAX_BYTES, haSession, type OpenHomeAssistantOptions } from './ha-socket';
-import { assertHaWritable, planHouseHaCall } from './home/ha-plan';
+import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from './home/ha-plan';
 import { KIND_MAX_BYTES } from './read';
 
 interface SubRecord {
@@ -850,8 +850,9 @@ describe('shared Home Assistant service planner', () => {
       data: { entity_id: 'light.eettafel', brightness_pct: 60 },
     });
 
-    // Climate target checked against limits and range-only thermostats are refused.
-    expect(() =>
+    // Climate target checked against limits and range-only thermostats are refused with structured codes.
+    let outOfRangeErr: unknown;
+    try {
       planHouseHaCall({
         entityId: 'climate.woonkamer',
         capabilityKind: 'climate',
@@ -859,11 +860,54 @@ describe('shared Home Assistant service planner', () => {
         name: 'Woonkamer',
         state: { s: 'heat', a: { temperature: 21, min_temp: 10, max_temp: 28, target_temp_step: 0.5 } },
         action: { kind: 'set_temperature', temperature: 25 },
-        climateLimits: { minTemp: 17, maxTemp: 23 },
-      }),
-    ).toThrow(/limits/);
+        houseClimateLimits: { minTemp: 17, maxTemp: 23, unit: 'C' },
+      });
+    } catch (err) {
+      outOfRangeErr = err;
+    }
+    expect(outOfRangeErr).toBeDefined();
+    expect(houseActionErrorCodeOf(outOfRangeErr)).toBe('out_of_range');
 
-    expect(() =>
+    // Round, then check: member with 65–73°F on a °C source with 0.5° steps asking 73°F sends 22.5°C, never 23.0°C.
+    expect(
+      planHouseHaCall({
+        entityId: 'climate.woonkamer',
+        capabilityKind: 'climate',
+        doorKind: null,
+        name: 'Woonkamer',
+        state: { s: 'heat', a: { temperature: 20, min_temp: 10, max_temp: 28, target_temp_step: 0.5 } },
+        action: { kind: 'set_temperature', temperature: 73 },
+        houseClimateLimits: { minTemp: 65, maxTemp: 73, unit: 'F' },
+        targetTemperatureUnit: 'F',
+        temperatureUnit: 'C',
+      }),
+    ).toMatchObject({
+      domain: 'climate',
+      service: 'set_temperature',
+      data: { entity_id: 'climate.woonkamer', temperature: 22.5 },
+    });
+
+    // Bounds survive conversion: 26.7°C on a 45–80°F thermostat is within 0.1° of 80°F and sends exact 80°F.
+    expect(
+      planHouseHaCall({
+        entityId: 'climate.den',
+        capabilityKind: 'climate',
+        doorKind: null,
+        name: 'Den',
+        state: { s: 'heat', a: { temperature: 70, min_temp: 45, max_temp: 80, target_temp_step: 1 } },
+        action: { kind: 'set_temperature', temperature: 26.7 },
+        isOwner: true,
+        targetTemperatureUnit: 'C',
+        temperatureUnit: 'F',
+      }),
+    ).toMatchObject({
+      domain: 'climate',
+      service: 'set_temperature',
+      data: { entity_id: 'climate.den', temperature: 80 },
+    });
+
+    let rangeErr: unknown;
+    try {
       planHouseHaCall({
         entityId: 'climate.auto_range',
         capabilityKind: 'climate',
@@ -871,8 +915,12 @@ describe('shared Home Assistant service planner', () => {
         name: 'Auto range',
         state: { s: 'heat_cool', a: { target_temp_low: 19, target_temp_high: 23 } },
         action: { kind: 'set_temperature', temperature: 21 },
-      }),
-    ).toThrow(/range/);
+      });
+    } catch (err) {
+      rangeErr = err;
+    }
+    expect(rangeErr).toBeDefined();
+    expect(houseActionErrorCodeOf(rangeErr)).toBe('unsupported');
 
     // Fahrenheit thermostat uses Fahrenheit default range & step when HA omits min/max.
     expect(

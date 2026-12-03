@@ -113,14 +113,16 @@ export async function readHouseRoom(
   const viewer = await houseViewerFor(services.db, access, protocolMinor);
   if (!viewer) throw notFound('Room');
 
+  // Validate cursor before loading the snapshot so bad cursors never hit DB/engine reads.
+  if (page.cursor !== undefined && !decodeHouseRoomCursor(page.cursor)) {
+    throw badRequest('Invalid room page cursor.');
+  }
+
   const snapshot = await loadHouseSnapshot(services, access.burrow.id, {
     resolveCausesForRoomId: roomId,
   });
   if (!snapshot) throw notFound('Room');
 
-  if (page.cursor !== undefined && !decodeHouseRoomCursor(page.cursor)) {
-    throw badRequest('Invalid room page cursor.');
-  }
   const detail = projectRoom(snapshot, roomId, viewer, {
     cursor: page.cursor,
     limit: page.limit,
@@ -139,12 +141,19 @@ export async function readHouseDevice(
   const viewer = await houseViewerFor(services.db, access, protocolMinor);
   if (!viewer) throw notFound('Device');
 
+  if (page.cursor !== undefined && !/^\d+$/.test(page.cursor)) {
+    throw badRequest('Invalid device page cursor.');
+  }
+  const offset = page.cursor ? Number.parseInt(page.cursor, 10) : 0;
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw badRequest('Invalid device page cursor.');
+  }
+
   const snapshot = await loadHouseSnapshot(services, access.burrow.id);
   if (!snapshot) throw notFound('Device');
 
-  const offset = page.cursor ? Number.parseInt(page.cursor, 10) : 0;
   const detail = projectDeviceDetail(snapshot, deviceId, viewer, {
-    offset: Number.isFinite(offset) && offset >= 0 ? offset : 0,
+    offset,
     limit: page.limit,
   });
   if (!detail) throw notFound('Device');
@@ -192,6 +201,7 @@ export function buildSettingsDeviceItem(
   return {
     id: dev.id,
     name: dev.name,
+    nameKey: dev.ownerSetName ? null : (dev.nameKey ?? null),
     placement: dev.placement,
     roomId: dev.roomId,
     deviceClass: dev.deviceClass,
@@ -389,6 +399,14 @@ export async function readHouseDevices(
   if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
   await requireHouseOwner(services.db, access);
 
+  if (query.cursor !== undefined && !/^\d+$/.test(query.cursor)) {
+    throw badRequest('Invalid devices page cursor.');
+  }
+  const offset = query.cursor ? Number.parseInt(query.cursor, 10) : 0;
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw badRequest('Invalid devices page cursor.');
+  }
+
   const [house] = await services.db
     .select({ id: houses.id })
     .from(houses)
@@ -429,7 +447,6 @@ export async function readHouseDevices(
 
   allItems.sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
-  const offset = query.cursor ? Math.max(0, Number.parseInt(query.cursor, 10) || 0) : 0;
   const slice = allItems.slice(offset, offset + query.limit);
   const nextCursor = offset + slice.length < allItems.length ? String(offset + slice.length) : null;
 

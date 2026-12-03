@@ -5,12 +5,13 @@
  * Victron controls stay read-only through House in milestones 1–3; when the GX does not answer, House
  * keeps the last read marked stale and reports the outage with `downSince`.
  */
-import type { HouseCapabilityMeta, HouseSummaryLine } from '@whombat/core';
+import type { HouseCapabilityMeta, HouseNameKey, HouseSummaryLine } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections } from '../db/schema/index';
 import type { Services } from '../services';
 import { loadVictron, type VictronRead } from '../things/kinds/home/victron';
+import { victronKind } from '../victron/devices';
 import type {
   DiscoveredCapability,
   DiscoveredDevice,
@@ -40,8 +41,132 @@ interface VictronSourceState {
   downSince: Date | null;
 }
 
-function capMeta(deviceClass: string | null, unit: string | null, matter = true): HouseCapabilityMeta {
-  return { deviceClass, unit, min: null, max: null, step: null, matter };
+const VICTRON_SERVICE_NAME_KEYS: Readonly<Record<string, HouseNameKey>> = {
+  vebus: 'inverter_charger',
+  multi: 'inverter_charger',
+  acsystem: 'inverter_charger_system',
+  inverter: 'inverter',
+  charger: 'charger',
+  battery: 'battery',
+  solarcharger: 'solar_charger',
+  pvinverter: 'pv_inverter',
+  grid: 'grid_meter',
+  acload: 'energy_meter',
+  evcharger: 'ev_charger',
+  genset: 'generator',
+  dcgenset: 'dc_generator',
+  generator: 'generator_control',
+  tank: 'tank',
+  temperature: 'sensor',
+  alternator: 'alternator',
+  dcdc: 'dc_dc_converter',
+  dcsource: 'dc_source',
+  dcload: 'dc_load',
+  dcsystem: 'dc_system',
+  fuelcell: 'fuel_cell',
+  heatpump: 'heat_pump',
+  motordrive: 'motor_drive',
+  meteo: 'weather_sensor',
+  digitalinput: 'digital_input',
+  pulsemeter: 'pulse_meter',
+  gps: 'gps',
+  pump: 'pump',
+  hub4: 'ess',
+  platform: 'gx_device',
+};
+
+const VICTRON_PATH_NAME_KEYS: Readonly<Record<string, HouseNameKey>> = {
+  '/Soc': 'state_of_charge',
+  '/Dc/0/Voltage': 'voltage',
+  '/Ac/Out/L1/V': 'voltage',
+  '/StarterVoltage': 'voltage',
+  '/Pv/V': 'pv_voltage',
+  '/Dc/0/Current': 'current',
+  '/Current': 'current',
+  '/SetCurrent': 'set_current',
+  '/MaxCurrent': 'current_limit',
+  '/Ac/ActiveIn/CurrentLimit': 'current_limit',
+  '/Ac/In/CurrentLimit': 'current_limit',
+  '/Ac/In/1/CurrentLimit': 'current_limit',
+  '/Ac/In/2/CurrentLimit': 'current_limit',
+  '/Dc/0/Power': 'power',
+  '/Ac/Power': 'power',
+  '/Ac/L1/Power': 'power',
+  '/Ac/L2/Power': 'power',
+  '/Ac/L3/Power': 'power',
+  '/Ac/Out/L1/P': 'power',
+  '/Ac/Out/L2/P': 'power',
+  '/Ac/Out/L3/P': 'power',
+  '/Ac/ActiveIn/L1/P': 'power',
+  '/Ac/ActiveIn/L2/P': 'power',
+  '/Ac/ActiveIn/L3/P': 'power',
+  '/Ac/In/1/L1/P': 'power',
+  '/Ac/In/L1/P': 'power',
+  '/Yield/Power': 'solar_power',
+  '/History/Daily/0/Yield': 'daily_yield',
+  '/History/Daily/0/MaxPower': 'daily_max_power',
+  '/Dc/0/Temperature': 'temperature',
+  '/Temperature': 'temperature',
+  '/Motor/Temperature': 'temperature',
+  '/Engine/CoolantTemperature': 'temperature',
+  '/CellTemperature': 'temperature',
+  '/ExternalTemperature': 'temperature',
+  '/TargetTemperature': 'target_temperature',
+  '/Humidity': 'humidity',
+  '/TimeToGo': 'time_to_go',
+  '/State': 'state',
+  '/Status': 'status',
+  '/StatusCode': 'status',
+  '/Mode': 'mode',
+  '/Settings/Ess/Mode': 'mode',
+  '/Capacity': 'capacity',
+  '/Level': 'level',
+  '/Remaining': 'remaining',
+  '/Ac/Frequency': 'frequency',
+  '/Ac/Energy/Forward': 'energy_in',
+  '/Ac/L1/Energy/Forward': 'energy_in',
+  '/Ac/L2/Energy/Forward': 'energy_in',
+  '/Ac/L3/Energy/Forward': 'energy_in',
+  '/Ac/Energy/Reverse': 'energy_out',
+  '/Session/Energy': 'session_energy',
+  '/Session/Time': 'session_time',
+  '/Runtime': 'runtime',
+  '/Engine/OperatingHours': 'runtime',
+  '/Irradiance': 'irradiance',
+  '/WindSpeed': 'wind_speed',
+  '/Count': 'count',
+  '/Aggregate': 'total',
+};
+
+function capMeta(
+  deviceClass: string | null,
+  unit: string | null,
+  matter = true,
+  nameKey?: HouseNameKey | null,
+): HouseCapabilityMeta {
+  return {
+    deviceClass,
+    unit,
+    min: null,
+    max: null,
+    step: null,
+    matter,
+    ...(nameKey ? { nameKey } : {}),
+  };
+}
+
+/** True when Whombat gave this GX device its default kind name (not a custom name configured on the GX). */
+function victronDeviceNameKey(dev: { service: string; name: string; kind: string }): HouseNameKey | null {
+  const shortService = dev.service.replace(/^com\.victronenergy\./, '');
+  const key = VICTRON_SERVICE_NAME_KEYS[shortService] ?? null;
+  if (!key) return null;
+  const kindLabel = dev.kind || victronKind(shortService).name;
+  const isDefaultName =
+    !dev.name ||
+    dev.name === kindLabel ||
+    dev.name === dev.service ||
+    (dev.name.startsWith(`${kindLabel} `) && /^\d+$/.test(dev.name.slice(kindLabel.length + 1)));
+  return isDefaultName ? key : null;
 }
 
 /** Converts a `VictronRead` into Technical devices and read-only capabilities. Pure. */
@@ -61,7 +186,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       kind: 'energy',
       name: 'Grid',
       readOnly: true,
-      meta: capMeta('power', 'W', true),
+      meta: capMeta('power', 'W', true, 'grid'),
       position: flowCaps.length,
     });
   }
@@ -75,7 +200,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       kind: 'energy',
       name: 'Solar',
       readOnly: true,
-      meta: capMeta('power', 'W', true),
+      meta: capMeta('power', 'W', true, 'solar'),
       position: flowCaps.length,
     });
   }
@@ -89,7 +214,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       kind: 'energy',
       name: 'Battery power',
       readOnly: true,
-      meta: capMeta('power', 'W', true),
+      meta: capMeta('power', 'W', true, 'battery_power'),
       position: flowCaps.length,
     });
   }
@@ -103,7 +228,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       kind: 'sensor',
       name: 'Battery',
       readOnly: true,
-      meta: capMeta('battery', '%', true),
+      meta: capMeta('battery', '%', true, 'battery'),
       position: flowCaps.length,
     });
   }
@@ -117,7 +242,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       kind: 'energy',
       name: 'Home load',
       readOnly: true,
-      meta: capMeta('power', 'W', false),
+      meta: capMeta('power', 'W', false, 'home_load'),
       position: flowCaps.length,
     });
   }
@@ -130,6 +255,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       unregistered: false,
       ambiguous: false,
       name: 'Victron energy',
+      nameKey: 'victron_energy',
       externalAreaId: null,
       defaultPlacement: 'technical',
       capabilities: flowCaps,
@@ -146,6 +272,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       if (val.value === null || val.value === '') continue;
       const isPower = val.unit === 'W' || val.unit === 'kW';
       const label = path.split('/').filter(Boolean).slice(-1)[0] ?? path;
+      const pathNameKey = VICTRON_PATH_NAME_KEYS[path] ?? null;
       caps.push({
         externalId: `${devExt}:${path}`,
         deviceExternalId: devExt,
@@ -155,11 +282,12 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
         kind: isPower ? 'energy' : 'sensor',
         name: label.slice(0, 120),
         readOnly: true,
-        meta: capMeta(isPower ? 'power' : null, val.unit ?? null, pos < 4),
+        meta: capMeta(isPower ? 'power' : null, val.unit ?? null, pos < 4, pathNameKey),
         position: pos++,
       });
     }
     if (caps.length === 0) continue;
+    const devNameKey = victronDeviceNameKey(dev);
     out.push({
       externalId: devExt,
       deviceExternalId: devExt,
@@ -167,6 +295,7 @@ export function mapVictronOverview(read: VictronRead): DiscoveredDevice[] {
       unregistered: false,
       ambiguous: false,
       name: (dev.name || dev.kind || dev.service).slice(0, 120),
+      ...(devNameKey ? { nameKey: devNameKey } : {}),
       externalAreaId: null,
       defaultPlacement: 'technical',
       capabilities: caps,
@@ -418,7 +547,8 @@ export class VictronHouseEngine implements HouseEngine {
     return {
       outcome: 'failed',
       haContextId: null,
-      error: 'Victron devices are read only through House.',
+      errorCode: 'read_only',
+      detail: null,
     };
   }
 

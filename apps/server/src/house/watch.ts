@@ -6,20 +6,23 @@
 import type { HouseWatchInput, HouseWatchOutput } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { houseRooms, houses, principals } from '../db/schema/index';
-import { ApiError } from '../lib/errors';
+import { ownerOnlyError } from '../domain/people-on-whombat';
 import type { SessionOpContext } from '../managed/dispatcher';
-import { isMemberSession, requireEnrolled } from '../managed/trust';
-import { protocolKnowsHouse } from './access';
+import { requireEnrolled } from '../managed/trust';
+import type { PrincipalRow } from '../read/principals';
+import { houseViewerFor, protocolKnowsHouse } from './access';
 import { houseServiceFor } from './service';
+
+const OWNER_ONLY_MESSAGE = 'House is for the owner of this Whombat only.';
 
 export const HOUSE_SESSION_HANDLERS = {
   'house.watch': async (c: SessionOpContext, input: HouseWatchInput): Promise<HouseWatchOutput> => {
     const { account } = requireEnrolled(c.principal);
-    if (isMemberSession(c.principal)) {
-      throw new ApiError('forbidden', 'House is for the owner of this Whombat only.');
+    if (!protocolKnowsHouse(c.principal.protocolMinor)) {
+      return { ok: true, roomId: null };
     }
     const sessionKey = c.session?.presenceKey;
-    if (!sessionKey || c.session?.closed || !protocolKnowsHouse(c.principal.protocolMinor)) {
+    if (!sessionKey || c.session?.closed) {
       return { ok: true, roomId: null };
     }
 
@@ -27,25 +30,40 @@ export const HOUSE_SESSION_HANDLERS = {
     const isClosed = () => Boolean(c.session?.closed);
 
     if (!input.roomId) {
-      // Clear watched room for this session.
-      const [houseRow] = await c.services.db
-        .select({ burrowId: houses.burrowId })
+      // Clear watched room for this session after confirming this account is a House viewer.
+      const rows = await c.services.db
+        .select({ burrowId: houses.burrowId, principal: principals })
         .from(houses)
         .innerJoin(principals, eq(principals.burrowId, houses.burrowId))
-        .where(and(eq(principals.accountId, account.id), eq(principals.kind, 'person')))
-        .limit(1);
+        .where(and(eq(principals.accountId, account.id), eq(principals.kind, 'person')));
+      let allowedBurrowId: string | null = null;
+      for (const r of rows) {
+        const viewer = await houseViewerFor(
+          c.services.db,
+          { burrow: { id: r.burrowId }, principal: r.principal as PrincipalRow },
+          c.principal.protocolMinor,
+        );
+        if (viewer) {
+          allowedBurrowId = r.burrowId;
+          break;
+        }
+      }
+      if (!allowedBurrowId) {
+        if (rows.length > 0) throw ownerOnlyError(OWNER_ONLY_MESSAGE);
+        svc.clearSession(sessionKey);
+        return { ok: true, roomId: null };
+      }
       if (isClosed()) {
         svc.clearSession(sessionKey);
         return { ok: true, roomId: null };
       }
-      if (houseRow) await svc.setWatch(sessionKey, houseRow.burrowId, null, { isClosed });
-      else svc.clearSession(sessionKey);
+      await svc.setWatch(sessionKey, allowedBurrowId, null, { isClosed });
       return { ok: true, roomId: null };
     }
 
-    // Verify room belongs to a house owned by this account.
-    const [row] = await c.services.db
-      .select({ burrowId: houses.burrowId, roomId: houseRooms.id })
+    // Verify room belongs to a house where this caller passes `houseViewerFor`.
+    const rows = await c.services.db
+      .select({ burrowId: houses.burrowId, roomId: houseRooms.id, principal: principals })
       .from(houseRooms)
       .innerJoin(houses, eq(houses.id, houseRooms.houseId))
       .innerJoin(principals, eq(principals.burrowId, houses.burrowId))
@@ -55,22 +73,44 @@ export const HOUSE_SESSION_HANDLERS = {
           eq(principals.accountId, account.id),
           eq(principals.kind, 'person'),
         ),
-      )
-      .limit(1);
+      );
 
-    if (isClosed() || !row) {
+    let matched: {
+      burrowId: string;
+      roomId: string;
+      viewer: { role: 'owner' } | { role: 'member'; permissions: never };
+    } | null = null;
+    for (const r of rows) {
+      const viewer = await houseViewerFor(
+        c.services.db,
+        { burrow: { id: r.burrowId }, principal: r.principal as PrincipalRow },
+        c.principal.protocolMinor,
+      );
+      if (viewer) {
+        matched = { burrowId: r.burrowId, roomId: r.roomId, viewer: viewer as { role: 'owner' } };
+        break;
+      }
+    }
+
+    if (!matched) {
+      if (rows.length > 0) throw ownerOnlyError(OWNER_ONLY_MESSAGE);
       svc.clearSession(sessionKey);
       return { ok: true, roomId: null };
     }
 
-    await svc.setWatch(sessionKey, row.burrowId, row.roomId, {
+    if (isClosed()) {
+      svc.clearSession(sessionKey);
+      return { ok: true, roomId: null };
+    }
+
+    await svc.setWatch(sessionKey, matched.burrowId, matched.roomId, {
       isClosed,
-      viewer: { role: 'owner' },
+      viewer: matched.viewer,
     });
     if (isClosed()) {
       svc.clearSession(sessionKey);
       return { ok: true, roomId: null };
     }
-    return { ok: true, roomId: row.roomId };
+    return { ok: true, roomId: matched.roomId };
   },
 };

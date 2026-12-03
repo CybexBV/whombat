@@ -10,21 +10,16 @@
  *   dropping unwatched room entries from live state when a room is no longer watched;
  * - executes commands via `call_service` through the shared typed planner (`ha-plan.ts`);
  * - fetches cached `logbook/get_events` ±5s around a light's last change for open rooms only when a
- *   `last_changed` context id exists, and never caches failed reads.
+ *   `last_changed` context id exists (sending only `start_time`, `end_time`, and `context_id` and
+ *   filtering by `entity_id` in code), backing off after a failed read instead of hammering Home Assistant.
  */
-import {
-  convertClimateLimits,
-  convertTemp,
-  type HouseSummaryLine,
-  type HouseTempUnit,
-  parseTempUnit,
-} from '@whombat/core';
+import { type HouseSummaryLine, type HouseTempUnit, parseTempUnit } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections } from '../db/schema/index';
 import type { Services } from '../services';
 import { haLivePoolFor } from '../things/kinds/ha-live';
-import { assertHaWritable, planHouseHaCall } from '../things/kinds/home/ha-plan';
+import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
 import type {
   EngineActionRequest,
   EngineActionResult,
@@ -51,18 +46,14 @@ import { type HaLogbookEntry, LOGBOOK_PAD_MS, LogbookCauseCache, withinRecorderW
 const REGISTRY_DEBOUNCE_MS = 2_000;
 const REGISTRY_CALL_TIMEOUT_MS = 20_000;
 const GET_ENTRIES_BATCH_SIZE = 500;
+const LOGBOOK_FAILURE_BACKOFF_MS = 60_000;
+const LOGBOOK_FAILURE_MAX = 400;
 /**
  * Maximum entities per `subscribe_entities` call on the shared 4 MiB live socket: HA sends the
- * entire first event as one message including attributes, so chunking keeps every frame well below 4 MiB
+ * entire first event as one message including attributes, so batching keeps every frame well below 4 MiB
  * even when many consecutive sensors carry large hourly price-list or forecast attributes.
  */
 export const HA_SUBSCRIBE_BATCH_SIZE = 50;
-
-function chunkEntities(ids: readonly string[], size: number): string[][] {
-  const out: string[][] = [];
-  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
-  return out;
-}
 
 const REGISTRY_EVENTS = [
   { key: 'house:reg:area', eventType: 'area_registry_updated' },
@@ -70,19 +61,58 @@ const REGISTRY_EVENTS = [
   { key: 'house:reg:entity', eventType: 'entity_registry_updated' },
 ] as const;
 
+interface SubBatch {
+  scope: 'base' | 'room';
+  roomId: string | null;
+  key: string;
+  entities: string[];
+  maxSize: number;
+  signature: string;
+  /** True while registered on `HaLivePool`. */
+  activeOnPool: boolean;
+  /** True from subscribing until the first event for this batch arrives on the current socket. */
+  awaitingFirstEvent: boolean;
+  /** True once this batch's current signature has delivered at least one first event cleanly. */
+  confirmedFits: boolean;
+}
+
+interface StableBatchScope {
+  prefix: string;
+  scope: 'base' | 'room';
+  roomId: string | null;
+  nextId: number;
+  batches: Map<string, SubBatch>;
+  entityToBatch: Map<string, string>;
+  desiredEntities: Set<string>;
+}
+
+function createBatchScope(prefix: string, scope: 'base' | 'room', roomId: string | null): StableBatchScope {
+  return {
+    prefix,
+    scope,
+    roomId,
+    nextId: 1,
+    batches: new Map(),
+    entityToBatch: new Map(),
+    desiredEntities: new Set(),
+  };
+}
+
 interface SourceRuntime {
   sourceId: string;
   connectionId: string;
+  row: CatalogConnectionRow | null;
   name: string;
   states: Map<string, RawHaState>;
   temperatureUnit: HouseTempUnit;
   socketConnected: boolean;
-  regSubscribed: boolean;
-  baseSubKeys: string[];
-  baseChunks: Map<string, string>;
-  baseSubscribedKeys: Set<string>;
-  baseEntities: Set<string>;
-  roomSubs: Map<string, { entities: Set<string>; keys: string[] }>;
+  baseScope: StableBatchScope;
+  roomScopes: Map<string, StableBatchScope>;
+  /** Single entities proven to exceed the 4 MiB live socket limit on their own; omitted permanently. */
+  excludedOversizedEntities: Set<string>;
+  /** Batches awaiting serial probing after a `maxPayload` close so splits/exclusions are exact. */
+  probeQueue: SubBatch[];
+  activeProbe: SubBatch | null;
   testHealthOverride: boolean;
   answering: boolean;
   downSince: Date | null;
@@ -171,6 +201,10 @@ export interface HaBridgeCallbacks {
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string, health: EngineHealth) => void;
   debounceMs?: number;
+  /** Override for failure backoff after a failed `logbook/get_events` call (default 60 s). */
+  logbookFailureBackoffMs?: number;
+  /** Override for max entities per `subscribe_entities` batch (default `HA_SUBSCRIBE_BATCH_SIZE`). */
+  subscribeBatchSize?: number;
 }
 
 export class HomeAssistantBridgeEngine implements HouseEngine {
@@ -179,13 +213,18 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
 
   readonly #sources = new Map<string, SourceRuntime>();
   readonly #logbookCache = new LogbookCauseCache();
+  readonly #logbookFailedUntil = new Map<string, number>();
   readonly #debounceMs: number;
+  readonly #logbookFailureBackoffMs: number;
+  readonly #batchSize: number;
 
   constructor(
     private readonly services: Services,
     private readonly callbacks: HaBridgeCallbacks = {},
   ) {
     this.#debounceMs = callbacks.debounceMs ?? REGISTRY_DEBOUNCE_MS;
+    this.#logbookFailureBackoffMs = callbacks.logbookFailureBackoffMs ?? LOGBOOK_FAILURE_BACKOFF_MS;
+    this.#batchSize = Math.max(1, callbacks.subscribeBatchSize ?? HA_SUBSCRIBE_BATCH_SIZE);
   }
 
   async #loadConnection(connectionId: string): Promise<CatalogConnectionRow | null> {
@@ -202,16 +241,16 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       rt = {
         sourceId,
         connectionId,
+        row: null,
         name,
         states: new Map(),
         temperatureUnit: 'C',
         socketConnected: false,
-        regSubscribed: false,
-        baseSubKeys: [],
-        baseChunks: new Map(),
-        baseSubscribedKeys: new Set(),
-        baseEntities: new Set(),
-        roomSubs: new Map(),
+        baseScope: createBatchScope('house:base', 'base', null),
+        roomScopes: new Map(),
+        excludedOversizedEntities: new Set(),
+        probeQueue: [],
+        activeProbe: null,
         testHealthOverride: false,
         answering: false,
         downSince: this.services.clock(),
@@ -228,12 +267,13 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     return rt;
   }
 
+  /**
+   * Source health tracks only whether the live socket is up: re-subscribing an entity batch on an open
+   * socket never marks the source not answering.
+   */
   #recomputeAnswering(rt: SourceRuntime, downSinceHint?: Date | null): void {
     if (rt.testHealthOverride) return;
-    const needsBase = rt.baseSubKeys.length > 0;
-    const allBaseSubscribed = needsBase && rt.baseSubKeys.every((k) => rt.baseSubscribedKeys.has(k));
-    const subscribed = needsBase ? allBaseSubscribed : rt.regSubscribed;
-    const nextAnswering = rt.socketConnected && subscribed;
+    const nextAnswering = rt.socketConnected;
     const nextDownSince = nextAnswering ? null : (rt.downSince ?? downSinceHint ?? this.services.clock());
     const changed = rt.answering !== nextAnswering || rt.downSince?.getTime() !== nextDownSince?.getTime();
     rt.answering = nextAnswering;
@@ -244,9 +284,9 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
   }
 
   #isEntitySubscribed(rt: SourceRuntime, entityId: string): boolean {
-    if (rt.baseEntities.has(entityId)) return true;
-    for (const entry of rt.roomSubs.values()) {
-      if (entry.entities.has(entityId)) return true;
+    if (rt.baseScope.entityToBatch.has(entityId)) return true;
+    for (const scope of rt.roomScopes.values()) {
+      if (scope.entityToBatch.has(entityId)) return true;
     }
     return false;
   }
@@ -256,6 +296,258 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       if (!this.#isEntitySubscribed(rt, eid)) {
         rt.states.delete(eid);
       }
+    }
+  }
+
+  #allBatches(rt: SourceRuntime): SubBatch[] {
+    const out: SubBatch[] = [...rt.baseScope.batches.values()];
+    for (const scope of rt.roomScopes.values()) {
+      for (const b of scope.batches.values()) out.push(b);
+    }
+    return out;
+  }
+
+  #scopeOf(rt: SourceRuntime, batch: SubBatch): StableBatchScope | null {
+    if (batch.scope === 'base') return rt.baseScope;
+    return batch.roomId ? (rt.roomScopes.get(batch.roomId) ?? null) : null;
+  }
+
+  #createBatch(scope: StableBatchScope, entities: string[], maxSize: number): SubBatch {
+    const sorted = [...entities].sort();
+    const batch: SubBatch = {
+      scope: scope.scope,
+      roomId: scope.roomId,
+      key: `${scope.prefix}:b${scope.nextId++}`,
+      entities: sorted,
+      maxSize: Math.max(1, maxSize),
+      signature: sorted.join('\0'),
+      activeOnPool: false,
+      awaitingFirstEvent: true,
+      confirmedFits: false,
+    };
+    scope.batches.set(batch.key, batch);
+    for (const eid of sorted) scope.entityToBatch.set(eid, batch.key);
+    return batch;
+  }
+
+  #markAllActiveAwaiting(rt: SourceRuntime): void {
+    for (const batch of this.#allBatches(rt)) {
+      if (batch.activeOnPool) batch.awaitingFirstEvent = true;
+    }
+  }
+
+  #subscribeBatch(rt: SourceRuntime, batch: SubBatch): void {
+    if (!rt.row || batch.entities.length === 0) return;
+    const pool = haLivePoolFor(this.services);
+    batch.activeOnPool = true;
+    batch.awaitingFirstEvent = true;
+    const expectedSig = batch.signature;
+    pool.setSubscription(rt.row, batch.key, {
+      type: 'subscribe_entities',
+      data: { entity_ids: [...batch.entities] },
+      onEvent: (ev) => {
+        if (batch.signature !== expectedSig) return;
+        batch.awaitingFirstEvent = false;
+        batch.confirmedFits = true;
+        const changed = applyHaEntityEvent(rt.states, ev);
+        if (changed.length > 0) this.callbacks.onStateChanged?.(rt.sourceId, changed);
+        if (rt.activeProbe === batch) {
+          rt.activeProbe = null;
+          this.#pumpProbeQueue(rt);
+        }
+      },
+    });
+  }
+
+  #pumpProbeQueue(rt: SourceRuntime): void {
+    if (!rt.socketConnected || !rt.row || rt.activeProbe) return;
+    while (rt.probeQueue.length > 0) {
+      const next = rt.probeQueue.shift();
+      if (!next) continue;
+      const scope = this.#scopeOf(rt, next);
+      if (!scope || scope.batches.get(next.key) !== next || next.entities.length === 0) continue;
+      rt.activeProbe = next;
+      this.#subscribeBatch(rt, next);
+      return;
+    }
+  }
+
+  /**
+   * Handles a `maxPayload` socket close: narrows or splits whichever batch(es) were awaiting their
+   * first event, permanently excludes any single entity too large on its own, and probes remaining
+   * halves serially so innocent entities are never excluded and oversized entities never loop.
+   */
+  #handlePayloadTooLarge(rt: SourceRuntime): void {
+    const allBatches = this.#allBatches(rt);
+    let suspects: SubBatch[] = [];
+    if (rt.activeProbe?.activeOnPool && rt.activeProbe.awaitingFirstEvent) {
+      suspects = [rt.activeProbe];
+    } else {
+      suspects = allBatches.filter((b) => b.activeOnPool && b.awaitingFirstEvent && !b.confirmedFits);
+      if (suspects.length === 0) {
+        suspects = allBatches.filter((b) => b.activeOnPool && b.awaitingFirstEvent);
+        for (const b of suspects) b.confirmedFits = false;
+      }
+    }
+
+    for (const b of allBatches) {
+      if (b.activeOnPool) b.awaitingFirstEvent = true;
+    }
+
+    if (suspects.length === 0) return;
+
+    const pool = haLivePoolFor(this.services);
+    let madeProgress = false;
+
+    if (suspects.length === 1) {
+      const culprit = suspects[0];
+      if (!culprit) return;
+      const scope = this.#scopeOf(rt, culprit);
+      if (rt.activeProbe === culprit) rt.activeProbe = null;
+      pool.removeSubscription(rt.connectionId, culprit.key);
+      culprit.activeOnPool = false;
+
+      if (culprit.entities.length <= 1) {
+        const entityId = culprit.entities[0];
+        if (scope) {
+          scope.batches.delete(culprit.key);
+          if (entityId) scope.entityToBatch.delete(entityId);
+        }
+        if (entityId) {
+          rt.excludedOversizedEntities.add(entityId);
+          rt.states.delete(entityId);
+          this.services.log.warn(
+            { sourceId: rt.sourceId, connectionId: rt.connectionId, entityId },
+            'excluding Home Assistant entity whose live state exceeds the 4 MiB socket limit',
+          );
+        }
+        madeProgress = true;
+      } else {
+        const mid = Math.ceil(culprit.entities.length / 2);
+        const leftEntities = culprit.entities.slice(0, mid);
+        const rightEntities = culprit.entities.slice(mid);
+        if (scope) {
+          scope.batches.delete(culprit.key);
+          const left = this.#createBatch(scope, leftEntities, leftEntities.length);
+          const right = this.#createBatch(scope, rightEntities, rightEntities.length);
+          rt.probeQueue.unshift(left, right);
+        }
+        madeProgress = true;
+      }
+    } else {
+      rt.activeProbe = null;
+      for (const b of suspects) {
+        pool.removeSubscription(rt.connectionId, b.key);
+        b.activeOnPool = false;
+        if (!rt.probeQueue.includes(b)) rt.probeQueue.push(b);
+      }
+      madeProgress = true;
+    }
+
+    if (madeProgress) {
+      pool.scheduleFastReconnect(rt.connectionId);
+    }
+  }
+
+  /**
+   * Reconciles a scope's desired entities against its stable batches so adding or removing an entity
+   * only changes and re-subscribes the batch that owns it, leaving every other batch untouched.
+   */
+  #reconcileScope(rt: SourceRuntime, scope: StableBatchScope, entityIds: readonly string[]): void {
+    const pool = haLivePoolFor(this.services);
+    const prevDesired = scope.desiredEntities;
+    const nextDesired = new Set(entityIds.filter((e) => e.includes('.')));
+    scope.desiredEntities = nextDesired;
+
+    const dirtyKeys = new Set<string>();
+
+    // 1. Remove entities no longer desired or permanently excluded for exceeding `maxPayload`.
+    for (const [eid, batchKey] of [...scope.entityToBatch.entries()]) {
+      if (!nextDesired.has(eid) || rt.excludedOversizedEntities.has(eid)) {
+        scope.entityToBatch.delete(eid);
+        const batch = scope.batches.get(batchKey);
+        if (batch) {
+          batch.entities = batch.entities.filter((x) => x !== eid);
+          dirtyKeys.add(batchKey);
+        }
+      }
+    }
+
+    // 2. Prune emptied batches and unsubscribe only those removed batches.
+    for (const batchKey of [...dirtyKeys]) {
+      const batch = scope.batches.get(batchKey);
+      if (!batch || batch.entities.length === 0) {
+        dirtyKeys.delete(batchKey);
+        if (batch) {
+          scope.batches.delete(batchKey);
+          rt.probeQueue = rt.probeQueue.filter((b) => b !== batch);
+          if (rt.activeProbe === batch) rt.activeProbe = null;
+          if (batch.activeOnPool) {
+            pool.removeSubscription(rt.connectionId, batch.key);
+            batch.activeOnPool = false;
+          }
+        }
+      }
+    }
+
+    // 3. Assign newly added entities to a single batch with open capacity (preferring an already-dirty batch).
+    const added = [...nextDesired]
+      .filter((eid) => !rt.excludedOversizedEntities.has(eid) && !scope.entityToBatch.has(eid))
+      .sort();
+    for (const eid of added) {
+      let target: SubBatch | null = null;
+      for (const batchKey of dirtyKeys) {
+        const candidate = scope.batches.get(batchKey);
+        if (candidate && candidate.entities.length < candidate.maxSize) {
+          target = candidate;
+          break;
+        }
+      }
+      if (!target) {
+        for (const candidate of scope.batches.values()) {
+          if (candidate.entities.length < candidate.maxSize) {
+            target = candidate;
+            break;
+          }
+        }
+      }
+      if (!target) {
+        target = this.#createBatch(scope, [eid], this.#batchSize);
+        dirtyKeys.add(target.key);
+      } else {
+        target.entities.push(eid);
+        scope.entityToBatch.set(eid, target.key);
+        dirtyKeys.add(target.key);
+      }
+    }
+
+    // 4. Re-subscribe ONLY the batches whose membership actually changed.
+    const probing = rt.activeProbe !== null || rt.probeQueue.length > 0;
+    for (const batchKey of dirtyKeys) {
+      const batch = scope.batches.get(batchKey);
+      if (!batch || batch.entities.length === 0) continue;
+      batch.entities.sort();
+      batch.signature = batch.entities.join('\0');
+      batch.confirmedFits = false;
+      batch.awaitingFirstEvent = true;
+      if (probing) {
+        if (rt.activeProbe === batch) {
+          this.#subscribeBatch(rt, batch);
+        } else {
+          if (batch.activeOnPool) {
+            pool.removeSubscription(rt.connectionId, batch.key);
+            batch.activeOnPool = false;
+          }
+          if (!rt.probeQueue.includes(batch)) rt.probeQueue.push(batch);
+        }
+      } else {
+        this.#subscribeBatch(rt, batch);
+      }
+    }
+
+    this.#pruneUnsubscribedStates(rt, prevDesired);
+    if (rt.activeProbe === null && rt.probeQueue.length > 0 && rt.socketConnected) {
+      this.#pumpProbeQueue(rt);
     }
   }
 
@@ -269,6 +561,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     const existing = this.#sources.get(sourceId);
     const sameConn = existing?.connectionId === row.id;
     const rt = this.#ensureRuntime(sourceId, row.id, name);
+    rt.row = row;
     rt.testHealthOverride = false;
     if (opts?.weatherEntityId !== undefined) rt.weatherEntityId = opts.weatherEntityId;
     if (opts?.temperatureUnit !== undefined) rt.temperatureUnit = opts.temperatureUnit;
@@ -279,8 +572,6 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     if (!sameConn) {
       const h = pool.health(row.id);
       rt.socketConnected = Boolean(h?.connected);
-      rt.regSubscribed = false;
-      rt.baseSubscribedKeys.clear();
       this.#recomputeAnswering(rt, h?.downSince ?? null);
     }
 
@@ -293,12 +584,16 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
           this.#scheduleRegistrySync(rt);
         }
         this.#recomputeAnswering(rt);
+        this.#pumpProbeQueue(rt);
       } else {
         rt.socketConnected = false;
-        rt.regSubscribed = false;
-        rt.baseSubscribedKeys.clear();
         rt.syncOnNextConnect = true;
         this.#recomputeAnswering(rt, h.downSince);
+        if (h.payloadTooLarge) {
+          this.#handlePayloadTooLarge(rt);
+        } else {
+          this.#markAllActiveAwaiting(rt);
+        }
       }
     });
 
@@ -307,21 +602,16 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         type: 'subscribe_events',
         data: { event_type: reg.eventType },
         onEvent: () => this.#scheduleRegistrySync(rt),
-        onDisconnected: (downSince) => {
-          rt.socketConnected = false;
-          rt.regSubscribed = false;
-          rt.baseSubscribedKeys.clear();
-          rt.syncOnNextConnect = true;
-          this.#recomputeAnswering(rt, downSince);
-        },
         onSubscribed: () => {
-          rt.socketConnected = true;
-          rt.regSubscribed = true;
-          if (rt.syncOnNextConnect) {
-            rt.syncOnNextConnect = false;
-            this.#scheduleRegistrySync(rt);
+          if (!rt.socketConnected) {
+            rt.socketConnected = true;
+            if (rt.syncOnNextConnect) {
+              rt.syncOnNextConnect = false;
+              this.#scheduleRegistrySync(rt);
+            }
+            this.#recomputeAnswering(rt);
+            this.#pumpProbeQueue(rt);
           }
-          this.#recomputeAnswering(rt);
         },
       });
     }
@@ -337,8 +627,6 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       if (!name) return;
       const created = this.#ensureRuntime(sourceId, connectionId ?? '', name);
       created.socketConnected = false;
-      created.regSubscribed = false;
-      created.baseSubscribedKeys.clear();
       created.answering = false;
       created.downSince = this.services.clock();
       this.callbacks.onHealthChanged?.(sourceId, this.#healthOf(created));
@@ -353,24 +641,26 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     if (rt.connectionId) {
       const pool = haLivePoolFor(this.services);
       for (const reg of REGISTRY_EVENTS) pool.removeSubscription(rt.connectionId, reg.key);
-      for (const key of rt.baseSubKeys) pool.removeSubscription(rt.connectionId, key);
-      for (const entry of rt.roomSubs.values()) {
-        for (const key of entry.keys) pool.removeSubscription(rt.connectionId, key);
+      for (const batch of this.#allBatches(rt)) {
+        if (batch.activeOnPool) pool.removeSubscription(rt.connectionId, batch.key);
       }
       pool.release(rt.connectionId, `house:${sourceId}`);
     }
     const droppedRoomEntities = new Set<string>();
-    for (const entry of rt.roomSubs.values()) {
-      for (const eid of entry.entities) droppedRoomEntities.add(eid);
+    for (const scope of rt.roomScopes.values()) {
+      for (const eid of scope.desiredEntities) droppedRoomEntities.add(eid);
     }
-    rt.roomSubs.clear();
-    rt.baseSubKeys = [];
-    rt.baseChunks.clear();
-    rt.baseSubscribedKeys.clear();
-    this.#pruneUnsubscribedStates(rt, droppedRoomEntities);
+    rt.roomScopes.clear();
+    rt.baseScope.batches.clear();
+    rt.baseScope.entityToBatch.clear();
+    rt.probeQueue = [];
+    rt.activeProbe = null;
+    for (const eid of droppedRoomEntities) {
+      if (!rt.baseScope.desiredEntities.has(eid)) rt.states.delete(eid);
+    }
     if (name) rt.name = name;
+    rt.row = null;
     rt.socketConnected = false;
-    rt.regSubscribed = false;
     rt.testHealthOverride = false;
     rt.syncOnNextConnect = true;
     const wasAnswering = rt.answering;
@@ -390,6 +680,11 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     return out;
   }
 
+  /** Returns the entity ids permanently excluded from live subscriptions for exceeding 4 MiB on their own. */
+  excludedOversizedEntitiesOf(sourceId: string): string[] {
+    return [...(this.#sources.get(sourceId)?.excludedOversizedEntities ?? [])];
+  }
+
   /** Stops all House subscriptions and leases for `sourceId` without affecting smart-home triggers. */
   detachSource(sourceId: string): void {
     const rt = this.#sources.get(sourceId);
@@ -399,130 +694,66 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     if (rt.connectionId) {
       const pool = haLivePoolFor(this.services);
       for (const reg of REGISTRY_EVENTS) pool.removeSubscription(rt.connectionId, reg.key);
-      for (const key of rt.baseSubKeys) pool.removeSubscription(rt.connectionId, key);
-      for (const entry of rt.roomSubs.values()) {
-        for (const key of entry.keys) pool.removeSubscription(rt.connectionId, key);
+      for (const batch of this.#allBatches(rt)) {
+        if (batch.activeOnPool) pool.removeSubscription(rt.connectionId, batch.key);
       }
       pool.release(rt.connectionId, `house:${sourceId}`);
+    }
+    for (const key of [...this.#logbookFailedUntil.keys()]) {
+      if (key.startsWith(`${sourceId}:`)) this.#logbookFailedUntil.delete(key);
     }
     this.#sources.delete(sourceId);
   }
 
   /**
    * Updates House's base subscription (lights, room temps, doors, Technical, For you, weather),
-   * split into bounded `subscribe_entities` batches so no first event approaches the 4 MiB limit.
+   * keeping stable batches so adding or removing an entity re-subscribes only its own batch.
    */
   setBaseEntities(sourceId: string, row: CatalogConnectionRow, entityIds: readonly string[]): void {
     const rt = this.#ensureRuntime(sourceId, row.id, row.label);
-    const pool = haLivePoolFor(this.services);
-    const unique = [...new Set(entityIds.filter((e) => e.includes('.')))].sort();
-    const nextSet = new Set(unique);
-    const prevSet = rt.baseEntities;
-    const prevKeys = rt.baseSubKeys;
-    const sameSet = prevSet.size === nextSet.size && unique.every((id) => prevSet.has(id));
-    rt.baseEntities = nextSet;
-    if (!sameSet) {
-      this.#pruneUnsubscribedStates(rt, prevSet);
-    }
-
-    const chunks = chunkEntities(unique, HA_SUBSCRIBE_BATCH_SIZE);
-    const nextKeys = chunks.map((_, idx) => `house:base:${idx}`);
-    const nextKeySet = new Set(nextKeys);
-    for (const oldKey of prevKeys) {
-      if (!nextKeySet.has(oldKey)) {
-        pool.removeSubscription(row.id, oldKey);
-        rt.baseChunks.delete(oldKey);
-        rt.baseSubscribedKeys.delete(oldKey);
-      }
-    }
-    rt.baseSubKeys = nextKeys;
-
-    if (chunks.length === 0) {
-      rt.baseChunks.clear();
-      rt.baseSubscribedKeys.clear();
-      this.#recomputeAnswering(rt);
-      return;
-    }
-
-    for (let idx = 0; idx < chunks.length; idx += 1) {
-      const chunk = chunks[idx] as string[];
-      const key = nextKeys[idx] as string;
-      const sig = chunk.join('\0');
-      if (rt.baseChunks.get(key) !== sig) {
-        rt.baseSubscribedKeys.delete(key);
-        rt.baseChunks.set(key, sig);
-      }
-      pool.setSubscription(row, key, {
-        type: 'subscribe_entities',
-        data: { entity_ids: chunk },
-        onSubscribed: () => {
-          rt.socketConnected = true;
-          rt.baseSubscribedKeys.add(key);
-          this.#recomputeAnswering(rt);
-        },
-        onDisconnected: (downSince) => {
-          rt.socketConnected = false;
-          rt.baseSubscribedKeys.clear();
-          rt.syncOnNextConnect = true;
-          this.#recomputeAnswering(rt, downSince);
-        },
-        onEvent: (ev) => {
-          rt.socketConnected = true;
-          rt.baseSubscribedKeys.add(key);
-          this.#recomputeAnswering(rt);
-          const changed = applyHaEntityEvent(rt.states, ev);
-          if (changed.length > 0) this.callbacks.onStateChanged?.(sourceId, changed);
-        },
-      });
-    }
-    this.#recomputeAnswering(rt);
+    rt.row = row;
+    this.#reconcileScope(rt, rt.baseScope, entityIds);
   }
 
-  /** Adds or updates an independent watched-room subscription (chunked to stay below 4 MiB) on the shared socket. */
+  /** Adds or updates an independent watched-room subscription with stable batches on the shared socket. */
   watchRoom(sourceId: string, row: CatalogConnectionRow, roomId: string, entityIds: readonly string[]): void {
     const rt = this.#ensureRuntime(sourceId, row.id, row.label);
-    const pool = haLivePoolFor(this.services);
-    const unique = [...new Set(entityIds.filter((e) => e.includes('.')))].sort();
-    if (unique.length === 0) {
+    rt.row = row;
+    const valid = entityIds.filter((e) => e.includes('.'));
+    if (valid.length === 0) {
       this.unwatchRoom(sourceId, roomId);
       return;
     }
-    const prev = rt.roomSubs.get(roomId);
-    const chunks = chunkEntities(unique, HA_SUBSCRIBE_BATCH_SIZE);
-    const nextKeys = chunks.map((_, idx) => `house:room:${roomId}:${idx}`);
-    const nextKeySet = new Set(nextKeys);
-    if (prev) {
-      for (const oldKey of prev.keys) {
-        if (!nextKeySet.has(oldKey)) pool.removeSubscription(row.id, oldKey);
-      }
+    let scope = rt.roomScopes.get(roomId);
+    if (!scope) {
+      scope = createBatchScope(`house:room:${roomId}`, 'room', roomId);
+      rt.roomScopes.set(roomId, scope);
     }
-    rt.roomSubs.set(roomId, { entities: new Set(unique), keys: nextKeys });
-    if (prev) this.#pruneUnsubscribedStates(rt, prev.entities);
-
-    for (let idx = 0; idx < chunks.length; idx += 1) {
-      const chunk = chunks[idx] as string[];
-      const key = nextKeys[idx] as string;
-      pool.setSubscription(row, key, {
-        type: 'subscribe_entities',
-        data: { entity_ids: chunk },
-        onEvent: (ev) => {
-          const changed = applyHaEntityEvent(rt.states, ev);
-          if (changed.length > 0) this.callbacks.onStateChanged?.(sourceId, changed);
-        },
-      });
-    }
+    this.#reconcileScope(rt, scope, valid);
   }
 
   /** Removes a watched-room subscription and drops its non-base live entries so old values never read current. */
   unwatchRoom(sourceId: string, roomId: string): void {
     const rt = this.#sources.get(sourceId);
     if (!rt) return;
-    const prev = rt.roomSubs.get(roomId);
-    if (!prev) return;
-    rt.roomSubs.delete(roomId);
+    const scope = rt.roomScopes.get(roomId);
+    if (!scope) return;
+    rt.roomScopes.delete(roomId);
     const pool = haLivePoolFor(this.services);
-    for (const key of prev.keys) pool.removeSubscription(rt.connectionId, key);
-    this.#pruneUnsubscribedStates(rt, prev.entities);
+    let clearedActive = false;
+    for (const batch of scope.batches.values()) {
+      rt.probeQueue = rt.probeQueue.filter((b) => b !== batch);
+      if (rt.activeProbe === batch) {
+        rt.activeProbe = null;
+        clearedActive = true;
+      }
+      if (batch.activeOnPool) {
+        pool.removeSubscription(rt.connectionId, batch.key);
+        batch.activeOnPool = false;
+      }
+    }
+    this.#pruneUnsubscribedStates(rt, scope.desiredEntities);
+    if (clearedActive && rt.socketConnected) this.#pumpProbeQueue(rt);
   }
 
   /**
@@ -691,7 +922,9 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
 
   /**
    * Fetches cached `logbook/get_events` entries ±5s around `lastChanged` (within recorder window only).
-   * Requires a non-null `contextId` and never caches failed reads.
+   * Home Assistant refuses `context_id` together with `entity_ids`/`device_ids`, so we query with
+   * `start_time`, `end_time`, and `context_id` only and filter to `entityId` in code. Failed reads
+   * back off for ~1 minute per light instead of retrying on every read.
    */
   async fetchLogbook(
     sourceId: string,
@@ -702,13 +935,21 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
   ): Promise<HaLogbookEntry[]> {
     if (!contextId) return [];
     const now = this.services.clock();
+    const nowMs = now.getTime();
     if (!withinRecorderWindow(lastChanged, now)) return [];
     const rt = this.#sources.get(sourceId);
     if (rt && !rt.answering) return [];
 
     const cacheKey = `${sourceId}:${entityId}:${lastChanged}:${contextId}`;
-    const cached = this.#logbookCache.get(cacheKey, now.getTime());
+    const cached = this.#logbookCache.get(cacheKey, nowMs);
     if (cached) return cached;
+
+    const failKey = `${sourceId}:${entityId}`;
+    const failedUntil = this.#logbookFailedUntil.get(failKey);
+    if (failedUntil !== undefined) {
+      if (nowMs < failedUntil) return [];
+      this.#logbookFailedUntil.delete(failKey);
+    }
 
     const row = await this.#loadConnection(connectionId);
     if (row?.status !== 'active') return [];
@@ -718,34 +959,51 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     const startTime = new Date(centerMs - LOGBOOK_PAD_MS).toISOString();
     const endTime = new Date(centerMs + LOGBOOK_PAD_MS).toISOString();
 
-    const res = await haLivePoolFor(this.services).call(
-      row,
-      'logbook/get_events',
-      {
-        start_time: startTime,
-        end_time: endTime,
-        entity_ids: [entityId],
-        context_id: contextId,
-      },
-      5_000,
-    );
-    if (!res.success || !Array.isArray(res.result)) {
+    const recordFailure = () => {
+      if (this.#logbookFailedUntil.size >= LOGBOOK_FAILURE_MAX) {
+        const oldest = this.#logbookFailedUntil.keys().next().value;
+        if (oldest !== undefined) this.#logbookFailedUntil.delete(oldest);
+      }
+      this.#logbookFailedUntil.set(failKey, nowMs + this.#logbookFailureBackoffMs);
+    };
+
+    let res: Awaited<ReturnType<ReturnType<typeof haLivePoolFor>['call']>>;
+    try {
+      res = await haLivePoolFor(this.services).call(
+        row,
+        'logbook/get_events',
+        {
+          start_time: startTime,
+          end_time: endTime,
+          context_id: contextId,
+        },
+        5_000,
+      );
+    } catch {
+      recordFailure();
       return [];
     }
-    const entries = res.result as HaLogbookEntry[];
-    this.#logbookCache.set(cacheKey, entries, now.getTime());
+    if (!res.success || !Array.isArray(res.result)) {
+      recordFailure();
+      return [];
+    }
+    this.#logbookFailedUntil.delete(failKey);
+    const entries = (res.result as HaLogbookEntry[]).filter(
+      (e) => typeof e?.entity_id === 'string' && e.entity_id.trim() === entityId,
+    );
+    this.#logbookCache.set(cacheKey, entries, nowMs);
     return entries;
   }
 
-  /** Executes a control command via `call_service` on the shared socket, catching all errors. */
+  /** Executes a control command via `call_service` on the shared socket, returning structured error codes. */
   async act(req: EngineActionRequest): Promise<EngineActionResult> {
     try {
       if (!req.connectionId || !req.entityId) {
-        return { outcome: 'failed', haContextId: null, error: 'Device has no Home Assistant entity.' };
+        return { outcome: 'failed', haContextId: null, errorCode: 'no_entity', detail: null };
       }
       const rt = this.#sources.get(req.sourceId);
       if (rt && !rt.answering) {
-        return { outcome: 'failed', haContextId: null, error: 'Home Assistant is not answering.' };
+        return { outcome: 'failed', haContextId: null, errorCode: 'not_answering', detail: null };
       }
 
       const row = await this.#loadConnection(req.connectionId);
@@ -754,15 +1012,6 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       const rawState = rt?.states.get(req.entityId) ?? null;
       const sourceUnit: HouseTempUnit = req.sourceTempUnit ?? rt?.temperatureUnit ?? 'C';
       const houseUnit: HouseTempUnit = req.houseTempUnit ?? sourceUnit;
-      let action = req.action;
-      let climateLimits = req.climateLimits;
-      if (action.kind === 'set_temperature' && houseUnit !== sourceUnit) {
-        action = {
-          ...action,
-          temperature: convertTemp(action.temperature, houseUnit, sourceUnit),
-        };
-        climateLimits = convertClimateLimits(climateLimits, houseUnit, sourceUnit);
-      }
 
       const planned = planHouseHaCall({
         entityId: req.entityId,
@@ -770,8 +1019,11 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         doorKind: req.doorKind,
         name: req.name,
         state: rawState ? { s: rawState.s, a: rawState.a } : null,
-        action,
-        climateLimits,
+        action: req.action,
+        deviceClimateLimits: req.deviceClimateLimits ?? null,
+        houseClimateLimits: req.houseClimateLimits ?? null,
+        isOwner: req.isOwner ?? false,
+        targetTemperatureUnit: houseUnit,
         temperatureUnit: sourceUnit,
       });
 
@@ -782,30 +1034,45 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         planned.data,
       );
       if (res.ok) {
-        return { outcome: 'done', haContextId: res.contextId, error: null };
+        return { outcome: 'done', haContextId: res.contextId, errorCode: null, detail: null };
       }
       if (res.code === 'not_sent' || res.code === 'unreachable') {
         return {
           outcome: 'failed',
           haContextId: null,
-          error: 'Home Assistant could not be reached.',
+          errorCode: 'not_reached',
+          detail: null,
+        };
+      }
+      if (res.code === 'target_changed') {
+        return {
+          outcome: 'failed',
+          haContextId: null,
+          errorCode: 'target_changed',
+          detail: null,
         };
       }
       if (res.code === 'timeout' || res.code === 'closed') {
         return {
           outcome: 'not_confirmed',
           haContextId: null,
-          error: 'Home Assistant did not confirm this action.',
+          errorCode: 'not_confirmed',
+          detail: null,
         };
       }
       return {
         outcome: 'failed',
         haContextId: null,
-        error: res.message ?? 'Home Assistant refused this action.',
+        errorCode: 'refused',
+        detail: res.message ? res.message.slice(0, 300) : null,
       };
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Action failed.';
-      return { outcome: 'failed', haContextId: null, error: msg.slice(0, 300) };
+      return {
+        outcome: 'failed',
+        haContextId: null,
+        errorCode: houseActionErrorCodeOf(err),
+        detail: null,
+      };
     }
   }
 
@@ -847,5 +1114,6 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
   close(): void {
     for (const sourceId of [...this.#sources.keys()]) this.detachSource(sourceId);
     this.#logbookCache.clear();
+    this.#logbookFailedUntil.clear();
   }
 }

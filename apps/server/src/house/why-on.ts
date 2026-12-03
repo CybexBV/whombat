@@ -6,7 +6,7 @@
  *    Home Assistant's logbook via `logbook/get_events` filtered by `context_id` ±5s around `lastChanged`:
  *    - state-change entries in HA carry no `context_id`/`context_parent_id`; matching relies on the
  *      `context_id` filter plus `entity_id`;
- *    - an automation or script is named from `context_domain`/`context_entity_id`/`context_entity_id_name`/`context_name`;
+ *    - an automation or script is named from `context_domain`/`context_entity_id`/`context_name`;
  *    - a person is named ONLY through the owner's confirmed user mapping (`house_people_map`) via `context_user_id`.
  * 3. Anything else shows just the time (with `olderThanDay: true` after 24 hours).
  */
@@ -40,7 +40,6 @@ export interface HaLogbookEntry {
   context_domain?: unknown;
   context_service?: unknown;
   context_entity_id?: unknown;
-  context_entity_id_name?: unknown;
   context_name?: unknown;
 }
 
@@ -81,8 +80,7 @@ export function resolveLightCause(input: {
       ctxDomain === 'script' ||
       Boolean(ctxEntityId?.startsWith('automation.') || ctxEntityId?.startsWith('script.'));
     if (isAutomationOrScript) {
-      const automationName =
-        str(matching.context_entity_id_name) ?? str(matching.context_name) ?? ctxEntityId;
+      const automationName = str(matching.context_name) ?? ctxEntityId;
       if (automationName) {
         return {
           kind: 'automation',

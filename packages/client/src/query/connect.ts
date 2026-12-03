@@ -6,7 +6,7 @@ import type { QueryClient } from '@tanstack/query-core';
 import { parseTopic, type TopicKind } from '@whombat/core';
 import type { Realtime, ResyncSignal } from '../realtime/realtime';
 import { applyRealtimeEvent, type CacheSyncState, cacheSyncState } from './apply';
-import { resetHouseSeq } from './house';
+import { installHouseLiveMerge, resetHouseSeq } from './house';
 import { parseKey, QUERY_ROOT, queryKeys } from './keys';
 
 export interface ConnectOptions {
@@ -25,6 +25,7 @@ export function connectRealtimeToQueryClient(
   // Local realtime state has no queryFn and must survive having no observers for a while.
   queryClient.setQueryDefaults([QUERY_ROOT, 'typing'], { staleTime: Number.POSITIVE_INFINITY });
 
+  const offHouseMerge = installHouseLiveMerge(queryClient);
   const offEvent = realtime.onEvent((event, frame) => {
     const applied = applyRealtimeEvent(
       queryClient,
@@ -35,9 +36,18 @@ export function connectRealtimeToQueryClient(
     options.onApplied?.({ type: event.type, applied });
   });
   const offResync = realtime.onResync((signal) => invalidateForResync(queryClient, signal, state));
+  const offTopicsGranted =
+    realtime.onTopicsGranted?.((granted) => {
+      for (const topic of granted) {
+        const t = parseTopic(topic);
+        if (t?.kind === 'house') resetHouseSeq(state, t.id);
+      }
+    }) ?? null;
   return () => {
     offEvent();
     offResync();
+    offTopicsGranted?.();
+    offHouseMerge();
   };
 }
 
@@ -206,30 +216,46 @@ export function invalidateForResync(
   state: CacheSyncState = cacheSyncState(qc),
 ): void {
   const ids = new Set<string>();
+  const houseIds = new Set<string>();
   const conversations = new Set<string>();
   for (const topic of signal.topics) {
     const t = parseTopic(topic);
     if (!t) continue;
-    for (const id of TOPIC_ENDPOINTS[t.kind]) ids.add(id);
-    if (t.kind === 'conv') {
-      conversations.add(t.id);
-      qc.removeQueries({ queryKey: queryKeys.typing(t.id) });
-    } else if (t.kind === 'house') {
+    if (t.kind === 'house') {
+      for (const id of TOPIC_ENDPOINTS.house) houseIds.add(id);
       resetHouseSeq(state, t.id);
+    } else {
+      for (const id of TOPIC_ENDPOINTS[t.kind]) ids.add(id);
+      if (t.kind === 'conv') {
+        conversations.add(t.id);
+        qc.removeQueries({ queryKey: queryKeys.typing(t.id) });
+      }
     }
   }
-  if (!ids.size && !conversations.size) return;
-  void qc.invalidateQueries({
-    predicate: (q) => {
-      const key = parseKey(q.queryKey);
-      if (!key) return false;
-      if (ids.has(key.endpointId)) return true;
-      const conversation = key.params.conversationId;
-      return (
-        CONVERSATION_READS.has(key.endpointId) &&
-        typeof conversation === 'string' &&
-        conversations.has(conversation)
-      );
-    },
-  });
+  if (ids.size || conversations.size) {
+    void qc.invalidateQueries({
+      predicate: (q) => {
+        const key = parseKey(q.queryKey);
+        if (!key) return false;
+        if (ids.has(key.endpointId)) return true;
+        const conversation = key.params.conversationId;
+        return (
+          CONVERSATION_READS.has(key.endpointId) &&
+          typeof conversation === 'string' &&
+          conversations.has(conversation)
+        );
+      },
+    });
+  }
+  if (houseIds.size) {
+    void qc.invalidateQueries(
+      {
+        predicate: (q) => {
+          const key = parseKey(q.queryKey);
+          return Boolean(key && houseIds.has(key.endpointId));
+        },
+      },
+      { cancelRefetch: false },
+    );
+  }
 }

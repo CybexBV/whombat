@@ -13,10 +13,10 @@ import {
   canonicalJson,
   HouseCapabilityKind,
   HouseCapabilityMeta,
-  type HouseClimateLimits,
   type HouseDeviceClass,
   HouseDevicePlacement,
   HouseEngineKind,
+  HouseNameKey,
   HouseSourceId,
   HouseTempUnit,
   newId,
@@ -64,6 +64,7 @@ export const DiscoveredDeviceSchema = z.object({
   unregistered: z.boolean(),
   ambiguous: z.boolean(),
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.nullable().optional(),
   externalAreaId: z.string().max(256).nullable(),
   defaultPlacement: HouseDevicePlacement,
   capabilities: z.array(DiscoveredCapSchema),
@@ -164,6 +165,8 @@ export async function insertDiscoveredDevices(
       roomId,
       position: 0,
       name: dev.name,
+      nameKey: dev.nameKey ?? null,
+      ownerSetName: false,
       deviceClass,
       ownerSetClass: false,
       hidden: false,
@@ -259,6 +262,8 @@ interface DeviceUpdateRow {
   externalId: string;
   deviceExternalId: string | null;
   entityId: string | null;
+  name: string;
+  nameKey: z.output<typeof HouseNameKey> | null;
   deviceClass: z.output<typeof HouseDeviceClass>;
   unregistered: boolean;
   ambiguous: boolean;
@@ -285,7 +290,7 @@ async function batchUpdateHouseDevices(tx: Tx, rows: readonly DeviceUpdateRow[],
     const values = sql.join(
       chunk.map(
         (r) =>
-          sql`(${r.id}::text, ${r.externalId}::text, ${r.deviceExternalId}::text, ${r.entityId}::text, ${r.deviceClass}::text, ${r.unregistered}::boolean, ${r.ambiguous}::boolean)`,
+          sql`(${r.id}::text, ${r.externalId}::text, ${r.deviceExternalId}::text, ${r.entityId}::text, ${r.name}::text, ${r.nameKey}::text, ${r.deviceClass}::text, ${r.unregistered}::boolean, ${r.ambiguous}::boolean)`,
       ),
       sql`, `,
     );
@@ -295,13 +300,15 @@ async function batchUpdateHouseDevices(tx: Tx, rows: readonly DeviceUpdateRow[],
         external_id = v.external_id,
         device_external_id = v.device_external_id,
         entity_id = v.entity_id,
+        name = v.name,
+        name_key = v.name_key,
         device_class = v.device_class,
         unregistered = v.unregistered,
         ambiguous = v.ambiguous,
         missing_since = NULL,
         gone_at = NULL,
         updated_at = ${nowIso}::timestamptz
-      FROM (VALUES ${values}) AS v(id, external_id, device_external_id, entity_id, device_class, unregistered, ambiguous)
+      FROM (VALUES ${values}) AS v(id, external_id, device_external_id, entity_id, name, name_key, device_class, unregistered, ambiguous)
       WHERE t.id = v.id
     `);
   });
@@ -364,32 +371,6 @@ async function batchUpdateHouseDeviceLifecycle(
         gone_at = v.gone_at,
         updated_at = ${nowIso}::timestamptz
       FROM (VALUES ${values}) AS v(id, missing_since, gone_at)
-      WHERE t.id = v.id
-    `);
-  });
-}
-
-/** Batch-updates device-level climate limits when the owner switches the house temperature unit. */
-export async function batchUpdateDeviceClimateLimits(
-  tx: Tx,
-  rows: readonly { id: string; climateLimits: z.output<typeof HouseClimateLimits> | null }[],
-  now: Date,
-): Promise<void> {
-  if (rows.length === 0) return;
-  const nowIso = now.toISOString();
-  await insertChunked(rows, BATCH_UPDATE_CHUNK_SIZE, async (chunk) => {
-    const values = sql.join(
-      chunk.map(
-        (r) => sql`(${r.id}::text, ${r.climateLimits ? JSON.stringify(r.climateLimits) : null}::jsonb)`,
-      ),
-      sql`, `,
-    );
-    await tx.execute(sql`
-      UPDATE house_devices AS t
-      SET
-        climate_limits = v.climate_limits,
-        updated_at = ${nowIso}::timestamptz
-      FROM (VALUES ${values}) AS v(id, climate_limits)
       WHERE t.id = v.id
     `);
   });
@@ -463,6 +444,8 @@ export const houseSyncSource = defineCommand({
       const nextDeviceClass = existing.ownerSetClass
         ? existing.deviceClass
         : initialClassForDevice(discovered, existing.placement, roomName, src.engine);
+      const nextName = existing.ownerSetName ? existing.name : discovered.name;
+      const nextNameKey = existing.ownerSetName ? null : (discovered.nameKey ?? null);
 
       if (
         existing.externalId !== nextDevExternalId ||
@@ -472,6 +455,8 @@ export const houseSyncSource = defineCommand({
         existing.ambiguous !== nextDevAmbiguous ||
         existing.unregistered !== discovered.unregistered ||
         existing.entityId !== discovered.entityId ||
+        existing.name !== nextName ||
+        (existing.nameKey ?? null) !== nextNameKey ||
         existing.deviceClass !== nextDeviceClass
       ) {
         if (existing.externalId !== nextDevExternalId) {
@@ -482,6 +467,8 @@ export const houseSyncSource = defineCommand({
           externalId: nextDevExternalId,
           deviceExternalId: discovered.deviceExternalId,
           entityId: discovered.entityId,
+          name: nextName,
+          nameKey: nextNameKey,
           deviceClass: nextDeviceClass,
           unregistered: discovered.unregistered,
           ambiguous: nextDevAmbiguous,
@@ -519,6 +506,8 @@ export const houseSyncSource = defineCommand({
         roomId,
         position: 0,
         name: dev.name,
+        nameKey: dev.nameKey ?? null,
+        ownerSetName: false,
         deviceClass,
         ownerSetClass: false,
         hidden: false,

@@ -6,12 +6,11 @@
  * - `house.act` and `house.door` follow commit-then-act: the transaction checks permission and records
  *   intent with `deferResult()` keyed by the session request's own id; the `complete` continuation
  *   re-checks permission and source binding outside the burrow lock, calls the engine catching every error,
- *   and settles the action record via `house.settle_action`. Receipts hold only `{ actionId, outcome, error? }`.
+ *   and settles the action record via `house.settle_action`. Receipts hold only `{ actionId, outcome, errorCode?, detail? }`.
  * - `house.recover_actions` turns any open `pending` actions into `not_confirmed` on startup without resending.
  * - `house.prune_actions` drops action records older than 30 days.
  */
 import {
-  convertClimateLimits,
   HOUSE_FOR_YOU_MAX,
   HouseCapabilityId,
   HouseClimateLimits,
@@ -20,6 +19,7 @@ import {
   HouseDevicePlacement,
   HouseGroupDraft,
   HousePersonMapId,
+  HousePosition,
   HouseRoomDraft,
   HouseRoomId,
   HouseSourceId,
@@ -28,7 +28,7 @@ import {
   newId,
   PrincipalId,
 } from '@whombat/core';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
@@ -60,7 +60,6 @@ import {
   viewerForActor,
 } from './commands-actions';
 import {
-  batchUpdateDeviceClimateLimits,
   houseSyncSource,
   INSERT_CHUNK_SIZE,
   insertChunked,
@@ -367,14 +366,9 @@ export const houseRoomsSet = defineCommand({
     const nextRevision = house.revision + 1;
     const nextName = input.name ?? house.name;
     const nextTempUnit = input.temperatureUnit ?? house.temperatureUnit;
-    const unitChanged = nextTempUnit !== house.temperatureUnit;
     const nextInsideSensors = input.insideSensorIds ?? house.insideSensorIds;
-    const nextLimits =
-      input.climateLimits !== undefined
-        ? input.climateLimits
-        : unitChanged && house.climateLimits
-          ? convertClimateLimits(house.climateLimits, house.temperatureUnit, nextTempUnit)
-          : house.climateLimits;
+    // Limits keep the unit they were set in and are never rewritten on a house unit switch.
+    const nextLimits = input.climateLimits !== undefined ? input.climateLimits : house.climateLimits;
 
     await tx
       .update(houses)
@@ -387,20 +381,6 @@ export const houseRoomsSet = defineCommand({
         updatedAt: ctx.now,
       })
       .where(eq(houses.id, house.id));
-
-    if (unitChanged) {
-      const limitedDevices = await tx
-        .select({ id: houseDevices.id, climateLimits: houseDevices.climateLimits })
-        .from(houseDevices)
-        .where(and(eq(houseDevices.houseId, house.id), isNotNull(houseDevices.climateLimits)));
-      if (limitedDevices.length > 0) {
-        const convertedDevices = limitedDevices.map((d) => ({
-          id: d.id,
-          climateLimits: convertClimateLimits(d.climateLimits, house.temperatureUnit, nextTempUnit),
-        }));
-        await batchUpdateDeviceClimateLimits(tx, convertedDevices, ctx.now);
-      }
-    }
 
     // Existing room groups (Technical and Unplaced stay untouched).
     const existingGroups = await tx.select().from(houseGroups).where(eq(houseGroups.houseId, house.id));
@@ -589,7 +569,7 @@ export const houseDevicesSet = defineCommand({
     name: z.string().trim().min(1).max(120).optional(),
     placement: HouseDevicePlacement.optional(),
     roomId: HouseRoomId.nullable().optional(),
-    position: z.number().int().min(0).optional(),
+    position: HousePosition.optional(),
     deviceClass: HouseDeviceClass.optional(),
     climateLimits: HouseClimateLimits.nullable().optional(),
     hidden: z.boolean().optional(),
@@ -670,10 +650,15 @@ export const houseDevicesSet = defineCommand({
     // Placing an ambiguous device resolves ambiguity.
     const nextAmbiguous = input.placement !== undefined || input.roomId !== undefined ? false : dev.ambiguous;
 
+    const nextOwnerSetName = input.name !== undefined ? true : dev.ownerSetName;
+    const nextNameKey = input.name !== undefined ? null : dev.nameKey;
+
     const [updated] = await tx
       .update(houseDevices)
       .set({
         name: input.name ?? dev.name,
+        nameKey: nextNameKey,
+        ownerSetName: nextOwnerSetName,
         placement: nextPlacement,
         roomId: nextRoomId,
         position: input.position ?? dev.position,

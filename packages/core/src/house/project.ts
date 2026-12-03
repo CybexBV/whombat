@@ -43,7 +43,7 @@ import {
   effectiveClimateLimits,
   formatTempUnit,
   parseTempUnit,
-  withinClimateLimits,
+  resolveClimateTarget,
 } from './classify.js';
 import { doorActionsForCapability } from './doors.js';
 
@@ -117,12 +117,20 @@ export function viewerCanActCapability(
   if (!viewerCanPass(viewer, cap.actedWith)) return false;
   if (viewer.role !== 'owner' && limits === 'none') return false;
   if (action?.kind === 'set_temperature') {
-    // Members are bounded by the owner's climate limits; device min/max always hold in the house's unit.
-    const checkLimits =
-      viewer.role === 'owner'
-        ? effectiveClimateLimits(null, null, cap.meta.min ?? null, cap.meta.max ?? null, units)
-        : (limits ?? null);
-    if (!withinClimateLimits(action.temperature, checkLimits)) return false;
+    const houseUnit = units?.houseUnit ?? 'C';
+    const sourceUnit = units?.capabilityUnit ?? houseUnit;
+    const resolved = resolveClimateTarget({
+      target: action.temperature,
+      targetUnit: houseUnit,
+      sourceUnit,
+      deviceMin: cap.meta.min ?? null,
+      deviceMax: cap.meta.max ?? null,
+      step: cap.meta.step ?? null,
+      deviceLimits: limits && limits !== 'none' ? limits : null,
+      houseLimits: null,
+      isOwner: viewer.role === 'owner',
+    });
+    if (!resolved.ok) return false;
   }
   if (action?.kind === 'door') {
     const actions = doorActionsForCapability(cap);
@@ -217,8 +225,18 @@ export function projectCapability(
           capabilityUnit: capUnit,
         })
       : undefined;
+  // The owner sees the device's own range (converted to the house unit); members see the merged limits.
+  const displayedLimits: EffectiveClimateLimits | undefined =
+    cap.kind === 'climate'
+      ? viewer.role === 'owner'
+        ? effectiveClimateLimits(null, null, cap.meta.min, cap.meta.max, {
+            houseUnit,
+            capabilityUnit: capUnit,
+          })
+        : mergedLimits
+      : undefined;
   const limits: HouseClimateLimits | null | undefined =
-    mergedLimits === undefined ? undefined : mergedLimits === 'none' ? null : mergedLimits;
+    displayedLimits === undefined ? undefined : displayedLimits === 'none' ? null : displayedLimits;
 
   const canAct =
     !cap.state.stale && cap.available && viewerCanActCapability(viewer, cap, undefined, mergedLimits);
@@ -238,6 +256,7 @@ export function projectCapability(
     id: cap.id,
     kind: cap.kind,
     name: cap.name,
+    ...(cap.meta.nameKey ? { nameKey: cap.meta.nameKey } : {}),
     available: cap.available,
     readOnly: cap.readOnly,
     canAct,
@@ -291,8 +310,8 @@ export function projectDevice(
   if (visible.length === 0) return null;
 
   // An inferred door device (lock, door contact, door cover) with only auxiliary readings stays hidden
-  // from viewers who cannot see doors so neither its door class nor its door name leaks.
-  if (!canSeeDoors && isDoorDevice && device.placement !== 'technical') {
+  // from viewers who cannot see doors (including in Technical) so neither its door class nor its door name leaks.
+  if (!canSeeDoors && isDoorDevice) {
     const hasNonReadingControl = visible.some((v) => !isReadingCapability(v.raw));
     if (!hasNonReadingControl) return null;
   }
@@ -333,6 +352,7 @@ export function projectDevice(
       placement: device.placement,
       roomId: device.roomId,
       name: device.name,
+      ...(device.nameKey ? { nameKey: device.nameKey } : {}),
       ...(projectedClass !== undefined ? { deviceClass: projectedClass } : {}),
       available: device.available,
       stale: device.stale,
@@ -547,7 +567,15 @@ function buildRoomStatus(
     };
   }
 
-  // 7. String status sensor passed through verbatim as the source gave it.
+  // 7. Button last press (structured timestamp, never raw text).
+  const pressedButton = caps.find(
+    (c) => c.available && c.kind === 'button' && typeof c.state.lastPressedAt === 'string',
+  );
+  if (pressedButton?.state.lastPressedAt) {
+    return { kind: 'pressed', at: pressedButton.state.lastPressedAt };
+  }
+
+  // 8. String status sensor passed through verbatim as the source gave it.
   const textSensor = caps.find(
     (c) =>
       c.available &&
@@ -611,6 +639,9 @@ function buildTechnicalStatus(
         return cap.state.on ? { kind: 'on' } : { kind: 'off' };
       }
     }
+    if (cap.kind === 'button' && typeof cap.state.lastPressedAt === 'string') {
+      return { kind: 'pressed', at: cap.state.lastPressedAt };
+    }
     if (cap.kind === 'sensor' && cap.meta.deviceClass?.toLowerCase() === 'temperature') {
       const t = typeof cap.state.value === 'number' ? cap.state.value : cap.state.temperature;
       if (typeof t === 'number' && Number.isFinite(t)) {
@@ -622,6 +653,9 @@ function buildTechnicalStatus(
     }
     if (cap.kind === 'energy' && typeof cap.state.energyKwh === 'number') {
       return { kind: 'energy', energyKwh: cap.state.energyKwh };
+    }
+    if (cap.kind === 'button' && typeof cap.state.lastPressedAt === 'string') {
+      return { kind: 'pressed', at: cap.state.lastPressedAt };
     }
     if (cap.kind === 'sensor') {
       if (typeof cap.state.value === 'number' && Number.isFinite(cap.state.value)) {
@@ -767,6 +801,7 @@ function buildTechnicalDevice(
         capabilityId: cap.id,
         kind: cap.kind,
         name: cap.name,
+        ...(cap.nameKey ? { nameKey: cap.nameKey } : {}),
         deviceClass: cap.meta.deviceClass,
         value: val,
         unit: cap.state.unit ?? cap.meta.unit,
@@ -780,6 +815,7 @@ function buildTechnicalDevice(
   return {
     deviceId: projected.device.id,
     name: projected.device.name,
+    ...(projected.device.nameKey ? { nameKey: projected.device.nameKey } : {}),
     engine: raw.source.engine,
     available: projected.device.available,
     stale: projected.device.stale,
@@ -893,6 +929,9 @@ function buildDeviceTileStatus(
       ...(cap.state.mediaState === 'playing' && cap.state.mediaTitle ? { title: cap.state.mediaTitle } : {}),
     };
   }
+  if (cap.kind === 'button' && typeof cap.state.lastPressedAt === 'string') {
+    return { kind: 'pressed', at: cap.state.lastPressedAt };
+  }
   if (cap.kind === 'sensor' && cap.meta.deviceClass?.toLowerCase() === 'temperature') {
     const t = typeof cap.state.value === 'number' ? cap.state.value : cap.state.temperature;
     if (typeof t === 'number' && Number.isFinite(t)) {
@@ -974,6 +1013,7 @@ function projectForYouTiles(
         roomId: found.device.roomId,
         roomName: found.roomName,
         name: found.device.name,
+        ...(found.device.nameKey ? { nameKey: found.device.nameKey } : {}),
         capabilityId: primary.id,
         capabilityKind: primary.kind,
         ...(doorKind !== null ? { doorKind, doorActions } : {}),
@@ -1013,7 +1053,12 @@ function projectForYouTiles(
       const statuses = ctx.technical
         .filter((t): t is HouseTechnicalDevice & { status: HouseStatus } => Boolean(t.status))
         .slice(0, 6)
-        .map((t) => ({ deviceId: t.deviceId, name: t.name, status: t.status }));
+        .map((t) => ({
+          deviceId: t.deviceId,
+          name: t.name,
+          ...(t.nameKey ? { nameKey: t.nameKey } : {}),
+          status: t.status,
+        }));
       tiles.push({
         kind: 'technical',
         deviceCount: ctx.technical.length,
@@ -1153,6 +1198,7 @@ export function projectOverview(
     houseId: snapshot.houseId,
     name: snapshot.name,
     revision: snapshot.revision,
+    liveVersion: snapshot.liveVersion ?? 1,
     temperatureUnit: houseTempUnit,
     summary,
     forYou,
@@ -1255,9 +1301,11 @@ export function projectRoom(
   const limit = Math.max(1, page.limit ?? HOUSE_ROOM_PAGE_DEFAULT);
   const maxBytes = Math.max(4096, page.maxBytes ?? HOUSE_ROOM_MAX_BYTES);
 
+  const liveVersion = snapshot.liveVersion ?? 1;
   // Reserve room for the worst-case encoded keyset cursor (~256 bytes) when budgeting each device.
   const overheadBytes =
     utf8Bytes({
+      liveVersion,
       room: full.room,
       devices: [],
       totalDevices,
@@ -1286,6 +1334,7 @@ export function projectRoom(
   const nextCursor = hasMore && lastKey ? encodeHouseRoomCursor(lastKey) : null;
 
   return {
+    liveVersion,
     room: full.room,
     devices: pageDevices,
     totalDevices,
@@ -1323,6 +1372,7 @@ export function projectDeviceDetail(
   const visibleSourceIds = new Set([raw.source.sourceId]);
 
   return {
+    liveVersion: snapshot.liveVersion ?? 1,
     device: projected.device,
     allReadings: slice,
     totalReadings,

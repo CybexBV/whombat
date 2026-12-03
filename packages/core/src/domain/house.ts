@@ -84,6 +84,87 @@ export type HouseViewer = z.infer<typeof HouseViewer>;
 export const HouseTempUnit = z.enum(['C', 'F']);
 export type HouseTempUnit = z.infer<typeof HouseTempUnit>;
 
+/** Maximum ordering position accepted by House contracts (fits Postgres int4). */
+export const HOUSE_POSITION_MAX = 2_147_483_647;
+export const HousePosition = z.number().int().min(0).max(HOUSE_POSITION_MAX);
+
+/** Monotonic per-house live version stamped on every House read reply and `house.update` frame. */
+export const HouseLiveVersion = z.number().int().min(1);
+
+/**
+ * Keys for devices and readings that Whombat names itself (such as Victron energy flow and GX kinds),
+ * so apps phrase them in the viewer's language. Absent when the owner set a name or the source gave one.
+ */
+export const HOUSE_NAME_KEYS = [
+  'victron_energy',
+  'grid',
+  'solar',
+  'battery',
+  'battery_power',
+  'home_load',
+  'inverter_charger',
+  'inverter_charger_system',
+  'inverter',
+  'charger',
+  'solar_charger',
+  'pv_inverter',
+  'grid_meter',
+  'energy_meter',
+  'ev_charger',
+  'generator',
+  'dc_generator',
+  'generator_control',
+  'tank',
+  'sensor',
+  'alternator',
+  'dc_dc_converter',
+  'dc_source',
+  'dc_load',
+  'dc_system',
+  'fuel_cell',
+  'heat_pump',
+  'motor_drive',
+  'weather_sensor',
+  'digital_input',
+  'pulse_meter',
+  'gps',
+  'pump',
+  'ess',
+  'gx_device',
+  'state_of_charge',
+  'voltage',
+  'pv_voltage',
+  'current',
+  'current_limit',
+  'set_current',
+  'power',
+  'solar_power',
+  'daily_yield',
+  'daily_max_power',
+  'temperature',
+  'target_temperature',
+  'humidity',
+  'time_to_go',
+  'state',
+  'status',
+  'mode',
+  'capacity',
+  'level',
+  'remaining',
+  'frequency',
+  'energy_in',
+  'energy_out',
+  'session_energy',
+  'session_time',
+  'runtime',
+  'irradiance',
+  'wind_speed',
+  'count',
+  'total',
+] as const;
+export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
+export type HouseNameKey = z.infer<typeof HouseNameKey>;
+
 export const HOUSE_ENGINE_KINDS = ['homeassistant', 'victron', 'protect', 'device', 'native'] as const;
 export const HouseEngineKind = z.enum(HOUSE_ENGINE_KINDS);
 export type HouseEngineKind = z.infer<typeof HouseEngineKind>;
@@ -140,7 +221,7 @@ export const HouseGroup = z.object({
   id: HouseGroupId,
   name: z.string().min(1).max(80),
   kind: HouseGroupKind,
-  position: z.number().int().min(0),
+  position: HousePosition,
   externalFloorId: z.string().min(1).max(256).nullable(),
 });
 export type HouseGroup = z.infer<typeof HouseGroup>;
@@ -150,7 +231,7 @@ export const HouseRoom = z.object({
   groupId: HouseGroupId,
   name: z.string().min(1).max(80),
   icon: z.string().min(1).max(40).nullable(),
-  position: z.number().int().min(0),
+  position: HousePosition,
   externalAreaId: z.string().min(1).max(256).nullable(),
 });
 export type HouseRoom = z.infer<typeof HouseRoom>;
@@ -165,6 +246,8 @@ export const HouseClimateLimits = z
   .object({
     minTemp: z.number().min(-40).max(150).nullable(),
     maxTemp: z.number().min(-40).max(150).nullable(),
+    /** Unit these limits were set in; stored unchanged and converted only where used. */
+    unit: HouseTempUnit,
   })
   .refine((v) => v.minTemp === null || v.maxTemp === null || v.minTemp <= v.maxTemp, {
     message: 'Minimum temperature must not exceed maximum temperature.',
@@ -253,6 +336,8 @@ export const HouseCapabilityMeta = z.object({
   needsClass: z.boolean().optional(),
   /** Options for select-style owner settings. */
   options: z.array(z.string().max(120)).optional(),
+  /** Key for a reading Whombat named itself (such as Victron flow and GX readings). */
+  nameKey: HouseNameKey.nullable().optional(),
 });
 export type HouseCapabilityMeta = z.infer<typeof HouseCapabilityMeta>;
 
@@ -300,6 +385,8 @@ export const HouseCapabilityState = z.object({
   direction: HouseEnergyDirection.nullable().optional(),
   mediaTitle: z.string().max(160).nullable().optional(),
   mediaState: z.string().max(40).nullable().optional(),
+  /** When a button capability was last pressed (structured timestamp, never raw text). */
+  lastPressedAt: Timestamp.nullable().optional(),
   cause: HouseCause.nullable().optional(),
 });
 export type HouseCapabilityState = z.infer<typeof HouseCapabilityState>;
@@ -329,6 +416,7 @@ export const ProjectedHouseCapability = z.object({
   id: HouseCapabilityId,
   kind: HouseCapabilityKind,
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.optional(),
   available: z.boolean(),
   readOnly: z.boolean(),
   canAct: z.boolean(),
@@ -346,8 +434,9 @@ export const HouseDevice = z.object({
   id: HouseDeviceId,
   placement: HouseDevicePlacement,
   roomId: HouseRoomId.nullable(),
-  position: z.number().int().min(0).optional(),
+  position: HousePosition.optional(),
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.nullable().optional(),
   deviceClass: HouseDeviceClass,
   ownerSetClass: z.boolean(),
   hidden: z.boolean(),
@@ -368,6 +457,7 @@ export const ProjectedHouseDevice = z.object({
   placement: HouseDevicePlacement,
   roomId: HouseRoomId.nullable(),
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.optional(),
   /** Omitted for viewers who may not see a device's inferred door/owner class. */
   deviceClass: HouseDeviceClass.optional(),
   available: z.boolean(),
@@ -447,6 +537,10 @@ export const HouseStatus = z.discriminatedUnion('kind', [
     unit: z.string().max(32).optional(),
   }),
   z.object({
+    kind: z.literal('pressed'),
+    at: Timestamp,
+  }),
+  z.object({
     kind: z.literal('text'),
     /** The source's own words (e.g. a sensor state), passed through verbatim. */
     text: z.string().max(200),
@@ -489,6 +583,7 @@ export type HouseTileRef = z.infer<typeof HouseTileRef>;
 export const HouseTechnicalStatus = z.object({
   deviceId: HouseDeviceId,
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.optional(),
   status: HouseStatus,
 });
 export type HouseTechnicalStatus = z.infer<typeof HouseTechnicalStatus>;
@@ -513,6 +608,7 @@ export const HouseTile = z.discriminatedUnion('kind', [
     roomId: HouseRoomId.nullable(),
     roomName: z.string().max(80).nullable(),
     name: z.string().min(1).max(120),
+    nameKey: HouseNameKey.optional(),
     capabilityId: HouseCapabilityId,
     capabilityKind: HouseCapabilityKind,
     /** Present when this tile's capability is a door, lock, gate or alarm so apps use `house.door` and ask first. */
@@ -599,6 +695,28 @@ export type HouseActionState = z.infer<typeof HouseActionState>;
 export const HouseActionOutcome = z.enum(['done', 'failed', 'not_confirmed']);
 export type HouseActionOutcome = z.infer<typeof HouseActionOutcome>;
 
+export const HOUSE_ACTION_ERROR_CODES = [
+  'not_reached',
+  'not_answering',
+  'refused',
+  'out_of_range',
+  'not_allowed',
+  'unsupported',
+  'needs_code',
+  'unavailable',
+  'unknown_state',
+  'no_entity',
+  'source_changed',
+  'target_changed',
+  'not_confirmed',
+  'restarted',
+  'no_engine',
+  'read_only',
+  'failed',
+] as const;
+export const HouseActionErrorCode = z.enum(HOUSE_ACTION_ERROR_CODES);
+export type HouseActionErrorCode = z.infer<typeof HouseActionErrorCode>;
+
 export const HouseActionRecord = z.object({
   id: HouseActionId,
   houseId: HouseId,
@@ -611,17 +729,21 @@ export const HouseActionRecord = z.object({
   sourceId: HouseSourceId,
   state: HouseActionState,
   haContextId: z.string().max(128).nullable(),
-  error: z.string().max(300).nullable(),
+  errorCode: HouseActionErrorCode.nullable(),
+  /** Source's own refusal text (e.g. Home Assistant's error message), shown under More detail. */
+  detail: z.string().max(300).nullable(),
   createdAt: Timestamp,
   settledAt: Timestamp.nullable(),
 });
 export type HouseActionRecord = z.infer<typeof HouseActionRecord>;
 
-/** Receipt payload for `house.act` and `house.door`: outcome and action id only, never device state. */
+/** Receipt payload for `house.act` and `house.door`: outcome, action id and structured error code only. */
 export const HouseActionResult = z.object({
   actionId: HouseActionId,
   outcome: HouseActionOutcome,
-  error: z.string().max(300).nullable().optional(),
+  errorCode: HouseActionErrorCode.nullable().optional(),
+  /** Optional refusal text returned by the source itself (shown under More detail). */
+  detail: z.string().max(300).nullable().optional(),
 });
 export type HouseActionResult = z.infer<typeof HouseActionResult>;
 
@@ -633,6 +755,7 @@ export const HouseReadingSummary = z.object({
   capabilityId: HouseCapabilityId,
   kind: HouseCapabilityKind,
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.optional(),
   deviceClass: z.string().max(64).nullable(),
   value: z.union([z.number(), z.string().max(200), z.boolean()]).nullable(),
   unit: z.string().max(32).nullable(),
@@ -677,7 +800,7 @@ export const HouseRoomSummary = z.object({
   groupId: HouseGroupId,
   name: z.string().min(1).max(80),
   icon: z.string().min(1).max(40).nullable(),
-  position: z.number().int().min(0),
+  position: HousePosition,
   lightsOn: z.number().int().min(0),
   lightsTotal: z.number().int().min(0),
   temperature: z.number().nullable(),
@@ -693,7 +816,7 @@ export type HouseRoomSummary = z.infer<typeof HouseRoomSummary>;
 export const HouseOverviewGroup = z.object({
   id: HouseGroupId,
   name: z.string().min(1).max(80),
-  position: z.number().int().min(0),
+  position: HousePosition,
   rooms: z.array(HouseRoomSummary),
 });
 export type HouseOverviewGroup = z.infer<typeof HouseOverviewGroup>;
@@ -719,6 +842,7 @@ export type HouseDoorSummary = z.infer<typeof HouseDoorSummary>;
 export const HouseTechnicalDevice = z.object({
   deviceId: HouseDeviceId,
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.optional(),
   engine: HouseEngineKind,
   available: z.boolean(),
   stale: z.boolean(),
@@ -732,6 +856,8 @@ export const HouseOverview = z.object({
   houseId: HouseId,
   name: z.string().min(1).max(80),
   revision: z.number().int().min(1),
+  /** Monotonic per-house live version for merging live `house.update` frames without cancelling reads. */
+  liveVersion: HouseLiveVersion,
   temperatureUnit: HouseTempUnit.optional(),
   summary: HouseSummaryLine,
   forYou: z.array(HouseTile),
@@ -745,6 +871,8 @@ export const HouseOverview = z.object({
 export type HouseOverview = z.infer<typeof HouseOverview>;
 
 export const HouseRoomDetail = z.object({
+  /** Monotonic per-house live version for merging live `house.update` frames without cancelling reads. */
+  liveVersion: HouseLiveVersion,
   room: HouseRoomSummary,
   devices: z.array(ProjectedHouseDevice),
   totalDevices: z.number().int().min(0).optional(),
@@ -764,6 +892,8 @@ export const HouseWatchedRoomUpdate = z.object({
 export type HouseWatchedRoomUpdate = z.infer<typeof HouseWatchedRoomUpdate>;
 
 export const HouseDeviceDetail = z.object({
+  /** Monotonic per-house live version for merging live `house.update` frames without cancelling reads. */
+  liveVersion: HouseLiveVersion,
   device: ProjectedHouseDevice,
   allReadings: z.array(ProjectedHouseCapability),
   totalReadings: z.number().int().min(0),
@@ -787,6 +917,7 @@ export const HouseSnapshot = z.object({
   houseId: HouseId,
   name: z.string().min(1).max(80),
   revision: z.number().int().min(1),
+  liveVersion: HouseLiveVersion.optional(),
   temperatureUnit: HouseTempUnit.optional(),
   timeZone: z.string().min(1).max(64).optional(),
   climateLimits: HouseClimateLimits.nullable(),

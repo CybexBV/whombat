@@ -21,6 +21,7 @@ import {
   type HouseDeviceClass,
   type HouseDevicePlacement,
   type HouseLockState,
+  type HouseNameKey,
   type HouseRgb,
   inferDeviceClass,
   isReadingThatMatters,
@@ -772,8 +773,16 @@ export function haStateToCapabilityState(
     if (title) state.mediaTitle = title.slice(0, 160);
   } else if (kind === 'button') {
     if (available && s !== 'unknown') {
-      const numeric = Number(s);
-      state.value = s !== '' && Number.isFinite(numeric) ? numeric : s.slice(0, 200);
+      const isPressButton = meta.haDomain === 'button' || meta.haDomain === 'input_button';
+      if ((isPressButton || !meta.haDomain) && /^\d{4}-\d{2}-\d{2}T/.test(s)) {
+        const parsed = Date.parse(s);
+        if (Number.isFinite(parsed)) {
+          state.lastPressedAt = new Date(parsed).toISOString();
+        }
+      } else if (!isPressButton) {
+        const numeric = Number(s);
+        state.value = s !== '' && Number.isFinite(numeric) ? numeric : s.slice(0, 200);
+      }
     }
   }
 
@@ -788,6 +797,8 @@ export interface ExistingDeviceRow {
   deviceExternalId: string | null;
   entityId: string | null;
   name: string;
+  nameKey?: HouseNameKey | null;
+  ownerSetName?: boolean;
   placement: HouseDevicePlacement;
   roomId: string | null;
   deviceClass: HouseDeviceClass;
@@ -967,7 +978,6 @@ export function diffSourceDiscovery(input: {
     newDevices.length > 0 ||
     missingUpdates.length > 0 ||
     reappearedIds.length > 0 ||
-    newAreas.length > 0 ||
     matchedDevices.some(
       ({ existing, discovered }) =>
         existing.externalId !== discovered.externalId ||

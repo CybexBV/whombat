@@ -7,6 +7,7 @@
  */
 import type {
   HouseActionCommand,
+  HouseActionErrorCode,
   HouseActionState,
   HouseCapabilityKind,
   HouseCapabilityMeta,
@@ -17,6 +18,7 @@ import type {
   HouseEngineKind,
   HouseGroupKind,
   HouseMemberPermissions,
+  HouseNameKey,
   HouseTempUnit,
   HouseTileRef,
 } from '@whombat/core';
@@ -123,6 +125,8 @@ export const houseDevices = pgTable(
     roomId: text('room_id').references(() => houseRooms.id, { onDelete: 'set null' }),
     position: integer('position').notNull().default(0),
     name: text('name').notNull(),
+    nameKey: text('name_key').$type<HouseNameKey | null>(),
+    ownerSetName: boolean('owner_set_name').notNull().default(false),
     deviceClass: text('device_class').$type<HouseDeviceClass>().notNull().default('owner'),
     ownerSetClass: boolean('owner_set_class').notNull().default(false),
     hidden: boolean('hidden').notNull().default(false),
@@ -254,7 +258,8 @@ export const houseActions = pgTable(
     callTarget: text('call_target'),
     state: text('state').$type<HouseActionState>().notNull().default('pending'),
     haContextId: text('ha_context_id'),
-    error: text('error'),
+    errorCode: text('error_code').$type<HouseActionErrorCode | null>(),
+    errorDetail: text('error_detail'),
     createdAt: ts('created_at').notNull(),
     settledAt: ts('settled_at'),
   },

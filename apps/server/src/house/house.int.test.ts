@@ -27,12 +27,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { emitConnectionLifecycle } from '../connections/lifecycle';
 import {
+  accounts,
   catalogConnections,
   events,
   houseActions,
   houseCapabilities,
   houseDevices,
   houseSources,
+  houses,
+  principals,
   sessionEvents,
 } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
@@ -45,6 +48,7 @@ import {
   haSession,
   type OpenHomeAssistantOptions,
 } from '../things/kinds/ha-socket';
+import { houseActionErrorCodeOf } from '../things/kinds/home/ha-plan';
 import type { VictronRead } from '../things/kinds/home/victron';
 import { KIND_MAX_BYTES } from '../things/kinds/read';
 import {
@@ -56,6 +60,7 @@ import {
 } from './commands';
 import {
   mapHaRegistries,
+  type RawHaArea,
   type RawHaDevice,
   type RawHaEntity,
   type RawHaExtendedEntity,
@@ -110,7 +115,7 @@ async function startFakeHaServer() {
   let failLogbookCount = 0;
   let haState = 'RUNNING';
   const logbookByContext = new Map<string, Record<string, unknown>[]>();
-  const logbookRequests: { context_id?: string; entity_ids?: string[] }[] = [];
+  const logbookRequests: { context_id?: string; entity_ids?: string[]; device_ids?: string[] }[] = [];
   let logbookCalls = 0;
   let getStatesCalls = 0;
   let getEntriesCalls = 0;
@@ -118,7 +123,7 @@ async function startFakeHaServer() {
   let getStatesPausedPromise: Promise<void> | null = null;
 
   const floors = [{ floor_id: 'begane_grond', name: 'Begane grond', level: 0 }];
-  const areas = [
+  const areas: RawHaArea[] = [
     { area_id: 'keuken', name: 'Keuken', floor_id: 'begane_grond', icon: 'mdi:silverware-fork-knife' },
     { area_id: 'woonkamer', name: 'Woonkamer', floor_id: 'begane_grond', icon: 'mdi:sofa' },
     { area_id: 'hal', name: 'Hal', floor_id: 'begane_grond', icon: 'mdi:door' },
@@ -443,7 +448,23 @@ async function startFakeHaServer() {
           logbookCalls += 1;
           const ctxFilter = typeof m.context_id === 'string' ? m.context_id : undefined;
           const reqEntities = Array.isArray(m.entity_ids) ? (m.entity_ids as string[]) : undefined;
-          logbookRequests.push({ context_id: ctxFilter, entity_ids: reqEntities });
+          const reqDevices = Array.isArray(m.device_ids) ? (m.device_ids as string[]) : undefined;
+          logbookRequests.push({ context_id: ctxFilter, entity_ids: reqEntities, device_ids: reqDevices });
+          // Match real Home Assistant 2026.11 processor: refuse `context_id` together with `entity_ids` or `device_ids`.
+          if (ctxFilter && (reqEntities || reqDevices)) {
+            ws.send(
+              JSON.stringify({
+                id,
+                type: 'result',
+                success: false,
+                error: {
+                  code: 'unknown_error',
+                  message: "can't pass in both context_id and (entity_ids or device_ids)",
+                },
+              }),
+            );
+            return;
+          }
           if (failLogbookCount > 0) {
             failLogbookCount -= 1;
             ws.send(
@@ -474,6 +495,7 @@ async function startFakeHaServer() {
   return {
     port,
     subs,
+    areas,
     entities,
     extendedEntities,
     states,
@@ -867,10 +889,10 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(lightCap?.state.cause?.byName).toBe('Mara');
 
     // Now simulate an automation turning the light on with a new context id:
-    // Real HA 2026.11 state-change entries carry NO `context_id` / `context_parent_id`;
-    // House asks `logbook/get_events` WITH `context_id: autoCtx`.
-    // First logbook read fails -> cause is 'unknown' and MUST NOT be cached;
-    // Second logbook read succeeds with matching context -> cause becomes 'automation'!
+    // Real HA 2026.11 refuses `context_id` together with `entity_ids`/`device_ids`, sends `context_name`
+    // (never `context_entity_id_name`), and returns all entries in the context so House filters by `entity_id`.
+    // First logbook read fails -> cause is 'unknown' and House waits ~1 min before asking again for that light;
+    // After the backoff window passes, the read succeeds -> cause becomes 'automation'!
     const autoLc = lcSec + 20;
     const autoCtx = 'ha_ctx_sunset_auto';
     fakeHa.pushEntityUpdate('light.keuken_eiland', {
@@ -881,59 +903,97 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     fakeHa.setFailLogbook(1);
     fakeHa.setLogbookForContext(autoCtx, [
       {
+        entity_id: 'automation.lights_on_at_sunset',
+        domain: 'automation',
+        name: 'Lights on at sunset',
+        when: autoLc,
+      },
+      {
+        entity_id: 'light.other_room',
+        state: 'on',
+        when: autoLc,
+        context_domain: 'automation',
+        context_entity_id: 'automation.lights_on_at_sunset',
+        context_name: 'Wrong other entity',
+      },
+      {
         entity_id: 'light.keuken_eiland',
         state: 'on',
         when: autoLc,
         context_event_type: 'automation_triggered',
         context_domain: 'automation',
         context_entity_id: 'automation.lights_on_at_sunset',
-        context_entity_id_name: 'Lights on at sunset',
+        context_name: 'Lights on at sunset',
       },
     ]);
-    const callsBeforeFail = fakeHa.logbookCalls;
-    const roomFail = await okResult<HouseRoomDetail>(owner, 'house.room', {
-      params: { ...B, roomId: keukenRoomId },
-    });
-    expect(
-      roomFail.devices.find((d) => d.id === lightDeviceId)?.capabilities.find((c) => c.id === lightCapId)
-        ?.state.cause?.kind,
-    ).toBe('unknown');
-    expect(fakeHa.logbookCalls).toBe(callsBeforeFail + 1);
-    expect(fakeHa.logbookRequests.at(-1)?.context_id).toBe(autoCtx);
+    const prevClock = m.t.services.clock;
+    let fakeNowMs = prevClock().getTime();
+    m.t.services.clock = () => new Date(fakeNowMs);
+    try {
+      const callsBeforeFail = fakeHa.logbookCalls;
+      const roomFail = await okResult<HouseRoomDetail>(owner, 'house.room', {
+        params: { ...B, roomId: keukenRoomId },
+      });
+      expect(
+        roomFail.devices.find((d) => d.id === lightDeviceId)?.capabilities.find((c) => c.id === lightCapId)
+          ?.state.cause?.kind,
+      ).toBe('unknown');
+      expect(fakeHa.logbookCalls).toBe(callsBeforeFail + 1);
+      expect(fakeHa.logbookRequests.at(-1)?.context_id).toBe(autoCtx);
+      expect(fakeHa.logbookRequests.at(-1)?.entity_ids).toBeUndefined();
+      expect(fakeHa.logbookRequests.at(-1)?.device_ids).toBeUndefined();
 
-    const roomRetry = await okResult<HouseRoomDetail>(owner, 'house.room', {
-      params: { ...B, roomId: keukenRoomId },
-    });
-    const retryCause = roomRetry.devices
-      .find((d) => d.id === lightDeviceId)
-      ?.capabilities.find((c) => c.id === lightCapId)?.state.cause;
-    expect(retryCause?.kind).toBe('automation');
-    expect(retryCause?.automationName).toBe('Lights on at sunset');
-    expect(fakeHa.logbookCalls).toBe(callsBeforeFail + 2);
+      // Immediate retry inside the ~1 min backoff does NOT call Home Assistant again.
+      fakeNowMs += 20_000;
+      const roomBackedOff = await okResult<HouseRoomDetail>(owner, 'house.room', {
+        params: { ...B, roomId: keukenRoomId },
+      });
+      expect(
+        roomBackedOff.devices
+          .find((d) => d.id === lightDeviceId)
+          ?.capabilities.find((c) => c.id === lightCapId)?.state.cause?.kind,
+      ).toBe('unknown');
+      expect(fakeHa.logbookCalls).toBe(callsBeforeFail + 1);
 
-    // Also verify a script context (`context_domain: 'script'`) resolves cleanly via the context filter.
-    const scriptLc = lcSec + 25;
-    const scriptCtx = 'ha_ctx_evening_script';
-    fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', lc: scriptLc, c: { id: scriptCtx } });
-    fakeHa.setLogbookForContext(scriptCtx, [
-      {
-        entity_id: 'light.keuken_eiland',
-        state: 'on',
-        when: scriptLc,
-        context_domain: 'script',
-        context_entity_id: 'script.evening_lights',
-        context_entity_id_name: 'Evening lights',
-      },
-    ]);
-    const roomScript = await okResult<HouseRoomDetail>(owner, 'house.room', {
-      params: { ...B, roomId: keukenRoomId },
-    });
-    const scriptCause = roomScript.devices
-      .find((d) => d.id === lightDeviceId)
-      ?.capabilities.find((c) => c.id === lightCapId)?.state.cause;
-    expect(scriptCause?.kind).toBe('automation');
-    expect(scriptCause?.automationName).toBe('Evening lights');
-    expect(fakeHa.logbookRequests.at(-1)?.context_id).toBe(scriptCtx);
+      // After 1 minute elapses, the next read asks Home Assistant again and resolves 'automation'!
+      fakeNowMs += 45_000;
+      const roomRetry = await okResult<HouseRoomDetail>(owner, 'house.room', {
+        params: { ...B, roomId: keukenRoomId },
+      });
+      const retryCause = roomRetry.devices
+        .find((d) => d.id === lightDeviceId)
+        ?.capabilities.find((c) => c.id === lightCapId)?.state.cause;
+      expect(retryCause?.kind).toBe('automation');
+      expect(retryCause?.automationName).toBe('Lights on at sunset');
+      expect(fakeHa.logbookCalls).toBe(callsBeforeFail + 2);
+
+      // Also verify a script context (`context_domain: 'script'`) resolves cleanly via `context_name`.
+      const scriptLc = lcSec + 25;
+      const scriptCtx = 'ha_ctx_evening_script';
+      fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on', lc: scriptLc, c: { id: scriptCtx } });
+      fakeHa.setLogbookForContext(scriptCtx, [
+        {
+          entity_id: 'light.keuken_eiland',
+          state: 'on',
+          when: scriptLc,
+          context_domain: 'script',
+          context_entity_id: 'script.evening_lights',
+          context_name: 'Evening lights',
+        },
+      ]);
+      const roomScript = await okResult<HouseRoomDetail>(owner, 'house.room', {
+        params: { ...B, roomId: keukenRoomId },
+      });
+      const scriptCause = roomScript.devices
+        .find((d) => d.id === lightDeviceId)
+        ?.capabilities.find((c) => c.id === lightCapId)?.state.cause;
+      expect(scriptCause?.kind).toBe('automation');
+      expect(scriptCause?.automationName).toBe('Evening lights');
+      expect(fakeHa.logbookRequests.at(-1)?.context_id).toBe(scriptCtx);
+      expect(fakeHa.logbookRequests.at(-1)?.entity_ids).toBeUndefined();
+    } finally {
+      m.t.services.clock = prevClock;
+    }
   });
 
   it('answers a repeated house.act with the same request id from its receipt without calling HA a second time', async () => {
@@ -962,7 +1022,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
 
     expect(first.outcome).toBe('done');
     expect(second).toEqual(first);
-    expect(Object.keys(second).sort()).toEqual(['actionId', 'error', 'outcome']);
+    expect(Object.keys(second).sort()).toEqual(['actionId', 'detail', 'errorCode', 'outcome']);
     expect(fakeHa.serviceCalls.length).toBe(callsBefore + 1);
   });
 
@@ -1049,7 +1109,8 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
 
       await completions[0]?.();
       expect(preparedResult.outcome).toBe('failed');
-      expect(preparedResult.error).toMatch(/unavailable/i);
+      expect(preparedResult.errorCode).toBe('unavailable');
+      expect(preparedResult.detail).toBeNull();
       expect(fakeHa.serviceCalls.length).toBe(callsBeforeCont);
 
       const [settledRow] = await m.t.services.db
@@ -1057,6 +1118,8 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         .from(houseActions)
         .where(eq(houseActions.id, preparedResult.actionId));
       expect(settledRow?.state).toBe('failed');
+      expect(settledRow?.errorCode).toBe('unavailable');
+      expect(settledRow?.errorDetail).toBeNull();
     } finally {
       await m.t.services.db
         .update(houseCapabilities)
@@ -1214,10 +1277,10 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     await syncHouseSource(m.t.services, haSourceId);
   });
 
-  it('handles °F house on °C source, converts stored house & device climate limits when switching units, and keeps room keyset paging stable across light state changes', async () => {
+  it('handles °F house on °C source, keeps stored climate limit units across switches, rounds before checking member limits, gives owners full device range, and keeps room keyset paging stable', async () => {
     const owner = await m.client(mara);
 
-    // 1. Switch house to °F with house climate limits 64–72°F and device climate limits 64–72°F.
+    // 1. Switch house to °F with house climate limits 65–71°F and device climate limits 65–71°F.
     const settings0 = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
     const roomGroups = settings0.groups.filter((g) => g.kind === 'rooms');
     const toF = await okResult<HouseRoomsSetResponse>(owner, 'house.rooms.set', {
@@ -1225,7 +1288,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       body: {
         revision: settings0.revision,
         temperatureUnit: 'F',
-        climateLimits: { minTemp: 64, maxTemp: 72 },
+        climateLimits: { minTemp: 65, maxTemp: 71, unit: 'F' },
         groups: roomGroups.map((g, i) => ({
           id: g.id,
           name: g.name,
@@ -1243,24 +1306,27 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       },
     });
     expect(toF.temperatureUnit).toBe('F');
-    expect(toF.climateLimits).toEqual({ minTemp: 64, maxTemp: 72 });
+    expect(toF.climateLimits).toEqual({ minTemp: 65, maxTemp: 71, unit: 'F' });
 
     await okResult(owner, 'house.devices.set', {
       params: B,
-      body: { deviceId: thermostatDeviceId, climateLimits: { minTemp: 64, maxTemp: 72 } },
+      body: { deviceId: thermostatDeviceId, climateLimits: { minTemp: 65, maxTemp: 71, unit: 'F' } },
     });
 
     // Reading shown in °F (20.0°C current -> 68°F, 20.5°C target -> 68.9°F).
+    // Owner's `climateLimits` on the device is the device's own converted range (7–30°C -> 44.6–86°F), NOT member limits!
     const roomF = await okResult<HouseRoomDetail>(owner, 'house.room', {
       params: { ...B, roomId: woonkamerRoomId },
     });
+    expect(roomF.liveVersion).toBeGreaterThan(0);
     const thermCapF = roomF.devices
       .find((d) => d.id === thermostatDeviceId)
       ?.capabilities.find((c) => c.id === thermostatCapId);
     expect(thermCapF?.state.temperature).toBe(68);
     expect(thermCapF?.state.targetTemp).toBe(68.9);
+    expect(thermCapF?.climateLimits).toEqual({ minTemp: 44.6, maxTemp: 86, unit: 'F' });
 
-    // Owner sets 70°F (outside °C max_temp=30 if unconverted!) -> converted to 21.1°C and snapped to thermostat's 0.5°C step (21°C) on HA!
+    // Owner sets 70°F -> converted to 21.1°C and snapped to thermostat's 0.5°C step (21°C) on HA!
     const callsBeforeTemp = fakeHa.serviceCalls.length;
     const ownerSet = await okResult<HouseActionResult>(owner, 'house.act', {
       params: B,
@@ -1278,7 +1344,40 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       temperature: 21,
     });
 
-    // Member with `use` permission on °F house / °C source: 68°F inside 64–72°F allowed; 75°F outside forbidden!
+    // Member with 65–73°F on a °C source with 0.5° steps asking 73°F sends 22.5°C, never 23.0°C!
+    await okResult(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: thermostatDeviceId, climateLimits: { minTemp: 65, maxTemp: 73, unit: 'F' } },
+    });
+    const svcForTemp = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+    const memberCallRes = await svcForTemp.ha.act({
+      sourceId: haSourceId,
+      connectionId: haConnId,
+      expectedCallTarget: null,
+      entityId: 'climate.woonkamer',
+      externalId: 'reg_thermostaat',
+      capabilityKind: 'climate',
+      doorKind: null,
+      name: 'Thermostaat',
+      action: { kind: 'set_temperature', temperature: 73 },
+      deviceClimateLimits: { minTemp: 65, maxTemp: 73, unit: 'F' },
+      houseClimateLimits: null,
+      isOwner: false,
+      houseTempUnit: 'F',
+      sourceTempUnit: 'C',
+    });
+    expect(memberCallRes.outcome).toBe('done');
+    expect(fakeHa.serviceCalls.at(-1)?.service_data).toEqual({
+      entity_id: 'climate.woonkamer',
+      temperature: 22.5,
+    });
+    // Restore device limits to 65–71°F for the round-trip unit switch test below.
+    await okResult(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: thermostatDeviceId, climateLimits: { minTemp: 65, maxTemp: 71, unit: 'F' } },
+    });
+
+    // Member with `use` permission on °F house / °C source: 68°F inside 65–71°F allowed; 75°F outside forbidden!
     const memberViewer = {
       role: 'member' as const,
       permissions: {
@@ -1310,11 +1409,14 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         deviceId: thermostatDeviceId,
         capabilityId: thermostatCapId,
         action: { kind: 'set_temperature', temperature: 75 },
+      }).catch((e) => {
+        throw new Error(houseActionErrorCodeOf(e));
       }),
-    ).rejects.toThrow(/not allowed/i);
+    ).rejects.toThrow('out_of_range');
 
-    // 2. Switch house unit back from °F to °C WITHOUT passing `climateLimits` ->
-    //    BOTH house climateLimits AND device climateLimits convert to ~17.8–22.2°C in the same commit!
+    // 2. Switch house unit from °F to °C WITHOUT passing `climateLimits` ->
+    //    limits KEEP their original stored `{ minTemp: 65, maxTemp: 71, unit: 'F' }` (nothing rewritten!),
+    //    AND member checks in °C convert 65–71°F (~18.3–21.7°C) on the fly!
     const settingsBeforeC = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
     const roomGroupsC = settingsBeforeC.groups.filter((g) => g.kind === 'rooms');
     const toC = await okResult<HouseRoomsSetResponse>(owner, 'house.rooms.set', {
@@ -1339,15 +1441,15 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       },
     });
     expect(toC.temperatureUnit).toBe('C');
-    expect(toC.climateLimits).toEqual({ minTemp: 17.8, maxTemp: 22.2 });
+    expect(toC.climateLimits).toEqual({ minTemp: 65, maxTemp: 71, unit: 'F' });
 
     const [thermRowAfterC] = await m.t.services.db
       .select({ climateLimits: houseDevices.climateLimits })
       .from(houseDevices)
       .where(eq(houseDevices.id, thermostatDeviceId));
-    expect(thermRowAfterC?.climateLimits).toEqual({ minTemp: 17.8, maxTemp: 22.2 });
+    expect(thermRowAfterC?.climateLimits).toEqual({ minTemp: 65, maxTemp: 71, unit: 'F' });
 
-    // Member cannot heat to 30°C after switching back to °C!
+    // Member in °C: 20°C is inside 65–71°F (~18.3–21.7°C), while 23°C is outside!
     await expect(
       validateHouseActionTarget(m.t.services.db, {
         burrowId: TEST_BURROW_ID,
@@ -1356,16 +1458,57 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         op: 'house.act',
         deviceId: thermostatDeviceId,
         capabilityId: thermostatCapId,
-        action: { kind: 'set_temperature', temperature: 30 },
+        action: { kind: 'set_temperature', temperature: 20 },
       }),
-    ).rejects.toThrow(/not allowed/i);
+    ).resolves.toBeDefined();
+    await expect(
+      validateHouseActionTarget(m.t.services.db, {
+        burrowId: TEST_BURROW_ID,
+        actorId: IDS.mara,
+        viewer: memberViewer,
+        op: 'house.act',
+        deviceId: thermostatDeviceId,
+        capabilityId: thermostatCapId,
+        action: { kind: 'set_temperature', temperature: 23 },
+      }).catch((e) => {
+        throw new Error(houseActionErrorCodeOf(e));
+      }),
+    ).rejects.toThrow('out_of_range');
 
-    // Clear test limits so subsequent tests start clean.
+    // Switch back to °F and back to °C -> limits STILL remain exact 65–71°F with zero rounding drift!
+    const settingsBeforeF2 = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
+    const toF2 = await okResult<HouseRoomsSetResponse>(owner, 'house.rooms.set', {
+      params: B,
+      body: {
+        revision: settingsBeforeF2.revision,
+        temperatureUnit: 'F',
+        groups: settingsBeforeF2.groups
+          .filter((g) => g.kind === 'rooms')
+          .map((g, i) => ({
+            id: g.id,
+            name: g.name,
+            position: i,
+            externalFloorId: g.externalFloorId,
+          })),
+        rooms: settingsBeforeF2.rooms.map((r, i) => ({
+          id: r.id,
+          groupId: r.groupId,
+          name: r.name,
+          icon: r.icon,
+          position: i,
+          externalAreaId: r.externalAreaId,
+        })),
+      },
+    });
+    expect(toF2.climateLimits).toEqual({ minTemp: 65, maxTemp: 71, unit: 'F' });
+
+    // Clear test limits and return house to °C so subsequent tests start clean.
     const settingsReset = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
     await okResult(owner, 'house.rooms.set', {
       params: B,
       body: {
         revision: settingsReset.revision,
+        temperatureUnit: 'C',
         climateLimits: null,
         groups: settingsReset.groups
           .filter((g) => g.kind === 'rooms')
@@ -1601,8 +1744,9 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
           expect(wr?.devices.map((d) => d.id)).toEqual([coffeeDeviceId]);
         }
 
-        // Re-subscribing to `house:<burrowId>` restarts the per-session sequence at 1!
-        ownerA.send({ t: 'subscribe', sub: 'house-live-a', topics: [houseTopic] });
+        // Adding another topic while keeping `house:<burrowId>` keeps `seq` monotonic (does NOT reset to 1!).
+        const burrowTopic = topics.burrow(TEST_BURROW_ID);
+        ownerA.send({ t: 'subscribe', sub: 'house-live-a', topics: [houseTopic, burrowTopic] });
         await ownerA.waitFor(
           (msg) =>
             ownerA.received.indexOf(msg) >= seenBefore2 &&
@@ -1620,7 +1764,39 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
             (msg.event as { type?: string }).type === 'house.update',
         );
         if (frameA3.t === 'event') {
-          expect((frameA3.event as { seq?: number }).seq).toBe(1);
+          expect((frameA3.event as { seq?: number }).seq).toBe(seqAfter1 + 2);
+          expect((frameA3.event as { liveVersion?: number }).liveVersion).toBeGreaterThan(0);
+        }
+
+        // Dropping `house:<burrowId>` and adding it back starts per-subscription `seq` at 1!
+        const seenBeforeDrop = ownerA.received.length;
+        ownerA.send({ t: 'subscribe', sub: 'house-live-a', topics: [burrowTopic] });
+        await ownerA.waitFor(
+          (msg) =>
+            ownerA.received.indexOf(msg) >= seenBeforeDrop &&
+            msg.t === 'subscribed' &&
+            msg.sub === 'house-live-a',
+        );
+        const seenBeforeReadd = ownerA.received.length;
+        ownerA.send({ t: 'subscribe', sub: 'house-live-a', topics: [houseTopic] });
+        await ownerA.waitFor(
+          (msg) =>
+            ownerA.received.indexOf(msg) >= seenBeforeReadd &&
+            msg.t === 'subscribed' &&
+            msg.sub === 'house-live-a',
+        );
+        virtualMs += 2_500;
+        const seenBefore4 = ownerA.received.length;
+        fakeHa.pushEntityUpdate('light.keuken_eiland', { s: 'on' });
+        const frameA4 = await ownerA.waitFor(
+          (msg) =>
+            ownerA.received.indexOf(msg) >= seenBefore4 &&
+            msg.t === 'event' &&
+            msg.topic === houseTopic &&
+            (msg.event as { type?: string }).type === 'house.update',
+        );
+        if (frameA4.t === 'event') {
+          expect((frameA4.event as { seq?: number }).seq).toBe(1);
         }
 
         // Dropped send via SessionEventLog (`send` returns `false`): session seq and diff state do NOT advance!
@@ -1729,7 +1905,8 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         callTarget: null,
         state: 'pending',
         haContextId: null,
-        error: null,
+        errorCode: null,
+        errorDetail: null,
         createdAt: new Date(startedAt.getTime() - 10_000),
         settledAt: null,
       },
@@ -1747,7 +1924,8 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         callTarget: null,
         state: 'pending',
         haContextId: null,
-        error: null,
+        errorCode: null,
+        errorDetail: null,
         createdAt: new Date(startedAt.getTime() + 10_000),
         settledAt: null,
       },
@@ -1763,6 +1941,8 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       .from(houseActions)
       .where(eq(houseActions.id, beforeStartId));
     expect(beforeRow?.state).toBe('not_confirmed');
+    expect(beforeRow?.errorCode).toBe('restarted');
+    expect(beforeRow?.errorDetail).toBeNull();
     expect(beforeRow?.settledAt).not.toBeNull();
 
     const [afterRow] = await m.t.services.db
@@ -1774,6 +1954,194 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
 
     // Clean up post-start test row.
     await m.t.services.db.delete(houseActions).where(eq(houseActions.id, afterStartId));
+  });
+
+  it('rejects a second non-member person row from house subscribe/frames/watch, validates int4 position and bad cursors before snapshot load, keeps owner-renamed Victron names, and avoids bumping revision on unchanged unmapped areas', async () => {
+    const owner = await m.client(mara);
+
+    // 1. One owner check: an older/extra non-member person row (`kind: 'person', memberAccess: null`,
+    //    not `thePerson`) is rejected from `house:` topic subscription, live frames, and `house.watch`.
+    const extraAccountId = newId('account');
+    const extraPrincipalId = newId('principal');
+    const now = m.t.services.clock();
+    await m.t.services.db.insert(accounts).values({
+      id: extraAccountId,
+      email: 'guest-nonmember@example.com',
+      name: 'Extra Person',
+      createdAt: now,
+      emailVerifiedAt: now,
+    });
+    await m.t.services.db.insert(principals).values({
+      id: extraPrincipalId,
+      burrowId: TEST_BURROW_ID,
+      kind: 'person',
+      name: 'Extra Person',
+      handle: 'extra-person',
+      publicKey: 'ed25519:extra_non_member_key',
+      fingerprint: 'fp_extra_non_member',
+      secretKeyEnc: 'enc:extra_non_member_test_secret',
+      createdAt: new Date(now.getTime() + 60_000),
+      accountId: extraAccountId,
+      initials: 'EP',
+      tone: 'sage',
+      memberAccess: null,
+    });
+    const extraIdentity = await m.enroll(extraPrincipalId);
+    const nonMember = await m.client(extraIdentity);
+    const houseTopic = topics.house(TEST_BURROW_ID);
+
+    try {
+      // Topic subscription denied for non-owner person row!
+      nonMember.send({ t: 'subscribe', sub: 'house-nonmember', topics: [houseTopic] });
+      const subReply = await nonMember.waitFor(
+        (msg) => msg.t === 'subscribed' && msg.sub === 'house-nonmember',
+      );
+      expect(subReply.t).toBe('subscribed');
+      if (subReply.t === 'subscribed') {
+        expect(subReply.denied).toEqual([{ topic: houseTopic, reason: 'forbidden' }]);
+      }
+
+      // `house.watch` refused for non-owner person row!
+      const watchRes = await nonMember.request('house.watch', { roomId: keukenRoomId });
+      expect(watchRes.t).toBe('error');
+
+      // Even if a live frame is triggered, the non-owner person receives zero house events.
+      const svcNow = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+      svcNow.emitReset(TEST_BURROW_ID, 999);
+      await m.runtime.events.flushed();
+      expect(nonMember.received.some((msg) => msg.t === 'event' && msg.topic === houseTopic)).toBe(false);
+    } finally {
+      nonMember.close();
+      await m.t.services.db.delete(principals).where(eq(principals.id, extraPrincipalId));
+      await m.t.services.db.delete(accounts).where(eq(accounts.id, extraAccountId));
+    }
+
+    // 2. Position bounded to int4: `2_147_483_648` returns 400 validation_failed, never DB error!
+    const badPosDev = await owner.request('house.devices.set', {
+      params: B,
+      body: { deviceId: lightDeviceId, position: 2_147_483_648 },
+    });
+    expect(badPosDev.t).toBe('error');
+    if (badPosDev.t === 'error') expect(badPosDev.code).toBe('validation_failed');
+
+    const settingsForPos = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
+    const badPosRooms = await owner.request('house.rooms.set', {
+      params: B,
+      body: {
+        revision: settingsForPos.revision,
+        groups: settingsForPos.groups
+          .filter((g) => g.kind === 'rooms')
+          .map((g, i) => ({
+            id: g.id,
+            name: g.name,
+            position: i === 0 ? 2_147_483_648 : i,
+            externalFloorId: g.externalFloorId,
+          })),
+        rooms: settingsForPos.rooms.map((r, i) => ({
+          id: r.id,
+          groupId: r.groupId,
+          name: r.name,
+          icon: r.icon,
+          position: i,
+          externalAreaId: r.externalAreaId,
+        })),
+      },
+    });
+    expect(badPosRooms.t).toBe('error');
+    if (badPosRooms.t === 'error') expect(badPosRooms.code).toBe('validation_failed');
+
+    // 3. Bad cursors rejected before loading the snapshot.
+    const badRoomCursor = await owner.request('house.room', {
+      params: { ...B, roomId: keukenRoomId },
+      query: { cursor: 'not-a-valid-cursor' },
+    });
+    expect(badRoomCursor.t).toBe('error');
+    if (badRoomCursor.t === 'error') expect(badRoomCursor.code).toBe('bad_request');
+
+    const badDeviceCursor = await owner.request('house.device', {
+      params: { ...B, deviceId: lightDeviceId },
+      query: { cursor: 'abc' },
+    });
+    expect(badDeviceCursor.t).toBe('error');
+    if (badDeviceCursor.t === 'error') expect(badDeviceCursor.code).toBe('bad_request');
+
+    const badDevicesCursor = await owner.request('house.devices', {
+      params: B,
+      query: { filter: 'all', cursor: '-5' },
+    });
+    expect(badDevicesCursor.t).toBe('error');
+    if (badDevicesCursor.t === 'error') expect(badDevicesCursor.code).toBe('bad_request');
+
+    // 4. Victron `nameKey` and owner rename winning across syncs.
+    const [vicFlow] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(and(eq(houseDevices.houseId, houseId), eq(houseDevices.externalId, 'victron:system')));
+    expect(vicFlow).toBeDefined();
+    expect(vicFlow?.nameKey).toBe('victron_energy');
+    expect(vicFlow?.ownerSetName).toBe(false);
+    const vicFlowId = vicFlow?.id ?? '';
+
+    await okResult(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: vicFlowId, name: 'My Garage Power' },
+    });
+    const [afterRename] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(eq(houseDevices.id, vicFlowId));
+    expect(afterRename?.name).toBe('My Garage Power');
+    expect(afterRename?.ownerSetName).toBe(true);
+    expect(afterRename?.nameKey).toBeNull();
+
+    // Subsequent Victron sync keeps the owner's custom name and null `nameKey`!
+    await syncHouseSource(m.t.services, victronSourceId);
+    const [afterSyncRename] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(eq(houseDevices.id, vicFlowId));
+    expect(afterSyncRename?.name).toBe('My Garage Power');
+    expect(afterSyncRename?.ownerSetName).toBe(true);
+    expect(afterSyncRename?.nameKey).toBeNull();
+
+    // 5. Unmapped area already stored and nothing else changed bumps NO revision and emits NO `house.reset`.
+    fakeHa.areas.push({
+      area_id: 'area_zolder_unmapped',
+      name: 'Zolder',
+      floor_id: null,
+      icon: null,
+    });
+    // First sync discovers the new unmapped area and stores it on `house_sources.discoveredAreas`.
+    await syncHouseSource(m.t.services, haSourceId);
+    const [houseAfterFirst] = await m.t.services.db.select().from(houses).where(eq(houses.id, houseId));
+    const revAfterFirst = houseAfterFirst?.revision ?? 0;
+
+    // Subscribe owner to capture any `house.reset` during the second sync.
+    const seenBeforeNoop = owner.received.length;
+    owner.send({ t: 'subscribe', sub: 'house-unmapped-check', topics: [houseTopic] });
+    await owner.waitFor(
+      (msg) =>
+        owner.received.indexOf(msg) >= seenBeforeNoop &&
+        msg.t === 'subscribed' &&
+        msg.sub === 'house-unmapped-check',
+    );
+    const seenBeforeSync2 = owner.received.length;
+    // Second sync with the same unmapped area and nothing else new: NO revision bump, NO `house.reset`!
+    await syncHouseSource(m.t.services, haSourceId);
+    await m.runtime.events.flushed();
+    const [houseAfterSecond] = await m.t.services.db.select().from(houses).where(eq(houses.id, houseId));
+    expect(houseAfterSecond?.revision).toBe(revAfterFirst);
+    const resetsAfterSync2 = owner.received
+      .slice(seenBeforeSync2)
+      .filter(
+        (msg) =>
+          msg.t === 'event' &&
+          msg.topic === houseTopic &&
+          (msg.event as { type?: string }).type === 'house.reset',
+      );
+    expect(resetsAfterSync2).toHaveLength(0);
+    // Clean up extra unmapped area.
+    fakeHa.areas.pop();
   });
 
   it('marks removed/switched-off Victron and HA connections not answering, drops HA socket cleanly, and removes the house only on exact name', async () => {

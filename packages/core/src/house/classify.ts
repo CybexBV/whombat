@@ -399,11 +399,17 @@ export function formatTempUnit(unit: HouseTempUnit): '°C' | '°F' {
   return unit === 'F' ? '°F' : '°C';
 }
 
+/** Converts a temperature reading or setpoint between Celsius and Fahrenheit without rounding. */
+export function convertTempExact(value: number, from: HouseTempUnit, to: HouseTempUnit): number {
+  if (from === to) return value;
+  if (from === 'C' && to === 'F') return (value * 9) / 5 + 32;
+  return ((value - 32) * 5) / 9;
+}
+
 /** Converts a temperature reading or setpoint between Celsius and Fahrenheit, rounded to 0.1°. */
 export function convertTemp(value: number, from: HouseTempUnit, to: HouseTempUnit): number {
   if (from === to) return value;
-  if (from === 'C' && to === 'F') return Math.round(((value * 9) / 5 + 32) * 10) / 10;
-  return Math.round((((value - 32) * 5) / 9) * 10) / 10;
+  return Math.round(convertTempExact(value, from, to) * 10) / 10;
 }
 
 /** Converts a temperature step size between Celsius and Fahrenheit. */
@@ -415,7 +421,7 @@ export function convertTempStep(step: number, from: HouseTempUnit, to: HouseTemp
 
 /**
  * Effective climate target range for a viewer:
- * - `HouseClimateLimits`: bounded non-empty range (`minTemp <= maxTemp`);
+ * - `HouseClimateLimits`: bounded non-empty range (`minTemp <= maxTemp`, with its own `unit`);
  * - `null`: unbounded (no device, house, or capability min/max configured);
  * - `'none'`: empty range (`minTemp > maxTemp` after intersecting), so members cannot change the target.
  */
@@ -425,34 +431,32 @@ function clampClimateLimit(value: number): number {
   return Math.min(150, Math.max(-40, value));
 }
 
-/** Converts climate min/max limits between Celsius and Fahrenheit, rounded to 0.1° and clamped to schema bounds. */
+/** Converts climate min/max limits from their stored unit to `to`, rounded to 0.1° and clamped to schema bounds. */
 export function convertClimateLimits(
   limits: HouseClimateLimits | null,
-  from: HouseTempUnit,
   to: HouseTempUnit,
 ): HouseClimateLimits | null;
 export function convertClimateLimits(
   limits: EffectiveClimateLimits,
-  from: HouseTempUnit,
   to: HouseTempUnit,
 ): EffectiveClimateLimits;
 export function convertClimateLimits(
   limits: EffectiveClimateLimits,
-  from: HouseTempUnit,
   to: HouseTempUnit,
 ): EffectiveClimateLimits {
-  if (!limits || limits === 'none' || from === to) return limits;
+  if (!limits || limits === 'none') return limits;
+  if (limits.unit === to) return limits;
   return {
-    minTemp: limits.minTemp !== null ? clampClimateLimit(convertTemp(limits.minTemp, from, to)) : null,
-    maxTemp: limits.maxTemp !== null ? clampClimateLimit(convertTemp(limits.maxTemp, from, to)) : null,
+    minTemp: limits.minTemp !== null ? clampClimateLimit(convertTemp(limits.minTemp, limits.unit, to)) : null,
+    maxTemp: limits.maxTemp !== null ? clampClimateLimit(convertTemp(limits.maxTemp, limits.unit, to)) : null,
+    unit: to,
   };
 }
 
 /**
- * Merges device-level and house-level climate limits (in `houseUnit`) with the capability's own min/max
- * bounds (in `capabilityUnit`), converting bounds when the capability uses a different temperature unit so
- * Celsius and Fahrenheit values are never mixed. Never widens: when the merged minimum exceeds the maximum,
- * returns `'none'` (no allowed range for members).
+ * Merges device-level and house-level climate limits (each converted from its own stored `unit`) with the
+ * capability's own min/max bounds (in `capabilityUnit`), returning the effective range in `houseUnit`.
+ * Never widens: when the merged minimum exceeds the maximum, returns `'none'` (no allowed range for members).
  */
 export function effectiveClimateLimits(
   deviceLimits: HouseClimateLimits | null,
@@ -464,17 +468,30 @@ export function effectiveClimateLimits(
     capabilityUnit: HouseTempUnit;
   },
 ): EffectiveClimateLimits {
-  const fromUnit = units?.capabilityUnit ?? 'C';
-  const toUnit = units?.houseUnit ?? fromUnit;
+  const capUnit = units?.capabilityUnit ?? 'C';
+  const toUnit = units?.houseUnit ?? capUnit;
   const convertedMin =
-    typeof capMin === 'number' && Number.isFinite(capMin) ? convertTemp(capMin, fromUnit, toUnit) : null;
+    typeof capMin === 'number' && Number.isFinite(capMin) ? convertTemp(capMin, capUnit, toUnit) : null;
   const convertedMax =
-    typeof capMax === 'number' && Number.isFinite(capMax) ? convertTemp(capMax, fromUnit, toUnit) : null;
+    typeof capMax === 'number' && Number.isFinite(capMax) ? convertTemp(capMax, capUnit, toUnit) : null;
 
-  const minCandidates = [deviceLimits?.minTemp ?? houseLimits?.minTemp, convertedMin].filter(
+  const limitMin =
+    deviceLimits?.minTemp !== null && deviceLimits?.minTemp !== undefined
+      ? convertTemp(deviceLimits.minTemp, deviceLimits.unit, toUnit)
+      : houseLimits?.minTemp !== null && houseLimits?.minTemp !== undefined
+        ? convertTemp(houseLimits.minTemp, houseLimits.unit, toUnit)
+        : null;
+  const limitMax =
+    deviceLimits?.maxTemp !== null && deviceLimits?.maxTemp !== undefined
+      ? convertTemp(deviceLimits.maxTemp, deviceLimits.unit, toUnit)
+      : houseLimits?.maxTemp !== null && houseLimits?.maxTemp !== undefined
+        ? convertTemp(houseLimits.maxTemp, houseLimits.unit, toUnit)
+        : null;
+
+  const minCandidates = [limitMin, convertedMin].filter(
     (n): n is number => typeof n === 'number' && Number.isFinite(n),
   );
-  const maxCandidates = [deviceLimits?.maxTemp ?? houseLimits?.maxTemp, convertedMax].filter(
+  const maxCandidates = [limitMax, convertedMax].filter(
     (n): n is number => typeof n === 'number' && Number.isFinite(n),
   );
   const minTemp = minCandidates.length > 0 ? Math.max(...minCandidates) : null;
@@ -483,7 +500,7 @@ export function effectiveClimateLimits(
   if (minTemp !== null && maxTemp !== null && minTemp > maxTemp) {
     return 'none';
   }
-  return { minTemp, maxTemp };
+  return { minTemp, maxTemp, unit: toUnit };
 }
 
 /** Checks whether a target temperature lies within the allowed limits (`'none'` refuses every value). */
@@ -494,4 +511,131 @@ export function withinClimateLimits(temperature: number, limits: EffectiveClimat
   if (limits.minTemp !== null && temperature < limits.minTemp) return false;
   if (limits.maxTemp !== null && temperature > limits.maxTemp) return false;
   return true;
+}
+
+const BOUND_SNAP_EPSILON = 0.1;
+const FLOAT_EPS = 1e-9;
+
+function cleanTemp(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+export interface ResolveClimateTargetInput {
+  /** Requested target temperature, expressed in `targetUnit`. */
+  target: number;
+  /** Unit of `target` (typically the house's display unit). */
+  targetUnit: HouseTempUnit;
+  /** Unit spoken by the source/device (`deviceMin`, `deviceMax`, `step`, and the resolved temperature). */
+  sourceUnit: HouseTempUnit;
+  /** Device's own minimum temperature in `sourceUnit`. */
+  deviceMin?: number | null;
+  /** Device's own maximum temperature in `sourceUnit`. */
+  deviceMax?: number | null;
+  /** Device's own step in `sourceUnit`. When positive, the target is rounded to this step before checking. */
+  step?: number | null;
+  /** Device-level member limits (in their own stored unit). Ignored when `isOwner` is true. */
+  deviceLimits?: HouseClimateLimits | null;
+  /** House-level member limits (in their own stored unit). Ignored when `isOwner` is true. */
+  houseLimits?: HouseClimateLimits | null;
+  /** True when acting as the box owner (member limits do not apply; device bounds still hold). */
+  isOwner?: boolean;
+}
+
+export type ResolveClimateTargetResult =
+  | { ok: true; temperature: number }
+  | { ok: false; reason: 'device_range' | 'member_limits' };
+
+/**
+ * Converts a requested climate target to `sourceUnit`, snaps values within 0.1° of a device bound after
+ * unit conversion so the displayed min/max stays selectable, rounds to the device's step (stepping back
+ * inside the allowed range if rounding pushed an in-range value out), and checks the exact value that
+ * will be sent to the source.
+ */
+export function resolveClimateTarget(input: ResolveClimateTargetInput): ResolveClimateTargetResult {
+  if (!Number.isFinite(input.target)) return { ok: false, reason: 'device_range' };
+
+  const raw = convertTempExact(input.target, input.targetUnit, input.sourceUnit);
+  const devMin =
+    typeof input.deviceMin === 'number' && Number.isFinite(input.deviceMin) ? input.deviceMin : null;
+  const devMax =
+    typeof input.deviceMax === 'number' && Number.isFinite(input.deviceMax) ? input.deviceMax : null;
+
+  let memMin: number | null = null;
+  let memMax: number | null = null;
+  if (!input.isOwner) {
+    if (input.deviceLimits?.minTemp !== null && input.deviceLimits?.minTemp !== undefined) {
+      memMin = convertTempExact(input.deviceLimits.minTemp, input.deviceLimits.unit, input.sourceUnit);
+    } else if (input.houseLimits?.minTemp !== null && input.houseLimits?.minTemp !== undefined) {
+      memMin = convertTempExact(input.houseLimits.minTemp, input.houseLimits.unit, input.sourceUnit);
+    }
+    if (input.deviceLimits?.maxTemp !== null && input.deviceLimits?.maxTemp !== undefined) {
+      memMax = convertTempExact(input.deviceLimits.maxTemp, input.deviceLimits.unit, input.sourceUnit);
+    } else if (input.houseLimits?.maxTemp !== null && input.houseLimits?.maxTemp !== undefined) {
+      memMax = convertTempExact(input.houseLimits.maxTemp, input.houseLimits.unit, input.sourceUnit);
+    }
+  }
+
+  const allowedMin = devMin !== null && memMin !== null ? Math.max(devMin, memMin) : (devMin ?? memMin);
+  const allowedMax = devMax !== null && memMax !== null ? Math.min(devMax, memMax) : (devMax ?? memMax);
+  if (allowedMin !== null && allowedMax !== null && allowedMin > allowedMax + FLOAT_EPS) {
+    return { ok: false, reason: 'member_limits' };
+  }
+
+  // After converting between °C and °F, a value within 0.1° of a device bound counts as that exact bound
+  // (when that bound is allowed for this viewer) so the displayed min/max can always be chosen.
+  let candidate: number | null = null;
+  if (input.targetUnit !== input.sourceUnit) {
+    const distMin = devMin !== null ? Math.abs(raw - devMin) : Number.POSITIVE_INFINITY;
+    const distMax = devMax !== null ? Math.abs(raw - devMax) : Number.POSITIVE_INFINITY;
+    if (distMin <= BOUND_SNAP_EPSILON + FLOAT_EPS || distMax <= BOUND_SNAP_EPSILON + FLOAT_EPS) {
+      const bound = distMin <= distMax ? devMin : devMax;
+      if (
+        bound !== null &&
+        (allowedMin === null || bound >= allowedMin - FLOAT_EPS) &&
+        (allowedMax === null || bound <= allowedMax + FLOAT_EPS)
+      ) {
+        candidate = cleanTemp(bound);
+      }
+    }
+  }
+
+  if (candidate === null) {
+    const step =
+      typeof input.step === 'number' && Number.isFinite(input.step) && input.step > 0 ? input.step : null;
+    const rawInside =
+      (allowedMin === null || raw >= allowedMin - FLOAT_EPS) &&
+      (allowedMax === null || raw <= allowedMax + FLOAT_EPS);
+
+    let rounded = step !== null ? Math.round(raw / step) * step : Math.round(raw * 10) / 10;
+
+    if (rawInside) {
+      if (allowedMax !== null && rounded > allowedMax + FLOAT_EPS) {
+        rounded =
+          step !== null
+            ? Math.floor(allowedMax / step + FLOAT_EPS) * step
+            : Math.floor(allowedMax * 10 + FLOAT_EPS) / 10;
+      }
+      if (allowedMin !== null && rounded < allowedMin - FLOAT_EPS) {
+        rounded =
+          step !== null
+            ? Math.ceil(allowedMin / step - FLOAT_EPS) * step
+            : Math.ceil(allowedMin * 10 - FLOAT_EPS) / 10;
+      }
+    }
+    candidate = cleanTemp(rounded);
+  }
+
+  if (
+    (devMin !== null && candidate < devMin - FLOAT_EPS) ||
+    (devMax !== null && candidate > devMax + FLOAT_EPS)
+  ) {
+    return { ok: false, reason: 'device_range' };
+  }
+  if (
+    (memMin !== null && candidate < memMin - FLOAT_EPS) ||
+    (memMax !== null && candidate > memMax + FLOAT_EPS)
+  ) {
+    return { ok: false, reason: 'member_limits' };
+  }
+  return { ok: true, temperature: candidate };
 }

@@ -2,8 +2,14 @@
  * Whombat House REST & session contract (`api.house`, session minor 41).
  *
  * Every read stays under the 64 KiB session result limit (device lists and large device readings are paged).
- * Mutations go through the commit pipeline; `house.act` and `house.door` commit intent first and run the
- * device command in their completion continuation, returning only `{ actionId, outcome, error? }`.
+ * Every House read reply (`house.overview`, `house.room`, `house.device`) and every `house.update` frame
+ * carries a monotonic `liveVersion` so apps merge live patches with in-flight reads instead of cancelling
+ * reads. Mutations go through the commit pipeline; `house.act` and `house.door` commit intent first and run
+ * the device command in their completion continuation, returning `{ actionId, outcome, errorCode?, detail? }`.
+ *
+ * App reconnect lifecycle: on every session ready (new or resumed), send `house.watch` again for any open
+ * room and re-read House without cancelling in-flight reads (`cancelRefetch: false`); reset the expected
+ * `house.update` sequence only when the `house` topic is newly granted on a subscription.
  */
 import { z } from 'zod';
 import { Count, Cursor, Timestamp } from '../domain/common.js';
@@ -20,8 +26,10 @@ import {
   HouseEverydayAction,
   HouseGroup,
   HouseMemberPermissions,
+  HouseNameKey,
   HouseOverview,
   HousePersonMapping,
+  HousePosition,
   HouseRoom,
   HouseRoomDetail,
   HouseSourceSummary,
@@ -128,6 +136,7 @@ export type HouseDevicesFilter = z.infer<typeof HouseDevicesFilter>;
 export const HouseSettingsDeviceItem = z.object({
   id: HouseDeviceId,
   name: z.string().min(1).max(120),
+  nameKey: HouseNameKey.nullable().optional(),
   placement: HouseDevicePlacement,
   roomId: HouseRoomId.nullable(),
   deviceClass: HouseDeviceClass,
@@ -179,7 +188,7 @@ export const HouseRoomDraft = z.object({
   groupIndex: z.number().int().min(0).optional(),
   name: z.string().trim().min(1).max(80),
   icon: z.string().trim().min(1).max(40).nullable().optional(),
-  position: z.number().int().min(0),
+  position: HousePosition,
   externalAreaId: z.string().min(1).max(256).nullable().optional(),
 });
 export type HouseRoomDraft = z.infer<typeof HouseRoomDraft>;
@@ -187,7 +196,7 @@ export type HouseRoomDraft = z.infer<typeof HouseRoomDraft>;
 export const HouseGroupDraft = z.object({
   id: HouseGroupId.optional(),
   name: z.string().trim().min(1).max(80),
-  position: z.number().int().min(0),
+  position: HousePosition,
   externalFloorId: z.string().min(1).max(256).nullable().optional(),
 });
 export type HouseGroupDraft = z.infer<typeof HouseGroupDraft>;
@@ -221,7 +230,7 @@ export type HouseRoomsSetResponse = z.infer<typeof HouseRoomsSetResponse>;
 export const HouseDevicesSetBody = z.object({
   deviceId: HouseDeviceId,
   name: z.string().trim().min(1).max(120).optional(),
-  position: z.number().int().min(0).optional(),
+  position: HousePosition.optional(),
   placement: HouseDevicePlacement.optional(),
   roomId: HouseRoomId.nullable().optional(),
   deviceClass: HouseDeviceClass.optional(),

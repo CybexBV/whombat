@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { HouseDevicesSetBody, HouseGroupDraft, HouseRoomDraft } from '../contracts/house.js';
 import {
   EMPTY_HOUSE_PERMISSIONS,
   FULL_HOUSE_PERMISSIONS,
+  HOUSE_POSITION_MAX,
+  HouseActionResult,
   type HouseCapability,
   HouseClimateLimits,
   type HouseDevice,
@@ -21,6 +24,7 @@ import {
   inferDeviceClass,
   isReadingThatMatters,
   matchesDoorWords,
+  resolveClimateTarget,
   withinClimateLimits,
 } from './classify.js';
 import { doorActionsFor } from './doors.js';
@@ -434,7 +438,7 @@ describe('projection and viewer permissions', () => {
     houseId: 'hse_1',
     name: 'Thuis',
     revision: 3,
-    climateLimits: { minTemp: 17, maxTemp: 23 },
+    climateLimits: { minTemp: 17, maxTemp: 23, unit: 'C' },
     insideSensorIds: ['hcp_climate'],
     groups: [
       { id: 'hgp_down', name: 'Beneden', kind: 'rooms', position: 0, externalFloorId: 'fl_0' },
@@ -601,8 +605,8 @@ describe('projection and viewer permissions', () => {
       role: 'member',
       permissions: { ...FULL_HOUSE_PERMISSIONS, see: true, use: true },
     };
-    const limits = effectiveClimateLimits(null, { minTemp: 17, maxTemp: 23 }, 10, 28);
-    expect(limits).toEqual({ minTemp: 17, maxTemp: 23 });
+    const limits = effectiveClimateLimits(null, { minTemp: 17, maxTemp: 23, unit: 'C' }, 10, 28);
+    expect(limits).toEqual({ minTemp: 17, maxTemp: 23, unit: 'C' });
     expect(withinClimateLimits(21, limits)).toBe(true);
     expect(withinClimateLimits(25, limits)).toBe(false);
 
@@ -910,7 +914,7 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       name: 'Thuis',
       revision: 1,
       temperatureUnit: 'C',
-      climateLimits: { minTemp: 17, maxTemp: 23 },
+      climateLimits: { minTemp: 17, maxTemp: 23, unit: 'C' },
       insideSensorIds: [],
       groups: [
         { id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null },
@@ -943,9 +947,9 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       ],
     };
 
-    // Technical-only member sees ONLY flow temp on techDev (not lock, camera, valve, or pulse gate).
+    // Technical-only member cannot see an inferred door device in Technical without `doors` (even its flow temp).
     const techForTechOnly = projectDevice(techDev, techOnly, { houseLimits: null });
-    expect(techForTechOnly?.allCapabilities.map((c) => c.id)).toEqual(['hcp_t_temp']);
+    expect(techForTechOnly).toBeNull();
 
     // Doors-only member cannot see techDev at all (not found: no name, no class).
     expect(projectDeviceDetail(snap, 'hdv_tech_mixed', doorsOnly)).toBeNull();
@@ -1099,7 +1103,7 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       name: 'Thermostat',
       meta: { min: 10, max: 28, unit: '°C' },
     });
-    const limits = effectiveClimateLimits(null, { minTemp: 17, maxTemp: 23 }, 10, 28);
+    const limits = effectiveClimateLimits(null, { minTemp: 17, maxTemp: 23, unit: 'C' }, 10, 28);
     expect(viewerCanActCapability(noor, therm, { kind: 'set_temperature', temperature: 20 }, limits)).toBe(
       false,
     );
@@ -1207,18 +1211,22 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
 
   it('handles Fahrenheit schemas, unit-safe climate limits, cross-unit conversion, room/technical status lines, and door device tiles (fixes 8–10)', () => {
     // Fahrenheit schemas validate cleanly.
-    expect(HouseClimateLimits.parse({ minTemp: 64, maxTemp: 75 })).toEqual({ minTemp: 64, maxTemp: 75 });
+    expect(HouseClimateLimits.parse({ minTemp: 64, maxTemp: 75, unit: 'F' })).toEqual({
+      minTemp: 64,
+      maxTemp: 75,
+      unit: 'F',
+    });
     expect(HouseEverydayAction.parse({ kind: 'set_temperature', temperature: 72 })).toEqual({
       kind: 'set_temperature',
       temperature: 72,
     });
 
     // effectiveClimateLimits converts Celsius device bounds (10..28°C -> 50..82.4°F) before merging with 64..74°F.
-    const mergedF = effectiveClimateLimits(null, { minTemp: 64, maxTemp: 74 }, 10, 28, {
+    const mergedF = effectiveClimateLimits(null, { minTemp: 64, maxTemp: 74, unit: 'F' }, 10, 28, {
       houseUnit: 'F',
       capabilityUnit: 'C',
     });
-    expect(mergedF).toEqual({ minTemp: 64, maxTemp: 74 });
+    expect(mergedF).toEqual({ minTemp: 64, maxTemp: 74, unit: 'F' });
     expect(convertTemp(20, 'C', 'F')).toBe(68);
     expect(convertTemp(68, 'F', 'C')).toBe(20);
 
@@ -1229,7 +1237,7 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       revision: 1,
       temperatureUnit: 'F',
       timeZone: 'UTC',
-      climateLimits: { minTemp: 64, maxTemp: 74 },
+      climateLimits: { minTemp: 64, maxTemp: 74, unit: 'F' },
       insideSensorIds: ['hcp_c_temp'],
       groups: [
         { id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null },
@@ -1800,17 +1808,17 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true },
     };
 
-    // Disjoint range: house limit 64..72 vs device max 35 -> merged min 64 > max 35 -> 'none'!
-    const disjoint = effectiveClimateLimits(null, { minTemp: 64, maxTemp: 72 }, 7, 35);
+    // Disjoint range: house limit 64..72°C vs device max 35°C -> merged min 64 > max 35 -> 'none'!
+    const disjoint = effectiveClimateLimits(null, { minTemp: 64, maxTemp: 72, unit: 'C' }, 7, 35);
     expect(disjoint).toBe('none');
     expect(withinClimateLimits(35, disjoint)).toBe(false);
     expect(withinClimateLimits(20, disjoint)).toBe(false);
     expect(withinClimateLimits(68, disjoint)).toBe(false);
-    expect(convertClimateLimits(disjoint, 'F', 'C')).toBe('none');
+    expect(convertClimateLimits(disjoint, 'C')).toBe('none');
 
     // Converting 64..72°F to °C yields ~17.8..22.2°C.
-    const converted = convertClimateLimits({ minTemp: 64, maxTemp: 72 }, 'F', 'C');
-    expect(converted).toEqual({ minTemp: 17.8, maxTemp: 22.2 });
+    const converted = convertClimateLimits({ minTemp: 64, maxTemp: 72, unit: 'F' }, 'C');
+    expect(converted).toEqual({ minTemp: 17.8, maxTemp: 22.2, unit: 'C' });
     expect(withinClimateLimits(20, converted)).toBe(true);
     expect(withinClimateLimits(30, converted)).toBe(false);
 
@@ -1850,7 +1858,7 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       ambiguous: false,
       missingSince: null,
       gone: false,
-      climateLimits: { minTemp: 40, maxTemp: 45 },
+      climateLimits: { minTemp: 40, maxTemp: 45, unit: 'C' },
       source: baseSource('td'),
       capabilities: [therm],
     };
@@ -1858,5 +1866,317 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     expect(projectedForMember?.device.capabilities[0]?.canAct).toBe(false);
     const projectedForOwner = projectDevice(thermDev, owner, { houseLimits: null, houseTempUnit: 'C' });
     expect(projectedForOwner?.device.capabilities[0]?.canAct).toBe(true);
+  });
+
+  it('bounds position to int4 max, uses structured action errorCode/detail, carries nameKey and structured button press', () => {
+    // Position bounds reject overflow beyond Postgres int4 max.
+    expect(HouseRoomDraft.safeParse({ name: 'Hall', position: HOUSE_POSITION_MAX }).success).toBe(true);
+    expect(HouseRoomDraft.safeParse({ name: 'Hall', position: HOUSE_POSITION_MAX + 1 }).success).toBe(false);
+    expect(HouseGroupDraft.safeParse({ name: 'Upstairs', position: HOUSE_POSITION_MAX + 1 }).success).toBe(
+      false,
+    );
+    expect(
+      HouseDevicesSetBody.safeParse({ deviceId: 'hdv_1', position: HOUSE_POSITION_MAX + 1 }).success,
+    ).toBe(false);
+
+    // Action result carries structured errorCode + optional source detail (no prose error field).
+    const parsedAction = HouseActionResult.parse({
+      actionId: 'hac_1',
+      outcome: 'failed',
+      errorCode: 'refused',
+      detail: 'Entity climate.hall does not support this service.',
+    });
+    expect(parsedAction.errorCode).toBe('refused');
+    expect(parsedAction.detail).toBe('Entity climate.hall does not support this service.');
+    expect(
+      HouseActionResult.safeParse({
+        actionId: 'hac_2',
+        outcome: 'failed',
+        errorCode: 'not_a_real_code',
+      }).success,
+    ).toBe(false);
+
+    // Victron nameKey and button lastPressedAt structured status propagate cleanly through projection.
+    const owner: HouseViewer = { role: 'owner' };
+    const victronDev: HouseDevice = {
+      id: 'hdv_vic_flow',
+      placement: 'technical',
+      roomId: null,
+      name: 'Victron energy',
+      nameKey: 'victron_energy',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: { ...baseSource('victron:system'), engine: 'victron', sourceId: 'hsr_vic' },
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_vic_grid',
+          deviceId: 'hdv_vic_flow',
+          kind: 'energy',
+          engine: 'victron',
+          placement: 'technical',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name: 'Grid',
+          meta: { deviceClass: 'power', unit: 'W', matter: true, nameKey: 'grid' },
+          state: { value: 450, powerW: 450, unit: 'W' },
+        }),
+      ],
+    };
+    const pressedAt = '2026-12-03T17:45:00.000Z';
+    const buttonDev: HouseDevice = {
+      id: 'hdv_btn',
+      placement: 'room',
+      roomId: 'hrm_hal',
+      name: 'Chime',
+      deviceClass: 'everyday',
+      ownerSetClass: true,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('ent_btn'),
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_btn',
+          deviceId: 'hdv_btn',
+          kind: 'button',
+          haDomain: 'button',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: true,
+          name: 'Chime',
+          state: { lastPressedAt: pressedAt },
+        }),
+      ],
+    };
+
+    const snap: HouseSnapshot = {
+      houseId: 'hse_names',
+      name: 'Thuis',
+      revision: 1,
+      liveVersion: 42,
+      temperatureUnit: 'C',
+      climateLimits: null,
+      insideSensorIds: [],
+      groups: [
+        { id: 'hgp_1', name: 'Rooms', kind: 'rooms', position: 0, externalFloorId: null },
+        { id: 'hgp_t', name: 'Technical', kind: 'technical', position: 1, externalFloorId: null },
+      ],
+      rooms: [
+        { id: 'hrm_hal', groupId: 'hgp_1', name: 'Hal', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [victronDev, buttonDev],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    const ov = projectOverview(snap, owner, [{ kind: 'device', deviceId: 'hdv_btn' }, { kind: 'technical' }]);
+    expect(ov?.liveVersion).toBe(42);
+    expect(ov?.technical?.[0]?.nameKey).toBe('victron_energy');
+    expect(ov?.technical?.[0]?.readings[0]?.nameKey).toBe('grid');
+    expect(ov?.groups[0]?.rooms[0]?.status).toEqual({ kind: 'pressed', at: pressedAt });
+    const btnTile = ov?.forYou.find((t) => t.kind === 'device');
+    expect(btnTile?.kind === 'device' ? btnTile.status : null).toEqual({ kind: 'pressed', at: pressedAt });
+    const techTile = ov?.forYou.find((t) => t.kind === 'technical');
+    expect(techTile?.kind === 'technical' ? techTile.statuses?.[0]?.nameKey : null).toBe('victron_energy');
+  });
+
+  it('rounds climate targets before checking, snaps converted bounds within 0.1°, keeps limit units, and shows owner the device range', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const useMember: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true },
+    };
+
+    // Round then check: member with 65–73°F on a °C source (0.5° step) asking 73°F sends 22.5°C, never 23.0°C.
+    const r73 = resolveClimateTarget({
+      target: 73,
+      targetUnit: 'F',
+      sourceUnit: 'C',
+      deviceMin: 5,
+      deviceMax: 35,
+      step: 0.5,
+      houseLimits: { minTemp: 65, maxTemp: 73, unit: 'F' },
+      isOwner: false,
+    });
+    expect(r73).toEqual({ ok: true, temperature: 22.5 });
+
+    // Asking above the member limit (74°F) is still refused.
+    expect(
+      resolveClimateTarget({
+        target: 74,
+        targetUnit: 'F',
+        sourceUnit: 'C',
+        deviceMin: 5,
+        deviceMax: 35,
+        step: 0.5,
+        houseLimits: { minTemp: 65, maxTemp: 73, unit: 'F' },
+        isOwner: false,
+      }),
+    ).toEqual({ ok: false, reason: 'member_limits' });
+
+    // Bounds survive conversion: 45..80°F thermostat shown in °C displays 7.2..26.7°C; setting 26.7°C (80.06°F)
+    // snaps to 80°F and setting 7.2°C (44.96°F) snaps to 45°F; 27.0°C (80.6°F) is refused.
+    expect(convertTemp(80, 'F', 'C')).toBe(26.7);
+    expect(convertTemp(45, 'F', 'C')).toBe(7.2);
+    expect(
+      resolveClimateTarget({
+        target: 26.7,
+        targetUnit: 'C',
+        sourceUnit: 'F',
+        deviceMin: 45,
+        deviceMax: 80,
+        step: 0.1,
+        isOwner: true,
+      }),
+    ).toEqual({ ok: true, temperature: 80 });
+    expect(
+      resolveClimateTarget({
+        target: 7.2,
+        targetUnit: 'C',
+        sourceUnit: 'F',
+        deviceMin: 45,
+        deviceMax: 80,
+        step: 0.1,
+        isOwner: true,
+      }),
+    ).toEqual({ ok: true, temperature: 45 });
+    expect(
+      resolveClimateTarget({
+        target: 27.0,
+        targetUnit: 'C',
+        sourceUnit: 'F',
+        deviceMin: 45,
+        deviceMax: 80,
+        step: 0.1,
+        isOwner: true,
+      }),
+    ).toEqual({ ok: false, reason: 'device_range' });
+
+    // Owner's climateLimits is the device's own range (converted); members get the merged limits (converted from stored unit).
+    const therm = classifiedCap({
+      id: 'hcp_therm_owner',
+      deviceId: 'hdv_therm_o',
+      kind: 'climate',
+      haDomain: 'climate',
+      engine: 'homeassistant',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Living thermostat',
+      sourceTempUnit: 'C',
+      meta: { min: 7, max: 30, step: 0.5, unit: '°C' },
+      state: { temperature: 20, targetTemp: 20, hvacMode: 'heat' },
+    });
+    const thermDev: HouseDevice = {
+      id: 'hdv_therm_o',
+      placement: 'room',
+      roomId: 'hrm_r',
+      name: 'Living thermostat',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: { ...baseSource('to'), temperatureUnit: 'C' },
+      capabilities: [therm],
+    };
+
+    const houseLimitsF = { minTemp: 65, maxTemp: 71, unit: 'F' as const };
+    const forOwnerC = projectDevice(thermDev, owner, { houseLimits: houseLimitsF, houseTempUnit: 'C' });
+    const forMemberC = projectDevice(thermDev, useMember, { houseLimits: houseLimitsF, houseTempUnit: 'C' });
+    expect(forOwnerC?.device.capabilities[0]?.climateLimits).toEqual({ minTemp: 7, maxTemp: 30, unit: 'C' });
+    expect(forMemberC?.device.capabilities[0]?.climateLimits).toEqual({
+      minTemp: 18.3,
+      maxTemp: 21.7,
+      unit: 'C',
+    });
+
+    const forOwnerF = projectDevice(thermDev, owner, { houseLimits: houseLimitsF, houseTempUnit: 'F' });
+    const forMemberF = projectDevice(thermDev, useMember, { houseLimits: houseLimitsF, houseTempUnit: 'F' });
+    expect(forOwnerF?.device.capabilities[0]?.climateLimits).toEqual({
+      minTemp: 44.6,
+      maxTemp: 86,
+      unit: 'F',
+    });
+    expect(forMemberF?.device.capabilities[0]?.climateLimits).toEqual({
+      minTemp: 65,
+      maxTemp: 71,
+      unit: 'F',
+    });
+
+    // Inferred door device in Technical hides completely from a Technical-only member without `doors`.
+    const techOnly: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, technical: true },
+    };
+    const techDoors: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, technical: true, doors: true },
+    };
+    const techLockDev: HouseDevice = {
+      id: 'hdv_tech_lock',
+      placement: 'technical',
+      roomId: null,
+      name: 'Boiler room lock',
+      deviceClass: 'door',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: baseSource('tech_lock'),
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_tl_lock',
+          deviceId: 'hdv_tech_lock',
+          kind: 'lock',
+          haDomain: 'lock',
+          engine: 'homeassistant',
+          placement: 'technical',
+          deviceClass: 'door',
+          ownerSetClass: false,
+          name: 'Boiler lock',
+          state: { lockState: 'locked' },
+        }),
+        classifiedCap({
+          id: 'hcp_tl_batt',
+          deviceId: 'hdv_tech_lock',
+          kind: 'sensor',
+          haDomain: 'sensor',
+          entityDeviceClass: 'battery',
+          engine: 'homeassistant',
+          placement: 'technical',
+          deviceClass: 'door',
+          ownerSetClass: false,
+          name: 'Boiler lock battery',
+          meta: { unit: '%' },
+          state: { value: 90, unit: '%' },
+        }),
+      ],
+    };
+    expect(projectDevice(techLockDev, techOnly, { houseLimits: null })).toBeNull();
+    expect(projectDevice(techLockDev, techDoors, { houseLimits: null })?.allCapabilities).toHaveLength(2);
   });
 });

@@ -6,7 +6,7 @@
  *   3. in reverse order (out-of-order delivery: newer `at` wins, tombstones and append-once hold).
  */
 
-import { QueryClient, type QueryKey, QueryObserver } from '@tanstack/query-core';
+import { InfiniteQueryObserver, QueryClient, type QueryKey, QueryObserver } from '@tanstack/query-core';
 import {
   type Activity,
   type AgentProfile,
@@ -60,6 +60,7 @@ import {
 } from '../test/fixtures';
 import { applyRealtimeEvent, createCacheSyncState } from './apply';
 import { invalidateForResync } from './connect';
+import { clearHouseRoomBuffer, installHouseLiveMerge } from './house';
 import { endpointKey, infiniteEndpointKey, QUERY_ROOT, queryKeys } from './keys';
 
 const NOW = Date.parse(t(30));
@@ -1872,6 +1873,7 @@ cases.push(
         houseId: 'hse_1',
         name: 'Thuis',
         revision: 1,
+        liveVersion: 1,
         summary: {
           lightsOn: 0,
           lightsTotal: 2,
@@ -1915,6 +1917,7 @@ cases.push(
           type: 'house.update',
           seq: 1,
           revision: 1,
+          liveVersion: 2,
           summary: {
             lightsOn: 1,
             lightsTotal: 2,
@@ -1951,6 +1954,7 @@ cases.push(
           type: 'house.update',
           seq: 2,
           revision: 1,
+          liveVersion: 3,
           summary: {
             lightsOn: 2,
             lightsTotal: 2,
@@ -2261,10 +2265,11 @@ describe('compact house.update frames', () => {
     extraReadingCount: 0,
   });
 
-  const makeOverview = () => ({
+  const makeOverview = (liveVersion = 1) => ({
     houseId: 'hse_1',
     name: 'Thuis',
     revision: 1,
+    liveVersion,
     temperatureUnit: 'C' as const,
     summary: {
       lightsOn: 1,
@@ -2320,8 +2325,9 @@ describe('compact house.update frames', () => {
     });
     const roomInfKey = infiniteEndpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
 
-    qc.setQueryData(overviewKey, makeOverview());
+    qc.setQueryData(overviewKey, makeOverview(1));
     const page1 = {
+      liveVersion: 1,
       room: baseRoomSummary,
       devices: [makeDev('hdv_1', 'Eettafel'), makeDev('hdv_2', 'Spots')],
       totalDevices: 4,
@@ -2329,6 +2335,7 @@ describe('compact house.update frames', () => {
       sourcesNotAnswering: [],
     };
     const page2 = {
+      liveVersion: 1,
       room: baseRoomSummary,
       devices: [makeDev('hdv_3', 'Oven'), makeDev('hdv_4', 'Vaatafwasser')],
       totalDevices: 4,
@@ -2346,6 +2353,7 @@ describe('compact house.update frames', () => {
         type: 'house.update',
         seq: 1,
         revision: 1,
+        liveVersion: 2,
         summary: {
           lightsOn: 1,
           lightsTotal: 2,
@@ -2395,8 +2403,9 @@ describe('compact house.update frames', () => {
     const keukenKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
     const halKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_hal' } });
 
-    qc.setQueryData(overviewKey, makeOverview());
+    qc.setQueryData(overviewKey, makeOverview(1));
     qc.setQueryData(keukenKey, {
+      liveVersion: 1,
       room: baseRoomSummary,
       devices: [makeDev('hdv_1', 'Eettafel')],
       totalDevices: 1,
@@ -2404,6 +2413,7 @@ describe('compact house.update frames', () => {
       sourcesNotAnswering: [],
     });
     qc.setQueryData(halKey, {
+      liveVersion: 1,
       room: { ...baseRoomSummary, id: 'hrm_hal', name: 'Hal' },
       devices: [],
       totalDevices: 0,
@@ -2433,6 +2443,7 @@ describe('compact house.update frames', () => {
         type: 'house.update',
         seq: 1,
         revision: 1,
+        liveVersion: 2,
         summary: {
           lightsOn: 1,
           lightsTotal: 2,
@@ -2466,6 +2477,7 @@ describe('compact house.update frames', () => {
         type: 'house.update',
         seq: 2,
         revision: 1,
+        liveVersion: 3,
         summary: {
           lightsOn: 1,
           lightsTotal: 2,
@@ -2496,8 +2508,9 @@ describe('compact house.update frames', () => {
     const overviewKey = endpointKey(api.house.overview, { params: B });
     const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
 
-    qc.setQueryData(overviewKey, makeOverview());
+    qc.setQueryData(overviewKey, makeOverview(1));
     qc.setQueryData(roomKey, {
+      liveVersion: 1,
       room: baseRoomSummary,
       devices: [makeDev('hdv_1', 'Eettafel')],
       totalDevices: 1,
@@ -2505,10 +2518,11 @@ describe('compact house.update frames', () => {
       sourcesNotAnswering: [],
     });
 
-    const frame = (seq: number) => ({
+    const frame = (seq: number, liveVersion = seq + 1) => ({
       type: 'house.update' as const,
       seq,
       revision: 1,
+      liveVersion,
       summary: {
         lightsOn: seq,
         lightsTotal: 2,
@@ -2522,33 +2536,188 @@ describe('compact house.update frames', () => {
     });
 
     // seq 1 -> expected (no invalidation).
-    applyRealtimeEvent(qc, frame(1), { at: t(1), burrowId: BURROW_ID }, state);
+    applyRealtimeEvent(qc, frame(1, 2), { at: t(1), burrowId: BURROW_ID }, state);
     expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(false);
     expect(qc.getQueryState(roomKey)?.isInvalidated).toBe(false);
 
     // seq 3 (missed seq 2) -> invalidates overview AND room!
-    applyRealtimeEvent(qc, frame(3), { at: t(2), burrowId: BURROW_ID }, state);
+    applyRealtimeEvent(qc, frame(3, 4), { at: t(2), burrowId: BURROW_ID }, state);
     expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(roomKey)?.isInvalidated).toBe(true);
 
     // Resync resets expected seq so a restarted subscription sending seq 1 does not trigger a gap invalidation.
     invalidateForResync(qc, { topics: [`house:${BURROW_ID}`], reason: 'reconnect' }, state);
-    qc.setQueryData(overviewKey, makeOverview());
+    qc.setQueryData(overviewKey, makeOverview(5));
     qc.setQueryData(roomKey, {
+      liveVersion: 5,
       room: baseRoomSummary,
       devices: [makeDev('hdv_1', 'Eettafel')],
       totalDevices: 1,
       nextCursor: null,
       sourcesNotAnswering: [],
     });
-    applyRealtimeEvent(qc, frame(1), { at: t(3), burrowId: BURROW_ID }, state);
+    applyRealtimeEvent(qc, frame(1, 6), { at: t(3), burrowId: BURROW_ID }, state);
     expect(qc.getQueryState(overviewKey)?.isInvalidated).toBe(false);
     expect(qc.getQueryState(roomKey)?.isInvalidated).toBe(false);
   });
 
-  it('cancels and refetches when a frame arrives before a room’s first reply or during an in-flight refetch', async () => {
-    // 1. Frame before the room's first reply (no data yet, fetch in flight):
+  it('merges busy-house live frames (every 250 ms) with a 1 s read without ever cancelling the read', async () => {
+    vi.useFakeTimers();
+    const qc = new QueryClient();
+    const offMerge = installHouseLiveMerge(qc);
+    const state = createCacheSyncState(() => NOW);
+    const overviewKey = endpointKey(api.house.overview, { params: B });
+    let fetchCount = 0;
+    let aborted = false;
+
+    const obs = new QueryObserver(qc, {
+      queryKey: overviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: ({ signal }) => {
+        fetchCount += 1;
+        return new Promise((resolve) => {
+          signal.addEventListener('abort', () => {
+            aborted = true;
+          });
+          setTimeout(() => {
+            // Snapshot taken at t=0 (liveVersion: 10), lands after 1000 ms.
+            resolve({
+              ...makeOverview(10),
+              summary: {
+                lightsOn: 0,
+                lightsTotal: 2,
+                insideTemp: null,
+                outsideWeather: null,
+                gridPower: null,
+                needsLookCount: 0,
+              },
+              groups: [
+                {
+                  id: 'hgp_1',
+                  name: 'Begane grond',
+                  position: 0,
+                  rooms: [{ ...baseRoomSummary, lightsOn: 0 }],
+                },
+              ],
+            });
+          }, 1000);
+        });
+      },
+    });
+    const unsub = obs.subscribe(() => undefined);
+    try {
+      expect(fetchCount).toBe(1);
+      // Frames arrive at 250 ms, 500 ms, 750 ms (liveVersions 11, 12, 13) while the 1 s read is in flight.
+      for (let i = 1; i <= 3; i++) {
+        await vi.advanceTimersByTimeAsync(250);
+        applyRealtimeEvent(
+          qc,
+          {
+            type: 'house.update',
+            seq: i,
+            revision: 1,
+            liveVersion: 10 + i,
+            summary: {
+              lightsOn: i,
+              lightsTotal: 2,
+              insideTemp: { value: 20 + i, unit: 'C', stale: false },
+              outsideWeather: null,
+              gridPower: null,
+              needsLookCount: 0,
+            },
+            rooms: [{ ...baseRoomSummary, lightsOn: i, temperature: 20 + i }],
+            watchedRoom: null,
+          },
+          { at: t(i), burrowId: BURROW_ID },
+          state,
+        );
+      }
+
+      // Advance the final 250 ms so the 1 s read lands (never cancelled, still fetchCount === 1).
+      await vi.advanceTimersByTimeAsync(250);
+      expect(aborted).toBe(false);
+      expect(fetchCount).toBe(1);
+
+      const ov = qc.getQueryData<ReturnType<typeof makeOverview>>(overviewKey);
+      expect(ov?.summary.lightsOn).toBe(3);
+      expect(ov?.groups[0]?.rooms[0]?.lightsOn).toBe(3);
+      expect(ov?.groups[0]?.rooms[0]?.temperature).toBe(23);
+      // Doors/technical weren't in the frames, so the 1 s reply's doors/technical still land intact.
+      expect(ov?.doors).toHaveLength(1);
+      expect(ov?.technical).toHaveLength(1);
+
+      // Even a seq gap while a room read is in flight never cancels the in-flight read (`cancelRefetch: false`).
+      let refetchAborted = false;
+      let resolveGapFetch!: (v: unknown) => void;
+      const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+      let roomFetches = 0;
+      const roomObs = new QueryObserver(qc, {
+        queryKey: roomKey,
+        staleTime: Number.POSITIVE_INFINITY,
+        queryFn: ({ signal }) => {
+          roomFetches += 1;
+          signal.addEventListener('abort', () => {
+            refetchAborted = true;
+          });
+          return new Promise((resolve) => {
+            resolveGapFetch = resolve;
+          });
+        },
+      });
+      const unsubRoom = roomObs.subscribe(() => undefined);
+      try {
+        expect(roomFetches).toBe(1);
+        applyRealtimeEvent(
+          qc,
+          {
+            type: 'house.update',
+            seq: 6,
+            revision: 1,
+            liveVersion: 16,
+            summary: {
+              lightsOn: 2,
+              lightsTotal: 2,
+              insideTemp: null,
+              outsideWeather: null,
+              gridPower: null,
+              needsLookCount: 0,
+            },
+            rooms: [baseRoomSummary],
+            watchedRoom: {
+              room: { ...baseRoomSummary, lightsOn: 2 },
+              devices: [makeDev('hdv_1', 'Eettafel (gap-frame)')],
+            },
+          },
+          { at: t(4), burrowId: BURROW_ID },
+          state,
+        );
+        expect(refetchAborted).toBe(false);
+        expect(roomFetches).toBe(1);
+        resolveGapFetch({
+          liveVersion: 14,
+          room: { ...baseRoomSummary, lightsOn: 0 },
+          devices: [makeDev('hdv_1', 'Eettafel (older-reply)')],
+          totalDevices: 1,
+          nextCursor: null,
+          sourcesNotAnswering: [],
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const mergedRoom = qc.getQueryData<{ devices: { name: string }[] }>(roomKey);
+        expect(mergedRoom?.devices[0]?.name).toBe('Eettafel (gap-frame)');
+      } finally {
+        unsubRoom();
+      }
+    } finally {
+      unsub();
+      offMerge();
+      vi.useRealTimers();
+    }
+  });
+
+  it('buffers frames before a room’s first reply (dropped on unwatch), preserves frames over an older refetch, and merges across infinite pages', async () => {
+    // 1. Frame before the room's first reply (buffered per room, merged when first reply lands, dropped on unwatch):
     const qc1 = new QueryClient();
+    const off1 = installHouseLiveMerge(qc1);
     const state1 = createCacheSyncState(() => NOW);
     const roomKey = endpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
 
@@ -2556,35 +2725,24 @@ describe('compact house.update frames', () => {
     let fetchCount1 = 0;
     const obs1 = new QueryObserver(qc1, {
       queryKey: roomKey,
+      staleTime: Number.POSITIVE_INFINITY,
       queryFn: () => {
         fetchCount1 += 1;
-        if (fetchCount1 === 1) {
-          return new Promise((resolve) => {
-            resolveFirst = resolve;
-          });
-        }
-        return Promise.resolve({
-          room: { ...baseRoomSummary, lightsOn: 2 },
-          devices: [makeDev('hdv_1', 'Eettafel (fresh)')],
-          totalDevices: 1,
-          nextCursor: null,
-          sourcesNotAnswering: [],
+        return new Promise((resolve) => {
+          resolveFirst = resolve;
         });
       },
     });
     const unsub1 = obs1.subscribe(() => undefined);
     try {
       expect(fetchCount1).toBe(1);
-      expect(qc1.getQueryState(roomKey)?.data).toBeUndefined();
-      expect(qc1.getQueryState(roomKey)?.fetchStatus).toBe('fetching');
-
-      // Frame arrives while the first reply is still in flight!
       applyRealtimeEvent(
         qc1,
         {
           type: 'house.update',
           seq: 1,
           revision: 1,
+          liveVersion: 12,
           summary: {
             lightsOn: 2,
             lightsTotal: 2,
@@ -2596,38 +2754,66 @@ describe('compact house.update frames', () => {
           rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
           watchedRoom: {
             room: { ...baseRoomSummary, lightsOn: 2 },
-            devices: [makeDev('hdv_1', 'Eettafel (frame)')],
+            devices: [makeDev('hdv_1', 'Eettafel (v12 frame)')],
           },
         },
         { at: t(1), burrowId: BURROW_ID },
         state1,
       );
 
-      // TanStack cancelled the first fetch and started a fresh fetch (#2).
-      await vi.waitFor(() => expect(fetchCount1).toBe(2));
-      // Now the stale first reply resolves late — it MUST NOT overwrite the fresh #2 reply!
+      expect(fetchCount1).toBe(1);
       resolveFirst({
+        liveVersion: 10,
         room: { ...baseRoomSummary, lightsOn: 0 },
-        devices: [makeDev('hdv_1', 'Eettafel (stale)')],
-        totalDevices: 1,
+        devices: [makeDev('hdv_1', 'Eettafel (v10 reply)'), makeDev('hdv_2', 'Spots (v10 reply)')],
+        totalDevices: 2,
         nextCursor: null,
         sourcesNotAnswering: [],
       });
       await vi.waitFor(() => {
-        const d = qc1.getQueryData<{ devices: { name: string }[] }>(roomKey);
-        expect(d?.devices[0]?.name).toBe('Eettafel (fresh)');
+        const d = qc1.getQueryData<{
+          room: { lightsOn: number };
+          devices: { id: string; name: string }[];
+        }>(roomKey);
+        expect(d?.room.lightsOn).toBe(2);
+        expect(d?.devices.map((x) => [x.id, x.name])).toEqual([
+          ['hdv_1', 'Eettafel (v12 frame)'],
+          ['hdv_2', 'Spots (v10 reply)'],
+        ]);
       });
+      expect(fetchCount1).toBe(1);
+
+      // Dropping the buffer on unwatch prevents buffered frames from affecting a later fresh open.
+      clearHouseRoomBuffer(qc1, 'hrm_keuken');
+      qc1.removeQueries({ queryKey: roomKey, exact: true });
+      await qc1.fetchQuery({
+        queryKey: roomKey,
+        queryFn: async () => ({
+          liveVersion: 11,
+          room: { ...baseRoomSummary, lightsOn: 1 },
+          devices: [makeDev('hdv_1', 'Eettafel (v11 after unwatch)')],
+          totalDevices: 1,
+          nextCursor: null,
+          sourcesNotAnswering: [],
+        }),
+      });
+      expect(qc1.getQueryData<{ devices: { name: string }[] }>(roomKey)?.devices[0]?.name).toBe(
+        'Eettafel (v11 after unwatch)',
+      );
     } finally {
       unsub1();
+      off1();
     }
 
-    // 2. Refetch started before a frame arrives (cached data present, refetch in flight):
+    // 2. Refetch started before a frame arrives (cached data present, refetch in flight -> never cancelled, newer frame kept):
     const qc2 = new QueryClient();
+    const off2 = installHouseLiveMerge(qc2);
     const state2 = createCacheSyncState(() => NOW);
     qc2.setQueryData(roomKey, {
+      liveVersion: 10,
       room: baseRoomSummary,
-      devices: [makeDev('hdv_1', 'Eettafel (initial)')],
-      totalDevices: 1,
+      devices: [makeDev('hdv_1', 'Eettafel (v10 initial)'), makeDev('hdv_2', 'Spots (v10 initial)')],
+      totalDevices: 2,
       nextCursor: null,
       sourcesNotAnswering: [],
     });
@@ -2639,26 +2825,15 @@ describe('compact house.update frames', () => {
       staleTime: Number.POSITIVE_INFINITY,
       queryFn: () => {
         fetchCount2 += 1;
-        if (fetchCount2 === 1) {
-          return new Promise((resolve) => {
-            resolveStaleRefetch = resolve;
-          });
-        }
-        return Promise.resolve({
-          room: { ...baseRoomSummary, lightsOn: 2 },
-          devices: [makeDev('hdv_1', 'Eettafel (post-frame)')],
-          totalDevices: 1,
-          nextCursor: null,
-          sourcesNotAnswering: [],
+        return new Promise((resolve) => {
+          resolveStaleRefetch = resolve;
         });
       },
     });
     const unsub2 = obs2.subscribe(() => undefined);
     try {
-      // Trigger a refetch before the frame arrives.
       void qc2.refetchQueries({ queryKey: roomKey, exact: true });
       await vi.waitFor(() => expect(fetchCount2).toBe(1));
-      expect(qc2.getQueryState(roomKey)?.fetchStatus).toBe('fetching');
 
       applyRealtimeEvent(
         qc2,
@@ -2666,6 +2841,7 @@ describe('compact house.update frames', () => {
           type: 'house.update',
           seq: 1,
           revision: 1,
+          liveVersion: 12,
           summary: {
             lightsOn: 2,
             lightsTotal: 2,
@@ -2677,28 +2853,127 @@ describe('compact house.update frames', () => {
           rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
           watchedRoom: {
             room: { ...baseRoomSummary, lightsOn: 2 },
-            devices: [makeDev('hdv_1', 'Eettafel (patched)')],
+            devices: [makeDev('hdv_1', 'Eettafel (v12 frame)')],
           },
         },
         { at: t(2), burrowId: BURROW_ID },
         state2,
       );
 
-      // Invalidation cancels the older refetch and starts fetch #2; stale reply resolving late never overwrites!
-      await vi.waitFor(() => expect(fetchCount2).toBe(2));
+      expect(fetchCount2).toBe(1);
       resolveStaleRefetch({
-        room: { ...baseRoomSummary, lightsOn: 0 },
-        devices: [makeDev('hdv_1', 'Eettafel (stale refetch)')],
-        totalDevices: 1,
+        liveVersion: 11,
+        room: { ...baseRoomSummary, lightsOn: 1 },
+        devices: [makeDev('hdv_1', 'Eettafel (v11 refetch)'), makeDev('hdv_2', 'Spots (v11 refetch)')],
+        totalDevices: 2,
         nextCursor: null,
         sourcesNotAnswering: [],
       });
       await vi.waitFor(() => {
-        const d = qc2.getQueryData<{ devices: { name: string }[] }>(roomKey);
-        expect(d?.devices[0]?.name).toBe('Eettafel (post-frame)');
+        const d = qc2.getQueryData<{ devices: { id: string; name: string }[] }>(roomKey);
+        expect(d?.devices.map((x) => [x.id, x.name])).toEqual([
+          ['hdv_1', 'Eettafel (v12 frame)'],
+          ['hdv_2', 'Spots (v11 refetch)'],
+        ]);
       });
+      expect(fetchCount2).toBe(1);
     } finally {
       unsub2();
+      off2();
+    }
+
+    // 3. Next page loading while frames arrive (both page 1 and page 2 keep newer live patches, page 2 is never cancelled):
+    const qc3 = new QueryClient();
+    const off3 = installHouseLiveMerge(qc3);
+    const state3 = createCacheSyncState(() => NOW);
+    const roomInfKey = infiniteEndpointKey(api.house.room, { params: { ...B, roomId: 'hrm_keuken' } });
+    let resolvePage2!: (val: unknown) => void;
+    let page2Fetches = 0;
+
+    const infObs = new InfiniteQueryObserver(qc3, {
+      queryKey: roomInfKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (last: { nextCursor?: string | null }) => last.nextCursor ?? undefined,
+      queryFn: ({ pageParam }) => {
+        if (!pageParam) {
+          return Promise.resolve({
+            liveVersion: 10,
+            room: { ...baseRoomSummary, lightsOn: 0 },
+            devices: [makeDev('hdv_1', 'Eettafel (v10)'), makeDev('hdv_2', 'Spots (v10)')],
+            totalDevices: 4,
+            nextCursor: 'v1:0:hdv_2:Spots',
+            sourcesNotAnswering: [],
+          });
+        }
+        page2Fetches += 1;
+        return new Promise((resolve) => {
+          resolvePage2 = (val) => resolve(val as never);
+        });
+      },
+    });
+    const unsub3 = infObs.subscribe(() => undefined);
+    try {
+      await vi.waitFor(() => expect(infObs.getCurrentResult().data?.pages).toHaveLength(1));
+
+      const nextPagePromise = infObs.fetchNextPage();
+      await vi.waitFor(() => expect(page2Fetches).toBe(1));
+
+      // While page 2 is loading, a v12 frame updates hdv_1 (page 1) and hdv_3 (page 2).
+      applyRealtimeEvent(
+        qc3,
+        {
+          type: 'house.update',
+          seq: 1,
+          revision: 1,
+          liveVersion: 12,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 4,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
+          watchedRoom: {
+            room: { ...baseRoomSummary, lightsOn: 2 },
+            devices: [makeDev('hdv_1', 'Eettafel (v12)'), makeDev('hdv_3', 'Oven (v12)')],
+          },
+        },
+        { at: t(3), burrowId: BURROW_ID },
+        state3,
+      );
+
+      expect(page2Fetches).toBe(1);
+      resolvePage2({
+        liveVersion: 10,
+        room: { ...baseRoomSummary, lightsOn: 0 },
+        devices: [makeDev('hdv_3', 'Oven (v10)'), makeDev('hdv_4', 'Vaatafwasser (v10)')],
+        totalDevices: 4,
+        nextCursor: null,
+        sourcesNotAnswering: [],
+      });
+      await nextPagePromise;
+
+      const inf = qc3.getQueryData<{
+        pages: { room: { lightsOn: number }; devices: { id: string; name: string }[] }[];
+      }>(roomInfKey);
+      expect(inf?.pages).toHaveLength(2);
+      expect(inf?.pages[0]?.room.lightsOn).toBe(2);
+      expect(inf?.pages[0]?.devices.map((d) => [d.id, d.name])).toEqual([
+        ['hdv_1', 'Eettafel (v12)'],
+        ['hdv_2', 'Spots (v10)'],
+      ]);
+      expect(inf?.pages[1]?.room.lightsOn).toBe(2);
+      expect(inf?.pages[1]?.devices.map((d) => [d.id, d.name])).toEqual([
+        ['hdv_3', 'Oven (v12)'],
+        ['hdv_4', 'Vaatafwasser (v10)'],
+      ]);
+      expect(page2Fetches).toBe(1);
+    } finally {
+      unsub3();
+      off3();
     }
   });
 });

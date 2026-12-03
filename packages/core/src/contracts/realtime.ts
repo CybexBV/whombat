@@ -21,6 +21,7 @@ import { HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
 import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
 import {
   HouseDoorSummary,
+  HouseLiveVersion,
   HouseRoomSummary,
   HouseSourceNotAnswering,
   HouseSummaryLine,
@@ -327,14 +328,22 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     areas: z.array(FinanceChangeArea).max(FINANCE_CHANGE_AREAS.length),
   }),
   /**
-   * Short-lived live house frame projected per session at send time (session minor 41; topic `house`). Never stored
-   * in the session event log: carries a per-session sequence number (starting at 1 on subscription start), room
-   * summaries, and the watched room's changed devices; doors, Technical and sources are included only when changed,
-   * throttled to about once a second.
+   * Short-lived live house frame projected per subscription at send time (session minor 41; topic `house`).
+   * Never stored in the session event log:
+   * - `seq` is per subscription: it starts at 1 only when the `house` topic is newly granted to that
+   *   subscription and keeps counting when `setTopics` re-subscribes while keeping `house`.
+   * - `liveVersion` is a monotonic per-house version shared with `house.overview`, `house.room` and
+   *   `house.device`. Apps never cancel House reads on a live frame; they stamp patched parts with
+   *   `liveVersion` and keep any cached part whose stamp is newer than an arriving read reply, buffering
+   *   watched-room patches until the room's first page arrives.
+   * - On a sequence gap, re-read House without cancelling (`cancelRefetch: false`).
+   * - On every session ready (new or resumed), re-send `house.watch` for any open room and re-read House
+   *   without cancelling (`cancelRefetch: false`); reset the expected sequence when `house` is newly granted.
    */
   ev('house.update', {
     seq: z.number().int().min(1),
     revision: z.number().int().min(1),
+    liveVersion: HouseLiveVersion,
     summary: HouseSummaryLine,
     rooms: z.array(HouseRoomSummary),
     watchedRoom: HouseWatchedRoomUpdate.nullable().optional(),
@@ -343,8 +352,8 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     sourcesNotAnswering: z.array(HouseSourceNotAnswering).optional(),
   }),
   /**
-   * Short-lived house reset frame when house structure changes (session minor 41; topic `house`). Clients re-read
-   * `house.status` and `house.overview`.
+   * Short-lived house reset frame when house structure changes (session minor 41; topic `house`). Clients
+   * re-read House queries without cancelling (`cancelRefetch: false`).
    */
   ev('house.reset', {
     revision: z.number().int().min(1),

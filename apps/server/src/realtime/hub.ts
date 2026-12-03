@@ -14,6 +14,7 @@ import { parseTopic, type RealtimeEvent } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { memberSeesChannel } from '../channels/access';
 import { canvases, conversations, runs } from '../db/schema/index';
+import { houseViewerFor } from '../house/access';
 import { isMemberRow } from '../members/session';
 import { inBurrow } from '../read/conversations';
 import { personalizeMessage } from '../read/messages';
@@ -40,6 +41,13 @@ export async function authorizeTopic(
   if (!parsed) return { ok: false, reason: 'bad_topic' };
   const db = services.db;
   const who = conn.principal;
+  // House topic uses the exact same viewer check (`houseViewerFor`) as House reads, catching both members and
+  // older non-member person rows that are not the burrow's owner.
+  if (parsed.kind === 'house') {
+    if (parsed.id !== conn.burrowId) return { ok: false, reason: 'other_burrow' };
+    const viewer = await houseViewerFor(db, { burrow: { id: conn.burrowId }, principal: who });
+    return viewer ? { ok: true } : { ok: false, reason: 'forbidden' };
+  }
   if (isMemberRow(who)) {
     if (parsed.kind === 'me') return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
     if (parsed.kind === 'conv')
@@ -53,9 +61,6 @@ export async function authorizeTopic(
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
     // A burrow's server events (contracts 0.80, CT-339), like `burrow`.
     case 'hosts':
-      return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
-    // Live house frames: owner only in step 1a, like `burrow`.
-    case 'house':
       return parsed.id === conn.burrowId ? { ok: true } : { ok: false, reason: 'other_burrow' };
     case 'me':
       return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };

@@ -3,14 +3,16 @@
  * read-only engine, and future native integrations) speaks this shape to the House module.
  */
 import type {
-  EffectiveClimateLimits,
   HouseActionCommand,
+  HouseActionErrorCode,
   HouseActionOutcome,
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseCapabilityState,
+  HouseClimateLimits,
   HouseDoorKind,
   HouseEngineKind,
+  HouseNameKey,
   HouseSummaryLine,
   HouseTempUnit,
 } from '@whombat/core';
@@ -49,6 +51,8 @@ export interface DiscoveredDevice {
   unregistered: boolean;
   ambiguous: boolean;
   name: string;
+  /** Semantic key when Whombat named this device itself (e.g. Victron flow / GX kind). */
+  nameKey?: HouseNameKey | null;
   externalAreaId: string | null;
   /** Default placement hint when newly discovered (Victron defaults to `technical`; HA uses area or `unplaced`). */
   defaultPlacement: 'room' | 'technical' | 'unplaced';
@@ -92,8 +96,13 @@ export interface EngineActionRequest {
   doorKind: HouseDoorKind | null;
   name: string;
   action: HouseActionCommand;
-  climateLimits: EffectiveClimateLimits;
-  /** House display temperature unit (the unit `action.temperature` and `climateLimits` are expressed in). */
+  /** Device-level member climate limits (in their own stored unit). */
+  deviceClimateLimits?: HouseClimateLimits | null;
+  /** House-level member climate limits (in their own stored unit). */
+  houseClimateLimits?: HouseClimateLimits | null;
+  /** True when acting as the box owner (member limits do not restrict the owner). */
+  isOwner?: boolean;
+  /** House display temperature unit (the unit `action.temperature` is expressed in). */
   houseTempUnit?: HouseTempUnit;
   /** Source native temperature unit (converted to before sending `set_temperature` when it differs). */
   sourceTempUnit?: HouseTempUnit;
@@ -102,7 +111,9 @@ export interface EngineActionRequest {
 export interface EngineActionResult {
   outcome: HouseActionOutcome;
   haContextId: string | null;
-  error: string | null;
+  errorCode: HouseActionErrorCode | null;
+  /** Source's own refusal text (e.g. Home Assistant's error message), shown under More detail. */
+  detail: string | null;
 }
 
 export interface LiveCapabilityReading {

@@ -79,7 +79,8 @@ type EventMessage = Extract<ApplianceMessage, { t: 'event' }>;
  */
 interface SubscriptionSlot {
   generation: number;
-  close: (() => void) | null;
+  close: ((opts?: { replacing?: boolean }) => void) | null;
+  houseTopics: Set<string>;
 }
 
 /** The bytes a CONTROL message takes as JSON (what the codec measures against `SESSION_MAX_CONTROL_BYTES`). */
@@ -762,7 +763,7 @@ export class SessionConnection {
   private async onSubscribe(msg: Extract<ClientMessage, { t: 'subscribe' }>): Promise<void> {
     let slot = this.subscriptions.get(msg.sub);
     if (!slot) {
-      slot = { generation: 0, close: null };
+      slot = { generation: 0, close: null, houseTopics: new Set() };
       this.subscriptions.set(msg.sub, slot);
     }
     const mine = slot;
@@ -807,13 +808,14 @@ export class SessionConnection {
       );
       return;
     }
-    mine.close?.();
+    const prevHouseTopics = new Set(mine.houseTopics);
+    mine.close?.({ replacing: true });
     mine.close = null;
     /**
      * `dropped`: the cursor of a lasting event that didn't fit (BH-03) — nothing more is sent for this registration;
      * `registered`: its close, once the subscribe was answered.
      */
-    const reg: { dropped: string | null; registered: (() => void) | null } = {
+    const reg: { dropped: string | null; registered: ((opts?: { replacing?: boolean }) => void) | null } = {
       dropped: null,
       registered: null,
     };
@@ -823,6 +825,7 @@ export class SessionConnection {
       if (!reg.registered) return;
       reg.registered();
       mine.close = null;
+      mine.houseTopics.clear();
       this.subscriptions.delete(msg.sub);
       void this.send(this.snapshotRequired(msg.sub, 'overflow', cursor));
     };
@@ -858,11 +861,17 @@ export class SessionConnection {
         overflow: (sub, cursor) => {
           if (reg.dropped !== null || !current()) return;
           mine.close = null;
+          mine.houseTopics.clear();
           this.subscriptions.delete(sub);
           void this.send(this.snapshotRequired(sub, 'overflow', cursor));
         },
       },
-      { id: msg.sub, topics: msg.topics, after: msg.after ?? null },
+      {
+        id: msg.sub,
+        topics: msg.topics,
+        after: msg.after ?? null,
+        previousHouseTopics: prevHouseTopics,
+      },
     );
     if (!current()) {
       result.close();
@@ -870,6 +879,10 @@ export class SessionConnection {
     }
     if (result.snapshotRequired || reg.dropped !== null) {
       result.close();
+      if (prevHouseTopics.size > 0) {
+        houseServiceFor(this.runtime.services).clearSubscription(`${this.scope.presenceKey}:${msg.sub}`);
+      }
+      mine.houseTopics.clear();
       this.subscriptions.delete(msg.sub);
       // An expired cursor (rows swept while it replayed) needs the head; an event too large, its own cursor.
       await this.send(
@@ -881,6 +894,7 @@ export class SessionConnection {
     }
     reg.registered = result.close;
     mine.close = result.close;
+    mine.houseTopics = new Set(result.grantedHouseTopics);
     await this.send({ t: 'subscribed', sub: msg.sub, cursor: result.cursor, denied: result.denied });
     await this.followPresence(
       principal.account.id,

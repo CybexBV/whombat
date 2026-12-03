@@ -9,11 +9,13 @@ import {
   classifyCapability,
   type HouseCapability,
   type HouseCapabilityState,
+  type HouseClimateLimits,
   type HouseDevice,
   type HouseGroup,
   type HouseRoom,
   type HouseSnapshot,
   type HouseSourceNotAnswering,
+  type HouseTempUnit,
   type PlaceInput,
 } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -34,6 +36,14 @@ import type { Services } from '../services';
 import { houseServiceFor } from './service';
 import { outsideWeatherForHouse } from './weather';
 import { resolveLightCause, type WhombatActionCause } from './why-on';
+
+function normalizeStoredLimits(
+  limits: HouseClimateLimits | null | undefined,
+  fallbackUnit: HouseTempUnit,
+): HouseClimateLimits | null {
+  if (!limits) return null;
+  return limits.unit ? limits : { ...limits, unit: fallbackUnit };
+}
 
 export async function loadHouseSnapshot(
   services: Services,
@@ -80,6 +90,11 @@ export async function loadHouseSnapshot(
           .where(inArray(catalogConnections.id, connIds))
       : [];
   const connStatusById = new Map(connRows.map((c) => [c.id, c.status]));
+
+  // Capture the monotonic live version and synchronous engine state (devices, health, grid power) together
+  // before awaiting async light causes or weather, so any later live change gets a strictly higher version.
+  const liveVersion = svc.nextLiveVersion(burrowId);
+  const gridPower = svc.gridPowerFor(enabledSources);
 
   // Source outage lines (includes removed or switched-off connections for HA and Victron).
   const sourcesNotAnswering: HouseSourceNotAnswering[] = [];
@@ -237,6 +252,7 @@ export async function loadHouseSnapshot(
       roomId: dev.roomId,
       position: dev.position,
       name: dev.name,
+      ...(dev.ownerSetName ? {} : dev.nameKey ? { nameKey: dev.nameKey } : {}),
       deviceClass: dev.deviceClass,
       ownerSetClass: dev.ownerSetClass,
       hidden: dev.hidden,
@@ -245,7 +261,7 @@ export async function loadHouseSnapshot(
       ambiguous: dev.ambiguous,
       missingSince: dev.missingSince?.toISOString() ?? null,
       gone: dev.goneAt !== null,
-      climateLimits: dev.climateLimits ?? null,
+      climateLimits: normalizeStoredLimits(dev.climateLimits, house.temperatureUnit),
       source: {
         engine: dev.engine,
         sourceId: dev.sourceId,
@@ -274,8 +290,6 @@ export async function loadHouseSnapshot(
     () => svc.haWeatherFor(enabledSources),
   );
 
-  const gridPower = svc.gridPowerFor(enabledSources);
-
   const groups: HouseGroup[] = groupRows.map((g) => ({
     id: g.id,
     name: g.name,
@@ -297,9 +311,10 @@ export async function loadHouseSnapshot(
     houseId: house.id,
     name: house.name,
     revision: house.revision,
+    liveVersion,
     temperatureUnit: house.temperatureUnit,
     timeZone: burrow?.timeZone ?? 'UTC',
-    climateLimits: house.climateLimits ?? null,
+    climateLimits: normalizeStoredLimits(house.climateLimits, house.temperatureUnit),
     insideSensorIds: house.insideSensorIds,
     groups,
     rooms,

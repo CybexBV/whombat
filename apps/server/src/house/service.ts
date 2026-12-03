@@ -48,7 +48,15 @@ interface WatchEntry {
   roomId: string;
 }
 
-interface SessionFrameState {
+interface WatchedRoomSeed {
+  burrowId: string;
+  roomId: string;
+  revision: number;
+  watchedDeviceHashes: Map<string, string>;
+  watchedSourcesHash: string | null;
+}
+
+interface SubFrameState {
   burrowId: string;
   revision: number;
   watchedRoomId: string | null;
@@ -58,6 +66,8 @@ interface SessionFrameState {
   technicalHash: string | null;
   sourcesHash: string | null;
 }
+
+export type HouseLiveFrameTarget = string | { sessionKey?: string; subKey: string };
 
 export interface PreparedLiveFrame {
   event: RealtimeEventOf<'house.update'>;
@@ -80,19 +90,27 @@ export class HouseService {
 
   /** sessionKey → currently watched room. */
   readonly #watches = new Map<string, WatchEntry>();
+  /** sessionKey → seeded watched-room baseline (copied per subscription, never overwritten on same-room re-watch). */
+  readonly #sessionWatchedSeed = new Map<string, WatchedRoomSeed>();
+  /** sessionKey → active subscription keys belonging to that session. */
+  readonly #sessionSubs = new Map<string, Set<string>>();
+  /** subKey → owning sessionKey (for cleanup). */
+  readonly #subSession = new Map<string, string>();
+  /** burrowId → monotonic per-house live version (seeded from clock so restarts never move backwards). */
+  readonly #liveVersions = new Map<string, number>();
   /** burrowId → throttle state for emitting live `house.update` notifications onto the bus. */
   readonly #emitState = new Map<
     string,
     { lastSentAt: number; timer: NodeJS.Timeout | null; pending: boolean }
   >();
-  /** sessionKey → timestamp of last delivered `house.update` frame (per-session throttle). */
-  readonly #sessionLastFrame = new Map<string, number>();
-  /** sessionKey → per-session monotonic sequence number (restarts at 1 when the house subscription restarts). */
-  readonly #sessionSeq = new Map<string, number>();
-  /** sessionKey → trailing timer scheduled when an update arrived inside the per-session throttle window. */
-  readonly #sessionTrailingTimers = new Map<string, NodeJS.Timeout>();
-  /** sessionKey → digests of last delivered sections for compact live frames. */
-  readonly #sessionFrameState = new Map<string, SessionFrameState>();
+  /** subKey → timestamp when the last delivered `house.update` frame STARTED (per-subscription throttle). */
+  readonly #subLastFrame = new Map<string, number>();
+  /** subKey → per-subscription monotonic sequence number (starts at 1 only when `house` is new to the sub). */
+  readonly #subSeq = new Map<string, number>();
+  /** subKey → trailing timer scheduled when an update arrived inside the per-subscription throttle window. */
+  readonly #subTrailingTimers = new Map<string, { timer: NodeJS.Timeout; burrowId: string }>();
+  /** subKey → digests of last delivered sections for compact live frames. */
+  readonly #subFrameState = new Map<string, SubFrameState>();
   /** Trigger event object → shared snapshot load promise (one DB read per update trigger across all sessions). */
   readonly #triggerSnapshots = new WeakMap<object, Promise<HouseSnapshot | null>>();
   /** In-memory sourceId → burrowId cache so live HA state updates need zero DB queries to schedule frames. */
@@ -369,14 +387,40 @@ export class HouseService {
   }
 
   /**
-   * Restarts per-session House sequence numbering at 1 when the session's `house:` subscription (re)starts,
-   * and clears overview diff baselines while keeping any active seeded watched-room baseline intact.
+   * Allocates the next monotonic live version for `burrowId`, starting from the wall clock * 100 so versions
+   * strictly increase across both rapid snapshots and server restarts.
    */
-  resetSessionSubscription(sessionKey: string): void {
-    this.#sessionSeq.delete(sessionKey);
-    this.#sessionLastFrame.delete(sessionKey);
-    this.#clearSessionTrailingTimer(sessionKey);
-    const prev = this.#sessionFrameState.get(sessionKey);
+  nextLiveVersion(burrowId: string): number {
+    const prev = this.#liveVersions.get(burrowId) ?? 0;
+    const clockBase = Math.max(1, Math.floor(this.services.clock().getTime()) * 100);
+    const next = Math.max(prev + 1, clockBase);
+    this.#liveVersions.set(burrowId, next);
+    return next;
+  }
+
+  /** Associates a subscription key with its owning session without resetting sequence or diff state. */
+  trackSubscription(subKey: string, sessionKey?: string): void {
+    if (!sessionKey) return;
+    let set = this.#sessionSubs.get(sessionKey);
+    if (!set) {
+      set = new Set();
+      this.#sessionSubs.set(sessionKey, set);
+    }
+    set.add(subKey);
+    this.#subSession.set(subKey, sessionKey);
+  }
+
+  /**
+   * Restarts per-subscription House sequence numbering at 1 when the `house:` topic is newly granted to
+   * that subscription, and clears overview diff baselines while keeping any watched-room baseline intact.
+   * Any pending trailing timer is rescheduled immediately instead of dropped.
+   */
+  resetSubscription(subKey: string, sessionKey?: string): void {
+    this.trackSubscription(subKey, sessionKey);
+    this.#subSeq.delete(subKey);
+    this.#subLastFrame.delete(subKey);
+    this.#clearSubTrailingTimer(subKey, { schedule: true });
+    const prev = this.#subFrameState.get(subKey);
     if (prev) {
       prev.doorsHash = null;
       prev.technicalHash = null;
@@ -384,27 +428,70 @@ export class HouseService {
     }
   }
 
-  #clearSessionTrailingTimer(sessionKey: string): void {
-    const timer = this.#sessionTrailingTimers.get(sessionKey);
-    if (timer) {
-      clearTimeout(timer);
-      this.#sessionTrailingTimers.delete(sessionKey);
+  /** Clears all per-subscription sequence, throttle, timer, and diff state when a subscription closes or drops `house:`. */
+  clearSubscription(subKey: string): void {
+    this.#subSeq.delete(subKey);
+    this.#subLastFrame.delete(subKey);
+    this.#clearSubTrailingTimer(subKey, { schedule: false });
+    this.#subFrameState.delete(subKey);
+    const sessionKey = this.#subSession.get(subKey);
+    if (sessionKey) {
+      this.#subSession.delete(subKey);
+      const set = this.#sessionSubs.get(sessionKey);
+      if (set) {
+        set.delete(subKey);
+        if (set.size === 0) this.#sessionSubs.delete(sessionKey);
+      }
     }
   }
 
-  #scheduleSessionTrailing(sessionKey: string, burrowId: string, delayMs: number): void {
-    if (this.#closed || this.#sessionTrailingTimers.has(sessionKey)) return;
+  #clearSubTrailingTimer(subKey: string, opts?: { schedule?: boolean }): void {
+    const entry = this.#subTrailingTimers.get(subKey);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    this.#subTrailingTimers.delete(subKey);
+    if (opts?.schedule && !this.#closed) {
+      this.scheduleUpdate(entry.burrowId);
+    }
+  }
+
+  #scheduleSubTrailing(subKey: string, burrowId: string, delayMs: number): void {
+    if (this.#closed || this.#subTrailingTimers.has(subKey)) return;
     const timer = setTimeout(() => {
-      this.#sessionTrailingTimers.delete(sessionKey);
+      this.#subTrailingTimers.delete(subKey);
       if (!this.#closed) this.scheduleUpdate(burrowId);
     }, delayMs);
     timer.unref?.();
-    this.#sessionTrailingTimers.set(sessionKey, timer);
+    this.#subTrailingTimers.set(subKey, { timer, burrowId });
+  }
+
+  #subKeysForSession(sessionKey: string): string[] {
+    const out = new Set<string>(this.#sessionSubs.get(sessionKey) ?? []);
+    if (
+      this.#subSeq.has(sessionKey) ||
+      this.#subLastFrame.has(sessionKey) ||
+      this.#subTrailingTimers.has(sessionKey) ||
+      this.#subFrameState.has(sessionKey)
+    ) {
+      out.add(sessionKey);
+    }
+    return [...out];
+  }
+
+  #hasWatchedRoomSeed(sessionKey: string, burrowId: string, roomId: string): boolean {
+    const seed = this.#sessionWatchedSeed.get(sessionKey);
+    if (seed && seed.burrowId === burrowId && seed.roomId === roomId) return true;
+    for (const subKey of this.#subKeysForSession(sessionKey)) {
+      const st = this.#subFrameState.get(subKey);
+      if (st && st.burrowId === burrowId && st.watchedRoomId === roomId) return true;
+    }
+    return false;
   }
 
   /**
    * Updates which room a session currently watches (`house.watch`), guarding against mid-watch disconnects,
-   * and seeds the session's full unpaged watched-room baseline once watching succeeds.
+   * and seeds the session's full unpaged watched-room baseline only when switching rooms or when no baseline
+   * exists for that room (re-watching the same room never re-seeds).
    */
   async setWatch(
     sessionKey: string,
@@ -417,25 +504,32 @@ export class HouseService {
       return;
     }
     const prev = this.#watches.get(sessionKey);
+    const switched = prev?.burrowId !== burrowId || prev?.roomId !== roomId;
     if (!roomId) {
       this.#watches.delete(sessionKey);
-      const state = this.#sessionFrameState.get(sessionKey);
-      if (state) {
-        state.watchedRoomId = null;
-        state.watchedDeviceHashes = new Map();
-        state.watchedSourcesHash = null;
+      this.#sessionWatchedSeed.delete(sessionKey);
+      for (const subKey of this.#subKeysForSession(sessionKey)) {
+        const state = this.#subFrameState.get(subKey);
+        if (state) {
+          state.watchedRoomId = null;
+          state.watchedDeviceHashes = new Map();
+          state.watchedSourcesHash = null;
+        }
       }
     } else {
       this.#watches.set(sessionKey, { burrowId, roomId });
+      if (switched) this.#sessionWatchedSeed.delete(sessionKey);
     }
-    // Switching rooms resets per-session throttle so the newly watched room updates promptly.
-    if (prev?.roomId !== roomId) {
-      this.#sessionLastFrame.delete(sessionKey);
-      this.#clearSessionTrailingTimer(sessionKey);
+    // Switching rooms resets per-subscription throttle and reschedules any pending trailing frame (never drops it).
+    if (switched) {
+      for (const subKey of this.#subKeysForSession(sessionKey)) {
+        this.#subLastFrame.delete(subKey);
+        this.#clearSubTrailingTimer(subKey, { schedule: true });
+      }
     }
 
     // Release previous room subscription if no remaining session watches it.
-    if (prev && prev.roomId !== roomId) {
+    if (prev && (prev.burrowId !== burrowId || prev.roomId !== roomId)) {
       const stillWatched = [...this.#watches.values()].some(
         (w) => w.burrowId === prev.burrowId && w.roomId === prev.roomId,
       );
@@ -452,13 +546,15 @@ export class HouseService {
         this.clearSession(sessionKey);
         return;
       }
-      await this.#seedWatchedRoomState(
-        sessionKey,
-        burrowId,
-        roomId,
-        opts?.viewer ?? { role: 'owner' },
-        opts?.isClosed,
-      );
+      if (switched || !this.#hasWatchedRoomSeed(sessionKey, burrowId, roomId)) {
+        await this.#seedWatchedRoomState(
+          sessionKey,
+          burrowId,
+          roomId,
+          opts?.viewer ?? { role: 'owner' },
+          opts?.isClosed,
+        );
+      }
     }
   }
 
@@ -480,28 +576,45 @@ export class HouseService {
     if (!active || active.burrowId !== burrowId || active.roomId !== roomId) return;
 
     const watched = projectWatchedRoom(snapshot, roomId, viewer);
-    const prev = this.#sessionFrameState.get(sessionKey);
-    const keepOverview = prev && prev.burrowId === burrowId && prev.revision === snapshot.revision;
-    this.#sessionFrameState.set(sessionKey, {
-      burrowId,
-      revision: snapshot.revision,
-      watchedRoomId: watched ? watched.room.id : null,
-      watchedDeviceHashes: watched
-        ? new Map(watched.devices.map((d) => [d.id, JSON.stringify(d)]))
-        : new Map(),
-      watchedSourcesHash: watched ? JSON.stringify(watched.sourcesNotAnswering) : null,
-      doorsHash: keepOverview ? prev.doorsHash : null,
-      technicalHash: keepOverview ? prev.technicalHash : null,
-      sourcesHash: keepOverview ? prev.sourcesHash : null,
-    });
+    const watchedDeviceHashes = watched
+      ? new Map(watched.devices.map((d) => [d.id, JSON.stringify(d)]))
+      : new Map<string, string>();
+    const watchedSourcesHash = watched ? JSON.stringify(watched.sourcesNotAnswering) : null;
+    const watchedRoomId = watched ? watched.room.id : null;
+
+    if (watchedRoomId) {
+      this.#sessionWatchedSeed.set(sessionKey, {
+        burrowId,
+        roomId: watchedRoomId,
+        revision: snapshot.revision,
+        watchedDeviceHashes,
+        watchedSourcesHash,
+      });
+    }
+
+    for (const subKey of this.#subKeysForSession(sessionKey)) {
+      const prev = this.#subFrameState.get(subKey);
+      const keepOverview = prev && prev.burrowId === burrowId && prev.revision === snapshot.revision;
+      this.#subFrameState.set(subKey, {
+        burrowId,
+        revision: snapshot.revision,
+        watchedRoomId,
+        watchedDeviceHashes: new Map(watchedDeviceHashes),
+        watchedSourcesHash,
+        doorsHash: keepOverview ? prev.doorsHash : null,
+        technicalHash: keepOverview ? prev.technicalHash : null,
+        sourcesHash: keepOverview ? prev.sourcesHash : null,
+      });
+    }
   }
 
-  /** Clears a disconnecting session's watched room, compact frame cache, sequence, and throttle timers. */
+  /** Clears a disconnecting session's watched room, seeds, and every subscription belonging to it. */
   clearSession(sessionKey: string): void {
-    this.#sessionLastFrame.delete(sessionKey);
-    this.#sessionSeq.delete(sessionKey);
-    this.#clearSessionTrailingTimer(sessionKey);
-    this.#sessionFrameState.delete(sessionKey);
+    this.#sessionWatchedSeed.delete(sessionKey);
+    for (const subKey of this.#subKeysForSession(sessionKey)) {
+      this.clearSubscription(subKey);
+    }
+    this.#sessionSubs.delete(sessionKey);
     const prev = this.#watches.get(sessionKey);
     if (!prev) return;
     this.#watches.delete(sessionKey);
@@ -624,12 +737,16 @@ export class HouseService {
   /** Emits an ephemeral `house.reset` frame on the `house:<burrowId>` topic when house structure changes. */
   emitReset(burrowId: string, revision: number): void {
     if (this.#closed) return;
-    // Clear compact diff baselines and throttle windows for sessions of this burrow; keep per-session `seq` monotonic.
-    for (const [sessionKey, state] of this.#sessionFrameState) {
+    // Bump live version past any pre-reset frame and clear compact diff baselines / throttle windows for this burrow.
+    this.nextLiveVersion(burrowId);
+    for (const [sessionKey, seed] of this.#sessionWatchedSeed) {
+      if (seed.burrowId === burrowId) this.#sessionWatchedSeed.delete(sessionKey);
+    }
+    for (const [subKey, state] of this.#subFrameState) {
       if (state.burrowId === burrowId) {
-        this.#sessionFrameState.delete(sessionKey);
-        this.#sessionLastFrame.delete(sessionKey);
-        this.#clearSessionTrailingTimer(sessionKey);
+        this.#subFrameState.delete(subKey);
+        this.#subLastFrame.delete(subKey);
+        this.#clearSubTrailingTimer(subKey, { schedule: false });
       }
     }
     this.services.bus.publish({
@@ -680,6 +797,7 @@ export class HouseService {
       type: 'house.update',
       seq: 1,
       revision: 1,
+      liveVersion: 1,
       summary: {
         lightsOn: 0,
         lightsTotal: 0,
@@ -737,18 +855,23 @@ export class HouseService {
   async prepareLiveFrame(
     burrowId: string,
     viewer: HouseViewer,
-    sessionKey?: string,
+    target?: HouseLiveFrameTarget,
     triggerEvent?: object,
   ): Promise<PreparedLiveFrame | null> {
     if (this.#closed || !this.#snapshotLoader) return null;
-    const minSessionInterval = Math.floor(this.#frameThrottleMs / 2);
-    if (sessionKey && minSessionInterval > 0) {
-      const now = this.services.clock().getTime();
-      const last = this.#sessionLastFrame.get(sessionKey) ?? 0;
-      const elapsed = now - last;
-      if (last > 0 && elapsed < minSessionInterval) {
+    const sessionKey = typeof target === 'string' ? target : target?.sessionKey;
+    const subKey = typeof target === 'string' ? target : target?.subKey;
+    if (subKey && sessionKey) this.trackSubscription(subKey, sessionKey);
+
+    // Throttle counts from when this update started, not from when it finishes sending.
+    const startedAt = this.services.clock().getTime();
+    const minSubInterval = Math.floor(this.#frameThrottleMs / 2);
+    if (subKey && minSubInterval > 0) {
+      const last = this.#subLastFrame.get(subKey) ?? 0;
+      const elapsed = startedAt - last;
+      if (last > 0 && elapsed < minSubInterval) {
         // Never drop changes inside the throttle window: schedule a trailing frame for when it ends.
-        this.#scheduleSessionTrailing(sessionKey, burrowId, Math.max(1, minSessionInterval - elapsed));
+        this.#scheduleSubTrailing(subKey, burrowId, Math.max(1, minSubInterval - elapsed));
         return null;
       }
     }
@@ -761,10 +884,19 @@ export class HouseService {
     if (!overview) return null;
 
     const rooms = overview.groups.flatMap((g) => g.rooms);
-    const prevRaw = sessionKey ? this.#sessionFrameState.get(sessionKey) : undefined;
+    const prevRaw = subKey ? this.#subFrameState.get(subKey) : undefined;
     const prev =
       prevRaw && prevRaw.burrowId === burrowId && prevRaw.revision === overview.revision
         ? prevRaw
+        : undefined;
+    const sessionSeed = sessionKey ? this.#sessionWatchedSeed.get(sessionKey) : undefined;
+    const matchingSeed =
+      sessionSeed &&
+      watchedRoomId &&
+      sessionSeed.burrowId === burrowId &&
+      sessionSeed.roomId === watchedRoomId &&
+      sessionSeed.revision === overview.revision
+        ? sessionSeed
         : undefined;
 
     const doorsHash = JSON.stringify(overview.doors);
@@ -786,11 +918,19 @@ export class HouseService {
         nextWatchedRoomId = watched.room.id;
         nextWatchedHashes = new Map(watched.devices.map((d) => [d.id, JSON.stringify(d)]));
         nextWatchedSourcesHash = JSON.stringify(watched.sourcesNotAnswering);
-        const sameRoom = prev?.watchedRoomId === watched.room.id;
-        const changedDevices = sameRoom
-          ? watched.devices.filter((d) => prev.watchedDeviceHashes.get(d.id) !== nextWatchedHashes.get(d.id))
+        const baselineHashes =
+          prev?.watchedRoomId === watched.room.id
+            ? prev.watchedDeviceHashes
+            : matchingSeed?.watchedDeviceHashes;
+        const baselineSourcesHash =
+          prev?.watchedRoomId === watched.room.id
+            ? prev.watchedSourcesHash
+            : matchingSeed?.watchedSourcesHash;
+        const hasBaseline = baselineHashes !== undefined;
+        const changedDevices = hasBaseline
+          ? watched.devices.filter((d) => baselineHashes.get(d.id) !== nextWatchedHashes.get(d.id))
           : watched.devices;
-        const includeWatchedSources = !sameRoom || prev.watchedSourcesHash !== nextWatchedSourcesHash;
+        const includeWatchedSources = !hasBaseline || baselineSourcesHash !== nextWatchedSourcesHash;
         watchedRoom = {
           room: watched.room,
           devices: changedDevices,
@@ -803,11 +943,12 @@ export class HouseService {
       watchedRoom = null;
     }
 
-    const nextSeq = sessionKey ? (this.#sessionSeq.get(sessionKey) ?? 0) + 1 : 1;
+    const nextSeq = subKey ? (this.#subSeq.get(subKey) ?? 0) + 1 : 1;
     const frame: RealtimeEventOf<'house.update'> = {
       type: 'house.update',
       seq: nextSeq,
       revision: overview.revision,
+      liveVersion: overview.liveVersion,
       summary: overview.summary,
       rooms,
       ...(watchedRoom !== undefined ? { watchedRoom } : {}),
@@ -816,23 +957,33 @@ export class HouseService {
       ...(includeSources ? { sourcesNotAnswering: overview.sourcesNotAnswering } : {}),
     };
 
-    // Guard total encoded frame size well below the 64 KiB control message limit.
-    // Devices that don't fit stay unrecorded in `nextWatchedHashes` so the next frame carries them.
+    // Guard total encoded frame size well below the 64 KiB control message limit in one linear pass
+    // (never re-encoding the whole frame per removed device). Devices that don't fit stay unrecorded
+    // in `nextWatchedHashes` so a trailing follow-up frame carries them.
     let hasDeferred = false;
     if (frame.watchedRoom && frame.watchedRoom.devices.length > 0) {
-      while (
-        frame.watchedRoom.devices.length > 0 &&
-        utf8ByteLength(JSON.stringify(frame)) > HOUSE_LIVE_FRAME_MAX_BYTES
-      ) {
-        const dropped = frame.watchedRoom.devices.pop();
-        if (dropped) {
+      const candidates = frame.watchedRoom.devices;
+      frame.watchedRoom.devices = [];
+      let totalBytes = utf8ByteLength(JSON.stringify(frame));
+      const kept: typeof candidates = [];
+      const priorHashes =
+        prev?.watchedRoomId === nextWatchedRoomId
+          ? prev.watchedDeviceHashes
+          : matchingSeed?.watchedDeviceHashes;
+      for (const dev of candidates) {
+        const devJson = nextWatchedHashes.get(dev.id) ?? JSON.stringify(dev);
+        const addBytes = utf8ByteLength(devJson) + (kept.length > 0 ? 1 : 0);
+        if (totalBytes + addBytes <= HOUSE_LIVE_FRAME_MAX_BYTES) {
+          kept.push(dev);
+          totalBytes += addBytes;
+        } else {
           hasDeferred = true;
-          const priorHash =
-            prev?.watchedRoomId === nextWatchedRoomId ? prev.watchedDeviceHashes.get(dropped.id) : undefined;
-          if (priorHash !== undefined) nextWatchedHashes.set(dropped.id, priorHash);
-          else nextWatchedHashes.delete(dropped.id);
+          const priorHash = priorHashes?.get(dev.id);
+          if (priorHash !== undefined) nextWatchedHashes.set(dev.id, priorHash);
+          else nextWatchedHashes.delete(dev.id);
         }
       }
+      frame.watchedRoom.devices = kept;
     }
 
     let committed = false;
@@ -841,11 +992,11 @@ export class HouseService {
       commit: () => {
         if (committed || this.#closed) return;
         committed = true;
-        if (sessionKey) {
-          this.#sessionSeq.set(sessionKey, nextSeq);
-          this.#sessionLastFrame.set(sessionKey, this.services.clock().getTime());
-          this.#clearSessionTrailingTimer(sessionKey);
-          this.#sessionFrameState.set(sessionKey, {
+        if (subKey) {
+          this.#subSeq.set(subKey, nextSeq);
+          this.#subLastFrame.set(subKey, startedAt);
+          this.#clearSubTrailingTimer(subKey, { schedule: false });
+          this.#subFrameState.set(subKey, {
             burrowId,
             revision: overview.revision,
             watchedRoomId: nextWatchedRoomId,
@@ -856,7 +1007,7 @@ export class HouseService {
             sourcesHash,
           });
           if (hasDeferred) {
-            this.#scheduleSessionTrailing(sessionKey, burrowId, Math.max(1, minSessionInterval));
+            this.#scheduleSubTrailing(subKey, burrowId, Math.max(1, minSubInterval));
           }
         } else if (hasDeferred) {
           this.scheduleUpdate(burrowId);
@@ -869,10 +1020,10 @@ export class HouseService {
   async projectLiveFrame(
     burrowId: string,
     viewer: HouseViewer,
-    sessionKey?: string,
+    target?: HouseLiveFrameTarget,
     triggerEvent?: object,
   ): Promise<RealtimeEventOf<'house.update'> | null> {
-    const prepared = await this.prepareLiveFrame(burrowId, viewer, sessionKey, triggerEvent);
+    const prepared = await this.prepareLiveFrame(burrowId, viewer, target, triggerEvent);
     if (!prepared) return null;
     prepared.commit();
     return prepared.event;
@@ -903,13 +1054,17 @@ export class HouseService {
     for (const st of this.#emitState.values()) {
       if (st.timer) clearTimeout(st.timer);
     }
-    for (const timer of this.#sessionTrailingTimers.values()) clearTimeout(timer);
-    this.#sessionTrailingTimers.clear();
+    for (const entry of this.#subTrailingTimers.values()) clearTimeout(entry.timer);
+    this.#subTrailingTimers.clear();
     this.#emitState.clear();
     this.#watches.clear();
-    this.#sessionLastFrame.clear();
-    this.#sessionSeq.clear();
-    this.#sessionFrameState.clear();
+    this.#sessionWatchedSeed.clear();
+    this.#sessionSubs.clear();
+    this.#subSession.clear();
+    this.#liveVersions.clear();
+    this.#subLastFrame.clear();
+    this.#subSeq.clear();
+    this.#subFrameState.clear();
     this.#sourceBurrows.clear();
     this.#disconnectedSources.clear();
     this.ha.close();

@@ -12,7 +12,8 @@ CREATE TABLE "house_actions" (
 	"call_target" text,
 	"state" text DEFAULT 'pending' NOT NULL,
 	"ha_context_id" text,
-	"error" text,
+	"error_code" text,
+	"error_detail" text,
 	"created_at" timestamp with time zone NOT NULL,
 	"settled_at" timestamp with time zone
 );
@@ -47,6 +48,8 @@ CREATE TABLE "house_devices" (
 	"room_id" text,
 	"position" integer DEFAULT 0 NOT NULL,
 	"name" text NOT NULL,
+	"name_key" text,
+	"owner_set_name" boolean DEFAULT false NOT NULL,
 	"device_class" text DEFAULT 'owner' NOT NULL,
 	"owner_set_class" boolean DEFAULT false NOT NULL,
 	"hidden" boolean DEFAULT false NOT NULL,
