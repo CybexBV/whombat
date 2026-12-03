@@ -372,7 +372,7 @@ export async function createProposal(
     ...(dossier ? (['dossiers'] as const) : []),
     ...(line ? (['bank'] as const) : []),
   ]);
-  if (line) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (line || lines.some((l) => l.itemRef !== null)) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return row;
 }
 
@@ -485,6 +485,9 @@ export async function updateProposal(
   if (!updated) throw notFound('Proposal');
   await emitSaved(ctx, updated);
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
+  if (row.lines.some((l) => l.itemRef !== null) || updated.lines.some((l) => l.itemRef !== null)) {
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  }
   return updated;
 }
 
@@ -521,7 +524,8 @@ export async function rejectProposal(
     payload: { administrationId: row.adminId, proposalId: row.id, version: updated.version },
   });
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', ...freed]);
-  if (freed.includes('questions') || freed.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (freed.includes('questions') || freed.includes('bank') || row.lines.some((l) => l.itemRef !== null))
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return updated;
 }
 

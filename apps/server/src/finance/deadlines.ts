@@ -17,6 +17,7 @@ import type {
 import type { FinanceBusinessDeadlines, FinanceDeadlinesResponse } from '@whombat/core/contracts';
 import {
   activeDeadlineReminders,
+  capDeadlineList,
   type DeadlineAdminFacts,
   daysBetween,
   isCalendarDate,
@@ -31,6 +32,7 @@ import type { Db, Tx } from '../db/client';
 import { financeAdministrations, financeDeadlineFilers, financeDeadlines } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
+import { applyReservations, loadItemReservations } from './booking/reservations';
 import type { AdministrationRow } from './views';
 
 type Reader = Db | Tx;
@@ -123,7 +125,7 @@ export async function loadBusinessDeadlines(
     businesses.push({
       administrationId: admin.id,
       obligations: resolved.obligations,
-      deadlines: resolved.deadlines,
+      deadlines: capDeadlineList(resolved.deadlines),
     });
   }
 
@@ -138,7 +140,7 @@ export async function loadActiveDeadlineReminders(
   administrationId?: string,
 ): Promise<FinanceDeadlineReminder[]> {
   const loaded = await loadBusinessDeadlines(db, burrowId, today, administrationId);
-  return loaded.businesses.flatMap((b) => activeDeadlineReminders(b.deadlines));
+  return [...loaded.byAdmin.values()].flatMap((b) => activeDeadlineReminders(b.deadlines));
 }
 
 /** Filters open items to unpaid sales invoices strictly past their due date on `today`. */
@@ -166,15 +168,18 @@ export function overdueSalesFromOpenItems(
   return out;
 }
 
-/** Loads overdue unpaid sales invoices for the given administrations as of `today`. */
+/** Loads overdue unpaid sales invoices (open less pending drafts) for the given administrations as of `today`. */
 export async function loadOverdueSales(
   db: Reader,
+  burrowId: string,
   adminIds: readonly string[],
   today: FinanceDate,
 ): Promise<FinanceOverdueInvoice[]> {
   if (adminIds.length === 0) return [];
   const items = await openItems(db, adminIds, { at: today, side: 'receivable' });
-  return overdueSalesFromOpenItems(items, today);
+  if (items.length === 0) return [];
+  const reservations = await loadItemReservations(db, burrowId, items);
+  return overdueSalesFromOpenItems(applyReservations(items, reservations), today);
 }
 
 export { pickNextDeadline };

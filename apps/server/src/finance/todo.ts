@@ -528,11 +528,11 @@ export async function financeTodo(
       allAdminIds.length > 0 ? openItems(snapshot, allAdminIds) : [],
       allAdminIds.length > 0 ? loadOwnTransferSnapshot(snapshot, burrowId, allAdminIds) : undefined,
       deadlinesOn && deadlineAdminIds.length > 0
-        ? loadOverdueSales(snapshot, deadlineAdminIds, todayDay)
+        ? loadOverdueSales(snapshot, burrowId, deadlineAdminIds, todayDay)
         : [],
     ]);
     const deadlineReminders = loadedDeadlines
-      ? loadedDeadlines.businesses.flatMap((b) => activeDeadlineReminders(b.deadlines))
+      ? [...loadedDeadlines.byAdmin.values()].flatMap((b) => activeDeadlineReminders(b.deadlines))
       : [];
     const overdueByKey = new Map(
       overdueInvoices.map((inv) => [

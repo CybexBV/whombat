@@ -12,14 +12,27 @@ import {
   OfficialFiler,
   PeriodKey,
 } from '@whombat/core';
-import { isCalendarDate, periodKind } from '@whombat/core/finance';
-import { and, eq } from 'drizzle-orm';
+import {
+  isAllowedDeadlineYear,
+  isCalendarDate,
+  obligationApplicability,
+  periodKind,
+  vatCadenceForPeriod,
+  vatPeriodChangesFrom,
+  vatReturnAppliesForPeriod,
+} from '@whombat/core/finance';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { financeAdministrations, financeDeadlineFilers, financeDeadlines } from '../../db/schema/index';
+import {
+  financeAdminChanges,
+  financeAdministrations,
+  financeDeadlineFilers,
+  financeDeadlines,
+} from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { badRequest, notFound } from '../../lib/errors';
+import { ApiError, badRequest, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
-import { loadBusinessDeadlines } from '../deadlines';
+import { loadBusinessDeadlines, toDeadlineAdminFacts } from '../deadlines';
 import { financeCommand, publishFinanceChanged } from '../module';
 
 const ANNUAL_KINDS: ReadonlySet<string> = new Set(['ib', 'vpb', 'kvk']);
@@ -48,11 +61,19 @@ export const financeDeadlineSet = financeCommand({
 
     const pKind = periodKind(input.period);
     if (!pKind) throw badRequest('Not a valid period.');
+    const periodYear = Number(input.period.slice(0, 4));
+    if (!isAllowedDeadlineYear(periodYear)) {
+      throw badRequest('Year must be between 1900 and 2999.');
+    }
     if (ANNUAL_KINDS.has(input.kind) && pKind !== 'year') {
       throw badRequest('Annual tax and KVK dates take a calendar or fiscal year (YYYY).');
     }
-    if (input.dueDate !== undefined && input.dueDate !== null && !isCalendarDate(input.dueDate)) {
-      throw badRequest('Not a real calendar date.');
+    if (input.dueDate !== undefined && input.dueDate !== null) {
+      if (!isCalendarDate(input.dueDate)) throw badRequest('Not a real calendar date.');
+      const dueYear = Number(input.dueDate.slice(0, 4));
+      if (!isAllowedDeadlineYear(dueYear)) {
+        throw badRequest('Year must be between 1900 and 2999.');
+      }
     }
 
     const [existing] = await tx
@@ -75,7 +96,60 @@ export const financeDeadlineSet = financeCommand({
           : null
         : (existing?.doneAt ?? null);
 
-    if (nextDueDate === null && nextNote === null && nextDoneAt === null) {
+    // Clearing a stored row (Remove) is always allowed so owners can clear stale rows after form/filing changes.
+    const isClearingAll = nextDueDate === null && nextNote === null && nextDoneAt === null;
+    if (!isClearingAll) {
+      const adminFacts = toDeadlineAdminFacts(admin);
+      if (
+        ANNUAL_KINDS.has(input.kind) &&
+        obligationApplicability(adminFacts, input.kind) === 'not_applicable'
+      ) {
+        throw new ApiError('bad_request', 'This filing does not apply to this business.', {
+          details: { code: 'not_applicable', reason: 'obligation_not_applicable', kind: input.kind },
+        });
+      }
+      if (input.kind === 'vat') {
+        if (!vatReturnAppliesForPeriod(adminFacts, input.period)) {
+          throw new ApiError('bad_request', 'This filing does not apply to this business.', {
+            details: { code: 'not_applicable', reason: 'obligation_not_applicable', kind: 'vat' },
+          });
+        }
+        // New VAT dates must match the cadence in force for that period (dated vatPeriod changes, else today's).
+        if (!existing) {
+          const periodChangeRows = await tx
+            .select({
+              version: financeAdminChanges.version,
+              effectiveFrom: financeAdminChanges.effectiveFrom,
+              changed: financeAdminChanges.changed,
+            })
+            .from(financeAdminChanges)
+            .where(
+              and(
+                eq(financeAdminChanges.adminId, admin.id),
+                sql`${financeAdminChanges.changed} ? 'vatPeriod'`,
+              ),
+            )
+            .orderBy(asc(financeAdminChanges.version));
+          const expected = vatCadenceForPeriod(
+            admin.vatPeriod,
+            vatPeriodChangesFrom(periodChangeRows),
+            input.period,
+          );
+          if (pKind !== expected) {
+            throw new ApiError('bad_request', 'That isn’t one of this business’s VAT periods.', {
+              details: {
+                code: 'invalid_period',
+                reason: 'vat_period_mismatch',
+                period: input.period,
+                expected,
+              },
+            });
+          }
+        }
+      }
+    }
+
+    if (isClearingAll) {
       if (existing) {
         await tx.delete(financeDeadlines).where(eq(financeDeadlines.id, existing.id));
       }

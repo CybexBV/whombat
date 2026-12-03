@@ -421,6 +421,7 @@ export const financeCreateAdministration = financeCommand({
       payload: { administrationId: row.id, version: row.version, created: true, accounts: accounts.length },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations', 'accounts']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return row;
   },
 });

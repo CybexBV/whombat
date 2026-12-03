@@ -16,8 +16,9 @@ import {
   type QuestionReason,
   QuestionReason as Reasons,
   topics,
+  zonedInstant,
 } from '@whombat/core';
-import { activeDeadlineReminders } from '@whombat/core/finance';
+import { activeDeadlineReminders, addDays, reminderLeadDays } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
@@ -261,9 +262,26 @@ export interface OverdueSalesGroup {
   oldestDueDate: FinanceDate;
 }
 
+/** Local start of `day` (`00:00` in `timeZone`), clamped so an Inbox `at` is never in the future. */
+function burrowDayStart(day: FinanceDate, timeZone: string, now: Date): string {
+  const [year, month, d] = day.split('-').map(Number) as [number, number, number];
+  let instant: Date;
+  try {
+    instant = zonedInstant({ year, month, day: d }, '00:00', timeZone);
+  } catch {
+    instant = new Date(Date.UTC(year, month - 1, d));
+  }
+  return instant.getTime() > now.getTime() ? now.toISOString() : instant.toISOString();
+}
+
 /** The Inbox item for one business's unpaid sales invoices past their payment term (pure). */
-export function financeOverdueSalesInboxItem(group: OverdueSalesGroup, locale?: string | null): NeedsYouItem {
+export function financeOverdueSalesInboxItem(
+  group: OverdueSalesGroup,
+  locale?: string | null,
+  clock: { timeZone: string; now: Date } = { timeZone: 'UTC', now: new Date() },
+): NeedsYouItem {
   const href = financeOverdueSalesHref(group.adminId);
+  const beganDay = addDays(group.oldestDueDate, 1);
   return {
     id: `finance:${group.adminId}:overdue_sales`,
     ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}:overdue_sales` },
@@ -272,7 +290,7 @@ export function financeOverdueSalesInboxItem(group: OverdueSalesGroup, locale?: 
     nature: 'you',
     title: tpServer(locale, 'finance.inbox.overdue_sales', group.count),
     body: tServer(locale, 'finance.inbox.forBusiness', { business: group.business }),
-    at: `${group.oldestDueDate}T00:00:00.000Z`,
+    at: burrowDayStart(beganDay, clock.timeZone, clock.now),
     actions: [
       { id: 'open', label: tServer(locale, 'finance.inbox.open'), style: 'primary', kind: 'open', href },
     ],
@@ -304,21 +322,41 @@ function deadlineInboxTitle(reminders: readonly FinanceDeadlineReminder[], local
   if (!first) return '';
   const date = formatInboxDay(first.dueDate, locale);
   if (reminders.length > 1) {
+    const weekendVat = reminders.find((r) => r.kind === 'vat' && r.weekend && !r.overdue);
+    if (weekendVat) {
+      const payBy = formatInboxDay(weekendVat.payByDate, locale);
+      return tpServer(locale, 'finance.inbox.deadline.manyWeekend', reminders.length, { date, payBy });
+    }
     return tpServer(locale, 'finance.inbox.deadline.many', reminders.length, { date });
   }
   if (first.overdue) {
     return tServer(locale, `finance.inbox.deadline.${first.kind}Overdue` as ServerMessageKey, { date });
   }
   if (first.kind === 'vat' && first.weekend) {
-    return tServer(locale, 'finance.inbox.deadline.vatWeekend', { date });
+    const payBy = formatInboxDay(first.payByDate, locale);
+    return tServer(locale, 'finance.inbox.deadline.vatWeekend', { date, payBy });
   }
   return tServer(locale, `finance.inbox.deadline.${first.kind}` as ServerMessageKey, { date });
 }
 
+/** Calendar day on which a deadline reminder began (lead day while upcoming, day after due date once overdue). */
+function deadlineReminderStartDay(reminder: FinanceDeadlineReminder): FinanceDate {
+  return reminder.overdue
+    ? addDays(reminder.dueDate, 1)
+    : addDays(reminder.dueDate, -reminderLeadDays(reminder.kind, reminder.period));
+}
+
 /** The Inbox item for one business's upcoming or overdue tax, KVK and handover dates (pure). */
-export function financeDeadlineInboxItem(group: DeadlineReminderGroup, locale?: string | null): NeedsYouItem {
+export function financeDeadlineInboxItem(
+  group: DeadlineReminderGroup,
+  locale?: string | null,
+  clock: { timeZone: string; now: Date } = { timeZone: 'UTC', now: new Date() },
+): NeedsYouItem {
   const href = financeDeadlinesHref(group.adminId);
   const earliest = group.reminders[0];
+  const at = earliest
+    ? burrowDayStart(deadlineReminderStartDay(earliest), clock.timeZone, clock.now)
+    : clock.now.toISOString();
   return {
     id: `finance:${group.adminId}:deadlines`,
     ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}:deadlines` },
@@ -327,7 +365,7 @@ export function financeDeadlineInboxItem(group: DeadlineReminderGroup, locale?: 
     nature: 'you',
     title: deadlineInboxTitle(group.reminders, locale),
     body: tServer(locale, 'finance.inbox.forBusiness', { business: group.business }),
-    at: `${earliest?.dueDate ?? '1970-01-01'}T00:00:00.000Z`,
+    at,
     actions: [
       { id: 'open', label: tServer(locale, 'finance.inbox.open'), style: 'primary', kind: 'open', href },
     ],
@@ -335,9 +373,14 @@ export function financeDeadlineInboxItem(group: DeadlineReminderGroup, locale?: 
   };
 }
 
-async function burrowDay(db: SourceCtx['db'], burrowId: string, now: Date): Promise<FinanceDate> {
+async function burrowClock(
+  db: SourceCtx['db'],
+  burrowId: string,
+  now: Date,
+): Promise<{ today: FinanceDate; timeZone: string }> {
   const [b] = await db.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, burrowId));
-  return dayIn(now, b?.timeZone ?? 'UTC');
+  const timeZone = b?.timeZone ?? 'UTC';
+  return { today: dayIn(now, timeZone), timeZone };
 }
 
 /** Counts, per business, unpaid sales invoices past their payment term on `today`. */
@@ -354,6 +397,7 @@ export async function overdueSalesGroups(
   const nameOf = new Map(admins.map((a) => [a.id, a.name]));
   const overdue = await loadOverdueSales(
     db,
+    burrowId,
     admins.map((a) => a.id),
     today,
   );
@@ -387,7 +431,8 @@ export async function deadlineReminderGroups(
   const nameOf = new Map(loaded.admins.map((a) => [a.id, a.name]));
   const groups: DeadlineReminderGroup[] = [];
   for (const b of loaded.businesses) {
-    const reminders = activeDeadlineReminders(b.deadlines);
+    const allDeadlines = loaded.byAdmin.get(b.administrationId)?.deadlines ?? b.deadlines;
+    const reminders = activeDeadlineReminders(allDeadlines);
     if (reminders.length === 0) continue;
     groups.push({
       adminId: b.administrationId,
@@ -407,7 +452,7 @@ export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   const owner = await thePerson(ctx.db, ctx.burrowId);
   if (!owner || owner.id !== ctx.personId) return [];
   if (!(await financeEnabled(ctx.db, ctx.burrowId))) return [];
-  const today = await burrowDay(ctx.db, ctx.burrowId, ctx.now);
+  const { today, timeZone } = await burrowClock(ctx.db, ctx.burrowId, ctx.now);
   const [groups, waiting, overdue, deadlines] = await Promise.all([
     questionGroups(ctx.db, ctx.burrowId),
     waitingLineGroups(ctx.db, ctx.burrowId, ctx.now),
@@ -417,27 +462,28 @@ export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   if (groups.length === 0 && waiting.length === 0 && overdue.length === 0 && deadlines.length === 0)
     return [];
   const locale = await sourceLocale(ctx);
+  const clock = { timeZone, now: ctx.now };
   return [
     ...groups.map((g) => financeInboxItem(g, locale)),
     ...waiting.map((w) => financeWaitingInboxItem(w, locale)),
-    ...overdue.map((o) => financeOverdueSalesInboxItem(o, locale)),
-    ...deadlines.map((d) => financeDeadlineInboxItem(d, locale)),
+    ...overdue.map((o) => financeOverdueSalesInboxItem(o, locale, clock)),
+    ...deadlines.map((d) => financeDeadlineInboxItem(d, locale, clock)),
   ];
 }
 
 /**
- * Hourly round: checks every burrow with Finance enabled and notifies its owner's Inbox when time-driven Finance
- * reminders change (bank lines crossing 14 days, sales invoices passing their due date, or filing dates entering
- * their reminder window without any command running).
+ * Hourly round: checks every burrow with Finance enabled and notifies its owner's Inbox and open Finance screens
+ * (To do, Overview, Settings) when time-driven Finance reminders change (bank lines crossing 14 days, sales invoices
+ * passing their due date, or filing dates entering their reminder window without any command running).
  */
 export function createWaitingReminderRefresher(): (services: Services) => Promise<void> {
-  const lastSignatureByBurrow = new Map<string, string>();
+  const lastByBurrow = new Map<string, { sig: string; byAdmin: Map<string, string> }>();
   return async (services: Services) => {
     const allBurrows = await services.db.select({ id: burrows.id, timeZone: burrows.timeZone }).from(burrows);
     const now = services.clock();
     for (const b of allBurrows) {
       if (!(await financeEnabled(services.db, b.id))) {
-        lastSignatureByBurrow.delete(b.id);
+        lastByBurrow.delete(b.id);
         continue;
       }
       const today = dayIn(now, b.timeZone);
@@ -446,23 +492,45 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
         overdueSalesGroups(services.db, b.id, today),
         deadlineReminderGroups(services.db, b.id, today),
       ]);
-      const sig = [
-        waiting.map((w) => `w:${w.adminId}:${w.count}`).join(','),
-        overdue.map((o) => `o:${o.adminId}:${o.count}`).join(','),
-        deadlines
-          .map(
-            (d) => `d:${d.adminId}:${d.reminders.map((r) => `${r.kind}:${r.period}:${r.overdue}`).join(';')}`,
-          )
-          .join(','),
-      ].join('|');
-      const prev = lastSignatureByBurrow.get(b.id);
-      lastSignatureByBurrow.set(b.id, sig);
-      if (prev !== undefined && prev !== sig) {
+      const byAdmin = new Map<string, string[]>();
+      const addPart = (adminId: string, part: string) => {
+        const list = byAdmin.get(adminId) ?? [];
+        list.push(part);
+        byAdmin.set(adminId, list);
+      };
+      for (const w of waiting) addPart(w.adminId, `w:${w.count}`);
+      for (const o of overdue) addPart(o.adminId, `o:${o.count}`);
+      for (const d of deadlines) {
+        addPart(d.adminId, `d:${d.reminders.map((r) => `${r.kind}:${r.period}:${r.overdue}`).join(';')}`);
+      }
+      const adminSigs = new Map<string, string>(
+        [...byAdmin.entries()].map(([id, parts]) => [id, parts.join('|')]),
+      );
+      const sig = [...adminSigs.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([id, s]) => `${id}=${s}`)
+        .join(',');
+      const prev = lastByBurrow.get(b.id);
+      lastByBurrow.set(b.id, { sig, byAdmin: adminSigs });
+      if (prev !== undefined && prev.sig !== sig) {
         const owner = await thePerson(services.db, b.id);
         if (owner) {
+          const allAdminIds = new Set([...prev.byAdmin.keys(), ...adminSigs.keys()]);
+          const changedAdmins = [...allAdminIds].filter((id) => prev.byAdmin.get(id) !== adminSigs.get(id));
           services.bus.publish({
             topic: topics.me(owner.id),
             event: { type: 'home.changed', parts: ['needsYou'] },
+            eventId: null,
+            at: now.toISOString(),
+            outboxId: null,
+          });
+          services.bus.publish({
+            topic: topics.me(owner.id),
+            event: {
+              type: 'finance.changed',
+              administrationId: changedAdmins.length === 1 ? (changedAdmins[0] as never) : null,
+              areas: ['administrations', 'reports'],
+            },
             eventId: null,
             at: now.toISOString(),
             outboxId: null,

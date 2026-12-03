@@ -11,8 +11,8 @@ import {
   isCalendarDate,
   isNoVatReturns,
   profitAndLoss,
+  standardVatDueDate,
   sumMinor,
-  vatDueDate,
   vatPeriodOf,
   vatReturnAppliesForPeriod,
 } from '@whombat/core/finance';
@@ -21,6 +21,7 @@ import type { Db } from '../db/client';
 import { financeAdministrations, financeBankAccounts } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
+import { applyReservations, loadItemReservations, type ReservationResult } from './booking/reservations';
 import { overviewResultNotes } from './booking/suspense-clearing';
 import {
   loadBusinessDeadlines,
@@ -111,6 +112,7 @@ async function figuresOf(
   today: string,
   open: readonly OpenItemRow[],
   adminDeadlines: readonly FinanceDeadlineItem[],
+  receivableReservations: ReservationResult | null,
   protocolMinor?: number,
 ): Promise<FinanceBusinessFigures> {
   // The fiscal year that holds today, from its first day or the books' first day when that is later.
@@ -142,7 +144,9 @@ async function figuresOf(
           const resolvedVat = applies
             ? adminDeadlines.find((d) => d.kind === 'vat' && d.period === period)
             : undefined;
-          const vatDue = applies ? (resolvedVat?.dueDate ?? vatDueDate(period)) : undefined;
+          const vatDue = applies
+            ? (resolvedVat?.dueDate ?? standardVatDueDate(adminFacts, period) ?? undefined)
+            : undefined;
           return {
             period,
             amount: due?.vat ?? 0,
@@ -160,6 +164,9 @@ async function figuresOf(
   const receivableItems = open.filter(
     (i) => i.administrationId === admin.id && i.side === 'receivable' && i.documentKind !== 'receipt',
   );
+  const receivableAfterPending = receivableReservations
+    ? applyReservations(receivableItems, receivableReservations)
+    : receivableItems;
   return {
     administrationId: admin.id,
     currency: admin.baseCurrency,
@@ -186,7 +193,7 @@ async function figuresOf(
     ),
     ...(deadlinesOn
       ? {
-          overdueSalesCount: overdueSalesFromOpenItems(receivableItems, today).length,
+          overdueSalesCount: overdueSalesFromOpenItems(receivableAfterPending, today).length,
           nextDeadline: pickNextDeadline(adminDeadlines, today),
         }
       : {}),
@@ -222,6 +229,11 @@ export async function financeOverview(
     ),
     loadBusinessDeadlines(db, burrowId, today, administrationId, { allowMissing: true }),
   ]);
+  const openReceivables = open.filter((i) => i.side === 'receivable');
+  const receivableReservations =
+    readsFinanceDeadlines(protocolMinor) && openReceivables.length > 0
+      ? await loadItemReservations(db, burrowId, openReceivables)
+      : null;
   const businesses: FinanceBusinessFigures[] = [];
   for (const admin of admins) {
     businesses.push(
@@ -232,6 +244,7 @@ export async function financeOverview(
         today,
         open,
         loadedDeadlines.byAdmin.get(admin.id)?.deadlines ?? [],
+        receivableReservations,
         protocolMinor,
       ),
     );

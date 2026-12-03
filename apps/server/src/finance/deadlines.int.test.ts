@@ -14,6 +14,7 @@
  * signed audit events, and protocol-minor compatibility through routes and commands.
  */
 import { randomBytes } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
 import { api, type FinanceAdministrationInput, MCP_TOOLS, newId, type ProposalLine } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_DEADLINES_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
@@ -21,12 +22,20 @@ import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   accounts as authAccounts,
+  burrows,
   events,
+  financeAccounts,
+  financeBankAccounts,
+  financeBankLines,
+  financeBankStatements,
   financeCounterparties,
+  financeDeadlines,
   financeDocuments,
   financeDossiers,
+  financeQuestions,
   principals,
 } from '../db/schema/index';
+import { needsYouListAll } from '../home/needs-you-list';
 import { ignoreNeedsYou, snoozeNeedsYou } from '../home/snoozes';
 import { runApiHandler } from '../managed/dispatcher';
 import { ROUTES } from '../routes/index';
@@ -34,14 +43,17 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useTestServer } from '../test/harness';
 import { financeApproveProposal, financeCreateProposal } from './commands/booking';
 import { financeDeadlineFilerSet, financeDeadlineSet } from './commands/deadlines';
+import { financeRunImport } from './commands/imports';
 import { financeSetEnabled } from './commands/settings';
 import { normalizeCounterpartyName } from './counterparties';
+import { runImport } from './imports/runner';
 import {
   createWaitingReminderRefresher,
   financeAnswerFor,
   financeNeedsYou,
   registerFinanceInboxSource,
 } from './inbox';
+import { financeUploadTarget } from './uploads';
 
 const t = useTestServer({ seed: true });
 const db = () => t.services.db;
@@ -443,6 +455,205 @@ describe('Item 11: unpaid sales invoices past their payment term', () => {
     });
     expect(inboxPaid.find((i) => i.ref.id === `${biz.id}:overdue_sales`)).toBeUndefined();
   });
+
+  it('keeps opening-import receivable due dates in To do and Inbox and clears after full payment', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Opening Import Overdue Biz', { startDate: '2026-09-01' });
+
+    const csv = Buffer.from(
+      [
+        'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort',
+        'Opening Late Customer B.V.;OP-2026-01;2026-08-11;2026-09-10;121,00;debiteur',
+        'Opening OnTime Customer B.V.;OP-2026-02;2026-08-25;2026-12-31;50,00;debiteur',
+      ].join('\n'),
+      'utf8',
+    );
+    const reserved = await apiCall('finance.documentsUpload', {
+      body: { name: 'open-items.csv', size: csv.length, purpose: 'import', administrationId: biz.id },
+    });
+    const [burrow] = await db().select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [owner] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!burrow || !owner) throw new Error('missing seed');
+    const target = await financeUploadTarget(t.services, { burrow, principal: owner }, reserved.upload.id, {
+      size: csv.length,
+    });
+    await writeFile(target.path, csv);
+    const uploaded = await target.complete(undefined);
+
+    const previewed = await apiCall('finance.importsPreview', {
+      body: {
+        administrationId: biz.id,
+        kind: 'opening_csv',
+        target: 'books',
+        documentId: uploaded.document.id,
+      },
+    });
+    expect(previewed.import.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
+    const started = await t.commit(IDS.mara, financeRunImport, {
+      importId: previewed.import.id,
+      start: false,
+    });
+    expect(started.status).toBe('ok');
+    expect(await runImport(t.services, TEST_BURROW_ID, previewed.import.id)).toBe('done');
+
+    // Imported past-due receivable appears in To do (`only=overdue`), Overview count and Inbox.
+    const todo = await apiCall('finance.todo', {
+      query: { administrationId: biz.id, only: 'overdue' },
+    });
+    expect(todo.items).toHaveLength(1);
+    expect(todo.items[0].overdueInvoice).toMatchObject({
+      invoiceNumber: 'OP202601',
+      dueDate: '2026-09-10',
+      daysOverdue: 13,
+      open: 12_100,
+    });
+    const ov = await apiCall('finance.overview', { query: { administrationId: biz.id } });
+    expect(ov.businesses[0].overdueSalesCount).toBe(1);
+    const inbox = await financeNeedsYou({
+      db: db(),
+      burrowId: TEST_BURROW_ID,
+      personId: IDS.mara,
+      now: currentNow,
+    });
+    expect(inbox.find((i) => i.ref.id === `${biz.id}:overdue_sales`)).toBeDefined();
+
+    // Paying the imported receivable in full clears To do, Overview and Inbox.
+    const itemRef = todo.items[0].overdueInvoice.itemRef as string;
+    const cpId = itemRef.slice(0, itemRef.indexOf(':'));
+    await bookCustomerPayment(biz.id, cpId, itemRef, 12_100, '2026-09-22');
+    const todoPaid = await apiCall('finance.todo', {
+      query: { administrationId: biz.id, only: 'overdue' },
+    });
+    expect(todoPaid.items).toEqual([]);
+    const ovPaid = await apiCall('finance.overview', { query: { administrationId: biz.id } });
+    expect(ovPaid.businesses[0].overdueSalesCount).toBe(0);
+    const inboxPaid = await financeNeedsYou({
+      db: db(),
+      burrowId: TEST_BURROW_ID,
+      personId: IDS.mara,
+      now: currentNow,
+    });
+    expect(inboxPaid.find((i) => i.ref.id === `${biz.id}:overdue_sales`)).toBeUndefined();
+  });
+
+  it('subtracts pending bank-line drafts from overdue sales across To do, Overview and Inbox', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Pending Draft Overdue Biz');
+    const overdue = await bookInvoice({
+      adminId: biz.id,
+      side: 'sales',
+      counterpartyName: 'Pending Payer B.V.',
+      invoiceNumber: 'INV-PEND-1',
+      issueDate: '2026-08-01',
+      dueDate: '2026-08-31',
+      gross: 80_000,
+    });
+
+    // Seed a bank account, statement and bank line, then create a pending draft paying the invoice in full.
+    const [bankLedger] = await db()
+      .select()
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, biz.id), eq(financeAccounts.code, '1100')));
+    if (!bankLedger) throw new Error('missing 1100 account');
+    const bankAccountId = newId('financeBankAccount');
+    await db().insert(financeBankAccounts).values({
+      id: bankAccountId,
+      burrowId: TEST_BURROW_ID,
+      adminId: biz.id,
+      iban: 'NL91ABNA0417164300',
+      name: 'Main Bank',
+      currency: 'EUR',
+      accountId: bankLedger.id,
+      createdAt: currentNow,
+      updatedAt: currentNow,
+    });
+    const stmtDocId = newId('financeDocument');
+    const sha = randomBytes(32).toString('hex');
+    await db()
+      .insert(financeDocuments)
+      .values({
+        id: stmtDocId,
+        burrowId: TEST_BURROW_ID,
+        sha256: sha,
+        size: 16,
+        mediaType: 'application/xml',
+        originalName: 'stmt.xml',
+        path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
+        firstSource: 'import',
+        receivedAt: currentNow,
+        createdAt: currentNow,
+        updatedAt: currentNow,
+      });
+    const statementId = newId('financeBankStatement');
+    await db().insert(financeBankStatements).values({
+      id: statementId,
+      burrowId: TEST_BURROW_ID,
+      adminId: biz.id,
+      bankAccountId,
+      documentId: stmtDocId,
+      statementRef: 'STMT-1',
+      fromDate: '2026-09-20',
+      toDate: '2026-09-22',
+      openingBalance: 0,
+      closingBalance: 80_000,
+      currency: 'EUR',
+      createdAt: currentNow,
+    });
+    const bankLineId = newId('financeBankLine');
+    await db()
+      .insert(financeBankLines)
+      .values({
+        id: bankLineId,
+        burrowId: TEST_BURROW_ID,
+        statementId,
+        bankAccountId,
+        adminId: biz.id,
+        bookingDate: '2026-09-22',
+        amount: 80_000,
+        currency: 'EUR',
+        counterpartyName: 'Pending Payer B.V.',
+        description: 'Payment INV-PEND-1',
+        lineHash: randomBytes(32).toString('hex'),
+        status: 'new',
+        createdAt: currentNow,
+        updatedAt: currentNow,
+      });
+
+    // Before pending draft: overdue invoice appears in To do, Overview and Inbox.
+    const beforeTodo = await apiCall('finance.todo', {
+      query: { administrationId: biz.id, only: 'overdue' },
+    });
+    expect(beforeTodo.items).toHaveLength(1);
+
+    // Pending (unapproved) bank-line draft pays the invoice in full -> reserves open amount to 0.
+    const draft = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: biz.id,
+      bankLineId,
+      kind: 'bank',
+      entryDate: '2026-09-22',
+      description: 'Draft payment INV-PEND-1',
+      counterpartyId: overdue.cpId,
+      lines: [
+        line('1100', 80_000, 0, { bankLineId }),
+        line('1300', 0, 80_000, { counterpartyId: overdue.cpId, itemRef: overdue.itemRef }),
+      ],
+    });
+    expect(draft.status).toBe('ok');
+
+    const afterTodo = await apiCall('finance.todo', {
+      query: { administrationId: biz.id, only: 'overdue' },
+    });
+    expect(afterTodo.items).toEqual([]);
+    const afterOv = await apiCall('finance.overview', { query: { administrationId: biz.id } });
+    expect(afterOv.businesses[0].overdueSalesCount).toBe(0);
+    const afterInbox = await financeNeedsYou({
+      db: db(),
+      burrowId: TEST_BURROW_ID,
+      personId: IDS.mara,
+      now: currentNow,
+    });
+    expect(afterInbox.find((i) => i.ref.id === `${biz.id}:overdue_sales`)).toBeUndefined();
+  });
 });
 
 describe('Item 13: what applies, who files, by when', () => {
@@ -603,7 +814,8 @@ describe('Item 13: what applies, who files, by when', () => {
       expect(row.kind).toBe('deadline');
     }
 
-    // Inbox item (`<adminId>:deadlines`) carries count/date only — NEVER notes or amounts (FIN-04).
+    // Inbox item (`<adminId>:deadlines`) carries count/date only (never notes or amounts)
+    // and keeps the weekend pay-before note + Friday date when grouped with an upcoming weekend VAT date.
     const inbox = await financeNeedsYou({
       db: db(),
       burrowId: TEST_BURROW_ID,
@@ -615,6 +827,9 @@ describe('Item 13: what applies, who files, by when', () => {
     expect(dlInbox?.href).toBe(`/finance/todo?admin=${bv.id}&only=deadlines`);
     expect(`${dlInbox?.title ?? ''} ${dlInbox?.body ?? ''}`).not.toContain('SECRET-NOTE');
     expect(`${dlInbox?.title ?? ''} ${dlInbox?.body ?? ''}`).not.toContain('€');
+    expect(dlInbox?.title).toContain('2');
+    expect(dlInbox?.title.toLowerCase()).toContain('weekend');
+    expect(dlInbox?.title).toContain('2 Oct');
 
     // `financeAnswerFor` rewrites href for older minors.
     const adapt = async (minor: number) => {
@@ -688,34 +903,58 @@ describe('Item 13: what applies, who files, by when', () => {
     ).rejects.toThrow();
   });
 
-  it('publishes home.changed when the day crosses a deadline reminder window and keeps previous minor working', async () => {
+  it('publishes home.changed and finance.changed when the day crosses a deadline reminder window and keeps previous minor working', async () => {
     currentNow = new Date('2026-09-23T10:00:00Z');
-    const bv = await createAdmin('Rollover BV');
+    const publishedHome: Array<{ parts: string[] }> = [];
+    const publishedFinance: Array<{ administrationId: string | null; areas: string[] }> = [];
+    const origPublish = t.services.bus.publish.bind(t.services.bus);
+    const spyBus = Object.create(t.services.bus) as typeof t.services.bus;
+    spyBus.publish = (msg) => {
+      if (msg.event.type === 'home.changed') publishedHome.push({ parts: [...msg.event.parts] });
+      if (msg.event.type === 'finance.changed') {
+        publishedFinance.push({
+          administrationId: msg.event.administrationId,
+          areas: [...msg.event.areas],
+        });
+      }
+      return origPublish(msg);
+    };
+    const origBus = t.services.bus;
+    t.services.bus = spyBus;
+    let bv: { id: string; version: number; name: string };
+    try {
+      // Creating a business publishes home.changed for needsYou (like updating one).
+      bv = await createAdmin('Rollover BV');
+      expect(publishedHome.some((e) => e.parts.includes('needsYou'))).toBe(true);
+    } finally {
+      t.services.bus = origBus;
+    }
+    publishedHome.length = 0;
+    publishedFinance.length = 0;
+
     await apiCall('finance.deadlinesSet', {
       params: { administrationId: bv.id },
       body: { kind: 'vpb', period: '2025', dueDate: '2026-11-01' },
     });
 
-    const published: Array<{ parts: string[] }> = [];
-    const origPublish = t.services.bus.publish.bind(t.services.bus);
-    const spyBus = Object.create(t.services.bus) as typeof t.services.bus;
-    spyBus.publish = (msg) => {
-      if (msg.event.type === 'home.changed') published.push({ parts: [...msg.event.parts] });
-      return origPublish(msg);
-    };
     const servicesWithSpy = { ...t.services, bus: spyBus };
     const refresh = createWaitingReminderRefresher();
     await refresh(servicesWithSpy);
-    expect(published.length).toBe(0);
+    expect(publishedHome.length).toBe(0);
+    expect(publishedFinance.length).toBe(0);
 
     // Move clock to 2026-10-05 (27 days before 2026-11-01 -> inside 30-day VPB lead window).
     currentNow = new Date('2026-10-05T10:00:00Z');
     await refresh(servicesWithSpy);
-    expect(published.length).toBe(1);
-    expect(published[0]?.parts).toContain('needsYou');
-    // Second tick on the same state does not re-publish.
+    expect(publishedHome.length).toBe(1);
+    expect(publishedHome[0]?.parts).toContain('needsYou');
+    expect(publishedFinance.length).toBe(1);
+    expect(publishedFinance[0]?.administrationId).toBe(bv.id);
+    expect(JSON.stringify(publishedFinance[0])).not.toContain('€');
+    // Second tick on the same state does not re-publish either event.
     await refresh(servicesWithSpy);
-    expect(published.length).toBe(1);
+    expect(publishedHome.length).toBe(1);
+    expect(publishedFinance.length).toBe(1);
 
     // Previous minor can still read administrations, overview, and create/approve entries cleanly.
     const prevMinor = FINANCE_DEADLINES_MINOR - 1;
@@ -743,5 +982,234 @@ describe('Item 13: what applies, who files, by when', () => {
       prevMinor,
     );
     expect(approved.entry.number).toBeGreaterThan(0);
+  });
+
+  it('validates VAT cadence changes, inapplicable obligations, year bounds, Inbox ordering and the 200-row cap', async () => {
+    currentNow = new Date('2027-03-10T14:00:00Z');
+    // Yearly→quarterly cadence change effective 2027-01-01: notice saved before the switch survives,
+    // new 2026 yearly notice is accepted via dated change history, and mismatched cadences are refused.
+    const cadenceBiz = await createAdmin('Cadence Switch BV', {
+      vatPeriod: 'year',
+      startDate: '2025-01-01',
+    });
+    const savedBeforeSwitch = await apiCall('finance.deadlinesSet', {
+      params: { administrationId: cadenceBiz.id },
+      body: { kind: 'vat', period: '2025', dueDate: '2026-04-15' },
+    });
+    expect(savedBeforeSwitch.deadline).toMatchObject({
+      kind: 'vat',
+      period: '2025',
+      dueDate: '2026-04-15',
+      dateSource: 'notice',
+    });
+    const updatedCadence = await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: cadenceBiz.id },
+      body: {
+        expectedVersion: cadenceBiz.version,
+        changes: { vatPeriod: 'quarter' },
+        effectiveFrom: '2027-01-01',
+      },
+    });
+    expect(updatedCadence.administration.vatPeriod).toBe('quarter');
+    const afterSwitch = await apiCall('finance.deadlinesList', {
+      query: { administrationId: cadenceBiz.id },
+    });
+    expect(
+      afterSwitch.businesses[0].deadlines.find(
+        (d: { kind: string; period: string }) => d.kind === 'vat' && d.period === '2025',
+      ),
+    ).toMatchObject({
+      dueDate: '2026-04-15',
+      standardDueDate: null,
+      noticeDueDate: '2026-04-15',
+      dateSource: 'notice',
+      reminded: true,
+    });
+    // Mark the pre-switch notice done so Inbox ordering below tests only the upcoming 2026 notice.
+    await apiCall('finance.deadlinesSet', {
+      params: { administrationId: cadenceBiz.id },
+      body: { kind: 'vat', period: '2025', done: true },
+    });
+
+    const yearlyNotice = await apiCall('finance.deadlinesSet', {
+      params: { administrationId: cadenceBiz.id },
+      body: { kind: 'vat', period: '2026', dueDate: '2027-03-31' },
+    });
+    expect(yearlyNotice.deadline).toMatchObject({
+      kind: 'vat',
+      period: '2026',
+      dueDate: '2027-03-31',
+      dateSource: 'notice',
+      reminded: true,
+    });
+    // Mismatched cadence period (2026-Q4 while 2026 was yearly, or 2027-03 while 2027 is quarterly) is refused.
+    await expect(
+      t.commit(IDS.mara, financeDeadlineSet, {
+        administrationId: cadenceBiz.id,
+        kind: 'vat',
+        period: '2026-Q4',
+        dueDate: '2027-01-31',
+      }),
+    ).rejects.toMatchObject({ extra: { details: { reason: 'vat_period_mismatch' } } });
+    await expect(
+      t.commit(IDS.mara, financeDeadlineSet, {
+        administrationId: cadenceBiz.id,
+        kind: 'vat',
+        period: '2027-03',
+        dueDate: '2027-04-30',
+      }),
+    ).rejects.toMatchObject({ extra: { details: { reason: 'vat_period_mismatch' } } });
+
+    // Years outside 1900–2999 are refused.
+    await expect(
+      t.commit(IDS.mara, financeDeadlineSet, {
+        administrationId: cadenceBiz.id,
+        kind: 'vpb',
+        period: '0000',
+        dueDate: '2027-06-01',
+      }),
+    ).rejects.toThrow();
+    await expect(
+      t.commit(IDS.mara, financeDeadlineSet, {
+        administrationId: cadenceBiz.id,
+        kind: 'vpb',
+        period: '9999',
+        dueDate: '2027-06-01',
+      }),
+    ).rejects.toThrow();
+
+    // BV→eenmanszaak legal-form correction stops VPB/KVK reminders, refuses new VPB dates, and allows Remove.
+    const formBiz = await createAdmin('Form Fix Biz', { formKind: 'bv', vatPeriod: 'quarter' });
+    await apiCall('finance.deadlinesSet', {
+      params: { administrationId: formBiz.id },
+      body: { kind: 'vpb', period: '2026', dueDate: '2027-03-20' },
+    });
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: formBiz.id },
+      body: { expectedVersion: formBiz.version, changes: { formKind: 'eenmanszaak' } },
+    });
+    const listAfterFix = await apiCall('finance.deadlinesList', {
+      query: { administrationId: formBiz.id },
+    });
+    const vpbRow = listAfterFix.businesses[0].deadlines.find(
+      (d: { kind: string; period: string }) => d.kind === 'vpb' && d.period === '2026',
+    );
+    expect(vpbRow).toMatchObject({ id: expect.any(String), dueDate: null, reminded: false });
+    const todoAfterFix = await apiCall('finance.todo', {
+      query: { administrationId: formBiz.id, only: 'deadlines' },
+    });
+    expect(todoAfterFix.items.some((i: { deadline?: { kind: string } }) => i.deadline?.kind === 'vpb')).toBe(
+      false,
+    );
+    const ovAfterFix = await apiCall('finance.overview', { query: { administrationId: formBiz.id } });
+    expect(ovAfterFix.businesses[0].nextDeadline?.kind).not.toBe('vpb');
+    await expect(
+      t.commit(IDS.mara, financeDeadlineSet, {
+        administrationId: formBiz.id,
+        kind: 'vpb',
+        period: '2027',
+        dueDate: '2028-06-01',
+      }),
+    ).rejects.toMatchObject({ extra: { details: { reason: 'obligation_not_applicable' } } });
+    // Clearing (Remove) the stored VPB row succeeds and removes it from deadlinesList.
+    await apiCall('finance.deadlinesSet', {
+      params: { administrationId: formBiz.id },
+      body: { kind: 'vpb', period: '2026', dueDate: null, note: null, done: false },
+    });
+    const listAfterRemove = await apiCall('finance.deadlinesList', {
+      query: { administrationId: formBiz.id },
+    });
+    expect(listAfterRemove.businesses[0].deadlines.some((d: { kind: string }) => d.kind === 'vpb')).toBe(
+      false,
+    );
+
+    // Inbox `at` is never in the future and sorts a fresh Finance question above upcoming deadline reminders.
+    const freshQuestionAt = new Date(currentNow.getTime() - 5 * 60_000);
+    await db()
+      .insert(financeQuestions)
+      .values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        adminId: cadenceBiz.id,
+        reason: 'check_fields',
+        status: 'open',
+        createdAt: freshQuestionAt,
+      });
+    const inboxItems = await financeNeedsYou({
+      db: db(),
+      burrowId: TEST_BURROW_ID,
+      personId: IDS.mara,
+      now: currentNow,
+    });
+    const deadlineInbox = inboxItems.find((i) => i.ref.id === `${cadenceBiz.id}:deadlines`);
+    const questionInbox = inboxItems.find((i) => i.ref.id === `${cadenceBiz.id}:check_fields`);
+    expect(deadlineInbox).toBeDefined();
+    expect(questionInbox).toBeDefined();
+    expect(Date.parse(deadlineInbox?.at ?? '')).toBeLessThanOrEqual(currentNow.getTime());
+    const ordered = needsYouListAll({
+      open: inboxItems,
+      quiet: [],
+      watch: [],
+      names: new Map(),
+      research: new Map(),
+    });
+    const qIdx = ordered.findIndex((i) => i.ref.id === `${cadenceBiz.id}:check_fields`);
+    const dIdx = ordered.findIndex((i) => i.ref.id === `${cadenceBiz.id}:deadlines`);
+    expect(qIdx).toBeGreaterThanOrEqual(0);
+    expect(dIdx).toBeGreaterThan(qIdx);
+
+    // More than 200 stored rows stay inside the 200-row contract cap (open rows + most recent done rows).
+    const capBiz = await createAdmin('Many Deadlines BV');
+    const bulkRows = [
+      {
+        id: newId('financeDeadline'),
+        burrowId: TEST_BURROW_ID,
+        adminId: capBiz.id,
+        kind: 'vpb' as const,
+        period: '2026',
+        dueDate: '2027-06-01',
+        note: null,
+        doneAt: null,
+        createdAt: currentNow,
+        updatedAt: currentNow,
+      },
+      ...Array.from({ length: 210 }, (_, idx) => {
+        const y = 1920 + Math.floor(idx / 12);
+        const m = String((idx % 12) + 1).padStart(2, '0');
+        return {
+          id: newId('financeDeadline'),
+          burrowId: TEST_BURROW_ID,
+          adminId: capBiz.id,
+          kind: 'handover' as const,
+          period: `${y}-${m}`,
+          dueDate: `${y}-${m}-15`,
+          note: null,
+          doneAt: new Date(Date.UTC(2020, 0, 1 + idx)),
+          createdAt: currentNow,
+          updatedAt: currentNow,
+        };
+      }),
+    ];
+    await db().insert(financeDeadlines).values(bulkRows);
+    const cappedList = await apiCall('finance.deadlinesList', {
+      query: { administrationId: capBiz.id },
+    });
+    expect(cappedList.businesses[0].deadlines).toHaveLength(200);
+    expect(
+      cappedList.businesses[0].deadlines.some(
+        (d: { kind: string; period: string }) => d.kind === 'vpb' && d.period === '2026',
+      ),
+    ).toBe(true);
+    // Most recent done row (idx 209 -> 1937-06) kept; oldest done row (idx 0 -> 1920-01) dropped.
+    expect(
+      cappedList.businesses[0].deadlines.some(
+        (d: { kind: string; period: string }) => d.kind === 'handover' && d.period === '1937-06',
+      ),
+    ).toBe(true);
+    expect(
+      cappedList.businesses[0].deadlines.some(
+        (d: { kind: string; period: string }) => d.kind === 'handover' && d.period === '1920-01',
+      ),
+    ).toBe(false);
   });
 });
