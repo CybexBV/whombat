@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Code work you hand to T3 Code goes as far as you ask, to Beta by default: Whombat checks for itself that it landed
+  and that your Whombat runs it, and a big plan waits for your go-ahead.
+- When an automation run fails, its message mentions you, so a channel set to Mentions still tells you.
 - Opening your Whombat over Whombat Link and sending or downloading files are faster, and the phone app connects
   straight over your home Wi-Fi again instead of going out over the internet.
 - Finance books bank payments more carefully: it no longer puts a payment on the wrong invoice because of a short

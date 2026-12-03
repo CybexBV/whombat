@@ -284,12 +284,18 @@ export interface GitHubAdapter {
     body: string;
   }): Promise<GhPullRequest>;
   getPullRequest(repo: string, number: number): Promise<GhPullRequest>;
+  /** Pull requests (open, closed or merged) for `branch` in `repo`, most recently updated first (up to 10). */
+  pullRequestsForBranch(repo: string, branch: string): Promise<GhPullRequest[]>;
   /** Who closed an issue or PR (`closed_by`), for PRs closed without merging. */
   closedBy(repo: string, number: number): Promise<string | null>;
   /** A PR's commits, oldest first, every page (GitHub lists at most 250). */
   listPullRequestCommits(repo: string, number: number): Promise<GhCommit[]>;
   /** A PR's files, every page up to 500 (what the burrow keeps). */
   listPullRequestFiles(repo: string, number: number): Promise<GhFile[]>;
+  /** Commits on `sha` (default: the repository's default branch) since `since`, newest first (up to 100). */
+  listCommits(repo: string, opts?: { sha?: string; since?: string; limit?: number }): Promise<GhCommit[]>;
+  /** File paths changed by commit `sha` (renames include the earlier path); null when GitHub doesn't have it. */
+  commitFiles(repo: string, sha: string): Promise<{ files: string[]; truncated: boolean } | null>;
   listReviewComments(repo: string, number: number, reviewId: number): Promise<GhReviewComment[]>;
   /** Commits on `head` since `base` (oldest first, at most 100). */
   compare(repo: string, base: string, head: string): Promise<GhCommit[]>;

@@ -353,6 +353,77 @@ describe('GhCliGitHub over a fake transport', () => {
     expect(await adapter.fileAt('o/r', 'hhh', 'src/../../secrets', 50)).toBeNull();
     expect(seen.length).toBe(asked);
   });
+
+  it('lists branch commits, commit changed files (including renames), and pull requests for a branch', async () => {
+    const mergeSha = 'a'.repeat(40);
+    const { calls, fetch } = transport(({ path, query }) => {
+      if (path === '/repos/o/r/commits') {
+        expect(query.get('since')).toBe('2026-12-03T10:00:00.000Z');
+        return {
+          status: 200,
+          body: [
+            {
+              sha: mergeSha,
+              commit: {
+                message: "Merge branch 't3/fix-it': fix the thing",
+                author: { name: 'John', email: 'j@example.com', date: '2026-12-03T10:05:00Z' },
+                committer: { date: '2026-12-03T10:05:00Z' },
+              },
+              author: { login: 'john' },
+            },
+          ],
+        };
+      }
+      if (path === `/repos/o/r/commits/${mergeSha}`) {
+        return {
+          status: 200,
+          body: {
+            sha: mergeSha,
+            files: [
+              { filename: 'docs/moved.md', previous_filename: 'apps/server/src/old.ts' },
+              { filename: 'appliance/nix/x.nix' },
+            ],
+          },
+        };
+      }
+      if (path === '/repos/o/r/commits/missing') return { status: 404, body: { message: 'Not Found' } };
+      if (path === '/repos/o/r/pulls') {
+        expect(query.get('head')).toBe('o:t3/fix-it');
+        expect(query.get('state')).toBe('all');
+        return {
+          status: 200,
+          body: [
+            {
+              number: 42,
+              html_url: 'https://github.com/o/r/pull/42',
+              title: 'Fix it',
+              state: 'open',
+              head: { ref: 't3/fix-it', sha: 'b'.repeat(40), repo: { full_name: 'o/r' } },
+              base: { ref: 'main', repo: { full_name: 'o/r' } },
+            },
+          ],
+        };
+      }
+      return { status: 404, body: { message: 'Not Found' } };
+    });
+    const { adapter } = gh(fetch);
+    const commits = await adapter.listCommits('o/r', { since: '2026-12-03T10:00:00.000Z' });
+    expect(commits).toHaveLength(1);
+    expect(commits[0]?.sha).toBe(mergeSha);
+    expect(commits[0]?.message).toBe("Merge branch 't3/fix-it': fix the thing");
+
+    const files = await adapter.commitFiles('o/r', mergeSha);
+    expect(files).toEqual({
+      files: ['docs/moved.md', 'apps/server/src/old.ts', 'appliance/nix/x.nix'],
+      truncated: false,
+    });
+    expect(await adapter.commitFiles('o/r', 'missing')).toBeNull();
+
+    const prs = await adapter.pullRequestsForBranch('o/r', 't3/fix-it');
+    expect(prs).toHaveLength(1);
+    expect(prs[0]?.number).toBe(42);
+    expect(calls.length).toBeGreaterThanOrEqual(4);
+  });
 });
 
 describe('poll plans', () => {
