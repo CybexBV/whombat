@@ -1396,7 +1396,7 @@ describe('the cost answers', () => {
       name: 'Ridge Supplies',
       totalGross: 9680,
       issueDate: '2026-07-10',
-      invoiceNumber: 'RS-77310',
+      invoiceNumber: 'RDG-77310',
     });
     // Paid 77 days after the invoice, naming it: too late for the check, not for C1's reference rule.
     const line = await bankLine({
@@ -1404,7 +1404,7 @@ describe('the cost answers', () => {
       bookingDate: '2026-09-25',
       counterpartyName: 'Ridge Supplies',
       counterpartyIban: RIDGE_IBAN,
-      description: 'Invoice RS-77310',
+      description: 'Invoice RDG-77310',
     });
     const out = await answer(line, { answer: 'receipt_lost', accountCode: expenseCode });
     const draft = await view(out.proposal.id);
