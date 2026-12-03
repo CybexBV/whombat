@@ -188,8 +188,12 @@ export const GRID_STATE_NOTES: Readonly<Record<number, string>> = {
   258: 'The system is recharging the battery now, so it draws from the grid until that ends, whatever this is set to.',
   259: 'A scheduled charge window is on now, so the schedule may keep using the grid until the window ends, whatever this is set to.',
 };
-/** Said of DVCC's charge current limit: Modbus can't say whether DVCC is on, nor which chargers it controls. */
-export const DVCC_NOTE = 'It holds only the chargers DVCC controls, and only while DVCC is on.';
+/**
+ * Said of DVCC's charge current limit: Modbus can't say whether DVCC is on, nor which chargers it controls, and DVCC
+ * leaves the solar chargers unlimited while ESS exports their excess (Victron's DVCC manual).
+ */
+export const DVCC_NOTE =
+  'It holds only the chargers DVCC controls, and only while DVCC is on. While ESS feeds excess DC solar into the grid, it doesn’t hold the solar chargers.';
 /** Said of ESS's inverter power limit: the inverter gives the loads what they take during a grid failure. */
 export const INVERTER_LIMIT_NOTE =
   'It works only while the grid is connected: in a power cut, what the inverter powers takes all it needs from the battery, whatever this is set to.';
@@ -1241,8 +1245,9 @@ export async function setControl(
   return { control: c, before: shown.value, value, after, taken, exact, ...(note ? { note } : {}) };
 }
 
-/** What a saved limit doesn't do, said with it: the inverter limit in a power cut, the feed-in limit as a target. */
+/** What a saved limit doesn't do, said with it: DVCC's beside exported solar, the inverter's in a power cut, feed-in's as a target. */
 const LIMIT_NOTES: Readonly<Partial<Record<ControlId, string>>> = {
+  max_charge_current: DVCC_NOTE,
   max_discharge_power: INVERTER_LIMIT_NOTE,
   max_feed_in: FEED_IN_NOTE,
 };

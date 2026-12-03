@@ -29,6 +29,7 @@ import {
   controlWord,
   DCDC_OFF_NOTE,
   DESS_TEXT,
+  DVCC_NOTE,
   deviceUnnamed,
   EARTH_TEXT,
   ECO_NOTE,
@@ -192,6 +193,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
   if (c.control === 'minimum_soc') return 'The battery keeps this much charge for when the grid fails.';
   if (c.control === 'max_discharge_power' && v !== 'none') return INVERTER_LIMIT_NOTE;
   if (c.control === 'max_feed_in' && v !== 'none') return FEED_IN_NOTE;
+  if (c.control === 'max_charge_current' && v !== 'none') return DVCC_NOTE;
   return null;
 }
 

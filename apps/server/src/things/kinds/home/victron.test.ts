@@ -4,6 +4,7 @@ import type { CatalogConnectionRow } from '../../../connections/types';
 import { localizePhrase } from '../../../i18n/phrases';
 import {
   type Control,
+  DVCC_NOTE,
   EXTERNAL_TEXT,
   FEED_IN_NOTE,
   GRID_STATE_NOTES,
@@ -838,15 +839,31 @@ describe('the Victron controls', () => {
     expect(done.message.length).toBeLessThanOrEqual(200);
     expect(done.message).toContain(INVERTER_LIMIT_NOTE);
     expect(done.message.endsWith('.')).toBe(true);
-    // Changing a limit that is already set says it before, too; a feed-in limit's amount needs no confirm.
+    // Changing a limit that is already set says it before, too.
     const panel = essLimitsPanel([limit, ...CONTROLS], { buttons: { row: ROW } });
     const items = panel?.groups[0]?.items ?? [];
     expect(
       items.find((i) => i.id === 'max_discharge_power@100/settings-amount')?.stepper?.button.confirm,
     ).toMatchObject({ body: INVERTER_LIMIT_NOTE });
-    expect(
-      items.find((i) => i.id === 'max_charge_current@100/settings-amount')?.stepper?.button.confirm,
-    ).toBeUndefined();
+    // DVCC's limit doesn't hold the solar chargers while ESS exports their excess: said before each change.
+    const dvcc = items.find((i) => i.id === 'max_charge_current@100/settings-amount')?.stepper?.button
+      .confirm;
+    expect(dvcc).toMatchObject({ body: DVCC_NOTE });
+    expect(localizePhrase(dvcc?.body ?? '', 'nl')).toMatch(/geldt het niet voor de zonneladers/);
+    const dvccDone = setResult(
+      {
+        control: CONTROLS.find((c) => c.control === 'max_charge_current') as Control,
+        before: 70,
+        value: 500,
+        after: 500,
+        taken: true,
+        exact: true,
+        note: DVCC_NOTE,
+      },
+      'max_charge_current@100/settings',
+      { gx: 'c0619ab1d2e3' },
+    );
+    expect(dvccDone.message).toContain(DVCC_NOTE);
     // A feed-in limit is a target: said before its amount changes, and when one is set.
     const feedIn = { ...(CONTROLS.find((c) => c.control === 'max_feed_in') as Control), value: 1000 };
     const feedTiles = essLimitsPanel([feedIn], { buttons: { row: ROW } })?.groups[0]?.items ?? [];

@@ -497,6 +497,11 @@ export const PHRASES = splitPairs({
     'It holds only the chargers DVCC controls, and only while DVCC is on.',
     'Het geldt alleen voor de laders die DVCC regelt, en alleen zolang DVCC aanstaat.',
   ],
+  'phrase.victronNoteDvccExport': [
+    'While ESS feeds excess DC solar into the grid, it doesn’t hold the solar chargers.',
+    'Zolang ESS overtollige DC-zonnestroom aan het net teruglevert, geldt het niet voor de zonneladers.',
+  ],
+  'phrase.changeDvccLimit': ['Change the DVCC charge current limit?', 'DVCC-limiet laadstroom veranderen?'],
   'phrase.victronOverrideUnread': [
     'Whombat couldn’t read whether something else sets the grid target just now, so it left the setpoint alone. Try again in a moment.',
     'Whombat kon net niet lezen of iets anders het doel voor het net instelt, dus liet het het setpoint met rust. Probeer het zo nog eens.',

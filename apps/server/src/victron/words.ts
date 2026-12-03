@@ -250,7 +250,8 @@ export const VICTRON_CALL_WORDS: CallWords = {
     if (tool === 'victron_set' && args.control === 'mode' && word === 'eco') return ECO_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'inverter_only')
       return INVERTER_ONLY_NOTE;
-    if (tool === 'victron_set' && args.control === 'max_charge_current') return DVCC_NOTE;
+    if (tool === 'victron_set' && args.control === 'max_charge_current' && !none(controlWord(args.value)))
+      return DVCC_NOTE;
     if (tool === 'victron_set' && args.control === 'max_discharge_power' && !none(controlWord(args.value)))
       return INVERTER_LIMIT_NOTE;
     if (tool === 'victron_set' && args.control === 'relay')
