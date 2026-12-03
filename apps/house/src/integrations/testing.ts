@@ -1,0 +1,98 @@
+// Helpers for integration tests: a context with a hand-moved clock and `fetch` answered from recorded replies, and
+// an events recorder. Recorded replies are made up or come from the maker's documentation (or Home Assistant's
+// Apache-licensed test fixtures, credited in the integration's NOTICE.md); never from a real house.
+import type { HouseCapabilityState } from '@whombat/core';
+import type { InstanceEvents, IntegrationContext, NativeDevice } from './integration.js';
+
+export interface RecordedReply {
+  /** Method and URL the reply answers, such as `GET https://192.0.2.10/clip/v2/resource/light`. */
+  match: string | RegExp;
+  status?: number;
+  body?: unknown;
+  headers?: Record<string, string>;
+  /** Answer only once (then the next matching reply is used). */
+  once?: boolean;
+}
+
+export interface FakeContext extends IntegrationContext {
+  advance(ms: number): void;
+  calls: { method: string; url: string; body: string | null }[];
+  replies: RecordedReply[];
+  abort(): void;
+}
+
+export function fakeContext(
+  replies: RecordedReply[] = [],
+  startMs = Date.UTC(2026, 0, 15, 12, 0, 0),
+): FakeContext {
+  let now = startMs;
+  const timers: { at: number; every: number | null; fn: () => void; cancelled: boolean }[] = [];
+  const controller = new AbortController();
+  const calls: FakeContext['calls'] = [];
+  const ctx: FakeContext = {
+    replies,
+    calls,
+    log: { info() {}, warn() {}, error() {} },
+    now: () => now,
+    setTimeout(fn, ms) {
+      const t = { at: now + ms, every: null, fn, cancelled: false };
+      timers.push(t);
+      return { cancel: () => (t.cancelled = true) };
+    },
+    setInterval(fn, ms) {
+      const t = { at: now + ms, every: ms, fn, cancelled: false };
+      timers.push(t);
+      return { cancel: () => (t.cancelled = true) };
+    },
+    async fetch(url, init) {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      const body = typeof init?.body === 'string' ? init.body : null;
+      calls.push({ method, url, body });
+      const key = `${method} ${url}`;
+      const i = ctx.replies.findIndex((r) =>
+        typeof r.match === 'string' ? r.match === key : r.match.test(key),
+      );
+      if (i < 0) throw new TypeError(`fetch failed: no recorded reply for ${key}`);
+      const reply = ctx.replies[i] as RecordedReply;
+      if (reply.once) ctx.replies.splice(i, 1);
+      const text = typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body ?? null);
+      return new Response(text, { status: reply.status ?? 200, headers: reply.headers });
+    },
+    signal: controller.signal,
+    advance(ms) {
+      const until = now + ms;
+      for (;;) {
+        const due = timers.filter((t) => !t.cancelled && t.at <= until).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        now = due.at;
+        if (due.every === null) due.cancelled = true;
+        else due.at += due.every;
+        due.fn();
+      }
+      now = until;
+    },
+    abort: () => controller.abort(),
+  };
+  return ctx;
+}
+
+export interface RecordedEvents extends InstanceEvents {
+  deviceLists: NativeDevice[][];
+  states: { deviceKey: string; capabilityKey: string; state: HouseCapabilityState }[];
+  healths: boolean[];
+  pressed: { deviceKey: string; capabilityKey: string; kind: string; at: number }[];
+}
+
+export function recordEvents(): RecordedEvents {
+  const rec: RecordedEvents = {
+    deviceLists: [],
+    states: [],
+    healths: [],
+    pressed: [],
+    devices: (d) => rec.deviceLists.push(d),
+    state: (deviceKey, capabilityKey, state) => rec.states.push({ deviceKey, capabilityKey, state }),
+    health: (a) => rec.healths.push(a),
+    event: (deviceKey, capabilityKey, e) => rec.pressed.push({ deviceKey, capabilityKey, ...e }),
+  };
+  return rec;
+}
