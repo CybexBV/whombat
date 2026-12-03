@@ -382,7 +382,12 @@ const evcsSet: KindAction = async ({ services, row }, { target, value, expect })
         const now = await stationNow(link, plan.setting);
         if (expect === undefined && now === plan.value)
           return {
-            message: `It is already ${evcsValueWords(plan.setting, plan.value).toLowerCase()}.`,
+            // Off but still drawing for a moment: a second Stop says it is stopping, not that it stopped.
+            message: `It is already ${evcsValueWords(plan.setting, plan.value).toLowerCase()}.${
+              plan.setting === 'charging' && plan.value === false && before.power > 0
+                ? ` ${EV_STOPPING_NOTE}`
+                : ''
+            }`,
             title: clip(pastTense(evcsPhrase(plan.setting, plan.value) ?? 'change it'), 200),
             unchanged: true,
           };

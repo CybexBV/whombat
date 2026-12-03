@@ -7,7 +7,7 @@ import { probeVictron } from './check';
 import {
   COARSE_TEXT,
   type ControlTarget,
-  DESS_SETPOINT_TEXT,
+  DESS_TEXT,
   EARTH_TEXT,
   ESS_UNKNOWN_TEXT,
   EV_MANUAL_TEXT,
@@ -20,6 +20,8 @@ import {
   listControls,
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
+  OVERRIDE_TEXT,
+  OVERRIDE_UNREAD_TEXT,
   RELAY_ONE_TEXT,
   setControl,
   UNTOLD_TEXT,
@@ -796,9 +798,9 @@ describe('controls', () => {
   it('leaves the grid setpoint to Dynamic ESS while it runs', async () => {
     const settings = deviceOf('settings');
     put(settings, '/Settings/DynamicEss/Mode', 1);
-    expect((await controlOf('grid_setpoint'))?.locked).toBe(DESS_SETPOINT_TEXT);
+    expect((await controlOf('grid_setpoint'))?.locked).toBe(DESS_TEXT);
     await expect(setControl(link, list, { control: 'grid_setpoint' }, 0, { settleMs: 0 })).rejects.toThrow(
-      DESS_SETPOINT_TEXT,
+      DESS_TEXT,
     );
     // Turned on after the controls were read: asked again just before the write.
     put(settings, '/Settings/DynamicEss/Mode', 0);
@@ -807,9 +809,26 @@ describe('controls', () => {
         settleMs: 0,
         beforeWrite: async () => put(settings, '/Settings/DynamicEss/Mode', 1),
       }),
-    ).rejects.toThrow(DESS_SETPOINT_TEXT);
+    ).rejects.toThrow(DESS_TEXT);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
-    expect(localizePhrase(DESS_SETPOINT_TEXT, 'nl')).toMatch(/Dynamic ESS uit/);
+    expect(localizePhrase(DESS_TEXT, 'nl')).toMatch(/Dynamic ESS uit/);
+    // It overrides DC feed-in and the inverter's discharge limit too: both locked while it runs, asked again before.
+    put(settings, '/Settings/DynamicEss/Mode', 1);
+    expect((await controlOf('feed_in_dc'))?.locked).toBe(DESS_TEXT);
+    expect((await controlOf('max_discharge_power'))?.locked).toBe(DESS_TEXT);
+    expect((await controlOf('max_feed_in'))?.locked).toBeUndefined();
+    put(settings, '/Settings/DynamicEss/Mode', 0);
+    for (const [control, value] of [
+      ['feed_in_dc', false],
+      ['max_discharge_power', 2000],
+    ] as const)
+      await expect(
+        setControl(link, list, { control }, value, {
+          settleMs: 0,
+          beforeWrite: async () => put(settings, '/Settings/DynamicEss/Mode', 1),
+        }),
+      ).rejects.toThrow(DESS_TEXT);
+    put(settings, '/Settings/DynamicEss/Mode', 0);
     // Its mode unread just before the write: it may run, so nothing is written.
     put(settings, '/Settings/DynamicEss/Mode', 0);
     const dessAt = addressOf('settings', '/Settings/DynamicEss/Mode');
@@ -832,6 +851,50 @@ describe('controls', () => {
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     // A GX without Dynamic ESS has no such register: its setpoint stays settable.
     gx.knobs.missing.add(dessAt);
+    await expect(
+      setControl(link, list, { control: 'grid_setpoint' }, 0, { settleMs: 0 }),
+    ).resolves.toMatchObject({ taken: true });
+  });
+
+  it('leaves the grid setpoint alone while another controller sets the grid target', async () => {
+    const hub4 = deviceOf('hub4');
+    put(hub4, '/Overrides/Setpoint', -1500);
+    expect((await controlOf('grid_setpoint'))?.locked).toBe(OVERRIDE_TEXT);
+    await expect(setControl(link, list, { control: 'grid_setpoint' }, 0, { settleMs: 0 })).rejects.toThrow(
+      OVERRIDE_TEXT,
+    );
+    // Set after the controls were read: asked again just before the write.
+    put(hub4, '/Overrides/Setpoint', 0);
+    expect((await controlOf('grid_setpoint'))?.locked).toBeUndefined();
+    await expect(
+      setControl(link, list, { control: 'grid_setpoint' }, 0, {
+        settleMs: 0,
+        beforeWrite: async () => put(hub4, '/Overrides/Setpoint', -1500),
+      }),
+    ).rejects.toThrow(OVERRIDE_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    // Unread just before the write: something may set it, so nothing is written.
+    put(hub4, '/Overrides/Setpoint', 0);
+    const at = addressOf('hub4', '/Overrides/Setpoint');
+    let last = false;
+    const flaky: ModbusLink = {
+      read: async (unit, address, count) => {
+        if (last && address <= at && at < address + count) throw new ModbusError('timeout', 'slow');
+        return link.read(unit, address, count);
+      },
+      write: link.write,
+    };
+    await expect(
+      setControl(flaky, list, { control: 'grid_setpoint' }, 0, {
+        settleMs: 0,
+        beforeWrite: async () => {
+          last = true;
+        },
+      }),
+    ).rejects.toThrow(OVERRIDE_UNREAD_TEXT);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    // An older GX without the override register: the setpoint stays settable.
+    gx.knobs.missing.add(at);
     await expect(
       setControl(link, list, { control: 'grid_setpoint' }, 0, { settleMs: 0 }),
     ).resolves.toMatchObject({ taken: true });

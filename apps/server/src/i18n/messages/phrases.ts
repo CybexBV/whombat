@@ -445,14 +445,23 @@ export const PHRASES = splitPairs({
     'The GX passes it on to the EV charger and can’t say yet whether the charger took it. Look again in a moment.',
     'De GX geeft het door aan de laadpaal en kan nog niet zeggen of de laadpaal het overnam. Kijk zo nog eens.',
   ],
-  'phrase.victronDessSetpoint': [
-    'Dynamic ESS sets the grid setpoint itself while it runs. Turn Dynamic ESS off to set it by hand.',
-    'Dynamic ESS stelt het net-setpoint zelf in zolang het draait. Zet Dynamic ESS uit om het zelf in te stellen.',
+  'phrase.victronDess': [
+    'Dynamic ESS sets this itself while it runs. Turn Dynamic ESS off to set it by hand.',
+    'Dynamic ESS stelt dit zelf in zolang het draait. Zet Dynamic ESS uit om het zelf in te stellen.',
   ],
   'phrase.victronLockDess': ['Set by Dynamic ESS', 'Ingesteld door Dynamic ESS'],
   'phrase.victronDessUnread': [
-    'Whombat couldn’t read whether Dynamic ESS runs just now, so it left the grid setpoint alone. Try again in a moment.',
-    'Whombat kon net niet lezen of Dynamic ESS draait, dus liet het het net-setpoint met rust. Probeer het zo nog eens.',
+    'Whombat couldn’t read whether Dynamic ESS runs just now, so it left this alone. Try again in a moment.',
+    'Whombat kon net niet lezen of Dynamic ESS draait, dus liet het dit met rust. Probeer het zo nog eens.',
+  ],
+  'phrase.victronOverride': [
+    'Something else on this system sets the grid target now, so the setpoint here does nothing. Whombat leaves it alone.',
+    'Iets anders op dit systeem stelt nu het doel voor het net in, dus het setpoint hier doet niets. Whombat laat het met rust.',
+  ],
+  'phrase.victronLockOverride': ['Set by another controller', 'Ingesteld door een andere regeling'],
+  'phrase.victronOverrideUnread': [
+    'Whombat couldn’t read whether something else sets the grid target just now, so it left the setpoint alone. Try again in a moment.',
+    'Whombat kon net niet lezen of iets anders het doel voor het net instelt, dus liet het het setpoint met rust. Probeer het zo nog eens.',
   ],
   'phrase.victronNoteDcdcOff': [
     'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.',

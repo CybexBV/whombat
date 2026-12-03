@@ -116,9 +116,25 @@ const lowerFirst = (s: string) => `${s.charAt(0).toLowerCase()}${s.slice(1)}`;
 export const ESS_UNKNOWN_TEXT =
   'Whombat couldn’t read an ESS mode it knows just now, so it leaves ESS alone.';
 export const NODE_RED_TEXT = 'Node-RED runs Dynamic ESS here.';
-/** Said of the grid setpoint while Dynamic ESS runs: it sets the live target itself, so the saved one does nothing. */
-export const DESS_SETPOINT_TEXT =
-  'Dynamic ESS sets the grid setpoint itself while it runs. Turn Dynamic ESS off to set it by hand.';
+/**
+ * Said of the grid setpoint, DC feed-in and the inverter's discharge limit while Dynamic ESS runs: it overrides each
+ * of them itself (hub4's `/Overrides/…`), so the saved one does nothing then.
+ */
+export const DESS_TEXT =
+  'Dynamic ESS sets this itself while it runs. Turn Dynamic ESS off to set it by hand.';
+/** Said when Dynamic ESS's mode couldn't be read just before a write it may override. */
+export const DESS_UNREAD_TEXT =
+  'Whombat couldn’t read whether Dynamic ESS runs just now, so it left this alone. Try again in a moment.';
+/**
+ * Said of the grid setpoint while another controller (ESS mode 2, through hub4's `/Overrides/Setpoint`) sets the live
+ * target: the saved setpoint does nothing then. An empty override reads 0 over Modbus, so only one above or below 0
+ * shows.
+ */
+export const OVERRIDE_TEXT =
+  'Something else on this system sets the grid target now, so the setpoint here does nothing. Whombat leaves it alone.';
+/** Said when the override couldn't be read just before a setpoint write. */
+export const OVERRIDE_UNREAD_TEXT =
+  'Whombat couldn’t read whether something else sets the grid target just now, so it left the setpoint alone. Try again in a moment.';
 export const NO_INPUT_TEXT = 'No AC input is in use now: Whombat changes only the limit of the input in use.';
 export const COARSE_TEXT =
   'This GX’s firmware can’t say over Modbus whether this limit is off or 0: update the GX to change it from Whombat.';
@@ -283,6 +299,18 @@ const P = {
 } as const;
 
 const GX_SETTINGS_PATHS = Object.values(P);
+/** What Dynamic ESS overrides while it runs: the saved values do nothing then. */
+const DESS_OVERRIDES: ReadonlySet<string> = new Set([P.setpoint, P.feedDc, P.maxDischarge]);
+/** hub4's live grid target from another controller (ESS mode 2); empty reads 0. */
+const OVERRIDE_SETPOINT = '/Overrides/Setpoint';
+
+/** The override another controller sets the grid target with, in watts: 0 for none, null unread, nothing on a GX without it. */
+async function overrideNow(link: ModbusLink): Promise<number | null | undefined> {
+  const values = await readValues(link, GX_UNIT, 'hub4', [OVERRIDE_SETPOINT]).catch(() => null);
+  if (values === null) return null;
+  const v = values[OVERRIDE_SETPOINT]?.value;
+  return typeof v === 'number' ? v : undefined;
+}
 
 /** A place a control lives, with the register it is read and written at. */
 interface Place {
@@ -595,7 +623,10 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
     // While Dynamic ESS runs it sets the live target itself: a setpoint changed then reads back but does nothing.
     const dessAt = at('dynamic_ess', P.dess);
     const dessNow = dessAt ? rawIn(dessAt.reg, words) : null;
-    const byDess = !lock && dessNow !== null && dessNow !== 0 ? { locked: DESS_SETPOINT_TEXT } : {};
+    const byDess = !lock && dessNow !== null && dessNow !== 0 ? { locked: DESS_TEXT } : {};
+    // Another controller's live target: an unread one is asked again just before a write.
+    const override = !lock && !byDess.locked ? await overrideNow(link) : undefined;
+    const byOverride = typeof override === 'number' && override !== 0 ? { locked: OVERRIDE_TEXT } : {};
     const high = registersFor(SETTINGS, P.setpoint).find((r) => r.scale !== 1 && words.has(r));
     if (low) {
       const highRaw = high ? rawIn(high, words) : null;
@@ -620,6 +651,7 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
           unit_label: 'W',
           ...(rounded ? { rounded: true } : {}),
           ...locked,
+          ...byOverride,
           ...byDess,
         },
         { setpointHigh: highW },
@@ -649,11 +681,11 @@ export async function listControls(link: ModbusLink, list: GxDevices): Promise<C
         step: 1,
         unit_label: 'W',
         none: true,
-        ...(lock ? locked : exact ? {} : { locked: COARSE_TEXT }),
+        ...(lock ? locked : !exact ? { locked: COARSE_TEXT } : DESS_OVERRIDES.has(path) ? byDess : {}),
       });
     }
     const dc = at('feed_in_dc', P.feedDc);
-    if (dc) add(dc, rawIn(dc.reg, words), locked);
+    if (dc) add(dc, rawIn(dc.reg, words), { ...locked, ...byDess });
     const ac = at('feed_in_ac', P.preventAc);
     if (ac) add(ac, rawIn(ac.reg, words), locked);
     const dess = at('dynamic_ess', P.dess);
@@ -1204,14 +1236,19 @@ async function writeLock(
   if (service === SETTINGS && /^\/Settings\/(CGwacs|DynamicEss)\//.test(path)) {
     const lock = gxEssLock(await settingNow(link, P.hub4Mode));
     if (lock) return lock;
-    // Dynamic ESS sets the live target itself while it runs. A GX without it has no such register (exception 2);
-    // one that doesn't answer may have it on.
-    if (path === P.setpoint) {
+    // Dynamic ESS overrides these itself while it runs. A GX without it has no such register (exception 2); one that
+    // doesn't answer may have it on.
+    if (DESS_OVERRIDES.has(path)) {
       const dess = await readValues(link, GX_UNIT, SETTINGS, [P.dess]).catch(() => null);
-      if (dess === null)
-        return 'Whombat couldn’t read whether Dynamic ESS runs just now, so it left the grid setpoint alone. Try again in a moment.';
+      if (dess === null) return DESS_UNREAD_TEXT;
       const mode = dess[P.dess];
-      if (mode && mode.value !== 0) return DESS_SETPOINT_TEXT;
+      if (mode && mode.value !== 0) return DESS_TEXT;
+    }
+    // Another controller's live target makes the saved setpoint do nothing.
+    if (path === P.setpoint) {
+      const override = await overrideNow(link);
+      if (override === null) return OVERRIDE_UNREAD_TEXT;
+      if (override !== undefined && override !== 0) return OVERRIDE_TEXT;
     }
     if (path.startsWith('/Settings/DynamicEss/')) {
       const dess = await settingNow(link, P.dess);

@@ -26,7 +26,7 @@ import {
   type ControlValue,
   controlValueWords,
   DCDC_OFF_NOTE,
-  DESS_SETPOINT_TEXT,
+  DESS_TEXT,
   EARTH_TEXT,
   ECO_NOTE,
   EV_MANUAL_TEXT,
@@ -42,6 +42,7 @@ import {
   MODE_WORDS,
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
+  OVERRIDE_TEXT,
   RELAY_ONE_TEXT,
   STANDBY_NOTE,
   setControl,
@@ -216,8 +217,10 @@ function lockedState(c: Control): string {
       return 'Set by external control';
     case NODE_RED_TEXT:
       return 'Run by Node-RED';
-    case DESS_SETPOINT_TEXT:
+    case DESS_TEXT:
       return 'Set by Dynamic ESS';
+    case OVERRIDE_TEXT:
+      return 'Set by another controller';
     case RELAY_ONE_TEXT:
       return 'Left to the GX';
     case GENERATOR_REMOTE_OFF_TEXT:
