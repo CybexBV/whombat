@@ -14,6 +14,8 @@ import { newId, type ProposalLine } from '@whombat/core';
 import { itemRefFor } from '@whombat/core/finance';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { AgentAuth } from '../../auth/agent-tokens';
+import { sendMessage } from '../../commands/messages';
 import {
   approvals,
   financeBankLines,
@@ -23,8 +25,7 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
-import { sendMessage } from '../../commands/messages';
-import { type AgentAuth, callTool } from '../../mcp/server';
+import { callTool } from '../../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor, sessionFor } from '../../test/tokens';
@@ -52,7 +53,10 @@ const call = (method: string, path: string, payload?: unknown) =>
   });
 
 const approve = (id: string, expectedVersion = 1) =>
-  call('POST', `/proposals/${id}/approve`, { expectedVersion, idempotencyKey: `approve-${id}-v${expectedVersion}` });
+  call('POST', `/proposals/${id}/approve`, {
+    expectedVersion,
+    idempotencyKey: `approve-${id}-v${expectedVersion}`,
+  });
 
 function line(
   accountCode: string,
@@ -119,22 +123,24 @@ async function seedBankLine(
     createdAt: now(),
   });
   const id = newId('financeBankLine');
-  await db().insert(financeBankLines).values({
-    id,
-    burrowId: TEST_BURROW_ID,
-    statementId,
-    bankAccountId,
-    adminId,
-    bookingDate: input.bookingDate,
-    amount: input.amount,
-    currency: 'EUR',
-    counterpartyName: null,
-    counterpartyIban: null,
-    description: input.description,
-    lineHash: randomBytes(16).toString('hex'),
-    createdAt: now(),
-    updatedAt: now(),
-  });
+  await db()
+    .insert(financeBankLines)
+    .values({
+      id,
+      burrowId: TEST_BURROW_ID,
+      statementId,
+      bankAccountId,
+      adminId,
+      bookingDate: input.bookingDate,
+      amount: input.amount,
+      currency: 'EUR',
+      counterpartyName: null,
+      counterpartyIban: null,
+      description: input.description,
+      lineHash: randomBytes(16).toString('hex'),
+      createdAt: now(),
+      updatedAt: now(),
+    });
   return id;
 }
 
@@ -247,10 +253,7 @@ describe('approval open-item checks', () => {
       description: 'Factuur CN-FLIP-1',
     });
     await matchStoredBankLines(t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [blId] });
-    const [matched] = await db()
-      .select()
-      .from(financeProposals)
-      .where(eq(financeProposals.bankLineId, blId));
+    const [matched] = await db().select().from(financeProposals).where(eq(financeProposals.bankLineId, blId));
     if (!matched) throw new Error('no matched draft');
     expect(matched.origin).toEqual({ kind: 'match' });
 
@@ -315,7 +318,10 @@ describe('approval open-item checks', () => {
     if (asstRes.status !== 'ok') throw new Error('expected ok');
     const refusedAsst = await approve(asstRes.result.id, 1);
     expect(refusedAsst.statusCode, refusedAsst.body).toBe(409);
-    expect(refusedAsst.json().error.details).toMatchObject({ code: 'draft_outdated', reason: 'item_not_open' });
+    expect(refusedAsst.json().error.details).toMatchObject({
+      code: 'draft_outdated',
+      reason: 'item_not_open',
+    });
 
     // Owner creates manual hand work draft for money back on the same open item -> allowed!
     const blOwn = await seedBankLine('holding', {
