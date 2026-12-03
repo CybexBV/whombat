@@ -21,6 +21,7 @@ import {
   financeSetEntryVat,
   financeUpdateProposal,
 } from '../commands/booking';
+import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
 import { countProposals } from '../reads';
 import { loadEntries, toFinanceProposal } from '../views';
@@ -28,24 +29,29 @@ import { loadEntries, toFinanceProposal } from '../views';
 const F = api.finance;
 
 export const financeBookingRoutes: RouteDef[] = [
-  financeRoute(F.proposalsList, async ({ access, services, query, protocolMinor }) => {
-    const list = await listProposals(services.db, access.burrow.id, query, protocolMinor);
-    // The first page says how many there are in all, so a screen never counts only what it has read.
-    return query.cursor
-      ? list
-      : { ...list, total: await countProposals(services.db, access.burrow.id, query) };
-  }),
+  financeRoute(F.proposalsList, async ({ access, services, query, protocolMinor }) =>
+    inSnapshot(services.db, async (snap) => {
+      const [list, total] = await Promise.all([
+        listProposals(snap, access.burrow.id, query, protocolMinor),
+        // The first page says how many there are in all, so a screen never counts only what it has read.
+        query.cursor ? undefined : countProposals(snap, access.burrow.id, query),
+      ]);
+      return total === undefined ? list : { ...list, total };
+    }),
+  ),
 
-  financeRoute(F.proposalsGet, async ({ access, services, params, protocolMinor }) => {
-    const [row] = await services.db
-      .select()
-      .from(financeProposals)
-      .where(
-        and(eq(financeProposals.id, params.proposalId), eq(financeProposals.burrowId, access.burrow.id)),
-      );
-    if (!row) throw notFound('Proposal');
-    return { proposal: await proposalView(services.db, row, protocolMinor) };
-  }),
+  financeRoute(F.proposalsGet, async ({ access, services, params, protocolMinor }) =>
+    inSnapshot(services.db, async (snap) => {
+      const [row] = await snap
+        .select()
+        .from(financeProposals)
+        .where(
+          and(eq(financeProposals.id, params.proposalId), eq(financeProposals.burrowId, access.burrow.id)),
+        );
+      if (!row) throw notFound('Proposal');
+      return { proposal: await proposalView(snap, row, protocolMinor) };
+    }),
+  ),
 
   financeRoute(F.proposalsCreate, async (ctx) => {
     const row = await commitAs(ctx, financeCreateProposal, ctx.body);

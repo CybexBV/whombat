@@ -368,17 +368,28 @@ export function useFinanceChange<E extends ChangeEndpoint>(burrow: string, ep: E
  * same proposal at the same version, so pressing twice or trying again after a lost answer posts once; a new key once it
  * went through or once the proposal changed.
  */
+export type ApproveProposalInput = Pick<FinanceProposal, 'id' | 'version'> & {
+  /** Sent by *Book all* from the Finance guards minor: one press id per press, re-checking live `look` under lock. */
+  bookAll?: { pressId: string } | undefined;
+};
+
 export function useApproveProposal(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   const keys = useRef(attemptKeys()).current;
-  return useMutation<FinanceProposalPosted, Error, Pick<FinanceProposal, 'id' | 'version'>>({
+  return useMutation<FinanceProposalPosted, Error, ApproveProposalInput>({
     mutationFn: async (proposal) => {
-      const idempotencyKey = keys.for(`${proposal.id}:${proposal.version}`);
+      const idempotencyKey = keys.for(
+        `${proposal.id}:${proposal.version}${proposal.bookAll ? `:ba:${proposal.bookAll.pressId}` : ''}`,
+      );
       const answer = okOrThrow(
         await client.request(f.proposalsApprove, {
           params: { burrow, proposalId: proposal.id },
-          body: { expectedVersion: proposal.version, idempotencyKey },
+          body: {
+            expectedVersion: proposal.version,
+            idempotencyKey,
+            ...(proposal.bookAll ? { bookAll: proposal.bookAll } : {}),
+          },
         }),
       );
       keys.done();

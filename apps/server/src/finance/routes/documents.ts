@@ -116,7 +116,7 @@ export const financeDocumentRoutes: RouteDef[] = [
     dossier: await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
   })),
 
-  financeRoute(F.questionsList, async ({ access, services, query }) =>
-    listQuestions(services.db, access.burrow.id, query),
+  financeRoute(F.questionsList, async ({ access, services, query, protocolMinor }) =>
+    listQuestions(services.db, access.burrow.id, query, protocolMinor),
   ),
 ];

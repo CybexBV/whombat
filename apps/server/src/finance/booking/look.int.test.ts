@@ -25,6 +25,7 @@ import { sessionFor } from '../../test/tokens';
 import { financeApproveProposal, financeCreateProposal } from '../commands/booking';
 import { approveAndPost, checkDraftFits } from '../ledger/approve';
 import { evaluateDraftLook, loadLookSnapshot, loadSingleDraftLookSnapshot } from './look';
+import { dossierPayment } from './payment';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -32,7 +33,11 @@ let owner = '';
 let holding = '';
 let trading = '';
 let holdingBank = '';
+let holdingSavings = '';
 let acme = '';
+let otherSupplier = '';
+const SAVINGS_IBAN = 'NL55INGB0001234567';
+const OTHER_SUPPLIER_IBAN = 'NL03BANK0555555555';
 
 const db = () => t.services.db;
 const now = () => new Date();
@@ -77,7 +82,9 @@ async function seedBankLine(input: {
   amount: number;
   bookingDate: string;
   description: string;
+  counterpartyName?: string | null;
   counterpartyIban?: string | null;
+  transactionCount?: number | null;
 }): Promise<string> {
   lineSeq += 1;
   const documentId = newId('financeDocument');
@@ -127,9 +134,10 @@ async function seedBankLine(input: {
       bookingDate: input.bookingDate,
       amount: input.amount,
       currency: 'EUR',
-      counterpartyName: 'Acme Supplies',
-      counterpartyIban: input.counterpartyIban ?? 'NL02BANK0123456789',
+      counterpartyName: input.counterpartyName === undefined ? 'Acme Supplies' : input.counterpartyName,
+      counterpartyIban: input.counterpartyIban === undefined ? 'NL02BANK0123456789' : input.counterpartyIban,
       description: input.description,
+      transactionCount: input.transactionCount ?? null,
       lineHash: randomBytes(16).toString('hex'),
       status: 'new',
       createdAt: now(),
@@ -234,19 +242,40 @@ beforeAll(async () => {
   expect(ba1.statusCode, ba1.body).toBeLessThan(300);
   holdingBank = ba1.json().bankAccount.id;
 
+  const ba2 = await call('PUT', `/administrations/${holding}/bank-accounts`, {
+    name: 'Holding Savings',
+    iban: SAVINGS_IBAN,
+    accountCode: '1100',
+  });
+  expect(ba2.statusCode, ba2.body).toBeLessThan(300);
+  holdingSavings = ba2.json().bankAccount.id;
+
   acme = newId('financeCounterparty');
+  otherSupplier = newId('financeCounterparty');
   await db()
     .insert(financeCounterparties)
-    .values({
-      id: acme,
-      burrowId: TEST_BURROW_ID,
-      name: 'Acme Supplies B.V.',
-      nameNorm: 'acme supplies',
-      country: 'NL',
-      ibans: ['NL02BANK0123456789'],
-      createdAt: now(),
-      updatedAt: now(),
-    });
+    .values([
+      {
+        id: acme,
+        burrowId: TEST_BURROW_ID,
+        name: 'Acme Supplies B.V.',
+        nameNorm: 'acme supplies',
+        country: 'NL',
+        ibans: ['NL02BANK0123456789'],
+        createdAt: now(),
+        updatedAt: now(),
+      },
+      {
+        id: otherSupplier,
+        burrowId: TEST_BURROW_ID,
+        name: 'Other Vendor B.V.',
+        nameNorm: 'other vendor',
+        country: 'NL',
+        ibans: [OTHER_SUPPLIER_IBAN],
+        createdAt: now(),
+        updatedAt: now(),
+      },
+    ]);
 });
 
 describe('*Book all* flag and live look check', () => {
@@ -664,6 +693,7 @@ describe('*Book all* flag and live look check', () => {
       madeBy: 'person' | 'assistant' | 'rule';
       linesBy: 'person' | 'assistant' | 'rule' | null;
       lineStatus?: 'proposed' | 'booked' | 'ignored';
+      counterpartyIban?: string | null;
     }> = [
       {
         label: 'clean match on open',
@@ -802,6 +832,26 @@ describe('*Book all* flag and live look check', () => {
         madeBy: 'rule',
         linesBy: 'rule',
       },
+      {
+        label: 'own-account line settling an item',
+        amount: 10_000,
+        itemRef: openInv.itemRef,
+        origin: { kind: 'match' },
+        edited: false,
+        madeBy: 'rule',
+        linesBy: 'rule',
+        counterpartyIban: SAVINGS_IBAN,
+      },
+      {
+        label: 'own-account line without an item (transfer/suspense)',
+        amount: 5_000,
+        itemRef: null,
+        origin: { kind: 'fallback' },
+        edited: false,
+        madeBy: 'rule',
+        linesBy: 'rule',
+        counterpartyIban: SAVINGS_IBAN,
+      },
     ];
 
     const createdRows: Array<{ label: string; id: string }> = [];
@@ -810,6 +860,7 @@ describe('*Book all* flag and live look check', () => {
         amount: s.lineAmount ?? -s.amount,
         bookingDate: '2026-04-15',
         description: s.label,
+        ...(s.counterpartyIban !== undefined ? { counterpartyIban: s.counterpartyIban } : {}),
       });
       const propId = newId('financeProposal');
       await db()
@@ -944,5 +995,258 @@ describe('*Book all* flag and live look check', () => {
       const singleLook = evaluateDraftLook(row, singleSnap);
       expect(singleLook, `single-draft look mismatch for "${label}"`).toEqual(batchedLook);
     }
+  });
+
+  it('refuses own-account line drafts settling an item with draft_outdated (explicit & bookAll) and ignores own-account lines in dossierPayment', async () => {
+    const inv = await postPurchaseInvoice('OWN-ACC-1', 10_000);
+    const bl = await seedBankLine({
+      amount: -10_000,
+      bookingDate: '2026-04-16',
+      description: 'Reserve OWN-ACC-1',
+      counterpartyName: 'Holding Savings',
+      counterpartyIban: SAVINGS_IBAN,
+    });
+    const draft = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: holding,
+      bankLineId: bl,
+      kind: 'bank',
+      entryDate: '2026-04-16',
+      description: 'Wrongly settles item on own account',
+      counterpartyId: acme,
+      invoiceNumber: 'OWN-ACC-1',
+      lines: [
+        line('1100', 0, 10_000, { bankLineId: bl }),
+        line('1600', 10_000, 0, { counterpartyId: acme, itemRef: inv.itemRef }),
+      ],
+    });
+    expect(draft.status).toBe('ok');
+    if (draft.status !== 'ok') return;
+
+    // Live look flags own_account_line as a refusal.
+    const [row] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.result.id));
+    expect(row).toBeDefined();
+    if (!row) return;
+    const look = evaluateDraftLook(row, await loadSingleDraftLookSnapshot(db(), row));
+    expect(look.refuses).toBe(true);
+    expect(look.reasons).toContainEqual({
+      code: 'own_account_line',
+      bankAccountId: holdingSavings,
+      bankAccountName: 'Holding Savings',
+      hasStatements: false,
+    });
+
+    // Explicit approval refuses with draft_outdated.
+    const explicit = await call('POST', `/proposals/${draft.result.id}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `own-explicit-${draft.result.id}`,
+    });
+    expect(explicit.statusCode).toBe(409);
+    expect(explicit.json().error.details).toMatchObject({
+      code: 'draft_outdated',
+      reason: 'own_account_line',
+      bankAccountId: holdingSavings,
+      hasStatements: false,
+    });
+
+    // *Book all* also gets the hard refusal draft_outdated (stops, does not skip as needs_look).
+    const bookAll = await call('POST', `/proposals/${draft.result.id}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `own-bookall-${draft.result.id}`,
+      bookAll: { pressId: 'press_own_acc_01' },
+    });
+    expect(bookAll.statusCode).toBe(409);
+    expect(bookAll.json().error.details.code).toBe('draft_outdated');
+
+    // `dossierPayment` never surfaces an unbooked invoice's own-account line as its payment.
+    const dUnbooked = await seedDossier('purchase_invoice', 'OWN-UNBOOKED-1');
+    await seedBankLine({
+      amount: -10_000,
+      bookingDate: '2026-04-16',
+      description: 'OWN-UNBOOKED-1',
+      counterpartyName: 'Acme Supplies',
+      counterpartyIban: SAVINGS_IBAN,
+    });
+    const [dossierRow] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, dUnbooked));
+    expect(dossierRow).toBeDefined();
+    if (!dossierRow) return;
+    expect(await dossierPayment(db(), dossierRow)).toBeNull();
+  });
+
+  it('refuses batch_line, fee_names_party and other_counterparty_iban under bookAll with needs_look while explicit approval posts', async () => {
+    const inv = await postPurchaseInvoice('PRED-WIRE-1', 10_000);
+
+    // 1. Batch line (transactionCount: 3) with unedited rule match draft.
+    const blBatch = await seedBankLine({
+      amount: -4_000,
+      bookingDate: '2026-04-17',
+      description: 'Batch PRED-WIRE-1',
+      transactionCount: 3,
+    });
+    const pBatch = newId('financeProposal');
+    await db()
+      .insert(financeProposals)
+      .values({
+        id: pBatch,
+        burrowId: TEST_BURROW_ID,
+        adminId: holding,
+        bankLineId: blBatch,
+        kind: 'bank',
+        status: 'draft',
+        version: 1,
+        entryDate: '2026-04-17',
+        description: 'Batch payment',
+        counterpartyId: acme,
+        invoiceNumber: 'PRED-WIRE-1',
+        lines: [
+          line('1100', 0, 4_000, { bankLineId: blBatch }),
+          line('1600', 4_000, 0, { counterpartyId: acme, itemRef: inv.itemRef }),
+        ],
+        madeBy: 'rule',
+        origin: { kind: 'match' },
+        edited: false,
+        linesBy: 'rule',
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: pBatch })
+      .where(eq(financeBankLines.id, blBatch));
+
+    const batchBookAll = await call('POST', `/proposals/${pBatch}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `batch-ba-${pBatch}`,
+      bookAll: { pressId: 'press_pred_01' },
+    });
+    expect(batchBookAll.statusCode).toBe(409);
+    expect(batchBookAll.json().error.details).toMatchObject({
+      code: 'needs_look',
+      reason: { code: 'batch_line', transactionCount: 3 },
+    });
+    expect(
+      (
+        await call('POST', `/proposals/${pBatch}/approve`, {
+          expectedVersion: 1,
+          idempotencyKey: `batch-exp-${pBatch}`,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // 2. Bank fee naming a shop party.
+    const blFee = await seedBankLine({
+      amount: -500,
+      bookingDate: '2026-04-17',
+      description: 'Kaart kosten',
+      counterpartyName: 'Bakkerij Piet',
+      counterpartyIban: null,
+    });
+    const pFee = newId('financeProposal');
+    await db()
+      .insert(financeProposals)
+      .values({
+        id: pFee,
+        burrowId: TEST_BURROW_ID,
+        adminId: holding,
+        bankLineId: blFee,
+        kind: 'bank',
+        status: 'draft',
+        version: 1,
+        entryDate: '2026-04-17',
+        description: 'Bank costs',
+        counterpartyId: null,
+        invoiceNumber: null,
+        lines: [line('1100', 0, 500, { bankLineId: blFee }), line('4900', 500, 0)],
+        madeBy: 'rule',
+        origin: { kind: 'bank_fee' },
+        edited: false,
+        linesBy: 'rule',
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: pFee })
+      .where(eq(financeBankLines.id, blFee));
+
+    const feeBookAll = await call('POST', `/proposals/${pFee}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `fee-ba-${pFee}`,
+      bookAll: { pressId: 'press_pred_01' },
+    });
+    expect(feeBookAll.statusCode).toBe(409);
+    expect(feeBookAll.json().error.details).toMatchObject({
+      code: 'needs_look',
+      reason: { code: 'fee_names_party', partyName: 'Bakkerij Piet' },
+    });
+    expect(
+      (
+        await call('POST', `/proposals/${pFee}/approve`, {
+          expectedVersion: 1,
+          idempotencyKey: `fee-exp-${pFee}`,
+        })
+      ).statusCode,
+    ).toBe(200);
+
+    // 3. Match draft whose line IBAN belongs to another counterparty on the box.
+    const blOtherIban = await seedBankLine({
+      amount: -6_000,
+      bookingDate: '2026-04-17',
+      description: 'PRED-WIRE-1',
+      counterpartyName: 'Other Vendor',
+      counterpartyIban: OTHER_SUPPLIER_IBAN,
+    });
+    const pOtherIban = newId('financeProposal');
+    await db()
+      .insert(financeProposals)
+      .values({
+        id: pOtherIban,
+        burrowId: TEST_BURROW_ID,
+        adminId: holding,
+        bankLineId: blOtherIban,
+        kind: 'bank',
+        status: 'draft',
+        version: 1,
+        entryDate: '2026-04-17',
+        description: 'Wrong counterparty IBAN',
+        counterpartyId: acme,
+        invoiceNumber: 'PRED-WIRE-1',
+        lines: [
+          line('1100', 0, 6_000, { bankLineId: blOtherIban }),
+          line('1600', 6_000, 0, { counterpartyId: acme, itemRef: inv.itemRef }),
+        ],
+        madeBy: 'rule',
+        origin: { kind: 'match' },
+        edited: false,
+        linesBy: 'rule',
+        createdAt: now(),
+        updatedAt: now(),
+      });
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: pOtherIban })
+      .where(eq(financeBankLines.id, blOtherIban));
+
+    const ibanBookAll = await call('POST', `/proposals/${pOtherIban}/approve`, {
+      expectedVersion: 1,
+      idempotencyKey: `iban-ba-${pOtherIban}`,
+      bookAll: { pressId: 'press_pred_01' },
+    });
+    expect(ibanBookAll.statusCode).toBe(409);
+    expect(ibanBookAll.json().error.details).toMatchObject({
+      code: 'needs_look',
+      reason: {
+        code: 'other_counterparty_iban',
+        counterpartyId: otherSupplier,
+        counterpartyName: 'Other Vendor B.V.',
+      },
+    });
+    expect(
+      (
+        await call('POST', `/proposals/${pOtherIban}/approve`, {
+          expectedVersion: 1,
+          idempotencyKey: `iban-exp-${pOtherIban}`,
+        })
+      ).statusCode,
+    ).toBe(200);
   });
 });

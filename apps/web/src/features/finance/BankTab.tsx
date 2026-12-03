@@ -20,7 +20,7 @@ import {
   useFinanceStatements,
   useFinanceTodo,
 } from '@whombat/client/finance/react';
-import { useSessionProtocol } from '@whombat/client/react';
+import { useSessionProtocol, useTheAgent } from '@whombat/client/react';
 import {
   FINANCE_LIST_MAX,
   type FinanceAdministration,
@@ -31,7 +31,7 @@ import {
   type FinanceProposal,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_GUARDS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Landmark } from 'lucide-react';
 import { useState } from 'react';
 import type { z } from 'zod';
@@ -39,6 +39,7 @@ import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
+import { bankLineNoteText, draftOriginSubtitle, lookReasonText } from './lookWords';
 import { fxRateOf } from './model';
 import { draftTitle, titleWords } from './pageModel';
 import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
@@ -70,7 +71,10 @@ export function BankTab({
     (page) => page.nextCursor,
   );
   // A line whose invoice waits for the owner is To do's to tell (`related`), on a box that keeps To do.
-  const todoOn = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
+  const protocol = useSessionProtocol();
+  const todoOn = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
+  const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
+  const { words: agentWords } = useTheAgent(burrow);
   const todo = useFinanceTodo(
     todoOn ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX } } : null,
   );
@@ -84,7 +88,7 @@ export function BankTab({
   const pages = lines.pages;
   const waiting = pages[0]?.waiting ?? [];
   const adminName = (id: string) => admins.find((a) => a.id === id)?.name ?? '';
-  const rowProps = { burrow, admins, adminName, invoiceOf, fmt };
+  const rowProps = { burrow, admins, adminName, invoiceOf, guardsOn, assistant: agentWords.name, fmt };
 
   if (accounts.data && accounts.data.bankAccounts.length === 0)
     return (
@@ -169,6 +173,8 @@ type RowProps = {
   adminName: (id: string) => string;
   /** The invoice each line probably pays, by line, when it waits for the owner. */
   invoiceOf: ReadonlyMap<string, FinanceDossierSummary>;
+  guardsOn: boolean;
+  assistant: string;
   fmt: FinanceFormat;
 };
 
@@ -178,6 +184,8 @@ function BankRows({
   admins,
   adminName,
   invoiceOf,
+  guardsOn,
+  assistant,
   fmt,
   pages,
 }: RowProps & { pages: readonly LinesPage[] }) {
@@ -195,6 +203,8 @@ function BankRows({
             invoice={invoiceOf.get(l.id) ?? null}
             business={adminName(l.administrationId)}
             currency={admins.find((a) => a.id === l.administrationId)?.baseCurrency}
+            guardsOn={guardsOn}
+            assistant={assistant}
             fmt={fmt}
           />
         ))}
@@ -299,6 +309,8 @@ function BankRow({
   invoice,
   business,
   currency,
+  guardsOn,
+  assistant,
   fmt,
 }: {
   burrow: string;
@@ -309,25 +321,50 @@ function BankRow({
   business: string;
   /** The business's own currency, which a booking's amounts are in. */
   currency: string | undefined;
+  guardsOn: boolean;
+  assistant: string;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
+  const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
   const act = useFinanceChange(burrow, api.finance.bankAct);
   const approve = useApproveProposal(burrow);
   const reject = useFinanceChange(burrow, api.finance.proposalsReject);
   const [menu, setMenu] = useState(false);
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const ignored = line.status === 'ignored';
-  const ready = proposal && proposal.status === 'draft' && proposal.problems.length === 0;
-  // Book alone, as drawn, until it is refused: then the owner needs the other ways out beside it.
-  const choices = !ready || !!approve.error;
+  const refused = proposal?.refuses === true;
+  const ready = !!proposal && proposal.status === 'draft' && proposal.problems.length === 0 && !refused;
+  const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
+  const lineNotes = (line.notes ?? []).filter(
+    (n) => !(n.code === 'batch_line' && lookReasons.some((r) => r.code === 'batch_line')),
+  );
+  const blockedLine =
+    !proposal && lineNotes.some((n) => n.code === 'before_start' || n.code === 'closed_period');
+  // Book alone, as drawn, until it is refused or has a live note: then the owner needs the other ways out beside it.
+  const choices = !ready || lookReasons.length > 0 || !!approve.error;
+  const expectedDraft = proposal ? { id: proposal.id, version: proposal.version } : null;
   const run = (action: 'ignore' | 'restore' | 'propose') =>
-    act.mutate({ params: { bankLineId: line.id }, body: { action } });
+    act.mutate({
+      params: { bankLineId: line.id },
+      body: action === 'propose' ? { action, ...(guardsOn ? { expectedDraft } : {}) } : { action },
+    });
   // A line in another currency than the books' is booked at a rate only the owner gives.
   const foreign = !!currency && line.currency !== currency;
   const [asking, setAsking] = useState(false);
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
+  const originSub =
+    guardsOn && proposal ? draftOriginSubtitle(proposal, { place: 'bank', assistant, t: tr }) : null;
+  const notesView = lineNotes.map((n) => (
+    <small
+      key={n.code}
+      className={n.code === 'before_start' || n.code === 'closed_period' ? fin.warnText : undefined}
+      data-line-note={n.code}
+    >
+      {bankLineNoteText(n, line.amount, tr)}
+    </small>
+  ));
   return (
     <tr data-bank-line={line.id} data-status={line.status}>
       <td className={fin.date}>{fmt.dayShort(line.bookingDate)}</td>
@@ -350,19 +387,29 @@ function BankRow({
             </b>
             {proposal.problems.length ? (
               <small className={fin.warnText}>{t('fin.bank.waits')}</small>
+            ) : originSub ? (
+              <small data-draft-origin="">{originSub}</small>
             ) : proposal.madeBy === 'rule' ? (
               <small>{t('fin.bank.byRule')}</small>
             ) : null}
+            {lookReasons.map((r) => (
+              <small key={r.code} className={fin.warnText} data-look-reason={r.code}>
+                {lookReasonText(r, tr)}
+              </small>
+            ))}
+            {notesView}
           </div>
         ) : invoice ? (
           <div className={fin.match} data-probably={invoice.id}>
             <DossierLink id={invoice.id} className={fin.linkish}>
               {t('fin.bank.probably', { number: invoice.invoiceNumber ?? invoice.counterpartyName ?? '' })}
             </DossierLink>
+            {notesView}
           </div>
         ) : (
           <div className={cx(fin.match, fin.matchNone)}>
             <b>{t('fin.bank.noMatch')}</b>
+            {notesView}
           </div>
         )}
         {asking && !proposal ? (
@@ -389,7 +436,10 @@ function BankRow({
               onClick={() =>
                 fxRate &&
                 act.mutate(
-                  { params: { bankLineId: line.id }, body: { action: 'propose', fxRate } },
+                  {
+                    params: { bankLineId: line.id },
+                    body: { action: 'propose', fxRate, ...(guardsOn ? { expectedDraft } : {}) },
+                  },
                   { onSuccess: () => setAsking(false) },
                 )
               }
@@ -464,7 +514,7 @@ function BankRow({
                           {t('fin.dos.reject')}
                         </button>
                       </>
-                    ) : (
+                    ) : blockedLine ? null : (
                       <button
                         type="button"
                         role="menuitem"

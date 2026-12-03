@@ -136,16 +136,17 @@ export interface OpenItemRow extends OpenItemFacts {
 export async function openItems(
   db: Reader,
   adminIds: readonly string[],
-  options: { at?: string; side?: 'receivable' | 'payable' } = {},
+  options: { at?: string; side?: 'receivable' | 'payable'; itemRefs?: readonly string[] } = {},
 ): Promise<OpenItemRow[]> {
   if (adminIds.length === 0) return [];
+  if (options.itemRefs && options.itemRefs.length === 0) return [];
   return inSnapshot(db, (snapshot) => readOpenItems(snapshot, adminIds, options));
 }
 
 async function readOpenItems(
   db: Reader,
   adminIds: readonly string[],
-  options: { at?: string; side?: 'receivable' | 'payable' },
+  options: { at?: string; side?: 'receivable' | 'payable'; itemRefs?: readonly string[] },
 ): Promise<OpenItemRow[]> {
   const roles =
     options.side === 'receivable'
@@ -156,6 +157,7 @@ async function readOpenItems(
   const where: SQL[] = [
     inArray(financeLines.adminId, [...adminIds]),
     isNotNull(financeLines.itemRef),
+    ...(options.itemRefs ? [inArray(financeLines.itemRef, [...options.itemRefs])] : []),
     inArray(financeAccounts.role, roles),
     ...(options.at ? [lte(financeEntries.entryDate, options.at)] : []),
   ];
@@ -219,68 +221,69 @@ async function readOpenItems(
     ...(options.at ? [lte(financeEntries.entryDate, options.at)] : []),
     activeEntry,
   );
-  const firsts = await db
-    .selectDistinctOn([financeLines.adminId, financeLines.itemRef, financeAccounts.role], {
-      adminId: financeLines.adminId,
-      itemRef: sql<string>`${financeLines.itemRef}`,
-      role: sql<string>`${financeAccounts.role}`,
-      entryDate: financeEntries.entryDate,
-      invoiceNumber: financeProposals.invoiceNumber,
-      dossierId: financeProposals.dossierId,
-      documentKind: financeDossiers.kind,
-      documentDate: sql<string | null>`${financeDossiers.fields} ->> 'issueDate'`,
-      paymentReference: sql<string | null>`${financeDossiers.fields} ->> 'paymentReference'`,
-      dueDate: sql<string | null>`${financeDossiers.fields} ->> 'dueDate'`,
-    })
-    .from(financeLines)
-    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-    .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
-    .where(itemFilter)
-    .orderBy(
-      financeLines.adminId,
-      financeLines.itemRef,
-      financeAccounts.role,
-      asc(priority),
-      asc(financeEntries.entryDate),
-      asc(financeEntries.number),
-      asc(financeLines.lineNo),
-    );
-  const docCounts = await db
-    .select({
-      adminId: financeLines.adminId,
-      itemRef: sql<string>`${financeLines.itemRef}`,
-      role: sql<string>`${financeAccounts.role}`,
-      count: sql<number>`count(distinct ${financeProposals.dossierId})::int`,
-    })
-    .from(financeLines)
-    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-    .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-    .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-    .where(and(itemFilter, isNotNull(financeProposals.dossierId), openingDir))
-    .groupBy(financeLines.adminId, financeLines.itemRef, financeAccounts.role);
-  const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef} ${f.role}`, f]));
-  const docCount = new Map(docCounts.map((c) => [`${c.adminId} ${c.itemRef} ${c.role}`, c.count]));
   const partyIds = [...new Set(sums.flatMap((s) => (s.counterpartyId ? [s.counterpartyId] : [])))];
-  const parties =
+  const [firsts, docCounts, parties, books] = await Promise.all([
+    db
+      .selectDistinctOn([financeLines.adminId, financeLines.itemRef, financeAccounts.role], {
+        adminId: financeLines.adminId,
+        itemRef: sql<string>`${financeLines.itemRef}`,
+        role: sql<string>`${financeAccounts.role}`,
+        entryDate: financeEntries.entryDate,
+        invoiceNumber: financeProposals.invoiceNumber,
+        dossierId: financeProposals.dossierId,
+        documentKind: financeDossiers.kind,
+        documentDate: sql<string | null>`${financeDossiers.fields} ->> 'issueDate'`,
+        paymentReference: sql<string | null>`${financeDossiers.fields} ->> 'paymentReference'`,
+        dueDate: sql<string | null>`${financeDossiers.fields} ->> 'dueDate'`,
+      })
+      .from(financeLines)
+      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+      .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+      .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+      .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+      .where(itemFilter)
+      .orderBy(
+        financeLines.adminId,
+        financeLines.itemRef,
+        financeAccounts.role,
+        asc(priority),
+        asc(financeEntries.entryDate),
+        asc(financeEntries.number),
+        asc(financeLines.lineNo),
+      ),
+    db
+      .select({
+        adminId: financeLines.adminId,
+        itemRef: sql<string>`${financeLines.itemRef}`,
+        role: sql<string>`${financeAccounts.role}`,
+        count: sql<number>`count(distinct ${financeProposals.dossierId})::int`,
+      })
+      .from(financeLines)
+      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+      .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+      .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+      .where(and(itemFilter, isNotNull(financeProposals.dossierId), openingDir))
+      .groupBy(financeLines.adminId, financeLines.itemRef, financeAccounts.role),
     partyIds.length === 0
       ? []
-      : await db
+      : db
           .select({
             id: financeCounterparties.id,
             name: financeCounterparties.name,
             ibans: financeCounterparties.ibans,
           })
           .from(financeCounterparties)
-          .where(inArray(financeCounterparties.id, partyIds));
+          .where(inArray(financeCounterparties.id, partyIds)),
+    db
+      .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
+      .from(financeAdministrations)
+      .where(inArray(financeAdministrations.id, [...new Set(sums.map((s) => s.adminId))])),
+  ]);
+  const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef} ${f.role}`, f]));
+  const docCount = new Map(docCounts.map((c) => [`${c.adminId} ${c.itemRef} ${c.role}`, c.count]));
   const party = new Map(parties.map((p) => [p.id, p]));
-  const books = await db
-    .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
-    .from(financeAdministrations)
-    .where(inArray(financeAdministrations.id, [...new Set(sums.map((s) => s.adminId))]));
   const currencyOf = new Map(books.map((b) => [b.id, b.currency]));
 
   return sums

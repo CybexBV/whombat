@@ -60,6 +60,10 @@ export interface TodoDraftFacts {
   status?: string | undefined;
   /** What keeps it from being booked; none when one press books it. */
   problems: readonly string[];
+  /** Live `look` reasons; any reason places the draft in `look` rather than `ready`. */
+  lookReasons?: readonly { code: string }[] | undefined;
+  /** Whether approval would refuse the draft now; places the draft in `look`. */
+  refuses?: boolean | undefined;
 }
 
 /** A bank line (a `FinanceBankLine` fits; only `new` and `proposed` ones wait). */
@@ -69,6 +73,7 @@ export interface TodoBankLineFacts {
   status: FinanceBankLine['status'];
   proposalId: string | null;
   bookingDate: string;
+  notes?: readonly { code: string }[] | undefined;
 }
 
 /** A difference with the accountant (a `FinanceDifference` fits; an explained one is left out). */
@@ -90,6 +95,11 @@ export interface TodoFacts {
    * line needs that invoice opened first, so it needs a look rather than a choice.
    */
   relatedDossierOf?: ReadonlyMap<string, string> | undefined;
+  /**
+   * `new` bank lines that can't be answered right now (before the business's first day or in a closed month), by line
+   * id: placed in `look` rather than `choice`.
+   */
+  blockedBankLineIds?: ReadonlySet<string> | undefined;
 }
 
 /** Where one item goes and what it is about, by id; the server fills in the objects. */
@@ -185,10 +195,11 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
     if ((p.dossierId && asked.has(p.dossierId)) || (p.bankLineId && askedLines.has(p.bankLineId))) continue;
     const dossier = p.dossierId ? dossierOf.get(p.dossierId) : undefined;
     const checked = !dossier || (dossier.checksOk && !dossier.problem);
+    const needsLook = Boolean(p.refuses) || (p.lookReasons !== undefined && p.lookReasons.length > 0);
     items.push({
       ...none,
       key: `p:${p.id}`,
-      group: p.problems.length === 0 && checked ? 'ready' : 'look',
+      group: p.problems.length === 0 && checked && !needsLook ? 'ready' : 'look',
       kind: 'draft',
       administrationId: p.administrationId,
       date: p.entryDate,
@@ -200,12 +211,20 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
 
   for (const l of lines) {
     if (askedLines.has(l.id) || drafted.has(l.id)) continue;
-    // A line waiting on a draft that isn't there any more still waits for the owner.
-    const related = l.status === 'new' && !l.proposalId ? (facts.relatedDossierOf?.get(l.id) ?? null) : null;
+    const blocked =
+      l.status === 'new' &&
+      !l.proposalId &&
+      Boolean(
+        facts.blockedBankLineIds?.has(l.id) ||
+          l.notes?.some((n) => n.code === 'before_start' || n.code === 'closed_period'),
+      );
+    // A line waiting on a draft that isn't there any more, or before the first day / in a closed month, waits in look.
+    const related =
+      l.status === 'new' && !l.proposalId && !blocked ? (facts.relatedDossierOf?.get(l.id) ?? null) : null;
     items.push({
       ...none,
       key: `b:${l.id}`,
-      group: l.status === 'new' && !l.proposalId && !related ? 'choice' : 'look',
+      group: l.status === 'new' && !l.proposalId && !related && !blocked ? 'choice' : 'look',
       kind: 'bank_line',
       administrationId: l.administrationId,
       date: l.bookingDate,

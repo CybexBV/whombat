@@ -13,6 +13,7 @@ import {
   financeCounterparties,
   financeProposals,
 } from '../../db/schema/index';
+import { ownAccountIbansMap, ownBankAccounts } from '../bank/own-accounts';
 import { toFinanceBankLine } from '../bank/views';
 import { type DossierRow, isSetAside, SALES_KINDS } from '../documents/views';
 import { withProblems } from './proposals';
@@ -78,7 +79,7 @@ export async function dossierPayment(
     const [only] = settling;
     if (only && settling.length === 1)
       return {
-        bankLine: toFinanceBankLine(only.line),
+        bankLine: toFinanceBankLine(only.line, protocolMinor),
         proposal: (await withProblems(db, [only.proposal], protocolMinor))[0] ?? null,
       };
     if (settling.length > 1) return null;
@@ -105,22 +106,25 @@ export async function dossierPayment(
     paymentReference: f.paymentReference,
     setAside: isSetAside(dossier),
   };
-  const lines = await db
-    .select()
-    .from(financeBankLines)
-    .where(
-      and(
-        eq(financeBankLines.burrowId, dossier.burrowId),
-        eq(financeBankLines.adminId, dossier.adminId),
-        eq(financeBankLines.status, 'new'),
-        isNull(financeBankLines.proposalId),
-        sql`abs(${financeBankLines.amount}) = ${Math.abs(total)}`,
-        sql`upper(${financeBankLines.currency}) = ${f.currency.toUpperCase()}`,
-      ),
-    )
-    .limit(CANDIDATES);
-  const views = lines.map(toFinanceBankLine);
-  const pays = relatedPayment(invoice, views);
+  const [lines, ownAccounts] = await Promise.all([
+    db
+      .select()
+      .from(financeBankLines)
+      .where(
+        and(
+          eq(financeBankLines.burrowId, dossier.burrowId),
+          eq(financeBankLines.adminId, dossier.adminId),
+          eq(financeBankLines.status, 'new'),
+          isNull(financeBankLines.proposalId),
+          sql`abs(${financeBankLines.amount}) = ${Math.abs(total)}`,
+          sql`upper(${financeBankLines.currency}) = ${f.currency.toUpperCase()}`,
+        ),
+      )
+      .limit(CANDIDATES),
+    ownBankAccounts(db, [dossier.adminId]),
+  ]);
+  const views = lines.map((l) => toFinanceBankLine(l, protocolMinor));
+  const pays = relatedPayment(invoice, views, ownAccountIbansMap(ownAccounts, dossier.adminId));
   const line = pays ? views.find((l) => l.id === pays) : undefined;
   return line ? { bankLine: line, proposal: null } : null;
 }

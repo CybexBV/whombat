@@ -38,6 +38,7 @@ import { saveBlob } from '../../lib/saveBlob';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { lookReasonText } from './lookWords';
 import { bookingTotals, lineAmount, periodsSince, rateFor, VAT_CHOICES } from './model';
 import { draftTitle, titleWords } from './pageModel';
 import {
@@ -460,6 +461,8 @@ function Drafts({
       </div>
       {drafts.map((p) => {
         const totals = bookingTotals(p.lines);
+        const lookReasons = p.lookReasons ?? [];
+        const refused = p.refuses === true;
         return (
           <div key={p.id} className={fin.row} data-draft={p.id}>
             <div className={fin.tx}>
@@ -479,6 +482,11 @@ function Drafts({
                   {p.problems.map((x) => t(`fin.problem.${x}`)).join(' ')}
                 </small>
               ) : null}
+              {lookReasons.length ? (
+                <small className={fin.warnText} data-look-reasons="">
+                  {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v))).join(' ')}
+                </small>
+              ) : null}
             </div>
             <div className={fin.fg}>
               <b>{fmt.money(totals.debit, currency)}</b>
@@ -490,7 +498,7 @@ function Drafts({
             <button
               type="button"
               className={cx(fin.btn, fin.small, fin.primary)}
-              disabled={p.problems.length > 0 || !totals.balanced || approve.isPending}
+              disabled={p.problems.length > 0 || refused || !totals.balanced || approve.isPending}
               onClick={() => approve.mutate({ id: p.id, version: p.version })}
             >
               {t('fin.bank.book')}

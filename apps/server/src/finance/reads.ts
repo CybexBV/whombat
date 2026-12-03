@@ -53,7 +53,7 @@ import {
   financeQuestions,
 } from '../db/schema/index';
 import { badRequest, notFound } from '../lib/errors';
-import { toFinanceBankLine } from './bank/views';
+import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { dossiersOfEntries } from './booking/entries';
 import { openItems, toOpenItem } from './booking/facts';
 import { fiscalYearMonths, fiscalYearOf } from './dates';
@@ -427,6 +427,7 @@ export async function listQuestions(
   db: Db,
   burrowId: string,
   query: QuestionsQuery & { cursor?: string | undefined; limit: number },
+  protocolMinor?: number,
 ): Promise<{
   questions: FinanceQuestion[];
   nextCursor: string | null;
@@ -471,7 +472,7 @@ export async function listQuestions(
   return {
     questions: page.map(toFinanceQuestion),
     nextCursor: rows.length > query.limit && last ? cursorOf(last) : null,
-    bankLines: lines.map(toFinanceBankLine),
+    bankLines: lines.map((l) => toFinanceBankLine(l, protocolMinor)),
     dossiers,
     ...(counts ? { counts: counts.map((c) => ({ ...c, count: Number(c.count) })) } : {}),
   };
@@ -481,7 +482,7 @@ export async function listQuestions(
 
 /** How many proposals `listProposals` finds for a query, over every page. */
 export async function countProposals(
-  db: Db,
+  db: Db | Tx,
   burrowId: string,
   query: {
     administrationId?: string | undefined;
@@ -535,11 +536,11 @@ const bankLinesIn = (burrowId: string, scope: BankLinesScope): SQL[] => [
 ];
 
 /**
- * Bank statement lines, newest booking day first. `open` takes only lines not booked yet (waiting, or set aside) before
- * the page is cut, so an old line still to book is on a page however many newer ones were booked.
+ * Raw bank statement line rows for one page, newest booking day first. Shared by `listBankLines` and the
+ * `finance.bankLines` route so the route can compute live line notes and draft `look` reasons in the same snapshot.
  */
-export async function listBankLines(
-  db: Db,
+export async function queryBankLinePage(
+  db: Db | Tx,
   burrowId: string,
   query: BankLinesScope & {
     status?: string | undefined;
@@ -547,7 +548,7 @@ export async function listBankLines(
     cursor?: string | undefined;
     limit: number;
   },
-): Promise<{ lines: FinanceBankLine[]; nextCursor: string | null }> {
+): Promise<{ rows: BankLineRow[]; nextCursor: string | null }> {
   const rows = await db
     .select()
     .from(financeBankLines)
@@ -564,14 +565,36 @@ export async function listBankLines(
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    lines: page.map(toFinanceBankLine),
+    rows: page,
     nextCursor: rows.length > query.limit && last ? encodePage(last.bookingDate, last.id) : null,
+  };
+}
+
+/**
+ * Bank statement lines, newest booking day first. `open` takes only lines not booked yet (waiting, or set aside) before
+ * the page is cut, so an old line still to book is on a page however many newer ones were booked.
+ */
+export async function listBankLines(
+  db: Db | Tx,
+  burrowId: string,
+  query: BankLinesScope & {
+    status?: string | undefined;
+    open?: boolean | undefined;
+    cursor?: string | undefined;
+    limit: number;
+  },
+  protocolMinor?: number,
+): Promise<{ lines: FinanceBankLine[]; nextCursor: string | null }> {
+  const { rows, nextCursor } = await queryBankLinePage(db, burrowId, query);
+  return {
+    lines: rows.map((r) => toFinanceBankLine(r, protocolMinor)),
+    nextCursor,
   };
 }
 
 /** Per bank account, the lines that wait to be booked (not booked, not set aside), counted over all of them. */
 export async function waitingBankLines(
-  db: Db,
+  db: Db | Tx,
   burrowId: string,
   scope: BankLinesScope,
 ): Promise<{ bankAccountId: string; count: number }[]> {

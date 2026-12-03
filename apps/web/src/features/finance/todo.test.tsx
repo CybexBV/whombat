@@ -7,8 +7,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { burrow } from '@whombat/fixtures';
-import { FINANCE_TODO_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it } from 'vitest';
+import { FINANCE_GUARDS_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
+import { describe, expect, it, vi } from 'vitest';
+import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -21,8 +22,35 @@ const TRADE = 'fad_fxtrading';
 
 function open(
   url: string,
-  options: { protocolMinor?: number; refuse?: (call: RecordedCall) => boolean } = {},
+  options: {
+    protocolMinor?: number;
+    refuse?: (call: RecordedCall) => boolean;
+    before?: (call: RecordedCall) => Response | undefined;
+  } = {},
 ) {
+  if (options.before) {
+    const world = createWebFixtureFetch({ finance: 'seeded' });
+    const calls: RecordedCall[] = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlObj = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+      const req = input instanceof Request ? input : new Request(urlObj, init);
+      const path = urlObj.pathname.replace('/api/v1', '');
+      const text = req.method === 'GET' ? '' : await req.clone().text();
+      const call: RecordedCall = { method: req.method, path, body: text ? JSON.parse(text) : undefined };
+      if (req.method !== 'GET') calls.push(call);
+      const early = options.before?.(call);
+      if (early) return early;
+      return world(req);
+    });
+    const app = renderApp(
+      url,
+      mockedServices(
+        fetch,
+        options.protocolMinor === undefined ? {} : { protocolMinor: options.protocolMinor },
+      ),
+    );
+    return { app, calls };
+  }
   const { fetch, calls } = recordingWorld({ finance: 'seeded' }, (call, res) =>
     options.refuse?.(call)
       ? jsonAnswer(
@@ -87,6 +115,95 @@ describe('To do', () => {
     expect(stopped.textContent).toContain(name);
     // The third was never tried.
     expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(2);
+  });
+
+  it('sends one pressId per Book all press, skips needs_look showing its reason on that row, and stops on look_timeout', async () => {
+    const user = userEvent.setup();
+    let approvals = 0;
+    const { calls } = open('/finance/todo', {
+      before: (call) => {
+        if (!call.path.endsWith('/approve')) return undefined;
+        approvals += 1;
+        if (approvals === 1) {
+          return jsonAnswer(
+            {
+              error: {
+                code: 'conflict',
+                message: 'needs_look',
+                details: {
+                  code: 'needs_look',
+                  reason: {
+                    code: 'other_counterparty_iban',
+                    counterpartyId: 'fcp_x',
+                    counterpartyName: 'Other BV',
+                  },
+                  reasons: [
+                    {
+                      code: 'other_counterparty_iban',
+                      counterpartyId: 'fcp_x',
+                      counterpartyName: 'Other BV',
+                    },
+                  ],
+                },
+              },
+            },
+            409,
+          );
+        }
+        if (approvals === 3) {
+          return jsonAnswer(
+            { error: { code: 'unavailable', message: 'timeout', details: { code: 'look_timeout' } } },
+            503,
+          );
+        }
+        return undefined;
+      },
+    });
+    const ready = await section('Ready to book');
+    await waitFor(() => expect(rowsOf(ready).length).toBe(3));
+    const firstKey = rowsOf(ready)[0]?.dataset.todoRow;
+    await user.click(within(ready).getByRole('button', { name: 'Book all 3' }));
+
+    // Stopped at #3 (look_timeout), while #1 (needs_look) was skipped and #2 succeeded.
+    const stopped = await screen.findByRole('alert');
+    expect(stopped.hasAttribute('data-book-all-stopped')).toBe(true);
+    const firstRow = document.querySelector(`[data-todo-row="${firstKey}"]`) as HTMLElement;
+    expect(firstRow.querySelector('[data-todo-skipped]')?.textContent).toContain('Other BV');
+
+    const sent = calls.filter((c) => c.path.endsWith('/approve'));
+    expect(sent.length).toBe(3);
+    const pressIds = sent.map((c) => (c.body as { bookAll?: { pressId?: string } })?.bookAll?.pressId);
+    expect(pressIds[0]).toBeTruthy();
+    expect(new Set(pressIds).size).toBe(1);
+    // At minor 36+, To do reads no charts for drafts.
+    expect(calls.filter((c) => c.path.includes('/accounts'))).toEqual([]);
+  });
+
+  it('omits bookAll and expectedDraft below minor 36, and sends expectedDraft: null from minor 36', async () => {
+    const user = userEvent.setup();
+    const older = open('/finance/todo', { protocolMinor: FINANCE_GUARDS_MINOR - 1 });
+    const readyOld = await section('Ready to book');
+    await waitFor(() => expect(rowsOf(readyOld).length).toBe(3));
+    await user.click(within(readyOld).getByRole('button', { name: 'Book all 3' }));
+    await waitFor(() => expect(older.calls.filter((c) => c.path.endsWith('/approve')).length).toBe(3));
+    for (const c of older.calls.filter((x) => x.path.endsWith('/approve'))) {
+      expect((c.body as Record<string, unknown>).bookAll).toBeUndefined();
+    }
+    older.app.unmount();
+
+    const current = open('/finance/todo', { protocolMinor: FINANCE_GUARDS_MINOR });
+    const choice = await section('Your choice');
+    await waitFor(() => expect(rowsOf(choice).length).toBe(5));
+    const bankRow = rowsOf(choice).find((r) =>
+      r.textContent?.includes('Example Trading B.V.'),
+    ) as HTMLElement;
+    await user.click(within(bankRow).getByRole('button', { name: 'Make a booking' }));
+    await waitFor(() =>
+      expect(current.calls.find((c) => c.path.startsWith(`${FIN}/bank/lines/`))?.body).toEqual({
+        action: 'propose',
+        expectedDraft: null,
+      }),
+    );
   });
 
   it('answers a choice in its row with the change it asks for', async () => {
