@@ -81,9 +81,9 @@ Tokens are sealed in both directions, not only sent over TLS: TLS to control end
 front of its services, and no request log may ever hold a token.
 
 - **The seal** (`wbhs1.<key>.<nonce>.<ciphertext>`, base64url parts): an ephemeral X25519 key, HKDF-SHA256 and
-  XChaCha20-Poly1305, the same primitives as the backup details' envelopes. Its associated data binds the box's device
-  id, the maker, the flow or grant id and the direction, so a sealed answer can't be replayed to another box, maker or
-  step.
+  XChaCha20-Poly1305, the cipher the backup details' envelopes already use. Its associated data binds the box's
+  device id, the maker, the flow or grant id and the direction, so a sealed answer can't be replayed to another box,
+  maker or step.
 - **The box's keys**: a fresh key pair for every sign-in and every refresh, forgotten once the answer is opened.
 - **The broker's key** is pinned in the image with the environment's other public keys (as the support CA and the
   clients key are): the key in use and the next one. Control names the key it wants in every `begin` and `refresh`

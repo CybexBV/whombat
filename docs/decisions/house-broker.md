@@ -18,7 +18,7 @@ carrying out HOU-38 in [house.md](house.md). What each cloud maker allows is in
 | # | Decision | Why |
 |---|---|---|
 | HOU-481 | **Control exchanges the code at its one return address** and hands the tokens to the box sealed; the browser and the app never hold a token. | Makers accept only registered return addresses and the exchange needs the secret; a token in a browser can end up in its history. |
-| HOU-482 | **Tokens are sealed in both directions** (`wbhs1`: X25519, HKDF-SHA256, XChaCha20-Poly1305), bound to the box, the maker, the flow or grant and the direction, with shared test vectors. | TLS to control ends at Cloudflare and no log may ever hold a token; the backup envelopes already use these primitives. |
+| HOU-482 | **Tokens are sealed in both directions** (`wbhs1`: X25519, HKDF-SHA256, XChaCha20-Poly1305), bound to the box, the maker, the flow or grant and the direction, with shared test vectors. | TLS to control ends at Cloudflare and no log may ever hold a token; the backup envelopes already use this cipher. |
 | HOU-483 | **The box makes a fresh key pair for each sign-in and each refresh** and forgets it once the answer is opened. | A copy of an old answer then opens nothing later. |
 | HOU-484 | **The broker's public key is pinned in the image** with the environment's other keys, the one in use and the next; rotating ships the next key in a release first. | The box has no other control key to check a sent key against, and nobody in between may swap it. |
 | HOU-486 | **Each maker refreshes the least involved way it allows**: on the box, else with an assertion control signs, else through the broker. | Every refresh through control is a token passing it. |
