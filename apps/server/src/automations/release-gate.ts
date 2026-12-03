@@ -92,6 +92,13 @@ export const HELPDESK_SCHEMA = '0061_helpdesk_triggers';
 export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
 
 /**
+ * The first schema of the release whose VAT gates and role masking know Finance's `cash` role (receipts with their
+ * payment): the release before it reads an account with that role as a purchase account, so the role is written only
+ * while the release the box would go back to recorded this migration or a later one.
+ */
+export const FINANCE_RECEIPTS_SCHEMA = '0083_finance_receipts';
+
+/**
  * The first schema of a release with Finance's double check on costs (`finance_purchase_pairs`): the cost answers
  * (*Receipt lost*, *No receipt for this kind*) are offered only when the release the box would go back to recorded this
  * migration or a later one, so a box that goes back never has the answers without the check.
@@ -269,6 +276,9 @@ export const schemaKnowsCareSteps = (schema: string | null): boolean =>
   schema !== null && schema >= CARE_STEPS_SCHEMA;
 
 /** Whether a recorded schema is `FINANCE_ROLES_SCHEMA` or later. */
+export const schemaKnowsFinanceReceipts = (schema: string | null): boolean =>
+  schema !== null && schema >= FINANCE_RECEIPTS_SCHEMA;
+
 export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_ROLES_SCHEMA;
 
@@ -300,6 +310,8 @@ export class NewerAutomationsGate {
   readonly #knowsChannelAccess = new Set<string>();
   /** Releases found there with a schema that masks and gates release B's Finance account roles. */
   readonly #knowsFinanceRoles = new Set<string>();
+  /** Releases found there with a schema that knows Finance's `cash` role. */
+  readonly #knowsFinanceReceipts = new Set<string>();
   /** Releases found there with a schema that holds Finance's double check on costs. */
   readonly #knowsFinanceCostCheck = new Set<string>();
 
@@ -393,6 +405,14 @@ export class NewerAutomationsGate {
    */
   async financeRolesReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsFinanceRoles, this.#knowsFinanceRoles);
+  }
+
+  /**
+   * Whether the `cash` role may be written: only while the release the box would go back to recorded
+   * `FINANCE_RECEIPTS_SCHEMA` or later, as `financeRolesReady` for release B's roles.
+   */
+  async financeReceiptsReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsFinanceReceipts, this.#knowsFinanceReceipts);
   }
 
   /**

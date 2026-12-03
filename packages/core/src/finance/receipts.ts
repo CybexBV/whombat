@@ -96,14 +96,17 @@ export function receiptParts(
   if (food > typed.total) return { ok: false, reason: 'food_over_total' };
   const gross = typed.total - food;
   const foodPart: ReceiptPart[] = food > 0 ? [{ rate: null, base: food, vat: 0 }] : [];
+  // A part that comes to nothing (a hotel bill that is all food and drink) isn't booked.
+  const kept = (parts: ReceiptPart[]): ReceiptPartsResult => ({
+    ok: true,
+    parts: parts.filter((p) => p.base !== 0 || p.vat !== 0),
+  });
   const vat = typed.vat;
-  if (vat.kind === 'none') {
-    return { ok: true, parts: [...(gross > 0 ? [{ rate: null, base: gross, vat: 0 }] : []), ...foodPart] };
-  }
+  if (vat.kind === 'none') return kept([{ rate: null, base: gross, vat: 0 }, ...foodPart]);
   if (vat.kind === 'rate') {
     const rate = Number(vat.rate);
     const tax = divHalfUp(gross * rate, 100 + rate);
-    return { ok: true, parts: [{ rate: vat.rate, base: gross - tax, vat: tax }, ...foodPart] };
+    return kept([{ rate: vat.rate, base: gross - tax, vat: tax }, ...foodPart]);
   }
   const parts: ReceiptPart[] = vat.parts.map((p) => ({
     rate: p.rate,
@@ -124,10 +127,7 @@ export function receiptParts(
     }
   }
   if (rest < 0) return { ok: false, reason: 'vat_over_total' };
-  return {
-    ok: true,
-    parts: [...parts, ...(rest > 0 ? [{ rate: null, base: rest, vat: 0 }] : []), ...foodPart],
-  };
+  return kept([...parts, ...(rest > 0 ? [{ rate: null, base: rest, vat: 0 }] : []), ...foodPart]);
 }
 
 /** What decides whether a receipt's VAT is deducted. */
@@ -140,34 +140,49 @@ export interface ReceiptDecision {
 
 /**
  * Whether the receipt's VAT is deducted, and what it leaves to the accountant. `vatFiling` null (not confirmed yet)
- * drafts with VAT, as for any document, and waits for the owner to confirm.
+ * drafts with VAT, as for any document, and waits for the owner to confirm. `foreign`: the receipt is in another
+ * currency than the books', so its shop is abroad.
+ *
+ * The accountant's checks are recorded apart from the deduction: a receipt over €100, a gift and a staff stay are listed
+ * whatever the owner chose, since the safe default may leave out VAT the accountant can still claim; none is listed
+ * where the VAT can never be deducted (KOR, exempt, abroad, food and drink in horeca), and `mixed_split` only when VAT
+ * was deducted.
  */
-export function receiptDecision(typed: FinanceReceiptTyped, vatFiling: VatFiling | null): ReceiptDecision {
+export function receiptDecision(
+  typed: FinanceReceiptTyped,
+  vatFiling: VatFiling | null,
+  foreign = false,
+): ReceiptDecision {
+  const abroad = typed.abroad || foreign;
+  const noReturns = vatFiling === 'kor' || vatFiling === 'exempt';
+  const horeca = typed.bought === 'food_drink' && typed.horeca === true;
+  const never = noReturns || abroad || horeca;
   const checks: ReceiptCheck[] = [];
-  const printed = typed.vat.kind !== 'none';
-  if (typed.total > RECEIPT_SIMPLE_MAX && printed) checks.push('over_100');
+  if (!never && typed.total > RECEIPT_SIMPLE_MAX) checks.push('over_100');
   if (typed.bought === 'hotel' && typed.stay === 'staff') checks.push('staff_stay');
+  if (!never && typed.bought === 'gift')
+    checks.push(typed.giftFor === 'staff' ? 'staff_provision' : 'gift_threshold');
   const no = (why: Exclude<ReceiptDecision['why'], null>): ReceiptDecision => ({
     deductible: false,
     checks,
     why,
   });
-  if (!printed) return no('no_vat');
-  if (vatFiling === 'kor' || vatFiling === 'exempt') return no('no_returns');
-  if (typed.abroad) return no('abroad');
+  if (typed.vat.kind === 'none') return no('no_vat');
+  if (noReturns) return no('no_returns');
+  if (abroad) return no('abroad');
   if (typed.total > RECEIPT_SIMPLE_MAX) return no('over_100');
   if (!typed.shopAddress) return no('no_address');
-  if (typed.bought === 'food_drink') {
-    if (typed.horeca) return no('horeca');
-    if (!typed.deduct) return no('by_choice');
-    checks.push('staff_provision');
-  }
-  if (typed.bought === 'gift') {
-    if (!typed.deduct) return no('by_choice');
-    checks.push(typed.giftFor === 'staff' ? 'staff_provision' : 'gift_threshold');
-  }
-  if (vatFiling === 'mixed') checks.push('mixed_split');
+  if (horeca) return no('horeca');
+  if ((typed.bought === 'food_drink' || typed.bought === 'gift') && !typed.deduct) return no('by_choice');
+  if (typed.bought === 'food_drink') checks.push('staff_provision');
+  if (vatFiling === 'mixed' && deductedVat(typed) > 0) checks.push('mixed_split');
   return { deductible: true, checks, why: null };
+}
+
+/** The VAT a receipt's parts deduct when its VAT is deducted (none for a part without a rate). */
+function deductedVat(typed: FinanceReceiptTyped): number {
+  const parts = receiptParts(typed);
+  return parts.ok ? parts.parts.reduce((sum, p) => sum + (p.rate ? p.vat : 0), 0) : 0;
 }
 
 /** The VAT groups a receipt books with: per rate when its VAT is deducted, else the whole total without VAT. */
@@ -245,14 +260,53 @@ export const INVOICE_DUE_DAYS = 30;
 /** Days *Not paid yet* puts an invoice's question off, from the day statements cover now. */
 export const INVOICE_LATER_DAYS = 14;
 
+/** A statement's days: from its first to its last. */
+export interface StatementRange {
+  from: FinanceDate;
+  to: FinanceDate;
+}
+
 /**
- * The day the business's statements cover: for each bank account with statements, the end of its latest; the earliest
- * of those. Null when no bank account has statements (the question never asks).
+ * The last day statements cover without a gap from `start` (a day no statement covers ends it), or null when no
+ * statement covers `start` itself.
  */
-export function statementsCover(latestEnds: readonly (FinanceDate | null)[]): FinanceDate | null {
+export function coveredFrom(ranges: readonly StatementRange[], start: FinanceDate): FinanceDate | null {
+  const sorted = [...ranges].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  let end = '';
+  for (const r of sorted) {
+    const need = end === '' ? start : addDays(end, 1);
+    if (r.from > need) break;
+    if (r.to >= need && r.to > end) end = r.to;
+  }
+  return end === '' ? null : end;
+}
+
+/** A bank account the payment could have come from: its statements, and the last day it was open (null: still open). */
+export interface CoverAccount {
+  ranges: readonly StatementRange[];
+  closedAfter: FinanceDate | null;
+}
+
+/** Far enough ahead to stand for “every day after”: an account closed with statements up to its end covers them all. */
+const EVERY_DAY_AFTER: FinanceDate = '9999-12-31';
+
+/**
+ * The last day the business's statements cover without a gap from `start`, for every bank account the payment could
+ * have come from (one with statements, open on `start`); null when one of them doesn't cover `start`, or none has
+ * statements. A closed account whose statements reach its last open day covers every day after it.
+ */
+export function statementsCover(accounts: readonly CoverAccount[], start: FinanceDate): FinanceDate | null {
   let cover: FinanceDate | null = null;
-  for (const end of latestEnds) if (end && (cover === null || end < cover)) cover = end;
-  return cover;
+  let any = false;
+  for (const a of accounts) {
+    if (a.ranges.length === 0 || (a.closedAfter !== null && a.closedAfter < start)) continue;
+    any = true;
+    const end = coveredFrom(a.ranges, start);
+    if (end === null) return null;
+    const reach = a.closedAfter !== null && end >= a.closedAfter ? EVERY_DAY_AFTER : end;
+    if (cover === null || reach < cover) cover = reach;
+  }
+  return any ? cover : null;
 }
 
 /** The day statements must cover before an open item asks how it was paid. */
@@ -267,7 +321,8 @@ export function itemAskDay(item: {
 
 /**
  * Until when *Later* puts the question off: a receipt (a card paid monthly) until the last day of the month after its
- * date plus three days; an invoice until fourteen days after the day statements cover now.
+ * date plus three days; an invoice until fourteen days after the day statements cover now. Always past what statements
+ * cover now, so the question goes until a later statement comes in.
  */
 export function itemLaterUntil(item: {
   documentKind: 'receipt' | 'purchase_invoice';
@@ -277,7 +332,12 @@ export function itemLaterUntil(item: {
   if (item.documentKind === 'purchase_invoice') return addDays(item.covered, INVOICE_LATER_DAYS);
   const next = addMonths(item.documentDate.slice(0, 7), 1);
   const [year, month] = next.split('-').map(Number) as [number, number];
-  return addDays(`${next}-${String(daysInMonth(year, month)).padStart(2, '0')}`, RECEIPT_ASK_AFTER_DAYS);
+  const card = addDays(
+    `${next}-${String(daysInMonth(year, month)).padStart(2, '0')}`,
+    RECEIPT_ASK_AFTER_DAYS,
+  );
+  const past = addDays(item.covered, 1);
+  return card > past ? card : past;
 }
 
 /** Whether an open item asks now: statements cover its day, and any put-off day. */

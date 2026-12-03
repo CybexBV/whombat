@@ -32,8 +32,9 @@ import {
   financeEntryPath,
   financeEntryRow,
   financeShelfView,
+  prepareChosenFiles,
 } from '../data/financeFiles';
-import { prepareFinancePhotos } from '../data/photoUpload';
+import { prepareFinancePhoto, prepareFinancePhotos } from '../data/photoUpload';
 import { useFilesSpace } from '../data/useFiles';
 import { useI18n, useMobileT } from '../i18n';
 import { expoFileApi } from '../managed/expoFiles';
@@ -353,7 +354,26 @@ export function FinanceFilesScreen({ route, navigation }: Props) {
   const pickFiles = async () => {
     const result = await DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true });
     if (result.canceled) return;
-    addFiles(result.assets.map(fromDocumentAsset).filter((f): f is PickedFile => f !== null));
+    // A photo chosen as a file is converted like the camera's, so its metadata stays on the phone too.
+    const now = new Date();
+    const picked = await prepareChosenFiles(
+      result.assets,
+      (file, index) =>
+        prepareFinancePhoto(
+          {
+            uri: file.uri,
+            fileName: file.name,
+            mimeType: file.mimeType ?? null,
+            fileSize: file.size ?? null,
+          },
+          index,
+          now,
+          rawLocale,
+        ),
+      fromDocumentAsset,
+    );
+    addFiles(picked.files);
+    addPhotos({ files: picked.photos, failed: picked.failed });
   };
   const [choosing, setChoosing] = useState(false);
   const afterSheet = useAfterSheet();

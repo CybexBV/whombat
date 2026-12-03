@@ -51,6 +51,7 @@ import { emitItemsBooked } from '../booking/rematch';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
+import { fuelVatOnApproval } from '../receipts/fuel';
 import type { ProposalRow } from '../views';
 
 /** Who made a draft by hand: the owner, or the assistant acting in the owner's turn. */
@@ -103,6 +104,8 @@ export const financeApproveProposal = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     // Posted on the owner's card: the entry's trail names that yes.
     const decisionRef = input.decisionRef ?? ctx.approvalId ?? null;
+    // Fuel paid with own money: its VAT goes out together with the payment, never before it is approved.
+    await fuelVatOnApproval(tx, ctx, input, ownerId);
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
     if (!out.replay) {
       await afterPosting(tx, ctx, out.proposal);

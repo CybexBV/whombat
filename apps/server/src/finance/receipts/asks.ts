@@ -1,0 +1,383 @@
+/**
+ * Which open receipts and purchase invoices ask how they were paid (To do kind `item`), read the same way by To do and,
+ * under the write lock, by the answer (`items.ts`): a booked receipt or purchase invoice whose item is still open after
+ * pending drafts, once the statements of every bank account it could have been paid from cover its days without a gap,
+ * not put off, and with no unpaired money-out line of exactly its open amount in those days (then the row points to
+ * that line instead of asking). Docs: docs/decisions/finance.md, receipts with their payment, and own money.
+ */
+import type { FinanceItemAsk, FinanceItemPaidBy, FinanceReceiptFacts, FormKind } from '@whombat/core';
+import {
+  type CoverAccount,
+  itemAskDay,
+  itemAsksNow,
+  openReceiptDay,
+  statementsCover,
+  type TodoPlace,
+} from '@whombat/core/finance';
+import { and, eq, gte, inArray, isNull, lt, lte, notExists, sql } from 'drizzle-orm';
+import type { Db, Tx } from '../../db/client';
+import {
+  financeAccounts,
+  financeAdministrations,
+  financeBankAccounts,
+  financeBankLines,
+  financeBankStatements,
+  financeDossiers,
+  financeEntries,
+  financeItemWaits,
+  financeLines,
+  financePostings,
+  financeProposals,
+} from '../../db/schema/index';
+import { uniqueOpenRoleAccount } from '../booking/answers';
+import { type OpenItemRow, openItems, type PostingBounds, postingBounds } from '../booking/facts';
+import { itemReservationKey, loadItemReservations } from '../booking/reservations';
+import { ownMoneyAccount } from './accounts';
+
+type Reader = Db | Tx;
+
+/** The kinds of document whose open item asks how it was paid. */
+export const ASKING_KINDS: ReadonlySet<string> = new Set(['receipt', 'purchase_invoice']);
+
+/** An open item that asks, with what its row and its answers need. */
+export interface ItemAskFound {
+  place: TodoPlace;
+  ask: FinanceItemAsk;
+  /** The last day statements cover without a gap from the document's day. */
+  covered: string;
+  /** The day a payment drafted from an answer is dated: the document's, at the earliest the books' start, in an open month. */
+  entryDate: string;
+}
+
+/** Which items to read: every business of the box, or one item of one business (the answer, under the write lock). */
+export interface AskFilter {
+  adminId?: string;
+  itemRef?: string;
+}
+
+/**
+ * The day an answer's payment is dated: the document's own, at the earliest the books' first day, moved to the first day
+ * of the next open month when its month is closed.
+ */
+export function memorialDay(documentDate: string, bounds: PostingBounds | undefined): string {
+  const base = bounds && documentDate < bounds.startDate ? bounds.startDate : documentDate;
+  return openReceiptDay(base, bounds?.closedMonths ?? new Set<string>());
+}
+
+/** Per business, its bank accounts' statements and the last day each account was open. */
+async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<Map<string, CoverAccount[]>> {
+  const rows = await db
+    .select({
+      adminId: financeBankStatements.adminId,
+      bankAccountId: financeBankStatements.bankAccountId,
+      from: financeBankStatements.fromDate,
+      to: financeBankStatements.toDate,
+      closedAfter: financeAccounts.activeUntil,
+    })
+    .from(financeBankStatements)
+    .innerJoin(financeBankAccounts, eq(financeBankAccounts.id, financeBankStatements.bankAccountId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeBankAccounts.accountId))
+    .where(inArray(financeBankStatements.adminId, [...adminIds]));
+  const byAccount = new Map<string, { adminId: string; account: CoverAccount }>();
+  for (const r of rows) {
+    const held = byAccount.get(r.bankAccountId) ?? {
+      adminId: r.adminId,
+      account: { ranges: [], closedAfter: r.closedAfter },
+    };
+    (held.account.ranges as { from: string; to: string }[]).push({ from: r.from, to: r.to });
+    byAccount.set(r.bankAccountId, held);
+  }
+  const out = new Map<string, CoverAccount[]>();
+  for (const { adminId, account } of byAccount.values())
+    out.set(adminId, [...(out.get(adminId) ?? []), account]);
+  return out;
+}
+
+/**
+ * Money-out bank lines nobody paired with anything yet (no draft, or only Finance's own draft that pays no item) of
+ * these amounts, between these days: each may be the payment of an open item of its amount.
+ */
+async function unpairedLines(
+  db: Reader,
+  adminIds: readonly string[],
+  amounts: readonly number[],
+  from: string,
+  to: string,
+): Promise<FinanceItemPaidBy[]> {
+  if (adminIds.length === 0 || amounts.length === 0) return [];
+  const rows = await db
+    .select({
+      id: financeBankLines.id,
+      administrationId: financeBankLines.adminId,
+      bookingDate: financeBankLines.bookingDate,
+      amount: financeBankLines.amount,
+      currency: financeBankLines.currency,
+      counterpartyName: financeBankLines.counterpartyName,
+      description: financeBankLines.description,
+      status: financeBankLines.status,
+      draftMadeBy: financeProposals.madeBy,
+      draftLines: financeProposals.lines,
+    })
+    .from(financeBankLines)
+    .leftJoin(
+      financeProposals,
+      and(eq(financeProposals.id, financeBankLines.proposalId), eq(financeProposals.status, 'draft')),
+    )
+    .where(
+      and(
+        inArray(financeBankLines.adminId, [...adminIds]),
+        inArray(financeBankLines.status, ['new', 'proposed']),
+        lt(financeBankLines.amount, 0),
+        inArray(
+          financeBankLines.amount,
+          amounts.map((a) => -a),
+        ),
+        gte(financeBankLines.bookingDate, from),
+        lte(financeBankLines.bookingDate, to),
+      ),
+    )
+    .orderBy(financeBankLines.bookingDate, financeBankLines.id);
+  return rows
+    .filter(
+      (r) =>
+        r.status === 'new' ||
+        (r.draftMadeBy === 'rule' && !(r.draftLines ?? []).some((l) => l.itemRef !== null)),
+    )
+    .map((r) => ({
+      id: r.id,
+      administrationId: r.administrationId,
+      bookingDate: r.bookingDate,
+      amount: r.amount,
+      currency: r.currency,
+      counterpartyName: r.counterpartyName,
+      description: r.description ? r.description.slice(0, 500) : null,
+    }));
+}
+
+/**
+ * The VAT each fuel receipt's posted booking deducts now (its unreversed entry's lines on the VAT-to-claim account),
+ * by dossier: what *Paid with my own money* would take out of the return.
+ */
+export async function postedFuelVat(db: Reader, dossierIds: readonly string[]): Promise<Map<string, number>> {
+  if (dossierIds.length === 0) return new Map();
+  const rows = await db
+    .select({
+      dossierId: financeProposals.dossierId,
+      vat: sql<string>`sum(${financeLines.debit} - ${financeLines.credit})`,
+    })
+    .from(financeProposals)
+    .innerJoin(financePostings, eq(financePostings.proposalId, financeProposals.id))
+    .innerJoin(financeEntries, eq(financeEntries.postingId, financePostings.id))
+    .innerJoin(financeLines, eq(financeLines.entryId, financeEntries.id))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        inArray(financeProposals.dossierId, [...dossierIds]),
+        eq(financeAccounts.role, 'vat_receivable'),
+        isNull(financeEntries.reversesEntryId),
+        notExists(
+          db
+            .select({ one: sql`1` })
+            .from(sql`finance_entries rev`)
+            .where(sql`rev.reverses_entry_id = ${financeEntries.id}`),
+        ),
+      ),
+    )
+    .groupBy(financeProposals.dossierId);
+  return new Map(
+    rows.flatMap((r) => (r.dossierId && Number(r.vat) > 0 ? [[r.dossierId, Number(r.vat)]] : [])),
+  );
+}
+
+/** *Not a receipt* undoes only a receipt with nothing but its own booking on its item, and nothing pending on it. */
+export function notReceiptAllowed(
+  item: Pick<OpenItemRow, 'documentKind' | 'open' | 'original' | 'documentCount'>,
+  open: number,
+): boolean {
+  return (
+    item.documentKind === 'receipt' &&
+    item.open === item.original &&
+    open === item.original &&
+    item.documentCount <= 1
+  );
+}
+
+/** A receipt dossier's facts count only while it is a receipt. */
+function receiptOf(dossier: {
+  kind: string;
+  receipt: FinanceReceiptFacts | null;
+}): FinanceReceiptFacts | null {
+  return dossier.kind === 'receipt' ? dossier.receipt : null;
+}
+
+/**
+ * The open receipts and purchase invoices that ask now (see the header), in every business of the box (To do scopes
+ * them) or as `filter` says.
+ */
+export async function loadItemAsks(
+  db: Reader,
+  burrowId: string,
+  filter: AskFilter = {},
+): Promise<ItemAskFound[]> {
+  const admins = await db
+    .select({
+      id: financeAdministrations.id,
+      baseCurrency: financeAdministrations.baseCurrency,
+      formKind: financeAdministrations.formKind,
+    })
+    .from(financeAdministrations)
+    .where(
+      and(
+        eq(financeAdministrations.burrowId, burrowId),
+        ...(filter.adminId ? [eq(financeAdministrations.id, filter.adminId)] : []),
+      ),
+    );
+  if (admins.length === 0) return [];
+  const cover = await coverAccounts(
+    db,
+    admins.map((a) => a.id),
+  );
+  const withStatements = admins.filter((a) => cover.has(a.id)).map((a) => a.id);
+  if (withStatements.length === 0) return [];
+  const items = (
+    await openItems(db, withStatements, {
+      side: 'payable',
+      ...(filter.itemRef ? { itemRefs: [filter.itemRef] } : {}),
+    })
+  ).filter(
+    (i) => i.dossierId !== null && i.documentKind !== null && ASKING_KINDS.has(i.documentKind) && i.open > 0,
+  );
+  if (items.length === 0) return [];
+  const [reservations, waits, dossiers, accounts, bounds] = await Promise.all([
+    loadItemReservations(db, burrowId, items),
+    db.select().from(financeItemWaits).where(inArray(financeItemWaits.adminId, withStatements)),
+    db
+      .select({
+        id: financeDossiers.id,
+        kind: financeDossiers.kind,
+        status: financeDossiers.status,
+        currency: sql<string | null>`${financeDossiers.fields} ->> 'currency'`,
+        receipt: financeDossiers.receipt,
+      })
+      .from(financeDossiers)
+      .where(
+        inArray(
+          financeDossiers.id,
+          items.map((i) => i.dossierId as string),
+        ),
+      ),
+    db.select().from(financeAccounts).where(inArray(financeAccounts.adminId, withStatements)),
+    postingBounds(db, withStatements),
+  ]);
+  const adminOf = new Map(admins.map((a) => [a.id, a]));
+  const waitOf = new Map(waits.map((w) => [`${w.adminId}\0${w.itemRef}`, w.until]));
+  const dossierOf = new Map(dossiers.map((d) => [d.id, d]));
+
+  // What asks by statements and put-offs alone; the bank lines and fuel VAT are read for those only.
+  const asking: {
+    item: OpenItemRow;
+    open: number;
+    documentDate: string;
+    covered: string;
+    until: string | null;
+  }[] = [];
+  for (const item of items) {
+    const admin = adminOf.get(item.administrationId);
+    const dossier = dossierOf.get(item.dossierId as string);
+    if (!admin || dossier?.status !== 'booked') continue;
+    if (dossier.currency && dossier.currency !== admin.baseCurrency) continue;
+    const open =
+      reservations.byItem.get(itemReservationKey(item.administrationId, item.side, item.itemRef))
+        ?.remaining ?? item.open;
+    if (open <= 0) continue;
+    const documentKind = item.documentKind as 'receipt' | 'purchase_invoice';
+    const documentDate = item.documentDate ?? item.entryDate;
+    const covered = statementsCover(cover.get(item.administrationId) ?? [], documentDate);
+    const until = waitOf.get(`${item.administrationId}\0${item.itemRef}`) ?? null;
+    if (!covered || !itemAsksNow({ documentKind, documentDate, dueDate: item.dueDate }, covered, until))
+      continue;
+    asking.push({ item, open, documentDate, covered, until });
+  }
+  if (asking.length === 0) return [];
+
+  const windows = asking.map((a) => ({
+    from: a.documentDate,
+    to: itemAskDay({
+      documentKind: a.item.documentKind as 'receipt' | 'purchase_invoice',
+      documentDate: a.documentDate,
+      dueDate: a.item.dueDate,
+    }),
+  }));
+  const [lines, fuelVat] = await Promise.all([
+    unpairedLines(
+      db,
+      [...new Set(asking.map((a) => a.item.administrationId))],
+      [...new Set(asking.map((a) => a.open))],
+      windows.reduce((min, w) => (w.from < min ? w.from : min), windows[0]?.from ?? ''),
+      windows.reduce((max, w) => (w.to > max ? w.to : max), windows[0]?.to ?? ''),
+    ),
+    postedFuelVat(
+      db,
+      asking.flatMap((a) => {
+        const d = dossierOf.get(a.item.dossierId as string);
+        return d && receiptOf(d)?.bought === 'fuel' ? [d.id] : [];
+      }),
+    ),
+  ]);
+
+  return asking.map(({ item, open, documentDate, covered, until }, i) => {
+    const admin = adminOf.get(item.administrationId) as (typeof admins)[number];
+    const window = windows[i] as { from: string; to: string };
+    const entryDate = memorialDay(documentDate, bounds.get(item.administrationId));
+    const chart = accounts.filter((a) => a.adminId === item.administrationId);
+    const own = ownMoneyAccount((admin.formKind as FormKind | null) ?? null, chart, entryDate);
+    const cash = uniqueOpenRoleAccount(chart, 'cash', entryDate);
+    const paidBy =
+      lines.find(
+        (l) =>
+          l.administrationId === item.administrationId &&
+          l.amount === -open &&
+          l.currency.toUpperCase() === admin.baseCurrency.toUpperCase() &&
+          l.bookingDate >= window.from &&
+          l.bookingDate <= window.to,
+      ) ?? null;
+    const ask: FinanceItemAsk = {
+      itemRef: item.itemRef,
+      dossierId: item.dossierId as string,
+      documentKind: item.documentKind as 'receipt' | 'purchase_invoice',
+      counterpartyName: item.counterpartyName,
+      invoiceNumber: item.invoiceNumber,
+      documentDate: item.documentDate,
+      dueDate: item.dueDate,
+      open,
+      currency: admin.baseCurrency,
+      ownMoney: own.ok
+        ? { role: own.role, accountCode: own.account.code, accountName: own.account.name }
+        : null,
+      ownMoneyBlocked: own.ok ? null : own.blocked,
+      cashAccount: cash ? { accountCode: cash.code, accountName: cash.name } : null,
+      canNotReceipt: notReceiptAllowed(item, open),
+      fuelVat: fuelVat.get(item.dossierId as string) ?? null,
+      putOff: until !== null,
+      paidBy,
+    };
+    return {
+      place: {
+        key: `i:${item.dossierId}`,
+        group: 'choice',
+        kind: 'item',
+        administrationId: item.administrationId,
+        date: documentDate,
+        questionId: null,
+        dossierId: item.dossierId,
+        bankLineId: null,
+        proposalId: null,
+        differenceId: null,
+        relatedDossierId: null,
+      },
+      ask,
+      covered,
+      entryDate,
+    };
+  });
+}

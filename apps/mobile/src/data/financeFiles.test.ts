@@ -9,6 +9,8 @@ import {
   financeFilesRow,
   financeJpeg,
   financeShelfView,
+  pickedFileKind,
+  prepareChosenFiles,
 } from './financeFiles';
 
 const AT = '2026-12-01T10:00:00.000Z';
@@ -243,5 +245,35 @@ describe('a document’s row', () => {
   it('opens in Finance at its dossier, Import for an import’s file', () => {
     expect(financeEntryPath(entry)).toBe('/finance/documents/fds_AbCdEfGhIjKlMnOp');
     expect(financeEntryPath({ dossierId: null, importId: 'fim_1' })).toBe('/finance/import');
+  });
+});
+
+describe('Choose file on the phone', () => {
+  it('tells a photo from a document by its type or name, and a file that says neither', () => {
+    expect(pickedFileKind({ name: 'IMG_0001.HEIC', mimeType: null })).toBe('photo');
+    expect(pickedFileKind({ name: 'scan', mimeType: 'image/webp' })).toBe('photo');
+    expect(pickedFileKind({ name: 'invoice.pdf', mimeType: 'application/pdf' })).toBe('file');
+    expect(pickedFileKind({ name: 'scan', mimeType: 'application/octet-stream' })).toBe('unknown');
+  });
+
+  it('converts every photo like the camera’s and sends only documents as they are', async () => {
+    const chosen = [
+      { uri: 'file:///c/a.heic', name: 'IMG_0001.HEIC', mimeType: 'image/heic', size: 900 },
+      { uri: 'file:///c/b.pdf', name: 'invoice.pdf', mimeType: 'application/pdf', size: 800 },
+      { uri: 'file:///c/c.jpg', name: 'broken.jpg', mimeType: 'image/jpeg', size: 700 },
+      { uri: 'file:///c/d', name: 'scan', mimeType: null, size: 600 },
+    ];
+    const convert = vi.fn(async (file: { name: string }) =>
+      file.name === 'broken.jpg' || file.name === 'scan' ? null : { name: `${file.name}.jpg` },
+    );
+    const picked = await prepareChosenFiles(chosen, convert, (file) => ({ name: file.name }));
+    expect(picked.photos.map((f) => f.name)).toEqual(['IMG_0001.HEIC.jpg']);
+    // A photo that can't be converted isn't sent; a file that says neither goes as it is.
+    expect(picked.failed).toEqual(['broken.jpg']);
+    expect(picked.files.map((f) => f.name)).toEqual(['invoice.pdf', 'scan']);
+    expect(convert).not.toHaveBeenCalledWith(
+      expect.objectContaining({ name: 'invoice.pdf' }),
+      expect.anything(),
+    );
   });
 });

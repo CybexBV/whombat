@@ -4,7 +4,7 @@
  * is judged on these minutes; no shop, amount or text leaves.
  */
 import type { FinanceReceiptTyping } from '@whombat/core';
-import { asc, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { financeDossiers } from '../../db/schema/index';
 
@@ -18,7 +18,7 @@ export async function receiptTyping(db: Db): Promise<FinanceReceiptTyping[]> {
       seconds: sql<number>`coalesce(sum((${financeDossiers.receipt} ->> 'typingSeconds')::int), 0)::int`,
     })
     .from(financeDossiers)
-    .where(isNotNull(financeDossiers.receipt))
+    .where(and(eq(financeDossiers.kind, 'receipt'), isNotNull(financeDossiers.receipt)))
     .groupBy(financeDossiers.adminId, month)
     .orderBy(asc(month), asc(financeDossiers.adminId));
   return rows;

@@ -6,8 +6,9 @@
  * brought. Earlier imports, each with what it brought, and the pay runs a payroll journal brought in are listed below.
  * Another business starts the page afresh.
  */
-import { blobChunkSource } from '@whombat/client';
+
 import { financeRefusal } from '@whombat/client/finance';
+import { financeFileSource } from '@whombat/client/finance/photo';
 import {
   previewBody,
   useFinanceBankAccounts,
@@ -207,7 +208,8 @@ function ImportPage({
     }
     setSending(0);
     try {
-      const done = await upload(blobChunkSource(file), {
+      // Any photo goes without its metadata, as on every Finance picker.
+      const done = await upload(await financeFileSource(file), {
         purpose: 'import',
         administrationId: admin.id,
         onProgress: (p) => setSending(p.total ? Math.round((p.sent / p.total) * 100) : 0),

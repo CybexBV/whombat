@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { financeFileSource, financePhotoType, receiptFileAllowed, stripPhotoMetadata } from './photo';
+import { financeRefusal } from './index';
+import {
+  financeFileSource,
+  financePhotoType,
+  receiptFileAllowed,
+  sniffPhoto,
+  stripPhotoMetadata,
+} from './photo';
 
 const ascii = (text: string) => [...text].map((c) => c.charCodeAt(0));
 
@@ -44,6 +51,10 @@ function jpeg(orientation: number): Uint8Array {
     ...segment(0xed, ascii('Photoshop 3.0\0Byline Someone')),
     ...segment(0xe2, ascii('ICC_PROFILE\0\x01\x01colour')),
     ...segment(0xe2, ascii('MPF\0index')),
+    ...segment(0xe3, ascii('Kodak Meta Camera Serial')),
+    ...segment(0xeb, ascii('HDR gain map Camera Serial')),
+    ...segment(0xee, ascii('Adobe\0\x64\0\0\0\0\x01')),
+    ...segment(0xef, ascii('Owner Name')),
     ...segment(0xfe, ascii('A comment')),
     ...segment(0xdb, [0x00, ...Array.from({ length: 8 }, (_, i) => i + 1)]),
     ...segment(0xc0, [0x08, 0x00, 0x10, 0x00, 0x10, 0x01, 0x01, 0x11, 0x00]),
@@ -66,9 +77,9 @@ describe('photo metadata', () => {
   it('takes a JPEG’s Exif, XMP, IPTC, comment and appended pictures out, keeping its pixels and colour', () => {
     const clean = stripPhotoMetadata(jpeg(6));
     const t = text(clean);
-    for (const gone of ['GPS', 'xmpmeta', 'Byline', 'A comment', 'MPF']) expect(t).not.toContain(gone);
-    expect(t).toContain('JFIF');
-    expect(t).toContain('ICC_PROFILE');
+    for (const gone of ['GPS', 'xmpmeta', 'Byline', 'A comment', 'MPF', 'Serial', 'Owner'])
+      expect(t).not.toContain(gone);
+    for (const kept of ['JFIF', 'ICC_PROFILE', 'Adobe']) expect(t).toContain(kept);
     expect(t).toContain(text(Uint8Array.from(SCAN)));
     expect([...clean.slice(0, 2)]).toEqual([0xff, 0xd8]);
     expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
@@ -138,9 +149,101 @@ describe('photo metadata', () => {
     expect(financePhotoType('IMG_0001.HEIC', '')).toBe('heic');
     expect(financePhotoType('bon.jpeg', '')).toBe('jpeg');
     expect(financePhotoType('scan', 'image/png')).toBe('png');
+    expect(financePhotoType('bon.webp', '')).toBe('webp');
     expect(receiptFileAllowed('bon.jpg', 'image/jpeg')).toBe(true);
     expect(receiptFileAllowed('bon.pdf', 'application/pdf')).toBe(true);
-    expect(receiptFileAllowed('IMG_0001.heic', 'image/heic')).toBe(false);
+    // Drawn again as JPEG when sent, or refused then.
+    expect(receiptFileAllowed('IMG_0001.heic', 'image/heic')).toBe(true);
+    expect(receiptFileAllowed('bon', '')).toBe(true);
     expect(receiptFileAllowed('notes.txt', 'text/plain')).toBe(false);
+  });
+});
+
+/** A WebP: a VP8X header saying it has Exif and XMP, the picture, and both metadata chunks. */
+function webp(): Uint8Array {
+  const chunk = (type: string, data: number[]) => [
+    ...ascii(type),
+    data.length & 0xff,
+    (data.length >> 8) & 0xff,
+    0,
+    0,
+    ...data,
+    ...(data.length % 2 ? [0] : []),
+  ];
+  const body = [
+    ...ascii('WEBP'),
+    ...chunk('VP8X', [0x08 | 0x04 | 0x10, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    ...chunk('VP8L', [0x2f, 1, 2, 3, 4]),
+    ...chunk('EXIF', exif(6).slice(6)),
+    ...chunk('XMP ', ascii('<x:xmpmeta>Camera Model</x:xmpmeta>')),
+  ];
+  const size = body.length;
+  return Uint8Array.from([...ascii('RIFF'), size & 0xff, (size >> 8) & 0xff, 0, 0, ...body]);
+}
+
+/** The first bytes of an ISO media file naming `major` and `compatible` brands. */
+const ftyp = (major: string, ...compatible: string[]) => {
+  const size = 16 + compatible.length * 4;
+  return Uint8Array.from([
+    0,
+    0,
+    0,
+    size,
+    ...ascii('ftyp'),
+    ...ascii(major),
+    0,
+    0,
+    0,
+    0,
+    ...compatible.flatMap(ascii),
+  ]);
+};
+
+const named = (bytes: Uint8Array, name: string, type = '') =>
+  Object.assign(new Blob([bytes as BlobPart], { type }), { name });
+
+describe('every picture by its contents', () => {
+  it('tells a picture by its first bytes, AVIF apart from HEIC', () => {
+    expect(sniffPhoto(jpeg(1))).toBe('jpeg');
+    expect(sniffPhoto(webp())).toBe('webp');
+    expect(sniffPhoto(ftyp('heic', 'mif1', 'heic'))).toBe('heic');
+    expect(sniffPhoto(ftyp('mif1', 'mif1', 'heic'))).toBe('heic');
+    expect(sniffPhoto(ftyp('avif', 'mif1', 'miaf'))).toBe('avif');
+    expect(sniffPhoto(ftyp('mif1', 'avif', 'mif1'))).toBe('avif');
+    expect(sniffPhoto(ftyp('isom', 'mp41'))).toBeNull();
+    expect(sniffPhoto(Uint8Array.from(ascii('%PDF-1.7')))).toBeNull();
+  });
+
+  it('takes a WebP’s Exif and XMP out and says so in its header', () => {
+    const clean = stripPhotoMetadata(webp());
+    const t = text(clean);
+    for (const gone of ['EXIF', 'GPS', 'XMP', 'xmpmeta']) expect(t).not.toContain(gone);
+    expect(t).toContain('VP8L');
+    expect((clean[20] ?? 0) & 0x0c).toBe(0);
+    expect((clean[20] ?? 0) & 0x10).toBe(0x10);
+    const riffSize = (clean[4] ?? 0) | ((clean[5] ?? 0) << 8) | ((clean[6] ?? 0) << 16);
+    expect(riffSize).toBe(clean.length - 8);
+  });
+
+  it('cleans a photo without a name’s ending or type, and names it by what it is', async () => {
+    const source = await financeFileSource(named(jpeg(6), 'scan'));
+    expect(source).toMatchObject({ name: 'scan.jpg', type: 'image/jpeg' });
+    expect(text(await source.read(0, source.size))).not.toContain('GPS');
+    const sent = await financeFileSource(named(webp(), 'bon.webp', 'image/webp'));
+    expect(text(await sent.read(0, sent.size))).not.toContain('xmpmeta');
+  });
+
+  it('draws any other picture again as JPEG, and refuses one it can’t draw', async () => {
+    const heic = named(Uint8Array.from([...ftyp('heic', 'mif1'), ...ascii('GPS 52.37N')]), 'IMG_0001.HEIC');
+    const drawn = Uint8Array.from([0xff, 0xd8, 0xff, 0xd9]);
+    const source = await financeFileSource(heic, async () => new Blob([drawn], { type: 'image/jpeg' }));
+    expect(source).toMatchObject({ name: 'IMG_0001.jpg', type: 'image/jpeg', size: drawn.length });
+    const refused = await financeFileSource(heic, async () => null).catch((error: unknown) => error);
+    expect(financeRefusal(refused)?.code).toBe('unsupported_photo');
+    // Named as a photo, but its contents aren't one this side can read: not sent as it is.
+    const odd = await financeFileSource(named(Uint8Array.from([1, 2, 3]), 'bon.jpg', 'image/jpeg')).catch(
+      (error: unknown) => error,
+    );
+    expect(financeRefusal(odd)?.code).toBe('unsupported_photo');
   });
 });

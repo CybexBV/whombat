@@ -62,7 +62,7 @@ import { withProblems } from './booking/proposals';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
-import { loadItemAsks } from './receipts/items';
+import { loadItemAsks } from './receipts/asks';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
 import { roleVisibleTo } from './roles';
@@ -304,6 +304,29 @@ function leansTo(routing: FinanceRouting | null): string | null {
 type AccountSummary = { code: string; name: string; type: string; role: string | null };
 
 /** Picks the main account of a draft so To do names it without the web loading charts. */
+const PAID_FROM: ReadonlySet<string> = new Set(['current_account', 'private_deposits', 'cash']);
+
+/**
+ * The payments that wait only for a ready document draft to be booked (their one reason to look): *Book all* books each
+ * right after it, wherever the payment is listed.
+ */
+function paymentsAfter(
+  drafts: readonly FinanceProposal[],
+): ReadonlyMap<string, { id: string; version: number; description: string }[]> {
+  const after = new Map<string, { id: string; version: number; description: string }[]>();
+  for (const d of drafts) {
+    const reasons = d.lookReasons ?? [];
+    const [reason] = reasons;
+    if (d.status !== 'draft' || d.problems.length > 0 || reasons.length !== 1) continue;
+    if (reason?.code !== 'item_not_in_books' || !reason.waitsFor) continue;
+    const list = after.get(reason.waitsFor) ?? [];
+    if (list.length < 20)
+      list.push({ id: d.id, version: d.version, description: d.description.slice(0, 200) });
+    after.set(reason.waitsFor, list);
+  }
+  return after;
+}
+
 function pickDraftAccount(
   proposal: FinanceProposal,
   chart: ReadonlyMap<string, AccountSummary> | undefined,
@@ -324,7 +347,11 @@ function pickDraftAccount(
   const all = proposal.lines
     .map((l) => resolve(l.accountCode))
     .filter((a): a is AccountSummary => a !== null);
+  // A receipt's payment from own money or the cash box is named by where the money came from.
+  const paidFrom =
+    proposal.origin?.kind === 'item_answer' ? all.find((a) => PAID_FROM.has(a.role ?? '')) : undefined;
   const chosen =
+    paidFrom ??
     all.find((a) => a.type === 'expense' || a.type === 'revenue') ??
     all.find((a) => a.role === null) ??
     all[0];
@@ -769,6 +796,7 @@ async function fill(
     id ? (summaries.get(id) ?? null) : null;
   const bankLine = (id: string | null): FinanceBankLine | null => (id ? (lineOf.get(id) ?? null) : null);
 
+  const after = readsFinanceReceipts(protocolMinor) ? paymentsAfter(drafts) : new Map();
   return places.map((place): FinanceTodoItem => {
     const question = place.questionId ? questionOf.get(place.questionId) : undefined;
     const dossier = place.dossierId ? dossierOf.get(place.dossierId) : undefined;
@@ -808,6 +836,9 @@ async function fill(
         : {}),
       ...(place.kind === 'item' && ctx.itemAsks.has(place.key)
         ? { itemAsk: ctx.itemAsks.get(place.key) as FinanceItemAsk }
+        : {}),
+      ...(place.group === 'ready' && proposal && after.has(proposal.id)
+        ? { bookAfter: after.get(proposal.id) }
         : {}),
     };
   });

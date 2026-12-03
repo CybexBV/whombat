@@ -16,7 +16,7 @@ import type {
   ReceiptRate,
   VatFiling,
 } from '@whombat/core';
-import { parseAmount, receiptDecision } from '@whombat/core/finance';
+import { hotelRoomRate, parseAmount, receiptDecision } from '@whombat/core/finance';
 
 export const RECEIPT_BOUGHT: readonly ReceiptBought[] = [
   'fuel',
@@ -28,6 +28,12 @@ export const RECEIPT_BOUGHT: readonly ReceiptBought[] = [
   'other',
 ];
 export const RECEIPT_RATES: readonly ReceiptRate[] = ['21', '9'];
+
+/** What *Add receipt* needs of a money-out bank line: a whole line, or the one an open receipt's question points to. */
+export type ReceiptBankLine = Pick<
+  FinanceBankLine,
+  'id' | 'administrationId' | 'bookingDate' | 'amount' | 'currency' | 'counterpartyName'
+> & { description: string | null };
 
 /** The receipt form as typed: amounts as the person wrote them. */
 export interface ReceiptForm {
@@ -44,9 +50,13 @@ export interface ReceiptForm {
   deduct: boolean;
   giftFor: 'relation' | 'staff';
   hotelFood: string;
+  /** A hotel bill: the owner confirmed there is no food or drink on it. */
+  hotelFoodNone: boolean;
   stay: 'own' | 'staff';
   shopAddress: boolean;
   abroad: boolean;
+  /** The owner picked the rate: a hotel room's rate stops following the date. */
+  rateChosen: boolean;
 }
 
 /** Cents as the form writes them back (`48.40`). */
@@ -77,11 +87,37 @@ export function receiptFormFrom(input: {
     horeca: typed?.horeca ?? false,
     deduct: typed?.deduct ?? false,
     giftFor: typed?.giftFor ?? 'relation',
-    hotelFood: asText(typed?.hotelFood ?? null),
+    hotelFood: typed?.hotelFood ? asText(typed.hotelFood) : '',
+    hotelFoodNone: typed?.bought === 'hotel' && !typed.hotelFood,
     stay: typed?.stay ?? 'own',
-    shopAddress: typed?.shopAddress ?? true,
+    // Without the shop's address the VAT can't be deducted: the owner ticks it when the receipt shows it.
+    shopAddress: typed?.shopAddress ?? false,
     abroad: typed?.abroad ?? false,
+    rateChosen: Boolean(typed && typed.vat.kind !== 'none'),
   };
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const otherRate = (rate: ReceiptRate): ReceiptRate => RECEIPT_RATES.find((r) => r !== rate) ?? '9';
+
+/**
+ * The form after the owner changed `patch`: each rate stays once (the second follows the first), a hotel room's rate
+ * follows the receipt's day until the owner picks one, and a food amount and *no food* exclude each other.
+ */
+export function changeReceiptForm(form: ReceiptForm, patch: Partial<ReceiptForm>): ReceiptForm {
+  const next = { ...form, ...patch };
+  if (patch.rate !== undefined) next.rateChosen = true;
+  if (patch.second?.rate !== undefined && patch.second.rate === next.rate) {
+    next.rate = otherRate(patch.second.rate);
+    next.rateChosen = true;
+  }
+  if (next.bought === 'hotel' && !next.rateChosen && DAY.test(next.date))
+    next.rate = hotelRoomRate(next.date);
+  if (next.second && next.second.rate === next.rate)
+    next.second = { ...next.second, rate: otherRate(next.rate) };
+  if (patch.hotelFood?.trim()) next.hotelFoodNone = false;
+  if (patch.hotelFoodNone) next.hotelFood = '';
+  return next;
 }
 
 /** Which of the choice's own questions the form asks. */
@@ -101,13 +137,19 @@ export function receiptQuestions(form: Pick<ReceiptForm, 'bought' | 'horeca'>): 
 
 const money = (text: string) => (text.trim() ? parseAmount(text.trim(), { notation: 'auto' }) : null);
 
+/**
+ * What the form can't send: a field left empty, an amount that doesn't read, a hotel bill whose food and drink is
+ * neither typed nor confirmed as none, or one rate twice.
+ */
+export type ReceiptFormProblem = 'missing' | 'amount' | 'food' | 'same_rate';
+
 /** What the form sends, or what is missing or doesn't read. `seconds` is how long it was open. */
 export function readReceiptForm(
   form: ReceiptForm,
   seconds: number,
-): { ok: true; receipt: FinanceReceiptTyped } | { ok: false; problem: 'missing' | 'amount' } {
+): { ok: true; receipt: FinanceReceiptTyped } | { ok: false; problem: ReceiptFormProblem } {
   const total = money(form.total);
-  if (!form.shop.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(form.date) || !form.total.trim())
+  if (!form.shop.trim() || !DAY.test(form.date) || !form.total.trim())
     return { ok: false, problem: 'missing' };
   if (total === null || total < 1) return { ok: false, problem: 'amount' };
   const asks = receiptQuestions(form);
@@ -119,6 +161,7 @@ export function readReceiptForm(
     const second = form.second ? money(form.second.vat) : null;
     if (first === null || first < 0 || (form.second && (second === null || second < 0)))
       return { ok: false, problem: 'amount' };
+    if (form.second && form.second.rate === form.rate) return { ok: false, problem: 'same_rate' };
     vat = {
       kind: 'amounts',
       parts: [
@@ -127,8 +170,10 @@ export function readReceiptForm(
       ],
     };
   }
-  const hotelFood = asks.hotel ? money(form.hotelFood) : null;
-  if (asks.hotel && form.hotelFood.trim() && (hotelFood === null || hotelFood < 0))
+  // A hotel bill's food and drink is never deducted: it is typed, or confirmed as none, never left out by default.
+  if (asks.hotel && !form.hotelFoodNone && !form.hotelFood.trim()) return { ok: false, problem: 'food' };
+  const hotelFood = asks.hotel && !form.hotelFoodNone ? money(form.hotelFood) : null;
+  if (asks.hotel && !form.hotelFoodNone && (hotelFood === null || hotelFood < 0))
     return { ok: false, problem: 'amount' };
   return {
     ok: true,
@@ -149,12 +194,24 @@ export function readReceiptForm(
   };
 }
 
-/** The words key saying what happens to the receipt's VAT, as the box will decide it; null while the form is unread. */
-export function receiptOutcomeKey(form: ReceiptForm, vatFiling: VatFiling | null | undefined): string | null {
+/**
+ * The words key saying what happens to the receipt's VAT, as the box will decide it; null while the form is unread.
+ * `foreign`: the receipt is in another currency than the books'.
+ */
+export function receiptOutcomeKey(
+  form: ReceiptForm,
+  vatFiling: VatFiling | null | undefined,
+  foreign = false,
+): string | null {
   const read = readReceiptForm(form, 0);
   if (!read.ok) return null;
-  const decision = receiptDecision(read.receipt, vatFiling ?? null);
+  const decision = receiptDecision(read.receipt, vatFiling ?? null, foreign);
   return decision.deductible ? 'fin.rc.outcome.yes' : `fin.rc.outcome.${decision.why ?? 'by_choice'}`;
+}
+
+/** The roles the account editor offers: the cash box's only to a box that takes receipts with their payment. */
+export function editorRoles<R extends string>(roles: readonly R[], receiptsOn: boolean): readonly R[] {
+  return receiptsOn ? roles : roles.filter((r) => r !== 'cash');
 }
 
 /** An answer to an item's question, as a To do button sends it. */
@@ -185,6 +242,14 @@ export function itemAnswerActions(ask: FinanceItemAsk, administrationId: string)
   ];
 }
 
+/** The words key of what `readReceiptForm` couldn't send. */
+export const RECEIPT_PROBLEM_KEY: Record<ReceiptFormProblem, string> = {
+  missing: 'fin.rc.missing',
+  amount: 'fin.rc.badAmount',
+  food: 'fin.rc.foodNeeded',
+  same_rate: 'fin.rc.sameRate',
+};
+
 /** A button's words key. */
 export function itemAnswerLabel(a: ItemAnswerAction): string {
   if (a.answer === 'own_money') return a.keepVat ? 'fin.item.ownMoneyKeepVat' : 'fin.item.ownMoney';
@@ -193,7 +258,10 @@ export function itemAnswerLabel(a: ItemAnswerAction): string {
   return a.ask.documentKind === 'receipt' ? 'fin.item.later' : 'fin.item.notPaidYet';
 }
 
-/** The row's line: when it is from or due, the question, and what own money would do or why it can't be answered. */
+/**
+ * The row's line: when it is from or due, the question, and what own money would do or why it can't be answered; or,
+ * when a bank line of the amount may be its payment, that line.
+ */
 export function itemAskLine(
   ask: FinanceItemAsk,
   ctx: {
@@ -202,6 +270,7 @@ export function itemAskLine(
     money: (cents: number, currency?: string | null) => string;
   },
 ): string {
+  if (ask.paidBy) return ctx.t('fin.item.paidByLine', { date: ctx.dayShort(ask.paidBy.bookingDate) });
   const day = ask.documentKind === 'receipt' ? ask.documentDate : (ask.dueDate ?? ask.documentDate);
   const first = ctx.t(ask.documentKind === 'receipt' ? 'fin.item.receiptLine' : 'fin.item.invoiceLine', {
     date: day ? ctx.dayShort(day) : '',
@@ -237,21 +306,37 @@ export function waitsOnlyFor(
   return reason?.code === 'item_not_in_books' && reason.waitsFor ? reason.waitsFor : null;
 }
 
+/** A payment *Book all* books right after the draft it waits for; its description names it when it can't be booked. */
+export type BookAllFollower = Pick<FinanceProposal, 'id' | 'version' | 'description'>;
+
 /**
- * The payments *Book all* books right after the draft each waits for: by that draft's id, the payments in the order
- * shown. A payment with any other reason to look stays for the owner.
+ * The payments *Book all* books right after the draft each waits for: by that draft's id, the payments in order. The
+ * box names them on the ready draft (`bookAfter`), wherever they are listed; a payment on a loaded page whose only
+ * reason to look is that draft counts too, for a box that doesn't. A payment with any other reason to look stays for
+ * the owner.
  */
-export function bookAllFollowers(
-  items: readonly FinanceTodoItem[],
-): ReadonlyMap<string, Pick<FinanceProposal, 'id' | 'version'>[]> {
-  const followers = new Map<string, Pick<FinanceProposal, 'id' | 'version'>[]>();
+export function bookAllFollowers(items: readonly FinanceTodoItem[]): ReadonlyMap<string, BookAllFollower[]> {
+  const followers = new Map<string, BookAllFollower[]>();
+  const add = (leader: string, follower: BookAllFollower) => {
+    const list = followers.get(leader) ?? [];
+    if (!list.some((f) => f.id === follower.id)) list.push(follower);
+    followers.set(leader, list);
+  };
+  for (const item of items)
+    for (const follower of item.bookAfter ?? []) if (item.proposal) add(item.proposal.id, follower);
   for (const item of items) {
     const leader = waitsOnlyFor(item.proposal);
     if (!leader || !item.proposal) continue;
-    followers.set(leader, [
-      ...(followers.get(leader) ?? []),
-      { id: item.proposal.id, version: item.proposal.version },
-    ]);
+    const { id, version, description } = item.proposal;
+    add(leader, { id, version, description });
   }
   return followers;
+}
+
+/** How many drafts *Book all* books: the ready drafts and the payments that follow them. */
+export function bookAllCount(
+  draftIds: readonly string[],
+  followers: ReadonlyMap<string, readonly BookAllFollower[]> | undefined,
+): number {
+  return draftIds.reduce((n, id) => n + 1 + (followers?.get(id)?.length ?? 0), 0);
 }

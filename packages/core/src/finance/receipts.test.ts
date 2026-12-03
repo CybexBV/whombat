@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { FinanceReceiptTyped } from '../domain/finance.js';
+import { ReceiptVat } from '../domain/finance.js';
 import { checkFields, emptyInvoiceFields } from './fields.js';
 import {
+  coveredFrom,
   hotelRoomRate,
   itemAskDay,
   itemAsksNow,
@@ -91,6 +93,33 @@ describe('receiptParts', () => {
       reason: 'food_over_total',
     });
   });
+
+  it('books no empty part for a hotel bill that is all food and drink', () => {
+    const kinds: FinanceReceiptTyped['vat'][] = [
+      { kind: 'rate', rate: '21' },
+      { kind: 'amounts', parts: [{ rate: '21', vat: 0 }] },
+      { kind: 'none' },
+    ];
+    for (const vat of kinds)
+      expect(receiptParts(typed({ bought: 'hotel', total: 2_000, hotelFood: 2_000, vat }))).toEqual({
+        ok: true,
+        parts: [{ rate: null, base: 2_000, vat: 0 }],
+      });
+  });
+
+  it('takes each printed rate once', () => {
+    const twice = {
+      kind: 'amounts',
+      parts: [
+        { rate: '9', vat: 10 },
+        { rate: '9', vat: 20 },
+      ],
+    };
+    expect(ReceiptVat.safeParse(twice).success).toBe(false);
+    expect(ReceiptVat.safeParse({ ...twice, parts: [twice.parts[0], { rate: '21', vat: 20 }] }).success).toBe(
+      true,
+    );
+  });
 });
 
 describe('receiptDecision', () => {
@@ -99,15 +128,40 @@ describe('receiptDecision', () => {
     expect(receiptDecision(typed(), null).deductible).toBe(true);
   });
 
-  it('never deducts under the KOR, abroad, over €100, without an address or in horeca', () => {
+  it('never deducts under the KOR, abroad, in another currency, over €100, without an address or in horeca', () => {
     expect(receiptDecision(typed(), 'kor').why).toBe('no_returns');
     expect(receiptDecision(typed({ abroad: true }), 'returns').why).toBe('abroad');
+    expect(receiptDecision(typed(), 'returns', true).why).toBe('abroad');
     const big = receiptDecision(typed({ total: 12_100, vat: { kind: 'rate', rate: '21' } }), 'returns');
     expect(big).toMatchObject({ deductible: false, why: 'over_100', checks: ['over_100'] });
     expect(receiptDecision(typed({ shopAddress: false }), 'returns').why).toBe('no_address');
     expect(receiptDecision(typed({ bought: 'food_drink', horeca: true, deduct: true }), 'returns').why).toBe(
       'horeca',
     );
+  });
+
+  it('lists what the accountant checks whatever the owner deducted', () => {
+    // A €120 ticket typed as *No deductible VAT* may still have a full invoice behind it.
+    expect(receiptDecision(typed({ total: 12_000, vat: { kind: 'none' } }), 'returns').checks).toEqual([
+      'over_100',
+    ]);
+    expect(receiptDecision(typed({ bought: 'gift', giftFor: 'relation' }), 'returns')).toMatchObject({
+      why: 'by_choice',
+      checks: ['gift_threshold'],
+    });
+    expect(receiptDecision(typed({ bought: 'gift', giftFor: 'staff' }), 'returns').checks).toEqual([
+      'staff_provision',
+    ]);
+  });
+
+  it('lists nothing where VAT is never deducted', () => {
+    const big = typed({ total: 12_100, bought: 'gift', giftFor: 'relation' });
+    expect(receiptDecision(big, 'kor').checks).toEqual([]);
+    expect(receiptDecision(big, 'exempt').checks).toEqual([]);
+    expect(receiptDecision({ ...big, abroad: true }, 'returns').checks).toEqual([]);
+    expect(
+      receiptDecision(typed({ total: 12_100, bought: 'food_drink', horeca: true }), 'returns').checks,
+    ).toEqual([]);
   });
 
   it('leaves gifts and food elsewhere undeducted unless the owner deducts, and lists them', () => {
@@ -122,6 +176,18 @@ describe('receiptDecision', () => {
       'staff_provision',
       'mixed_split',
     ]);
+  });
+
+  it('lists a mixed business’s split only when VAT was deducted', () => {
+    expect(receiptDecision(typed({ vat: { kind: 'none' } }), 'mixed').checks).toEqual([]);
+    const allFood = typed({
+      bought: 'hotel',
+      total: 2_000,
+      hotelFood: 2_000,
+      vat: { kind: 'rate', rate: '21' },
+    });
+    expect(receiptDecision(allFood, 'mixed').checks).toEqual([]);
+    expect(receiptDecision(typed(), 'mixed').checks).toEqual(['mixed_split']);
   });
 
   it('lists a staff member’s hotel stay', () => {
@@ -166,9 +232,25 @@ describe('accounts, days and the own-money question', () => {
     expect(openReceiptDay('2027-03-04', new Set(['2027-03', '2027-04']))).toBe('2027-05-01');
   });
 
+  it('counts a day covered only without a gap, on every account it could be paid from', () => {
+    const jan = { from: '2027-01-01', to: '2027-01-31' };
+    const feb = { from: '2027-02-01', to: '2027-02-28' };
+    const mar = { from: '2027-03-01', to: '2027-03-31' };
+    expect(coveredFrom([mar, jan, feb], '2027-01-10')).toBe('2027-03-31');
+    // February is missing: a February receipt isn't covered, a January one only to the end of January.
+    expect(coveredFrom([jan, mar], '2027-02-10')).toBeNull();
+    expect(coveredFrom([jan, mar], '2027-01-10')).toBe('2027-01-31');
+    const open = (ranges: (typeof jan)[]) => ({ ranges, closedAfter: null });
+    expect(statementsCover([open([jan, feb, mar]), open([jan, feb])], '2027-01-10')).toBe('2027-02-28');
+    expect(statementsCover([open([jan, feb, mar]), open([mar])], '2027-01-10')).toBeNull();
+    expect(statementsCover([open([])], '2027-01-10')).toBeNull();
+    // An account closed at the end of January holds nothing back after it.
+    const closed = { ranges: [jan], closedAfter: '2027-01-31' };
+    expect(statementsCover([open([jan, feb, mar]), closed], '2027-01-10')).toBe('2027-03-31');
+    expect(statementsCover([open([jan, feb, mar]), closed], '2027-02-10')).toBe('2027-03-31');
+  });
+
   it('asks once statements cover the day, and again after a put-off', () => {
-    expect(statementsCover(['2027-03-31', null, '2027-03-20'])).toBe('2027-03-20');
-    expect(statementsCover([null])).toBeNull();
     const receipt = { documentKind: 'receipt' as const, documentDate: '2027-03-04', dueDate: null };
     expect(itemAskDay(receipt)).toBe('2027-03-07');
     expect(itemAsksNow(receipt, '2027-03-06', null)).toBe(false);
@@ -177,6 +259,11 @@ describe('accounts, days and the own-money question', () => {
     const until = itemLaterUntil({ ...receipt, covered: '2027-03-10' });
     expect(until).toBe('2027-05-03');
     expect(itemAsksNow(receipt, '2027-04-30', until)).toBe(false);
+    expect(itemAsksNow(receipt, '2027-05-03', until)).toBe(true);
+    // Statements imported per quarter already reach past the card's month: *Later* still puts it off.
+    const quarterly = itemLaterUntil({ ...receipt, documentDate: '2027-01-10', covered: '2027-03-31' });
+    expect(quarterly).toBe('2027-04-01');
+    expect(itemAsksNow({ ...receipt, documentDate: '2027-01-10' }, '2027-03-31', quarterly)).toBe(false);
     const invoice = { documentKind: 'purchase_invoice' as const, documentDate: '2027-03-04', dueDate: null };
     expect(itemAskDay(invoice)).toBe('2027-04-03');
     expect(itemLaterUntil({ ...invoice, covered: '2027-04-05' })).toBe('2027-04-19');

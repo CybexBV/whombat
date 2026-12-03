@@ -8,46 +8,40 @@
  * open items and statements' coverage are rows the commands and To do read together under the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
-import { type FinanceReceiptTyped, type FinanceTodoItem, newId } from '@whombat/core';
+import { type FinanceReceiptTyped, newId } from '@whombat/core';
 import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
-  burrows,
   financeAccounts,
   financeBankAccounts,
-  financeBankLines,
-  financeBankStatements,
-  financeDocuments,
+  financeDossierDocuments,
   financeDossiers,
   financeEntries,
-  principals,
 } from '../../db/schema/index';
-import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
-import { sessionFor } from '../../test/tokens';
 import { startFinance } from '../start';
-import { financeTodo } from '../todo';
-import { financeUploadTarget } from '../uploads';
+import { askFor, receiptsWorld, typed } from './receipts-world';
 
 const t = useTestServer({ seed: true, app: true });
-const BASE = '/api/v1/burrows/burrow-hq/finance';
-let owner = '';
-let adminId = '';
-let bankAccountId = '';
-let statementId = '';
-let stop: () => void = () => {};
-
+const {
+  w,
+  call,
+  setup,
+  uploadReceipt,
+  photoDocument,
+  typeReceipt,
+  approve,
+  seedBankLine,
+  accountByCode,
+  todo,
+  answer,
+  book,
+  bookedLines,
+} = receiptsWorld(t);
 const db = () => t.services.db;
-
-const call = (method: string, path: string, payload?: unknown) =>
-  t.api.inject({
-    method,
-    url: `${BASE}${path}`,
-    headers: { cookie: owner },
-    ...(payload === undefined ? {} : { payload }),
-  });
+let stop: () => void = () => {};
 
 /** A made-up JPEG: a JFIF header and nothing to read. */
 const JPEG = Buffer.from([
@@ -63,185 +57,8 @@ const HEIC = Buffer.concat([
   randomBytes(32),
 ]);
 
-async function access() {
-  const [burrow] = await db().select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
-  const [person] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
-  if (!burrow || !person) throw new Error('seed');
-  return { burrow, principal: person };
-}
-
-/** Uploads `bytes` as a receipt in the business; the stored document's id (or the refusal). */
-async function uploadReceipt(name: string, bytes: Buffer): Promise<string> {
-  const reserved = await call('POST', '/document-uploads', {
-    name,
-    size: bytes.length,
-    purpose: 'receipt',
-    administrationId: adminId,
-  });
-  expect(reserved.statusCode, reserved.body).toBe(201);
-  const target = await financeUploadTarget(t.services, await access(), reserved.json().upload.id, {
-    size: bytes.length,
-  });
-  await writeFile(target.path, bytes);
-  const stored = await target.complete(undefined);
-  await t.services.background.settle();
-  return stored.document.id;
-}
-
-/** A photo's document, stored as if uploaded, without a dossier yet. */
-async function photoDocument(): Promise<string> {
-  const id = newId('financeDocument');
-  const sha = randomBytes(32).toString('hex');
-  await db()
-    .insert(financeDocuments)
-    .values({
-      id,
-      burrowId: TEST_BURROW_ID,
-      sha256: sha,
-      size: 2048,
-      mediaType: 'image/jpeg',
-      originalName: 'bon.jpg',
-      path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
-      firstSource: 'upload',
-      receivedAt: new Date(),
-      textExtracted: false,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-  return id;
-}
-
-const typed = (over: Partial<FinanceReceiptTyped> = {}): FinanceReceiptTyped => ({
-  shop: 'Kantoorhandel Voorbeeld',
-  date: '2026-03-05',
-  total: 4840,
-  vat: { kind: 'amounts', parts: [{ rate: '21', vat: 840 }] },
-  bought: 'office',
-  shopAddress: true,
-  abroad: false,
-  typingSeconds: 40,
-  ...over,
-});
-
-async function typeReceipt(receipt: FinanceReceiptTyped, extra: Record<string, unknown> = {}) {
-  const res = await call('POST', '/receipts', {
-    administrationId: adminId,
-    documentId: await photoDocument(),
-    receipt,
-    ...extra,
-  });
-  expect(res.statusCode, res.body).toBe(200);
-  return res.json();
-}
-
-async function approve(proposal: { id: string; version: number }) {
-  const res = await call('POST', `/proposals/${proposal.id}/approve`, {
-    expectedVersion: proposal.version,
-    idempotencyKey: `rc${randomBytes(10).toString('hex')}`,
-  });
-  expect(res.statusCode, res.body).toBe(200);
-  return res.json();
-}
-
-async function seedBankLine(amount: number, bookingDate: string): Promise<string> {
-  const id = newId('financeBankLine');
-  await db()
-    .insert(financeBankLines)
-    .values({
-      id,
-      burrowId: TEST_BURROW_ID,
-      statementId,
-      bankAccountId,
-      adminId,
-      bookingDate,
-      amount,
-      currency: 'EUR',
-      counterpartyName: 'Kantoorhandel Voorbeeld',
-      counterpartyIban: null,
-      description: 'Betaalautomaat',
-      lineHash: `receipt-line-${randomBytes(6).toString('hex')}`,
-      status: 'new',
-      proposalId: null,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-  return id;
-}
-
-async function accountByCode(code: string) {
-  const [row] = await db()
-    .select()
-    .from(financeAccounts)
-    .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.code, code)));
-  return row;
-}
-
-const todo = (minor?: number) =>
-  financeTodo(db(), TEST_BURROW_ID, { administrationId: adminId, limit: 100 }, minor);
-const askFor = (items: readonly FinanceTodoItem[], dossierId: string) =>
-  items.find((i) => i.kind === 'item' && i.itemAsk?.dossierId === dossierId);
-
-async function answer(dossierId: string, body: Record<string, unknown>) {
-  const ask = askFor((await todo()).items, dossierId)?.itemAsk;
-  expect(ask, 'the receipt asks how it was paid').toBeTruthy();
-  return call('POST', '/items/answer', {
-    administrationId: adminId,
-    dossierId,
-    itemRef: ask?.itemRef,
-    open: ask?.open,
-    ...body,
-  });
-}
-
 beforeAll(async () => {
-  owner = (await sessionFor(t.services, IDS.mara)).cookie;
-  expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
-  const created = await call('POST', '/administrations', {
-    name: 'BonCo',
-    legalName: 'BonCo Example B.V.',
-    legalForm: 'B.V.',
-    formKind: 'bv',
-    vatFiling: 'returns',
-    country: 'NL',
-    registrationId: null,
-    vatId: 'NL000099998B57',
-    vatTaxNumber: null,
-    tradeNames: [],
-    addresses: [],
-    formerNames: [],
-    baseCurrency: 'EUR',
-    fiscalYearStartMonth: 1,
-    startDate: '2026-01-01',
-    vatPeriod: 'quarter',
-    officialFiler: 'accountant',
-    officialFilerNote: null,
-  });
-  expect(created.statusCode, created.body).toBe(201);
-  adminId = created.json().administration.id;
-  const bank = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
-    name: 'Main Bank',
-    iban: 'NL91ABNA0417164300',
-    currency: 'EUR',
-    accountCode: '1100',
-  });
-  expect(bank.statusCode, bank.body).toBe(200);
-  bankAccountId = bank.json().bankAccount.id;
-  const statementDoc = await photoDocument();
-  statementId = newId('financeStatement');
-  await db().insert(financeBankStatements).values({
-    id: statementId,
-    burrowId: TEST_BURROW_ID,
-    adminId,
-    bankAccountId,
-    documentId: statementDoc,
-    statementRef: 'STMT-RECEIPTS-1',
-    fromDate: '2026-01-01',
-    toDate: '2026-04-30',
-    openingBalance: 0,
-    closingBalance: 0,
-    currency: 'EUR',
-    createdAt: new Date(),
-  });
+  await setup();
   stop = startFinance(t.services);
 });
 
@@ -250,13 +67,14 @@ afterAll(() => stop());
 describe('adding a receipt', () => {
   it('makes a photo added as a receipt a receipt dossier in its business, waiting to be typed', async () => {
     const documentId = await uploadReceipt('bon.jpg', JPEG);
+    // The dossier the uploaded document is in, found through the document itself.
     const [dossier] = await db()
-      .select()
-      .from(financeDossiers)
-      .innerJoin(financeDocuments, eq(financeDocuments.id, documentId))
-      .where(eq(financeDossiers.adminId, adminId));
-    expect(dossier?.finance_dossiers).toMatchObject({ kind: 'receipt', adminId });
-    expect(dossier?.finance_dossiers.routing).toMatchObject({ decision: 'assigned', rule: 'person' });
+      .select({ row: financeDossiers })
+      .from(financeDossierDocuments)
+      .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+      .where(eq(financeDossierDocuments.documentId, documentId));
+    expect(dossier?.row).toMatchObject({ kind: 'receipt', adminId: w.adminId, status: 'needs_review' });
+    expect(dossier?.row.routing).toMatchObject({ decision: 'assigned', rule: 'person' });
   });
 
   it('refuses an iPhone photo before it is kept', async () => {
@@ -269,7 +87,7 @@ describe('adding a receipt', () => {
 describe('typing a receipt', () => {
   it('drafts it with its VAT and the template’s account for what was bought', async () => {
     const out = await typeReceipt(typed());
-    expect(out.dossier).toMatchObject({ kind: 'receipt', administrationId: adminId });
+    expect(out.dossier).toMatchObject({ kind: 'receipt', administrationId: w.adminId });
     expect(out.dossier.receipt).toMatchObject({ deductible: true, checks: [], typingSeconds: 40 });
     expect(out.proposal).toBeTruthy();
     const cost = out.proposal.lines.find((l: { accountCode: string }) => l.accountCode === '4200');
@@ -281,7 +99,7 @@ describe('typing a receipt', () => {
     await db()
       .update(financeAccounts)
       .set({ name: 'Diverse kosten' })
-      .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.code, '4410')));
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.code, '4410')));
     const out = await typeReceipt(
       typed({
         shop: 'Eetcafe Voorbeeld',
@@ -295,7 +113,7 @@ describe('typing a receipt', () => {
     const added = await db()
       .select()
       .from(financeAccounts)
-      .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.name, 'Representatiekosten')));
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.name, 'Representatiekosten')));
     expect(added).toHaveLength(1);
     expect(added[0]?.code).not.toBe('4410');
     const cost = out.proposal.lines.find((l: { accountCode: string }) => l.accountCode === added[0]?.code);
@@ -305,7 +123,7 @@ describe('typing a receipt', () => {
 
   it('refuses VAT the total can’t hold', async () => {
     const res = await call('POST', '/receipts', {
-      administrationId: adminId,
+      administrationId: w.adminId,
       documentId: await photoDocument(),
       receipt: typed({ total: 500, vat: { kind: 'amounts', parts: [{ rate: '21', vat: 400 }] } }),
     });
@@ -358,25 +176,28 @@ describe('how a receipt was paid', () => {
   let notReceipt = '';
   let later = '';
   let fuel = '';
+  let fuelKept = '';
+  let wrongOpen = '';
+
+  const fuelReceipt = (shop: string, date: string): Partial<FinanceReceiptTyped> => ({
+    shop,
+    date,
+    total: 6050,
+    vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+    bought: 'fuel',
+  });
+  const entries = async () =>
+    (await db().select().from(financeEntries).where(eq(financeEntries.adminId, w.adminId))).length;
 
   beforeAll(async () => {
-    const book = async (over: Partial<FinanceReceiptTyped>) => {
-      const out = await typeReceipt(typed({ vat: { kind: 'rate', rate: '21' }, ...over }));
-      await approve(out.proposal);
-      return out.dossier.id as string;
-    };
     ownMoney = await book({ shop: 'Boekhandel Voorbeeld', date: '2026-03-20', total: 3630 });
     cash = await book({ shop: 'Bakkerij Voorbeeld', date: '2026-03-21', total: 1815 });
     cashAgain = await book({ shop: 'Slagerij Voorbeeld', date: '2026-03-25', total: 1210 });
     notReceipt = await book({ shop: 'Winkel Voorbeeld', date: '2026-03-22', total: 2178 });
     later = await book({ shop: 'Markt Voorbeeld', date: '2026-03-23', total: 968 });
-    fuel = await book({
-      shop: 'Tankstation Voorbeeld',
-      date: '2026-03-24',
-      total: 6050,
-      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
-      bought: 'fuel',
-    });
+    fuel = await book(fuelReceipt('Tankstation Voorbeeld', '2026-03-24'));
+    fuelKept = await book(fuelReceipt('Tankstation Tweede', '2026-03-26'));
+    wrongOpen = await book({ shop: 'Drogist Voorbeeld', date: '2026-03-27', total: 726 });
   });
 
   it('asks once statements cover the receipt, and not an app before minor 45', async () => {
@@ -389,6 +210,7 @@ describe('how a receipt was paid', () => {
       ownMoney: { role: 'current_account' },
       canNotReceipt: true,
       fuelVat: null,
+      paidBy: null,
     });
     expect(askFor(asks, fuel)?.itemAsk?.fuelVat).toBe(1050);
     const old = await todo(FINANCE_RECEIPTS_MINOR - 1);
@@ -406,12 +228,16 @@ describe('how a receipt was paid', () => {
     await approve(proposal);
   });
 
-  it('gives the cash role to the chart’s Kas on the first cash answer', async () => {
+  it('gives the cash role to the chart’s Kas on the first cash answer, as a chart change', async () => {
     expect((await accountByCode('1000'))?.role).toBeNull();
+    const before = await call('GET', `/administrations/${w.adminId}`);
     const res = await answer(cash, { answer: 'cash' });
     expect(res.statusCode, res.body).toBe(200);
     expect((await accountByCode('1000'))?.role).toBe('cash');
     expect(res.json().proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain('1000');
+    // The business's version went up, so a chart editor open elsewhere is refused as stale.
+    const after = await call('GET', `/administrations/${w.adminId}`);
+    expect(after.json().administration.version).toBe(before.json().administration.version + 1);
   });
 
   it('adds a Kas of its own when a bank account books on the chart’s Kas', async () => {
@@ -426,7 +252,7 @@ describe('how a receipt was paid', () => {
       .values({
         id: other,
         burrowId: TEST_BURROW_ID,
-        adminId,
+        adminId: w.adminId,
         iban: 'NL02RABO0123456789',
         name: 'Savings',
         currency: 'EUR',
@@ -441,7 +267,7 @@ describe('how a receipt was paid', () => {
       const [added] = await db()
         .select()
         .from(financeAccounts)
-        .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.role, 'cash')));
+        .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'cash')));
       expect(added?.code).not.toBe('1000');
       expect(res.json().proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain(
         added?.code,
@@ -456,7 +282,7 @@ describe('how a receipt was paid', () => {
     expect(res.statusCode, res.body).toBe(200);
     const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, notReceipt));
     expect(row?.status).toBe('not_invoice');
-    const reversals = await db().select().from(financeEntries).where(eq(financeEntries.adminId, adminId));
+    const reversals = await db().select().from(financeEntries).where(eq(financeEntries.adminId, w.adminId));
     expect(reversals.some((e) => e.reversesEntryId !== null)).toBe(true);
     expect(askFor((await todo()).items, notReceipt)).toBeUndefined();
   });
@@ -468,24 +294,58 @@ describe('how a receipt was paid', () => {
     expect(askFor((await todo()).items, later)).toBeUndefined();
   });
 
-  it('takes fuel’s VAT out when paid with own money, unless kept', async () => {
-    const before = await db().select().from(financeEntries).where(eq(financeEntries.adminId, adminId));
-    const res = await answer(fuel, { answer: 'own_money' });
-    expect(res.statusCode, res.body).toBe(200);
-    const after = await db().select().from(financeEntries).where(eq(financeEntries.adminId, adminId));
-    // The VAT correction reverses the booking and posts it again without VAT.
-    expect(after.length - before.length).toBe(2);
+  it('takes fuel’s VAT out only when its own-money payment is booked', async () => {
+    const before = await entries();
+    const tap = await answer(fuel, { answer: 'own_money' });
+    expect(tap.statusCode, tap.body).toBe(200);
+    const draft = tap.json().proposal;
+    expect(draft.origin).toEqual({ kind: 'item_answer', answer: 'own_money', fuelVat: 'out' });
+    // Nothing is posted at the tap.
+    expect(await entries()).toBe(before);
+
+    // Rejecting the draft leaves the books as they were, and the question comes back with the VAT still in.
+    const rejected = await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    expect(await entries()).toBe(before);
+    expect(askFor((await todo()).items, fuel)?.itemAsk?.fuelVat).toBe(1050);
+    expect((await bookedLines(fuel)).some((l) => l.vatCode === 'nl_high')).toBe(true);
+
+    const again = await answer(fuel, { answer: 'own_money' });
+    await approve(again.json().proposal);
+    // Booked: the receipt reversed and posted again without VAT, and the payment: three entries.
+    expect(await entries()).toBe(before + 3);
+    const lines = await bookedLines(fuel);
+    expect(lines.some((l) => l.vatCode === 'nl_high')).toBe(false);
+    expect(lines.find((l) => l.debit === 6050)?.vatCode).toBe('none');
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, fuel));
+    expect(row?.receipt).toMatchObject({ deductible: false });
+    expect(row?.receipt?.checks).not.toContain('vat_kept_own_money');
+  });
+
+  it('keeps fuel’s VAT when the owner says so, and lists it for the accountant', async () => {
+    const before = await entries();
+    const tap = await answer(fuelKept, { answer: 'own_money', keepVat: true });
+    expect(tap.statusCode, tap.body).toBe(200);
+    expect(tap.json().proposal.origin).toEqual({ kind: 'item_answer', answer: 'own_money', fuelVat: 'kept' });
+    await approve(tap.json().proposal);
+    expect(await entries()).toBe(before + 1);
+    expect((await bookedLines(fuelKept)).some((l) => l.vatCode === 'nl_high')).toBe(true);
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, fuelKept));
+    expect(row?.receipt?.checks).toContain('vat_kept_own_money');
   });
 
   it('refuses an answer when what is open changed', async () => {
+    const ask = askFor((await todo()).items, wrongOpen)?.itemAsk;
+    expect(ask).toBeTruthy();
     const res = await call('POST', '/items/answer', {
-      administrationId: adminId,
-      dossierId: cash,
-      itemRef: 'x'.repeat(16),
+      administrationId: w.adminId,
+      dossierId: wrongOpen,
+      itemRef: ask?.itemRef,
       answer: 'own_money',
-      open: 1815,
+      open: (ask?.open ?? 0) - 100,
     });
     expect(res.statusCode).toBe(409);
+    expect(res.json().error.details).toMatchObject({ code: 'stale', current: { open: ask?.open } });
   });
 });
 
@@ -506,7 +366,7 @@ describe('the accountant’s list', () => {
     await approve(out.proposal);
     const res = await call(
       'GET',
-      `/reports/accountant?administrationId=${adminId}&from=2026-04-01&to=2026-06-30`,
+      `/reports/accountant?administrationId=${w.adminId}&from=2026-04-01&to=2026-06-30`,
     );
     expect(res.statusCode, res.body).toBe(200);
     const item = res.json().items.find((i: { kind: string }) => i.kind === 'receipt_check');

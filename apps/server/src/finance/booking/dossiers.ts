@@ -31,6 +31,7 @@ import { onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import { receiptDraftFacts } from '../receipts/draft';
+import { followingReceipts, followReceiptPayment } from '../receipts/follow';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
 import { bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
@@ -94,8 +95,9 @@ export async function draftFromDossier(
   });
   if (!built.ok) return { missing: built.missing };
   let lines = built.lines;
-  if (built.notes.includes('fallback_account')) {
-    // On the suspense account the owner still has to choose where it goes, and its VAT with it.
+  if (built.notes.includes('fallback_account') && !(receipt && dossier.receipt?.deductible === false)) {
+    // On the suspense account the owner still has to choose where it goes, and its VAT with it; a typed receipt
+    // with nothing deductible keeps its `none`.
     const suspense = chart.role('suspense')?.code;
     lines = lines.map((l) =>
       l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
@@ -131,7 +133,7 @@ export async function draftFromDossier(
  */
 export async function draftAtOwnersRate(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'emit' | 'publish'>,
+  ctx: ApplyContext,
   dossier: DossierRow,
   rate: string,
   ownerId: string,
@@ -154,7 +156,9 @@ export async function draftAtOwnersRate(
       skipped: 0,
     },
   });
-  publishFinanceChanged(ctx, ownerId, dossier.adminId, ['proposals', 'dossiers']);
+  for (const id of await followingReceipts(tx, [dossier.id]))
+    await followReceiptPayment(tx, ctx, id, ownerId);
+  publishFinanceChanged(ctx, ownerId, dossier.adminId, ['proposals', 'dossiers', 'bank']);
   const [now] = await tx.select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id));
   return now ?? dossier;
 }
@@ -218,6 +222,12 @@ export const financeDraftDossiers = financeCommand({
       }
       made.push({ dossierId: dossier.id, proposalId: out.proposal.id, adminId: dossier.adminId });
     }
+    // A receipt added to a bank line: the line's payment follows its new draft.
+    for (const dossierId of await followingReceipts(
+      tx,
+      made.map((m) => m.dossierId),
+    ))
+      await followReceiptPayment(tx, ctx, dossierId, ownerId);
     skipped += input.dossierIds.length - rows.length;
     if (made.length > 0) {
       const admins = [...new Set(made.map((m) => m.adminId))];

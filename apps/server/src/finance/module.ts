@@ -55,6 +55,7 @@ import { type Handler, type RouteDef, type RouteOptions, route } from '../routes
 import { currentDispatchScope } from '../runtime/dispatch-scope';
 import type { Services } from '../services';
 import { SYSTEM_FINANCE_MAIL } from './mail/principal';
+import { detailsForMinor } from './minor-details';
 import { SYSTEM_FINANCE } from './principal';
 
 /** The refusal Finance gives, with its code in `details.code` (the apps say it in their own words). */
@@ -637,7 +638,16 @@ export function financeRoute<E extends AnyEndpoint>(
       await financeOwner(ctx.services.db, ctx.access);
       if (whileOff) return handler(ctx);
       await requireFinanceOn(ctx.services.db, ctx.access.burrow.id);
-      const answer = await handler(ctx);
+      let answer: Awaited<ReturnType<typeof handler>>;
+      try {
+        answer = await handler(ctx);
+      } catch (error) {
+        // A refusal's details (a stale change's current dossier or draft) read as the caller's minor reads answers.
+        if (!(error instanceof ApiError) || error.extra.details === undefined) throw error;
+        const details = detailsForMinor(error.extra.details, ctx.protocolMinor);
+        if (details === error.extra.details) throw error;
+        throw new ApiError(error.code, error.message, { ...error.extra, details });
+      }
       // A read answers only when Finance was still on after it read: switched off meanwhile, nothing it read leaves.
       // A change already committed while Finance was on, so its answer stands.
       if (endpoint.method === 'GET') await requireFinanceOn(ctx.services.db, ctx.access.burrow.id);
