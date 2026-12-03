@@ -52,6 +52,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
 import type { Services } from '../../services';
+import { isBankLinkFile, readBankLinkFile } from '../bank-link/envelope';
 import { dayBlockedReason, postingBounds } from '../booking/facts';
 import {
   type CamtEntry,
@@ -115,6 +116,11 @@ export function readCamt(bytes: Uint8Array): { file: CamtFile | null; problems: 
       };
     throw error;
   }
+}
+
+/** A stored statement's file read again: the bank link's own file by its own reader, any other as CAMT. */
+function readStored(bytes: Uint8Array): CamtFile | null {
+  return isBankLinkFile(bytes) ? readBankLinkFile(bytes) : readCamt(bytes).file;
 }
 
 const where = (s: CamtStatement) => placeAt`statement ${s.statementRef}`;
@@ -281,7 +287,7 @@ async function storedMembers(
         o.documentId === current.documentId
           ? Promise.resolve(current.file)
           : (files?.(o.documentId) ?? Promise.resolve(null)).then((bytes) =>
-              bytes ? readCamt(bytes).file : null,
+              bytes ? readStored(bytes) : null,
             ),
       );
     const file = await read.get(o.documentId);
@@ -473,9 +479,25 @@ export async function previewCamt(
 ): Promise<CamtPreview> {
   const read = readCamt(bytes);
   if (!read.file) return { preview: previewOf({ problems: read.problems }), bankAccounts: [], decided: [] };
-  const whole = read.file;
+  return previewStatements(db, burrowId, adminId, documentId, read.file, files, order);
+}
+
+/**
+ * What statements read already would store for an administration, and what keeps them from running: `previewCamt`'s
+ * checks for a file's statements, and for the bank link's statements of the days it settled (`../bank-link`), which
+ * come in by the same path with all its guards.
+ */
+export async function previewStatements(
+  db: Db,
+  burrowId: string,
+  adminId: string,
+  documentId: string,
+  whole: CamtFile,
+  files?: StatementFiles,
+  order: StatementOrder = 'times',
+): Promise<CamtPreview> {
   const problems: ImportProblem[] = [];
-  const { copies, statements } = fileCopies(ordered(read.file, order));
+  const { copies, statements } = fileCopies(ordered(whole, order));
   const ibans = [...new Set(statements.flatMap((s) => (s.iban ? [s.iban] : [])))];
   const accounts =
     ibans.length === 0
@@ -994,6 +1016,7 @@ export function camtChunks(
         position: e.position,
         ...(found?.repeats[i] ? { repeat: true } : {}),
         ...(e.transactionCount ? { transactionCount: e.transactionCount } : {}),
+        ...(e.providerTxId ? { providerTxId: e.providerTxId, providerRef: e.providerRef ?? null } : {}),
       });
     }
   }
@@ -1222,6 +1245,8 @@ export async function applyBankChunk(
                 endToEndId: l.endToEndId,
                 bankRef: l.bankRef,
                 transactionCount: l.transactionCount ?? null,
+                providerTxId: l.providerTxId ?? null,
+                providerRef: l.providerRef ?? null,
                 lineHash,
                 status: 'new' as const,
                 waitingSince: ctx.now,

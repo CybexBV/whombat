@@ -1,0 +1,92 @@
+{
+  "data": [
+    {
+      "type": "transaction",
+      "relationships": {
+        "account": {
+          "links": { "related": "https://api.myponto.com/accounts/7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b" },
+          "data": { "type": "account", "id": "7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b" }
+        }
+      },
+      "id": "0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e",
+      "attributes": {
+        "valueDate": "2026-11-24T23:00:00.000Z",
+        "remittanceInformationType": "unstructured",
+        "remittanceInformation": "Factuur 2026-118",
+        "purposeCode": "CBFF",
+        "proprietaryBankTransactionCode": "12267",
+        "mandateId": null,
+        "internalReference": "BK-2026-11-25-0001",
+        "fee": null,
+        "executionDate": "2026-11-24T23:00:00.000Z",
+        "endToEndId": "E2E-2026-118",
+        "digest": "c0ffee00c0ffee00c0ffee00c0ffee00c0ffee00",
+        "description": "Overboeking",
+        "creditorId": null,
+        "currency": "EUR",
+        "counterpartReference": "NL53VOOR0987654321",
+        "counterpartName": "Voorbeeldleverancier B.V.",
+        "cardReferenceType": null,
+        "cardReference": null,
+        "bankTransactionCode": "PMNT-ICDT-ESCT",
+        "amount": -121.0,
+        "additionalInformation": null
+      }
+    },
+    {
+      "type": "transaction",
+      "relationships": {
+        "account": {
+          "links": { "related": "https://api.myponto.com/accounts/7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b" },
+          "data": { "type": "account", "id": "7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b" }
+        }
+      },
+      "id": "1c2d3e4f-5a6b-4c7d-9e8f-0a1b2c3d4e5f",
+      "attributes": {
+        "valueDate": "2026-11-23T23:00:00.000Z",
+        "remittanceInformationType": "structured",
+        "remittanceInformation": "1234567890123456",
+        "purposeCode": null,
+        "proprietaryBankTransactionCode": null,
+        "mandateId": null,
+        "internalReference": "BK-2026-11-24-0007",
+        "fee": null,
+        "executionDate": "2026-11-23T23:00:00.000Z",
+        "endToEndId": "NOTPROVIDED",
+        "digest": "beefbeefbeefbeefbeefbeefbeefbeefbeefbeef",
+        "description": "Overschrijving",
+        "creditorId": null,
+        "currency": "EUR",
+        "counterpartReference": "NL77VOOR0555555555",
+        "counterpartName": "Voorbeeldklant B.V.",
+        "cardReferenceType": null,
+        "cardReference": null,
+        "bankTransactionCode": "PMNT-RCDT-ESCT",
+        "amount": 9007199254740.93,
+        "additionalInformation": null
+      }
+    }
+  ],
+  "links": {
+    "first": "https://api.myponto.com/accounts/7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b/transactions?page%5Blimit%5D=100",
+    "next": "https://api.myponto.com/accounts/7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b/transactions?page%5Bafter%5D=1c2d3e4f-5a6b-4c7d-9e8f-0a1b2c3d4e5f&page%5Blimit%5D=100"
+  },
+  "meta": {
+    "synchronizedAt": "2026-11-30T07:31:14.870Z",
+    "paging": { "limit": 100, "after": "1c2d3e4f-5a6b-4c7d-9e8f-0a1b2c3d4e5f" },
+    "latestSynchronization": {
+      "type": "synchronization",
+      "id": "6d7e8f9a-0b1c-4d2e-9f3a-4b5c6d7e8f9a",
+      "attributes": {
+        "updatedAt": "2026-11-30T07:31:14.870Z",
+        "subtype": "accountTransactionsWithUnsettled",
+        "status": "success",
+        "resourceType": "account",
+        "resourceId": "7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b",
+        "errors": [],
+        "customerIpAddress": "203.0.113.10",
+        "createdAt": "2026-11-30T07:31:12.600Z"
+      }
+    }
+  }
+}

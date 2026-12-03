@@ -30,6 +30,8 @@ import { registerAnswerOnly, registerNeedsYouSource, type SourceCtx, sourceLocal
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
+import { BANK_LINK_SUFFIX, bankLinkGroups, financeBankLinkInboxItem } from './bank-link/inbox';
+import { bankLinkViews, readsBankLink } from './bank-link/views';
 import { financeEnabled } from './module';
 
 /** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>` or `<adminId>:waiting_lines`). */
@@ -224,16 +226,29 @@ export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   const owner = await thePerson(ctx.db, ctx.burrowId);
   if (!owner || owner.id !== ctx.personId) return [];
   if (!(await financeEnabled(ctx.db, ctx.burrowId))) return [];
-  const [groups, waiting] = await Promise.all([
+  const [groups, waiting, links] = await Promise.all([
     questionGroups(ctx.db, ctx.burrowId),
     waitingLineGroups(ctx.db, ctx.burrowId, ctx.now),
+    bankLinkInboxGroups(ctx.db, ctx.burrowId, ctx.now),
   ]);
-  if (groups.length === 0 && waiting.length === 0) return [];
+  if (groups.length === 0 && waiting.length === 0 && links.length === 0) return [];
   const locale = await sourceLocale(ctx);
   return [
     ...groups.map((g) => financeInboxItem(g, locale)),
     ...waiting.map((w) => financeWaitingInboxItem(w, locale)),
+    ...links.map((l) => financeBankLinkInboxItem(l, locale)),
   ];
+}
+
+/** The bank link's items, per business: only when the box has a link. */
+async function bankLinkInboxGroups(db: SourceCtx['db'], burrowId: string, now: Date) {
+  const views = await bankLinkViews(db, burrowId, now);
+  if (views.length === 0) return [];
+  const admins = await db
+    .select({ id: financeAdministrations.id, name: financeAdministrations.name })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId));
+  return bankLinkGroups(views, new Map(admins.map((a) => [a.id, a.name])), now);
 }
 
 /**
@@ -322,12 +337,17 @@ function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
   };
 }
 
+const isBankLinkItem = (item: NeedsYouItem) =>
+  item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(BANK_LINK_SUFFIX);
+
 /**
  * `home.overview` as an app at `minor` reads it:
  * - below minor 30 (`FINANCE_MINOR`): no *Open* button and older-app guidance on every Finance item;
  * - minor 30–32: question items open Questions (`/finance/questions?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
  * - minor 33–39: question items keep To do (`/finance/todo?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
- * - minor 40+: unchanged (`only=bank` on waiting-lines items).
+ * - minor 40–52: unchanged (`only=bank` on waiting-lines items), but a bank link item, which such an app has nowhere to
+ *   show, gets no *Open* and the older-app guidance;
+ * - minor 53+: unchanged.
  */
 export async function financeAnswerFor(
   services: Services,
@@ -335,19 +355,21 @@ export async function financeAnswerFor(
   body: unknown,
   minor: number | undefined,
 ): Promise<unknown> {
-  if (op !== 'home.overview' || readsWaitingFilter(minor) || !body || typeof body !== 'object') return body;
+  if (op !== 'home.overview' || readsBankLink(minor) || !body || typeof body !== 'object') return body;
   const overview = body as HomeOverview;
   const has = (list: unknown) =>
     Array.isArray(list) && (list as NeedsYouItem[]).some((i) => i.ref?.kind === FINANCE_REF_KIND);
   if (!has(overview.needsYou) && !has(overview.needsYouList)) return body;
-  const adapt = readsTodo(minor)
-    ? forWaitingToBankTab
-    : readsFinance(minor)
-      ? forQuestionsPage
-      : (
-          (words) => (i: NeedsYouItem) =>
-            forOlderApp(i, words)
-        )(tServer(await burrowLocale(services), 'finance.inbox.olderApp'));
+  const words = tServer(await burrowLocale(services), 'finance.inbox.olderApp');
+  const older = (i: NeedsYouItem) => forOlderApp(i, words);
+  const byMinor = readsWaitingFilter(minor)
+    ? (i: NeedsYouItem) => i
+    : readsTodo(minor)
+      ? forWaitingToBankTab
+      : readsFinance(minor)
+        ? forQuestionsPage
+        : older;
+  const adapt = (i: NeedsYouItem) => (isBankLinkItem(i) ? older(i) : byMinor(i));
   return {
     ...overview,
     ...(Array.isArray(overview.needsYou) ? { needsYou: overview.needsYou.map(adapt) } : {}),

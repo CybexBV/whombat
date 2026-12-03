@@ -82,6 +82,7 @@ import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
+import { financeBankLinkEndpoints } from './finance-bank-link.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
@@ -176,6 +177,9 @@ export const FINANCE_ERROR_CODES = [
   // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
   // reason on that row and carry on with the rest.
   'needs_look',
+  // A bank link's provider refused its client ID and secret, or the integration may start payments (session minor 53).
+  'bank_link_refused',
+  'bank_link_can_pay',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -1468,6 +1472,8 @@ export const financeEndpoints = {
 
   // Mail intake and its test run (session minor 35).
   ...financeMailEndpoints,
+  // The bank link (session minor 53).
+  ...financeBankLinkEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */

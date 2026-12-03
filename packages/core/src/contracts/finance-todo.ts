@@ -16,6 +16,7 @@ import {
   QuestionReason,
   TodoGroup,
 } from '../domain/finance.js';
+import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 
 // The same paging and path as the rest of Finance's contract.
@@ -43,6 +44,8 @@ export const FinanceTodoList = z.object({
   counts: FinanceTodoCounts,
   /** Business setup strips for form/VAT filing confirmation and missing strip roles (from FINANCE_FORMS_MINOR). */
   strips: z.array(FinanceTodoStrip).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
+  /** Bank links that need the owner: consent ending or ended, can't read, an account behind (from session minor 53). */
+  bankLinks: z.array(FinanceTodoBankLink).max(FINANCE_BANK_LINKS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

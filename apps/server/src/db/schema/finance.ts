@@ -723,6 +723,13 @@ export const financeBankLines = pgTable(
      * after a rejection, reversal, supersede or restore; never backfilled for earlier lines).
      */
     waitingSince: ts('waiting_since'),
+    /**
+     * A line the bank link brought: the provider's own id for the transaction, and the bank's reference as the
+     * provider gives it (Ponto's `internalReference`, kept apart from `bank_ref` until it is known to be the bank's
+     * own `AcctSvcrRef`). Neither is part of the line's identity. Null for a line from a statement file.
+     */
+    providerTxId: text('provider_tx_id'),
+    providerRef: text('provider_ref'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -730,6 +737,71 @@ export const financeBankLines = pgTable(
     uniqueIndex('finance_bank_lines_hash_idx').on(t.bankAccountId, t.lineHash),
     index('finance_bank_lines_list_idx').on(t.adminId, t.status, t.bookingDate),
   ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The bank link (stage 1b)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The owner's own read-only link to their bank through a provider (Ponto's custom integration): its client ID and
+ * secret, each sealed under the master key bound to this row (`finance_bank_link:<id>:client_id`, `…:client_secret`),
+ * like every other connection the box signs into and never in the Vault. Removing the link removes them.
+ */
+export const financeBankLinks = pgTable('finance_bank_links', {
+  id: text('id').primaryKey(),
+  burrowId: burrowId(),
+  provider: text('provider').$type<'ponto'>().notNull(),
+  clientIdEnc: text('client_id_enc').notNull(),
+  clientSecretEnc: text('client_secret_enc').notNull(),
+  /** The client ID's last characters, so the owner can find the integration on the provider's site. */
+  clientIdEnd: text('client_id_end').notNull(),
+  /** What keeps the whole link from reading (`refused`, `can_pay`, `unavailable`), or null. */
+  problem: text('problem').$type<'refused' | 'can_pay' | 'unavailable'>(),
+  lastReadAt: ts('last_read_at'),
+  nextReadAt: ts('next_read_at'),
+  /**
+   * What the last read that stored something brought in, counts only, and whether the bank's balance agreed as it is
+   * or less its pending lines (which the bank's balance counts isn't said until it is seen on a real account).
+   */
+  lastStored: jsonb('last_stored').$type<{
+    at: string;
+    statements: number;
+    lines: number;
+    balance?: 'booked' | 'with_pending';
+  }>(),
+  createdAt: ts('created_at').notNull(),
+  updatedAt: ts('updated_at').notNull(),
+});
+
+/** Each account a link's provider gives, as the last read saw it, and how far its settled days are in the books. */
+export const financeBankLinkAccounts = pgTable(
+  'finance_bank_link_accounts',
+  {
+    linkId: text('link_id')
+      .notNull()
+      .references(() => financeBankLinks.id, { onDelete: 'cascade' }),
+    burrowId: burrowId(),
+    /** The provider's own id for the account. */
+    providerAccountId: text('provider_account_id').notNull(),
+    iban: text('iban'),
+    name: text('name').notNull().default(''),
+    subtype: text('subtype'),
+    currency: text('currency'),
+    /** When the bank's consent ends, as the provider expects it. */
+    consentEndsAt: ts('consent_ends_at'),
+    /** The provider's last fetch from the bank said the consent is no longer valid. */
+    consentInvalid: boolean('consent_invalid').notNull().default(false),
+    status: text('status').$type<'current' | 'behind' | 'waiting' | 'not_in_books'>().notNull(),
+    behind: text('behind').$type<'balance' | 'overlap' | 'unreadable' | 'consent'>(),
+    behindSince: ts('behind_since'),
+    /** The last settled day read: its lines up to this day are in the books. */
+    through: day('through'),
+    lastReadAt: ts('last_read_at'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'finance_bank_link_accounts_pk', columns: [t.linkId, t.providerAccountId] })],
 );
 
 // ---------------------------------------------------------------------------------------------------------------

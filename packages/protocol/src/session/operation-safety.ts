@@ -1017,6 +1017,11 @@ const TABLE = {
   'finance.mailSourcesTrial': NEVER,
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
+  // The bank link (session minor 53): reading the provider again changes nothing it holds.
+  'finance.bankLinks': READ,
+  'finance.bankLinkSave': NEVER,
+  'finance.bankLinkRead': NEVER,
+  'finance.bankLinkRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

@@ -483,6 +483,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0090_finance_bank_link": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance's bank link (docs/decisions/finance.md): finance_bank_links (the owner's sealed read-only provider credentials) and finance_bank_link_accounts (each account the provider gives and how far its settled days are in), and nullable finance_bank_lines.provider_tx_id and provider_ref. The release before it never reads or writes the two tables and reads and writes past the two columns. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

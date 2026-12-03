@@ -73,6 +73,12 @@ export interface CamtEntry {
   path: string;
   /** Its place among the statement's entries, from 1, as problems name it. */
   position: number;
+  /**
+   * A line the bank link read (`../bank-link/days.ts`): the provider's own id for it, and the bank's reference as the
+   * provider gives it. Absent for a line of a statement file; neither is part of the line's identity.
+   */
+  providerTxId?: string | null;
+  providerRef?: string | null;
 }
 
 /** What keeps a statement from being imported as it is, and where (`statement S-1 line 3`). */

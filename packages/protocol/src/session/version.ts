@@ -135,9 +135,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
- * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder.
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 53 is Finance's
+ * bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove` and To do's
+ * `bankLinks`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 40 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 53 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -230,6 +232,14 @@ export const FINANCE_FORMS_MINOR = 39;
  * notes are left out and Inbox rewrites `<business>:waiting_lines` to the Bank tab (minors 30–39).
  */
 export const FINANCE_ANSWERS_MINOR = 40;
+
+/**
+ * Session protocol minor (major 5) whose box links the owner's bank through their own read-only Ponto integration
+ * (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove`) and puts a link that
+ * needs the owner on To do (`bankLinks`). The web offers the bank link only there; below it To do leaves `bankLinks`
+ * out and a bank-link Inbox item opens the Bank tab.
+ */
+export const FINANCE_BANK_LINK_MINOR = 53;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

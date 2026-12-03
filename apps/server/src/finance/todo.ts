@@ -52,6 +52,7 @@ import { computeBankLineNotes } from './bank/notes';
 import { ownAccountIbansMap, ownBankAccounts } from './bank/own-accounts';
 import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-transfers';
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
+import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
 import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
@@ -491,6 +492,7 @@ export async function financeTodo(
   query: TodoQuery,
   protocolMinor?: number,
   rolesReady = true,
+  now = new Date(),
 ): Promise<FinanceTodoList> {
   return inSnapshot(db, async (snapshot) => {
     const guards = readsFinanceGuards(protocolMinor);
@@ -600,11 +602,20 @@ export async function financeTodo(
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
         : undefined,
     ]);
+    // The bank link's needs ride on the first page, for the business asked about (an app from before the link has no
+    // place for them).
+    const links =
+      readsBankLink(protocolMinor) && !query.staging && !query.cursor
+        ? (await bankLinkNeeds(snapshot, burrowId, now)).filter(
+            (l) => !query.administrationId || l.administrationIds.includes(query.administrationId),
+          )
+        : undefined;
     return {
       items,
       nextCursor: page.nextCursor,
       counts: todoCounts(scoped, reading),
       ...(strips !== undefined ? { strips } : {}),
+      ...(links !== undefined ? { bankLinks: links } : {}),
     };
   });
 }
