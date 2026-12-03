@@ -16,8 +16,34 @@ import {
   parseCoIotValiditySec,
 } from './coiot.js';
 import { shelly } from './index.js';
+import {
+  computeWsAccept,
+  decodeWsFrames,
+  extractOutboundToken,
+  formatOutboundWsUrl,
+  matchesRegisteredDevice,
+  tokensEqual,
+  WS_OP_TEXT,
+} from './outbound-ws.js';
 import { parseHostInput } from './setup.js';
 import { ShellyConfigSchema } from './types.js';
+
+function maskClientFrame(opcode: number, payload: Buffer, fin = true): Buffer {
+  const maskKey = Buffer.from([0x37, 0xfa, 0x21, 0x3d]);
+  const masked = Buffer.alloc(payload.length);
+  for (let i = 0; i < payload.length; i++) {
+    masked[i] = (payload[i] ?? 0) ^ (maskKey[i & 3] ?? 0);
+  }
+  const b0 = (fin ? 0x80 : 0) | (opcode & 0x0f);
+  if (payload.length < 126) {
+    return Buffer.concat([Buffer.from([b0, 0x80 | payload.length]), maskKey, masked]);
+  }
+  const hdr = Buffer.alloc(4);
+  hdr[0] = b0;
+  hdr[1] = 0x80 | 126;
+  hdr.writeUInt16BE(payload.length, 2);
+  return Buffer.concat([hdr, maskKey, masked]);
+}
 
 function must<T>(v: T | null | undefined, label = 'value'): T {
   if (v === null || v === undefined) throw new Error(`Expected ${label} to be defined`);
@@ -66,7 +92,8 @@ describe('shelly integration metadata', () => {
     expect(shelly.configVersion).toBe(1);
     expect(shelly.network.mdns).toEqual(['_shelly._tcp', '_http._tcp']);
     expect(shelly.network.udpListen).toEqual([{ port: 5683, multicast: '224.0.1.187' }]);
-    expect(shelly.network.homePorts).toEqual([80, 5683]);
+    expect(shelly.network.homePorts).toEqual([80]);
+    expect(shelly.network.listenerPorts).toBe(1);
     expect(shelly.textKeys.length).toBeGreaterThan(0);
     for (const key of shelly.textKeys) {
       expect(HouseTextKey.safeParse(key).success).toBe(true);
@@ -425,28 +452,91 @@ describe('shelly setup flows and refusals', () => {
     if (r4.kind === 'error') expect(r4.errorCode).toBe('timed_out');
   });
 
-  it('completes setup for a sleepy battery device even if it goes back to sleep after /shelly', async () => {
-    const ctx = fakeContext([
-      {
-        match: 'GET http://192.0.2.34/shelly',
-        body: {
-          id: 'shellyhtg3-a1b2c3d4e5f6',
-          mac: 'A1B2C3D4E5F6',
-          model: 'S3SN-0U12A',
-          gen: 3,
-          app: 'HTG3',
-          auth_en: false,
+  it('refuses sleeping Gen2+ setup without listener port/address, configures outbound WS when empty, and confirms takeover from Home Assistant', async () => {
+    const htShellyReply = {
+      id: 'shellyhtg3-a1b2c3d4e5f6',
+      mac: 'A1B2C3D4E5F6',
+      model: 'S3SN-0U12A',
+      gen: 3,
+      app: 'HTG3',
+      auth_en: false,
+    };
+
+    // 1. Without listenerPorts or localAddress -> refused with unsupported_model.
+    const ctxNoPort = fakeContext([{ match: 'GET http://192.0.2.34/shelly', body: htShellyReply }]);
+    const noPortRes = await shelly.beginSetup(ctxNoPort, { found: null, host: '192.0.2.34' });
+    expect(noPortRes.kind).toBe('error');
+    if (noPortRes.kind === 'error') expect(noPortRes.errorCode).toBe('unsupported_model');
+
+    // 2. With listenerPorts + localAddress and empty Ws.GetConfig.server -> sets outbound WS and reboots when required.
+    const ctxEmpty = Object.assign(
+      fakeContext([
+        { match: 'GET http://192.0.2.34/shelly', body: htShellyReply },
+        {
+          match: 'GET http://192.0.2.34/rpc/Shelly.GetConfig',
+          body: { sys: { device: { name: 'Attic H&T' } } },
         },
-      },
-      // No /rpc/Shelly.GetConfig reply -> simulates device going back to sleep.
-    ]);
-    const res = await shelly.beginSetup(ctx, { found: null, host: '192.0.2.34' });
-    expect(res.kind).toBe('done');
-    if (res.kind !== 'done') return;
-    const cfg = ShellyConfigSchema.parse(res.config);
+        { match: 'GET http://192.0.2.34/rpc/Shelly.GetStatus', body: { sys: { wakeup_period: 7200 } } },
+        { match: 'GET http://192.0.2.34/rpc/Ws.GetConfig', body: { enable: false, server: null } },
+        { match: 'POST http://192.0.2.34/rpc/Ws.SetConfig', body: { restart_required: true } },
+        { match: 'POST http://192.0.2.34/rpc/Shelly.Reboot', body: null },
+      ]),
+      { listenerPorts: [45100] as readonly number[], localAddress: '10.100.0.10' },
+    );
+    const okEmpty = await shelly.beginSetup(ctxEmpty, { found: null, host: '192.0.2.34' });
+    expect(okEmpty.kind).toBe('done');
+    if (okEmpty.kind !== 'done') return;
+    const cfg = ShellyConfigSchema.parse(okEmpty.config);
     expect(cfg.sleepy).toBe(true);
-    expect(cfg.wakeIntervalSec).toBe(12 * 3600);
-    expect(cfg.generation).toBe(3);
+    expect(cfg.wakeIntervalSec).toBe(7200);
+    expect(cfg.outboundWsToken).toMatch(/^[0-9a-f]{32}$/);
+    const setCall = must(
+      ctxEmpty.calls.find((c) => c.url.endsWith('/rpc/Ws.SetConfig')),
+      'Ws.SetConfig',
+    );
+    expect(JSON.parse(must(setCall.body, 'set body'))).toEqual({
+      config: { enable: true, server: `ws://10.100.0.10:45100/shelly/${cfg.outboundWsToken}` },
+    });
+    expect(ctxEmpty.calls.some((c) => c.url.endsWith('/rpc/Shelly.Reboot'))).toBe(true);
+
+    // 3. When Ws.GetConfig.server points to Home Assistant -> asks confirmation via `choose` step.
+    const ctxHa = Object.assign(
+      fakeContext([
+        { match: 'GET http://192.0.2.35/shelly', body: htShellyReply },
+        {
+          match: 'GET http://192.0.2.35/rpc/Shelly.GetConfig',
+          body: { sys: { device: { name: 'Hall H&T' } } },
+        },
+        { match: 'GET http://192.0.2.35/rpc/Shelly.GetStatus', body: { sys: { wakeup_period: 7200 } } },
+        {
+          match: 'GET http://192.0.2.35/rpc/Ws.GetConfig',
+          body: { enable: true, server: 'ws://10.100.0.5:8123/api/shelly/ws' },
+        },
+        { match: 'POST http://192.0.2.35/rpc/Ws.SetConfig', body: { restart_required: false } },
+      ]),
+      { listenerPorts: [45100] as readonly number[], localAddress: '10.100.0.10' },
+    );
+    const ask = await shelly.beginSetup(ctxHa, { found: null, host: '192.0.2.35' });
+    expect(ask.kind).toBe('step');
+    if (ask.kind !== 'step' || ask.step.kind !== 'choose') return;
+    expect(ask.step.stepKey).toBe('shelly.outbound_ws_takeover');
+    expect(ask.step.choices[0]?.chosen).toBe(false);
+    expect(ctxHa.calls.some((c) => c.url.endsWith('/rpc/Ws.SetConfig'))).toBe(false);
+
+    // Declining takeover refuses without calling Ws.SetConfig.
+    const declined = await shelly.continueSetup(ctxHa, ask.state, { kind: 'choose', keys: [] });
+    expect(declined.kind).toBe('error');
+    if (declined.kind === 'error') expect(declined.errorCode).toBe('refused');
+    expect(ctxHa.calls.some((c) => c.url.endsWith('/rpc/Ws.SetConfig'))).toBe(false);
+
+    // Confirming takeover writes Ws.SetConfig and skips reboot since restart_required is false.
+    const moved = await shelly.continueSetup(ctxHa, ask.state, {
+      kind: 'choose',
+      keys: [must(ask.step.choices[0], 'choice').key],
+    });
+    expect(moved.kind).toBe('done');
+    expect(ctxHa.calls.some((c) => c.url.endsWith('/rpc/Ws.SetConfig'))).toBe(true);
+    expect(ctxHa.calls.some((c) => c.url.endsWith('/rpc/Shelly.Reboot'))).toBe(false);
   });
 });
 
@@ -502,10 +592,10 @@ describe('shelly auth and CoIoT primitives', () => {
     expect(wsAuth.response).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('parses valid CoIoT v2 binary packets and rejects malformed frames without throwing', () => {
+  it('parses valid CoIoT v2 binary packets and validity encoding (no shift) and rejects malformed frames', () => {
     const raw = buildCoIotDatagram({
       devId: 'SHHT-1#AABBCCDDEEFF#2',
-      validity: 901, // bit 0 set -> (901 >> 1) * 4 = 1800 s
+      validity: 901, // LSB 1 -> 901 * 4 = 3604 s
       serial: 42,
       payload: {
         G: [
@@ -528,12 +618,51 @@ describe('shelly auth and CoIoT primitives', () => {
         [0, 3111, 88],
       ],
     });
-    expect(parseCoIotValiditySec(must(pkt, 'pkt').validity)).toBe(1800);
+    expect(parseCoIotValiditySec(must(pkt, 'pkt').validity)).toBe(3604);
+    expect(parseCoIotValiditySec(600)).toBe(60); // LSB 0 -> 600 / 10 = 60 s
 
     // Malformed frames must return null safely.
     expect(parseCoIotPacket(new Uint8Array([0x00, 0x01]))).toBeNull();
     expect(parseCoIotPacket(new Uint8Array([0x50, 0x1e, 0x00, 0x01, 0xf0]))).toBeNull();
     expect(parseCoIotPacket(new Uint8Array([0x50, 0x1e, 0x00, 0x01, 0xff, 0x7b]))).toBeNull();
+  });
+
+  it('validates outbound WebSocket path tokens, device ids, and RFC 6455 framing', () => {
+    expect(formatOutboundWsUrl('10.100.0.10', 45100, 'abcdef0123456789')).toBe(
+      'ws://10.100.0.10:45100/shelly/abcdef0123456789',
+    );
+    expect(extractOutboundToken('/shelly/abcdef0123456789abcdef')).toBe('abcdef0123456789abcdef');
+    expect(extractOutboundToken('/shelly/short')).toBeNull();
+    expect(extractOutboundToken('/other/abcdef0123456789')).toBeNull();
+    expect(tokensEqual('abcdef0123456789', 'abcdef0123456789')).toBe(true);
+    expect(tokensEqual('abcdef0123456789', 'abcdef0123456780')).toBe(false);
+    // RFC 6455 section 1.3 test vector.
+    expect(computeWsAccept('dGhlIHNhbXBsZSBub25jZQ==')).toBe('s3pPLMBiTxaQ9kYGzzhZRbK+xOo=');
+
+    expect(
+      matchesRegisteredDevice(
+        { deviceId: 'shellyplusht-aabbccddeeff' },
+        { src: 'shellyplusht-aabbccddeeff' },
+      ),
+    ).toBe(true);
+    expect(
+      matchesRegisteredDevice(
+        { deviceId: 'shellyplusht-aabbccddeeff' },
+        { src: 'shellyplusht-000000000000' },
+      ),
+    ).toBe(false);
+    expect(matchesRegisteredDevice({ deviceId: 'shellyplusht-aabbccddeeff' }, {})).toBe(false);
+
+    const payload = Buffer.from('{"src":"shellyplusht-aabbccddeeff","method":"NotifyFullStatus"}', 'utf8');
+    const masked = maskClientFrame(WS_OP_TEXT, payload);
+    const decoded = decodeWsFrames(masked);
+    expect(decoded.protocolError).toBe(false);
+    expect(decoded.frames).toHaveLength(1);
+    expect(decoded.frames[0]?.payload.toString('utf8')).toBe(payload.toString('utf8'));
+
+    // Unmasked client frames must be rejected as protocol errors.
+    const unmasked = Buffer.concat([Buffer.from([0x81, 0x02]), Buffer.from('hi')]);
+    expect(decodeWsFrames(unmasked).protocolError).toBe(true);
   });
 
   it('selects only home-network IPv4 interfaces for CoIoT multicast membership', () => {

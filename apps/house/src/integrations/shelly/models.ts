@@ -43,6 +43,15 @@ export function isPlugModel(model: string, app?: string | null): boolean {
   return a.includes('plug');
 }
 
+/** Gen1 models whose `/status.tmp` and CoIoT 3101 report ambient room temperature (not PCB temperature). */
+const GEN1_AMBIENT_TEMP_PREFIXES = ['SHHT-', 'SHWT-', 'SHSM-', 'SHDW-'];
+
+/** True when a Gen1 model's `/status.tmp` is an ambient room temperature sensor rather than internal PCB heat. */
+export function isGen1AmbientTempModel(model: string): boolean {
+  const m = model.toUpperCase();
+  return GEN1_AMBIENT_TEMP_PREFIXES.some((p) => m.startsWith(p));
+}
+
 /** Gen1 models that operate on battery and enter deep sleep between reports. */
 const GEN1_SLEEPY_PREFIXES = ['SHHT-', 'SHWT-', 'SHDW-', 'SHSM-', 'SHBTN-', 'SHMOS-', 'SHSEN-'];
 
@@ -52,7 +61,6 @@ const GEN2_SLEEPY_MODELS = new Set([
   'S3SN-0U12A', // Shelly H&T Gen3
   'SNSN-0031Z', // Shelly Plus Smoke
   'S4SN-0071A', // Shelly Flood Gen4
-  'S3SN-0024X', // Shelly H&T Gen3 / variants
 ]);
 
 const GEN2_SLEEPY_APPS = new Set(['plusht', 'htg3', 'htg4', 'plussmoke', 'smokeg3', 'floodg4', 'plusflood']);
@@ -125,6 +133,7 @@ const MODEL_NAMES: Readonly<Record<string, string>> = {
   'SNSN-0031Z': 'Shelly Plus Smoke',
   'S4SN-0071A': 'Shelly Flood Gen4',
   'SNSN-0024X': 'Shelly Plus i4',
+  'S3SN-0024X': 'Shelly i4 Gen3',
   'SPEM-003CEBEU': 'Shelly Pro 3EM',
   'SPEM-002CEBEU50': 'Shelly Pro EM-50',
   'SPSW-004PE16EU': 'Shelly Pro 4PM',

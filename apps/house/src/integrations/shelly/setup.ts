@@ -1,4 +1,6 @@
-// Shelly setup flow: from an mDNS-discovered device or a typed address, with password prompt when protected.
+// Shelly setup flow: from an mDNS-discovered device or a typed address, with password prompt when protected
+// and outbound WebSocket configuration (with Home Assistant takeover confirmation) for sleeping Gen2+ devices.
+import { randomBytes } from 'node:crypto';
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { basicAuthHeader } from './auth.js';
@@ -6,6 +8,7 @@ import { probeShelly } from './discovery.js';
 import { formatHostUrl } from './gen1.js';
 import { createGen2HttpClient } from './gen2.js';
 import { defaultDeviceName, defaultWakeIntervalSec, parseGen1SleepPeriodSec } from './models.js';
+import { formatOutboundWsUrl } from './outbound-ws.js';
 import type { ShellyConfig, ShellyDeviceInfo, ShellyGeneration } from './types.js';
 
 export const SHELLY_TEXT_KEYS = [
@@ -16,13 +19,32 @@ export const SHELLY_TEXT_KEYS = [
   'shelly.username',
   'shelly.password',
   'shelly.password_hint',
+  'shelly.outbound_ws_takeover',
 ] as const;
+
+const OUTBOUND_MOVE_CHOICE_KEY = 'move_outbound_ws';
+const VERIFY_TIMEOUT_MS = 4_000;
+
+interface VerifiedMeta {
+  name: string;
+  sleepy: boolean;
+  wakeIntervalSec: number | null;
+}
 
 type SetupState =
   | { stage: 'connect' }
-  | { stage: 'auth'; host: string; port: number; info: ShellyDeviceInfo };
-
-const VERIFY_TIMEOUT_MS = 4_000;
+  | { stage: 'auth'; host: string; port: number; info: ShellyDeviceInfo }
+  | {
+      stage: 'outbound_ws_confirm';
+      host: string;
+      port: number;
+      info: ShellyDeviceInfo;
+      meta: VerifiedMeta;
+      password: string | null;
+      currentServer: string;
+      targetUrl: string;
+      token: string;
+    };
 
 function connectStep(prefillHost?: string): HouseSetupStep {
   return {
@@ -78,6 +100,20 @@ function authStep(generation: ShellyGeneration): HouseSetupStep {
   };
 }
 
+function outboundTakeoverStep(deviceName: string, currentServer: string): HouseSetupStep {
+  return {
+    kind: 'choose',
+    stepKey: 'shelly.outbound_ws_takeover',
+    choices: [
+      {
+        key: OUTBOUND_MOVE_CHOICE_KEY,
+        name: `${deviceName} (${currentServer})`.slice(0, 160),
+        chosen: false,
+      },
+    ],
+  };
+}
+
 /** Parses a typed host, `host:port`, `[ipv6]:port`, or `http://host[:port]` into `{ host, port }`. */
 export function parseHostInput(
   raw: string,
@@ -116,12 +152,6 @@ function asStr(v: unknown): string | null {
 
 function asNum(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
-}
-
-interface VerifiedMeta {
-  name: string;
-  sleepy: boolean;
-  wakeIntervalSec: number | null;
 }
 
 type VerifyOutcome =
@@ -246,6 +276,7 @@ function buildConfig(
   info: ShellyDeviceInfo,
   meta: VerifiedMeta,
   creds: { username: string; password: string } | null,
+  outboundWsToken: string | null = null,
 ): ShellyConfig {
   return {
     host,
@@ -261,7 +292,139 @@ function buildConfig(
     password: creds ? creds.password : null,
     sleepy: meta.sleepy,
     wakeIntervalSec: meta.wakeIntervalSec,
+    outboundWsToken,
   };
+}
+
+/** Applies `Ws.SetConfig` and triggers `Shelly.Reboot` only when the device reports `restart_required: true`. */
+async function applyOutboundWsConfig(
+  ctx: IntegrationContext,
+  host: string,
+  port: number,
+  password: string | null,
+  targetUrl: string,
+): Promise<
+  { ok: true } | { ok: false; errorCode: 'not_reached' | 'timed_out' | 'refused'; detail: string | null }
+> {
+  const http = createGen2HttpClient(ctx, { host, port, password });
+  const setRes = await http.call(
+    'Ws.SetConfig',
+    { config: { enable: true, server: targetUrl } },
+    { httpMethod: 'POST', timeoutMs: VERIFY_TIMEOUT_MS, isCommand: true },
+  );
+  if (!setRes.ok) {
+    if (setRes.networkError) {
+      const timedOut = Boolean(setRes.detail && /timeout|timed out|abort/i.test(setRes.detail));
+      return { ok: false, errorCode: timedOut ? 'timed_out' : 'not_reached', detail: setRes.detail };
+    }
+    return { ok: false, errorCode: 'refused', detail: setRes.detail };
+  }
+  const setObj = asObj(setRes.data);
+  if (setObj?.restart_required === true) {
+    // Reboot only when the device explicitly requests it; ignore socket close as the device restarts.
+    await http
+      .call('Shelly.Reboot', undefined, { httpMethod: 'POST', timeoutMs: VERIFY_TIMEOUT_MS, isCommand: true })
+      .catch(() => {});
+  }
+  return { ok: true };
+}
+
+/**
+ * Finishes Gen2+ setup, configuring Shelly's outbound WebSocket for sleeping battery sensors.
+ * Refuses sleeping Gen2+ models with `unsupported_model` when no listener port or local address is available,
+ * and asks for confirmation before replacing an existing outbound WebSocket server (e.g. Home Assistant).
+ */
+async function finishGen2Setup(
+  ctx: IntegrationContext,
+  host: string,
+  port: number,
+  info: ShellyDeviceInfo,
+  meta: VerifiedMeta,
+  password: string | null,
+  retryStep: HouseSetupStep,
+  retryState: SetupState,
+): Promise<SetupResult<ShellyConfig>> {
+  const creds = password !== null ? { username: 'admin', password } : null;
+  if (!meta.sleepy) {
+    const config = buildConfig(host, port, info, meta, creds, null);
+    return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+  }
+
+  const listenerPort = ctx.listenerPorts?.[0];
+  const localAddress = ctx.localAddress?.trim() || null;
+  if (!listenerPort || listenerPort < 1 || listenerPort > 65535 || !localAddress) {
+    return {
+      kind: 'error',
+      errorCode: 'unsupported_model',
+      detail: null,
+      step: null,
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+
+  const http = createGen2HttpClient(ctx, { host, port, password });
+  const wsCfgRes = await http.call('Ws.GetConfig', undefined, {
+    httpMethod: 'GET',
+    timeoutMs: VERIFY_TIMEOUT_MS,
+  });
+  if (!wsCfgRes.ok) {
+    if (wsCfgRes.networkError) {
+      const timedOut = Boolean(wsCfgRes.detail && /timeout|timed out|abort/i.test(wsCfgRes.detail));
+      return {
+        kind: 'error',
+        errorCode: timedOut ? 'timed_out' : 'not_reached',
+        detail: wsCfgRes.detail,
+        step: retryStep,
+        state: retryState,
+      };
+    }
+    return {
+      kind: 'error',
+      errorCode: 'refused',
+      detail: wsCfgRes.detail,
+      step: retryStep,
+      state: retryState,
+    };
+  }
+
+  const wsCfg = asObj(wsCfgRes.data);
+  const currentServer = asStr(wsCfg?.server) ?? '';
+  const token = randomBytes(16).toString('hex');
+  const targetUrl = formatOutboundWsUrl(localAddress, listenerPort, token);
+
+  // If another controller (such as Home Assistant) currently receives this sensor's outbound WS reports,
+  // ask the person before replacing it.
+  if (currentServer) {
+    return {
+      kind: 'step',
+      step: outboundTakeoverStep(meta.name, currentServer),
+      state: {
+        stage: 'outbound_ws_confirm',
+        host,
+        port,
+        info,
+        meta,
+        password,
+        currentServer,
+        targetUrl,
+        token,
+      } satisfies SetupState,
+    };
+  }
+
+  const applied = await applyOutboundWsConfig(ctx, host, port, password, targetUrl);
+  if (!applied.ok) {
+    return {
+      kind: 'error',
+      errorCode: applied.errorCode,
+      detail: applied.detail,
+      step: retryStep,
+      state: retryState,
+    };
+  }
+
+  const config = buildConfig(host, port, info, meta, creds, token);
+  return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
 }
 
 async function probeAndProceed(
@@ -309,6 +472,22 @@ async function probeAndProceed(
   }
 
   const { info } = probe;
+
+  // Refuse sleeping Gen2+ models upfront if the host provided no outbound WebSocket listener port or local address.
+  if (info.generation >= 2 && info.sleepMode) {
+    const listenerPort = ctx.listenerPorts?.[0];
+    const localAddress = ctx.localAddress?.trim() || null;
+    if (!listenerPort || listenerPort < 1 || listenerPort > 65535 || !localAddress) {
+      return {
+        kind: 'error',
+        errorCode: 'unsupported_model',
+        detail: null,
+        step: null,
+        state: { stage: 'connect' } satisfies SetupState,
+      };
+    }
+  }
+
   if (info.authEnabled) {
     return {
       kind: 'step',
@@ -332,18 +511,27 @@ async function probeAndProceed(
   }
 
   if (verified.kind === 'ok') {
-    const config = buildConfig(host, port, info, verified.meta, null);
-    return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+    if (info.generation === 1) {
+      const config = buildConfig(host, port, info, verified.meta, null, null);
+      return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+    }
+    return finishGen2Setup(ctx, host, port, info, verified.meta, null, connectStep(displayInput), {
+      stage: 'connect',
+    });
   }
 
-  // A sleepy battery device may go back to sleep immediately after `/shelly`; finish setup with `/shelly` metadata.
-  if (info.sleepMode && (verified.kind === 'not_reached' || verified.kind === 'timed_out')) {
+  // A sleeping Gen1 device (CoIoT multicast) can still finish setup from `/shelly` if it went back to sleep.
+  if (
+    info.generation === 1 &&
+    info.sleepMode &&
+    (verified.kind === 'not_reached' || verified.kind === 'timed_out')
+  ) {
     const fallbackMeta: VerifiedMeta = {
       name: (info.name ?? defaultDeviceName(info.model, info.mac, info.app)).slice(0, 120),
       sleepy: true,
       wakeIntervalSec: defaultWakeIntervalSec(info.model, info.app),
     };
-    const config = buildConfig(host, port, info, fallbackMeta, null);
+    const config = buildConfig(host, port, info, fallbackMeta, null, null);
     return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
   }
 
@@ -383,14 +571,58 @@ export async function beginSetup(
   return probeAndProceed(ctx, parsed.host, parsed.port, rawHost.trim());
 }
 
-/** Continues setup after the user submits the host form or password form. */
+/** Continues setup after the user submits the host form, password form, or outbound WS confirmation. */
 export async function continueSetup(
   ctx: IntegrationContext,
   rawState: unknown,
   answer: HouseSetupAnswer,
 ): Promise<SetupResult<ShellyConfig>> {
   const state = asObj(rawState) as SetupState | null;
-  if (!state || answer.kind !== 'form') {
+  if (!state) {
+    return {
+      kind: 'error',
+      errorCode: 'failed',
+      detail: null,
+      step: connectStep(),
+      state: { stage: 'connect' } satisfies SetupState,
+    };
+  }
+
+  if (state.stage === 'outbound_ws_confirm') {
+    if (answer.kind !== 'choose') {
+      return {
+        kind: 'error',
+        errorCode: 'failed',
+        detail: null,
+        step: outboundTakeoverStep(state.meta.name, state.currentServer),
+        state,
+      };
+    }
+    if (!answer.keys.includes(OUTBOUND_MOVE_CHOICE_KEY)) {
+      return {
+        kind: 'error',
+        errorCode: 'refused',
+        detail: state.currentServer,
+        step: null,
+        state: { stage: 'connect' } satisfies SetupState,
+      };
+    }
+    const applied = await applyOutboundWsConfig(ctx, state.host, state.port, state.password, state.targetUrl);
+    if (!applied.ok) {
+      return {
+        kind: 'error',
+        errorCode: applied.errorCode,
+        detail: applied.detail,
+        step: outboundTakeoverStep(state.meta.name, state.currentServer),
+        state,
+      };
+    }
+    const creds = state.password !== null ? { username: 'admin', password: state.password } : null;
+    const config = buildConfig(state.host, state.port, state.info, state.meta, creds, state.token);
+    return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+  }
+
+  if (answer.kind !== 'form') {
     return {
       kind: 'error',
       errorCode: 'failed',
@@ -440,8 +672,27 @@ export async function continueSetup(
         : await verifyGen2(ctx, state.host, state.port, state.info, password);
 
     if (verified.kind === 'ok') {
-      const config = buildConfig(state.host, state.port, state.info, verified.meta, { username, password });
-      return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+      if (state.info.generation === 1) {
+        const config = buildConfig(
+          state.host,
+          state.port,
+          state.info,
+          verified.meta,
+          { username, password },
+          null,
+        );
+        return { kind: 'done', config, title: config.name, uniqueKey: config.mac };
+      }
+      return finishGen2Setup(
+        ctx,
+        state.host,
+        state.port,
+        state.info,
+        verified.meta,
+        password,
+        authStep(state.info.generation),
+        state,
+      );
     }
     if (verified.kind === 'auth_required') {
       return {

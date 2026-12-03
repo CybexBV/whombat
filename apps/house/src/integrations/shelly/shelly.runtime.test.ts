@@ -7,8 +7,10 @@ import { fakeContext, recordEvents } from '../testing.js';
 import { startShellyInstance } from './index.js';
 import {
   type CoIotPacket,
+  type OutboundWsRegistration,
   type ShellyCoIotHub,
   type ShellyConfig,
+  type ShellyOutboundWsHub,
   type ShellyWebSocket,
   WS_OPEN,
 } from './types.js';
@@ -33,8 +35,26 @@ function baseConfig(overrides: Partial<ShellyConfig>): ShellyConfig {
     password: null,
     sleepy: false,
     wakeIntervalSec: null,
+    outboundWsToken: null,
     ...overrides,
   };
+}
+
+class FakeOutboundWsHub implements ShellyOutboundWsHub {
+  entries: { port: number; entry: OutboundWsRegistration }[] = [];
+  register(port: number, entry: OutboundWsRegistration): () => void {
+    const rec = { port, entry };
+    this.entries.push(rec);
+    return () => {
+      const idx = this.entries.indexOf(rec);
+      if (idx >= 0) this.entries.splice(idx, 1);
+    };
+  }
+  push(token: string, frame: Record<string, unknown>): void {
+    const match = this.entries.find((e) => e.entry.token === token);
+    if (!match) throw new Error(`No outbound WS listener registered for token ${token}`);
+    match.entry.onFrame(frame);
+  }
 }
 
 class FakeWebSocket implements ShellyWebSocket {
@@ -306,6 +326,10 @@ describe('Shelly Gen1 runtime', () => {
         match: 'GET http://192.0.2.53/color/0?turn=on&mode=white&temp=4500',
         body: { ison: true, mode: 'white', temp: 4500, brightness: 80 },
       },
+      {
+        match: 'GET http://192.0.2.53/color/0?turn=on&brightness=55',
+        body: { ison: true, mode: 'white', temp: 4500, brightness: 55 },
+      },
     ]);
     const bulbCfg = baseConfig({ host: '192.0.2.53', generation: 1, model: 'SHCB-1', app: null });
     const bulbInst = await startShellyInstance(ctxBulb, bulbCfg, recordEvents(), { coiotHub: null });
@@ -338,6 +362,18 @@ describe('Shelly Gen1 runtime', () => {
         })
       ).outcome,
     ).toBe('done');
+    // After switching into white mode, set_brightness must send `brightness`, not `gain`.
+    expect(
+      (
+        await bulbInst.act({
+          deviceKey: bulbCfg.mac,
+          capabilityKey: 'light:0',
+          kind: 'light',
+          action: { kind: 'set_brightness', brightness: 55 },
+        })
+      ).outcome,
+    ).toBe('done');
+    expect(bulbInst.stateOf(bulbCfg.mac, 'light:0')?.brightness).toBe(55);
     expect(
       (
         await bulbInst.act({
@@ -367,10 +403,38 @@ describe('Shelly Gen1 runtime', () => {
     const emCfg = baseConfig({ host: '192.0.2.54', generation: 1, model: 'SHEM-3', app: null });
     const emInst = await startShellyInstance(ctx3em, emCfg, recordEvents(), { coiotHub: null });
     const caps = must(emInst.devices()[0], '3em device').capabilities;
-    expect(caps.find((c) => c.key === 'emeter:total:power')?.meta.matter).toBe(true);
-    expect(caps.find((c) => c.key === 'emeter:0:power')?.meta.phase).toBe('L1');
-    expect(caps.find((c) => c.key === 'emeter:1:power')?.meta.phase).toBe('L2');
-    expect(caps.find((c) => c.key === 'emeter:2:power')?.meta.phase).toBe('L3');
+    expect(caps.find((c) => c.key === 'emeter:total:power')?.meta).toMatchObject({
+      matter: true,
+      nameKey: 'power',
+    });
+    expect(caps.find((c) => c.key === 'emeter:0:power')?.meta).toMatchObject({
+      phase: 'L1',
+      nameKey: 'power',
+    });
+    expect(caps.find((c) => c.key === 'emeter:1:power')?.meta).toMatchObject({
+      phase: 'L2',
+      nameKey: 'power',
+    });
+    expect(caps.find((c) => c.key === 'emeter:2:power')?.meta).toMatchObject({
+      phase: 'L3',
+      nameKey: 'power',
+    });
+    expect(caps.find((c) => c.key === 'emeter:0:energy')?.meta).toMatchObject({
+      phase: 'L1',
+      nameKey: 'energy_in',
+    });
+    expect(caps.find((c) => c.key === 'emeter:0:ret_energy')?.meta).toMatchObject({
+      phase: 'L1',
+      nameKey: 'energy_out',
+    });
+    expect(caps.find((c) => c.key === 'emeter:0:voltage')?.meta).toMatchObject({
+      phase: 'L1',
+      nameKey: 'voltage',
+    });
+    expect(caps.find((c) => c.key === 'emeter:0:current')?.meta).toMatchObject({
+      phase: 'L1',
+      nameKey: 'current',
+    });
     expect(emInst.stateOf(emCfg.mac, 'emeter:total:power')?.powerW).toBe(600);
     expect(emInst.stateOf(emCfg.mac, 'emeter:0:energy')?.energyKwh).toBe(12.5);
     expect(emInst.stateOf(emCfg.mac, 'emeter:2:power')?.direction).toBe('export');
@@ -460,6 +524,134 @@ describe('Shelly Gen1 runtime', () => {
     });
     expect(inst.stateOf(cfg.mac, 'battery:0')).toMatchObject({ available: true, stale: false, value: 90 });
 
+    // Unchanged CoIoT serial heartbeat refreshes lastReportAt so the sensor stays available past 60m.
+    ctx.advance(40 * 60_000);
+    await flushAsync();
+    hub.emit({
+      deviceType: 'SHHT-1',
+      mac: cfg.mac,
+      protocolVersion: 2,
+      validity: 3600,
+      serial: 5,
+      values: [[0, 3101, 20.1]],
+    });
+    ctx.advance(40 * 60_000); // 80m since first packet, 40m since heartbeat -> still alive!
+    await flushAsync();
+    expect(events.healths).toEqual([false, true]);
+    expect(inst.stateOf(cfg.mac, 'temperature:0')?.available).toBe(true);
+
+    await inst.stop();
+  });
+
+  it('maps Shelly 1PM internal tmp to device:temperature (matter:false) and add-on probes to ext_temperature:N with unique keys', async () => {
+    const hub = new FakeCoIotHub();
+    const ctx = fakeContext([
+      {
+        match: 'GET http://192.0.2.59/settings',
+        body: { name: 'Boiler 1PM', relays: [{ btn_type: 'momentary' }] },
+      },
+      {
+        match: 'GET http://192.0.2.59/status',
+        body: {
+          relays: [{ ison: true }],
+          meters: [{ power: 150, total: 60_000, is_valid: true }],
+          inputs: [{ input: 0, event: '', event_cnt: 1 }],
+          tmp: { tC: 48.5, is_valid: true },
+          ext_temperature: { '0': { hwID: '28aa', tC: 21.4 }, '1': { hwID: '28bb', tC: 19.2 } },
+        },
+        once: true,
+      },
+      {
+        match: 'GET http://192.0.2.59/status',
+        body: {
+          relays: [{ ison: true }],
+          meters: [{ power: 150, total: 60_000, is_valid: true }],
+          inputs: [{ input: 0, event: 'L', event_cnt: 2 }],
+          tmp: { tC: 49.0, is_valid: true },
+          ext_temperature: { '0': { hwID: '28aa', tC: 21.6 }, '1': { hwID: '28bb', tC: 19.2 } },
+        },
+      },
+    ]);
+    const events = recordEvents();
+    const cfg = baseConfig({ host: '192.0.2.59', generation: 1, model: 'SHSW-PM', app: null });
+    const inst = await startShellyInstance(ctx, cfg, events, { coiotHub: hub, gen1PollIntervalMs: 5_000 });
+
+    const caps = must(inst.devices()[0], '1pm').capabilities;
+    const keys = caps.map((c) => c.key);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys).not.toContain('temperature:0');
+
+    const internal = caps.find((c) => c.key === 'device:temperature');
+    expect(internal?.meta).toMatchObject({
+      matter: false,
+      nameKey: 'temperature',
+      deviceClass: 'temperature',
+    });
+    expect(inst.stateOf(cfg.mac, 'device:temperature')?.temperature).toBe(48.5);
+
+    const ext0 = caps.find((c) => c.key === 'ext_temperature:0');
+    const ext1 = caps.find((c) => c.key === 'ext_temperature:1');
+    expect(ext0?.meta).toMatchObject({ matter: true, nameKey: 'external_temperature', nameNumber: 1 });
+    expect(ext1?.meta).toMatchObject({ matter: true, nameKey: 'external_temperature', nameNumber: 2 });
+    expect(inst.stateOf(cfg.mac, 'ext_temperature:0')?.temperature).toBe(21.4);
+
+    // CoIoT 3101 on mains 1PM updates device:temperature, never room temperature:0.
+    hub.emit({
+      deviceType: 'SHSW-PM',
+      mac: cfg.mac,
+      protocolVersion: 2,
+      validity: 600,
+      serial: 7,
+      values: [[0, 3101, 51.2]],
+    });
+    expect(inst.stateOf(cfg.mac, 'device:temperature')?.temperature).toBe(51.2);
+    expect(inst.stateOf(cfg.mac, 'temperature:0')).toBeNull();
+
+    // Polled button press uses `inputs[0].event` ('L' -> 'long_push'), not hardcoded 'single_push'.
+    ctx.advance(5_000);
+    await flushAsync();
+    expect(events.pressed).toHaveLength(1);
+    expect(events.pressed[0]).toMatchObject({ capabilityKey: 'input:0', kind: 'long_push' });
+
+    await inst.stop();
+  });
+
+  it('survives a throwing mapper/handler on Gen1 poll and keeps running on subsequent polls', async () => {
+    const warnings: string[] = [];
+    const ctx = fakeContext([
+      { match: 'GET http://192.0.2.70/settings', body: { name: 'Resilient Relay' } },
+      { match: 'GET http://192.0.2.70/status', body: { relays: [{ ison: false }] }, once: true },
+    ]);
+    ctx.log.warn = (msg) => warnings.push(msg);
+
+    const events = recordEvents();
+    let throwOnce = true;
+    const origState = events.state;
+    events.state = (d, c, s) => {
+      if (throwOnce && s.on === true) {
+        throwOnce = false;
+        throw new Error('simulated mapper/subscriber failure');
+      }
+      origState(d, c, s);
+    };
+
+    const cfg = baseConfig({ host: '192.0.2.70', generation: 1, model: 'SHSW-1', app: null });
+    const inst = await startShellyInstance(ctx, cfg, events, { coiotHub: null, gen1PollIntervalMs: 5_000 });
+
+    ctx.replies.push({
+      match: 'GET http://192.0.2.70/status',
+      body: { relays: [{ ison: true }] },
+      once: true,
+    });
+    ctx.advance(5_000);
+    await flushAsync();
+    expect(warnings.some((w) => w.includes('Shelly Gen1 poll failed'))).toBe(true);
+
+    // Next poll succeeds cleanly and updates state.
+    ctx.replies.push({ match: 'GET http://192.0.2.70/status', body: { relays: [{ ison: false }] } });
+    ctx.advance(5_000);
+    await flushAsync();
+    expect(inst.stateOf(cfg.mac, 'switch:0')?.on).toBe(false);
     await inst.stop();
   });
 
@@ -632,7 +824,7 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     ws.emitOpen();
     expect(ws.sent).toHaveLength(1);
     const firstFrame = JSON.parse(must(ws.sent[0], 'firstFrame'));
-    expect(firstFrame.src).toBe('whombat-house');
+    expect(firstFrame.src).toMatch(/^whombat-house-ddeeff-[0-9a-f]{8}$/);
     expect(firstFrame.method).toBe('Shelly.GetStatus');
 
     ws.emitMessage({
@@ -794,6 +986,19 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     // Button press over NotifyEvent
     const ws = must(sockets[0], 'ws');
     ws.emitOpen();
+    // Non-capability system event `sys` (`config_changed`) must NOT emit a button press and must re-read config.
+    const callsBeforeSys = ctx.calls.length;
+    ws.emitMessage({
+      method: 'NotifyEvent',
+      params: {
+        ts: 1768478399,
+        events: [{ component: 'sys', event: 'config_changed', ts: 1768478399 }],
+      },
+    });
+    await flushAsync();
+    expect(events.pressed).toHaveLength(0);
+    expect(ctx.calls.slice(callsBeforeSys).some((c) => c.url.endsWith('/rpc/Shelly.GetConfig'))).toBe(true);
+
     ws.emitMessage({
       method: 'NotifyEvent',
       params: {
@@ -925,40 +1130,51 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     await inst.stop();
   });
 
-  it('keeps sleepy Plus H&T available until its wakeup_period expires and recovers on next report', async () => {
-    const ctx = fakeContext([
-      {
-        match: 'GET http://192.0.2.63/rpc/Shelly.GetConfig',
-        body: { sys: { device: { name: 'Nursery H&T' } } },
-        once: true,
-      },
-      {
-        match: 'GET http://192.0.2.63/rpc/Shelly.GetStatus',
-        body: {
-          sys: { wakeup_period: 7200 },
-          'temperature:0': { id: 0, tC: 21.3 },
-          'humidity:0': { id: 0, rh: 46.5 },
-          'devicepower:0': { id: 0, battery: { V: 5.9, percent: 94 }, external: { present: false } },
+  it('receives sleeping Plus H&T updates over outbound WebSocket, expires after wakeup_period, and recovers on push', async () => {
+    const outboundHub = new FakeOutboundWsHub();
+    const token = '0123456789abcdef0123456789abcdef';
+    const ctx = Object.assign(
+      fakeContext([
+        {
+          match: 'GET http://192.0.2.63/rpc/Shelly.GetConfig',
+          body: { sys: { device: { name: 'Nursery H&T' } } },
+          once: true,
         },
-        once: true,
-      },
-    ]);
+        {
+          match: 'GET http://192.0.2.63/rpc/Shelly.GetStatus',
+          body: {
+            sys: { wakeup_period: 7200 },
+            'temperature:0': { id: 0, tC: 21.3 },
+            'humidity:0': { id: 0, rh: 46.5 },
+            'devicepower:0': { id: 0, battery: { V: 5.9, percent: 94 }, external: { present: false } },
+          },
+          once: true,
+        },
+      ]),
+      { listenerPorts: [45100] as readonly number[], localAddress: '10.100.0.10' },
+    );
     const events = recordEvents();
     const cfg = baseConfig({
       host: '192.0.2.63',
+      deviceId: 'shellyplusht-aabbccddeeff',
       generation: 2,
       model: 'SNSN-0013A',
       app: 'PlusHT',
       sleepy: true,
       wakeIntervalSec: 7200,
+      outboundWsToken: token,
     });
-    const inst = await startShellyInstance(ctx, cfg, events, { sleepCheckIntervalMs: 1_800_000 });
+    const inst = await startShellyInstance(ctx, cfg, events, {
+      outboundWsHub: outboundHub,
+      sleepCheckIntervalMs: 1_800_000,
+    });
 
+    expect(outboundHub.entries).toHaveLength(1);
     expect(inst.stateOf(cfg.mac, 'temperature:0')).toMatchObject({ available: true, temperature: 21.3 });
     expect(inst.stateOf(cfg.mac, 'humidity:0')).toMatchObject({ available: true, value: 46.5 });
     expect(inst.stateOf(cfg.mac, 'devicepower:0:battery')).toMatchObject({ available: true, value: 94 });
 
-    // After 90 minutes (< 120m wake period), still available despite failed probes.
+    // After 90 minutes (< 120m wake period), still available.
     ctx.advance(90 * 60_000);
     await flushAsync();
     expect(events.healths).toEqual([]);
@@ -970,18 +1186,18 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     expect(events.healths).toEqual([false]);
     expect(inst.stateOf(cfg.mac, 'temperature:0')?.available).toBe(false);
 
-    // Wakes up and answers next probe -> recovers!
-    ctx.replies.push({
-      match: 'GET http://192.0.2.63/rpc/Shelly.GetStatus',
-      body: {
+    // Sensor wakes up and pushes NotifyFullStatus to the outbound WebSocket listener -> recovers cleanly!
+    outboundHub.push(token, {
+      src: 'shellyplusht-aabbccddeeff',
+      method: 'NotifyFullStatus',
+      params: {
+        ts: 1768490000,
         sys: { wakeup_period: 7200 },
         'temperature:0': { id: 0, tC: 20.8 },
         'humidity:0': { id: 0, rh: 49.0 },
         'devicepower:0': { id: 0, battery: { V: 5.8, percent: 93 }, external: { present: false } },
       },
     });
-    ctx.advance(30 * 60_000);
-    await flushAsync();
     expect(events.healths).toEqual([false, true]);
     expect(inst.stateOf(cfg.mac, 'temperature:0')).toMatchObject({
       available: true,
@@ -989,6 +1205,265 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
       temperature: 20.8,
     });
 
+    await inst.stop();
+    expect(outboundHub.entries).toHaveLength(0);
+  });
+
+  it('treats Shelly i4 Gen3 (S3SN-0024X) as mains-powered with live WebSocket button events', async () => {
+    const sockets: FakeWebSocket[] = [];
+    const ctx = fakeContext([
+      {
+        match: 'GET http://192.0.2.66/rpc/Shelly.GetConfig',
+        body: {
+          sys: { device: { name: 'Hall i4' } },
+          'input:0': { id: 0, name: 'Top Button', type: 'button' },
+        },
+      },
+      {
+        match: 'GET http://192.0.2.66/rpc/Shelly.GetStatus',
+        body: { 'input:0': { id: 0, state: null } },
+      },
+    ]);
+    const events = recordEvents();
+    const cfg = baseConfig({
+      host: '192.0.2.66',
+      generation: 3,
+      model: 'S3SN-0024X',
+      app: 'I4G3',
+      sleepy: false,
+    });
+    const inst = await startShellyInstance(ctx, cfg, events, {
+      createWebSocket: () => {
+        const ws = new FakeWebSocket();
+        sockets.push(ws);
+        return ws;
+      },
+    });
+    expect(sockets).toHaveLength(1);
+    must(sockets[0], 'i4 ws').emitOpen();
+    must(sockets[0], 'i4 ws').emitMessage({
+      method: 'NotifyEvent',
+      params: {
+        ts: 1768478400,
+        events: [{ component: 'input:0', id: 0, event: 'single_push', ts: 1768478400 }],
+      },
+    });
+    expect(events.pressed).toHaveLength(1);
+    expect(events.pressed[0]).toMatchObject({ capabilityKey: 'input:0', kind: 'single_push' });
+    await inst.stop();
+  });
+
+  it('closes a silent WebSocket after keepalive timeout, falls back to HTTP, and relocates by MAC via mDNS', async () => {
+    const sockets: { url: string; ws: FakeWebSocket }[] = [];
+    const ctx = fakeContext(
+      [
+        {
+          match: 'GET http://192.0.2.67/rpc/Shelly.GetConfig',
+          body: { sys: { device: { name: 'Office Relay' } }, 'switch:0': { id: 0 } },
+          once: true,
+        },
+        {
+          match: 'GET http://192.0.2.67/rpc/Shelly.GetStatus',
+          body: { 'switch:0': { id: 0, output: false } },
+          once: true,
+        },
+        // Device relocated to 192.0.2.167!
+        {
+          match: 'GET http://192.0.2.167/shelly',
+          body: {
+            id: 'shellyplus1-aabbccddeeff',
+            mac: 'AABBCCDDEEFF',
+            model: 'SNSW-001X16EU',
+            gen: 2,
+            app: 'Plus1',
+            auth_en: false,
+          },
+        },
+        {
+          match: 'GET http://192.0.2.167/rpc/Shelly.GetConfig',
+          body: { sys: { device: { name: 'Office Relay' } }, 'switch:0': { id: 0 } },
+        },
+        {
+          match: 'GET http://192.0.2.167/rpc/Shelly.GetStatus',
+          body: { 'switch:0': { id: 0, output: true } },
+        },
+      ],
+      undefined,
+      {
+        mdns: {
+          '_shelly._tcp': [
+            {
+              name: 'shellyplus1-aabbccddeeff',
+              host: 'shellyplus1-aabbccddeeff.local',
+              addresses: ['192.0.2.167'],
+              port: 80,
+              txt: { gen: '2' },
+            },
+          ],
+        },
+      },
+    );
+    const events = recordEvents();
+    const cfg = baseConfig({ host: '192.0.2.67', generation: 2, model: 'SNSW-001X16EU', app: 'Plus1' });
+    const inst = await startShellyInstance(ctx, cfg, events, {
+      createWebSocket: (url) => {
+        const ws = new FakeWebSocket();
+        sockets.push({ url, ws });
+        return ws;
+      },
+      wsKeepaliveMs: 30_000,
+      wsKeepaliveTimeoutMs: 10_000,
+      gen2FallbackPollMs: 30_000,
+      reconnectBaseMs: 2_000,
+      rediscoverThrottleMs: 10_000,
+    });
+
+    // Open initial WS and acknowledge initial status.
+    const first = must(sockets[0], 'ws0');
+    expect(first.url).toBe('ws://192.0.2.67/rpc');
+    first.ws.emitOpen();
+    const initReq = JSON.parse(must(first.ws.sent[0], 'initReq'));
+    first.ws.emitMessage({ id: initReq.id, result: { 'switch:0': { id: 0, output: false } } });
+
+    // Advance 30s -> keepalive sent; advance 10s with NO reply -> dead WS closed, health(false), HTTP fallback -> fails & relocates via mDNS!
+    ctx.advance(30_000);
+    expect(first.ws.sent).toHaveLength(2);
+    ctx.advance(10_000);
+    await flushAsync();
+    expect(first.ws.closed).toBe(true);
+    expect(events.healths[0]).toBe(false);
+
+    // Relocated to 192.0.2.167 -> HTTP refresh succeeds & new WS opens at the new IP!
+    expect(events.healths).toEqual([false, true]);
+    expect(inst.stateOf(cfg.mac, 'switch:0')?.on).toBe(true);
+    expect(sockets.some((s) => s.url === 'ws://192.0.2.167/rpc')).toBe(true);
+
+    await inst.stop();
+  });
+
+  it('serializes authenticated Gen2+ HTTP calls with rising nc, retries 429 on reads, and never retries 429 on commands', async () => {
+    const authHeaders: string[] = [];
+    const challengeHeader =
+      'Digest qop="auth", realm="shellyplus1-aabbccddeeff", nonce="nonce1", algorithm=SHA-256';
+    const ctx = fakeContext([
+      // First read gets 401 challenge, then succeeds with nc=00000001.
+      {
+        match: 'GET http://192.0.2.68/rpc/Shelly.GetConfig',
+        status: 401,
+        headers: { 'WWW-Authenticate': challengeHeader },
+        once: true,
+      },
+      {
+        match: 'GET http://192.0.2.68/rpc/Shelly.GetConfig',
+        body: { sys: { device: { name: 'Gate Relay' } }, 'switch:0': { id: 0 } },
+        once: true,
+      },
+      // Second read hits 429 (stale nonce) -> retries once and succeeds!
+      {
+        match: 'GET http://192.0.2.68/rpc/Shelly.GetStatus',
+        status: 429,
+        headers: {
+          'WWW-Authenticate':
+            'Digest qop="auth", realm="shellyplus1-aabbccddeeff", nonce="nonce2", algorithm=SHA-256',
+        },
+        body: 'Too Many Requests',
+        once: true,
+      },
+      {
+        match: 'GET http://192.0.2.68/rpc/Shelly.GetStatus',
+        body: { 'switch:0': { id: 0, output: false } },
+      },
+      // Command hits 429 -> MUST NOT retry!
+      {
+        match: 'POST http://192.0.2.68/rpc/Switch.Set',
+        status: 429,
+        body: 'Too Many Requests',
+        once: true,
+      },
+    ]);
+    const origFetch = ctx.fetch;
+    ctx.fetch = async (url, init) => {
+      const hdrs = init?.headers as Record<string, string> | undefined;
+      if (hdrs?.Authorization) authHeaders.push(hdrs.Authorization);
+      return origFetch(url, init);
+    };
+
+    const cfg = baseConfig({
+      host: '192.0.2.68',
+      generation: 2,
+      model: 'SNSW-001X16EU',
+      authEnabled: true,
+      username: 'admin',
+      password: 'secret',
+    });
+    const inst = await startShellyInstance(ctx, cfg, recordEvents(), {
+      createWebSocket: () => new FakeWebSocket(),
+    });
+
+    // Startup read succeeded despite the 429 on Shelly.GetStatus!
+    expect(inst.stateOf(cfg.mac, 'switch:0')?.on).toBe(false);
+    // nc started at 00000001 on nonce1, incremented to 00000002 on nonce1 before 429 reset to 00000001 on nonce2.
+    expect(authHeaders[0]).toContain('nc=00000001');
+    expect(authHeaders[1]).toContain('nc=00000002');
+    expect(authHeaders[2]).toContain('nonce="nonce2"');
+    expect(authHeaders[2]).toContain('nc=00000001');
+
+    // Command receiving 429 must NOT retry and returns refused.
+    const callsBeforeCmd = ctx.calls.length;
+    const cmdRes = await inst.act({
+      deviceKey: cfg.mac,
+      capabilityKey: 'switch:0',
+      kind: 'switch',
+      action: { kind: 'door', command: 'open' },
+    });
+    expect(cmdRes).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'Too Many Requests' });
+    expect(ctx.calls.length - callsBeforeCmd).toBe(1);
+
+    await inst.stop();
+  });
+
+  it('survives a throwing Gen2+ WebSocket handler without stopping future updates', async () => {
+    const warnings: string[] = [];
+    const sockets: FakeWebSocket[] = [];
+    const ctx = fakeContext([
+      {
+        match: 'GET http://192.0.2.71/rpc/Shelly.GetConfig',
+        body: { sys: { device: { name: 'Resilient Gen2' } }, 'switch:0': { id: 0 } },
+      },
+      {
+        match: 'GET http://192.0.2.71/rpc/Shelly.GetStatus',
+        body: { 'switch:0': { id: 0, output: false } },
+      },
+    ]);
+    ctx.log.warn = (msg) => warnings.push(msg);
+
+    const events = recordEvents();
+    let throwOnce = true;
+    const origState = events.state;
+    events.state = (d, c, s) => {
+      if (throwOnce && s.on === true) {
+        throwOnce = false;
+        throw new Error('simulated Gen2 handler error');
+      }
+      origState(d, c, s);
+    };
+
+    const cfg = baseConfig({ host: '192.0.2.71', generation: 2, model: 'SNSW-001X16EU' });
+    const inst = await startShellyInstance(ctx, cfg, events, {
+      createWebSocket: () => {
+        const ws = new FakeWebSocket();
+        sockets.push(ws);
+        return ws;
+      },
+    });
+    const ws = must(sockets[0], 'ws');
+    ws.emitOpen();
+    ws.emitMessage({ method: 'NotifyStatus', params: { 'switch:0': { id: 0, output: true } } });
+    expect(warnings.some((w) => w.includes('Shelly Gen2+ WebSocket message handler failed'))).toBe(true);
+
+    // Subsequent NotifyStatus still processes normally.
+    ws.emitMessage({ method: 'NotifyStatus', params: { 'switch:0': { id: 0, output: false } } });
+    expect(inst.stateOf(cfg.mac, 'switch:0')?.on).toBe(false);
     await inst.stop();
   });
 
@@ -1048,6 +1523,7 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
         return ws;
       },
       gen2FallbackPollMs: 3_600_000, // 1h tick
+      wsKeepaliveMs: 48 * 3_600_000, // keep gateway WS idle-open while testing 24h BLU wake expiry
     });
 
     expect(inst.stateOf(cfg.mac, 'pm1:0:power')?.powerW).toBe(820);

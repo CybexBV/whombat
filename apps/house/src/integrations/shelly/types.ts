@@ -24,6 +24,8 @@ export const ShellyConfigSchema = z.object({
   sleepy: z.boolean().default(false),
   /** Expected wake interval in seconds; null for mains-powered devices. */
   wakeIntervalSec: z.number().int().positive().nullable().default(null),
+  /** Per-device secret path token configured on sleeping Gen2+ devices for outbound WebSocket pushes. */
+  outboundWsToken: z.string().min(16).max(128).nullable().default(null),
 });
 export type ShellyConfig = z.infer<typeof ShellyConfigSchema>;
 
@@ -71,11 +73,25 @@ export interface ShellyCoIotHub {
   subscribe(mac: string, onPacket: (packet: CoIotPacket) => void): () => void;
 }
 
-/** Optional runtime transport overrides (tests inject fake WebSocket and CoIoT hubs without real sockets). */
+/** Registration for one sleeping Gen2+ device pushing over Shelly's outbound WebSocket. */
+export interface OutboundWsRegistration {
+  token: string;
+  deviceId: string;
+  mac: string;
+  onFrame: (frame: Record<string, unknown>) => void;
+}
+
+/** Ref-counted outbound WebSocket listener shared across sleeping Gen2+ Shelly instances. */
+export interface ShellyOutboundWsHub {
+  register(port: number, entry: OutboundWsRegistration): () => void;
+}
+
+/** Optional runtime transport overrides (tests inject fake WebSocket, CoIoT, and outbound WS hubs). */
 export interface ShellyTransports {
   createWebSocket?: (url: string) => ShellyWebSocket;
   coiotHub?: ShellyCoIotHub | null;
-  /** Poll interval override for tests (defaults to 15s for Gen1, 60s WS liveness for Gen2+). */
+  outboundWsHub?: ShellyOutboundWsHub | null;
+  /** Poll interval override for tests (defaults to 15s for Gen1). */
   gen1PollIntervalMs?: number;
   /** Fallback HTTP poll interval for Gen2+ while WS is down (defaults to 30s). */
   gen2FallbackPollMs?: number;
@@ -83,6 +99,12 @@ export interface ShellyTransports {
   reconnectBaseMs?: number;
   /** Maximum WebSocket reconnect delay in ms (defaults to 60s). */
   reconnectMaxMs?: number;
+  /** Keepalive send interval on idle Gen2+ WebSockets in ms (defaults to 60s). */
+  wsKeepaliveMs?: number;
+  /** Maximum wait after a keepalive before closing a silent Gen2+ WebSocket (defaults to 10s). */
+  wsKeepaliveTimeoutMs?: number;
+  /** Minimum interval between mDNS rediscovery probes when a device stops answering (defaults to 60s). */
+  rediscoverThrottleMs?: number;
   /** Sleepy-device check tick in ms (defaults to 30s). */
   sleepCheckIntervalMs?: number;
 }

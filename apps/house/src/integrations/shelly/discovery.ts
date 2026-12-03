@@ -10,7 +10,7 @@ import {
   macFromMdnsName,
   parseShellyInfo,
 } from './models.js';
-import type { ShellyDeviceInfo } from './types.js';
+import type { ShellyDeviceInfo, ShellyGeneration } from './types.js';
 
 const MDNS_WAIT_MS = 2_500;
 const PROBE_TIMEOUT_MS = 3_000;
@@ -156,4 +156,44 @@ export async function discoverShelly(ctx: IntegrationContext): Promise<HouseNati
   }
 
   return [...foundByMac.values()];
+}
+
+/**
+ * Re-discovers a known Shelly device's current IP/port by its normalized MAC via mDNS + `/shelly`.
+ * Used when a previously configured device changes DHCP address on the home network.
+ */
+export async function rediscoverHostByMac(
+  ctx: IntegrationContext,
+  targetMac: string,
+  generation: ShellyGeneration,
+): Promise<{ host: string; port: number } | null> {
+  const want = targetMac.toUpperCase();
+  const serviceTypes = generation === 1 ? ['_http._tcp'] : ['_shelly._tcp', '_http._tcp'];
+  const candidates: { host: string; port: number; macHint: boolean }[] = [];
+  const seen = new Set<string>();
+
+  for (const st of serviceTypes) {
+    const services = await ctx.mdns(st, MDNS_WAIT_MS).catch(() => [] as MdnsService[]);
+    for (const svc of services) {
+      if (st === '_http._tcp' && !isShellyMdnsName(svc.name, svc.host)) continue;
+      const host = pickAddress(svc);
+      if (!host) continue;
+      const port = svc.port > 0 && svc.port <= 65535 ? svc.port : 80;
+      const key = `${host}:${port}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      candidates.push({ host, port, macHint: macFromMdnsName(svc.name) === want });
+    }
+  }
+
+  // Probe services whose mDNS name already matches the target MAC first.
+  candidates.sort((a, b) => Number(b.macHint) - Number(a.macHint));
+  for (const cand of candidates) {
+    if (ctx.signal.aborted) return null;
+    const probe = await probeShelly(ctx, cand.host, cand.port);
+    if (probe.kind === 'ok' && probe.info.mac === want) {
+      return { host: cand.host, port: cand.port };
+    }
+  }
+  return null;
 }

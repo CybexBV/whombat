@@ -32,7 +32,8 @@ export const shelly = defineIntegration<ShellyConfig>({
   network: {
     mdns: ['_shelly._tcp', '_http._tcp'],
     udpListen: [{ port: COIOT_PORT, multicast: COIOT_MULTICAST_ADDR }],
-    homePorts: [80, COIOT_PORT],
+    homePorts: [80],
+    listenerPorts: 1,
   },
   configSchema: ShellyConfigSchema,
   discover: discoverShelly,

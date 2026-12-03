@@ -1,5 +1,11 @@
 // Pure mapper for Shelly Gen2 / Gen3 / Gen4 RPC configs, statuses, and dynamic BTHome (BLU) components.
-import type { HouseCapabilityState, HouseCoverState, HousePhase, HouseRgb } from '@whombat/core';
+import type {
+  HouseCapabilityState,
+  HouseCoverState,
+  HouseNameKey,
+  HousePhase,
+  HouseRgb,
+} from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import { defaultDeviceName, friendlyModelName, isPlugModel, normalizeMac, shortMac } from './models.js';
 import type { ShellyConfig } from './types.js';
@@ -63,6 +69,26 @@ function powerDirection(watts: number): 'import' | 'export' | 'idle' {
   return 'idle';
 }
 
+function readingMeta(opts: {
+  deviceClass: string | null;
+  unit: string | null;
+  matter: boolean;
+  nameKey?: HouseNameKey | null;
+  nameNumber?: number;
+  phase?: HousePhase;
+  isContact?: boolean;
+}): NativeCapability['meta'] {
+  return {
+    deviceClass: opts.deviceClass,
+    unit: opts.unit,
+    matter: opts.matter,
+    ...(opts.nameKey ? { nameKey: opts.nameKey } : {}),
+    ...(opts.nameNumber !== undefined ? { nameNumber: opts.nameNumber } : {}),
+    ...(opts.phase ? { phase: opts.phase } : {}),
+    ...(opts.isContact ? { isContact: true } : {}),
+  };
+}
+
 function parseCompKey(key: string): { type: string; id: number } | null {
   const colon = key.indexOf(':');
   if (colon <= 0) return null;
@@ -101,22 +127,33 @@ function extractCtRange(cfg: Record<string, unknown> | null): { min?: number; ma
 
 function addMeteringSubCaps(
   prefix: string,
-  labelPrefix: string,
+  opts: {
+    customLabel: string | null;
+    nameNumber?: number;
+    energyMatters: boolean;
+  },
   st: Record<string, unknown>,
   nowIso: string,
-  energyMatters: boolean,
   capabilities: NativeCapability[],
   states: Map<string, HouseCapabilityState>,
 ): void {
+  const numOpt = !opts.customLabel && opts.nameNumber !== undefined ? { nameNumber: opts.nameNumber } : {};
+  const labelText = (fallback: string): string => {
+    if (opts.customLabel) return `${opts.customLabel} ${fallback.toLowerCase()}`;
+    return opts.nameNumber !== undefined ? `${fallback} ${opts.nameNumber}` : fallback;
+  };
+  const keyOpt = (nameKey: HouseNameKey): { nameKey?: HouseNameKey; nameNumber?: number } =>
+    opts.customLabel ? {} : { nameKey, ...numOpt };
+
   const apower = asNum(st.apower);
   if (apower !== null) {
     const key = `${prefix}:power`;
     capabilities.push({
       key,
       kind: 'energy',
-      name: labelPrefix ? `${labelPrefix} power` : 'Power',
+      name: labelText('Power'),
       readOnly: true,
-      meta: { deviceClass: 'power', unit: 'W', matter: true },
+      meta: readingMeta({ deviceClass: 'power', unit: 'W', matter: true, ...keyOpt('power') }),
     });
     states.set(key, {
       available: true,
@@ -137,9 +174,14 @@ function addMeteringSubCaps(
     capabilities.push({
       key,
       kind: 'energy',
-      name: labelPrefix ? `${labelPrefix} energy` : 'Energy',
+      name: labelText('Energy'),
       readOnly: true,
-      meta: { deviceClass: 'energy', unit: 'kWh', matter: energyMatters },
+      meta: readingMeta({
+        deviceClass: 'energy',
+        unit: 'kWh',
+        matter: opts.energyMatters,
+        ...keyOpt('energy_in'),
+      }),
     });
     states.set(key, {
       available: true,
@@ -159,9 +201,9 @@ function addMeteringSubCaps(
     capabilities.push({
       key,
       kind: 'energy',
-      name: labelPrefix ? `${labelPrefix} returned energy` : 'Returned energy',
+      name: labelText('Returned energy'),
       readOnly: true,
-      meta: { deviceClass: 'energy', unit: 'kWh', matter: false },
+      meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, ...keyOpt('energy_out') }),
     });
     states.set(key, {
       available: true,
@@ -179,9 +221,9 @@ function addMeteringSubCaps(
     capabilities.push({
       key,
       kind: 'sensor',
-      name: labelPrefix ? `${labelPrefix} voltage` : 'Voltage',
+      name: labelText('Voltage'),
       readOnly: true,
-      meta: { deviceClass: 'voltage', unit: 'V', matter: false },
+      meta: readingMeta({ deviceClass: 'voltage', unit: 'V', matter: false, ...keyOpt('voltage') }),
     });
     states.set(key, { available: true, stale: false, lastChanged: nowIso, value: voltage, unit: 'V' });
   }
@@ -192,9 +234,9 @@ function addMeteringSubCaps(
     capabilities.push({
       key,
       kind: 'sensor',
-      name: labelPrefix ? `${labelPrefix} current` : 'Current',
+      name: labelText('Current'),
       readOnly: true,
-      meta: { deviceClass: 'current', unit: 'A', matter: false },
+      meta: readingMeta({ deviceClass: 'current', unit: 'A', matter: false, ...keyOpt('current') }),
     });
     states.set(key, { available: true, stale: false, lastChanged: nowIso, value: current, unit: 'A' });
   }
@@ -205,9 +247,9 @@ function addMeteringSubCaps(
     capabilities.push({
       key,
       kind: 'sensor',
-      name: labelPrefix ? `${labelPrefix} frequency` : 'Frequency',
+      name: labelText('Frequency'),
       readOnly: true,
-      meta: { deviceClass: 'frequency', unit: 'Hz', matter: false },
+      meta: readingMeta({ deviceClass: 'frequency', unit: 'Hz', matter: false, ...keyOpt('frequency') }),
     });
     states.set(key, { available: true, stale: false, lastChanged: nowIso, value: freq, unit: 'Hz' });
   }
@@ -219,9 +261,9 @@ function addMeteringSubCaps(
     capabilities.push({
       key,
       kind: 'sensor',
-      name: labelPrefix ? `${labelPrefix} temperature` : 'Device temperature',
+      name: labelText('Device temperature'),
       readOnly: true,
-      meta: { deviceClass: 'temperature', unit: '°C', matter: false },
+      meta: readingMeta({ deviceClass: 'temperature', unit: '°C', matter: false, ...keyOpt('temperature') }),
     });
     states.set(key, {
       available: true,
@@ -239,16 +281,45 @@ interface BtHomeObjectSpec {
   name: string;
   deviceClass: string | null;
   unit: string | null;
+  nameKey?: HouseNameKey;
   isContact?: boolean;
   matter: boolean;
 }
 
 const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
-  1: { kind: 'sensor', name: 'Battery', deviceClass: 'battery', unit: '%', matter: true },
-  2: { kind: 'sensor', name: 'Temperature', deviceClass: 'temperature', unit: '°C', matter: true },
-  69: { kind: 'sensor', name: 'Temperature', deviceClass: 'temperature', unit: '°C', matter: true },
-  3: { kind: 'sensor', name: 'Humidity', deviceClass: 'humidity', unit: '%', matter: true },
-  46: { kind: 'sensor', name: 'Humidity', deviceClass: 'humidity', unit: '%', matter: true },
+  1: { kind: 'sensor', name: 'Battery', deviceClass: 'battery', unit: '%', nameKey: 'battery', matter: true },
+  2: {
+    kind: 'sensor',
+    name: 'Temperature',
+    deviceClass: 'temperature',
+    unit: '°C',
+    nameKey: 'temperature',
+    matter: true,
+  },
+  69: {
+    kind: 'sensor',
+    name: 'Temperature',
+    deviceClass: 'temperature',
+    unit: '°C',
+    nameKey: 'temperature',
+    matter: true,
+  },
+  3: {
+    kind: 'sensor',
+    name: 'Humidity',
+    deviceClass: 'humidity',
+    unit: '%',
+    nameKey: 'humidity',
+    matter: true,
+  },
+  46: {
+    kind: 'sensor',
+    name: 'Humidity',
+    deviceClass: 'humidity',
+    unit: '%',
+    nameKey: 'humidity',
+    matter: true,
+  },
   5: { kind: 'sensor', name: 'Illuminance', deviceClass: 'illuminance', unit: 'lx', matter: false },
   17: { kind: 'binary', name: 'Opening', deviceClass: 'opening', unit: null, isContact: true, matter: true },
   26: { kind: 'binary', name: 'Door', deviceClass: 'door', unit: null, isContact: true, matter: true },
@@ -290,7 +361,6 @@ export function mapGen2Devices(
   const primaryStates = new Map<string, HouseCapabilityState>();
   const channels = new Map<string, Gen2ChannelSpec>();
 
-  // Collect all component keys present in either status or config.
   const allKeys = new Set<string>([...Object.keys(statusMap), ...Object.keys(configMap)]);
   const parsedKeys = [...allKeys]
     .map((key) => ({ key, parsed: parseCompKey(key) }))
@@ -317,7 +387,8 @@ export function mapGen2Devices(
     const st = asObj(statusMap[key]);
     const cfg = asObj(configMap[key]);
     if (!st) continue;
-    const label = asStr(cfg?.name) ?? (switchKeys.length === 1 ? primaryName : `Switch ${parsed.id + 1}`);
+    const customName = asStr(cfg?.name);
+    const label = customName ?? (switchKeys.length === 1 ? primaryName : `Switch ${parsed.id + 1}`);
     capabilities.push({
       key,
       kind: 'switch',
@@ -334,10 +405,13 @@ export function mapGen2Devices(
     channels.set(key, { component: 'Switch', id: parsed.id });
     addMeteringSubCaps(
       key,
-      switchKeys.length === 1 ? '' : label,
+      {
+        customLabel: switchKeys.length > 1 ? customName : null,
+        nameNumber: switchKeys.length > 1 ? parsed.id + 1 : undefined,
+        energyMatters: switchKeys.length <= 2,
+      },
       st,
       nowIso,
-      switchKeys.length <= 2,
       capabilities,
       primaryStates,
     );
@@ -348,7 +422,8 @@ export function mapGen2Devices(
     const st = asObj(statusMap[key]);
     const cfg = asObj(configMap[key]);
     if (!st) continue;
-    const label = asStr(cfg?.name) ?? (coverKeys.length === 1 ? primaryName : `Cover ${parsed.id + 1}`);
+    const customName = asStr(cfg?.name);
+    const label = customName ?? (coverKeys.length === 1 ? primaryName : `Cover ${parsed.id + 1}`);
     const supportsPosition = Boolean(st.pos_control);
     const slatCfg = asObj(cfg?.slat);
     const supportsTilt = Boolean(slatCfg?.enable) || asNum(st.slat_pos) !== null;
@@ -378,10 +453,13 @@ export function mapGen2Devices(
     channels.set(key, { component: 'Cover', id: parsed.id, supportsPosition, supportsTilt });
     addMeteringSubCaps(
       key,
-      coverKeys.length === 1 ? '' : label,
+      {
+        customLabel: coverKeys.length > 1 ? customName : null,
+        nameNumber: coverKeys.length > 1 ? parsed.id + 1 : undefined,
+        energyMatters: false,
+      },
       st,
       nowIso,
-      false,
       capabilities,
       primaryStates,
     );
@@ -393,7 +471,8 @@ export function mapGen2Devices(
     const cfg = asObj(configMap[key]);
     if (!st) continue;
     const prefix = LIGHT_PREFIXES[parsed.type] as Gen2LightPrefix;
-    const label = asStr(cfg?.name) ?? (lightKeys.length === 1 ? primaryName : `Light ${parsed.id + 1}`);
+    const customName = asStr(cfg?.name);
+    const label = customName ?? (lightKeys.length === 1 ? primaryName : `Light ${parsed.id + 1}`);
     const supportsColor = prefix === 'RGB' || prefix === 'RGBW' || prefix === 'RGBCCT';
     const supportsColorTemp = prefix === 'CCT' || prefix === 'RGBCCT';
     const ctRange = supportsColorTemp ? extractCtRange(cfg) : {};
@@ -435,10 +514,13 @@ export function mapGen2Devices(
     });
     addMeteringSubCaps(
       key,
-      lightKeys.length === 1 ? '' : label,
+      {
+        customLabel: lightKeys.length > 1 ? customName : null,
+        nameNumber: lightKeys.length > 1 ? parsed.id + 1 : undefined,
+        energyMatters: false,
+      },
       st,
       nowIso,
-      false,
       capabilities,
       primaryStates,
     );
@@ -450,11 +532,12 @@ export function mapGen2Devices(
     const st = asObj(statusMap[key]);
     const cfg = asObj(configMap[key]);
     if (!st) continue;
+    const customName = asStr(cfg?.name);
     const inputType =
       asStr(cfg?.type)?.toLowerCase() ??
       (st.state === null && asNum(st.percent) === null ? 'button' : 'switch');
     if (inputType === 'button') {
-      const label = asStr(cfg?.name) ?? (inputKeys.length === 1 ? 'Button' : `Button ${parsed.id + 1}`);
+      const label = customName ?? (inputKeys.length === 1 ? 'Button' : `Button ${parsed.id + 1}`);
       const prevBtn = prevPrimary?.get(key);
       capabilities.push({
         key,
@@ -470,14 +553,21 @@ export function mapGen2Devices(
         ...(prevBtn?.lastPressedAt ? { lastPressedAt: prevBtn.lastPressedAt } : {}),
       });
     } else if (inputType === 'analog' || asNum(st.percent) !== null) {
-      const label = asStr(cfg?.name) ?? `Input ${parsed.id + 1}`;
+      const label = customName ?? `Input ${parsed.id + 1}`;
       const pct = asNum(st.percent);
       capabilities.push({
         key,
         kind: 'sensor',
         name: label,
         readOnly: true,
-        meta: { unit: '%', matter: !hasPrimaryControl },
+        meta: readingMeta({
+          deviceClass: null,
+          unit: '%',
+          matter: !hasPrimaryControl,
+          ...(customName
+            ? {}
+            : { nameKey: 'sensor', ...(inputKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
+        }),
       });
       primaryStates.set(key, {
         available: pct !== null,
@@ -486,14 +576,21 @@ export function mapGen2Devices(
         ...(pct !== null ? { value: pct, unit: '%' } : {}),
       });
     } else {
-      const label = asStr(cfg?.name) ?? (inputKeys.length === 1 ? 'Input' : `Input ${parsed.id + 1}`);
+      const label = customName ?? (inputKeys.length === 1 ? 'Input' : `Input ${parsed.id + 1}`);
       const active = Boolean(st.state);
       capabilities.push({
         key,
         kind: 'binary',
         name: label,
         readOnly: true,
-        meta: { deviceClass: null, matter: !hasPrimaryControl },
+        meta: readingMeta({
+          deviceClass: null,
+          unit: null,
+          matter: !hasPrimaryControl,
+          ...(customName
+            ? {}
+            : { nameKey: 'digital_input', ...(inputKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
+        }),
       });
       primaryStates.set(key, {
         available: true,
@@ -510,8 +607,18 @@ export function mapGen2Devices(
     const st = asObj(statusMap[key]);
     const cfg = asObj(configMap[key]);
     if (!st) continue;
-    const label = asStr(cfg?.name) ?? (pm1Keys.length === 1 ? '' : `Meter ${parsed.id + 1}`);
-    addMeteringSubCaps(key, label, st, nowIso, true, capabilities, primaryStates);
+    addMeteringSubCaps(
+      key,
+      {
+        customLabel: asStr(cfg?.name),
+        nameNumber: pm1Keys.length > 1 ? parsed.id + 1 : undefined,
+        energyMatters: true,
+      },
+      st,
+      nowIso,
+      capabilities,
+      primaryStates,
+    );
   }
 
   // 6. EM1 single-phase CT meters (paired with `em1data:<id>`).
@@ -520,8 +627,14 @@ export function mapGen2Devices(
     const cfg = asObj(configMap[key]);
     const dataSt = asObj(statusMap[`em1data:${parsed.id}`]);
     if (!st) continue;
-    const label = asStr(cfg?.name) ?? (em1Keys.length === 1 ? '' : `Channel ${parsed.id + 1}`);
-    const pfx = label ? `${label} ` : '';
+    const customName = asStr(cfg?.name);
+    const numOpt = !customName && em1Keys.length > 1 ? { nameNumber: parsed.id + 1 } : {};
+    const labelText = (fallback: string): string => {
+      if (customName) return `${customName} ${fallback.toLowerCase()}`;
+      return em1Keys.length > 1 ? `${fallback} ${parsed.id + 1}` : fallback;
+    };
+    const keyOpt = (nameKey: HouseNameKey): { nameKey?: HouseNameKey; nameNumber?: number } =>
+      customName ? {} : { nameKey, ...numOpt };
 
     const actPower = asNum(st.act_power);
     if (actPower !== null) {
@@ -529,9 +642,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'energy',
-        name: `${pfx}Power`.trim(),
+        name: labelText('Power'),
         readOnly: true,
-        meta: { deviceClass: 'power', unit: 'W', matter: true },
+        meta: readingMeta({ deviceClass: 'power', unit: 'W', matter: true, ...keyOpt('power') }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -551,9 +664,14 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'energy',
-        name: `${pfx}Energy`.trim(),
+        name: labelText('Energy'),
         readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: em1Keys.length <= 2 },
+        meta: readingMeta({
+          deviceClass: 'energy',
+          unit: 'kWh',
+          matter: em1Keys.length <= 2,
+          ...keyOpt('energy_in'),
+        }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -572,9 +690,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'energy',
-        name: `${pfx}Returned energy`.trim(),
+        name: labelText('Returned energy'),
         readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: false },
+        meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, ...keyOpt('energy_out') }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -592,9 +710,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'sensor',
-        name: `${pfx}Voltage`.trim(),
+        name: labelText('Voltage'),
         readOnly: true,
-        meta: { deviceClass: 'voltage', unit: 'V', matter: false },
+        meta: readingMeta({ deviceClass: 'voltage', unit: 'V', matter: false, ...keyOpt('voltage') }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -610,9 +728,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'sensor',
-        name: `${pfx}Current`.trim(),
+        name: labelText('Current'),
         readOnly: true,
-        meta: { deviceClass: 'current', unit: 'A', matter: false },
+        meta: readingMeta({ deviceClass: 'current', unit: 'A', matter: false, ...keyOpt('current') }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -628,9 +746,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'sensor',
-        name: `${pfx}Frequency`.trim(),
+        name: labelText('Frequency'),
         readOnly: true,
-        meta: { deviceClass: 'frequency', unit: 'Hz', matter: false },
+        meta: readingMeta({ deviceClass: 'frequency', unit: 'Hz', matter: false, ...keyOpt('frequency') }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -659,9 +777,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'energy',
-        name: 'Total power',
+        name: 'Power',
         readOnly: true,
-        meta: { deviceClass: 'power', unit: 'W', matter: true },
+        meta: readingMeta({ deviceClass: 'power', unit: 'W', matter: true, nameKey: 'power' }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -681,9 +799,9 @@ export function mapGen2Devices(
         capabilities.push({
           key: capKey,
           kind: 'energy',
-          name: `${phase} power`,
+          name: `Power ${phase}`,
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', phase, matter: true },
+          meta: readingMeta({ deviceClass: 'power', unit: 'W', phase, matter: true, nameKey: 'power' }),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -704,9 +822,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'energy',
-        name: 'Total energy',
+        name: 'Energy',
         readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: false },
+        meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, nameKey: 'energy_in' }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -725,9 +843,9 @@ export function mapGen2Devices(
       capabilities.push({
         key: capKey,
         kind: 'energy',
-        name: 'Total returned energy',
+        name: 'Returned energy',
         readOnly: true,
-        meta: { deviceClass: 'energy', unit: 'kWh', matter: false },
+        meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, nameKey: 'energy_out' }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -747,9 +865,15 @@ export function mapGen2Devices(
         capabilities.push({
           key: capKey,
           kind: 'energy',
-          name: `${phase} energy`,
+          name: `Energy ${phase}`,
           readOnly: true,
-          meta: { deviceClass: 'energy', unit: 'kWh', phase, matter: false },
+          meta: readingMeta({
+            deviceClass: 'energy',
+            unit: 'kWh',
+            phase,
+            matter: false,
+            nameKey: 'energy_in',
+          }),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -766,9 +890,9 @@ export function mapGen2Devices(
         capabilities.push({
           key: capKey,
           kind: 'sensor',
-          name: `${phase} voltage`,
+          name: `Voltage ${phase}`,
           readOnly: true,
-          meta: { deviceClass: 'voltage', unit: 'V', phase, matter: false },
+          meta: readingMeta({ deviceClass: 'voltage', unit: 'V', phase, matter: false, nameKey: 'voltage' }),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -784,9 +908,9 @@ export function mapGen2Devices(
         capabilities.push({
           key: capKey,
           kind: 'sensor',
-          name: `${phase} current`,
+          name: `Current ${phase}`,
           readOnly: true,
-          meta: { deviceClass: 'current', unit: 'A', phase, matter: false },
+          meta: readingMeta({ deviceClass: 'current', unit: 'A', phase, matter: false, nameKey: 'current' }),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -800,19 +924,28 @@ export function mapGen2Devices(
   }
 
   // 8. Temperature, Humidity, Smoke, Flood, DevicePower (battery).
-  for (const { key, parsed } of tempKeys) {
+  tempKeys.forEach(({ key, parsed }, idx) => {
     const st = asObj(statusMap[key]);
     const cfg = asObj(configMap[key]);
-    if (!st) continue;
+    if (!st) return;
     const tC = asNum(st.tC);
-    const label =
-      asStr(cfg?.name) ?? (tempKeys.length === 1 ? 'Temperature' : `Temperature ${parsed.id + 1}`);
+    const customName = asStr(cfg?.name);
+    const isExternalProbe = parsed.id >= 100;
+    const defaultNameKey: HouseNameKey = isExternalProbe ? 'external_temperature' : 'temperature';
+    const label = customName ?? (tempKeys.length === 1 ? 'Temperature' : `Temperature ${idx + 1}`);
     capabilities.push({
       key,
       kind: 'sensor',
       name: label,
       readOnly: true,
-      meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+      meta: readingMeta({
+        deviceClass: 'temperature',
+        unit: '°C',
+        matter: true,
+        ...(customName
+          ? {}
+          : { nameKey: defaultNameKey, ...(tempKeys.length > 1 ? { nameNumber: idx + 1 } : {}) }),
+      }),
     });
     primaryStates.set(key, {
       available: tC !== null,
@@ -820,20 +953,28 @@ export function mapGen2Devices(
       lastChanged: nowIso,
       ...(tC !== null ? { value: tC, temperature: tC, unit: '°C' } : {}),
     });
-  }
+  });
 
-  for (const { key, parsed } of humKeys) {
+  humKeys.forEach(({ key }, idx) => {
     const st = asObj(statusMap[key]);
     const cfg = asObj(configMap[key]);
-    if (!st) continue;
+    if (!st) return;
     const rh = asNum(st.rh);
-    const label = asStr(cfg?.name) ?? (humKeys.length === 1 ? 'Humidity' : `Humidity ${parsed.id + 1}`);
+    const customName = asStr(cfg?.name);
+    const label = customName ?? (humKeys.length === 1 ? 'Humidity' : `Humidity ${idx + 1}`);
     capabilities.push({
       key,
       kind: 'sensor',
       name: label,
       readOnly: true,
-      meta: { deviceClass: 'humidity', unit: '%', matter: true },
+      meta: readingMeta({
+        deviceClass: 'humidity',
+        unit: '%',
+        matter: true,
+        ...(customName
+          ? {}
+          : { nameKey: 'humidity', ...(humKeys.length > 1 ? { nameNumber: idx + 1 } : {}) }),
+      }),
     });
     primaryStates.set(key, {
       available: rh !== null,
@@ -841,7 +982,7 @@ export function mapGen2Devices(
       lastChanged: nowIso,
       ...(rh !== null ? { value: rh, unit: '%' } : {}),
     });
-  }
+  });
 
   for (const { key, parsed } of smokeKeys) {
     const st = asObj(statusMap[key]);
@@ -854,7 +995,7 @@ export function mapGen2Devices(
       kind: 'binary',
       name: label,
       readOnly: true,
-      meta: { deviceClass: 'smoke', matter: true },
+      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true }),
     });
     primaryStates.set(key, { available: true, stale: false, lastChanged: nowIso, on: alarm, value: alarm });
   }
@@ -870,7 +1011,7 @@ export function mapGen2Devices(
       kind: 'binary',
       name: label,
       readOnly: true,
-      meta: { deviceClass: 'moisture', matter: true },
+      meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true }),
     });
     primaryStates.set(key, { available: true, stale: false, lastChanged: nowIso, on: alarm, value: alarm });
   }
@@ -887,7 +1028,7 @@ export function mapGen2Devices(
         kind: 'sensor',
         name: 'Battery',
         readOnly: true,
-        meta: { deviceClass: 'battery', unit: '%', matter: true },
+        meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -905,7 +1046,7 @@ export function mapGen2Devices(
         kind: 'binary',
         name: 'External power',
         readOnly: true,
-        meta: { deviceClass: 'plug', matter: false },
+        meta: readingMeta({ deviceClass: 'plug', unit: null, matter: false }),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -974,7 +1115,8 @@ export function mapGen2Devices(
       const senTs = asNum(senStatus.last_updated_ts);
       if (senTs !== null && senTs > 0) lastSeenMs = Math.max(lastSeenMs, Math.round(senTs * 1000));
 
-      const capName = asStr(btSen.config.name) ?? spec.name;
+      const customSenName = asStr(btSen.config.name);
+      const capName = customSenName ?? spec.name;
       if (objId === 1) hasBatterySensor = true;
       if (spec.kind === 'button' && !firstButtonCapKey) firstButtonCapKey = btSen.key;
 
@@ -983,12 +1125,13 @@ export function mapGen2Devices(
         kind: spec.kind,
         name: capName,
         readOnly: true,
-        meta: {
+        meta: readingMeta({
           deviceClass: spec.deviceClass,
           unit: spec.unit,
-          ...(spec.isContact ? { isContact: true } : {}),
+          isContact: spec.isContact,
           matter: spec.matter,
-        },
+          ...(customSenName ? {} : { nameKey: spec.nameKey }),
+        }),
       });
 
       const val = senStatus.value;
@@ -1038,7 +1181,7 @@ export function mapGen2Devices(
           kind: 'sensor',
           name: 'Battery',
           readOnly: true,
-          meta: { deviceClass: 'battery', unit: '%', matter: true },
+          meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
         });
         bluStates.set(batKey, {
           available: true,
@@ -1068,7 +1211,6 @@ export function mapGen2Devices(
     }
   }
 
-  // Wakeup period reported by `sys` status (Gen2+ firmware) or `sys.sleep` config.
   const wakeFromStatus = asNum(sysStatus?.wakeup_period);
   const wakeFromCfg = asNum(asObj(sysCfg?.sleep)?.wakeup_period);
   const wakeIntervalSec =

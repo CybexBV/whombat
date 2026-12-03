@@ -132,13 +132,10 @@ export function parseCoIotPacket(buf: Uint8Array): CoIotPacket | null {
   return { deviceType, mac, protocolVersion, validity, serial, values };
 }
 
-/** Converts a CoIoT status validity option value into seconds (CoIoT v2 encoding). */
+/** Converts a CoIoT status validity option value into seconds (LSB 0: value / 10 s; LSB 1: value * 4 s). */
 export function parseCoIotValiditySec(validity: number | null): number | null {
   if (validity === null || validity <= 0) return null;
-  // Bit 0 clear: tenths of a second; bit 0 set: 4-second units.
-  const units = validity >> 1;
-  if (units <= 0) return null;
-  return (validity & 1) === 1 ? units * 4 : Math.max(1, Math.round(units / 10));
+  return (validity & 1) === 1 ? validity * 4 : Math.max(1, Math.round(validity / 10));
 }
 
 /** True when `address` is a local home-network IPv4 address (RFC 1918 private or non-metadata link-local). */
@@ -221,16 +218,25 @@ function ensureSharedSocket(log: IntegrationContext['log']): void {
       closeSharedSocket();
     });
     sock.on('message', (msg) => {
-      const packet = parseCoIotPacket(msg);
-      if (!packet) return;
-      const listeners = sharedState.subscribers.get(packet.mac);
-      if (!listeners) return;
-      for (const fn of listeners) {
-        try {
-          fn(packet);
-        } catch {
-          // Never let one subscriber error disrupt another Gen1 device.
+      try {
+        const packet = parseCoIotPacket(msg);
+        if (!packet) return;
+        const listeners = sharedState.subscribers.get(packet.mac);
+        if (!listeners) return;
+        for (const fn of listeners) {
+          try {
+            fn(packet);
+          } catch (err) {
+            log.warn('Shelly CoIoT subscriber failed', {
+              mac: packet.mac,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
         }
+      } catch (err) {
+        log.warn('Shelly CoIoT datagram handler failed', {
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
     // Bind explicitly to declared UDP port 5683 and join multicast on every home-network IPv4 interface.

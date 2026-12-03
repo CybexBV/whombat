@@ -11,3 +11,4 @@ Catalog keys emitted by `shelly.textKeys` for the web and phone apps (`en-GB` an
 | `shelly.username` | Username | Gebruikersnaam |
 | `shelly.password` | Password | Wachtwoord |
 | `shelly.password_hint` | The local password you set in the Shelly app or web page | Het lokale wachtwoord dat je in de Shelly-app of webpagina hebt ingesteld |
+| `shelly.outbound_ws_takeover` | Home Assistant currently receives this sensor’s reports. Moving it to Whombat takes those reports away from Home Assistant. Choose it below to move it. | Home Assistant ontvangt nu de meldingen van deze sensor. Als je hem naar Whombat verplaatst, krijgt Home Assistant ze niet meer. Kies hem hieronder om hem te verplaatsen. |

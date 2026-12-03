@@ -1,7 +1,19 @@
 // Pure Shelly Gen1 device/capability mapper and CoIoT v2 status overlay.
-import type { HouseCapabilityState, HouseCoverState, HousePhase, HouseRgb } from '@whombat/core';
+import type {
+  HouseCapabilityState,
+  HouseCoverState,
+  HouseNameKey,
+  HousePhase,
+  HouseRgb,
+} from '@whombat/core';
 import type { NativeCapability, NativeDevice } from '../integration.js';
-import { defaultDeviceName, friendlyModelName, isPlugModel, parseGen1SleepPeriodSec } from './models.js';
+import {
+  defaultDeviceName,
+  friendlyModelName,
+  isGen1AmbientTempModel,
+  isPlugModel,
+  parseGen1SleepPeriodSec,
+} from './models.js';
 import type { CoIotPacket, ShellyConfig } from './types.js';
 
 export type Gen1LightEndpoint = 'light' | 'color' | 'white';
@@ -14,6 +26,13 @@ export interface Gen1ChannelInfo {
   supportsColorTemp?: boolean;
   minColorTempK?: number;
   maxColorTempK?: number;
+  /** Active mode on Gen1 color/white bulbs (`'color'` or `'white'`), determines `gain` vs `brightness`. */
+  currentMode?: 'color' | 'white';
+}
+
+export interface Gen1InputEventSnapshot {
+  count: number;
+  event: string;
 }
 
 export interface Gen1Mapped {
@@ -21,14 +40,16 @@ export interface Gen1Mapped {
   states: Map<string, HouseCapabilityState>;
   channels: Map<string, Gen1ChannelInfo>;
   wakeIntervalSec: number | null;
-  inputEventCounts: Map<number, number>;
+  inputEvents: Map<number, Gen1InputEventSnapshot>;
 }
 
-const GEN1_EVENT_NAMES: Readonly<Record<string, string>> = {
+export const GEN1_EVENT_NAMES: Readonly<Record<string, string>> = {
   S: 'single_push',
   SS: 'double_push',
   SSS: 'triple_push',
   L: 'long_push',
+  SL: 'short_long_push',
+  LS: 'long_short_push',
 };
 
 const PHASE_LABELS: readonly HousePhase[] = ['L1', 'L2', 'L3'];
@@ -57,6 +78,26 @@ function powerDirection(watts: number): 'import' | 'export' | 'idle' {
   if (watts > 15) return 'import';
   if (watts < -15) return 'export';
   return 'idle';
+}
+
+function readingMeta(opts: {
+  deviceClass: string | null;
+  unit: string | null;
+  matter: boolean;
+  nameKey?: HouseNameKey | null;
+  nameNumber?: number;
+  phase?: HousePhase;
+  isContact?: boolean;
+}): NativeCapability['meta'] {
+  return {
+    deviceClass: opts.deviceClass,
+    unit: opts.unit,
+    matter: opts.matter,
+    ...(opts.nameKey ? { nameKey: opts.nameKey } : {}),
+    ...(opts.nameNumber !== undefined ? { nameNumber: opts.nameNumber } : {}),
+    ...(opts.phase ? { phase: opts.phase } : {}),
+    ...(opts.isContact ? { isContact: true } : {}),
+  };
 }
 
 export function mapGen1RollerState(roller: Record<string, unknown>): {
@@ -96,6 +137,7 @@ export interface Gen1LightSpec {
   supportsColorTemp: boolean;
   minColorTempK?: number;
   maxColorTempK?: number;
+  currentMode?: 'color' | 'white';
 }
 
 function gen1LightSpec(
@@ -104,7 +146,10 @@ function gen1LightSpec(
   light: Record<string, unknown>,
 ): Gen1LightSpec {
   const m = model.toUpperCase();
-  const mode = (asStr(light.mode) ?? asStr(settings?.mode))?.toLowerCase();
+  const rawMode = (asStr(light.mode) ?? asStr(settings?.mode))?.toLowerCase();
+  const currentMode: 'color' | 'white' | undefined =
+    rawMode === 'white' ? 'white' : rawMode === 'color' ? 'color' : undefined;
+
   if (m === 'SHBLB-1' || m === 'SHCB-1') {
     return {
       endpoint: 'color',
@@ -112,13 +157,14 @@ function gen1LightSpec(
       supportsColorTemp: true,
       minColorTempK: 3000,
       maxColorTempK: 6500,
+      currentMode: currentMode ?? 'color',
     };
   }
   if (m === 'SHRGBW2') {
-    if (mode === 'white') {
-      return { endpoint: 'white', supportsColor: false, supportsColorTemp: false };
+    if (currentMode === 'white') {
+      return { endpoint: 'white', supportsColor: false, supportsColorTemp: false, currentMode: 'white' };
     }
-    return { endpoint: 'color', supportsColor: true, supportsColorTemp: false };
+    return { endpoint: 'color', supportsColor: true, supportsColorTemp: false, currentMode: 'color' };
   }
   if (m === 'SHBDUO-1' || asNum(light.temp) !== null) {
     return {
@@ -137,7 +183,7 @@ export function gen1LightState(
   spec: Gen1LightSpec,
   nowIso: string,
 ): HouseCapabilityState {
-  const mode = asStr(light.mode)?.toLowerCase();
+  const mode = asStr(light.mode)?.toLowerCase() ?? spec.currentMode;
   const isColorMode =
     spec.supportsColor && (mode === 'color' || (mode !== 'white' && asNum(light.gain) !== null));
   const rawBrightness = isColorMode
@@ -183,7 +229,7 @@ export function mapGen1Device(
   const capabilities: NativeCapability[] = [];
   const states = new Map<string, HouseCapabilityState>();
   const channels = new Map<string, Gen1ChannelInfo>();
-  const inputEventCounts = new Map<number, number>();
+  const inputEvents = new Map<number, Gen1InputEventSnapshot>();
 
   const mode = asStr(settings?.mode)?.toLowerCase();
   const rollers = Array.isArray(status.rollers) ? status.rollers : [];
@@ -195,6 +241,7 @@ export function mapGen1Device(
 
   const isRollerMode = mode === 'roller' || rollers.length > 0;
   const isPlug = isPlugModel(config.model, config.app);
+  const isAmbientTemp = isGen1AmbientTempModel(config.model);
 
   // Covers (roller mode on Shelly 2 / 2.5).
   if (isRollerMode) {
@@ -233,9 +280,15 @@ export function mapGen1Device(
         capabilities.push({
           key: pKey,
           kind: 'energy',
-          name: rollers.length === 1 ? 'Power' : `Cover ${idx + 1} power`,
+          name: rollers.length === 1 ? 'Power' : `Power ${idx + 1}`,
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', matter: true },
+          meta: readingMeta({
+            deviceClass: 'power',
+            unit: 'W',
+            matter: true,
+            nameKey: 'power',
+            ...(rollers.length > 1 ? { nameNumber: idx + 1 } : {}),
+          }),
         });
         states.set(pKey, {
           available: true,
@@ -307,6 +360,7 @@ export function mapGen1Device(
       supportsColorTemp: spec.supportsColorTemp,
       minColorTempK: spec.minColorTempK,
       maxColorTempK: spec.maxColorTempK,
+      currentMode: spec.currentMode,
     });
   });
 
@@ -323,7 +377,8 @@ export function mapGen1Device(
     const btnType = asStr(rSet?.btn_type)?.toLowerCase();
     const isButton = isButtonModel || btnType === 'momentary' || btnType === 'momentary_on_release';
     const evCnt = asNum(inp.event_cnt);
-    if (evCnt !== null) inputEventCounts.set(idx, evCnt);
+    const evCode = asStr(inp.event) ?? '';
+    if (evCnt !== null) inputEvents.set(idx, { count: evCnt, event: evCode });
 
     if (isButton) {
       capabilities.push({
@@ -341,7 +396,13 @@ export function mapGen1Device(
         kind: 'binary',
         name: inputs.length === 1 ? 'Input' : `Input ${idx + 1}`,
         readOnly: true,
-        meta: { deviceClass: null, matter: !hasPrimaryControl },
+        meta: readingMeta({
+          deviceClass: null,
+          unit: null,
+          matter: !hasPrimaryControl,
+          nameKey: 'digital_input',
+          ...(inputs.length > 1 ? { nameNumber: idx + 1 } : {}),
+        }),
       });
       states.set(key, { available: true, stale: false, lastChanged: nowIso, on: active, value: active });
     }
@@ -353,15 +414,22 @@ export function mapGen1Device(
     meters.forEach((raw, idx) => {
       const meter = asObj(raw);
       if (!meter || meter.is_valid === false) return;
+      const numOpt = meters.length > 1 ? { nameNumber: idx + 1 } : {};
       const power = asNum(meter.power);
       if (power !== null) {
         const key = `meter:${idx}:power`;
         capabilities.push({
           key,
           kind: 'energy',
-          name: meters.length === 1 ? 'Power' : `Channel ${idx + 1} power`,
+          name: meters.length === 1 ? 'Power' : `Power ${idx + 1}`,
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', matter: idx < 4 },
+          meta: readingMeta({
+            deviceClass: 'power',
+            unit: 'W',
+            matter: idx < 4,
+            nameKey: 'power',
+            ...numOpt,
+          }),
         });
         states.set(key, {
           available: true,
@@ -380,9 +448,15 @@ export function mapGen1Device(
         capabilities.push({
           key,
           kind: 'energy',
-          name: meters.length === 1 ? 'Energy' : `Channel ${idx + 1} energy`,
+          name: meters.length === 1 ? 'Energy' : `Energy ${idx + 1}`,
           readOnly: true,
-          meta: { deviceClass: 'energy', unit: 'kWh', matter: meters.length === 1 },
+          meta: readingMeta({
+            deviceClass: 'energy',
+            unit: 'kWh',
+            matter: meters.length === 1,
+            nameKey: 'energy_in',
+            ...numOpt,
+          }),
         });
         states.set(key, {
           available: true,
@@ -416,9 +490,9 @@ export function mapGen1Device(
         capabilities.push({
           key,
           kind: 'energy',
-          name: 'Total power',
+          name: 'Power',
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', matter: true },
+          meta: readingMeta({ deviceClass: 'power', unit: 'W', matter: true, nameKey: 'power' }),
         });
         states.set(key, {
           available: true,
@@ -436,16 +510,25 @@ export function mapGen1Device(
       const em = asObj(raw);
       if (!em || em.is_valid === false) return;
       const phase = isThreePhase ? PHASE_LABELS[idx] : undefined;
-      const label = phase ?? `Channel ${idx + 1}`;
+      const numOpt = !isThreePhase && emeters.length > 1 ? { nameNumber: idx + 1 } : {};
+      const phaseOpt = phase ? { phase } : {};
+      const label = phase ?? (emeters.length > 1 ? `${idx + 1}` : '');
       const power = asNum(em.power);
       if (power !== null) {
         const key = `emeter:${idx}:power`;
         capabilities.push({
           key,
           kind: 'energy',
-          name: `${label} power`,
+          name: label ? `Power ${label}` : 'Power',
           readOnly: true,
-          meta: { deviceClass: 'power', unit: 'W', ...(phase ? { phase } : {}), matter: true },
+          meta: readingMeta({
+            deviceClass: 'power',
+            unit: 'W',
+            matter: true,
+            nameKey: 'power',
+            ...phaseOpt,
+            ...numOpt,
+          }),
         });
         states.set(key, {
           available: true,
@@ -464,14 +547,16 @@ export function mapGen1Device(
         capabilities.push({
           key,
           kind: 'energy',
-          name: `${label} energy`,
+          name: label ? `Energy ${label}` : 'Energy',
           readOnly: true,
-          meta: {
+          meta: readingMeta({
             deviceClass: 'energy',
             unit: 'kWh',
-            ...(phase ? { phase } : {}),
             matter: !isThreePhase && emeters.length <= 2,
-          },
+            nameKey: 'energy_in',
+            ...phaseOpt,
+            ...numOpt,
+          }),
         });
         states.set(key, {
           available: true,
@@ -489,9 +574,16 @@ export function mapGen1Device(
         capabilities.push({
           key,
           kind: 'energy',
-          name: `${label} returned energy`,
+          name: label ? `Returned energy ${label}` : 'Returned energy',
           readOnly: true,
-          meta: { deviceClass: 'energy', unit: 'kWh', ...(phase ? { phase } : {}), matter: false },
+          meta: readingMeta({
+            deviceClass: 'energy',
+            unit: 'kWh',
+            matter: false,
+            nameKey: 'energy_out',
+            ...phaseOpt,
+            ...numOpt,
+          }),
         });
         states.set(key, {
           available: true,
@@ -508,9 +600,16 @@ export function mapGen1Device(
         capabilities.push({
           key,
           kind: 'sensor',
-          name: `${label} voltage`,
+          name: label ? `Voltage ${label}` : 'Voltage',
           readOnly: true,
-          meta: { deviceClass: 'voltage', unit: 'V', ...(phase ? { phase } : {}), matter: false },
+          meta: readingMeta({
+            deviceClass: 'voltage',
+            unit: 'V',
+            matter: false,
+            nameKey: 'voltage',
+            ...phaseOpt,
+            ...numOpt,
+          }),
         });
         states.set(key, { available: true, stale: false, lastChanged: nowIso, value: voltage, unit: 'V' });
       }
@@ -520,16 +619,24 @@ export function mapGen1Device(
         capabilities.push({
           key,
           kind: 'sensor',
-          name: `${label} current`,
+          name: label ? `Current ${label}` : 'Current',
           readOnly: true,
-          meta: { deviceClass: 'current', unit: 'A', ...(phase ? { phase } : {}), matter: false },
+          meta: readingMeta({
+            deviceClass: 'current',
+            unit: 'A',
+            matter: false,
+            nameKey: 'current',
+            ...phaseOpt,
+            ...numOpt,
+          }),
         });
         states.set(key, { available: true, stale: false, lastChanged: nowIso, value: current, unit: 'A' });
       }
     });
   }
 
-  // Environmental & safety sensors (H&T, Flood, Smoke, Door/Window, Motion, Add-on probes).
+  // `/status.tmp` is an ambient room temperature ONLY on H&T, Flood, Smoke, and Door/Window.
+  // On mains relays/plugs/dimmers it is internal PCB heat and belongs under More detail (`device:temperature`).
   const tmp = asObj(status.tmp);
   if (tmp && tmp.is_valid !== false) {
     let tC = asNum(tmp.tC);
@@ -541,37 +648,18 @@ export function mapGen1Device(
       }
     }
     if (tC !== null) {
-      capabilities.push({
-        key: 'temperature:0',
-        kind: 'sensor',
-        name: 'Temperature',
-        readOnly: true,
-        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
-      });
-      states.set('temperature:0', {
-        available: true,
-        stale: false,
-        lastChanged: nowIso,
-        value: tC,
-        temperature: tC,
-        unit: '°C',
-      });
-    }
-  }
-
-  const extTemp = asObj(status.ext_temperature);
-  if (extTemp) {
-    for (const [idx, raw] of Object.entries(extTemp)) {
-      const rec = asObj(raw);
-      const tC = asNum(rec?.tC);
-      if (tC === null) continue;
-      const key = `temperature:${idx}`;
+      const key = isAmbientTemp ? 'temperature:0' : 'device:temperature';
       capabilities.push({
         key,
         kind: 'sensor',
-        name: `Temperature ${Number(idx) + 1}`,
+        name: isAmbientTemp ? 'Temperature' : 'Device temperature',
         readOnly: true,
-        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+        meta: readingMeta({
+          deviceClass: 'temperature',
+          unit: '°C',
+          matter: isAmbientTemp,
+          nameKey: 'temperature',
+        }),
       });
       states.set(key, {
         available: true,
@@ -584,6 +672,91 @@ export function mapGen1Device(
     }
   }
 
+  // Fallback scalar internal device temperature (when `tmp` object was absent).
+  const devTemp = asNum(status.temperature);
+  if (devTemp !== null && !states.has('device:temperature') && !states.has('temperature:0')) {
+    capabilities.push({
+      key: 'device:temperature',
+      kind: 'sensor',
+      name: 'Device temperature',
+      readOnly: true,
+      meta: readingMeta({
+        deviceClass: 'temperature',
+        unit: '°C',
+        matter: false,
+        nameKey: 'temperature',
+      }),
+    });
+    states.set('device:temperature', {
+      available: true,
+      stale: false,
+      lastChanged: nowIso,
+      value: devTemp,
+      temperature: devTemp,
+      unit: '°C',
+    });
+  }
+
+  // External add-on temperature probes always use distinct `ext_temperature:<idx>` keys.
+  const extTemp = asObj(status.ext_temperature);
+  if (extTemp) {
+    const entries = Object.entries(extTemp).sort((a, b) => Number(a[0]) - Number(b[0]));
+    for (const [idx, raw] of entries) {
+      const rec = asObj(raw);
+      const tC = asNum(rec?.tC);
+      if (tC === null) continue;
+      const key = `ext_temperature:${idx}`;
+      const num = Number.isFinite(Number(idx)) ? Number(idx) + 1 : undefined;
+      capabilities.push({
+        key,
+        kind: 'sensor',
+        name: num !== undefined ? `External temperature ${num}` : 'External temperature',
+        readOnly: true,
+        meta: readingMeta({
+          deviceClass: 'temperature',
+          unit: '°C',
+          matter: true,
+          nameKey: 'external_temperature',
+          ...(num !== undefined && num >= 1 ? { nameNumber: num } : {}),
+        }),
+      });
+      states.set(key, {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: tC,
+        temperature: tC,
+        unit: '°C',
+      });
+    }
+  }
+
+  const extHum = asObj(status.ext_humidity);
+  if (extHum) {
+    const entries = Object.entries(extHum).sort((a, b) => Number(a[0]) - Number(b[0]));
+    for (const [idx, raw] of entries) {
+      const rec = asObj(raw);
+      const rh = asNum(rec?.hum);
+      if (rh === null) continue;
+      const key = `ext_humidity:${idx}`;
+      const num = Number.isFinite(Number(idx)) ? Number(idx) + 1 : undefined;
+      capabilities.push({
+        key,
+        kind: 'sensor',
+        name: num !== undefined ? `Humidity ${num}` : 'Humidity',
+        readOnly: true,
+        meta: readingMeta({
+          deviceClass: 'humidity',
+          unit: '%',
+          matter: true,
+          nameKey: 'humidity',
+          ...(num !== undefined && num >= 1 ? { nameNumber: num } : {}),
+        }),
+      });
+      states.set(key, { available: true, stale: false, lastChanged: nowIso, value: rh, unit: '%' });
+    }
+  }
+
   const hum = asObj(status.hum);
   if (hum && hum.is_valid !== false) {
     const rh = asNum(hum.value);
@@ -593,7 +766,7 @@ export function mapGen1Device(
         kind: 'sensor',
         name: 'Humidity',
         readOnly: true,
-        meta: { deviceClass: 'humidity', unit: '%', matter: true },
+        meta: readingMeta({ deviceClass: 'humidity', unit: '%', matter: true, nameKey: 'humidity' }),
       });
       states.set('humidity:0', {
         available: true,
@@ -611,7 +784,7 @@ export function mapGen1Device(
       kind: 'binary',
       name: 'Smoke',
       readOnly: true,
-      meta: { deviceClass: 'smoke', matter: true },
+      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true }),
     });
     states.set('smoke:0', {
       available: true,
@@ -628,7 +801,7 @@ export function mapGen1Device(
       kind: 'binary',
       name: 'Flood',
       readOnly: true,
-      meta: { deviceClass: 'moisture', matter: true },
+      meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true }),
     });
     states.set('flood:0', {
       available: true,
@@ -649,7 +822,7 @@ export function mapGen1Device(
         kind: 'binary',
         name: 'Contact',
         readOnly: true,
-        meta: { deviceClass: 'door', isContact: true, matter: true },
+        meta: readingMeta({ deviceClass: 'door', unit: null, isContact: true, matter: true }),
       });
       states.set('door:0', {
         available: true,
@@ -666,7 +839,7 @@ export function mapGen1Device(
         kind: 'binary',
         name: 'Motion',
         readOnly: true,
-        meta: { deviceClass: 'motion', matter: true },
+        meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true }),
       });
       states.set('motion:0', {
         available: true,
@@ -687,7 +860,7 @@ export function mapGen1Device(
         kind: 'sensor',
         name: 'Illuminance',
         readOnly: true,
-        meta: { deviceClass: 'illuminance', unit: 'lx', matter: false },
+        meta: readingMeta({ deviceClass: 'illuminance', unit: 'lx', matter: false }),
       });
       states.set('illuminance:0', {
         available: true,
@@ -708,7 +881,7 @@ export function mapGen1Device(
         kind: 'sensor',
         name: 'Battery',
         readOnly: true,
-        meta: { deviceClass: 'battery', unit: '%', matter: true },
+        meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
       });
       states.set('battery:0', {
         available: true,
@@ -718,26 +891,6 @@ export function mapGen1Device(
         unit: '%',
       });
     }
-  }
-
-  // Fallback internal device temperature (e.g. Shelly 1PM / 2.5 thermal monitor under More detail).
-  const devTemp = asNum(status.temperature);
-  if (devTemp !== null && !states.has('temperature:0')) {
-    capabilities.push({
-      key: 'device:temperature',
-      kind: 'sensor',
-      name: 'Device temperature',
-      readOnly: true,
-      meta: { deviceClass: 'temperature', unit: '°C', matter: false },
-    });
-    states.set('device:temperature', {
-      available: true,
-      stale: false,
-      lastChanged: nowIso,
-      value: devTemp,
-      temperature: devTemp,
-      unit: '°C',
-    });
   }
 
   const wakeIntervalSec = parseGen1SleepPeriodSec(settings?.sleep_mode);
@@ -754,7 +907,7 @@ export function mapGen1Device(
     states,
     channels,
     wakeIntervalSec,
-    inputEventCounts,
+    inputEvents,
   };
 }
 
@@ -769,14 +922,14 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
         kind: 'sensor',
         name: 'Temperature',
         readOnly: true,
-        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+        meta: readingMeta({ deviceClass: 'temperature', unit: '°C', matter: true, nameKey: 'temperature' }),
       },
       {
         key: 'humidity:0',
         kind: 'sensor',
         name: 'Humidity',
         readOnly: true,
-        meta: { deviceClass: 'humidity', unit: '%', matter: true },
+        meta: readingMeta({ deviceClass: 'humidity', unit: '%', matter: true, nameKey: 'humidity' }),
       },
     );
   } else if (m.startsWith('SHWT-')) {
@@ -786,14 +939,14 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
         kind: 'binary',
         name: 'Flood',
         readOnly: true,
-        meta: { deviceClass: 'moisture', matter: true },
+        meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true }),
       },
       {
         key: 'temperature:0',
         kind: 'sensor',
         name: 'Temperature',
         readOnly: true,
-        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+        meta: readingMeta({ deviceClass: 'temperature', unit: '°C', matter: true, nameKey: 'temperature' }),
       },
     );
   } else if (m.startsWith('SHSM-')) {
@@ -802,7 +955,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       kind: 'binary',
       name: 'Smoke',
       readOnly: true,
-      meta: { deviceClass: 'smoke', matter: true },
+      meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true }),
     });
   } else if (m.startsWith('SHDW-')) {
     caps.push({
@@ -810,7 +963,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       kind: 'binary',
       name: 'Contact',
       readOnly: true,
-      meta: { deviceClass: 'door', isContact: true, matter: true },
+      meta: readingMeta({ deviceClass: 'door', unit: null, isContact: true, matter: true }),
     });
   } else if (m.startsWith('SHBTN-')) {
     caps.push({ key: 'input:0', kind: 'button', name: 'Button', readOnly: true, meta: { matter: true } });
@@ -820,7 +973,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       kind: 'binary',
       name: 'Motion',
       readOnly: true,
-      meta: { deviceClass: 'motion', matter: true },
+      meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true }),
     });
   }
   caps.push({
@@ -828,7 +981,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
     kind: 'sensor',
     name: 'Battery',
     readOnly: true,
-    meta: { deviceClass: 'battery', unit: '%', matter: true },
+    meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
   });
   return {
     key: config.mac,
@@ -847,6 +1000,7 @@ export function applyCoIotValues(
   inputEventCounts: Map<number, number>,
   nowMs: number,
   onButtonEvent: (capKey: string, kind: string, at: number) => void,
+  opts: { isAmbientTempModel: boolean },
 ): { changed: string[]; needsHttpRefresh: boolean } {
   const nowIso = new Date(nowMs).toISOString();
   const changed = new Set<string>();
@@ -929,8 +1083,10 @@ export function applyCoIotValues(
       continue;
     }
 
+    // CoIoT 3101: room temperature on H&T/Flood/Smoke/Door-Window; internal PCB temperature on mains devices.
     if (id === 3101 && typeof val === 'number' && val !== 999) {
-      states.set('temperature:0', {
+      const tempKey = opts.isAmbientTempModel ? 'temperature:0' : 'device:temperature';
+      states.set(tempKey, {
         available: true,
         stale: false,
         lastChanged: nowIso,
@@ -938,7 +1094,19 @@ export function applyCoIotValues(
         temperature: val,
         unit: '°C',
       });
-      changed.add('temperature:0');
+      changed.add(tempKey);
+      continue;
+    }
+    if (id === 3104 && typeof val === 'number' && val !== 999) {
+      states.set('device:temperature', {
+        available: true,
+        stale: false,
+        lastChanged: nowIso,
+        value: val,
+        temperature: val,
+        unit: '°C',
+      });
+      changed.add('device:temperature');
       continue;
     }
     if (id === 3103 && typeof val === 'number' && val !== 999) {

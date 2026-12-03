@@ -1,5 +1,7 @@
-// Shelly Gen2 / Gen3 / Gen4 HTTP Digest RPC client, WebSocket `/rpc` push client (`NotifyStatus`,
-// `NotifyEvent`), reconnect backoff, sleepy battery device handling, and action execution.
+// Shelly Gen2 / Gen3 / Gen4 HTTP Digest RPC client (serialized per device), WebSocket `/rpc` push client
+// (`NotifyStatus`, `NotifyEvent`, keepalive timeout, reconnect backoff, mDNS MAC rediscovery), and
+// outbound WebSocket listener support for sleeping battery devices.
+import { randomBytes } from 'node:crypto';
 import type { HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -18,6 +20,7 @@ import {
   parseWwwAuthenticate,
   type RpcAuthChallenge,
 } from './auth.js';
+import { rediscoverHostByMac } from './discovery.js';
 import { formatHostUrl } from './gen1.js';
 import {
   type Gen2ChannelSpec,
@@ -32,6 +35,7 @@ import {
   friendlyModelName,
   normalizeMac,
 } from './models.js';
+import { getSharedOutboundWsHub } from './outbound-ws.js';
 import { type ShellyConfig, type ShellyTransports, type ShellyWebSocket, WS_OPEN } from './types.js';
 
 const HTTP_TIMEOUT_MS = 5_000;
@@ -39,7 +43,9 @@ const DEFAULT_RECONNECT_BASE_MS = 2_000;
 const DEFAULT_RECONNECT_MAX_MS = 60_000;
 const DEFAULT_FALLBACK_POLL_MS = 30_000;
 const DEFAULT_SLEEP_CHECK_MS = 30_000;
-const WS_KEEPALIVE_MS = 60_000;
+const DEFAULT_WS_KEEPALIVE_MS = 60_000;
+const DEFAULT_WS_KEEPALIVE_TIMEOUT_MS = 10_000;
+const DEFAULT_REDISCOVER_THROTTLE_MS = 60_000;
 const GEN2_USERNAME = 'admin';
 
 export interface Gen2RpcResult {
@@ -57,10 +63,11 @@ export interface Gen2RpcFailure {
 }
 
 export interface Gen2HttpClient {
+  setEndpoint(host: string, port: number): void;
   call(
     method: string,
     params?: Record<string, unknown>,
-    opts?: { httpMethod?: 'GET' | 'POST'; timeoutMs?: number },
+    opts?: { httpMethod?: 'GET' | 'POST'; timeoutMs?: number; isCommand?: boolean },
   ): Promise<Gen2RpcResult | Gen2RpcFailure>;
 }
 
@@ -109,15 +116,17 @@ export function createNodeWebSocket(url: string): ShellyWebSocket {
 
 /**
  * Creates a Shelly Gen2/3/4 HTTP RPC client using `/rpc/<Method>` with RFC 7616 SHA-256 Digest auth.
- * Reuses the server's nonce across calls and retries once only on an explicit HTTP 401 challenge.
+ * Calls are serialized one at a time per device so `nc` rises strictly without nonce races.
+ * Retries once on explicit HTTP 401 Digest challenges, and on HTTP 429 for reads only (never commands).
  */
 export function createGen2HttpClient(
   ctx: IntegrationContext,
   opts: { host: string; port: number; password: string | null },
 ): Gen2HttpClient {
-  const baseUrl = formatHostUrl(opts.host, opts.port);
+  let baseUrl = formatHostUrl(opts.host, opts.port);
   let cachedChallenge: HttpDigestChallenge | null = null;
   let nc = 0;
+  let serialQueue: Promise<void> = Promise.resolve();
 
   async function doFetch(
     httpMethod: 'GET' | 'POST',
@@ -147,96 +156,128 @@ export function createGen2HttpClient(
     });
   }
 
-  return {
-    async call(method, params, callOpts) {
-      const httpMethod = callOpts?.httpMethod ?? (params && Object.keys(params).length > 0 ? 'POST' : 'GET');
-      const timeoutMs = callOpts?.timeoutMs ?? HTTP_TIMEOUT_MS;
-      let uri = `/rpc/${method}`;
-      let bodyStr: string | undefined;
+  async function executeCall(
+    method: string,
+    params?: Record<string, unknown>,
+    callOpts?: { httpMethod?: 'GET' | 'POST'; timeoutMs?: number; isCommand?: boolean },
+  ): Promise<Gen2RpcResult | Gen2RpcFailure> {
+    const httpMethod = callOpts?.httpMethod ?? (params && Object.keys(params).length > 0 ? 'POST' : 'GET');
+    const timeoutMs = callOpts?.timeoutMs ?? HTTP_TIMEOUT_MS;
+    const isCommand = Boolean(callOpts?.isCommand);
+    let uri = `/rpc/${method}`;
+    let bodyStr: string | undefined;
 
-      if (httpMethod === 'GET' && params && Object.keys(params).length > 0) {
-        const qs = new URLSearchParams();
-        for (const [k, v] of Object.entries(params)) {
-          if (v !== undefined) qs.set(k, String(v));
-        }
-        uri = `${uri}?${qs.toString()}`;
-      } else if (httpMethod === 'POST') {
-        bodyStr = JSON.stringify(params ?? {});
+    if (httpMethod === 'GET' && params && Object.keys(params).length > 0) {
+      const qs = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) {
+        if (v !== undefined) qs.set(k, String(v));
       }
+      uri = `${uri}?${qs.toString()}`;
+    } else if (httpMethod === 'POST') {
+      bodyStr = JSON.stringify(params ?? {});
+    }
 
-      let res: Response;
+    const sendOnce = async (
+      challenge: HttpDigestChallenge | null,
+    ): Promise<{ ok: true; res: Response } | { ok: false; failure: Gen2RpcFailure }> => {
       try {
-        res = await doFetch(httpMethod, uri, bodyStr, cachedChallenge, timeoutMs);
+        const res = await doFetch(httpMethod, uri, bodyStr, challenge, timeoutMs);
+        return { ok: true, res };
       } catch (err) {
         return {
           ok: false,
-          status: 0,
-          rpcCode: null,
-          detail: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
-          networkError: true,
+          failure: {
+            ok: false,
+            status: 0,
+            rpcCode: null,
+            detail: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+            networkError: true,
+          },
         };
       }
+    };
 
-      // Only retry on an explicit HTTP 401 challenge (device rejected before executing the method).
-      if (res.status === 401 && opts.password !== null) {
-        const fresh = parseWwwAuthenticate(res.headers.get('www-authenticate'));
-        if (fresh) {
-          cachedChallenge = fresh;
-          nc = 0;
-          try {
-            res = await doFetch(httpMethod, uri, bodyStr, cachedChallenge, timeoutMs);
-          } catch (err) {
-            return {
-              ok: false,
-              status: 0,
-              rpcCode: null,
-              detail: err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
-              networkError: true,
-            };
-          }
-        }
+    let attempt = await sendOnce(cachedChallenge);
+    if (!attempt.ok) return attempt.failure;
+    let res = attempt.res;
+
+    // On HTTP 429 during a read, treat it like a stale nonce and retry once (never retry commands after 429).
+    if (res.status === 429 && !isCommand) {
+      cachedChallenge = null;
+      nc = 0;
+      const freshFrom429 = parseWwwAuthenticate(res.headers.get('www-authenticate'));
+      if (freshFrom429) cachedChallenge = freshFrom429;
+      attempt = await sendOnce(cachedChallenge);
+      if (!attempt.ok) return attempt.failure;
+      res = attempt.res;
+    }
+
+    // Retry once on an explicit HTTP 401 Digest challenge (device rejected auth before executing the method).
+    if (res.status === 401 && opts.password !== null) {
+      const fresh = parseWwwAuthenticate(res.headers.get('www-authenticate'));
+      if (fresh) {
+        cachedChallenge = fresh;
+        nc = 0;
+        attempt = await sendOnce(cachedChallenge);
+        if (!attempt.ok) return attempt.failure;
+        res = attempt.res;
       }
+    }
 
-      const rawText = await res.text().catch(() => '');
-      let parsed: unknown = null;
-      if (rawText) {
-        try {
-          parsed = JSON.parse(rawText);
-        } catch {
-          parsed = null;
-        }
+    const rawText = await res.text().catch(() => '');
+    let parsed: unknown = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText);
+      } catch {
+        parsed = null;
       }
-      const parsedObj = asObj(parsed);
+    }
+    const parsedObj = asObj(parsed);
 
-      if (!res.ok) {
-        const rpcCode = typeof parsedObj?.code === 'number' ? parsedObj.code : null;
-        const msg =
-          typeof parsedObj?.message === 'string' && parsedObj.message.trim()
-            ? parsedObj.message.trim()
-            : rawText.trim() || res.statusText || null;
-        return {
-          ok: false,
-          status: res.status,
-          rpcCode,
-          detail: msg ? msg.slice(0, 300) : null,
-          networkError: false,
-        };
-      }
+    if (!res.ok) {
+      const rpcCode = typeof parsedObj?.code === 'number' ? parsedObj.code : null;
+      const msg =
+        typeof parsedObj?.message === 'string' && parsedObj.message.trim()
+          ? parsedObj.message.trim()
+          : rawText.trim() || res.statusText || null;
+      return {
+        ok: false,
+        status: res.status,
+        rpcCode,
+        detail: msg ? msg.slice(0, 300) : null,
+        networkError: false,
+      };
+    }
 
-      // JSON-RPC error envelope occasionally returned with HTTP 200.
-      const rpcErr = asObj(parsedObj?.error);
-      if (rpcErr) {
-        const rpcCode = typeof rpcErr.code === 'number' ? rpcErr.code : null;
-        const msg = typeof rpcErr.message === 'string' ? rpcErr.message.trim().slice(0, 300) : null;
-        return { ok: false, status: rpcCode === 401 ? 401 : 400, rpcCode, detail: msg, networkError: false };
-      }
+    const rpcErr = asObj(parsedObj?.error);
+    if (rpcErr) {
+      const rpcCode = typeof rpcErr.code === 'number' ? rpcErr.code : null;
+      const msg = typeof rpcErr.message === 'string' ? rpcErr.message.trim().slice(0, 300) : null;
+      return { ok: false, status: rpcCode === 401 ? 401 : 400, rpcCode, detail: msg, networkError: false };
+    }
 
-      return { ok: true, data: parsed };
+    return { ok: true, data: parsed };
+  }
+
+  return {
+    setEndpoint(host, port) {
+      baseUrl = formatHostUrl(host, port);
+      cachedChallenge = null;
+      nc = 0;
+    },
+    call(method, params, callOpts) {
+      const run = serialQueue.then(() => executeCall(method, params, callOpts));
+      serialQueue = run.then(
+        () => undefined,
+        () => undefined,
+      );
+      return run;
     },
   };
 }
 
-/** Fetches all paginated dynamic components (e.g. `bthomedevice`, `bthomesensor`) if the firmware supports them. */
+/** Fetches all paginated dynamic components (e.g. `bthomedevice`, `bthomesensor`) if supported. */
 async function fetchDynamicComponents(http: Gen2HttpClient): Promise<Gen2DynamicComponent[]> {
   const out: Gen2DynamicComponent[] = [];
   let offset = 0;
@@ -277,8 +318,9 @@ function buildGen2ActionRpc(
   if (spec.component === 'Switch') {
     if (action.kind === 'turn_on')
       return { ok: true, method: 'Switch.Set', params: { id: spec.id, on: true } };
-    if (action.kind === 'turn_off')
+    if (action.kind === 'turn_off') {
       return { ok: true, method: 'Switch.Set', params: { id: spec.id, on: false } };
+    }
     if (action.kind === 'toggle') return { ok: true, method: 'Switch.Toggle', params: { id: spec.id } };
     if (action.kind === 'door' && action.command === 'open') {
       return { ok: true, method: 'Switch.Set', params: { id: spec.id, on: true } };
@@ -394,7 +436,14 @@ function mapRpcErrorCode(failure: Gen2RpcFailure): HouseActionErrorCode {
   if (failure.status === 401 || failure.status === 403 || failure.rpcCode === 401) return 'not_allowed';
   if (failure.rpcCode === -103) return 'out_of_range';
   if (failure.rpcCode === -105 || failure.rpcCode === 404) return 'no_entity';
-  if (failure.rpcCode === -114 || failure.status === 400 || failure.status === 409) return 'refused';
+  if (
+    failure.rpcCode === -114 ||
+    failure.status === 400 ||
+    failure.status === 409 ||
+    failure.status === 429
+  ) {
+    return 'refused';
+  }
   return 'failed';
 }
 
@@ -409,14 +458,14 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
         kind: 'sensor',
         name: 'Temperature',
         readOnly: true,
-        meta: { deviceClass: 'temperature', unit: '°C', matter: true },
+        meta: { deviceClass: 'temperature', unit: '°C', matter: true, nameKey: 'temperature' },
       },
       {
         key: 'humidity:0',
         kind: 'sensor',
         name: 'Humidity',
         readOnly: true,
-        meta: { deviceClass: 'humidity', unit: '%', matter: true },
+        meta: { deviceClass: 'humidity', unit: '%', matter: true, nameKey: 'humidity' },
       },
     );
   } else if (a.includes('smoke') || m === 'SNSN-0031Z') {
@@ -441,7 +490,7 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
     kind: 'sensor',
     name: 'Battery',
     readOnly: true,
-    meta: { deviceClass: 'battery', unit: '%', matter: true },
+    meta: { deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' },
   });
   return {
     key: config.mac,
@@ -453,23 +502,29 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
   };
 }
 
-/** Starts a live Shelly Gen2/Gen3/Gen4 instance (HTTP Digest RPC + WebSocket `/rpc` push). */
+/** Starts a live Shelly Gen2/Gen3/Gen4 instance (HTTP Digest RPC + WebSocket `/rpc` or outbound WS push). */
 export async function startGen2Instance(
   ctx: IntegrationContext,
   config: ShellyConfig,
   events: InstanceEvents,
   transports?: ShellyTransports,
 ): Promise<IntegrationInstance> {
+  let activeHost = config.host;
+  let activePort = config.port;
+  let wsUrl = formatWsUrl(activeHost, activePort);
   const http = createGen2HttpClient(ctx, {
-    host: config.host,
-    port: config.port,
+    host: activeHost,
+    port: activePort,
     password: config.authEnabled ? config.password : null,
   });
   const wsFactory = transports?.createWebSocket ?? createNodeWebSocket;
-  const wsUrl = formatWsUrl(config.host, config.port);
+  const wsSrc = `whombat-house-${config.mac.slice(-6).toLowerCase()}-${randomBytes(4).toString('hex')}`;
   const reconnectBaseMs = transports?.reconnectBaseMs ?? DEFAULT_RECONNECT_BASE_MS;
   const reconnectMaxMs = transports?.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
   const fallbackPollMs = transports?.gen2FallbackPollMs ?? DEFAULT_FALLBACK_POLL_MS;
+  const wsKeepaliveMs = transports?.wsKeepaliveMs ?? DEFAULT_WS_KEEPALIVE_MS;
+  const wsKeepaliveTimeoutMs = transports?.wsKeepaliveTimeoutMs ?? DEFAULT_WS_KEEPALIVE_TIMEOUT_MS;
+  const rediscoverThrottleMs = transports?.rediscoverThrottleMs ?? DEFAULT_REDISCOVER_THROTTLE_MS;
   const sleepCheckMs = transports?.sleepCheckIntervalMs ?? DEFAULT_SLEEP_CHECK_MS;
 
   let stopped = false;
@@ -497,8 +552,17 @@ export async function startGen2Instance(
   let reconnectDelayMs = reconnectBaseMs;
   let reconnectTimer: { cancel(): void } | null = null;
   let keepaliveTimer: { cancel(): void } | null = null;
+  let keepaliveDeadlineTimer: { cancel(): void } | null = null;
   let lastWsFrameAt = ctx.now();
   let lastPendingWsMethod: { id: number; method: string; params?: Record<string, unknown> } | null = null;
+  let consecutiveFailures = 0;
+  let lastRediscoverAt = Number.NEGATIVE_INFINITY;
+  let unsubOutboundWs: () => void = () => {};
+
+  function cancelKeepaliveDeadline(): void {
+    keepaliveDeadlineTimer?.cancel();
+    keepaliveDeadlineTimer = null;
+  }
 
   function deviceSignature(list: readonly NativeDevice[]): string {
     return list
@@ -507,6 +571,11 @@ export async function startGen2Instance(
           `${d.key}|${d.name}|${d.capabilities.map((c) => `${c.key}:${c.kind}:${Boolean(c.meta.supportsPosition)}:${Boolean(c.meta.supportsTilt)}`).join(',')}`,
       )
       .join(';');
+  }
+
+  function hasCapability(deviceKey: string, capabilityKey: string): boolean {
+    const dev = devices.find((d) => d.key === deviceKey);
+    return Boolean(dev?.capabilities.some((c) => c.key === capabilityKey));
   }
 
   function applyMapped(mapped: Gen2Mapped, forceEmitDevices: boolean): void {
@@ -590,55 +659,92 @@ export async function startGen2Instance(
     }
   }
 
+  async function maybeRediscoverByMac(): Promise<boolean> {
+    if (stopped || ctx.signal.aborted || sleepy) return false;
+    if (ctx.now() - lastRediscoverAt < rediscoverThrottleMs) return false;
+    lastRediscoverAt = ctx.now();
+    const relocated = await rediscoverHostByMac(ctx, config.mac, config.generation);
+    if (stopped || ctx.signal.aborted || !relocated) return false;
+    if (relocated.host === activeHost && relocated.port === activePort) return false;
+    activeHost = relocated.host;
+    activePort = relocated.port;
+    wsUrl = formatWsUrl(activeHost, activePort);
+    http.setEndpoint(activeHost, activePort);
+    wsChallenge = null;
+    wsAuthNc = 0;
+    reconnectDelayMs = reconnectBaseMs;
+    ctx.log.info('Shelly Gen2+ device relocated via mDNS', {
+      mac: config.mac,
+      host: activeHost,
+      port: activePort,
+    });
+    return true;
+  }
+
   async function refreshViaHttp(initial: boolean): Promise<boolean> {
     if (stopped || ctx.signal.aborted) return false;
-    const [cfgRes, stRes] = await Promise.all([
-      http.call('Shelly.GetConfig', undefined, { httpMethod: 'GET' }),
-      http.call('Shelly.GetStatus', undefined, { httpMethod: 'GET' }),
-    ]);
-    if (stopped || ctx.signal.aborted) return false;
+    try {
+      // Run serialized through `http.call` so Digest `nc` strictly increases without racing.
+      const cfgRes = await http.call('Shelly.GetConfig', undefined, { httpMethod: 'GET' });
+      const stRes = await http.call('Shelly.GetStatus', undefined, { httpMethod: 'GET' });
+      if (stopped || ctx.signal.aborted) return false;
 
-    if (!stRes.ok) {
-      if (sleepy) {
-        if (initial && devices.length === 0) {
-          const skel = sleepyGen2Skeleton(config);
-          devices = [skel];
-          const initMap = new Map<string, HouseCapabilityState>();
-          for (const cap of skel.capabilities) {
-            initMap.set(cap.key, { available: true, stale: false, lastChanged: null });
+      if (!stRes.ok) {
+        if (sleepy) {
+          if (initial && devices.length === 0) {
+            const skel = sleepyGen2Skeleton(config);
+            devices = [skel];
+            const initMap = new Map<string, HouseCapabilityState>();
+            for (const cap of skel.capabilities) {
+              initMap.set(cap.key, { available: true, stale: false, lastChanged: null });
+            }
+            states.set(config.mac, initMap);
+            events.devices(devices);
           }
-          states.set(config.mac, initMap);
-          events.devices(devices);
+          checkSleepAndBluExpiry();
+          return false;
         }
-        checkSleepAndBluExpiry();
+        consecutiveFailures += 1;
+        setHealth(false);
+        if (consecutiveFailures >= 2) {
+          const moved = await maybeRediscoverByMac();
+          if (moved) {
+            if (!wsConnected) connectWs();
+            return refreshViaHttp(false);
+          }
+        }
         return false;
       }
-      setHealth(false);
+
+      consecutiveFailures = 0;
+      if (cfgRes.ok) {
+        const c = asObj(cfgRes.data);
+        if (c) configMap = c;
+      }
+      const s = asObj(stRes.data);
+      if (s) statusMap = s;
+
+      if (initial || 'bthome' in configMap || 'bthome' in statusMap) {
+        const dyn = await fetchDynamicComponents(http);
+        if (stopped || ctx.signal.aborted) return false;
+        if (dyn.length > 0) dynamicComponents = dyn;
+      }
+
+      lastReportAt = ctx.now();
+      if (!answering) {
+        answering = true;
+        events.health(true);
+      }
+      const mapped = mapGen2Devices(config, configMap, statusMap, dynamicComponents, ctx.now(), states);
+      applyMapped(mapped, initial);
+      return true;
+    } catch (err) {
+      ctx.log.warn('Shelly Gen2+ HTTP refresh failed', {
+        mac: config.mac,
+        error: err instanceof Error ? err.message : String(err),
+      });
       return false;
     }
-
-    if (cfgRes.ok) {
-      const c = asObj(cfgRes.data);
-      if (c) configMap = c;
-    }
-    const s = asObj(stRes.data);
-    if (s) statusMap = s;
-
-    // Fetch dynamic BTHome/BLU components on initial load (and when bthome exists in status/config).
-    if (initial || 'bthome' in configMap || 'bthome' in statusMap) {
-      const dyn = await fetchDynamicComponents(http);
-      if (stopped || ctx.signal.aborted) return false;
-      if (dyn.length > 0) dynamicComponents = dyn;
-    }
-
-    lastReportAt = ctx.now();
-    if (!answering) {
-      answering = true;
-      events.health(true);
-    }
-    const mapped = mapGen2Devices(config, configMap, statusMap, dynamicComponents, ctx.now(), states);
-    applyMapped(mapped, initial);
-    return true;
   }
 
   function sendWsRequest(method: string, params?: Record<string, unknown>): void {
@@ -646,7 +752,7 @@ export async function startGen2Instance(
     wsReqId += 1;
     const frame: Record<string, unknown> = {
       id: wsReqId,
-      src: 'whombat-house',
+      src: wsSrc,
       method,
       ...(params ? { params } : {}),
     };
@@ -661,60 +767,15 @@ export async function startGen2Instance(
     lastPendingWsMethod = { id: wsReqId, method, params };
     try {
       socket.send(JSON.stringify(frame));
-    } catch {
-      // Close handler will trigger reconnect.
+    } catch (err) {
+      ctx.log.warn('Shelly Gen2+ WebSocket send failed', {
+        mac: config.mac,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
-  function handleWsMessage(raw: string): void {
-    if (stopped || ctx.signal.aborted) return;
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(raw);
-    } catch {
-      return; // Ignore malformed frame safely.
-    }
-    const frame = asObj(parsed);
-    if (!frame) return;
-    lastWsFrameAt = ctx.now();
-
-    // Handle 401 auth challenge on WS RPC response.
-    const errObj = asObj(frame.error);
-    if (errObj && errObj.code === 401 && config.authEnabled && config.password !== null && !wsAuthTried) {
-      const challenge = parseRpcAuthChallenge(errObj.message);
-      if (challenge) {
-        wsChallenge = challenge;
-        wsAuthNc = 0;
-        wsAuthTried = true;
-        const retryMethod = lastPendingWsMethod?.method ?? 'Shelly.GetStatus';
-        const retryParams = lastPendingWsMethod?.params;
-        sendWsRequest(retryMethod, retryParams);
-        return;
-      }
-    }
-
-    // Response to our initial/keepalive Shelly.GetStatus request.
-    if (frame.result !== undefined && typeof frame.id === 'number') {
-      wsAuthTried = false;
-      reconnectDelayMs = reconnectBaseMs;
-      const resultObj = asObj(frame.result);
-      if (
-        resultObj &&
-        lastPendingWsMethod?.id === frame.id &&
-        lastPendingWsMethod.method === 'Shelly.GetStatus'
-      ) {
-        lastReportAt = ctx.now();
-        mergeGen2Status(statusMap, resultObj);
-        if (!answering) {
-          answering = true;
-          events.health(true);
-        }
-        const mapped = mapGen2Devices(config, configMap, statusMap, dynamicComponents, ctx.now(), states);
-        applyMapped(mapped, devices.length === 0);
-      }
-      return;
-    }
-
+  function handleRpcNotification(frame: Record<string, unknown>): void {
     const method = typeof frame.method === 'string' ? frame.method : null;
     const params = asObj(frame.params);
     if (!method || !params) return;
@@ -722,13 +783,13 @@ export async function startGen2Instance(
     if (method === 'NotifyStatus' || method === 'NotifyFullStatus') {
       wsAuthTried = false;
       reconnectDelayMs = reconnectBaseMs;
+      consecutiveFailures = 0;
       lastReportAt = ctx.now();
       if (!answering) {
         answering = true;
         events.health(true);
       }
 
-      // If a NotifyStatus updates a BLU sensor or device, refresh that BLU device's last-seen timestamp too.
       for (const [compKey, compVal] of Object.entries(params)) {
         if (compKey.startsWith('bthomedevice:') || compKey.startsWith('bthomesensor:')) {
           const patch = asObj(compVal);
@@ -743,7 +804,7 @@ export async function startGen2Instance(
 
       if (mergeGen2Status(statusMap, params)) {
         const mapped = mapGen2Devices(config, configMap, statusMap, dynamicComponents, ctx.now(), states);
-        applyMapped(mapped, false);
+        applyMapped(mapped, devices.length === 0);
       }
       return;
     }
@@ -751,19 +812,29 @@ export async function startGen2Instance(
     if (method === 'NotifyEvent') {
       lastReportAt = ctx.now();
       const evList = Array.isArray(params.events) ? params.events : [];
+      let shouldRefreshConfig = false;
       for (const item of evList) {
         const ev = asObj(item);
         if (!ev) continue;
         const comp = typeof ev.component === 'string' ? ev.component : null;
         const evKind = typeof ev.event === 'string' ? ev.event : null;
         if (!comp || !evKind) continue;
-        const evTsSec = typeof ev.ts === 'number' && Number.isFinite(ev.ts) ? ev.ts : null;
-        const atMs = evTsSec !== null && evTsSec > 1_000_000_000 ? Math.round(evTsSec * 1000) : ctx.now();
-        const atIso = new Date(atMs).toISOString();
+
+        if (evKind === 'config_changed') {
+          shouldRefreshConfig = true;
+        }
 
         const bluTarget = bluEventTargets.get(comp);
         const deviceKey = bluTarget ? bluTarget.deviceKey : config.mac;
         const capKey = bluTarget ? bluTarget.capabilityKey : comp;
+
+        // Ignore events for system/non-capability components (e.g. `sys`, `wifi`, `cloud`, `ota`).
+        if (!hasCapability(deviceKey, capKey)) continue;
+
+        const evTsSec = typeof ev.ts === 'number' && Number.isFinite(ev.ts) ? ev.ts : null;
+        const atMs = evTsSec !== null && evTsSec > 1_000_000_000 ? Math.round(evTsSec * 1000) : ctx.now();
+        const atIso = new Date(atMs).toISOString();
+
         if (bluTarget) bluLastSeenMs.set(deviceKey, ctx.now());
 
         const devMap = states.get(deviceKey);
@@ -781,6 +852,68 @@ export async function startGen2Instance(
         }
         events.event?.(deviceKey, capKey, { kind: evKind, at: atMs });
       }
+      if (shouldRefreshConfig && !sleepy) {
+        void refreshViaHttp(false);
+      }
+    }
+  }
+
+  function handleWsMessage(raw: string): void {
+    try {
+      if (stopped || ctx.signal.aborted) return;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        return;
+      }
+      const frame = asObj(parsed);
+      if (!frame) return;
+      lastWsFrameAt = ctx.now();
+      cancelKeepaliveDeadline();
+
+      const errObj = asObj(frame.error);
+      if (errObj && errObj.code === 401 && config.authEnabled && config.password !== null && !wsAuthTried) {
+        const challenge = parseRpcAuthChallenge(errObj.message);
+        if (challenge) {
+          wsChallenge = challenge;
+          wsAuthNc = 0;
+          wsAuthTried = true;
+          const retryMethod = lastPendingWsMethod?.method ?? 'Shelly.GetStatus';
+          const retryParams = lastPendingWsMethod?.params;
+          sendWsRequest(retryMethod, retryParams);
+          return;
+        }
+      }
+
+      if (frame.result !== undefined && typeof frame.id === 'number') {
+        wsAuthTried = false;
+        reconnectDelayMs = reconnectBaseMs;
+        consecutiveFailures = 0;
+        const resultObj = asObj(frame.result);
+        if (
+          resultObj &&
+          lastPendingWsMethod?.id === frame.id &&
+          lastPendingWsMethod.method === 'Shelly.GetStatus'
+        ) {
+          lastReportAt = ctx.now();
+          mergeGen2Status(statusMap, resultObj);
+          if (!answering) {
+            answering = true;
+            events.health(true);
+          }
+          const mapped = mapGen2Devices(config, configMap, statusMap, dynamicComponents, ctx.now(), states);
+          applyMapped(mapped, devices.length === 0);
+        }
+        return;
+      }
+
+      handleRpcNotification(frame);
+    } catch (err) {
+      ctx.log.warn('Shelly Gen2+ WebSocket message handler failed', {
+        mac: config.mac,
+        error: err instanceof Error ? err.message : String(err),
+      });
     }
   }
 
@@ -790,24 +923,57 @@ export async function startGen2Instance(
     reconnectDelayMs = Math.min(reconnectMaxMs, reconnectDelayMs * 2);
     reconnectTimer = ctx.setTimeout(() => {
       reconnectTimer = null;
-      connectWs();
+      try {
+        connectWs();
+      } catch (err) {
+        ctx.log.warn('Shelly Gen2+ reconnect failed', {
+          mac: config.mac,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }, delay);
+  }
+
+  function closeStaleWsAndReconnect(): void {
+    const dead = socket;
+    socket = null;
+    wsConnected = false;
+    cancelKeepaliveDeadline();
+    if (dead) {
+      try {
+        dead.close(1001, 'keepalive timeout');
+      } catch {
+        // Ignore close errors.
+      }
+    }
+    if (stopped || ctx.signal.aborted) return;
+    ctx.log.warn('Shelly Gen2+ WebSocket keepalive timed out; reconnecting', { mac: config.mac });
+    consecutiveFailures += 1;
+    setHealth(false);
+    scheduleReconnect();
+    void refreshViaHttp(false);
   }
 
   function connectWs(): void {
     if (stopped || ctx.signal.aborted || sleepy) return;
+    cancelKeepaliveDeadline();
     if (socket) {
+      const prev = socket;
+      socket = null;
       try {
-        socket.close();
+        prev.close();
       } catch {
         // Ignore.
       }
-      socket = null;
     }
     let ws: ShellyWebSocket;
     try {
       ws = wsFactory(wsUrl);
-    } catch {
+    } catch (err) {
+      ctx.log.warn('Shelly Gen2+ WebSocket open failed', {
+        mac: config.mac,
+        error: err instanceof Error ? err.message : String(err),
+      });
       setHealth(false);
       scheduleReconnect();
       return;
@@ -816,55 +982,122 @@ export async function startGen2Instance(
     wsAuthTried = false;
 
     ws.onOpen(() => {
-      if (stopped || socket !== ws) return;
-      wsConnected = true;
-      lastWsFrameAt = ctx.now();
-      sendWsRequest('Shelly.GetStatus');
+      try {
+        if (stopped || socket !== ws) return;
+        wsConnected = true;
+        lastWsFrameAt = ctx.now();
+        sendWsRequest('Shelly.GetStatus');
+      } catch (err) {
+        ctx.log.warn('Shelly Gen2+ WebSocket onOpen failed', {
+          mac: config.mac,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     });
     ws.onMessage((data) => {
       if (stopped || socket !== ws) return;
       handleWsMessage(data);
     });
-    ws.onError(() => {
-      // Wait for onClose to handle health/backoff once.
+    ws.onError((err) => {
+      ctx.log.warn('Shelly Gen2+ WebSocket error', { mac: config.mac, error: err.message });
     });
     ws.onClose(() => {
-      if (socket !== ws) return;
-      socket = null;
-      const wasConnected = wsConnected;
-      wsConnected = false;
-      if (stopped || ctx.signal.aborted) return;
-      if (!sleepy) {
-        if (wasConnected || answering) setHealth(false);
-        scheduleReconnect();
+      try {
+        if (socket !== ws) return;
+        socket = null;
+        const wasConnected = wsConnected;
+        wsConnected = false;
+        cancelKeepaliveDeadline();
+        if (stopped || ctx.signal.aborted) return;
+        if (!sleepy) {
+          consecutiveFailures += 1;
+          if (wasConnected || answering) setHealth(false);
+          scheduleReconnect();
+          if (consecutiveFailures >= 2) {
+            void maybeRediscoverByMac()
+              .then((moved) => {
+                if (moved && !stopped && !ctx.signal.aborted && !wsConnected) {
+                  reconnectTimer?.cancel();
+                  reconnectTimer = null;
+                  connectWs();
+                }
+              })
+              .catch(() => {});
+          }
+        }
+      } catch (err) {
+        ctx.log.warn('Shelly Gen2+ WebSocket onClose failed', {
+          mac: config.mac,
+          error: err instanceof Error ? err.message : String(err),
+        });
       }
     });
   }
 
-  // Initial HTTP fetch (for both mains and sleepy devices).
+  // Initial HTTP fetch (for mains devices, and for sleeping devices if still awake right after setup).
   await refreshViaHttp(true);
 
   if (!sleepy) {
     connectWs();
-    keepaliveTimer = ctx.setInterval(
-      () => {
+    const tickMs = Math.min(fallbackPollMs, wsKeepaliveMs);
+    keepaliveTimer = ctx.setInterval(() => {
+      try {
         if (stopped || ctx.signal.aborted) return;
         checkSleepAndBluExpiry();
         if (wsConnected && socket && socket.readyState === WS_OPEN) {
-          if (ctx.now() - lastWsFrameAt >= WS_KEEPALIVE_MS) {
+          if (!keepaliveDeadlineTimer && ctx.now() - lastWsFrameAt >= wsKeepaliveMs) {
             sendWsRequest('Shelly.GetStatus');
+            keepaliveDeadlineTimer = ctx.setTimeout(() => {
+              keepaliveDeadlineTimer = null;
+              closeStaleWsAndReconnect();
+            }, wsKeepaliveTimeoutMs);
           }
         } else {
           void refreshViaHttp(false);
         }
-      },
-      Math.min(fallbackPollMs, WS_KEEPALIVE_MS),
-    );
+      } catch (err) {
+        ctx.log.warn('Shelly Gen2+ keepalive tick failed', {
+          mac: config.mac,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }, tickMs);
   } else {
+    // Sleeping Gen2+ devices push to our shared outbound WebSocket listener on `ctx.listenerPorts[0]`.
+    const listenerPort = ctx.listenerPorts?.[0];
+    if (config.outboundWsToken && listenerPort && listenerPort >= 1 && listenerPort <= 65535) {
+      const outboundHub =
+        transports?.outboundWsHub === undefined ? getSharedOutboundWsHub(ctx.log) : transports.outboundWsHub;
+      if (outboundHub) {
+        unsubOutboundWs = outboundHub.register(listenerPort, {
+          token: config.outboundWsToken,
+          deviceId: config.deviceId,
+          mac: config.mac,
+          onFrame(frame) {
+            try {
+              if (stopped || ctx.signal.aborted) return;
+              handleRpcNotification(frame);
+            } catch (err) {
+              ctx.log.warn('Shelly Gen2+ outbound WebSocket update failed', {
+                mac: config.mac,
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
+          },
+        });
+      }
+    }
+
     keepaliveTimer = ctx.setInterval(() => {
-      if (stopped || ctx.signal.aborted) return;
-      checkSleepAndBluExpiry();
-      void refreshViaHttp(false);
+      try {
+        if (stopped || ctx.signal.aborted) return;
+        checkSleepAndBluExpiry();
+      } catch (err) {
+        ctx.log.warn('Shelly Gen2+ sleep check failed', {
+          mac: config.mac,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
     }, sleepCheckMs);
   }
 
@@ -874,6 +1107,9 @@ export async function startGen2Instance(
     reconnectTimer = null;
     keepaliveTimer?.cancel();
     keepaliveTimer = null;
+    cancelKeepaliveDeadline();
+    unsubOutboundWs();
+    unsubOutboundWs = () => {};
     if (socket) {
       const s = socket;
       socket = null;
@@ -908,16 +1144,14 @@ export async function startGen2Instance(
       const rpc = buildGen2ActionRpc(spec, req);
       if (!rpc.ok) return { outcome: 'failed', errorCode: rpc.errorCode, detail: null };
 
-      const res = await http.call(rpc.method, rpc.params, { httpMethod: 'POST' });
+      const res = await http.call(rpc.method, rpc.params, { httpMethod: 'POST', isCommand: true });
       if (!res.ok) {
         if (res.networkError) {
-          // Command was sent (or attempted) with no answer — never resend automatically.
           return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: res.detail };
         }
         return { outcome: 'failed', errorCode: mapRpcErrorCode(res), detail: res.detail };
       }
 
-      // Optimistically reflect confirmed switch/light state until NotifyStatus arrives.
       const devMap = states.get(config.mac);
       const prev = devMap?.get(req.capabilityKey);
       if (devMap && prev) {

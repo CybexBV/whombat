@@ -1,4 +1,5 @@
-// Shelly Gen1 HTTP client, action execution, polling, CoIoT push integration, and sleepy-device lifecycle.
+// Shelly Gen1 HTTP client, action execution, polling, CoIoT push integration, mDNS MAC rediscovery,
+// and sleepy-device lifecycle.
 import type { HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -10,8 +11,10 @@ import type {
 } from '../integration.js';
 import { basicAuthHeader } from './auth.js';
 import { getSharedCoIotHub, parseCoIotValiditySec } from './coiot.js';
+import { rediscoverHostByMac } from './discovery.js';
 import {
   applyCoIotValues,
+  GEN1_EVENT_NAMES,
   type Gen1ChannelInfo,
   type Gen1LightEndpoint,
   type Gen1Mapped,
@@ -20,11 +23,12 @@ import {
   mapGen1RollerState,
   sleepyGen1Skeleton,
 } from './gen1-map.js';
-import { defaultWakeIntervalSec } from './models.js';
+import { defaultWakeIntervalSec, isGen1AmbientTempModel } from './models.js';
 import type { ShellyConfig, ShellyTransports } from './types.js';
 
 const DEFAULT_GEN1_POLL_MS = 15_000;
 const DEFAULT_SLEEP_CHECK_MS = 30_000;
+const DEFAULT_REDISCOVER_THROTTLE_MS = 60_000;
 const HTTP_TIMEOUT_MS = 5_000;
 
 function asObj(v: unknown): Record<string, unknown> | null {
@@ -91,6 +95,7 @@ function buildGen1ActionUrl(
 
   // Light / Color / White endpoints.
   const ep = channel.endpoint;
+  const inWhiteMode = ep === 'color' && channel.currentMode === 'white';
   const params = new URLSearchParams();
   if (action.kind === 'turn_off') {
     params.set('turn', 'off');
@@ -119,7 +124,9 @@ function buildGen1ActionUrl(
     if (action.brightness !== undefined) {
       if (action.brightness < 0 || action.brightness > 100) return { ok: false, errorCode: 'out_of_range' };
       const br = String(Math.round(action.brightness));
-      const useGain = ep === 'color' && action.colorTempK === undefined;
+      // Gen1 Bulb in white mode (or switching to color temp) uses `brightness`; color mode uses `gain`.
+      const useGain =
+        ep === 'color' && action.colorTempK === undefined && (action.rgb !== undefined || !inWhiteMode);
       params.set(useGain ? 'gain' : 'brightness', br);
     }
   } else if (action.kind === 'set_brightness') {
@@ -129,7 +136,8 @@ function buildGen1ActionUrl(
       params.set('turn', 'off');
     } else {
       params.set('turn', 'on');
-      params.set(ep === 'color' ? 'gain' : 'brightness', String(br));
+      const useGain = ep === 'color' && !inWhiteMode;
+      params.set(useGain ? 'gain' : 'brightness', String(br));
     }
   } else if (action.kind === 'set_color') {
     if (!channel.supportsColor) return { ok: false, errorCode: 'unsupported' };
@@ -156,17 +164,21 @@ function buildGen1ActionUrl(
   return { ok: true, url: `${baseUrl}/${ep}/${channel.index}?${params.toString()}` };
 }
 
-/** Starts a live Shelly Gen1 instance (HTTP polling + safe CoIoT multicast push). */
+/** Starts a live Shelly Gen1 instance (HTTP polling + safe CoIoT multicast push + MAC rediscovery). */
 export async function startGen1Instance(
   ctx: IntegrationContext,
   config: ShellyConfig,
   events: InstanceEvents,
   transports?: ShellyTransports,
 ): Promise<IntegrationInstance> {
-  const baseUrl = formatHostUrl(config.host, config.port);
+  let activeHost = config.host;
+  let activePort = config.port;
+  let baseUrl = formatHostUrl(activeHost, activePort);
   const headers = gen1Headers(config);
   const pollMs = transports?.gen1PollIntervalMs ?? DEFAULT_GEN1_POLL_MS;
   const sleepCheckMs = transports?.sleepCheckIntervalMs ?? DEFAULT_SLEEP_CHECK_MS;
+  const rediscoverThrottleMs = transports?.rediscoverThrottleMs ?? DEFAULT_REDISCOVER_THROTTLE_MS;
+  const isAmbientTemp = isGen1AmbientTempModel(config.model);
 
   let stopped = false;
   let device: NativeDevice | null = null;
@@ -180,6 +192,8 @@ export async function startGen1Instance(
   let wakeIntervalMs = (config.wakeIntervalSec ?? defaultWakeIntervalSec(config.model, config.app)) * 1000;
   let lastReportAt = ctx.now();
   let pollInFlight = false;
+  let consecutiveFailures = 0;
+  let lastRediscoverAt = Number.NEGATIVE_INFINITY;
 
   async function fetchJson(
     path: string,
@@ -231,15 +245,16 @@ export async function startGen1Instance(
       wakeIntervalMs = mapped.wakeIntervalSec * 1000;
     }
 
-    for (const [idx, nextCnt] of mapped.inputEventCounts) {
+    for (const [idx, nextEv] of mapped.inputEvents) {
       const prevCnt = inputEventCounts.get(idx);
-      inputEventCounts.set(idx, nextCnt);
-      if (prevCnt !== undefined && nextCnt > prevCnt) {
+      inputEventCounts.set(idx, nextEv.count);
+      if (prevCnt !== undefined && nextEv.count > prevCnt) {
         const capKey = `input:${idx}`;
         const nowIso = new Date(ctx.now()).toISOString();
+        const kind = GEN1_EVENT_NAMES[nextEv.event] ?? 'single_push';
         const st = mapped.states.get(capKey);
         if (st) mapped.states.set(capKey, { ...st, lastPressedAt: nowIso });
-        events.event?.(device.key, capKey, { kind: 'single_push', at: ctx.now() });
+        events.event?.(device.key, capKey, { kind, at: ctx.now() });
       }
     }
 
@@ -260,6 +275,24 @@ export async function startGen1Instance(
     if (ctx.now() - lastReportAt > wakeIntervalMs) {
       setHealth(false);
     }
+  }
+
+  async function maybeRediscoverByMac(): Promise<boolean> {
+    if (stopped || ctx.signal.aborted || sleepy) return false;
+    if (ctx.now() - lastRediscoverAt < rediscoverThrottleMs) return false;
+    lastRediscoverAt = ctx.now();
+    const relocated = await rediscoverHostByMac(ctx, config.mac, 1);
+    if (stopped || ctx.signal.aborted || !relocated) return false;
+    if (relocated.host === activeHost && relocated.port === activePort) return false;
+    activeHost = relocated.host;
+    activePort = relocated.port;
+    baseUrl = formatHostUrl(activeHost, activePort);
+    ctx.log.info('Shelly Gen1 device relocated via mDNS', {
+      mac: config.mac,
+      host: activeHost,
+      port: activePort,
+    });
+    return true;
   }
 
   async function pollOnce(initial: boolean): Promise<void> {
@@ -286,10 +319,19 @@ export async function startGen1Instance(
           checkSleepExpiry();
           return;
         }
+        consecutiveFailures += 1;
         setHealth(false);
+        if (consecutiveFailures >= 2) {
+          const moved = await maybeRediscoverByMac();
+          if (moved) {
+            pollInFlight = false;
+            await pollOnce(false);
+          }
+        }
         return;
       }
 
+      consecutiveFailures = 0;
       lastReportAt = ctx.now();
       const mapped = mapGen1Device(config, settingsCache, stRes.data, ctx.now());
       if (!answering) {
@@ -297,6 +339,11 @@ export async function startGen1Instance(
         events.health(true);
       }
       applyMapped(mapped, initial);
+    } catch (err) {
+      ctx.log.warn('Shelly Gen1 poll failed', {
+        mac: config.mac,
+        error: err instanceof Error ? err.message : String(err),
+      });
     } finally {
       pollInFlight = false;
     }
@@ -311,46 +358,69 @@ export async function startGen1Instance(
   const hub = transports?.coiotHub === undefined ? getSharedCoIotHub(ctx.log) : transports.coiotHub;
   const unsubCoIot = hub
     ? hub.subscribe(config.mac, (packet) => {
-        if (stopped || ctx.signal.aborted) return;
-        if (packet.serial !== null && packet.serial === lastCoIotSerial) return;
-        lastCoIotSerial = packet.serial;
-        lastReportAt = ctx.now();
-        if (sleepy && !config.wakeIntervalSec) {
-          const validSec = parseCoIotValiditySec(packet.validity);
-          if (validSec !== null && validSec >= 60) wakeIntervalMs = validSec * 1000;
-        }
-        if (!answering) {
-          answering = true;
-          events.health(true);
-          if (device) {
-            for (const [capKey, st] of states) {
-              if (!st.available || st.stale) {
-                const recovered: HouseCapabilityState = { ...st, available: true, stale: false };
-                states.set(capKey, recovered);
-                events.state(device.key, capKey, recovered);
+        try {
+          if (stopped || ctx.signal.aborted) return;
+          // Refresh liveness before skipping unchanged serials so CoIoT heartbeats keep sleeping devices alive.
+          lastReportAt = ctx.now();
+          if (sleepy && !config.wakeIntervalSec) {
+            const validSec = parseCoIotValiditySec(packet.validity);
+            if (validSec !== null && validSec >= 60) wakeIntervalMs = validSec * 1000;
+          }
+          if (!answering) {
+            answering = true;
+            events.health(true);
+            if (device) {
+              for (const [capKey, st] of states) {
+                if (!st.available || st.stale) {
+                  const recovered: HouseCapabilityState = { ...st, available: true, stale: false };
+                  states.set(capKey, recovered);
+                  events.state(device.key, capKey, recovered);
+                }
               }
             }
           }
-        }
-        const result = applyCoIotValues(packet, states, inputEventCounts, ctx.now(), (capKey, kind, at) => {
-          if (device) events.event?.(device.key, capKey, { kind, at });
-        });
-        if (device) {
-          for (const capKey of result.changed) {
-            const st = states.get(capKey);
-            if (st) events.state(device.key, capKey, st);
+          if (packet.serial !== null && packet.serial === lastCoIotSerial) return;
+          lastCoIotSerial = packet.serial;
+
+          const result = applyCoIotValues(
+            packet,
+            states,
+            inputEventCounts,
+            ctx.now(),
+            (capKey, kind, at) => {
+              if (device) events.event?.(device.key, capKey, { kind, at });
+            },
+            { isAmbientTempModel: isAmbientTemp },
+          );
+          if (device) {
+            for (const capKey of result.changed) {
+              const st = states.get(capKey);
+              if (st) events.state(device.key, capKey, st);
+            }
           }
-        }
-        if (result.needsHttpRefresh && !sleepy) {
-          void pollOnce(false);
+          if (result.needsHttpRefresh && !sleepy) {
+            void pollOnce(false);
+          }
+        } catch (err) {
+          ctx.log.warn('Shelly Gen1 CoIoT update failed', {
+            mac: config.mac,
+            error: err instanceof Error ? err.message : String(err),
+          });
         }
       })
     : () => {};
 
   const pollTimer = sleepy
     ? ctx.setInterval(() => {
-        checkSleepExpiry();
-        void pollOnce(false);
+        try {
+          checkSleepExpiry();
+          void pollOnce(false);
+        } catch (err) {
+          ctx.log.warn('Shelly Gen1 sleep check failed', {
+            mac: config.mac,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
       }, sleepCheckMs)
     : ctx.setInterval(() => {
         void pollOnce(false);
@@ -434,12 +504,16 @@ export async function startGen1Instance(
             states.set(req.capabilityKey, next);
             events.state(device.key, req.capabilityKey, next);
           } else if (typeof body.ison === 'boolean') {
+            if (body.mode === 'white' || body.mode === 'color') {
+              channel.currentMode = body.mode;
+            }
             const spec = {
               endpoint: channel.endpoint as Gen1LightEndpoint,
               supportsColor: Boolean(channel.supportsColor),
               supportsColorTemp: Boolean(channel.supportsColorTemp),
               minColorTempK: channel.minColorTempK,
               maxColorTempK: channel.maxColorTempK,
+              currentMode: channel.currentMode,
             };
             const next = gen1LightState(body, spec, nowIso);
             states.set(req.capabilityKey, next);
