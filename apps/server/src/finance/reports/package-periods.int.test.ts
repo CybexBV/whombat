@@ -39,6 +39,7 @@ import { useManagedRuntime } from '../../test/managed';
 import { readZipEntries } from '../../test/zip';
 import { financeArchive } from '../archive';
 import { inSnapshot } from './balances';
+import { streamPeriodPackage } from './package';
 import { loadPackageOriginals } from './package-originals';
 
 const m = useManagedRuntime({ seed: true });
@@ -598,7 +599,7 @@ describe('the period package’s periods and differences', () => {
 });
 
 describe('the period package’s originals', () => {
-  it('reads a year of more than 65,535 entries without a parameter per entry', async () => {
+  it('reads and exports a year of more than 65,535 bank-linked entries without a parameter per entry', async () => {
     const big = await createAdmin('Groot');
     const doc = await upload('year-summary.pdf', Buffer.from('%PDF-1.4\n% A whole year\n%%EOF\n'), big);
     const [account] = await m.t.services.db
@@ -615,10 +616,10 @@ describe('the period package’s originals', () => {
         from generate_series(1, ${sql.raw(String(COUNT))}) as n`);
       await tx.execute(sql`
         insert into finance_lines (id, burrow_id, entry_id, admin_id, line_no, account_id, debit, credit, description,
-          document_id)
+          document_id, bank_line_id)
         select ${`fln_${big}_`}::text || n || '_' || side, ${TEST_BURROW_ID}, ${`fen_${big}_`}::text || n, ${big},
           side, ${accountId}, case side when 1 then 100 else 0 end, case side when 2 then 100 else 0 end, 'Scale line',
-          case side when 1 then ${doc} end
+          case side when 1 then ${doc} end, case side when 2 then ${`fbl_${big}_`}::text || n end
         from generate_series(1, ${sql.raw(String(COUNT))}) as n cross join generate_series(1, 2) as side`);
     });
     const [admin] = await m.t.services.db
@@ -643,6 +644,21 @@ describe('the period package’s originals', () => {
     expect(plan.evidence.entries).toHaveLength(COUNT);
     // Cited only on lines, in no dossier, statement or import: it goes in `other`.
     expect(plan.folder).toBe('other');
+
+    // The year's export reads its figures, its list for the accountant (every entry tied to a bank line) and its
+    // originals before the first byte goes out.
+    const zip = streamPeriodPackage(
+      m.t.services.db,
+      financeArchive(m.t.services),
+      TEST_BURROW_ID,
+      must(admin, 'admin'),
+      '2027',
+      '2028-01-15',
+      'UTC',
+    );
+    const first = await zip.next();
+    expect(first.done).toBe(false);
+    await zip.return(undefined);
     // Most of its time is writing the year's rows, which a busy test machine slows the most.
   }, 180_000);
 

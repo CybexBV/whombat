@@ -236,8 +236,9 @@ async function classifyBankLineEntries(
   from: FinanceDate,
   to: FinanceDate,
 ): Promise<AccountantReportItem[]> {
-  // Find every active (non-reversed, non-reversal, non-opening) entry in `[from, to]` linked to a bank line.
-  const entryIdsRows = await db
+  // Every active (non-reversed, non-reversal, non-opening) entry in `[from, to]` linked to a bank line, kept in SQL: a
+  // busy year has more of them than one query can carry as parameters.
+  const bankEntries = db
     .selectDistinct({ entryId: financeLines.entryId })
     .from(financeLines)
     .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
@@ -252,46 +253,44 @@ async function classifyBankLineEntries(
         NOT_IMPORTED_OPENING_SQL,
       ),
     );
-  if (entryIdsRows.length === 0) return [];
-
-  const entryIds = entryIdsRows.map((r) => r.entryId);
-  const [rows, ownAccountsMap, allOpenItems] = await Promise.all([
-    db
-      .select({
-        entryId: financeEntries.id,
-        entryNumber: financeEntries.number,
-        entryDate: financeEntries.entryDate,
-        entryDescription: financeEntries.description,
-        lineId: financeLines.id,
-        lineNo: financeLines.lineNo,
-        accountId: financeLines.accountId,
-        accountCode: financeAccounts.code,
-        accountName: financeAccounts.name,
-        accountRole: financeAccounts.role,
-        debit: financeLines.debit,
-        credit: financeLines.credit,
-        bankLineId: financeLines.bankLineId,
-        postingVersion: financePostings.proposalVersion,
-        proposalOrigin: financeProposals.origin,
-        proposalEdited: financeProposals.edited,
-        blId: financeBankLines.id,
-        blBankAccountId: financeBankLines.bankAccountId,
-        blBookingDate: financeBankLines.bookingDate,
-        blAmount: financeBankLines.amount,
-        blCurrency: financeBankLines.currency,
-        blCounterpartyName: financeBankLines.counterpartyName,
-        blCounterpartyIban: financeBankLines.counterpartyIban,
-        blDescription: financeBankLines.description,
-        blEndToEndId: financeBankLines.endToEndId,
-      })
-      .from(financeLines)
-      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-      .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-      .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-      .leftJoin(financeBankLines, eq(financeBankLines.id, financeLines.bankLineId))
-      .where(inArray(financeLines.entryId, entryIds))
-      .orderBy(asc(financeEntries.entryDate), asc(financeEntries.number), asc(financeLines.lineNo)),
+  const rows = await db
+    .select({
+      entryId: financeEntries.id,
+      entryNumber: financeEntries.number,
+      entryDate: financeEntries.entryDate,
+      entryDescription: financeEntries.description,
+      lineId: financeLines.id,
+      lineNo: financeLines.lineNo,
+      accountId: financeLines.accountId,
+      accountCode: financeAccounts.code,
+      accountName: financeAccounts.name,
+      accountRole: financeAccounts.role,
+      debit: financeLines.debit,
+      credit: financeLines.credit,
+      bankLineId: financeLines.bankLineId,
+      postingVersion: financePostings.proposalVersion,
+      proposalOrigin: financeProposals.origin,
+      proposalEdited: financeProposals.edited,
+      blId: financeBankLines.id,
+      blBankAccountId: financeBankLines.bankAccountId,
+      blBookingDate: financeBankLines.bookingDate,
+      blAmount: financeBankLines.amount,
+      blCurrency: financeBankLines.currency,
+      blCounterpartyName: financeBankLines.counterpartyName,
+      blCounterpartyIban: financeBankLines.counterpartyIban,
+      blDescription: financeBankLines.description,
+      blEndToEndId: financeBankLines.endToEndId,
+    })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+    .leftJoin(financeBankLines, eq(financeBankLines.id, financeLines.bankLineId))
+    .where(inArray(financeLines.entryId, bankEntries))
+    .orderBy(asc(financeEntries.entryDate), asc(financeEntries.number), asc(financeLines.lineNo));
+  if (rows.length === 0) return [];
+  const [ownAccountsMap, allOpenItems] = await Promise.all([
     ownBankAccounts(db, [admin.id]),
     openItems(db, [admin.id]),
   ]);
