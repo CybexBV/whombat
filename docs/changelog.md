@@ -3,11 +3,14 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
-## 2 December 2026
+## 3 December 2026
 
 - Connect your Victron Energy system: Whombat shows where your power goes, your batteries, solar, inverter and every
   device on your GX, and can change the inverter’s mode, ESS, limits, relays, the generator and car charging, asking
   you first. A Victron EV Charging Station without a GX connects on its own too.
+
+## 2 December 2026
+
 - Whombat’s own engine on Beta is called Digger again, in Settings and wherever your assistant mentions it. Your
   setting and your chats stay as they are.
 - Finance is easier to work through. The overview shows each business’s bank balance, its result this year, its VAT
