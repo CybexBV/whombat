@@ -14,14 +14,18 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import { houseNativeWords } from '@whombat/client/house-native';
+import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
 import { useBootstrap } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseSettingsResponse, HouseTempUnit } from '@whombat/core';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
+import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
+import { HouseSetupFlow } from './HouseSetupSteps';
 import { useDialogFocus } from './useDialogFocus';
 
 type SettingsSubView =
@@ -34,6 +38,9 @@ type SettingsSubView =
   | 'insideTemp'
   | 'limits'
   | 'people';
+
+/** A page of the house's own integrations, on top of the sub-view it was opened from. */
+type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
 
 export interface HouseSettingsSheetProps {
   burrow: string;
@@ -53,6 +60,21 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
   const [sub, setSub] = useState<SettingsSubView>('main');
+  const [native, setNative] = useState<readonly NativeView[]>([]);
+  const nativeTop = native[native.length - 1] ?? null;
+  const pushNative = (view: NativeView) => setNative((stack) => [...stack, view]);
+  const popNative = useCallback(() => setNative((stack) => stack.slice(0, -1)), []);
+  const openInstance = useCallback(
+    (instanceId: string) =>
+      setNative((stack) => {
+        // From a finished setup, its integration's page takes the setup's place.
+        const rest = stack[stack.length - 1]?.kind === 'setup' ? stack.slice(0, -1) : stack;
+        return [...rest, { kind: 'instance', instanceId }];
+      }),
+    [],
+  );
+  const nativeInstances = useHouseNativeInstances(burrow);
+  const nw = houseNativeWords(locale);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -65,13 +87,14 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (confirmRemove) setConfirmRemove(false);
+        else if (native.length > 0) popNative();
         else if (sub !== 'main') setSub('main');
         else onClose();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [confirmRemove, sub, onClose]);
+  }, [confirmRemove, sub, onClose, native.length, popNative]);
 
   const settings = settingsQuery.data;
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
@@ -103,6 +126,20 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
       externalAreaId: r.externalAreaId,
     })),
   });
+
+  const addConnection = async (s: HouseSettingsResponse, connectionId: string) => {
+    setErrorMsg(null);
+    try {
+      await roomsSet.mutateAsync({
+        ...roomsDraftBase(s),
+        addConnectionIds: [connectionId],
+      });
+      onToast(t('house.settings.saved'));
+      setSub('main');
+    } catch (err) {
+      handleSaveError(err);
+    }
+  };
 
   const insideSensorLine = (() => {
     if (!settings || settings.insideSensorIds.length === 0) return t('house.settings.insideTempNone');
@@ -156,13 +193,14 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
         aria-label={t('house.settings.title')}
       >
         <div className={styles.shd}>
-          {sub !== 'main' ? (
+          {sub !== 'main' || nativeTop ? (
             <button
               type="button"
               className={cx(styles.btn, styles.btnSq)}
               onClick={() => {
                 setErrorMsg(null);
-                setSub('main');
+                if (nativeTop) popNative();
+                else setSub('main');
               }}
               aria-label={t('common.back')}
             >
@@ -192,6 +230,26 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
 
           {!settings ? (
             <p className={styles.hint}>{t('common.loading')}</p>
+          ) : nativeTop?.kind === 'setup' ? (
+            <HouseSetupFlow
+              key={native.length}
+              burrow={burrow}
+              begin={nativeTop.begin}
+              onBack={popNative}
+              onOpenInstance={openInstance}
+            />
+          ) : nativeTop?.kind === 'instance' ? (
+            <HouseNativeInstancePage
+              key={nativeTop.instanceId}
+              burrow={burrow}
+              instanceId={nativeTop.instanceId}
+              rooms={settings.rooms}
+              onSetUp={(begin) => pushNative({ kind: 'setup', begin })}
+              onRemoved={(message) => {
+                onToast(message);
+                popNative();
+              }}
+            />
           ) : sub === 'main' ? (
             <>
               <h3>{t('house.settings.sources')}</h3>
@@ -227,10 +285,39 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                           {t('house.settings.connection')}
                         </AppLink>
                       </div>
+                    ) : src.nativeInstanceId ? (
+                      <div className={styles.ctlEnd}>
+                        <button
+                          type="button"
+                          className={cx(styles.btn, styles.btnSm)}
+                          onClick={() => openInstance(src.nativeInstanceId as string)}
+                        >
+                          {nw.addSource.open}
+                        </button>
+                      </div>
                     ) : null}
                   </div>
                 );
               })}
+              {(nativeInstances.data?.instances ?? [])
+                .filter((inst) => !inst.sourceId)
+                .map((inst) => (
+                  <div key={inst.id} className={styles.ctl}>
+                    <div className={styles.ctlTx}>
+                      <b>{inst.title}</b>
+                      <small>{nw.instance.notInHouse}</small>
+                    </div>
+                    <div className={styles.ctlEnd}>
+                      <button
+                        type="button"
+                        className={cx(styles.btn, styles.btnSm)}
+                        onClick={() => openInstance(inst.id)}
+                      >
+                        {nw.addSource.open}
+                      </button>
+                    </div>
+                  </div>
+                ))}
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
                   <b>{t('house.settings.addSource')}</b>
@@ -416,22 +503,20 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
               </div>
             </>
           ) : sub === 'addSource' ? (
-            <AddSourceSubView
+            <HouseNativeAddSource
+              burrow={burrow}
               settings={settings}
               busy={roomsSet.isPending}
-              onAdd={async (connectionId) => {
-                setErrorMsg(null);
-                try {
-                  await roomsSet.mutateAsync({
-                    ...roomsDraftBase(settings),
-                    addConnectionIds: [connectionId],
-                  });
-                  onToast(t('house.settings.saved'));
-                  setSub('main');
-                } catch (err) {
-                  handleSaveError(err);
-                }
-              }}
+              onAddConnection={(connectionId) => void addConnection(settings, connectionId)}
+              onSetUp={(begin) => pushNative({ kind: 'setup', begin })}
+              onOpenInstance={openInstance}
+              connectionsFallback={
+                <AddSourceSubView
+                  settings={settings}
+                  busy={roomsSet.isPending}
+                  onAdd={(connectionId) => addConnection(settings, connectionId)}
+                />
+              }
             />
           ) : sub === 'rooms' ? (
             <RoomsGroupsSubView
