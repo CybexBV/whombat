@@ -184,6 +184,8 @@ export interface FakeRepo extends GhRepo {
   git: string | null;
   /** In-memory repos: commit sha → the files at that commit (`simulateFiles`); git-backed repos read git. */
   files: Map<string, Map<string, Uint8Array>>;
+  /** In-memory repos: commit sha → paths changed by that commit (`simulateCommitOn`, merged PRs). */
+  changedFiles: Map<string, string[]>;
   /** In-memory repos: commit sha → its first parent (`simulateFiles`). */
   parents: Map<string, string>;
   /** In-memory repos: a seeded PR's head → the made-up commit its files are compared with (`mergeBase`). */
@@ -472,6 +474,7 @@ export class FakeGitHub implements GitHubAdapter {
       runs: [],
       git: null,
       files: new Map(),
+      changedFiles: new Map(),
       parents: new Map(),
       bases: new Map(),
     };
@@ -741,6 +744,18 @@ export class FakeGitHub implements GitHubAdapter {
     return this.toGhPr(r, this.pr(r, number), true);
   }
 
+  async pullRequestsForBranch(repo: string, branch: string): Promise<GhPullRequest[]> {
+    this.connected();
+    await this.ready();
+    const r = this.repo(repo);
+    await this.refresh(r);
+    return [...r.prs.values()]
+      .filter((p) => !p.fork && p.head === branch)
+      .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || b.number - a.number)
+      .slice(0, 10)
+      .map((p) => this.toGhPr(r, p));
+  }
+
   async closedBy(repo: string, number: number): Promise<string | null> {
     this.connected();
     await this.ready();
@@ -854,6 +869,81 @@ export class FakeGitHub implements GitHubAdapter {
       pr.changedFiles = pr.files.length;
     }
     return pr.files;
+  }
+
+  async listCommits(
+    repo: string,
+    opts: { sha?: string; since?: string; limit?: number } = {},
+  ): Promise<GhCommit[]> {
+    this.connected();
+    await this.ready();
+    const r = this.repo(repo);
+    const branch = opts.sha ?? r.defaultBranch;
+    const limit = Math.min(100, Math.max(1, opts.limit ?? 100));
+    if (r.git) {
+      const args = [
+        'log',
+        `-n${limit}`,
+        ...(opts.since ? [`--since=${opts.since}`] : []),
+        '--format=%H%x1f%an%x1f%ae%x1f%aI%x1f%cI%x1f%B%x1e',
+        branch,
+        '--',
+      ];
+      const out = await git(r.git, args).catch(() => '');
+      return out
+        .split('\x1e')
+        .map((record) => record.replace(/^\n+/, ''))
+        .filter(Boolean)
+        .map((line) => {
+          const [sha = '', name = '', email = '', at = '', committedAt = '', body = ''] = line.split('\x1f');
+          return {
+            sha,
+            message: firstLine(body),
+            fullMessage: body.trim(),
+            authorName: name,
+            authorEmail: email,
+            authorLogin: null,
+            at,
+            committedAt,
+          };
+        });
+    }
+    const sinceMs = opts.since ? Date.parse(opts.since) : Number.NaN;
+    return this.branchCommits(r, branch)
+      .reverse()
+      .filter((c) => {
+        if (!Number.isFinite(sinceMs)) return true;
+        const at = Date.parse(c.committedAt ?? c.at);
+        return Number.isFinite(at) && at >= sinceMs;
+      })
+      .slice(0, limit);
+  }
+
+  async commitFiles(repo: string, sha: string): Promise<{ files: string[]; truncated: boolean } | null> {
+    this.connected();
+    await this.ready();
+    const r = this.repo(repo);
+    if (r.git) {
+      if (!(await this.hasCommit(r, sha))) return null;
+      const out = await git(r.git, [
+        'diff-tree',
+        '--no-commit-id',
+        '--name-only',
+        '-r',
+        '-m',
+        '--first-parent',
+        '--root',
+        sha,
+      ]).catch(() => null);
+      if (out === null) return null;
+      return { files: [...new Set(out.split('\n').filter(Boolean))], truncated: false };
+    }
+    const known = r.changedFiles.get(sha);
+    if (known) return { files: [...known], truncated: false };
+    for (const pr of r.prs.values())
+      if (pr.mergeSha && sameSha(pr.mergeSha, sha))
+        return { files: pr.files.map((f) => f.path), truncated: false };
+    return null;
   }
 
   async listReviewComments(repo: string, _number: number, reviewId: number): Promise<GhReviewComment[]> {
@@ -1625,11 +1715,17 @@ export class FakeGitHub implements GitHubAdapter {
   }
 
   /** A pull request is closed (or merged) on GitHub; `reopen` opens it again. */
-  async simulateClose(c: { repo: string; number: number; login: string; merged: boolean }): Promise<void> {
+  async simulateClose(c: {
+    repo: string;
+    number: number;
+    login: string;
+    merged: boolean;
+    at?: string;
+  }): Promise<void> {
     await this.ready();
     const r = this.repo(c.repo);
     const pr = this.pr(r, c.number);
-    const now = new Date().toISOString();
+    const now = c.at ?? new Date().toISOString();
     // A merge lands as a new commit on the base whose parent is the base's head before it (in-memory repos).
     let mergeSha: string | null = null;
     if (c.merged) {
@@ -1655,10 +1751,16 @@ export class FakeGitHub implements GitHubAdapter {
   }
 
   /**
-   * A commit on `branch` after its head (in-memory repos): what a deploy of a later revision runs. Returns its sha; its
-   * parent is the branch's head, so `compareStatus(head, it)` is `ahead` (report-trackers.md TA-30).
+   * A commit on `branch` after its head (in-memory repos): what a deploy of a later revision runs, or a merge landed on
+   * the default branch. Returns its sha; its parent is the branch's head, so `compareStatus(head, it)` is `ahead`.
    */
-  async simulateCommitOn(c: { repo: string; branch: string }): Promise<string> {
+  async simulateCommitOn(c: {
+    repo: string;
+    branch: string;
+    message?: string;
+    at?: string;
+    files?: string[];
+  }): Promise<string> {
     await this.ready();
     const r = this.repo(c.repo);
     const sha = sha40();
@@ -1666,6 +1768,21 @@ export class FakeGitHub implements GitHubAdapter {
     if (before) r.parents.set(sha, before);
     r.branches.set(c.branch, sha);
     r.shas.add(sha);
+    const at = c.at ?? new Date().toISOString();
+    if (c.message !== undefined) {
+      r.commits.set(sha, {
+        sha,
+        message: firstLine(c.message),
+        fullMessage: c.message,
+        authorName: this.login,
+        authorEmail: null,
+        authorLogin: this.login,
+        at,
+        committedAt: at,
+        branch: c.branch,
+      });
+    }
+    if (c.files) r.changedFiles.set(sha, [...c.files]);
     return sha;
   }
 

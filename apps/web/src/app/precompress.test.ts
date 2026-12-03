@@ -3,15 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { compressedSiblings, compressible } from '../../precompress';
 
 describe('pre-compressed assets (WE-03)', () => {
-  it('compresses text files under assets/ from 1 KiB, never fonts, images or the root files', () => {
+  it('compresses text files under assets/ and index.html from 1 KiB, never fonts, images or other root files', () => {
     expect(compressible('assets/index-abc.js', 4096)).toBe(true);
     expect(compressible('assets/index-abc.css', 4096)).toBe(true);
     expect(compressible('assets/pdf.worker.min-abc.mjs', 4096)).toBe(true);
     expect(compressible('assets/logo-abc.svg', 4096)).toBe(true);
+    expect(compressible('index.html', 4096)).toBe(true);
     expect(compressible('assets/index-abc.js', 1023)).toBe(false);
+    expect(compressible('index.html', 1023)).toBe(false);
     expect(compressible('assets/font-abc.woff2', 40_000)).toBe(false);
     expect(compressible('assets/icon-abc.png', 40_000)).toBe(false);
-    expect(compressible('index.html', 4096)).toBe(false);
     expect(compressible('sw.js', 4096)).toBe(false);
   });
 

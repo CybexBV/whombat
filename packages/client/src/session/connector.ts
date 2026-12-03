@@ -79,6 +79,8 @@ export function ticketConnectError(error: unknown): ConnectError {
 /** The subset of the WHATWG WebSocket the relay dial uses (browser, React Native, Node `ws`). */
 export interface RelaySocket {
   readonly readyState: number;
+  /** The subprotocol chosen by the server during the WebSocket opening handshake. */
+  readonly protocol?: string;
   binaryType: string;
   send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
@@ -89,6 +91,7 @@ export interface RelaySocket {
 }
 
 export type RelaySocketFactory = (url: string, protocol: string) => RelaySocket;
+export type DirectSocketFactory = (url: string, protocol: string | string[]) => RelaySocket;
 
 /** What `@whombat/secure-channel`'s `openInitiator` returns (structural). */
 export interface SecureConnectionLike {

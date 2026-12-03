@@ -1,5 +1,5 @@
 {
-  "id": "bd1e94af-4fc9-400f-98f3-6290979dd0b6",
+  "id": "4d9fd5ab-7780-4d42-922b-1c695f6d6c94",
   "prevId": "243638fd-b73f-45eb-84ea-3c7ad2d439d5",
   "version": "7",
   "dialect": "postgresql",
@@ -13292,257 +13292,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_accepted_twin_pairs": {
-      "name": "finance_accepted_twin_pairs",
-      "schema": "",
-      "columns": {
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "admin_id": {
-          "name": "admin_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dossier_a_id": {
-          "name": "dossier_a_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "dossier_b_id": {
-          "name": "dossier_b_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind_a": {
-          "name": "kind_a",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "kind_b": {
-          "name": "kind_b",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "counterparty_id": {
-          "name": "counterparty_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "invoice_number_norm_a": {
-          "name": "invoice_number_norm_a",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "invoice_number_norm_b": {
-          "name": "invoice_number_norm_b",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "total_gross": {
-          "name": "total_gross",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "issue_date": {
-          "name": "issue_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ordinary_dossier_id": {
-          "name": "ordinary_dossier_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "finance_accepted_twin_pairs_a_idx": {
-          "name": "finance_accepted_twin_pairs_a_idx",
-          "columns": [
-            {
-              "expression": "admin_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "dossier_a_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "finance_accepted_twin_pairs_b_idx": {
-          "name": "finance_accepted_twin_pairs_b_idx",
-          "columns": [
-            {
-              "expression": "admin_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "dossier_b_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "finance_accepted_twin_pairs_burrow_id_burrows_id_fk": {
-          "name": "finance_accepted_twin_pairs_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_accepted_twin_pairs",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_accepted_twin_pairs_admin_id_finance_administrations_id_fk": {
-          "name": "finance_accepted_twin_pairs_admin_id_finance_administrations_id_fk",
-          "tableFrom": "finance_accepted_twin_pairs",
-          "tableTo": "finance_administrations",
-          "columnsFrom": [
-            "admin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_accepted_twin_pairs_dossier_a_id_finance_dossiers_id_fk": {
-          "name": "finance_accepted_twin_pairs_dossier_a_id_finance_dossiers_id_fk",
-          "tableFrom": "finance_accepted_twin_pairs",
-          "tableTo": "finance_dossiers",
-          "columnsFrom": [
-            "dossier_a_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_accepted_twin_pairs_dossier_b_id_finance_dossiers_id_fk": {
-          "name": "finance_accepted_twin_pairs_dossier_b_id_finance_dossiers_id_fk",
-          "tableFrom": "finance_accepted_twin_pairs",
-          "tableTo": "finance_dossiers",
-          "columnsFrom": [
-            "dossier_b_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_accepted_twin_pairs_counterparty_id_finance_counterparties_id_fk": {
-          "name": "finance_accepted_twin_pairs_counterparty_id_finance_counterparties_id_fk",
-          "tableFrom": "finance_accepted_twin_pairs",
-          "tableTo": "finance_counterparties",
-          "columnsFrom": [
-            "counterparty_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_accepted_twin_pairs_ordinary_dossier_id_finance_dossiers_id_fk": {
-          "name": "finance_accepted_twin_pairs_ordinary_dossier_id_finance_dossiers_id_fk",
-          "tableFrom": "finance_accepted_twin_pairs",
-          "tableTo": "finance_dossiers",
-          "columnsFrom": [
-            "ordinary_dossier_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_accepted_twin_pairs_created_by_principals_id_fk": {
-          "name": "finance_accepted_twin_pairs_created_by_principals_id_fk",
-          "tableFrom": "finance_accepted_twin_pairs",
-          "tableTo": "principals",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_accepted_twin_pairs_pk": {
-          "name": "finance_accepted_twin_pairs_pk",
-          "columns": [
-            "dossier_a_id",
-            "dossier_b_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "finance_accepted_twin_pairs_order": {
-          "name": "finance_accepted_twin_pairs_order",
-          "value": "\"finance_accepted_twin_pairs\".\"dossier_a_id\" COLLATE \"C\" < \"finance_accepted_twin_pairs\".\"dossier_b_id\" COLLATE \"C\""
-        }
-      },
       "isRLSEnabled": false
     },
     "public.finance_accounts": {
@@ -28503,6 +28252,194 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.t3_launches": {
+      "name": "t3_launches",
+      "schema": "",
+      "columns": {
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dispatch_id": {
+          "name": "dispatch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_root_id": {
+          "name": "thread_root_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "person_id": {
+          "name": "person_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "title": {
+          "name": "title",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "credential_version": {
+          "name": "credential_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sent_at": {
+          "name": "sent_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_id": {
+          "name": "thread_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "answered_at": {
+          "name": "answered_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "told_at": {
+          "name": "told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "t3_launches_unanswered_idx": {
+          "name": "t3_launches_unanswered_idx",
+          "columns": [
+            {
+              "expression": "sent_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"t3_launches\".\"answered_at\" is null and \"t3_launches\".\"told_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "t3_launches_burrow_id_burrows_id_fk": {
+          "name": "t3_launches_burrow_id_burrows_id_fk",
+          "tableFrom": "t3_launches",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "t3_launches_connection_id_catalog_connections_id_fk": {
+          "name": "t3_launches_connection_id_catalog_connections_id_fk",
+          "tableFrom": "t3_launches",
+          "tableTo": "catalog_connections",
+          "columnsFrom": [
+            "connection_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "t3_launches_agent_id_principals_id_fk": {
+          "name": "t3_launches_agent_id_principals_id_fk",
+          "tableFrom": "t3_launches",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "agent_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "t3_launches_conversation_id_conversations_id_fk": {
+          "name": "t3_launches_conversation_id_conversations_id_fk",
+          "tableFrom": "t3_launches",
+          "tableTo": "conversations",
+          "columnsFrom": [
+            "conversation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "t3_launches_person_id_principals_id_fk": {
+          "name": "t3_launches_person_id_principals_id_fk",
+          "tableFrom": "t3_launches",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "person_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "t3_launches_pk": {
+          "name": "t3_launches_pk",
+          "columns": [
+            "connection_id",
+            "request_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.t3_watches": {
       "name": "t3_watches",
       "schema": "",
@@ -28723,6 +28660,24 @@
         "repo": {
           "name": "repo",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finish_line": {
+          "name": "finish_line",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "finish": {
+          "name": "finish",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "go_ahead_since": {
+          "name": "go_ahead_since",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }

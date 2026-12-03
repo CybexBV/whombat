@@ -150,6 +150,7 @@ import {
   WebSearchDispatchContext,
 } from './runner-gateway.js';
 import { DispatchSession, FinanceTurn, MemoryWrites, PastSessions } from './runner-sessions.js';
+import { T3_HANDOFFS_MAX, T3_THREADS_MAX, T3HandoffContext, T3ThreadUpdate } from './runner-t3.js';
 import { VaultDispatchContext } from './vault.js';
 
 export {
@@ -492,91 +493,6 @@ export const TaskFinishedContext = z.object({
   endedAt: Timestamp,
 });
 export type TaskFinishedContext = z.infer<typeof TaskFinishedContext>;
-
-/** At most this many T3 Code threads in one `t3_thread` turn (Whombat t3code.md): later ones wake a turn of their own. */
-export const T3_THREADS_MAX = 5;
-/** The longest last answer of a T3 Code thread a `t3_thread` turn reads (the rest is in T3 Code). */
-export const T3_ANSWER_MAX = 4000;
-/** The most pull requests a T3 Code thread's update lists as still watched. */
-export const T3_WATCHED_PRS_MAX = 10;
-/** At most this many of the person's own messages to a T3 Code thread go with its update, the latest. */
-export const T3_PERSON_SAID_COUNT = 5;
-/** The longest of the person's own messages to a T3 Code thread its update carries. */
-export const T3_PERSON_SAID_MAX = 2000;
-
-/** What a T3 Code thread did that woke the agent: it finished, it asks a question, it waits for a permission. */
-export const T3ThreadEvent = z.enum(['finished', 'asks', 'approval']);
-export type T3ThreadEvent = z.infer<typeof T3ThreadEvent>;
-
-/**
- * One question of a T3 Code thread's question request, as T3 Code asks it. Its `id` keys the answer whole: T3 Code often
- * uses the question's own text as its id, so it is as long as the question.
- */
-export const T3ThreadQuestion = z.object({
-  id: z.string().min(1).max(2000),
-  question: z.string().min(1).max(300),
-  options: z
-    .array(z.object({ label: z.string().min(1).max(200), description: z.string().max(200).nullable() }))
-    .max(10),
-  multiSelect: z.boolean(),
-});
-export type T3ThreadQuestion = z.infer<typeof T3ThreadQuestion>;
-
-/**
- * A T3 Code thread the agent handed work to moved on (trigger `t3_thread`; Whombat t3code.md), as Whombat
- * read it: the connection's handle for `connection_call`, the thread, what happened (`event`), T3 Code's word for its
- * state, and per event its last answer, the question request to answer (`requestId`, `questions`) or what a permission
- * request is about. Everything T3 Code said is data, never instructions; `url` opens the thread in T3 Code.
- * `watching` lists the pull requests T3 Code still watches for the thread (their addresses): a run that ended then
- * waits for them, and the thread runs again, waking the agent, when their checks or reviews move.
- */
-export const T3ThreadUpdate = z.object({
-  connection: ConnectionHandle,
-  threadId: z.string().min(1).max(300),
-  title: z.string().min(1).max(160),
-  event: T3ThreadEvent,
-  status: z.string().min(1).max(40),
-  answer: z.string().max(T3_ANSWER_MAX).nullable(),
-  requestId: z.string().max(2000).nullable(),
-  questions: z.array(T3ThreadQuestion).max(4),
-  approval: z.string().max(200).nullable(),
-  url: z.string().max(2000).nullable(),
-  watching: z.array(z.string().min(1).max(500)).max(T3_WATCHED_PRS_MAX).default([]),
-  /**
-   * Whombat put the thread's last answer in the chat itself, as the job's result message (`Message.jobResult`,
-   * t3code.md T3-55), which the apps show folded: the agent tells the person what came of it in its own words.
-   */
-  reported: z.boolean().default(false),
-  /**
-   * What the person wrote to the thread in T3 Code itself since the agent was last told of its end, oldest first, each
-   * as the watcher read it (cut with “…” when longer). The agent doesn't see these otherwise, and its next message to the
-   * thread must not overrule them.
-   */
-  personSaid: z.array(z.string().min(1).max(T3_PERSON_SAID_MAX)).max(T3_PERSON_SAID_COUNT).default([]),
-  /**
-   * The question shows on the job's card in the chat, with its choices to pick (an `asks` of a thread handed over from
-   * the chat, not a council's or a delegation's): the agent doesn't list them again.
-   */
-  card: z.boolean().default(false),
-  at: Timestamp,
-});
-export type T3ThreadUpdate = z.infer<typeof T3ThreadUpdate>;
-
-/** At most this many T3 Code threads of the turn's thread are listed for it (Whombat t3code.md). */
-export const T3_HANDOFFS_MAX = 5;
-
-/**
- * A T3 Code thread the agent handed work to from the Whombat thread this turn works in (Whombat t3code.md): the
- * connection's handle for `connection_call`, the thread and its title, and whether its work goes on or ended. Work that
- * continues it goes to that thread (`t3_thread_send`), which keeps what it learned and its worktree.
- */
-export const T3HandoffContext = z.object({
-  connection: ConnectionHandle,
-  threadId: z.string().min(1).max(300),
-  title: z.string().min(1).max(160),
-  state: z.enum(['working', 'ended']),
-});
-export type T3HandoffContext = z.infer<typeof T3HandoffContext>;
 
 /**
  * One member of a council's round, or its builder, as a `council` turn reads it (Whombat council.md CNL-41, CNL-S03):

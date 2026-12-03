@@ -40,6 +40,7 @@ import { authorizeGit } from '../runtime/git';
 import { SETTINGS_COMMANDS } from '../settings/command';
 import { SHARE_COMMANDS } from '../shares/commands';
 import { recordSkillChange, recordSkillInstall } from '../skills/commands';
+import { T3_LAUNCH_COMMANDS } from '../t3code/launches';
 import { TEAM_REPORT_COMMANDS } from '../team-reports/commands';
 import { TRACKER_COMMANDS } from '../trackers/index';
 import { UPDATE_NOTE_COMMANDS } from '../update-notes/commands';
@@ -249,6 +250,8 @@ export const COMMANDS: CommandDef[] = [
   ...VOICE_COMMANDS,
   // The owner's books (docs/decisions/finance.md).
   ...FINANCE_COMMANDS,
+  // The agent's T3 Code thread launches (idempotent launch record and unanswered notice).
+  ...T3_LAUNCH_COMMANDS,
 ] as CommandDef[];
 
 export function registerCommands(pipeline: Pipeline): void {

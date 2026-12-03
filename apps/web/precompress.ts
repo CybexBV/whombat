@@ -20,7 +20,11 @@ export const MIN_BYTES = 1024;
 
 /** Whether `fileName` (relative to the build's root) gets compressed siblings. */
 export function compressible(fileName: string, bytes: number): boolean {
-  return fileName.startsWith('assets/') && COMPRESSIBLE.test(fileName) && bytes >= MIN_BYTES;
+  return (
+    (fileName.startsWith('assets/') || fileName === 'index.html') &&
+    COMPRESSIBLE.test(fileName) &&
+    bytes >= MIN_BYTES
+  );
 }
 
 /** The `.br` and `.gz` copies of `data` that are worth keeping (each at most 90 % of the original). */

@@ -12,14 +12,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Duplex } from 'node:stream';
 import { createSecureContext, connect as tlsConnect } from 'node:tls';
-import { DIRECT_SUBPROTOCOL } from '@whombat/protocol/direct';
+import { DIRECT_SUBPROTOCOL, DIRECT_SUBPROTOCOL_V2_INTERACTIVE } from '@whombat/protocol/direct';
 import { BOX_ASSET_LINKS } from '@whombat/protocol/own-address';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
+import WebSocket, { WebSocketServer } from 'ws';
 import { silentLogger } from '../../services';
 import { DirectGuard, DOOR_LIMITS } from '../direct/limits';
 import { DirectListener, type DirectMeta } from '../direct/listener';
 import { directWeb } from '../direct/web';
+import { RelayDuplex } from '../session/relay-stream';
 import { OWN_ADDRESS_POLICY, ownAddressDoor, ROBOTS_TXT } from './server';
 
 const HOST = 'maple-otter-river.dev.whombat.app';
@@ -208,6 +209,210 @@ describe('the own address over HTTP/2 and HTTP/1.1', () => {
     });
     expect(err).toBeInstanceOf(Error);
   });
+
+  it('reuses TLS 1.3 and TLS 1.2 sessions across HTTP/1.1, HTTP/2 and WebSocket v2 without 421', async () => {
+    const requestH1 = (opts: {
+      servername?: string;
+      host?: string;
+      session?: Buffer;
+      minVersion?: 'TLSv1.2' | 'TLSv1.3';
+      maxVersion?: 'TLSv1.2' | 'TLSv1.3';
+    }) =>
+      new Promise<{ reused: boolean; status: number; body: string; ticket?: Buffer }>((resolve, reject) => {
+        let ticket: Buffer | undefined;
+        let raw = '';
+        const servername = opts.servername ?? HOST;
+        const socket = tlsConnect({
+          ...tlsOptions(),
+          servername,
+          checkServerIdentity: () => undefined,
+          ALPNProtocols: ['http/1.1'],
+          ...(opts.minVersion ? { minVersion: opts.minVersion } : {}),
+          ...(opts.maxVersion ? { maxVersion: opts.maxVersion } : {}),
+          ...(opts.session ? { session: opts.session } : {}),
+        });
+        socket.on('session', (t) => {
+          ticket = t;
+        });
+        socket.once('secureConnect', () => {
+          const reused = socket.isSessionReused();
+          socket.write(
+            `GET /robots.txt HTTP/1.1\r\nHost: ${opts.host ?? servername}\r\nConnection: close\r\n\r\n`,
+          );
+          socket.on('data', (chunk) => {
+            raw += chunk.toString('utf8');
+          });
+          socket.once('end', () => {
+            const [head = '', body = ''] = raw.split('\r\n\r\n');
+            const status = Number(head.split(' ')[1] ?? 0);
+            resolve({ reused, status, body, ...(ticket ? { ticket } : {}) });
+          });
+        });
+        socket.once('error', reject);
+      });
+
+    // TLS 1.3 HTTP/1.1 fresh + resumed -> 200 OK
+    const t13First = await requestH1({ minVersion: 'TLSv1.3', maxVersion: 'TLSv1.3' });
+    expect(t13First.reused).toBe(false);
+    expect(t13First.status).toBe(200);
+    expect(t13First.body).toBe(ROBOTS_TXT);
+    expect(t13First.ticket).toBeInstanceOf(Buffer);
+
+    const t13Second = await requestH1({
+      minVersion: 'TLSv1.3',
+      maxVersion: 'TLSv1.3',
+      session: t13First.ticket,
+    });
+    expect(t13Second.reused).toBe(true);
+    expect(t13Second.status).toBe(200);
+    expect(t13Second.body).toBe(ROBOTS_TXT);
+
+    // TLS 1.3 resumed HTTP/2 -> 200 OK
+    const h2Resumed = await new Promise<{ reused: boolean; status: number }>((resolve, reject) => {
+      let reused = false;
+      const session = h2connect(`https://${HOST}`, {
+        createConnection: () => {
+          const sock = tlsConnect({
+            ...tlsOptions(),
+            minVersion: 'TLSv1.3',
+            maxVersion: 'TLSv1.3',
+            ALPNProtocols: ['h2'],
+            session: t13First.ticket,
+          });
+          sock.once('secureConnect', () => {
+            reused = sock.isSessionReused();
+          });
+          return sock;
+        },
+      });
+      session.on('error', reject);
+      const req = session.request({ ':path': '/robots.txt', ':authority': HOST });
+      let status = 0;
+      req.on('response', (h) => {
+        status = Number(h[':status']);
+      });
+      req.resume();
+      req.on('end', () => {
+        session.close();
+        resolve({ reused, status });
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(h2Resumed).toEqual({ reused: true, status: 200 });
+
+    // TLS 1.3 resumed WebSocket v2 upgrade -> 101 + binary Noise immediately
+    let wsReused = false;
+    const ws = new WebSocket(
+      `wss://${HOST}/v1/direct`,
+      [DIRECT_SUBPROTOCOL_V2_INTERACTIVE, DIRECT_SUBPROTOCOL],
+      {
+        createConnection: () => {
+          const sock = tlsConnect({
+            ...tlsOptions(),
+            minVersion: 'TLSv1.3',
+            maxVersion: 'TLSv1.3',
+            ALPNProtocols: ['http/1.1'],
+            session: t13First.ticket,
+          });
+          sock.once('secureConnect', () => {
+            wsReused = sock.isSessionReused();
+          });
+          return sock;
+        },
+        origin: `https://${HOST}`,
+      } as WebSocket.ClientOptions,
+    );
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    expect(wsReused).toBe(true);
+    expect(ws.protocol).toBe(DIRECT_SUBPROTOCOL_V2_INTERACTIVE);
+    const echoed = new Promise<Buffer>((resolve) => ws.once('message', (m) => resolve(m as Buffer)));
+    ws.send(Buffer.from([7, 8, 9]));
+    expect([...(await echoed)]).toEqual([7, 8, 9]);
+    ws.close();
+
+    // TLS 1.2 HTTP/1.1 fresh + resumed -> 200 OK (Android 7–9 / TLS 1.2 clients)
+    const t12First = await requestH1({ minVersion: 'TLSv1.2', maxVersion: 'TLSv1.2' });
+    expect(t12First.reused).toBe(false);
+    expect(t12First.status).toBe(200);
+    expect(t12First.ticket).toBeInstanceOf(Buffer);
+
+    const t12Second = await requestH1({
+      minVersion: 'TLSv1.2',
+      maxVersion: 'TLSv1.2',
+      session: t12First.ticket,
+    });
+    expect(t12Second.reused).toBe(true);
+    expect(t12Second.status).toBe(200);
+    expect(t12Second.body).toBe(ROBOTS_TXT);
+
+    // Fragmented <5-byte ClientHello header delivered through a real RelayDuplex still resumes cleanly with 200 OK.
+    const wss = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+    await new Promise<void>((resolve) => wss.once('listening', () => resolve()));
+    const wsPort = (wss.address() as { port: number }).port;
+    const bridge = createServer((clientSock) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${wsPort}`);
+      let first = true;
+      const pending: Buffer[] = [];
+      const flush = (chunk: Buffer) => {
+        if (first && chunk.length > 8) {
+          first = false;
+          // Fragment the 5-byte TLS record header across 2-byte + 2-byte + remainder frames.
+          ws.send(chunk.subarray(0, 2));
+          ws.send(chunk.subarray(2, 4));
+          ws.send(chunk.subarray(4));
+          return;
+        }
+        ws.send(chunk);
+      };
+      ws.once('open', () => {
+        for (const p of pending.splice(0)) flush(p);
+      });
+      clientSock.on('data', (b) => {
+        const buf = Buffer.isBuffer(b) ? b : Buffer.from(b);
+        if (ws.readyState === WebSocket.OPEN) flush(buf);
+        else pending.push(buf);
+      });
+      ws.on('message', (d) => clientSock.write(Buffer.isBuffer(d) ? d : Buffer.from(d as ArrayBuffer)));
+      ws.once('close', () => clientSock.end());
+      clientSock.once('close', () => ws.close());
+    });
+    wss.on('connection', (serverWs) => {
+      listener.acceptDoor(new RelayDuplex(serverWs, { remote: SRC, local: 'door' }), SRC);
+    });
+    await new Promise<void>((resolve) => bridge.listen(0, '127.0.0.1', () => resolve()));
+    const bridgePort = (bridge.address() as { port: number }).port;
+    try {
+      const frag = await new Promise<{ reused: boolean; status: number }>((resolve, reject) => {
+        let raw = '';
+        const sock = tlsConnect({
+          ...tlsOptions(),
+          port: bridgePort,
+          minVersion: 'TLSv1.3',
+          maxVersion: 'TLSv1.3',
+          ALPNProtocols: ['http/1.1'],
+          session: t13First.ticket,
+        });
+        sock.once('secureConnect', () => {
+          const reused = sock.isSessionReused();
+          sock.write(`GET /robots.txt HTTP/1.1\r\nHost: ${HOST}\r\nConnection: close\r\n\r\n`);
+          sock.on('data', (c) => {
+            raw += c.toString('utf8');
+          });
+          sock.once('end', () => resolve({ reused, status: Number(raw.split(' ')[1] ?? 0) }));
+        });
+        sock.once('error', reject);
+      });
+      expect(frag).toEqual({ reused: true, status: 200 });
+    } finally {
+      await new Promise<void>((resolve) => bridge.close(() => resolve()));
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+    }
+  });
 });
 
 describe('two hosts for a while after a rename', () => {
@@ -296,11 +501,50 @@ describe('two hosts for a while after a rename', () => {
     }
   });
 
-  it('stops at the old host once the box no longer answers there', async () => {
+  it('stops at the old host once the box no longer answers there, even with a cached TLS ticket', async () => {
     served = [HOST, OLD];
+    const oldTicket = await new Promise<Buffer>((resolve, reject) => {
+      let ticket: Buffer | undefined;
+      const socket = tlsConnect({ ...at(OLD), ALPNProtocols: ['http/1.1'] });
+      socket.on('session', (t) => {
+        ticket = t;
+      });
+      socket.once('secureConnect', () => {
+        socket.write(`GET /robots.txt HTTP/1.1\r\nHost: ${OLD}\r\nConnection: close\r\n\r\n`);
+        socket.resume();
+        socket.once('end', () => (ticket ? resolve(ticket) : reject(new Error('no ticket'))));
+      });
+      socket.once('error', reject);
+    });
     expect(await handshake(OLD)).toBe(true);
+    // Presenting OLD's ticket while asking for HOST must not reuse OLD's session or accept Host: OLD.
+    const cross = await new Promise<{ reused: boolean; status: number }>((resolve, reject) => {
+      let raw = '';
+      const socket = tlsConnect({ ...at(HOST), ALPNProtocols: ['http/1.1'], session: oldTicket });
+      socket.once('secureConnect', () => {
+        const reused = socket.isSessionReused();
+        socket.write(`GET /robots.txt HTTP/1.1\r\nHost: ${OLD}\r\nConnection: close\r\n\r\n`);
+        socket.on('data', (c) => {
+          raw += c.toString('utf8');
+        });
+        socket.once('end', () => resolve({ reused, status: Number(raw.split(' ')[1] ?? 0) }));
+      });
+      socket.once('error', reject);
+    });
+    expect(cross).toEqual({ reused: false, status: 421 });
+
     served = [HOST];
     expect(await handshake(OLD)).toBe(false);
+    // Resuming with OLD's ticket after OLD leaves must also fail.
+    const resumedOld = await new Promise<boolean>((resolve) => {
+      const socket = tlsConnect({ ...at(OLD), ALPNProtocols: ['http/1.1'], session: oldTicket });
+      socket.once('secureConnect', () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once('error', () => resolve(false));
+    });
+    expect(resumedOld).toBe(false);
     expect(await handshake(HOST)).toBe(true);
   });
 });
@@ -340,6 +584,26 @@ describe('the WebSocket on the own address', () => {
     if ('ws' in native) native.ws.close();
     expect(await open('https://app.whombat.test')).toMatchObject({ closed: 4403 });
     expect(await open(`https://${HOST}:8443`)).toMatchObject({ closed: 4403 });
+  });
+
+  it('starts binary immediately on v2 fast-open over the own-address door', async () => {
+    const ws = new WebSocket(
+      `wss://${HOST}/v1/direct`,
+      [DIRECT_SUBPROTOCOL_V2_INTERACTIVE, DIRECT_SUBPROTOCOL],
+      {
+        createConnection: () => tlsConnect({ ...tlsOptions(), ALPNProtocols: ['http/1.1'] }),
+        origin: `https://${HOST}`,
+      } as WebSocket.ClientOptions,
+    );
+    await new Promise<void>((resolve, reject) => {
+      ws.once('open', () => resolve());
+      ws.once('error', reject);
+    });
+    expect(ws.protocol).toBe(DIRECT_SUBPROTOCOL_V2_INTERACTIVE);
+    const echoed = new Promise<Buffer>((resolve) => ws.once('message', (m) => resolve(m as Buffer)));
+    ws.send(Buffer.from([4, 5, 6]));
+    expect([...(await echoed)]).toEqual([4, 5, 6]);
+    ws.close();
   });
 });
 

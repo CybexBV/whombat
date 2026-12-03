@@ -10,8 +10,12 @@ import {
   boxSetupText,
   COMMUNITY_TEXT,
   COPY,
+  createRegistry,
   ownAddressWords,
+  pinnedRecord,
 } from '@whombat/client/managed';
+import { ConnectError } from '@whombat/client/session';
+import { COMMUNITY_APPLIANCE } from '@whombat/fixtures';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BoxEnvironment } from './boxEnv';
 
@@ -209,6 +213,121 @@ describe('a box with the shared route at its own address (Home today, design §7
     // The recovery key is a way in too.
     await userEvent.click(screen.getByRole('button', { name: COPY.recover.entry }));
     expect(await screen.findByRole('heading', { name: COPY.recover.title })).toBeTruthy();
+  });
+
+  it('skips GET /v1/direct when the browser is already pinned and enrolled', async () => {
+    const peerId = COMMUNITY_APPLIANCE;
+    createRegistry('box').put({
+      ...pinnedRecord({ device: peerId, orgId: 'box', name: null, peerId, source: 'box' }),
+      enrolled: true,
+    });
+    keys.load.mockResolvedValue({ peerId: COMMUNITY_APPLIANCE, fingerprint: 'AAAAA-BBBBB', identity: {} });
+    const identity = vi.fn(async () => ({
+      v: 1 as const,
+      appliance: peerId,
+      edition: 'commercial' as const,
+      claimed: true,
+    }));
+    const connect = vi.fn(() => new Promise<never>(() => {}));
+    const home: BoxEnvironment = {
+      identity,
+      connector: () => ({ connect }),
+      secure: () => true,
+      ownAddress: () => FAKE_OWN_HOST,
+    };
+    render(<BoxRoot env={home} />);
+    await vi.waitFor(() => expect(connect).toHaveBeenCalled());
+    expect(identity).not.toHaveBeenCalled();
+  });
+
+  it('loads the endpoint key in parallel with GET /v1/direct on a first visit', async () => {
+    const peerId = fakePeerId('home-first');
+    let releaseIdentity!: () => void;
+    const identityGate = new Promise<void>((r) => {
+      releaseIdentity = r;
+    });
+    keys.load.mockResolvedValue({ peerId: fakePeerId('chrome-first'), identity: {} });
+    const home: BoxEnvironment = {
+      identity: async () => {
+        await identityGate;
+        return { v: 1, appliance: peerId, edition: 'commercial', claimed: true };
+      },
+      connector: () => ({ connect: () => new Promise(() => {}) }),
+      secure: () => true,
+      ownAddress: () => FAKE_OWN_HOST,
+    };
+    render(<BoxRoot env={home} />);
+    // Key loading starts immediately without waiting for identity() to resolve.
+    await vi.waitFor(() => expect(keys.load).toHaveBeenCalledTimes(1));
+    releaseIdentity();
+    expect(await screen.findByRole('button', { name: T.join.use })).toBeTruthy();
+  });
+
+  it('re-checks /v1/direct when Back is clicked on the identity stop screen after a fast-boot mismatch', async () => {
+    const user = userEvent.setup();
+    const peerId = COMMUNITY_APPLIANCE;
+    createRegistry('box').put({
+      ...pinnedRecord({ device: peerId, orgId: 'box', name: 'Home', peerId, source: 'box' }),
+      enrolled: true,
+    });
+    keys.load.mockResolvedValue({ peerId: COMMUNITY_APPLIANCE, fingerprint: 'AAAAA-BBBBB', identity: {} });
+    const identity = vi.fn(async () => ({
+      v: 1 as const,
+      appliance: fakePeerId('swapped-box'),
+      claimed: true,
+      edition: 'commercial' as const,
+    }));
+    const home: BoxEnvironment = {
+      identity,
+      connector: () => ({
+        connect: async () => {
+          throw new ConnectError('identity_mismatch', 'This isn’t the appliance on the claim card.');
+        },
+      }),
+      secure: () => true,
+      ownAddress: () => FAKE_OWN_HOST,
+    };
+    render(<BoxRoot env={home} />);
+    const back = await screen.findByRole('button', { name: COPY.connection.back });
+    expect(identity).not.toHaveBeenCalled();
+    await user.click(back);
+    await vi.waitFor(() => expect(identity).toHaveBeenCalledTimes(1));
+  });
+
+  it('does not remount ApplianceApp or re-dial while /v1/direct is pending after not_enrolled', async () => {
+    const peerId = COMMUNITY_APPLIANCE;
+    createRegistry('box').put({
+      ...pinnedRecord({ device: peerId, orgId: 'box', name: 'Home', peerId, source: 'box' }),
+      enrolled: true,
+    });
+    keys.load.mockResolvedValue({ peerId: COMMUNITY_APPLIANCE, fingerprint: 'AAAAA-BBBBB', identity: {} });
+    let releaseIdentity!: () => void;
+    const identityGate = new Promise<void>((r) => {
+      releaseIdentity = r;
+    });
+    const identity = vi.fn(async () => {
+      await identityGate;
+      return { v: 1 as const, appliance: peerId, claimed: true, edition: 'commercial' as const };
+    });
+    let mounts = 0;
+    const home: BoxEnvironment = {
+      identity,
+      connector: () => {
+        mounts += 1;
+        return {
+          connect: async () => {
+            throw new ConnectError('not_enrolled', 'Not enrolled.');
+          },
+        };
+      },
+      secure: () => true,
+      ownAddress: () => FAKE_OWN_HOST,
+    };
+    render(<BoxRoot env={home} />);
+    await vi.waitFor(() => expect(identity).toHaveBeenCalledTimes(1));
+    // Must stay in loading phase without remounting ApplianceApp for a second setup while identity() is pending.
+    expect(mounts).toBe(1);
+    releaseIdentity();
   });
 });
 

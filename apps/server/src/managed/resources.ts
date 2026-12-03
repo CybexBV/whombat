@@ -190,7 +190,7 @@ async function openBackupDownload(
     },
     run: async () => {
       if (end === start) return pump(ctx, []);
-      const readable = createReadStream(path, { start, end: end - 1 });
+      const readable = createReadStream(path, { start, end: end - 1, highWaterMark: 65_504 });
       try {
         await pump(ctx, readable as AsyncIterable<Uint8Array>);
       } finally {

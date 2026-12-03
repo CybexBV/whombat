@@ -177,6 +177,9 @@ export class ManagedGitHub implements GitHubAdapter {
   async getPullRequest(repo: string, number: number) {
     return (await this.forRepo(repo)).getPullRequest(repo, number);
   }
+  async pullRequestsForBranch(repo: string, branch: string) {
+    return (await this.forRepo(repo)).pullRequestsForBranch(repo, branch);
+  }
   async closedBy(repo: string, number: number) {
     return (await this.forRepo(repo)).closedBy(repo, number);
   }
@@ -185,6 +188,12 @@ export class ManagedGitHub implements GitHubAdapter {
   }
   async listPullRequestFiles(repo: string, number: number) {
     return (await this.forRepo(repo)).listPullRequestFiles(repo, number);
+  }
+  async listCommits(repo: string, opts?: { sha?: string; since?: string; limit?: number }) {
+    return (await this.forRepo(repo)).listCommits(repo, opts);
+  }
+  async commitFiles(repo: string, sha: string) {
+    return (await this.forRepo(repo)).commitFiles(repo, sha);
   }
   async listReviewComments(repo: string, number: number, reviewId: number) {
     return (await this.forRepo(repo)).listReviewComments(repo, number, reviewId);

@@ -55,7 +55,7 @@ type Service struct {
 // waits for its address, so a probe that failed then is tried again within seconds rather than in a minute; a probe
 // costs nothing at the CA. After probeSoonFor the usual retries apply, so a path that stays broken isn't hammered.
 const (
-	probeSoon    = 5 * time.Second
+	probeSoon    = 2 * time.Second
 	probeSoonFor = 3 * time.Minute
 )
 

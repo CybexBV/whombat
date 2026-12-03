@@ -1,6 +1,6 @@
 #!/bin/sh
 # Runs a command with a throwaway Postgres 17 of its own, inside fast-test's container on the build server
-# (.fast-test.json, the server-int-all step). That container has no Docker, so the Postgres runs beside the command,
+# (.fast-test.json, the server-int and server-int-all steps). That container has no Docker, so the Postgres runs beside the command,
 # in a folder that goes with the container; nothing is worth keeping, so it never waits for the disk.
 #
 #   scripts/ci/fast-test-postgres.sh <command>...    the command, with DATABASE_URL pointing at it

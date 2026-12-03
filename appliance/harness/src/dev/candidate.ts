@@ -44,7 +44,7 @@
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { guardsFile, opsCommand, opsDir } from '../lib/guards.ts';
 import { expandHome, REPO_DIR, TMP_DIR } from '../lib/paths.ts';
 import { must, type RunOptions, run } from '../lib/proc.ts';
@@ -58,7 +58,7 @@ import {
   topOf,
 } from '../lib/source.ts';
 import { cloneChannelIds, DEFAULT_ROOT, shipContext } from '../ship/context.ts';
-import { pruneAfterCandidate } from '../ship/prune.ts';
+import { candidateLock, pruneAfterCandidate } from '../ship/prune.ts';
 import * as plan from './candidate-plan.ts';
 import * as release from './release-plan.ts';
 import { commitRunbook } from './runbook.ts';
@@ -1023,7 +1023,9 @@ async function main(): Promise<void> {
       log = join(rel, 'candidate.log');
       say(`candidate ${p.version}: ${release.planWords(p)}; log ${log}`);
     }
-    const running = join(TMP_DIR, 'dev-candidate.running');
+    // Beside the candidates' lock: a candidate waiting for this one says which run it waits for.
+    const running = candidateLock().replace(/\.lock$/, '.running');
+    mkdirSync(dirname(running), { recursive: true });
     const since = existsSync(running) ? (readFileSync(running, 'utf8').split(',')[0] ?? '').trim() : '';
     writeFileSync(running, `${since || `pid ${process.pid}`}, candidate ${p.version}, log ${log}\n`);
     const done = (step: release.Step) => (p as release.ReleasePlan).done.includes(step);

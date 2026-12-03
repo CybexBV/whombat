@@ -1,6 +1,7 @@
 import { JOB_REPORT_MARK } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { SUBAGENT_MARK } from '../delegate/briefs';
+import { FINISH_BRIEF_MARK, PLAN_WAIT_MARKER } from './brief';
 import { REVIEWED_COMMITS_MARK, withLaunchRules, withReviewedCommitRules } from './follow';
 
 const person = { trigger: 'dm' as const, mode: 'reply' as const, onBehalfOfAccountId: 'acc_mara' };
@@ -28,7 +29,22 @@ describe('a new thread’s message (withLaunchRules)', () => {
       const out = withLaunchRules('Do it.', dispatch);
       expect(out).toContain(SUBAGENT_MARK);
       expect(out).not.toContain(JOB_REPORT_MARK);
+      expect(out).not.toContain(FINISH_BRIEF_MARK);
     }
+  });
+
+  it('adds the finish-line brief when a finishLine is chosen, once, and uses the automation rule in steps', () => {
+    const beta = withLaunchRules('Fix the login bug.', person, 'beta');
+    expect(beta).toContain(FINISH_BRIEF_MARK);
+    expect(beta).toContain(PLAN_WAIT_MARKER);
+    expect(beta.indexOf(JOB_REPORT_MARK)).toBeLessThan(beta.indexOf(FINISH_BRIEF_MARK));
+    expect(withLaunchRules(beta, person, 'beta')).toBe(beta);
+
+    const auto = withLaunchRules('Fix it.', { ...person, trigger: 'automation' as const }, 'landed');
+    expect(auto).toContain(FINISH_BRIEF_MARK);
+    expect(auto).toContain('land --no-ship');
+    expect(auto).toContain('scheduled run');
+    expect(auto).not.toContain(PLAN_WAIT_MARKER);
   });
 });
 

@@ -63,11 +63,14 @@ passkeys made for it are removed). The manager makes one address change at a tim
 whenever it differs from its own (a rename whose answer it missed), and its move carries `move`, so it never undoes a
 rename. Screens, device links (`o=`), the claim link and the HTTPS addresses name the current host only. A session below session minor 6 gets no address whose host isn't the older three-word
 `box.`/`dev.` shape (`own-address/older-apps.ts`).
-The runtime polls the manager (`own-address/state.ts`; every few seconds right after Link moves, so the address a
+The runtime polls the manager (`own-address/state.ts`; every second right after Link moves, so the address a
 person who just linked the box waits for is served soon), records each certificate before it serves it, keeps what the watch
 calls foreign and raises the notices. The relay's door hands the box raw TLS streams over the relay client
-(`session/relay-client.ts`, `accepts` in the control hello): `web` ones go to a direct listener made for the door (HTTP/2
-with HTTP/1.1 for the page's WebSocket, a certificate per served host chosen by the TLS name, `:authority`/Host and the
+(`session/relay-client.ts`, `accepts` in the control hello; outbound `wss://` dials reuse TLS sessions and cached DNS, and
+tickets warm ahead of expiry): `web` ones go to a direct listener made for the door (HTTP/2
+with HTTP/1.1 for the page's WebSocket — negotiating `whombat-direct.v2.*` to start binary Noise immediately without a
+hello/welcome round trip, falling back to v1 for older peers — per-host TLS ticket contexts with rotating keys for
+session resumption while keeping each host's arrival check intact, a certificate per served host chosen by the TLS name, `:authority`/Host and the
 WebSocket's Origin exactly the host the connection arrived at, the page's CSP as a header,
 `assetlinks.json`, limits per visitor address without lockouts), `acme` ones are piped into the manager's ACME socket. A
 box whose first start had the own address on is inside A3 (`appliance_state.shared_route_off`): it is claimed only on a

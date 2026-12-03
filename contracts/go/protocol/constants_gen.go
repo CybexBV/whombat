@@ -65,13 +65,15 @@ const (
 	RelayCloseReasonLease         = "lease"
 
 	// The direct listener (HE-50, CT-1250).
-	DirectPath                 = "/v1/direct"
-	DirectSubprotocol          = "whombat-direct.v1"
-	DirectCloseBadHello        = 4400
-	DirectCloseForbidden       = 4403
-	DirectCloseMessageTooLarge = 4413
-	DirectCloseRateLimited     = 4429
-	DirectCloseDraining        = 4503
+	DirectPath                     = "/v1/direct"
+	DirectSubprotocol              = "whombat-direct.v1"
+	DirectSubprotocolV2Interactive = "whombat-direct.v2.interactive"
+	DirectSubprotocolV2Bulk        = "whombat-direct.v2.bulk"
+	DirectCloseBadHello            = 4400
+	DirectCloseForbidden           = 4403
+	DirectCloseMessageTooLarge     = 4413
+	DirectCloseRateLimited         = 4429
+	DirectCloseDraining            = 4503
 
 	// Admission tickets.
 	AdmissionTyp = "whombat-admission+jwt"

@@ -24,6 +24,7 @@ import {
   type McpToolName,
   REQUEST_TOOL_NAME,
   requestCallTier,
+  type T3FinishLine,
   toolOffText,
 } from '@whombat/core';
 import { handWaitWhenQueued, slicedWaitArgs } from '../automations/turn-waits';
@@ -35,7 +36,10 @@ import { turnReadsAsMember } from '../members/approval-view';
 import { loadConversationRow } from '../read/conversations';
 import { loadGrants, shortName } from '../read/principals';
 import { dispatchPerson } from '../runtime/person';
+import { takeFinishLine } from '../t3code/brief';
 import { followT3Call, t3CallArgs } from '../t3code/follow';
+import { goAheadRefusal } from '../t3code/go-ahead';
+import { launchRefused, prepareT3Call, retryableLaunchFailure } from '../t3code/launches';
 import { openQuestionRefusal } from '../t3code/open-question';
 import { settleRefusal } from '../t3code/settle';
 import { callT3 } from '../things/kinds/business/t3code';
@@ -254,7 +258,12 @@ export const CONNECTION_TOOL_HANDLERS: {
       if (err instanceof ConnectionArgumentError) return failed('invalid_arguments', err.message);
       throw err;
     }
+    let finishLine: T3FinishLine | undefined;
     if (c.row.catalogId === 't3code') {
+      const taken = takeFinishLine(tool.name, args);
+      if (!taken.ok) return failed('invalid_arguments', taken.message);
+      finishLine = taken.finishLine;
+      args = taken.args;
       // A person's turn that follows up on a report's fix that didn't land hands that fix over again.
       const followsUpFix =
         !c.reportTurn &&
@@ -268,7 +277,14 @@ export const CONNECTION_TOOL_HANDLERS: {
         })) !== null;
       args = await t3CallArgs(
         services.db,
-        { agentId: ctx.agentId, dispatch: ctx.dispatch, reportTurn: c.reportTurn, followsUpFix },
+        {
+          agentId: ctx.agentId,
+          dispatch: ctx.dispatch,
+          reportTurn: c.reportTurn,
+          followsUpFix,
+          connectionId: c.row.id,
+          finishLine,
+        },
         tool.name,
         args,
       );
@@ -291,6 +307,11 @@ export const CONNECTION_TOOL_HANDLERS: {
     if (c.row.catalogId === 't3code' && tool.name === 't3_thread_organize') {
       const wait = await settleRefusal(services, c.row, args);
       if (wait) return { status: 'blocked', eventId: null, message: wait };
+    }
+    // A job whose plan waits for the person's go-ahead can be sent on only in a turn their own message started.
+    if (c.row.catalogId === 't3code') {
+      const planWait = await goAheadRefusal(services, c.row, tool.name, args, ctx.dispatch);
+      if (planWait) return { status: 'blocked', eventId: null, message: planWait };
     }
     // A message to a thread that waits for its question's answer would wait with it; the question is answered instead.
     if (c.row.catalogId === 't3code' && tool.name === 't3_thread_send') {
@@ -364,13 +385,26 @@ export const CONNECTION_TOOL_HANDLERS: {
           afterYesOf(callWordsFor(c.row.catalogId), tool.name, args),
         ),
       };
+    if (c.row.catalogId === 't3code') {
+      const prepared = await prepareT3Call(services, {
+        burrowId: ctx.burrowId,
+        agentId: ctx.agentId,
+        connectionId: c.row.id,
+        dispatch: ctx.dispatch,
+        personId: person?.id ?? null,
+        tool: tool.name,
+        args,
+      });
+      if (!prepared.ok) return { status: 'blocked', eventId: null, message: prepared.message };
+      args = prepared.args;
+    }
     const conversation = await loadConversationRow(services.db, ctx.dispatch.conversationId);
     const where = conversation
       ? conversation.kind === 'dm'
         ? 'A DM'
         : conversationLabel(conversation)
       : null;
-    const result = await executeConnectionCall(services, {
+    const callInput = {
       burrowId: ctx.burrowId,
       agentId: ctx.agentId,
       connectionId: c.row.id,
@@ -386,8 +420,21 @@ export const CONNECTION_TOOL_HANDLERS: {
       change: input.change ?? null,
       target,
       others,
-    });
-    if (result.kind === 'failed') return failed(result.reason, result.message);
+    };
+    let result = await executeConnectionCall(services, callInput);
+    // A launch carries a deterministic clientRequestId, so retrying once on a passing failure can't start a second thread.
+    if (c.row.catalogId === 't3code' && tool.name === 't3_thread_launch' && retryableLaunchFailure(result))
+      result = await executeConnectionCall(services, callInput);
+    if (result.kind === 'failed') {
+      // A refusal that wouldn't pass is an answer: nothing started, and the agent reads why.
+      if (c.row.catalogId === 't3code' && tool.name === 't3_thread_launch' && !retryableLaunchFailure(result))
+        await launchRefused(
+          services,
+          { burrowId: ctx.burrowId, agentId: ctx.agentId, connectionId: c.row.id },
+          args,
+        );
+      return failed(result.reason, result.message);
+    }
     let out = result.output;
     // A report turn's thread list shows only its own threads and their reviews (OT-12).
     if (reportPlace && tool.name === 't3_thread_list' && !out.isError) {
@@ -422,6 +469,7 @@ export const CONNECTION_TOOL_HANDLERS: {
         reportTurn: c.reportTurn,
         tool: tool.name,
         args,
+        ...(finishLine ? { finishLine } : {}),
         output: out,
       });
     const answer = {

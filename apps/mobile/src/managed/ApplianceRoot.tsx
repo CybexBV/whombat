@@ -170,7 +170,7 @@ function createSetup(input: {
   keyPair: EndpointKey;
   /** The box's direct ways as last remembered (read on every connection, HE-50). */
   direct: () => DirectAddresses | null | undefined;
-  /** The box's own address as last remembered (own-address.md): dialed before the direct ways. */
+  /** The box's own address as last remembered (own-address.md): tried after local LAN/Tailscale on Wi-Fi, first on cellular. */
   own: () => string | null | undefined;
   /** A community box: its direct ways only, never the relay (AP-5472). */
   community: boolean;
@@ -193,6 +193,8 @@ function createSetup(input: {
     onListenerError: noteListenerError,
     // Downloads and uploads hash every byte: the phone's own SHA-256 when it matches the pure-JS one.
     ...nativeHash(),
+    // Matches the 2 MiB mobile Noise receive window so concurrent streams stay bounded on React Native.
+    downloadWindowBytes: 1024 * 1024,
   });
   // An op a member's session doesn't resolve isn't sent for a member, and waits until `me.get` said who the viewer is.
   const { session: raw, gate } = withMemberGate(secure);
@@ -292,7 +294,8 @@ export interface ApplianceRootProps {
   onDirect: (direct: DirectAddresses | null) => void;
   /**
    * The box's own address changed (a rename, or its move to `whombat.app`): remember `https://<host>/` for the next
-   * connection, which dials it first. The old one keeps working for 30 days, so nothing breaks meanwhile.
+   * connection (tried after LAN/Tailscale on Wi-Fi and ahead of LAN on cellular). The old one keeps working for 30 days,
+   * so nothing breaks meanwhile.
    */
   onOwnAddress?: (url: string) => void;
   /** The box's own name, when it differs from the one this phone keeps. */

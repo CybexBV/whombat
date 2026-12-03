@@ -125,7 +125,7 @@ decision gets a row in the section it belongs to.
 | LUN-01…LUN-07 | A Link box sends its channel with its check-in, and control nudges it to read a newer release at once. (`link-update-nudge.md`) | `docs/decisions/link-update-nudge.md` |
 | HE-50, HE-51 | **The direct connection**: the same Noise session over the local network or Tailscale; the box serves its own page there, only over HTTPS (DC-20). (`direct-connection.md`) |
 | TN-01…TN-07 | The agent reaches everything on the person's tailnet. (`tailnet-reach.md`) |
-| OS-01…OS-08 | Opening the app stays bounded and starts on intent. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
+| OS-01…OS-14 | Opening stays bounded, resumes door/relay TLS, skips direct hello via v2, prefers LAN on mobile, and aligns bulk frames/windows. (`open-speed.md`, `docs/app/decisions/open-speed.md`) |
 | BX-01…BX-10 | **No recovery kit at the claim; the box's screen lets a device in** with six letters and the claim's CPace exchange. (`signin-at-box.md`) |
 | PK-* | **Passkeys** open a Whombat on a new device, verified by the Whombat itself. (`passkeys.md`) |
 | OWA-* | **Own address**: each Whombat's page at its own address, TLS on the box. (`own-address.md`) |
@@ -148,6 +148,12 @@ decision gets a row in the section it belongs to.
 | ISG-01…04 | The installer's checksum shows a whole download; it is signed once the release key exists. (`installer-signature.md`) |
 | NM-01…NM-17 | A Whombat moves to Wi-Fi without losing its servers. (`network-move.md`, `network-move-server.md`, `docs/app/decisions/network-move-app.md`) |
 | FIN-* | Finance keeps the owner's books, off until turned on: owner only, the assistant in their own turns and on their card, a journal the database guards, no figures in events. (`finance.md`) |
+| HOU-01…HOU-03, HOU-34…HOU-38 | Whombat replaces Home Assistant: integrations are rebuilt in TypeScript and shipped in the release; Home Assistant is only a bridge while a house moves. (`house.md`) |
+| HOU-04…HOU-09, HOU-47, HOU-57 | House is a place once the owner sets up a house: rooms in the owner's groups, each person's own For you row, and one way to each thing. (`house.md`) |
+| HOU-10…HOU-18, HOU-45, HOU-46 | The owner sets members' house permissions; a tap is that person acting, committed before it is sent; Dusty follows each member's access as elsewhere. (`house.md`) |
+| HOU-19…HOU-27, HOU-54 | The server's database owns the household and each engine its devices' state; live House frames are short-lived and projected per viewer. (`house.md`) |
+| HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
+| HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
 
 ## Conversations and behaviour
 
@@ -254,6 +260,7 @@ decision gets a row in the section it belongs to.
 | DLG-01…DLG-S11 | Tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
 | FT-01…FT-16 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
+| FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |
 | AGH-* | **The agent's `gh` is run by Whombat for it**; the token never reaches the agent. (`agent-gh.md`) |
@@ -396,6 +403,7 @@ decision gets a row in the section it belongs to.
 | TCI-01…TCI-09 | `pnpm check` fits 16 GB; CI runs the tests a change can break, and a change of words only the text checks. (`tidy-ci.md`) |
 | TDC-01…TDC-07 | Unused tables drop in an `expand` migration; CI checks the hosts service as shipped; `WHOMBAT_EDITION` stays; code, words and dependencies nothing uses go. (`tidy-dead-code.md`) |
 | BDT-01…BDT-04 | Each release artifact is built once, and independent preparation overlaps. (`build-deployment-speed.md`) |
+| PAR-01…PAR-07 | Branches land one at a time through a queue that checks the numbers two branches can share; each checkout runs beside the others. (`parallel-work.md`) |
 ## Durable work and shared implementation
 
 | # | Decision |

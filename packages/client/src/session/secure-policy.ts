@@ -69,8 +69,13 @@ export interface SecureSessionOptions {
    * minutes, so a slow network doesn't reconnect over and over. Default 2.5 s; 0 turns it off.
    */
   stallMs?: number;
-  /** Upload chunk size (64 KiB…4 MiB, UPLOAD_*_CHUNK_BYTES). Default 256 KiB. */
+  /** Upload chunk size (64 KiB…4 MiB, UPLOAD_*_CHUNK_BYTES). Default 1 MiB. */
   uploadChunkBytes?: number;
+  /**
+   * Target per-stream credit window for bulk downloads and exports larger than the initial 256 KiB grant.
+   * Default 2 MiB (capped by the box's advertised send budget minus concurrent initial grants); mobile sets 1 MiB.
+   */
+  downloadWindowBytes?: number;
   /**
    * More operations to treat as destructive (MA-09, CT-194): their ambiguous outcome is never resent automatically,
    * a person decides. Stricter only: it adds to the contract's classification (`OperationSpec.destructive`), never

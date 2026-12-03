@@ -5,6 +5,13 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- A scheduled code fix goes to Beta by itself, but a change that is hard to take back stops at a pull request for you
+  to look at first.
+- Code work you hand to T3 Code goes as far as you ask, to Beta by default: Whombat checks for itself that it landed
+  and that your Whombat runs it, and a big plan waits for your go-ahead.
+- When an automation run fails, its message mentions you, so a channel set to Mentions still tells you.
+- Opening your Whombat over Whombat Link and sending or downloading files are faster, and the phone app connects
+  straight over your home Wi-Fi again instead of going out over the internet.
 - Finance books bank payments more carefully: it no longer puts a payment on the wrong invoice because of a short
   number, an invoice that is already paid, a move between your own accounts, a payment that bundles several, or a
   shop payment that just says “kosten”. A payment made before its invoice waits for that invoice, and Book all skips
@@ -402,7 +409,8 @@ them once they have been tried on Beta.
 ---
 
 **Keeping this page up to date.** A change people can notice adds one line here, in the same pull request, under
-the date it lands on `main` (a new date heading when there is none yet). Write it for the person who uses Whombat,
+the date it lands on `main` (a new date heading when there is none yet). A maintainer's branch puts it in a file of
+its own in `docs/changelog.d/` instead, which landing moves here under that day. Write it for the person who uses Whombat,
 not for a developer: what they will see or can do now, in one plain sentence, with no version numbers, commit
 hashes or file names. Changes nobody can notice (refactors, tests, internal tools) don't get a line. Everything
 above the line is what the apps show as What’s new.

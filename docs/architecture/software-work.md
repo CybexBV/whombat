@@ -28,6 +28,35 @@ has its thread open a pull request instead of merging: the watch of a thread sta
 as an automation's merge step does, merges it on GitHub at the head they passed on, records it and says in the
 person's thread that it merged or why it left it. Reasons: [prompts.md](../decisions/prompts.md).
 
+## The build factory (`apps/server/src/t3code/`)
+
+T3 Code does the work; Whombat is the foreman of the jobs it hands over ([factory.md](../decisions/factory.md)). Every
+Whombat with a T3 Code connection does this for its own jobs, over its own sign-in.
+
+- **Launches** (`launches.ts`): the agent's `t3_thread_launch` and `t3_thread_send` through `connection_call` carry a
+  `clientRequestId` Whombat makes (`t3ClientRequestId`: burrow, dispatch, tool, target and the call's place in the
+  attempt), so a retried turn gets the thread T3 Code already started. A launch is written to `t3_launches`
+  (`t3code.launch_sent`) just before it goes out, with the connection's `credential_version`, and marked with its
+  thread, or as refused, after (`t3code.launch_answered`). A launch that failed in a way that may pass is sent once more
+  with the same id; a watch's arm is retried before it is given up. A launch with no answer whose sign-in changed since
+  is refused once to the agent; each watcher pass (`sweepLaunches`) tells the person once of a launch still without an
+  answer 15 minutes after its turn ended (`t3code.launch_told`), and drops records after a week.
+- **Finish lines and the brief** (`brief.ts`): the agent passes `finishLine` (`pr`, `landed`, `beta`) with the launch
+  or a send; `takeFinishLine` takes it out before T3 Code sees it, and the arm keeps it on `t3_watches.finish_line`.
+  `withFinishBrief` adds, once per thread, how far to go, what never to do, what the report says was left out, and,
+  in the person's turns, the big-job stop and the council rule (in an automation's turn: never a council or a
+  question, and a change to a contract, the protocol, a migration, security, keys, the commit pipeline or money ends
+  at a pull request whatever the finish line).
+- **The plan stop** (`watch.ts`, `go-ahead.ts`): a run whose last answer ends with `PLAN_WAIT_MARKER` sets
+  `t3_watches.go_ahead_since`; the agent is woken with `plan`, the result message shows the plan without the marker,
+  and the thread isn't settled. Until the thread is sent on (the arm, or the person's own send from the job), the
+  agent's sends and answers to it are refused unless the turn's trigger is the person's (`PERSONS_TURN`), and so is
+  settling it.
+- **The finish** (`finish.ts`): once the run that did the work ended, Whombat checks the job's finish line itself on
+  GitHub and against this Whombat's own build (`buildInfo().gitSha`) and update facts, keeps where it stands on
+  `t3_watches.finish`, and wakes the agent once per new state (event `finish`); the `finished` wake already carries the
+  state it found at the end (`finishAtEnd`).
+
 ## GitHub (`apps/server/src/github/`)
 
 GitHub is the person's own GitHub sign-in: `ManagedGitHub` calls REST as the person with their token (read through

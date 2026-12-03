@@ -5,6 +5,10 @@ import {
   DIRECT_PATH,
   DIRECT_PORT,
   DIRECT_SUBPROTOCOL,
+  DIRECT_SUBPROTOCOL_V2_BULK,
+  DIRECT_SUBPROTOCOL_V2_INTERACTIVE,
+  directClassOfSubprotocol,
+  directSubprotocolV2,
   parseDirectDownstream,
   parseDirectUpstream,
 } from './direct.js';
@@ -14,6 +18,14 @@ describe('the direct listener (CT-1250)', () => {
   it('has its own path and subprotocol beside the relay’s', () => {
     expect(DIRECT_PATH).toBe('/v1/direct');
     expect(DIRECT_SUBPROTOCOL).toBe('whombat-direct.v1');
+    expect(DIRECT_SUBPROTOCOL_V2_INTERACTIVE).toBe('whombat-direct.v2.interactive');
+    expect(DIRECT_SUBPROTOCOL_V2_BULK).toBe('whombat-direct.v2.bulk');
+    expect(directSubprotocolV2('interactive')).toBe(DIRECT_SUBPROTOCOL_V2_INTERACTIVE);
+    expect(directSubprotocolV2('bulk')).toBe(DIRECT_SUBPROTOCOL_V2_BULK);
+    expect(directClassOfSubprotocol(DIRECT_SUBPROTOCOL_V2_INTERACTIVE)).toBe('interactive');
+    expect(directClassOfSubprotocol(DIRECT_SUBPROTOCOL_V2_BULK)).toBe('bulk');
+    expect(directClassOfSubprotocol(DIRECT_SUBPROTOCOL)).toBeNull();
+    expect(directClassOfSubprotocol(undefined)).toBeNull();
     expect(DIRECT_PATH).not.toBe(RELAY_PATH);
     expect(DIRECT_SUBPROTOCOL).not.toBe(RELAY_SUBPROTOCOL);
     expect(DIRECT_PORT).toBe(4480);

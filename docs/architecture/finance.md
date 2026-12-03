@@ -64,8 +64,8 @@ the web app.
   all expand-only with floors at the baseline.
   `0075_finance_roles_marker` adds nullable legal-form, VAT-filing, skipped-roles and bank-line `ignored_at` columns
   and serves as the `runtime_releases` marker (`FINANCE_ROLES_SCHEMA`) for the release gate guarding new account roles.
-  `0076_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
-  `0077_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
+  `0077_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
+  `0078_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
   `c1_answers`), expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and

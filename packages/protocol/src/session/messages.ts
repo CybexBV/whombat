@@ -147,6 +147,8 @@ export const Welcome = z.object({
     maxOpenStreams: z.number().int().positive(),
     maxInflightRequests: z.number().int().positive(),
     initialStreamCredit: z.number().int().positive().max(SESSION_MAX_STREAM_CREDIT),
+    /** Shared per-connection send budget across all open streams (absent on older boxes, which use 2 MiB). */
+    connectionSendBudget: z.number().int().positive().optional(),
   }),
   serverTime: z.iso.datetime({ offset: true }),
   /**

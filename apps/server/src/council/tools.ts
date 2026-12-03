@@ -17,6 +17,7 @@ import { ApiError } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
 import { loadPrincipalRow } from '../read/principals';
 import { turnRuntime } from '../runtime/turn-runtime';
+import { PERSONS_TURN } from '../t3code/brief';
 import { personWordsFor } from '../t3code/follow';
 import { callT3 } from '../things/kinds/business/t3code';
 import { ownTurn } from '../vault/self-serve';
@@ -72,9 +73,6 @@ function conflictText(err: unknown): { reason: Refusal['reason']; message: strin
     };
   return { reason: 'busy', message: err.message };
 }
-
-/** The turns a person's own message starts. */
-const PERSONS_TURN = new Set<string>(['mention', 'dm', 'retry']);
 
 /** What the person wrote to start this turn, for the lead to read as it was asked; null in any other turn. */
 const personWords = (ctx: ToolContext) =>

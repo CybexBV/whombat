@@ -79,6 +79,8 @@ export interface Conn {
   info: SessionInfo;
   maxDataBytes: number;
   initialCredit: number;
+  /** Shared per-connection send budget advertised by the box (defaults to 2 MiB on older boxes). */
+  sendBudget: number;
   lastInbound: number;
   heartbeat: ReturnType<typeof setInterval> | null;
   /** When the heartbeat's oldest `ping` still without anything heard after it went out (0: none yet). */

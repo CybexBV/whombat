@@ -57,7 +57,11 @@ export class RelayDuplex extends Duplex {
         return;
       }
       this.touch();
-      const chunk = Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+      const chunk = Buffer.isBuffer(data)
+        ? data
+        : Array.isArray(data)
+          ? Buffer.concat(data)
+          : Buffer.from(data as ArrayBuffer);
       if (!this.push(chunk)) ws.pause();
     });
     // What was read still drains; with `allowHalfOpen` off, the end of reading ends writing too.
@@ -82,6 +86,61 @@ export class RelayDuplex extends Duplex {
     for (let i = 0; i < chunk.length; i += RELAY_MAX_MESSAGE_BYTES) {
       const part = chunk.subarray(i, i + RELAY_MAX_MESSAGE_BYTES);
       const last = i + RELAY_MAX_MESSAGE_BYTES >= chunk.length;
+      if (last && this.ws.bufferedAmount + part.length > HIGH_WATER_BYTES) {
+        this.ws.send(part, { binary: true }, (err) => callback(err ?? null));
+        return;
+      }
+      this.ws.send(part, { binary: true });
+    }
+    callback();
+  }
+
+  override _writev(
+    chunks: Array<{ chunk: Buffer; encoding: BufferEncoding }>,
+    callback: (err?: Error | null) => void,
+  ): void {
+    if (this.ws.readyState !== WebSocket.OPEN) {
+      callback(new Error('the relay data connection is closed'));
+      return;
+    }
+    if (chunks.length === 0) {
+      callback();
+      return;
+    }
+    if (chunks.length === 1) {
+      const only = chunks[0] as { chunk: Buffer; encoding: BufferEncoding };
+      this._write(only.chunk, only.encoding, callback);
+      return;
+    }
+    this.touch();
+    // Coalesce buffered TLS/HTTP2 chunks into binary frames up to RELAY_MAX_MESSAGE_BYTES so a
+    // handshake flight or response doesn't split into many tiny WebSocket messages.
+    const frames: Buffer[] = [];
+    let batch: Buffer[] = [];
+    let batchBytes = 0;
+    const flushBatch = () => {
+      if (batch.length === 0) return;
+      frames.push(batch.length === 1 ? (batch[0] as Buffer) : Buffer.concat(batch, batchBytes));
+      batch = [];
+      batchBytes = 0;
+    };
+    for (const item of chunks) {
+      const buf = item.chunk;
+      if (buf.length === 0) continue;
+      if (buf.length >= RELAY_MAX_MESSAGE_BYTES) {
+        flushBatch();
+        for (let i = 0; i < buf.length; i += RELAY_MAX_MESSAGE_BYTES)
+          frames.push(buf.subarray(i, i + RELAY_MAX_MESSAGE_BYTES));
+        continue;
+      }
+      if (batchBytes + buf.length > RELAY_MAX_MESSAGE_BYTES) flushBatch();
+      batch.push(buf);
+      batchBytes += buf.length;
+    }
+    flushBatch();
+    for (let i = 0; i < frames.length; i += 1) {
+      const part = frames[i] as Buffer;
+      const last = i === frames.length - 1;
       if (last && this.ws.bufferedAmount + part.length > HIGH_WATER_BYTES) {
         this.ws.send(part, { binary: true }, (err) => callback(err ?? null));
         return;
