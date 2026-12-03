@@ -109,6 +109,28 @@ describe('where code work goes (t3code.md)', () => {
       expect(codeLines(ctx)[0]).not.toContain('t3_thread_organize');
   });
 
+  it('tells the agent to pass finishLine for changes and how to ask on a waiting plan', () => {
+    const [chat] = codeLines({ connections: [t3], dispatch: { trigger: 'dm' } });
+    for (const fact of [
+      'finishLine',
+      '"pr"',
+      '"landed"',
+      '"beta"',
+      'Whombat adds how to land',
+      'REPLIES: Go ahead | Change something',
+      'never send it on in that turn',
+    ])
+      expect(chat).toContain(fact);
+    // Automation and outside turns still know finishLine, but don't get the plan-wait wake rule.
+    for (const ctx of [
+      { connections: [t3], dispatch: { trigger: 'automation' as const } },
+      { connections: [t3], outside: true },
+    ]) {
+      expect(codeLines(ctx)[0]).toContain('finishLine');
+      expect(codeLines(ctx)[0]).not.toContain('REPLIES: Go ahead | Change something');
+    }
+  });
+
   it('leaves it alone without T3 Code or with one that looks only', () => {
     expect(codeLines({})).toEqual([]);
     expect(codeLines({ connections: [{ ...t3, access: 'read' }] })).toEqual([]);

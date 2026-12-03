@@ -358,20 +358,90 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(text).toContain('do not end with NO_REPLY');
   });
 
-  it('settles a thread whose job is finished, never one that failed or still watches a pull request', () => {
+  it('settles a thread whose job is finished, never one that failed, waits on a plan, or still watches a pull request', () => {
     for (const reported of [true, false]) {
       const text = t3ThreadTurnLines(woken([moved({ reported })]), 'NO_REPLY').join('\n');
       expect(text).toContain('t3_thread_organize');
       expect(text).toContain('"settle"');
+      expect(text).toContain('Whombat follows the finish line');
     }
     for (const over of [
       { status: 'failed', answer: null },
       { watching: ['https://github.com/acme/site/pull/322'] },
+      { plan: true, reported: true },
       { event: 'asks' as const, status: 'running', answer: null, requestId: 'request-1' },
+      {
+        event: 'finish' as const,
+        answer: null,
+        finish: { line: 'beta' as const, state: 'in_beta' as const, commit: 'abcdef1234567', until: null },
+      },
     ])
       expect(t3ThreadTurnLines(woken([moved(over)]), 'NO_REPLY').join('\n')).not.toContain(
         't3_thread_organize',
       );
+  });
+
+  it('tells the agent to present a waiting plan and ask, without sending it on', () => {
+    const text = t3ThreadTurnLines(
+      woken([moved({ reported: true, plan: true, answer: 'Plan:\n1. Add column.' })]),
+      'NO_REPLY',
+    ).join('\n');
+    expect(text).toContain('plan waits for the person’s go-ahead');
+    expect(text).toContain('REPLIES: Go ahead | Change something');
+    expect(text).toContain('Never send it on');
+    expect(text).not.toContain('take the next step now');
+    expect(text).not.toContain('t3_thread_organize');
+  });
+
+  it('renders every finish-line state on both finished and finish wakes', () => {
+    const commit = 'abcdef1234567890abcdef1234567890abcdef12';
+    const until = '2026-09-23T10:22:00.000Z';
+    const cases = [
+      {
+        finish: { line: 'pr' as const, state: 'pr_ready' as const, commit: null, until: null },
+        expectText: 'pull request is open',
+      },
+      {
+        finish: { line: 'landed' as const, state: 'not_landed' as const, commit: null, until: null },
+        expectText: 'nothing of it is on main yet',
+      },
+      {
+        finish: { line: 'landed' as const, state: 'landed' as const, commit, until: null },
+        expectText: 'abcdef1',
+      },
+      {
+        finish: { line: 'beta' as const, state: 'release_waits' as const, commit, until },
+        expectText: 'Wed 23 Sep at 12:22',
+      },
+      {
+        finish: { line: 'beta' as const, state: 'in_beta' as const, commit, until: null },
+        expectText: 'in Beta',
+      },
+      {
+        finish: { line: 'beta' as const, state: 'landed_only' as const, commit, until: null },
+        expectText: 'can’t show it runs it',
+      },
+      {
+        finish: { line: 'beta' as const, state: 'release_late' as const, commit, until: null },
+        expectText: 'still doesn’t run it',
+      },
+    ];
+    for (const c of cases) {
+      const onFinished = t3ThreadTurnLines(
+        woken([moved({ reported: true, finish: c.finish })]),
+        'NO_REPLY',
+      ).join('\n');
+      expect(onFinished, `finished/${c.finish.state}`).toContain(c.expectText);
+      expect(onFinished, `finished/${c.finish.state}`).toContain(`Finish line (${c.finish.line})`);
+
+      const onFinish = t3ThreadTurnLines(
+        woken([moved({ event: 'finish', answer: null, finish: c.finish })]),
+        'NO_REPLY',
+      ).join('\n');
+      expect(onFinish, `finish/${c.finish.state}`).toContain(c.expectText);
+      expect(onFinish, `finish/${c.finish.state}`).toContain('one or two plain sentences');
+      expect(onFinish, `finish/${c.finish.state}`).not.toContain('Whombat read no answer');
+    }
   });
 
   it('passes on what the person wrote in T3 Code themselves, and says not to go against it', () => {

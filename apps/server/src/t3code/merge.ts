@@ -51,7 +51,9 @@ const UNFINISHED = new Set(['interrupted', 'failed', 'cancelled', 'rolled_back']
  */
 export async function promptMergeStep(db: Db, watch: T3WatchRow, now: Date): Promise<PromptMergeOutcome> {
   const ended = watch.runEndedAt;
-  if (watch.state !== 'idle' || watch.told?.event !== 'finished' || !ended) return { kind: 'wait' };
+  // A finish line's later news (`finish`) comes after the end, so it counts as the end too.
+  const told = watch.told?.event;
+  if (watch.state !== 'idle' || (told !== 'finished' && told !== 'finish') || !ended) return { kind: 'wait' };
   if (watch.status && UNFINISHED.has(watch.status)) return { kind: 'left', text: null };
   const pr = progressOf(watch.progress).pullRequest;
   const late = now.getTime() > ended.getTime() + PROMPT_MERGE_GRACE_MS;

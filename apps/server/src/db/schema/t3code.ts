@@ -4,7 +4,7 @@
  * person) and what the agent already knows of the thread, so it is woken once for each thing that happens there, and the thread is settled in T3 Code once its work completed. Written by the agent's own calls (`t3code.follow_thread`) and the watcher's wakes
  * (`t3code.thread_moved`); the watcher's bookkeeping (when it last read a thread, its length) is a plain update.
  */
-import type { HandoffStep, T3ThreadUpdate } from '@whombat/core';
+import type { HandoffStep, T3FinishLine, T3FinishState, T3ThreadUpdate } from '@whombat/core';
 import { sql } from 'drizzle-orm';
 import { boolean, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { ts, withoutLeftovers } from './common';
@@ -20,6 +20,24 @@ export interface T3WatchMerge {
   state: 'wanted' | 'merged' | 'left';
   /** When it was merged or left. */
   at?: string;
+}
+
+/**
+ * Where a job with a finish line stands (`t3_watches.finish`, docs/decisions/factory.md), as `t3code/finish.ts` checked
+ * it: null until the thread's run ended with its work.
+ */
+export interface T3WatchFinish {
+  state: T3FinishState;
+  /** The merge on the repository's main branch (a full commit id), once found. */
+  commit?: string;
+  /** When it was found to land. */
+  landedAt?: string;
+  /** `release_waits`: when this Whombat's update window lets it take the release. */
+  until?: string;
+  /** When Whombat last looked (GitHub, this Whombat's build), so a job is looked at every few minutes, not every pass. */
+  checkedAt: string;
+  /** The last state the agent was woken for (`finish` wakes), so each is told once. */
+  told?: T3FinishState;
 }
 
 /** `watching`: read every pass; `idle`: its work ended (or the agent stopped it), until the agent sends it more. */
@@ -140,6 +158,20 @@ export const t3Watches = pgTable(
      * (`t3code/project-repo.ts`).
      */
     repo: text('repo'),
+    /**
+     * How far the job goes (docs/decisions/factory.md): the agent's `finishLine` when it handed the work over (`pr`,
+     * `landed`, `beta`; a `beta` line in a repository this Whombat can't check is kept as `landed`). Null: no finish
+     * line (a question, a council's or a checklist's thread, a watch from before it).
+     */
+    finishLine: text('finish_line').$type<T3FinishLine>(),
+    /** Where the finish line stands, as Whombat checked it itself (`t3code/finish.ts`); null before the run's end. */
+    finish: jsonb('finish').$type<T3WatchFinish>(),
+    /**
+     * Since when the job's lead waits with its plan for the person's go-ahead (its last answer ended with the plan's
+     * marker): nothing is settled, the watch doesn't lapse, and only a turn the person's own message started may send
+     * the thread on. Null: not waiting.
+     */
+    goAheadSince: ts('go_ahead_since'),
   },
   (t) => [
     primaryKey({ name: 't3_watches_pk', columns: [t.connectionId, t.threadId] }),
@@ -157,3 +189,51 @@ export const t3WatchColumns = withoutLeftovers(t3Watches, [
   'projectId',
 ] satisfies T3WatchLeftover[]);
 export type T3WatchRow = Omit<typeof t3Watches.$inferSelect, T3WatchLeftover>;
+
+/**
+ * The agent's launches of T3 Code threads (docs/decisions/factory.md): each is written before the call goes out, with
+ * the `clientRequestId` it carries, so a retried turn or call starts the same thread again instead of a second one
+ * (T3 Code returns the thread it started for that id). T3 Code keeps the id per sign-in: a launch that never had an
+ * answer and whose sign-in was renewed since is never sent again blind; the person is told once that it may not have
+ * started. Written through `t3code/launches.ts`'s commands; rows go a week after they were sent.
+ */
+export const t3Launches = pgTable(
+  't3_launches',
+  {
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    connectionId: text('connection_id')
+      .notNull()
+      .references(() => catalogConnections.id, { onDelete: 'cascade' }),
+    /** The `clientRequestId` the launch carries. */
+    requestId: text('request_id').notNull(),
+    /** The turn that launched it, and where: its conversation and thread (null: the top of a flat conversation). */
+    dispatchId: text('dispatch_id').notNull(),
+    agentId: text('agent_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    conversationId: text('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    threadRootId: text('thread_root_id'),
+    /** The person the turn is for (told when it may not have started); null: nobody. */
+    personId: text('person_id').references(() => principals.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    /** The connection's `credential_version` when it was sent: another one now means another sign-in. */
+    credentialVersion: integer('credential_version').notNull(),
+    sentAt: ts('sent_at').notNull(),
+    /** T3 Code's answer: the thread it started (null: no answer yet). */
+    threadId: text('thread_id'),
+    answeredAt: ts('answered_at'),
+    /** When the person was told it may not have started (null: not told). */
+    toldAt: ts('told_at'),
+  },
+  (t) => [
+    primaryKey({ name: 't3_launches_pk', columns: [t.connectionId, t.requestId] }),
+    index('t3_launches_unanswered_idx')
+      .on(t.sentAt)
+      .where(sql`${t.answeredAt} is null and ${t.toldAt} is null`),
+  ],
+);
+export type T3LaunchRow = typeof t3Launches.$inferSelect;

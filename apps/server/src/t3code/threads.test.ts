@@ -3,6 +3,7 @@ import {
   approvalKey,
   asksKey,
   endedKey,
+  finishKey,
   fitAnswer,
   ITEMS_PAGE,
   ITEMS_PAGES,
@@ -162,6 +163,8 @@ describe('what a thread needs', () => {
     expect(asksKey([long(1)])).not.toBe(asksKey([long(2)]));
     expect(asksKey([long(1)]).length).toBeLessThan(40);
     expect(approvalKey(RUN, 1)).not.toBe(approvalKey(RUN, 2));
+    expect(finishKey('landed')).toBe('finish:landed');
+    expect(finishKey('in_beta')).toBe('finish:in_beta');
   });
 
   it('reads the last answer, cut to what a turn reads', () => {

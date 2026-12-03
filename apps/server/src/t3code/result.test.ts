@@ -1,5 +1,6 @@
 import { JOB_REPORT_MAX } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { PLAN_WAIT_MARKER } from './brief';
 import { reportOf, sendPending } from './result';
 
 describe('a job’s report as its result message keeps it', () => {
@@ -13,6 +14,14 @@ describe('a job’s report as its result message keeps it', () => {
     expect(kept.text?.startsWith('START')).toBe(true);
     expect(kept.text).not.toContain('END');
     expect(kept.text?.length).toBeLessThanOrEqual(JOB_REPORT_MAX);
+  });
+
+  it('strips the plan-wait marker from the end of a plan report', () => {
+    expect(reportOf(`Plan:\n1. Migrate schema.\n\n${PLAN_WAIT_MARKER}\n`)).toEqual({
+      text: 'Plan:\n1. Migrate schema.',
+      cut: false,
+    });
+    expect(reportOf(PLAN_WAIT_MARKER)).toEqual({ text: null, cut: false });
   });
 
   it('knows when the person’s answers wait for the run they started', () => {

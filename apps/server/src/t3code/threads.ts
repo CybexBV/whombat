@@ -8,7 +8,7 @@
  * whose work completed is settled once the agent heard of it (`settlesWhenTold`).
  */
 import { createHash } from 'node:crypto';
-import { T3_ANSWER_MAX, T3_WATCHED_PRS_MAX } from '@whombat/core';
+import { T3_ANSWER_MAX, T3_WATCHED_PRS_MAX, type T3FinishState } from '@whombat/core';
 import {
   activityOf,
   FINISHED,
@@ -88,6 +88,9 @@ export function asksKey(requestIds: readonly string[]): string {
 }
 
 export const approvalKey = (runId: string | null, pending: number) => `approval:${runId ?? '-'}:${pending}`;
+
+/** Seen key for a finish-line wake after a run ended: each state wakes the agent once. */
+export const finishKey = (state: T3FinishState) => `finish:${state}`;
 
 /** How many of a thread's latest items show its state (a request that waits is among them). */
 const LATEST = 4;
