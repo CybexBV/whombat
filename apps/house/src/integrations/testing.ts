@@ -147,7 +147,7 @@ export function recordEvents(): RecordedEvents {
     configs: [],
     devices: (d) => rec.deviceLists.push(d),
     state: (deviceKey, capabilityKey, state) => rec.states.push({ deviceKey, capabilityKey, state }),
-    health: (a) => rec.healths.push(a),
+    health: (a, _reason) => rec.healths.push(a),
     event: (deviceKey, capabilityKey, e) => rec.pressed.push({ deviceKey, capabilityKey, ...e }),
     config: (c) => rec.configs.push(c),
   };
