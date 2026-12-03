@@ -25,6 +25,9 @@ overrides:
   # never installed, so no native source reaches the lockfile, the release bundle or the Nix build.
   'cpu-features': '-'
   nan: '-'
+  # zigbee-herdsman pulls in zigbee-on-host (GPL-3.0-or-later) for the unused zoh adapter and one Green Power CCM*
+  # cipher helper. Replace it with our small MIT stub on Node's built-in crypto so no GPL-3.0 code enters the tree.
+  'zigbee-on-host': 'file:apps/house/stubs/zigbee-on-host'
 patchedDependencies:
   # postgres.js 3.4.9 (the latest release) crashes the process when the server ends a session that a
   # transaction or a reserve() is using (pg_terminate_backend, a restart or failover, a network reset,

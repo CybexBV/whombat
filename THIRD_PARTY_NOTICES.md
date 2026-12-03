@@ -443,7 +443,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 773 | permissive |
+| MIT | 774 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -455,7 +455,6 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 | OFL-1.1 | 2 | fonts, used as fonts and never relicensed |
 | CC-BY-4.0 | 1 | attribution required (browser data) |
 | CC0-1.0 | 1 | permissive |
-| GPL-3.0-or-later | 1 | copyleft: compatible with AGPL-3.0-only under GPL-3.0 section 13 (combined work stays AGPL-3.0-only; changes to those files stay GPL-3.0-or-later) |
 | MIT-0 | 1 | permissive |
 | Python-2.0 | 1 | the PSF licence, GPL-compatible |
 
@@ -1385,7 +1384,7 @@ Corrected from the package's own files:
 | yjs | 13.6.32 | MIT | <https://docs.yjs.dev> |
 | zigbee-herdsman | 11.3.0 | MIT | <https://github.com/Koenkk/zigbee-herdsman> |
 | zigbee-herdsman-converters | 26.139.0 | MIT | <https://github.com/Koenkk/zigbee-herdsman-converters> |
-| zigbee-on-host | 0.3.3 | GPL-3.0-or-later | <https://github.com/Nerivec/zigbee-on-host#readme> |
+| zigbee-on-host | file:apps/house/stubs/zigbee-on-host | MIT |  |
 | zod | 3.25.76, 4.6.5 | MIT | <https://zod.dev> |
 | zod-to-json-schema | 3.25.2 | ISC | <https://github.com/StefanTerdell/zod-to-json-schema#readme> |
 | zxing-wasm | 3.1.3 | MIT | <https://github.com/Sec-ant/zxing-wasm> |

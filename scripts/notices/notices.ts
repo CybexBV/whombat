@@ -298,8 +298,6 @@ const OPEN_LICENCES: Record<string, string> = {
   'Python-2.0': 'the PSF licence, GPL-compatible',
   'MPL-2.0':
     'file-level copyleft: changes to those files stay MPL-2.0; combining them with the AGPL is allowed (MPL-2.0 section 3.3; none is marked “Incompatible With Secondary Licenses”)',
-  'GPL-3.0-or-later':
-    'copyleft: compatible with AGPL-3.0-only under GPL-3.0 section 13 (combined work stays AGPL-3.0-only; changes to those files stay GPL-3.0-or-later)',
   'CC-BY-4.0': 'attribution required (browser data)',
   'OFL-1.1': 'fonts, used as fonts and never relicensed',
 };
