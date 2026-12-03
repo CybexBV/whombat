@@ -29,6 +29,7 @@ English and Dutch wording (informal “je”, plain everyday words) for every ke
 | `zwave.step.exclude_window` | Put the Z-Wave device into removal mode | Zet het Z-Wave-apparaat in verwijderstand |
 | `zwave.step.s2_classes` | Choose S2 security classes | Kies de S2-beveiligingsklassen |
 | `zwave.step.s2_pin` | Enter the 5-digit PIN from the device | Vul de 5-cijferige pincode van het apparaat in |
+| `zwave.step.joined_without_security` | The device joined without security. Remove it, then add it again. | Het apparaat is zonder beveiliging gekoppeld. Verwijder het en voeg het daarna opnieuw toe. |
 | `zwave.step.confirm_new_network` | This stick already has devices. A new network makes them stop answering. Move it instead? | Op deze stick staan al apparaten. Met een nieuw netwerk reageren ze niet meer. Wil je het netwerk liever overzetten? |
 | `zwave.field.confirm_new_network` | What do you want to do? | Wat wil je doen? |
 | `zwave.field.confirm_new_network.move` | Move the network from Home Assistant | Het netwerk overzetten van Home Assistant |

@@ -2,7 +2,13 @@
 // network host:port, maintains mapped devices and live states, forwards Central Scene events, runs
 // confirmed actions and S2 inclusion/exclusion, tracks controller-only health, and reconnects with backoff.
 import type { HouseCapabilityState, HouseNativeFound, HouseSetupAnswer } from '@whombat/core';
-import type { Driver, PartialZWaveOptions, ZWaveNode } from 'zwave-js';
+import {
+  type Driver,
+  type InclusionResult,
+  InclusionStrategy,
+  type PartialZWaveOptions,
+  type ZWaveNode,
+} from 'zwave-js';
 import type {
   InstanceEvents,
   InstanceSetupResult,
@@ -556,12 +562,18 @@ export async function startZwaveInstance(
           else if (status === 0) setHealth(true);
         };
 
-        const onNodeAdded = (node: ZWaveNode) => {
+        const onNodeAdded = (node: ZWaveNode, result?: InclusionResult) => {
           if (stopped || myAttempt !== connectAttemptId) return;
           try {
             attachNode(node, ownNodeId);
             emitDevices();
-            pairing.onControllerEvent('node_added', { nodeId: node.id, title: titleForNode(node) });
+            pairing.onControllerEvent('node_added', {
+              nodeId: node.id,
+              title: titleForNode(node),
+              ...(result?.lowSecurity
+                ? { lowSecurity: true, lowSecurityReason: result.lowSecurityReason }
+                : {}),
+            });
           } catch (err) {
             ctx.log.warn('Z-Wave node added handler failed', {
               detail: sanitizeDetail(err instanceof Error ? err.message : String(err), config.securityKeys),
@@ -586,7 +598,10 @@ export async function startZwaveInstance(
           }
         };
 
-        const onInclusionStarted = () => pairing.onControllerEvent('inclusion_started');
+        // A SmartStart start is a device the stick already knows joining by itself, not a window anyone opened.
+        const onInclusionStarted = (strategy: InclusionStrategy) => {
+          if (strategy !== InclusionStrategy.SmartStart) pairing.onControllerEvent('inclusion_started');
+        };
         const onInclusionStopped = () => pairing.onControllerEvent('inclusion_stopped');
         const onInclusionFailed = () => pairing.onControllerEvent('inclusion_failed');
         const onInclusionStateChanged = (state: number) => pairing.onInclusionStateChanged(state);

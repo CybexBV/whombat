@@ -43,6 +43,7 @@ export const ZWAVE_TEXT_KEYS = [
   'zwave.step.exclude_window',
   'zwave.step.s2_classes',
   'zwave.step.s2_pin',
+  'zwave.step.joined_without_security',
   'zwave.step.confirm_new_network',
   'zwave.field.confirm_new_network',
   'zwave.field.confirm_new_network.move',

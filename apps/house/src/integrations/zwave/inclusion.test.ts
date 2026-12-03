@@ -1,13 +1,30 @@
 import { describe, expect, it } from 'vitest';
-import type { InclusionGrant, InclusionUserCallbacks } from 'zwave-js';
+import {
+  type InclusionGrant,
+  type InclusionUserCallbacks,
+  SecurityBootstrapFailure,
+  ZWaveError,
+  ZWaveErrorCodes,
+} from 'zwave-js';
+import type { InstanceSetupResult } from '../integration.js';
 import { fakeContext, recordEvents } from '../testing.js';
 import {
+  DEFAULT_JOIN_WAIT_MS,
   DEFAULT_PAIRING_WINDOW_MS,
+  DEFAULT_SHUTDOWN_STOP_TIMEOUT_MS,
+  FOREIGN_DEVICE_RESET_TITLE,
   InstancePairingCoordinator,
+  JOINED_WITHOUT_SECURITY_DETAIL,
   ZWAVE_INCLUSION_STATE,
   type ZwavePairingController,
 } from './inclusion.js';
 import { CONTROLLER_CAP_KEYS, CONTROLLER_DEVICE_KEY } from './keys.js';
+
+/** The state of a step answer (the test fails when the turn didn't answer with a step). */
+function stepState(result: InstanceSetupResult): unknown {
+  if (result.kind !== 'step') throw new Error(`expected a step, got ${JSON.stringify(result)}`);
+  return result.state;
+}
 
 /** One turn of the event loop: zwave-js does a serial round trip between most of its steps. */
 const tick = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -20,14 +37,22 @@ const DSK_TAIL = '-12345-23456-34567-45678-56789-67890-11111';
  *   "node added" (same turn as Idle);
  * - a failed inclusion: "inclusion failed" → "inclusion stopped" → Idle; a protocol-step failure: "inclusion
  *   stopped" → Idle;
- * - exclusion: "exclusion stopped" → "node removed" → Idle;
+ * - a failed secure pairing: the device is still added, "node added" says `lowSecurity` and why; the
+ *   application's `abort` is called (on setImmediate) only when the owner said no or a question timed out;
+ * - exclusion: "exclusion stopped" → "node removed" → Idle; a failed one: "exclusion failed" → "exclusion
+ *   stopped" → Idle; a device of another network: "exclusion stopped" → Idle, no "node removed";
  * - `stopInclusion` / `stopExclusion` only act while the controller is in that state (else they return false).
  */
-function createZwaveJsStandIn(opts?: {
-  nodes?: Map<number, { dead?: boolean; failed?: boolean; title?: string }>;
-  holdBegin?: boolean;
-}) {
-  const nodes = opts?.nodes ?? new Map<number, { dead?: boolean; failed?: boolean; title?: string }>();
+interface StandInNode {
+  dead?: boolean;
+  failed?: boolean;
+  title?: string;
+  /** The device answers when zwave-js tries to forget it: its ping, or the stick's own check. */
+  answers?: 'ping' | 'stick';
+}
+
+function createZwaveJsStandIn(opts?: { nodes?: Map<number, StandInNode>; holdBegin?: boolean }) {
+  const nodes = opts?.nodes ?? new Map<number, StandInNode>();
   const calls: string[] = [];
   let coord: InstancePairingCoordinator | null = null;
   let state: number = ZWAVE_INCLUSION_STATE.Idle;
@@ -91,6 +116,19 @@ function createZwaveJsStandIn(opts?: {
     },
     async removeFailedNode(id) {
       calls.push(`removeFailedNode:${id}`);
+      const answers = nodes.get(id)?.answers;
+      if (answers === 'ping') {
+        throw new ZWaveError(
+          'The node removal process could not be started because the node responded to a ping.',
+          ZWaveErrorCodes.RemoveFailedNode_Failed,
+        );
+      }
+      if (answers === 'stick') {
+        throw new ZWaveError(
+          'The node could not be removed because it has responded',
+          ZWaveErrorCodes.RemoveFailedNode_NodeOK,
+        );
+      }
       nodes.delete(id);
     },
   };
@@ -111,7 +149,14 @@ function createZwaveJsStandIn(opts?: {
     async deviceJoins(device: {
       nodeId: number;
       title: string;
-      s2?: { classes: number[]; dsk?: string };
+      s2?: {
+        classes: number[];
+        dsk?: string;
+        /** The PIN typed doesn't match the device: its key exchange fails (no application abort). */
+        wrongPin?: boolean;
+        /** The device stops answering after the grant: an S2 timer runs out (no application abort). */
+        timesOut?: boolean;
+      };
     }): Promise<{ grant?: InclusionGrant | false; pin?: string | false }> {
       await tick(); // NodeFound, AddingSlave, ProtocolDone status reports
       await tick(); // finishInclusion
@@ -129,16 +174,31 @@ function createZwaveJsStandIn(opts?: {
         });
         const authenticated =
           out.grant !== false && out.grant.securityClasses.some((c) => c === 1 || c === 2);
-        if (out.grant !== false && authenticated && device.s2.dsk) {
+        if (out.grant !== false && authenticated && device.s2.dsk && !device.s2.timesOut) {
           await tick(); // public key exchange
           out.pin = await callbacks.validateDSKAndEnterPIN(device.s2.dsk);
         }
+        let failure: SecurityBootstrapFailure | undefined;
         if (out.grant === false || out.pin === false) {
           // abortUser(): the application's abort comes on setImmediate; the node is added without security.
           const cb = callbacks;
           setImmediate(() => cb.abort());
+          failure = SecurityBootstrapFailure.UserCanceled;
+        } else if (device.s2.timesOut) {
+          failure = SecurityBootstrapFailure.Timeout;
+        } else if (device.s2.wrongPin) {
+          failure = SecurityBootstrapFailure.S2IncorrectPIN;
         }
+        await tick(); // KEX Fail to the device
         await tick();
+        setState(ZWAVE_INCLUSION_STATE.Idle);
+        emit(
+          'node_added',
+          failure === undefined
+            ? { nodeId: device.nodeId, title: device.title }
+            : { nodeId: device.nodeId, title: device.title, lowSecurity: true, lowSecurityReason: failure },
+        );
+        return out;
       }
       setState(ZWAVE_INCLUSION_STATE.Idle);
       emit('node_added', { nodeId: device.nodeId, title: device.title });
@@ -160,9 +220,19 @@ function createZwaveJsStandIn(opts?: {
       nodes.delete(nodeId);
       setState(ZWAVE_INCLUSION_STATE.Idle);
     },
+    /** The stick reports that removing failed: "exclusion failed", then it stops the exclusion. */
     async exclusionEndsWithoutDevice() {
       await tick();
+      emit('exclusion_failed');
+      await tick();
       emit('exclusion_stopped');
+      setState(ZWAVE_INCLUSION_STATE.Idle);
+    },
+    /** A device of another network is reset: zwave-js stops the exclusion and goes Idle, without "node removed". */
+    async foreignDeviceResets() {
+      await tick();
+      emit('exclusion_stopped'); // stopExclusionNoCallback
+      await tick();
       setState(ZWAVE_INCLUSION_STATE.Idle);
     },
   };
@@ -354,9 +424,58 @@ describe('zwave inclusion in zwave-js event order', () => {
 
     zwave.releaseBegin();
     expect(await opening).toMatchObject({ kind: 'error', errorCode: 'timed_out' });
-    expect(zwave.calls).toEqual(['beginInclusion', 'stopInclusion']);
+    expect(zwave.calls[0]).toBe('beginInclusion');
+    expect(new Set(zwave.calls.slice(1))).toEqual(new Set(['stopInclusion']));
     expect(zwave.state).toBe(ZWAVE_INCLUSION_STATE.Idle);
     expect(coord.isPairingOpen).toBe(false);
+  });
+
+  it('stops a window that opens after the cancel stopped waiting for it, and any window nobody opened', async () => {
+    // Not attached: no "inclusion started" reaches the coordinator, so only the late begin can trigger the stop.
+    const ctx = fakeContext();
+    const zwave = createZwaveJsStandIn({ holdBegin: true });
+    const coord = new InstancePairingCoordinator(ctx, recordEvents(), () => zwave.controller);
+    const ac = new AbortController();
+    const s1 = await coord.beginSetup({ found: null, host: null }, ac.signal, true);
+    if (s1.kind !== 'step') throw new Error('expected step');
+    const opening = coord.continueSetup(
+      s1.state,
+      { kind: 'form', values: { action: 'include' } },
+      ac.signal,
+      true,
+    );
+    await tick();
+    ac.abort();
+    await tick();
+    // The stick takes longer to start than the cancel waits for it.
+    ctx.advance(DEFAULT_SHUTDOWN_STOP_TIMEOUT_MS);
+    expect(await opening).toMatchObject({ kind: 'error', errorCode: 'timed_out' });
+    expect(zwave.calls).toEqual(['beginInclusion']);
+
+    zwave.releaseBegin();
+    for (let i = 0; i < 5; i++) await tick();
+    expect(zwave.calls).toContain('stopInclusion');
+    expect(zwave.state).toBe(ZWAVE_INCLUSION_STATE.Idle);
+    expect(coord.isPairingOpen).toBe(false);
+
+    // An "inclusion started" or "exclusion started" without a session is stopped as well.
+    const stops: string[] = [];
+    const bare = new InstancePairingCoordinator(fakeContext(), recordEvents(), () => ({
+      ...zwave.controller,
+      stopInclusion: async () => {
+        stops.push('inclusion');
+        return true;
+      },
+      stopExclusion: async () => {
+        stops.push('exclusion');
+        return true;
+      },
+    }));
+    bare.onControllerEvent('inclusion_started');
+    bare.onControllerEvent('exclusion_started');
+    await tick();
+    expect(stops).toEqual(['inclusion', 'exclusion']);
+    expect(bare.isPairingOpen).toBe(false);
   });
 
   it('answers pending S2 questions "no" at once when the person leaves or the session ends', async () => {
@@ -393,6 +512,227 @@ describe('zwave inclusion in zwave-js event order', () => {
     }
   });
 
+  it('a wrong PIN: zwave-js adds the lock without security, so setup says wrong code and offers to remove it', async () => {
+    const { zwave, coord } = setUp({ nodes: new Map([[12, { title: 'Front Door Lock' }]]) });
+    const ac = new AbortController();
+    const windowState = await openWindow(coord, 'include', ac.signal);
+    const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+    const joined = zwave.deviceJoins({
+      nodeId: 12,
+      title: 'Front Door Lock',
+      s2: { classes: [1], dsk: DSK_TAIL, wrongPin: true },
+    });
+    const grantStep = await turn;
+    if (grantStep.kind !== 'step') throw new Error('expected the classes step');
+    const pinStep = await coord.continueSetup(
+      grantStep.state,
+      { kind: 'choose', keys: ['s2_authenticated'] },
+      ac.signal,
+      true,
+    );
+    if (pinStep.kind !== 'step') throw new Error('expected the PIN step');
+    const result = await coord.continueSetup(pinStep.state, { kind: 'pin', pin: '99999' }, ac.signal, true);
+    expect(await joined).toEqual({ grant: { securityClasses: [1], clientSideAuth: false }, pin: '99999' });
+
+    expect(result).toMatchObject({
+      kind: 'error',
+      errorCode: 'wrong_code',
+      detail: JOINED_WITHOUT_SECURITY_DETAIL,
+      step: { kind: 'form', stepKey: 'zwave.step.joined_without_security' },
+    });
+    if (result.kind !== 'error' || result.step?.kind !== 'form') return;
+    expect(result.step.fields[0]).toMatchObject({ key: 'action', value: 'exclude' });
+
+    // The step removes it right away.
+    const removal = await coord.continueSetup(
+      result.state,
+      { kind: 'form', values: { action: 'exclude' } },
+      ac.signal,
+      true,
+    );
+    expect(removal).toMatchObject({ kind: 'step', step: { kind: 'pairing_window' } });
+    if (removal.kind !== 'step') return;
+    const leaving = coord.continueSetup(removal.state, { kind: 'pairing_open' }, ac.signal, true);
+    await zwave.deviceLeaves(12, 'Front Door Lock');
+    expect(await leaving).toEqual({ kind: 'done', config: null, title: 'Front Door Lock' });
+  });
+
+  it('no classes granted: zwave-js gets "no", the device joins without security, setup says refused', async () => {
+    const { zwave, coord } = setUp();
+    const ac = new AbortController();
+    const windowState = await openWindow(coord, 'include', ac.signal);
+    const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+    const joined = zwave.deviceJoins({
+      nodeId: 10,
+      title: 'Garage door',
+      s2: { classes: [2], dsk: DSK_TAIL },
+    });
+    const grantStep = await turn;
+    if (grantStep.kind !== 'step') throw new Error('expected the classes step');
+    const result = await coord.continueSetup(grantStep.state, { kind: 'choose', keys: [] }, ac.signal, true);
+    expect(await joined).toEqual({ grant: false });
+    expect(result).toMatchObject({
+      kind: 'error',
+      errorCode: 'refused',
+      detail: JOINED_WITHOUT_SECURITY_DETAIL,
+      step: { stepKey: 'zwave.step.joined_without_security' },
+    });
+    // The window had closed by itself; nothing needed stopping.
+    expect(zwave.calls).toEqual(['beginInclusion']);
+    expect((await coord.beginSetup({ found: null, host: null }, ac.signal, true)).kind).toBe('step');
+  });
+
+  it('timeouts: the lock stops answering after the grant, or the owner doesn’t answer within the window', async () => {
+    // The lock's own S2 timer runs out after the grant.
+    {
+      const { zwave, coord } = setUp();
+      const ac = new AbortController();
+      const windowState = await openWindow(coord, 'include', ac.signal);
+      const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+      const joined = zwave.deviceJoins({
+        nodeId: 11,
+        title: 'Back door lock',
+        s2: { classes: [2], dsk: DSK_TAIL, timesOut: true },
+      });
+      const grantStep = await turn;
+      if (grantStep.kind !== 'step') throw new Error('expected the classes step');
+      const result = await coord.continueSetup(
+        grantStep.state,
+        { kind: 'choose', keys: ['s2_access_control'] },
+        ac.signal,
+        true,
+      );
+      await joined;
+      expect(result).toMatchObject({
+        kind: 'error',
+        errorCode: 'timed_out',
+        detail: JOINED_WITHOUT_SECURITY_DETAIL,
+      });
+    }
+    // The owner leaves the classes question open: at the window's end zwave-js gets "no", and the late answer
+    // hears that the device joined without security.
+    {
+      const { ctx, zwave, coord } = setUp();
+      const ac = new AbortController();
+      const windowState = await openWindow(coord, 'include', ac.signal);
+      const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+      const joined = zwave.deviceJoins({
+        nodeId: 13,
+        title: 'Side door lock',
+        s2: { classes: [2], dsk: DSK_TAIL },
+      });
+      const grantStep = await turn;
+      if (grantStep.kind !== 'step') throw new Error('expected the classes step');
+      ctx.advance(DEFAULT_PAIRING_WINDOW_MS);
+      expect(await joined).toEqual({ grant: false });
+      const late = await coord.continueSetup(
+        grantStep.state,
+        { kind: 'choose', keys: ['s2_access_control'] },
+        ac.signal,
+        true,
+      );
+      expect(late).toMatchObject({
+        kind: 'error',
+        errorCode: 'timed_out',
+        detail: JOINED_WITHOUT_SECURITY_DETAIL,
+      });
+    }
+  });
+
+  it('replays the review’s S2 failures and an S2 cancel at the PIN step', async () => {
+    const run = async (
+      script: (c: InstancePairingCoordinator, turn: Promise<InstanceSetupResult>) => Promise<void>,
+    ) => {
+      const ctx = fakeContext();
+      const zwave = createZwaveJsStandIn();
+      const coord = new InstancePairingCoordinator(ctx, recordEvents(), () => zwave.controller);
+      const ac = new AbortController();
+      const windowState = await openWindow(coord, 'include', ac.signal);
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Including);
+      const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+      await tick();
+      coord.onControllerEvent('inclusion_stopped');
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Busy);
+      coord.onControllerEvent('node_found');
+      await script(coord, turn);
+      return { ctx, signal: ac.signal };
+    };
+    const signal = new AbortController().signal;
+    const outcomes: string[] = [];
+    const last: { result?: Promise<InstanceSetupResult> } = {};
+
+    // Wrong PIN: zwave-js finishes with S2IncorrectPIN and never calls abort.
+    await run(async (coord, turn) => {
+      const grant = coord.userCallbacks.grantSecurityClasses({
+        securityClasses: [1, 0],
+        clientSideAuth: false,
+      });
+      const t1 = await turn;
+      const t2p = coord.continueSetup(
+        stepState(t1),
+        { kind: 'choose', keys: ['s2_authenticated'] },
+        signal,
+        true,
+      );
+      await grant;
+      const pin = coord.userCallbacks.validateDSKAndEnterPIN(DSK_TAIL);
+      const t2 = await t2p;
+      const t3p = coord.continueSetup(stepState(t2), { kind: 'pin', pin: '99999' }, signal, true);
+      await pin;
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Idle);
+      coord.onControllerEvent('node_added', {
+        nodeId: 9,
+        title: 'Front door lock',
+        lowSecurity: true,
+        lowSecurityReason: SecurityBootstrapFailure.S2IncorrectPIN,
+      });
+      const t3 = await t3p;
+      outcomes.push(t3.kind === 'error' ? t3.errorCode : t3.kind);
+    });
+
+    // zwave-js's own timer cancels at the PIN step: that is a timeout, never a wrong PIN.
+    await run(async (coord, turn) => {
+      const grant = coord.userCallbacks.grantSecurityClasses({ securityClasses: [1], clientSideAuth: false });
+      const t1 = await turn;
+      const t2p = coord.continueSetup(
+        stepState(t1),
+        { kind: 'choose', keys: ['s2_authenticated'] },
+        signal,
+        true,
+      );
+      await grant;
+      const pin = coord.userCallbacks.validateDSKAndEnterPIN(DSK_TAIL);
+      const t2 = await t2p;
+      coord.userCallbacks.abort();
+      expect(await pin).toBe(false);
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Idle);
+      coord.onControllerEvent('node_added', {
+        nodeId: 10,
+        title: 'Back door lock',
+        lowSecurity: true,
+        lowSecurityReason: SecurityBootstrapFailure.UserCanceled,
+      });
+      const t3 = await coord.continueSetup(stepState(t2), { kind: 'pin', pin: '54321' }, signal, true);
+      outcomes.push(t3.kind === 'error' ? t3.errorCode : t3.kind);
+    });
+
+    // A cancel but no "node added" within the short wait: the answer says it may have joined without security.
+    const lastRun = await run(async (coord, turn) => {
+      const grant = coord.userCallbacks.grantSecurityClasses({ securityClasses: [2], clientSideAuth: false });
+      const t1 = await turn;
+      last.result = coord.continueSetup(stepState(t1), { kind: 'choose', keys: [] }, signal, true);
+      expect(await grant).toBe(false);
+      coord.userCallbacks.abort();
+      await tick();
+    });
+    lastRun.ctx.advance(DEFAULT_JOIN_WAIT_MS);
+    const unanswered = await last.result;
+    expect(unanswered).toMatchObject({ kind: 'error', errorCode: 'refused' });
+    if (unanswered?.kind === 'error') expect(unanswered.detail).toMatch(/may have joined without security/);
+
+    expect(outcomes).toEqual(['wrong_code', 'timed_out']);
+  });
+
   it('shutdown stops an open window on the stick and wakes the waiting turn', async () => {
     const { zwave, coord } = setUp();
     const ac = new AbortController();
@@ -425,6 +765,41 @@ describe('zwave exclusion and removeDevice in zwave-js event order', () => {
     const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
     await zwave.exclusionEndsWithoutDevice();
     expect(await turn).toMatchObject({ kind: 'error', errorCode: 'failed' });
+  });
+
+  it('resetting a device from another network is a plain success, and doesn’t count as removing ours', async () => {
+    {
+      const { zwave, coord } = setUp();
+      const ac = new AbortController();
+      const windowState = await openWindow(coord, 'exclude', ac.signal);
+      const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+      await zwave.foreignDeviceResets();
+      expect(await turn).toEqual({ kind: 'done', config: null, title: FOREIGN_DEVICE_RESET_TITLE });
+      expect(zwave.calls).toEqual(['beginExclusion']);
+    }
+    {
+      const { zwave, coord } = setUp({ nodes: new Map([[6, { title: 'Kitchen Dimmer' }]]) });
+      const removing = coord.removeDevice('node:6', new AbortController().signal, true);
+      await tick();
+      await tick();
+      await zwave.foreignDeviceResets();
+      const res = await removing;
+      expect(res.outcome).toBe('refused');
+      if (res.outcome === 'refused') expect(res.detail).toMatch(/another Z-Wave network/);
+    }
+  });
+
+  it('removeDevice: a device marked dead that answers leaves through the normal removal window', async () => {
+    for (const answers of ['ping', 'stick'] as const) {
+      const { zwave, coord } = setUp({
+        nodes: new Map([[4, { dead: true, title: 'Porch Sensor', answers }]]),
+      });
+      const removing = coord.removeDevice('node:4', new AbortController().signal, true);
+      for (let i = 0; i < 4; i++) await tick();
+      expect(zwave.calls).toEqual(['removeFailedNode:4', 'beginExclusion']);
+      await zwave.deviceLeaves(4, 'Porch Sensor');
+      expect(await removing).toEqual({ outcome: 'unpaired' });
+    }
   });
 
   it('removeDevice: unpaired in real order, refused when another device left, forgotten when failed or gone', async () => {

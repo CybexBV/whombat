@@ -64,8 +64,17 @@ describe('zwave discovery and setup flow', () => {
 
     const textMd = readFileSync(join(import.meta.dirname, 'TEXT.md'), 'utf8');
     for (const key of ZWAVE_TEXT_KEYS) {
-      expect(textMd).toContain(`\`${key}\``);
+      // Each key has its own row with English and Dutch words.
+      const row = textMd.split('\n').find((line) => line.startsWith(`| \`${key}\` |`));
+      expect(row, key).toBeDefined();
+      const [, english, dutch] = (row ?? '')
+        .split('|')
+        .map((cell) => cell.trim())
+        .filter(Boolean);
+      expect(english, `${key} in English`).toBeTruthy();
+      expect(dutch, `${key} in Dutch`).toBeTruthy();
     }
+    expect(ZWAVE_TEXT_KEYS).toContain('zwave.step.joined_without_security');
   });
 
   it('discovers USB sticks via ctx.serialDevices and handles absent serialDevices gracefully', async () => {
