@@ -4,11 +4,12 @@
 #   main.js              the bundle (esbuild, ESM; Node's built-ins such as node:sqlite stay outside it)
 #   package.json         `{"type":"module"}`, so Node reads main.js as ESM without guessing
 #   bin/whombat-house    the unit's entry point: exec node main.js (the unit's main PID stays Node)
-#   share/whombat-house/house.json   what this is: its version and its Node
+#   share/whombat-house/house.json   what this is: its version, its Node's path and the bundle's sha256, which the
+#                                    update helper compares to restart the house service only for another program
 #   share/whombat-house/network.json the UDP ports its integrations listen on (scripts/network.mjs)
 #
-# The build refuses a bundle whose integrations listen on a UDP port the box's firewall doesn't open (./ports.nix, the
-# list nix/modules/house.nix opens).
+# The build refuses a bundle whose integrations listen on a UDP port the box's firewall doesn't open, and a list that
+# opens one none of them listens on (./ports.nix `udp`, the list nix/modules/house.nix opens).
 #
 # It is built only from apps/house and what it imports (nix/lib/sources.nix `house`), from a pnpm store of its own
 # (`housePnpm` in nix/fixed-hashes.json: the store of `@whombat/house...` only), so the runtime's and the web app's
@@ -42,7 +43,7 @@ let
     };
   };
   version = (lib.importJSON (sources.root + "/apps/house/package.json")).version;
-  openPorts = builtins.toJSON (import ./ports.nix);
+  openPorts = builtins.toJSON (import ./ports.nix).udp;
 in
 stdenv.mkDerivation (finalAttrs: {
   pname = "whombat-house";
@@ -69,14 +70,16 @@ stdenv.mkDerivation (finalAttrs: {
   buildPhase = ''
     runHook preBuild
     pnpm --filter @whombat/house build
-    # The firewall opens only ./ports.nix to the home network: a port an integration listens on that isn't there would
-    # be dropped on every box.
+    # The firewall opens exactly ./ports.nix's `udp` to the home network: a port an integration listens on that isn't
+    # there would be dropped on every box, and one there that none listens on is open for nothing.
     node apps/house/scripts/network.mjs > network.json
-    missing=$(jq -c --argjson open '${openPorts}' '[.udpListen[] | select(. as $p | $open | index($p) | not)]' network.json)
-    if [ "$missing" != "[]" ]; then
+    missing=$(jq -c --argjson open '${openPorts}' '.udpListen - $open' network.json)
+    extra=$(jq -c --argjson open '${openPorts}' '$open - .udpListen' network.json)
+    if [ "$missing" != "[]" ] || [ "$extra" != "[]" ]; then
       jq -c .integrations network.json
-      echo "the house service's integrations listen on UDP ports the box doesn't open: $missing"
-      echo "add them to appliance/nix/packages/house/ports.nix"
+      [ "$missing" = "[]" ] || echo "the house service's integrations listen on UDP ports the box doesn't open: $missing"
+      [ "$extra" = "[]" ] || echo "the box opens UDP ports none of the house service's integrations listens on: $extra"
+      echo "make appliance/nix/packages/house/ports.nix's udp list exactly the ports they listen on"
       exit 1
     fi
     runHook postBuild
@@ -89,8 +92,9 @@ stdenv.mkDerivation (finalAttrs: {
     cp -r apps/house/dist/. $out/
     printf '{"type":"module"}\n' > $out/package.json
     makeWrapper ${lib.getExe nodejs} $out/bin/whombat-house --add-flags $out/main.js
+    bundle=$(sha256sum $out/main.js | cut -d' ' -f1)
     cat > $out/share/whombat-house/house.json <<EOF
-    {"v":1,"kind":"house","version":"${version}","node":"${nodejs.version}"}
+    {"v":1,"kind":"house","version":"${version}","nodeVersion":"${nodejs.version}","node":"${lib.getExe nodejs}","bundleSha256":"$bundle"}
     EOF
     cp network.json $out/share/whombat-house/network.json
     runHook postInstall

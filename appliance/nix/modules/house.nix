@@ -46,11 +46,38 @@ let
   quarantine = "${p}/backup/quarantine.json";
   program = "${profile}/house/bin/whombat-house";
 
+  ports = import ../packages/house/ports.nix;
   listen = cfg.listenPorts;
   listenRange = "${toString listen.from}-${toString listen.to}";
+  bridge = cfg.bridgePorts;
+  bridgeRange = "${toString bridge.from}-${toString bridge.to}";
   discovery = lib.concatMapStringsSep ", " toString (
     lib.sort lib.lessThan (lib.unique cfg.discoveryPorts)
   );
+  # Linux hands out ephemeral ports from 32768 (ip_local_port_range, which the box doesn't change): a fixed port there
+  # is reserved, or a connection going out could take it before the house service binds it.
+  ephemeralFrom = 32768;
+  reservedPorts = lib.sort lib.lessThan (lib.unique (lib.filter (x: x >= ephemeralFrom) cfg.discoveryPorts));
+  fixedPorts = cfg.discoveryPorts ++ lib.range listen.from listen.to ++ lib.range bridge.from bridge.to;
+  # The reserved ports as the box ends up with them ("35344" or "35344,40000-40010").
+  reservedRanges = map (
+    part:
+    let
+      m = builtins.match "([0-9]+)(-([0-9]+))?" part;
+      from = lib.toInt (lib.elemAt m 0);
+    in
+    {
+      inherit from;
+      to = if lib.elemAt m 2 == null then from else lib.toInt (lib.elemAt m 2);
+    }
+  ) (lib.filter (x: builtins.match "[0-9]+(-[0-9]+)?" x != null) (
+    lib.splitString "," (
+      lib.replaceStrings [ " " ] [ "" ] (
+        toString (config.boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" or "")
+      )
+    )
+  ));
+  isReserved = x: lib.any (r: x >= r.from && x <= r.to) reservedRanges;
   lanInterfaces = config.whombat.network.lanInterfaces;
   # The home network's sources: RFC 1918 and link-local; ULA and IPv6 link-local. Not CGNAT (100.64.0.0/10): on a
   # Whombat that is Tailscale's, never the home network.
@@ -102,19 +129,39 @@ let
     done
   '';
 
-  # A restore hands the checkpoint's store back as restore-staged.db (backup/internal/house); it takes the store's place
-  # before the program opens it. The unit starts only once the restore's quarantine ended, and an undone restore
-  # removes the file, so only a restore the person kept gets here. The old store's journal goes first: SQLite would
-  # apply it to the restored database.
-  applyRestore = pkgs.writeShellScript "whombat-house-apply-restore" ''
-    set -eu
-    cd ${stateDir}
-    [ -e restore-staged.db ] || exit 0
-    ${pkgs.coreutils}/bin/rm -f -- house.db-wal house.db-shm house.db-journal
-    ${pkgs.coreutils}/bin/mv -f -- restore-staged.db house.db
-    ${pkgs.coreutils}/bin/sync -f -- house.db
-    echo "the house's store from the backup is in place"
-  '';
+  # A restore hands the checkpoint's store back as restore-staged.db and the integrations' folders as
+  # restore-staged-data.tar (backup/internal/house); they take the place of the store and of data/ before the program
+  # opens them. The unit starts only once the restore's quarantine ended, and an undone restore removes the files, so
+  # only a restore the person kept gets here. The folders are unpacked beside the old ones and swapped in first, the
+  # store last, which ends the swap: cut anywhere, the next start does it again from the staged files, which stay until
+  # then. The old store's journal goes before the store: SQLite would apply it to the restored database. Unpacked as
+  # the service's own user: the tar is the service's export, so it can write nothing the service couldn't.
+  applyRestore =
+    let
+      cu = "${pkgs.coreutils}/bin";
+    in
+    pkgs.writeShellScript "whombat-house-apply-restore" ''
+      set -eu
+      cd ${stateDir}
+      if [ ! -e restore-staged.db ]; then
+        # What a swap cut after its last step left behind.
+        ${cu}/rm -rf -- data.restoring data.old restore-staged-data.tar
+        exit 0
+      fi
+      ${cu}/rm -rf -- data.restoring data.old
+      ${cu}/mkdir -m 0700 data.restoring
+      if [ -e restore-staged-data.tar ]; then
+        ${pkgs.gnutar}/bin/tar -x --no-same-owner -f restore-staged-data.tar -C data.restoring
+      fi
+      if [ -e data ]; then ${cu}/mv -- data data.old; fi
+      ${cu}/mv -- data.restoring data
+      ${cu}/sync -f -- data
+      ${cu}/rm -f -- house.db-wal house.db-shm house.db-journal
+      ${cu}/mv -f -- restore-staged.db house.db
+      ${cu}/sync -f -- house.db
+      ${cu}/rm -rf -- data.old restore-staged-data.tar
+      echo "the house's store and folders from the backup are in place"
+    '';
 
   # The marker came or went: start the house service (its conditions decide whether it runs) or stop it.
   markerScript = pkgs.writeShellScript "whombat-house-marker" ''
@@ -138,7 +185,7 @@ in
     listenPorts = {
       from = mkOption {
         type = types.port;
-        default = 21000;
+        default = ports.listener.from;
         description = ''
           The first port of the house service's fixed listener block (WHOMBAT_HOUSE_LISTEN_PORTS): callbacks and event
           pushes from devices on the home network (TCP and UDP). The block's first port is the one SSDP searches leave
@@ -148,14 +195,29 @@ in
       };
       to = mkOption {
         type = types.port;
-        default = 21049;
+        default = ports.listener.to;
         description = "The last port of the house service's listener block.";
+      };
+    };
+    bridgePorts = {
+      from = mkOption {
+        type = types.port;
+        default = ports.bridge.from;
+        description = ''
+          The first port of the house service's serial bridges (WHOMBAT_HOUSE_BRIDGE_PORTS): each serves a USB stick to
+          the service alone on 127.0.0.1. Never opened to the network; no other uid on the box reaches them.
+        '';
+      };
+      to = mkOption {
+        type = types.port;
+        default = ports.bridge.to;
+        description = "The last port of the house service's serial bridges.";
       };
     };
     discoveryPorts = mkOption {
       type = types.listOf types.port;
-      # The house package's build checks every compiled integration's ports against this list.
-      default = import ../packages/house/ports.nix;
+      # The house package's build checks this list against every compiled integration's ports, both ways.
+      default = ports.udp;
       description = ''
         UDP ports the integrations compiled into the house service listen on for discovery and device pushes (their
         `udpListen`, and 5353 for mDNS): open inbound on the home network's interfaces from its addresses only. SSDP
@@ -200,31 +262,61 @@ in
     assertions =
       let
         pp = config.whombat.containers.publishPorts;
-        clash = port: port >= listen.from && port <= listen.to;
+        inBlock = b: port: port >= b.from && port <= b.to;
+        others = [
+          config.whombat.network.directPort
+          config.whombat.sandbox.serverPort
+        ]
+        ++ lib.optional config.whombat.hosts.enable config.whombat.hosts.agentPort;
       in
-      [
+      lib.concatMap
+        (b: [
+          {
+            # No CAP_NET_BIND_SERVICE; below 32768, where Linux takes its ephemeral ports.
+            assertion = b.block.from >= 1024 && b.block.from <= b.block.to && b.block.to < ephemeralFrom;
+            message = "whombat.house.${b.name}: from ≤ to, within 1024–32767";
+          }
+          {
+            assertion =
+              !config.whombat.containers.enable || b.block.to < pp.from || b.block.from > pp.to;
+            message = "whombat.house.${b.name} must stay outside whombat.containers.publishPorts";
+          }
+          {
+            assertion = !(lib.any (inBlock b.block) (others ++ cfg.discoveryPorts));
+            message = "whombat.house.${b.name} overlaps another port of the box";
+          }
+        ])
+        [
+          {
+            name = "listenPorts";
+            block = listen;
+          }
+          {
+            name = "bridgePorts";
+            block = bridge;
+          }
+        ]
+      ++ [
         {
-          # No CAP_NET_BIND_SERVICE; below 32768, where Linux takes its ephemeral ports.
-          assertion = listen.from >= 1024 && listen.from <= listen.to && listen.to < 32768;
-          message = "whombat.house.listenPorts: from ≤ to, within 1024–32767";
+          assertion = bridge.to < listen.from || bridge.from > listen.to;
+          message = "whombat.house.bridgePorts overlaps whombat.house.listenPorts";
         }
         {
-          assertion = !config.whombat.containers.enable || listen.to < pp.from || listen.from > pp.to;
-          message = "whombat.house.listenPorts must stay outside whombat.containers.publishPorts";
-        }
-        {
-          assertion =
-            !(lib.any clash (
-              [
-                config.whombat.network.directPort
-                config.whombat.sandbox.serverPort
-              ]
-              ++ lib.optional config.whombat.hosts.enable config.whombat.hosts.agentPort
-              ++ cfg.discoveryPorts
-            ));
-          message = "whombat.house.listenPorts overlaps another port of the box";
+          # A fixed port among the ephemeral ones must be reserved.
+          assertion = lib.all (x: x < ephemeralFrom || isReserved x) fixedPorts;
+          message = "whombat.house: a fixed port at or above ${toString ephemeralFrom} isn't in net.ipv4.ip_local_reserved_ports";
         }
       ];
+
+    # USB serial sticks plugged in after the house service started: the device policy names their classes, which
+    # exist only while their drivers are loaded.
+    boot.kernelModules = [
+      "cdc_acm"
+      "usbserial"
+    ];
+    boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" = lib.mkIf (reservedPorts != [ ]) (
+      lib.concatMapStringsSep "," toString reservedPorts
+    );
 
     # ---- The account (fixed ids: /persist is owned by them) -------------------------------------------------------
     users.users.whombat-house = {
@@ -328,6 +420,7 @@ in
         WHOMBAT_HOUSE_SOCKET = socket;
         WHOMBAT_HOUSE_BACKUP = backupDir;
         WHOMBAT_HOUSE_LISTEN_PORTS = listenRange;
+        WHOMBAT_HOUSE_BRIDGE_PORTS = bridgeRange;
       };
       serviceConfig = {
         Type = "notify";
@@ -343,6 +436,10 @@ in
         OOMScoreAdjust = -900;
         MemoryHigh = "768M";
         MemoryMax = "1G";
+        # In memory or not at all: swapped out, the lights answer late.
+        MemorySwapMax = 0;
+        # Node's threads, its integrations' workers and a few short helpers (stty, systemd-notify).
+        TasksMax = 128;
         Restart = "always";
         RestartSec = "2s";
         RestartSteps = 6;
@@ -424,9 +521,11 @@ in
           "AF_INET6"
           "AF_NETLINK"
         ];
-        # Nothing on this host but the resolver stub (its egress chain refuses the rest too, by any address).
+        # Nothing on this host but the resolver stub and its own serial bridges on 127.0.0.1 (its egress chain lets
+        # nothing else through on loopback either, by any address).
         IPAddressDeny = [ "localhost" ];
         IPAddressAllow = [
+          "127.0.0.1"
           "127.0.0.53"
           "127.0.0.54"
         ];
@@ -525,9 +624,13 @@ in
 
     # ---- The network ------------------------------------------------------------------------------------------
     # Inbound: its discovery ports and its listener block, on the home network's interfaces from its addresses only.
+    # By port number, not by socket: nothing else on the box that could listen there takes traffic from outside (the
+    # agent's commands have a network of their own, the containers' listeners only their published ports).
     networking.firewall.extraInputRules = lib.concatMapStrings (i: ''
-      iifname "${i}" ip saddr { ${home4} } udp dport { ${discovery} } accept comment "house service: discovery"
-      iifname "${i}" ip6 saddr { ${home6} } udp dport { ${discovery} } accept comment "house service: discovery"
+      ${lib.optionalString (cfg.discoveryPorts != [ ]) ''
+        iifname "${i}" ip saddr { ${home4} } udp dport { ${discovery} } accept comment "house service: discovery"
+        iifname "${i}" ip6 saddr { ${home6} } udp dport { ${discovery} } accept comment "house service: discovery"
+      ''}
       iifname "${i}" ip saddr { ${home4} } meta l4proto { tcp, udp } th dport ${listenRange} accept comment "house service: listeners"
       iifname "${i}" ip6 saddr { ${home6} } meta l4proto { tcp, udp } th dport ${listenRange} accept comment "house service: listeners"
     '') lanInterfaces;
@@ -541,7 +644,7 @@ in
       # from another interface (Tailscale, the containers' bridge), never from an address outside the home network's.
       chain house_input {
         type filter hook input priority filter - 1; policy accept;
-        udp dport { ${discovery} } ct state new jump house_from_home
+        ${lib.optionalString (cfg.discoveryPorts != [ ]) "udp dport { ${discovery} } ct state new jump house_from_home"}
         meta l4proto { tcp, udp } th dport ${listenRange} ct state new jump house_from_home
       }
       chain house_from_home {
@@ -560,6 +663,7 @@ in
       chain house_out {
         ct state established,related accept
         oifname "lo" ip daddr { 127.0.0.53, 127.0.0.54 } meta l4proto { tcp, udp } th dport 53 accept comment "house: the resolver stub"
+        oifname "lo" ip daddr 127.0.0.1 tcp dport ${bridgeRange} accept comment "house: its serial bridges"
         oifname "lo" counter reject with icmpx admin-prohibited comment "house: nothing else on this host"
         ip daddr { 169.254.169.254, 100.100.100.200 } counter reject with icmpx admin-prohibited comment "house: never a cloud metadata address"
         ip6 daddr fd00:ec2::254 counter reject with icmpx admin-prohibited comment "house: never a cloud metadata address"
@@ -586,5 +690,9 @@ in
         chain = "house_out";
       }
     ];
+    # A radio answers whoever reaches its bridge: the server, the runner and root don't.
+    whombat.network.loopbackRules = ''
+      oifname "lo" tcp dport ${bridgeRange} meta skuid != ${toString ids.whombat-house} counter reject with icmpx admin-prohibited comment "house: its serial bridges are its own"
+    '';
   };
 }

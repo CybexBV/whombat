@@ -759,6 +759,10 @@ in
           echo "the restored backup can't run on this release ($failed, $detail): putting this Whombat back as it was" >&2
           $backup restore-end -lock-held -snapshot "$ck" -failed "$failed" -detail "$detail" || true
           systemctl start whombat-runtime.target || true
+          ${lib.optionalString house.enable ''
+            # The restore stopped the house service, which isn't part of the runtime: back as it was, it runs again.
+            systemctl start --no-block whombat-house.service || true
+          ''}
           exit 1
         fi
         $backup restore-end -lock-held -snapshot "$ck" || rc=$?
@@ -779,7 +783,8 @@ in
         "whombat-server.service"
         "whombat-runner.service"
       ]
-      ++ lib.optional hosts.enable "whombat-hosts.service";
+      ++ lib.optional hosts.enable "whombat-hosts.service"
+      ++ lib.optional house.enable "whombat-house.service";
       after = [
         "whombat-persist.target"
         "postgresql.service"

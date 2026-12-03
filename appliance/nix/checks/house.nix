@@ -82,7 +82,8 @@ assert
   u.environment.WHOMBAT_HOUSE_STATE == "/persist/house"
   && u.environment.WHOMBAT_HOUSE_SOCKET == "/run/whombat-house/api.sock"
   && u.environment.WHOMBAT_HOUSE_BACKUP == "/persist/house-backup"
-  && u.environment.WHOMBAT_HOUSE_LISTEN_PORTS == "21000-21049";
+  && u.environment.WHOMBAT_HOUSE_LISTEN_PORTS == "21000-21049"
+  && u.environment.WHOMBAT_HOUSE_BRIDGE_PORTS == "21100-21131";
 assert sc.LoadCredential == [ "house.key:/persist/secrets/house.key" ];
 assert
   svc.whombat-house-key.unitConfig.ConditionPathExists
@@ -92,7 +93,9 @@ assert
   sc.Slice == "whombat-critical.slice"
   && dev.whombat.slices.critical.units.whombat-house == 128
   && sc.MemoryHigh == "768M"
-  && sc.MemoryMax == "1G";
+  && sc.MemoryMax == "1G"
+  && sc.MemorySwapMax == 0
+  && sc.TasksMax == 128;
 # Its account and places.
 assert
   dev.users.users.whombat-house.uid == 974
@@ -128,6 +131,26 @@ assert
   && sc.SupplementaryGroups == [ "dialout" ]
   && lib.elem "-/dev/shm" sc.InaccessiblePaths
   && lib.any (x: lib.getName x == "coreutils") u.path;
+# A stick plugged in after the start: its class exists only with its driver loaded.
+assert lib.all (m: lib.elem m dev.boot.kernelModules) [
+  "cdc_acm"
+  "usbserial"
+];
+# Its own serial bridges on 127.0.0.1, besides the resolver stub; nothing else on this host.
+assert
+  lib.elem "127.0.0.1" sc.IPAddressAllow
+  && sc.IPAddressDeny == [ "localhost" ]
+  && !(lib.elem "127.0.0.0/8" sc.IPAddressAllow);
+# An undone restore starts it again: after the schema step failed, and when an unfinished one is put back at boot.
+assert
+  let
+    script = svc."whombat-backup-restore@".script;
+    failedBranch = lib.head (
+      lib.splitString "exit 1" (lib.last (lib.splitString "if [ -n \"$failed\" ]; then" script))
+    );
+  in
+  lib.hasInfix "systemctl start --no-block whombat-house.service" failedBranch
+  && lib.elem "whombat-house.service" svc.whombat-backup-restore-recover.before;
 assert lib.all (n: hidden n [ "-/run/whombat-house" ]) [
   "whombat-agent-net"
   "whombat-containers"
@@ -151,9 +174,16 @@ assert ordered [
   "meta skuid 974 jump house_out"
   "oifname \"lo\" accept"
 ];
+# Its serial bridges are its own: every other uid is refused them before loopback is let through.
+assert ordered [
+  "meta skuid 974 jump house_out"
+  "oifname \"lo\" tcp dport 21100-21131 meta skuid != 974 counter reject"
+  "oifname \"lo\" accept"
+];
 assert orderedIn (chainBody "house_out") [
   "ct state established,related accept"
   "oifname \"lo\" ip daddr { 127.0.0.53, 127.0.0.54 } meta l4proto { tcp, udp } th dport 53 accept"
+  "oifname \"lo\" ip daddr 127.0.0.1 tcp dport 21100-21131 accept"
   "oifname \"lo\" counter reject with icmpx admin-prohibited comment \"house: nothing else on this host\""
   "ip daddr { 169.254.169.254, 100.100.100.200 } counter reject"
   "ip6 daddr fd00:ec2::254 counter reject"
@@ -172,11 +202,19 @@ assert orderedIn (chainBody "house_from_lan") [
   "ip6 saddr @house_home6 return"
   "counter drop"
 ];
-# Exactly the list the house package is checked against.
+# Exactly the list the house package is checked against; no discovery rule at all while the list is empty.
 assert
-  at "udp dport { ${
-    lib.concatMapStringsSep ", " toString (lib.sort lib.lessThan (import ../packages/house/ports.nix))
-  } } ct state new jump house_from_home" > 0;
+  let
+    open = (import ../packages/house/ports.nix).udp;
+  in
+  if open == [ ] then
+    !(lib.hasInfix "ct state new jump house_from_home" (
+      lib.replaceStrings [ "th dport 21000-21049 ct state new jump house_from_home" ] [ "" ] egress
+    ))
+    && !(lib.hasInfix "house service: discovery" inputRules)
+  else
+    at "udp dport { ${lib.concatMapStringsSep ", " toString (lib.sort lib.lessThan open)} } ct state new jump house_from_home"
+    > 0;
 assert at "meta l4proto { tcp, udp } th dport 21000-21049 ct state new jump house_from_home" > 0;
 assert lib.hasInfix "th dport 21000-21049 accept comment \"house service: listeners" inputRules;
 # The listener block stays clear of the box's other ports.
@@ -196,6 +234,25 @@ assert has "within 1024–32767" [
     };
   }
 ];
+assert has "whombat.house.bridgePorts overlaps whombat.house.listenPorts" [
+  {
+    whombat.house.bridgePorts = {
+      from = 21040;
+      to = 21060;
+    };
+  }
+];
+# A fixed port among the ephemeral ones (DoorBird's 35344) is reserved; one that isn't fails the build.
+assert
+  (applianceFor system [
+    { whombat.house.discoveryPorts = [ 5353 35344 ]; }
+  ]).config.boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" == "35344";
+assert has "isn't in net.ipv4.ip_local_reserved_ports" [
+  {
+    whombat.house.discoveryPorts = [ 35344 ];
+    boot.kernel.sysctl."net.ipv4.ip_local_reserved_ports" = lib.mkForce "35000";
+  }
+];
 pkgs.runCommand "house-config-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
   # The backup takes its export as a source and hands a restore back to its user.
   jq -e '.house == {uid: 974, gid: 974}' "${configOf dev}"
@@ -204,12 +261,23 @@ pkgs.runCommand "house-config-check" { nativeBuildInputs = [ pkgs.jq ]; } ''
   bash -n ${svc.whombat-house-check.serviceConfig.ExecStart}
   grep -qF 'restore-staged.db' ${sc.ExecStartPre}
   grep -qF 'mv -f -- restore-staged.db house.db' ${sc.ExecStartPre}
+  # The integrations' folders come with their store, unpacked as the service's user before the store moves.
+  grep -qF 'tar -x --no-same-owner -f restore-staged-data.tar -C data.restoring' ${sc.ExecStartPre}
+  folders=$(grep -n -F 'mv -- data.restoring data' ${sc.ExecStartPre} | cut -d: -f1)
+  store=$(grep -n -F 'mv -f -- restore-staged.db house.db' ${sc.ExecStartPre} | cut -d: -f1)
+  [ -n "$folders" ] && [ -n "$store" ] && [ "$folders" -lt "$store" ]
   # The house service's own package: the bundle, its ESM marker and the entry point.
   test -f ${dev.whombat.runtime.package.passthru.house}/main.js
   test -x ${dev.whombat.runtime.package.passthru.house}/bin/whombat-house
   grep -qx '{"type":"module"}' ${dev.whombat.runtime.package.passthru.house}/package.json
-  # Every UDP port its integrations listen on is open on this box.
-  jq -e --argjson open '${builtins.toJSON dev.whombat.house.discoveryPorts}' '.v == 1 and (.udpListen - $open == [])' \
+  # Exactly the UDP ports its integrations listen on are open on this box.
+  jq -e --argjson open '${builtins.toJSON dev.whombat.house.discoveryPorts}' \
+    '.v == 1 and (.udpListen - $open == []) and ($open - .udpListen == [])' \
     ${dev.whombat.runtime.package.passthru.house}/share/whombat-house/network.json
+  # What the update helper compares: the bundle's sha256 and Node's path.
+  jq -e '(.bundleSha256 | test("^[0-9a-f]{64}$")) and (.node | startswith("/nix/store/"))' \
+    ${dev.whombat.runtime.package.passthru.house}/share/whombat-house/house.json
+  [ "$(jq -r .bundleSha256 ${dev.whombat.runtime.package.passthru.house}/share/whombat-house/house.json)" = \
+    "$(sha256sum ${dev.whombat.runtime.package.passthru.house}/main.js | cut -d' ' -f1)" ]
   touch $out
 ''
