@@ -305,3 +305,57 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   those areas' floors, or labels on the device, its entities, or its areas (which HA's `_async_search_device` omits),
   resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
   and `run_action` steps) and exposing Apple Home bridges.
+
+## History and energy
+
+The house's history of its readings, its energy figures and the import of Home Assistant's long-term statistics live in
+`packages/core/src/domain/house-history.ts`, `packages/core/src/house/history-units.ts`,
+`packages/core/src/house/history-rollup.ts`, `packages/core/src/house/history-energy.ts`,
+`apps/server/src/house/history-recorder.ts`, `apps/server/src/house/history-reads.ts`,
+`apps/server/src/house/history-import.ts`, and `@whombat/client/house-history` (React hooks in
+`@whombat/client/house-history/react`); the apps' parts are `apps/web/src/features/house/` and
+`apps/mobile/src/screens/house/` (`HouseCapabilityHistoryChart`, `HouseEnergySection`). Decisions are recorded in
+[house-history.md](../decisions/house-history.md).
+
+- **Tables (provisional migration `0090_house_history`)**: `house_history_hourly` (kept for good, with `origin`
+  `whombat` or `ha_import`), `house_history_short` (5-minute rows, deleted after ten days by the daily
+  `house prune history` housekeeping) and `house_history_imports` (import jobs with one checkpoint per sensor in
+  `mappings`). Measurements store `mean`, `min`, `max`; totals `sum`, `state` and the bucket's non-negative `change`;
+  every row its `samples` and `covered_ms`.
+- **Recording**: `HouseHistoryRecorder` (one per server, started with House) takes readings from every engine: the Home
+  Assistant bridge's `onStateChanged` with the changed entity ids, Victron after each poll, the native engine with the
+  changed capabilities, and `HouseService.notifyEngineStateChanged` for any other engine. It keeps each source's
+  capabilities cached (dropped after a sync or house change) and records `sensor`, `energy` and `climate` readings that
+  have a number and a known unit, in the unit family's canonical unit (`classifyCapabilityStatKind`,
+  `extractNumericCapabilityReading`), never for hidden devices. `HouseHistoryAccumulator` weights a measurement by how
+  long it held (at most an hour after the last reading) and tracks counters (a dip under 10% is noise, a deeper drop a
+  reset). Every minute the heartbeat reads each recorded capability again (a reading gone unavailable ends its value),
+  carries steady values to the current 5-minute bucket and writes the dirty buckets in one `pipeline.transactAccount`
+  batch; it also writes at 2,000 buckets and on close. Upserts merge by covered time; Whombat's hour replaces an
+  imported one. At its first reading of a source the recorder reads each counter's newest stored state and sum back.
+  The Home Assistant bridge's base subscription includes every reading with a number and a unit.
+- **Reading (`HOUSE_HISTORY_MINOR`, provisional minor 53)**: `house.history` returns one capability's points for a
+  preset or custom range (5-minute, hourly, or daily rolled up by Postgres per local day; `auto` picks by span and what
+  exists), converted to the house's temperature unit, paged by the last point's start and trimmed to 48 KiB.
+  `house.energy` classifies `kWh` totals into grid in and out, solar, battery in and out and device use
+  (`selectEnergyCapabilities`, keeping an overall counter over phase or tariff counters; Victron flow power when there
+  is no counter), lets Postgres add up the hourly `change` per local hour, day or month of the house's time zone
+  (`buildEnergyPeriodSpec`, `energyGroupFormat`), and returns totals, home use, self-sufficiency, buckets and paged
+  devices (`aggregateHouseEnergy`). The owner sees everything; members with `see` pass the member guard
+  (`canMemberSeeHouseCapability`, `canMemberSeeHouseHistory`) and see the history of what House shows them, the house's
+  flows only with `technical`. `house.history.import` and `house.history.imports` are owner only and not member ops.
+- **Importing Home Assistant's statistics**: `importHaStatistics(services, deviceId, haEntityIds?)` (the owner's
+  `house.history.import`, and `onHouseDeviceMoved` / `HouseService.onDeviceMoved` for a device moved off Home
+  Assistant) matches the device's capabilities to Home Assistant entities and commits a job through
+  `house.history.import_enqueue`. A worker per Home Assistant source runs its jobs one at a time on a short-lived
+  32 MiB read socket: `recorder/list_statistic_ids`, a monthly `recorder/statistics_during_period` to find the start,
+  then hourly pages of 30 days asking for Whombat's units where Home Assistant knows the unit class
+  (`haStatisticsReplyUnit`), converted (`normalizeHaStatisticRows`) and written with the page's checkpoint in one
+  transaction, skipping hours Whombat recorded itself. Home Assistant away retries with backoff up to five runs;
+  refusals end the job with a code (`source_unavailable`, `source_refused`, `access_denied`, retried once with the
+  inventory's admin token) and per-sensor errors; asking again for the same sensors reopens a failed job; jobs left
+  waiting or running carry on at start (`resumePendingHistoryImports`).
+- **Apps**: `@whombat/client/house-history` holds the shared chart models, formatting, `houseHistoryImportStatus` and
+  the hooks (`useHouseCapabilityHistory`, `useHouseEnergyInfinite`, `useHouseHistoryImport`, which follows a running
+  import every three seconds and reads history again when it ends). The history card and the Energy section are ready
+  for device detail and Technical on web (`TimeChart`) and phone (`LineChart`, `ColumnChart`, `Meter`).
