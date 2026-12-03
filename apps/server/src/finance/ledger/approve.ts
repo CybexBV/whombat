@@ -329,7 +329,8 @@ async function checkDossierTwin(db: Reader, row: ProposalRow): Promise<void> {
  * A credit note linked to its invoice reduces that invoice and no other: every line of the draft on the receivables or
  * payables account names the invoice's item. Whoever made the draft (Whombat before the link changed, the assistant or
  * the owner by hand), one that names another item, or a link that can't settle its invoice any more (paid since, moved,
- * set aside), is outdated: posting it would leave the linked invoice open and reduce another.
+ * set aside, or in another currency the euros the draft holds now pass what is open), is outdated: posting it would
+ * leave the linked invoice open and reduce another, or turn what is owed round.
  */
 async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
   if (!row.dossierId) return;
@@ -346,11 +347,9 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
     .from(financeDossiers)
     .where(eq(financeDossiers.id, row.dossierId));
   if (!dossier) return;
-  const credited = await creditItem(db, dossier);
-  if (credited.link === 'none') return;
   const withItem = row.lines.filter((l) => l.itemRef);
   const items =
-    credited.link === 'item' && withItem.length > 0
+    withItem.length > 0
       ? await db
           .select({ code: financeAccounts.code, role: financeAccounts.role })
           .from(financeAccounts)
@@ -362,7 +361,16 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
             ),
           )
       : [];
-  const problem = checkCreditLinkFits(row, credited, new Map(items.map((a) => [a.code, a.role])));
+  const roleOf = new Map(items.map((a) => [a.code, a.role]));
+  // A credit note in another currency counts at the euros its draft holds on its item, whatever rate it took.
+  const role = dossier.kind === 'sales_credit_note' ? 'receivables' : 'payables';
+  const held = withItem
+    .filter((l) => roleOf.get(l.accountCode) === role)
+    .reduce((sum, l) => sum + (role === 'payables' ? l.debit - l.credit : l.credit - l.debit), 0);
+  const foreign = row.lines.some((l) => l.sourceCurrency !== null);
+  const credited = await creditItem(db, dossier, foreign ? { heldCredit: held } : {});
+  if (credited.link === 'none') return;
+  const problem = checkCreditLinkFits(row, credited, roleOf);
   if (problem) throw financeError('draft_outdated', OUTDATED);
 }
 

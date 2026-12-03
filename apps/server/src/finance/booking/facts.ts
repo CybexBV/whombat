@@ -9,9 +9,12 @@ import type { AccountRole, DossierKind, OpenItem, VatCode } from '@whombat/core'
 import {
   type BookingAccount,
   type BookingCounterparty,
+  convertMinor,
+  currencyExponent,
   invoiceNumberOfRef,
   isDossierItemRef,
   itemRefFor,
+  MoneyRangeError,
   normalizeIban,
   normalizeInvoiceNumber,
   type OpenItemFacts,
@@ -47,6 +50,7 @@ import {
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { dossiersUsingDossierKey, type LiveTwinInput } from '../documents/twins';
+import { invoiceHeldRate } from '../fx/held';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import type { AccountRow, AdministrationRow } from '../views';
@@ -758,8 +762,10 @@ export async function creditedInvoiceCandidates(
  * fits two or more live documents (e.g. an accepted cross-kind pair). When linked, the link fits when it points to a
  * live document of the credit note's credited kinds in its business, from the same supplier (or customer), in the same
  * currency, with an item: the one its active booking opened, or while it isn't booked, the one `dossierItemRef` will
- * open. A booked document must still have at least the credit note open (in the books' currency; in another currency,
- * anything open), unless the owner said to book it anyway.
+ * open. A booked document must still have at least the credit note open, in the books' currency, unless the owner said
+ * to book it anyway. A credit note in another currency counts in euros at the rate its invoice holds (`invoiceHeldRate`),
+ * the rate it is drafted at, or at approval as its draft holds it (`heldCredit`): a credit that would pass the euros
+ * still open asks, as one in euros does.
  */
 export async function creditItem(
   db: Reader,
@@ -767,6 +773,7 @@ export async function creditItem(
     DossierFacts,
     'id' | 'burrowId' | 'kind' | 'adminId' | 'counterpartyId' | 'fields' | 'relatedDossierId'
   >,
+  options: { heldCredit?: number } = {},
 ): Promise<CreditItem> {
   const kinds = creditedKindsOf(note.kind);
   if (!kinds) return { link: 'none' };
@@ -815,7 +822,11 @@ export async function creditItem(
   if (!itemRef.startsWith(`${note.counterpartyId}:`)) return ask('other_party');
   if (booked) {
     const open = await openOnItem(db, note.adminId, itemRef, role);
-    const credit = currency === base ? (note.fields.totalGross ?? note.fields.amountDue) : null;
+    const gross = note.fields.totalGross ?? note.fields.amountDue;
+    const credit =
+      currency === base
+        ? gross
+        : (options.heldCredit ?? (await creditInBooks(db, invoice, gross, { currency, base })));
     const short = open <= 0 || (credit !== null && credit > open);
     if (short && !(await bookedAnyway(db, note.id, note.relatedDossierId))) return ask('not_open');
   }
@@ -860,6 +871,27 @@ async function bookedItem(
       ),
     );
   return refs.length === 1 ? (refs[0]?.itemRef ?? null) : null;
+}
+
+/** A credit note's amount in the books' currency at the rate its invoice holds; null while that holds none. */
+async function creditInBooks(
+  db: Reader,
+  invoice: Parameters<typeof invoiceHeldRate>[1],
+  gross: number | null,
+  currencies: { currency: string; base: string },
+): Promise<number | null> {
+  if (gross === null) return null;
+  const held = await invoiceHeldRate(db, invoice, currencies.base);
+  if (!held) return null;
+  try {
+    return convertMinor(gross, held.rate, {
+      from: currencyExponent(currencies.currency),
+      to: currencyExponent(currencies.base),
+    });
+  } catch (err) {
+    if (err instanceof MoneyRangeError) return null;
+    throw err;
+  }
 }
 
 /** What is open on one item of an administration, in its own direction (as `openItems` works it out). */
