@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import type { SerialDeviceInfo } from '../integration.js';
+import {
+  discoverZwaveSticks,
+  formatHomeId,
+  formatTcpUrl,
+  generateSecurityKeys,
+  hexKeyToBytes,
+  identifyZwaveStick,
+  parseMigrationKeys,
+  parseTypedTarget,
+  sanitizeDetail,
+  ZwaveConfigSchema,
+} from './config.js';
+
+const KEY_1 = '11111111111111111111111111111111';
+const KEY_2 = '22222222222222222222222222222222';
+const KEY_3 = '33333333333333333333333333333333';
+const KEY_4 = '44444444444444444444444444444444';
+const KEY_5 = '55555555555555555555555555555555';
+const KEY_6 = '66666666666666666666666666666666';
+
+describe('zwave config, keys, and USB stick discovery', () => {
+  it('generates six distinct 32-hex security keys', () => {
+    const keys = generateSecurityKeys();
+    const values = Object.values(keys);
+    expect(values).toHaveLength(6);
+    expect(new Set(values).size).toBe(6);
+    for (const k of values) {
+      expect(k).toMatch(/^[0-9a-f]{32}$/);
+      expect(k).not.toBe('00000000000000000000000000000000');
+      expect(hexKeyToBytes(k)).toHaveLength(16);
+    }
+  });
+
+  it('validates Home Assistant migration keys and normalizes case without leaking values', () => {
+    const res = parseMigrationKeys({
+      s0_legacy_key: ` ${KEY_1.toUpperCase()} `,
+      s2_unauthenticated_key: 'ABCDEF0123456789abcdef0123456789',
+      s2_authenticated_key: KEY_3,
+      s2_access_control_key: KEY_4,
+      lr_s2_authenticated_key: KEY_5,
+      lr_s2_access_control_key: KEY_6,
+    });
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.keys.s0Legacy).toBe(KEY_1);
+      expect(res.keys.s2Unauthenticated).toBe('abcdef0123456789abcdef0123456789');
+      expect(res.keys.lrS2AccessControl).toBe(KEY_6);
+    }
+
+    // Allows omitting optional S0 and Long Range keys when migrating older sticks.
+    const minimal = parseMigrationKeys({
+      s2_unauthenticated_key: KEY_2,
+      s2_authenticated_key: KEY_3,
+      s2_access_control_key: KEY_4,
+    });
+    expect(minimal.ok).toBe(true);
+    if (minimal.ok) {
+      expect(minimal.keys.s0Legacy).toBeUndefined();
+      expect(minimal.keys.lrS2Authenticated).toBeUndefined();
+    }
+
+    // Rejects malformed key without echoing any characters of the typed secret.
+    const secretAttempt = 'NOT_A_VALID_SECRET_VALUE_9999';
+    const bad = parseMigrationKeys({
+      s2_unauthenticated_key: secretAttempt,
+      s2_authenticated_key: KEY_3,
+      s2_access_control_key: KEY_4,
+    });
+    expect(bad.ok).toBe(false);
+    if (!bad.ok) {
+      expect(bad.field).toBe('s2_unauthenticated_key');
+      expect(bad.reason).not.toContain(secretAttempt);
+    }
+
+    // Rejects all-zero key.
+    const zeros = parseMigrationKeys({
+      s2_unauthenticated_key: '00000000000000000000000000000000',
+      s2_authenticated_key: KEY_3,
+      s2_access_control_key: KEY_4,
+    });
+    expect(zeros.ok).toBe(false);
+
+    // Rejects duplicate keys across Classic or Long Range classes.
+    const dup = parseMigrationKeys({
+      s2_unauthenticated_key: KEY_2,
+      s2_authenticated_key: KEY_3,
+      s2_access_control_key: KEY_4,
+      lr_s2_authenticated_key: KEY_3,
+    });
+    expect(dup.ok).toBe(false);
+    if (!dup.ok) {
+      expect(dup.field).toBe('lr_s2_authenticated_key');
+      expect(dup.reason).not.toContain(KEY_3);
+    }
+
+    const dupClassic = parseMigrationKeys({
+      s2_unauthenticated_key: KEY_2,
+      s2_authenticated_key: KEY_2,
+      s2_access_control_key: KEY_4,
+    });
+    expect(dupClassic.ok).toBe(false);
+  });
+
+  it('redacts security keys from error details', () => {
+    const keys = { s2Authenticated: KEY_3 };
+    const clean = sanitizeDetail(`Driver error with key ${KEY_3.toUpperCase()} and extra ${KEY_6}`, keys);
+    expect(clean).not.toContain(KEY_3);
+    expect(clean).not.toContain(KEY_3.toUpperCase());
+    expect(clean).not.toContain(KEY_6);
+    expect(clean).toContain('[redacted]');
+  });
+
+  it('parses network host:port and serial paths and formats Home IDs and TCP URLs', () => {
+    expect(parseTypedTarget('192.0.2.50:3333')).toEqual({ kind: 'tcp', host: '192.0.2.50', port: 3333 });
+    expect(parseTypedTarget('tcp://zwave.example.com:20108')).toEqual({
+      kind: 'tcp',
+      host: 'zwave.example.com',
+      port: 20108,
+    });
+    expect(parseTypedTarget('[2001:db8::10]:4001')).toEqual({
+      kind: 'tcp',
+      host: '2001:db8::10',
+      port: 4001,
+    });
+    expect(parseTypedTarget('/dev/serial/by-id/usb-Aeotec_Z-Stick_7-if00')).toEqual({
+      kind: 'usb',
+      path: '/dev/serial/by-id/usb-Aeotec_Z-Stick_7-if00',
+      serialNumber: null,
+      model: null,
+    });
+
+    expect(parseTypedTarget('')).toBeNull();
+    expect(parseTypedTarget('192.0.2.50')).toBeNull();
+    expect(parseTypedTarget('192.0.2.50:99999')).toBeNull();
+    expect(parseTypedTarget('192.0.2.50:0')).toBeNull();
+    expect(parseTypedTarget('http://192.0.2.50:3333/path')).toBeNull();
+
+    expect(formatHomeId(0x00ab12cd)).toBe('00ab12cd');
+    expect(formatTcpUrl('192.0.2.50', 3333)).toBe('tcp://192.0.2.50:3333');
+    expect(formatTcpUrl('2001:db8::10', 3333)).toBe('tcp://[2001:db8::10]:3333');
+  });
+
+  it('recognizes known Z-Wave USB controllers and ignores Zigbee or unrelated serial devices', () => {
+    const devices: SerialDeviceInfo[] = [
+      {
+        path: '/dev/serial/by-id/usb-Nabu_Casa_Connect_ZWA-2_0001-if00',
+        vendorId: '303a',
+        productId: '4001',
+        manufacturer: 'Nabu Casa',
+        product: 'Home Assistant Connect ZWA-2',
+        serialNumber: 'ZWA2-0001',
+      },
+      {
+        path: '/dev/serial/by-id/usb-Silicon_Labs_Zooz_ZST39_800_LR-if00-port0',
+        vendorId: '10c4',
+        productId: 'ea60',
+        manufacturer: 'Silicon Labs',
+        product: 'Zooz ZST39 800 LR',
+        serialNumber: 'ZST39-42',
+      },
+      {
+        path: '/dev/serial/by-id/usb-Silicon_Labs_CP2102N_USB_to_UART_Bridge-if00-port0',
+        vendorId: '10c4',
+        productId: 'ea60',
+        manufacturer: 'Silicon Labs',
+        product: 'CP2102N USB to UART Bridge Controller',
+        serialNumber: 'AEOTEC-7',
+      },
+      {
+        path: '/dev/serial/by-id/usb-0658_0200-if00',
+        vendorId: '0658',
+        productId: '0200',
+        manufacturer: 'Sigma Designs',
+        product: '0200',
+        serialNumber: null,
+      },
+      {
+        path: '/dev/serial/by-id/usb-Nabu_Casa_SkyConnect_v1.0-if00-port0',
+        vendorId: '10c4',
+        productId: 'ea60',
+        manufacturer: 'Nabu Casa',
+        product: 'SkyConnect v1.0',
+        serialNumber: 'ZBT-99',
+      },
+      {
+        path: '/dev/serial/by-id/usb-ITead_Sonoff_Zigbee_3.0_USB_Dongle_Plus-if00-port0',
+        vendorId: '10c4',
+        productId: 'ea60',
+        manufacturer: 'ITead',
+        product: 'Sonoff Zigbee 3.0 USB Dongle Plus',
+        serialNumber: 'SONOFF-1',
+      },
+      {
+        path: '/dev/serial/by-id/usb-FTDI_FT232R_P1_Cable-if00-port0',
+        vendorId: '0403',
+        productId: '6001',
+        manufacturer: 'FTDI',
+        product: 'FT232R USB UART',
+        serialNumber: 'P1-01',
+      },
+    ];
+
+    const found = discoverZwaveSticks(devices);
+    expect(found.map((f) => f.model)).toEqual([
+      'Connect ZWA-2',
+      'ZST39',
+      'CP2102N USB to UART Bridge Controller',
+      'Z-Wave USB Controller (500 series)',
+    ]);
+    expect(found[0]?.key).toBe('usb:303a:4001:ZWA2-0001');
+    expect(found[0]?.host).toBe('/dev/serial/by-id/usb-Nabu_Casa_Connect_ZWA-2_0001-if00');
+
+    // Nortek dual stick: interface 0 matches Z-Wave, interface 1 (Zigbee) is ignored.
+    expect(
+      identifyZwaveStick({
+        path: '/dev/serial/by-id/usb-Silicon_Labs_HubZ_Smart_Home_Controller-if00-port0',
+        vendorId: '10c4',
+        productId: '8a2a',
+        manufacturer: 'Silicon Labs',
+        product: 'HubZ Smart Home Controller',
+        serialNumber: 'HUBZ-1',
+      }),
+    ).toEqual({ name: 'Nortek HUSBZB-1 Z-Wave', model: 'HUSBZB-1' });
+    expect(
+      identifyZwaveStick({
+        path: '/dev/serial/by-id/usb-Silicon_Labs_HubZ_Smart_Home_Controller-if01-port0',
+        vendorId: '10c4',
+        productId: '8a2a',
+        manufacturer: 'Silicon Labs',
+        product: 'HubZ Smart Home Controller',
+        serialNumber: 'HUBZ-1',
+      }),
+    ).toBeNull();
+  });
+
+  it('validates sealed config with Zod schema', () => {
+    const parsed = ZwaveConfigSchema.parse({
+      transport: { kind: 'tcp', host: '192.0.2.50', port: 3333 },
+      securityKeys: generateSecurityKeys(),
+      homeId: 'DEADBEEF',
+    });
+    expect(parsed.homeId).toBe('deadbeef');
+  });
+});
