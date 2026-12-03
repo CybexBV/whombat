@@ -3,7 +3,8 @@
  * - open screens hear once per local day while an overdue age shows, the Inbox only when its items change;
  * - after a VAT cadence switch on 1 January each period is judged by the cadence in force for it: the old cadence's
  *   last return keeps its standard date and reminder, no return of the new cadence is made up for the old days, and
- *   every row shown takes *Mark done*;
+ *   every row shown takes *Mark done*; the strip's first answer holds from the books' first day, and a switch saved
+ *   part-way through a period starts at the next period start both cadences share;
  * - the VAT report's period reads its own row, also a notice the capped list leaves out;
  * - two imported invoices with long numbers keep their own To do row, amount and page; a partial credit note leaves
  *   the imported invoice overdue;
@@ -193,6 +194,55 @@ describe('each VAT period by the cadence in force for it', () => {
       expect(done.deadline.doneAt).not.toBeNull();
     }
     expect(await vatTodo(biz.id)).toEqual([]);
+  });
+
+  it('reads the strip’s first answer from the books’ first day, and a mid-period switch from the next shared start', async () => {
+    // Businesses from before the question answer it in the strip, on the day they press it.
+    currentNow = new Date('2026-12-03T10:00:00Z');
+    const answer = async (name: string, changes: Record<string, unknown>) => {
+      const biz = await createAdmin(name, { formKind: null, vatFiling: null, startDate: '2025-01-01' });
+      await apiCall('finance.administrationsUpdate', {
+        params: { administrationId: biz.id },
+        body: { expectedVersion: biz.version, changes },
+      });
+      return biz;
+    };
+    const kor = await answer('First Answer KOR', { formKind: 'eenmanszaak', vatFiling: 'kor' });
+    const monthly = await answer('First Answer Monthly', {
+      formKind: 'bv',
+      vatFiling: 'returns',
+      vatPeriod: 'month',
+    });
+
+    currentNow = new Date('2026-12-20T10:00:00Z');
+    const korList = await apiCall('finance.deadlinesList', { query: { administrationId: kor.id } });
+    expect(
+      korList.businesses[0].obligations.find((o: { kind: string }) => o.kind === 'vat').applicability,
+    ).toBe('not_applicable');
+    expect(vatPeriods(korList.businesses[0].deadlines)).toEqual([]);
+    expect(korList.businesses[0].vatPeriods).toEqual([]);
+    expect(await vatTodo(monthly.id)).toEqual([{ period: '2026-11', dueDate: '2026-12-31' }]);
+    expect(
+      (await setDeadline(monthly.id, { kind: 'vat', period: '2026-11', done: true })).deadline.doneAt,
+    ).not.toBeNull();
+    expect(
+      (await setDeadline(monthly.id, { kind: 'vat', period: '2026-10', note: 'Paid' })).deadline.period,
+    ).toBe('2026-10');
+
+    // A yearly filer records the move to quarters on the day the letter comes, 4 December.
+    currentNow = new Date('2026-12-04T10:00:00Z');
+    const yearly = await createAdmin('Mid Period Switch BV', { vatPeriod: 'year', startDate: '2026-01-01' });
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: yearly.id },
+      body: { expectedVersion: yearly.version, changes: { vatPeriod: 'quarter' } },
+    });
+    currentNow = new Date('2027-01-20T10:00:00Z');
+    expect(vatPeriods(await rowsOf(yearly.id))).not.toContain('2026-Q4');
+    currentNow = new Date('2027-03-10T10:00:00Z');
+    expect(await vatTodo(yearly.id)).toEqual([{ period: '2026', dueDate: '2027-03-31' }]);
+    expect(
+      (await setDeadline(yearly.id, { kind: 'vat', period: '2026', done: true })).deadline.doneAt,
+    ).not.toBeNull();
   });
 
   it('answers the VAT report for its own period, also a notice the capped list leaves out', async () => {
