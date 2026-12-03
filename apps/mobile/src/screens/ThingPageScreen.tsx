@@ -45,6 +45,8 @@ import {
   thingMark,
   thingStatusLevel,
 } from '@whombat/client';
+import { filterHaHousePanels, isHouseSourceCatalogId } from '@whombat/client/house';
+import { useHouseStatus } from '@whombat/client/house/status';
 import { queryKeys } from '@whombat/client/query';
 import {
   type ThingButtons,
@@ -126,6 +128,7 @@ import { errorText, outcomeText, showFailure, showNotice } from './feedback';
 import { FindMyPart } from './findmy/FindMyPart';
 import { FindMyTimelinePart } from './findmy/FindMyTimelinePart';
 import { CardSkeletons, ReadNote } from './home/OverviewParts';
+import { HouseConnectionBanner } from './house/HouseConnectionCard';
 import { NewChatSheet } from './NewChatSheet';
 import { ThingActivity } from './thing/Changes';
 import type { ControlActions } from './thing/Controls';
@@ -169,6 +172,7 @@ export function ThingPageScreen({
   const bottomRoom = useBottomRoom();
   const theme = useTheme();
   const { slug, timeZone } = useBurrowBase();
+  const house = useHouseStatus(slug);
   const now = useNow();
   const navigation = useAppNavigation();
   const qc = useQueryClient();
@@ -509,14 +513,32 @@ export function ThingPageScreen({
               <>
                 {shown === tabs[0]?.key ? <LookCard page={page} onAsk={askAbout} /> : null}
                 {shown === tabs[0]?.key ? (
-                  <SummaryPanels
-                    key={shown}
-                    // The current problems before the controls, whatever the page's own order.
-                    panels={problemsFirst(shownPanels(page.tabs.find((t) => t.key === shown)?.panels ?? []))}
-                    ctx={ctx}
-                    range={{ options: ranges, value: shownRange, onChange: setRange }}
-                    wide={widePage.wide}
-                  />
+                  (() => {
+                    const rawPanels = problemsFirst(
+                      shownPanels(page.tabs.find((t) => t.key === shown)?.panels ?? []),
+                    );
+                    const isHa = page.catalogId === 'homeassistant';
+                    const filtered = isHa && house.shown ? filterHaHousePanels(rawPanels) : null;
+                    const panelsToShow = filtered ? filtered.panels : rawPanels;
+                    const showInHouse = Boolean(filtered?.replaced);
+                    const showSetup =
+                      house.available && !house.shown && isHouseSourceCatalogId(page.catalogId);
+                    return (
+                      <>
+                        {showInHouse ? (
+                          <HouseConnectionBanner variant="in-house" backLabel={page.name} />
+                        ) : null}
+                        {showSetup ? <HouseConnectionBanner variant="setup" backLabel={page.name} /> : null}
+                        <SummaryPanels
+                          key={shown}
+                          panels={panelsToShow}
+                          ctx={ctx}
+                          range={{ options: ranges, value: shownRange, onChange: setRange }}
+                          wide={widePage.wide}
+                        />
+                      </>
+                    );
+                  })()
                 ) : (
                   <TabPanels
                     key={shown}

@@ -22,9 +22,10 @@ import {
 } from '@react-navigation/native';
 import { leftOut } from '@whombat/client';
 import { useHostsLive } from '@whombat/client/hosts/react';
+import { useHouseStatus } from '@whombat/client/house/status';
 import { type PushOpen, pushKindOf, pushTarget, resolvePushRef } from '@whombat/client/managed';
-import { useMarkNotificationsRead, useWhombat } from '@whombat/client/react';
-import type { LinkRef } from '@whombat/core';
+import { useMarkNotificationsRead, useSubscription, useWhombat } from '@whombat/client/react';
+import { type LinkRef, topics } from '@whombat/core';
 import {
   type ComponentProps,
   type ReactElement,
@@ -144,6 +145,16 @@ function tabScreens(member: boolean): Record<TabName, ReactElement> {
         }
       />
     ),
+    House: (
+      <Tab.Screen
+        key="House"
+        name="House"
+        getComponent={() =>
+          (require('../screens/house/HouseScreen') as typeof import('../screens/house/HouseScreen'))
+            .HouseScreen
+        }
+      />
+    ),
     Automations: (
       <Tab.Screen
         key="Automations"
@@ -181,26 +192,30 @@ function tabScreens(member: boolean): Record<TabName, ReactElement> {
  * service starting over read Needs you, Servers and Connections again. Those frames, `home.changed`, `widget.updated` and a task
  * chat's messages reach the cache through the shared appliers.
  */
-function AssistantLive() {
+function AssistantLive({ house }: { house: boolean }) {
   const { currentBootstrap } = useBurrowBase();
-  useHostsLive(currentBootstrap().burrow.id);
+  const burrowId = currentBootstrap().burrow.id;
+  useHostsLive(burrowId);
+  useSubscription(house ? topics.house(burrowId) : null);
   return null;
 }
 
 function Tabs() {
   const theme = useTheme();
-  // A member has Chat and Settings only (members-channels.md).
+  // A member has Chat and Settings only; the owner gets House once a house exists.
   const { role } = useRole();
+  const { slug } = useBurrowBase();
+  const house = useHouseStatus(slug).shown;
   const screens = tabScreens(role === 'member');
-  const tabs = tabsFor(role);
+  const tabs = tabsFor(role, house);
   const lastTab = useLastTab();
   // Drawn anew when the window goes from one page to two or back, or to the other bar: on the tab it showed.
-  const initialRouteName = tabFor(role, knownTab(lastTab));
+  const initialRouteName = tabFor(role, knownTab(lastTab), house);
   // On an iPhone the tabs are iOS's own tab bar (native-feel.md); down the side and on Android, ours.
   const system = tabBarKind(useScreenShape().tabs, Platform.OS) === 'system';
   return (
     <>
-      {role === 'owner' ? <AssistantLive /> : null}
+      {role === 'owner' ? <AssistantLive house={house} /> : null}
       {system ? (
         <GlassTab.Navigator key="system" initialRouteName={initialRouteName} screenLayout={tabLayout}>
           {tabs.map((name) => screens[name])}
@@ -1055,6 +1070,22 @@ export function RootNavigator({ persistScope = null }: { persistScope?: string |
           name="SettingsNews"
           getComponent={() =>
             (require('../settings/NewsScreen') as typeof import('../settings/NewsScreen')).SettingsNewsScreen
+          }
+        />
+        <Stack.Screen
+          name="SettingsHouse"
+          getComponent={() =>
+            (
+              require('../screens/house/HouseConnectionCard') as typeof import('../screens/house/HouseConnectionCard')
+            ).SettingsHouseScreen
+          }
+        />
+        <Stack.Screen
+          name="HouseSetup"
+          getComponent={() =>
+            (
+              require('../screens/house/HouseSetupScreen') as typeof import('../screens/house/HouseSetupScreen')
+            ).HouseSetupScreen
           }
         />
         {/* Settings → Screens: a screen's page and its layout (desk-display-android.md AP-6004, AP-6010). */}
