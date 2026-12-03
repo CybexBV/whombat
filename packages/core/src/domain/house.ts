@@ -798,6 +798,7 @@ export const HOUSE_ACTION_ERROR_CODES = [
   'restarted',
   'no_engine',
   'read_only',
+  'busy',
   'failed',
 ] as const;
 export const HouseActionErrorCode = z.enum(HOUSE_ACTION_ERROR_CODES);

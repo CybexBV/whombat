@@ -33,6 +33,7 @@ import {
   normalizeIeeeAddr,
   seedHerdsmanDatabase,
 } from './backup.js';
+import { type DoorSendGate, installDoorSendGuard, runUnderDoorGate } from './door-send-guard.js';
 import {
   buildCapabilityState,
   buildCoordinatorDevice,
@@ -306,6 +307,8 @@ export async function startZigbeeInstance(
   let reconnecting = false;
   let reconnectDelayMs = RECONNECT_INITIAL_MS;
   let reconnectTimer: { cancel(): void } | null = null;
+  /** Whether the running controller's adapter checks door commands' deadlines where their frames leave. */
+  let doorSendsGuarded = false;
   let coordinatorIeee = config.coordinatorIeee ? normalizeIeeeAddr(config.coordinatorIeee) : null;
 
   /**
@@ -338,6 +341,29 @@ export async function startZigbeeInstance(
   }>();
   /** When each device last joined the network (herdsman's `deviceJoined`: a new or re-added device). */
   const joinedAt = new Map<string, number>();
+  /** How many of Whombat's own requests to each device are running (set-up, reads, earlier commands). */
+  const trafficTo = new Map<string, number>();
+
+  /** Counts `work` as traffic to the device until it settles, so a door command never waits behind it. */
+  const trackTraffic = <T>(ieee: string, work: Promise<T>): Promise<T> => {
+    trafficTo.set(ieee, (trafficTo.get(ieee) ?? 0) + 1);
+    const done = () => {
+      const left = (trafficTo.get(ieee) ?? 1) - 1;
+      if (left > 0) trafficTo.set(ieee, left);
+      else trafficTo.delete(ieee);
+    };
+    work.then(done, done);
+    return work;
+  };
+
+  /**
+   * True while Whombat's own requests to the device run (an interview, its set-up, a read, an earlier command):
+   * herdsman sends one request per device at a time, so a door command would wait behind them.
+   */
+  const busyWithOwnTraffic = (entry: DeviceRuntime): boolean =>
+    entry.zhDevice.interviewState === 'IN_PROGRESS' ||
+    inFlightInterviews.has(entry.ieeeAddr) ||
+    (trafficTo.get(entry.ieeeAddr) ?? 0) > 0;
 
   const currentDeviceList = (): NativeDevice[] => [...runtimeDevices.values()].map((d) => d.mapped.device);
 
@@ -393,7 +419,7 @@ export async function startZigbeeInstance(
                 },
               });
       if (result && typeof (result as Promise<void>).catch === 'function') {
-        void (result as Promise<void>).catch((err) => {
+        void trackTraffic(entry.ieeeAddr, result as Promise<void>).catch((err) => {
           ctx.log.warn('Zigbee definition onEvent hook failed', {
             ieee: entry.ieeeAddr,
             eventType,
@@ -420,7 +446,10 @@ export async function startZigbeeInstance(
     const coordEp = coord?.getEndpoint(1) ?? coord?.endpoints[0];
     if (!coordEp) return false;
     try {
-      await definition.configure(zhDevice as never, coordEp as never, definition);
+      await trackTraffic(
+        ieee,
+        Promise.resolve(definition.configure(zhDevice as never, coordEp as never, definition)),
+      );
       if (config.adapter === 'ember') {
         zhDevice.meta._whombatEmberConfigured = true;
         zhDevice.save?.();
@@ -532,9 +561,9 @@ export async function startZigbeeInstance(
     if (inFlightInterviews.has(ieee)) return;
 
     inFlightInterviews.add(ieee);
-    void zhDevice
-      .interview()
-      .then(async () => {
+    void trackTraffic(
+      ieee,
+      zhDevice.interview().then(async () => {
         if (stopped || ctx.signal.aborted) return;
         const entry = await registerDevice(zhDevice, true);
         if (entry && !stopped && !ctx.signal.aborted) {
@@ -542,7 +571,8 @@ export async function startZigbeeInstance(
           events.devices(currentDeviceList());
           notifyPairingWaiters(entry);
         }
-      })
+      }),
+    )
       .catch((err) => {
         ctx.log.warn('Zigbee device interview failed', {
           ieee,
@@ -794,6 +824,7 @@ export async function startZigbeeInstance(
       tcpPath = `tcp://${config.transport.host}:${config.transport.port}`;
     }
 
+    doorSendsGuarded = false;
     const ctrl = createController({
       network: {
         panID: config.network.panId,
@@ -838,6 +869,16 @@ export async function startZigbeeInstance(
     }
 
     forgetSeedsOnce();
+
+    doorSendsGuarded = installDoorSendGuard(ctrl, config.adapter);
+    if (!doorSendsGuarded) {
+      ctx.log.warn(
+        'Zigbee door commands are off: this herdsman version gives no way to stop a late door command.',
+        {
+          adapter: config.adapter,
+        },
+      );
+    }
 
     // Ensure coordinator backup file stays 0600 if herdsman wrote/updated it.
     if (existsSync(backupPath)) {
@@ -892,8 +933,8 @@ export async function startZigbeeInstance(
         if (existing) invokeOnEvent(existing, 'deviceInterview', 'started');
         return;
       }
-      // status === 'successful'
-      void registerDevice(ev.device, true).then((entry) => {
+      // status === 'successful': its set-up (configure) follows and counts as traffic to it.
+      void trackTraffic(ieee, registerDevice(ev.device, true)).then((entry) => {
         if (entry && !stopped && !ctx.signal.aborted) {
           invokeOnEvent(entry, 'deviceInterview', 'successful');
           events.devices(currentDeviceList());
@@ -1223,6 +1264,23 @@ export async function startZigbeeInstance(
       return { outcome: 'failed', errorCode: 'no_entity', detail: 'Device has no usable Zigbee endpoint.' };
     }
 
+    if (plan.isDoorCommand && !doorSendsGuarded) {
+      return {
+        outcome: 'failed',
+        errorCode: 'failed',
+        detail:
+          'Door commands are off for this Zigbee coordinator: Whombat couldn’t make sure a late one never goes out.',
+      };
+    }
+    if (plan.isDoorCommand && busyWithOwnTraffic(entry)) {
+      return {
+        outcome: 'failed',
+        errorCode: 'busy',
+        detail:
+          'The device is still busy with Whombat’s own messages (such as setting it up); nothing was sent.',
+      };
+    }
+
     const targetEndpoint = plan.isDoorCommand
       ? wrapDoorEndpoint(rawEndpoint, ZIGBEE_DOOR_COMMAND_TIMEOUT_MS)
       : rawEndpoint;
@@ -1300,26 +1358,38 @@ export async function startZigbeeInstance(
 
     try {
       if (!plan.isDoorCommand) {
-        return await runConverters();
+        return await trackTraffic(deviceKey, runConverters());
       }
-      // Door commands (locks, garage doors, gates) enforce a strict 10 s deadline and never queue or retry.
+      // Door commands (locks, garage doors, gates) enforce a strict 10 s deadline and never queue or retry. At the
+      // deadline the gate closes: a frame still waiting in herdsman's queue is dropped there, never sent late.
+      const gate: DoorSendGate = { open: true, sent: false };
       let cancelDeadline: (() => void) | undefined;
       try {
         return await Promise.race([
-          runConverters(),
+          trackTraffic(deviceKey, runUnderDoorGate(gate, runConverters)),
           new Promise<NativeActionResult>((resolve) => {
             const timer = ctx.setTimeout(() => {
-              resolve({
-                outcome: 'not_confirmed',
-                errorCode: 'not_confirmed',
-                detail: 'Door command timed out after 10 seconds and was not queued.',
-              });
+              gate.open = false;
+              resolve(
+                gate.sent
+                  ? {
+                      outcome: 'not_confirmed',
+                      errorCode: 'not_confirmed',
+                      detail: 'Door command timed out after 10 seconds and was not queued.',
+                    }
+                  : {
+                      outcome: 'failed',
+                      errorCode: 'busy',
+                      detail: 'The device stayed busy for 10 seconds; the door command was not sent.',
+                    },
+              );
             }, ZIGBEE_DOOR_COMMAND_TIMEOUT_MS);
             cancelDeadline = () => timer.cancel();
           }),
         ]);
       } finally {
         cancelDeadline?.();
+        gate.open = false;
       }
     } catch (err) {
       return classifyActionError(err);

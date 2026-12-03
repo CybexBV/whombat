@@ -13,6 +13,8 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { nib as zStackNib } from 'zigbee-herdsman/dist/adapter/z-stack/structs/entries/nib.js';
+import { Queue as HerdsmanQueue } from 'zigbee-herdsman/dist/utils/queue.js';
 import {
   access,
   Binary,
@@ -27,7 +29,6 @@ import {
   Switch,
   toZigbee,
 } from 'zigbee-herdsman-converters';
-import { nib as zStackNib } from 'zigbee-herdsman/dist/adapter/z-stack/structs/entries/nib.js';
 import type { IntegrationContext, SerialDeviceInfo } from '../integration.js';
 import { type FakeContext, type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
 import {
@@ -38,6 +39,13 @@ import {
   seedHerdsmanDatabase,
   ZIGBEE_FRAME_COUNTER_MARGIN,
 } from './backup.js';
+import {
+  type DeconzApsQueueEntry,
+  type DeconzDriverLike,
+  DoorSendStoppedError,
+  guardDeconzDriver,
+  runUnderDoorGate,
+} from './door-send-guard.js';
 import { COORDINATOR_PAIRING_OPEN_KEY } from './exposes.js';
 import {
   classifyMdnsCoordinator,
@@ -576,7 +584,22 @@ class Endpoint implements ZigbeeEndpointLike {
     return undefined;
   }
 
+  /** Like herdsman's adapters: a request leaves inside the adapter queue's job for the device's network address. */
+  private async viaAdapterQueue(send: () => Promise<void>): Promise<void> {
+    const queue = this.owner.adapterQueue;
+    return queue ? await queue.execute(send, this.owner.networkAddress) : await send();
+  }
+
   async command(
+    cluster: string | number,
+    command: string | number,
+    payload: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): Promise<void> {
+    return await this.viaAdapterQueue(() => this.sendCommand(cluster, command, payload, options));
+  }
+
+  private async sendCommand(
     cluster: string | number,
     command: string | number,
     payload: Record<string, unknown>,
@@ -603,6 +626,14 @@ class Endpoint implements ZigbeeEndpointLike {
   }
 
   async write(
+    cluster: string | number,
+    attributes: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): Promise<void> {
+    return await this.viaAdapterQueue(() => this.sendWrite(cluster, attributes, options));
+  }
+
+  private async sendWrite(
     cluster: string | number,
     attributes: Record<string, unknown>,
     options?: Record<string, unknown>,
@@ -639,6 +670,8 @@ class Device implements ZigbeeDeviceLike {
   removeFromDatabaseCalls = 0;
   onInterview?: (device: Device) => Promise<void>;
   failRemoveFromNetwork = false;
+  /** The controller's adapter queue (herdsman's real `Queue`), which every request to this device goes through. */
+  adapterQueue?: HerdsmanQueue;
 
   constructor(opts: {
     ieeeAddr: string;
@@ -705,6 +738,8 @@ class FakeController extends EventEmitter implements ZigbeeController {
   permitJoinErrorAfterOpen: Error | null = null;
   failStartError: Error | null = null;
   onStart?: () => Promise<void>;
+  /** Herdsman's adapter as Z-Stack and Ember have it: one request per network address at a time. */
+  adapter: { queue: HerdsmanQueue } | undefined = { queue: new HerdsmanQueue(16) };
   private cachedNetworkParams: {
     panID: number;
     extendedPanID: string;
@@ -717,6 +752,7 @@ class FakeController extends EventEmitter implements ZigbeeController {
     this.options = options;
     for (const d of initialDevices) {
       this.devices.set(d.ieeeAddr.toLowerCase(), d);
+      d.adapterQueue = this.adapter?.queue;
     }
   }
 
@@ -2075,6 +2111,190 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
         disableRecovery: true,
       });
       expect(garageEp.queuedRequests).toHaveLength(0);
+    } finally {
+      await instance.stop();
+    }
+  });
+
+  it('answers busy while Whombat’s own traffic to a door device runs, and never sends a door command after its deadline', async () => {
+    const dataDir = makeTempDir();
+    const ctx = makeTestContext({ dataDir });
+    const defs = makeDefinitions();
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    const lockDev = new Device({
+      ieeeAddr: '0x00158d0001000002',
+      type: 'Router',
+      networkAddress: 0x1002,
+      modelID: 'EX-LOCK',
+    });
+    const lockEp = must(lockDev.endpoints[0], 'lock ep');
+    let ctrl: FakeController | undefined;
+    const instance = await startZigbeeInstance(
+      ctx,
+      {
+        adapter: 'zstack',
+        transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+        network: generateNewNetworkConfig(),
+      },
+      recordEvents(),
+      {
+        createController: (options) => {
+          ctrl = new FakeController(options, [coord, lockDev]);
+          return ctrl;
+        },
+        findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+      },
+    );
+    const unlock = () =>
+      instance.act({
+        deviceKey: lockDev.ieeeAddr,
+        capabilityKey: 'lock_state',
+        kind: 'lock',
+        action: { kind: 'door', command: 'unlock' },
+      });
+    const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+    try {
+      const activeCtrl = must(ctrl, 'controller');
+      const adapterQueue = must(activeCtrl.adapter, 'adapter').queue;
+      // A stand-in for herdsman's own request to the lock that holds the adapter queue for ~25 s (retries).
+      let releaseHeld: () => void = () => {};
+      const holdQueue = () =>
+        adapterQueue.execute(
+          () =>
+            new Promise<void>((resolve) => {
+              releaseHeld = resolve;
+            }),
+          lockDev.networkAddress,
+        );
+
+      // 1. The unlock waits behind it; at 10 s Whombat answers, and since nothing went out, the answer is busy.
+      const held = holdQueue();
+      const waiting = unlock();
+      await settle();
+      expect(lockEp.commands).toHaveLength(0);
+      ctx.advance(ZIGBEE_DOOR_COMMAND_TIMEOUT_MS);
+      expect(await waiting).toMatchObject({ outcome: 'failed', errorCode: 'busy' });
+      // The held request ends later: the queue gives the unlock its turn, and it is dropped there, never sent.
+      releaseHeld();
+      await held;
+      await settle();
+      expect(lockEp.commands).toHaveLength(0);
+
+      // 2. With the queue free, the unlock goes out.
+      expect(await unlock()).toMatchObject({ outcome: 'done', errorCode: null });
+      expect(lockEp.commands).toHaveLength(1);
+
+      // 3. While Whombat sets the lock up again after an interview, a door command answers busy and sends nothing.
+      let finishConfigure: () => void = () => {};
+      (must(defs.get('EX-LOCK'), 'lock definition') as unknown as Record<string, unknown>).configure = () =>
+        new Promise<void>((resolve) => {
+          finishConfigure = resolve;
+        });
+      activeCtrl.emit('deviceInterview', { status: 'successful', device: lockDev });
+      await settle();
+      expect(await unlock()).toMatchObject({ outcome: 'failed', errorCode: 'busy' });
+      expect(lockEp.commands).toHaveLength(1);
+      finishConfigure();
+      await settle();
+
+      // 4. Same while herdsman interviews it.
+      lockDev.interviewState = 'IN_PROGRESS';
+      expect(await unlock()).toMatchObject({ outcome: 'failed', errorCode: 'busy' });
+      lockDev.interviewState = 'SUCCESSFUL';
+      expect(lockEp.commands).toHaveLength(1);
+
+      // 5. An earlier door command still waiting counts too; when the queue frees up in time, that one goes out.
+      const heldAgain = holdQueue();
+      const first = unlock();
+      await settle();
+      expect(await unlock()).toMatchObject({ outcome: 'failed', errorCode: 'busy' });
+      releaseHeld();
+      await heldAgain;
+      expect(await first).toMatchObject({ outcome: 'done' });
+      expect(lockEp.commands).toHaveLength(2);
+    } finally {
+      await instance.stop();
+    }
+  });
+
+  it('drops a deCONZ door request whose deadline passed when herdsman’s driver reaches it, and refuses door commands it can’t guard', async () => {
+    const herdsmanDriver = herdsmanRequire()('./dist/adapter/deconz/driver/driver.js') as {
+      default: { prototype: object };
+      apsQueue: DeconzApsQueueEntry[];
+      apsBusyQueue: unknown[];
+    };
+    // Herdsman's own queueing and sending code, with the serial write replaced by a list.
+    const sent: object[] = [];
+    const driver = Object.assign(Object.create(herdsmanDriver.default.prototype) as DeconzDriverLike, {
+      txState: 0, // TxState.Idle: the stick has a free slot
+      seqNumber: 0,
+      emitStateEvent: () => {},
+      sendEnqueueApsDataRequest: (request: object) => {
+        sent.push(request);
+      },
+    });
+    guardDeconzDriver(driver, herdsmanDriver.apsQueue);
+    try {
+      const lateGate = { open: true, sent: false };
+      const lateUnlock = { destAddr16: 0x1002, requestId: 1 };
+      const late = runUnderDoorGate(lateGate, () => driver.enqueueApsDataRequest(lateUnlock));
+      const plain = { destAddr16: 0x2001, requestId: 2 };
+      void driver.enqueueApsDataRequest(plain);
+      lateGate.open = false; // the deadline passed before the stick had room for it
+      driver.processApsQueue();
+      await expect(late).rejects.toBeInstanceOf(DoorSendStoppedError);
+      expect(sent).toEqual([plain]);
+      expect(lateGate.sent).toBe(false);
+
+      const inTimeGate = { open: true, sent: false };
+      const inTime = { destAddr16: 0x1002, requestId: 3 };
+      void runUnderDoorGate(inTimeGate, () => driver.enqueueApsDataRequest(inTime));
+      driver.processApsQueue();
+      expect(sent).toEqual([plain, inTime]);
+      expect(inTimeGate.sent).toBe(true);
+    } finally {
+      herdsmanDriver.apsQueue.length = 0;
+      herdsmanDriver.apsBusyQueue.length = 0;
+    }
+
+    // An adapter without the queue this herdsman version has: door commands are refused, nothing is sent.
+    const dataDir = makeTempDir();
+    const ctx = makeTestContext({ dataDir });
+    const defs = makeDefinitions();
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    const lockDev = new Device({
+      ieeeAddr: '0x00158d0001000002',
+      type: 'Router',
+      networkAddress: 0x1002,
+      modelID: 'EX-LOCK',
+    });
+    const instance = await startZigbeeInstance(
+      ctx,
+      {
+        adapter: 'zstack',
+        transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+        network: generateNewNetworkConfig(),
+      },
+      recordEvents(),
+      {
+        createController: (options) => {
+          const unguarded = new FakeController(options, [coord, lockDev]);
+          unguarded.adapter = undefined;
+          return unguarded;
+        },
+        findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+      },
+    );
+    try {
+      const refused = await instance.act({
+        deviceKey: lockDev.ieeeAddr,
+        capabilityKey: 'lock_state',
+        kind: 'lock',
+        action: { kind: 'door', command: 'unlock' },
+      });
+      expect(refused).toMatchObject({ outcome: 'failed', errorCode: 'failed' });
+      expect(must(lockDev.endpoints[0], 'lock ep').commands).toHaveLength(0);
     } finally {
       await instance.stop();
     }
