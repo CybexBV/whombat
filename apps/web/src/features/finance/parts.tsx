@@ -143,11 +143,14 @@ export function BusinessSelect({
 
 /** A plain choice dressed as the picker (a month, a period, an account). */
 export function PlainSelect({
+  id,
   label,
   value,
   onChange,
   options,
 }: {
+  /** For a `<label htmlFor>` beside it. */
+  id?: string;
   label: string;
   value: string;
   onChange: (next: string) => void;
@@ -155,7 +158,7 @@ export function PlainSelect({
 }) {
   return (
     <span className={styles.selectWrap}>
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select id={id} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
