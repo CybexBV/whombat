@@ -20,6 +20,7 @@ import type {
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
 import {
+  type ChartTemplateId,
   dutchPostcode,
   HOUSE_NUMBER_MAX,
   hidesVatDueDate,
@@ -28,8 +29,14 @@ import {
   SHORT_NAME_MAX,
   shortNameOf,
   streetParts,
+  templateForForm,
 } from '@whombat/core/finance';
-import { FINANCE_ADDRESS_MATCH_MINOR, FINANCE_FORMS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ADDRESS_MATCH_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_FORMS_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -43,7 +50,7 @@ import { useSettled } from './settled';
 const f = api.finance;
 
 type Draft = FinanceAdministrationInput;
-type Chart = 'nl_small_business' | 'empty';
+type Chart = ChartTemplateId | 'empty';
 
 /** The legal forms offered. */
 const LEGAL_FORMS = [
@@ -211,6 +218,7 @@ function Form({
   const protocol = useSessionProtocol();
   const lookup = financeAddressLookup(protocol);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
   // An older box doesn't know a business by its address: no switch, no other addresses, and the field never sent.
   const matchOn = protocolAtLeast(protocol, FINANCE_ADDRESS_MATCH_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
@@ -224,7 +232,11 @@ function Form({
           ...(formsOn ? { formKind: null, vatFiling: null, vatCashScheme: false } : {}),
         },
   );
-  const [chart, setChart] = useState<Chart>('nl_small_business');
+  const [emptyChart, setEmptyChart] = useState(false);
+  const formTemplate: ChartTemplateId = eenmanszaakOn
+    ? templateForForm(draft.formKind ?? null)
+    : 'nl_small_business';
+  const chart: Chart = emptyChart ? 'empty' : formTemplate;
   const [effectiveFrom, setEffectiveFrom] = useState(today());
   const [vatTiming, setVatTiming] = useState<'changed' | 'always'>('changed');
   // What the owner must still fill in, said once they press Save.
@@ -613,9 +625,9 @@ function Form({
                 id={id}
                 className={fin.inp}
                 value={chart}
-                onChange={(e) => setChart(e.target.value as Chart)}
+                onChange={(e) => setEmptyChart(e.target.value === 'empty')}
               >
-                <option value="nl_small_business">{t('fin.set.template.nl_small_business')}</option>
+                <option value={formTemplate}>{t(`fin.set.template.${formTemplate}`)}</option>
                 <option value="empty">{t('fin.set.template.empty')}</option>
               </select>
             )}

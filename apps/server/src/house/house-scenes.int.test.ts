@@ -1103,7 +1103,7 @@ describe('Whombat House scenes & Dusty house tools (Postgres)', () => {
     await ha?.close();
   });
 
-  it('gates scene ops and HouseRoomDetail.scenes behind session minor 45', async () => {
+  it('gates scene ops and HouseRoomDetail.scenes behind session minor 46', async () => {
     const older = await m.client(mara, { minor: HOUSE_SCENES_MINOR - 1 });
     const current = await m.client(mara, { minor: HOUSE_SCENES_MINOR });
     try {

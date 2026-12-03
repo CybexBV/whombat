@@ -35,9 +35,9 @@ Live device state never enters Postgres.
   House read reply (`overview`, `room`, `device`) carries the server's `serverStartId` and monotonic per-house
   `liveVersion`.
 - Contracts and session protocol (owner from session minor 42, `HOUSE_MINOR`; members and backup `house` category from
-  session minor 43, `HOUSE_MEMBERS_MINOR`; scenes from session minor 45, `HOUSE_SCENES_MINOR`):
+  session minor 44, `HOUSE_MEMBERS_MINOR`; scenes from session minor 46, `HOUSE_SCENES_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`: `house.status`, `house.overview`, `house.room` with cursor/limit
-  paging and room scenes on minor 45+, `house.device` with cursor/limit paging, `house.act`, `house.door`,
+  paging and room scenes on minor 46+, `house.device` with cursor/limit paging, `house.act`, `house.door`,
   `house.scenes`, `house.scene.set`, `house.scene.remove`, `house.scene.run`, `house.forYou.set`, `house.settings`
   including owner-only `excludedEntities` and active members' House permissions alongside Dusty access,
   `house.devices`, `house.setup`, `house.remove`, `house.rooms.set`, `house.devices.set`, `house.people.set`,
@@ -224,7 +224,7 @@ form:
 ## Access, older apps, and live updates
 
 - The box owner accesses House from session minor 42 (`HOUSE_MINOR`), and active members granted `see` in
-  `house_permissions` access House from session minor 43 (`HOUSE_MEMBERS_MINOR`), enforced by one check
+  `house_permissions` access House from session minor 44 (`HOUSE_MEMBERS_MINOR`), enforced by one check
   (`houseViewerFor`) across House reads, `house:` topic subscriptions, live frame delivery, `house.watch`,
   `house.forYou.set`, and actions. Management ops (`house.settings`, `house.devices`, `house.setup`, `house.remove`,
   `house.rooms.set`, `house.devices.set`, `house.people.set`, `house.permissions.set`) stay strictly owner-only (never
@@ -307,7 +307,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
 `apps/server/src/house/inventory-reads.ts`, and `@whombat/client/house-inventory` (with React hooks in
 `@whombat/client/house-inventory/react`). Decisions are recorded in [house-inventory.md](../decisions/house-inventory.md).
 
-- **Ops and access (`HOUSE_INVENTORY_MINOR`, minor 44)**: `house.inventory.read`,
+- **Ops and access (`HOUSE_INVENTORY_MINOR`, minor 45)**: `house.inventory.read`,
   `house.inventory.refresh`, `house.inventory.token`, `house.inventory.decide`, and `house.inventory.related` are owner
   only, excluded from Dusty's settings tools (`NONE`) and members' allowlists, and answer `not_found` to apps below the
   minor. `house.inventory.token` is in `SECRET_API_OPS` with `retry: 'never'`, so its input stays out of receipts,

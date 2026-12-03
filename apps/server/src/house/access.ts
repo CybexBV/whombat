@@ -1,9 +1,9 @@
 /**
  * Access and protocol checks for Whombat House.
  *
- * Owners see House from `HOUSE_MINOR` (42); members see House from `HOUSE_MEMBERS_MINOR` (43) when the
+ * Owners see House from `HOUSE_MINOR` (42); members see House from `HOUSE_MEMBERS_MINOR` (44) when the
  * owner granted them `see` in `house_permissions`. Management ops stay strictly owner-only (never admins). Apps below
- * `HOUSE_SCENES_MINOR` (45) receive no Whombat scenes. `houseViewerForPrincipal` resolves the same viewer outside a
+ * `HOUSE_SCENES_MINOR` (46) receive no Whombat scenes. `houseViewerForPrincipal` resolves the same viewer outside a
  * session, so Dusty's house tools and committed taps follow each person's exact House permissions.
  */
 import { type HouseViewer, normalizeHousePermissions } from '@whombat/core';
@@ -42,7 +42,7 @@ export function protocolKnowsHouseMembers(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_MEMBERS_MINOR;
 }
 
-/** True when the asking app knows House for this principal (owner >= 42, member >= 43). */
+/** True when the asking app knows House for this principal (owner >= 42, member >= 44). */
 export function protocolKnowsHouseFor(
   principal: Pick<PrincipalRow, 'memberAccess'>,
   protocolMinor?: number,
@@ -52,7 +52,7 @@ export function protocolKnowsHouseFor(
     : protocolKnowsHouse(protocolMinor);
 }
 
-/** True when the asking app knows the House inventory (minor 44, owner only). */
+/** True when the asking app knows the House inventory (minor 45, owner only). */
 export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
 }
@@ -85,7 +85,7 @@ export async function houseViewerForPrincipal(
 /**
  * Resolves a viewer for House reads, topic subscriptions, live frames, actions, For you, and `house.watch`:
  * - owner: `{ role: 'owner' }` at minor >= 42;
- * - active member with `see: true` in `house_permissions`: `{ role: 'member', permissions }` at minor >= 43;
+ * - active member with `see: true` in `house_permissions`: `{ role: 'member', permissions }` at minor >= 44;
  * - removed members, members without `see`, older non-member rows, system signers, or older apps: `null`.
  */
 export async function houseViewerFor(

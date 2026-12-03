@@ -129,12 +129,17 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 `commands/settings.ts` creates and changes administrations, their chart of accounts, their bank accounts and their
 months.
 
-- **Administrations.** Creating one fills its chart from the template (`nl_small_business`, Dutch accounts with a
-  `role` for those Finance books to by itself: bank, receivables, payables, VAT, transit, VAT settlement, corporate tax,
-  suspense, rounding, the wage accounts and the rest), keeping only the roles `rolesFor(formKind)` allows and writing
-  release-B roles (`transit`, `vat_settlement`, `vpb_payable`) only when the rollback release gate
-  (`newerAutomations.financeRolesReady()`) is open. The administration keeps the template's name (`chartTemplate`); a
-  chart that started empty takes the name of the template applied to it later.
+- **Administrations.** Creating one (unless explicit `chart: 'empty'`) and *Apply template* both resolve the chart
+  template on the server via `templateForForm(formKind)`: `nl_eenmanszaak` for an eenmanszaak (the Dutch chart without
+  `0500`, `0700`, `1800` or `9000`, with `0550 Eigen vermogen`, `0560 Privé-opnamen` as `private_withdrawals` and
+  `0570 Privé-stortingen` as `private_deposits`) and `nl_small_business` otherwise (Dutch accounts with a `role` for
+  those Finance books to by itself: bank, receivables, payables, VAT, transit, VAT settlement, corporate tax, suspense,
+  rounding, the wage accounts and the rest), keeping only the roles `rolesFor(formKind)` allows and writing gated roles
+  (`transit`, `vat_settlement`, `vpb_payable`, `private_withdrawals`, `private_deposits`) only when the rollback release
+  gate (`newerAutomations.financeRolesReady()`) is open. The administration keeps the template's name (`chartTemplate`);
+  a chart that started empty takes the name of the template applied to it later, and *Apply template* passes
+  `protocolMinor` into `checkVersion` so stale 409 conflicts mask hidden roles. Assistant `add_administration` cards
+  leave `chart` unset in stored command input so a rollback replays cleanly onto the chart the previous runtime knows.
   Each administration also records `formKind` (`bv`, `eenmanszaak`, `other`, or `null` while unconfirmed), `vatFiling`
   (`returns`, `mixed`, `unity`, `kor`, `exempt`, or `null` while unconfirmed), `vatCashScheme` (whether the tax office
   allows kasstelsel), and `skippedRoles` (cleared whenever `formKind` changes), all sent from `FINANCE_FORMS_MINOR` (39)
@@ -157,8 +162,9 @@ months.
   accounts the chart lacks (and only the roles `rolesFor(formKind)` allows and the release gate permits). A role another
   account already plays stays with that account. Setting or changing a role is checked against `roleFitsAccountType`,
   `rolesFor(formKind)` (`role_account_type`, `role_not_for_form`), form confirmation for form-specific roles
-  (`form_unconfirmed` for `vpb_payable` and `current_account`), and `financeRolesReady()` (`not_built`,
-  `roles_not_ready`) for `transit`, `vat_settlement` and `vpb_payable`; keeping an account's stored role is never
+  (`form_unconfirmed` for `vpb_payable`, `current_account`, `private_withdrawals` and `private_deposits`), and
+  `financeRolesReady()` (`not_built`, `roles_not_ready`) for `transit`, `vat_settlement`, `vpb_payable`,
+  `private_withdrawals` and `private_deposits`; keeping an account's stored role is never
   refused, and assigning a skipped role clears it from `skippedRoles`. Reports read an account's
   type and role as they are now, so a save that would change what they already show is refused (`in_use`, with the
   `accountCode` and `field`): the type of an account with lines; the receivables or payables role of an account with
@@ -167,7 +173,8 @@ months.
   `vat_settlement` or `current_account` on an asset account carrying any posted line with a VAT code other than `none`
   or a VAT base (`in_use`, `reason: 'vat_role_in_use'`). Any other role change is refused while a closed month carries
   the account's balance (`account_in_closed_month`, with the `month`), except giving `transit`, `vat_settlement`,
-  `vpb_payable`, `current_account`, `payroll_payable`, `wage_tax_payable` or `pension_payable` from no role to an
+  `vpb_payable`, `current_account`, `private_withdrawals`, `private_deposits`, `payroll_payable`, `wage_tax_payable` or
+  `pension_payable` from no role to an
   account (none of which financial statements, open items or the VAT return read). Moving `current_account`,
   `vat_settlement` or `transit` off an account with a non-zero balance returns that balance in `leftBehindBalances`.
   Changing `formKind`, changing an answer's role, or renaming or closing `1760` or `1770` supersedes unedited pending
@@ -177,8 +184,8 @@ months.
   `bankAccountId`). Every computation reads each account's stored role; where accounts leave the server (the chart
   routes, `listAccounts`, `ledgerOf`, `finance_overview` and `finance_report`), `maskAccount` (`roles.ts`) sends as
   none any role the caller's session minor or this runtime doesn't know (`ACCOUNT_ROLE_MINOR`: `transit`,
-  `vat_settlement` and `vpb_payable` open at minor 39; `private_withdrawals` and `private_deposits` stay masked with no
-  minor). On a chart save the
+  `vat_settlement` and `vpb_payable` open at minor 39; `private_withdrawals` and `private_deposits` open at
+  `FINANCE_EENMANSZAAK_MINOR` 43). On a chart save the
   route passes the caller's session minor, and `resolveAccountSave` runs before any diff or check: a save sending none
   keeps a stored role the caller or runtime can't see, while replacing such a role or changing that account's type is
   refused (`role_hidden`, with `accountCode` and `field`); visible roles clear as normal. The VAT return counts none of the bank's lines, so the `bank` role comes to an account no bank
@@ -1164,17 +1171,26 @@ all three.
 
 **`finance.bankAnswers` and `finance.bankAnswer`** (`booking/answers-read.ts`, `booking/answers-command.ts`,
 `commands/booking.ts`, owner-only, no assistant tool) read and apply quick answers on a bank line. `finance.bankAnswers`
-(gated on `FINANCE_ANSWERS_MINOR` 40) evaluates every answer allowed for the business's `formKind` (`BANK_ANSWER_SPECS`:
-`own_transfer`, `vat`, `vpb`, `payroll`, `current_account`, `for_accountant` / `decide_later`), ordered by live signals
-(verified tax-office IBANs, VAT 5g match within €1, payroll-liability balance match, BV vs other form), returning period
-choices, current-account balance preview, payroll room (offered only when a posted non-reversed, non-opening entry
-credited a payroll liability in the last 13 months), and role/missing-role status. `finance.bankAnswer` (from
-`FINANCE_FORMS_MINOR` 39 for `own_transfer`, and `FINANCE_ANSWERS_MINOR` 40 for the rest) builds a VAT-`none` draft on
-a `new` line in the books' currency, in an open month, on or after the first day: `own_transfer` (bank ↔ `transit`,
-never on `other_business_account`), `vat` (bank ↔ `vat_settlement`, storing `vatPeriod`, never writing BSN/RSIN), `vpb`
-(bank ↔ `vpb_payable`, storing `fiscalYear`), `payroll` (bank ↔ `payroll_payable` / `wage_tax_payable` /
-`pension_payable` for `net_salary` / `payroll_tax` / `pension`, splitting up to €1 overage onto an open `rounding`
-account, storing `payroll`), `current_account` (bank ↔ `current_account`), and `for_accountant` / `decide_later` (bank ↔
+(gated on `FINANCE_ANSWERS_MINOR` 40, with `money_to_you` and `money_from_you` from `FINANCE_EENMANSZAAK_MINOR` 43)
+evaluates every answer allowed for the business's `formKind` (`BANK_ANSWER_SPECS`: `own_transfer`, `vat`, `vpb`,
+`payroll`, `money_to_you`, `money_from_you`, `current_account`, `for_accountant` / `decide_later`), ordered by live
+signals (verified tax-office IBANs — putting `money_to_you` / `money_from_you` first on an eenmanszaak unless the
+last ended period's VAT 5g, taken from `finance_reference_vat` when present else Whombat's own complete 5g when not
+on the cash scheme, or a payroll liability room matches — VAT 5g match within €1, where cash-scheme businesses match
+only the accountant's 5g, payroll-liability balance match, BV vs eenmanszaak vs other), returning period choices, current-account
+balance preview, payroll room (offered only when a posted non-reversed, non-opening entry credited a payroll liability
+in the last 13 months), and role/missing-role status. `finance.bankAnswer` (from `FINANCE_FORMS_MINOR` 39 for
+`own_transfer`, `FINANCE_ANSWERS_MINOR` 40 for BV/shared answers, and `FINANCE_EENMANSZAAK_MINOR` 43 for
+`money_to_you` / `money_from_you`) builds a VAT-`none` draft on a `new` line in the books' currency, in an open month,
+on or after the first day: `own_transfer` (bank ↔ `transit`, never on `other_business_account`), `vat` (bank ↔
+`vat_settlement`, storing `vatPeriod`, never writing BSN/RSIN), `vpb` (bank ↔ `vpb_payable`, storing `fiscalYear`),
+`payroll` (bank ↔ `payroll_payable` / `wage_tax_payable` / `pension_payable` for `net_salary` / `payroll_tax` /
+`pension`, splitting up to €1 overage onto an open `rounding` account, storing `payroll`), `money_to_you` /
+`money_from_you` (eenmanszaak only, out/in, bank ↔ `private_withdrawals` / `private_deposits`, rechecking the live
+own-account rule on write and unedited approval (`own_account_line`), and always using fixed BSN-safe descriptions —
+`Money to you` / `Money from you`, or `… · personal tax` on recognised tax-office IBANs — regardless of IBAN),
+`current_account` (BV only, bank ↔ `current_account`, using fixed BSN-safe descriptions `Current account` /
+`Current account · personal tax` regardless of IBAN), and `for_accountant` / `decide_later` (bank ↔
 `suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
 checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
@@ -1386,10 +1402,18 @@ proposal; else none.
 - **For your accountant** (`finance.reportsAccountant`, `reports/accountant.ts` and `accountant-checks.ts`, gated on
   `FINANCE_ANSWERS_MINOR` 40): lists every item in the chosen date range that needs the accountant's attention, in one
   snapshot — uncleared `for_accountant` / `decide_later` suspense payments and unpaired clearing memorials (with
-  `suspenseZeroHint` when suspense nets to zero), tax (`vat`, `vpb`), payroll rounding/anomalies, current-account
-  movements, VPB debit balances, non-bank `transit` entries since B's day (earliest `transit` role placement in
-  `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month or stale foreign `new`
-  lines, posted answers whose matching invoice was booked later, and statement gaps. Posted entries are classified by
+  `suspenseZeroHint` when suspense nets to zero), tax (`vat`, `vpb`), payroll rounding/anomalies, current-account and
+  private (`money_to_you`, `money_from_you`) movements on non-bank lines of entries posted from a bank line (preferring
+  an assigned private role over code `0700` — `0700` counts as `current_account` only on `nl_small_business` when
+  unroled or when carrying `current_account` — and taking role-classified direction from the private line's debit or
+  credit (`debit > credit` → `to_you`, else `from_you`), keeping debit and credit as booked), VPB debit balances,
+  balances on BV accounts (`0500` and `1800` on `nl_small_business`, `0700` on `nl_small_business` or holding
+  `current_account`) and any eligible posting activity on `9000` on `nl_small_business` (with its net amount beside it,
+  even when netting to zero, excluding reversal pairs and imported opening balances) in an eenmanszaak
+  (`bv_account_on_eenmanszaak`), non-bank `transit` entries since B's day (earliest
+  `transit` role placement in `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month
+  or stale foreign `new` lines, posted answers whose matching invoice was booked later, and statement gaps. Posted
+  entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
   last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
   and through the assistant's `finance_report` (`kind: 'accountant'`).
@@ -1746,12 +1770,15 @@ reads (with the messages that left a folder before they could be read, until the
 each business's months, closed and reopened with a reason, a fiscal year at a time. A business's accounts row names
 its chart template. Its chart dialog saves an account against the chart it showed: the version a picked row was read
 at, or the one on screen when a new account's first field was filled, so a change another device made meanwhile is
-refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`,
-keeps an account's stored role selectable even when `rolesFor` omits it, and reports any left-behind balance or freed
-answer drafts after saving. A business's form opens on the same page
+refused as stale rather than overwritten; from `FINANCE_FORMS_MINOR` (39) its role picker takes `rolesFor(formKind)`
+(adding `private_withdrawals` and `private_deposits` and applying `nl_eenmanszaak` for an eenmanszaak from
+`FINANCE_EENMANSZAAK_MINOR` 43), keeps an account's stored role selectable even when `rolesFor` omits it, and reports
+any left-behind balance or freed answer drafts after saving. A business's form opens on the same page
 (`?tab=finance&admin=<id|new>`); from minor 39 its one legal form choice also sets `formKind` (`formKindOf`: B.V. and
 N.V. `bv`, Eenmanszaak `eenmanszaak`, any other form `other`; an unconfirmed business takes it from the form it shows),
-it asks `vatFiling` (hiding cadence on `kor`/`exempt`) and `vatCashScheme`, and when leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
+it asks `vatFiling` (hiding cadence on `kor`/`exempt`) and `vatCashScheme`, offers only the chosen form's template
+(`templateForForm(formKind)` at minor 43, `nl_small_business` below 43) plus *Empty chart* on creation, and when
+leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
 always so” (sending the start date) before saving. A change that touches VAT asks from which day it counts. It shows the business's first
 address; one cleared is left out when saved and the others stay (`savedDraft`, which also trims what was typed and
 makes an empty short name from the legal name, `shortNameOf`). On a
@@ -1788,8 +1815,13 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
   renders any business setup `strips` above the list (Step 1 confirms legal form, VAT filing and cadence with nothing
   preselected; Step 2 sets or skips missing `stripRolesFor` accounts one save per role, prefilling exact template
-  matches, or notes they come with the next update while gated) and a held-drafts warning above *Book all* when
-  `vat_unconfirmed` holds drafts; then everything that waits, one row per
+  matches once when each role first loads, removing an account picked in one row from the other rows' choices, reserving
+  generated `add_new` codes across rows while keeping a chosen `add_new` code across refreshes if it is still free
+  (otherwise clearing invalid selections to blank without auto-picking another account until the owner chooses again),
+  noting on an eenmanszaak when a private role is on the strip that private accounts run on until the
+  accountant closes them into equity and naming any `0700` balance, or noting roles come with the next update while
+  gated) and a held-drafts warning above *Book all*
+  when `vat_unconfirmed` holds drafts; then everything that waits, one row per
   subject, in three sections each read from `finance.todo` with its group a page at a time (*Show {n} more*) and hidden
   when empty: *Ready to book* (each with *Book*, and *Book all*, which sends `bookAll: { pressId }` from session minor
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and

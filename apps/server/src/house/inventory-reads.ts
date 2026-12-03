@@ -1,5 +1,5 @@
 /**
- * Request orchestrators for the five Whombat House inventory endpoints (owner only, minor 44):
+ * Request orchestrators for the five Whombat House inventory endpoints (owner only, minor 45):
  * - `house.inventory.read` (paged, under 48 KiB UTF-8, with top summary counts and last-read metadata)
  * - `house.inventory.refresh` (reads Home Assistant over a short-lived 32 MiB socket, with or without admin token)
  * - `house.inventory.token` (validates & seals the owner's admin token for 24 hours, or drops it immediately)

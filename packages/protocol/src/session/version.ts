@@ -137,13 +137,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
  * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
- * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43 is
- * Whombat House for members (`house.permissions.set`, `house.changed`, member allowlist for House ops, and the `house`
- * backup category; apps below minor 43 get no House for members and no `house` category in backup lists); minor 44 is
- * the owner's Home Assistant inventory (`house.inventory.*`, owner only); minor 45 adds Whombat scenes (`house.scenes`,
+ * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43
+ * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
+ * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Whombat House for
+ * members (`house.permissions.set`, `house.changed`, member allowlist for House ops, and the `house` backup category;
+ * apps below minor 44 get no House for members and no `house` category in backup lists); minor 45 is the owner's Home
+ * Assistant inventory (`house.inventory.*`, owner only); minor 46 adds Whombat scenes (`house.scenes`,
  * `house.scene.set`, `house.scene.remove`, `house.scene.run`, per-room All off, and room scene lists).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -252,24 +254,32 @@ export const FINANCE_ADDRESS_MATCH_MINOR = 41;
 export const HOUSE_MINOR = 42;
 
 /**
+ * Session protocol minor (major 5) for Finance eenmanszaak support: the `nl_eenmanszaak` chart template, the
+ * `private_withdrawals` and `private_deposits` equity account roles (gated by the rollback release gate), and
+ * *Money to you* / *Money from you* (`money_to_you`, `money_from_you`) quick answers on bank lines. Below it the
+ * private roles are masked to none and the private quick-answer choices are omitted from `finance.bankAnswers`.
+ */
+export const FINANCE_EENMANSZAAK_MINOR = 43;
+
+/**
  * Session protocol minor (major 5) with Whombat House for members (`house.permissions.set`, `house.changed`,
  * member allowlist for House reads/actions/For you/watch, and the `house` backup category). Apps below this
  * minor receive no House for members and no `house` category in backup lists.
  */
-export const HOUSE_MEMBERS_MINOR = 43;
+export const HOUSE_MEMBERS_MINOR = 44;
 
 /**
  * Session protocol minor (major 5) with the owner's Home Assistant inventory (`house.inventory.*`).
  * Older apps below this minor get `not_found` from inventory ops.
  */
-export const HOUSE_INVENTORY_MINOR = 44;
+export const HOUSE_INVENTORY_MINOR = 45;
 
 /**
  * Session protocol minor (major 5) with Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`,
  * `house.scene.run`, per-room built-in All off, and `HouseRoomDetail.scenes`). Apps below this minor omit room
  * scenes and receive `not_found` for the scene operations.
  */
-export const HOUSE_SCENES_MINOR = 45;
+export const HOUSE_SCENES_MINOR = 46;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

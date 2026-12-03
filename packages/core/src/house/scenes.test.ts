@@ -539,7 +539,7 @@ describe('Whombat House scenes (pure core)', () => {
     ]);
     expect(seeOnlyOverview?.forYou).toEqual([]);
 
-    // Room detail omits `scenes` when includeScenes is false (older minor 42–46) and includes them when true.
+    // Room detail omits `scenes` when includeScenes is false (older minor 42–45) and includes them when true.
     const oldRoom = projectRoom(snap, 'hrm_living', OWNER, { includeScenes: false });
     expect(oldRoom?.scenes).toBeUndefined();
     const newRoom = projectRoom(snap, 'hrm_living', OWNER, { includeScenes: true });

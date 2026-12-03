@@ -65,11 +65,11 @@ const HOUSE_INVENTORY_API_OPS = [
   'house.inventory.related',
 ] as const;
 
-describe('Whombat House protocol surface (minors 42 to 45)', () => {
+describe('Whombat House protocol surface (minors 42 to 46)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
     expect(HOUSE_MINOR).toBe(42);
-    expect(HOUSE_MEMBERS_MINOR).toBe(43);
-    expect(HOUSE_SCENES_MINOR).toBe(45);
+    expect(HOUSE_MEMBERS_MINOR).toBe(44);
+    expect(HOUSE_SCENES_MINOR).toBe(46);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_SCENES_MINOR);
 
     for (const op of HOUSE_API_OPS) {
@@ -131,8 +131,8 @@ describe('Whombat House protocol surface (minors 42 to 45)', () => {
     }
   });
 
-  it('registers all five House inventory ops at minor 44 with token marked secret and never resent', () => {
-    expect(HOUSE_INVENTORY_MINOR).toBe(44);
+  it('registers all five House inventory ops at minor 45 with token marked secret and never resent', () => {
+    expect(HOUSE_INVENTORY_MINOR).toBe(45);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_INVENTORY_MINOR);
 
     for (const op of HOUSE_INVENTORY_API_OPS) {

@@ -1614,7 +1614,7 @@ describe('Whombat House members (milestone 1b)', () => {
       role: 'owner',
     });
 
-    // Member at HOUSE_MEMBERS_MINOR - 1 (42) gets no House anywhere.
+    // Member at HOUSE_MEMBERS_MINOR - 1 (43) gets no House anywhere.
     expect(await ok<HouseStatusResponse>(olderMember, 'house.status', { params: B })).toEqual({
       exists: false,
     });
