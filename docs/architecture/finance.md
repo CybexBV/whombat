@@ -149,7 +149,8 @@ months.
   currency, the month the fiscal year starts in and the books' start date can't change once an entry exists (`in_use`,
   with the `field`). The base currency and the month the fiscal year starts in also stay while a year-end checklist has
   saved answers or went to the accountant, and the start date may then not move past such a year (`in_use`, `reason:
-  'year_end_saved'`, `refuseWhileYearEndSaved`, whose words say to clear them in Reports → For your accountant first):
+  'year_end_saved'`, `refuseWhileYearEndSaved`, with the years in the way, `fiscalYears`, and whether some answers are
+  another legal form's, `otherForm`; the words name them and say to clear them in Reports → For your accountant first):
   the answers are stored per fiscal year, their amounts in the books' currency. Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
   open range (those with no rejected, posted or live draft) and hands them to matching in the same command
   (`reopenBankLinesForMatching`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
@@ -1416,15 +1417,19 @@ proposal; else none.
   business's figure can't decide it. No tax is computed. The read lists, newest first and in one snapshot, the open
   checklists not yet handed over and those whose last quarter Reports' period reaches into (`yearEndInRange`, never
   for a period turned round), handed over or not, each with the day it was handed over in the burrow's time zone
-  (`handedOverOn`). A save carries the fields to change (null clears one, unknown fields are refused), the version
-  read (0 before the first save), and the legal form, currency and fiscal year's first day the owner saw
-  (`expectedFormKind`, `expectedCurrency`, `expectedFrom`); another version, form, currency or first day is refused as
-  `stale` with the checklist as it is. It may mark the checklist handed to the accountant or not yet
-  (`handed_over_at`). A dividend's day outside the fiscal year is refused (`bad_request`). A stored checklist counts as
-  saved only with answers in it or a handover (`yearEndHasAnswers`). Only the legal form's own fields are taken from a
-  save; stored answers outside them (another form's, a newer app's) stay exactly as they were
-  (`mergeYearEndAnswers`). A year not yet open is refused with the day it opens, a year before the books' first fiscal
-  year with the books' first day (`bad_request`). Both ops refuse an app below `FINANCE_YEAR_END_MINOR`
+  (`handedOverOn`), and the questions with answers still stored from another legal form the business had
+  (`otherFormTopics`, `yearEndOtherFormTopics`; left out when none). A save carries the fields to change (null clears
+  one, unknown fields are refused), the version read (0 before the first save), and the legal form, currency and fiscal
+  year's first day the owner saw (`expectedFormKind`, `expectedCurrency`, `expectedFrom`); another version, form,
+  currency or first day is refused as `stale` with the checklist as it is, before anything else is checked, so a year
+  moved in Settings answers with its new days. It may mark the checklist handed to the accountant or not yet
+  (`handed_over_at`). A stored checklist counts as saved only with answers in it or a handover (`yearEndHasAnswers`).
+  Only the legal form's own fields are taken from a save; stored answers outside them (another form's, a newer app's)
+  stay exactly as they were (`mergeYearEndAnswers`), unless the save clears another form's (`clearOtherForms`; a newer
+  app's always stay). The dividend's day is checked on the answers as they will be stored, so one left under a *No*
+  is dropped, and one that isn't a calendar day inside the fiscal year is refused (`yearEndDividendDayWrong`,
+  `bad_request`). A year not yet open is refused with the day it opens, a year before the books' first fiscal year with
+  the books' first day (`bad_request`). Both ops refuse an app below `FINANCE_YEAR_END_MINOR`
   (`unavailable`). The command is the owner's only, with no assistant form, and the assistant's `finance_report`
   doesn't carry the checklist.
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
@@ -1939,18 +1944,26 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   choice buttons pressed again to clear, number, amount, day and text fields, a BV's current account (so far, until
   31 December has ended) with its notes, or the owner's own 31 December figure when the chart has no account for it or
   the books start after that day, *Save* (off while nothing changed) and *Handed to my accountant* or *Not handed over
-  yet*; the dividend's day field offers only the fiscal year's days. Numbers stay as typed and are read in the page's
-  notation (`yearEndForm.ts`): a count that isn't a whole number in range, or an amount below zero, is an error on its
-  field, and only fields on screen are checked or sent. A save sends only the fields the owner changed, against the
-  version, legal form, currency and first day the form started from; its answer goes into the cached list and the
-  form at once unless they already hold a later version (`putFinanceYearEnd`, `afterYearEndSave`), and what the owner
-  typed while it was on its way stays on top, still to be saved. From a press on the handover button until the list is
-  read again after it (`rereadFinanceYearEnd`) the inputs are read-only, as that read can take the card off the period.
-  When another device saved first or Settings changed the form, currency or year, the form keeps the owner's typing
-  over the checklist as it is now (read tolerantly) and shows the stale notice. A legal form changed while the owner
-  types is named on the card, which keeps that form's questions until the save; the answers they changed that the new
-  form doesn't ask are named (`leftOutEdits`) and stay on screen until a save under it leaves them out. While nobody
-  types it follows a newer checklist or a changed legal form, currency or year, never the list from before a save); at
+  yet*; the dividend's day field offers only the fiscal year's days, and a day typed outside them is marked on it
+  (`badDividendDay`). Numbers stay as typed and are read in the page's notation (`yearEndForm.ts`): a count that isn't a
+  whole number in range, or an amount below zero, is an error on its field, and only fields on screen are checked or
+  sent (no follow-up its answer no longer asks). A save sends only the fields the owner changed, against the version,
+  legal form, currency and first day the form started from; its answer goes into the cached lists, but never over a
+  later version nor over a copy of its own version, which was read after it (`putFinanceYearEnd`), and the form then
+  stands on the newest checklist the lists hold (`afterYearEndSave`), with what the owner typed while the save was on
+  its way on top, still to be saved. From a press on the handover button until the list is read again after it
+  (`rereadFinanceYearEnd`) the inputs, *Save* and the handover button are locked, as that read can take the card off
+  the period. When another device saved first or Settings changed the form, currency or year, the form keeps the
+  owner's typing over the checklist as it is now (read tolerantly; a late refusal never over a later read) and shows
+  the stale notice. A currency or year changed that way is named with its old and new value, and the figures typed
+  before it wait on their fields until the owner types each again or keeps them (`moved`, `recheck`). A legal form
+  changed while the owner types is named on the card, which keeps that form's questions until the save; the answers
+  they changed that the new form doesn't ask are named (`leftOutEdits`) and stay on screen with their values and the
+  answer they follow until a save under it leaves them out. Answers still stored from an earlier legal form are named
+  with *Clear them*, a save of their own that keeps the typing. The list keeps its cards while another period is read,
+  and a card with unsaved typing whose checklist leaves the list stays and says why (the year moved or comes before
+  the books, then it can't be saved, or it went to the accountant). While nobody types it follows a newer checklist or
+  a changed legal form, currency or year, never the list from before a save); at
   phone width a
   select. The periods
   to choose are every VAT period and fiscal year from the business's first day to today; Profit and loss starts on the
@@ -2062,8 +2075,9 @@ nothing new).
 by name, number and amount (in yen and in euros), the counts on the first page only, 250 questions each named on its
 own page, and the drafts' and the journal's totals.
 `year-end.int.test.ts` checks the year-end checklist: which years open and which questions each form gets, answers
-merged and cleared, a stale save by version, legal form, currency and fiscal year, a dividend's day outside the year, a
-year not open and one before the books (each with its own words), a member, the assistant and an app below minor 48 refused, a BV's current account and its two notes from
+merged and cleared, a stale save by version, legal form, currency and fiscal year (also one moving the year past its
+opening day, stale before not open), a dividend's day outside the year or off the calendar and one under a *No* saved
+without it, a year not open and one before the books (each with its own words), a member, the assistant and an app below minor 48 refused, a BV's current account and its two notes from
 posted entries (a same-day draw and repayment, an opening balance imported after a booking on its day, reversals on a
 later day, within the year read before a later draw, and across a year end, the balance so far until 31 December has
 ended), the owner's own 31 December figure without a current-account account (refused and left out of the CSV until
@@ -2072,7 +2086,8 @@ most owed kept), answers outside the form kept in the stored row across a form s
 minor 48) leaving once handed over and staying after the year rolls over until then while Reports keeps the year for
 its period, a saved year from before the business came in kept on both while an empty save or cleared answers keep
 none, the day it came in on the box's day, Settings
-refusing to move the years and currency saved answers belong to, the CSV rows as the report shows them with the
+refusing to move the years and currency saved answers belong to (naming the years and another form's answers), another
+form's answers named in the read and cleared by a save, the CSV rows as the report shows them with the
 owner's answers and none for an app below minor 48, the handover day in the burrow's time zone, and events with
 counts only.
 
@@ -2218,8 +2233,13 @@ the version and legal form read and the handover, a save after another device sa
 stale notice), a save held back with typing during it and the list's refresh held back after it (the saved answers
 and the typing stay, and the next save goes from the saved version), a save under a legal form changed elsewhere with
 and without a refresh (refused, typing kept, a salary an eenmanszaak isn't asked named and left out by the second
-save), a late save's answer after a newer read (the cache and the card keep the newer), inputs read-only while a
-handover from a third-quarter period is held, no save while nothing changed, the form following a legal form changed
+save), a dividend amount changed under a saved *Yes* kept on screen across a legal-form change until the save that
+leaves it out, a currency or fiscal year changed elsewhere (named, the typed salary held until typed again or kept), a
+checklist leaving the list while typed in (a moved year, a handover elsewhere: kept and why), a late save's answer
+after a newer read of a later or the same version (the cache and the form keep the newer, also while typing), inputs
+and buttons locked while a handover and the read after it are held, another form's answers named and cleared,
+Settings naming the year whose answers keep it, a dividend day outside the year marked and one under a *No* not sent,
+no save while nothing changed, the form following a legal form changed
 elsewhere while nobody types,
 amounts it can't read or below zero, a Dutch “122,5” kept and refused as a count in kilometres, a hidden amount that
 doesn't block a save, the dividend's day bounded by the fiscal year, the owner's own 31 December figure asked only once
