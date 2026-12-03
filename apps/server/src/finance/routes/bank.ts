@@ -385,8 +385,8 @@ export const financeBankRoutes: RouteDef[] = [
     });
   }),
 
-  financeRoute(F.bankAnswers, ({ access, services, params }) =>
-    readBankLineAnswers(services.db, access.burrow.id, params.bankLineId),
+  financeRoute(F.bankAnswers, ({ access, services, params, protocolMinor }) =>
+    readBankLineAnswers(services.db, access.burrow.id, params.bankLineId, undefined, protocolMinor),
   ),
 
   financeRoute(F.bankAnswer, async (ctx) => {

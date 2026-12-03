@@ -68,7 +68,7 @@ export const financeReportRoutes: RouteDef[] = [
     return comparisonView(admin.id, query.period, figures, stored, query.scope);
   }),
 
-  financeRoute(F.reportsAccountant, async ({ access, services, query }) => {
+  financeRoute(F.reportsAccountant, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     return accountantReport(
       services.db,
@@ -77,6 +77,7 @@ export const financeReportRoutes: RouteDef[] = [
       query.from,
       query.to,
       dayIn(services.clock(), access.burrow.timeZone),
+      protocolMinor,
     );
   }),
 

@@ -30,6 +30,7 @@ import {
 } from '../booking/answers-payroll';
 import { openItems } from '../booking/facts';
 import { currencyOfFields, grossOfFields, twinKindGroup } from '../documents/twins';
+import { maskAccountRole } from '../roles';
 import { statementViews } from '../routes/bank';
 import type { AdministrationRow } from '../views';
 import { exactCents } from './balances';
@@ -69,6 +70,7 @@ export async function checkAccountantBalances(
   chart: readonly PayrollChartAccount[],
   from: FinanceDate,
   to: FinanceDate,
+  protocolMinor?: number,
 ): Promise<AccountantReportItem[]> {
   const items: AccountantReportItem[] = [];
   const monthEnds = monthEndsInSpan(from, to);
@@ -225,7 +227,7 @@ export async function checkAccountantBalances(
       items.push({
         kind: 'left_behind_balance',
         reason: 'role_moved',
-        role: lostRole,
+        role: maskAccountRole(lostRole, protocolMinor),
         accountCode: acc.code,
         accountName: acc.name,
         balance: bal,
@@ -245,7 +247,7 @@ export async function checkAccountantBalances(
         items.push({
           kind: 'left_behind_balance',
           reason: 'bv_account_on_eenmanszaak',
-          role: (acc.role as AccountRole | null) ?? null,
+          role: maskAccountRole(acc.role, protocolMinor),
           accountCode: acc.code,
           accountName: acc.name,
           balance: bal,

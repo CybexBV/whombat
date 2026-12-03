@@ -61,6 +61,7 @@ import { dayIn } from '../dates';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
+import { maskAccountRole } from '../roles';
 import type { ProposalRow } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
 import {
@@ -356,6 +357,7 @@ export async function readBankLineAnswers(
   burrowId: string,
   bankLineId: string,
   todayOverride?: FinanceDate,
+  protocolMinor?: number,
 ): Promise<FinanceBankAnswers> {
   const today = todayOverride ?? dayIn(new Date(), 'Europe/Amsterdam');
 
@@ -507,7 +509,7 @@ export async function readBankLineAnswers(
           {
             answer: suspenseAnswer,
             available: suspenseAcc !== null,
-            missingRole: suspenseAcc ? null : 'suspense',
+            missingRole: suspenseAcc ? null : maskAccountRole('suspense', protocolMinor),
             skippedRole: !suspenseAcc && skippedSet.has('suspense'),
             accountCode: suspenseAcc?.code ?? null,
             accountName: suspenseAcc?.name ?? null,
@@ -570,7 +572,7 @@ export async function readBankLineAnswers(
       const acc = uniqueOpenRoleAccount(chart, role, line.bookingDate, types);
       return {
         available: acc !== null,
-        missingRole: acc ? null : role,
+        missingRole: acc ? null : maskAccountRole(role, protocolMinor),
         skippedRole: !acc && skippedSet.has(role),
         accountCode: acc?.code ?? null,
         accountName: acc?.name ?? null,

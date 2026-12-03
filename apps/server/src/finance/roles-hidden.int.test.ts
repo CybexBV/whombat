@@ -10,8 +10,9 @@
  * Needs Postgres: accounts, entries, approvals and changes are Postgres rows exercised through routes, commands and
  * MCP tools.
  */
+import { randomBytes } from 'node:crypto';
 import { AccountRole, api, MCP_TOOLS, newId } from '@whombat/core';
-import { FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_ANSWERS_MINOR, FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -30,6 +31,9 @@ import {
   financeAccounts,
   financeAdminChanges,
   financeAdministrations,
+  financeBankLines,
+  financeBankStatements,
+  financeDocuments,
   principals,
   runtimeReleases,
 } from '../db/schema/index';
@@ -501,6 +505,153 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
           FINANCE_FORMS_MINOR,
         );
         expect(b.administration.skippedRoles).toEqual(['vat_settlement']);
+      },
+      'finance.bankAnswers': async () => {
+        // Seed a bank account + line on `adminId` and remove `vat_settlement` role so VAT's `missingRole` is checked.
+        const vatAcc = await storedAccount(adminId, '1540');
+        if (vatAcc) {
+          await db().update(financeAccounts).set({ role: null }).where(eq(financeAccounts.id, vatAcc.id));
+        }
+        const bankAcc = await apiCall(
+          'finance.bankAccountsUpsert',
+          {
+            params: { administrationId: adminId },
+            body: {
+              iban: 'NL42INGB0001234567',
+              name: 'Inventory Bank',
+              currency: 'EUR',
+              accountCode: '1100',
+            },
+          },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const now = new Date();
+        const docId = newId('financeDocument');
+        const sha = randomBytes(32).toString('hex');
+        await db()
+          .insert(financeDocuments)
+          .values({
+            id: docId,
+            burrowId: TEST_BURROW_ID,
+            sha256: sha,
+            size: 16,
+            mediaType: 'application/xml',
+            originalName: 'inv-roles-stmt.xml',
+            path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
+            firstSource: 'upload',
+            receivedAt: now,
+            createdAt: now,
+            updatedAt: now,
+          });
+        const stmtId = newId('financeStatement');
+        await db().insert(financeBankStatements).values({
+          id: stmtId,
+          burrowId: TEST_BURROW_ID,
+          adminId,
+          bankAccountId: bankAcc.bankAccount.id,
+          documentId: docId,
+          statementRef: 'INV-ROLES-1',
+          fromDate: '2027-02-01',
+          toDate: '2027-02-01',
+          openingBalance: 50_000,
+          closingBalance: 40_000,
+          currency: 'EUR',
+          createdAt: now,
+        });
+        const lineId = newId('financeBankLine');
+        await db()
+          .insert(financeBankLines)
+          .values({
+            id: lineId,
+            burrowId: TEST_BURROW_ID,
+            adminId,
+            bankAccountId: bankAcc.bankAccount.id,
+            statementId: stmtId,
+            bookingDate: '2027-02-01',
+            valueDate: '2027-02-01',
+            amount: -10_000,
+            currency: 'EUR',
+            counterpartyName: 'Belastingdienst',
+            counterpartyIban: 'NL04RABO0200112244',
+            description: 'OB Q4',
+            endToEndId: null,
+            lineHash: randomBytes(16).toString('hex'),
+            status: 'new',
+            createdAt: now,
+            updatedAt: now,
+            waitingSince: now,
+          });
+
+        const preB = await apiCall('finance.bankAnswers', { params: { bankLineId: lineId } }, PRE_B_MINOR);
+        const vatPreB = preB.choices.find((c: { answer: string }) => c.answer === 'vat');
+        expect(vatPreB?.missingRole).toBeNull();
+
+        const current = await apiCall(
+          'finance.bankAnswers',
+          { params: { bankLineId: lineId } },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const vatCurrent = current.choices.find((c: { answer: string }) => c.answer === 'vat');
+        expect(vatCurrent?.missingRole).toBe('vat_settlement');
+
+        if (vatAcc) {
+          await db()
+            .update(financeAccounts)
+            .set({ role: 'vat_settlement' })
+            .where(eq(financeAccounts.id, vatAcc.id));
+        }
+      },
+      'finance.reportsAccountant': async () => {
+        // Eenmanszaak with a balance on 0700 carrying a hidden future role (`private_withdrawals`).
+        const ezId = await createBusiness('InventoryEz', 'nl_small_business');
+        const ezV = await versionOf(ezId);
+        await apiCall(
+          'finance.administrationsUpdate',
+          {
+            params: { administrationId: ezId },
+            body: { expectedVersion: ezV, changes: { formKind: 'eenmanszaak' } },
+          },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const ezV2 = await versionOf(ezId);
+        await apiCall(
+          'finance.accountsUpsert',
+          {
+            params: { administrationId: ezId },
+            body: {
+              expectedVersion: ezV2,
+              accounts: [
+                {
+                  code: '0700',
+                  name: 'Rekening-courant',
+                  type: 'asset',
+                  rgsCode: null,
+                  defaultVatCode: null,
+                  role: null,
+                  activeFrom: null,
+                  activeUntil: null,
+                },
+              ],
+            },
+          },
+          FINANCE_ANSWERS_MINOR,
+        );
+        await setRawRole(ezId, '0700', 'private_withdrawals');
+        await postJournal(ezId, '2027-02-05', [
+          { code: '0700', debit: 12_500, credit: 0 },
+          { code: '1100', debit: 0, credit: 12_500 },
+        ]);
+        const current = await apiCall(
+          'finance.reportsAccountant',
+          { query: { administrationId: ezId, from: '2027-01-01', to: '2027-03-31' } },
+          FINANCE_ANSWERS_MINOR,
+        );
+        const left = current.items.find(
+          (i: { kind: string; accountCode?: string }) =>
+            i.kind === 'left_behind_balance' && i.accountCode === '0700',
+        );
+        expect(left).toBeDefined();
+        expect(left?.role).toBeNull();
       },
       'finance.todo': async () => {
         const preB = await apiCall('finance.todo', { query: { limit: 20 } }, PRE_B_MINOR);

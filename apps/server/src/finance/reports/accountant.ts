@@ -79,8 +79,11 @@ export async function accountantReport(
   from: FinanceDate,
   to: FinanceDate,
   today: FinanceDate,
+  protocolMinor?: number,
 ): Promise<FinanceAccountantReport> {
-  return inSnapshot(db, (snap) => readAccountantReport(snap, burrowId, admin, from, to, today));
+  return inSnapshot(db, (snap) =>
+    readAccountantReport(snap, burrowId, admin, from, to, today, protocolMinor),
+  );
 }
 
 async function readAccountantReport(
@@ -90,6 +93,7 @@ async function readAccountantReport(
   from: FinanceDate,
   to: FinanceDate,
   today: FinanceDate,
+  protocolMinor?: number,
 ): Promise<FinanceAccountantReport> {
   const accountRows = await db
     .select({
@@ -117,7 +121,7 @@ async function readAccountantReport(
   const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems] = await Promise.all([
     loadSuspenseClearing(db, admin.id),
     classifyBankLineEntries(db, admin, chart, from, to),
-    checkAccountantBalances(db, admin, chart, from, to),
+    checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
     checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
     checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
   ]);
