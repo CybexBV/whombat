@@ -162,7 +162,7 @@ function LinkRows({
         <Chevron />
       </button>
       {link.accounts.length === 0 ? (
-        <div className={cx(fin.row, s.account)}>
+        <div className={fin.row}>
           <div className={fin.tx}>
             <small>{t('fin.link.noAccounts')}</small>
           </div>
@@ -182,7 +182,7 @@ function AccountRow({ account, fmt }: { account: FinanceBankLinkAccount; fmt: Fi
   const consent = consentWords(account, words);
   const tone = accountTone(account);
   return (
-    <div className={cx(fin.row, s.account)} data-bank-link-account={account.status}>
+    <div className={fin.row} data-bank-link-account={account.status}>
       <span className={fin.ic}>
         <Icon icon={Landmark} size={17} />
       </span>

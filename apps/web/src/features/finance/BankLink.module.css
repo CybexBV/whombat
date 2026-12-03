@@ -80,11 +80,6 @@
   border-top: 1px solid var(--line);
 }
 
-/* An account the link gives, under its link's row. */
-.account {
-  padding-left: 46px;
-}
-
 .actions {
   display: flex;
   flex-wrap: wrap;
