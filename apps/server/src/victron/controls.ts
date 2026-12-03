@@ -139,10 +139,16 @@ export const GENERATOR_REMOTE_OFF_TEXT =
 /** Said before a VE.Bus input limit change: a Quattro can take it on both inputs. */
 export const BOTH_INPUTS_NOTE =
   'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
-/** Said before a Phoenix inverter goes to Eco: below its wake-up level the output is off between search pulses. */
 /** Said before a DC-DC converter is switched off: an Orion XS can run as a power supply. */
 export const DCDC_OFF_NOTE =
   'It stops charging, and if it runs as a power supply, whatever it powers loses power until you turn it on again.';
+/**
+ * Said before a battery goes to standby: a Lynx Smart BMS opens its main contactor then, so everything on the battery,
+ * the inverter included, can lose power.
+ */
+export const STANDBY_NOTE =
+  'The battery stops giving and taking power until you turn it on again, so everything it powers, the inverter too, can lose power.';
+/** Said before a Phoenix inverter goes to Eco: below its wake-up level the output is off between search pulses. */
 export const ECO_NOTE =
   'In Eco the inverter switches its output off while little is drawn, so something small it powers may lose power.';
 /** Said before the generator's autostart is turned on: the GX may start it at once. */
@@ -967,6 +973,21 @@ export function undoOffered(c: Pick<Control, 'control' | 'service'>, before: unk
   return c.control !== 'generator' && c.control !== 'input_limit' && !asksFirst(c, before);
 }
 
+/**
+ * Why a call for a device's own control (its mode, its AC input limit) can't run as given, or null: it names the device
+ * by unit and service, never leaves it to a guess. Several kinds of device have a mode, and one of them the GX no longer
+ * sees would leave another kind as the only one: switching that off by mistake can cut power just as well.
+ */
+export function deviceUnnamed(target: {
+  control?: unknown;
+  unit?: unknown;
+  service?: unknown;
+}): string | null {
+  if (target.control !== 'mode' && target.control !== 'input_limit') return null;
+  if (typeof target.unit === 'number' && typeof target.service === 'string' && target.service) return null;
+  return `Say which device: ${target.control === 'mode' ? 'a mode' : 'an input limit'} is changed only with the device’s unit and service, as victron_controls lists them.`;
+}
+
 /** Called just before a write is sent, after every check: what the change needs to know of the hardware then. */
 export type BeforeWrite = (where: { unit: number; service: string }) => Promise<void>;
 
@@ -996,6 +1017,8 @@ export async function setControl(
     leaveIfSame?: boolean;
   } = {},
 ): Promise<ControlChange> {
+  const unnamed = deviceUnnamed(target);
+  if (unnamed) throw new ConnectionArgumentError(unnamed);
   const controls = await listControls(link, list);
   const c = findControl(controls, target);
   // A call that names no device acts on the only one of its kind, and only while the list holds no other: one missing

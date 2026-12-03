@@ -330,7 +330,7 @@ export const EVCS_ADAPTER: Adapter = {
       name: r.name || null,
       firmware: r.firmware,
       status: r.statusText,
-      charging: r.charging,
+      charging_enabled: r.charging,
       mode: r.mode,
       power_w: r.power,
       current_a: r.current,

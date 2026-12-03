@@ -53,6 +53,11 @@ export interface CallWords {
    * only where the agent can't carry on after it (a restart of the server this Whombat runs on, task-feedback.md TF-S10).
    */
   saysItself?(tool: string, args: Readonly<Record<string, unknown>>): boolean;
+  /**
+   * What the agent hears when the call can't run as given (it leaves out which device), null when it can. Checked before
+   * anything is signed, so a call the adapter would refuse never reaches the person as a card to approve.
+   */
+  refuses?(tool: string, args: Readonly<Record<string, unknown>>): string | null;
 }
 
 const callWords = new Map<string, CallWords>();

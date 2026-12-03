@@ -6,6 +6,7 @@ import type { Services } from '../services';
 import { probeVictron } from './check';
 import {
   COARSE_TEXT,
+  type ControlTarget,
   DESS_SETPOINT_TEXT,
   EARTH_TEXT,
   ESS_UNKNOWN_TEXT,
@@ -106,9 +107,9 @@ describe('scanning a GX', () => {
     const again = await scanGx(link, { units: WORLD_UNITS, keep: named.devices, kept: named.seen });
     expect(again.lost).toEqual(['vebus:227']);
     device(gx, 227, 'vebus', { '/Mode': 3, '/State': 9, '/CustomName': 'Garage' });
-    await expect(setControl(link, again, { control: 'mode', unit: 227 }, 'off')).rejects.toThrow(
-      /changed since/,
-    );
+    await expect(
+      setControl(link, again, { control: 'mode', unit: 227, service: 'vebus' }, 'off'),
+    ).rejects.toThrow(/changed since/);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
 
@@ -232,7 +233,7 @@ describe('reading', () => {
 describe('controls', () => {
   it('binds each control to the GX and device the list showed', async () => {
     const controls = await listControls(link, list);
-    expect(findControl(controls, { control: 'mode', unit: 227 }).listedAs).toEqual({
+    expect(findControl(controls, { control: 'mode', unit: 227, service: 'vebus' }).listedAs).toEqual({
       gx: 'c0619ab1d2e3',
       device: 'unnamed',
     });
@@ -242,7 +243,7 @@ describe('controls', () => {
   it('locks a control whose GX or device it couldn’t tell when it listed it, and looks again soon', async () => {
     const noSerial = await listControls(link, { ...list, serial: null });
     expect(noSerial.every((c) => c.locked)).toBe(true);
-    expect(findControl(noSerial, { control: 'mode', unit: 227 }).locked).toBe(UNTOLD_TEXT);
+    expect(findControl(noSerial, { control: 'mode', unit: 227, service: 'vebus' }).locked).toBe(UNTOLD_TEXT);
     // A VE.Bus system whose name couldn't be read at the scan: its controls wait for the next look, soon.
     const blind: ModbusLink = {
       read: async (unit, address, count) => {
@@ -256,8 +257,10 @@ describe('controls', () => {
     expect(untold.seen?.['vebus:227']).toMatchObject({ id: null, required: true });
     expect(untold.missingAt).toBe(7);
     const controls = await listControls(link, untold);
-    expect(findControl(controls, { control: 'mode', unit: 227 }).locked).toBe(UNTOLD_TEXT);
-    expect(findControl(controls, { control: 'mode', unit: 1 }).locked).toBeUndefined();
+    expect(findControl(controls, { control: 'mode', unit: 227, service: 'vebus' }).locked).toBe(UNTOLD_TEXT);
+    expect(
+      findControl(controls, { control: 'mode', unit: 1, service: 'solarcharger' }).locked,
+    ).toBeUndefined();
   });
 
   it('lists what can be changed with its value now', async () => {
@@ -285,7 +288,9 @@ describe('controls', () => {
   });
 
   it('switches the inverter/charger off and reads it back', async () => {
-    const change = await setControl(link, list, { control: 'mode', unit: 227 }, 'off', { settleMs: 0 });
+    const change = await setControl(link, list, { control: 'mode', unit: 227, service: 'vebus' }, 'off', {
+      settleMs: 0,
+    });
     expect(change).toMatchObject({ before: 'on', value: 'off', after: 'off', taken: true });
     expect(gx.word(227, 'vebus', 33)).toBe(4);
   });
@@ -294,9 +299,9 @@ describe('controls', () => {
     const writes = () => gx.requests.filter((r) => r.fc === 6 || r.fc === 16).length;
     // Another inverter/charger plugged in at that unit, with a name of its own: nothing written, the list made again.
     put(deviceOf('vebus'), '/CustomName', 'Freezer');
-    await expect(setControl(link, list, { control: 'mode', unit: 227 }, 'off')).rejects.toThrow(
-      /changed since/,
-    );
+    await expect(
+      setControl(link, list, { control: 'mode', unit: 227, service: 'vebus' }, 'off'),
+    ).rejects.toThrow(/changed since/);
     expect(writes()).toBe(0);
     expect(scanDue(list, 2)).toBe(true);
     // The page and the assistant show it by the name it has now.
@@ -360,6 +365,25 @@ describe('controls', () => {
     );
   });
 
+  it('never switches a mode on a guess: the inverter/charger gone, the solar charger is left alone', async () => {
+    gx.devices.splice(gx.devices.indexOf(deviceOf('vebus')), 1);
+    const without = await scanGx(link, { units: WORLD_UNITS });
+    const targets: ControlTarget[] = [
+      { control: 'mode' },
+      { control: 'mode', unit: 1 },
+      { control: 'mode', service: 'vebus' },
+    ];
+    for (const target of targets)
+      await expect(setControl(link, without, target, 'off', { settleMs: 0 })).rejects.toThrow(
+        /unit and service/,
+      );
+    await expect(
+      setControl(link, without, { control: 'input_limit', which: 1 }, 16, { settleMs: 0 }),
+    ).rejects.toThrow(/unit and service/);
+    expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
+    expect(gx.word(1, 'solarcharger', addressOf('solarcharger', '/Mode'))).toBe(1);
+  });
+
   it('sets ESS modes the way Victron’s screens do, and takes a state that moves on', async () => {
     gx.knobs.after.set(addressOf('settings', '/Settings/CGwacs/BatteryLife/State'), (w) => (w === 1 ? 3 : w));
     await setControl(link, list, { control: 'ess_mode' }, 'keep_charged', { settleMs: 0 });
@@ -413,7 +437,10 @@ describe('controls', () => {
       setControl(link, list, { control: 'minimum_soc' }, 30, { expect: 25, settleMs: 0 }),
     ).rejects.toThrow('it is 20 % now');
     await expect(
-      setControl(link, list, { control: 'mode', unit: 227 }, 'on', { expect: 'charger_only', settleMs: 0 }),
+      setControl(link, list, { control: 'mode', unit: 227, service: 'vebus' }, 'on', {
+        expect: 'charger_only',
+        settleMs: 0,
+      }),
     ).rejects.toThrow('it is on now');
     expect(gx.word(100, 'settings', 2901)).toBe(200);
   });
@@ -617,15 +644,17 @@ describe('controls', () => {
   });
 
   it('changes the inverter/charger’s input limit only for the input in use', async () => {
-    await expect(setControl(link, list, { control: 'input_limit', unit: 227 }, 20)).rejects.toThrow(
-      /which: 1/,
-    );
-    await setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, 20, { settleMs: 0 });
+    await expect(
+      setControl(link, list, { control: 'input_limit', unit: 227, service: 'vebus' }, 20),
+    ).rejects.toThrow(/which: 1/);
+    await setControl(link, list, { control: 'input_limit', unit: 227, service: 'vebus', which: 1 }, 20, {
+      settleMs: 0,
+    });
     expect(gx.word(227, 'vebus', addressOf('vebus', '/Ac/ActiveIn/CurrentLimit'))).toBe(200);
     // It switched to input 2 since: the limit asked for input 1 is left alone.
     put(deviceOf('vebus'), '/Ac/ActiveIn/ActiveInput', 1);
     await expect(
-      setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, 25),
+      setControl(link, list, { control: 'input_limit', unit: 227, service: 'vebus', which: 1 }, 25),
     ).rejects.toMatchObject({ reason: 'refused' });
     put(deviceOf('vebus'), '/Ac/ActiveIn/ActiveInput', 240);
     expect((await controlOf('input_limit', 227))?.locked).toBe(NO_INPUT_TEXT);
@@ -681,9 +710,15 @@ describe('controls', () => {
     const vebus = deviceOf('vebus');
     // Input 1 is in use at its limit: nothing written.
     const limit = (await controlOf('input_limit'))?.value as number;
-    const same = await setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, limit, {
-      leaveIfSame: true,
-    });
+    const same = await setControl(
+      link,
+      list,
+      { control: 'input_limit', unit: 227, service: 'vebus', which: 1 },
+      limit,
+      {
+        leaveIfSame: true,
+      },
+    );
     expect(same.unchanged).toBe(true);
     // The system moves to input 2 between the limit's read and the second look at the input: refused, nothing written.
     let reads = 0;
@@ -697,7 +732,9 @@ describe('controls', () => {
       write: link.write,
     };
     await expect(
-      setControl(moving, list, { control: 'input_limit', unit: 227, which: 1 }, limit, { leaveIfSame: true }),
+      setControl(moving, list, { control: 'input_limit', unit: 227, service: 'vebus', which: 1 }, limit, {
+        leaveIfSame: true,
+      }),
     ).rejects.toThrow(/AC input 2/);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
   });
@@ -838,7 +875,7 @@ describe('controls', () => {
     const more = await scanGx(link, { units: [...WORLD_UNITS, 50, 51, 52], now: 1 });
     expect(await controlOf('mode', 52, more)).toBeUndefined();
     expect(await controlOf('mode', 50, more)).toMatchObject({ value: 'off', values: ['on', 'off', 'eco'] });
-    await setControl(link, more, { control: 'mode', unit: 50 }, 'on', { settleMs: 0 });
+    await setControl(link, more, { control: 'mode', unit: 50, service: 'inverter' }, 'on', { settleMs: 0 });
     expect(gx.word(50, 'inverter', addressOf('inverter', '/Mode'))).toBe(2);
     // 3 is only an inverter/charger's: not a device Whombat knows the modes of.
     expect(await controlOf('mode', 51, more)).toBeUndefined();
@@ -867,7 +904,7 @@ describe('controls', () => {
       write: link.write,
     };
     await expect(
-      setControl(switching, list, { control: 'input_limit', unit: 227, which: 1 }, 25),
+      setControl(switching, list, { control: 'input_limit', unit: 227, service: 'vebus', which: 1 }, 25),
     ).rejects.toThrow(/AC input 2/);
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     put(vebus, '/Ac/ActiveIn/ActiveInput', 0);
@@ -878,7 +915,9 @@ describe('controls', () => {
       put(vebus, '/Ac/ActiveIn/ActiveInput', 1);
     };
     await expect(
-      setControl(link, list, { control: 'input_limit', unit: 227, which: 1 }, 25, { settleMs: 0 }),
+      setControl(link, list, { control: 'input_limit', unit: 227, service: 'vebus', which: 1 }, 25, {
+        settleMs: 0,
+      }),
     ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
     gx.knobs.onWrite = keep;
   });

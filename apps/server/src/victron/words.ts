@@ -11,8 +11,10 @@ import {
   boolValue,
   controlWord,
   DCDC_OFF_NOTE,
+  deviceUnnamed,
   ECO_NOTE,
   INVERTER_ONLY_NOTE,
+  STANDBY_NOTE,
 } from './controls';
 import { victronKind } from './devices';
 
@@ -231,6 +233,7 @@ export const VICTRON_CALL_WORDS: CallWords = {
       return 'Whatever it powers loses power until it is switched back on.';
     if (tool === 'victron_set' && args.control === 'mode' && word === 'off' && args.service === 'dcdc')
       return DCDC_OFF_NOTE;
+    if (tool === 'victron_set' && args.control === 'mode' && word === 'standby') return STANDBY_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'eco') return ECO_NOTE;
     if (tool === 'victron_set' && args.control === 'mode' && word === 'inverter_only')
       return INVERTER_ONLY_NOTE;
@@ -248,6 +251,9 @@ export const VICTRON_CALL_WORDS: CallWords = {
     if (tool === 'victron_set' && args.control === 'generator_autostart')
       return boolValue(args.value) === true ? AUTOSTART_NOTE : AUTOSTART_OFF_NOTE;
     return null;
+  },
+  refuses(tool, args) {
+    return tool === 'victron_set' ? deviceUnnamed(args) : null;
   },
 };
 

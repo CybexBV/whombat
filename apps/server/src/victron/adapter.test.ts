@@ -106,12 +106,19 @@ describe('the Victron tools', () => {
   it('tells the change and its Undo from what the GX showed before and after', async () => {
     const ctx = ctxFor();
     // Before the call only the title is known; the write's answer brings the Undo.
-    expect(victronChange('victron_set', { control: 'mode', unit: 227, value: 'off' })).toMatchObject({
-      title: 'Turned the device off (unit 227)',
+    expect(
+      victronChange('victron_set', { control: 'mode', unit: 227, service: 'vebus', value: 'off' }),
+    ).toMatchObject({
+      title: 'Turned the inverter/charger off (unit 227)',
       undo: null,
       fromAnswer: true,
     });
-    const off = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'Off' });
+    const off = await VICTRON_ADAPTER.victron_set?.(ctx, {
+      control: 'mode',
+      unit: 227,
+      service: 'vebus',
+      value: 'Off',
+    });
     expect(off?.change).toEqual({
       title: 'Turned the inverter/charger off',
       undo: {
@@ -129,7 +136,12 @@ describe('the Victron tools', () => {
         },
       },
     });
-    const solar = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 1, value: 'off' });
+    const solar = await VICTRON_ADAPTER.victron_set?.(ctx, {
+      control: 'mode',
+      unit: 1,
+      service: 'solarcharger',
+      value: 'off',
+    });
     expect(solar?.change?.title).toBe('Turned the solar charger off');
     // The Undo puts it back once, only while the change is still there.
     const undo = off?.change?.undo?.args ?? {};
@@ -201,7 +213,7 @@ describe('the Victron tools', () => {
     // The GX is known from the list but doesn't say which one it is now: another Modbus device may answer there.
     if (system) put(system, '/Serial', '');
     await expect(
-      VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' }),
+      VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, service: 'vebus', value: 'off' }),
     ).rejects.toMatchObject({ reason: 'refused', message: expect.stringContaining('didn’t say which one') });
     expect(gx.requests.some((r) => r.fc === 6 || r.fc === 16)).toBe(false);
     // A list made while the GX didn't say its serial is made again before a write, of the GX there now.
@@ -211,7 +223,7 @@ describe('the Victron tools', () => {
       keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.serial,
     ).toBeNull();
     if (system) put(system, '/Serial', 'c0619ab1d2e3');
-    await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'on' });
+    await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, service: 'vebus', value: 'on' });
     expect(keptDevices(services, { id: 'con_victron', baseUrl: 'http://192.168.1.50:502' })?.serial).toBe(
       'c0619ab1d2e3',
     );
@@ -227,11 +239,16 @@ describe('the Victron tools', () => {
         if (d) put(d, path, other);
       };
       await expect(
-        VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'off' }),
+        VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, service: 'vebus', value: 'off' }),
       ).rejects.toBeInstanceOf(ConnectionOutcomeUnknownError);
       gx.knobs.onWrite = keep;
       if (d) put(d, path, was);
-      const on = await VICTRON_ADAPTER.victron_set?.(ctx, { control: 'mode', unit: 227, value: 'on' });
+      const on = await VICTRON_ADAPTER.victron_set?.(ctx, {
+        control: 'mode',
+        unit: 227,
+        service: 'vebus',
+        value: 'on',
+      });
       expect(on?.change?.title).toBe('Turned the inverter/charger on');
     }
   });
@@ -309,7 +326,7 @@ describe('the charging station on its own', () => {
       name: 'Garage',
       firmware: '1.22~2',
       status: 'Charging',
-      charging: true,
+      charging_enabled: true,
       mode: 'manual',
       power_w: 3680,
       current_a: 16,

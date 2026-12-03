@@ -41,6 +41,7 @@ import {
   NO_INPUT_TEXT,
   NODE_RED_TEXT,
   RELAY_ONE_TEXT,
+  STANDBY_NOTE,
   setControl,
   UNTOLD_TEXT,
   undoOffered,
@@ -159,7 +160,7 @@ export function changeNote(c: Pick<Control, 'control' | 'service'>, v: ControlVa
       return 'Everything the inverter powers loses power until you switch it back on.';
     if (v === 'charger_only')
       return 'Everything the inverter powers loses power while the grid or generator is away.';
-    if (v === 'standby') return 'The battery stops giving and taking power until you turn it on again.';
+    if (v === 'standby') return STANDBY_NOTE;
     if (v === 'eco') return ECO_NOTE;
     if (v === 'off' && c.service === 'dcdc') return DCDC_OFF_NOTE;
     if (v === 'inverter_only') return INVERTER_ONLY_NOTE;

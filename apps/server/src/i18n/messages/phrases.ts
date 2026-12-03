@@ -556,8 +556,8 @@ export const PHRASES = splitPairs({
     'Alles wat de omvormer van stroom voorziet, zit zonder stroom zolang het net of het aggregaat weg is.',
   ],
   'phrase.victronNoteStandby': [
-    'The battery stops giving and taking power until you turn it on again.',
-    'De accu geeft en neemt geen stroom meer tot je hem weer aanzet.',
+    'The battery stops giving and taking power until you turn it on again, so everything it powers, the inverter too, can lose power.',
+    'De accu geeft en neemt geen stroom meer tot je hem weer aanzet, dus alles wat hij van stroom voorziet, ook de omvormer, kan zonder stroom komen te zitten.',
   ],
   'phrase.victronNoteOff': ['It stops until you turn it on again.', 'Hij stopt tot je hem weer aanzet.'],
   'phrase.victronNoteBothInputs': [

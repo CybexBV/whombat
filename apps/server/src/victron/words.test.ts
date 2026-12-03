@@ -58,5 +58,26 @@ describe('the words of a Victron change', () => {
     expect(note?.('victron_set', { control: 'mode', value: 'inverter_only', unit: 227 })).toMatch(
       /battery alone/,
     );
+    // A Lynx Smart BMS opens its contactor in standby: whatever runs on the battery can go dark.
+    expect(
+      note?.('victron_set', { control: 'mode', value: 'standby', unit: 512, service: 'battery' }),
+    ).toMatch(/lose power/);
+  });
+
+  it('refuses a device’s mode or input limit before anyone is asked, unless it names the device', () => {
+    const refuses = VICTRON_CALL_WORDS.refuses;
+    expect(refuses?.('victron_set', { control: 'mode', value: 'off' })).toMatch(/unit and service/);
+    expect(refuses?.('victron_set', { control: 'mode', value: 'off', unit: 227 })).toMatch(
+      /unit and service/,
+    );
+    expect(refuses?.('victron_set', { control: 'input_limit', value: 16, service: 'vebus' })).toMatch(
+      /unit and service/,
+    );
+    expect(
+      refuses?.('victron_set', { control: 'mode', value: 'off', unit: 227, service: 'vebus' }),
+    ).toBeNull();
+    // Controls with one of their kind (the GX's own settings) need no device.
+    expect(refuses?.('victron_set', { control: 'minimum_soc', value: 30 })).toBeNull();
+    expect(refuses?.('victron_overview', {})).toBeNull();
   });
 });
