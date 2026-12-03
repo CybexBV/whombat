@@ -59,9 +59,19 @@ export interface HomeWizardWebSocket {
   onUnexpectedResponse(fn: (status: number) => void): void;
 }
 
+export interface HomeWizardHttpsSession {
+  readonly transport: HomeWizardTransport;
+  close(): void;
+}
+
 export interface HomeWizardTransport {
   httpsRequest(ctx: IntegrationContext, req: HomeWizardHttpsRequest): Promise<HomeWizardHttpsResponse>;
   openWebSocket(ctx: IntegrationContext, opts: HomeWizardWsOptions): HomeWizardWebSocket;
+  /**
+   * Optional: creates a transport backed by one keep-alive HTTPS agent pinned to `expectedCertId` for the
+   * lifetime of a running instance. Call `close()` when stopping or changing targets.
+   */
+  createPinnedSession?(opts: { expectedCertId: string; caCertPem?: string }): HomeWizardHttpsSession;
 }
 
 /** Raised when an HTTP/HTTPS request exceeds its timeout or is aborted after being sent. */
@@ -121,51 +131,78 @@ function classifyNetworkError(err: unknown): Error {
   return new HomeWizardNetworkError(msg, beforeSend);
 }
 
-/** Production Node.js transport pinning HomeWizard's CA and `appliance/<type>/<serial>` certificate identity. */
-export const defaultHomeWizardTransport: HomeWizardTransport = {
-  httpsRequest(ctx, req) {
-    return new Promise<HomeWizardHttpsResponse>((resolve, reject) => {
-      if (ctx.signal.aborted) {
-        reject(new HomeWizardTimeoutError('Request aborted'));
-        return;
-      }
+function runHttpsRequest(
+  ctx: IntegrationContext,
+  req: HomeWizardHttpsRequest,
+  pinned: {
+    agent: https.Agent;
+    expectedCertId: string;
+    getPeerCertId: () => string | null;
+  } | null,
+): Promise<HomeWizardHttpsResponse> {
+  return new Promise<HomeWizardHttpsResponse>((resolve, reject) => {
+    if (ctx.signal.aborted) {
+      reject(new HomeWizardTimeoutError('Request aborted'));
+      return;
+    }
 
-      let settled = false;
-      let peerCertId: string | null = null;
-      const timeoutMs = req.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
-      const bodyBuf = req.body !== undefined ? Buffer.from(req.body, 'utf8') : null;
-      const headers: Record<string, string> = {
-        ...req.headers,
-      };
-      if (
-        bodyBuf !== null &&
-        headers['Content-Length'] === undefined &&
-        headers['content-length'] === undefined
-      ) {
-        headers['Content-Length'] = String(bodyBuf.byteLength);
-      }
+    if (
+      pinned &&
+      req.expectedCertId !== null &&
+      req.expectedCertId.toLowerCase() !== pinned.expectedCertId.toLowerCase()
+    ) {
+      reject(
+        new HomeWizardTlsError(
+          `Pinned session is bound to ${pinned.expectedCertId}, cannot request ${req.expectedCertId}`,
+        ),
+      );
+      return;
+    }
 
-      const cleanup = () => {
-        timer.cancel();
-        ctx.signal.removeEventListener('abort', onAbort);
-      };
+    let settled = false;
+    let peerCertId: string | null = null;
+    const timeoutMs = req.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const bodyBuf = req.body !== undefined ? Buffer.from(req.body, 'utf8') : null;
+    const headers: Record<string, string> = {
+      ...req.headers,
+    };
+    if (
+      bodyBuf !== null &&
+      headers['Content-Length'] === undefined &&
+      headers['content-length'] === undefined
+    ) {
+      headers['Content-Length'] = String(bodyBuf.byteLength);
+    }
 
-      const finish = (err: Error | null, res?: HomeWizardHttpsResponse) => {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (err) reject(err);
-        else if (res) resolve(res);
-      };
+    const cleanup = () => {
+      timer.cancel();
+      ctx.signal.removeEventListener('abort', onAbort);
+    };
 
-      const clientReq = https.request(
-        {
+    const finish = (err: Error | null, res?: HomeWizardHttpsResponse) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (err) reject(err);
+      else if (res) resolve(res);
+    };
+
+    const requestOptions: https.RequestOptions = pinned
+      ? {
           hostname: req.host,
           port: req.port,
           path: req.path,
           method: req.method,
           headers,
-          // Never pool across requests so each call enforces its own `expectedCertId` and leaves no idle sockets.
+          agent: pinned.agent,
+        }
+      : {
+          hostname: req.host,
+          port: req.port,
+          path: req.path,
+          method: req.method,
+          headers,
+          // One-off requests (setup, remove) avoid pooling so each call enforces its own cert check and leaves no idle sockets.
           agent: false,
           ca: req.caCertPem ?? HOMEWIZARD_CA_CERT_PEM,
           rejectUnauthorized: true,
@@ -173,46 +210,87 @@ export const defaultHomeWizardTransport: HomeWizardTransport = {
             verifyHomeWizardPeerIdentity(cert, req.expectedCertId, (matched) => {
               peerCertId = matched;
             }),
-        },
-        (res) => {
-          const chunks: Buffer[] = [];
-          let totalBytes = 0;
-          res.on('data', (chunk: Buffer | string) => {
-            const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
-            totalBytes += buf.byteLength;
-            if (totalBytes > MAX_RESPONSE_BYTES) {
-              clientReq.destroy(new HomeWizardNetworkError('Response exceeded size limit', false));
-              return;
-            }
-            chunks.push(buf);
-          });
-          res.on('end', () => {
-            finish(null, {
-              status: res.statusCode ?? 0,
-              headers: normalizeHeaders(res.headers),
-              body: Buffer.concat(chunks).toString('utf8'),
-              peerCertId,
-            });
-          });
-          res.on('error', (err) => finish(classifyNetworkError(err)));
-        },
-      );
+        };
 
-      const onAbort = () => {
-        clientReq.destroy();
-        finish(new HomeWizardTimeoutError('Request aborted'));
-      };
-      ctx.signal.addEventListener('abort', onAbort, { once: true });
-
-      const timer = ctx.setTimeout(() => {
-        clientReq.destroy();
-        finish(new HomeWizardTimeoutError(`Timed out after ${timeoutMs} ms`));
-      }, timeoutMs);
-
-      clientReq.on('error', (err) => finish(classifyNetworkError(err)));
-      if (bodyBuf !== null) clientReq.write(bodyBuf);
-      clientReq.end();
+    const clientReq = https.request(requestOptions, (res) => {
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      res.on('data', (chunk: Buffer | string) => {
+        const buf = typeof chunk === 'string' ? Buffer.from(chunk, 'utf8') : chunk;
+        totalBytes += buf.byteLength;
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          clientReq.destroy(new HomeWizardNetworkError('Response exceeded size limit', false));
+          return;
+        }
+        chunks.push(buf);
+      });
+      res.on('end', () => {
+        finish(null, {
+          status: res.statusCode ?? 0,
+          headers: normalizeHeaders(res.headers),
+          body: Buffer.concat(chunks).toString('utf8'),
+          peerCertId: pinned ? pinned.getPeerCertId() : peerCertId,
+        });
+      });
+      res.on('error', (err) => finish(classifyNetworkError(err)));
     });
+
+    const onAbort = () => {
+      clientReq.destroy();
+      finish(new HomeWizardTimeoutError('Request aborted'));
+    };
+    ctx.signal.addEventListener('abort', onAbort, { once: true });
+
+    const timer = ctx.setTimeout(() => {
+      clientReq.destroy();
+      finish(new HomeWizardTimeoutError(`Timed out after ${timeoutMs} ms`));
+    }, timeoutMs);
+
+    clientReq.on('error', (err) => finish(classifyNetworkError(err)));
+    if (bodyBuf !== null) clientReq.write(bodyBuf);
+    clientReq.end();
+  });
+}
+
+/** Production Node.js transport pinning HomeWizard's CA and `appliance/<type>/<serial>` certificate identity. */
+export const defaultHomeWizardTransport: HomeWizardTransport = {
+  httpsRequest(ctx, req) {
+    return runHttpsRequest(ctx, req, null);
+  },
+
+  createPinnedSession(opts) {
+    const expectedCertId = opts.expectedCertId;
+    let verifiedPeerCertId: string | null = expectedCertId;
+    const agent = new https.Agent({
+      keepAlive: true,
+      maxSockets: 2,
+      ca: opts.caCertPem ?? HOMEWIZARD_CA_CERT_PEM,
+      rejectUnauthorized: true,
+      checkServerIdentity: (_host, cert) =>
+        verifyHomeWizardPeerIdentity(cert, expectedCertId, (matched) => {
+          verifiedPeerCertId = matched;
+        }),
+    });
+
+    const sessionTransport: HomeWizardTransport = {
+      httpsRequest(ctx, req) {
+        return runHttpsRequest(ctx, req, {
+          agent,
+          expectedCertId,
+          getPeerCertId: () => verifiedPeerCertId,
+        });
+      },
+      openWebSocket(ctx, wsOpts) {
+        return defaultHomeWizardTransport.openWebSocket(ctx, wsOpts);
+      },
+    };
+
+    return {
+      transport: sessionTransport,
+      close() {
+        agent.destroy();
+      },
+    };
   },
 
   openWebSocket(ctx, opts) {

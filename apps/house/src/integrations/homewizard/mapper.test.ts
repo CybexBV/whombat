@@ -350,9 +350,13 @@ describe('HomeWizard mapping and helpers', () => {
     );
 
     expect(batMode.meta.haDomain).toBe('select');
+    expect(batMode.meta.nameKey).toBe('battery_mode');
+    expect(batMode.name).toBe('Battery mode');
     expect(ledBright.meta.haDomain).toBe('number');
-    expect(keepOn.meta.haDomain).toBe('select');
-    expect(keepOn.kind).toBe('button');
+    expect(ledBright.name).toBe('Status light brightness');
+    expect(keepOn.meta.haDomain).toBe('input_boolean');
+    expect(keepOn.kind).toBe('switch');
+    expect(sktSnap.states.get('112233aabbcc')?.get('keep_on')).toMatchObject({ available: true, on: false });
     expect(identify.meta.haDomain).toBe('input_button');
     expect(outlet.meta.haDomain).toBeUndefined();
 
@@ -635,5 +639,116 @@ describe('HomeWizard mapping and helpers', () => {
         }
       }
     }
+  });
+
+  it('keeps previously seen capabilities and external meters (marked unavailable) when briefly omitted', () => {
+    const snap1 = buildHomeWizardSnapshot({
+      serial: '5c2fafaabbcc',
+      productType: 'HWE-P1',
+      productName: 'P1 Meter',
+      apiSemver: parseV2ApiSemver('2.3.0'),
+      measurement: normalizeV2Measurement({
+        power_w: 350,
+        energy_import_kwh: 100,
+        voltage_l1_v: 230.5,
+        external: [
+          { unique_id: 'GAS01', type: 'gas_meter', value: 400.2, unit: 'm3' },
+          { unique_id: 'WAT01', type: 'water_meter', value: 55.1, unit: 'm3' },
+        ],
+      }),
+      control: normalizeV2System({ status_led_brightness_pct: 70 }),
+      batteries: normalizeV2Batteries({
+        mode: 'zero',
+        permissions: ['charge_allowed', 'discharge_allowed'],
+        battery_count: 1,
+        power_w: -250,
+        max_consumption_w: 800,
+      }),
+      hasSocketExport: false,
+      suggestedRoom: 'Hallway',
+      nowMs: NOW,
+      stale: false,
+      previousStates: new Map(),
+      lastIdentifyAt: null,
+    });
+
+    expect(snap1.devices.map((d) => d.key)).toEqual(['5c2fafaabbcc', 'gas01', 'wat01']);
+
+    // Next reading omits voltage_l1_v, battery_power, led_brightness, and both external meters.
+    const snap2 = buildHomeWizardSnapshot({
+      serial: '5c2fafaabbcc',
+      productType: 'HWE-P1',
+      productName: 'P1 Meter',
+      apiSemver: parseV2ApiSemver('2.3.0'),
+      measurement: normalizeV2Measurement({
+        power_w: 380,
+        energy_import_kwh: 100.1,
+        external: [],
+      }),
+      control: {},
+      batteries: normalizeV2Batteries({
+        mode: 'zero',
+        permissions: ['charge_allowed', 'discharge_allowed'],
+        battery_count: 1,
+        max_consumption_w: 800,
+      }),
+      hasSocketExport: false,
+      suggestedRoom: 'Hallway',
+      nowMs: NOW + 5_000,
+      stale: false,
+      previousDevices: snap1.devices,
+      previousStates: snap1.states,
+      lastIdentifyAt: null,
+    });
+
+    // Exact same device list & signature (no drops, no reordering).
+    expect(snap2.devices.map((d) => d.key)).toEqual(['5c2fafaabbcc', 'gas01', 'wat01']);
+    expect(snap2.signature).toBe(snap1.signature);
+    expect(snap2.states.get('5c2fafaabbcc')?.get('power')).toMatchObject({ available: true, powerW: 380 });
+    expect(snap2.states.get('5c2fafaabbcc')?.get('voltage_l1')).toMatchObject({
+      available: false,
+      stale: false,
+    });
+    expect(snap2.states.get('5c2fafaabbcc')?.get('battery_power')).toMatchObject({ available: false });
+    expect(snap2.states.get('5c2fafaabbcc')?.get('led_brightness')).toMatchObject({ available: false });
+    expect(snap2.states.get('gas01')?.get('gas')).toMatchObject({ available: false, stale: false });
+    expect(snap2.states.get('wat01')?.get('water')).toMatchObject({ available: false, stale: false });
+
+    // When fields and gas01 return, they flip back to available without changing device order/signature.
+    const snap3 = buildHomeWizardSnapshot({
+      serial: '5c2fafaabbcc',
+      productType: 'HWE-P1',
+      productName: 'P1 Meter',
+      apiSemver: parseV2ApiSemver('2.3.0'),
+      measurement: normalizeV2Measurement({
+        power_w: 390,
+        energy_import_kwh: 100.2,
+        voltage_l1_v: 231.0,
+        external: [{ unique_id: 'GAS01', type: 'gas_meter', value: 400.5, unit: 'm3' }],
+      }),
+      control: normalizeV2System({ status_led_brightness_pct: 70 }),
+      batteries: normalizeV2Batteries({
+        mode: 'zero',
+        permissions: ['charge_allowed', 'discharge_allowed'],
+        battery_count: 1,
+        power_w: -200,
+        max_consumption_w: 800,
+      }),
+      hasSocketExport: false,
+      suggestedRoom: 'Hallway',
+      nowMs: NOW + 10_000,
+      stale: false,
+      previousDevices: snap2.devices,
+      previousStates: snap2.states,
+      lastIdentifyAt: null,
+    });
+
+    expect(snap3.signature).toBe(snap1.signature);
+    expect(snap3.states.get('5c2fafaabbcc')?.get('voltage_l1')).toMatchObject({
+      available: true,
+      value: 231,
+    });
+    expect(snap3.states.get('gas01')?.get('gas')).toMatchObject({ available: true, value: 400.5 });
+    expect(snap3.states.get('wat01')?.get('water')).toMatchObject({ available: false });
   });
 });

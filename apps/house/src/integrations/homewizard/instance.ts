@@ -1,7 +1,9 @@
 // Live HomeWizard Energy integration instance:
-// - API v2: verified WebSocket push (`/api/ws`) with reconnect backoff, periodic `/api/batteries` polling for
-//   non-pushed `power_w`, and automatic HTTPS polling fallback when a device does not yet support WebSocket.
+// - API v2: verified WebSocket push (`/api/ws`) with reconnect backoff, periodic `/api/batteries` polling on
+//   battery controllers, periodic `/api/system` polling on sockets for on/off state, a pinned keep-alive HTTPS
+//   agent, and automatic HTTPS polling fallback when a device does not yet support WebSocket.
 // - API v1: HTTP polling every few seconds with exponential backoff when the device stops answering.
+// - Both versions: mDNS rediscovery by serial after repeated failures when a device gets a new DHCP address.
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
@@ -15,6 +17,7 @@ import {
   HomeWizardApiError,
   type V2ClientTarget,
   v1GetData,
+  v1GetInfo,
   v1GetState,
   v1Identify,
   v1SetState,
@@ -25,6 +28,7 @@ import {
   v2SetBatteries,
   v2SetSystem,
 } from './client.js';
+import { findHomeWizardBySerial } from './discovery.js';
 import { batteryModeOptions, buildBatteryModePatch, buildHomeWizardSnapshot } from './mapper.js';
 import {
   type ApiSemver,
@@ -47,7 +51,9 @@ import {
   semverAtLeast,
 } from './protocol.js';
 import type { HomeWizardConfig, HomeWizardV2Config } from './setup.js';
+import { normalizeSerial } from './tls.js';
 import {
+  type HomeWizardHttpsSession,
   HomeWizardNetworkError,
   HomeWizardTimeoutError,
   type HomeWizardTransport,
@@ -62,6 +68,9 @@ export const WS_AUTH_TIMEOUT_MS = 15_000;
 export const WS_SILENCE_PROBE_MS = 60_000;
 export const WS_PROBE_TIMEOUT_MS = 10_000;
 export const WS_BATTERIES_POLL_INTERVAL_MS = 45_000;
+export const WS_SYSTEM_POLL_INTERVAL_MS = 30_000;
+export const REDISCOVER_AFTER_FAILURES = 3;
+export const REDISCOVER_COOLDOWN_MS = 60_000;
 
 interface TimerHandle {
   cancel(): void;
@@ -104,12 +113,16 @@ export async function startHomeWizardInstance(
   let answering: boolean | null = null;
   let hasGoodRead = false;
   let failureCount = 0;
+  let rediscovering = false;
+  let lastRediscoverAtMs = -Infinity;
   let activeWs: HomeWizardWebSocket | null = null;
   let wsFallbackToPolling = false;
   let hasSocketExport = false;
 
-  let productName = config.productName;
-  let apiSemver: ApiSemver | null = config.apiVersion === 'v2' ? parseV2ApiSemver(config.apiSemver) : null;
+  let currentConfig: HomeWizardConfig = { ...config };
+  let productName = currentConfig.productName;
+  let apiSemver: ApiSemver | null =
+    currentConfig.apiVersion === 'v2' ? parseV2ApiSemver(currentConfig.apiSemver) : null;
   let measurement: NormalizedMeasurement | null = null;
   let control: NormalizedControlState | null = null;
   let batteries: NormalizedBatteries | null = null;
@@ -119,8 +132,16 @@ export async function startHomeWizardInstance(
   let currentSignature = '';
   let currentStates = new Map<string, Map<string, HouseCapabilityState>>();
 
-  const primaryKey = config.serial.toLowerCase();
+  const primaryKey = currentConfig.serial.toLowerCase();
   const timers = new Set<TimerHandle>();
+
+  const createSessionForConfig = (cfg: HomeWizardConfig): HomeWizardHttpsSession | null =>
+    cfg.apiVersion === 'v2' && transport.createPinnedSession
+      ? transport.createPinnedSession({ expectedCertId: cfg.certId })
+      : null;
+
+  let pinnedSession: HomeWizardHttpsSession | null = createSessionForConfig(currentConfig);
+  const httpsTransport = (): HomeWizardTransport => pinnedSession?.transport ?? transport;
 
   const schedule = (fn: () => void, ms: number): TimerHandle => {
     const handle = ctx.setTimeout(() => {
@@ -152,8 +173,8 @@ export async function startHomeWizardInstance(
     if (stopped || !hasGoodRead) return;
     const stale = answering === false;
     const built = buildHomeWizardSnapshot({
-      serial: config.serial,
-      productType: config.productType,
+      serial: currentConfig.serial,
+      productType: currentConfig.productType,
       productName,
       apiSemver,
       measurement,
@@ -162,6 +183,7 @@ export async function startHomeWizardInstance(
       hasSocketExport,
       nowMs: ctx.now(),
       stale,
+      previousDevices: currentDevices,
       previousStates: currentStates,
       lastIdentifyAt,
     });
@@ -206,13 +228,125 @@ export async function startHomeWizardInstance(
   // ---------------------------------------------------------------------------
   // API v1 polling
   // ---------------------------------------------------------------------------
-  const pollV1Once = async (): Promise<boolean> => {
-    if (stopped || config.apiVersion !== 'v1') return false;
+  const shouldTryRediscover = () =>
+    !stopped &&
+    !rediscovering &&
+    failureCount >= REDISCOVER_AFTER_FAILURES &&
+    ctx.now() - lastRediscoverAtMs >= REDISCOVER_COOLDOWN_MS;
+
+  const readV2Auxiliary = async (target: V2ClientTarget) => {
     try {
-      const data = await v1GetData(ctx, config.host, config.port);
-      recordMeasurement(normalizeV1Measurement(data, config.serial));
-      if (isSocketProduct(config.productType)) {
-        const state = await v1GetState(ctx, config.host, config.port);
+      const sys = await v2GetSystem(ctx, httpsTransport(), target);
+      control = normalizeV2System(sys);
+    } catch (sysErr) {
+      if (sysErr instanceof HomeWizardApiError && sysErr.isUnauthorized) throw sysErr;
+      if (!(sysErr instanceof HomeWizardApiError && sysErr.isNotSupported)) {
+        ctx.log.warn('homewizard: v2 /api/system read skipped', {
+          serial: currentConfig.serial,
+          error: sysErr instanceof Error ? sysErr.message : String(sysErr),
+        });
+      }
+    }
+
+    if (isBatteryControllerProduct(currentConfig.productType) && semverAtLeast(apiSemver, 2, 1, 0)) {
+      try {
+        const bat = await v2GetBatteries(ctx, httpsTransport(), target);
+        batteries = normalizeV2Batteries(bat);
+      } catch (batErr) {
+        if (batErr instanceof HomeWizardApiError && batErr.isUnauthorized) throw batErr;
+        if (batErr instanceof HomeWizardApiError && batErr.isNotSupported) {
+          batteries = null;
+        } else {
+          ctx.log.warn('homewizard: v2 /api/batteries read skipped', {
+            serial: currentConfig.serial,
+            error: batErr instanceof Error ? batErr.message : String(batErr),
+          });
+        }
+      }
+    }
+  };
+
+  /**
+   * Looks the device's serial up again through mDNS (both service types) after repeated failures.
+   * On v2, verification against the pinned certificate + token makes switching addresses safe;
+   * on v1, `/api` serial verification prevents jumping to a different device.
+   */
+  const tryRediscoverHost = async (): Promise<boolean> => {
+    if (!shouldTryRediscover()) return false;
+    rediscovering = true;
+    lastRediscoverAtMs = ctx.now();
+    try {
+      const found = await findHomeWizardBySerial(
+        ctx,
+        currentConfig.serial,
+        currentConfig.apiVersion,
+        currentConfig.port,
+      );
+      if (stopped || !found) return false;
+      if (found.host === currentConfig.host && found.port === currentConfig.port) return false;
+
+      if (currentConfig.apiVersion === 'v1') {
+        const info = await v1GetInfo(ctx, found.host, found.port);
+        if (stopped || normalizeSerial(info.serial) !== currentConfig.serial) return false;
+        currentConfig = { ...currentConfig, host: found.host, port: found.port };
+        ctx.log.info('homewizard: updated device address via mDNS', {
+          serial: currentConfig.serial,
+          host: found.host,
+          port: found.port,
+        });
+        events.config?.({ ...currentConfig });
+        return await pollV1Once(false);
+      }
+
+      const candidateConfig: HomeWizardV2Config = {
+        ...currentConfig,
+        host: found.host,
+        port: found.port,
+      };
+      const candidateTarget = v2Target(candidateConfig);
+      const meas = await v2GetMeasurement(ctx, httpsTransport(), candidateTarget);
+      if (stopped) return false;
+
+      currentConfig = candidateConfig;
+      pinnedSession?.close();
+      pinnedSession = createSessionForConfig(currentConfig);
+      ctx.log.info('homewizard: updated device address via mDNS', {
+        serial: currentConfig.serial,
+        host: found.host,
+        port: found.port,
+      });
+      events.config?.({ ...currentConfig });
+
+      recordMeasurement(normalizeV2Measurement(meas));
+      await readV2Auxiliary(v2Target(currentConfig));
+      if (stopped) return false;
+
+      const firstGood = !hasGoodRead;
+      hasGoodRead = true;
+      failureCount = 0;
+      setHealth(true);
+      emitSnapshot(firstGood);
+      return true;
+    } catch (err) {
+      if (!stopped) {
+        ctx.log.warn('homewizard: mDNS rediscovery failed', {
+          serial: currentConfig.serial,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      return false;
+    } finally {
+      rediscovering = false;
+    }
+  };
+
+  const pollV1Once = async (allowRediscover = true): Promise<boolean> => {
+    if (stopped || currentConfig.apiVersion !== 'v1') return false;
+    try {
+      const data = await v1GetData(ctx, currentConfig.host, currentConfig.port);
+      recordMeasurement(normalizeV1Measurement(data, currentConfig.serial));
+      if (isSocketProduct(currentConfig.productType)) {
+        const state = await v1GetState(ctx, currentConfig.host, currentConfig.port);
         control = normalizeV1State(state);
       }
       if (stopped) return false;
@@ -226,10 +360,13 @@ export async function startHomeWizardInstance(
       if (stopped) return false;
       failureCount += 1;
       ctx.log.warn('homewizard: v1 poll failed', {
-        serial: config.serial,
+        serial: currentConfig.serial,
         error: err instanceof Error ? err.message : String(err),
       });
       setHealth(false);
+      if (allowRediscover && shouldTryRediscover()) {
+        return tryRediscoverHost();
+      }
       return false;
     }
   };
@@ -249,10 +386,10 @@ export async function startHomeWizardInstance(
   // API v2 HTTPS read + WebSocket push (with automatic polling fallback)
   // ---------------------------------------------------------------------------
   const pollV2BatteriesOnce = async (): Promise<void> => {
-    if (stopped || config.apiVersion !== 'v2') return;
-    if (!isBatteryControllerProduct(config.productType) || !semverAtLeast(apiSemver, 2, 1, 0)) return;
+    if (stopped || currentConfig.apiVersion !== 'v2') return;
+    if (!isBatteryControllerProduct(currentConfig.productType) || !semverAtLeast(apiSemver, 2, 1, 0)) return;
     try {
-      const bat = await v2GetBatteries(ctx, transport, v2Target(config));
+      const bat = await v2GetBatteries(ctx, httpsTransport(), v2Target(currentConfig));
       if (stopped) return;
       batteries = normalizeV2Batteries(bat);
       if (hasGoodRead) emitSnapshot(false);
@@ -266,48 +403,37 @@ export async function startHomeWizardInstance(
         return;
       }
       ctx.log.warn('homewizard: v2 /api/batteries poll failed', {
-        serial: config.serial,
+        serial: currentConfig.serial,
         error: batErr instanceof Error ? batErr.message : String(batErr),
       });
     }
   };
 
-  const pollV2Once = async (): Promise<boolean> => {
-    if (stopped || config.apiVersion !== 'v2') return false;
-    const target = v2Target(config);
+  const pollV2SystemOnce = async (): Promise<void> => {
+    if (stopped || currentConfig.apiVersion !== 'v2') return;
+    if (!isSocketProduct(currentConfig.productType)) return;
     try {
-      const meas = await v2GetMeasurement(ctx, transport, target);
+      const sys = await v2GetSystem(ctx, httpsTransport(), v2Target(currentConfig));
+      if (stopped) return;
+      control = { ...control, ...normalizeV2System(sys) };
+      if (hasGoodRead) emitSnapshot(false);
+    } catch (sysErr) {
+      if (stopped) return;
+      if (sysErr instanceof HomeWizardApiError && sysErr.isNotSupported) return;
+      ctx.log.warn('homewizard: v2 /api/system poll failed', {
+        serial: currentConfig.serial,
+        error: sysErr instanceof Error ? sysErr.message : String(sysErr),
+      });
+    }
+  };
+
+  const pollV2Once = async (allowRediscover = true): Promise<boolean> => {
+    if (stopped || currentConfig.apiVersion !== 'v2') return false;
+    const target = v2Target(currentConfig);
+    try {
+      const meas = await v2GetMeasurement(ctx, httpsTransport(), target);
       recordMeasurement(normalizeV2Measurement(meas));
-
-      try {
-        const sys = await v2GetSystem(ctx, transport, target);
-        control = normalizeV2System(sys);
-      } catch (sysErr) {
-        if (sysErr instanceof HomeWizardApiError && sysErr.isUnauthorized) throw sysErr;
-        if (!(sysErr instanceof HomeWizardApiError && sysErr.isNotSupported)) {
-          ctx.log.warn('homewizard: v2 /api/system read skipped', {
-            serial: config.serial,
-            error: sysErr instanceof Error ? sysErr.message : String(sysErr),
-          });
-        }
-      }
-
-      if (isBatteryControllerProduct(config.productType) && semverAtLeast(apiSemver, 2, 1, 0)) {
-        try {
-          const bat = await v2GetBatteries(ctx, transport, target);
-          batteries = normalizeV2Batteries(bat);
-        } catch (batErr) {
-          if (batErr instanceof HomeWizardApiError && batErr.isUnauthorized) throw batErr;
-          if (batErr instanceof HomeWizardApiError && batErr.isNotSupported) {
-            batteries = null;
-          } else {
-            ctx.log.warn('homewizard: v2 /api/batteries read skipped', {
-              serial: config.serial,
-              error: batErr instanceof Error ? batErr.message : String(batErr),
-            });
-          }
-        }
-      }
+      await readV2Auxiliary(target);
 
       if (stopped) return false;
       const firstGood = !hasGoodRead;
@@ -320,10 +446,13 @@ export async function startHomeWizardInstance(
       if (stopped) return false;
       failureCount += 1;
       ctx.log.warn('homewizard: v2 read failed', {
-        serial: config.serial,
+        serial: currentConfig.serial,
         error: err instanceof Error ? err.message : String(err),
       });
       setHealth(false);
+      if (allowRediscover && shouldTryRediscover()) {
+        return tryRediscoverHost();
+      }
       return false;
     }
   };
@@ -340,13 +469,14 @@ export async function startHomeWizardInstance(
   };
 
   const connectV2WebSocket = () => {
-    if (stopped || config.apiVersion !== 'v2' || wsFallbackToPolling) return;
+    if (stopped || currentConfig.apiVersion !== 'v2' || wsFallbackToPolling) return;
 
+    const wsConfig = currentConfig;
     const ws = transport.openWebSocket(ctx, {
-      host: config.host,
-      port: config.port,
+      host: wsConfig.host,
+      port: wsConfig.port,
       path: '/api/ws',
-      expectedCertId: config.certId,
+      expectedCertId: wsConfig.certId,
     });
     activeWs = ws;
 
@@ -356,6 +486,7 @@ export async function startHomeWizardInstance(
     let silenceTimer: TimerHandle | null = null;
     let probeTimer: TimerHandle | null = null;
     let batteriesPollTimer: TimerHandle | null = null;
+    let systemPollTimer: TimerHandle | null = null;
 
     const clearWsTimers = () => {
       authTimer?.cancel();
@@ -366,19 +497,35 @@ export async function startHomeWizardInstance(
       probeTimer = null;
       batteriesPollTimer?.cancel();
       batteriesPollTimer = null;
+      systemPollTimer?.cancel();
+      systemPollTimer = null;
     };
 
     const scheduleBatteriesPoll = () => {
       batteriesPollTimer?.cancel();
       batteriesPollTimer = null;
       if (stopped || closed || !authorized) return;
-      if (!isBatteryControllerProduct(config.productType) || !semverAtLeast(apiSemver, 2, 1, 0)) return;
+      if (!isBatteryControllerProduct(currentConfig.productType) || !semverAtLeast(apiSemver, 2, 1, 0))
+        return;
       batteriesPollTimer = schedule(() => {
         if (stopped || closed || !authorized) return;
         void pollV2BatteriesOnce().finally(() => {
           if (!stopped && !closed && authorized) scheduleBatteriesPoll();
         });
       }, WS_BATTERIES_POLL_INTERVAL_MS);
+    };
+
+    const scheduleSystemPoll = () => {
+      systemPollTimer?.cancel();
+      systemPollTimer = null;
+      if (stopped || closed || !authorized) return;
+      if (!isSocketProduct(currentConfig.productType)) return;
+      systemPollTimer = schedule(() => {
+        if (stopped || closed || !authorized) return;
+        void pollV2SystemOnce().finally(() => {
+          if (!stopped && !closed && authorized) scheduleSystemPoll();
+        });
+      }, WS_SYSTEM_POLL_INTERVAL_MS);
     };
 
     const resetSilenceWatch = () => {
@@ -391,7 +538,7 @@ export async function startHomeWizardInstance(
         ws.send(JSON.stringify({ type: 'device' }));
         probeTimer = schedule(() => {
           if (!stopped && !closed) {
-            ctx.log.warn('homewizard: WebSocket keepalive timed out', { serial: config.serial });
+            ctx.log.warn('homewizard: WebSocket keepalive timed out', { serial: currentConfig.serial });
             handleDisconnect('keepalive_timeout');
             ws.terminate();
           }
@@ -407,8 +554,24 @@ export async function startHomeWizardInstance(
       if (stopped || wsFallbackToPolling) return;
 
       failureCount += 1;
-      ctx.log.warn('homewizard: WebSocket disconnected', { serial: config.serial, reason });
+      ctx.log.warn('homewizard: WebSocket disconnected', { serial: currentConfig.serial, reason });
       setHealth(false);
+
+      if (shouldTryRediscover()) {
+        void tryRediscoverHost().then((moved) => {
+          if (stopped || wsFallbackToPolling) return;
+          if (moved) {
+            connectV2WebSocket();
+            return;
+          }
+          const delay = backoffDelay(failureCount - 1);
+          schedule(() => {
+            if (!stopped && !wsFallbackToPolling) connectV2WebSocket();
+          }, delay);
+        });
+        return;
+      }
+
       const delay = backoffDelay(failureCount - 1);
       schedule(() => {
         if (!stopped && !wsFallbackToPolling) connectV2WebSocket();
@@ -417,7 +580,7 @@ export async function startHomeWizardInstance(
 
     authTimer = schedule(() => {
       if (!authorized && !closed) {
-        ctx.log.warn('homewizard: WebSocket authorization timed out', { serial: config.serial });
+        ctx.log.warn('homewizard: WebSocket authorization timed out', { serial: currentConfig.serial });
         handleDisconnect('auth_timeout');
         ws.terminate();
       }
@@ -433,7 +596,7 @@ export async function startHomeWizardInstance(
         if (activeWs === ws) activeWs = null;
         ws.terminate();
         ctx.log.info('homewizard: WebSocket not supported, switching to v2 HTTPS polling', {
-          serial: config.serial,
+          serial: currentConfig.serial,
           status,
         });
         scheduleV2Poll();
@@ -449,20 +612,20 @@ export async function startHomeWizardInstance(
       try {
         raw = JSON.parse(text) as unknown;
       } catch {
-        ctx.log.warn('homewizard: ignoring malformed WebSocket JSON', { serial: config.serial });
+        ctx.log.warn('homewizard: ignoring malformed WebSocket JSON', { serial: currentConfig.serial });
         return;
       }
 
       const frame = HomeWizardWsFrameSchema.safeParse(raw);
       if (!frame.success) {
-        ctx.log.warn('homewizard: ignoring invalid WebSocket frame', { serial: config.serial });
+        ctx.log.warn('homewizard: ignoring invalid WebSocket frame', { serial: currentConfig.serial });
         return;
       }
 
       const { type, data } = frame.data;
 
       if (type === 'authorization_requested') {
-        ws.send(JSON.stringify({ type: 'authorization', data: config.token }));
+        ws.send(JSON.stringify({ type: 'authorization', data: wsConfig.token }));
         return;
       }
 
@@ -477,6 +640,7 @@ export async function startHomeWizardInstance(
         ws.send(JSON.stringify({ type: 'subscribe', data: '*' }));
         resetSilenceWatch();
         scheduleBatteriesPoll();
+        scheduleSystemPoll();
         return;
       }
 
@@ -485,7 +649,7 @@ export async function startHomeWizardInstance(
       if (type === 'measurement') {
         const parsed = HomeWizardV2MeasurementSchema.safeParse(data);
         if (!parsed.success) {
-          ctx.log.warn('homewizard: ignoring invalid measurement frame', { serial: config.serial });
+          ctx.log.warn('homewizard: ignoring invalid measurement frame', { serial: currentConfig.serial });
           return;
         }
         recordMeasurement(normalizeV2Measurement(parsed.data));
@@ -499,7 +663,7 @@ export async function startHomeWizardInstance(
       if (type === 'system') {
         const parsed = HomeWizardV2SystemSchema.safeParse(data);
         if (!parsed.success) {
-          ctx.log.warn('homewizard: ignoring invalid system frame', { serial: config.serial });
+          ctx.log.warn('homewizard: ignoring invalid system frame', { serial: currentConfig.serial });
           return;
         }
         control = { ...control, ...normalizeV2System(parsed.data) };
@@ -513,7 +677,7 @@ export async function startHomeWizardInstance(
       if (type === 'batteries') {
         const parsed = HomeWizardV2BatteriesSchema.safeParse(data);
         if (!parsed.success) {
-          ctx.log.warn('homewizard: ignoring invalid batteries frame', { serial: config.serial });
+          ctx.log.warn('homewizard: ignoring invalid batteries frame', { serial: currentConfig.serial });
           return;
         }
         batteries = normalizeV2Batteries(parsed.data);
@@ -535,13 +699,13 @@ export async function startHomeWizardInstance(
       }
 
       if (type === 'error') {
-        ctx.log.warn('homewizard: WebSocket error frame', { serial: config.serial, data });
+        ctx.log.warn('homewizard: WebSocket error frame', { serial: currentConfig.serial, data });
       }
     });
 
     ws.onError((err) => {
       if (stopped || closed || wsFallbackToPolling) return;
-      ctx.log.warn('homewizard: WebSocket error', { serial: config.serial, error: err.message });
+      ctx.log.warn('homewizard: WebSocket error', { serial: currentConfig.serial, error: err.message });
     });
 
     ws.onClose((code, reason) => {
@@ -557,11 +721,11 @@ export async function startHomeWizardInstance(
       return { outcome: 'failed', errorCode: 'refused', detail: 'Switch lock is enabled' };
     }
     try {
-      if (config.apiVersion === 'v1') {
-        const res = await v1SetState(ctx, config.host, config.port, { power_on: powerOn });
+      if (currentConfig.apiVersion === 'v1') {
+        const res = await v1SetState(ctx, currentConfig.host, currentConfig.port, { power_on: powerOn });
         control = { ...control, ...normalizeV1State(res), powerOn };
       } else {
-        const res = await v2SetSystem(ctx, transport, v2Target(config), { power_on: powerOn });
+        const res = await v2SetSystem(ctx, httpsTransport(), v2Target(currentConfig), { power_on: powerOn });
         control = { ...control, ...normalizeV2System(res), powerOn };
       }
       emitSnapshot(false);
@@ -577,8 +741,8 @@ export async function startHomeWizardInstance(
 
   const sendSwitchLock = async (locked: boolean): Promise<NativeActionResult> => {
     try {
-      if (config.apiVersion === 'v1') {
-        const res = await v1SetState(ctx, config.host, config.port, { switch_lock: locked });
+      if (currentConfig.apiVersion === 'v1') {
+        const res = await v1SetState(ctx, currentConfig.host, currentConfig.port, { switch_lock: locked });
         control = {
           ...control,
           ...normalizeV1State(res),
@@ -586,7 +750,9 @@ export async function startHomeWizardInstance(
           ...(locked ? { powerOn: true } : {}),
         };
       } else {
-        const res = await v2SetSystem(ctx, transport, v2Target(config), { switch_lock: locked });
+        const res = await v2SetSystem(ctx, httpsTransport(), v2Target(currentConfig), {
+          switch_lock: locked,
+        });
         control = {
           ...control,
           ...normalizeV2System(res),
@@ -607,12 +773,12 @@ export async function startHomeWizardInstance(
     }
     const clampedPct = Math.round(pct);
     try {
-      if (config.apiVersion === 'v1') {
+      if (currentConfig.apiVersion === 'v1') {
         const raw255 = Math.round((clampedPct / 100) * 255);
-        const res = await v1SetState(ctx, config.host, config.port, { brightness: raw255 });
+        const res = await v1SetState(ctx, currentConfig.host, currentConfig.port, { brightness: raw255 });
         control = { ...control, ...normalizeV1State(res) };
       } else {
-        const res = await v2SetSystem(ctx, transport, v2Target(config), {
+        const res = await v2SetSystem(ctx, httpsTransport(), v2Target(currentConfig), {
           status_led_brightness_pct: clampedPct,
         });
         control = { ...control, ...normalizeV2System(res) };
@@ -625,7 +791,7 @@ export async function startHomeWizardInstance(
   };
 
   const sendBatteryMode = async (mode: string): Promise<NativeActionResult> => {
-    if (config.apiVersion !== 'v2' || !batteries) {
+    if (currentConfig.apiVersion !== 'v2' || !batteries) {
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
     const allowed = batteryModeOptions(apiSemver);
@@ -634,7 +800,7 @@ export async function startHomeWizardInstance(
     }
     try {
       const patch = buildBatteryModePatch(mode, apiSemver, batteries);
-      const res = await v2SetBatteries(ctx, transport, v2Target(config), patch);
+      const res = await v2SetBatteries(ctx, httpsTransport(), v2Target(currentConfig), patch);
       batteries = normalizeV2Batteries(res) ?? { ...batteries, mode };
       emitSnapshot(false);
       return { outcome: 'done', errorCode: null, detail: null };
@@ -645,10 +811,10 @@ export async function startHomeWizardInstance(
 
   const sendIdentify = async (): Promise<NativeActionResult> => {
     try {
-      if (config.apiVersion === 'v1') {
-        await v1Identify(ctx, config.host, config.port);
+      if (currentConfig.apiVersion === 'v1') {
+        await v1Identify(ctx, currentConfig.host, currentConfig.port);
       } else {
-        await v2Identify(ctx, transport, v2Target(config));
+        await v2Identify(ctx, httpsTransport(), v2Target(currentConfig));
       }
       lastIdentifyAt = new Date(ctx.now()).toISOString();
       emitSnapshot(false);
@@ -681,10 +847,13 @@ export async function startHomeWizardInstance(
     }
 
     if (req.capabilityKey === 'keep_on') {
-      if (req.action.kind === 'set_value' && typeof req.action.value === 'string') {
-        if (req.action.value === 'on') return sendSwitchLock(true);
-        if (req.action.value === 'off') return sendSwitchLock(false);
-        return { outcome: 'failed', errorCode: 'out_of_range', detail: null };
+      if (req.action.kind === 'turn_on') return sendSwitchLock(true);
+      if (req.action.kind === 'turn_off') return sendSwitchLock(false);
+      if (req.action.kind === 'toggle') {
+        if (control?.switchLock === undefined) {
+          return { outcome: 'failed', errorCode: 'unknown_state', detail: null };
+        }
+        return sendSwitchLock(!control.switchLock);
       }
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
@@ -731,6 +900,8 @@ export async function startHomeWizardInstance(
         // Ignore close errors during shutdown.
       }
     }
+    pinnedSession?.close();
+    pinnedSession = null;
   };
 
   const onAbort = () => shutdown();
@@ -738,7 +909,7 @@ export async function startHomeWizardInstance(
     shutdown();
   } else {
     ctx.signal.addEventListener('abort', onAbort, { once: true });
-    if (config.apiVersion === 'v1') {
+    if (currentConfig.apiVersion === 'v1') {
       await pollV1Once();
       if (!stopped) scheduleV1Poll();
     } else {

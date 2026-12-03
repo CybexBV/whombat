@@ -1,4 +1,5 @@
-// Setup flow and sealed configuration schema for HomeWizard Energy (API v2 preferred, v1 fallback).
+// Setup flow, device removal, and sealed configuration schema for HomeWizard Energy (API v2 preferred, v1 fallback).
+import { randomBytes } from 'node:crypto';
 import type { HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
 import { z } from 'zod';
 import type { IntegrationContext, SetupResult } from '../integration.js';
@@ -60,7 +61,6 @@ export const HomeWizardV2ConfigSchema = z.object({
   certId: z.string().min(1).max(120),
   userName: z.string().min(1).max(64),
   token: z.string().min(1).max(128),
-  setupId: z.string().min(1).max(64).optional(),
 });
 export type HomeWizardV2Config = z.infer<typeof HomeWizardV2ConfigSchema>;
 
@@ -70,22 +70,12 @@ export const HomeWizardConfigSchema = z.discriminatedUnion('apiVersion', [
 ]);
 export type HomeWizardConfig = z.infer<typeof HomeWizardConfigSchema>;
 
-export interface PreviousV2User {
-  userName: string;
-  token: string;
-  certId?: string | null;
-}
-
-export type PreviousUserLookup = (target: { host: string; serial: string | null }) => PreviousV2User | null;
+export type PreviousUserNameLookup = (target: { host: string; serial: string | null }) => string | null;
 
 export interface HomeWizardSetupDeps {
   transport: HomeWizardTransport;
-  /** Stable identifier for this Whombat box (when supplied by the host), used to form one user name per box. */
-  boxId?: string | null;
-  /** Optional fallback setup id stored in config when the host supplies no boxId. */
-  setupId?: string | null;
-  /** Looks up an earlier v2 pairing for the same device so re-pairing deletes the old user slot first. */
-  previousUser?: PreviousUserLookup;
+  /** Optional lookup for an earlier stored user name on this device, cleaned up only after a new pairing succeeds. */
+  previousUserName?: PreviousUserNameLookup;
 }
 
 const SetupStateSchema = z.discriminatedUnion('stage', [
@@ -101,41 +91,20 @@ const SetupStateSchema = z.discriminatedUnion('stage', [
     port: z.number().int().min(1).max(65535),
     expectedCertId: z.string().nullable(),
     userName: z.string().min(1),
-    setupId: z.string().nullable(),
     modelHint: z.string().nullable(),
     previousUserName: z.string().nullable(),
   }),
 ]);
 type SetupState = z.infer<typeof SetupStateSchema>;
 
-function sanitizeUserSuffix(raw: string): string {
-  return raw
-    .trim()
-    .replace(/[^a-zA-Z0-9_-]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 30);
-}
+export const LOCAL_USER_PREFIX = 'local/whombat';
 
 /**
- * Derives one stable HomeWizard v2 local user name (`local/...`, max 40 chars after `local/`) for this box:
- * uses the host's `boxId` if present, otherwise an instance `setupId`, otherwise `local/whombat`.
- * Re-pairing with the same name reuses the device's existing slot instead of leaking user slots.
+ * Generates a unique HomeWizard v2 local user name (`local/whombat-<8 random hex chars>`) per setup so a
+ * second Whombat box or an abandoned re-pair never revokes an existing running instance's token.
  */
-export function resolveLocalUserName(
-  ctx: IntegrationContext,
-  opts: { boxId?: string | null; setupId?: string | null },
-): { userName: string; setupId: string | null } {
-  const ctxBoxId = (ctx as { boxId?: unknown }).boxId;
-  const rawBoxId = opts.boxId ?? (typeof ctxBoxId === 'string' ? ctxBoxId : null);
-  if (rawBoxId) {
-    const suffix = sanitizeUserSuffix(rawBoxId);
-    if (suffix) return { userName: `local/whombat-${suffix}`, setupId: opts.setupId ?? null };
-  }
-  if (opts.setupId) {
-    const suffix = sanitizeUserSuffix(opts.setupId);
-    if (suffix) return { userName: `local/whombat-${suffix}`, setupId: opts.setupId };
-  }
-  return { userName: 'local/whombat', setupId: null };
+export function generateLocalUserName(): string {
+  return `${LOCAL_USER_PREFIX}-${randomBytes(4).toString('hex')}`;
 }
 
 function hostFormStep(prefill?: string): HouseSetupStep {
@@ -206,31 +175,10 @@ function waitInterval(ctx: IntegrationContext, ms: number): Promise<boolean> {
   });
 }
 
-/** Best-effort deletion of a previous local user before creating a replacement token on re-pairing. */
-async function tryDeletePreviousUserBeforePair(
-  ctx: IntegrationContext,
-  transport: HomeWizardTransport,
-  opts: { host: string; port: number; expectedCertId: string | null; prev: PreviousV2User },
-): Promise<void> {
-  try {
-    await v2DeleteUser(
-      ctx,
-      transport,
-      {
-        host: opts.host,
-        port: opts.port,
-        certId: opts.prev.certId ?? opts.expectedCertId,
-        token: opts.prev.token,
-      },
-      opts.prev.userName,
-    );
-  } catch (err) {
-    // Old token may already be revoked or unreachable on v1; ignore so pairing continues cleanly.
-    if (isTlsVerificationError(err)) throw err;
-  }
-}
-
-/** If re-pairing replaced an older distinct user name whose old token was dead, clean it up with the new token. */
+/**
+ * After a new pairing succeeds, deletes only a stored earlier Whombat user name (`local/whombat...`) that
+ * differs from the newly created user. Never touches other Whombat boxes' users or third-party users.
+ */
 async function tryCleanStalePreviousUser(
   ctx: IntegrationContext,
   transport: HomeWizardTransport,
@@ -243,16 +191,51 @@ async function tryCleanStalePreviousUser(
     previousUserName: string | null;
   },
 ): Promise<void> {
-  if (!opts.previousUserName || opts.previousUserName === opts.currentUserName) return;
+  if (
+    !opts.previousUserName?.startsWith(LOCAL_USER_PREFIX) ||
+    opts.previousUserName === opts.currentUserName
+  ) {
+    return;
+  }
   const target = { host: opts.host, port: opts.port, certId: opts.certId, token: opts.token };
   try {
     const users = await v2ListUsers(ctx, transport, target);
-    const stale = users.find((u) => u.name === opts.previousUserName && u.current !== true);
+    const stale = users.find(
+      (u) => u.name === opts.previousUserName && u.name.startsWith(LOCAL_USER_PREFIX) && u.current !== true,
+    );
     if (stale) {
       await v2DeleteUser(ctx, transport, target, stale.name);
     }
   } catch {
     // Best-effort cleanup: never fail pairing if user listing or deletion is unsupported.
+  }
+}
+
+/** Deletes this instance's paired v2 user from the device when the person removes it from Whombat. */
+export async function removeHomeWizard(
+  ctx: IntegrationContext,
+  config: HomeWizardConfig,
+  transport: HomeWizardTransport,
+): Promise<void> {
+  if (config.apiVersion !== 'v2') return;
+  try {
+    await v2DeleteUser(
+      ctx,
+      transport,
+      {
+        host: config.host,
+        port: config.port,
+        certId: config.certId,
+        token: config.token,
+      },
+      config.userName,
+    );
+  } catch (err) {
+    ctx.log.warn('homewizard: failed deleting paired user on device removal', {
+      serial: config.serial,
+      userName: config.userName,
+      error: err instanceof Error ? err.message : String(err),
+    });
   }
 }
 
@@ -265,7 +248,6 @@ async function finishV2Setup(
     expectedCertId: string | null;
     peerCertId: string | null;
     userName: string;
-    setupId: string | null;
     previousUserName: string | null;
     token: string;
   },
@@ -361,8 +343,7 @@ async function finishV2Setup(
   }
 
   const normCertId = verifiedCertId.toLowerCase();
-  const prevUserName =
-    opts.previousUserName ?? deps.previousUser?.({ host: opts.host, serial })?.userName ?? null;
+  const prevUserName = opts.previousUserName ?? deps.previousUserName?.({ host: opts.host, serial }) ?? null;
   await tryCleanStalePreviousUser(ctx, deps.transport, {
     host: opts.host,
     port: opts.port,
@@ -384,7 +365,6 @@ async function finishV2Setup(
     certId: normCertId,
     userName: opts.userName,
     token: opts.token,
-    ...(opts.setupId ? { setupId: opts.setupId } : {}),
   };
 
   return {
@@ -545,23 +525,10 @@ async function probeHost(
     return probeV1(ctx, opts.host, opts.v1Port);
   }
 
-  const { userName, setupId } = resolveLocalUserName(ctx, {
-    boxId: deps.boxId,
-    setupId: deps.setupId,
-  });
-
-  const prev = deps.previousUser?.({ host: opts.host, serial: opts.serialHint }) ?? null;
+  const userName = generateLocalUserName();
+  const previousUserName = deps.previousUserName?.({ host: opts.host, serial: opts.serialHint }) ?? null;
 
   try {
-    if (prev) {
-      await tryDeletePreviousUserBeforePair(ctx, deps.transport, {
-        host: opts.host,
-        port: opts.v2Port,
-        expectedCertId: opts.expectedCertId,
-        prev,
-      });
-    }
-
     const created = await v2CreateUser(ctx, deps.transport, {
       host: opts.host,
       port: opts.v2Port,
@@ -574,8 +541,7 @@ async function probeHost(
       expectedCertId: opts.expectedCertId,
       peerCertId: created.peerCertId,
       userName: created.user.name,
-      setupId,
-      previousUserName: prev?.userName ?? null,
+      previousUserName,
       token: created.user.token,
     });
   } catch (err) {
@@ -598,9 +564,8 @@ async function probeHost(
           port: opts.v2Port,
           expectedCertId: opts.expectedCertId,
           userName,
-          setupId,
           modelHint: opts.modelHint,
-          previousUserName: prev?.userName ?? null,
+          previousUserName,
         };
         return {
           kind: 'step',
@@ -772,7 +737,6 @@ export async function continueHomeWizardSetup(
         expectedCertId: state.expectedCertId,
         peerCertId: created.peerCertId,
         userName: created.user.name,
-        setupId: state.setupId,
         previousUserName: state.previousUserName,
         token: created.user.token,
       });

@@ -95,6 +95,8 @@ export interface SnapshotBuildInput {
   suggestedRoom?: string | null;
   nowMs: number;
   stale: boolean;
+  /** Previously emitted devices so seen capabilities and external meters stay listed (marked unavailable) if briefly absent. */
+  previousDevices?: readonly NativeDevice[];
   previousStates: ReadonlyMap<string, ReadonlyMap<string, HouseCapabilityState>>;
   lastIdentifyAt: string | null;
 }
@@ -699,13 +701,13 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
       {
         key: 'battery_mode',
         kind: 'button',
-        name: 'Mode',
+        name: 'Battery mode',
         readOnly: false,
         meta: {
           haDomain: 'select',
           options: batteryModeOptions(input.apiSemver),
           matter: false,
-          nameKey: 'mode',
+          nameKey: 'battery_mode',
         },
       },
       {
@@ -766,17 +768,16 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     }
   }
 
-  // 9. Device settings (always owner-only via `haDomain`: 'select' / 'number').
+  // 9. Device settings (always owner-only via `haDomain`: 'input_boolean' / 'number').
   if (isSocket && c?.switchLock !== undefined) {
     push(
       {
         key: 'keep_on',
-        kind: 'button',
+        kind: 'switch',
         name: 'Keep on',
         readOnly: false,
         meta: {
-          haDomain: 'select',
-          options: ['off', 'on'],
+          haDomain: 'input_boolean',
           matter: false,
           nameKey: 'keep_on',
         },
@@ -784,7 +785,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
       {
         available: true,
         stale: input.stale,
-        value: c.switchLock ? 'on' : 'off',
+        on: c.switchLock,
       },
     );
   }
@@ -794,7 +795,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
       {
         key: 'led_brightness',
         kind: 'button',
-        name: 'Status light',
+        name: 'Status light brightness',
         readOnly: false,
         meta: {
           haDomain: 'number',
@@ -831,19 +832,54 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     },
   );
 
+  // Preserve previously seen capabilities in their original order so a reading that briefly omits a field
+  // marks that capability unavailable instead of dropping or reordering it.
+  const freshCapByKey = new Map(capabilities.map((cap) => [cap.key, cap]));
+  const mergedCapabilities: NativeCapability[] = [];
+  const emittedCapKeys = new Set<string>();
+  const prevPrimaryDev = input.previousDevices?.find((d) => d.key === primaryKey);
+  if (prevPrimaryDev) {
+    for (const prevCap of prevPrimaryDev.capabilities) {
+      const fresh = freshCapByKey.get(prevCap.key);
+      if (fresh) {
+        mergedCapabilities.push(fresh);
+      } else {
+        mergedCapabilities.push(prevCap);
+        const prevState = prevPrimary?.get(prevCap.key);
+        const { lastChanged: _lc, ...rest } = prevState ?? {
+          available: false,
+          stale: input.stale,
+          lastChanged: null,
+        };
+        recordState(primaryStates, prevPrimary, prevCap.key, {
+          ...rest,
+          available: false,
+          stale: input.stale,
+        });
+      }
+      emittedCapKeys.add(prevCap.key);
+    }
+  }
+  for (const cap of capabilities) {
+    if (!emittedCapKeys.has(cap.key)) {
+      mergedCapabilities.push(cap);
+      emittedCapKeys.add(cap.key);
+    }
+  }
+
   const primaryDevice: NativeDevice = {
     key: primaryKey,
     name: defaultProductName(input.productType, input.productName),
     manufacturer: 'HomeWizard',
     model: input.productType,
     suggestedRoom: primaryRoom,
-    capabilities,
+    capabilities: mergedCapabilities,
   };
 
-  const devices: NativeDevice[] = [primaryDevice];
-
   // 11. External utility meters attached to a P1 smart meter: each is its own device keyed by its `unique_id`,
-  // inheriting the P1's `suggestedRoom`.
+  // inheriting the P1's `suggestedRoom`. Previously seen external meters stay listed (marked unavailable) when
+  // briefly absent from a reading.
+  const freshExternal = new Map<string, NativeDevice>();
   if (m) {
     for (const ext of m.externalMeters) {
       const extKey = ext.uniqueId.trim().toLowerCase();
@@ -857,7 +893,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         value: ext.value,
         unit: spec.unit || null,
       });
-      devices.push({
+      freshExternal.set(extKey, {
         key: extKey,
         name: spec.deviceName,
         manufacturer: null,
@@ -878,6 +914,43 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
           },
         ],
       });
+    }
+  }
+
+  const devices: NativeDevice[] = [primaryDevice];
+  const emittedDeviceKeys = new Set<string>([primaryKey]);
+  if (input.previousDevices) {
+    for (const prevDev of input.previousDevices) {
+      if (emittedDeviceKeys.has(prevDev.key)) continue;
+      const fresh = freshExternal.get(prevDev.key);
+      if (fresh) {
+        devices.push(fresh);
+      } else {
+        devices.push({ ...prevDev, suggestedRoom: primaryRoom });
+        const prevDevStates = input.previousStates.get(prevDev.key);
+        const keptStates = new Map<string, HouseCapabilityState>();
+        allStates.set(prevDev.key, keptStates);
+        for (const cap of prevDev.capabilities) {
+          const prevState = prevDevStates?.get(cap.key);
+          const { lastChanged: _lc, ...rest } = prevState ?? {
+            available: false,
+            stale: input.stale,
+            lastChanged: null,
+          };
+          recordState(keptStates, prevDevStates, cap.key, {
+            ...rest,
+            available: false,
+            stale: input.stale,
+          });
+        }
+      }
+      emittedDeviceKeys.add(prevDev.key);
+    }
+  }
+  for (const [extKey, extDev] of freshExternal) {
+    if (!emittedDeviceKeys.has(extKey)) {
+      devices.push(extDev);
+      emittedDeviceKeys.add(extKey);
     }
   }
 

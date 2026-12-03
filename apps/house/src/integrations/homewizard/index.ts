@@ -11,27 +11,24 @@ import {
   type HomeWizardConfig,
   HomeWizardConfigSchema,
   type HomeWizardSetupDeps,
-  type PreviousUserLookup,
+  type PreviousUserNameLookup,
+  removeHomeWizard,
 } from './setup.js';
 import { defaultHomeWizardTransport, type HomeWizardTransport } from './transport.js';
 
 export interface HomeWizardIntegrationDeps {
   transport?: HomeWizardTransport;
-  boxId?: string | null;
-  setupId?: string | null;
-  previousUser?: PreviousUserLookup;
+  previousUserName?: PreviousUserNameLookup;
 }
 
-/** Builds the HomeWizard Energy integration definition (customizable transport/boxId for tests). */
+/** Builds the HomeWizard Energy integration definition (customizable transport for tests). */
 export function createHomeWizardIntegration(
   deps: HomeWizardIntegrationDeps = {},
 ): IntegrationDefinition<HomeWizardConfig> {
   const transport = deps.transport ?? defaultHomeWizardTransport;
   const setupDeps: HomeWizardSetupDeps = {
     transport,
-    boxId: deps.boxId,
-    setupId: deps.setupId,
-    previousUser: deps.previousUser,
+    previousUserName: deps.previousUserName,
   };
 
   return {
@@ -47,6 +44,7 @@ export function createHomeWizardIntegration(
     beginSetup: (ctx, from) => beginHomeWizardSetup(ctx, from, setupDeps),
     continueSetup: (ctx, state, answer) => continueHomeWizardSetup(ctx, state, answer, setupDeps),
     start: (ctx, config, events) => startHomeWizardInstance(ctx, config, events, transport),
+    remove: (ctx, config) => removeHomeWizard(ctx, config, transport),
     textKeys: HOMEWIZARD_TEXT_KEYS,
   };
 }

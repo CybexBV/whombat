@@ -306,4 +306,65 @@ describe('HomeWizard TLS CA and identity verification', () => {
     });
     expect(openConnections).toBe(0);
   });
+
+  it('reuses one keep-alive HTTPS agent per pinned session and closes sockets on close()', async () => {
+    let connectionCount = 0;
+    const closedSockets: Promise<void>[] = [];
+    const server = https.createServer({ key: TEST_GOOD_KEY, cert: TEST_GOOD_CERT }, (_req, res) => {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true }));
+    });
+    server.on('connection', (socket) => {
+      connectionCount += 1;
+      closedSockets.push(
+        new Promise<void>((resolve) => {
+          socket.once('close', () => resolve());
+        }),
+      );
+    });
+    servers.push(server);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+
+    const ctx = fakeContext();
+    const session = defaultHomeWizardTransport.createPinnedSession?.({
+      expectedCertId: 'appliance/p1dongle/5c2fafaabbcc',
+      caCertPem: TEST_CA_CERT,
+    });
+    expect(session).toBeDefined();
+    if (!session) return;
+
+    for (let i = 0; i < 3; i++) {
+      const res = await session.transport.httpsRequest(ctx, {
+        host: '127.0.0.1',
+        port,
+        path: '/api/measurement',
+        method: 'GET',
+        expectedCertId: 'appliance/p1dongle/5c2fafaabbcc',
+      });
+      expect(res.status).toBe(200);
+      expect(res.peerCertId).toBe('appliance/p1dongle/5c2fafaabbcc');
+    }
+
+    // All three requests shared the single keep-alive TLS socket.
+    expect(connectionCount).toBe(1);
+
+    // Requesting a different certId on a pinned session is refused.
+    await expect(
+      session.transport.httpsRequest(ctx, {
+        host: '127.0.0.1',
+        port,
+        path: '/api/measurement',
+        method: 'GET',
+        expectedCertId: 'appliance/p1dongle/001122334455',
+      }),
+    ).rejects.toBeInstanceOf(HomeWizardTlsError);
+
+    session.close();
+    await Promise.all(closedSockets);
+    const openConnections = await new Promise<number>((resolve, reject) => {
+      server.getConnections((err, count) => (err ? reject(err) : resolve(count)));
+    });
+    expect(openConnections).toBe(0);
+  });
 });

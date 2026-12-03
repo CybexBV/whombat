@@ -127,3 +127,43 @@ export async function discoverHomeWizard(ctx: IntegrationContext): Promise<House
 
   return [...byKey.values()].map((item) => item.entry).sort((a, b) => a.key.localeCompare(b.key));
 }
+
+/**
+ * Looks up a known HomeWizard device by serial across both `_homewizard._tcp` (v2) and `_hwenergy._tcp` (v1)
+ * after connectivity failures (for example, when the device receives a new DHCP address).
+ */
+export async function findHomeWizardBySerial(
+  ctx: IntegrationContext,
+  serial: string,
+  apiVersion: 'v1' | 'v2',
+  fallbackPort: number,
+): Promise<{ host: string; port: number } | null> {
+  const targetKey = normalizeSerial(serial) ?? serial.trim().toLowerCase();
+  if (!targetKey) return null;
+
+  const [v2Services, v1Services] = await Promise.all([
+    ctx.mdns(MDNS_V2_SERVICE, MDNS_WAIT_MS).catch(() => [] as MdnsService[]),
+    ctx.mdns(MDNS_V1_SERVICE, MDNS_WAIT_MS).catch(() => [] as MdnsService[]),
+  ]);
+
+  const matchIn = (
+    services: readonly MdnsService[],
+    defaultPort: number,
+    useServicePort: boolean,
+  ): { host: string; port: number } | null => {
+    for (const svc of services) {
+      if (extractKey(svc) !== targetKey) continue;
+      const host = pickHost(svc);
+      if (!host) continue;
+      const validPort = Number.isInteger(svc.port) && svc.port >= 1 && svc.port <= 65535 ? svc.port : null;
+      const port = useServicePort ? (validPort ?? defaultPort) : fallbackPort;
+      return { host, port };
+    }
+    return null;
+  };
+
+  if (apiVersion === 'v2') {
+    return matchIn(v2Services, DEFAULT_V2_PORT, true) ?? matchIn(v1Services, DEFAULT_V2_PORT, false);
+  }
+  return matchIn(v1Services, DEFAULT_V1_PORT, true) ?? matchIn(v2Services, DEFAULT_V1_PORT, false);
+}

@@ -7,16 +7,18 @@ import { fakeContext, recordEvents } from '../testing.js';
 import { createHomeWizardIntegration, homewizard } from './index.js';
 import {
   BACKOFF_BASE_MS,
+  REDISCOVER_AFTER_FAILURES,
   V1_POLL_INTERVAL_MS,
   V2_POLL_INTERVAL_MS,
   WS_BATTERIES_POLL_INTERVAL_MS,
   WS_PROBE_TIMEOUT_MS,
   WS_SILENCE_PROBE_MS,
+  WS_SYSTEM_POLL_INTERVAL_MS,
 } from './instance.js';
 import {
+  generateLocalUserName,
   HOMEWIZARD_TEXT_KEYS,
   HomeWizardConfigSchema,
-  resolveLocalUserName,
   V2_PAIR_POLL_INTERVAL_MS,
   V2_PAIR_WINDOW_SECONDS,
 } from './setup.js';
@@ -117,6 +119,7 @@ class FakeWs implements HomeWizardWebSocket {
 function fakeTransport(httpsReplies: RecordedHttpsReply[] = []) {
   const httpsCalls: HomeWizardHttpsRequest[] = [];
   const sockets: FakeWs[] = [];
+  const pinnedSessions: { expectedCertId: string; closed: boolean }[] = [];
   const replies = [...httpsReplies];
 
   const transport: HomeWizardTransport = {
@@ -143,9 +146,19 @@ function fakeTransport(httpsReplies: RecordedHttpsReply[] = []) {
       sockets.push(ws);
       return ws;
     },
+    createPinnedSession(opts) {
+      const record = { expectedCertId: opts.expectedCertId, closed: false };
+      pinnedSessions.push(record);
+      return {
+        transport,
+        close() {
+          record.closed = true;
+        },
+      };
+    },
   };
 
-  return { transport, httpsCalls, sockets, replies };
+  return { transport, httpsCalls, sockets, pinnedSessions, replies };
 }
 
 async function flushAsync(): Promise<void> {
@@ -171,6 +184,7 @@ const ADDED_NAME_KEYS = [
   'keep_on',
   'led_brightness',
   'identify',
+  'battery_mode',
 ] as const;
 
 describe('HomeWizard Energy integration', () => {
@@ -189,6 +203,11 @@ describe('HomeWizard Energy integration', () => {
       expect(HouseNameKey.safeParse(key).success).toBe(true);
       expect(textDoc).toContain(`\`${key}\``);
     }
+    expect(textDoc).toContain('| `cycles` | Cycles | Cycli |');
+    expect(textDoc).toContain('| `led_brightness` | Status light brightness | Helderheid statuslampje |');
+    expect(textDoc).toContain('| `identify` | Identify | Identificeren |');
+    expect(textDoc).toContain('| `keep_on` | Keep on | Altijd aan |');
+    expect(textDoc).toContain('| `battery_mode` | Battery mode | Batterijmodus |');
 
     expect(
       HomeWizardConfigSchema.safeParse({
@@ -322,17 +341,12 @@ describe('HomeWizard Energy integration', () => {
   });
 
   describe('setup', () => {
-    it('derives one stable local user name per box from boxId, setupId, or default', () => {
-      const ctx = fakeContext();
-      expect(resolveLocalUserName(ctx, {})).toEqual({ userName: 'local/whombat', setupId: null });
-      expect(resolveLocalUserName(ctx, { boxId: 'box_01' })).toEqual({
-        userName: 'local/whombat-box_01',
-        setupId: null,
-      });
-      expect(resolveLocalUserName(ctx, { setupId: 'setup-abc' })).toEqual({
-        userName: 'local/whombat-setup-abc',
-        setupId: 'setup-abc',
-      });
+    it('generates a distinct random local/whombat-<8 hex> user name per setup', () => {
+      const a = generateLocalUserName();
+      const b = generateLocalUserName();
+      expect(a).toMatch(/^local\/whombat-[0-9a-f]{8}$/);
+      expect(b).toMatch(/^local\/whombat-[0-9a-f]{8}$/);
+      expect(a).not.toBe(b);
     });
 
     it('asks for a host when started with neither found nor host', async () => {
@@ -346,7 +360,7 @@ describe('HomeWizard Energy integration', () => {
       expect(res.step).toMatchObject({ kind: 'form', stepKey: 'homewizard.enter_host' });
     });
 
-    it('retries POST /api/user every 1.5 s during the 30 s pairing window until the button is pressed', async () => {
+    it('retries POST /api/user every 1.5 s with the same random userName from setup state until the button is pressed', async () => {
       const { transport, httpsCalls } = fakeTransport([
         // Initial probe in beginSetup -> prompts press_button
         {
@@ -368,11 +382,11 @@ describe('HomeWizard Energy integration', () => {
           body: { error: 'user:creation-not-enabled' },
           once: true,
         },
-        // Third retry succeeds after button press
+        // Third retry succeeds after button press (echoing a valid user response)
         {
           match: 'POST https://192.0.2.10:443/api/user',
           status: 200,
-          body: { name: 'local/whombat-box42', token: '0123456789ABCDEF0123456789ABCDEF' },
+          body: { name: 'local/whombat-1234abcd', token: '0123456789ABCDEF0123456789ABCDEF' },
           once: true,
         },
         {
@@ -387,7 +401,7 @@ describe('HomeWizard Energy integration', () => {
           },
         },
       ]);
-      const integ = createHomeWizardIntegration({ transport, boxId: 'box42' });
+      const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext();
 
       const step1 = await integ.beginSetup(ctx, {
@@ -410,7 +424,8 @@ describe('HomeWizard Energy integration', () => {
         seconds: V2_PAIR_WINDOW_SECONDS,
       });
       expect(httpsCalls[0]?.expectedCertId).toBe('appliance/p1dongle/5c2fafaabbcc');
-      expect(JSON.parse(httpsCalls[0]?.body ?? '')).toEqual({ name: 'local/whombat-box42' });
+      const generatedName = (JSON.parse(httpsCalls[0]?.body ?? '{}') as { name?: string }).name ?? '';
+      expect(generatedName).toMatch(/^local\/whombat-[0-9a-f]{8}$/);
 
       const pending = integ.continueSetup(ctx, step1.state, { kind: 'pressed' });
       await flushAsync();
@@ -418,6 +433,14 @@ describe('HomeWizard Energy integration', () => {
       await flushAsync();
       ctx.advance(V2_PAIR_POLL_INTERVAL_MS);
       const done = await pending;
+
+      // Every retry in continueSetup kept the exact same generated name from setup state and never sent DELETE.
+      const postNames = httpsCalls
+        .filter((c) => c.method === 'POST' && c.path === '/api/user')
+        .map((c) => (JSON.parse(c.body ?? '{}') as { name?: string }).name);
+      expect(postNames).toHaveLength(4);
+      expect(new Set(postNames)).toEqual(new Set([generatedName]));
+      expect(httpsCalls.some((c) => c.method === 'DELETE')).toBe(false);
 
       expect(done.kind).toBe('done');
       if (done.kind !== 'done') return;
@@ -432,20 +455,23 @@ describe('HomeWizard Energy integration', () => {
         firmwareVersion: '6.02',
         apiSemver: '2.3.0',
         certId: 'appliance/p1dongle/5c2fafaabbcc',
-        userName: 'local/whombat-box42',
+        userName: 'local/whombat-1234abcd',
         token: '0123456789ABCDEF0123456789ABCDEF',
       });
     });
 
-    it('returns button_not_pressed once the full 30 s retry window expires', async () => {
-      const { transport } = fakeTransport([
+    it('returns button_not_pressed once the full 30 s retry window expires without deleting any existing user', async () => {
+      const { transport, httpsCalls } = fakeTransport([
         {
           match: 'POST https://192.0.2.10:443/api/user',
           status: 403,
           body: { error: 'user:creation-not-enabled' },
         },
       ]);
-      const integ = createHomeWizardIntegration({ transport });
+      const integ = createHomeWizardIntegration({
+        transport,
+        previousUserName: () => 'local/whombat-existing',
+      });
       const ctx = fakeContext();
 
       const step1 = await integ.beginSetup(ctx, { found: null, host: 'https://192.0.2.10' });
@@ -462,17 +488,18 @@ describe('HomeWizard Energy integration', () => {
       if (res.kind !== 'error') return;
       expect(res.errorCode).toBe('button_not_pressed');
       expect(res.detail).toBe('user:creation-not-enabled');
+      // Never deletes the working previous user when pairing does not complete.
+      expect(httpsCalls.some((c) => c.method === 'DELETE')).toBe(false);
     });
 
-    it('deletes the previous user slot when re-pairing and cleans stale names after pairing', async () => {
+    it('deletes only the stored earlier local/whombat* user after pairing succeeds, and deletes config.userName on remove()', async () => {
       const { transport, httpsCalls } = fakeTransport([
-        // Old token still works -> DELETE /api/user succeeds before POST /api/user.
-        { match: 'DELETE https://192.0.2.14:443/api/user', status: 204, body: '', once: true },
         {
           match: 'POST https://192.0.2.14:443/api/user',
           status: 200,
-          body: { name: 'local/whombat-box1', token: 'NEWTOKEN000000000000000000000001' },
+          body: { name: 'local/whombat-new00001', token: 'NEWTOKEN000000000000000000000001' },
           peerCertId: 'appliance/p1dongle/5c2fafaabbcc',
+          once: true,
         },
         {
           match: 'GET https://192.0.2.14:443/api',
@@ -489,28 +516,82 @@ describe('HomeWizard Energy integration', () => {
         {
           match: 'GET https://192.0.2.14:443/api/user',
           status: 200,
-          body: [{ name: 'local/whombat-box1', current: true }, { name: 'local/whombat-legacy' }],
+          body: [
+            { name: 'local/whombat-new00001', current: true },
+            { name: 'local/whombat-old00001' },
+            { name: 'local/whombat-otherbox' },
+            { name: 'local/homeassistant' },
+          ],
+          once: true,
         },
         { match: 'DELETE https://192.0.2.14:443/api/user', status: 204, body: '' },
       ]);
       const integ = createHomeWizardIntegration({
         transport,
-        boxId: 'box1',
-        previousUser: () => ({
-          userName: 'local/whombat-legacy',
-          token: 'OLDTOKEN000000000000000000000001',
-          certId: 'appliance/p1dongle/5c2fafaabbcc',
-        }),
+        previousUserName: () => 'local/whombat-old00001',
       });
       const ctx = fakeContext();
 
       const done = await integ.beginSetup(ctx, { found: null, host: 'https://192.0.2.14' });
       expect(done.kind).toBe('done');
-      expect(httpsCalls[0]?.method).toBe('DELETE');
-      expect(httpsCalls[0]?.path).toBe('/api/user');
-      expect(JSON.parse(httpsCalls[0]?.body ?? '')).toEqual({ name: 'local/whombat-legacy' });
-      expect(httpsCalls[1]?.method).toBe('POST');
-      expect(JSON.parse(httpsCalls[1]?.body ?? '')).toEqual({ name: 'local/whombat-box1' });
+      if (done.kind !== 'done') return;
+
+      // Order must be POST /api/user -> GET /api -> GET /api/user -> DELETE /api/user (never DELETE before POST).
+      expect(httpsCalls.map((c) => `${c.method} ${c.path}`)).toEqual([
+        'POST /api/user',
+        'GET /api',
+        'GET /api/user',
+        'DELETE /api/user',
+      ]);
+      expect(JSON.parse(httpsCalls[3]?.body ?? '{}')).toEqual({ name: 'local/whombat-old00001' });
+
+      // Never touches a stored previous user name that does not start with `local/whombat`.
+      const nonWhombat = fakeTransport([
+        {
+          match: 'POST https://192.0.2.14:443/api/user',
+          status: 200,
+          body: { name: 'local/whombat-new00002', token: 'NEWTOKEN000000000000000000000002' },
+          peerCertId: 'appliance/p1dongle/5c2fafaabbcc',
+        },
+        {
+          match: 'GET https://192.0.2.14:443/api',
+          status: 200,
+          body: {
+            product_name: 'P1 Meter',
+            product_type: 'HWE-P1',
+            serial: '5c2fafaabbcc',
+            firmware_version: '6.02',
+            api_version: '2.3.0',
+          },
+          peerCertId: 'appliance/p1dongle/5c2fafaabbcc',
+        },
+      ]);
+      const guardedInteg = createHomeWizardIntegration({
+        transport: nonWhombat.transport,
+        previousUserName: () => 'local/homeassistant',
+      });
+      const done2 = await guardedInteg.beginSetup(ctx, { found: null, host: 'https://192.0.2.14' });
+      expect(done2.kind).toBe('done');
+      expect(nonWhombat.httpsCalls.some((c) => c.method === 'DELETE')).toBe(false);
+
+      // Removing a v2 device deletes its own `config.userName`; removing a v1 device is a no-op.
+      await integ.remove?.(ctx, done.config);
+      expect(httpsCalls.at(-1)?.method).toBe('DELETE');
+      expect(httpsCalls.at(-1)?.path).toBe('/api/user');
+      expect(httpsCalls.at(-1)?.headers?.Authorization).toBe('Bearer NEWTOKEN000000000000000000000001');
+      expect(JSON.parse(httpsCalls.at(-1)?.body ?? '{}')).toEqual({ name: 'local/whombat-new00001' });
+
+      const callsBeforeV1Remove = httpsCalls.length;
+      await integ.remove?.(ctx, {
+        apiVersion: 'v1',
+        host: '192.0.2.30',
+        port: 80,
+        serial: '112233445566',
+        productType: 'HWE-SKT',
+        productName: 'Energy Socket',
+        firmwareVersion: '5.13',
+      });
+      expect(httpsCalls.length).toBe(callsBeforeV1Remove);
     });
 
     it('uses the kWh meter press-button hint and completes immediately if button is already pressed', async () => {
@@ -855,7 +936,7 @@ describe('HomeWizard Energy integration', () => {
       expect(ctx.calls.length).toBe(callsBeforeStop);
     });
 
-    it('enforces Energy Socket switch_lock, controls keep_on as select setting, brightness as number, and identify without pressed event', async () => {
+    it('enforces Energy Socket switch_lock, controls keep_on as owner-only switch, brightness as number, and identify without pressed event', async () => {
       const { transport } = fakeTransport();
       const integ = createHomeWizardIntegration({ transport });
       const ctx = fakeContext([
@@ -867,6 +948,8 @@ describe('HomeWizard Energy integration', () => {
           match: 'GET http://192.0.2.31/api/v1/state',
           body: { power_on: true, switch_lock: true, brightness: 255 },
         },
+        { match: 'PUT http://192.0.2.31/api/v1/state', body: { switch_lock: false }, once: true },
+        { match: 'PUT http://192.0.2.31/api/v1/state', body: { switch_lock: true }, once: true },
         { match: 'PUT http://192.0.2.31/api/v1/state', body: { switch_lock: false }, once: true },
         {
           match: 'PUT http://192.0.2.31/api/v1/state',
@@ -915,35 +998,47 @@ describe('HomeWizard Energy integration', () => {
       ).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
       expect(ctx.calls.length).toBe(callsBeforeLocked);
 
-      // `keep_on` is a select setting (`set_value` 'on'/'off'), never a plain switch toggle.
+      // `keep_on` is an owner-only switch (`input_boolean`), accepting `turn_on`, `turn_off`, `toggle`.
       expect(
         await inst.act({
           deviceKey: '112233445566',
           capabilityKey: 'keep_on',
-          kind: 'button',
-          action: { kind: 'turn_off' },
-        }),
-      ).toMatchObject({ outcome: 'failed', errorCode: 'unsupported' });
-      expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'keep_on',
-          kind: 'button',
-          action: { kind: 'set_value', value: 'maybe' },
-        }),
-      ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
-
-      expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'keep_on',
-          kind: 'button',
+          kind: 'switch',
           action: { kind: 'set_value', value: 'off' },
         }),
-      ).toMatchObject({ outcome: 'done' });
-      expect(inst.stateOf('112233445566', 'keep_on')?.value).toBe('off');
+      ).toMatchObject({ outcome: 'failed', errorCode: 'unsupported' });
 
-      // Device-side lock refusal syncs `keep_on` back to `'on'`.
+      expect(
+        await inst.act({
+          deviceKey: '112233445566',
+          capabilityKey: 'keep_on',
+          kind: 'switch',
+          action: { kind: 'turn_off' },
+        }),
+      ).toMatchObject({ outcome: 'done' });
+      expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(false);
+
+      expect(
+        await inst.act({
+          deviceKey: '112233445566',
+          capabilityKey: 'keep_on',
+          kind: 'switch',
+          action: { kind: 'toggle' },
+        }),
+      ).toMatchObject({ outcome: 'done' });
+      expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(true);
+
+      expect(
+        await inst.act({
+          deviceKey: '112233445566',
+          capabilityKey: 'keep_on',
+          kind: 'switch',
+          action: { kind: 'turn_off' },
+        }),
+      ).toMatchObject({ outcome: 'done' });
+      expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(false);
+
+      // Device-side lock refusal syncs `keep_on` back to `on: true`.
       expect(
         await inst.act({
           deviceKey: '112233445566',
@@ -956,13 +1051,13 @@ describe('HomeWizard Energy integration', () => {
         errorCode: 'refused',
         detail: 'power_on cannot be turned off when switch_lock is on',
       });
-      expect(inst.stateOf('112233445566', 'keep_on')?.value).toBe('on');
+      expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(true);
 
       await inst.act({
         deviceKey: '112233445566',
         capabilityKey: 'keep_on',
-        kind: 'button',
-        action: { kind: 'set_value', value: 'off' },
+        kind: 'switch',
+        action: { kind: 'turn_off' },
       });
       expect(
         await inst.act({
@@ -1508,6 +1603,388 @@ describe('HomeWizard Energy integration', () => {
           action: { kind: 'press' },
         }),
       ).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+
+      await inst.stop();
+    });
+
+    it('polls /api/system while WS is up on Energy Sockets to track external on/off changes and uses a pinned session', async () => {
+      const { transport, httpsCalls, sockets, pinnedSessions } = fakeTransport([
+        {
+          match: 'GET https://192.0.2.43:443/api/measurement',
+          body: { energy_import_kwh: 12.5, energy_export_kwh: 0, power_w: 95 },
+        },
+        {
+          match: 'GET https://192.0.2.43:443/api/system',
+          body: { power_on: true, switch_lock: false, status_led_brightness_pct: 80 },
+          once: true,
+        },
+        {
+          match: 'GET https://192.0.2.43:443/api/system',
+          body: { power_on: false, switch_lock: false, status_led_brightness_pct: 80 },
+        },
+      ]);
+      const integ = createHomeWizardIntegration({ transport });
+      const ctx = fakeContext();
+      const events = recordEvents();
+
+      const inst = await integ.start(
+        ctx,
+        {
+          apiVersion: 'v2',
+          host: '192.0.2.43',
+          port: 443,
+          serial: 'aa11bb22cc44',
+          productType: 'HWE-SKT',
+          productName: 'Energy Socket',
+          firmwareVersion: '6.05',
+          apiSemver: '2.3.1',
+          certId: 'appliance/energysocket/aa11bb22cc44',
+          userName: 'local/whombat-abcd1234',
+          token: '0123456789ABCDEF0123456789ABCDEF',
+        },
+        events,
+      );
+
+      expect(pinnedSessions).toEqual([
+        { expectedCertId: 'appliance/energysocket/aa11bb22cc44', closed: false },
+      ]);
+      expect(inst.stateOf('aa11bb22cc44', 'switch')?.on).toBe(true);
+
+      const ws = sockets[0] as FakeWs;
+      ws.emitJson({ type: 'authorization_requested', data: { api_version: '2.3.1' } });
+      ws.emitJson({ type: 'authorized' });
+
+      // WS system frame omits power_on (as on real sockets), preserving current power_on until poll runs.
+      ws.emitJson({ type: 'system', data: { status_led_brightness_pct: 50 } });
+      expect(inst.stateOf('aa11bb22cc44', 'switch')?.on).toBe(true);
+      expect(inst.stateOf('aa11bb22cc44', 'led_brightness')?.value).toBe(50);
+
+      // After WS_SYSTEM_POLL_INTERVAL_MS, /api/system poll discovers socket was turned off externally.
+      ctx.advance(WS_SYSTEM_POLL_INTERVAL_MS);
+      await flushAsync();
+      expect(httpsCalls.filter((c) => c.path === '/api/system')).toHaveLength(2);
+      expect(inst.stateOf('aa11bb22cc44', 'switch')?.on).toBe(false);
+
+      await inst.stop();
+      expect(pinnedSessions[0]?.closed).toBe(true);
+
+      // No further /api/system polls after stop().
+      const callsAfterStop = httpsCalls.length;
+      ctx.advance(WS_SYSTEM_POLL_INTERVAL_MS * 2);
+      await flushAsync();
+      expect(httpsCalls.length).toBe(callsAfterStop);
+    });
+
+    it('keeps capabilities and external meters (marked unavailable) across partial WS frames without re-emitting devices', async () => {
+      const { transport, sockets } = fakeTransport([
+        {
+          match: 'GET https://192.0.2.44:443/api/measurement',
+          body: {
+            energy_import_kwh: 100,
+            energy_export_kwh: 10,
+            power_w: 300,
+            voltage_l1_v: 230.2,
+            external: [{ unique_id: 'GAS99', type: 'gas_meter', value: 500.1, unit: 'm3' }],
+          },
+        },
+        { match: 'GET https://192.0.2.44:443/api/system', body: { status_led_brightness_pct: 60 } },
+        { match: 'GET https://192.0.2.44:443/api/batteries', body: { battery_count: 0 } },
+      ]);
+      const integ = createHomeWizardIntegration({ transport });
+      const ctx = fakeContext();
+      const events = recordEvents();
+
+      const inst = await integ.start(
+        ctx,
+        {
+          apiVersion: 'v2',
+          host: '192.0.2.44',
+          port: 443,
+          serial: '5c2faf112233',
+          productType: 'HWE-P1',
+          productName: 'P1 Meter',
+          firmwareVersion: '6.02',
+          apiSemver: '2.3.0',
+          certId: 'appliance/p1dongle/5c2faf112233',
+          userName: 'local/whombat-beef1234',
+          token: '0123456789ABCDEF0123456789ABCDEF',
+        },
+        events,
+      );
+
+      expect(events.deviceLists).toHaveLength(1);
+      expect(inst.devices().map((d) => d.key)).toEqual(['5c2faf112233', 'gas99']);
+
+      const ws = sockets[0] as FakeWs;
+      ws.emitJson({ type: 'authorization_requested', data: { api_version: '2.3.0' } });
+      ws.emitJson({ type: 'authorized' });
+
+      // Partial WS measurement briefly omits voltage_l1_v and external gas meter.
+      ws.emitJson({
+        type: 'measurement',
+        data: { energy_import_kwh: 100.2, energy_export_kwh: 10, power_w: 350, external: [] },
+      });
+
+      expect(events.deviceLists).toHaveLength(1);
+      expect(inst.devices().map((d) => d.key)).toEqual(['5c2faf112233', 'gas99']);
+      expect(inst.stateOf('5c2faf112233', 'voltage_l1')?.available).toBe(false);
+      expect(inst.stateOf('gas99', 'gas')?.available).toBe(false);
+
+      // Next WS frame brings both back -> flips to available without re-emitting devices.
+      ws.emitJson({
+        type: 'measurement',
+        data: {
+          energy_import_kwh: 100.4,
+          energy_export_kwh: 10,
+          power_w: 360,
+          voltage_l1_v: 231.5,
+          external: [{ unique_id: 'GAS99', type: 'gas_meter', value: 500.4, unit: 'm3' }],
+        },
+      });
+      expect(events.deviceLists).toHaveLength(1);
+      expect(inst.stateOf('5c2faf112233', 'voltage_l1')).toMatchObject({ available: true, value: 231.5 });
+      expect(inst.stateOf('gas99', 'gas')).toMatchObject({ available: true, value: 500.4 });
+
+      await inst.stop();
+    });
+
+    it('rediscovers a v2 device at a new DHCP address via ctx.mdns after repeated failures and saves via events.config', async () => {
+      const { transport, sockets, pinnedSessions, replies } = fakeTransport([
+        // Initial read at old IP 192.0.2.40 succeeds.
+        {
+          match: 'GET https://192.0.2.40:443/api/measurement',
+          body: { energy_import_kwh: 50, energy_export_kwh: 5, power_w: 200 },
+          once: true,
+        },
+        {
+          match: 'GET https://192.0.2.40:443/api/system',
+          body: { status_led_brightness_pct: 70 },
+          once: true,
+        },
+        { match: 'GET https://192.0.2.40:443/api/batteries', body: { battery_count: 0 }, once: true },
+        // Device moves to 192.0.2.55 with valid pinned certificate.
+        {
+          match: 'GET https://192.0.2.55:443/api/measurement',
+          body: { energy_import_kwh: 51, energy_export_kwh: 5, power_w: 420 },
+          peerCertId: 'appliance/p1dongle/5c2faf998877',
+        },
+        {
+          match: 'GET https://192.0.2.55:443/api/system',
+          body: { status_led_brightness_pct: 70 },
+          peerCertId: 'appliance/p1dongle/5c2faf998877',
+        },
+        {
+          match: 'GET https://192.0.2.55:443/api/batteries',
+          body: { battery_count: 0 },
+          peerCertId: 'appliance/p1dongle/5c2faf998877',
+        },
+      ]);
+      const integ = createHomeWizardIntegration({ transport });
+      const ctx = fakeContext([], undefined, {
+        mdns: {
+          '_homewizard._tcp': [
+            {
+              name: 'p1meter-998877',
+              host: 'p1meter-998877.local.',
+              addresses: ['192.0.2.55'],
+              port: 443,
+              txt: { serial: '5c2faf998877', product_type: 'HWE-P1' },
+            },
+          ],
+          '_hwenergy._tcp': [],
+        },
+      });
+      const savedConfigs: unknown[] = [];
+      const baseEvents = recordEvents();
+      const events = { ...baseEvents, config: (cfg: unknown) => savedConfigs.push(cfg) };
+
+      const inst = await integ.start(
+        ctx,
+        {
+          apiVersion: 'v2',
+          host: '192.0.2.40',
+          port: 443,
+          serial: '5c2faf998877',
+          productType: 'HWE-P1',
+          productName: 'P1 Meter',
+          firmwareVersion: '6.02',
+          apiSemver: '2.3.0',
+          certId: 'appliance/p1dongle/5c2faf998877',
+          userName: 'local/whombat-cafe0001',
+          token: '0123456789ABCDEF0123456789ABCDEF',
+        },
+        events,
+      );
+
+      // Simulate 3 consecutive WS drops against old IP 192.0.2.40.
+      for (let i = 0; i < REDISCOVER_AFTER_FAILURES; i++) {
+        sockets.at(-1)?.emitDrop(1006, 'EHOSTUNREACH');
+        if (i < REDISCOVER_AFTER_FAILURES - 1) {
+          ctx.advance(BACKOFF_BASE_MS * 2 ** i);
+        }
+      }
+      await flushAsync();
+
+      expect(savedConfigs).toHaveLength(1);
+      expect(savedConfigs[0]).toMatchObject({
+        apiVersion: 'v2',
+        host: '192.0.2.55',
+        port: 443,
+        serial: '5c2faf998877',
+      });
+      expect(pinnedSessions).toHaveLength(2);
+      expect(pinnedSessions[0]?.closed).toBe(true);
+      expect(pinnedSessions[1]?.closed).toBe(false);
+      expect(sockets.at(-1)?.opts.host).toBe('192.0.2.55');
+      expect(inst.stateOf('5c2faf998877', 'power')?.powerW).toBe(420);
+      expect(baseEvents.healths.at(-1)).toBe(true);
+
+      // Refuses to save a spoofed DHCP address whose TLS certificate fails verification.
+      replies.unshift({
+        match: 'GET https://192.0.2.99:443/api/measurement',
+        error: new HomeWizardTlsError('CN mismatch'),
+      });
+      const spoofedCtx = fakeContext([], undefined, {
+        mdns: {
+          '_homewizard._tcp': [
+            {
+              name: 'p1meter-998877',
+              host: 'p1meter-998877.local.',
+              addresses: ['192.0.2.99'],
+              port: 443,
+              txt: { serial: '5c2faf998877', product_type: 'HWE-P1' },
+            },
+          ],
+          '_hwenergy._tcp': [],
+        },
+      });
+      const spoofedConfigs: unknown[] = [];
+      const spoofedTransport = fakeTransport([
+        {
+          match: 'GET https://192.0.2.40:443/api/measurement',
+          error: new HomeWizardNetworkError('EHOSTUNREACH', true),
+        },
+        {
+          match: 'GET https://192.0.2.99:443/api/measurement',
+          error: new HomeWizardTlsError('CN mismatch'),
+        },
+      ]);
+      const spoofedInst = await createHomeWizardIntegration({
+        transport: spoofedTransport.transport,
+      }).start(
+        spoofedCtx,
+        {
+          apiVersion: 'v2',
+          host: '192.0.2.40',
+          port: 443,
+          serial: '5c2faf998877',
+          productType: 'HWE-P1',
+          productName: 'P1 Meter',
+          firmwareVersion: '6.02',
+          apiSemver: '2.3.0',
+          certId: 'appliance/p1dongle/5c2faf998877',
+          userName: 'local/whombat-cafe0001',
+          token: '0123456789ABCDEF0123456789ABCDEF',
+        },
+        { ...recordEvents(), config: (cfg) => spoofedConfigs.push(cfg) },
+      );
+      // Initial poll was failure #1; two WS drops reach REDISCOVER_AFTER_FAILURES.
+      spoofedTransport.sockets.at(-1)?.emitDrop(1006, 'EHOSTUNREACH');
+      spoofedCtx.advance(BACKOFF_BASE_MS * 2);
+      spoofedTransport.sockets.at(-1)?.emitDrop(1006, 'EHOSTUNREACH');
+      await flushAsync();
+      expect(spoofedConfigs).toEqual([]);
+
+      await spoofedInst.stop();
+      await inst.stop();
+    });
+
+    it('rediscovers a v1 device at a new DHCP address via ctx.mdns after repeated failures and saves via events.config', async () => {
+      const { transport } = fakeTransport();
+      const integ = createHomeWizardIntegration({ transport });
+      const ctx = fakeContext(
+        [
+          {
+            match: 'GET http://192.0.2.30/api/v1/data',
+            body: { active_power_w: 60, total_power_import_kwh: 10 },
+            once: true,
+          },
+          {
+            match: 'GET http://192.0.2.30/api/v1/state',
+            body: { power_on: true, switch_lock: false, brightness: 200 },
+            once: true,
+          },
+          // New IP 192.0.2.66 answers `/api`, `/api/v1/data`, and `/api/v1/state`.
+          {
+            match: 'GET http://192.0.2.66/api',
+            body: {
+              product_name: 'Energy Socket',
+              product_type: 'HWE-SKT',
+              serial: '112233445577',
+              firmware_version: '5.13',
+              api_version: 'v1',
+            },
+          },
+          {
+            match: 'GET http://192.0.2.66/api/v1/data',
+            body: { active_power_w: 145, total_power_import_kwh: 10.5 },
+          },
+          {
+            match: 'GET http://192.0.2.66/api/v1/state',
+            body: { power_on: true, switch_lock: false, brightness: 200 },
+          },
+        ],
+        undefined,
+        {
+          mdns: {
+            '_homewizard._tcp': [],
+            '_hwenergy._tcp': [
+              {
+                name: 'socket-445577',
+                host: 'socket-445577.local.',
+                addresses: ['192.0.2.66'],
+                port: 80,
+                txt: { serial: '112233445577', product_type: 'HWE-SKT' },
+              },
+            ],
+          },
+        },
+      );
+      const savedConfigs: unknown[] = [];
+      const baseEvents = recordEvents();
+      const events = { ...baseEvents, config: (cfg: unknown) => savedConfigs.push(cfg) };
+
+      const inst = await integ.start(
+        ctx,
+        {
+          apiVersion: 'v1',
+          host: '192.0.2.30',
+          port: 80,
+          serial: '112233445577',
+          productType: 'HWE-SKT',
+          productName: 'Energy Socket',
+          firmwareVersion: '5.13',
+        },
+        events,
+      );
+
+      // Three failed polls against old IP 192.0.2.30 trigger mDNS rediscovery.
+      ctx.advance(V1_POLL_INTERVAL_MS);
+      await flushAsync();
+      ctx.advance(V1_POLL_INTERVAL_MS);
+      await flushAsync();
+      ctx.advance(V1_POLL_INTERVAL_MS * 2);
+      await flushAsync();
+
+      expect(savedConfigs).toHaveLength(1);
+      expect(savedConfigs[0]).toMatchObject({
+        apiVersion: 'v1',
+        host: '192.0.2.66',
+        port: 80,
+        serial: '112233445577',
+      });
+      expect(inst.stateOf('112233445577', 'power')?.powerW).toBe(145);
+      expect(baseEvents.healths.at(-1)).toBe(true);
 
       await inst.stop();
     });

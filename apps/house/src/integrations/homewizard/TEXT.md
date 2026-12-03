@@ -30,8 +30,9 @@ move into the apps’ catalogs.
 | `tariff` | Tariff | Tarief |
 | `average_power` | Average power | Gemiddeld vermogen |
 | `peak_power` | Peak power | Piekvermogen |
-| `cycles` | Cycles | Laadcycli |
+| `cycles` | Cycles | Cycli |
 | `target_power` | Target power | Doelvermogen |
-| `keep_on` | Keep on | Aan laten |
-| `led_brightness` | Status light | Statuslampje |
-| `identify` | Identify | Herkennen |
+| `keep_on` | Keep on | Altijd aan |
+| `led_brightness` | Status light brightness | Helderheid statuslampje |
+| `identify` | Identify | Identificeren |
+| `battery_mode` | Battery mode | Batterijmodus |
