@@ -157,6 +157,7 @@ decision gets a row in the section it belongs to.
 | HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
 | HOU-100…HOU-109 | Members reach only the House parts the owner granted them, from session minor 43; House settings and members' permissions travel in backup files. (`house-members.md`) |
 | HOU-120…HOU-130 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, and every part moved, decided or blocking. (`house-inventory.md`) |
+| HOU-300…HOU-309 | Whombat scenes and each room's All off run action by action within the person's House permissions; Dusty's house tools act card-free only in the person's own turn. (`house-scenes.md`) |
 
 ## Conversations and behaviour
 
