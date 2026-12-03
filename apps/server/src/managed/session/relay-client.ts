@@ -25,6 +25,8 @@
  * or when a fresh ticket carries another label than the one it was opened with and the relay takes no renewal (an older
  * relay reads the label from the ticket at `hello` only; one with a lease takes the new label from a `renew`).
  */
+import { lookup as dnsLookup, type LookupAddress, type LookupOptions } from 'node:dns';
+import { Agent as HttpsAgent } from 'node:https';
 import { isIP } from 'node:net';
 import {
   parseRelayDownstream,
@@ -113,6 +115,13 @@ export interface RelayClientOptions {
   renewAheadMs?: number;
   /** A renewal that couldn't be sent, or was refused for now (`stale`, `replayed`, `rate`), is tried again this much later. Default 10 s. */
   renewRetryMs?: number;
+  /**
+   * How long before a cached admission ticket expires to refresh it in the background, so incoming data connections
+   * never pause to fetch a ticket first. Default 60 s; 0 turns it off.
+   */
+  ticketWarmAheadMs?: number;
+  /** Optional TLS client options passed to the outbound wss:// agent (tests: CA certificate). */
+  tlsOptions?: { ca?: string | Buffer; rejectUnauthorized?: boolean };
 }
 
 /** The lease of one control connection: the ticket the relay holds it under, when it would end, the renewal on its way. */
@@ -168,10 +177,62 @@ export function backoffDelay(attempt: number, base: number, max: number, random:
   return Math.floor(random() * ceiling);
 }
 
+/** Short-lived DNS cache for outbound relay dials so repeated data opens don't block on DNS lookup each time. */
+function createRelayDnsCache(ttlMs = 60_000) {
+  type Entry =
+    | { all: true; at: number; addresses: LookupAddress[] }
+    | { all: false; at: number; address: string; family: number };
+  const cache = new Map<string, Entry>();
+  const lookup = (
+    hostname: string,
+    options: LookupOptions,
+    callback: (err: NodeJS.ErrnoException | null, address: string | LookupAddress[], family?: number) => void,
+  ): void => {
+    if (isIP(hostname) !== 0) {
+      dnsLookup(hostname, options, callback as never);
+      return;
+    }
+    const all = options.all === true;
+    const key = `${hostname}|${options.family ?? 0}|${options.hints ?? 0}|${all ? 1 : 0}`;
+    const hit = cache.get(key);
+    const now = Date.now();
+    if (hit && now - hit.at < ttlMs) {
+      queueMicrotask(() => {
+        if (hit.all) callback(null, hit.addresses);
+        else callback(null, hit.address, hit.family);
+      });
+      return;
+    }
+    dnsLookup(hostname, options, ((err: NodeJS.ErrnoException | null, addr: unknown, family?: number) => {
+      if (!err) {
+        if (cache.size >= 32) cache.clear();
+        if (all && Array.isArray(addr)) cache.set(key, { all: true, at: Date.now(), addresses: addr });
+        else if (!all && typeof addr === 'string' && typeof family === 'number')
+          cache.set(key, { all: false, at: Date.now(), address: addr, family });
+      }
+      callback(err, addr as string | LookupAddress[], family);
+    }) as never);
+  };
+  return {
+    lookup,
+    invalidate(hostname: string): void {
+      const prefix = `${hostname}|`;
+      for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
+    },
+    clear(): void {
+      cache.clear();
+    },
+  };
+}
+
 export class RelayClient {
   status: RelayStatus = 'stopped';
   private control: WebSocket | null = null;
   private ticket: AdmissionTicket | null = null;
+  private ticketFetch: Promise<AdmissionTicket> | null = null;
+  private ticketWarmTimer: NodeJS.Timeout | null = null;
+  private readonly dns = createRelayDnsCache();
+  private readonly httpsAgent: HttpsAgent;
   private attempt = 0;
   private timer: NodeJS.Timeout | null = null;
   private stopped = true;
@@ -208,11 +269,31 @@ export class RelayClient {
   private readonly reach: Outage;
 
   constructor(private readonly options: RelayClientOptions) {
+    this.httpsAgent = new HttpsAgent({
+      keepAlive: false,
+      maxCachedSessions: 16,
+      lookup: this.dns.lookup as never,
+      ...(options.tlsOptions ?? {}),
+    });
     this.reach = new Outage({
       what: 'relay: the control plane',
       log: () => this.options.log,
       graceMs: RELAY_OUTAGE_GRACE_MS,
     });
+  }
+
+  /** Agent option for wss:// dials so outbound relay sockets reuse TLS sessions and cached DNS lookups. */
+  private wsAgentOption(url: string): { agent?: HttpsAgent } {
+    return url.startsWith('wss:') ? { agent: this.httpsAgent } : {};
+  }
+
+  private invalidateDnsFor(url: string): void {
+    try {
+      const host = new URL(url).hostname;
+      if (host) this.dns.invalidate(host);
+    } catch {
+      /* ignore malformed URL */
+    }
   }
 
   start(): void {
@@ -226,23 +307,61 @@ export class RelayClient {
     this.status = 'stopped';
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+    if (this.ticketWarmTimer) clearTimeout(this.ticketWarmTimer);
+    this.ticketWarmTimer = null;
     this.endLease();
     this.control?.close(1000, 'stopping');
     this.control = null;
     for (const ws of this.data) ws.close(1001, 'stopping');
     this.data.clear();
+    this.httpsAgent.destroy();
+    this.dns.clear();
+  }
+
+  private planTicketWarm(ticket: AdmissionTicket): void {
+    if (this.ticketWarmTimer) clearTimeout(this.ticketWarmTimer);
+    this.ticketWarmTimer = null;
+    if (this.stopped) return;
+    const ahead = this.options.ticketWarmAheadMs ?? 60_000;
+    if (ahead <= 0) return;
+    const expires = expiryOf(ticket);
+    if (!expires) return;
+    const delay = expires - Date.now() - ahead;
+    if (delay < 5_000) return;
+    this.ticketWarmTimer = setTimeout(() => {
+      this.ticketWarmTimer = null;
+      if (this.stopped || this.status !== 'connected') return;
+      void this.fetchAndKeepTicket().catch(() => {});
+    }, delay);
+    this.ticketWarmTimer.unref?.();
+  }
+
+  private fetchAndKeepTicket(): Promise<AdmissionTicket> {
+    if (this.ticketFetch) return this.ticketFetch;
+    const req = this.options.manager
+      .ticket('interactive')
+      .then((fresh) => {
+        if (this.ticketFetch !== req) return fresh;
+        this.ticket = fresh;
+        this.planTicketWarm(fresh);
+        // A fresh ticket with another label (control started signing it, the box just registered one, or Link ended and
+        // it carries none): a relay with a lease takes it in a renewal; an older one knows the label only from the hello.
+        if (this.status === 'connected' && ticketLabel(fresh.ticket) !== this.declaredLabel) {
+          if (this.lease && this.lease.ws === this.control) this.renewForLabel(this.lease, fresh);
+          else this.redeclare('label');
+        }
+        return fresh;
+      })
+      .finally(() => {
+        if (this.ticketFetch === req) this.ticketFetch = null;
+      });
+    this.ticketFetch = req;
+    return req;
   }
 
   private async freshTicket(): Promise<AdmissionTicket> {
-    if (this.ticket && Date.parse(this.ticket.expiresAt) - Date.now() > 30_000) return this.ticket;
-    this.ticket = await this.options.manager.ticket('interactive');
-    // A fresh ticket with another label (control started signing it, the box just registered one, or Link ended and it
-    // carries none): a relay with a lease takes it in a renewal; an older one knows the label only from the hello.
-    if (this.status === 'connected' && ticketLabel(this.ticket.ticket) !== this.declaredLabel) {
-      if (this.lease && this.lease.ws === this.control) this.renewForLabel(this.lease, this.ticket);
-      else this.redeclare('label');
-    }
-    return this.ticket;
+    if (this.ticket && expiryOf(this.ticket) - Date.now() > 30_000) return this.ticket;
+    return this.fetchAndKeepTicket();
   }
 
   /** Stops the lease's timer: its connection closed, or the client stopped. */
@@ -320,7 +439,10 @@ export class RelayClient {
     if (sent) {
       lease.ticket = sent.ticket;
       this.declaredLabel = ticketLabel(sent.ticket.ticket);
-      if (!this.ticket || expiryOf(sent.ticket) >= expiryOf(this.ticket)) this.ticket = sent.ticket;
+      if (!this.ticket || expiryOf(sent.ticket) >= expiryOf(this.ticket)) {
+        this.ticket = sent.ticket;
+        this.planTicketWarm(sent.ticket);
+      }
     }
     this.planRenewal(lease, withinS);
     // A newer ticket with yet another label arrived while this renewal was on its way.
@@ -366,7 +488,10 @@ export class RelayClient {
    */
   async refresh(fresh = false): Promise<void> {
     if (this.stopped) return;
-    if (fresh) this.ticket = null;
+    if (fresh) {
+      this.ticket = null;
+      this.ticketFetch = null;
+    }
     if (this.status !== 'connected') return;
     if (!sameClasses(this.options.door?.accepts() ?? [], this.declared)) {
       this.redeclare('accepts');
@@ -434,9 +559,11 @@ export class RelayClient {
       this.schedule();
       return;
     }
-    const ws = new WebSocket(relayUrl(ticket.relayUrl), RELAY_SUBPROTOCOL, {
+    const url = relayUrl(ticket.relayUrl);
+    const ws = new WebSocket(url, RELAY_SUBPROTOCOL, {
       maxPayload: 8_192,
       handshakeTimeout: this.options.dialTimeoutMs ?? 10_000,
+      ...this.wsAgentOption(url),
     });
     this.control = ws;
     this.stats.controlConnects += 1;
@@ -559,6 +686,7 @@ export class RelayClient {
       this.schedule(delay);
     });
     ws.on('error', (err) => {
+      this.invalidateDnsFor(url);
       if (relayUnreachable(err)) this.reach.failed(err, { step: 'connect' });
       else this.options.log.warn({ err: String(err) }, 'relay control connection error');
     });
@@ -634,11 +762,13 @@ export class RelayClient {
     let joined = false;
     const raceAfterMs = this.options.dataRaceAfterMs ?? 2500;
     let race: NodeJS.Timeout | null = null;
+    const url = relayUrl(ticket.relayUrl);
     const dial = () => {
       started += 1;
-      const ws = new WebSocket(relayUrl(ticket.relayUrl), RELAY_SUBPROTOCOL, {
+      const ws = new WebSocket(url, RELAY_SUBPROTOCOL, {
         maxPayload: 262_144,
         handshakeTimeout: this.options.dialTimeoutMs ?? 10_000,
+        ...this.wsAgentOption(url),
       });
       dials.add(ws);
       this.data.add(ws);
@@ -700,6 +830,7 @@ export class RelayClient {
         } else if (!joined && dials.size === 0) door?.release();
       });
       ws.on('error', () => {
+        this.invalidateDnsFor(url);
         if (!lostRace.has(ws)) this.stats.dataFailures += 1;
       });
     };

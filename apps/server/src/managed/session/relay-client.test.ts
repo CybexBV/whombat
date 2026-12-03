@@ -3,8 +3,12 @@
  * answering pings is replaced, and a data connection that doesn't get `ready` gets a second dial beside it. Against a
  * minimal relay (hello → welcome, `incoming`, data connection → `ready`) with switches for what a bad path does.
  */
+import { readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import type { Socket } from 'node:net';
+import { join } from 'node:path';
+import type { TLSSocket } from 'node:tls';
 import { afterEach, describe, expect, it } from 'vitest';
 import type WebSocket from 'ws';
 import { WebSocketServer } from 'ws';
@@ -461,5 +465,94 @@ describe('ticketLabel', () => {
     expect(ticketLabel(`aaaa.${Buffer.from('{}').toString('base64url')}.cccc`)).toBeNull();
     expect(ticketLabel('aaaa.!!!.cccc')).toBeNull();
     expect(ticketLabel('nothing')).toBeNull();
+  });
+});
+
+describe('outbound relay dial efficiency', () => {
+  it('reuses TLS sessions across wss:// control and data connections', async () => {
+    const pem = readFileSync(
+      join(import.meta.dirname, '..', 'own-address', '__fixtures__', 'own-address-pair.pem'),
+      'utf8',
+    );
+    const key = pem.slice(0, pem.indexOf('-----BEGIN CERTIFICATE-----'));
+    const cert = pem.slice(pem.indexOf('-----BEGIN CERTIFICATE-----'));
+    const tlsServer = createHttpsServer({ key, cert });
+    const wss = new WebSocketServer({ server: tlsServer, path: '/v1/connect' });
+    const reused: boolean[] = [];
+    let controlWs: WebSocket | null = null;
+    wss.on('connection', (ws, req) => {
+      reused.push((req.socket as TLSSocket).isSessionReused());
+      ws.once('message', (raw) => {
+        const hello = JSON.parse(raw.toString()) as { session?: string };
+        if (hello.session) {
+          ws.send(
+            JSON.stringify({
+              t: 'welcome',
+              v: 1,
+              conn: 'conn-data',
+              heartbeatMs: 20_000,
+              maxMessage: 262_144,
+            }),
+          );
+          ws.send(JSON.stringify({ t: 'ready' }));
+          return;
+        }
+        controlWs = ws;
+        ws.send(
+          JSON.stringify({ t: 'welcome', v: 1, conn: 'conn-ctl', heartbeatMs: 20_000, maxMessage: 262_144 }),
+        );
+      });
+    });
+    await new Promise<void>((resolve) => tlsServer.listen(0, '127.0.0.1', () => resolve()));
+    const addr = tlsServer.address();
+    const port = typeof addr === 'object' && addr ? addr.port : 0;
+    const manager = new FakeManager();
+    manager.relayUrl = `wss://127.0.0.1:${port}/v1/connect`;
+    const streams: unknown[] = [];
+    const tlsClient = new RelayClient({
+      manager,
+      log,
+      accept: () => true,
+      onStream: (s) => streams.push(s),
+      tlsOptions: { ca: cert, rejectUnauthorized: false },
+    });
+    try {
+      tlsClient.start();
+      await until(() => tlsClient.status === 'connected' && controlWs !== null);
+      (controlWs as unknown as WebSocket).send(
+        JSON.stringify({ t: 'incoming', session: 'sess-tls00001', class: 'interactive' }),
+      );
+      await until(() => streams.length === 1);
+      (controlWs as unknown as WebSocket).send(
+        JSON.stringify({ t: 'incoming', session: 'sess-tls00002', class: 'interactive' }),
+      );
+      await until(() => streams.length === 2);
+      expect(reused[0]).toBe(false);
+      expect(reused.slice(1)).toEqual([true, true]);
+    } finally {
+      tlsClient.stop();
+      for (const c of wss.clients) c.terminate();
+      await new Promise<void>((resolve) => wss.close(() => resolve()));
+      await new Promise<void>((resolve) => tlsServer.close(() => resolve()));
+    }
+  });
+
+  it('deduplicates concurrent ticket fetches for simultaneous incoming sessions', async () => {
+    let fetches = 0;
+    const { streams } = await start({}, (_r, m) => {
+      const orig = m.ticket.bind(m);
+      m.ticket = async (cls) => {
+        fetches += 1;
+        const t = await orig(cls);
+        // Expire immediately so the next incoming burst must fetch a fresh ticket.
+        return { ...t, expiresAt: new Date(Date.now() + 1_000).toISOString() };
+      };
+    });
+    const before = fetches;
+    relay.incoming('sess-dedup001');
+    relay.incoming('sess-dedup002');
+    relay.incoming('sess-dedup003');
+    await until(() => streams.length === 3);
+    expect(fetches - before).toBe(1);
   });
 });
