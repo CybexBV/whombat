@@ -15,6 +15,13 @@ import { FINANCE_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
+import {
+  FINANCE_ROLES_SCHEMA,
+  knownRelease,
+  NewerAutomationsGate,
+  recordRuntimeRelease,
+  releaseSchema,
+} from '../automations/release-gate';
 import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import {
@@ -24,6 +31,7 @@ import {
   financeAdminChanges,
   financeAdministrations,
   principals,
+  runtimeReleases,
 } from '../db/schema/index';
 import { runApiHandler } from '../managed/dispatcher';
 import { callTool } from '../mcp/server';
@@ -792,5 +800,47 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
         details: { code: 'role_hidden', accountCode: '1190', field: 'type' },
       },
     });
+  });
+});
+
+describe('the release gate marker for release B roles', () => {
+  it('reads FINANCE_ROLES_SCHEMA from runtime_releases', async () => {
+    const prev = 'whombat-20261202.1';
+    const b0 = 'whombat-20261203.1';
+    const b = 'whombat-20261204.1';
+    // A release before B0 recorded migration 0074.
+    await db()
+      .insert(runtimeReleases)
+      .values({
+        releaseId: prev,
+        version: '0.1.0',
+        schema: '0074_finance_draft_origin',
+        firstStartedAt: new Date('2026-12-02T06:00:00Z'),
+      })
+      .onConflictDoNothing();
+    // B0 records itself with the current build's newest migration (0075_finance_roles_marker).
+    await recordRuntimeRelease(db(), { WHOMBAT_RELEASE_ID: b0 }, new Date('2026-12-03T06:00:00Z'));
+    expect(await releaseSchema(db(), b0)).toBe(FINANCE_ROLES_SCHEMA);
+
+    const gateFor = (from: string) => {
+      const g = new NewerAutomationsGate(
+        { NODE_ENV: 'production', WHOMBAT_RELEASE_ID: b },
+        (id) => knownRelease(db(), id),
+        (id) => releaseSchema(db(), id),
+      );
+      g.follow(() => ({
+        state: 'Healthy',
+        current: b,
+        candidate: null,
+        lastCheckedAt: null,
+        deferredReason: null,
+        failure: null,
+        lastUpdate: { release: b, from, at: '2026-12-04T06:00:00Z' },
+      }));
+      return g;
+    };
+
+    expect(await gateFor(prev).financeRolesReady()).toBe(false);
+    expect(await gateFor(b0).financeRolesReady()).toBe(true);
   });
 });
