@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 3 December 2026
 
+- Finance’s mailbox test run waits a moment when Gmail or Outlook asks it to slow down, instead of showing files as
+  “couldn’t be fetched”.
 - Fusebox shows an Antigravity subscription with its own logo and its 5-hour and weekly use, and says when its numbers
   stopped coming in.
 - Finance reads Google’s invoices properly: it finds which of your businesses one is for, by its VAT number even when
