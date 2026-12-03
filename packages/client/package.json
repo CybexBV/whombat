@@ -45,6 +45,8 @@
     "./hosts/mobile": "./src/hosts/guest-mobile.ts",
     "./house-inventory": "./src/house-inventory/index.ts",
     "./house-inventory/react": "./src/house-inventory/react.ts",
+    "./house-moving": "./src/house-moving/index.ts",
+    "./house-moving/react": "./src/house-moving/react.ts",
     "./skill-library": "./src/skillLibrary/index.ts",
     "./skill-library/react": "./src/skillLibrary/react.ts",
     "./skill-library/fixtures": "./src/skillLibrary/fixtures.ts",
