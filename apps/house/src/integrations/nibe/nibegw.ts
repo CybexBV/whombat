@@ -161,8 +161,9 @@ function xorHeaderAndPayload(addr: number, cmd: number, len: number, data: Uint8
 }
 
 /**
- * Parses one incoming NibeGW UDP datagram: validates wire length and XOR checksum on the wire bytes,
- * then unescapes doubled 0x5C 0x5C sequences before decoding the MODBUS40 payload.
+ * Parses the first frame block in an incoming NibeGW UDP datagram: validates wire length (`6 + LEN`)
+ * and XOR checksum at byte `5 + LEN` on the wire bytes, ignoring any trailing ACK (`0x06`), NAK (`0x15`),
+ * or subsequent block appended by ESPHome NibeGW v3.2.0+, then unescapes `0x5C 0x5C` sequences.
  */
 export function parseNibeGwFrame(packet: Uint8Array): ParsedNibeGwFrame {
   if (packet.length < 6) return { kind: 'invalid', reason: 'too_short' };
@@ -173,12 +174,14 @@ export function parseNibeGwFrame(packet: Uint8Array): ParsedNibeGwFrame {
   const addr = packet[2] ?? 0;
   const cmd = packet[3] ?? 0;
   const declaredLen = packet[4] ?? 0;
-  const receivedChk = packet[packet.length - 1] ?? 0;
-  const rawBody = packet.subarray(5, packet.length - 1);
+  const checksumIndex = 5 + declaredLen;
 
-  if (rawBody.length !== declaredLen) {
+  if (packet.length < checksumIndex + 1) {
     return { kind: 'invalid', reason: 'length_mismatch' };
   }
+  const rawBody = packet.subarray(5, checksumIndex);
+  const receivedChk = packet[checksumIndex] ?? 0;
+
   const calc = xorHeaderAndPayload(addr, cmd, declaredLen, rawBody);
   if (!verifyNibeChecksum(calc, receivedChk)) {
     return { kind: 'invalid', reason: 'checksum_mismatch' };

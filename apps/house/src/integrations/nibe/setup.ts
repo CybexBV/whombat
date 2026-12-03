@@ -63,10 +63,12 @@ export interface NibeSetupDeps {
   localAddress?: (peerHost: string) => string | null | Promise<string | null>;
   hasActiveNibeGw?: () => boolean;
   probeTimeoutMs?: number;
+  probeMaxAttempts?: number;
   mdnsWaitMs?: number;
 }
 
 const DEFAULT_PROBE_TIMEOUT_MS = 5_000;
+const DEFAULT_PROBE_MAX_ATTEMPTS = 3;
 const DEFAULT_MDNS_WAIT_MS = 2_000;
 const VALID_HOST_RE = /^[a-zA-Z0-9._:-]+$/;
 const NIBE_NAME_RE = /nibe/i;
@@ -116,8 +118,8 @@ async function resolveBoxAddress(
   if (deps.localAddress) {
     return await deps.localAddress(targetIp);
   }
-  if (ctx.localAddress !== undefined && ctx.localAddress !== null) {
-    return typeof ctx.localAddress === 'function' ? await ctx.localAddress(targetIp) : ctx.localAddress;
+  if (ctx.localAddress) {
+    return ctx.localAddress;
   }
   return detectRouteIpv4(targetIp, NIBEGW_DEFAULT_READ_PORT);
 }
@@ -420,6 +422,34 @@ type NibeGwProbeResult =
   | { ok: true; model: string | null; readWordOrder: NibeWordOrder }
   | { ok: false; errorCode: HouseSetupErrorCode; detail: string | null; readsUnanswered: boolean };
 
+async function readProbeRegisterWithRetries(
+  client: NibeGwClient,
+  registerId: number,
+  timeoutMs: number,
+  maxAttempts: number,
+  signal: AbortSignal,
+): Promise<
+  | { ok: true; raw32: number }
+  | { ok: false; reason: 'timeout' | 'closed' }
+  | { ok: false; reason: 'send_failed'; detail: string | null }
+> {
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (signal.aborted) return { ok: false, reason: 'closed' };
+    try {
+      const raw32 = await client.readRegister(registerId, timeoutMs);
+      return { ok: true, raw32 };
+    } catch (err) {
+      if (err instanceof NibeGwError && err.reason === 'send_failed') {
+        return { ok: false, reason: 'send_failed', detail: err.message || null };
+      }
+      if (signal.aborted || (err instanceof NibeGwError && err.reason === 'closed')) {
+        return { ok: false, reason: 'closed' };
+      }
+    }
+  }
+  return { ok: false, reason: 'timeout' };
+}
+
 async function probeNibeGw(
   ctx: IntegrationContext,
   opts: { host: string },
@@ -429,9 +459,8 @@ async function probeNibeGw(
     return { ok: false, errorCode: 'already_set_up', detail: null, readsUnanswered: false };
   }
 
-  const totalTimeoutMs = deps.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
-  const firstReadTimeoutMs = Math.max(250, Math.floor(totalTimeoutMs / 2));
-  const secondReadTimeoutMs = Math.max(250, totalTimeoutMs - firstReadTimeoutMs);
+  const readTimeoutMs = deps.probeTimeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS;
+  const maxAttempts = Math.max(1, deps.probeMaxAttempts ?? DEFAULT_PROBE_MAX_ATTEMPTS);
 
   let client: NibeGwClient | null = null;
   let sawAnyFrame = false;
@@ -474,34 +503,44 @@ async function probeNibeGw(
       return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
     }
 
-    // Actively prove the gateway answers Whombat's 0x69 reads (and learn F-series 32-bit word order from 48852).
-    // 48852 = 1 (factory default) -> 0x6A replies come low word first; 48852 = 0 -> high word first.
-    try {
-      const raw32 = await client.readRegister(NIBE_WORD_SWAP_REGISTER, firstReadTimeoutMs);
-      const readWordOrder: NibeWordOrder = (raw32 & 0xff) === 0 ? 'high_first' : 'low_first';
+    // Actively prove the gateway answers Whombat's 0x69 reads: give 48852 the full timeout and retry up to
+    // 3 times before falling back to 40004. 48852 = 1 -> low_first; 48852 = 0 -> high_first.
+    const swapRead = await readProbeRegisterWithRetries(
+      client,
+      NIBE_WORD_SWAP_REGISTER,
+      readTimeoutMs,
+      maxAttempts,
+      ctx.signal,
+    );
+    if (swapRead.ok) {
+      const readWordOrder: NibeWordOrder = (swapRead.raw32 & 0xff) === 0 ? 'high_first' : 'low_first';
       return { ok: true, model, readWordOrder };
-    } catch (err) {
-      if (err instanceof NibeGwError && err.reason === 'send_failed') {
-        return { ok: false, errorCode: 'not_reached', detail: err.message || null, readsUnanswered: false };
-      }
-      if (ctx.signal.aborted || (err instanceof NibeGwError && err.reason === 'closed')) {
-        return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
-      }
+    }
+    if (swapRead.reason === 'send_failed') {
+      return { ok: false, errorCode: 'not_reached', detail: swapRead.detail, readsUnanswered: false };
+    }
+    if (swapRead.reason === 'closed') {
+      return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
     }
 
     // Fallback to universal BT1 outdoor temperature register (40004) in case 48852 is absent; default low_first.
-    try {
-      await client.readRegister(NIBE_PROBE_FALLBACK_REGISTER, secondReadTimeoutMs);
+    const fallbackRead = await readProbeRegisterWithRetries(
+      client,
+      NIBE_PROBE_FALLBACK_REGISTER,
+      readTimeoutMs,
+      maxAttempts,
+      ctx.signal,
+    );
+    if (fallbackRead.ok) {
       return { ok: true, model, readWordOrder: 'low_first' };
-    } catch (err) {
-      if (err instanceof NibeGwError && err.reason === 'send_failed') {
-        return { ok: false, errorCode: 'not_reached', detail: err.message || null, readsUnanswered: false };
-      }
-      if (sawAnyFrame) {
-        return { ok: false, errorCode: 'refused', detail: null, readsUnanswered: true };
-      }
-      return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
     }
+    if (fallbackRead.reason === 'send_failed') {
+      return { ok: false, errorCode: 'not_reached', detail: fallbackRead.detail, readsUnanswered: false };
+    }
+    if (sawAnyFrame) {
+      return { ok: false, errorCode: 'refused', detail: null, readsUnanswered: true };
+    }
+    return { ok: false, errorCode: 'timed_out', detail: null, readsUnanswered: false };
   } finally {
     ctx.signal.removeEventListener('abort', onAbort);
     await client?.close().catch(() => undefined);

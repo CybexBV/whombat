@@ -212,15 +212,21 @@ describe('Nibe CSV/TSV export parser', () => {
     expect(preselectedIds).not.toContain(47370);
   });
 
-  it('prefers plain/system-1 sensors and current compressor frequency for primary readings', () => {
+  it('prefers plain/system-1 sensors over EP21-EP23/EP44-EP47 and keeps secondary offsets and DM step params out of preselection', () => {
     const csv = [
       'Title;Info;ID;Unit;Size;Factor;Min;Max;Default;Mode',
       '"BT1 Average outdoor temp";"24h average";40067;°C;s16;10;0;0;0;R',
       '"Supply line (BT2) climate system 4";"Supply temp climate system 4";40060;°C;s16;10;0;0;0;R',
+      '"Supply line (EP23-BT2)";"Climate system 4 supply sensor";40061;°C;s16;10;0;0;0;R',
+      '"Supply line (EP47-BT2)";"Climate system 8 supply sensor";40062;°C;s16;10;0;0;0;R',
       '"BT6 Hot water charging";"Hot water charging";40014;°C;s16;10;0;0;0;R',
       '"Requested compressor frequency";"Target speed";40782;Hz;u16;1;0;0;0;R',
+      '"DM between add. steps";"Degree minutes between addition steps";49301;DM;s16;1;0;0;0;R',
+      '"Heating offset climate system 2";"Curve offset S2";47012;;s8;1;-10;10;0;R/W',
+      '"Heat Offset EP21";"Curve offset EP21";47013;;s8;1;-10;10;0;R/W',
+      '"Heat Offset S1";"Heating curve offset";47011;;s8;1;-10;10;0;R/W',
       '"BT1 Outdoor temperature";"Outdoor sensor";40004;°C;s16;10;0;0;0;R',
-      '"BT2 Supply temp S1";"Supply line system 1";40008;°C;s16;10;0;0;0;R',
+      '"Supply line (BT2)";"Primary supply line";40008;°C;s16;10;0;0;0;R',
       '"BT7 Hot water top";"Hot water top";40013;°C;s16;10;0;0;0;R',
       '"Current compressor frequency";"Actual compressor speed";43136;Hz;u16;1;0;0;0;R',
     ].join('\n');
@@ -235,8 +241,13 @@ describe('Nibe CSV/TSV export parser', () => {
     const preselected = parsed.registers.filter((r) => isPreselectedRegister(r)).map((r) => r.id);
     expect(preselected).not.toContain(40067);
     expect(preselected).not.toContain(40060);
+    expect(preselected).not.toContain(40061);
+    expect(preselected).not.toContain(40062);
     expect(preselected).not.toContain(40782);
-    expect(preselected).toEqual(expect.arrayContaining([40004, 40008, 40013, 43136]));
+    expect(preselected).not.toContain(49301);
+    expect(preselected).not.toContain(47012);
+    expect(preselected).not.toContain(47013);
+    expect(preselected).toEqual(expect.arrayContaining([40004, 40008, 40013, 43136, 47011]));
   });
 
   it('parses TAB-separated S-series pump exports with numeric sizes 1..6 and drops untitled id:NNNN rows', () => {

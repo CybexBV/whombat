@@ -543,19 +543,33 @@ describe('Nibe setup flow (point-gateway step, active read proof, word-order, al
     expect(done.config.readPort).toBe(9999);
     expect(done.config.writePort).toBe(10000);
 
-    // Fallback: when 48852 times out but 40004 answers, probe succeeds and defaults to low_first.
+    // Fallback: give 48852 the full 5 s timeout and retry 3 times before falling back to 40004.
     const udpFallback = createFakeUdpHarness({ wordSwapReply: null, fallbackReply: 85 });
     const fallbackInt = createNibeIntegration({
       udpSocketFactory: udpFallback.factory,
-      probeTimeoutMs: 2_000,
     });
     const fbStepFileP = fallbackInt.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
     await flushMicrotasks();
-    // Advance past first half (48852 timeout) so fallback 40004 is sent and answered.
-    ctx.advance(1_000);
+    // 4,999 ms is NOT enough to time out the first 5 s attempt on 48852.
+    ctx.advance(4_999);
+    await flushMicrotasks();
+    expect(udpFallback.latest()?.sent).toHaveLength(1);
+    // Complete try 1 (5 s), try 2 (5 s), try 3 (5 s) on 48852 -> only then falls back to 40004.
+    ctx.advance(1);
+    await flushMicrotasks();
+    expect(udpFallback.latest()?.sent).toHaveLength(2);
+    ctx.advance(5_000);
+    await flushMicrotasks();
+    expect(udpFallback.latest()?.sent).toHaveLength(3);
+    ctx.advance(5_000);
     const fbStepFile = await fbStepFileP;
     expect(fbStepFile.kind).toBe('step');
     if (fbStepFile.kind !== 'step') return;
+    const sentRegs = (udpFallback.latest()?.sent ?? []).map(
+      (s) => (s.data[3] ?? 0) | ((s.data[4] ?? 0) << 8),
+    );
+    expect(sentRegs).toEqual([48852, 48852, 48852, 40004]);
+
     const fbChoose = await fallbackInt.continueSetup(ctx, fbStepFile.state, {
       kind: 'file',
       name: 'f.csv',
@@ -569,16 +583,58 @@ describe('Nibe setup flow (point-gateway step, active read proof, word-order, al
     expect(fbDone.kind).toBe('done');
     if (fbDone.kind !== 'done' || fbDone.config.transport !== 'nibegw') return;
     expect(fbDone.config.readWordOrder).toBe('low_first');
+
+    // Retry success on attempt 2 of 48852 (including ESPHome v3.2.0+ trailing 0x06 ACK) succeeds without falling back to 40004.
+    const udpRetryOk = createFakeUdpHarness({ wordSwapReply: null, fallbackReply: null });
+    const retryInt = createNibeIntegration({ udpSocketFactory: udpRetryOk.factory });
+    const retryFileP = retryInt.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
+    await flushMicrotasks();
+    // Try 1 times out after 5 s; try 2 sends 48852 again and gets 0x6A (value 0) + trailing 0x06 ACK.
+    ctx.advance(5_000);
+    await flushMicrotasks();
+    const reply0WithAck = Uint8Array.from([
+      ...buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([48852 & 0xff, (48852 >>> 8) & 0xff, 0, 0, 0, 0]),
+      ),
+      0x06,
+    ]);
+    udpRetryOk.latest()?.emit(reply0WithAck, '192.0.2.20');
+    const retryFile = await retryFileP;
+    expect(retryFile.kind).toBe('step');
+    const retrySentRegs = (udpRetryOk.latest()?.sent ?? []).map(
+      (s) => (s.data[3] ?? 0) | ((s.data[4] ?? 0) << 8),
+    );
+    expect(retrySentRegs).toEqual([48852, 48852]);
+
+    // When ctx.localAddress is null/missing, setup falls back to kernel UDP route lookup (127.0.0.1 -> 127.0.0.1).
+    const ctxNoLocal = Object.assign(fakeContext(), { localAddress: null });
+    const routeStep1 = await fallbackInt.beginSetup(ctxNoLocal, { found: null, host: '127.0.0.1' });
+    if (routeStep1.kind !== 'step') throw new Error('routeStep1');
+    const routePoint = await fallbackInt.continueSetup(ctxNoLocal, routeStep1.state, {
+      kind: 'form',
+      values: { transport: 'nibegw', host: '127.0.0.1' },
+    });
+    expect(routePoint).toMatchObject({
+      kind: 'step',
+      step: {
+        stepKey: 'nibe.point_gateway',
+        fields: expect.arrayContaining([
+          expect.objectContaining({ key: 'boxAddress', value: '127.0.0.1', readOnly: true }),
+        ]),
+      },
+    });
   });
 
   it('refuses with target+source hint when NibeGW frames arrive but reads go unanswered, and returns already_set_up on a second F-series setup', async () => {
-    const ctx = Object.assign(fakeContext(), { localAddress: () => '192.0.2.5' });
+    const ctx = Object.assign(fakeContext(), { localAddress: '192.0.2.5' });
 
     // Case 1: 0x68 push frames arrive from gateway, but 0x69 reads (48852 and 40004) are never answered -> refused + point_gateway_unanswered.
     const udpOneWay = createFakeUdpHarness({ wordSwapReply: null, fallbackReply: null });
     const oneWayInt = createNibeIntegration({
       udpSocketFactory: udpOneWay.factory,
-      probeTimeoutMs: 2_000,
+      probeTimeoutMs: 1_000,
     });
     const s1 = await oneWayInt.beginSetup(ctx, { found: null, host: '192.0.2.20' });
     if (s1.kind !== 'step') throw new Error('s1');
@@ -600,9 +656,10 @@ describe('Nibe setup flow (point-gateway step, active read proof, word-order, al
         ),
         '192.0.2.20',
       );
-    ctx.advance(1_000);
-    await flushMicrotasks();
-    ctx.advance(1_000);
+    for (let i = 0; i < 6; i++) {
+      ctx.advance(1_000);
+      await flushMicrotasks();
+    }
     const refusedUnanswered = await probeP;
     expect(refusedUnanswered).toMatchObject({
       kind: 'error',
@@ -723,9 +780,10 @@ describe('Nibe setup flow (point-gateway step, active read proof, word-order, al
     });
     const gwTimeoutPromise = gwIntegration.continueSetup(ctx, pointStep.state, { kind: 'form', values: {} });
     await flushMicrotasks();
-    ctx.advance(750);
-    await flushMicrotasks();
-    ctx.advance(750);
+    for (let i = 0; i < 6; i++) {
+      ctx.advance(1_500);
+      await flushMicrotasks();
+    }
     const gwTimeout = await gwTimeoutPromise;
     expect(gwTimeout).toMatchObject({
       kind: 'error',

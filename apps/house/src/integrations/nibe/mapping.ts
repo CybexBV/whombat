@@ -67,13 +67,16 @@ function searchText(reg: Pick<NibeRegister, 'title' | 'info'>): string {
   return `${reg.title} ${reg.info}`;
 }
 
-/** Secondary climate systems (S2..S8, climate system 2..8) and slave heat pumps (EB101..). */
+/**
+ * Secondary climate systems: F-series S2..S8 / climate system 2..8, slave units EB101..,
+ * and S-series climate-system 2..8 accessories (EP21..EP23 = S2..S4, EP44..EP47 = S5..S8).
+ */
 const SECONDARY_SYSTEM_RE =
-  /\b(?:s[2-8]|(?:climate\s*)?system\s*[2-8]|sys\.?\s*[2-8]|climate\s*sys\.?\s*[2-8]|eb10[1-9])\b/i;
+  /\b(?:s[2-8]|(?:climate\s*)?system\s*[2-8]|sys\.?\s*[2-8]|climate\s*sys\.?\s*[2-8]|eb10[1-9]|ep2[1-3]|ep4[4-7])\b/i;
 
 /** Derived, averaged, requested, target or threshold variants that should not beat primary live readings. */
 const DERIVED_OR_TARGET_RE =
-  /\b(?:calc(?:ulated)?|average|avg|mean|requested|req\.?|allowed|target|setpoint|min(?:imum)?|max(?:imum)?|start|stop|diff(?:erence)?|limit|alarm|offset|blocked)\b/i;
+  /\b(?:calc(?:ulated)?|average|avg|mean|requested|req\.?|allowed|target|setpoint|min(?:imum)?|max(?:imum)?|start|stop|diff(?:erence)?|between|steps?|limit|alarm|offset|blocked)\b/i;
 
 const OUTDOOR_BT1_RE = /\bbt1\b/i;
 const OUTDOOR_TEXT_RE = /outdoor\s*temp|buitentemp|utetemp/i;
@@ -122,15 +125,19 @@ const PRESELECT_SETTING_PATTERNS: readonly RegExp[] = [
 /** Sensible default preselection for the `choose` setup step, driven purely by the export's own descriptions. */
 export function isPreselectedRegister(reg: NibeRegister): boolean {
   const text = searchText(reg);
+  // Exclude secondary climate systems (S2..S8, EP21..EP23, EP44..EP47) for both readings and settings.
+  if (SECONDARY_SYSTEM_RE.test(text)) {
+    return false;
+  }
   // Writable settings only preselect via setting patterns (never via DM unit or sensor patterns).
   if (isWritableOwnerSetting(reg)) {
     return PRESELECT_SETTING_PATTERNS.some((re) => re.test(text));
   }
-  if (SECONDARY_SYSTEM_RE.test(text) || DERIVED_OR_TARGET_RE.test(reg.title)) {
+  if (DERIVED_OR_TARGET_RE.test(reg.title)) {
     return false;
   }
-  // Degree minutes is preselected as a read-only reading only (never writable installer thresholds).
-  if (DEGREE_MINUTES_PATTERN.test(text)) {
+  // Degree minutes is preselected as a read-only reading only (match title so parameter descriptions like "DM between add. steps" are excluded).
+  if (DEGREE_MINUTES_PATTERN.test(reg.title)) {
     return true;
   }
   if (CURRENT_POWER_PATTERN.test(text) && isPowerUnit(reg.unit)) {

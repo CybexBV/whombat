@@ -59,8 +59,8 @@ export interface IntegrationContext {
   mdns(serviceType: string, waitMs: number): Promise<MdnsService[]>;
   /** Sends an SSDP search and collects the replies for `waitMs`. */
   ssdp(searchTarget: string, waitMs: number): Promise<SsdpReply[]>;
-  /** Local IPv4 address this box uses to reach a home device, when the host supplies it. */
-  localAddress?: string | ((peerHost?: string) => string | null | Promise<string | null>) | null;
+  /** Local IPv4 address this box uses on the home network, when the host supplies it. */
+  readonly localAddress?: string | null;
 }
 
 export interface MdnsService {

@@ -159,6 +159,53 @@ describe('NibeGW frame codec', () => {
     });
   });
 
+  it('parses datagrams with trailing ACK (0x06), NAK (0x15) or following blocks appended by ESPHome NibeGW v3.2.0+', () => {
+    // 0x68 data frame containing 0x5C (9.2 °C = 0x005C) followed by ESPHome's appended ACK (0x06).
+    const dataFrame = buildIncomingNibeGwFrame(
+      NIBE_MODBUS40_ADDR,
+      NIBE_CMD_DATA,
+      Uint8Array.from([0x44, 0x9c, 0x5c, 0x00, 0x48, 0x9c, 0x6d, 0x01]),
+    );
+    const dataWithAck = Uint8Array.from([...dataFrame, 0x06]);
+    expect(parseNibeGwFrame(dataWithAck)).toEqual({
+      kind: 'data',
+      addr: NIBE_MODBUS40_ADDR,
+      entries: [
+        { id: 40004, raw16: 92 },
+        { id: 40008, raw16: 365 },
+      ],
+    });
+
+    // 0x6A read reply followed by trailing ACK (0x06).
+    const readFrame = buildIncomingNibeGwFrame(
+      NIBE_MODBUS40_ADDR,
+      NIBE_CMD_READ_RESP,
+      Uint8Array.from([0xd4, 0xbe, 0x01, 0x00, 0x00, 0x00]),
+    );
+    const readWithAck = Uint8Array.from([...readFrame, 0x06]);
+    expect(parseNibeGwFrame(readWithAck)).toEqual({
+      kind: 'read_response',
+      addr: NIBE_MODBUS40_ADDR,
+      id: 48852,
+      raw32: 1,
+    });
+
+    // Valid frame followed by trailing NAK (0x15) or a second block: reads the first block by 5 + LEN.
+    const readWithNak = Uint8Array.from([...readFrame, 0x15]);
+    expect(parseNibeGwFrame(readWithNak)).toEqual({
+      kind: 'read_response',
+      addr: NIBE_MODBUS40_ADDR,
+      id: 48852,
+      raw32: 1,
+    });
+
+    // Truncated frame shorter than 6 + LEN must still fail with length_mismatch.
+    expect(parseNibeGwFrame(readFrame.subarray(0, readFrame.length - 1))).toEqual({
+      kind: 'invalid',
+      reason: 'length_mismatch',
+    });
+  });
+
   it('rejects corrupted frames and ignores non-MODBUS40 addresses', () => {
     expect(parseNibeGwFrame(Uint8Array.from([0x5c, 0x00, 0x20]))).toEqual({
       kind: 'invalid',

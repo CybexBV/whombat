@@ -19,8 +19,9 @@ register definitions come solely from the owner’s own register export from Nib
   FC16, FC43/14 (Read Device Identification) and exception codes 1–11.
 - **ESPHome `nibegw` component & classic NibeGW gateway documentation**: UDP port layout (listen/target port 9999, read
   port 9999, write port 10000), `0x5C 0x00 0x20` MODBUS40 frames (`0x68` data block, `0x6A` read reply, `0x6C` write
-  reply, `0x6D` product info), `0xC0 0x69` / `0xC0 0x6B` host requests, wire-length `0x5C 0x5C` byte-stuffing and
-  `0x5C` → `0xC5` XOR checksum substitution.
+  reply, `0x6D` product info), `0xC0 0x69` / `0xC0 0x6B` host requests, wire-length `0x5C 0x5C` byte-stuffing,
+  `0x5C` → `0xC5` XOR checksum substitution, and trailing `0x06` (ACK) / `0x15` (NAK) bytes appended by ESPHome NibeGW
+  v3.2.0+.
 
 ## Test fixtures
 
