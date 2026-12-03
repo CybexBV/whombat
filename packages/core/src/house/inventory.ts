@@ -13,7 +13,6 @@ import type {
   HouseInventoryDevice,
   HouseInventoryDeviceView,
   HouseInventoryHelperView,
-  HouseInventoryIntegration,
   HouseInventoryIntegrationView,
   HouseInventoryItemKind,
   HouseInventoryNotificationView,
@@ -22,7 +21,6 @@ import type {
   HouseInventorySceneView,
   HouseInventoryScriptView,
   HouseInventorySection,
-  HouseInventoryServerKind,
   HouseInventoryStatus,
   HouseInventoryStatusCounts,
   HouseInventoryStatusFilter,
@@ -41,8 +39,6 @@ export const HOUSE_INVENTORY_INLINE_DEVICES_MAX = 25;
 export const HOUSE_INVENTORY_MAX_BYTES = 48 * 1024;
 
 export interface HouseInventoryMovedContext {
-  /** Server kinds already active in this Whombat house (e.g. `victron`, `unifi_protect`, `device`). */
-  activeServerKinds: ReadonlySet<HouseInventoryServerKind>;
   /** Home Assistant device registry ids whose Whombat device already runs on a non-HA engine. */
   movedHaDeviceIds: ReadonlySet<string>;
   /** Home Assistant entity ids whose Whombat device already runs on a non-HA engine. */
@@ -54,7 +50,6 @@ export interface HouseInventoryMovedContext {
 }
 
 export const EMPTY_INVENTORY_MOVED_CONTEXT: HouseInventoryMovedContext = {
-  activeServerKinds: new Set(),
   movedHaDeviceIds: new Set(),
   movedEntityIds: new Set(),
   whombatDeviceByHaDeviceId: new Map(),
@@ -142,18 +137,7 @@ export function appleHomeBridgesForEntities(
   return out;
 }
 
-function isDeviceMoved(
-  integration: HouseInventoryIntegration,
-  device: HouseInventoryDevice,
-  moved: HouseInventoryMovedContext,
-): boolean {
-  if (
-    integration.takeover === 'server' &&
-    integration.serverKind &&
-    moved.activeServerKinds.has(integration.serverKind)
-  ) {
-    return true;
-  }
+function isDeviceMoved(device: HouseInventoryDevice, moved: HouseInventoryMovedContext): boolean {
   if (device.haDeviceId && moved.movedHaDeviceIds.has(device.haDeviceId)) return true;
   if (device.entityIds.length > 0 && device.entityIds.every((eid) => moved.movedEntityIds.has(eid))) {
     return true;
@@ -223,7 +207,7 @@ function projectAll(
     const deviceViews: HouseInventoryDeviceView[] = [];
 
     for (const dev of integ.devices) {
-      const devMoved = isDeviceMoved(integ, dev, moved);
+      const devMoved = isDeviceMoved(dev, moved);
       const devDec = decisionMap.get(decisionMapKey('device', dev.key)) ?? null;
       const effectiveDec = devDec?.decision ?? intDec?.decision ?? null;
       const decisionInherited = devDec === null && intDec !== null;
@@ -259,12 +243,8 @@ function projectAll(
       addStatusCount(deviceCounts, devStatus, effectiveDec);
     }
 
-    const serverAlreadyActive =
-      integ.takeover === 'server' &&
-      integ.serverKind !== null &&
-      moved.activeServerKinds.has(integ.serverKind);
     const allDevsMoved = deviceViews.length > 0 && deviceViews.every((d) => d.moved);
-    const integMoved = serverAlreadyActive || allDevsMoved;
+    const integMoved = allDevsMoved;
     const allDevsHandled =
       deviceViews.length > 0 && deviceViews.every((d) => d.status === 'moved' || d.status === 'decided');
 

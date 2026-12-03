@@ -12,7 +12,7 @@ import type {
   HouseInventorySummary,
 } from '@whombat/core';
 import { HOUSE_INVENTORY_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
-import type { ReactNode } from 'react';
+import { type ReactNode, StrictMode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import { WhombatClientProvider } from '../react/context';
@@ -291,5 +291,51 @@ describe('house-inventory React hooks', () => {
         ),
       ).toBe(true),
     );
+  });
+
+  it('does not drop the admin token during React Strict Mode double-mount, and drops it once on real close', async () => {
+    const tokenCalls: { token: string | null }[] = [];
+    const client = fakeClient(async (url, init) => {
+      const parsed = new URL(url, 'http://box');
+      if (init?.method === 'POST' && parsed.pathname.endsWith('/house/inventory/token')) {
+        const body = JSON.parse(String(init.body)) as { token: string | null };
+        tokenCalls.push(body);
+        return new Response(
+          JSON.stringify({
+            sourceId: SOURCE_ID,
+            hasAdminToken: body.token !== null,
+            adminTokenExpiresAt: null,
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      throw new Error(`Unexpected request ${init?.method ?? 'GET'} ${parsed.pathname}`);
+    });
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <StrictMode>
+        <WhombatClientProvider client={client} queryClient={queryClient}>
+          {children}
+        </WhombatClientProvider>
+      </StrictMode>
+    );
+
+    const { unmount } = renderHook(
+      () => {
+        useDropInventoryTokenOnClose(BURROW, SOURCE_ID, true);
+      },
+      { wrapper },
+    );
+
+    // Let a macrotask flush after Strict Mode's mount -> unmount -> remount cycle.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(tokenCalls).toEqual([]);
+
+    // Real unmount drops the held admin token exactly once.
+    unmount();
+    await waitFor(() => expect(tokenCalls).toEqual([{ sourceId: SOURCE_ID, token: null }]));
   });
 });

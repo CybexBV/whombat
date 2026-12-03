@@ -45,6 +45,7 @@ import {
 import {
   HOUSE_INVENTORY_TOKEN_TTL_MS,
   openInventoryAdminToken,
+  setInventoryRefreshDeadlineForTest,
   setInventoryRestFetcherForTest,
 } from './ha-inventory';
 import { bindHouseService, closeHouseService } from './index';
@@ -61,9 +62,15 @@ async function startInventoryFakeHa() {
   const wss = new WebSocketServer({ server, path: '/api/websocket' });
   let adminTokenAccepted = true;
   let largeMode = false;
+  let extraAutomationCount = 0;
+  let automationConfigDelayMs = 0;
+  let rejectManifestIntegrationsParam = false;
+  let denySearchRelated = false;
+  let statesGate: Promise<void> | null = null;
   const seenCommands: { type: string; admin: boolean; payload?: Record<string, unknown> }[] = [];
 
   const buildData = () => {
+    // Real Home Assistant returns config entries without `options` or `data`.
     const configEntries: Record<string, unknown>[] = [
       { entry_id: 'ce_hue', domain: 'hue', title: 'Hue Bridge Maple', state: 'loaded', source: 'zeroconf' },
       { entry_id: 'ce_shelly', domain: 'shelly', title: 'Shelly Plug', state: 'loaded', source: 'zeroconf' },
@@ -77,21 +84,16 @@ async function startInventoryFakeHa() {
         source: 'user',
       },
       {
-        entry_id: 'ce_hk_inline',
+        entry_id: 'ce_hk_bridge',
         domain: 'homekit',
-        title: 'Maple HomeKit Inline',
+        title: 'Maple HomeKit Bridge',
         state: 'loaded',
         source: 'user',
-        options: {
-          mode: 'bridge',
-          filter: { include_domains: ['light'], exclude_entities: [] },
-        },
       },
       {
-        // Modern HA omits options in config_entries/get; server falls back to diagnostics REST endpoint.
-        entry_id: 'ce_hk_diag',
+        entry_id: 'ce_hk_accessory',
         domain: 'homekit',
-        title: 'Maple HomeKit Diag',
+        title: 'Maple HomeKit Accessory',
         state: 'loaded',
         source: 'user',
       },
@@ -105,6 +107,7 @@ async function startInventoryFakeHa() {
         manufacturer: 'Signify',
         model: 'LCT015',
         area_id: 'area_kitchen',
+        primary_config_entry: 'ce_hue',
         config_entries: ['ce_hue'],
       },
       {
@@ -113,6 +116,7 @@ async function startInventoryFakeHa() {
         manufacturer: 'Aqara',
         model: 'WSDCGQ11LM',
         area_id: 'area_garden',
+        primary_config_entry: 'ce_mqtt',
         config_entries: ['ce_mqtt'],
         identifiers: [['mqtt', 'zigbee2mqtt_0x00158d0001aabbcc']],
       },
@@ -122,6 +126,7 @@ async function startInventoryFakeHa() {
         manufacturer: 'Tado',
         model: 'SRT01',
         area_id: 'area_living',
+        primary_config_entry: 'ce_tado',
         config_entries: ['ce_tado'],
       },
     ];
@@ -176,6 +181,14 @@ async function startInventoryFakeHa() {
       { entity_id: 'timer.sprinkler', state: 'idle', attributes: { friendly_name: 'Sprinkler timer' } },
     ];
 
+    for (let i = 0; i < extraAutomationCount; i++) {
+      states.push({
+        entity_id: `automation.extra_${String(i).padStart(4, '0')}`,
+        state: 'on',
+        attributes: { friendly_name: `Extra automation ${i}` },
+      });
+    }
+
     if (largeMode) {
       configEntries.push({
         entry_id: 'ce_knx_large',
@@ -192,6 +205,7 @@ async function startInventoryFakeHa() {
           manufacturer: 'MDT',
           model: 'AKD-0401.02',
           area_id: 'area_living',
+          primary_config_entry: 'ce_knx_large',
           config_entries: ['ce_knx_large'],
         });
         entities.push({
@@ -219,6 +233,7 @@ async function startInventoryFakeHa() {
           manufacturer: 'Shelly',
           model: 'Plus Dimmer',
           area_id: 'area_kitchen',
+          primary_config_entry: ceId,
           config_entries: [ceId],
         });
         entities.push({
@@ -234,6 +249,22 @@ async function startInventoryFakeHa() {
 
     return { configEntries, devices, entities, states };
   };
+
+  const allManifests = [
+    { domain: 'hue', name: 'Philips Hue', is_built_in: true, iot_class: 'local_push' },
+    { domain: 'shelly', name: 'Shelly', is_built_in: true, iot_class: 'local_push' },
+    { domain: 'knx', name: 'KNX', is_built_in: true, iot_class: 'local_push' },
+    { domain: 'mqtt', name: 'MQTT', is_built_in: true, iot_class: 'local_push' },
+    { domain: 'tado', name: 'Tado', is_built_in: true, iot_class: 'cloud_polling' },
+    {
+      domain: 'maple_custom_solar',
+      name: 'Maple Solar Custom',
+      is_built_in: false,
+      iot_class: 'cloud_polling',
+    },
+    { domain: 'homekit', name: 'HomeKit Bridge', is_built_in: true, iot_class: 'local_push' },
+    { domain: 'template', name: 'Template', is_built_in: true, iot_class: 'calculated' },
+  ];
 
   wss.on('connection', (ws) => {
     let authed = false;
@@ -261,12 +292,26 @@ async function startInventoryFakeHa() {
       const id = msg.id as number;
       const type = String(msg.type);
       seenCommands.push({ type, admin: isAdmin, payload: msg });
-      const ok = (result: unknown) => ws.send(JSON.stringify({ id, type: 'result', success: true, result }));
-      const fail = (code: string, message = code) =>
-        ws.send(JSON.stringify({ id, type: 'result', success: false, error: { code, message } }));
+      const ok = (result: unknown) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ id, type: 'result', success: true, result }));
+        }
+      };
+      const fail = (code: string, message = code) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.send(JSON.stringify({ id, type: 'result', success: false, error: { code, message } }));
+        }
+      };
       const data = buildData();
 
       switch (type) {
+        case 'auth/current_user':
+          return ok({
+            id: isAdmin ? 'usr_admin' : 'usr_nonadmin',
+            name: isAdmin ? 'Maple Admin' : 'Whombat Reader',
+            is_owner: isAdmin,
+            is_admin: isAdmin,
+          });
         case 'get_config':
           return ok({ version: '2026.11.2', state: 'RUNNING', unit_system: { temperature: '°C' } });
         case 'config/floor_registry/list':
@@ -283,8 +328,14 @@ async function startInventoryFakeHa() {
           return ok(data.entities);
         case 'config/entity_registry/get_entries':
           return ok({});
-        case 'get_states':
+        case 'get_states': {
+          const gate = statesGate;
+          if (gate) {
+            void gate.then(() => ok(data.states));
+            return;
+          }
           return ok(data.states);
+        }
         case 'get_services':
           return ok({
             notify: {
@@ -292,37 +343,47 @@ async function startInventoryFakeHa() {
               mobile_app_mara_phone: { name: 'Mara’s phone', description: 'Mobile push' },
             },
           });
+        // Real Home Assistant opens config_entries/get, manifest/list, and search/related to non-admins.
         case 'config_entries/get':
-          return isAdmin ? ok(data.configEntries) : fail('unauthorized');
-        case 'manifest/list':
-          return isAdmin
-            ? ok([
-                { domain: 'hue', name: 'Philips Hue', is_built_in: true, iot_class: 'local_push' },
-                { domain: 'shelly', name: 'Shelly', is_built_in: true, iot_class: 'local_push' },
-                { domain: 'knx', name: 'KNX', is_built_in: true, iot_class: 'local_push' },
-                { domain: 'mqtt', name: 'MQTT', is_built_in: true, iot_class: 'local_push' },
-                { domain: 'tado', name: 'Tado', is_built_in: true, iot_class: 'cloud_polling' },
-                {
-                  domain: 'maple_custom_solar',
-                  name: 'Maple Solar Custom',
-                  is_built_in: false,
-                  iot_class: 'cloud_polling',
-                },
-                { domain: 'homekit', name: 'HomeKit Bridge', is_built_in: true, iot_class: 'local_push' },
-              ])
-            : fail('unauthorized');
-        case 'automation/config':
-          if (!isAdmin) return fail('unauthorized');
-          if (msg.entity_id === 'automation.evening_lights') {
-            return ok({
-              config: {
-                alias: 'Evening lights',
-                triggers: [{ trigger: 'sun', event: 'sunset' }],
-                actions: [{ action: 'light.turn_on', target: { entity_id: 'light.kitchen_ceiling' } }],
-              },
-            });
+          return ok(data.configEntries);
+        case 'manifest/list': {
+          const filterIntegrations = Array.isArray(msg.integrations) ? (msg.integrations as string[]) : null;
+          if (filterIntegrations) {
+            if (rejectManifestIntegrationsParam) return fail('invalid_format');
+            const wanted = new Set(filterIntegrations);
+            return ok(allManifests.filter((m) => wanted.has(m.domain)));
           }
-          return fail('not_found');
+          return ok(allManifests);
+        }
+        case 'automation/config': {
+          if (!isAdmin) return fail('unauthorized');
+          const reply = () => {
+            if (msg.entity_id === 'automation.evening_lights') {
+              return ok({
+                config: {
+                  alias: 'Evening lights',
+                  triggers: [{ trigger: 'sun', event: 'sunset' }],
+                  actions: [{ action: 'light.turn_on', target: { entity_id: 'light.kitchen_ceiling' } }],
+                },
+              });
+            }
+            if (typeof msg.entity_id === 'string' && msg.entity_id.startsWith('automation.extra_')) {
+              return ok({
+                config: {
+                  alias: msg.entity_id,
+                  triggers: [],
+                  actions: [],
+                },
+              });
+            }
+            return fail('not_found');
+          };
+          if (automationConfigDelayMs > 0) {
+            setTimeout(reply, automationConfigDelayMs);
+            return;
+          }
+          return reply();
+        }
         case 'script/config':
           if (!isAdmin) return fail('unauthorized');
           if (msg.entity_id === 'script.goodnight') {
@@ -335,7 +396,7 @@ async function startInventoryFakeHa() {
           }
           return fail('not_found');
         case 'search/related':
-          if (!isAdmin) return fail('unauthorized');
+          if (denySearchRelated) return fail('unauthorized');
           if (msg.item_type === 'device' && msg.item_id === 'ha_dev_kitchen_light') {
             return ok({
               automation: ['automation.evening_lights'],
@@ -372,6 +433,21 @@ async function startInventoryFakeHa() {
     },
     setLargeMode(v: boolean) {
       largeMode = v;
+    },
+    setExtraAutomationCount(n: number) {
+      extraAutomationCount = n;
+    },
+    setAutomationConfigDelayMs(ms: number) {
+      automationConfigDelayMs = ms;
+    },
+    setRejectManifestIntegrationsParam(v: boolean) {
+      rejectManifestIntegrationsParam = v;
+    },
+    setDenySearchRelated(v: boolean) {
+      denySearchRelated = v;
+    },
+    setStatesGate(p: Promise<void> | null) {
+      statesGate = p;
     },
     async close() {
       for (const c of wss.clients) c.terminate();
@@ -458,25 +534,50 @@ beforeAll(async () => {
   );
   setHaLivePoolForTest(m.t.services, pool);
 
-  // Stub HomeKit diagnostics REST fallback for `ce_hk_diag`.
+  // Stub HomeKit diagnostics REST endpoint in Home Assistant's real download shape (`data["config-entry"].options`,
+  // `data.bridge[<aid>].entity_id`, `data.accessory.entity_id`, and raw pyhap `data.accessories` that must be ignored).
   setInventoryRestFetcherForTest(m.t.services, async (_row, path, bearer) => {
-    if (path === '/api/diagnostics/config_entry/ce_hk_diag' && bearer === ADMIN_TOKEN) {
+    if (path === '/api/diagnostics/config_entry/ce_hk_bridge' && bearer === ADMIN_TOKEN) {
       return {
         ok: true,
         status: 200,
         json: {
           data: {
-            config_entry: {
+            'config-entry': {
+              entry_id: 'ce_hk_bridge',
+              domain: 'homekit',
               options: {
-                mode: 'accessory',
-                filter: { include_entities: ['sensor.garden_temp'] },
+                mode: 'bridge',
+                filter: { include_domains: ['light'], exclude_entities: [] },
               },
             },
+            bridge: {
+              '1': { aid: 1, display_name: 'Maple HomeKit Bridge' },
+              '101': { aid: 101, entity_id: 'light.kitchen_ceiling', display_name: 'Kitchen ceiling' },
+            },
+            accessories: [{ aid: 999, entity_id: 'light.pyhap_raw_ignored', services: [] }],
           },
         },
       };
     }
-    return { ok: false, status: 404, json: null };
+    if (path === '/api/diagnostics/config_entry/ce_hk_accessory' && bearer === ADMIN_TOKEN) {
+      return {
+        ok: true,
+        status: 200,
+        json: {
+          data: {
+            'config-entry': {
+              entry_id: 'ce_hk_accessory',
+              domain: 'homekit',
+              options: { mode: 'accessory' },
+            },
+            accessory: { aid: 1, entity_id: 'sensor.garden_temp', display_name: 'Garden temp' },
+            accessories: [{ aid: 1, entity_id: 'sensor.pyhap_raw_ignored', services: [] }],
+          },
+        },
+      };
+    }
+    return { ok: false, status: 403, json: null };
   });
 
   const houseSvc = new HouseService(m.t.services, { debounceMs: 40 });
@@ -504,6 +605,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  setInventoryRefreshDeadlineForTest(m.t.services, null);
   setInventoryRestFetcherForTest(m.t.services, null);
   closeHouseService(m.t.services);
   haLivePoolFor(m.t.services).close();
@@ -543,7 +645,8 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
       if (denied.t === 'error') expect(denied.code, op).toBe('not_found');
     }
 
-    // Refresh without an admin token reads registries, states, services, scenes and reports what couldn't be read.
+    // Refresh without an admin token: auth/current_user says is_admin: false, config_entries/get and
+    // manifest/list succeed as in real HA, while automation/script configs and HomeKit diagnostics are missing.
     fakeHa.seenCommands.length = 0;
     const limited = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
       params: B,
@@ -551,17 +654,12 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
     });
     expect(limited.readWithAdminToken).toBe(false);
     expect(limited.hasAdminToken).toBe(false);
-    expect(limited.missingParts).toEqual(
-      expect.arrayContaining([
-        'config_entries',
-        'manifests',
-        'automation_configs',
-        'script_configs',
-        'homekit_filters',
-      ]),
-    );
-    // Bulk read opened with 32 MiB limit, and `search/related` was NOT called during refresh.
+    expect(limited.missingParts).toEqual(['automation_configs', 'homekit_filters', 'script_configs']);
+    // Bulk read opened with 32 MiB limit, checked auth/current_user, passed domains to manifest/list, and skipped search/related.
     expect(openedPayloads).toContain(HA_REGISTRY_MAX_BYTES);
+    expect(fakeHa.seenCommands.some((c) => c.type === 'auth/current_user')).toBe(true);
+    const manifestCall = fakeHa.seenCommands.find((c) => c.type === 'manifest/list');
+    expect(Array.isArray(manifestCall?.payload?.integrations)).toBe(true);
     expect(fakeHa.seenCommands.some((c) => c.type === 'search/related')).toBe(false);
 
     // Subsequent read serves the persisted snapshot immediately without touching Home Assistant.
@@ -679,10 +777,20 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
     expect(readHomeKit.page.section).toBe('apple_home');
     if (readHomeKit.page.section === 'apple_home') {
       expect(readHomeKit.page.appleHomeBridges).toHaveLength(2);
-      const inlineBridge = readHomeKit.page.appleHomeBridges.find((b) => b.entryId === 'ce_hk_inline');
-      const diagBridge = readHomeKit.page.appleHomeBridges.find((b) => b.entryId === 'ce_hk_diag');
-      expect(inlineBridge).toMatchObject({ mode: 'bridge', filterReadable: true, exposedEntityCount: 1 });
-      expect(diagBridge).toMatchObject({ mode: 'accessory', filterReadable: true, exposedEntityCount: 1 });
+      const bridgeEntry = readHomeKit.page.appleHomeBridges.find((b) => b.entryId === 'ce_hk_bridge');
+      const accessoryEntry = readHomeKit.page.appleHomeBridges.find((b) => b.entryId === 'ce_hk_accessory');
+      expect(bridgeEntry).toMatchObject({
+        mode: 'bridge',
+        filterReadable: true,
+        exposedEntityCount: 1,
+        sampleEntities: ['light.kitchen_ceiling'],
+      });
+      expect(accessoryEntry).toMatchObject({
+        mode: 'accessory',
+        filterReadable: true,
+        exposedEntityCount: 1,
+        sampleEntities: ['sensor.garden_temp'],
+      });
     }
 
     // 5. Explicit drop on close (`token: null`) clears the sealed token immediately.
@@ -893,9 +1001,9 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
     expect(rel.whombatAutomations).toEqual([
       { automationId: autoId, name: 'Alert if kitchen light left on', enabled: true },
     ]);
-    expect(rel.appleHomeBridges).toEqual([{ id: 'ce_hk_inline', name: 'Maple HomeKit Inline' }]);
+    expect(rel.appleHomeBridges).toEqual([{ id: 'ce_hk_bridge', name: 'Maple HomeKit Bridge' }]);
 
-    // Without admin token, `house.inventory.related` degrades cleanly: haAccessDenied=true, Whombat + Apple Home still present!
+    // Without admin token, `search/related` still succeeds on real Home Assistant.
     await okResult<HouseInventoryTokenResponse>(owner, 'house.inventory.token', {
       params: B,
       body: { token: null },
@@ -904,10 +1012,25 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
       params: B,
       query: { haDeviceId: 'ha_dev_kitchen_light' },
     });
-    expect(relNoAdmin.haAccessDenied).toBe(true);
-    expect(relNoAdmin.automations).toEqual([]);
+    expect(relNoAdmin.haAccessDenied).toBe(false);
+    expect(relNoAdmin.automations).toEqual([{ id: 'automation.evening_lights', name: 'Evening lights' }]);
     expect(relNoAdmin.whombatAutomations).toHaveLength(1);
     expect(relNoAdmin.appleHomeBridges).toHaveLength(1);
+
+    // If Home Assistant denies `search/related`, it degrades cleanly while keeping Whombat + Apple Home dependants.
+    fakeHa.setDenySearchRelated(true);
+    try {
+      const relDenied = await okResult<HouseInventoryRelatedResponse>(owner, 'house.inventory.related', {
+        params: B,
+        query: { haDeviceId: 'ha_dev_kitchen_light' },
+      });
+      expect(relDenied.haAccessDenied).toBe(true);
+      expect(relDenied.automations).toEqual([]);
+      expect(relDenied.whombatAutomations).toHaveLength(1);
+      expect(relDenied.appleHomeBridges).toHaveLength(1);
+    } finally {
+      fakeHa.setDenySearchRelated(false);
+    }
 
     // Invalid target (neither haDeviceId nor entityId) returns `invalid_target`.
     const badTarget = await owner.request('house.inventory.related', { params: B, query: {} });
@@ -1096,6 +1219,89 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
       await m.t.services.db.delete(principals).where(eq(principals.id, nonOwnerPrincipalId));
       await m.t.services.db.delete(accounts).where(eq(accounts.id, memberAccountId));
       await m.t.services.db.delete(accounts).where(eq(accounts.id, nonOwnerAccountId));
+    }
+  });
+
+  it('enforces single-flight per source, overall refresh deadline, 300-cap missing part, and manifest/list fallback', async () => {
+    const owner = await m.client(mara);
+    await okResult<HouseInventoryTokenResponse>(owner, 'house.inventory.token', {
+      params: B,
+      body: { token: ADMIN_TOKEN },
+    });
+
+    try {
+      // 1. `manifest/list` falls back to plain call when `{ integrations }` is rejected.
+      fakeHa.seenCommands.length = 0;
+      fakeHa.setRejectManifestIntegrationsParam(true);
+      const fallbackRes = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
+        params: B,
+        body: {},
+      });
+      expect(fallbackRes.missingParts).toEqual([]);
+      const manifestCalls = fakeHa.seenCommands.filter((c) => c.type === 'manifest/list');
+      expect(manifestCalls).toHaveLength(2);
+      expect(Array.isArray(manifestCalls[0]?.payload?.integrations)).toBe(true);
+      expect(manifestCalls[1]?.payload?.integrations).toBeUndefined();
+      fakeHa.setRejectManifestIntegrationsParam(false);
+
+      // 2. Single-flight per source: two concurrent refreshes share one Home Assistant read.
+      fakeHa.seenCommands.length = 0;
+      let releaseStates: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        releaseStates = resolve;
+      });
+      fakeHa.setStatesGate(gate);
+      const p1 = okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
+        params: B,
+        body: {},
+      });
+      const p2 = okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
+        params: B,
+        body: {},
+      });
+      // Release once the single in-flight read has hit `get_states`.
+      const waitStart = Date.now();
+      while (!fakeHa.seenCommands.some((c) => c.type === 'get_states')) {
+        if (Date.now() - waitStart > 2_000) throw new Error('timed out waiting for get_states');
+        await new Promise((r) => setTimeout(r, 5));
+      }
+      // Give the second request a moment to join the in-flight map before releasing the gate.
+      await new Promise((r) => setTimeout(r, 20));
+      releaseStates();
+      fakeHa.setStatesGate(null);
+
+      const [r1, r2] = await Promise.all([p1, p2]);
+      expect(r1.readAt).toBe(r2.readAt);
+      expect(fakeHa.seenCommands.filter((c) => c.type === 'get_states')).toHaveLength(1);
+
+      // 3. Overall refresh deadline marks unfinished parts as missing instead of stalling.
+      setInventoryRefreshDeadlineForTest(m.t.services, 120);
+      fakeHa.setAutomationConfigDelayMs(300);
+      const timed = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
+        params: B,
+        body: {},
+      });
+      expect(timed.missingParts).toContain('automation_configs');
+      setInventoryRefreshDeadlineForTest(m.t.services, null);
+      fakeHa.setAutomationConfigDelayMs(0);
+
+      // 4. Passing the 300-automation cap marks `automation_configs` as missing.
+      fakeHa.setExtraAutomationCount(305);
+      const capped = await okResult<HouseInventoryRefreshResponse>(owner, 'house.inventory.refresh', {
+        params: B,
+        body: {},
+      });
+      expect(capped.missingParts).toContain('automation_configs');
+    } finally {
+      fakeHa.setRejectManifestIntegrationsParam(false);
+      fakeHa.setStatesGate(null);
+      fakeHa.setAutomationConfigDelayMs(0);
+      fakeHa.setExtraAutomationCount(0);
+      setInventoryRefreshDeadlineForTest(m.t.services, null);
+      await okResult<HouseInventoryTokenResponse>(owner, 'house.inventory.token', {
+        params: B,
+        body: { token: null },
+      });
     }
   });
 });

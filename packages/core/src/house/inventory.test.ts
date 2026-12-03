@@ -23,6 +23,7 @@ import {
   HA_DOMAIN_TO_NATIVE,
   mapHaInventoryReplies,
   matchHomeKitFilter,
+  parseHomeKitDiagnostics,
   parseHomeKitFilter,
   type RawHaConfigEntry,
   type RawHaInventoryDevice,
@@ -103,17 +104,6 @@ function recordedMapleHouseInput(): RawHaInventoryInput {
       title: 'Maple HomeKit Bridge',
       state: 'loaded',
       source: 'user',
-      options: {
-        mode: 'bridge',
-        filter: {
-          include_domains: ['light', 'lock'],
-          exclude_entities: ['light.garage_bench'],
-          include_entities: ['sensor.living_temp'],
-          exclude_domains: [],
-          include_entity_globs: [],
-          exclude_entity_globs: [],
-        },
-      },
     },
     {
       entry_id: 'ce_tpl_helper',
@@ -226,6 +216,15 @@ function recordedMapleHouseInput(): RawHaInventoryInput {
       model: 'SRT01',
       area_id: 'living',
       config_entries: ['ce_tado'],
+    },
+    {
+      id: 'dev_victron_cerbo',
+      name: 'Cerbo GX',
+      manufacturer: 'Victron Energy',
+      model: 'Cerbo GX',
+      area_id: 'utility',
+      primary_config_entry: 'ce_victron',
+      config_entries: ['ce_victron'],
     },
   ];
 
@@ -359,15 +358,170 @@ function recordedMapleHouseInput(): RawHaInventoryInput {
         ],
       },
     },
+    homekitDiagnostics: {
+      ce_homekit: parseHomeKitDiagnostics({
+        data: {
+          'config-entry': {
+            entry_id: 'ce_homekit',
+            domain: 'homekit',
+            options: {
+              mode: 'bridge',
+              filter: {
+                include_domains: ['light', 'lock'],
+                exclude_entities: ['light.garage_bench'],
+                include_entities: ['sensor.living_temp'],
+                exclude_domains: [],
+                include_entity_globs: [],
+                exclude_entity_globs: [],
+              },
+            },
+          },
+          bridge: {
+            '1': { aid: 1, display_name: 'Maple HomeKit Bridge' },
+            '1001': { aid: 1001, entity_id: 'light.kitchen_ceiling', display_name: 'Kitchen ceiling' },
+            '1002': { aid: 1002, entity_id: 'sensor.living_temp', display_name: 'Living temperature' },
+          },
+          accessories: [{ aid: 99, entity_id: 'light.pyhap_noise_must_ignore', services: [] }],
+        },
+      }) ?? { mode: null, filter: null },
+    },
   };
 }
 
 describe('Home Assistant inventory classification and mapping', () => {
-  it('covers every native integration in HOUSE_INTEGRATIONS', () => {
+  it('covers every native integration in HOUSE_INTEGRATIONS and maps deCONZ to zigbee', () => {
     const mappedNativeIds = new Set(Object.values(HA_DOMAIN_TO_NATIVE));
     for (const id of HOUSE_INTEGRATIONS) {
       expect(mappedNativeIds.has(id), id).toBe(true);
     }
+    expect(classifyHaIntegration({ domain: 'deconz', custom: false, iotClass: 'local_push' })).toEqual({
+      takeover: 'native',
+      nativeIntegration: 'zigbee',
+      serverKind: null,
+      custom: false,
+    });
+  });
+
+  it('does not classify modbus as server/device unless matched by a device description name', () => {
+    const raw = recordedMapleHouseInput();
+    raw.configEntries = [
+      {
+        entry_id: 'ce_modbus',
+        domain: 'modbus',
+        title: 'Solar Inverter Modbus',
+        state: 'loaded',
+        source: 'user',
+      },
+    ];
+    raw.manifests = [{ domain: 'modbus', name: 'Modbus', is_built_in: true, iot_class: 'local_polling' }];
+    raw.devices = [];
+    raw.entities = [];
+    raw.states = [];
+    raw.deviceDescriptionNames = ['Water Meter'];
+    const unmatched = mapHaInventoryReplies(raw);
+    expect(unmatched.integrations[0]).toMatchObject({
+      domain: 'modbus',
+      takeover: 'none',
+      serverKind: null,
+    });
+
+    raw.deviceDescriptionNames = ['Solar Inverter Modbus'];
+    const matched = mapHaInventoryReplies(raw);
+    expect(matched.integrations[0]).toMatchObject({
+      domain: 'modbus',
+      takeover: 'server',
+      serverKind: 'device',
+    });
+  });
+
+  it('counts a device belonging to multiple config entries once by primary_config_entry', () => {
+    const raw = recordedMapleHouseInput();
+    raw.configEntries = [
+      { entry_id: 'ce_other', domain: 'ipp', title: 'Other Entry', state: 'loaded', source: 'user' },
+      { entry_id: 'ce_hue', domain: 'hue', title: 'Hue Bridge', state: 'loaded', source: 'user' },
+    ];
+    raw.devices = [
+      {
+        id: 'dev_shared_primary',
+        name: 'Shared Lamp',
+        primary_config_entry: 'ce_hue',
+        config_entries: ['ce_other', 'ce_hue'],
+      },
+      {
+        id: 'dev_shared_fallback',
+        name: 'Fallback Device',
+        primary_config_entry: null,
+        config_entries: ['ce_other', 'ce_hue'],
+      },
+    ];
+    raw.entities = [
+      {
+        entity_id: 'light.shared',
+        device_id: 'dev_shared_primary',
+        config_entry_id: 'ce_hue',
+        platform: 'hue',
+      },
+      {
+        entity_id: 'sensor.fallback',
+        device_id: 'dev_shared_fallback',
+        config_entry_id: 'ce_other',
+        platform: 'ipp',
+      },
+    ];
+    raw.states = [];
+    const snap = mapHaInventoryReplies(raw);
+    const hue = snap.integrations.find((i) => i.entryId === 'ce_hue');
+    const other = snap.integrations.find((i) => i.entryId === 'ce_other');
+    expect(hue?.devices.map((d) => d.haDeviceId)).toEqual(['dev_shared_primary']);
+    expect(other?.devices.map((d) => d.haDeviceId)).toEqual(['dev_shared_fallback']);
+    const summary = computeInventorySummary(snap, [], EMPTY_INVENTORY_MOVED_CONTEXT);
+    expect(summary.devices.total).toBe(2);
+  });
+
+  it('parses real Home Assistant HomeKit diagnostics (bridge and accessory mode) and ignores pyhap accessories', () => {
+    const bridge = parseHomeKitDiagnostics({
+      data: {
+        'config-entry': {
+          entry_id: 'ce_hk_bridge',
+          domain: 'homekit',
+          options: {
+            mode: 'bridge',
+            filter: { include_domains: ['light'], exclude_entities: ['light.garage'] },
+          },
+        },
+        bridge: {
+          '1': { aid: 1, display_name: 'HASS Bridge' },
+          '42': { aid: 42, entity_id: 'light.kitchen', display_name: 'Kitchen' },
+          '43': { aid: 43, entity_id: 'light.hall', display_name: 'Hall' },
+        },
+        accessories: [
+          { aid: 1, entity_id: 'light.pyhap_fake_1', services: [] },
+          { aid: 99, entity_id: 'switch.pyhap_fake_2', services: [] },
+        ],
+      },
+    });
+    expect(bridge).toEqual({
+      mode: 'bridge',
+      filter: { include_domains: ['light'], exclude_entities: ['light.garage'] },
+      exposedEntityIds: ['light.hall', 'light.kitchen'],
+    });
+
+    const accessory = parseHomeKitDiagnostics({
+      data: {
+        'config-entry': {
+          entry_id: 'ce_hk_acc',
+          domain: 'homekit',
+          options: { mode: 'accessory' },
+        },
+        accessory: { aid: 1, entity_id: 'camera.front_door', display_name: 'Front door' },
+        accessories: [{ aid: 1, entity_id: 'camera.pyhap_ignored' }],
+      },
+    });
+    expect(accessory).toEqual({
+      mode: 'accessory',
+      filter: null,
+      exposedEntityIds: ['camera.front_door'],
+    });
   });
 
   it('classifies custom integrations as none with custom: true even when iot_class is cloud', () => {
@@ -572,7 +726,6 @@ describe('Home Assistant inventory status projection, decisions, and paging', ()
   it('resolves moved > decided > blocking precedence, integration inheritance, and summary invariants', () => {
     const snap = mapHaInventoryReplies(recordedMapleHouseInput());
     const moved: HouseInventoryMovedContext = {
-      activeServerKinds: new Set(['victron']),
       movedHaDeviceIds: new Set(['dev_hue_lamp_1']),
       movedEntityIds: new Set(['light.kitchen_ceiling']),
       whombatDeviceByHaDeviceId: new Map([['dev_hue_lamp_1', 'hdv_kitchen1234']]),
@@ -623,10 +776,30 @@ describe('Home Assistant inventory status projection, decisions, and paging', ()
     expect(page.section).toBe('integrations');
     if (page.section !== 'integrations') throw new Error('expected integrations page');
 
-    // Victron is marked moved because activeServerKinds includes 'victron'.
+    // Victron has takeover 'server', but stays blocking until Whombat actually serves its devices on another engine.
     const victron = page.integrations.find((i) => i.domain === 'victron_gx');
-    expect(victron?.status).toBe('moved');
-    expect(victron?.moved).toBe(true);
+    expect(victron?.takeover).toBe('server');
+    expect(victron?.status).toBe('blocking');
+    expect(victron?.moved).toBe(false);
+
+    // Once its device has a non-HA Whombat device row, both the device and the integration become moved.
+    const movedWithVictron: HouseInventoryMovedContext = {
+      movedHaDeviceIds: new Set(['dev_hue_lamp_1', 'dev_victron_cerbo']),
+      movedEntityIds: new Set(['light.kitchen_ceiling']),
+      whombatDeviceByHaDeviceId: new Map([
+        ['dev_hue_lamp_1', 'hdv_kitchen1234'],
+        ['dev_victron_cerbo', 'hdv_victron_1'],
+      ]),
+      whombatDeviceByEntityId: new Map(),
+    };
+    const victronAfter = projectHouseInventory(snap, decisions, movedWithVictron, {
+      section: 'integrations',
+      limit: 50,
+    });
+    if (victronAfter.page.section !== 'integrations') throw new Error('expected integrations page');
+    const movedVictron = victronAfter.page.integrations.find((i) => i.domain === 'victron_gx');
+    expect(movedVictron?.moved).toBe(true);
+    expect(movedVictron?.status).toBe('moved');
 
     // Hue has 1 moved device and 1 explicitly dropped device -> integration is decided.
     const hue = page.integrations.find((i) => i.key === 'entry:ce_hue');

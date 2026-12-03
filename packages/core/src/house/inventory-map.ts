@@ -41,6 +41,7 @@ export const HA_DOMAIN_TO_NATIVE: Readonly<Record<string, HouseIntegrationId>> =
   doorbird: 'doorbird',
   matter: 'matter',
   zha: 'zigbee',
+  deconz: 'zigbee',
   zwave_js: 'zwave',
 });
 
@@ -251,6 +252,7 @@ export interface RawHaInventoryDevice {
   model?: string | null;
   sw_version?: string | null;
   area_id?: string | null;
+  primary_config_entry?: string | null;
   config_entries?: string[];
   identifiers?: unknown[];
   via_device_id?: string | null;
@@ -453,7 +455,7 @@ export function parseHomeKitFilter(raw: unknown): HouseInventoryAppleHomeFilter 
     'exclude_entities' in r ||
     'include_entity_globs' in r ||
     'exclude_entity_globs' in r;
-  if (!hasAnyKey) return null;
+  if (!hasAnyKey && Object.keys(r).length > 0) return null;
   return {
     includeDomains: strList(r.include_domains, 100, 64),
     excludeDomains: strList(r.exclude_domains, 100, 64),
@@ -461,6 +463,51 @@ export function parseHomeKitFilter(raw: unknown): HouseInventoryAppleHomeFilter 
     excludeEntities: strList(r.exclude_entities, 1000, 256),
     includeEntityGlobs: strList(r.include_entity_globs, 200, 256),
     excludeEntityGlobs: strList(r.exclude_entity_globs, 200, 256),
+  };
+}
+
+function asObjRecord(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
+}
+
+/**
+ * Parses Home Assistant's real `/api/diagnostics/config_entry/{entry_id}` JSON for a HomeKit Bridge entry:
+ * - `mode` and `filter` live under `data["config-entry"].options` (hyphenated key).
+ * - Exposed entity ids live under `data.bridge[<aid>].entity_id` (bridge mode) or `data.accessory.entity_id`
+ *   (accessory mode). `data.accessories` (pyhap's raw HAP structure) is ignored.
+ */
+export function parseHomeKitDiagnostics(json: unknown): RawHaHomeKitDiagnostic | null {
+  const root = asObjRecord(json);
+  if (!root) return null;
+  const data = asObjRecord(root.data) ?? root;
+  const ce = asObjRecord(data['config-entry']) ?? asObjRecord(data.config_entry) ?? asObjRecord(data.entry);
+  const options = asObjRecord(ce?.options) ?? asObjRecord(data.options);
+  const ceData = asObjRecord(ce?.data);
+  const filter = asObjRecord(options?.filter) ?? asObjRecord(ceData?.filter) ?? asObjRecord(data.filter);
+  const modeVal = options?.mode ?? ceData?.mode ?? data.mode;
+  const mode = modeVal === 'bridge' || modeVal === 'accessory' ? modeVal : null;
+
+  const exposed = new Set<string>();
+  const bridge = asObjRecord(data.bridge);
+  if (bridge) {
+    for (const acc of Object.values(bridge)) {
+      const rec = asObjRecord(acc);
+      const eid = str(rec?.entity_id, 256)?.toLowerCase();
+      if (eid && ENTITY_ID_RE.test(eid)) exposed.add(eid);
+    }
+  }
+  const accessory = asObjRecord(data.accessory);
+  if (accessory) {
+    const eid = str(accessory.entity_id, 256)?.toLowerCase();
+    if (eid && ENTITY_ID_RE.test(eid)) exposed.add(eid);
+  }
+  const exposedEntityIds = [...exposed].sort();
+
+  if (!filter && exposedEntityIds.length === 0 && !mode) return null;
+  return {
+    mode,
+    filter,
+    ...(exposedEntityIds.length > 0 ? { exposedEntityIds } : {}),
   };
 }
 
@@ -695,8 +742,7 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
 
   const matchesDeviceDescription = (domain: string, title: string): boolean => {
     if (descNamesLower.size === 0) return false;
-    if (descNamesLower.has(domain.toLowerCase()) || descNamesLower.has(title.toLowerCase())) return true;
-    return domain === 'modbus' && descNamesLower.size > 0;
+    return descNamesLower.has(domain.toLowerCase()) || descNamesLower.has(title.toLowerCase());
   };
 
   // Eligible entities for HomeKit Bridge filter evaluation (HA excludes hidden/disabled/config/diagnostic by default).
@@ -713,16 +759,30 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
   const missingPartsSet = new Set<HouseInventoryMissingPart>(input.missingParts);
 
   if (input.configEntries !== null) {
+    // Count each device once by `primary_config_entry`, falling back to its first active integration entry.
+    const integrationEntryIds = new Set<string>();
+    for (const entry of input.configEntries) {
+      if (entry.source === 'ignore') continue;
+      const dom = entry.domain.trim().toLowerCase();
+      if (dom === 'homekit' || HA_HELPER_DOMAINS.has(dom)) continue;
+      integrationEntryIds.add(entry.entry_id);
+    }
+
     const devicesByEntryId = new Map<string, RawHaInventoryDevice[]>();
     for (const dev of input.devices) {
-      for (const ceId of dev.config_entries ?? []) {
-        let list = devicesByEntryId.get(ceId);
-        if (!list) {
-          list = [];
-          devicesByEntryId.set(ceId, list);
-        }
-        list.push(dev);
+      const primary =
+        dev.primary_config_entry && integrationEntryIds.has(dev.primary_config_entry)
+          ? dev.primary_config_entry
+          : null;
+      const ownerEntryId =
+        primary ?? (dev.config_entries ?? []).find((ceId) => integrationEntryIds.has(ceId)) ?? null;
+      if (!ownerEntryId) continue;
+      let list = devicesByEntryId.get(ownerEntryId);
+      if (!list) {
+        list = [];
+        devicesByEntryId.set(ownerEntryId, list);
       }
+      list.push(dev);
     }
 
     for (const entry of input.configEntries) {
@@ -752,7 +812,18 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
         let sampleEntities: string[] = [];
         let filterReadable = filter !== null;
 
-        if (filter) {
+        if (diag?.exposedEntityIds && diag.exposedEntityIds.length > 0) {
+          filterReadable = true;
+          const unique = [...new Set(diag.exposedEntityIds)].sort();
+          exposedEntityCount = unique.length;
+          const matchedDevices = new Set<string>();
+          for (const eid of unique) {
+            const did = entityToDeviceId.get(eid);
+            matchedDevices.add(did ? `dev:${did}` : `ent:${eid}`);
+          }
+          exposedDeviceCount = matchedDevices.size;
+          sampleEntities = unique.slice(0, MAX_SAMPLE_ENTITIES_HOMEKIT);
+        } else if (filter) {
           const matchedEntities = homekitCandidateEntities.filter((e) =>
             matchHomeKitFilter(e.entityId, filter),
           );
@@ -766,17 +837,6 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
             .map((m) => m.entityId)
             .sort()
             .slice(0, MAX_SAMPLE_ENTITIES_HOMEKIT);
-        } else if (diag?.exposedEntityIds && diag.exposedEntityIds.length > 0) {
-          filterReadable = true;
-          const unique = [...new Set(diag.exposedEntityIds)].sort();
-          exposedEntityCount = unique.length;
-          const matchedDevices = new Set<string>();
-          for (const eid of unique) {
-            const did = entityToDeviceId.get(eid);
-            matchedDevices.add(did ? `dev:${did}` : `ent:${eid}`);
-          }
-          exposedDeviceCount = matchedDevices.size;
-          sampleEntities = unique.slice(0, MAX_SAMPLE_ENTITIES_HOMEKIT);
         } else {
           missingPartsSet.add('homekit_filters');
         }

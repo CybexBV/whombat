@@ -13,6 +13,7 @@ import {
   type HouseInventoryMissingPart,
   type HouseInventoryStoredSnapshot,
   mapHaInventoryReplies,
+  parseHomeKitDiagnostics,
   parseHomeKitFilter,
   type RawHaConfigEntry,
   type RawHaHomeKitDiagnostic,
@@ -32,13 +33,16 @@ import { HaAuthInvalid, type HaLive, type HaResult } from '../things/kinds/ha-so
 
 /** Admin tokens are held for at most 24 hours unless dropped sooner when closing the inventory. */
 export const HOUSE_INVENTORY_TOKEN_TTL_MS = 24 * 60 * 60 * 1000;
+/** Overall deadline for a single inventory refresh; unfinished parts are reported in `missingParts`. */
+export const INVENTORY_REFRESH_DEADLINE_MS = 75_000;
+/** Maximum per-entity config fetches for automations and for scripts before reporting an incomplete read. */
+export const INVENTORY_MAX_CONFIG_CALLS = 300;
 
 const INVENTORY_SOCKET_TIMEOUT_MS = 25_000;
 const INVENTORY_CALL_TIMEOUT_MS = 15_000;
 const RELATED_SOCKET_TIMEOUT_MS = 15_000;
 const RELATED_CALL_TIMEOUT_MS = 10_000;
 const CONFIG_CONCURRENCY = 8;
-const MAX_CONFIG_CALLS = 300;
 const MAX_REST_BYTES = 2 * 1024 * 1024;
 
 export function houseInventoryTokenAad(houseId: string, sourceId: string): string {
@@ -74,6 +78,7 @@ export type InventoryRestFetcher = (
 ) => Promise<{ ok: boolean; status: number; json: unknown }>;
 
 const restFetchers = new WeakMap<Services, InventoryRestFetcher>();
+const refreshDeadlines = new WeakMap<Services, number>();
 
 /** Tests only: stubs Home Assistant REST reads (HomeKit diagnostics / scene configs) for a `Services` instance. */
 export function setInventoryRestFetcherForTest(
@@ -84,14 +89,37 @@ export function setInventoryRestFetcherForTest(
   else restFetchers.set(services, fetcher);
 }
 
+/** Tests only: overrides the overall inventory refresh deadline (ms) for a `Services` instance. */
+export function setInventoryRefreshDeadlineForTest(services: Services, ms: number | null): void {
+  if (ms === null) refreshDeadlines.delete(services);
+  else refreshDeadlines.set(services, ms);
+}
+
 async function fetchHaRestJson(
   services: Services,
   row: CatalogConnectionRow,
   path: string,
   bearerToken: string,
+  deadlineMs = 10_000,
 ): Promise<{ ok: boolean; status: number; json: unknown }> {
+  const cappedDeadline = Math.max(1, deadlineMs);
   const custom = restFetchers.get(services);
-  if (custom) return custom(row, path, bearerToken);
+  if (custom) {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        custom(row, path, bearerToken),
+        new Promise<{ ok: boolean; status: number; json: unknown }>((resolve) => {
+          timer = setTimeout(() => resolve({ ok: false, status: 0, json: null }), cappedDeadline);
+          timer.unref?.();
+        }),
+      ]);
+    } catch {
+      return { ok: false, status: 0, json: null };
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
   const url = `${row.baseUrl.replace(/\/+$/, '')}${path}`;
   try {
     const res = await connectionFetch(
@@ -106,7 +134,7 @@ async function fetchHaRestJson(
       },
       {
         ...pinOf(row),
-        deadlineMs: 10_000,
+        deadlineMs: cappedDeadline,
         maxBytes: MAX_REST_BYTES,
         effect: 'house.inventory.read',
       },
@@ -177,7 +205,7 @@ export type VerifyAdminTokenResult =
 
 /**
  * Verifies a candidate Home Assistant admin token against the connection's Home Assistant instance:
- * confirms both authentication (`auth_ok`) and admin privilege (`config_entries/get`).
+ * confirms authentication (`auth_ok`) and administrator privilege via `auth/current_user` (`is_admin`).
  */
 export async function verifyHaAdminToken(
   services: Services,
@@ -189,9 +217,14 @@ export async function verifyHaAdminToken(
       row,
       15_000,
       async (ha) => {
-        const res = await ha.call('config_entries/get', {}, 10_000);
-        if (res.success) return { status: 'ok' as const };
-        if (isAccessDenied(res)) return { status: 'not_admin' as const };
+        const res = await ha.call('auth/current_user', {}, 10_000);
+        if (!res.success) {
+          if (isAccessDenied(res)) return { status: 'not_admin' as const };
+          return { status: 'unreachable' as const };
+        }
+        const user = asRecord(res.result);
+        if (user?.is_admin === true) return { status: 'ok' as const };
+        if (user && typeof user.is_admin === 'boolean') return { status: 'not_admin' as const };
         return { status: 'unreachable' as const };
       },
       { accessToken: token },
@@ -206,55 +239,38 @@ export type ReadHaInventoryOutcome =
   | { ok: true; snapshot: HouseInventoryStoredSnapshot }
   | { ok: false; reason: 'admin_token_rejected' | 'unreachable' };
 
-function extractHomeKitDiagnostic(json: unknown): RawHaHomeKitDiagnostic | null {
-  const root = asRecord(json);
-  if (!root) return null;
-  const data = asRecord(root.data) ?? root;
-  const ce = asRecord(data.config_entry) ?? asRecord(data.entry);
-  const options = asRecord(ce?.options) ?? asRecord(data.options);
-  const ceData = asRecord(ce?.data);
-  const filter = asRecord(options?.filter) ?? asRecord(ceData?.filter) ?? asRecord(data.filter);
-  const modeVal = options?.mode ?? ceData?.mode ?? data.mode;
-  const mode = typeof modeVal === 'string' ? modeVal : null;
-
-  const exposedEntityIds: string[] = [];
-  const accessories =
-    asRecord(data.accessories) ?? (Array.isArray(data.accessories) ? data.accessories : null);
-  if (Array.isArray(accessories)) {
-    for (const acc of accessories) {
-      const rec = asRecord(acc);
-      if (typeof rec?.entity_id === 'string') exposedEntityIds.push(rec.entity_id);
-    }
-  } else if (accessories) {
-    for (const acc of Object.values(accessories)) {
-      const rec = asRecord(acc);
-      if (typeof rec?.entity_id === 'string') exposedEntityIds.push(rec.entity_id);
-    }
-  }
-
-  if (!filter && exposedEntityIds.length === 0 && !mode) return null;
-  return {
-    mode,
-    filter,
-    ...(exposedEntityIds.length > 0 ? { exposedEntityIds } : {}),
-  };
-}
-
 async function readPerEntityConfigs(
   ha: HaLive,
   commandType: 'automation/config' | 'script/config',
   entityIds: readonly string[],
-): Promise<{ configs: Record<string, Record<string, unknown> | null>; denied: boolean }> {
+  deadlineAt: number,
+): Promise<{
+  configs: Record<string, Record<string, unknown> | null>;
+  denied: boolean;
+  incomplete: boolean;
+}> {
   const configs: Record<string, Record<string, unknown> | null> = {};
-  if (entityIds.length === 0) return { configs, denied: false };
+  if (entityIds.length === 0) return { configs, denied: false, incomplete: false };
 
-  const capped = entityIds.slice(0, MAX_CONFIG_CALLS);
+  const truncated = entityIds.length > INVENTORY_MAX_CONFIG_CALLS;
+  const capped = entityIds.slice(0, INVENTORY_MAX_CONFIG_CALLS);
+  let incomplete = truncated;
+  const pastDeadline = () => Date.now() >= deadlineAt;
+
+  if (pastDeadline()) {
+    return { configs, denied: false, incomplete: true };
+  }
+
   // Probe the first entity before fanning out so non-admin reads stop after one refusal.
   const firstId = capped[0];
-  if (!firstId) return { configs, denied: false };
-  const firstRes = await ha.call(commandType, { entity_id: firstId }, INVENTORY_CALL_TIMEOUT_MS);
+  if (!firstId) return { configs, denied: false, incomplete };
+  const firstTimeout = Math.max(1, Math.min(INVENTORY_CALL_TIMEOUT_MS, deadlineAt - Date.now()));
+  const firstRes = await ha.call(commandType, { entity_id: firstId }, firstTimeout);
   if (isAccessDenied(firstRes)) {
-    return { configs, denied: true };
+    return { configs, denied: true, incomplete };
+  }
+  if (!firstRes.success && (firstRes.code === 'timeout' || pastDeadline())) {
+    return { configs, denied: false, incomplete: true };
   }
   if (firstRes.success) {
     const rec = asRecord(firstRes.result);
@@ -267,11 +283,24 @@ async function readPerEntityConfigs(
   await mapBounded(
     capped.slice(1),
     CONFIG_CONCURRENCY,
-    () => denied,
+    () => denied || pastDeadline(),
     async (eid) => {
-      const res = await ha.call(commandType, { entity_id: eid }, INVENTORY_CALL_TIMEOUT_MS);
+      const rem = deadlineAt - Date.now();
+      if (rem <= 0) {
+        incomplete = true;
+        return;
+      }
+      const res = await ha.call(
+        commandType,
+        { entity_id: eid },
+        Math.max(1, Math.min(INVENTORY_CALL_TIMEOUT_MS, rem)),
+      );
       if (isAccessDenied(res)) {
         denied = true;
+        return;
+      }
+      if (!res.success && (res.code === 'timeout' || pastDeadline())) {
+        incomplete = true;
         return;
       }
       if (res.success) {
@@ -282,13 +311,17 @@ async function readPerEntityConfigs(
       }
     },
   );
-  return { configs, denied };
+  if (!denied && Object.keys(configs).length < capped.length) {
+    incomplete = true;
+  }
+  return { configs, denied, incomplete };
 }
 
 /**
- * Reads the full Home Assistant inventory over a short-lived 32 MiB socket of its own.
- * Uses `adminToken` when supplied; otherwise signs in with the connection's own credential and
- * records which admin-only parts could not be read.
+ * Reads the full Home Assistant inventory over a short-lived 32 MiB socket of its own, bounded by an
+ * overall refresh deadline. Uses `adminToken` when supplied; checks `auth/current_user` (`is_admin`)
+ * on every read so `readWithAdminToken` reflects actual administrator privilege, and marks any
+ * refused, capped, or deadline-trimmed parts in `missingParts`.
  */
 export async function readHaInventory(
   services: Services,
@@ -296,15 +329,24 @@ export async function readHaInventory(
   options: {
     adminToken: string | null;
     deviceDescriptionNames?: readonly string[];
+    deadlineMs?: number;
   },
 ): Promise<ReadHaInventoryOutcome> {
   const { adminToken } = options;
+  const totalDeadlineMs =
+    options.deadlineMs ?? refreshDeadlines.get(services) ?? INVENTORY_REFRESH_DEADLINE_MS;
+  const deadlineAt = Date.now() + totalDeadlineMs;
+  const remainingMs = (cap: number) => Math.max(0, Math.min(cap, deadlineAt - Date.now()));
+  const pastDeadline = () => Date.now() >= deadlineAt;
+
   try {
     return await haLivePoolFor(services).withReadSocket(
       row,
-      INVENTORY_SOCKET_TIMEOUT_MS,
+      Math.max(1, remainingMs(INVENTORY_SOCKET_TIMEOUT_MS)),
       async (ha) => {
+        const phase1Timeout = Math.max(1, remainingMs(INVENTORY_CALL_TIMEOUT_MS));
         const [
+          currentUserRes,
           configRes,
           areasRes,
           devicesRes,
@@ -312,16 +354,15 @@ export async function readHaInventory(
           statesRes,
           servicesRes,
           entriesRes,
-          manifestsRes,
         ] = await Promise.all([
-          ha.call('get_config', {}, INVENTORY_CALL_TIMEOUT_MS),
-          ha.call('config/area_registry/list', {}, INVENTORY_CALL_TIMEOUT_MS),
-          ha.call('config/device_registry/list', {}, INVENTORY_CALL_TIMEOUT_MS),
-          ha.call('config/entity_registry/list', {}, INVENTORY_CALL_TIMEOUT_MS),
-          ha.call('get_states', {}, INVENTORY_CALL_TIMEOUT_MS),
-          ha.call('get_services', {}, INVENTORY_CALL_TIMEOUT_MS),
-          ha.call('config_entries/get', {}, INVENTORY_CALL_TIMEOUT_MS),
-          ha.call('manifest/list', {}, INVENTORY_CALL_TIMEOUT_MS),
+          ha.call('auth/current_user', {}, phase1Timeout),
+          ha.call('get_config', {}, phase1Timeout),
+          ha.call('config/area_registry/list', {}, phase1Timeout),
+          ha.call('config/device_registry/list', {}, phase1Timeout),
+          ha.call('config/entity_registry/list', {}, phase1Timeout),
+          ha.call('get_states', {}, phase1Timeout),
+          ha.call('get_services', {}, phase1Timeout),
+          ha.call('config_entries/get', {}, phase1Timeout),
         ]);
 
         // If core non-admin reads failed, Home Assistant did not answer cleanly.
@@ -329,9 +370,11 @@ export async function readHaInventory(
           return { ok: false as const, reason: 'unreachable' as const };
         }
 
+        const currentUser = currentUserRes.success ? asRecord(currentUserRes.result) : null;
+        const hasAdminAccess = currentUser?.is_admin === true;
+
         const missingParts: HouseInventoryMissingPart[] = [];
         if (!entriesRes.success) missingParts.push('config_entries');
-        if (!manifestsRes.success) missingParts.push('manifests');
         if (!servicesRes.success) missingParts.push('services');
 
         const cfgRec = asRecord(configRes.success ? configRes.result : null);
@@ -345,7 +388,53 @@ export async function readHaInventory(
           ? (asRecord(servicesRes.result) as Record<string, Record<string, Record<string, unknown>>> | null)
           : null;
         const configEntries = entriesRes.success ? asArray<RawHaConfigEntry>(entriesRes.result) : null;
-        const manifests = manifestsRes.success ? asArray<RawHaManifest>(manifestsRes.result) : null;
+
+        // Fetch manifests only for the house's config entry domains when available, falling back to plain `manifest/list`.
+        let manifests: RawHaManifest[] | null = null;
+        const entryDomains =
+          configEntries !== null
+            ? [
+                ...new Set(
+                  configEntries
+                    .filter((e) => e.source !== 'ignore')
+                    .map((e) => e.domain.trim().toLowerCase())
+                    .filter(Boolean),
+                ),
+              ].sort()
+            : null;
+
+        if (entryDomains !== null && entryDomains.length === 0) {
+          manifests = [];
+        } else if (pastDeadline()) {
+          missingParts.push('manifests');
+        } else {
+          let manifestsRes: HaResult;
+          if (entryDomains && entryDomains.length > 0) {
+            manifestsRes = await ha.call(
+              'manifest/list',
+              { integrations: entryDomains },
+              Math.max(1, remainingMs(INVENTORY_CALL_TIMEOUT_MS)),
+            );
+            if (!manifestsRes.success && !pastDeadline() && !isAccessDenied(manifestsRes)) {
+              manifestsRes = await ha.call(
+                'manifest/list',
+                {},
+                Math.max(1, remainingMs(INVENTORY_CALL_TIMEOUT_MS)),
+              );
+            }
+          } else {
+            manifestsRes = await ha.call(
+              'manifest/list',
+              {},
+              Math.max(1, remainingMs(INVENTORY_CALL_TIMEOUT_MS)),
+            );
+          }
+          if (manifestsRes.success) {
+            manifests = asArray<RawHaManifest>(manifestsRes.result);
+          } else {
+            missingParts.push('manifests');
+          }
+        }
 
         const automationEntityIds = new Set<string>();
         const scriptEntityIds = new Set<string>();
@@ -369,15 +458,14 @@ export async function readHaInventory(
         }
 
         const [autoResult, scriptResult] = await Promise.all([
-          readPerEntityConfigs(ha, 'automation/config', [...automationEntityIds].sort()),
-          readPerEntityConfigs(ha, 'script/config', [...scriptEntityIds].sort()),
+          readPerEntityConfigs(ha, 'automation/config', [...automationEntityIds].sort(), deadlineAt),
+          readPerEntityConfigs(ha, 'script/config', [...scriptEntityIds].sort(), deadlineAt),
         ]);
-        if (autoResult.denied) missingParts.push('automation_configs');
-        if (scriptResult.denied) missingParts.push('script_configs');
+        if (autoResult.denied || autoResult.incomplete) missingParts.push('automation_configs');
+        if (scriptResult.denied || scriptResult.incomplete) missingParts.push('script_configs');
 
-        // Optional REST enrichment (under connection destination policy) for HomeKit diagnostics and scene configs
-        // when config_entries/get omitted options or scene state attributes lacked entities.
-        const hasAdminAccess = Boolean(adminToken || entriesRes.success);
+        // Optional admin-only REST enrichment (under connection destination policy) for HomeKit diagnostics
+        // and scene configs when config_entries/get omitted options or scene state attributes lacked entities.
         const homekitNeedingDiag = (configEntries ?? []).filter((e) => {
           if (e.domain !== 'homekit' || e.source === 'ignore') return false;
           const inlineFilter =
@@ -389,31 +477,41 @@ export async function readHaInventory(
         const sceneConfigs: Record<string, Record<string, unknown> | null> = {};
 
         const needsRest =
-          hasAdminAccess && (homekitNeedingDiag.length > 0 || scenesMissingEntities.length > 0);
+          hasAdminAccess &&
+          !pastDeadline() &&
+          (homekitNeedingDiag.length > 0 || scenesMissingEntities.length > 0);
         const restToken = needsRest ? (adminToken ?? (await resolveConnectionBearer(services, row))) : null;
 
         if (restToken) {
           for (const hk of homekitNeedingDiag.slice(0, 20)) {
+            if (pastDeadline()) break;
             const diagRes = await fetchHaRestJson(
               services,
               row,
               `/api/diagnostics/config_entry/${encodeURIComponent(hk.entry_id)}`,
               restToken,
+              Math.max(1, remainingMs(10_000)),
             );
             if (diagRes.ok) {
-              const extracted = extractHomeKitDiagnostic(diagRes.json);
+              const extracted = parseHomeKitDiagnostics(diagRes.json);
               if (extracted) homekitDiagnostics[hk.entry_id] = extracted;
             }
           }
 
           let sceneDenied = false;
+          let sceneIncomplete = scenesMissingEntities.length > 60;
           for (const sc of scenesMissingEntities.slice(0, 60)) {
             if (sceneDenied) break;
+            if (pastDeadline()) {
+              sceneIncomplete = true;
+              break;
+            }
             const res = await fetchHaRestJson(
               services,
               row,
               `/api/config/scene/config/${encodeURIComponent(sc.sceneId)}`,
               restToken,
+              Math.max(1, remainingMs(10_000)),
             );
             if (res.status === 401 || res.status === 403) {
               sceneDenied = true;
@@ -421,10 +519,13 @@ export async function readHaInventory(
             }
             if (res.ok) {
               sceneConfigs[sc.entityId] = asRecord(res.json);
+            } else if (pastDeadline()) {
+              sceneIncomplete = true;
+              break;
             }
           }
-          if (sceneDenied) missingParts.push('scene_configs');
-        } else if (scenesMissingEntities.length > 0 && !hasAdminAccess) {
+          if (sceneDenied || sceneIncomplete) missingParts.push('scene_configs');
+        } else if (scenesMissingEntities.length > 0) {
           missingParts.push('scene_configs');
         }
 

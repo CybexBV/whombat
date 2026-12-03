@@ -21,7 +21,6 @@ import {
   type HouseInventoryRelatedRef,
   type HouseInventoryRelatedResponse,
   type HouseInventorySection,
-  type HouseInventoryServerKind,
   type HouseInventorySourceInfo,
   type HouseInventoryStatusFilter,
   type HouseInventoryStoredSnapshot,
@@ -69,10 +68,21 @@ import {
 
 const MAX_RELATED_PER_KIND = 100;
 
+/** One in-flight refresh per `(houseId, sourceId)` so concurrent refreshes join rather than pile onto HA. */
+const inFlightRefreshes = new WeakMap<Services, Map<string, Promise<HouseInventoryRefreshResponse>>>();
+
+function refreshMapFor(services: Services): Map<string, Promise<HouseInventoryRefreshResponse>> {
+  let map = inFlightRefreshes.get(services);
+  if (!map) {
+    map = new Map();
+    inFlightRefreshes.set(services, map);
+  }
+  return map;
+}
+
 interface HouseWithHaSources {
   houseId: string;
   haSources: (typeof houseSources.$inferSelect)[];
-  allSources: (typeof houseSources.$inferSelect)[];
 }
 
 async function loadHouseAndHaSources(services: Services, burrowId: string): Promise<HouseWithHaSources> {
@@ -85,7 +95,7 @@ async function loadHouseAndHaSources(services: Services, burrowId: string): Prom
   const haSources = allSources
     .filter((s) => s.engine === 'homeassistant' && s.enabled)
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
-  return { houseId: house.id, haSources, allSources };
+  return { houseId: house.id, haSources };
 }
 
 function pickHaSource(
@@ -169,26 +179,15 @@ async function loadMovedContext(
   services: Services,
   burrowId: string,
   houseId: string,
-  allSources: readonly (typeof houseSources.$inferSelect)[],
 ): Promise<{ moved: HouseInventoryMovedContext; deviceDescriptionNames: string[] }> {
-  const activeServerKinds = new Set<HouseInventoryServerKind>();
-  for (const s of allSources) {
-    if (!s.enabled) continue;
-    if (s.engine === 'victron') activeServerKinds.add('victron');
-    if (s.engine === 'protect') activeServerKinds.add('unifi_protect');
-  }
-
   const activeSkills = await services.db
     .select({ name: deviceSkills.name, host: deviceSkills.host })
     .from(deviceSkills)
     .where(and(eq(deviceSkills.burrowId, burrowId), eq(deviceSkills.status, 'on')));
   const deviceDescriptionNames: string[] = [];
-  if (activeSkills.length > 0) {
-    activeServerKinds.add('device');
-    for (const sk of activeSkills) {
-      if (sk.name) deviceDescriptionNames.push(sk.name);
-      if (sk.host) deviceDescriptionNames.push(sk.host);
-    }
+  for (const sk of activeSkills) {
+    if (sk.name) deviceDescriptionNames.push(sk.name);
+    if (sk.host) deviceDescriptionNames.push(sk.host);
   }
 
   const [devRows, capRows] = await Promise.all([
@@ -200,7 +199,7 @@ async function loadMovedContext(
         entityId: houseDevices.entityId,
       })
       .from(houseDevices)
-      .where(eq(houseDevices.houseId, houseId)),
+      .where(and(eq(houseDevices.houseId, houseId), isNull(houseDevices.goneAt))),
     services.db
       .select({
         deviceId: houseCapabilities.deviceId,
@@ -218,29 +217,35 @@ async function loadMovedContext(
 
   for (const d of devRows) {
     engineByDeviceId.set(d.id, d.engine);
+    const nonHa = d.engine !== 'homeassistant';
     if (d.deviceExternalId) {
-      whombatDeviceByHaDeviceId.set(d.deviceExternalId, d.id);
-      if (d.engine !== 'homeassistant') movedHaDeviceIds.add(d.deviceExternalId);
+      if (nonHa || !whombatDeviceByHaDeviceId.has(d.deviceExternalId)) {
+        whombatDeviceByHaDeviceId.set(d.deviceExternalId, d.id);
+      }
+      if (nonHa) movedHaDeviceIds.add(d.deviceExternalId);
     }
     if (d.entityId) {
-      whombatDeviceByEntityId.set(d.entityId, d.id);
-      if (d.engine !== 'homeassistant') movedEntityIds.add(d.entityId);
+      if (nonHa || !whombatDeviceByEntityId.has(d.entityId)) {
+        whombatDeviceByEntityId.set(d.entityId, d.id);
+      }
+      if (nonHa) movedEntityIds.add(d.entityId);
     }
   }
   for (const c of capRows) {
     if (!c.entityId) continue;
-    if (!whombatDeviceByEntityId.has(c.entityId)) {
+    const eng = engineByDeviceId.get(c.deviceId);
+    if (!eng) continue;
+    const nonHa = eng !== 'homeassistant';
+    if (nonHa || !whombatDeviceByEntityId.has(c.entityId)) {
       whombatDeviceByEntityId.set(c.entityId, c.deviceId);
     }
-    const eng = engineByDeviceId.get(c.deviceId);
-    if (eng && eng !== 'homeassistant') {
+    if (nonHa) {
       movedEntityIds.add(c.entityId);
     }
   }
 
   return {
     moved: {
-      activeServerKinds,
       movedHaDeviceIds,
       movedEntityIds,
       whombatDeviceByHaDeviceId,
@@ -374,7 +379,7 @@ export async function readHouseInventory(
     });
   }
 
-  const { houseId, haSources, allSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
   const invRows = await services.db
     .select()
     .from(houseInventories)
@@ -404,7 +409,6 @@ export async function readHouseInventory(
       null,
       [],
       {
-        activeServerKinds: new Set(),
         movedHaDeviceIds: new Set(),
         movedEntityIds: new Set(),
         whombatDeviceByHaDeviceId: new Map(),
@@ -436,7 +440,7 @@ export async function readHouseInventory(
   const snapshot: HouseInventoryStoredSnapshot | null = inv?.snapshot ?? null;
 
   const [{ moved }, decisions] = await Promise.all([
-    loadMovedContext(services, access.burrow.id, houseId, allSources),
+    loadMovedContext(services, access.burrow.id, houseId),
     loadDecisions(services, houseId, selected.id),
   ]);
 
@@ -482,17 +486,12 @@ export async function readHouseInventory(
   };
 }
 
-export async function refreshHouseInventory(
+async function runHouseInventoryRefresh(
   services: Services,
   access: BurrowAccess,
-  body: HouseInventoryRefreshBody,
-  protocolMinor?: number,
+  houseId: string,
+  selected: typeof houseSources.$inferSelect,
 ): Promise<HouseInventoryRefreshResponse> {
-  if (!protocolKnowsHouseInventory(protocolMinor)) throw notFound('House inventory');
-  await requireHouseOwner(services.db, access);
-
-  const { houseId, haSources, allSources } = await loadHouseAndHaSources(services, access.burrow.id);
-  const selected = pickHaSource(haSources, body.sourceId);
   const connRow = await loadActiveConnection(services, selected.connectionId);
 
   const [invRow] = await services.db
@@ -501,12 +500,7 @@ export async function refreshHouseInventory(
     .where(and(eq(houseInventories.houseId, houseId), eq(houseInventories.sourceId, selected.id)));
 
   const tok = await resolveHeldAdminToken(services, access.burrow.id, invRow);
-  const { moved, deviceDescriptionNames } = await loadMovedContext(
-    services,
-    access.burrow.id,
-    houseId,
-    allSources,
-  );
+  const { moved, deviceDescriptionNames } = await loadMovedContext(services, access.burrow.id, houseId);
 
   // Read Home Assistant outside the burrow write lock on a short-lived 32 MiB socket.
   const outcome = await readHaInventory(services, connRow, {
@@ -551,6 +545,34 @@ export async function refreshHouseInventory(
     missingParts: outcome.snapshot.missingParts,
     summary,
   };
+}
+
+export async function refreshHouseInventory(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseInventoryRefreshBody,
+  protocolMinor?: number,
+): Promise<HouseInventoryRefreshResponse> {
+  if (!protocolKnowsHouseInventory(protocolMinor)) throw notFound('House inventory');
+  await requireHouseOwner(services.db, access);
+
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const selected = pickHaSource(haSources, body.sourceId);
+
+  const inFlight = refreshMapFor(services);
+  const flightKey = `${houseId}:${selected.id}`;
+  const existing = inFlight.get(flightKey);
+  if (existing) {
+    return existing;
+  }
+
+  const run = runHouseInventoryRefresh(services, access, houseId, selected).finally(() => {
+    if (inFlight.get(flightKey) === run) {
+      inFlight.delete(flightKey);
+    }
+  });
+  inFlight.set(flightKey, run);
+  return run;
 }
 
 export async function setHouseInventoryToken(
@@ -618,7 +640,7 @@ export async function decideHouseInventory(
   if (!protocolKnowsHouseInventory(protocolMinor)) throw notFound('House inventory');
   await requireHouseOwner(services.db, access);
 
-  const { houseId, haSources, allSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
   const selected = pickHaSource(haSources, body.sourceId);
 
   const saved = ok(
@@ -641,7 +663,7 @@ export async function decideHouseInventory(
       .from(houseInventories)
       .where(and(eq(houseInventories.houseId, houseId), eq(houseInventories.sourceId, selected.id))),
     loadDecisions(services, houseId, selected.id),
-    loadMovedContext(services, access.burrow.id, houseId, allSources),
+    loadMovedContext(services, access.burrow.id, houseId),
   ]);
 
   const snapshot = invRow?.snapshot ?? null;
