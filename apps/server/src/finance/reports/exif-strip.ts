@@ -18,7 +18,7 @@
  * the manifest instead of going out with its metadata. Every other file passes through byte for byte.
  */
 import { crc32 } from 'node:zlib';
-import { type ByteSource, CannotClean, ChunkReader } from './chunk-reader';
+import { abortError, type ByteSource, CannotClean, ChunkReader, withSignal } from './chunk-reader';
 import { type HeifPlan, isHeif, planHeif, writeHeif } from './heif-strip';
 
 export { CannotClean } from './chunk-reader';
@@ -518,7 +518,16 @@ function writePhoto(
   return writeHeif(source, plan.plan, result);
 }
 
-export type OpenOriginal = () => Promise<ByteSource | null>;
+export type OpenOriginal = (signal?: AbortSignal) => Promise<ByteSource | null>;
+
+export interface PreparePackageCopyOptions {
+  /** The file's archived length in bytes; a short or changed read is rejected. */
+  expectedSize?: number;
+  /** Checks the file's length on disk before opening, when available. */
+  statSize?: () => Promise<number | null>;
+  /** Stops both the check pass and the copy pass immediately when aborted. */
+  signal?: AbortSignal;
+}
 
 /** An original ready to stream into the package, or why it is left out. */
 export type PackageCopy =
@@ -534,23 +543,56 @@ export type PackageCopy =
 
 /**
  * Opens an original for the package before its entry starts: a file that isn't there is missing, one that can't be
- * opened or read is unreadable, and a photo is read through its cleaner once (see the header). Anything that fails
- * while the copy streams later throws, which ends the package rather than leaving a short file in it.
+ * opened or read or doesn't match its archived length is unreadable, and a photo is read through its cleaner once
+ * (see the header). Anything that fails or ends short while the copy streams later throws, which ends the package
+ * rather than leaving a short file in it.
  */
-export async function preparePackageCopy(mediaType: string, open: OpenOriginal): Promise<PackageCopy> {
+export async function preparePackageCopy(
+  mediaType: string,
+  open: OpenOriginal,
+  options: PreparePackageCopyOptions = {},
+): Promise<PackageCopy> {
+  const { expectedSize, statSize, signal } = options;
+  if (signal?.aborted) throw abortError(signal);
+  if (statSize) {
+    let diskSize: number | null;
+    try {
+      diskSize = await statSize();
+    } catch {
+      if (signal?.aborted) throw abortError(signal);
+      return { ok: false, reason: 'unreadable' };
+    }
+    if (signal?.aborted) throw abortError(signal);
+    if (diskSize === null) return { ok: false, reason: 'missing_file' };
+    if (expectedSize !== undefined && diskSize !== expectedSize) {
+      return { ok: false, reason: 'unreadable' };
+    }
+  }
   let first: ByteSource | null;
   try {
-    first = await open();
+    first = await open(signal);
   } catch {
+    if (signal?.aborted) throw abortError(signal);
     return { ok: false, reason: 'unreadable' };
   }
+  if (signal?.aborted) {
+    if (first && typeof (first as { destroy?: unknown }).destroy === 'function')
+      (first as { destroy: () => void }).destroy();
+    throw abortError(signal);
+  }
   if (!first) return { ok: false, reason: 'missing_file' };
-  const reader = new ChunkReader(first);
+  const reader = new ChunkReader(withSignal(first, signal));
   let handedOver = false;
   try {
+    let avail: number;
     try {
-      await reader.ensure(HEAD_BYTES);
+      avail = await reader.ensure(HEAD_BYTES);
     } catch {
+      if (signal?.aborted) throw abortError(signal);
+      return { ok: false, reason: 'unreadable' };
+    }
+    if (signal?.aborted) throw abortError(signal);
+    if (expectedSize !== undefined && avail < Math.min(HEAD_BYTES, expectedSize)) {
       return { ok: false, reason: 'unreadable' };
     }
     const kind = fileKindOf(Buffer.from(reader.peekAvailable().subarray(0, HEAD_BYTES)), mediaType);
@@ -563,6 +605,12 @@ export async function preparePackageCopy(mediaType: string, open: OpenOriginal):
         data: async function* () {
           try {
             yield* reader.forwardRest();
+            if (signal?.aborted) throw abortError(signal);
+            if (expectedSize !== undefined && reader.position !== expectedSize) {
+              throw new Error(
+                `The original ended after ${reader.position} bytes (expected ${expectedSize}).`,
+              );
+            }
           } finally {
             await reader.close();
           }
@@ -572,17 +620,43 @@ export async function preparePackageCopy(mediaType: string, open: OpenOriginal):
     }
     let plan: PhotoPlan;
     try {
-      plan = await planPhoto(kind, reader.forwardRest());
+      let pass1Read = 0;
+      const pass1 = (async function* () {
+        for await (const chunk of reader.forwardRest()) {
+          pass1Read += chunk.byteLength;
+          yield chunk;
+        }
+      })();
+      plan = await planPhoto(kind, pass1);
+      if (signal?.aborted) throw abortError(signal);
+      if (expectedSize !== undefined && pass1Read !== expectedSize) {
+        return { ok: false, reason: 'unreadable' };
+      }
     } catch (err) {
+      if (signal?.aborted) throw abortError(signal);
       return { ok: false, reason: err instanceof CannotClean ? 'photo_metadata' : 'unreadable' };
     }
     return {
       ok: true,
       kind,
       data: async function* (result) {
-        const again = await open();
+        if (signal?.aborted) throw abortError(signal);
+        const again = await open(signal);
+        if (signal?.aborted) {
+          if (again && typeof (again as { destroy?: unknown }).destroy === 'function')
+            (again as { destroy: () => void }).destroy();
+          throw abortError(signal);
+        }
         if (!again) throw new Error('The original could not be read again.');
-        yield* writePhoto(plan, again, result);
+        let pass2Read = 0;
+        const counted = withSignal(again, signal, (n) => {
+          pass2Read += n;
+        });
+        yield* writePhoto(plan, counted, result);
+        if (signal?.aborted) throw abortError(signal);
+        if (expectedSize !== undefined && pass2Read !== expectedSize) {
+          throw new Error(`The original ended after ${pass2Read} bytes (expected ${expectedSize}).`);
+        }
       },
       close: async () => {},
     };
@@ -596,8 +670,9 @@ export async function* streamForPackage(
   mediaType: string,
   open: OpenOriginal,
   result: ExifStripResult,
+  options?: PreparePackageCopyOptions,
 ): AsyncGenerator<Uint8Array> {
-  const copy = await preparePackageCopy(mediaType, open);
+  const copy = await preparePackageCopy(mediaType, open, options);
   if (!copy.ok)
     throw copy.reason === 'photo_metadata' ? new CannotClean('Left out.') : new Error(copy.reason);
   yield* copy.data(result);

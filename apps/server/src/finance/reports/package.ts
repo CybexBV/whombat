@@ -819,10 +819,24 @@ export async function* streamPeriodPackage(
     // file that can't be read or cleaned is listed as left out rather than written empty or with its metadata.
     for (const plan of snapshot.originals) {
       stop();
-      const copy = await preparePackageCopy(plan.mediaType, async () => {
-        const stream = await archive.open(plan.archivePath);
-        return stream ? (stream as AsyncIterable<Uint8Array>) : null;
-      });
+      const copy = await preparePackageCopy(
+        plan.mediaType,
+        async (signal) => {
+          if (signal?.aborted) throw new Error('Period package stream aborted');
+          const stream = await archive.open(plan.archivePath);
+          if (!stream) return null;
+          if (signal?.aborted) {
+            if (typeof stream.destroy === 'function') stream.destroy();
+            throw new Error('Period package stream aborted');
+          }
+          return stream as AsyncIterable<Uint8Array>;
+        },
+        {
+          expectedSize: plan.originalSize,
+          statSize: () => archive.size(plan.archivePath),
+          signal: options.signal,
+        },
+      );
       if (!copy.ok) {
         recordOmission({
           path: plan.packagePath,

@@ -538,4 +538,111 @@ describe('exif-strip', () => {
     await expect(collect(copy.data({ stripped: false }))).rejects.toThrow();
     expect(opens).toBe(2);
   });
+
+  it('rejects short archive reads cleanly before and after the entry starts', async () => {
+    const pdf = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(200, 0x41), Buffer.from('\n%%EOF\n')]);
+
+    // 1. Disk stat already shorter (e.g. truncated to 0 bytes): left out as unreadable before opening.
+    expect(
+      await preparePackageCopy('application/pdf', async () => [Buffer.alloc(0)], {
+        expectedSize: pdf.length,
+        statSize: async () => 0,
+      }),
+    ).toEqual({ ok: false, reason: 'unreadable' });
+
+    // 2. Clean EOF on initial read before HEAD_BYTES: left out as unreadable before the entry starts.
+    expect(
+      await preparePackageCopy('application/pdf', async () => [Buffer.alloc(0)], {
+        expectedSize: pdf.length,
+      }),
+    ).toEqual({ ok: false, reason: 'unreadable' });
+
+    // 3. Clean EOF after HEAD_BYTES (after entry starts): copy.data throws so the stream is cut.
+    const shortPlain = await preparePackageCopy('application/pdf', async () => [pdf.subarray(0, 100)], {
+      expectedSize: pdf.length,
+    });
+    expect(shortPlain.ok).toBe(true);
+    if (!shortPlain.ok) throw new Error('expected copy');
+    await expect(collect(shortPlain.data({ stripped: false }))).rejects.toThrow(/expected/);
+
+    // 4. Photo truncated between pass 1 and pass 2 (clean EOF mid-stream): copy.data throws.
+    const photo = makeJpeg(8, 8, 'SHORT-PASS2-GPS');
+    let pass = 0;
+    const shortPhoto = await preparePackageCopy(
+      'image/jpeg',
+      async () => (++pass === 1 ? [photo] : [photo.subarray(0, 40)]),
+      { expectedSize: photo.length },
+    );
+    expect(shortPhoto.ok).toBe(true);
+    if (!shortPhoto.ok) throw new Error('expected photo copy');
+    await expect(collect(shortPhoto.data({ stripped: false }))).rejects.toThrow(/expected/);
+  });
+
+  it('aborts a photo’s first read and second read immediately when the signal fires', async () => {
+    const photo = makeJpeg(8, 8, 'CANCEL-PASS-GPS');
+
+    // Pass 1 waiting for bytes past HEAD_BYTES: abort rejects immediately and destroys the stream.
+    const ac1 = new AbortController();
+    let destroyed1 = false;
+    let waiting1 = () => {};
+    const pass1Blocked = new Promise<void>((r) => {
+      waiting1 = r;
+    });
+    const slowPass1 = Object.assign(
+      (async function* () {
+        yield photo.subarray(0, 64);
+        waiting1();
+        await new Promise(() => {}); // never resolves unless aborted
+      })(),
+      {
+        destroy: () => {
+          destroyed1 = true;
+        },
+      },
+    );
+    const pending1 = preparePackageCopy('image/jpeg', async () => slowPass1, {
+      expectedSize: photo.length,
+      signal: ac1.signal,
+    });
+    await pass1Blocked;
+    ac1.abort();
+    await expect(pending1).rejects.toThrow(/aborted/i);
+    expect(destroyed1).toBe(true);
+
+    // Pass 2 waiting for bytes: abort rejects immediately and destroys the stream.
+    const ac2 = new AbortController();
+    let destroyed2 = false;
+    let waiting2 = () => {};
+    const pass2Blocked = new Promise<void>((r) => {
+      waiting2 = r;
+    });
+    let calls = 0;
+    const copy2 = await preparePackageCopy(
+      'image/jpeg',
+      async () => {
+        calls += 1;
+        if (calls === 1) return [photo];
+        return Object.assign(
+          (async function* () {
+            yield photo.subarray(0, 64);
+            waiting2();
+            await new Promise(() => {});
+          })(),
+          {
+            destroy: () => {
+              destroyed2 = true;
+            },
+          },
+        );
+      },
+      { expectedSize: photo.length, signal: ac2.signal },
+    );
+    expect(copy2.ok).toBe(true);
+    if (!copy2.ok) throw new Error('expected copy');
+    const pending2 = collect(copy2.data({ stripped: false }));
+    await pass2Blocked;
+    ac2.abort();
+    await expect(pending2).rejects.toThrow(/aborted/i);
+    expect(destroyed2).toBe(true);
+  });
 });

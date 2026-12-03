@@ -154,3 +154,85 @@ export class CannotClean extends Error {
     this.name = 'CannotClean';
   }
 }
+
+export function abortError(signal: AbortSignal): Error {
+  return signal.reason instanceof Error ? signal.reason : new Error('Stream aborted');
+}
+
+function destroySource(source: ByteSource): void {
+  if (typeof (source as { destroy?: unknown }).destroy === 'function') {
+    (source as { destroy: () => void }).destroy();
+  }
+}
+
+/**
+ * Wraps `source` so an abort wakes a pending read immediately and destroys the underlying stream.
+ * When `onBytes` is given, calls it with each chunk's byte length as raw bytes arrive.
+ */
+export async function* withSignal(
+  source: ByteSource,
+  signal?: AbortSignal,
+  onBytes?: (n: number) => void,
+): AsyncGenerator<Uint8Array> {
+  if (signal?.aborted) {
+    destroySource(source);
+    throw abortError(signal);
+  }
+  const asyncIter = (source as AsyncIterable<Uint8Array>)[Symbol.asyncIterator];
+  const iter: AsyncIterator<Uint8Array> =
+    typeof asyncIter === 'function'
+      ? asyncIter.call(source)
+      : (() => {
+          const s = (source as Iterable<Uint8Array>)[Symbol.iterator]();
+          return {
+            next: async () => s.next(),
+            return: async () => ({ value: undefined, done: true }),
+          };
+        })();
+
+  if (!signal) {
+    try {
+      for (;;) {
+        const next = await iter.next();
+        if (next.done) return;
+        onBytes?.(next.value.byteLength);
+        yield next.value;
+      }
+    } finally {
+      await Promise.resolve(iter.return?.()).catch(() => {});
+    }
+  }
+
+  let rejectAbort: ((err: Error) => void) | null = null;
+  const abortPromise = new Promise<never>((_, reject) => {
+    rejectAbort = reject;
+  });
+  abortPromise.catch(() => {});
+
+  const onAbort = () => {
+    destroySource(source);
+    rejectAbort?.(abortError(signal));
+  };
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    for (;;) {
+      if (signal.aborted) throw abortError(signal);
+      const nextPromise = iter.next();
+      nextPromise.catch(() => {});
+      const next = await Promise.race([nextPromise, abortPromise]);
+      if (signal.aborted) throw abortError(signal);
+      if (next.done) return;
+      onBytes?.(next.value.byteLength);
+      yield next.value;
+    }
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    if (signal.aborted) {
+      destroySource(source);
+      // Do not await `iter.return()` on abort: a generator suspended on a pending promise would hang.
+      void Promise.resolve(iter.return?.()).catch(() => {});
+    } else {
+      await Promise.resolve(iter.return?.()).catch(() => {});
+    }
+  }
+}

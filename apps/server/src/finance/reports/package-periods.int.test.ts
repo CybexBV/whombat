@@ -11,6 +11,9 @@
  * Needs Postgres: postings, Compare's stored differences, imports and documents are read in the package's snapshot,
  * and the package streams over a real session.
  */
+import { randomBytes } from 'node:crypto';
+import { truncate } from 'node:fs/promises';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { FinancePackageManifest, newId } from '@whombat/core';
 import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
@@ -26,8 +29,10 @@ import {
   financeLines,
   financeReferenceBalances,
 } from '../../db/schema/index';
+import { STREAM_RESET } from '../../managed/ports';
 import { TEST_WAYS, type TestSessionClient } from '../../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { makeJpeg } from '../../test/feedback';
 import { B, line, must, type Ok, packageKit } from '../../test/finance-package';
 import { useManagedRuntime } from '../../test/managed';
 import { readZipEntries } from '../../test/zip';
@@ -777,6 +782,203 @@ describe('the period package’s originals', () => {
       expect(manifest.summary.originals).toBe(0);
     } finally {
       failing.mockRestore();
+    }
+  });
+
+  it('omits a file truncated on disk before its entry starts and cuts the stream on a short read after it starts', async () => {
+    const shortAdmin = await createAdmin('ShortRead');
+    const archive = financeArchive(m.t.services);
+    const fullBytes = Buffer.concat([
+      Buffer.from('%PDF-1.4\n% Full invoice\n'),
+      randomBytes(2_048),
+      Buffer.from('\n%%EOF\n'),
+    ]);
+    // 1. Truncated to 0 bytes on disk before the package starts: left out as unreadable, never included as 0 bytes.
+    const zeroDoc = await upload('truncated-zero.pdf', Buffer.from('%PDF-1.4\n% Zeroed on disk\n%%EOF\n'), shortAdmin);
+    await linkDossier({
+      adminId: shortAdmin,
+      documentId: zeroDoc,
+      kind: 'purchase_invoice',
+      status: 'ready',
+      issueDate: '2027-02-01',
+      invoiceNumber: 'ZERO-1',
+    });
+    const zeroPath = await archivePathOf(zeroDoc);
+    await truncate(join(archive.root, zeroPath), 0);
+
+    const { bytes: zip1 } = await downloadPackage(shortAdmin, '2027-Q1');
+    const entries1 = readZipEntries(zip1);
+    const manifest1 = manifestOf(entries1);
+    expect([...entries1.keys()].some((n) => n.includes('truncated-zero.pdf'))).toBe(false);
+    expect(manifest1.summary.originals).toBe(0);
+    expect(manifest1.omitted).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ section: 'originals', reason: 'unreadable', documentId: zeroDoc }),
+      ]),
+    );
+
+    // 2. Truncated cleanly AFTER the entry starts (> 64 bytes read, then clean EOF): the stream fails rather than completing.
+    const cutAdmin = await createAdmin('CutRead');
+    const cutDoc = await upload('truncated-mid.pdf', fullBytes, cutAdmin);
+    await linkDossier({
+      adminId: cutAdmin,
+      documentId: cutDoc,
+      kind: 'purchase_invoice',
+      status: 'ready',
+      issueDate: '2027-02-05',
+      invoiceNumber: 'CUT-1',
+    });
+    const cutPath = await archivePathOf(cutDoc);
+    const origOpen = archive.open.bind(archive);
+    const shortSpy = vi.spyOn(archive, 'open').mockImplementation(async (path, range) =>
+      path === cutPath ? Readable.from([fullBytes.subarray(0, 128)]) : origOpen(path, range),
+    );
+    try {
+      const opened = await owner.open({
+        kind: 'export',
+        op: 'finance.exportsPackage',
+        input: { params: B, query: { administrationId: cutAdmin, period: '2027-Q1' } },
+      });
+      expect(opened.answer).toMatchObject({ t: 'opened' });
+      const got = await owner.readStream(opened.stream);
+      expect(got.reset).not.toBeNull();
+      expect(owner.received.some((x) => x.t === 'stream_done' && x.stream === opened.stream)).toBe(false);
+    } finally {
+      shortSpy.mockRestore();
+    }
+  });
+
+  it('stops opening further files and cancels a photo’s first read on a peer RESET', async () => {
+    const cancelAdmin = await createAdmin('CancelMid');
+    const archive = financeArchive(m.t.services);
+    // 1. Multiple large originals: send peer RESET after the first window arrives, check no further file opens and no error logs.
+    const docPaths: string[] = [];
+    for (let i = 1; i <= 3; i++) {
+      const pdf = Buffer.concat([
+        Buffer.from(`%PDF-1.4\n% Big file ${i}\n`),
+        randomBytes(600 * 1024),
+        Buffer.from('\n%%EOF\n'),
+      ]);
+      const id = await upload(`big-${i}.pdf`, pdf, cancelAdmin);
+      await linkDossier({
+        adminId: cancelAdmin,
+        documentId: id,
+        kind: 'purchase_invoice',
+        status: 'booked',
+        issueDate: `2027-01-1${i}`,
+        invoiceNumber: `BIG-${i}`,
+      });
+      docPaths.push(await archivePathOf(id));
+    }
+
+    const origOpen = archive.open.bind(archive);
+    const openedPaths: string[] = [];
+    let markFirstClosed = () => {};
+    const firstClosed = new Promise<void>((r) => {
+      markFirstClosed = r;
+    });
+    const openSpy = vi.spyOn(archive, 'open').mockImplementation(async (path, range) => {
+      openedPaths.push(path);
+      const stream = await origOpen(path, range);
+      if (stream && openedPaths.length === 1) stream.once('close', markFirstClosed);
+      return stream;
+    });
+    const warnSpy = vi.spyOn(m.t.services.log, 'warn');
+    owner.autoCredit = false;
+    try {
+      const opened = await owner.open({
+        kind: 'export',
+        op: 'finance.exportsPackage',
+        input: { params: B, query: { administrationId: cancelAdmin, period: '2027-Q1' } },
+      });
+      expect(opened.answer).toMatchObject({ t: 'opened' });
+      const received = () => (owner.streamData.get(opened.stream) ?? []).reduce((n, c) => n + c.length, 0);
+      await vi.waitFor(() => expect(received()).toBeGreaterThan(0));
+      owner.frame({ type: 'reset', streamId: opened.stream, code: STREAM_RESET.cancelled });
+      await firstClosed;
+      expect(openedPaths.length).toBeGreaterThan(0);
+      expect(openedPaths.length).toBeLessThan(docPaths.length);
+      expect(
+        warnSpy.mock.calls.some((args) => args.some((a) => typeof a === 'string' && a.includes('session stream failed'))),
+      ).toBe(false);
+    } finally {
+      owner.autoCredit = true;
+      openSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
+
+    // 2. Peer RESET while a photo's first pass is waiting for bytes: destroys the pass-1 stream and stops.
+    const photoAdmin = await createAdmin('CancelPhoto');
+    const photoBytes = makeJpeg(16, 16, 'CANCEL-PASS1-GPS');
+    const photoDoc = await upload('receipt.jpg', photoBytes, photoAdmin);
+    await linkDossier({
+      adminId: photoAdmin,
+      documentId: photoDoc,
+      kind: 'receipt',
+      status: 'ready',
+      issueDate: '2027-01-10',
+    });
+    const afterDoc = await upload('after.pdf', Buffer.from('%PDF-1.4\n% After photo\n%%EOF\n'), photoAdmin);
+    await linkDossier({
+      adminId: photoAdmin,
+      documentId: afterDoc,
+      kind: 'receipt',
+      status: 'ready',
+      issueDate: '2027-01-20',
+    });
+    const photoPath = await archivePathOf(photoDoc);
+    const afterPath = await archivePathOf(afterDoc);
+    let photoOpens = 0;
+    let afterOpens = 0;
+    let pass1Destroyed = false;
+    let signalWaiting = () => {};
+    const pass1Waiting = new Promise<void>((r) => {
+      signalWaiting = r;
+    });
+    const photoSpy = vi.spyOn(archive, 'open').mockImplementation(async (path, range) => {
+      if (path === afterPath) {
+        afterOpens += 1;
+        return origOpen(path, range);
+      }
+      if (path === photoPath) {
+        photoOpens += 1;
+        let pushed = false;
+        const slow = new Readable({
+          read() {
+            if (!pushed) {
+              pushed = true;
+              this.push(photoBytes.subarray(0, 64));
+              signalWaiting();
+            }
+          },
+          destroy(err, cb) {
+            pass1Destroyed = true;
+            cb(err);
+          },
+        });
+        return slow;
+      }
+      return origOpen(path, range);
+    });
+    const warnSpy2 = vi.spyOn(m.t.services.log, 'warn');
+    try {
+      const opened = await owner.open({
+        kind: 'export',
+        op: 'finance.exportsPackage',
+        input: { params: B, query: { administrationId: photoAdmin, period: '2027-Q1' } },
+      });
+      expect(opened.answer).toMatchObject({ t: 'opened' });
+      await pass1Waiting;
+      owner.frame({ type: 'reset', streamId: opened.stream, code: STREAM_RESET.cancelled });
+      await vi.waitFor(() => expect(pass1Destroyed).toBe(true));
+      expect(photoOpens).toBe(1);
+      expect(afterOpens).toBe(0);
+      expect(
+        warnSpy2.mock.calls.some((args) => args.some((a) => typeof a === 'string' && a.includes('session stream failed'))),
+      ).toBe(false);
+    } finally {
+      photoSpy.mockRestore();
+      warnSpy2.mockRestore();
     }
   });
 });
