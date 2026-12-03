@@ -172,7 +172,8 @@ commit pipeline in commit-then-act form:
   `viewerCanSeeCapability`, answering plain `not_found` for anything hidden by the member's permissions across reads,
   live frames, For you, watch, and actions (and `denied: not_found` on `house:` subscribe). A member's For you falls
   back to the owner's `defaultForYou` picks until they save their own `house_for_you` row via `house.forYou.set`, and
-  HA base subscriptions include devices from members' `defaultForYou` as well as door devices and paired contacts.
+  HA base subscriptions include devices from members' `defaultForYou` (refreshed whenever `defaultForYou` or a member's
+  `see` permission changes) as well as door devices and paired contacts.
   Apps below their required minor receive `{ exists: false }` from `house.status`, `not_found` from other House ops,
   `not_found` when subscribing to `house:<burrowId>`, and no `house.changed` events. Read cursors on `house.room`,
   `house.device`, and `house.devices` are validated before loading snapshots or device rows, and every pre-commit House
@@ -208,8 +209,10 @@ commit pipeline in commit-then-act form:
   `house.update` with `revision > cachedOverview.revision` is treated as a reset instead of copied onto the cached
   overview. On `house.reset`, the house's version store clears, `minRevision` is set directly to the reset's revision,
   and House reads re-read with cancel (`cancelRefetch: true`, after silently cancelling pending initial fetches) so
-  structural changes are never swallowed by an older read; on `house.changed`, all House version buckets clear and
-  `house.status`, `house.overview`, `house.room`, and `house.device` re-read with `cancelRefetch: true`. Sequence gaps
+  structural changes are never swallowed by an older read; on `house.changed`, all House version buckets clear,
+  `house.status`, `house.overview`, `house.room`, and `house.device` re-read with `cancelRefetch: true`, and
+  `createSessionRealtime` re-subscribes on the open session when any held `house:` topic was previously denied so a
+  member first granted `see` receives live frames without reconnecting. Sequence gaps
   and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight watch ends unsent
   while the session is open and the wanted room differs from what the server was told, and every session ready (new or
   resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
@@ -219,15 +222,16 @@ commit pipeline in commit-then-act form:
 - Backup files include the non-secret `house` category (`packages/core/src/backup/`, `apps/server/src/backups/collect/house.ts`,
   `apps/server/src/backups/restore/house.ts`), offered only where a house exists and omitted from backup defaults,
   estimates, lists, and previews for apps below `HOUSE_MEMBERS_MINOR` (which also receive `newer_format` if inspecting a
-  file holding a house).
+  file holding a house, and preserve a previously saved `house` entry when saving backup defaults).
 - Files containing `house.jsonl` write `schemaVersion: 10` (`BACKUP_SCHEMA_VERSION`); files without `house` stay at
-  schema version 9 or below so older releases read them. `house.jsonl` records house settings, sources, groups, rooms,
-  non-gone devices and capabilities (rooms, classes, climate limits, paired contacts), For you tiles, HA user mappings,
-  and active members' House permissions, excluding `house_actions`, live device state, removed members, and room screen
-  credentials.
+  schema version 9 or below and strip `house` from `settings.jsonl`'s `backupDefaults` so older releases parse them.
+  `house.jsonl` records house settings, sources, groups, rooms, non-gone devices and capabilities (rooms, classes,
+  climate limits, paired contacts), For you tiles, HA user mappings, and active members' House permissions, excluding
+  `house_actions`, live device state, removed members, and room screen credentials.
 - Restore runs `house` after `connections` and `servers`, matches sources by catalog connection (unmatched sources
   restore with `connectionId: null` and stamp `missingSince` on their devices and capabilities so they stay unavailable),
-  matches people by active member (owner maps to the restorer; active members match by email/id, unique handle, or
-  unique display name; unmatched or removed people receive no permissions, no For you, and unconfirmed mappings), links
-  `insideSensorIds` and `pairedContactId` in a `later` pass, and finishes by refreshing engines, emitting `house.reset`,
-  and publishing `house.changed` to restored members.
+  matches people by active member (owner maps to the restorer; active members match only by same-box id or email;
+  unmatched, same-named-other-email, or removed people receive no permissions, no For you, and unconfirmed mappings),
+  links `insideSensorIds` and `pairedContactId` in a `later` pass, and refreshes engines while emitting `house.reset`
+  and `house.changed` immediately once `house` commits (refreshing engines again after connection checks when
+  connections were restored).
