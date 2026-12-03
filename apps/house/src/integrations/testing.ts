@@ -4,6 +4,7 @@
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
+  InstanceHealthReason,
   InstanceStore,
   IntegrationContext,
   MdnsService,
@@ -154,7 +155,7 @@ export interface RecordedEvents extends InstanceEvents {
   deviceLists: NativeDevice[][];
   states: { deviceKey: string; capabilityKey: string; state: HouseCapabilityState }[];
   healths: boolean[];
-  healthReasons: ('unreachable' | 'auth_revoked' | undefined)[];
+  healthReasons: (InstanceHealthReason | undefined)[];
   pressed: { deviceKey: string; capabilityKey: string; kind: string; at: number }[];
   configs: unknown[];
 }

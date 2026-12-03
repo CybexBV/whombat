@@ -9,6 +9,7 @@
 // - Rate-limited command queue (`HueCommandQueue`) for light (10/s) and group/scene (1/s) commands.
 import type {
   InstanceEvents,
+  InstanceHealthReason,
   IntegrationContext,
   IntegrationInstance,
   NativeActionRequest,
@@ -110,7 +111,7 @@ export async function startHueInstance(
   let authRevokedDetail: string | null = null;
   let answering = false;
   let hasReportedHealth = false;
-  let lastHealthReason: string | undefined;
+  let lastHealthReason: InstanceHealthReason | undefined;
   let hasEmittedDevices = false;
   let backoffMs = initialBackoffMs;
   let consecutiveFailures = 0;
@@ -127,7 +128,7 @@ export async function startHueInstance(
 
   const authHeaders = { 'hue-application-key': currentConfig.appKey };
 
-  const setHealth = (next: boolean, reason?: 'unreachable' | 'auth_revoked') => {
+  const setHealth = (next: boolean, reason?: InstanceHealthReason) => {
     if (stopped) return;
     if (!next) {
       for (const ch of store.markStale(true)) {

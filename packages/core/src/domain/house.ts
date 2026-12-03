@@ -202,6 +202,16 @@ export const HOUSE_NAME_KEYS = [
   'motion',
   'illuminance',
   'button',
+  'relay',
+  'light',
+  'cover',
+  'smoke',
+  'water_leak',
+  'contact',
+  'tilt',
+  'device_temperature',
+  'external_power',
+  'energy',
 ] as const;
 export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
 export type HouseNameKey = z.infer<typeof HouseNameKey>;
