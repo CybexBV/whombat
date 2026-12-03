@@ -52,7 +52,12 @@ export function QuestionCard({
       </button>
       {(question.answers.length > 0 || ignorable) && (
         // biome-ignore lint/a11y/useSemanticElements: a row of answers, not a form section with a legend
-        <div className={styles.answers} role="group" aria-label={t('messages.quickReplies')}>
+        <div
+          className={styles.answers}
+          role="group"
+          aria-label={t('messages.quickReplies')}
+          data-card-answers=""
+        >
           {question.answers.map((text) => (
             <button
               key={text}

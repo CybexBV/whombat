@@ -474,7 +474,14 @@ export function ThreadView({
       const cards = [
         ...(paneRef.current ?? list).querySelectorAll<HTMLElement>('[data-thread-card]'),
       ].reverse();
-      const button = cards.map((card) => card.querySelector<HTMLElement>(CARD_BUTTON)).find(Boolean);
+      // A card's answers first (the question card's line above them only scrolls to its message).
+      const button = cards
+        .map(
+          (card) =>
+            card.querySelector<HTMLElement>(`[data-card-answers] ${CARD_BUTTON}`) ??
+            card.querySelector<HTMLElement>(CARD_BUTTON),
+        )
+        .find(Boolean);
       if (button) {
         cardFocused.current = true;
         button.scrollIntoView({ block: 'center' });
