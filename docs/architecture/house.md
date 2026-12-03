@@ -72,7 +72,7 @@ never enters Postgres.
   - `ha-bridge.ts`: Home Assistant bridge engine on `HaLivePool` (short-lived 32 MiB discovery/sync reads gated on
     `get_config.state === 'RUNNING'`, debounced registry sync events and post-reconnect syncs, stable
     `subscribe_entities` batches of at most 50 entities for base and watched rooms so adding or removing an entity
-    re-subscribes only its own batch without affecting source health, culprit-checked serial probing and half-splitting
+    re-subscribes only its own batch without affecting source health, half-splitting a batch the pool names as the culprit
     when a batch's own first event closes the socket for `maxPayload` with a 10 s split reconnect grace so health stays
     answering unless the socket stays down longer, persisted exclusion of single entities over 4 MiB with warning logs
     and daily + registry-update retries, `call_service` returning HA's context id and structured `errorCode` + HA-only
