@@ -52,6 +52,8 @@ export function AccountantReport({
     amount: { cents: number; currency: string } | null;
     dossierId?: string | null;
     bankTab?: boolean;
+    /** A pair the double check holds in To do until the owner answers. */
+    held?: boolean;
   } => {
     switch (item.kind) {
       case 'suspense_open':
@@ -297,7 +299,7 @@ export function AccountantReport({
         };
       case 'possibly_same_purchase':
         return {
-          key: `pair:${item.entryId}:${item.dossierId}`,
+          key: `pair:${item.bankLineId}:${item.dossierId}`,
           date: item.entryDate,
           what: t(
             item.partyMatch ? 'fin.acct.kind.possibly_same_purchase' : 'fin.acct.kind.same_amount_purchase',
@@ -310,12 +312,18 @@ export function AccountantReport({
               : item.counterpartyName,
             item.invoiceNumber,
             item.documentDate ? fmt.dayShort(item.documentDate) : null,
-            t('fin.acct.note.entry', { entry: item.entryNumber }),
+            item.entryNumber !== null
+              ? t('fin.acct.note.entry', { entry: item.entryNumber })
+              : t('fin.acct.note.costDraft'),
+            item.documentBooked ? null : t('fin.acct.note.documentDraft'),
             item.partyMatch ? null : t('fin.acct.note.sameAmount'),
           ]
             .filter(Boolean)
             .join(' · '),
-          ...(item.partyMatch ? { warn: t('fin.acct.note.samePurchase') } : {}),
+          ...(item.partyMatch
+            ? { warn: t(item.held ? 'fin.acct.note.pairHeld' : 'fin.acct.note.samePurchase') }
+            : {}),
+          held: item.held,
           amount: { cents: item.amount, currency },
           dossierId: item.dossierId,
         };
@@ -386,7 +394,11 @@ export function AccountantReport({
                 {report.items.map((item) => {
                   const row = describe(item);
                   return (
-                    <tr key={row.key} data-acct-kind={item.kind}>
+                    <tr
+                      key={row.key}
+                      data-acct-kind={item.kind}
+                      {...(row.held ? { 'data-acct-held': '' } : {})}
+                    >
                       <td className={fin.date}>{fmt.dayShort(row.date)}</td>
                       <td>
                         <span className={css.acctKind}>{row.what}</span>

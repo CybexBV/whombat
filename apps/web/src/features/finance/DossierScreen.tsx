@@ -35,7 +35,7 @@ import { Icon } from '../../components/Icon';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText } from './lookWords';
+import { lookReasonText, lookWordFormat } from './lookWords';
 import {
   bookingTotals,
   checkLines,
@@ -279,7 +279,9 @@ export function DossierScreen({
         {lookReasons.length > 0 ? (
           <Notice warn>
             <span data-look-reasons="">
-              {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v))).join(' ')}
+              {lookReasons
+                .map((r) => lookReasonText(r, (k, v) => t(k as never, v), lookWordFormat(fmt)))
+                .join(' ')}
               {dossier.administrationId && lookReasons.some((r) => r.code === 'vat_unconfirmed') ? (
                 <>
                   {' '}

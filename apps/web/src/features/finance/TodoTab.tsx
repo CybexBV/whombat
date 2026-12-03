@@ -31,11 +31,13 @@ import {
 } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
+import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BusinessStrip } from './BusinessStrip';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText, parseDraftLookReason } from './lookWords';
+import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { ReceiptModal } from './ReceiptModal';
@@ -454,10 +456,7 @@ function BookAll({
         if (refusal?.code === 'needs_look') {
           const parsed = parseDraftLookReason(refusal.reason);
           const reason = parsed
-            ? lookReasonText(parsed, (key, values) => t(key as never, values), {
-                money: fmt.money,
-                period: fmt.period,
-              })
+            ? lookReasonText(parsed, (key, values) => t(key as never, values), lookWordFormat(fmt))
             : t('fin.err.needs_look');
           onSkip(row.key, reason);
           continue;
@@ -517,6 +516,8 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   const approve = useApproveProposal(burrow);
+  const toast = useToast();
+  const { t } = useWebI18n();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const ok = <T,>(result: { status: string; data?: T }): T => {
@@ -594,9 +595,14 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
       case 'item_answer':
         ok(await client.request(f.itemAnswer, { params: { burrow }, body: itemAnswerBody(a) }));
         return;
-      case 'purchase_pair':
-        ok(await client.request(f.purchasePair, { params: { burrow }, body: purchasePairBody(a) }));
+      case 'purchase_pair': {
+        const out = ok(
+          await client.request(f.purchasePair, { params: { burrow }, body: purchasePairBody(a) }),
+        );
+        // Same purchase found nothing open on the document for this payment: it waits for the owner in To do.
+        if (out.paymentWaits) toast.show(t('fin.pair.waits'));
         return;
+      }
       case 'pays_item':
       case 'add_receipt':
       case 'type_receipt':

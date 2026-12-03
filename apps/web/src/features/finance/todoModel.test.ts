@@ -2,10 +2,16 @@
  * To do's rows worked out from the box's items (Whombat finance.md): the kind chip, where the title leads and the
  * buttons each row offers, and the header picker's rules. Facts (kinds, targets, ids), not sentences.
  */
-import type { FinanceAdministration, FinanceBankLine, FinanceProposal, FinanceTodoItem } from '@whombat/core';
+import type {
+  FinanceAdministration,
+  FinanceBankLine,
+  FinanceProposal,
+  FinanceTodoItem,
+  SamePurchaseReason,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { keptSearch, pickerRules, shownBusiness } from './FinanceHeader';
-import { type TodoContext, todoRow } from './todoModel';
+import { purchasePairBody, type TodoContext, todoRow } from './todoModel';
 
 const admins = [
   { id: 'fad_hold', name: 'Voorbeeld Holding', legalName: 'Voorbeeld Holding B.V.', baseCurrency: 'EUR' },
@@ -263,6 +269,92 @@ describe('a To do row', () => {
     );
     expect(reserved.line).toContain('fin.look.another_draft_first');
     expect(reserved.actions.map((a) => a.kind)).toEqual(['book', 'open']);
+  });
+
+  it('holds a draft the double check names with its two answers, even beside a problem', () => {
+    const pair: SamePurchaseReason = {
+      code: 'same_purchase',
+      dossierId: 'fds_9',
+      dossierVersion: 4,
+      documentKind: 'receipt',
+      counterpartyName: 'Corner Shop',
+      invoiceNumber: null,
+      documentDate: '2027-04-08',
+      documentBooked: false,
+      bankLineId: 'fbn_1',
+      lineDate: '2027-04-10',
+      amount: -139150,
+      currency: 'EUR',
+      costProposalId: 'fpp_cost',
+      costVersion: 2,
+      costPosted: false,
+      canSame: true,
+    };
+    const base = {
+      id: 'fpp_9',
+      version: 1,
+      administrationId: 'fad_hold',
+      invoiceNumber: null,
+      madeBy: 'rule',
+      lines: [],
+      problems: [],
+      entryDate: '2027-04-10',
+      description: 'Corner Shop',
+      refuses: true,
+      lookReasons: [pair],
+    } as unknown as FinanceProposal;
+    const held = todoRow(item({ group: 'look', kind: 'draft', bankLine: line(), proposal: base }), ctx);
+    expect(held.line).toContain('fin.look.same_purchase');
+    // The day is the screen's own format, never the raw date.
+    const dayCtx = { ...ctx, dayShort: (d: string) => `day:${d}` };
+    expect(
+      todoRow(item({ group: 'look', kind: 'draft', bankLine: line(), proposal: base }), dayCtx).line,
+    ).toContain('day:2027-04-10');
+    expect(held.actions.map((a) => (a.kind === 'purchase_pair' ? a.answer : a.kind))).toEqual([
+      'different',
+      'same',
+      'open',
+    ]);
+    const same = held.actions.find((a) => a.kind === 'purchase_pair' && a.answer === 'same');
+    if (same?.kind !== 'purchase_pair') throw new Error('no Same purchase');
+    expect(purchasePairBody(same)).toEqual({
+      administrationId: 'fad_hold',
+      dossierId: 'fds_9',
+      dossierVersion: 4,
+      bankLineId: 'fbn_1',
+      cost: { proposalId: 'fpp_cost', version: 2 },
+      answer: 'same',
+    });
+
+    // A booking Same purchase can't undo offers only Different purchase.
+    const byHand = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        bankLine: line(),
+        proposal: { ...base, lookReasons: [{ ...pair, canSame: false }] },
+      }),
+      ctx,
+    );
+    expect(
+      byHand.actions
+        .filter((a) => a.kind === 'purchase_pair')
+        .map((a) => a.kind === 'purchase_pair' && a.answer),
+    ).toEqual(['different']);
+    expect(byHand.line).toContain('fin.look.same_purchase.byHand');
+
+    // A receipt's draft that still needs its account shows the hold and its buttons too.
+    const withProblem = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        proposal: { ...base, problems: ['choose_account'] },
+      }),
+      ctx,
+    );
+    expect(withProblem.line).toContain('fin.problem.choose_account');
+    expect(withProblem.line).toContain('fin.look.same_purchase');
+    expect(withProblem.actions.filter((a) => a.kind === 'purchase_pair')).toHaveLength(2);
   });
 
   it('reads origin subtitles while unedited, “changed by hand” once edited, and keeps legacy below minor 36', () => {

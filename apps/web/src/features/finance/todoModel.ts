@@ -278,10 +278,14 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       const problem = p.problems[0];
       if (problem) {
         const overpay = reasons.some((r) => r.code === 'overpayment_suspense');
+        // The double check's hold waits for its answer whatever else the draft lacks: say it and offer its buttons.
+        const pair = reasons.find((r) => r.code === 'same_purchase');
         const text = overpay
           ? reasons.map((r) => lookReasonText(r, t, wordFmt)).join(' · ')
           : t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) });
-        return row([text, ...readyNotes].filter(Boolean).join(' · '), [
+        const pairLine = pair && !overpay ? lookReasonText(pair, t, wordFmt) : null;
+        return row([text, pairLine, ...readyNotes].filter(Boolean).join(' · '), [
+          ...purchasePairActions(reasons, p.administrationId),
           ...paysActions,
           ...fallbackActions(),
           ...openAction,

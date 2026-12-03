@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { cx } from '../../components/cx';
 import css from './BankAnswerModal.module.css';
 import type { FinanceFormat } from './format';
-import { lookReasonText, readyNoteText } from './lookWords';
+import { lookReasonText, lookWordFormat, readyNoteText } from './lookWords';
 import { FinanceModal, fin, Notice, PlainSelect, Refusal } from './parts';
 
 type ExpandableAnswer = 'vat' | 'vpb' | 'payroll' | 'current_account';
@@ -36,7 +36,7 @@ export function BankAnswerModal({
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
-  const wordFmt = { money: fmt.money, period: fmt.period };
+  const wordFmt = lookWordFormat(fmt);
   const read = useFinanceBankAnswers({ params: { burrow, bankLineId: bankLine.id } });
   const answer = useFinanceChange(burrow, api.finance.bankAnswer);
   const data = read.data;

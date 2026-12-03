@@ -38,7 +38,7 @@ import { saveBlob } from '../../lib/saveBlob';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText } from './lookWords';
+import { lookReasonText, lookWordFormat } from './lookWords';
 import { bookingTotals, lineAmount, periodsSince, rateFor, VAT_CHOICES } from './model';
 import { draftTitle, titleWords } from './pageModel';
 import {
@@ -484,7 +484,9 @@ function Drafts({
               ) : null}
               {lookReasons.length ? (
                 <small className={fin.warnText} data-look-reasons="">
-                  {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v))).join(' ')}
+                  {lookReasons
+                    .map((r) => lookReasonText(r, (k, v) => t(k as never, v), lookWordFormat(fmt)))
+                    .join(' ')}
                 </small>
               ) : null}
             </div>

@@ -19,6 +19,15 @@ export interface LookWordFormat {
   day?: (date: string) => string;
 }
 
+/** The formatters a screen's `useFinanceFormat` gives, as the look words take them: money, periods and days. */
+export function lookWordFormat(fmt: {
+  money: (cents: number, currency?: string | null) => string;
+  period: (key: string) => string;
+  dayShort: (date: string) => string;
+}): LookWordFormat {
+  return { money: fmt.money, period: fmt.period, day: fmt.dayShort };
+}
+
 function fallbackMoney(cents: number, currency?: string | null): string {
   const code = (currency ?? 'EUR').toUpperCase();
   const abs = Math.abs(cents);
