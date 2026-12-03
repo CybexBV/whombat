@@ -37,8 +37,10 @@ export const EN_FINANCE_LINK = {
   'fin.link.why.overlap': 'Its days overlap a statement you imported.',
   'fin.link.why.unreadable': 'Ponto gave a line Whombat can’t read.',
   'fin.link.why.consent': 'The bank’s consent ended. Renew it in Ponto.',
-  'fin.link.why.stale': 'Ponto’s reading of your bank failed or stopped. Check the bank’s connection in Ponto.',
-  'fin.link.why.stalled': 'Whombat hasn’t been able to check this account’s lines with the bank for over two days.',
+  'fin.link.why.stale':
+    'Ponto’s reading of your bank failed or stopped. Check the bank’s connection in Ponto.',
+  'fin.link.why.stalled':
+    'Whombat hasn’t been able to check this account’s lines with the bank for over two days.',
   'fin.link.why.gone': 'Ponto doesn’t give this account any more.',
   'fin.link.why.unfinished':
     'The last statement imported for it hasn’t finished. Once it has, the link carries on after it.',
@@ -46,6 +48,8 @@ export const EN_FINANCE_LINK = {
     'The last statement imported for it stops partway through a day. Import one that runs to the end of a day, and the link carries on after it.',
   'fin.link.fix': 'Import a statement for the days after {date}.',
   'fin.link.fixNoDate': 'Import a statement to fill the days.',
+  'fin.link.fixGone': 'If you closed it or took it out of Ponto, remove it from the bank link.',
+  'fin.link.forget': 'Remove from the bank link',
   'fin.link.disk':
     'This Whombat’s disk isn’t encrypted. Someone who copies it could read your bank lines through this link, but never pay. If the box goes missing, delete the integration in Ponto under Integrations.',
   'fin.link.diskUnknown':

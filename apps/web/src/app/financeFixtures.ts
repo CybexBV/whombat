@@ -42,7 +42,7 @@ import {
   fixtureBankAnswers,
   fixtureCanAnswer,
 } from './financeFixtureAnswers';
-import { fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
+import { fixtureForget, fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import {
@@ -1464,6 +1464,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         links.links = links.links.filter((l) => l.id !== params.linkId);
         return json({ ok: true });
       }
+      case f.bankLinkAccountRemove.id:
+        return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
       default:
         return refuse(501, 'not_implemented', 'not_built');
     }

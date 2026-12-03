@@ -229,6 +229,28 @@ describe('the bank link for the owner', () => {
     expect(october.statusCode, october.body).toBe(200);
   });
 
+  it('takes an account Ponto no longer gives off the link, and with it off To do and the Inbox', async () => {
+    const s = await w.setup('Forget gone');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    const path = `/bank-links/${s.linkId}/accounts/${s.bankAccountId}`;
+    // One Ponto still gives stays: it would come back at the next read.
+    expect((await w.call('DELETE', path)).statusCode).toBe(404);
+    s.ponto.accounts.length = 0;
+    await w.read(s, '2026-11-30T15:00:00.000Z');
+    const at = '2026-12-01T16:00:00.000Z';
+    expect((await w.todoLinks(s.adminId, at))?.[0]?.behind).toMatchObject([{ behind: 'gone' }]);
+    expect(await w.inboxItem(s.adminId, at)).toBeDefined();
+    const removed = await w.call('DELETE', path);
+    expect(removed.statusCode, removed.body).toBe(200);
+    expect(removed.json().accounts).toEqual([]);
+    expect(await w.todoLinks(s.adminId, at)).toEqual([]);
+    expect(await w.inboxItem(s.adminId, at)).toBeUndefined();
+    // What it brought in stays, and the next read leaves it off.
+    expect(await w.statementsOf(s.bankAccountId)).toHaveLength(1);
+    await w.read(s, '2026-12-01T09:00:00.000Z');
+    expect(await w.accountOf(s, at)).toBeUndefined();
+  });
+
   it('counts a statement file toward closing a month only once its whole import is in', async () => {
     const s = await w.setup('Closing half');
     await w.read(s, '2026-11-30T09:00:00.000Z');

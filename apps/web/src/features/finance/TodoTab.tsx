@@ -183,7 +183,7 @@ export function TodoTab({
           {stopped}
         </p>
       ) : null}
-      <BankLinkTodo links={bankLinks} fmt={fmt} />
+      <BankLinkTodo burrow={burrow} links={bankLinks} fmt={fmt} />
       {empty ? (
         <EmptyCard title={t('fin.ov.nothing')} />
       ) : (

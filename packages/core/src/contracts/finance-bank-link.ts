@@ -13,6 +13,8 @@
  * - `finance.bankLinkRead`: read again now what the provider holds (never a fetch from the bank, which needs the person
  *   at the bank).
  * - `finance.bankLinkRemove`: forget the link and its sealed credentials; what it brought in stays.
+ * - `finance.bankLinkAccountRemove`: take an account the provider no longer gives off the link (one closed, or taken
+ *   out of the integration), so nothing waits for it any more; what the link brought in for it stays.
  */
 import { z } from 'zod';
 import {
@@ -21,6 +23,7 @@ import {
   FinanceBankLinkId,
   FinanceBankLinks,
 } from '../domain/finance-bank-link.js';
+import { FinanceBankAccountId } from '../domain/finance-types.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 import { OkResponse } from './errors.js';
 
@@ -80,5 +83,14 @@ export const financeBankLinkEndpoints = {
     summary: 'Forget a bank link and its sealed credentials; what it brought in stays (session minor 53).',
     params: LINK,
     response: OkResponse,
+  }),
+  bankLinkAccountRemove: endpoint({
+    id: 'finance.bankLinkAccountRemove',
+    method: 'DELETE',
+    path: `${P}/bank-links/:linkId/accounts/:bankAccountId`,
+    summary:
+      'Take an account the provider no longer gives off a link, so nothing waits for it any more; what the link brought in for it stays (session minor 53).',
+    params: LINK.extend({ bankAccountId: FinanceBankAccountId }),
+    response: FinanceBankLink,
   }),
 } as const;

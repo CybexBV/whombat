@@ -81,4 +81,5 @@ export const FINANCE_SETTINGS = {
   'finance.bankLinkSave': NONE,
   'finance.bankLinkRead': NONE,
   'finance.bankLinkRemove': NONE,
+  'finance.bankLinkAccountRemove': NONE,
 } as const satisfies Record<FinanceOpName, AssistantSetting>;

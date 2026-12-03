@@ -57,18 +57,24 @@ export function accountTone(a: FinanceBankLinkAccount): LinkTone {
 
 /**
  * Why an account is behind and what fills its days: one or two short sentences. A statement file fills the days after
- * the last one in, except where the fix is elsewhere: a consent to renew, Ponto's own connection to the bank, or an
- * import that didn't finish.
+ * the last one in, except where the fix is elsewhere: a consent to renew, Ponto's own connection to the bank, an
+ * import that didn't finish, or an account Ponto no longer gives, which the owner takes off the link.
  */
 export function behindWords(behind: BankLinkBehind, through: string | null, w: LinkWords): string {
   const why = w.t(`fin.link.why.${behind}`);
-  if (behind === 'consent' || behind === 'stale' || behind === 'unfinished' || behind === 'partial') return why;
+  if (behind === 'consent' || behind === 'stale' || behind === 'unfinished' || behind === 'partial')
+    return why;
+  if (behind === 'gone') return `${why} ${w.t('fin.link.fixGone')}`;
   const fix = through ? w.t('fin.link.fix', { date: w.day(through) }) : w.t('fin.link.fixNoDate');
   return `${why} ${fix}`;
 }
 
-/** What a behind account's To do row offers: Ponto for what is fixed there, the statement import for the rest. */
+/**
+ * What a behind account's To do row offers: Ponto for what is fixed there, taking an account Ponto no longer gives off
+ * the link, the statement import for the rest.
+ */
 function behindAction(behind: BankLinkBehind): LinkTodoAction {
+  if (behind === 'gone') return 'forget';
   return behind === 'consent' || behind === 'stale' ? 'ponto' : 'import';
 }
 
@@ -131,8 +137,11 @@ export function linkedAccount(
   return null;
 }
 
-/** What a To do row's button does: open the link in Settings, open Ponto, or import a statement. */
-export type LinkTodoAction = 'settings' | 'ponto' | 'import';
+/**
+ * What a To do row's button does: open the link in Settings, open Ponto, import a statement, or take the account off
+ * the link.
+ */
+export type LinkTodoAction = 'settings' | 'ponto' | 'import' | 'forget';
 
 export interface LinkTodoRow {
   key: string;
@@ -141,6 +150,8 @@ export interface LinkTodoRow {
   action: LinkTodoAction;
   /** The business a statement imported from this row goes to. */
   administrationId?: string;
+  /** The link and the account in the books an account's row is about. */
+  account?: { linkId: string; bankAccountId: string };
 }
 
 /** To do's rows for one link that needs the owner: what keeps it from reading, its consent, each account behind. */
@@ -172,6 +183,7 @@ export function linkTodoRows(
       line: behindWords(b.behind, b.through, w),
       action: behindAction(b.behind),
       administrationId: b.administrationId,
+      account: { linkId: link.linkId, bankAccountId: b.bankAccountId },
     });
   return rows;
 }

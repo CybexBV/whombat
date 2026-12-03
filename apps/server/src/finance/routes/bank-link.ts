@@ -12,7 +12,11 @@ import { ApiError, notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import type { Services } from '../../services';
-import { financeBankLinkRemove, financeBankLinkSave } from '../bank-link/commands';
+import {
+  financeBankLinkAccountRemove,
+  financeBankLinkRemove,
+  financeBankLinkSave,
+} from '../bank-link/commands';
 import { bankLinkPilot } from '../bank-link/pilot';
 import { BankLinkError } from '../bank-link/ponto';
 import { openCredentials, openReader, sealCredentials } from '../bank-link/provider';
@@ -106,5 +110,16 @@ export const financeBankLinkRoutes: RouteDef[] = [
   financeRoute(F.bankLinkRemove, async (ctx) => {
     await commitAs(ctx, financeBankLinkRemove, { linkId: ctx.params.linkId });
     return { ok: true as const };
+  }),
+
+  financeRoute(F.bankLinkAccountRemove, async (ctx) => {
+    const { services, access, params } = ctx;
+    await commitAs(ctx, financeBankLinkAccountRemove, {
+      linkId: params.linkId,
+      bankAccountId: params.bankAccountId,
+    });
+    const view = await bankLinkView(services.db, access.burrow.id, params.linkId, services.clock());
+    if (!view) throw notFound('Bank link');
+    return view;
   }),
 ];

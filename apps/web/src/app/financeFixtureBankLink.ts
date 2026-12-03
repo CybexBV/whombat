@@ -142,6 +142,18 @@ export function fixtureSaveLink(
   return link;
 }
 
+/** Takes an account Ponto no longer gives off its link; null when the link has no such account. */
+export function fixtureForget(
+  state: FixtureBankLinks,
+  params: Record<string, string | undefined>,
+): FinanceBankLink | null {
+  const link = state.links.find((l) => l.id === params.linkId);
+  const gone = link?.accounts.find((a) => a.bankAccountId === params.bankAccountId && a.behind === 'gone');
+  if (!link || !gone) return null;
+  link.accounts = link.accounts.filter((a) => a !== gone);
+  return link;
+}
+
 /**
  * To do's links that need the owner, for one business or all, as the box gives them: Ponto not answering only after a
  * day, an ended consent without a date when the bank ended it before the date Ponto expected.

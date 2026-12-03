@@ -221,6 +221,29 @@ describe('To do’s rows for a link', () => {
     expect(rows[0]?.line).toContain('fin.link.why.balance');
   });
 
+  it('offers to take an account Ponto no longer gives off the link, and says so', () => {
+    const [gone] = linkTodoRows(
+      need({
+        behind: [
+          {
+            bankAccountId: 'fbk_one',
+            administrationId: 'fad_one',
+            iban: 'NL91ABNA0417164300',
+            name: 'Spaarrekening',
+            behind: 'gone',
+            through: '2026-11-25',
+          },
+        ],
+      }),
+      words,
+    );
+    expect(gone?.action).toBe('forget');
+    expect(gone?.account).toEqual({ linkId: 'fbl_one', bankAccountId: 'fbk_one' });
+    expect(gone?.line).toContain('fin.link.why.gone');
+    expect(gone?.line).toContain('fin.link.fixGone');
+    expect(gone?.line).not.toContain('fin.link.fix{');
+  });
+
   it('gives a row for each need, problem first', () => {
     const rows = linkTodoRows(
       need({

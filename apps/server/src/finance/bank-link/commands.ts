@@ -9,7 +9,13 @@
  * second save of the same integration. Events carry ids and counts only. A read the owner's new credentials overtook (the link's
  * `updatedAt` moved since it started) writes nothing: both reader commands check it under the link's lock.
  */
-import { BankLinkProvider, FINANCE_BANK_LINKS_MAX, FinanceBankLinkId, type FinanceDate } from '@whombat/core';
+import {
+  BankLinkProvider,
+  FINANCE_BANK_LINKS_MAX,
+  FinanceBankAccountId,
+  FinanceBankLinkId,
+  type FinanceDate,
+} from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
 import { and, eq, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
@@ -160,6 +166,52 @@ export const financeBankLinkRemove = financeCommand({
   },
 });
 
+/**
+ * Takes an account the provider no longer gives (`gone`) off a link: the owner closed it or took it out of the
+ * integration, so nothing waits for its days any more. What the link brought in for it stays. Only a gone account: one
+ * the provider still gives would come back at the next read.
+ */
+export const financeBankLinkAccountRemove = financeCommand({
+  name: 'finance_bank_link_account_remove',
+  schema: z.object({ linkId: FinanceBankLinkId, bankAccountId: FinanceBankAccountId }),
+  async apply(tx, ctx, input, { ownerId }) {
+    if (!(await lockLink(tx, ctx.burrow.id, input.linkId))) throw notFound('Bank link');
+    const [bank] = await tx
+      .select({
+        iban: financeBankAccounts.iban,
+        currency: financeBankAccounts.currency,
+        adminId: financeBankAccounts.adminId,
+      })
+      .from(financeBankAccounts)
+      .where(
+        and(eq(financeBankAccounts.id, input.bankAccountId), eq(financeBankAccounts.burrowId, ctx.burrow.id)),
+      );
+    if (!bank) throw notFound('Bank account');
+    const removed = await tx
+      .delete(financeBankLinkAccounts)
+      .where(
+        and(
+          eq(financeBankLinkAccounts.linkId, input.linkId),
+          eq(financeBankLinkAccounts.iban, bank.iban),
+          eq(financeBankLinkAccounts.currency, bank.currency),
+          eq(financeBankLinkAccounts.behind, 'gone'),
+        ),
+      )
+      .returning({ id: financeBankLinkAccounts.providerAccountId });
+    if (removed.length === 0) throw notFound('Bank link account');
+    await ctx.emit({
+      type: 'finance.bank_link_account_removed',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { linkId: input.linkId, bankAccountId: input.bankAccountId },
+    });
+    publishFinanceChanged(ctx, ownerId, bank.adminId, ['bank']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    return { ok: true as const };
+  },
+});
+
 const AccountState = z.object({
   providerAccountId: z.string().min(1).max(80),
   iban: z.string().max(40).nullable(),
@@ -171,7 +223,9 @@ const AccountState = z.object({
   /** The provider's last successful fetch from the bank for it. */
   fetchedAt: z.string().datetime().nullable(),
   status: z.enum(['current', 'behind', 'waiting', 'not_in_books']),
-  behind: z.enum(['balance', 'overlap', 'unreadable', 'consent', 'stale', 'unfinished', 'partial']).nullable(),
+  behind: z
+    .enum(['balance', 'overlap', 'unreadable', 'consent', 'stale', 'unfinished', 'partial'])
+    .nullable(),
   /** The last settled day read, when this read moved it (absent: as it was). */
   through: Day.nullable().optional(),
   /** Where the link starts for an account without a statement: the bank's balance proved `closing` at `day`'s end. */
@@ -468,6 +522,7 @@ export const FINANCE_BANK_LINK_COMMANDS: CommandDef[] = [
   financeBankLinkPilot,
   financeBankLinkSave,
   financeBankLinkRemove,
+  financeBankLinkAccountRemove,
   financeBankLinkState,
   financeBankLinkStore,
 ] as CommandDef[];

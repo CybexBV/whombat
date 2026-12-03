@@ -47,6 +47,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankLinkSave',
   'finance.bankLinkRead',
   'finance.bankLinkRemove',
+  'finance.bankLinkAccountRemove',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Finance's secret ops: every change (see the header). */

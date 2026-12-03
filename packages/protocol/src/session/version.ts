@@ -136,8 +136,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 53 is Finance's
- * bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove` and To do's
- * `bankLinks`).
+ * bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove`,
+ * `finance.bankLinkAccountRemove` and To do's `bankLinks`).
  */
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 53 };
 
@@ -235,10 +235,10 @@ export const FINANCE_ANSWERS_MINOR = 40;
 
 /**
  * Session protocol minor (major 5) whose box links the owner's bank through their own read-only Ponto integration
- * (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove`) and puts a link that
- * needs the owner on To do (`bankLinks`). The web offers the bank link only there; below it To do leaves `bankLinks`
- * out and a bank-link Inbox item, which such an app has nowhere to show, comes without *Open* and with the words for
- * an older app.
+ * (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove`,
+ * `finance.bankLinkAccountRemove`) and puts a link that needs the owner on To do (`bankLinks`). The web offers the bank
+ * link only there; below it To do leaves `bankLinks` out and a bank-link Inbox item, which such an app has nowhere to
+ * show, comes without *Open* and with the words for an older app.
  */
 export const FINANCE_BANK_LINK_MINOR = 53;
 

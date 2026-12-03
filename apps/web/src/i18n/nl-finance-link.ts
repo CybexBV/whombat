@@ -53,6 +53,8 @@ export const NL_FINANCE_LINK = {
     'Het laatste afschrift dat ervoor is geïmporteerd, stopt halverwege een dag. Importeer er een dat tot het eind van een dag loopt, dan gaat de koppeling daarna verder.',
   'fin.link.fix': 'Importeer een afschrift voor de dagen na {date}.',
   'fin.link.fixNoDate': 'Importeer een afschrift om de dagen aan te vullen.',
+  'fin.link.fixGone': 'Heb je hem opgeheven of uit Ponto gehaald? Haal hem dan van de bankkoppeling.',
+  'fin.link.forget': 'Van de bankkoppeling halen',
   'fin.link.disk':
     'De schijf van deze Whombat is niet versleuteld. Wie hem kopieert, kan via deze koppeling je bankregels lezen, maar nooit betalen. Raakt de box kwijt, verwijder dan de integratie in Ponto bij Integrations.',
   'fin.link.diskUnknown':

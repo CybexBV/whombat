@@ -101,6 +101,7 @@ export function BankLinkSettings({ burrow, fmt }: { burrow: string; fmt: Finance
         {list.map((link, i) => (
           <LinkRows
             key={link.id}
+            burrow={burrow}
             link={link}
             first={i === 0}
             now={now}
@@ -150,12 +151,14 @@ function linkLine(link: FinanceBankLink, now: number, fmt: FinanceFormat): strin
 }
 
 function LinkRows({
+  burrow,
   link,
   first,
   now,
   fmt,
   onOpen,
 }: {
+  burrow: string;
   link: FinanceBankLink;
   first: boolean;
   now: number;
@@ -193,17 +196,37 @@ function LinkRows({
         </div>
       ) : (
         link.accounts.map((a, i) => (
-          // An account without an IBAN has no other key; the order is the provider's.
-          <AccountRow key={a.iban ?? `n${i}`} account={a} fmt={fmt} />
+          // One IBAN can have an account per currency, and one without an IBAN has no other key; the order is the
+          // provider's.
+          <AccountRow
+            key={`${a.bankAccountId ?? a.iban ?? 'n'}:${i}`}
+            burrow={burrow}
+            linkId={link.id}
+            account={a}
+            now={now}
+            fmt={fmt}
+          />
         ))
       )}
     </>
   );
 }
 
-function AccountRow({ account, fmt }: { account: FinanceBankLinkAccount; fmt: FinanceFormat }) {
+function AccountRow({
+  burrow,
+  linkId,
+  account,
+  now,
+  fmt,
+}: {
+  burrow: string;
+  linkId: string;
+  account: FinanceBankLinkAccount;
+  now: number;
+  fmt: FinanceFormat;
+}) {
   const words = { t: (k: string, v?: Record<string, string | number>) => fmt.t(k as never, v), day: fmt.day };
-  const consent = consentWords(account, words);
+  const consent = consentWords(account, words, now);
   const from = fromWords(account, words);
   const tone = accountTone(account);
   return (
@@ -222,11 +245,45 @@ function AccountRow({ account, fmt }: { account: FinanceBankLinkAccount; fmt: Fi
             {consent}
           </small>
         ) : null}
+        {account.behind === 'gone' && account.bankAccountId ? (
+          <ForgetAccount burrow={burrow} linkId={linkId} bankAccountId={account.bankAccountId} fmt={fmt} />
+        ) : null}
       </div>
       <span className={fin.fg}>
         <Dot tone={tone} />
       </span>
     </div>
+  );
+}
+
+/** Takes an account Ponto no longer gives off its link, so nothing waits for it any more. */
+function ForgetAccount({
+  burrow,
+  linkId,
+  bankAccountId,
+  fmt,
+}: {
+  burrow: string;
+  linkId: string;
+  bankAccountId: string;
+  fmt: FinanceFormat;
+}) {
+  const forget = useFinanceChange(burrow, f.bankLinkAccountRemove);
+  return (
+    <>
+      <span className={s.actions}>
+        <button
+          type="button"
+          className={cx(fin.btn, fin.small)}
+          disabled={forget.isPending}
+          data-bank-link-forget={bankAccountId}
+          onClick={() => forget.mutate({ params: { linkId, bankAccountId } })}
+        >
+          {fmt.t('fin.link.forget')}
+        </button>
+      </span>
+      <Refusal error={forget.error} />
+    </>
   );
 }
 
@@ -435,7 +492,15 @@ function LinkManage({
 /* To do ----------------------------------------------------------------------------------------------------------- */
 
 /** To do's Bank link section: one row for each thing a link needs the owner for. Nothing when none does. */
-export function BankLinkTodo({ links, fmt }: { links: readonly FinanceTodoBankLink[]; fmt: FinanceFormat }) {
+export function BankLinkTodo({
+  burrow,
+  links,
+  fmt,
+}: {
+  burrow: string;
+  links: readonly FinanceTodoBankLink[];
+  fmt: FinanceFormat;
+}) {
   const { t } = fmt;
   const words = {
     t: (k: string, v?: Record<string, string | number>) => fmt.t(k as never, v),
@@ -467,7 +532,9 @@ export function BankLinkTodo({ links, fmt }: { links: readonly FinanceTodoBankLi
               <small className={fin.todoLine}>{row.line}</small>
             </div>
             <div className={fin.todoActs}>
-              {row.action === 'ponto' ? (
+              {row.action === 'forget' && row.account ? (
+                <ForgetAccount burrow={burrow} {...row.account} fmt={fmt} />
+              ) : row.action === 'ponto' ? (
                 <PontoLink href={PONTO_DASHBOARD}>{t('fin.link.openPonto')}</PontoLink>
               ) : row.action === 'import' ? (
                 <TabLink
