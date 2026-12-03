@@ -1,5 +1,5 @@
 # What each build reads from the repository, as narrow copies with fixed names. The flake lives in appliance/; the
-# runtime, the web app, the contracts and the hosts service are the folders beside it.
+# runtime, the web app, the house service, the contracts and the hosts service are the folders beside it.
 #
 # Nix copies the whole commit into its store before it reads flake.nix, and that copy is new with every commit. A
 # derivation that named it would be a new derivation with every commit too, and every box would download a "new"
@@ -175,6 +175,21 @@ rec {
       || !(
         skipped base || within "apps/web/visual" rel || lib.any (p: within p rel) runtimeOnly
       );
+  };
+
+  # The house service (nix/packages/house): apps/house and the one workspace package it imports, @whombat/core (which
+  # imports none), with the workspace as pnpm reads it. The runtime's and the web app's copies hold none of apps/house
+  # but its package.json, and their pnpm store none of its libraries: the house service's code is compiled only here.
+  # The lockfile is the one all of them read.
+  house = copy {
+    name = "whombat-house-src";
+    files = workspaceFiles ++ rootTsconfigs ++ existing [ "LICENSE" ];
+    trees = [
+      "apps/house"
+      "packages/core"
+      "patches"
+    ];
+    keep = rel: base: within "patches" rel || !skipped base;
   };
 
   # Whombat's plugin for Hermes (the Hermes package copies it by content).

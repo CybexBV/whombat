@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """The fixed hashes of what the Nix build downloads, and what each was taken for (appliance/nix/fixed-hashes.json).
 
-Nix can't predict four downloads: the runtime's pnpm store, the console page's pnpm store, and the Go modules of the
-appliance and of the hosts service. Each has a hash in the file, and beside it the digest of the inputs it was taken
+Nix can't predict five downloads: the runtime's pnpm store, the house service's pnpm store, the console page's pnpm
+store, and the Go modules of the appliance and of the hosts service. Each has a hash in the file, and beside it the digest of the inputs it was taken
 for: the lockfile and manifests, the Go version's nixpkgs, and so on. When an input changes, the hash is stale.
 
   fixed-hashes.sh --check              every entry's digest is today's inputs' (no Nix; exit 1 names the stale ones)
@@ -33,6 +33,7 @@ LOCK = 'appliance/flake.lock'
 # name -> what Nix builds to fetch it (an attribute of the flake in appliance/).
 INSTALLABLES = {
     'runtimePnpm': 'whombat-runtime.pnpmDeps',
+    'housePnpm': 'whombat-house.pnpmDeps',
     'consolePnpm': 'whombat-console-ui.pnpmDeps',
     'applianceGo': 'whombat-manager.goModules',
     'hostsGo': 'whombat-hosts.goModules',
@@ -59,7 +60,7 @@ def nixpkgs_rev(root: Path) -> str:
 def inputs(root: Path, name: str, entry: dict) -> tuple[list[str], dict[str, str]]:
     """The files and the other inputs an entry's hash depends on."""
     nixpkgs = nixpkgs_rev(root)
-    if name == 'runtimePnpm':
+    if name in ('runtimePnpm', 'housePnpm'):
         # What decides the store's contents: the lockfile, the workspace file, the root manifest and the patches.
         # Not each package's own package.json: its version changes with every app and contracts release, and a
         # dependency can't change there without the lockfile (`pnpm install --frozen-lockfile` refuses it).
