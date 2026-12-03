@@ -1,26 +1,27 @@
 {
   "repository": "https://github.com/NousResearch/hermes-official-plugins",
-  "commit": "968160cec673d7c41b225e51604cc47048ceca8f",
+  "commit": "6620f7ca295d86cc622e9dc4d5817fd5a695297f",
   "directory": "claude-subscription-directsdk",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "hermes": {
-    "tag": "v0.23.5",
+    "tag": "v0.23.6",
     "catalog": "plugin-catalog/claude-subscription-directsdk.yaml"
   },
   "files": {
-    "CHANGELOG.md": "6046896ac36a9892aaa929466013670d51d4d9d4f524131ab4c4bb1d33c417ea",
+    "CHANGELOG.md": "906f88c8d24a8fea98b5bd8f1dff0c6440ff509302b027d939895f50bd0e0754",
     "LICENSE": "f26e906c042707a257816cf8a0396556b596be540b8add290132b8d72c080d60",
-    "README.md": "248fa21a4761c907879cf310afd7d632a325611f9fa2cdcc45df8fa7d4e77adf",
-    "__init__.py": "34c3201b2eda6b9f9f64cb73d1c61582bd9fd222d3f6406294487d27bf16b0dd",
-    "admission.py": "8883d71094d34840701adc0971ce6afb651f9b8f2fdeae44117c364d201b0a32",
-    "concurrency.py": "5bd2380f812045b22137de91ab2ac9ba63aa03d4489daf9472504b8772452beb",
-    "directsdk.py": "a8ed3cc2b9a2f62328f579f3e0c54799cb18c63e2c8d346550fe2ab2939c859d",
-    "directsdk_setup.py": "61ed236fe02476c0f657632d71b2b83c98b2834d5aed809842d06bbe5e00e3e8",
-    "extra_usage.py": "945d121a5e7ef3f12f7d4413da71870354d21b3f25539d9f99376da99eabd86d",
+    "README.md": "f1e21335ef13b2b84ce58ef1eaa5eaec4b62d6d7c51173d56bc23f3152ad7aa5",
+    "__init__.py": "607765d462cade84ee5471bab81e351494feca4b9c2d0431ced90a4a55ad41c6",
+    "admission.py": "bc60d50f0c334cab446f652c9095461f122ecdf7971f0289f6b29bb9034394da",
+    "concurrency.py": "bf8085bc39432c783c7f38ba163161c77f92f9a8e163754b9a381d8be82aa1b4",
+    "directsdk.py": "a4444b08abbf2cda3eeab0601255ac5e1cd5d8e3533497db6954be970ad7f2b2",
+    "directsdk_setup.py": "c6b3efc5bd54e8f5067f9b3613647dcb337f58fd584396889ecf47c47d7f920f",
+    "extra_usage.py": "b022ada2c5662ecdf81cc9b92e92910b386d75f35b39c933cc685779928e6901",
     "inert_mcp.py": "bf20a09b2358600981b115c32845ec24722cb66adfc18d247d1c35ed999a0e0a",
-    "model_catalog.py": "3862787ddafe2f00d31c9edf9c5be7afe3a0049b67448142c21d184b3da1b2cf",
-    "plugin.yaml": "d668eef764cba95d6940de625ce90013835c17f6c28bd7b69bb50e083a3b8b5b",
-    "process_tree.py": "1863853948d5d3372b385ec8006a81098c8c77295e66e3d0e030e6d71025c0a3",
-    "pyproject.toml": "fa9061f619719c9bc4abc3865cc237a756f2dd494736c9928f0dde0bdc210d42"
+    "login_pool.py": "c39c26055872dc73e92388b0ce1ff8900589aacce2ccc534358cdd9609cbcd64",
+    "model_catalog.py": "cff1d1ccdad952ca22b5c7f5ead941fa38c68ef5dfbbb1089c08ebb0f52ffcaf",
+    "plugin.yaml": "ada828cf7305bc1e9e71d500d8935fa03ec1d07979d6778ea1f79b01341b6e03",
+    "process_tree.py": "a81a27b7d70cdb6de667ba3670fb648559db565dc8eb8f90a3b4b2edeac5b2d9",
+    "pyproject.toml": "4fcfd9900468163400600407dafd8d8e7f8eaa6d563c802c32941e4c81b35f91"
   }
 }

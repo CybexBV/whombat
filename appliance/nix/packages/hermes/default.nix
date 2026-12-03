@@ -52,8 +52,8 @@
 }:
 let
   # The release this source is (NX-433): the version Hermes reports comes from its install stamp, not the source.
-  version = "0.23.5";
-  pinnedRev = "a428f5344f777ccafe389c79d5b09384abef1437";
+  version = "0.23.6";
+  pinnedRev = "a6d60eda2aa6d0bf59189a79647ca8e35600a141";
 
   # Hermes pins its Python family in pm/lock.json; uv2nix builds against a nixpkgs interpreter of that family. Its SQLite
   # must have the WAL-reset fix, or Hermes keeps every database in rollback-journal mode (hermes_cli/sqlite_runtime.py:

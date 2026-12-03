@@ -20,7 +20,7 @@
     # here (nix/packages/hermes) with our nixpkgs' Python 3.14, not through its own flake (whose nixpkgs-unstable,
     # flake-parts, home-manager and npm inputs would come along). A new pin only after our tests (NX-433).
     hermes = {
-      url = "github:NousResearch/hermes-agent/a428f5344f777ccafe389c79d5b09384abef1437"; # v0.23.5
+      url = "github:NousResearch/hermes-agent/a6d60eda2aa6d0bf59189a79647ca8e35600a141"; # v0.23.6
       flake = false;
     };
     # The uv2nix tool chain Hermes's own flake builds its locked Python environment with, at the revisions its
