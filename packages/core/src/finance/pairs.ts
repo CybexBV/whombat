@@ -2,14 +2,16 @@
  * Finance's double check on costs (docs/architecture/finance.md, release C2's check): a payment booked as a cost and a
  * purchase document with exactly the same amount may be one purchase counted twice.
  *
- * - A *pair* is a bank line and a purchase document (a purchase invoice or receipt for money out, a purchase credit
- *   note for money in) of the same business, in the books' currency, with exactly the same amount, the payment dated
- *   within C1's document window (14 days before to 60 days after the document's date). With the same party (the line's
- *   IBAN among the party's, the same name as matching compares names, or the document's number or payment reference
- *   named in the line) Whombat holds the cost draft until the owner answers; with the amount alone it is a note on the
- *   accountant's list.
+ * - A *pair* is a bank line and a purchase document (a purchase invoice or receipt, a purchase credit note) of the same
+ *   business, in the same currency, with exactly the same amount the right way round (money out for an invoice or
+ *   receipt, money in for a credit note or for an invoice that comes to less than nothing), the payment dated from 14
+ *   days before to 60 days after the document's date (C1's document window). When line and document are of the same
+ *   party (the line's IBAN among the party's when both are known, else the same name as matching compares names, and
+ *   only when neither tells, the document's number or payment reference named in the line) Whombat holds the cost
+ *   draft until the owner answers; otherwise it is a note on the accountant's list.
  * - A *cost booking* of a line books the line on expense (or asset) accounts, with VAT lines at most, and no open item.
- *   *Same purchase* can undo it only when it is *simple*: the bank's line, one cost line and at most one VAT line.
+ *   *Same purchase* can undo it only when it is *simple*: the bank's line, one cost line and at most one VAT line, in
+ *   the books' currency.
  *
  * Pure: shared by the server's `look`, approval, accountant's list and the apps.
  */
@@ -35,6 +37,7 @@ export function isCostAnswer(answer: DraftAnswer | string | null | undefined): a
   return answer === 'receipt_lost' || answer === 'no_receipt_kind';
 }
 
+/** The way money moves for a document of this kind that comes to more than nothing. */
 const PAIR_SIGN: Readonly<Record<PurchasePairDocumentKind, -1 | 1>> = {
   purchase_invoice: -1,
   receipt: -1,
@@ -70,26 +73,37 @@ export interface PairDocumentFacts {
   paymentReference: string | null;
 }
 
+/**
+ * Whether line and document are of the same party: by IBAN when the line has one and the document's party has known
+ * IBANs, else by name when both have one; only when neither tells does a strong reference named in the line count.
+ * A reference never joins two parties known to differ: invoice numbers are only unique per supplier. Pure.
+ */
+export function isSamePairParty(line: PairLineFacts, doc: PairDocumentFacts): boolean {
+  const iban = normalizeIban(line.counterpartyIban);
+  const docIbans = doc.counterpartyIbans.flatMap((i) => normalizeIban(i) ?? []);
+  if (iban && docIbans.length > 0) return docIbans.includes(iban);
+  if (line.counterpartyName?.trim() && doc.counterpartyName?.trim()) {
+    return counterpartyNamesMatch(line.counterpartyName, doc.counterpartyName);
+  }
+  const text = `${line.description} ${line.endToEndId ?? ''}`;
+  // The exact amount backs the reference, so a number counts from 5 characters (A1's rule without an IBAN).
+  const named = (ref: string | null, minLength: number) =>
+    mentionsReference(text, ref, minLength) && isStrongReference(ref, { iban: false, exactAmount: true });
+  return named(doc.invoiceNumber, 5) || named(doc.paymentReference, 6);
+}
+
 /** Whether the line and the document are a pair, and whether by the same party or by the amount alone. Pure. */
 export function purchasePairOf(line: PairLineFacts, doc: PairDocumentFacts): 'party' | 'amount' | null {
   if (!isPurchasePairKind(doc.kind)) return null;
   if (doc.totalGross === null || doc.totalGross === 0 || !doc.currency) return null;
   if (doc.currency.toUpperCase() !== line.currency.toUpperCase()) return null;
-  if (Math.sign(line.amount) !== PAIR_SIGN[doc.kind]) return null;
+  // An invoice that comes to less than nothing is money coming back, as a credit note is.
+  if (Math.sign(line.amount) !== PAIR_SIGN[doc.kind] * Math.sign(doc.totalGross)) return null;
   if (Math.abs(line.amount) !== Math.abs(doc.totalGross)) return null;
   if (!doc.date || !isCalendarDate(doc.date) || !isCalendarDate(line.bookingDate)) return null;
   if (line.bookingDate < addDays(doc.date, -DOCUMENT_FIT_BEFORE_DAYS)) return null;
   if (line.bookingDate > addDays(doc.date, DOCUMENT_FIT_AFTER_DAYS)) return null;
-  const iban = normalizeIban(line.counterpartyIban);
-  const text = `${line.description} ${line.endToEndId ?? ''}`;
-  const named = (ref: string | null, minLength: number) =>
-    mentionsReference(text, ref, minLength) && isStrongReference(ref, { iban: false, exactAmount: true });
-  const sameParty =
-    (iban !== null && doc.counterpartyIbans.some((i) => normalizeIban(i) === iban)) ||
-    counterpartyNamesMatch(line.counterpartyName, doc.counterpartyName) ||
-    named(doc.invoiceNumber, 4) ||
-    named(doc.paymentReference, 6);
-  return sameParty ? 'party' : 'amount';
+  return isSamePairParty(line, doc) ? 'party' : 'amount';
 }
 
 /** What `costBookingOf` needs of an account. */
@@ -101,17 +115,21 @@ export interface CostBookingAccount {
 
 const VAT_ROLES: ReadonlySet<string> = new Set(['vat_receivable', 'vat_payable', 'vat_reverse_charge']);
 
+/** Why *Same purchase* can't undo a cost booking by itself: more than one cost line, a second VAT line, another currency. */
+export type CostBookingSnag = 'costs' | 'vat' | 'currency';
+
 /**
  * Whether a bank draft's lines book its line as a cost: the line's bank account once, and otherwise only accounts of
  * expense (or a role-less asset that holds no bank account) and VAT, with no open item and no placeholder. `simple`
- * when it is the bank's line, one cost line and at most one VAT line. Null when it is no cost booking. Pure.
+ * when it is the bank's line, one cost line and at most one VAT line in the books' currency; `snag` says what keeps it
+ * from being simple. Null when it is no cost booking. Pure.
  */
 export function costBookingOf(
   lines: readonly Pick<ProposalLine, 'accountCode' | 'itemRef' | 'placeholder' | 'sourceCurrency'>[],
   bankAccountCode: string,
   accounts: ReadonlyMap<string, CostBookingAccount>,
   bankLedgerCodes: ReadonlySet<string>,
-): { simple: boolean } | null {
+): { simple: boolean; snag: CostBookingSnag | null } | null {
   let bank = 0;
   let cost = 0;
   let vat = 0;
@@ -134,6 +152,12 @@ export function costBookingOf(
     cost += 1;
   }
   if (bank !== 1 || cost === 0) return null;
-  const foreign = lines.some((l) => l.sourceCurrency);
-  return { simple: cost === 1 && vat <= 1 && !foreign };
+  const snag: CostBookingSnag | null = lines.some((l) => l.sourceCurrency)
+    ? 'currency'
+    : cost > 1
+      ? 'costs'
+      : vat > 1
+        ? 'vat'
+        : null;
+  return { simple: snag === null, snag };
 }

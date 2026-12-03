@@ -51,6 +51,40 @@ describe('purchasePairOf', () => {
     );
   });
 
+  it('never joins two suppliers that use the same invoice number', () => {
+    const named = { description: 'Invoice INV-2027-001', counterpartyName: 'Supplier A' };
+    const theirs = doc({ invoiceNumber: 'INV-2027-001', counterpartyName: 'Supplier B' });
+    // Known, different IBANs: the number they share says nothing.
+    expect(
+      purchasePairOf(line({ ...named, counterpartyIban: 'NL91ABNA0417164300' }), {
+        ...theirs,
+        counterpartyIbans: ['NL29BANK0101010101'],
+      }),
+    ).toBe('amount');
+    // No IBAN to compare, different names: the same.
+    expect(purchasePairOf(line({ ...named, counterpartyIban: null }), theirs)).toBe('amount');
+    // The IBAN decides before the name does.
+    expect(
+      purchasePairOf(
+        line({ counterpartyName: 'Paperclip Supplies' }),
+        doc({ counterpartyIbans: ['NL29BANK0101010101'] }),
+      ),
+    ).toBe('amount');
+    // Only when neither IBAN nor name tells does the number named in the line count.
+    expect(
+      purchasePairOf(line({ ...named, counterpartyName: null, counterpartyIban: null }), {
+        ...theirs,
+        counterpartyIbans: ['NL29BANK0101010101'],
+      }),
+    ).toBe('party');
+  });
+
+  it('pairs an invoice that comes to less than nothing with money coming back', () => {
+    expect(purchasePairOf(line({ amount: 4235 }), doc({ totalGross: -4235 }))).toBe('party');
+    expect(purchasePairOf(line(), doc({ totalGross: -4235 }))).toBeNull();
+    expect(purchasePairOf(line({ amount: 4235 }), doc({ kind: 'receipt', totalGross: -4235 }))).toBe('party');
+  });
+
   it('holds receipts too, and a credit note against money in', () => {
     expect(purchasePairOf(line(), doc({ kind: 'receipt', invoiceNumber: null }))).toBe('party');
     expect(purchasePairOf(line({ amount: 4235 }), doc({ kind: 'purchase_credit_note' }))).toBe('party');
@@ -89,13 +123,19 @@ describe('costBookingOf', () => {
   });
 
   it('tells a simple cost booking from a split one', () => {
-    expect(costBookingOf([l('1010'), l('4500')], '1010', accounts, banks)).toEqual({ simple: true });
-    expect(costBookingOf([l('1010'), l('4500'), l('1510')], '1010', accounts, banks)).toEqual({
-      simple: true,
-    });
-    expect(costBookingOf([l('1010'), l('0200')], '1010', accounts, banks)).toEqual({ simple: true });
-    expect(costBookingOf([l('1010'), l('4500'), l('4510')], '1010', accounts, banks)).toEqual({
+    const simple = { simple: true, snag: null };
+    expect(costBookingOf([l('1010'), l('4500')], '1010', accounts, banks)).toEqual(simple);
+    expect(costBookingOf([l('1010'), l('4500'), l('1510')], '1010', accounts, banks)).toEqual(simple);
+    expect(costBookingOf([l('1010'), l('0200')], '1010', accounts, banks)).toEqual(simple);
+  });
+
+  it('says what keeps a cost booking from being simple', () => {
+    const of = (lines: ReturnType<typeof l>[]) => costBookingOf(lines, '1010', accounts, banks);
+    expect(of([l('1010'), l('4500'), l('4510')])).toEqual({ simple: false, snag: 'costs' });
+    expect(of([l('1010'), l('4500'), l('1510'), l('1510')])).toEqual({ simple: false, snag: 'vat' });
+    expect(of([l('1010'), l('4500', { sourceCurrency: 'USD' })])).toEqual({
       simple: false,
+      snag: 'currency',
     });
   });
 
