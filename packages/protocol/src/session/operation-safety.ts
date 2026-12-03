@@ -1035,6 +1035,7 @@ const TABLE = {
   'house.rooms.set': RECEIPT,
   'house.devices.set': RECEIPT,
   'house.people.set': RECEIPT,
+  'house.permissions.set': RECEIPT,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

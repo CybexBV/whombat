@@ -1,5 +1,5 @@
 /**
- * Whombat House REST & session contract (`api.house`, session minor 42).
+ * Whombat House REST & session contract (`api.house`, session minor 42; members minor 44).
  *
  * Every read stays under the 64 KiB session result limit (device lists and large device readings are paged).
  * Every House read reply (`house.overview`, `house.room`, `house.device`) and every `house.update` frame
@@ -39,6 +39,7 @@ import {
   HouseTile,
   HouseTileRef,
 } from '../domain/house.js';
+import { MemberAccess, MemberRole } from '../domain/members.js';
 import {
   ConnectionId,
   HouseCapabilityId,
@@ -127,10 +128,27 @@ export type HouseSettingsCounts = z.infer<typeof HouseSettingsCounts>;
 export const HouseMemberPermissionRow = z.object({
   principalId: PrincipalId,
   name: z.string().min(1).max(120),
+  /** Dusty access (`talk`, `ask`, `work`) shown beside House permissions in Settings. */
+  access: MemberAccess,
+  /** Member role (`member` or `admin`); admins cannot manage House or set House permissions. */
+  role: MemberRole.default('member'),
   permissions: HouseMemberPermissions,
   defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX),
 });
 export type HouseMemberPermissionRow = z.infer<typeof HouseMemberPermissionRow>;
+
+export const HousePermissionsSetBody = z.object({
+  principalId: PrincipalId,
+  permissions: HouseMemberPermissions,
+  /** Tiles this member's For you starts with (up to 8); omit to keep their current starting tiles. */
+  defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX).optional(),
+});
+export type HousePermissionsSetBody = z.infer<typeof HousePermissionsSetBody>;
+
+export const HousePermissionsSetResponse = z.object({
+  member: HouseMemberPermissionRow,
+});
+export type HousePermissionsSetResponse = z.infer<typeof HousePermissionsSetResponse>;
 
 export const HouseExcludedEntity = z.object({
   sourceId: HouseSourceId,
@@ -452,6 +470,16 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HousePeopleSetBody,
     response: z.object({ mappings: z.array(HousePersonMapping) }),
+  }),
+
+  'permissions.set': endpoint({
+    id: 'house.permissions.set',
+    method: 'PUT',
+    path: '/burrows/:burrow/house/permissions',
+    summary: 'Set a member’s House permissions and starting For you tiles (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HousePermissionsSetBody,
+    response: HousePermissionsSetResponse,
   }),
 } as const;
 

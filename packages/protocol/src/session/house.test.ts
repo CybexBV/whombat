@@ -3,7 +3,29 @@ import { assistantSetting } from './assistant-settings/index.js';
 import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, SESSION_PROTOCOL } from './version.js';
+import { HOUSE_MEMBERS_MINOR, HOUSE_MINOR, SESSION_PROTOCOL } from './version.js';
+
+const MEMBER_HOUSE_OPS = [
+  'house.status',
+  'house.overview',
+  'house.room',
+  'house.device',
+  'house.watch',
+  'house.act',
+  'house.door',
+  'house.forYou.set',
+] as const;
+
+const OWNER_ONLY_HOUSE_OPS = [
+  'house.settings',
+  'house.devices',
+  'house.setup',
+  'house.remove',
+  'house.rooms.set',
+  'house.devices.set',
+  'house.people.set',
+  'house.permissions.set',
+] as const;
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -20,12 +42,14 @@ const HOUSE_API_OPS = [
   'house.rooms.set',
   'house.devices.set',
   'house.people.set',
+  'house.permissions.set',
 ] as const;
 
-describe('Whombat House protocol surface (minor 42)', () => {
+describe('Whombat House protocol surface (minors 42 & 44)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
     expect(HOUSE_MINOR).toBe(42);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MINOR);
+    expect(HOUSE_MEMBERS_MINOR).toBe(44);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MEMBERS_MINOR);
 
     for (const op of HOUSE_API_OPS) {
       expect(API_OPERATIONS.has(op), op).toBe(true);
@@ -54,16 +78,26 @@ describe('Whombat House protocol surface (minor 42)', () => {
 
     expect(OPERATION_SAFETY['house.watch']).toEqual({ destructive: false, retry: 'never' });
     expect(resendAfterNotFound('house.watch')).toBe(false);
+
+    expect(OPERATION_SAFETY['house.permissions.set']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(resendAfterNotFound('house.permissions.set')).toBe(true);
   });
 
-  it('excludes all House ops from the assistant settings tools and from member allowlist in step 1a', () => {
+  it('excludes all House ops from assistant settings tools and allows only member House ops for members', () => {
     const allowlist = createOperationAllowlist();
     for (const op of [...HOUSE_API_OPS, 'house.watch']) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
-      // Members do not receive House ops yet in step 1a.
-      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
       // Owner enrolled sessions resolve every House op.
       expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
+    }
+    for (const op of MEMBER_HOUSE_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(true);
+      expect(allowlist.resolve(op, { enrolled: true, member: true, admin: true }).ok, op).toBe(true);
+    }
+    for (const op of OWNER_ONLY_HOUSE_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
+      // Admins cannot manage House or set House permissions either.
+      expect(allowlist.resolve(op, { enrolled: true, member: true, admin: true }).ok, op).toBe(false);
     }
   });
 });
