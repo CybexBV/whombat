@@ -74,18 +74,21 @@ export function dueDay(day: string): string {
 
 /**
  * How far a currency's quotes are complete after an answer that holds its quotes of `days`: from what was known already
- * (on a first answer, from a week before its newest quote) on through every day the ECB publishes nothing on and every
- * day with a quote, never past `out`. A working day without one stops it, wherever it is: it stays open and the next
- * round asks again. Only a day more than a week older than the answer's newest quote is passed over: the ECB went on
- * without it, so it published nothing for the currency that day (an invoice of that day still takes no earlier rate,
- * core's `pickEcbRate`, and keeps the owner's question). Null when there is neither. Pure.
+ * (on a first answer, from its last quote before the week before its newest one, so every working day of that week is
+ * looked at) on through every day the ECB publishes nothing on and every day with a quote, never past `out`: a quote of
+ * a day not due yet (today's before 17:00) counts for nothing. A working day without one stops it, wherever it is: it
+ * stays open and the next round asks again. Only a day more than a week older than the answer's newest quote is passed
+ * over: the ECB went on without it, so it published nothing for the currency that day, and the round stops asking for
+ * it (an invoice of that day still takes no earlier rate, core's `pickEcbRate`, and keeps the owner's question). Null
+ * when there is neither. Pure.
  */
 export function coveredThrough(known: string | null, days: readonly string[], out: string): string | null {
-  const have = new Set(days);
+  const have = new Set(days.filter((d) => d <= out));
   const sorted = [...have].sort();
   const newest = sorted.at(-1) ?? null;
   const settled = newest ? addDays(newest, -ECB_RATE_MAX_AGE_DAYS) : null;
-  let day = known ?? sorted.find((d) => !settled || d >= settled) ?? null;
+  const before = settled ? sorted.filter((d) => d < settled).at(-1) : undefined;
+  let day = known ?? before ?? sorted[0] ?? null;
   if (!day) return null;
   while (day < out) {
     const next: string = addDays(day, 1);

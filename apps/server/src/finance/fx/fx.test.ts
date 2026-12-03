@@ -4,7 +4,7 @@ import type { DraftReadyNote } from '@whombat/core';
 import { FINANCE_ANSWERS_MINOR, FINANCE_ECB_RATES_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ecbRateNotes } from '../booking/look-fx';
-import { filterReadyNotesForMinor, readsEcbRates } from '../views';
+import { filterLookReasonsForMinor, filterReadyNotesForMinor, readsEcbRates } from '../views';
 import { ECB_FIRST_DAY, ECB_PAGE_CELLS, ecbPages, ecbRatesUrl, parseEcbCsv } from './ecb';
 import { type FxCurrencyRow, takesEcbRate } from './rates';
 import { coveredThrough, dueDay, FX_MISSING_RETRY_MS, fxPlan, publicationDay } from './refresh';
@@ -140,6 +140,24 @@ describe('how far the quotes are complete', () => {
       ),
     ).toBe('2026-11-26');
   });
+
+  it('looks at every working day of the last week in a first history too, from the last quote before it', () => {
+    // Thursday 26 November is exactly a week before the newest quote: the round keeps asking for it, whether the answer
+    // is the currency's first or not.
+    const answered = workingDays('2026-11-02', '2026-12-03').filter((d) => d !== '2026-11-26');
+    expect(coveredThrough(null, answered, '2026-12-03')).toBe('2026-11-25');
+    expect(
+      coveredThrough(
+        '2026-11-20',
+        answered.filter((d) => d > '2026-11-20'),
+        '2026-12-03',
+      ),
+    ).toBe('2026-11-25');
+    // A quote of today before 17:00 counts for nothing, so the week is measured from yesterday's: 25 November is
+    // still in it, and asked again.
+    const early = workingDays('2026-11-02', '2026-12-03').filter((d) => d !== '2026-11-25');
+    expect(coveredThrough(null, early, '2026-12-02')).toBe('2026-11-24');
+  });
 });
 
 describe('what a round asks', () => {
@@ -242,6 +260,12 @@ describe('what an older app reads', () => {
     expect(filterReadyNotesForMinor(notes, FINANCE_ANSWERS_MINOR).map((n) => n.code)).toEqual([
       'incoming_not_counted_vat',
     ]);
+  });
+
+  it('tells a credit note waits for its invoice only from the ECB rates minor', () => {
+    const waits = [{ code: 'invoice_not_booked' as const, dossierId: 'fds_usd00000001' }];
+    expect(filterLookReasonsForMinor(waits, FINANCE_ECB_RATES_MINOR)).toEqual(waits);
+    expect(filterLookReasonsForMinor(waits, FINANCE_ECB_RATES_MINOR - 1)).toEqual([]);
   });
 
   it('reads the note from the draft itself: its lines’ ECB rate and the day it keeps', () => {
