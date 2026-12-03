@@ -11,7 +11,12 @@
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
  * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
  */
-import { type BookingMissing, buildInvoiceProposal, type FxChoice } from '@whombat/core/finance';
+import {
+  type BookingMissing,
+  buildInvoiceProposal,
+  type FxChoice,
+  hasUnconfirmedAiFields,
+} from '@whombat/core/finance';
 import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -65,6 +70,8 @@ export async function draftFromDossier(
   fx: FxChoice | null = null,
 ): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
   if (!dossier.adminId) return { missing: ['kind'] };
+  // Never draft from a dossier that still has unconfirmed AI-read fields.
+  if (hasUnconfirmedAiFields(dossier)) return { missing: ['amounts'] };
   // A credit note's link decides which invoice it reduces; one that can't settle safely is never drafted on the number
   // the credit note names instead.
   const credited = await creditItem(tx, dossier);

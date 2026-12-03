@@ -34,7 +34,9 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
+import { dossierNeedsAutoAiRead } from '../ai-reading/commands';
 import { dayIn } from '../dates';
+import { emitFinanceHook } from '../hooks';
 import { financeCommand } from '../module';
 import { isReceiptUpload, receiptUploadDossier } from '../receipts/intake';
 import { kindAndRouting, routingAdministrations } from '../routing/facts';
@@ -120,6 +122,8 @@ export const financeStoreExtraction = financeCommand({
       const next = await receiptUploadDossier(tx, ctx, input, sources);
       const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
       await attach(tx, ctx, saved.row.id, document.id, role);
+      if (dossierNeedsAutoAiRead(saved.row))
+        emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }
 
@@ -151,6 +155,8 @@ export const financeStoreExtraction = financeCommand({
       });
       const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
       await attach(tx, ctx, saved.row.id, document.id, role);
+      if (dossierNeedsAutoAiRead(saved.row))
+        emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }
 
@@ -228,6 +234,8 @@ export const financeStoreExtraction = financeCommand({
     const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
     await attach(tx, ctx, saved.row.id, document.id, role);
     await linkWaitingCreditNotes(tx, ctx, saved.row);
+    if (dossierNeedsAutoAiRead(saved.row))
+      emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
     return { dossierId: saved.row.id, joined: false, skipped: false };
   },
 });

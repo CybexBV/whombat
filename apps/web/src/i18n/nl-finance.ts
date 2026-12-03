@@ -1,6 +1,7 @@
 /** Whombat Finance's Dutch words on the web (`en-finance.ts`), spread into `nl.ts`. */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
+import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 
@@ -1250,4 +1251,5 @@ export const NL_FINANCE = {
     'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
   ...NL_FINANCE_ANSWERS,
   ...NL_FINANCE_RECEIPTS,
+  ...NL_FINANCE_AI_READING,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

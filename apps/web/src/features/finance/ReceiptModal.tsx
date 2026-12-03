@@ -28,8 +28,9 @@ import type {
 import { api } from '@whombat/core/contracts';
 import { useRef, useState } from 'react';
 import { cx } from '../../components/cx';
+import { receiptAiPrefill } from './aiReadingModel';
 import type { FinanceFormat } from './format';
-import { BusinessSelect, FinanceModal, fin, Refusal } from './parts';
+import { BusinessSelect, FinanceModal, fin, Notice, Refusal } from './parts';
 import css from './ReceiptModal.module.css';
 import {
   RECEIPT_BOUGHT,
@@ -260,6 +261,7 @@ function DossierReceipt({
   const type = useFinanceChange(burrow, f.receiptType);
   const [business, setBusiness] = useState<string | undefined>(dossier.administrationId ?? undefined);
   const chosen = admin ?? admins.find((a) => a.id === business);
+  const prefill = receiptAiPrefill(dossier);
   return (
     <div data-receipt-dossier={dossier.id}>
       {dossier.administrationId ? null : (
@@ -274,7 +276,11 @@ function DossierReceipt({
         </div>
       )}
       <ReceiptFields
-        initial={receiptFormFrom({ dossier })}
+        initial={prefill.form}
+        aiFields={prefill.aiFields}
+        aiModelLabel={dossier.aiRead?.modelLabel ?? dossier.aiRead?.model ?? null}
+        aiTotalsMismatch={!!dossier.aiRead?.totalsCheck && dossier.aiRead.totalsCheck !== 'ok'}
+        aiReading={dossier.aiRead?.status === 'reading'}
         vatFiling={chosen?.vatFiling}
         busy={type.isPending}
         error={type.error}
@@ -304,6 +310,10 @@ type Typed = Extract<ReturnType<typeof readReceiptForm>, { ok: true }>['receipt'
 /** What the receipt prints, the choice's own questions, what happens to its VAT, and Save. */
 function ReceiptFields({
   initial,
+  aiFields,
+  aiModelLabel,
+  aiTotalsMismatch,
+  aiReading,
   vatFiling,
   busy,
   error,
@@ -312,6 +322,10 @@ function ReceiptFields({
   onSave,
 }: {
   initial: ReceiptForm;
+  aiFields?: ReadonlySet<string> | undefined;
+  aiModelLabel?: string | null | undefined;
+  aiTotalsMismatch?: boolean | undefined;
+  aiReading?: boolean | undefined;
   vatFiling: FinanceAdministration['vatFiling'] | undefined;
   busy: boolean;
   error: unknown;
@@ -322,11 +336,28 @@ function ReceiptFields({
   const { t } = fmt;
   const tr = (key: string) => t(key as never);
   const [form, setForm] = useState(initial);
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(() => new Set(aiFields ?? []));
   const [problem, setProblem] = useState<string | null>(null);
   // How long typing takes decides whether reading receipts by itself is worth building: only the seconds are sent.
   const opened = useRef(Date.now());
-  const set = <K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) =>
+  const set = <K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    const markKey = key === 'vatKind' || key === 'rate' || key === 'second' ? 'vat' : key;
+    if (unconfirmed.has(markKey)) {
+      setUnconfirmed((prev) => {
+        const next = new Set(prev);
+        next.delete(markKey);
+        return next;
+      });
+    }
+  };
+  const aiTag = (key: string) =>
+    unconfirmed.has(key) ? (
+      <span className={cx(fin.src, fin.srcAi)} title={t('fin.srcTitle.ai')} data-ai-field={key}>
+        {t('fin.src.ai')}
+      </span>
+    ) : null;
+  const hasAiPrefill = (aiFields?.size ?? 0) > 0;
   const asks = receiptQuestions(form);
   const outcome = receiptOutcomeKey(form, vatFiling);
 
@@ -363,9 +394,12 @@ function ReceiptFields({
       </select>
     </div>
   );
-  const amount = (id: string, label: string, value: string, on: (v: string) => void) => (
+  const amount = (id: string, label: string, value: string, on: (v: string) => void, aiKey?: string) => (
     <div className={fin.fld}>
-      <label htmlFor={id}>{label}</label>
+      <label htmlFor={id} className={fin.labelRow}>
+        <span>{label}</span>
+        {aiKey ? aiTag(aiKey) : null}
+      </label>
       <input
         id={id}
         className={cx(fin.inp, fin.inpNum)}
@@ -384,7 +418,10 @@ function ReceiptFields({
           data-receipt-check={key}
           onChange={(e) => set(key, e.target.checked)}
         />
-        <span>{label}</span>
+        <span className={fin.labelRow}>
+          <span>{label}</span>
+          {aiTag(key)}
+        </span>
       </label>
       {hint ? <p className={fin.hint}>{hint}</p> : null}
     </div>
@@ -399,8 +436,26 @@ function ReceiptFields({
         submit();
       }}
     >
+      {aiReading ? (
+        <div className={css.full}>
+          <Notice>{t('fin.ai.receiptReading', { model: aiModelLabel ?? 'AI' })}</Notice>
+        </div>
+      ) : null}
+      {hasAiPrefill ? (
+        <div className={css.full}>
+          <Notice warn>
+            <span data-receipt-ai-notice="">
+              {t('fin.ai.receiptNotice', { model: aiModelLabel ?? 'AI' })}
+              {aiTotalsMismatch ? ` ${t('fin.ai.totalsOff')}` : ''}
+            </span>
+          </Notice>
+        </div>
+      ) : null}
       <div className={cx(fin.fld, css.full)}>
-        <label htmlFor="fin-rc-shop">{t('fin.rc.shop')}</label>
+        <label htmlFor="fin-rc-shop" className={fin.labelRow}>
+          <span>{t('fin.rc.shop')}</span>
+          {aiTag('shop')}
+        </label>
         <input
           id="fin-rc-shop"
           className={fin.inp}
@@ -410,7 +465,10 @@ function ReceiptFields({
         />
       </div>
       <div className={fin.fld}>
-        <label htmlFor="fin-rc-date">{t('fin.rc.date')}</label>
+        <label htmlFor="fin-rc-date" className={fin.labelRow}>
+          <span>{t('fin.rc.date')}</span>
+          {aiTag('date')}
+        </label>
         <input
           id="fin-rc-date"
           type="date"
@@ -419,9 +477,12 @@ function ReceiptFields({
           onChange={(e) => set('date', e.target.value)}
         />
       </div>
-      {amount('fin-rc-total', t('fin.rc.total'), form.total, (v) => set('total', v))}
+      {amount('fin-rc-total', t('fin.rc.total'), form.total, (v) => set('total', v), 'total')}
       <div className={cx(fin.fld, css.full)}>
-        <label htmlFor="fin-rc-bought">{t('fin.rc.bought')}</label>
+        <label htmlFor="fin-rc-bought" className={fin.labelRow}>
+          <span>{t('fin.rc.bought')}</span>
+          {aiTag('bought')}
+        </label>
         <select
           id="fin-rc-bought"
           className={fin.inp}
@@ -439,7 +500,10 @@ function ReceiptFields({
       {asks.horeca ? check('horeca', t('fin.rc.horeca')) : null}
       {asks.giftFor ? (
         <div className={cx(fin.fld, css.full)}>
-          <span className={fin.fldLabel}>{t('fin.rc.giftFor')}</span>
+          <span className={cx(fin.fldLabel, fin.labelRow)}>
+            <span>{t('fin.rc.giftFor')}</span>
+            {aiTag('giftFor')}
+          </span>
           {seg(
             t('fin.rc.giftFor'),
             form.giftFor,
@@ -451,9 +515,18 @@ function ReceiptFields({
       ) : null}
       {asks.hotel ? (
         <>
-          {amount('fin-rc-hotel-food', t('fin.rc.hotelFood'), form.hotelFood, (v) => set('hotelFood', v))}
+          {amount(
+            'fin-rc-hotel-food',
+            t('fin.rc.hotelFood'),
+            form.hotelFood,
+            (v) => set('hotelFood', v),
+            'hotelFood',
+          )}
           <div className={fin.fld}>
-            <span className={fin.fldLabel}>{t('fin.rc.stay')}</span>
+            <span className={cx(fin.fldLabel, fin.labelRow)}>
+              <span>{t('fin.rc.stay')}</span>
+              {aiTag('stay')}
+            </span>
             {seg(
               t('fin.rc.stay'),
               form.stay,
@@ -472,7 +545,10 @@ function ReceiptFields({
           )
         : null}
       <div className={cx(fin.fld, css.full)}>
-        <span className={fin.fldLabel}>{t('fin.rc.vat')}</span>
+        <span className={cx(fin.fldLabel, fin.labelRow)}>
+          <span>{t('fin.rc.vat')}</span>
+          {aiTag('vat')}
+        </span>
         {seg(
           t('fin.rc.vat'),
           form.vatKind,
@@ -534,7 +610,7 @@ function ReceiptFields({
           {t('fin.cancel')}
         </button>
         <button type="submit" className={cx(fin.btn, fin.primary)} disabled={busy} data-receipt-save="">
-          {t(busy ? 'fin.rc.saving' : 'fin.rc.save')}
+          {t(busy ? 'fin.rc.saving' : hasAiPrefill ? 'fin.ai.confirmReceipt' : 'fin.rc.save')}
         </button>
       </div>
     </form>

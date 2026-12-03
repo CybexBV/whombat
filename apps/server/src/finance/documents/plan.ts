@@ -18,7 +18,7 @@ import {
   type InvoiceParty,
   sha256Hex,
 } from '@whombat/core';
-import { checkFields, normalizeInvoiceNumber, ourParty } from '@whombat/core/finance';
+import { checkFields, hasUnconfirmedAiFields, normalizeInvoiceNumber, ourParty } from '@whombat/core/finance';
 import { and, eq, isNotNull, isNull, ne, notInArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -238,13 +238,22 @@ export async function planDossier(tx: Tx, next: DossierRow, options: PlanOptions
     wanted.add('amounts_mismatch');
   if (failing.some((c) => !AMOUNT_CHECKS.has(c.id)) && !accepted.has('check_fields'))
     wanted.add('check_fields');
+  // Unconfirmed AI-read fields always require owner review and never let a dossier become ready or draft.
+  const unconfirmedAi = hasUnconfirmedAiFields(next);
+  if (unconfirmedAi) {
+    wanted.add('check_fields');
+    if (next.aiRead?.totalsCheck && next.aiRead.totalsCheck !== 'ok' && !accepted.has('amounts_mismatch')) {
+      wanted.add('amounts_mismatch');
+    }
+  }
   // A credit note in a business, linked to an invoice it can't settle safely, waits for the owner to link the right
   // one (or say to book it on a paid one anyway): booking never falls back to the number it names.
   if (next.adminId && (await creditItem(tx, next)).link === 'ask') wanted.add('credit_link');
 
   // Booking's own questions (paid by another business, which VAT) hold the dossier too, until booking settles them.
   const others = open.filter((q) => !(DOCUMENT_REASONS as readonly string[]).includes(q.reason));
-  const settled = wanted.size === 0 && others.length === 0 && !!next.adminId && !!next.counterpartyId;
+  const settled =
+    !unconfirmedAi && wanted.size === 0 && others.length === 0 && !!next.adminId && !!next.counterpartyId;
   const mayBeReady = options.promote || current === 'ready' || current === 'proposed';
   return { checks, status: settled && mayBeReady ? 'ready' : 'needs_review', duplicateOf: null, wanted };
 }

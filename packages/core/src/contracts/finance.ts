@@ -81,6 +81,7 @@ import { HOUSE_NUMBER_MAX } from '../finance/address.js';
 import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import { financeAiReadingEndpoints } from './finance-ai-reading.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
@@ -575,6 +576,8 @@ export const FinanceDossierFieldsBody = z.strictObject({
   expectedVersion: ExpectedVersion,
   fields: InvoiceFields,
   kind: DossierKind.optional(),
+  /** Confirm remaining AI-read fields on this dossier (owner only; omitted below FINANCE_AI_READING_MINOR). */
+  confirmAi: z.boolean().optional(),
 });
 export type FinanceDossierFieldsBody = z.infer<typeof FinanceDossierFieldsBody>;
 
@@ -1473,6 +1476,8 @@ export const financeEndpoints = {
 
   // Mail intake and its test run (session minor 35).
   ...financeMailEndpoints,
+  // Reading receipt photos and unreadable PDFs with AI, opt-in per business (session minor 54).
+  ...financeAiReadingEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */

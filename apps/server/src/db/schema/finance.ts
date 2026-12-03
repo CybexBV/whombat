@@ -12,10 +12,14 @@
  * strings. The journal's rows have no cascading keys: nothing removes a burrow's books by removing something else.
  */
 import type {
+  AgentProvider,
   DossierProblem,
   DraftOrigin,
   FieldCheck,
   FieldEvidence,
+  FinanceAiReadingSetting,
+  FinanceAiReadProblem,
+  FinanceAiReadState,
   FinanceReceiptFacts,
   FinanceRouting,
   ImportPreview,
@@ -108,6 +112,8 @@ export const financeAdministrations = pgTable(
     vatCashScheme: boolean('vat_cash_scheme'),
     /** Roles the owner skipped on the chart setup strip; null until set. */
     skippedRoles: jsonb('skipped_roles').$type<string[]>(),
+    /** Per-business opt-in AI reading for receipt photos and unreadable PDFs; null means off. */
+    aiReading: jsonb('ai_reading').$type<FinanceAiReadingSetting>(),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
@@ -345,6 +351,8 @@ export const financeDossiers = pgTable(
     privateAt: ts('private_at'),
     /** A receipt the owner typed: what they typed, whether its VAT is deducted, its checks and typing seconds. */
     receipt: jsonb('receipt').$type<FinanceReceiptFacts>(),
+    /** Quiet AI reading state and unconfirmed receipt suggestions; null until AI reading runs. */
+    aiRead: jsonb('ai_read').$type<FinanceAiReadState>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -967,4 +975,39 @@ export const financeItemWaits = pgTable(
     createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
   },
   (t) => [primaryKey({ name: 'finance_item_waits_pk', columns: [t.adminId, t.itemRef] })],
+);
+
+/**
+ * Quiet AI reading turns run for one Finance document (`trigger: 'finance_read'`). At most one `reading` pass runs per
+ * dossier at a time; finished rows stay as a compact trace of which model read the document and whether it succeeded.
+ */
+export const financeAiReads = pgTable(
+  'finance_ai_reads',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    dossierId: text('dossier_id')
+      .notNull()
+      .references(() => financeDossiers.id),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => financeDocuments.id),
+    dispatchId: text('dispatch_id'),
+    state: text('state').$type<'reading' | 'done' | 'failed'>().notNull(),
+    provider: text('provider').$type<AgentProvider>().notNull(),
+    model: text('model').notNull(),
+    problem: text('problem').$type<FinanceAiReadProblem>(),
+    startedAt: ts('started_at').notNull(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    index('finance_ai_reads_dossier_idx').on(t.dossierId, t.startedAt),
+    index('finance_ai_reads_dispatch_idx')
+      .on(t.burrowId, t.dispatchId)
+      .where(sql`${t.dispatchId} is not null`),
+    uniqueIndex('finance_ai_reads_active_idx').on(t.dossierId).where(sql`${t.state} = 'reading'`),
+  ],
 );

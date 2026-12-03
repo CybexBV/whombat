@@ -2,7 +2,7 @@
  * Waking an agent without a message (a turn nobody typed): the person's yes or no to a Vault ask (vault.md VT-32) and
  * their yes to what the agent asked for (docs/decisions/essentials-agents.md EA-07, trigger `approval_granted`).
  */
-import { type DispatchTrigger, newId, quietTurn } from '@whombat/core';
+import { type ChatRuntime, type DispatchTrigger, newId, quietTurn } from '@whombat/core';
 import { and, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import { isChannel } from '../chats/rooms';
 import { dispatchRuntimeFor } from '../chats/thread-runtime';
@@ -141,6 +141,8 @@ export interface QuietWake {
   carriesOnApprovalId?: string | null;
   /** Automatic background work (Looks and care plans): uses the agent's background model when one is set. */
   background?: boolean;
+  /** Explicit runtime chosen for this turn (e.g. a business's picked model for `finance_read`). */
+  runtime?: ChatRuntime | null;
   /**
    * What the wake carries on, when the caller knows it (`askedFrom`): a capped origin keeps the new turn capped. The
    * approval, the run and the scope it is queued in count as well.
@@ -243,14 +245,18 @@ export async function wakeQuietly(
       capped: asked.capped,
       fromDesk,
       approvalId: args.approvalId ?? null,
-      // A wake in a thread of the person's Chat runs on the thread's choice (chat-runtime.md CR-02, CR-S04).
-      runtime: await dispatchRuntimeFor(tx, {
-        agent,
-        conversation: room,
-        threadRootId: args.threadRootId,
-        trigger: args.trigger,
-        background: args.background,
-      }),
+      // A wake in a thread of the person's Chat runs on the thread's choice (chat-runtime.md CR-02, CR-S04),
+      // unless the caller pinned an explicit runtime (such as Finance AI reading's per-business model).
+      runtime:
+        args.runtime !== undefined
+          ? args.runtime
+          : await dispatchRuntimeFor(tx, {
+              agent,
+              conversation: room,
+              threadRootId: args.threadRootId,
+              trigger: args.trigger,
+              background: args.background,
+            }),
       createdAt: ctx.now,
     })
     .returning();

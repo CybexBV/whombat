@@ -36,6 +36,7 @@ import {
   vatPeriodOf,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
+import { handleFixtureAiReading } from './financeFixtureAiReading';
 import {
   fixtureAccountantReport,
   fixtureApplyBankAnswer,
@@ -1451,8 +1452,20 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ trial: fixtureMailTrial(params.trialId as string, startedAt) });
       case f.mailSourcesTrialStop.id:
         return json({ ok: true });
-      default:
+      default: {
+        const ai = await handleFixtureAiReading({
+          epId: ep.id,
+          params,
+          req,
+          admins: world.admins,
+          dossiers: world.dossiers,
+          json,
+          notFound,
+          stale,
+        });
+        if (ai) return ai;
         return refuse(501, 'not_implemented', 'not_built');
+      }
     }
   }
 

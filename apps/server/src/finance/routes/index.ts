@@ -3,6 +3,7 @@
  * Each is made with `financeRoute` or `financeNotBuilt` (`../module`), so each checks the owner and the switch.
  */
 import type { RouteDef } from '../../routes/define';
+import { financeAiReadingRoutes } from '../ai-reading/routes';
 import { financeReceiptRoutes } from '../receipts/routes';
 import { financeBankRoutes } from './bank';
 import { financeBookingRoutes } from './booking';
@@ -23,4 +24,5 @@ export const financeRoutes: RouteDef[] = [
   ...financeReportRoutes,
   ...financeMailRoutes,
   ...financeReceiptRoutes,
+  ...financeAiReadingRoutes,
 ];

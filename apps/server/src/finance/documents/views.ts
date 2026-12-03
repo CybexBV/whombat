@@ -21,7 +21,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
-import { readsFinanceReceipts } from '../views';
+import { readsFinanceAiReading, readsFinanceReceipts } from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 export type QuestionRow = typeof financeQuestions.$inferSelect;
@@ -95,6 +95,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     problem: row.problem ?? null,
     ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
     ...(row.receipt ? { receipt: row.receipt } : {}),
+    ...(row.aiRead ? { aiRead: row.aiRead } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -143,9 +144,34 @@ export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): bool
   return row.status === 'not_invoice' && row.setAsideAt !== null;
 }
 
-/** A dossier as a caller's session minor reads it: a typed receipt's facts are left out below the receipts minor. */
+/**
+ * A dossier as a caller's session minor reads it:
+ * - below `FINANCE_RECEIPTS_MINOR`, `receipt` is omitted;
+ * - below `FINANCE_AI_READING_MINOR`, `aiRead` is omitted and `'ai'` evidence maps to `'assistant'`.
+ */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
-  if (dossier.receipt === undefined || readsFinanceReceipts(protocolMinor)) return dossier;
-  const { receipt: _, ...rest } = dossier;
-  return rest;
+  const keepsReceipts = readsFinanceReceipts(protocolMinor);
+  const keepsAi = readsFinanceAiReading(protocolMinor);
+  if (keepsReceipts && keepsAi) return dossier;
+  let next: FinanceDossier = dossier;
+  if (!keepsReceipts && next.receipt !== undefined) {
+    const { receipt: _, ...rest } = next;
+    next = rest;
+  }
+  if (!keepsAi) {
+    const { aiRead: _, ...rest } = next;
+    const hasAi = Object.values(rest.evidence).some((e) => e.source === 'ai');
+    next = hasAi
+      ? {
+          ...rest,
+          evidence: Object.fromEntries(
+            Object.entries(rest.evidence).map(([k, v]) => [
+              k,
+              v.source === 'ai' ? { ...v, source: 'assistant' as const } : v,
+            ]),
+          ),
+        }
+      : rest;
+  }
+  return next;
 }

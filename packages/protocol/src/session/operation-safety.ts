@@ -998,6 +998,10 @@ const TABLE = {
   'finance.receiptType': NEVER,
   // *Not a receipt* reverses the receipt's entry (session minor 45).
   'finance.itemAnswer': DESTRUCTIVE_NEVER,
+  // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 54).
+  'finance.aiReadingModels': READ,
+  'finance.aiReadingSet': NEVER,
+  'finance.dossiersReadWithAi': NEVER,
   'finance.importsList': READ,
   'finance.importsGet': READ,
   'finance.importsPreview': NEVER,

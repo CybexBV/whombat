@@ -9,6 +9,7 @@
  */
 
 import { z } from 'zod';
+import { FinanceAiReadingSetting, FinanceAiReadState } from './finance-ai-reading.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import {
   CountryCode,
@@ -45,6 +46,7 @@ import {
   VatRate,
 } from './finance-types.js';
 
+export * from './finance-ai-reading.js';
 export * from './finance-imports.js';
 export * from './finance-receipt-types.js';
 export * from './finance-types.js';
@@ -98,6 +100,8 @@ export const FinanceAdministration = z.object({
     .array(z.lazy(() => AccountRole))
     .max(20)
     .optional(),
+  /** Per-business opt-in AI reading for receipt photos and unreadable PDFs (omitted below FINANCE_AI_READING_MINOR). */
+  aiReading: FinanceAiReadingSetting.optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -111,6 +115,7 @@ export const FinanceAdministrationInput = FinanceAdministration.omit({
   createdAt: true,
   updatedAt: true,
   ledgerOfRecord: true,
+  aiReading: true,
 }).extend({ baseCurrency: KnownCurrencyCode });
 export type FinanceAdministrationInput = z.infer<typeof FinanceAdministrationInput>;
 
@@ -361,7 +366,7 @@ export type InvoiceFields = z.infer<typeof InvoiceFields>;
 
 /** Where a field's value came from: a place in a document, or who set it. */
 export const FieldEvidence = z.object({
-  source: z.enum(['ubl', 'pdf_text', 'person', 'assistant', 'import']),
+  source: z.enum(['ubl', 'pdf_text', 'person', 'assistant', 'import', 'ai']),
   documentId: FinanceDocumentId.nullable(),
   page: z.number().int().min(1).nullable(),
   /** The element in a UBL file. */
@@ -484,6 +489,8 @@ export const FinanceDossier = z.object({
   problem: DossierProblem.nullable().optional(),
   /** A receipt the owner typed: what they typed, its VAT decision and checks (from FINANCE_RECEIPTS_MINOR). */
   receipt: FinanceReceiptFacts.optional(),
+  /** AI reading state and unconfirmed receipt suggestions (omitted below FINANCE_AI_READING_MINOR). */
+  aiRead: FinanceAiReadState.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

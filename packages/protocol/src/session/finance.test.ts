@@ -8,6 +8,7 @@ import { OPERATION_SAFETY, type OperationSafety } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, EXPORT_READ_OPS, SECRET_API_OPS } from './operations.js';
 import {
   FINANCE_ADDRESS_MINOR,
+  FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_FILES_MINOR,
   FINANCE_FORMS_MINOR,
@@ -46,6 +47,8 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_FORMS_MINOR).toBe(39);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
     expect(FINANCE_RECEIPTS_MINOR).toBeGreaterThan(FINANCE_ANSWERS_MINOR);
+    expect(FINANCE_AI_READING_MINOR).toBeGreaterThan(FINANCE_RECEIPTS_MINOR);
+    expect(FINANCE_AI_READING_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_RECEIPTS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);

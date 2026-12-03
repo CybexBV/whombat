@@ -17,7 +17,14 @@ import {
   type JsonValue,
   type RoutingRule,
 } from '@whombat/core';
-import { normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
+import {
+  confirmAiEvidence,
+  hasUnconfirmedAiFields,
+  normalizeInvoiceNumber,
+  ourParty,
+  routedAdministration,
+  unconfirmedAiPaths,
+} from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -31,10 +38,12 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { badRequest, notFound } from '../../lib/errors';
+import { dossierNeedsAutoAiRead } from '../ai-reading/commands';
 import { askDossierAct, askRoute } from '../assistant/cards';
 import { draftAtOwnersRate } from '../booking/dossiers';
 import { creditItem } from '../booking/facts';
 import { dayIn } from '../dates';
+import { emitFinanceHook } from '../hooks';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { keptInOldDecimals } from './currency';
@@ -219,7 +228,9 @@ export const financeUpdateDossierFields = financeCommand({
     const fields = input.fields;
     const { changed, gone } = changedPaths(row.fields, fields);
     const kindChanged = kind !== row.kind;
-    if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)
+    const source = madeBy(ctx);
+    const confirmingAi = source === 'person' && input.confirmAi === true && hasUnconfirmedAiFields(row);
+    if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem && !confirmingAi)
       return toFinanceDossier(tx, row);
     // Amounts are in the currency's decimals: another currency with other decimals and the same amounts would read
     // each of them anew. Whoever corrects the currency gives every amount with it, moved or given anew.
@@ -227,7 +238,6 @@ export const financeUpdateDossierFields = financeCommand({
       throw badRequest(
         'The amounts are in the old currency’s decimals: give them again with the new currency.',
       );
-    const source = madeBy(ctx);
     // Each value the assistant sets says where it read it, and the words must be there.
     const leaves = fieldLeaves(fields);
     await checkFieldSources(
@@ -238,7 +248,7 @@ export const financeUpdateDossierFields = financeCommand({
     );
     await letDraftGo(tx, ctx, row, ownerId);
 
-    const evidence: Record<string, FieldEvidence> = { ...row.evidence };
+    let evidence: Record<string, FieldEvidence> = { ...row.evidence };
     for (const path of gone) delete evidence[path];
     for (const path of changed)
       if (path.length <= 60) {
@@ -252,6 +262,7 @@ export const financeUpdateDossierFields = financeCommand({
           text: from?.text ?? null,
         };
       }
+    if (confirmingAi) evidence = confirmAiEvidence(evidence);
 
     const touches = (prefix: string) =>
       changed.some((p) => p.startsWith(prefix)) || gone.some((p) => p.startsWith(prefix));
@@ -289,11 +300,20 @@ export const financeUpdateDossierFields = financeCommand({
       }
     }
 
+    const nextAiRead = row.aiRead
+      ? {
+          ...row.aiRead,
+          unconfirmedFields: unconfirmedAiPaths(evidence),
+          ...(confirmingAi ? { receipt: null } : {}),
+        }
+      : null;
+
     let next: DossierRow = {
       ...row,
       kind,
       fields,
       evidence,
+      aiRead: nextAiRead,
       counterpartyId,
       invoiceNumberNorm: normalizeInvoiceNumber(fields.invoiceNumber),
       adminId,
@@ -376,6 +396,8 @@ export const financeRouteDossier = financeCommand({
     });
     await routed(ctx, saved.row);
     await linkWaitingCreditNotes(tx, ctx, saved.row);
+    if (dossierNeedsAutoAiRead(saved.row))
+      emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
     return toFinanceDossier(tx, saved.row);
   },
 });
@@ -414,6 +436,15 @@ export const financeActOnDossier = financeCommand({
         if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
         if (!row.counterpartyId)
           throw financeError('not_ready', 'Fill in who the invoice is from or to first.');
+        // Only the owner directly may confirm AI-read fields.
+        if (ctx.actor.kind !== 'person' && hasUnconfirmedAiFields(row))
+          throw financeError('not_ready', 'Confirm the AI-read fields yourself first.');
+        const confirmedEvidence =
+          ctx.actor.kind === 'person' ? confirmAiEvidence(row.evidence) : row.evidence;
+        const confirmedAiRead =
+          ctx.actor.kind === 'person' && row.aiRead
+            ? { ...row.aiRead, unconfirmedFields: [], receipt: null }
+            : row.aiRead;
         // The person checked the fields: what the checks found stays answered until the fields change.
         await answer(['check_fields', 'amounts_mismatch', 'unreadable'], {
           accepted: true,
@@ -426,7 +457,11 @@ export const financeActOnDossier = financeCommand({
           if (credited.link === 'ask' && credited.why === 'not_open')
             await answer(['credit_link'], { accepted: true, relatedDossierId: row.relatedDossierId });
         }
-        const saved = await save({ ...bumped, problem: null }, { promote: true }, null);
+        const saved = await save(
+          { ...bumped, evidence: confirmedEvidence, aiRead: confirmedAiRead, problem: null },
+          { promote: true },
+          null,
+        );
         if (!input.fxRate) return toFinanceDossier(tx, saved.row);
         return toFinanceDossier(
           tx,

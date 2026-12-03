@@ -61,6 +61,7 @@ import { internetExposureTool } from '../exposure/agent';
 import { assessorReplyTool, similarReportsTool, submitAssessmentTool } from '../feedback/tools';
 import { outsidersFileIds } from '../files/access';
 import { ATTACHMENT_TOOL_HANDLERS } from '../files/tools';
+import { financeApplyAiRead } from '../finance/ai-reading/commands';
 import { FINANCE_TOOL_HANDLERS } from '../finance/assistant/tools';
 import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
@@ -882,6 +883,11 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // An update note's one tool: the note, kept for the Inbox (update-notes.md).
   update_note: (ctx, input) =>
     run(ctx, writeUpdateNote, { dispatchId: ctx.dispatch.id, note: input.note }, (r) => ({ kept: r.kept })),
+  // Quiet Finance document reading's one tool: report extracted fields for the single attached document.
+  finance_document_report: (ctx, input) =>
+    run(ctx, financeApplyAiRead, { dispatchId: ctx.dispatch.id, report: input }, (r) => ({
+      stored: r.stored,
+    })),
   // A triage pass's end: its picks by number, nothing else.
   ahead_triage: async (ctx, input) => {
     const out = await run(ctx, triageAhead, { dispatchId: ctx.dispatch.id, picks: input.picks }, (r) => ({

@@ -3,6 +3,7 @@
  * `mail`) and receipts' own (`../receipts`), registered with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
+import { FINANCE_AI_READING_COMMANDS } from '../ai-reading/commands';
 import { financeItemAnswer } from '../receipts/items';
 import { financeReceiptType } from '../receipts/type';
 import { FINANCE_BANK_COMMANDS } from './bank';
@@ -23,4 +24,5 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   ...FINANCE_MAIL_COMMANDS,
   financeReceiptType,
   financeItemAnswer,
+  ...FINANCE_AI_READING_COMMANDS,
 ] as CommandDef[];

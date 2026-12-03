@@ -23,6 +23,7 @@ import { api } from '@whombat/core/contracts';
 import { fiscalYearOf, isReverseCharge, monthOf } from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
+import { dossierHasUnconfirmedAi } from './aiReadingModel';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
@@ -153,6 +154,7 @@ export function WhatGetsBooked({
 
   if (!proposal) {
     const waits = dossier.status === 'needs_review';
+    const needsAiConfirm = dossierHasUnconfirmedAi(dossier);
     return (
       <section className={fin.card} data-finance-booking="none">
         <div className={fin.ch}>
@@ -161,7 +163,7 @@ export function WhatGetsBooked({
         </div>
         {waits ? (
           <div className={pg.waits}>
-            <p>{t('fin.dos.gets.waits')}</p>
+            <p>{t(needsAiConfirm ? 'fin.ai.waitsConfirm' : 'fin.dos.gets.waits')}</p>
             <button
               type="button"
               className={cx(fin.btn, fin.small)}
@@ -169,7 +171,7 @@ export function WhatGetsBooked({
               disabled={pending}
               onClick={onLooksRight}
             >
-              {t('fin.dos.looksRight')}
+              {t(needsAiConfirm ? 'fin.ai.confirmFields' : 'fin.dos.looksRight')}
             </button>
           </div>
         ) : (

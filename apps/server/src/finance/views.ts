@@ -2,25 +2,27 @@
  * Finance's rows as the apps see them (`@whombat/core` `domain/finance.ts`): one converter per object, and loaders
  * for the objects that are built from several tables (an entry with its lines). Reads only.
  */
-import type {
-  AccountRole,
-  DraftLookReason,
-  DraftLookReasonCode,
-  DraftOrigin,
-  DraftReadyNote,
-  FinanceAccount,
-  FinanceAdministration,
-  FinanceBankAccount,
-  FinanceEntry,
-  FinanceLine,
-  FinancePeriod,
-  FinanceProposal,
-  FormKind,
-  ProposalItemInfo,
-  ProposalProblem,
-  VatFiling,
+import {
+  type AccountRole,
+  DEFAULT_FINANCE_AI_READING,
+  type DraftLookReason,
+  type DraftLookReasonCode,
+  type DraftOrigin,
+  type DraftReadyNote,
+  type FinanceAccount,
+  type FinanceAdministration,
+  type FinanceBankAccount,
+  type FinanceEntry,
+  type FinanceLine,
+  type FinancePeriod,
+  type FinanceProposal,
+  type FormKind,
+  type ProposalItemInfo,
+  type ProposalProblem,
+  type VatFiling,
 } from '@whombat/core';
 import {
+  FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
@@ -58,6 +60,10 @@ export const readsFinanceAnswers = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads stage 1c's receipts with their payment and own money. */
 export const readsFinanceReceipts = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_RECEIPTS_MINOR;
+
+/** Whether a session at `minor` reads opt-in per-business AI reading fields and `'ai'` field evidence. */
+export const readsFinanceAiReading = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_AI_READING_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -162,6 +168,9 @@ export function toFinanceAdministration(
           vatCashScheme: row.vatCashScheme ?? false,
           skippedRoles: maskSkippedRoles(row.skippedRoles ?? [], protocolMinor),
         }
+      : {}),
+    ...(readsFinanceAiReading(protocolMinor)
+      ? { aiReading: row.aiReading ?? DEFAULT_FINANCE_AI_READING }
       : {}),
     version: row.version,
     createdAt: row.createdAt.toISOString(),

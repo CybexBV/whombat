@@ -27,11 +27,17 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
-import { FINANCE_PRIVATE_MINOR, FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_AI_READING_MINOR,
+  FINANCE_PRIVATE_MINOR,
+  FINANCE_RECEIPTS_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { canOfferReadWithAi, dossierHasUnconfirmedAi } from './aiReadingModel';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
@@ -95,12 +101,14 @@ export function DossierScreen({
   const [more, setMore] = useState(false);
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
+  const readAi = useFinanceChange(burrow, f.dossiersReadWithAi);
   const approve = useApproveProposal(burrow);
   const protocol = useSessionProtocol();
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
+  const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const [typing, setTyping] = useState(false);
-  const error = act.error ?? route.error ?? approve.error;
+  const error = act.error ?? route.error ?? readAi.error ?? approve.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
@@ -149,6 +157,11 @@ export function DossierScreen({
   const doc = shownDocument(dossier.documents);
   const selected = field ? (dossier.evidence[field] ?? null) : null;
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
+  const aiRead = dossier.aiRead ?? null;
+  const hasUnconfirmedAi = dossierHasUnconfirmedAi(dossier);
+  const showReadWithAi = aiReadingMinor && canOfferReadWithAi(dossier, admin);
+  const aiModelLabel = aiRead?.modelLabel ?? aiRead?.model ?? 'AI';
+  const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
   // (private, or by Whombat) asks nothing until it is brought back.
   const asking = !dossier.setAside && (!admin || dossier.routing?.decision === 'ask');
@@ -276,6 +289,26 @@ export function DossierScreen({
             </span>
           </Notice>
         ) : null}
+        {aiRead?.status === 'reading' ? (
+          <Notice>
+            <span data-ai-read-status="reading">{t('fin.ai.reading', { model: aiModelLabel })}</span>
+          </Notice>
+        ) : null}
+        {hasUnconfirmedAi ? (
+          <Notice warn>
+            <span data-ai-read-status="unconfirmed">
+              {t('fin.ai.unconfirmed', { model: aiModelLabel })}
+              {aiRead?.totalsCheck && aiRead.totalsCheck !== 'ok' ? ` ${t('fin.ai.totalsOff')}` : ''}
+            </span>
+          </Notice>
+        ) : null}
+        {aiRead?.status === 'failed' && aiRead.problem ? (
+          <Notice warn>
+            <span data-ai-read-status="failed" data-ai-read-problem={aiRead.problem}>
+              {tr(`fin.ai.failed.${aiRead.problem}`, { model: aiModelLabel })}
+            </span>
+          </Notice>
+        ) : null}
         {lookReasons.length > 0 ? (
           <Notice warn>
             <span data-look-reasons="">
@@ -326,6 +359,22 @@ export function DossierScreen({
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>
               <div className={fin.chRight}>
+                {showReadWithAi ? (
+                  <button
+                    type="button"
+                    className={cx(fin.btn, fin.small)}
+                    disabled={readAi.isPending}
+                    data-read-with-ai=""
+                    onClick={() =>
+                      readAi.mutate({
+                        params: { dossierId: dossier.id },
+                        body: { expectedVersion: dossier.version },
+                      })
+                    }
+                  >
+                    {t(aiRead?.status === 'failed' ? 'fin.ai.readAgain' : 'fin.ai.readNow')}
+                  </button>
+                ) : null}
                 <button type="button" className={cx(fin.btn, fin.small)} onClick={() => setEditing(true)}>
                   {t('fin.edit')}
                 </button>
@@ -365,7 +414,15 @@ export function DossierScreen({
           {asking || dossier.setAside ? null : business}
         </div>
       </div>
-      {editing ? <EditFields burrow={burrow} dossier={dossier} onClose={() => setEditing(false)} /> : null}
+      {editing ? (
+        <EditFields
+          burrow={burrow}
+          dossier={dossier}
+          assistant={words.name}
+          confirmAiSupported={aiReadingMinor}
+          onClose={() => setEditing(false)}
+        />
+      ) : null}
       {sameAs ? (
         <SameAs
           burrow={burrow}
@@ -805,16 +862,21 @@ function SameAs({
 function EditFields({
   burrow,
   dossier: given,
+  assistant,
+  confirmAiSupported,
   onClose,
 }: {
   burrow: string;
   dossier: FinanceDossier;
+  assistant: string;
+  confirmAiSupported: boolean;
   onClose: () => void;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
   // The dossier as the form opened it: a newer one read meanwhile makes the save stale, never takes on fields unseen.
   const [dossier] = useState(given);
+  const hasAi = dossierHasUnconfirmedAi(dossier);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
   const fields = dossier.fields;
   // Amounts in the invoice's own currency, with its own decimals (none in yen), in the page's notation.
@@ -885,14 +947,44 @@ function EditFields({
       paymentReference: form.reference.trim() || null,
     };
     save.mutate(
-      { params: { dossierId: dossier.id }, body: { expectedVersion: dossier.version, fields: next, kind } },
+      {
+        params: { dossierId: dossier.id },
+        body: {
+          expectedVersion: dossier.version,
+          fields: next,
+          kind,
+          ...(confirmAiSupported && hasAi ? { confirmAi: true } : {}),
+        },
+      },
       { onSuccess: onClose },
     );
   };
 
+  const EDIT_PATH: Partial<Record<keyof typeof form, string>> = {
+    supplier: 'supplier.name',
+    supplierVat: 'supplier.vatId',
+    buyer: 'buyer.name',
+    number: 'invoiceNumber',
+    date: 'issueDate',
+    due: 'dueDate',
+    currency: 'currency',
+    net: 'totalNet',
+    vat: 'totalVat',
+    total: 'totalGross',
+    iban: 'supplier.iban',
+    reference: 'paymentReference',
+  };
+  const isAi = (id: keyof typeof form) => {
+    const path = EDIT_PATH[id];
+    return !!path && dossier.evidence[path]?.source === 'ai';
+  };
+
   const input = (id: keyof typeof form, label: string, opts: { type?: string; mono?: boolean } = {}) => (
     <div className={fin.fld}>
-      <label htmlFor={`fin-edit-${id}`}>{label}</label>
+      <label htmlFor={`fin-edit-${id}`} className={fin.labelRow}>
+        <span>{label}</span>
+        {isAi(id) ? <SourceMarker mark="ai" assistant={assistant} /> : null}
+      </label>
       <input
         id={`fin-edit-${id}`}
         className={cx(fin.inp, opts.mono && fin.inpMono)}
@@ -938,7 +1030,10 @@ function EditFields({
           {input('date', t('fin.f.date'), { type: 'date' })}
           {input('due', t('fin.f.due'), { type: 'date' })}
           <div className={fin.fld}>
-            <label htmlFor="fin-edit-currency">{t('fin.f.currency')}</label>
+            <label htmlFor="fin-edit-currency" className={fin.labelRow}>
+              <span>{t('fin.f.currency')}</span>
+              {isAi('currency') ? <SourceMarker mark="ai" assistant={assistant} /> : null}
+            </label>
             <select
               id="fin-edit-currency"
               className={cx(fin.inp, fin.inpMono)}
@@ -965,7 +1060,7 @@ function EditFields({
             {t('fin.cancel')}
           </button>
           <button type="submit" className={cx(fin.btn, fin.primary)} disabled={save.isPending}>
-            {save.isPending ? t('fin.saving') : t('fin.save')}
+            {save.isPending ? t('fin.saving') : t(hasAi ? 'fin.ai.confirmSave' : 'fin.save')}
           </button>
         </div>
       </form>

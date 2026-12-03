@@ -26,6 +26,7 @@ export const FinanceImportId = idSchema('fim');
 export const FinanceDifferenceId = idSchema('fdf');
 export const FinancePayrollRunId = idSchema('fpr');
 export const FinanceMailSourceId = idSchema('fml');
+export const FinanceAiReadId = idSchema('fai');
 
 // ---------------------------------------------------------------------------------------------------------------
 // Values

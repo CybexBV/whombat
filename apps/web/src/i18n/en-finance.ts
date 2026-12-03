@@ -3,6 +3,7 @@
  * `en.ts`. The screens say “business”, the word an owner uses; code and contracts keep “administration”. The mock's
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
+import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 
@@ -1222,4 +1223,5 @@ export const EN_FINANCE = {
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
   ...EN_FINANCE_ANSWERS,
   ...EN_FINANCE_RECEIPTS,
+  ...EN_FINANCE_AI_READING,
 } as const;

@@ -136,9 +136,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
  * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 45 is receipts
- * with their payment and own money (`FINANCE_RECEIPTS_MINOR`).
+ * with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 54 is opt-in per-business AI reading for receipt
+ * photos and unreadable PDFs (`FINANCE_AI_READING_MINOR`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -240,6 +241,14 @@ export const FINANCE_ANSWERS_MINOR = 40;
  * none of them.
  */
 export const FINANCE_RECEIPTS_MINOR = 45;
+
+/**
+ * Session protocol minor (major 5) for Finance's opt-in per-business AI reading of receipt photos and unreadable PDFs:
+ * `finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`, `FinanceAdministration.aiReading`,
+ * `FinanceDossier.aiRead`, `FieldEvidence.source` `'ai'`, and `confirmAi` on `finance.dossiersUpdateFields`. Below it
+ * each new field is omitted (`'ai'` maps to `'assistant'`) and the apps send none of the new ops or fields.
+ */
+export const FINANCE_AI_READING_MINOR = 54;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

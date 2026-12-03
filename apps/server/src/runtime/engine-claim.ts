@@ -76,6 +76,7 @@ export const DIGGER_PARITY_STANDALONE_TRIGGERS: ReadonlySet<DispatchTrigger> = n
   'feedback',
   'ahead',
   'update_note',
+  'finance_read',
   'search',
   'look',
 ]);

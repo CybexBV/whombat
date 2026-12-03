@@ -56,6 +56,7 @@ import {
   reportCardNote,
   showsMessageFiles,
 } from './feedback';
+import { financeReadTurnLines } from './finance-read';
 import { ghLines } from './gh';
 import { personalLines } from './personal';
 import { planStepLines } from './plans';
@@ -719,7 +720,8 @@ function requestLines(ctx: DispatchContext): string[] {
     trigger === 'look' ||
     trigger === 'look_fix' ||
     trigger === 'ahead' ||
-    trigger === 'update_note'
+    trigger === 'update_note' ||
+    trigger === 'finance_read'
   ) {
     // The schedule's, the job's, the tasks', the T3 Code threads' or the look's lines say what to do (RA-30, RA-31,
     // TF-12, t3code.md, look-research.md).
@@ -773,6 +775,8 @@ function joined(lines: readonly string[]): string {
  */
 export function turnPrompt(ctx: DispatchContext, options: TurnPromptOptions = {}): string {
   if (ctx.dispatch.trigger === 'feedback') return `${feedbackSystemPrompt(ctx)}\n\n${feedbackPrompt(ctx)}`;
+  // Quiet Finance document read: sees ONLY this single document, no burrow/conversation/notes preface.
+  if (ctx.dispatch.trigger === 'finance_read') return joined(financeReadTurnLines(ctx));
   const preface = prefaceLines(ctx, options);
   if (ctx.dispatch.mode === 'answer' && ctx.search) return joined([...preface, '', ...answerLines(ctx)]);
   // A Looks ahead check: no conversation, no reply; its lines are the whole request (looks-ahead.md).

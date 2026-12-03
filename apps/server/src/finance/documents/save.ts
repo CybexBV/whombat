@@ -54,6 +54,7 @@ export function newDossierRow(
     setAsideAt: null,
     privateAt: null,
     receipt: null,
+    aiRead: null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
     ...values,
@@ -100,6 +101,7 @@ export async function saveDossier(
           setAsideAt: values.setAsideAt,
           privateAt: values.privateAt,
           receipt: values.receipt,
+          aiRead: values.aiRead,
           updatedAt: values.updatedAt,
         })
         .where(eq(financeDossiers.id, next.id))

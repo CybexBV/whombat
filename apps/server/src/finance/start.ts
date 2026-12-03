@@ -12,6 +12,7 @@
  * listeners and rounds, for tests.
  */
 import type { Services } from '../services';
+import { listenForAiReadDossiers, tidyFinanceAiReads } from './ai-reading/watch';
 import { onFinanceDocumentStored } from './archive';
 import { closeOwnAccountQuestions } from './bank/own-accounts';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
@@ -48,8 +49,10 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     services.housekeeping.add('finance waiting payments reminder', FINANCE_ROUND_MS, () =>
       refreshWaiting(services),
     ),
+    services.housekeeping.add('finance ai reading tidy', 60_000, () => tidyFinanceAiReads(services)),
     listenForReadyDossiers(),
     listenForBankLines(),
+    listenForAiReadDossiers(),
   ];
   void draftStrandedDossiers(services)
     .then((n) => n && services.log.info({ dossiers: n }, 'finance drafts ready dossiers a restart left'))

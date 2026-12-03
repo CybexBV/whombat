@@ -10,6 +10,7 @@
 import {
   type AgentEngine,
   type ChatRuntime,
+  type DispatchTrigger,
   type GatewayDispatchContext,
   type GatewayProvider,
   type GatewayRefusalCode,
@@ -76,7 +77,7 @@ export async function ownSignIns(services: Services): Promise<Partial<Record<Gat
 export async function gatewayRoute(
   services: Services,
   db: Db,
-  dispatch: { burrowId: string; agentId: string; runtime?: ChatRuntime | null },
+  dispatch: { burrowId: string; agentId: string; runtime?: ChatRuntime | null; trigger?: DispatchTrigger },
   claimable: readonly string[],
 ): Promise<GatewayRoute> {
   const agent = await loadPrincipalRow(db, dispatch.agentId);
@@ -98,10 +99,13 @@ export async function gatewayRoute(
   if (refusal || !connection || !isGatewayCatalogId(connection.catalogId)) {
     const code = refusal?.code ?? 'gateway.missing';
     if (fallsBack(code)) {
+      // Finance AI reading never silently switches to another cloud provider than the one picked on the switch.
+      const allowedClaimable =
+        dispatch.trigger === 'finance_read' ? claimable.filter((p) => p === switched.provider) : claimable;
       const own = fallbackProvider({
         provider: switched.provider,
         signIns: await ownSignIns(services),
-        claimable,
+        claimable: allowedClaimable,
         now,
       });
       if (own) return { kind: 'fallback', provider: own, from: switched.provider, code, name };

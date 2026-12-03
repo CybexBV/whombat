@@ -14,7 +14,7 @@ import {
   useFinancePeriods,
 } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
-import { useConnectors } from '@whombat/client/react';
+import { useConnectors, useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
   FinanceBankAccount,
@@ -23,12 +23,14 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { fiscalYearOf, isNoVatReturns } from '@whombat/core/finance';
+import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Book, Building2, Check, Landmark, Mail, Plus } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import { useNow } from '../messaging/useRoom';
+import { AiReadingSection } from './AiReadingSection';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { lastClosed, nextToClose } from './model';
@@ -64,6 +66,8 @@ function FinanceSettings({ burrow }: { burrow: string }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
   const status = useFinanceStatus(burrow);
+  const protocol = useSessionProtocol();
+  const aiReadingOn = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const toggle = useFinanceChange(burrow, f.setEnabled);
   const enabled = status.data?.enabled ?? false;
   const admins = useFinanceAdministrations(status.data?.enabled ? { params: { burrow } } : null);
@@ -99,6 +103,7 @@ function FinanceSettings({ burrow }: { burrow: string }) {
               <Accounts burrow={burrow} admins={list} fmt={fmt} />
               <BankAccounts burrow={burrow} admins={list} fmt={fmt} />
               <Mailboxes burrow={burrow} admins={list} fmt={fmt} />
+              {aiReadingOn ? <AiReadingSection burrow={burrow} admins={list} fmt={fmt} /> : null}
               <Months burrow={burrow} admins={list} fmt={fmt} />
             </>
           ) : null}

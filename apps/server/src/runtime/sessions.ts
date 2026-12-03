@@ -151,7 +151,7 @@ const sessionTurn = and(
   eq(dispatches.mode, 'reply'),
   isNull(dispatches.runId),
   isNull(dispatches.search),
-  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note')`,
+  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note', 'finance_read')`,
   or(
     like(dispatches.providerSessionId, `${HERMES_SESSION}%`),
     like(dispatches.providerSessionId, `${DIGGER_SESSION_PREFIX}%`),
@@ -696,9 +696,13 @@ export async function forgetAheadSession(
   providerSessionId: string | undefined,
 ): Promise<void> {
   const [turn] = await ctx.tx.select().from(dispatches).where(eq(dispatches.id, dispatchId));
-  // Ended, or queued again after a failed attempt: that attempt's session (it read mail and pages) goes too, and the
-  // next attempt starts a fresh one.
-  if (turn?.trigger !== 'ahead' || !['done', 'failed', 'cancelled', 'queued'].includes(turn.state)) return;
+  // Ended, or queued again after a failed attempt: that attempt's session (it read mail, pages or a Finance document)
+  // goes too, and the next attempt starts a fresh one.
+  if (
+    (turn?.trigger !== 'ahead' && turn?.trigger !== 'finance_read') ||
+    !['done', 'failed', 'cancelled', 'queued'].includes(turn.state)
+  )
+    return;
   const keys = [...new Set([turn.providerSessionId, providerSessionId])]
     .map((s) => (s ? sessionDropKey(s) : null))
     .filter((k): k is string => k !== null);

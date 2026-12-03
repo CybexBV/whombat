@@ -252,7 +252,7 @@ export function groupQuestions(
 
 /* A dossier ------------------------------------------------------------------------------------------------------- */
 
-export type SourceMark = 'ubl' | 'pdf' | 'you' | 'assistant' | 'import';
+export type SourceMark = 'ubl' | 'pdf' | 'you' | 'assistant' | 'import' | 'ai';
 
 export function sourceMark(evidence: FieldEvidence | undefined): SourceMark | null {
   if (!evidence) return null;
@@ -267,6 +267,8 @@ export function sourceMark(evidence: FieldEvidence | undefined): SourceMark | nu
       return 'assistant';
     case 'import':
       return 'import';
+    case 'ai':
+      return 'ai';
   }
 }
 

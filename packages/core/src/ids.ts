@@ -178,6 +178,8 @@ export const ID_PREFIXES = {
   financeUpload: 'fup',
   /** One change to an administration's settings that affects bookings, kept with its effective date. */
   financeAdminChange: 'fch',
+  /** One quiet AI reading pass over a Finance document. */
+  financeAiRead: 'fai',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

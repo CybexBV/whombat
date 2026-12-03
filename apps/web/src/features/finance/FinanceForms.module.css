@@ -364,3 +364,17 @@ textarea.inp {
   align-items: center;
   gap: 8px;
 }
+
+/* AI-read field badge: visually distinct until the owner confirms the field. */
+.srcAi {
+  border: 1px solid var(--warn);
+  color: var(--warn-text);
+}
+
+/* A form field label with an inline source marker (e.g. AI tag) beside it. */
+.labelRow,
+.fld .labelRow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}

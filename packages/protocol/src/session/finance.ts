@@ -46,6 +46,8 @@ export const FINANCE_CHANGE_OPS = [
   'finance.mailSourcesBackfill',
   'finance.mailSourcesTrial',
   'finance.mailSourcesTrialStop',
+  'finance.aiReadingSet',
+  'finance.dossiersReadWithAi',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Finance's secret ops: every change (see the header). */

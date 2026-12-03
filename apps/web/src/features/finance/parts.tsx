@@ -49,7 +49,7 @@ export function StatusChip({ tone, children }: { tone: ChipTone; children: React
   );
 }
 
-/** Where a field's value came from: UBL, PDF, You, the assistant's name or Import, with its full words as a title. */
+/** Where a field's value came from: UBL, PDF, You, AI, the assistant's name or Import, with its full words as a title. */
 export function SourceMarker({ mark, assistant }: { mark: SourceMark; assistant: string }) {
   const { t } = useWebI18n();
   const text =
@@ -61,7 +61,9 @@ export function SourceMarker({ mark, assistant }: { mark: SourceMark; assistant:
           ? t('fin.src.you')
           : mark === 'import'
             ? t('fin.src.import')
-            : assistant;
+            : mark === 'ai'
+              ? t('fin.src.ai')
+              : assistant;
   const title =
     mark === 'ubl'
       ? t('fin.srcTitle.ubl')
@@ -71,10 +73,17 @@ export function SourceMarker({ mark, assistant }: { mark: SourceMark; assistant:
           ? t('fin.srcTitle.you')
           : mark === 'import'
             ? t('fin.srcTitle.import')
-            : t('fin.srcTitle.assistant', { assistant });
+            : mark === 'ai'
+              ? t('fin.srcTitle.ai')
+              : t('fin.srcTitle.assistant', { assistant });
   return (
     <span
-      className={cx(styles.src, mark === 'you' && styles.srcYou, mark === 'assistant' && styles.srcAssistant)}
+      className={cx(
+        styles.src,
+        mark === 'you' && styles.srcYou,
+        mark === 'assistant' && styles.srcAssistant,
+        mark === 'ai' && forms.srcAi,
+      )}
       title={title}
       data-source={mark}
     >

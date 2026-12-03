@@ -1,0 +1,56 @@
+/**
+ * Finance: foto’s en onleesbare pdf’s lezen met AI (Nederlands, informeel “je”). Een eigen bestand zodat
+ * `nl-finance.ts` onder de regelgrens blijft.
+ */
+import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
+import type { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
+
+export const NL_FINANCE_AI_READING = {
+  // Bronmarkering per veld
+  'fin.src.ai': 'AI',
+  'fin.srcTitle.ai': 'Gelezen door AI — bevestig vóór het boeken',
+
+  // Instellingen → Financiën
+  'fin.ai.title': 'Foto’s en scans lezen met AI',
+  'fin.ai.line':
+    'Staat standaard uit per bedrijf. Als dit aan staat, vult AI de velden van een bonnetje of onleesbare pdf alvast voor je in om te bevestigen. Alleen dat ene document wordt gestuurd, nooit de rest van je boekhouding.',
+  'fin.ai.toggle': 'Foto’s en scans lezen met AI voor {business}',
+  'fin.ai.modelLabel': 'Model voor {business}',
+  'fin.ai.off': 'Uit. Foto’s van bonnetjes en gescande pdf’s vul je zelf in.',
+  'fin.ai.noModels': 'Stel eerst een model in bij Instellingen → AI of een lokaal model.',
+  'fin.ai.where.localHost':
+    'Gebruikt {model} op je eigen netwerk ({host}). Documenten blijven binnen je netwerk.',
+  'fin.ai.where.local': 'Gebruikt {model} op je eigen netwerk. Documenten blijven binnen je netwerk.',
+  'fin.ai.where.gateway':
+    'Gebruikt {model} in de cloud ({vendor} via {gateway}). Alleen dat document verlaat je Whombat.',
+  'fin.ai.where.cloud': 'Gebruikt {model} in de cloud ({vendor}). Alleen dat document verlaat je Whombat.',
+  'fin.ai.notReady': '{model} is nu niet klaar, dus documenten gaan niet naar een ander model.',
+  'fin.ai.optionNotReady': '{label} (niet klaar)',
+  'fin.ai.provider.claude': 'Claude',
+  'fin.ai.provider.codex': 'ChatGPT',
+  'fin.ai.provider.local': 'Eigen netwerk',
+
+  // Documentpagina & bonnetjesformulier
+  'fin.ai.reading': 'Dit document wordt gelezen met {model}…',
+  'fin.ai.unconfirmed':
+    'Gelezen door AI ({model}). Controleer elk gemarkeerd veld en bevestig voordat Whombat een concept maakt.',
+  'fin.ai.totalsOff': 'De bedragen tellen niet op — controleer ze voordat je bevestigt.',
+  'fin.ai.confirmFields': 'Velden bevestigen',
+  'fin.ai.confirmSave': 'Bevestigen en opslaan',
+  'fin.ai.confirmReceipt': 'Bevestigen en bonnetje opslaan',
+  'fin.ai.readNow': 'Lezen met AI',
+  'fin.ai.readAgain': 'Opnieuw lezen met AI',
+  'fin.ai.waitsConfirm': 'Bevestig eerst de door AI gelezen velden voordat Whombat een concept maakt.',
+  'fin.ai.receiptReading': 'Dit bonnetje wordt gelezen met {model}…',
+  'fin.ai.receiptNotice':
+    'Velden met AI zijn gelezen door {model}. Controleer ze allemaal voordat je opslaat.',
+  'fin.ai.failed.unreadable': 'AI kon dit document niet lezen. Vul de velden zelf in.',
+  'fin.ai.failed.provider_not_ready':
+    '{model} was niet klaar, dus dit document is niet door AI gelezen. Vul de velden zelf in of probeer het opnieuw zodra het model klaar is.',
+  'fin.ai.failed.model_failed':
+    'Het lezen met AI is gestopt door een fout. Vul de velden zelf in of probeer het opnieuw.',
+  'fin.ai.failed.timed_out':
+    'Het lezen met AI duurde te lang en is gestopt. Vul de velden zelf in of probeer het opnieuw.',
+  'fin.ai.failed.no_report':
+    'AI heeft geen velden teruggegeven voor dit document. Vul ze zelf in of probeer het opnieuw.',
+} as const satisfies Record<keyof typeof EN_FINANCE_AI_READING, MessageEntry>;
