@@ -1,1 +1,0 @@
-- Finance knows the eenmanszaak: a new one gets its own chart of accounts, and a payment to or from you can be answered with *Money to you* or *Money from you*, which go on the list for your accountant.
