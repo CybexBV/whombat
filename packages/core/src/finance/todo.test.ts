@@ -272,4 +272,30 @@ describe('the other half of a payment', () => {
     expect(relatedPayment(invoice('d1'), [payment(), payment({ id: 'l2', amount: -1 })])).toBe('l1');
     expect(relatedPayment(invoice('d1'), [payment(), payment({ id: 'l2' })])).toBeNull();
   });
+
+  it('never relates a bank line naming another of the business’s own bank accounts', () => {
+    const checking = 'NL01BANK0000000001';
+    const savings = 'NL02BANK0000000002';
+    const ownMap = new Map([
+      ['fba_checking', checking],
+      ['fba_savings', savings],
+    ]);
+    const transfer = payment({
+      bankAccountId: 'fba_checking',
+      counterpartyIban: savings,
+      description: 'Factuur 2027-0412',
+    });
+    expect(paysInvoice(transfer, invoice('d1'), ownMap)).toBe(false);
+    expect(relatedInvoice(transfer, [invoice('d1')], ownMap)).toBeNull();
+    expect(relatedPayment(invoice('d1'), [transfer], ownMap)).toBeNull();
+    // Set form also excludes own IBANs (whitespace-insensitive).
+    expect(paysInvoice(transfer, invoice('d1'), new Set(['NL02 BANK 0000 0000 02']))).toBe(false);
+    // A line to a third-party IBAN still relates normally.
+    const supplier = payment({
+      bankAccountId: 'fba_checking',
+      counterpartyIban: 'NL91ABNA0417164300',
+    });
+    expect(relatedInvoice(supplier, [invoice('d1')], ownMap)).toBe('d1');
+    expect(relatedPayment(invoice('d1'), [transfer, supplier], ownMap)).toBe('l1');
+  });
 });

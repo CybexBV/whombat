@@ -873,6 +873,86 @@ describe('matching bank lines to open items', () => {
     expect(found.item).toBe(exact);
     expect(bestBankMatch(line({ description: 'Payment' }), [exact]).item).toBeNull();
   });
+
+  it('matches numbered receipts by reference only, never on IBAN and exact amount alone', () => {
+    const receipt: OpenItemFacts = { ...item, documentKind: 'receipt', documentDate: '2027-02-01' };
+    // Known IBAN + exact amount without a reference drops to weak and drafts nothing.
+    expect(
+      scoreBankMatch(line({ counterpartyIban: 'NL91ABNA0417164300', description: 'Pinbetaling' }), receipt),
+    ).toMatchObject({ strength: 'weak', signals: ['iban', 'amount_exact'] });
+    expect(
+      bestBankMatch(line({ counterpartyIban: 'NL91ABNA0417164300', description: 'Pinbetaling' }), [receipt])
+        .match,
+    ).toBeNull();
+    // With its invoice number in the description, it is still a strong match.
+    expect(bestBankMatch(line({ description: 'Bon INV-2027-001' }), [receipt]).match).toMatchObject({
+      strength: 'strong',
+      itemRef: receipt.itemRef,
+    });
+  });
+
+  it('requires corroboration for short references (4 chars needs IBAN; 5-6 chars needs IBAN or exact amount)', () => {
+    // 4-char invoice number (e.g. a year): "Huur 2026" from a landlord must not match another supplier's invoice 2026.
+    const yearInvoice: OpenItemFacts = {
+      ...item,
+      itemRef: 'fcp_acmesupplies1:2026',
+      invoiceNumber: '2026',
+      paymentReference: null,
+    };
+    const landlordExact = line({
+      amount: -12100,
+      description: 'Huur 2026',
+      counterpartyIban: 'NL02RABO0999999999',
+      counterpartyName: 'Verhuurder B.V.',
+    });
+    expect(scoreBankMatch(landlordExact, yearInvoice)).toMatchObject({
+      strength: 'weak',
+      signals: ['invoice_number', 'amount_exact'],
+    });
+    expect(bestBankMatch(landlordExact, [yearInvoice]).match).toBeNull();
+    expect(bestBankMatch(landlordExact, [yearInvoice]).candidates[0]?.itemRef).toBe(yearInvoice.itemRef);
+    // With the supplier's own IBAN, 4-char number becomes strong (even on a partial payment).
+    expect(
+      scoreBankMatch(
+        line({ amount: -5000, description: 'Factuur 2026', counterpartyIban: 'NL91ABNA0417164300' }),
+        yearInvoice,
+      ).strength,
+    ).toBe('strong');
+
+    // 5-6 char invoice number or 6-char payment reference: strong only with IBAN or exact open amount.
+    const shortNum: OpenItemFacts = {
+      ...item,
+      itemRef: 'fcp_acmesupplies1:JAN26',
+      invoiceNumber: 'JAN26',
+      paymentReference: '987654',
+    };
+    // Neither IBAN nor exact amount → weak (puts it first in picker, drafts nothing).
+    expect(scoreBankMatch(line({ amount: -5000, description: 'Betaling JAN26' }), shortNum)).toMatchObject({
+      strength: 'weak',
+      signals: ['invoice_number', 'amount_partial'],
+    });
+    expect(
+      bestBankMatch(line({ amount: -5000, description: 'Betaling JAN26' }), [shortNum]).match,
+    ).toBeNull();
+    expect(scoreBankMatch(line({ amount: -5000, description: 'Ref 987654' }), shortNum)).toMatchObject({
+      strength: 'weak',
+      signals: ['payment_reference', 'amount_partial'],
+    });
+    // Exact open amount → strong.
+    expect(scoreBankMatch(line({ amount: -12100, description: 'Betaling JAN26' }), shortNum).strength).toBe(
+      'strong',
+    );
+    expect(scoreBankMatch(line({ amount: -12100, description: 'Ref 987654' }), shortNum).strength).toBe(
+      'strong',
+    );
+    // Known IBAN with partial amount → strong.
+    expect(
+      scoreBankMatch(
+        line({ amount: -5000, description: 'Betaling JAN26', counterpartyIban: 'NL91ABNA0417164300' }),
+        shortNum,
+      ).strength,
+    ).toBe('strong');
+  });
 });
 
 describe('a payment against what is open now', () => {
