@@ -421,7 +421,10 @@ describe('the Victron controls', () => {
     expect(limit?.stepper?.button.confirm?.body).toMatch(/both/);
     // The stepper's confirm opens whatever value it holds: 0 A's passthrough is said there too, in both languages.
     expect(limit?.stepper?.button.confirm?.body).toMatch(/At 0 A .*without a limit/);
-    expect(localizePhrase(limit?.stepper?.button.confirm?.body ?? '', 'nl')).toMatch(/Bij 0 A/);
+    // The Dutch fits a confirm's body (300), so it isn't left in English.
+    const nlBody = localizePhrase(limit?.stepper?.button.confirm?.body ?? '', 'nl');
+    expect(nlBody).toMatch(/Bij 0 A/);
+    expect(nlBody.length).toBeLessThanOrEqual(300);
     expect(localizePhrase(limit?.stepper?.button.confirm?.body ?? '', 'nl')).toMatch(/allebei/);
     expect(localizePhrase(limit?.stepper?.button.confirm?.title ?? '', 'nl')).toMatch(/veranderen/);
   });
@@ -757,11 +760,19 @@ describe('the Victron controls', () => {
       lines: [expect.stringContaining('loses power')],
     });
     expect(describeSet({ target: 'relay@100/system#2', value: true })?.title).toBe('Switch relay 2 on');
-    // 0 A on VE.Bus is passthrough, not a limit: its confirm says what that does.
-    expect(describeSet({ target: 'input_limit@227/vebus#1', value: 0 })).toMatchObject({
-      title: expect.stringContaining('passthrough'),
-      lines: [expect.stringContaining('without a limit')],
-    });
+    // 0 A on VE.Bus is passthrough, not a limit: its confirm says what that does, given as a number or as text.
+    for (const value of [0, '0'])
+      expect(describeSet({ target: 'input_limit@227/vebus#1', value })).toMatchObject({
+        title: expect.stringContaining('passthrough'),
+        lines: [expect.stringContaining('without a limit')],
+      });
+    // A value as the write takes it: “Off” and “true” say the same warnings as off and true.
+    expect(describeSet({ target: 'mode@227/vebus', value: 'Off' })?.lines).toEqual([
+      expect.stringContaining('loses power'),
+    ]);
+    expect(describeSet({ target: 'generator@100/generator', value: 'true' })?.lines).toEqual([
+      expect.stringContaining('runs until'),
+    ]);
     expect(describeSet({ target: 'nonsense', value: true })).toBeNull();
   });
 });

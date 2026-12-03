@@ -95,7 +95,8 @@ const Input = z.object({
    * What the card shows instead of the input's lines, when the input is ids a person can't read: Whombat's own words for
    * them (the things a bring-back picks, by their titles in the backup), never the assistant's.
    */
-  lines: z.array(z.string().max(120)).max(PREVIEW_LINES).optional(),
+  // As long as an approval's WHAT HAPPENS line holds: a kind's warning before a change is one sentence that may run long.
+  lines: z.array(z.string().max(280)).max(PREVIEW_LINES).optional(),
   /** The card's title in Whombat's words for this change (“Change a Plex setting”), in place of the map's. */
   title: z.string().min(1).max(160).optional(),
   /**

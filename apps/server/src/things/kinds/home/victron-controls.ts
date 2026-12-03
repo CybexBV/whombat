@@ -18,6 +18,7 @@ import {
   amountWords,
   asksFirst,
   BOTH_INPUTS_NOTE,
+  boolValue,
   CHARGER_ONLY_NOTE,
   COARSE_TEXT,
   type Control,
@@ -25,6 +26,7 @@ import {
   type ControlId,
   type ControlValue,
   controlValueWords,
+  controlWord,
   DCDC_OFF_NOTE,
   DESS_TEXT,
   EARTH_TEXT,
@@ -711,6 +713,28 @@ export const victronSet: KindAction = async ({ services, row }: KindActionCtx, {
   return out;
 };
 
+/** Controls a person switches: “on”, “true”, 1 and the like are true or false, as the write takes them. */
+const SWITCHES: ReadonlySet<string> = new Set([
+  'relay',
+  'generator',
+  'generator_autostart',
+  'feed_in_dc',
+  'feed_in_ac',
+  'ev_charging',
+  'dynamic_ess',
+]);
+
+/** A value as the write takes it: a switch's true or false, a number given as text, a word in its lower-case form. */
+function describedValue(control: string, raw: string | number | boolean): string | number | boolean {
+  if (SWITCHES.has(control)) {
+    const b = boolValue(raw);
+    if (b !== null) return b;
+  }
+  if (typeof raw === 'string' && raw.trim() !== '' && Number.isFinite(Number(raw.trim())))
+    return Number(raw.trim());
+  return typeof raw === 'string' ? String(controlWord(raw)) : raw;
+}
+
 /** The approval card's words for a set, from its target and value alone (no read of the GX). */
 export function describeSet(input: KindActionInput): KindActionWords | null {
   const t = parseTarget(input.target);
@@ -721,19 +745,21 @@ export function describeSet(input: KindActionInput): KindActionWords | null {
     ...(t.which ? { which: t.which } : {}),
     device: '',
   };
+  // Read as the write reads it (“0”, “Off”, “true”), so its warning is the one for what will be written.
+  const given = describedValue(c.control, input.value);
   const value =
-    c.control === 'dynamic_ess' && typeof input.value === 'boolean'
-      ? input.value
+    c.control === 'dynamic_ess' && typeof given === 'boolean'
+      ? given
         ? 'auto'
         : 'off'
       : (c.control === 'max_charge_current' ||
             c.control === 'max_discharge_power' ||
             c.control === 'max_feed_in') &&
-          typeof input.value === 'boolean'
-        ? input.value
+          typeof given === 'boolean'
+        ? given
           ? (LIMIT_START[c.control] ?? 0)
           : 'none'
-        : input.value;
+        : given;
   if (!controlPhrase(c.control, value, c.which, c.service)) return null;
   const note = changeNote(c, value);
   // The unit tells two devices of a kind apart (two inverter/chargers), as the assistant's own approval does.

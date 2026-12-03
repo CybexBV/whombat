@@ -184,8 +184,8 @@ export const PASSTHROUGH_NOTE =
  * a scheduled charge, a recharge to the minimum or Sustain charge from the grid whatever the setting says.
  */
 const GRID_STATE_NOTES: Readonly<Record<number, string>> = {
-  257: 'The battery is held at its minimum now, so the system may draw from the grid until it recovers, whatever this is set to.',
-  258: 'The battery is recharging to its minimum now, so the system draws from the grid until it is there, whatever this is set to.',
+  257: 'The system holds the battery up now (Sustain), so it may draw from the grid until that ends, whatever this is set to.',
+  258: 'The system is recharging the battery now, so it draws from the grid until that ends, whatever this is set to.',
   259: 'A scheduled charge window is on now, so the schedule may keep using the grid until the window ends, whatever this is set to.',
 };
 /** Said of DVCC's charge current limit: Modbus can't say whether DVCC is on, nor which chargers it controls. */

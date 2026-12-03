@@ -338,6 +338,8 @@ export const callConnectionTool = defineCommand({
       conversationId: conversation?.id ?? null,
       approval: {
         cardText: `I need your yes before I ${what}.${after}`,
+        // Said where the person approves too (the approval's own page, a notification), not only in the chat.
+        ...(note ? { whatHappens: [note] } : {}),
         explainer: plan.sensitive
           ? plan.server
             ? `${plan.row.label} asks you before this on ${plan.server.name}. If you approve, it runs once.`

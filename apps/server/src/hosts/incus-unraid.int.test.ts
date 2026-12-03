@@ -368,6 +368,8 @@ describe('Incus through the assistant', () => {
     const [approval] = await t.services.db.select().from(approvals).orderBy(desc(approvals.number)).limit(1);
     expect(approval?.question).toBe('Reboot basalt, the server this Whombat runs on?');
     expect((await said()).some((m) => m.includes('This Whombat goes down too.'))).toBe(true);
+    // Said where the person approves too, not only in the chat.
+    expect(approval?.whatHappens.some((line) => line.includes('This Whombat goes down too'))).toBe(true);
   });
 });
 

@@ -463,15 +463,15 @@ export const PHRASES = splitPairs({
   'phrase.victronPassthrough': ['Passthrough (0 A)', 'Doorgeven (0 A)'],
   'phrase.victronNotePassthrough': [
     'At 0 A it stops charging and passes the supply straight through: what it powers then draws from the supply without a limit, which can trip its breaker.',
-    'Bij 0 A stopt hij met laden en geeft hij de aansluiting rechtstreeks door: wat hij van stroom voorziet, trekt dan zonder limiet van de aansluiting, en dat kan de zekering laten springen.',
+    'Bij 0 A stopt hij met laden en geeft hij de aansluiting door: wat erop draait, trekt dan zonder limiet stroom en kan de zekering laten springen.',
   ],
   'phrase.victronGridSustain': [
-    'The battery is held at its minimum now, so the system may draw from the grid until it recovers, whatever this is set to.',
-    'De accu wordt nu op zijn minimum gehouden, dus het systeem kan stroom van het net nemen tot hij hersteld is, wat hier ook staat.',
+    'The system holds the battery up now (Sustain), so it may draw from the grid until that ends, whatever this is set to.',
+    'Het systeem houdt de accu nu op peil (Sustain), dus het kan stroom van het net nemen tot dat voorbij is, wat hier ook staat.',
   ],
   'phrase.victronGridRecharge': [
-    'The battery is recharging to its minimum now, so the system draws from the grid until it is there, whatever this is set to.',
-    'De accu laadt nu bij tot zijn minimum, dus het systeem neemt stroom van het net tot hij zover is, wat hier ook staat.',
+    'The system is recharging the battery now, so it draws from the grid until that ends, whatever this is set to.',
+    'Het systeem laadt de accu nu bij, dus het neemt stroom van het net tot dat voorbij is, wat hier ook staat.',
   ],
   'phrase.victronGridScheduled': [
     'A scheduled charge window is on now, so the schedule may keep using the grid until the window ends, whatever this is set to.',
