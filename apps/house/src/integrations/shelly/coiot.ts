@@ -1,6 +1,8 @@
 // Shelly Gen1 CoIoT v2 multicast parser and shared, ref-counted UDP socket hub (224.0.1.187:5683).
-// Multicast bind or membership errors degrade cleanly to HTTP polling without affecting any instance.
+// Multicast is joined on every home-network IPv4 interface; bind or membership errors degrade cleanly
+// to HTTP polling without affecting any instance.
 import dgram from 'node:dgram';
+import { type NetworkInterfaceInfo, networkInterfaces } from 'node:os';
 import type { IntegrationContext } from '../integration.js';
 import { normalizeMac } from './models.js';
 import type { CoIotPacket, ShellyCoIotHub } from './types.js';
@@ -139,26 +141,65 @@ export function parseCoIotValiditySec(validity: number | null): number | null {
   return (validity & 1) === 1 ? units * 4 : Math.max(1, Math.round(units / 10));
 }
 
+/** True when `address` is a local home-network IPv4 address (RFC 1918 private or non-metadata link-local). */
+export function isHomeNetworkIpv4(address: string): boolean {
+  const parts = address.split('.');
+  if (parts.length !== 4) return false;
+  const nums = parts.map((p) => (/^\d{1,3}$/.test(p) ? Number.parseInt(p, 10) : -1));
+  const [a = -1, b = -1, c = -1, d = -1] = nums;
+  if (nums.some((n) => n < 0 || n > 255)) return false;
+  if (a === 10) return true;
+  if (a === 172 && b >= 16 && b <= 31) return true;
+  if (a === 192 && b === 168) return true;
+  // Link-local excluding cloud metadata (169.254.169.254).
+  if (a === 169 && b === 254 && !(c === 169 && d === 254)) return true;
+  return false;
+}
+
+/** Lists all non-internal home-network IPv4 interface addresses for joining CoIoT multicast. */
+export function homeNetworkIpv4Addresses(
+  ifaces: NodeJS.Dict<NetworkInterfaceInfo[]> = networkInterfaces(),
+): string[] {
+  const seen = new Set<string>();
+  for (const entries of Object.values(ifaces)) {
+    if (!entries) continue;
+    for (const entry of entries) {
+      if (entry.internal) continue;
+      if (entry.family !== 'IPv4' && (entry.family as unknown) !== 4) continue;
+      if (isHomeNetworkIpv4(entry.address)) seen.add(entry.address);
+    }
+  }
+  return [...seen];
+}
+
 interface SharedHubState {
   socket: dgram.Socket | null;
   subscribers: Map<string, Set<(packet: CoIotPacket) => void>>;
+  /** Interface IPv4 addresses joined to `COIOT_MULTICAST_ADDR` (`''` denotes OS default interface). */
+  joinedInterfaces: string[];
   failed: boolean;
 }
 
 const sharedState: SharedHubState = {
   socket: null,
   subscribers: new Map(),
+  joinedInterfaces: [],
   failed: false,
 };
 
 function closeSharedSocket(): void {
   const sock = sharedState.socket;
+  const joined = sharedState.joinedInterfaces;
   sharedState.socket = null;
+  sharedState.joinedInterfaces = [];
   if (!sock) return;
-  try {
-    sock.dropMembership(COIOT_MULTICAST_ADDR);
-  } catch {
-    // Ignore membership drop errors when socket was never bound or already closed.
+  for (const addr of joined) {
+    try {
+      if (addr) sock.dropMembership(COIOT_MULTICAST_ADDR, addr);
+      else sock.dropMembership(COIOT_MULTICAST_ADDR);
+    } catch {
+      // Ignore membership drop errors when socket was never bound or already closed.
+    }
   }
   try {
     sock.close();
@@ -192,15 +233,30 @@ function ensureSharedSocket(log: IntegrationContext['log']): void {
         }
       }
     });
+    // Bind explicitly to declared UDP port 5683 and join multicast on every home-network IPv4 interface.
     sock.bind(COIOT_PORT, () => {
-      try {
-        sock.addMembership(COIOT_MULTICAST_ADDR);
-      } catch (err) {
-        log.warn('Shelly CoIoT multicast join failed; falling back to HTTP polling', {
-          error: err instanceof Error ? err.message : String(err),
-        });
-        sharedState.failed = true;
-        closeSharedSocket();
+      const addrs = homeNetworkIpv4Addresses();
+      let lastErr: unknown = null;
+      for (const addr of addrs) {
+        try {
+          sock.addMembership(COIOT_MULTICAST_ADDR, addr);
+          sharedState.joinedInterfaces.push(addr);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      if (sharedState.joinedInterfaces.length === 0) {
+        try {
+          sock.addMembership(COIOT_MULTICAST_ADDR);
+          sharedState.joinedInterfaces.push('');
+        } catch (err) {
+          lastErr = err;
+          log.warn('Shelly CoIoT multicast join failed; falling back to HTTP polling', {
+            error: lastErr instanceof Error ? lastErr.message : String(lastErr),
+          });
+          sharedState.failed = true;
+          closeSharedSocket();
+        }
       }
     });
   } catch (err) {

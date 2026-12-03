@@ -9,7 +9,12 @@ import {
   parseRpcAuthChallenge,
   parseWwwAuthenticate,
 } from './auth.js';
-import { parseCoIotPacket, parseCoIotValiditySec } from './coiot.js';
+import {
+  homeNetworkIpv4Addresses,
+  isHomeNetworkIpv4,
+  parseCoIotPacket,
+  parseCoIotValiditySec,
+} from './coiot.js';
 import { shelly } from './index.js';
 import { parseHostInput } from './setup.js';
 import { ShellyConfigSchema } from './types.js';
@@ -529,5 +534,68 @@ describe('shelly auth and CoIoT primitives', () => {
     expect(parseCoIotPacket(new Uint8Array([0x00, 0x01]))).toBeNull();
     expect(parseCoIotPacket(new Uint8Array([0x50, 0x1e, 0x00, 0x01, 0xf0]))).toBeNull();
     expect(parseCoIotPacket(new Uint8Array([0x50, 0x1e, 0x00, 0x01, 0xff, 0x7b]))).toBeNull();
+  });
+
+  it('selects only home-network IPv4 interfaces for CoIoT multicast membership', () => {
+    expect(isHomeNetworkIpv4('10.100.0.5')).toBe(true);
+    expect(isHomeNetworkIpv4('172.20.1.5')).toBe(true);
+    expect(isHomeNetworkIpv4('169.254.1.5')).toBe(true);
+    expect(isHomeNetworkIpv4('169.254.169.254')).toBe(false); // cloud metadata
+    expect(isHomeNetworkIpv4('100.100.100.200')).toBe(false); // cloud / Tailscale CGNAT
+    expect(isHomeNetworkIpv4('127.0.0.1')).toBe(false);
+    expect(isHomeNetworkIpv4('203.0.113.10')).toBe(false);
+
+    const addrs = homeNetworkIpv4Addresses({
+      lo: [
+        {
+          address: '127.0.0.1',
+          netmask: '255.0.0.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: true,
+          cidr: '127.0.0.1/8',
+        },
+      ],
+      eth0: [
+        {
+          address: '10.100.0.5',
+          netmask: '255.255.0.0',
+          family: 'IPv4',
+          mac: '00:11:22:33:44:55',
+          internal: false,
+          cidr: '10.100.0.5/16',
+        },
+        {
+          address: 'fe80::1',
+          netmask: 'ffff:ffff:ffff:ffff::',
+          family: 'IPv6',
+          mac: '00:11:22:33:44:55',
+          internal: false,
+          cidr: 'fe80::1/64',
+          scopeid: 2,
+        },
+      ],
+      wlan0: [
+        {
+          address: '172.20.1.5',
+          netmask: '255.255.255.0',
+          family: 'IPv4',
+          mac: '00:11:22:33:44:66',
+          internal: false,
+          cidr: '172.20.1.5/24',
+        },
+      ],
+      tailscale0: [
+        {
+          address: '100.100.100.200',
+          netmask: '255.192.0.0',
+          family: 'IPv4',
+          mac: '00:00:00:00:00:00',
+          internal: false,
+          cidr: '100.100.100.200/10',
+        },
+      ],
+    });
+    expect(addrs).toEqual(['10.100.0.5', '172.20.1.5']);
   });
 });
