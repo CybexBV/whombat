@@ -117,6 +117,17 @@ assert
   && sc.NoNewPrivileges
   && sc.PrivateTmp
   && sc.CapabilityBoundingSet == "";
+# USB serial sticks and no other device; stty on its PATH.
+assert
+  !sc.PrivateDevices
+  && sc.DevicePolicy == "closed"
+  && sc.DeviceAllow == [
+    "char-ttyUSB rw"
+    "char-ttyACM rw"
+  ]
+  && sc.SupplementaryGroups == [ "dialout" ]
+  && lib.elem "-/dev/shm" sc.InaccessiblePaths
+  && lib.any (x: lib.getName x == "coreutils") u.path;
 assert lib.all (n: hidden n [ "-/run/whombat-house" ]) [
   "whombat-agent-net"
   "whombat-containers"

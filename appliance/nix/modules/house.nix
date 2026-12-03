@@ -13,6 +13,7 @@
 #   which only the server's user joins), its sealing key /persist/secrets/house.key (made at its first start, given to
 #   it as the credential `house.key`). A restore stages the checkpoint's store, which the unit puts in place as it
 #   starts.
+# - Devices: USB serial sticks only (ttyUSB, ttyACM; Zigbee and Z-Wave), through the dialout group of the unit.
 # - Memory: in whombat-critical.slice, with a reservation of its own in the slice's sum on every box (MemoryMin 128M),
 #   MemoryHigh 768M, MemoryMax 1G.
 # - The network: a chain of its own in the egress table for its uid that ends by dropping the rest (the home network,
@@ -300,6 +301,8 @@ in
       description = "Whombat house service (Whombat House's native integrations)";
       # Not the runtime target: a server update doesn't restart it.
       wantedBy = [ "multi-user.target" ];
+      # stty sets a USB stick's speed and raw mode before the program reads and writes it.
+      path = [ pkgs.coreutils ];
       requires = [
         "whombat-persist.target"
         "nftables.service"
@@ -360,7 +363,7 @@ in
           backupDir
           runDir
         ];
-        # None of Whombat's other sockets or credentials. No serial devices before milestone 10.
+        # None of Whombat's other sockets or credentials, and no shared memory (the host's /dev is visible for its sticks).
         InaccessiblePaths = [
           "-/run/postgresql"
           "-/run/whombat"
@@ -375,12 +378,23 @@ in
           "-/run/whombat-runner"
           "-/var/lib"
           "-/boot"
+          "-/dev/shm"
         ];
         NoNewPrivileges = true;
         ProtectSystem = "strict";
         ProtectHome = true;
         PrivateTmp = true;
-        PrivateDevices = true;
+        # USB serial sticks (Zigbee, Z-Wave), and only those: the device policy lets in nothing but ttyUSB and ttyACM
+        # nodes and the standard pseudo devices, so a built-in serial port stays out. The nodes are root:dialout 0660
+        # (udev), and only this unit has the group. The host's /dev, so a stick plugged in later shows up, with its
+        # /dev/serial/by-id name.
+        PrivateDevices = false;
+        DevicePolicy = "closed";
+        DeviceAllow = [
+          "char-ttyUSB rw"
+          "char-ttyACM rw"
+        ];
+        SupplementaryGroups = [ "dialout" ];
         ProtectKernelTunables = true;
         ProtectKernelModules = true;
         ProtectKernelLogs = true;
