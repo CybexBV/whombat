@@ -483,6 +483,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0086_finance_year_end": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_year_ends holding the owner's year-end checklist per business and fiscal year (answers, when it was handed to the accountant, a version). The release before it never reads or writes this table, so a rollback keeps every checklist for the update after. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

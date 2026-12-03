@@ -143,6 +143,8 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
 }
 export const useFinanceVat = read(f.reportsVat);
 export const useFinanceAccountantReport = read(f.reportsAccountant);
+/** A business's year-end checklists (a box at `FINANCE_YEAR_END_MINOR` or later). */
+export const useFinanceYearEnd = read(f.yearEnd);
 
 /** A Finance list shown a page at a time with Show more (`useFinancePages`). */
 export interface FinancePages<T> {

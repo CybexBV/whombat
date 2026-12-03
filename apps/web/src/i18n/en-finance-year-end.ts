@@ -1,0 +1,71 @@
+/**
+ * Finance's year-end checklist (session minor 48): its block in Reports → For your accountant and its To do row
+ * (English source). Kept in its own file so `en-finance.ts` stays well under the line cap.
+ */
+export const EN_FINANCE_YEAR_END = {
+  'fin.ye.title': 'Year end {year}',
+  'fin.ye.line':
+    'What your accountant asks once a year. Whombat keeps your answers and works out no tax from them.',
+  'fin.ye.progress': '{answered} of {total} answered',
+  'fin.ye.handedOn': 'Handed to your accountant on {date}',
+  'fin.ye.formUnknown': 'Confirm the legal form in Settings to see all its questions.',
+  'fin.ye.yes': 'Yes',
+  'fin.ye.no': 'No',
+  'fin.ye.save': 'Save',
+  'fin.ye.saved': 'Saved',
+  'fin.ye.handOver': 'Handed to my accountant',
+  'fin.ye.reopen': 'Not handed over yet',
+  'fin.ye.badAmount': 'Type an amount, such as 1250.00.',
+
+  'fin.ye.q.hours': 'How many hours did you work for the business this year?',
+  'fin.ye.q.hours.hint':
+    'Everything counts: work for customers, quotes, your books. The tax office looks for at least 1,225 hours in the calendar year.',
+  'fin.ye.q.moreThanOtherWork': 'Did you spend more time on the business than on other work, such as a job?',
+  'fin.ye.q.car': 'Which car did you use for the business?',
+  'fin.ye.q.car.none': 'None',
+  'fin.ye.q.car.business': 'A car of the business',
+  'fin.ye.q.car.own': 'My own car',
+  'fin.ye.q.carPrivateKm': 'How many kilometres did you drive it privately this year?',
+  'fin.ye.q.carPrivateKm.hint':
+    'Driving between home and work counts as business. Up to 500 private kilometres a year, shown with a trip log, means no addition for private use.',
+  'fin.ye.q.carTripLog': 'Did you keep a trip log?',
+  'fin.ye.q.carBusinessKm': 'How many kilometres did you drive for the business?',
+  'fin.ye.q.homeOffice': 'Do you work from a room at home?',
+  'fin.ye.q.homeOfficeSelfContained': 'Does that room have its own entrance and its own toilet?',
+  'fin.ye.q.homeOfficeSelfContained.hint':
+    'Only such a room can count as costs, and only with enough income earned there: your accountant checks.',
+  'fin.ye.q.assets':
+    'Did you buy something this year that lasts longer than a year and cost €450 or more without VAT?',
+  'fin.ye.q.assets.hint':
+    'Such a purchase may be spread over the years it lasts. Parts that belong together count as one, such as a computer with its screen.',
+  'fin.ye.q.assetsList': 'What, when and for how much?',
+  'fin.ye.q.dgaSalary': 'What gross salary did the BV pay you this year?',
+  'fin.ye.q.dgaSalary.hint': 'Your accountant compares it with the customary salary the tax office expects.',
+  'fin.ye.q.dividend': 'Did the BV make a dividend available this year?',
+  'fin.ye.q.dividendDate': 'On which day?',
+  'fin.ye.q.dividendAmount': 'How much, before dividend tax?',
+  'fin.ye.q.dividendReturnFiled': 'Was the dividend tax return filed?',
+  'fin.ye.q.dividendReturnFiled.hint':
+    'It is filed and paid within a month of the day the dividend was made available.',
+  'fin.ye.q.currentAccountLoan': 'Is there a written loan agreement between you and the BV?',
+  'fin.ye.q.currentAccountLoan.hint': 'A written loan needs interest at any size.',
+  'fin.ye.q.note': 'Anything else your accountant should know?',
+
+  'fin.ye.ca.title': 'Your current account with the BV',
+  'fin.ye.ca.account': 'Account {code} {name}',
+  'fin.ye.ca.owe': 'On {date}: {amount} you owe the BV',
+  'fin.ye.ca.owed': 'On {date}: {amount} the BV owes you',
+  'fin.ye.ca.zero': 'On {date}: {amount}',
+  'fin.ye.ca.largest': 'Most this year: {byYou} you owed the BV, {toYou} the BV owed you',
+  'fin.ye.ca.none': 'This business’s chart has no current account with you, so Whombat can’t show its size.',
+  'fin.ye.note.limit':
+    'On 31 December you owed the BV more than {limit} (the standard limit; yours can be higher). The limit counts every debt to all your and your partner’s BVs together, less a home loan, so this figure only prompts the question: your accountant decides.',
+  'fin.ye.note.interest':
+    'The current account between you and the BV was above {threshold} at some point this year. The tax office then expects arm’s-length interest on it for the whole year, and a written loan needs interest at any size: check with your accountant.',
+
+  'fin.ye.todo.title': 'Year end',
+  'fin.ye.todo.line': 'What your accountant asks once a year',
+  'fin.ye.todo.chip': 'Year end',
+  'fin.ye.todo.row': 'Questions for your accountant about {year}',
+  'fin.ye.todo.count': '{business} · {answered} of {total} answered',
+} as const;

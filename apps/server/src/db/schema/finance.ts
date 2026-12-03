@@ -25,6 +25,7 @@ import type {
   PostalAddress,
   ProposalLine,
   VatCode,
+  YearEndAnswers,
 } from '@whombat/core/domain';
 import { sql } from 'drizzle-orm';
 import {
@@ -946,3 +947,27 @@ export const financeMilestones = pgTable('finance_milestones', {
   key: text('key').primaryKey(),
   at: ts('at').notNull().defaultNow(),
 });
+
+/**
+ * The owner's year-end checklist per business and fiscal year (plan item 18; docs/architecture/finance.md): their
+ * answers as stored (only the form's own questions, follow-ups under their answer), when they said the year went to the
+ * accountant, and a version a save is checked against. Owner only; nothing else reads or writes it.
+ */
+export const financeYearEnds = pgTable(
+  'finance_year_ends',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** Named by the calendar year it starts in (`fiscalYearOf`). */
+    fiscalYear: integer('fiscal_year').notNull(),
+    answers: jsonb('answers').$type<YearEndAnswers>().notNull(),
+    handedOverAt: ts('handed_over_at'),
+    version: integer('version').notNull(),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+    updatedBy: text('updated_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ columns: [t.adminId, t.fiscalYear] })],
+);

@@ -85,6 +85,7 @@ import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
+import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
 
@@ -1331,6 +1332,7 @@ export const financeEndpoints = {
   }),
   ...financePaysItemEndpoints,
   ...financeAnswerEndpoints,
+  ...financeYearEndEndpoints,
   bankAnswer: endpoint({
     id: 'finance.bankAnswer',
     method: 'POST',

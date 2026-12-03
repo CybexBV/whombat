@@ -30,6 +30,7 @@ import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
 import { vatReturnWhole } from './vat';
+import { yearEndCsvRows } from './year-end';
 
 export type FinanceCsvReport =
   | 'profit_loss'
@@ -481,7 +482,9 @@ async function csvOf(
           'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
         ]);
       }
-      rows = [header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))];
+      // The year-end checklists whose fiscal year's last quarter the period reaches into follow the list.
+      const yearEnd = await yearEndCsvRows(db, administration, range.from, range.to, today, money);
+      rows = [header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money)), ...yearEnd];
       name = `for-your-accountant-${range.from}_${range.to}`;
       break;
     }

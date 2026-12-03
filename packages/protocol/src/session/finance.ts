@@ -35,6 +35,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankAct',
   'finance.bankPayItem',
   'finance.bankAnswer',
+  'finance.yearEndSave',
   'finance.importsPreview',
   'finance.importsRun',
   'finance.differencesExplain',

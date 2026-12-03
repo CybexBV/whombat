@@ -72,14 +72,25 @@ export function isTaxOfficeIban(iban: string | null | undefined): boolean {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Standard excessive-borrowing limit per calendar year in euro cents (Wet excessief lenen bij eigen vennootschap).
- * Years not yet listed read the latest year in the table. Check yearly alongside the tax office IBANs.
+ * Standard excessive-borrowing limit per calendar year in euro cents (Wet excessief lenen bij eigen vennootschap),
+ * measured on 31 December. Years not yet listed read the latest year in the table. Check yearly alongside the tax
+ * office IBANs. Read on belastingdienst.nl on 2026-12-03 (prive/werk_en_inkomen/bijzondere_situaties/
+ * geld_lenen_van_uw_bv/excessief-lenen-van-bv-beperkt: “De drempel voor een lening van uw bv is € 500.000 (2023:
+ * € 700.000)”; fisin2026 “Aanmerkelijk belang” for 2026).
  */
 export const CURRENT_ACCOUNT_LIMIT_CENTS: Readonly<Record<number, number>> = {
+  2023: 70_000_000, // €700,000
+  2024: 50_000_000, // €500,000
+  2025: 50_000_000, // €500,000
   2026: 50_000_000, // €500,000
 };
 
-/** Above €17,500 either way on a BV's current account, the tax office expects interest for the whole year. */
+/**
+ * Above €17,500 either way on a BV's current account, the tax office expects interest for the whole year. Read on
+ * belastingdienst.nl on 2026-12-03 (…/geld_lenen_van_uw_bv/voorwaarden_bij_de_rekening_courant: “Bij bedragen tot
+ * € 17.500 hoeft geen rente te worden berekend … Er mag het hele jaar nooit meer dan € 17.500 op de rekening-courant
+ * staan”, either way, and not for a loan).
+ */
 export const CURRENT_ACCOUNT_INTEREST_NOTE_CENTS = 1_750_000;
 
 /** The standard excessive-borrowing limit (in euro cents) for `year`, falling back to the latest year in the table. */

@@ -1,0 +1,77 @@
+/**
+ * Finance's year-end checklist (session minor 48), in Dutch (informal “je”, `docs/decisions/i18n.md`). Kept in its own
+ * file so `nl-finance.ts` stays well under the line cap.
+ */
+import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
+import type { EN_FINANCE_YEAR_END } from './en-finance-year-end';
+
+export const NL_FINANCE_YEAR_END = {
+  'fin.ye.title': 'Jaarafsluiting {year}',
+  'fin.ye.line':
+    'Wat je accountant één keer per jaar vraagt. Whombat bewaart je antwoorden en rekent er geen belasting mee uit.',
+  'fin.ye.progress': '{answered} van {total} beantwoord',
+  'fin.ye.handedOn': 'Op {date} aan je accountant gegeven',
+  'fin.ye.formUnknown': 'Bevestig de rechtsvorm in Instellingen om alle vragen te zien.',
+  'fin.ye.yes': 'Ja',
+  'fin.ye.no': 'Nee',
+  'fin.ye.save': 'Opslaan',
+  'fin.ye.saved': 'Opgeslagen',
+  'fin.ye.handOver': 'Aan mijn accountant gegeven',
+  'fin.ye.reopen': 'Nog niet aan mijn accountant gegeven',
+  'fin.ye.badAmount': 'Typ een bedrag, zoals 1250,00.',
+
+  'fin.ye.q.hours': 'Hoeveel uur heb je dit jaar voor het bedrijf gewerkt?',
+  'fin.ye.q.hours.hint':
+    'Alles telt mee: werk voor klanten, offertes, je administratie. De Belastingdienst kijkt naar minstens 1.225 uur in het kalenderjaar.',
+  'fin.ye.q.moreThanOtherWork':
+    'Heb je meer tijd aan het bedrijf besteed dan aan ander werk, zoals een baan?',
+  'fin.ye.q.car': 'Welke auto gebruikte je voor het bedrijf?',
+  'fin.ye.q.car.none': 'Geen',
+  'fin.ye.q.car.business': 'Een auto van het bedrijf',
+  'fin.ye.q.car.own': 'Mijn eigen auto',
+  'fin.ye.q.carPrivateKm': 'Hoeveel kilometer heb je er dit jaar privé mee gereden?',
+  'fin.ye.q.carPrivateKm.hint':
+    'Woon-werkverkeer telt als zakelijk. Tot 500 privékilometer per jaar, aangetoond met een rittenregistratie, betekent geen bijtelling.',
+  'fin.ye.q.carTripLog': 'Heb je een rittenregistratie bijgehouden?',
+  'fin.ye.q.carBusinessKm': 'Hoeveel kilometer heb je zakelijk gereden?',
+  'fin.ye.q.homeOffice': 'Werk je vanuit een kamer in je huis?',
+  'fin.ye.q.homeOfficeSelfContained': 'Heeft die ruimte een eigen ingang en een eigen toilet?',
+  'fin.ye.q.homeOfficeSelfContained.hint':
+    'Alleen zo’n ruimte kan als kosten tellen, en alleen met genoeg inkomen dat je er verdient: je accountant kijkt het na.',
+  'fin.ye.q.assets':
+    'Heb je dit jaar iets gekocht dat langer dan een jaar meegaat en €450 of meer kostte zonder btw?',
+  'fin.ye.q.assets.hint':
+    'Zo’n aankoop wordt soms verdeeld over de jaren dat hij meegaat. Wat bij elkaar hoort telt als één, zoals een computer met zijn scherm.',
+  'fin.ye.q.assetsList': 'Wat, wanneer en voor hoeveel?',
+  'fin.ye.q.dgaSalary': 'Welk brutoloon heeft de bv je dit jaar betaald?',
+  'fin.ye.q.dgaSalary.hint':
+    'Je accountant vergelijkt het met het gebruikelijk loon dat de Belastingdienst verwacht.',
+  'fin.ye.q.dividend': 'Heeft de bv dit jaar dividend beschikbaar gesteld?',
+  'fin.ye.q.dividendDate': 'Op welke dag?',
+  'fin.ye.q.dividendAmount': 'Hoeveel, vóór dividendbelasting?',
+  'fin.ye.q.dividendReturnFiled': 'Is de aangifte dividendbelasting gedaan?',
+  'fin.ye.q.dividendReturnFiled.hint':
+    'Die doe en betaal je binnen een maand na de dag dat het dividend beschikbaar kwam.',
+  'fin.ye.q.currentAccountLoan': 'Is er een schriftelijke leningsovereenkomst tussen jou en de bv?',
+  'fin.ye.q.currentAccountLoan.hint': 'Over een schriftelijke lening reken je altijd rente, hoe klein ook.',
+  'fin.ye.q.note': 'Moet je accountant nog iets anders weten?',
+
+  'fin.ye.ca.title': 'Je rekening-courant met de bv',
+  'fin.ye.ca.account': 'Rekening {code} {name}',
+  'fin.ye.ca.owe': 'Op {date}: {amount} schuld aan de bv',
+  'fin.ye.ca.owed': 'Op {date}: {amount} tegoed van de bv',
+  'fin.ye.ca.zero': 'Op {date}: {amount}',
+  'fin.ye.ca.largest': 'Hoogst dit jaar: {byYou} schuld aan de bv, {toYou} tegoed van de bv',
+  'fin.ye.ca.none':
+    'Het rekeningschema van dit bedrijf heeft geen rekening-courant met jou, dus Whombat kan de omvang niet laten zien.',
+  'fin.ye.note.limit':
+    'Op 31 december had je meer dan {limit} schuld aan de bv (de standaardgrens; die van jou kan hoger zijn). De grens telt alle schulden aan al jouw bv’s en die van je partner samen, min een eigenwoningschuld, dus dit bedrag is alleen een aanleiding voor de vraag: je accountant beslist.',
+  'fin.ye.note.interest':
+    'De rekening-courant tussen jou en de bv stond dit jaar ergens boven {threshold}. De Belastingdienst verwacht dan zakelijke rente over het hele jaar, en over een schriftelijke lening altijd: overleg met je accountant.',
+
+  'fin.ye.todo.title': 'Jaarafsluiting',
+  'fin.ye.todo.line': 'Wat je accountant één keer per jaar vraagt',
+  'fin.ye.todo.chip': 'Jaarafsluiting',
+  'fin.ye.todo.row': 'Vragen van je accountant over {year}',
+  'fin.ye.todo.count': '{business} · {answered} van {total} beantwoord',
+} as const satisfies Record<keyof typeof EN_FINANCE_YEAR_END, MessageEntry>;

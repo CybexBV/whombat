@@ -101,6 +101,7 @@ export * from './finance-answers.js';
 export * from './finance-mail.js';
 export * from './finance-pays-item.js';
 export * from './finance-todo.js';
+export * from './finance-year-end.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
 export * from './github.js';
