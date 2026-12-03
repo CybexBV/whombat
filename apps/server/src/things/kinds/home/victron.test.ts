@@ -9,6 +9,7 @@ import { slotProblems } from '../slots';
 import { VICTRON_CHECKS, type VictronRead, victronCharts, victronNotices, victronView } from './victron';
 import {
   controlTarget,
+  controlTile,
   describeSet,
   essLimitsPanel,
   liveControlsPanel,
@@ -377,6 +378,35 @@ describe('the Victron controls', () => {
     ]);
   });
 
+  it('asks first before Eco and before the generator’s autostart goes on', () => {
+    const ctx = { buttons: { row: ROW } };
+    const phoenix: Control = {
+      control: 'mode',
+      unit: 288,
+      service: 'inverter',
+      device: 'Inverter',
+      path: '/Mode',
+      value: 'on',
+      values: ['on', 'off', 'eco'],
+    };
+    const eco = controlTile(phoenix, ctx).buttons?.find((b) => b.value === 'eco');
+    expect(eco?.confirm?.body).toMatch(/lose power/);
+    expect(localizePhrase(eco?.confirm?.body ?? '', 'nl')).toMatch(/zonder stroom/);
+    const autostart: Control = {
+      control: 'generator_autostart',
+      unit: 100,
+      service: 'generator',
+      device: 'Generator',
+      path: '/AutoStartEnabled',
+      value: false,
+    };
+    const on = controlTile(autostart, ctx).toggle;
+    expect(on?.confirm?.body).toMatch(/start right away/);
+    expect(localizePhrase(on?.confirm?.body ?? '', 'nl')).toMatch(/meteen starten/);
+    // Turning it off asks nothing.
+    expect(controlTile({ ...autostart, value: true }, ctx).toggle?.confirm).toBeUndefined();
+  });
+
   it('says before an inverter/charger’s input limit is set that a Quattro can take it on both inputs', () => {
     const limit = tiles(liveControlsPanel(CONTROLS, { buttons: { row: ROW } })).find(
       (t) => t.id === 'input_limit@227/vebus',
@@ -585,6 +615,65 @@ describe('the Victron controls', () => {
             { gx: 'c0619ab1d2e3' },
           ),
       ).toBe(false);
+    // Nor back to Eco, which can cut a small load, or to the generator's autostart on, which may start it at once.
+    const phoenix = { ...mode, unit: 288, service: 'inverter', device: 'Inverter' };
+    expect(
+      'undo' in
+        setResult(
+          { control: phoenix, before: 'eco', value: 'on', after: 'on', taken: true, exact: true },
+          'mode@288/inverter',
+          { gx: 'c0619ab1d2e3' },
+        ),
+    ).toBe(false);
+    const autostart: Control = {
+      control: 'generator_autostart',
+      unit: 100,
+      service: 'generator',
+      device: 'Generator',
+      path: '/AutoStartEnabled',
+      value: false,
+    };
+    expect(
+      'undo' in
+        setResult(
+          { control: autostart, before: true, value: false, after: false, taken: true, exact: true },
+          'generator_autostart@100/generator',
+          { gx: 'c0619ab1d2e3' },
+        ),
+    ).toBe(false);
+    // Turning it off again is one tap.
+    expect(
+      setResult(
+        {
+          control: { ...autostart, value: true },
+          before: false,
+          value: true,
+          after: true,
+          taken: true,
+          exact: true,
+        },
+        'generator_autostart@100/generator',
+        { gx: 'c0619ab1d2e3' },
+      ),
+    ).toMatchObject({ undo: { value: false } });
+    // A VE.Bus input limit can reach both of a Quattro's inputs: its Undo would skip that warning.
+    const limit: Control = {
+      control: 'input_limit',
+      unit: 227,
+      service: 'vebus',
+      device: 'Quattro',
+      path: '/Ac/In/1/CurrentLimit',
+      which: 1,
+      value: 10,
+    };
+    expect(
+      'undo' in
+        setResult(
+          { control: limit, before: 32, value: 10, after: 10, taken: true, exact: true },
+          'input_limit@227/vebus',
+          { gx: 'c0619ab1d2e3' },
+        ),
+    ).toBe(false);
     const relay: Control = {
       control: 'relay',
       unit: 100,

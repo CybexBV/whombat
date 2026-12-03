@@ -534,6 +534,14 @@ export const PHRASES = splitPairs({
     'It runs until you stop it or the GX ends it itself.',
     'Hij draait tot je hem stopt of de GX hem zelf stopt.',
   ],
+  'phrase.victronNoteEco': [
+    'In Eco the inverter switches its output off while little is drawn, so something small it powers may lose power.',
+    'In Eco zet de omvormer zijn uitgang uit zolang er weinig wordt gevraagd, dus iets kleins dat hij van stroom voorziet kan zonder stroom komen te zitten.',
+  ],
+  'phrase.victronNoteAutostart': [
+    'The generator may start right away when one of its start conditions is already met.',
+    'Het aggregaat kan meteen starten als een van zijn startvoorwaarden al geldt.',
+  ],
   'phrase.victronNoteMinSoc': [
     'The battery keeps this much charge for when the grid fails.',
     'De accu houdt zoveel lading vast voor als het net uitvalt.',

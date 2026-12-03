@@ -1,7 +1,7 @@
 /**
  * What can be changed on a Victron system through its GX (docs/decisions/victron.md): typed controls with their own
- * words and limits, and any other register the GX lets Modbus write, minus the ones Whombat never writes. Every write is
- * read back; a value that hasn't shown yet is said as such, never as done.
+ * words, limits and checks, and nothing else: no other register is written. Every write is read back; a value that
+ * hasn't shown yet is said as such, never as done.
  *
  * Whombat never takes the system over: the setpoints and switches that Victron's “external control” (ESS mode 3) uses
  * stay untouched, a system under external control keeps its ESS settings, and nothing writes the GX's resets,
@@ -136,6 +136,12 @@ export const GENERATOR_REMOTE_OFF_TEXT =
 /** Said before a VE.Bus input limit change: a Quattro can take it on both inputs. */
 export const BOTH_INPUTS_NOTE =
   'On a Quattro whose two AC inputs both take their limit from the GX, this sets both: make sure each supply can take it.';
+/** Said before a Phoenix inverter goes to Eco: below its wake-up level the output is off between search pulses. */
+export const ECO_NOTE =
+  'In Eco the inverter switches its output off while little is drawn, so something small it powers may lose power.';
+/** Said before the generator's autostart is turned on: the GX may start it at once. */
+export const AUTOSTART_NOTE =
+  'The generator may start right away when one of its start conditions is already met.';
 export const GENERATOR_UNSAID_TEXT =
   'The generator didn’t say just now whether it can start, so Whombat didn’t ask it to. Try again in a moment.';
 export const GENERATOR_FAULT_TEXT =
@@ -874,24 +880,27 @@ export interface ControlChange {
 
 /**
  * A change the person confirms before it is made: switching an inverter off, to charger only or to standby cuts power,
- * a relay switches whatever is wired to it, and a generator starts.
+ * and so can Eco for a small load; a relay switches whatever is wired to it; a generator starts, and turning its
+ * autostart on may start it at once; a VE.Bus input limit can reach both of a Quattro's inputs.
  */
-export function asksFirst(c: Pick<Control, 'control'>, v: unknown): boolean {
+export function asksFirst(c: Pick<Control, 'control' | 'service'>, v: unknown): boolean {
   return (
-    (c.control === 'mode' && (v === 'off' || v === 'charger_only' || v === 'standby')) ||
+    (c.control === 'mode' && (v === 'off' || v === 'charger_only' || v === 'standby' || v === 'eco')) ||
     c.control === 'relay' ||
-    (c.control === 'generator' && v === true)
+    (c.control === 'generator' && v === true) ||
+    (c.control === 'generator_autostart' && v === true) ||
+    (c.control === 'input_limit' && c.service === 'vebus')
   );
 }
 
 /**
  * Whether a change may get a one-tap Undo to `before`. Not when putting it back asks first (`asksFirst`): one tap
- * would cut power or switch a relay without the warning; the person changes it back through the control, which asks.
+ * would cut power, switch a relay, start a generator or raise a limit without the warning; the person changes it back through the control, which asks.
  * Nor for a manual generator run either way: putting a stopped run back would start it again without its timer
  * (ending a run clears it, and Whombat can't set it back); stopping a started one could end a later run someone asked
  * for on the GX, which shows the same.
  */
-export function undoOffered(c: Pick<Control, 'control'>, before: unknown): boolean {
+export function undoOffered(c: Pick<Control, 'control' | 'service'>, before: unknown): boolean {
   return c.control !== 'generator' && !asksFirst(c, before);
 }
 

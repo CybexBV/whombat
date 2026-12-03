@@ -43,5 +43,11 @@ describe('the words of a Victron change', () => {
     expect(note?.('victron_set', { control: 'mode', value: 'off', service: 'solarcharger' })).toBeNull();
     // A VE.Bus limit can reach both of a Quattro's inputs.
     expect(note?.('victron_set', { control: 'input_limit', value: 25, unit: 227, which: 1 })).toMatch(/both/);
+    // Eco can cut a small load; the generator's autostart may start it at once.
+    expect(note?.('victron_set', { control: 'mode', value: 'eco', unit: 288 })).toMatch(/lose power/);
+    expect(note?.('victron_set', { control: 'generator_autostart', value: true })).toMatch(
+      /start right away/,
+    );
+    expect(note?.('victron_set', { control: 'generator_autostart', value: false })).toBeNull();
   });
 });
