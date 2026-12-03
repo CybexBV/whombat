@@ -33,7 +33,10 @@ export const financeFxCurrencies = pgTable(
     currency: text('currency').notNull(),
     /** `known`: the ECB quotes it and its history is stored; `missing`: the ECB answered it has no such rate. */
     state: text('state').$type<'known' | 'missing'>().notNull(),
-    /** The last day whose quote is known to be stored or not to exist (a weekend, a holiday); null when missing. */
+    /**
+     * The last day through which every working day's quote is stored, weekends and holidays counting as they come; what
+     * the next request starts from. Null when missing.
+     */
     coveredThrough: date('covered_through', { mode: 'string' }),
     /** When the ECB last answered for it. */
     checkedAt: ts('checked_at').notNull(),

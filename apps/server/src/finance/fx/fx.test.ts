@@ -7,7 +7,7 @@ import { ecbRateNotes } from '../booking/look-fx';
 import { filterReadyNotesForMinor, readsEcbRates } from '../views';
 import { ECB_FIRST_DAY, ECB_PAGE_CELLS, ecbPages, ecbRatesUrl, parseEcbCsv } from './ecb';
 import { type FxCurrencyRow, takesEcbRate } from './rates';
-import { coveredThrough, FX_MISSING_RETRY_MS, fxPlan, publicationDay } from './refresh';
+import { coveredThrough, dueDay, FX_MISSING_RETRY_MS, fxPlan, publicationDay } from './refresh';
 
 /** An answer the ECB gave on 3 December 2026 (data-api.ecb.europa.eu), kept beside this test. */
 const recorded = (name: string): string => readFileSync(join(import.meta.dirname, 'fixtures', name), 'utf8');
@@ -91,18 +91,54 @@ describe('when the ECB’s rates are out', () => {
 });
 
 describe('how far the quotes are complete', () => {
+  /** The working days from `from` to `to`, as an answer holding every quote has them. */
+  const workingDays = (from: string, to: string): string[] => {
+    const days: string[] = [];
+    for (let d = from; d <= to; d = new Date(Date.parse(d) + 86_400_000).toISOString().slice(0, 10))
+      if (dueDay(d) === d) days.push(d);
+    return days;
+  };
+
   it('only as far as the answer holds a quote, then through days the ECB publishes nothing on', () => {
     // 17:30 in Frankfurt on Friday 4 December: Friday is due, but the answer stops at Thursday. Friday stays open.
-    expect(coveredThrough('2026-12-02', '2026-12-03', '2026-12-04')).toBe('2026-12-03');
+    expect(coveredThrough('2026-12-02', ['2026-12-03'], '2026-12-04')).toBe('2026-12-03');
     // With Friday's quote, and on Monday before 17:00, the weekend counts too.
-    expect(coveredThrough('2026-12-03', '2026-12-04', '2026-12-06')).toBe('2026-12-06');
+    expect(coveredThrough('2026-12-03', ['2026-12-04'], '2026-12-06')).toBe('2026-12-06');
     // Christmas and Boxing Day publish nothing; Monday 28 December does.
-    expect(coveredThrough(null, '2026-12-24', '2026-12-28')).toBe('2026-12-27');
+    expect(coveredThrough(null, ['2026-12-24'], '2026-12-28')).toBe('2026-12-27');
     // What the box knew stays; an answer without the currency moves nothing on a working day.
-    expect(coveredThrough('2026-12-03', null, '2026-12-04')).toBe('2026-12-03');
-    expect(coveredThrough(null, null, '2026-12-04')).toBeNull();
-    // A quote of today before 17:00 counts as it is.
-    expect(coveredThrough('2026-12-02', '2026-12-03', '2026-12-02')).toBe('2026-12-03');
+    expect(coveredThrough('2026-12-03', [], '2026-12-04')).toBe('2026-12-03');
+    expect(coveredThrough(null, [], '2026-12-04')).toBeNull();
+    // Never past the day that is due: a quote of today before 17:00 is stored, and today asked again after.
+    expect(coveredThrough('2026-12-02', ['2026-12-03'], '2026-12-02')).toBe('2026-12-02');
+  });
+
+  it('stops at a working day an answer skipped between two quotes, so it is asked again', () => {
+    // Tuesday and Thursday came back, Wednesday didn't: complete through Tuesday only.
+    expect(coveredThrough('2026-11-30', ['2026-12-01', '2026-12-03'], '2026-12-03')).toBe('2026-12-01');
+    // The same in a currency's first answer, its history.
+    const history = workingDays('2026-11-02', '2026-12-03').filter((d) => d !== '2026-12-02');
+    expect(coveredThrough(null, history, '2026-12-03')).toBe('2026-12-01');
+  });
+
+  it('passes over a working day only once the ECB went on more than a week without it', () => {
+    const answered = workingDays('2026-11-13', '2026-12-03');
+    // 24 November is more than a week before the newest quote: the ECB published none that day.
+    expect(
+      coveredThrough(
+        '2026-11-20',
+        answered.filter((d) => d !== '2026-11-24'),
+        '2026-12-03',
+      ),
+    ).toBe('2026-12-03');
+    // 27 November isn't yet: it is asked again.
+    expect(
+      coveredThrough(
+        '2026-11-20',
+        answered.filter((d) => d !== '2026-11-27'),
+        '2026-12-03',
+      ),
+    ).toBe('2026-11-26');
   });
 });
 
@@ -133,6 +169,20 @@ describe('what a round asks', () => {
     // An answer that held today's rate: nothing more today.
     const done = new Map([['USD', state({ coveredThrough: '2026-12-03' })]]);
     expect(fxPlan(['USD'], done, now)).toEqual({ history: [], daily: [] });
+  });
+
+  it('asks nothing on a weekend or TARGET holiday once the working day before is in', () => {
+    const friday = new Map([['USD', state({ coveredThrough: '2026-12-04' })]]);
+    // Saturday morning, Saturday evening and Sunday evening in Frankfurt: nothing is due after Friday.
+    for (const at of ['2026-12-05T09:00:00Z', '2026-12-05T17:00:00Z', '2026-12-06T18:00:00Z'])
+      expect(fxPlan(['USD'], friday, new Date(at)), at).toEqual({ history: [], daily: [] });
+    // Christmas Day evening, with Christmas Eve's quote in.
+    const eve = new Map([['USD', state({ coveredThrough: '2026-12-24' })]]);
+    expect(fxPlan(['USD'], eve, new Date('2026-12-25T17:00:00Z')).daily).toEqual([]);
+    // Monday evening Monday is due.
+    expect(fxPlan(['USD'], friday, new Date('2026-12-07T17:00:00Z')).daily).toEqual([
+      { currencies: ['USD'], since: '2026-11-27' },
+    ]);
   });
 
   it('asks again every round while the day’s quote hasn’t come', () => {

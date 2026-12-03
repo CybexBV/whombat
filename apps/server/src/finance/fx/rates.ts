@@ -63,9 +63,9 @@ export type FxCurrencyRow = typeof financeFxCurrencies.$inferSelect;
 
 /**
  * The ECB rate an invoice of `kind` in `currency` dated `invoiceDate` takes in books kept in `booksCurrency`: the quote
- * of that day or the last one before it (core's `pickEcbRate`), inverted to euros per unit (`invertEcbRate`). Null for
- * a document that takes none (`takesEcbRate`), for a currency the ECB doesn't quote or hasn't answered for yet, and for
- * a day whose rate may still come.
+ * of that day or, across days the ECB publishes nothing on, the last one before it (core's `pickEcbRate`), inverted to
+ * euros per unit (`invertEcbRate`). Null for a document that takes none (`takesEcbRate`), for a currency the ECB
+ * doesn't quote or hasn't answered for yet, and for a working day whose quote isn't stored.
  */
 export async function ecbRateFor(
   db: Db | Tx,
@@ -91,7 +91,7 @@ export async function ecbRateFor(
       ),
     )
     .orderBy(asc(financeFxRates.day));
-  const picked = pickEcbRate(quotes, invoiceDate, state.coveredThrough);
+  const picked = pickEcbRate(quotes, invoiceDate);
   const rate = picked ? invertEcbRate(picked.quote) : null;
   return picked && rate ? { currency, rate, date: picked.day } : null;
 }

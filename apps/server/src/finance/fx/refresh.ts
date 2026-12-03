@@ -1,20 +1,21 @@
 /**
  * Keeping the box's ECB rates (docs/architecture/finance.md, “ECB rates”). Only on a box with Finance on, and only for
  * the currencies invoices still waiting in its euro businesses are in (`fxCurrenciesInUse`): with none, nothing is
- * asked. A currency the box hasn't asked for yet gets its whole history once; then, once a day's rates are due
- * (`publicationDay`), the known ones from a week before the last day the box has, so a late quote is caught: together
- * when they are close to today, each on its own when one is far behind. Every stretch is asked in pages small enough
- * for an open-data answer (`askEcbStretch`). A currency the ECB answered it doesn't quote is asked again after a week.
+ * asked. A currency the box hasn't asked for yet gets its whole history once; then, while the last day the ECB
+ * published on (`dueDay`) isn't covered yet, the known ones from a week before the last day they are complete through,
+ * so a late quote is caught: together while that reaches back a month at most (`FX_JOINED_DAYS`), alone further back.
+ * Every stretch is asked in pages small enough for an open-data answer (`askEcbStretch`). A currency the ECB answered
+ * it doesn't quote is asked again after a week.
  *
- * A day counts as covered (`coveredThrough`, before which a day without a quote is one the ECB published nothing on)
- * only when the answer holds that day's quote, or it is a day the ECB publishes nothing on (`ecbPublishes`): an answer
- * that hasn't caught up yet leaves the day open, its invoices wait, and the next round asks again. An answer that
- * can't be read, holds no rows or failed stores nothing. What comes back is stored by Finance's signer
- * (`finance_store_fx_rates`), in chunks, the currency's state with the last one; when anything was stored, the ready
- * documents that waited for a rate are drafted (`draftStrandedDossiers`).
+ * A day counts as covered (`coveredThrough`) only when the answer holds that day's quote, or it is a day the ECB
+ * publishes nothing on (`ecbPublishes`): a working day an answer skipped, at its end or between two quotes, leaves the
+ * rest open, its invoices wait, and the next round asks again. A weekend or TARGET holiday never makes the box ask:
+ * nothing is due on it. An answer that can't be read, holds no rows or failed stores nothing. What comes back is stored
+ * by Finance's signer (`finance_store_fx_rates`), in chunks, the currency's state with the last one; when anything was
+ * stored, the ready documents that waited for a rate are drafted (`draftStrandedDossiers`).
  *
- * The round runs every hour for every box with Finance on, and soon after booking found a ready document it couldn't
- * draft for want of a rate (its `ratesWanted` hand-off, `fxRefreshSoon`, at most once in ten minutes per box and
+ * The round runs every hour for every box with Finance on, and soon after booking found a ready invoice it couldn't
+ * draft for want of an ECB rate (its `ratesWanted` hand-off, `fxRefreshSoon`, at most once in ten minutes per box and
  * currency). Both take turns per box (`fxRound`), and before each request the round checks again that Finance is on
  * and the currency is still wanted.
  */
@@ -44,7 +45,10 @@ export const ECB_OUT_AT_HOUR = 17;
 export const FX_MISSING_RETRY_MS = 7 * 24 * 3_600_000;
 /** The least time between two rounds that booking asks for, per box and currency. */
 export const FX_SOON_MS = 10 * 60_000;
-/** A known currency this many days behind or less is asked together with the others; one further behind on its own. */
+/**
+ * A known currency whose request starts at most this many days before the due day is asked together with the others;
+ * one further behind (complete through more than 24 days back, as its request starts a week before that) on its own.
+ */
 export const FX_JOINED_DAYS = 31;
 
 /**
@@ -61,17 +65,31 @@ export function publicationDay(at: Date): string {
   return hour >= ECB_OUT_AT_HOUR ? today : addDays(today, -1);
 }
 
+/** The last day on or before `day` the ECB publishes on: the newest one whose quote can be due. Pure. */
+export function dueDay(day: string): string {
+  let due = day;
+  while (!ecbPublishes(due)) due = addDays(due, -1);
+  return due;
+}
+
 /**
- * How far a currency's quotes are complete after an answer: from the newest day with a quote (or what was known
- * already, whichever is later) on through the days the ECB publishes nothing on, never past `out`. Null when there is
- * neither. Pure.
+ * How far a currency's quotes are complete after an answer that holds its quotes of `days`: from what was known already
+ * (on a first answer, from a week before its newest quote) on through every day the ECB publishes nothing on and every
+ * day with a quote, never past `out`. A working day without one stops it, wherever it is: it stays open and the next
+ * round asks again. Only a day more than a week older than the answer's newest quote is passed over: the ECB went on
+ * without it, so it published nothing for the currency that day (an invoice of that day still takes no earlier rate,
+ * core's `pickEcbRate`, and keeps the owner's question). Null when there is neither. Pure.
  */
-export function coveredThrough(known: string | null, newest: string | null, out: string): string | null {
-  let day = known && newest ? (known > newest ? known : newest) : (known ?? newest);
+export function coveredThrough(known: string | null, days: readonly string[], out: string): string | null {
+  const have = new Set(days);
+  const sorted = [...have].sort();
+  const newest = sorted.at(-1) ?? null;
+  const settled = newest ? addDays(newest, -ECB_RATE_MAX_AGE_DAYS) : null;
+  let day = known ?? sorted.find((d) => !settled || d >= settled) ?? null;
   if (!day) return null;
   while (day < out) {
-    const next = addDays(day, 1);
-    if (ecbPublishes(next)) break;
+    const next: string = addDays(day, 1);
+    if (ecbPublishes(next) && !have.has(next) && !(settled && next < settled)) break;
     day = next;
   }
   return day;
@@ -92,19 +110,20 @@ export function fxPlan(
   const history: string[] = [];
   const near: { currency: string; since: string }[] = [];
   const far: { currencies: string[]; since: string }[] = [];
-  const out = publicationDay(now);
+  // The newest day whose quote is due: on a weekend or holiday the working day before, so those never ask.
+  const due = dueDay(publicationDay(now));
   for (const currency of inUse) {
     const state = states.get(currency);
     if (!state || (state.state === 'known' && !state.coveredThrough)) history.push(currency);
     else if (state.state === 'missing') {
       if (now.getTime() - state.checkedAt.getTime() >= FX_MISSING_RETRY_MS) history.push(currency);
-    } else if (state.coveredThrough && state.coveredThrough < out) {
+    } else if (state.coveredThrough && state.coveredThrough < due) {
       // A day is due: asked every round until an answer holds it. One more than a week behind (the ECB stopped quoting
       // it) only once a day.
-      const stopped = state.coveredThrough < addDays(out, -ECB_RATE_MAX_AGE_DAYS);
-      if (stopped && publicationDay(state.checkedAt) >= out) continue;
+      const stopped = state.coveredThrough < addDays(due, -ECB_RATE_MAX_AGE_DAYS);
+      if (stopped && dueDay(publicationDay(state.checkedAt)) >= due) continue;
       const since = addDays(state.coveredThrough, -7);
-      if (since >= addDays(out, -FX_JOINED_DAYS)) near.push({ currency, since });
+      if (since >= addDays(due, -FX_JOINED_DAYS)) near.push({ currency, since });
       else far.push({ currencies: [currency], since });
     }
   }
@@ -151,9 +170,9 @@ async function store(
   return true;
 }
 
-/** The newest day `rows` have of `currency`, or null. */
-const newestOf = (rows: readonly EcbRow[], currency: string): string | null =>
-  rows.reduce<string | null>((d, r) => (r.currency === currency && (!d || r.day > d) ? r.day : d), null);
+/** The days `rows` have a quote of `currency` on. */
+const daysOf = (rows: readonly EcbRow[], currency: string): string[] =>
+  rows.flatMap((r) => (r.currency === currency ? [r.day] : []));
 
 /** One round for one box, right now (`fxRound` takes turns). Returns how many quotes it stored. */
 export async function refreshFxRates(services: Services, burrowId: string): Promise<number> {
@@ -199,7 +218,7 @@ export async function refreshFxRates(services: Services, burrowId: string): Prom
       ? {
           currency,
           state: 'known',
-          coveredThrough: coveredThrough(null, newestOf(answer.rows, currency), out),
+          coveredThrough: coveredThrough(null, daysOf(answer.rows, currency), out),
         }
       : { currency, state: 'missing', coveredThrough: null };
     if (await store(services, burrowId, askedAt, answer.rows, [state])) {
@@ -231,7 +250,7 @@ export async function refreshFxRates(services: Services, burrowId: string): Prom
         state: 'known',
         coveredThrough: coveredThrough(
           states.get(currency)?.coveredThrough ?? null,
-          newestOf(answer.rows, currency),
+          daysOf(answer.rows, currency),
           out,
         ),
       }),
@@ -268,7 +287,7 @@ export function fxRound(services: Services, burrowId: string): Promise<number> {
 const lastAsked = new WeakMap<Services, Map<string, number>>();
 
 /**
- * Booking found ready documents in `currencies` it couldn't draft for want of a rate: a round for that box soon, unless
+ * Booking found ready invoices in `currencies` it couldn't draft for want of an ECB rate: a round for that box soon, unless
  * each of those currencies had one in the last ten minutes. A second currency's first invoice never waits for the hour.
  */
 export function fxRefreshSoon(services: Services, burrowId: string, currencies: readonly string[]): void {

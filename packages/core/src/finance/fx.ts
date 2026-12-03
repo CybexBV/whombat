@@ -6,10 +6,11 @@
  * every TARGET working day around 16:00 CET; nothing on weekends and TARGET closing days (ECB, “Euro foreign exchange
  * reference rates”, read 3 December 2026). A draft holds euros per unit of the invoice's currency (`FxRate`), so the
  * quote is inverted with one fixed rule: one divided by the quote, rounded half up to 10 decimals, the most a rate
- * holds, with trailing zeros left off (`1.0827` gives `0.9236168837`). An invoice takes the rate of its own date, or
- * the last one before it when the ECB published none that day, at most `ECB_RATE_MAX_AGE_DAYS` older (the longest
- * gap the calendar makes is four days, around Easter); an older one is a currency the ECB stopped quoting, and the
- * owner is asked for a rate as before.
+ * holds, with trailing zeros left off (`1.0827` gives `0.9236168837`). An invoice takes the rate of its own date, or,
+ * on a day the ECB publishes nothing (a weekend, a TARGET closing day), the last one before it across such days only,
+ * at most `ECB_RATE_MAX_AGE_DAYS` back (the longest stretch the calendar makes is four days, around Easter). A working
+ * day without a quote is never skipped: its rate may still come, or the ECB left the currency out that day, and either
+ * way the day before's rate would be the wrong one, so the owner is asked as before.
  */
 import type { ProposalLine } from '../domain/finance.js';
 import { type BookingAccount, proposalLine, reverseChargeMisfits, signedAmount } from './booking.js';
@@ -88,26 +89,20 @@ export function ecbPublishes(day: string): boolean {
 }
 
 /**
- * The quote an invoice of `invoiceDate` takes: that day's, else the last one before it within `ECB_RATE_MAX_AGE_DAYS`.
- * `coveredThrough` is the last day the stored quotes are known to be complete for: before it a missing day is a day
- * without a rate (a weekend, a holiday), after it the day's rate may still come, so only an exact day counts. Null
- * when there is none to take yet.
+ * The quote an invoice of `invoiceDate` takes: that day's; on a day the ECB publishes nothing, the last one before it,
+ * found by stepping back over days the ECB publishes nothing on only, at most `ECB_RATE_MAX_AGE_DAYS`. Null when a day
+ * the ECB publishes on comes first without its quote (not out yet, or not published for this currency): the invoice
+ * waits for it, or for the owner's rate. A Saturday invoice takes Friday's quote as soon as it is stored.
  */
-export function pickEcbRate(
-  quotes: readonly EcbQuote[],
-  invoiceDate: string,
-  coveredThrough: string | null,
-): EcbQuote | null {
-  const exact = quotes.find((q) => q.day === invoiceDate);
-  if (exact) return exact;
-  if (!coveredThrough || coveredThrough < invoiceDate) return null;
-  const oldest = addDays(invoiceDate, -ECB_RATE_MAX_AGE_DAYS);
-  let best: EcbQuote | null = null;
-  for (const q of quotes) {
-    if (q.day > invoiceDate || q.day < oldest) continue;
-    if (!best || q.day > best.day) best = q;
+export function pickEcbRate(quotes: readonly EcbQuote[], invoiceDate: string): EcbQuote | null {
+  const byDay = new Map(quotes.map((q) => [q.day, q]));
+  for (let back = 0; back <= ECB_RATE_MAX_AGE_DAYS; back++) {
+    const day = addDays(invoiceDate, -back);
+    const quote = byDay.get(day);
+    if (quote) return quote;
+    if (ecbPublishes(day)) return null;
   }
-  return best;
+  return null;
 }
 
 /** Why a draft's lines can't be converted again. */

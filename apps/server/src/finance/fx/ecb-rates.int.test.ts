@@ -351,6 +351,41 @@ describe('asking the ECB', () => {
     t.services.clock = () => THURSDAY;
   });
 
+  it('drafts a weekend invoice at Friday’s rate at once, and never takes the rate before a skipped working day', async () => {
+    // 10:00 in Frankfurt on Saturday 5 December: Friday's quote is in, and nothing is published on a weekend.
+    t.services.clock = () => new Date('2026-12-05T09:00:00Z');
+    const saturday = await readyInvoice('USD', '2026-12-05', '2026-1008');
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [saturday] });
+    expect((await drafts(saturday))[0]).toMatchObject({ fxDate: '2026-12-04' });
+    // Saturday evening nothing is due: the ECB isn't asked.
+    const was = asked.length;
+    t.services.clock = () => new Date('2026-12-05T17:30:00Z');
+    await refresh();
+    expect(asked.length).toBe(was);
+
+    // Wednesday 9 December in the evening, the answer has Monday's and Wednesday's quotes, not Tuesday's.
+    t.services.clock = () => new Date('2026-12-09T17:30:00Z');
+    const tuesday = await readyInvoice('USD', '2026-12-08', '2026-1010');
+    ecbHas.get('USD')?.push(ecbRow('USD', '2026-12-07', '1.0850'), ecbRow('USD', '2026-12-09', '1.0870'));
+    await refresh();
+    expect(asked.length).toBe(was + 1);
+    expect((await usdState())?.coveredThrough).toBe('2026-12-07');
+    // Monday's rate is never taken for Tuesday's invoice: it waits.
+    await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [tuesday] });
+    expect(await drafts(tuesday)).toEqual([]);
+
+    // The next round asks from a week before Monday, and Tuesday's quote is there now.
+    t.services.clock = () => new Date('2026-12-09T18:30:00Z');
+    ecbHas.get('USD')?.push(ecbRow('USD', '2026-12-08', '1.0860'));
+    await refresh();
+    expect(new URL(asked.at(-1) as string).searchParams.get('startPeriod')).toBe('2026-11-30');
+    expect((await usdState())?.coveredThrough).toBe('2026-12-09');
+    const [draft] = await drafts(tuesday);
+    expect(draft).toMatchObject({ fxDate: '2026-12-08' });
+    expect(draft?.lines.find((l) => l.itemRef)?.fxRate).toBe(invertEcbRate('1.0860'));
+    t.services.clock = () => THURSDAY;
+  });
+
   it('takes the last rate before a weekend, and the document page names it', async () => {
     // Sunday 29 November: the ECB's last rate before it is Friday 27 November's.
     const dossierId = await readyInvoice('USD', '2026-11-29', '2026-1002');

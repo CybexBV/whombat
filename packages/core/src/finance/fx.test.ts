@@ -77,13 +77,12 @@ describe('ecbPublishes', () => {
 });
 
 describe('pickEcbRate', () => {
-  const day = (invoice: string, covered: string | null = '2026-12-02') =>
-    pickEcbRate(USD, invoice, covered)?.day ?? null;
+  const day = (invoice: string, quotes: readonly EcbQuote[] = USD) =>
+    pickEcbRate(quotes, invoice)?.day ?? null;
 
   it('takes the invoice date’s own rate', () => {
     expect(day('2025-12-23')).toBe('2025-12-23');
-    // Even when the stored days are not known to be complete yet: the day itself is there.
-    expect(day('2026-01-05', '2026-01-04')).toBe('2026-01-05');
+    expect(day('2026-01-05')).toBe('2026-01-05');
   });
 
   it('takes the last rate before a weekend or a TARGET holiday', () => {
@@ -95,14 +94,29 @@ describe('pickEcbRate', () => {
     expect(day('2026-04-06')).toBe('2026-04-02');
   });
 
-  it('waits while the day’s rate may still come', () => {
-    expect(day('2026-01-03', null)).toBeNull();
-    expect(day('2026-01-06', '2026-01-05')).toBeNull();
-    expect(day('2026-01-06', '2026-01-06')).toBe('2026-01-05');
+  it('never steps back over a working day without its quote', () => {
+    // An answer with Tuesday and Thursday but not Wednesday: Wednesday's invoice waits, it never takes Tuesday's.
+    const gap = USD.filter((q) => q.day !== '2025-12-30');
+    expect(day('2025-12-30', gap)).toBeNull();
+    expect(day('2025-12-31', gap)).toBe('2025-12-31');
+    // Nor across a weekend whose Friday is missing.
+    expect(
+      day(
+        '2026-01-04',
+        USD.filter((q) => q.day !== '2026-01-02'),
+      ),
+    ).toBeNull();
+    // Tuesday after the last quote: its rate may still come.
+    expect(day('2026-01-06')).toBeNull();
   });
 
-  it('takes no rate older than a week, nor one from before the first quote', () => {
-    // The ECB stopped quoting: the last rate is months old.
+  it('takes Friday’s rate for a weekend at once, before Saturday’s 17:00', () => {
+    // Nothing is published on 3 and 4 January 2026 at any hour: Friday's quote is final.
+    expect(day('2026-01-03')).toBe('2026-01-02');
+    expect(day('2026-01-04')).toBe('2026-01-02');
+  });
+
+  it('takes no rate of a currency the ECB stopped quoting, nor one from before the first quote', () => {
     expect(day('2026-03-31')).toBeNull();
     expect(day('2025-12-01')).toBeNull();
   });
