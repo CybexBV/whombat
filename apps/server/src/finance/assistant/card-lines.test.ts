@@ -58,6 +58,7 @@ describe('a Finance card’s lines', () => {
     const withoutChart = await askAddAdministration(base, ask);
     const withBvChart = await askAddAdministration({ ...base, chart: 'nl_small_business' }, ask);
     const withEmpty = await askAddAdministration({ ...base, chart: 'empty' }, ask);
+    if (!withoutChart || !withBvChart || !withEmpty) throw new Error('expected FinanceCard');
     expect(cardFactsDigest(withoutChart)).toBe(cardFactsDigest(withBvChart));
     expect(cardFactsDigest(withoutChart)).not.toBe(cardFactsDigest(withEmpty));
   });

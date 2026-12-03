@@ -680,7 +680,7 @@ export async function readBankLineAnswers(
 async function checkLastEndedVat5gMatch(
   db: Reader,
   burrowId: string,
-  admin: { id: string; baseCurrency: string; vatCashScheme: boolean },
+  admin: { id: string; baseCurrency: string; vatCashScheme: boolean | null },
   period: PeriodKey,
   line: { id: string; amount: number },
 ): Promise<{ matched: boolean; amount: number | null }> {

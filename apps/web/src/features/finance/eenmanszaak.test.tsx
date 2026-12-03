@@ -24,7 +24,7 @@ import {
 import { FINANCE_ANSWERS_MINOR, FINANCE_EENMANSZAAK_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import { fixtureAccountantReport, fixtureApplyBankAnswer } from '../../app/financeFixtureAnswers';
-import { seedWorld } from '../../app/financeFixtureWorld';
+import { addEntry, line as fixtureLine, seedWorld } from '../../app/financeFixtureWorld';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import type { AppServices } from '../../app/services';
 import { EN_FINANCE } from '../../i18n/en-finance';
@@ -1450,116 +1450,20 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       status: 'booked',
       proposalId: null,
     });
-    const splitEntryId = newId('financeEntry');
-    world.entries.push({
-      id: splitEntryId,
-      administrationId: admin.id,
-      number: 901,
-      entryDate: '2026-05-10',
-      description: 'Split incoming',
-      kind: 'bank',
-      dossierId: null,
-      reversesEntryId: null,
-      reversedByEntryId: null,
-      createdAt: '2026-05-10T10:00:00Z',
-      lines: [
-        {
-          id: newId('financeLine'),
-          lineNo: 1,
-          accountCode: bank.accountCode,
-          accountName: 'Bank',
-          debit: 10_000,
-          credit: 0,
-          vatCode: 'none',
-          vatRate: null,
-          vatBase: null,
-          counterpartyId: null,
-          itemRef: null,
-          bankLineId: splitBankLineId,
-          description: null,
-        },
-        {
-          id: newId('financeLine'),
-          lineNo: 2,
-          accountCode: '8000',
-          accountName: 'Omzet',
-          debit: 0,
-          credit: 12_000,
-          vatCode: 'none',
-          vatRate: null,
-          vatBase: null,
-          counterpartyId: null,
-          itemRef: null,
-          bankLineId: null,
-          description: null,
-        },
-        {
-          id: newId('financeLine'),
-          lineNo: 3,
-          accountCode: '0560',
-          accountName: 'Privé-opnamen',
-          debit: 2_000,
-          credit: 0,
-          vatCode: 'none',
-          vatRate: null,
-          vatBase: null,
-          counterpartyId: null,
-          itemRef: null,
-          bankLineId: null,
-          description: null,
-        },
-      ],
-    });
+    const splitEntry = addEntry(world, admin.id, '2026-05-10', 'bank', 'Split incoming', [
+      { ...fixtureLine(bank.accountCode, 10_000, 'none'), bankLineId: splitBankLineId },
+      fixtureLine('8000', -12_000, 'none'),
+      fixtureLine('0560', 2_000, 'none'),
+    ]);
 
     // Memorial without a bank line crediting 0560 -> falls back to the private line's flow (`from_you`).
-    const memEntryId = newId('financeEntry');
-    world.entries.push({
-      id: memEntryId,
-      administrationId: admin.id,
-      number: 902,
-      entryDate: '2026-05-11',
-      description: 'Memorial credit on 0560',
-      kind: 'memorial',
-      dossierId: null,
-      reversesEntryId: null,
-      reversedByEntryId: null,
-      createdAt: '2026-05-11T10:00:00Z',
-      lines: [
-        {
-          id: newId('financeLine'),
-          lineNo: 1,
-          accountCode: '0560',
-          accountName: 'Privé-opnamen',
-          debit: 0,
-          credit: 5_000,
-          vatCode: 'none',
-          vatRate: null,
-          vatBase: null,
-          counterpartyId: null,
-          itemRef: null,
-          bankLineId: null,
-          description: null,
-        },
-        {
-          id: newId('financeLine'),
-          lineNo: 2,
-          accountCode: '0570',
-          accountName: 'Privé-stortingen',
-          debit: 5_000,
-          credit: 0,
-          vatCode: 'none',
-          vatRate: null,
-          vatBase: null,
-          counterpartyId: null,
-          itemRef: null,
-          bankLineId: null,
-          description: null,
-        },
-      ],
-    });
+    const memEntry = addEntry(world, admin.id, '2026-05-11', 'memorial', 'Memorial credit on 0560', [
+      fixtureLine('0560', -5_000, 'none'),
+      fixtureLine('0570', 5_000, 'none'),
+    ]);
 
     const rep = fixtureAccountantReport(world, admin.id, '2026-01-01', '2026-12-31');
-    const splitPriv = rep?.items.find((i) => i.kind === 'private_movement' && i.entryId === splitEntryId);
+    const splitPriv = rep?.items.find((i) => i.kind === 'private_movement' && i.entryId === splitEntry.id);
     expect(splitPriv).toMatchObject({
       accountCode: '0560',
       direction: 'from_you',
@@ -1568,10 +1472,10 @@ describe('Eenmanszaak BankAnswerModal, AccountantReport, Overview, and draft sub
       bankLineId: splitBankLineId,
     });
     const mem0560 = rep?.items.find(
-      (i) => i.kind === 'private_movement' && i.entryId === memEntryId && i.accountCode === '0560',
+      (i) => i.kind === 'private_movement' && i.entryId === memEntry.id && i.accountCode === '0560',
     );
     const mem0570 = rep?.items.find(
-      (i) => i.kind === 'private_movement' && i.entryId === memEntryId && i.accountCode === '0570',
+      (i) => i.kind === 'private_movement' && i.entryId === memEntry.id && i.accountCode === '0570',
     );
     expect(mem0560).toMatchObject({ direction: 'from_you', debit: 0, credit: 5_000 });
     expect(mem0570).toMatchObject({ direction: 'to_you', debit: 5_000, credit: 0 });
