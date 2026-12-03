@@ -261,6 +261,46 @@ describe('classification rules', () => {
     });
     expect(inferDeviceClass([relayButton])).toBe('door');
 
+    // A native switch named "Relay 1" on a device named "Front gate" (no entityId, no doorKind) classifies as a door.
+    const gateRelay = classifyCapability({
+      kind: 'switch',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Relay 1',
+      entityId: null,
+      deviceName: 'Front gate',
+      roomName: 'Utility',
+    });
+    expect(gateRelay).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: false,
+    });
+    expect(inferDeviceClass([gateRelay])).toBe('door');
+
+    // Without door words on the device, capability, or room, a generic native switch still waits for classification.
+    const deskRelay = classifyCapability({
+      kind: 'switch',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Relay 1',
+      entityId: null,
+      deviceName: 'Desk',
+      roomName: 'Study',
+    });
+    expect(deskRelay).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'owner',
+      doorKind: null,
+      needsClass: true,
+    });
+
     // A switch or button with deviceClass door, gate, or garage is also a door without door words.
     for (const kind of ['switch', 'button'] as const) {
       for (const entityDeviceClass of ['door', 'gate', 'garage'] as const) {

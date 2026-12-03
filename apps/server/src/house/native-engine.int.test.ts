@@ -419,6 +419,36 @@ class FakeHouseSocketServer {
                   },
                 },
               },
+              {
+                key: 'gate-1',
+                name: 'Front gate',
+                manufacturer: 'Example',
+                model: 'ESP1',
+                suggestedRoom: 'Living room',
+                capabilities: [
+                  {
+                    key: 'relay1',
+                    kind: 'switch',
+                    name: 'Relay 1',
+                    readOnly: false,
+                    meta: {
+                      deviceClass: null,
+                      unit: null,
+                      min: null,
+                      max: null,
+                      step: null,
+                    },
+                  },
+                ],
+                states: {
+                  relay1: {
+                    available: true,
+                    stale: false,
+                    on: false,
+                    lastChanged: '2026-12-03T10:00:00.000Z',
+                  },
+                },
+              },
             ],
           });
           this.sendOk(socket, req.id, {
@@ -771,17 +801,37 @@ describe('Whombat House native engine & session ops', () => {
     const lamp = roomDevs.find((d) => d.name === 'Reading lamp');
     const thermo = roomDevs.find((d) => d.name === 'Hall thermostat');
     const relay = roomDevs.find((d) => d.name === 'Relay 1');
+    const frontGate = roomDevs.find((d) => d.name === 'Front gate');
     expect(lamp).toBeTruthy();
     expect(thermo).toBeTruthy();
     expect(relay).toBeTruthy();
+    expect(frontGate).toBeTruthy();
     expect(relay?.deviceClass).toBe('door');
     expect(relay?.capabilities[0]?.meta.doorKind).toBe('pulse');
+    expect(frontGate?.deviceClass).toBe('door');
+    expect(frontGate?.capabilities[0]?.meta.doorKind).toBe('pulse');
     lampDeviceId = lamp?.id as string;
     lampCapId = lamp?.capabilities[0]?.id as string;
     thermoDeviceId = thermo?.id as string;
     thermoCapId = thermo?.capabilities[0]?.id as string;
     const relayDeviceId = relay?.id as string;
     const relayCapId = relay?.capabilities[0]?.id as string;
+    const gateDeviceId = frontGate?.id as string;
+    const gateCapId = frontGate?.capabilities[0]?.id as string;
+
+    // A native switch "Relay 1" on device "Front gate" (no doorKind/entityId) classifies as a door through deviceName.
+    expect(
+      await owner.request('house.act', {
+        params: B,
+        body: { deviceId: gateDeviceId, capabilityId: gateCapId, action: { kind: 'turn_on' } },
+      }),
+    ).toMatchObject({ t: 'error', code: 'bad_request' });
+    expect(
+      await owner.request('house.door', {
+        params: B,
+        body: { deviceId: gateDeviceId, capabilityId: gateCapId, action: { kind: 'door', command: 'open' } },
+      }),
+    ).toMatchObject({ t: 'result', output: { outcome: 'done' } satisfies Partial<HouseActionResult> });
 
     // A native button with meta.doorKind='pulse' named "Relay 1" is classified as a door: house.act refuses it, house.door sends it.
     const actRelay = await owner.request('house.act', {
