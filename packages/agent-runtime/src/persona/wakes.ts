@@ -199,8 +199,10 @@ function t3ThreadEventLines(t: T3ThreadWake, member: boolean): string[] {
       `${head} waits for a permission in T3 Code: ${t.approval ? defuseDelimiters(t.approval) : 'what it wants to do isn’t said'}.${t.url ? ` Its page: ${t.url}` : ''}`,
     ];
   const answer = t.answer?.trim();
-  // Whombat put the thread's report in the chat itself: the answer is here as data, for a next step that waits on it.
-  const posted = t.reported ? ' Whombat already posted its report in the chat, in T3 Code’s own words.' : '';
+  // Whombat put the thread's report in the chat itself, folded: the person reads the agent's words, not the report.
+  const posted = t.reported
+    ? ' Whombat put its report in the chat, folded under its facts: the person sees only that it ended until they open it.'
+    : '';
   return [
     `${head} ${T3_END_WORDS[t.status] ?? `ended (${t.status})`}.${posted}${answer ? ' Its last answer:' : t.reported ? '' : ' Whombat read no answer: read it with t3_thread_read.'}`,
     ...(answer ? [defuseDelimiters(answer)] : []),
@@ -242,9 +244,10 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
       : []),
     ...(threads.some((t) => t.event === 'finished' && t.reported && !endedBadly(t.status))
       ? [
+          `For a thread whose report Whombat put in the chat: the report is folded, so what the person needs comes from you. Read its answer above (the rest with t3_thread_read when it stops short) and tell them in one to three plain sentences, in the language they write to you in: what came of it (done, found, live or not yet), and what is theirs to decide or do, with your advice. Don’t paste the report, its headings or its technical detail.`,
           ctx.unlandedFix
-            ? `For a thread whose report Whombat already posted: don’t repeat, summarise or announce it, the person reads it there. This thread still has an unlanded report fix (runId ${ctx.unlandedFix.runId}, next step "${ctx.unlandedFix.nextStepId}"): do not end with ${noReply} while steps remain. If T3 Code pushed the fix and finished its review, call automation_continue_run now with a short note of what changed so Whombat opens${ctx.unlandedFix.merges ? ' and merges' : ''} the pull request; if T3 Code still has work to do, send that follow-up now; if it needs the person, say what blocks it in one plain sentence.`
-            : `For a thread whose report Whombat already posted: don’t repeat, summarise or announce it, the person reads it there. When the person’s request needs a next step from you that waited on this work, take it. Otherwise post nothing and end the turn with only ${noReply}.`,
+            ? `This thread still has an unlanded report fix (runId ${ctx.unlandedFix.runId}, next step "${ctx.unlandedFix.nextStepId}"): do not end with ${noReply} while steps remain. If T3 Code pushed the fix and finished its review, call automation_continue_run now with a short note of what changed so Whombat opens${ctx.unlandedFix.merges ? ' and merges' : ''} the pull request; if T3 Code still has work to do, send that follow-up now; if it needs the person, say what blocks it in one plain sentence.`
+            : 'Then carry on by yourself: when what the person asked for isn’t finished by this (they asked to put it live and it isn’t, a step they asked for is left, it failed a check you can fix), take the next step now, or send the thread its next piece of work, and say so in the same message. Ask only for what the person must decide.',
         ]
       : []),
     ...(ctx.unlandedFix && threads.some((t) => t.event === 'finished' && !t.reported && !endedBadly(t.status))
@@ -254,7 +257,7 @@ export function t3ThreadTurnLines(ctx: DispatchContext, noReply: string): string
       : []),
     ...(threads.some((t) => t.event === 'finished' && t.reported && endedBadly(t.status))
       ? [
-          'For a thread that failed or was stopped and whose report Whombat posted: say in one line that it ran into a problem or was stopped, and offer the next step. Don’t repeat its report.',
+          'For a thread that failed or was stopped and whose report Whombat put in the chat: say in a line or two what went wrong, in plain words, and offer the next step (or take it, when the person’s request already decides it). Don’t paste its report.',
         ]
       : []),
     ...(threads.some((t) => t.event === 'finished' && t.watching.length)

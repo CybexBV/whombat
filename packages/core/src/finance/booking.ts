@@ -37,6 +37,7 @@ import { isInClosedMonths } from './periods.js';
 import {
   dutchRateCode,
   dutchVatMisfits,
+  FUTURE_NON_PURCHASE_ROLES,
   isPurchaseBaseAccount,
   isReverseCharge,
   partyCountry,
@@ -49,7 +50,7 @@ import {
 export interface BookingAccount {
   code: string;
   type: AccountType;
-  role: AccountRole | null;
+  role: AccountRole | (string & {}) | null;
   activeFrom: FinanceDate | null;
   activeUntil: FinanceDate | null;
 }
@@ -287,7 +288,9 @@ function evidencedCountry(
 /**
  * A counterparty's defaults as they apply to one side. A business can buy from and sell to the same counterparty, and
  * it keeps one learned account: an expense account its purchases taught isn't where its sales go, nor a revenue account
- * where its purchases go. Such an account is no default here, and the VAT code learned with it neither.
+ * where its purchases go. An account that plays a role (such as bank, suspense or transit) is never a learned default
+ * either, as `learnDefaults` never learns one. Such an account is no default here, and the VAT code learned with it
+ * neither.
  */
 function defaultsFor(
   counterparty: BookingCounterparty | null,
@@ -296,8 +299,11 @@ function defaultsFor(
 ): BookingCounterparty | null {
   const code = counterparty?.defaultAccountCode;
   if (!counterparty || !code) return counterparty;
-  const type = accounts.find((a) => a.code === code)?.type;
-  const fits = side === 'sale' ? type === 'revenue' : type === 'expense' || type === 'asset';
+  const account = accounts.find((a) => a.code === code);
+  const fits =
+    !!account &&
+    account.role === null &&
+    (side === 'sale' ? account.type === 'revenue' : account.type === 'expense' || account.type === 'asset');
   return fits ? counterparty : { ...counterparty, defaultAccountCode: null, defaultVatCode: null };
 }
 
@@ -572,6 +578,8 @@ export interface BankLineFacts {
   counterpartyIban: string | null;
   description: string;
   endToEndId: string | null;
+  /** How many payments the statement entry holds (>1 for a known batch; null/undefined otherwise). */
+  transactionCount?: number | null;
 }
 
 /** What booking and matching know of an open item. */
@@ -591,6 +599,12 @@ export interface OpenItemFacts {
   counterpartyIbans?: readonly string[];
   /** The end-to-end id of a payment made for it, when known. */
   endToEndId?: string | null;
+  /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when known. */
+  documentKind?: DossierKind | null;
+  /** The date on that document (`issueDate`), when known. */
+  documentDate?: FinanceDate | null;
+  /** Distinct active opening documents booked on this item (>1 when two documents share the key). */
+  documentCount?: number;
 }
 
 export interface PaymentBookingInput {
@@ -738,8 +752,29 @@ function words(text: string): string {
     .trim()} `;
 }
 
-/** Whether a reference appears in a text as whole words, or as one word with its separators taken out. */
-function mentions(text: string, reference: string | null | undefined, minLength: number): boolean {
+/** Whether a reference appears in a pre-tokenized haystack as whole words or one compact word. */
+function mentionsPrepared(
+  haystack: string,
+  wordSet: ReadonlySet<string>,
+  reference: string | null | undefined,
+  minLength: number,
+): boolean {
+  if (!reference) return false;
+  const compact = normalizeInvoiceNumber(reference);
+  if (!compact || compact.length < minLength || !/\d/.test(compact)) return false;
+  if (wordSet.has(compact)) return true;
+  return haystack.includes(words(reference));
+}
+
+/**
+ * Whether a reference appears in a text as whole words, or as one word with its separators taken out, with at least
+ * `minLength` compared characters and a digit. Shared with the settled-item check so both apply the exact same rule.
+ */
+export function mentionsReference(
+  text: string,
+  reference: string | null | undefined,
+  minLength: number,
+): boolean {
   if (!reference) return false;
   const compact = normalizeInvoiceNumber(reference);
   if (!compact || compact.length < minLength || !/\d/.test(compact)) return false;
@@ -749,47 +784,121 @@ function mentions(text: string, reference: string | null | undefined, minLength:
 }
 
 /**
+ * Whether a mentioned invoice number or payment reference is strong enough to prove a match:
+ * - 7+ compared characters (`normalizeInvoiceNumber`): strong on its own;
+ * - 5–6 compared characters: strong only with a known IBAN or the exact open/original amount;
+ * - 4 compared characters: strong only with a known IBAN;
+ * - shorter (or without a digit): never strong.
+ */
+export function isStrongReference(
+  reference: string | null | undefined,
+  corroboration: { iban: boolean; exactAmount: boolean },
+): boolean {
+  const compact = normalizeInvoiceNumber(reference);
+  if (!compact || !/\d/.test(compact)) return false;
+  if (compact.length >= 7) return true;
+  if (compact.length >= 5) return corroboration.iban || corroboration.exactAmount;
+  if (compact.length === 4) return corroboration.iban;
+  return false;
+}
+
+/** Whether two counterparty names match as bank matching compares them (same normalized name or whole-word containment). */
+export function counterpartyNamesMatch(a: string | null | undefined, b: string | null | undefined): boolean {
+  const na = normalizeName(a);
+  const nb = normalizeName(b);
+  if (!na || !nb) return false;
+  return na === nb || words(na).includes(words(nb)) || words(nb).includes(words(na));
+}
+
+interface PreparedBankLine {
+  line: BankLineFacts;
+  haystack: string;
+  wordSet: ReadonlySet<string>;
+  e2e: string | null;
+  iban: string | null;
+  currency: string;
+  name: string | null;
+  nameWords: string | null;
+}
+
+function prepareBankLine(line: BankLineFacts): PreparedBankLine {
+  const haystack = words(`${line.description} ${line.endToEndId ?? ''}`);
+  const wordSet = new Set(haystack.trim().split(' ').filter(Boolean));
+  const name = normalizeName(line.counterpartyName);
+  return {
+    line,
+    haystack,
+    wordSet,
+    e2e: normalizeInvoiceNumber(line.endToEndId),
+    iban: normalizeIban(line.counterpartyIban),
+    currency: line.currency.toUpperCase(),
+    name,
+    nameWords: name ? words(name) : null,
+  };
+}
+
+function scorePreparedBankMatch(prepared: PreparedBankLine, item: OpenItemFacts): BankMatch {
+  const { line } = prepared;
+  const settles = item.side === 'receivable' ? line.amount : -line.amount;
+  const none: BankMatch = { itemRef: item.itemRef, score: 0, signals: [], strength: 'none' };
+  if (item.open === 0 || settles === 0 || Math.sign(settles) !== Math.sign(item.open)) return none;
+  const signals: MatchSignal[] = [];
+  if (
+    prepared.e2e &&
+    prepared.e2e !== 'NOTPROVIDED' &&
+    prepared.e2e === normalizeInvoiceNumber(item.endToEndId)
+  )
+    signals.push('end_to_end_id');
+  if (mentionsPrepared(prepared.haystack, prepared.wordSet, item.paymentReference, 6))
+    signals.push('payment_reference');
+  if (mentionsPrepared(prepared.haystack, prepared.wordSet, item.invoiceNumber, 4))
+    signals.push('invoice_number');
+  if (prepared.iban && (item.counterpartyIbans ?? []).some((i) => normalizeIban(i) === prepared.iban))
+    signals.push('iban');
+  const comparable = prepared.currency === item.currency.toUpperCase();
+  if (comparable && Math.abs(settles) === Math.abs(item.open)) signals.push('amount_exact');
+  else if (comparable && Math.abs(settles) < Math.abs(item.open)) signals.push('amount_partial');
+  if (prepared.name && prepared.nameWords) {
+    const ours = normalizeName(item.counterpartyName);
+    if (ours) {
+      if (prepared.name === ours) {
+        signals.push('name');
+      } else {
+        const ourWords = words(ours);
+        if (prepared.nameWords.includes(ourWords) || ourWords.includes(prepared.nameWords))
+          signals.push('name');
+      }
+    }
+  }
+  const has = (s: MatchSignal) => signals.includes(s);
+  const amount = has('amount_exact') || has('amount_partial');
+  const corroboration = { iban: has('iban'), exactAmount: has('amount_exact') };
+  const strongRef =
+    has('end_to_end_id') ||
+    (has('payment_reference') && isStrongReference(item.paymentReference, corroboration)) ||
+    (has('invoice_number') && isStrongReference(item.invoiceNumber, corroboration));
+  const anyRef = has('end_to_end_id') || has('payment_reference') || has('invoice_number');
+  // Numbered receipts are matched by reference only (a receipt may have been paid in cash or privately), never on
+  // IBAN and exact amount alone; a short reference without corroboration stays weak so it sorts first in the picker
+  // without drafting on its own.
+  const strength: BankMatch['strength'] = strongRef
+    ? 'strong'
+    : item.documentKind !== 'receipt' && has('iban') && has('amount_exact')
+      ? 'likely'
+      : anyRef || ((has('iban') || has('name')) && amount)
+        ? 'weak'
+        : 'none';
+  if (strength === 'none') return { ...none, signals };
+  return { itemRef: item.itemRef, score: sumMinor(signals.map((s) => SIGNAL_POINTS[s])), signals, strength };
+}
+
+/**
  * How well a bank line fits an open item. A line that would move the item the wrong way fits not at all. Amounts are
  * compared only in one currency: a line in another currency than the item's has no rate to compare at here, so it
  * fits only by a reference (1500 yen are never €15.00 because the integers agree).
  */
 export function scoreBankMatch(line: BankLineFacts, item: OpenItemFacts): BankMatch {
-  const settles = item.side === 'receivable' ? line.amount : -line.amount;
-  const none: BankMatch = { itemRef: item.itemRef, score: 0, signals: [], strength: 'none' };
-  if (item.open === 0 || settles === 0 || Math.sign(settles) !== Math.sign(item.open)) return none;
-  const signals: MatchSignal[] = [];
-  const text = `${line.description} ${line.endToEndId ?? ''}`;
-  const e2e = normalizeInvoiceNumber(line.endToEndId);
-  if (e2e && e2e !== 'NOTPROVIDED' && e2e === normalizeInvoiceNumber(item.endToEndId))
-    signals.push('end_to_end_id');
-  if (mentions(text, item.paymentReference, 6)) signals.push('payment_reference');
-  if (mentions(text, item.invoiceNumber, 4)) signals.push('invoice_number');
-  const iban = normalizeIban(line.counterpartyIban);
-  if (iban && (item.counterpartyIbans ?? []).some((i) => normalizeIban(i) === iban)) signals.push('iban');
-  const comparable = line.currency.toUpperCase() === item.currency.toUpperCase();
-  if (comparable && Math.abs(settles) === Math.abs(item.open)) signals.push('amount_exact');
-  else if (comparable && Math.abs(settles) < Math.abs(item.open)) signals.push('amount_partial');
-  const theirs = normalizeName(line.counterpartyName);
-  const ours = normalizeName(item.counterpartyName);
-  if (
-    theirs &&
-    ours &&
-    (theirs === ours || words(theirs).includes(words(ours)) || words(ours).includes(words(theirs)))
-  ) {
-    signals.push('name');
-  }
-  const has = (s: MatchSignal) => signals.includes(s);
-  const amount = has('amount_exact') || has('amount_partial');
-  const strength: BankMatch['strength'] =
-    has('end_to_end_id') || has('payment_reference') || has('invoice_number')
-      ? 'strong'
-      : has('iban') && has('amount_exact')
-        ? 'likely'
-        : (has('iban') || has('name')) && amount
-          ? 'weak'
-          : 'none';
-  if (strength === 'none') return { ...none, signals };
-  return { itemRef: item.itemRef, score: sumMinor(signals.map((s) => SIGNAL_POINTS[s])), signals, strength };
+  return scorePreparedBankMatch(prepareBankLine(line), item);
 }
 
 /**
@@ -803,8 +912,9 @@ export function bestBankMatch<Item extends OpenItemFacts>(
   items: readonly Item[],
 ): { match: BankMatch | null; item: Item | null; candidates: BankMatch[] } {
   const rank = { strong: 3, likely: 2, weak: 1, none: 0 } as const;
+  const prepared = prepareBankLine(line);
   const scored = items
-    .map((item) => ({ item, match: scoreBankMatch(line, item) }))
+    .map((item) => ({ item, match: scorePreparedBankMatch(prepared, item) }))
     .filter((s) => s.match.strength !== 'none')
     .sort((a, b) => rank[b.match.strength] - rank[a.match.strength] || b.match.score - a.match.score);
   const candidates = scored.map((s) => s.match);
@@ -884,11 +994,26 @@ export function buildMemorialLines(lines: readonly MemorialLineInput[], descript
 /** Why the VAT under reverse charge couldn't be added: no rate above 0%, or an account the chart lacks. */
 export type ReverseChargeMissing = 'rate' | 'role:vat_receivable' | 'role:vat_reverse_charge';
 
-const VAT_ROLES: readonly (AccountRole | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
+const VAT_ROLES: readonly (string | null)[] = ['vat_receivable', 'vat_payable', 'vat_reverse_charge'];
 /** Where the VAT a buyer owes under reverse charge is booked: its own account, else the VAT payable. */
-const DUE_ROLES: readonly (AccountRole | null)[] = ['vat_reverse_charge', 'vat_payable'];
+const DUE_ROLES: readonly (string | null)[] = ['vat_reverse_charge', 'vat_payable'];
 /** Accounts whose lines are never the purchase itself, even on the asset side. */
-const NOT_A_PURCHASE: readonly (AccountRole | null)[] = [...VAT_ROLES, 'bank', 'receivables', 'payables'];
+const NOT_A_PURCHASE: readonly (string | null)[] = [
+  ...VAT_ROLES,
+  'bank',
+  'receivables',
+  'payables',
+  ...FUTURE_NON_PURCHASE_ROLES,
+];
+
+/**
+ * Whether an account is left out of reverse-charge purchase drafting and pairing: the non-purchase roles on every
+ * account type, and `current_account` on any account that isn't an expense.
+ */
+function notAPurchase(account: Pick<BookingAccount, 'type' | 'role'> | undefined): boolean {
+  const role = account?.role ?? null;
+  return NOT_A_PURCHASE.includes(role) || (role === 'current_account' && account?.type !== 'expense');
+}
 
 /** A line's base: the one it keeps, else its own amount. */
 const baseOf = (line: ProposalLine): number => Math.abs(line.vatBase ?? signedAmount(line));
@@ -902,12 +1027,13 @@ function reverseChargePairs(
   lines: readonly ProposalLine[],
   code: VatCode | null,
   base: number,
-  role: ReadonlyMap<string, AccountRole | null>,
+  accounts: ReadonlyMap<string, Pick<BookingAccount, 'type' | 'role'>>,
 ): { mains: number[]; pairs: { input: number; due: number }[] } {
-  const roleOf = (l: ProposalLine) => role.get(l.accountCode) ?? null;
+  const accountOf = (l: ProposalLine) => accounts.get(l.accountCode);
+  const roleOf = (l: ProposalLine) => accountOf(l)?.role ?? null;
   const vatOf = (l: ProposalLine) => l.vatCode === code && l.vatBase !== null && Math.abs(l.vatBase) === base;
   const at = (keep: (l: ProposalLine) => boolean) => lines.flatMap((l, i) => (keep(l) ? [i] : []));
-  const mains = at((l) => !NOT_A_PURCHASE.includes(roleOf(l)) && l.vatCode === code && baseOf(l) === base);
+  const mains = at((l) => !notAPurchase(accountOf(l)) && l.vatCode === code && baseOf(l) === base);
   const dues = at((l) => DUE_ROLES.includes(roleOf(l)) && vatOf(l));
   const pairs: { input: number; due: number }[] = [];
   for (const input of at((l) => roleOf(l) === 'vat_receivable' && vatOf(l))) {
@@ -927,12 +1053,12 @@ function reverseChargePairs(
 export function reverseChargePair(
   lines: readonly ProposalLine[],
   index: number,
-  accounts: readonly Pick<BookingAccount, 'code' | 'role'>[],
+  accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[],
 ): { input: number; due: number } | null {
   const target = lines[index];
   if (!target || !isReverseCharge(target.vatCode)) return null;
-  const role = new Map(accounts.map((a) => [a.code, a.role]));
-  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, baseOf(target), role);
+  const byCode = new Map(accounts.map((a) => [a.code, a]));
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, baseOf(target), byCode);
   return pairs[mains.indexOf(index)] ?? null;
 }
 
@@ -947,7 +1073,7 @@ function isPurchaseLine(
 ): boolean {
   const target = lines[index];
   const account = accounts.find((a) => a.code === target?.accountCode);
-  if (!target || !account || NOT_A_PURCHASE.includes(account.role)) return false;
+  if (!target || !account || notAPurchase(account)) return false;
   const role = new Map(accounts.map((a) => [a.code, a.role]));
   const has = (r: AccountRole) => lines.some((l) => role.get(l.accountCode) === r);
   return (
@@ -1063,28 +1189,28 @@ export function withReverseChargeVat(
   options: { accounts: readonly Pick<BookingAccount, 'code' | 'type' | 'role'>[]; rate?: string | null },
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
-  const role = new Map(options.accounts.map((a) => [a.code, a.role]));
+  const byCode = new Map(options.accounts.map((a) => [a.code, a]));
   const signed = target ? signedAmount(target) : 0;
   if (!target || !isReverseCharge(target.vatCode) || !isPurchaseLine(lines, index, options.accounts))
     return { ok: true, lines: [...lines] };
   const base = target.vatBase ?? signed;
-  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, Math.abs(base), role);
+  const { mains, pairs } = reverseChargePairs(lines, target.vatCode, Math.abs(base), byCode);
   // Input VAT of this base belongs to a pair of its own code, or to another purchase line of its (domestic) code;
   // anything else is VAT the supplier charged.
   const accounted = (l: ProposalLine, i: number) =>
     isReverseCharge(l.vatCode)
-      ? reverseChargePairs(lines, l.vatCode, Math.abs(base), role).pairs.some((p) => p.input === i)
+      ? reverseChargePairs(lines, l.vatCode, Math.abs(base), byCode).pairs.some((p) => p.input === i)
       : l.vatCode !== null &&
         lines.some(
           (m, j) =>
             j !== index &&
-            !NOT_A_PURCHASE.includes(role.get(m.accountCode) ?? null) &&
+            !notAPurchase(byCode.get(m.accountCode)) &&
             m.vatCode === l.vatCode &&
             baseOf(m) === Math.abs(base),
         );
   const checked = lines.map((l, i) =>
     i !== index &&
-    role.get(l.accountCode) === 'vat_receivable' &&
+    byCode.get(l.accountCode)?.role === 'vat_receivable' &&
     l.vatBase !== null &&
     Math.abs(l.vatBase) === Math.abs(base) &&
     l.vatCode !== 'none' &&

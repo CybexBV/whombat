@@ -6,6 +6,7 @@
  * (`booking/dossiers.ts`, `booking/bank-lines.ts`).
  */
 import {
+  BookAllPressId,
   FinanceBankActBody,
   FinanceBankLineId,
   FinanceDate,
@@ -15,15 +16,17 @@ import {
   FinanceProposalId,
   FinanceProposalUpdateBody,
   IdempotencyKey,
+  type JsonObject,
   VatCode,
 } from '@whombat/core';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import { financeBankLines, financeEntries, financeProposals } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { conflict, notFound } from '../../lib/errors';
 import { askBankLine, askPost, askReject, askReverse } from '../assistant/cards';
+import { toFinanceBankLine } from '../bank/views';
 import {
   type BankLineRow,
   financeMatchBankLines,
@@ -31,16 +34,18 @@ import {
   settleBankLineQuestions,
 } from '../booking/bank-lines';
 import { financeDraftDossiers } from '../booking/dossiers';
+import { dayBlockedReason, postingBounds } from '../booking/facts';
 import {
   afterPosting,
   afterReversal,
   createProposal,
   rejectProposal,
   updateProposal,
+  withProblems,
 } from '../booking/proposals';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
-import { financeCommand, financeError, publishFinanceChanged } from '../module';
+import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import type { ProposalRow } from '../views';
 
 /** Who made a draft by hand: the owner, or the assistant acting in the owner's turn. */
@@ -87,6 +92,7 @@ export const financeApproveProposal = financeCommand({
     expectedVersion: z.number().int().min(1),
     idempotencyKey: IdempotencyKey,
     decisionRef: z.string().max(80).nullable().optional(),
+    bookAll: z.strictObject({ pressId: BookAllPressId }).optional(),
   }),
   assistant: askPost,
   async apply(tx, ctx, input, { ownerId }) {
@@ -176,6 +182,42 @@ export const financeBankAct = financeCommand({
     let proposal: ProposalRow | null = null;
     if (action === 'propose') {
       if (line.status === 'ignored') throw conflict('Bring the line back before booking it.');
+      if (input.act.expectedDraft !== undefined) {
+        const [current] = await tx
+          .select()
+          .from(financeProposals)
+          .where(
+            and(
+              eq(financeProposals.bankLineId, line.id),
+              inArray(financeProposals.status, ['draft', 'approved']),
+            ),
+          );
+        const expected = input.act.expectedDraft;
+        const matches =
+          expected === null
+            ? !current
+            : current !== undefined && current.id === expected.id && current.version === expected.version;
+        if (!matches) {
+          throw staleError({
+            line: toFinanceBankLine(line),
+            proposal: current ? ((await withProblems(tx, [current]))[0] ?? null) : null,
+          } as unknown as JsonObject);
+        }
+      }
+      const bounds = (await postingBounds(tx, [line.adminId])).get(line.adminId);
+      const blocked = bounds ? dayBlockedReason(line.bookingDate, bounds) : null;
+      if (blocked === 'before_start') {
+        throw financeError('proposal_problems', 'Before this business’s first day.', {
+          reason: 'before_start',
+          problems: ['before_start'],
+        });
+      }
+      if (blocked === 'closed_period') {
+        throw financeError('closed_period', 'Month closed.', {
+          reason: 'closed_period',
+          problems: ['closed_period'],
+        });
+      }
       const out = await proposeForBankLine(tx, ctx, line, madeByOf(ctx), input.act.fxRate ?? null);
       if ('missing' in out)
         throw financeError('proposal_problems', 'Whombat can’t make a booking from this line by itself.', {

@@ -7,7 +7,8 @@
  * outside production: no licence, the box's identity made at the first start and a stand-in manager under
  * `WHOMBAT_HOME`, no relay, FakeGitHub, a stand-in 1Password for `ops_dev_…` tokens (`pnpm --filter @whombat/server
  * onepassword:dev` changes its items), the agent's commands in the same wrapper as on the appliance (the host's tools
- * without `WHOMBAT_AGENT_TOOLS`, Docker only with `WHOMBAT_CONTAINERS_SOCKET`), the boot migrating the database.
+ * without `WHOMBAT_AGENT_TOOLS`, Docker only with `WHOMBAT_CONTAINERS_SOCKET`), the boot migrating the database,
+ * which is made first when it isn't there (`db:ensure`, for a worktree with a database of its own).
  *
  * `WHOMBAT_EDITION=community pnpm dev` runs it as a community box (hermes-engine.md HE-S221): claimed on its own page,
  * `http://localhost:<PORT + 80>/`, with the claim code the server logs; a stand-in Tailscale that signs itself in.
@@ -34,7 +35,9 @@ function findLocalClaudeSignIn(env: NodeJS.ProcessEnv): string | null {
   }
 }
 
-const env: NodeJS.ProcessEnv = { ...process.env };
+// The root `.env` goes to every part, not only to those that read it themselves: the commands' network finds its
+// socket under `WHOMBAT_HOME`, so two checkouts with their own `.env` never share one.
+const env: NodeJS.ProcessEnv = { ...dotEnv, ...process.env };
 if (!isSet('WHOMBAT_HERMES_BIN')) {
   env.WHOMBAT_HERMES_BIN = SCRIPTED_HERMES;
   if (!isSet('WHOMBAT_ALLOW_SCRIPTED')) env.WHOMBAT_ALLOW_SCRIPTED = '1';
@@ -50,6 +53,15 @@ console.log(
 console.log(
   `[dev] digger: ${env.WHOMBAT_DEV_CLAUDE_CONFIG_DIR ? 'Claude Code (local sign-in)' : 'scripted fake model'}`,
 );
+
+// A worktree's own database (its root `.env`) is made the first time.
+await new Promise<void>((done) => {
+  spawn('pnpm', ['--filter', '@whombat/server', '--silent', 'db:ensure'], {
+    cwd: root,
+    env,
+    stdio: 'inherit',
+  }).on('exit', () => done());
+});
 
 const child = spawn(
   'pnpm',

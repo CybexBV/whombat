@@ -15,6 +15,7 @@ import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useFinanceFormat } from './format';
+import { proposalItemLabel } from './lookWords';
 import {
   amountText,
   bankAccountLine,
@@ -74,13 +75,14 @@ export function EditDraft({
     setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale, exponent));
   const setAccount = (key: number, account: string) =>
     setRows((rs) => rowsWithAccount(rs, key, account, accounts, locale, exponent));
+  const isInvoiceDraft = proposal.kind === 'purchase' || proposal.kind === 'sales';
   // The bank's own line counts and goes back as it came, even if it was typed in before the bank accounts were known.
   const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale, exponent) : r));
-  const totals = bookingTotals(rowsToLines(kept, description, exponent, locale) ?? []);
+  const totals = bookingTotals(rowsToLines(kept, description, exponent, locale, accounts) ?? []);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const lines = rowsToLines(kept, description.trim(), exponent, locale);
+    const lines = rowsToLines(kept, description.trim(), exponent, locale, accounts);
     if (!lines) {
       setBad(true);
       return;
@@ -145,6 +147,22 @@ export function EditDraft({
                   ...VAT_CHOICES,
                   ...(r.vatCode === 'review' ? (['review'] as const) : []),
                 ];
+                const chosenAccount = accounts.find((a) => a.code === (r.account || r.line?.accountCode));
+                const itemSide =
+                  chosenAccount?.role === 'receivables'
+                    ? 'receivable'
+                    : chosenAccount?.role === 'payables'
+                      ? 'payable'
+                      : null;
+                const itemInfo =
+                  r.line?.itemRef && (!chosenAccount || itemSide !== null)
+                    ? (proposal.items?.find(
+                        (it) => it.itemRef === r.line?.itemRef && (!itemSide || it.side === itemSide),
+                      ) ?? null)
+                    : null;
+                const itemLabel = itemInfo
+                  ? proposalItemLabel(itemInfo, isInvoiceDraft, (k, v) => t(k as never, v))
+                  : null;
                 return (
                   <tr
                     key={r.key}
@@ -168,6 +186,14 @@ export function EditDraft({
                           <option value={r.account}>{r.account}</option>
                         ) : null}
                       </select>
+                      {itemLabel && itemInfo ? (
+                        <div
+                          className={cx(fin.hint, !itemInfo.inBooks && fin.warnText)}
+                          data-line-item={itemInfo.itemRef}
+                        >
+                          {itemLabel}
+                        </div>
+                      ) : null}
                     </td>
                     <td>
                       <input

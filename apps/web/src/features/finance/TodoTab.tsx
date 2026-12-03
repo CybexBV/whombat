@@ -8,16 +8,18 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { useSearch } from '@tanstack/react-router';
+import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
 import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
 import type { FinanceAdministration, FinanceTodoItem, TodoGroup } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_GUARDS_MINOR, FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { lookReasonText, parseDraftLookReason } from './lookWords';
 import { DossierLink, EmptyCard, fin, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
@@ -55,8 +57,9 @@ export function TodoTab({
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  // Where Book all stopped, kept here so it stays said while the rows it booked leave.
+  // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
+  const [skipped, setSkipped] = useState<Record<string, string>>({});
   const query = (group: TodoGroup) => ({
     params: { burrow },
     query: {
@@ -101,6 +104,11 @@ export function TodoTab({
           </button>
         </p>
       ) : null}
+      {stopped && items('ready').length === 0 ? (
+        <p className={cx(fin.rowError, fin.secNote)} role="alert" data-book-all-stopped="">
+          {stopped}
+        </p>
+      ) : null}
       {empty ? (
         <EmptyCard title={t('fin.ov.nothing')} />
       ) : (
@@ -120,6 +128,8 @@ export function TodoTab({
               admins={admins}
               stopped={group === 'ready' ? stopped : null}
               onStopped={setStopped}
+              skipped={skipped}
+              onSkipped={setSkipped}
               more={
                 pages.hasMore ? (
                   <div className={cx(fin.row, fin.center)}>
@@ -157,6 +167,8 @@ function TodoSection({
   admins,
   stopped,
   onStopped,
+  skipped,
+  onSkipped,
   more,
   fmt,
 }: {
@@ -169,13 +181,21 @@ function TodoSection({
   /** Where Book all stopped, and why. */
   stopped: string | null;
   onStopped: (words: string | null) => void;
+  /** Draft rows Book all passed over because they now need a look (`needs_look`), keyed by row key. */
+  skipped: Record<string, string>;
+  onSkipped: (
+    next: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>),
+  ) => void;
   more: ReactNode;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
   const { words } = useTheAgent(burrow);
-  const charts = useCharts(burrow, items);
-  const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
+  const protocol = useSessionProtocol();
+  const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
+  const guardsOn = protocolAtLeast(protocol, FINANCE_GUARDS_MINOR);
+  // From the Finance guards minor, To do carries each draft's account code and name from the server.
+  const charts = useCharts(burrow, guardsOn ? [] : items);
   const ctx: TodoContext = {
     t: (key, values) => t(key as never, values),
     dayShort: fmt.dayShort,
@@ -185,6 +205,7 @@ function TodoSection({
     assistant: words.name,
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,
     privateOn,
+    guardsOn,
   };
   const rows = items.map((i) => todoRow(i, ctx));
   return (
@@ -193,7 +214,15 @@ function TodoSection({
         <h2>{title}</h2>
         <span>{line}</span>
         {group === 'ready' && rows.length > 1 ? (
-          <BookAll burrow={burrow} rows={rows} onStopped={onStopped} fmt={fmt} />
+          <BookAll
+            burrow={burrow}
+            rows={rows}
+            guardsOn={guardsOn}
+            onStopped={onStopped}
+            onSkip={(key, reason) => onSkipped((prev) => ({ ...prev, [key]: reason }))}
+            onResetSkipped={() => onSkipped({})}
+            fmt={fmt}
+          />
         ) : null}
         {stopped ? (
           <p className={cx(fin.rowError, fin.secNote)} role="alert" data-book-all-stopped="">
@@ -203,7 +232,14 @@ function TodoSection({
       </div>
       <div className={cx(fin.card, fin.todoCard)}>
         {rows.map((r) => (
-          <TodoRowView key={r.key} burrow={burrow} row={r} fmt={fmt} />
+          <TodoRowView
+            key={r.key}
+            burrow={burrow}
+            row={r}
+            guardsOn={guardsOn}
+            skippedReason={skipped[r.key]}
+            fmt={fmt}
+          />
         ))}
         {more}
       </div>
@@ -230,16 +266,25 @@ function useCharts(burrow: string, items: readonly FinanceTodoItem[]) {
   };
 }
 
-/** Book every ready draft shown, in order, stopping at the first the box refuses and saying which and why. */
+/**
+ * Book every ready draft shown, in order. Passes over a draft that now needs a look (`needs_look`), showing the
+ * reason on that row, and stops at any other refusal naming which draft and why.
+ */
 function BookAll({
   burrow,
   rows,
+  guardsOn,
   onStopped,
+  onSkip,
+  onResetSkipped,
   fmt,
 }: {
   burrow: string;
   rows: TodoRow[];
+  guardsOn: boolean;
   onStopped: (words: string | null) => void;
+  onSkip: (rowKey: string, reason: string) => void;
+  onResetSkipped: () => void;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -251,12 +296,23 @@ function BookAll({
   const run = async () => {
     setBusy(true);
     setStopped(null);
+    onResetSkipped();
+    const pressId = guardsOn ? newBookAllPressId() : null;
     let k = 0;
     for (const { row, a } of books) {
       try {
-        await approve.mutateAsync(a.proposal);
+        await approve.mutateAsync(pressId ? { ...a.proposal, bookAll: { pressId } } : a.proposal);
         k += 1;
       } catch (error) {
+        const refusal = financeRefusal(error);
+        if (refusal?.code === 'needs_look') {
+          const parsed = parseDraftLookReason(refusal.reason);
+          const reason = parsed
+            ? lookReasonText(parsed, (key, values) => t(key as never, values))
+            : t('fin.err.needs_look');
+          onSkip(row.key, reason);
+          continue;
+        }
         setStopped(t('fin.todo.bookedSome', { k, n: books.length, name: row.title, reason: words(error) }));
         break;
       }
@@ -308,7 +364,7 @@ function TargetLink({
 }
 
 /** The answers a row gives in place: a booking, a business, a copy or not, fields that look right, a bank line. */
-function useTodoAnswer(burrow: string) {
+function useTodoAnswer(burrow: string, guardsOn: boolean) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   const approve = useApproveProposal(burrow);
@@ -347,11 +403,18 @@ function useTodoAnswer(burrow: string) {
         return;
       }
       case 'propose':
+        ok(
+          await client.request(f.bankAct, {
+            params: { burrow, bankLineId: a.bankLineId },
+            body: { action: 'propose', ...(guardsOn ? { expectedDraft: null } : {}) },
+          }),
+        );
+        return;
       case 'ignore':
         ok(
           await client.request(f.bankAct, {
             params: { burrow, bankLineId: a.bankLineId },
-            body: { action: a.kind },
+            body: { action: 'ignore' },
           }),
         );
         return;
@@ -377,9 +440,21 @@ function useTodoAnswer(burrow: string) {
   };
 }
 
-function TodoRowView({ burrow, row, fmt }: { burrow: string; row: TodoRow; fmt: FinanceFormat }) {
+function TodoRowView({
+  burrow,
+  row,
+  guardsOn,
+  skippedReason,
+  fmt,
+}: {
+  burrow: string;
+  row: TodoRow;
+  guardsOn: boolean;
+  skippedReason?: string | undefined;
+  fmt: FinanceFormat;
+}) {
   const { t } = fmt;
-  const { answer, pending, error } = useTodoAnswer(burrow);
+  const { answer, pending, error } = useTodoAnswer(burrow, guardsOn);
   const words = useRefusalWords();
   const routes = row.actions.filter((a) => a.kind === 'route');
   const label = (a: TodoAction): string => {
@@ -431,8 +506,12 @@ function TodoRowView({ burrow, row, fmt }: { burrow: string; row: TodoRow; fmt: 
       </button>
     );
   const many = routes.length > BUTTONS_MAX;
+  const skippedLine = !error && skippedReason && skippedReason !== row.line ? skippedReason : null;
   return (
-    <div className={cx(fin.todoRow, error ? fin.todoRowWrap : undefined)} data-todo-row={row.key}>
+    <div
+      className={cx(fin.todoRow, error || skippedLine ? fin.todoRowWrap : undefined)}
+      data-todo-row={row.key}
+    >
       <span className={fin.kindChip}>{t(`fin.todo.chip.${row.chip}`)}</span>
       <div className={fin.todoMain}>
         {row.target ? (
@@ -465,6 +544,10 @@ function TodoRowView({ burrow, row, fmt }: { burrow: string; row: TodoRow; fmt: 
       {error ? (
         <p className={fin.rowError} role="alert" data-todo-error="">
           {words(error)}
+        </p>
+      ) : skippedLine ? (
+        <p className={fin.rowError} role="status" data-todo-skipped="">
+          {skippedLine}
         </p>
       ) : null}
     </div>

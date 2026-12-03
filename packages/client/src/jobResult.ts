@@ -64,6 +64,8 @@ export function jobResultWords(locale?: string | null) {
       open: handoffWords(locale).openInT3Code,
       rest: interpolate(w.facts.rest, { t3 }),
     },
+    /** The button under the facts that opens the folded report in place, and folds it again. */
+    report: { show: w.report.show, hide: w.report.hide },
   };
 }
 
@@ -411,6 +413,21 @@ export function jobResultView(
     url: r.url,
     cut: r.cut,
   };
+}
+
+/** A report this short reads as one line: folding it would hide no more than the button takes. */
+const SHORT_OUTCOME = 200;
+
+/**
+ * Whether the report folds under its facts. Dusty says what came of a job in its own message after the report, so the
+ * report itself shows only its facts and “Show report”, unless the person's answers on it are being worked on (they
+ * follow them there) or it is only a short outcome with nothing else to show.
+ */
+export function jobReportFolds(view: Pick<JobResultView, 'report' | 'pending' | 'cut'>): boolean {
+  if (view.pending) return false;
+  const { outcome, sections, detail } = view.report;
+  if (sections.length > 0 || detail || view.cut) return true;
+  return outcome.length > SHORT_OUTCOME || /\n\s*\n/.test(outcome);
 }
 
 /* Answering ------------------------------------------------------------------------------------------------------------- */

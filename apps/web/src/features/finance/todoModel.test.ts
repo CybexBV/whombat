@@ -183,6 +183,182 @@ describe('a To do row', () => {
     expect(held.line).toContain('fin.problem.unbalanced');
   });
 
+  it('shows live look reasons on look drafts, keeping Book usable only for non-refusal notes', () => {
+    const base = {
+      id: 'fpp_2',
+      version: 1,
+      administrationId: 'fad_hold',
+      invoiceNumber: '2027-0412',
+      madeBy: 'rule',
+      lines: [],
+      problems: [],
+      entryDate: '2027-04-10',
+      description: 'Acme',
+    } as unknown as FinanceProposal;
+
+    const refused = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        bankLine: line(),
+        proposal: {
+          ...base,
+          refuses: true,
+          lookReasons: [{ code: 'item_not_in_books', itemRef: 'fcp_1:2027-0412', side: 'payable' }],
+        },
+      }),
+      ctx,
+    );
+    expect(refused.line).toContain('fin.look.item_not_in_books');
+    expect(refused.actions.map((a) => a.kind)).toEqual(['open']);
+
+    const reserved = todoRow(
+      item({
+        group: 'look',
+        kind: 'draft',
+        bankLine: line(),
+        proposal: {
+          ...base,
+          refuses: false,
+          lookReasons: [
+            {
+              code: 'another_draft_first',
+              itemRef: 'fcp_1:2027-0412',
+              side: 'payable',
+              byProposalId: 'fpp_old',
+              byEntryDate: '2027-04-08',
+            },
+          ],
+        },
+      }),
+      ctx,
+    );
+    expect(reserved.line).toContain('fin.look.another_draft_first');
+    expect(reserved.actions.map((a) => a.kind)).toEqual(['book', 'open']);
+  });
+
+  it('reads origin subtitles while unedited, “changed by hand” once edited, and keeps legacy below minor 36', () => {
+    const base = {
+      id: 'fpp_3',
+      version: 1,
+      administrationId: 'fad_hold',
+      invoiceNumber: null,
+      madeBy: 'rule',
+      lines: [],
+      problems: [],
+      entryDate: '2027-04-10',
+      description: 'Fee',
+      origin: { kind: 'answer', answer: 'vat' },
+      edited: false,
+    } as unknown as FinanceProposal;
+
+    const answered = todoRow(
+      item({
+        group: 'ready',
+        kind: 'draft',
+        bankLine: line(),
+        proposal: base,
+        draftAccount: { code: '4610', name: 'Bank costs' },
+      }),
+      ctx,
+    );
+    expect(answered.line).toContain('fin.todo.origin.account');
+    expect(answered.line).toContain('Bank costs');
+    expect(answered.line).not.toContain('fin.todo.everyMonth');
+
+    const edited = todoRow(
+      item({
+        group: 'ready',
+        kind: 'draft',
+        bankLine: line(),
+        proposal: { ...base, edited: true, version: 2 },
+      }),
+      ctx,
+    );
+    expect(edited.line).toContain('fin.todo.origin.edited');
+
+    const legacy = todoRow(item({ group: 'ready', kind: 'draft', bankLine: line(), proposal: base }), {
+      ...ctx,
+      guardsOn: false,
+    });
+    expect(legacy.line).toContain('fin.todo.everyMonth');
+  });
+
+  it('uses server draftAccount on dossier drafts without loading a chart, and handles bank-line notes', () => {
+    const dossierDraft = todoRow(
+      item({
+        group: 'ready',
+        kind: 'draft',
+        dossier,
+        proposal: {
+          id: 'fpp_d',
+          version: 1,
+          administrationId: 'fad_hold',
+          invoiceNumber: '2027-0412',
+          madeBy: 'rule',
+          lines: [],
+          problems: [],
+          entryDate: '2027-04-10',
+          description: 'Acme',
+        } as unknown as FinanceProposal,
+        draftAccount: { code: '4500', name: 'Office costs' },
+      }),
+      ctx,
+    );
+    expect(dossierDraft.line).toContain('Office costs');
+
+    const beforeStart = todoRow(
+      item({
+        group: 'look',
+        kind: 'bank_line',
+        bankLine: line({ notes: [{ code: 'before_start', canChangeStartDate: true }] }),
+      }),
+      ctx,
+    );
+    expect(beforeStart.line).toContain('fin.lineNote.before_start.canChange');
+    expect(beforeStart.actions.map((a) => a.kind)).toEqual(['ignore']);
+
+    const closed = todoRow(
+      item({
+        group: 'look',
+        kind: 'bank_line',
+        bankLine: line({ notes: [{ code: 'closed_period' }] }),
+      }),
+      ctx,
+    );
+    expect(closed.line).toContain('fin.lineNote.closed_period');
+    expect(closed.actions.map((a) => a.kind)).toEqual(['open']);
+
+    const settledOut = todoRow(
+      item({
+        group: 'choice',
+        kind: 'bank_line',
+        bankLine: line({ amount: -5000, notes: [{ code: 'settled_reference', itemRef: 'fcp_1:2027-001' }] }),
+      }),
+      ctx,
+    );
+    expect(settledOut.line).toContain('fin.lineNote.settled_out');
+    expect(settledOut.actions.map((a) => a.kind)).toEqual(['propose', 'ignore']);
+
+    const batchIn = todoRow(
+      item({
+        group: 'choice',
+        kind: 'bank_line',
+        bankLine: line({
+          amount: 5000,
+          notes: [
+            { code: 'settled_reference', itemRef: 'fcp_1:2027-002' },
+            { code: 'batch_line', transactionCount: 3 },
+          ],
+        }),
+      }),
+      ctx,
+    );
+    expect(batchIn.line).toContain('fin.lineNote.settled_in');
+    expect(batchIn.line).toContain('fin.lineNote.batch_line');
+    expect(batchIn.line).toContain('3');
+  });
+
   it('opens a difference beside the accountant’s figures for its period', () => {
     const row = todoRow(
       item({

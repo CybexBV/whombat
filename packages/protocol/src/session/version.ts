@@ -132,7 +132,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * 35 is a test run of a mailbox for Finance (`finance.mailSourcesTrial`, `finance.mailSourcesTrialGet`,
  * `finance.mailSourcesTrialStop`), which an app offers only on a box at minor 35 or later (Whombat finance.md).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 35 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 36 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -185,6 +185,13 @@ export const FINANCE_PRIVATE_MINOR = 34;
  * `finance.mailSourcesTrialStop`). The mailbox dialog offers “Test run” only there.
  */
 export const FINANCE_MAIL_TRIAL_MINOR = 35;
+
+/**
+ * Session protocol minor (major 5) whose box guards Finance's bank-line drafts: a draft's `origin` and `edited`, To do's
+ * and the Bank tab's `look` reasons and notes, the *Book all* flag and its `needs_look` refusal. Below it the new fields
+ * are left out and the web sends no flag.
+ */
+export const FINANCE_GUARDS_MINOR = 36;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -53,13 +53,14 @@ import {
   financeQuestions,
 } from '../db/schema/index';
 import { badRequest, notFound } from '../lib/errors';
-import { toFinanceBankLine } from './bank/views';
+import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { dossiersOfEntries } from './booking/entries';
 import { openItems, toOpenItem } from './booking/facts';
 import { fiscalYearMonths, fiscalYearOf } from './dates';
 import { SALES_KINDS, toFinanceDossierSummary, toFinanceQuestion } from './documents/views';
 import { afterPage, encodePage } from './imports/paging';
 import { generalLedger, inSnapshot } from './reports/balances';
+import { maskAccount } from './roles';
 import { type AdministrationRow, toFinanceAccount, toFinanceBankAccount, toFinancePeriod } from './views';
 
 /** An administration of the burrow, or `not_found`. */
@@ -427,6 +428,7 @@ export async function listQuestions(
   db: Db,
   burrowId: string,
   query: QuestionsQuery & { cursor?: string | undefined; limit: number },
+  protocolMinor?: number,
 ): Promise<{
   questions: FinanceQuestion[];
   nextCursor: string | null;
@@ -471,7 +473,7 @@ export async function listQuestions(
   return {
     questions: page.map(toFinanceQuestion),
     nextCursor: rows.length > query.limit && last ? cursorOf(last) : null,
-    bankLines: lines.map(toFinanceBankLine),
+    bankLines: lines.map((l) => toFinanceBankLine(l, protocolMinor)),
     dossiers,
     ...(counts ? { counts: counts.map((c) => ({ ...c, count: Number(c.count) })) } : {}),
   };
@@ -481,7 +483,7 @@ export async function listQuestions(
 
 /** How many proposals `listProposals` finds for a query, over every page. */
 export async function countProposals(
-  db: Db,
+  db: Db | Tx,
   burrowId: string,
   query: {
     administrationId?: string | undefined;
@@ -535,11 +537,11 @@ const bankLinesIn = (burrowId: string, scope: BankLinesScope): SQL[] => [
 ];
 
 /**
- * Bank statement lines, newest booking day first. `open` takes only lines not booked yet (waiting, or set aside) before
- * the page is cut, so an old line still to book is on a page however many newer ones were booked.
+ * Raw bank statement line rows for one page, newest booking day first. Shared by `listBankLines` and the
+ * `finance.bankLines` route so the route can compute live line notes and draft `look` reasons in the same snapshot.
  */
-export async function listBankLines(
-  db: Db,
+export async function queryBankLinePage(
+  db: Db | Tx,
   burrowId: string,
   query: BankLinesScope & {
     status?: string | undefined;
@@ -547,7 +549,7 @@ export async function listBankLines(
     cursor?: string | undefined;
     limit: number;
   },
-): Promise<{ lines: FinanceBankLine[]; nextCursor: string | null }> {
+): Promise<{ rows: BankLineRow[]; nextCursor: string | null }> {
   const rows = await db
     .select()
     .from(financeBankLines)
@@ -564,14 +566,36 @@ export async function listBankLines(
   const page = rows.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    lines: page.map(toFinanceBankLine),
+    rows: page,
     nextCursor: rows.length > query.limit && last ? encodePage(last.bookingDate, last.id) : null,
+  };
+}
+
+/**
+ * Bank statement lines, newest booking day first. `open` takes only lines not booked yet (waiting, or set aside) before
+ * the page is cut, so an old line still to book is on a page however many newer ones were booked.
+ */
+export async function listBankLines(
+  db: Db | Tx,
+  burrowId: string,
+  query: BankLinesScope & {
+    status?: string | undefined;
+    open?: boolean | undefined;
+    cursor?: string | undefined;
+    limit: number;
+  },
+  protocolMinor?: number,
+): Promise<{ lines: FinanceBankLine[]; nextCursor: string | null }> {
+  const { rows, nextCursor } = await queryBankLinePage(db, burrowId, query);
+  return {
+    lines: rows.map((r) => toFinanceBankLine(r, protocolMinor)),
+    nextCursor,
   };
 }
 
 /** Per bank account, the lines that wait to be booked (not booked, not set aside), counted over all of them. */
 export async function waitingBankLines(
-  db: Db,
+  db: Db | Tx,
   burrowId: string,
   scope: BankLinesScope,
 ): Promise<{ bankAccountId: string; count: number }[]> {
@@ -591,6 +615,7 @@ export async function listAccounts(
   admin: AdministrationRow,
   today: string,
   query: { active?: boolean | undefined; cursor?: string | undefined; limit: number },
+  protocolMinor?: number,
 ): Promise<{ accounts: FinanceAccount[]; nextCursor: string | null }> {
   const open = and(
     or(isNull(financeAccounts.activeFrom), lte(financeAccounts.activeFrom, today)),
@@ -610,7 +635,7 @@ export async function listAccounts(
     .limit(query.limit + 1);
   const page = rows.slice(0, query.limit);
   return {
-    accounts: page.map(toFinanceAccount),
+    accounts: page.map((a) => maskAccount(toFinanceAccount(a), protocolMinor)),
     nextCursor: rows.length > query.limit ? (page.at(-1)?.code ?? null) : null,
   };
 }
@@ -672,6 +697,7 @@ export async function ledgerOf(
   db: Db,
   admin: AdministrationRow,
   query: { accountCode: string; from: string; to: string; cursor?: string | undefined; limit: number },
+  protocolMinor?: number,
 ) {
   const span = {
     from: query.from,
@@ -688,7 +714,7 @@ export async function ledgerOf(
     return generalLedger(snapshot, admin, account, span, dossiersOfEntries);
   });
   return {
-    account: page.account,
+    account: maskAccount(page.account, protocolMinor),
     opening: page.opening,
     rows: page.rows.map(({ entryDescription: _, ...row }) => row),
     nextCursor: page.nextCursor,
@@ -733,6 +759,7 @@ export async function openItemsOf(
     cursor?: string | undefined;
     limit: number;
   },
+  protocolMinor?: number,
 ): Promise<{ items: OpenItem[]; nextCursor: string | null }> {
   const all = (
     await openItems(db, [admin.id], { at: query.at, ...(query.side ? { side: query.side } : {}) })
@@ -742,7 +769,7 @@ export async function openItemsOf(
   const page = rest.slice(0, query.limit);
   const last = page.at(-1);
   return {
-    items: page.map(toOpenItem),
+    items: page.map((item) => toOpenItem(item, protocolMinor)),
     nextCursor: rest.length > query.limit && last ? openItemCursor(last) : null,
   };
 }

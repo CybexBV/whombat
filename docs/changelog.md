@@ -7,6 +7,12 @@ them once they have been tried on Beta.
 
 - Opening your Whombat over Whombat Link and sending or downloading files are faster, and the phone app connects
   straight over your home Wi-Fi again instead of going out over the internet.
+- Finance books bank payments more carefully: it no longer puts a payment on the wrong invoice because of a short
+  number, an invoice that is already paid, a move between your own accounts, a payment that bundles several, or a
+  shop payment that just says “kosten”. A payment made before its invoice waits for that invoice, and Book all skips
+  drafts that need a look and goes on with the rest.
+- When T3 Code finishes a job, your assistant tells you in a few words what came of it and carries on by itself,
+  with T3 Code’s own report folded above it for when you want the details.
 - When your assistant asks you something, the question waits as a small card just above the reply box in that
   chat, with its answers as buttons, even after it said more. It no longer shows up in your Inbox.
 - Finance’s VAT return shows the right last day for a yearly return: 31 March, not 31 January.
@@ -398,7 +404,8 @@ them once they have been tried on Beta.
 ---
 
 **Keeping this page up to date.** A change people can notice adds one line here, in the same pull request, under
-the date it lands on `main` (a new date heading when there is none yet). Write it for the person who uses Whombat,
+the date it lands on `main` (a new date heading when there is none yet). A maintainer's branch puts it in a file of
+its own in `docs/changelog.d/` instead, which landing moves here under that day. Write it for the person who uses Whombat,
 not for a developer: what they will see or can do now, in one plain sentence, with no version numbers, commit
 hashes or file names. Changes nobody can notice (refactors, tests, internal tools) don't get a line. Everything
 above the line is what the apps show as What’s new.

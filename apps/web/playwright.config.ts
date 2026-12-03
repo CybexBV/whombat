@@ -1,3 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 import { defineConfig, devices } from '@playwright/test';
 
 /**
@@ -9,8 +12,15 @@ import { defineConfig, devices } from '@playwright/test';
  * - `hosted`: the hosted build under its strict CSP, same fake world.
  * - `box` (`pnpm e2e:box`): the box's own page against the fake world's community box (claim, links, settings).
  * - `readme` (`pnpm readme:shots`): the README's pictures, from the demo world in fixture mode (`readme/`).
- * Only the servers of the selected project are started. Ports are overridable for parallel runs.
+ * Only the servers of the selected project are started. Ports are overridable for parallel runs; the ports in the
+ * repository's root `.env` count too (only its `*_PORT` lines), so each worktree's browser checks use its own.
  */
+const rootEnv = resolve(import.meta.dirname, '../../.env');
+if (existsSync(rootEnv)) {
+  for (const [key, value] of Object.entries(parseEnv(readFileSync(rootEnv, 'utf8')))) {
+    if (key.endsWith('_PORT') && !process.env[key]) process.env[key] = value;
+  }
+}
 const visualPort = Number(process.env.WEB_VISUAL_PORT || 5191);
 const visualURL = `http://localhost:${visualPort}`;
 const storybookPort = Number(process.env.STORYBOOK_VISUAL_PORT || 6192);

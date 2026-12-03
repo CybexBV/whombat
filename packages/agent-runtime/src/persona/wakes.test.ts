@@ -311,26 +311,27 @@ describe('t3ThreadTurnLines (Whombat t3code.md)', () => {
     expect(plain).not.toContain('still watches');
   });
 
-  it('doesn’t retell a report Whombat posted itself: a next step it waited for, else no reply', () => {
+  it('tells what came of a report Whombat folded in the chat, and carries on without being asked', () => {
     const text = t3ThreadTurnLines(woken([moved({ reported: true })]), 'NO_REPLY').join('\n');
-    // The answer is still there as data.
+    // The answer is there to read, the report is folded: the agent tells the person and takes the next step.
     expect(text).toContain('Pull request #12');
-    expect(text).toContain('already posted');
-    expect(text).toContain('NO_REPLY');
-    expect(text).not.toContain('plain sentences, in your own words');
-    // One that failed: a line that it ran into a problem, and the next step.
+    expect(text).toContain('folded');
+    expect(text).toContain('one to three plain sentences');
+    expect(text).toContain('take the next step now');
+    expect(text).not.toContain('NO_REPLY');
+    // One that failed: what went wrong, and the next step.
     const failed = t3ThreadTurnLines(
       woken([moved({ reported: true, status: 'failed', answer: null })]),
       'NO_REPLY',
     ).join('\n');
-    expect(failed).toContain('ran into a problem');
+    expect(failed).toContain('what went wrong');
     expect(failed).toContain('next step');
     expect(failed).not.toContain('NO_REPLY');
     expect(failed).not.toContain('Whombat read no answer');
     // Not posted: told as before.
     const told = t3ThreadTurnLines(woken([moved({ reported: false })]), 'NO_REPLY').join('\n');
     expect(told).toContain('plain sentences, in your own words');
-    expect(told).not.toContain('already posted');
+    expect(told).not.toContain('folded');
   });
 
   it('tells the assistant to continue an unlanded report run instead of replying NO_REPLY on a T3 Code wake', () => {

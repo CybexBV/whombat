@@ -32,7 +32,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
-import { badRequest, conflict, notFound } from '../../lib/errors';
+import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { planDossier } from '../documents/plan';
 import { syncQuestions } from '../documents/questions';
@@ -40,22 +40,38 @@ import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { dossierInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
+import { inSnapshot } from '../ledger/snapshot';
 import { financeError, publishFinanceChanged, staleError } from '../module';
-import { type ProposalRow, toFinanceProposal } from '../views';
+import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
-import { storeDraftProposal } from './drafts';
+import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
+import {
+  evaluateDraftLook,
+  type LookSnapshot,
+  loadLookSnapshot,
+  loadSingleDraftLookSnapshot,
+  proposalItemInfo,
+} from './look';
 
 type Reader = Db | Tx;
 
-/** What keeps each proposal from being approved; nothing for one that is no longer a draft. Reads per administration. */
-export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Promise<FinanceProposal[]> {
-  const open = rows.filter((r) => r.status === 'draft' || r.status === 'approved');
-  const adminIds = [...new Set(open.map((r) => r.adminId))];
-  const [admins, accounts, closed, bank, invoiceLines] =
-    adminIds.length === 0
-      ? [[], [], [], new Set<string>(), new Map<string, InvoiceLines>()]
-      : await Promise.all([
-          db
+/** What keeps each proposal from being approved, plus live `look` reasons and item labels on drafts (minor 36+). */
+export async function withProblems(
+  db: Reader,
+  rows: readonly ProposalRow[],
+  protocolMinor?: number,
+  options: { lookSnapshot?: LookSnapshot | undefined } = {},
+): Promise<FinanceProposal[]> {
+  if (rows.length === 0) return [];
+  return inSnapshot(db, async (snap) => {
+    const open = rows.filter((r) => r.status === 'draft' || r.status === 'approved');
+    const drafts = rows.filter((r) => r.status === 'draft');
+    const guards = readsFinanceGuards(protocolMinor);
+    const adminIds = [...new Set(open.map((r) => r.adminId))];
+    const [admins, accounts, closed, bank, invoiceLines, loadedLook] = await Promise.all([
+      adminIds.length === 0
+        ? []
+        : snap
             .select({
               id: financeAdministrations.id,
               startDate: financeAdministrations.startDate,
@@ -63,7 +79,9 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
             })
             .from(financeAdministrations)
             .where(inArray(financeAdministrations.id, adminIds)),
-          db
+      adminIds.length === 0
+        ? []
+        : snap
             .select({
               adminId: financeAccounts.adminId,
               id: financeAccounts.id,
@@ -75,7 +93,9 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
             })
             .from(financeAccounts)
             .where(inArray(financeAccounts.adminId, adminIds)),
-          db
+      adminIds.length === 0
+        ? []
+        : snap
             .select({
               adminId: financePeriods.adminId,
               startsOn: financePeriods.startsOn,
@@ -83,44 +103,72 @@ export async function withProblems(db: Reader, rows: readonly ProposalRow[]): Pr
             })
             .from(financePeriods)
             .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
-          bankLedgerAccountIds(db, adminIds),
-          // A sale's VAT may be rounded per line of its invoice.
-          dossierInvoiceLines(
-            db,
+      adminIds.length === 0 ? new Set<string>() : bankLedgerAccountIds(snap, adminIds),
+      // A sale's VAT may be rounded per line of its invoice.
+      adminIds.length === 0
+        ? new Map<string, InvoiceLines>()
+        : dossierInvoiceLines(
+            snap,
             open.flatMap((r) => (r.dossierId ? [r.dossierId] : [])),
           ),
-        ]);
-  const start = new Map(admins.map((a) => [a.id, a.startDate]));
-  const books = new Map(admins.map((a) => [a.id, a.baseCurrency]));
-  const charts = new Map<string, Map<string, ProblemAccount>>();
-  for (const a of accounts) {
-    const chart = charts.get(a.adminId) ?? new Map<string, ProblemAccount>();
-    // An account a bank account books on is the bank in the checks, as at posting.
-    chart.set(a.code, { ...a, role: checkedRole(a, bank) });
-    charts.set(a.adminId, chart);
-  }
-  return rows.map((row) => {
-    if (row.status !== 'draft' && row.status !== 'approved') return toFinanceProposal(row, []);
-    const problems: ProposalProblem[] = proposalProblems(
-      row.lines,
-      {
-        entryDate: row.entryDate,
-        startDate: start.get(row.adminId) ?? row.entryDate,
-        accounts: charts.get(row.adminId) ?? new Map(),
-        closed: closed.some(
-          (p) => p.adminId === row.adminId && p.startsOn <= row.entryDate && p.endsOn >= row.entryDate,
-        ),
-        baseCurrency: books.get(row.adminId) ?? 'EUR',
-        invoiceLines: row.dossierId ? invoiceLines.get(row.dossierId) : undefined,
-      },
-      row,
-    );
-    return toFinanceProposal(row, problems);
+      !guards || drafts.length === 0 || options.lookSnapshot
+        ? null
+        : (drafts.length === 1
+            ? loadSingleDraftLookSnapshot(snap, drafts[0] as ProposalRow)
+            : loadLookSnapshot(snap, (drafts[0] as ProposalRow).burrowId, drafts)
+          ).catch((error: unknown) => {
+            // An overflowing item sum is refused at approval (`too_large`), not when reading or creating a draft.
+            if (error instanceof ApiError && error.code === 'too_large') return null;
+            throw error;
+          }),
+    ]);
+    const lookSnap = options.lookSnapshot ?? loadedLook;
+    const start = new Map(admins.map((a) => [a.id, a.startDate]));
+    const books = new Map(admins.map((a) => [a.id, a.baseCurrency]));
+    const charts = new Map<string, Map<string, ProblemAccount>>();
+    for (const a of accounts) {
+      const chart = charts.get(a.adminId) ?? new Map<string, ProblemAccount>();
+      // An account a bank account books on is the bank in the checks, as at posting.
+      chart.set(a.code, { ...a, role: checkedRole(a, bank) });
+      charts.set(a.adminId, chart);
+    }
+    return rows.map((row) => {
+      if (row.status !== 'draft' && row.status !== 'approved')
+        return toFinanceProposal(row, [], protocolMinor);
+      const problems: ProposalProblem[] = proposalProblems(
+        row.lines,
+        {
+          entryDate: row.entryDate,
+          startDate: start.get(row.adminId) ?? row.entryDate,
+          accounts: charts.get(row.adminId) ?? new Map(),
+          closed: closed.some(
+            (p) => p.adminId === row.adminId && p.startsOn <= row.entryDate && p.endsOn >= row.entryDate,
+          ),
+          baseCurrency: books.get(row.adminId) ?? 'EUR',
+          invoiceLines: row.dossierId ? invoiceLines.get(row.dossierId) : undefined,
+        },
+        row,
+      );
+      if (row.status === 'draft' && guards && lookSnap) {
+        const look = evaluateDraftLook(row, lookSnap);
+        const items = proposalItemInfo(row, lookSnap);
+        return toFinanceProposal(row, problems, protocolMinor, {
+          reasons: look.reasons,
+          refuses: look.refuses,
+          items,
+        });
+      }
+      return toFinanceProposal(row, problems, protocolMinor);
+    });
   });
 }
 
-export async function proposalView(db: Reader, row: ProposalRow): Promise<FinanceProposal> {
-  return (await withProblems(db, [row]))[0] as FinanceProposal;
+export async function proposalView(
+  db: Reader,
+  row: ProposalRow,
+  protocolMinor?: number,
+): Promise<FinanceProposal> {
+  return (await withProblems(db, [row], protocolMinor))[0] as FinanceProposal;
 }
 
 async function lockedProposal(tx: Tx, burrowId: string, id: string): Promise<ProposalRow> {
@@ -281,7 +329,7 @@ export async function createProposal(
           input.lines,
         )
       : input.lines;
-  const lines = await withBankLine(tx, line?.id ?? null, kept);
+  const lines = await dropNonItemRefs(tx, admin.id, await withBankLine(tx, line?.id ?? null, kept));
   await checkLineLinks(tx, {
     burrowId,
     adminId: admin.id,
@@ -301,6 +349,8 @@ export async function createProposal(
       description: input.description,
       lines,
       madeBy,
+      origin: line ? { kind: 'manual' } : null,
+      linesBy: madeBy,
       dossierId: dossier?.id ?? null,
       bankLineId: line?.id ?? null,
       counterpartyId: input.counterpartyId,
@@ -379,22 +429,40 @@ export async function updateProposal(
   const lines =
     input.lines === undefined
       ? undefined
-      : await withBankLine(
+      : await dropNonItemRefs(
           tx,
-          row.bankLineId,
-          madeBy === 'assistant'
-            ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
-            : input.lines,
+          row.adminId,
+          await withBankLine(
+            tx,
+            row.bankLineId,
+            madeBy === 'assistant'
+              ? await keepPlaceholders(tx, row.adminId, row.lines, input.lines)
+              : input.lines,
+          ),
         );
+  const nextEntryDate = input.entryDate ?? row.entryDate;
+  const nextCounterpartyId = input.counterpartyId !== undefined ? input.counterpartyId : row.counterpartyId;
+  const nextInvoiceNumber = input.invoiceNumber !== undefined ? input.invoiceNumber : row.invoiceNumber;
+  const nextLines = lines ?? row.lines;
   await checkLineLinks(tx, {
     burrowId: row.burrowId,
     adminId: row.adminId,
     dossierId: row.dossierId,
     madeBy,
-    counterpartyId: input.counterpartyId !== undefined ? input.counterpartyId : row.counterpartyId,
-    invoiceNumber: input.invoiceNumber !== undefined ? input.invoiceNumber : row.invoiceNumber,
-    lines: lines ?? row.lines,
+    counterpartyId: nextCounterpartyId,
+    invoiceNumber: nextInvoiceNumber,
+    lines: nextLines,
   });
+  const authorship = nextDraftAuthorship(
+    row,
+    {
+      entryDate: nextEntryDate,
+      counterpartyId: nextCounterpartyId,
+      invoiceNumber: nextInvoiceNumber,
+      lines: nextLines,
+    },
+    madeBy,
+  );
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -404,6 +472,8 @@ export async function updateProposal(
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
       ...(lines !== undefined ? { lines } : {}),
       madeBy,
+      edited: authorship.edited,
+      linesBy: authorship.linesBy,
       version: row.version + 1,
       updatedAt: ctx.now,
     })
@@ -656,6 +726,7 @@ export async function listProposals(
     cursor?: string;
     limit: number;
   },
+  protocolMinor?: number,
 ): Promise<{ proposals: FinanceProposal[]; nextCursor: string | null }> {
   const [at, id] = query.cursor ? query.cursor.split('|') : [];
   const when = at ? new Date(at) : null;
@@ -667,25 +738,27 @@ export async function listProposals(
     when && id
       ? sql`(${financeProposals.createdAt}, ${financeProposals.id}) < (${when.toISOString()}::timestamptz, ${id})`
       : undefined;
-  const rows = await db
-    .select()
-    .from(financeProposals)
-    .where(
-      and(
-        eq(financeProposals.burrowId, burrowId),
-        query.administrationId ? eq(financeProposals.adminId, query.administrationId) : undefined,
-        query.status ? eq(financeProposals.status, query.status) : undefined,
-        query.dossierId ? eq(financeProposals.dossierId, query.dossierId) : undefined,
-        query.bankLineId ? eq(financeProposals.bankLineId, query.bankLineId) : undefined,
-        after,
-      ),
-    )
-    .orderBy(sql`${financeProposals.createdAt} desc, ${financeProposals.id} desc`)
-    .limit(query.limit + 1);
-  const page = rows.slice(0, query.limit);
-  const last = page.at(-1);
-  return {
-    proposals: await withProblems(db, page),
-    nextCursor: rows.length > query.limit && last ? `${last.createdAt.toISOString()}|${last.id}` : null,
-  };
+  return inSnapshot(db, async (snap) => {
+    const rows = await snap
+      .select()
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.burrowId, burrowId),
+          query.administrationId ? eq(financeProposals.adminId, query.administrationId) : undefined,
+          query.status ? eq(financeProposals.status, query.status) : undefined,
+          query.dossierId ? eq(financeProposals.dossierId, query.dossierId) : undefined,
+          query.bankLineId ? eq(financeProposals.bankLineId, query.bankLineId) : undefined,
+          after,
+        ),
+      )
+      .orderBy(sql`${financeProposals.createdAt} desc, ${financeProposals.id} desc`)
+      .limit(query.limit + 1);
+    const page = rows.slice(0, query.limit);
+    const last = page.at(-1);
+    return {
+      proposals: await withProblems(snap, page, protocolMinor),
+      nextCursor: rows.length > query.limit && last ? `${last.createdAt.toISOString()}|${last.id}` : null,
+    };
+  });
 }

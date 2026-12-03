@@ -45,10 +45,11 @@
     },
     {
       "name": "server-int",
-      "about": "The Postgres integration tests next to the changed server files (a throwaway database per file): against the shared dev Postgres when it answers, else a throwaway Postgres of this run's own.",
+      "where": "beast",
+      "about": "The Postgres integration tests next to the changed server files (a throwaway database per file), on the build server with a Postgres of the run's own (scripts/ci/fast-test-postgres.sh): many worktrees testing at once neither load the development machine nor fill the shared dev Postgres's 100 connections.",
       "when": ["apps/server/src/**/*.ts"],
       "unless": ["apps/server/src/{db,commit,test,seed}/**"],
-      "run": "cd apps/server && set --; for d in {dirs}; do d=${d#./apps/server/}; for t in \"$d\"/*.int.test.ts; do [ -f \"$t\" ] && set -- \"$@\" \"$t\"; done; done; if [ $# -eq 0 ]; then echo 'No integration tests next to these files.'; exit 0; fi; fast-test with-postgres --user whombat --password whombat --db whombat --unless-up 127.0.0.1:55432 -- pnpm exec vitest run --config vitest.int.config.ts \"$@\"",
+      "run": "cd apps/server && set --; for d in {dirs}; do d=${d#./apps/server/}; for t in \"$d\"/*.int.test.ts; do [ -f \"$t\" ] && set -- \"$@\" \"$t\"; done; done; if [ $# -eq 0 ]; then echo 'No integration tests next to these files.'; exit 0; fi; ../../scripts/ci/fast-test-postgres.sh pnpm exec vitest run --config vitest.int.config.ts \"$@\"",
       "retry": false
     },
     {

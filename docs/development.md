@@ -49,8 +49,11 @@ WHOMBAT_EDITION=community pnpm dev
 
 The server logs `Open http://localhost:…/ to use this Whombat in a browser here.` and a claim code: open the link,
 claim the box with the code, and you're in. `.env.example`'s `DATABASE_URL` is the Compose file's Postgres; change
-`PORT` and `WHOMBAT_HOME` (default `~/.whombat`) when you need to. Put `TMPDIR` on a disk with room to spare if your
-`/tmp` is small: every test run makes a temporary folder of its own there.
+`PORT` and `WHOMBAT_HOME` (default `~/.whombat`) when you need to. To run several checkouts side by side, give each
+its own `PORT`, `WHOMBAT_HOME` and database name in its `.env`: `pnpm dev` makes a database on this machine's Postgres
+when it isn't there yet, and the browser checks take their ports (`WEB_VISUAL_PORT` and the other `*_PORT` lines) from
+the same file. Put `TMPDIR` on a disk with room to spare if your `/tmp` is small: every test run makes a temporary
+folder of its own there.
 
 `pnpm dev` (`scripts/dev.ts`) runs the server, the runner and the agent's commands' network as one box with
 development's stand-ins: the box's identity made at the first start (`$WHOMBAT_HOME/identity/content.key`), a

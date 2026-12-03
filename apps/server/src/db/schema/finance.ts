@@ -13,6 +13,7 @@
  */
 import type {
   DossierProblem,
+  DraftOrigin,
   FieldCheck,
   FieldEvidence,
   FinanceRouting,
@@ -98,6 +99,14 @@ export const financeAdministrations = pgTable(
     officialFilerNote: text('official_filer_note'),
     /** The chart template its accounts started from; null when the chart started empty (or before this was kept). */
     chartTemplate: text('chart_template'),
+    /** Legal form confirmed by the owner (`bv`, `eenmanszaak`, `other`); null until confirmed. */
+    formKind: text('form_kind').$type<'bv' | 'eenmanszaak' | 'other'>(),
+    /** How this business files VAT returns; null until confirmed. */
+    vatFiling: text('vat_filing').$type<'returns' | 'mixed' | 'unity' | 'kor' | 'exempt'>(),
+    /** Whether the tax office lets this business count VAT by payment date (kasstelsel); null until set. */
+    vatCashScheme: boolean('vat_cash_scheme'),
+    /** Roles the owner skipped on the chart setup strip; null until set. */
+    skippedRoles: jsonb('skipped_roles').$type<string[]>(),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
@@ -416,6 +425,12 @@ export const financeProposals = pgTable(
     invoiceNumber: text('invoice_number'),
     lines: jsonb('lines').$type<ProposalLine[]>().notNull(),
     madeBy: text('made_by').$type<'person' | 'assistant' | 'rule' | 'import'>().notNull(),
+    /** Why Finance built this bank-line draft; written once when it is stored, null on other drafts and older ones. */
+    origin: jsonb('origin').$type<DraftOrigin>(),
+    /** Someone changed what the draft books (its lines, date, counterparty or invoice number) since it was built. */
+    edited: boolean('edited').notNull().default(false),
+    /** Who last set the draft's lines: Finance's signer for what Finance builds, the maker for a hand-made draft. */
+    linesBy: text('lines_by').$type<'person' | 'assistant' | 'rule' | 'import'>(),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),
@@ -644,10 +659,18 @@ export const financeBankLines = pgTable(
     description: text('description').notNull().default(''),
     endToEndId: text('end_to_end_id'),
     bankRef: text('bank_ref'),
+    /**
+     * How many payments the entry holds (a batch), when the statement says: the larger of its declared count and its
+     * transaction details. Null for one payment's details or a line stored before it was read. Not part of the line's
+     * identity.
+     */
+    transactionCount: integer('transaction_count'),
     /** What makes a line the same line in an overlapping statement. */
     lineHash: text('line_hash').notNull(),
     status: text('status').$type<'new' | 'proposed' | 'booked' | 'ignored'>().notNull().default('new'),
     proposalId: text('proposal_id'),
+    /** When the owner set this bank line aside; null while not ignored or before it was tracked. */
+    ignoredAt: ts('ignored_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },

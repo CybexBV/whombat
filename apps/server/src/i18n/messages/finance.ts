@@ -92,6 +92,30 @@ export const FINANCE = splitPairs({
     'Can I post this booking? It waits for your yes.',
     'Mag ik deze boeking boeken? Hij wacht op je ja.',
   ],
+  'finance.card.look.another_draft_first': [
+    'Another draft takes this amount first.',
+    'Een ander concept neemt dit bedrag eerst.',
+  ],
+  'finance.card.look.two_documents': [
+    'Two documents share this number: check which this pays.',
+    'Twee documenten delen dit nummer: kijk welke deze betaalt.',
+  ],
+  'finance.card.look.many_documents': [
+    '{count} documents share this number: check which this pays.',
+    '{count} documenten delen dit nummer: kijk welke deze betaalt.',
+  ],
+  'finance.card.look.batch_line': [
+    'This payment holds {count} payments: check what it pays.',
+    'Deze betaling bevat {count} betalingen: kijk wat hij betaalt.',
+  ],
+  'finance.card.look.fee_names_party': [
+    'This looks like a fee, but it names {party}: check it.',
+    'Dit lijkt op bankkosten, maar noemt {party}: kijk er even naar.',
+  ],
+  'finance.card.look.other_counterparty_iban': [
+    'This account belongs to {party}: check that this is the right invoice.',
+    'Deze rekening hoort bij {party}: kijk of dit de juiste factuur is.',
+  ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
     'Een conceptboeking voor {business} afwijzen',
@@ -276,6 +300,10 @@ export const FINANCE = splitPairs({
   'finance.card.account.new': ['{account} (new) · {details}', '{account} (nieuw) · {details}'],
   'finance.card.account.changes': ['{account}: {changes}', '{account}: {changes}'],
   'finance.card.account.same': ['{account}: stays as it is', '{account}: blijft zoals hij is'],
+  'finance.card.account.roleStays': [
+    '{account}: its role stays as it is',
+    '{account}: de rol blijft zoals hij is',
+  ],
   'finance.card.change': ['{label}: {from} → {to}', '{label}: {from} → {to}'],
   'finance.card.accountField.name': ['Name', 'Naam'],
   'finance.card.accountField.type': ['Kind', 'Soort'],
@@ -290,6 +318,7 @@ export const FINANCE = splitPairs({
   'finance.card.kind.revenue': ['Revenue', 'Opbrengst'],
   'finance.card.kind.expense': ['Expense', 'Kosten'],
   'finance.card.role.none': ['None', 'Geen'],
+  'finance.card.role.other': ['Another role', 'Een andere rol'],
   'finance.card.role.bank': ['Bank', 'Bank'],
   'finance.card.role.bank_costs': ['Bank costs', 'Bankkosten'],
   'finance.card.role.receivables': ['Customers to receive', 'Te ontvangen van klanten'],

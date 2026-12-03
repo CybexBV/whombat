@@ -690,6 +690,19 @@ describe('a draft the owner changes', () => {
     // A choice that does change something is saved as before.
     expect(chooseVatLines(lines, 1, 'nl_high', CHART, null).ok).toBe(true);
   });
+  it('drops a line’s open-item link when its account moves off receivables or payables', () => {
+    const chart = [...CHART, account('1300', 'asset', 'receivables')];
+    const payLine = full('1600', 12100, 0, { itemRef: 'fcp_acme:2027001' });
+    const rows = draftRows([payLine, full('1100', 0, 12100)], null, 'en-GB');
+    // Still on payables: keeps itemRef.
+    expect(rowsToLines(rows, 'Payment', 2, 'en-GB', chart)?.[0]?.itemRef).toBe('fcp_acme:2027001');
+    // Moved to receivables: keeps itemRef.
+    const onAr = rows.map((r) => (r.key === 1 ? { ...r, account: '1300' } : r));
+    expect(rowsToLines(onAr, 'Payment', 2, 'en-GB', chart)?.[0]?.itemRef).toBe('fcp_acme:2027001');
+    // Moved to an expense account: drops itemRef.
+    const onCost = rows.map((r) => (r.key === 1 ? { ...r, account: '4500' } : r));
+    expect(rowsToLines(onCost, 'Payment', 2, 'en-GB', chart)?.[0]?.itemRef).toBeNull();
+  });
 });
 
 describe('an exchange rate the owner types', () => {
@@ -941,6 +954,14 @@ describe('refusals', () => {
   it('has words for each Finance code, then for the HTTP answer', () => {
     expect(refusalKey({ code: 'stale', status: 409 })).toBe('fin.err.stale');
     expect(refusalKey({ code: 'closed_period', status: 409 })).toBe('fin.err.closed_period');
+    expect(refusalKey({ code: 'needs_look', status: 409 })).toBe('fin.err.needs_look');
+    expect(refusalKey({ code: 'look_timeout', status: 503 })).toBe('fin.err.look_timeout');
+    expect(refusalKey({ code: 'proposal_problems', status: 409, reason: 'before_start' })).toBe(
+      'fin.err.before_start',
+    );
+    expect(refusalKey({ code: 'closed_period', status: 409, reason: 'closed_period' })).toBe(
+      'fin.err.closed_month',
+    );
     expect(refusalKey({ code: 'not_found', status: 404 })).toBe('fin.err.not_found');
     expect(refusalKey({ code: 'validation_failed', status: 400 })).toBe('fin.err.invalid');
     expect(refusalKey({ code: 'internal', status: 500 })).toBe('fin.err.failed');

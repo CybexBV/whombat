@@ -98,6 +98,8 @@ export async function draftFromDossier(
       description: built.description,
       lines,
       madeBy,
+      origin: null,
+      linesBy: 'rule',
       dossierId: dossier.id,
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,

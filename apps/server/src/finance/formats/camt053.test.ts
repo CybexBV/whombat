@@ -492,3 +492,46 @@ describe('which movement a line is', () => {
     ]);
   });
 });
+
+describe('batch transaction counts', () => {
+  const wrap = (ntryDtls: string) =>
+    v02(
+      '10.00',
+      `<Ntry><Amt Ccy="EUR">100.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><Sts>BOOK</Sts>
+      <BookgDt><Dt>2026-12-01</Dt></BookgDt><AddtlNtryInf>Salaris batch</AddtlNtryInf>${ntryDtls}</Ntry>`,
+    );
+
+  it('keeps null for a single payment or no details', () => {
+    const [single] = parseCamt053(v02('111.00', received)).statements;
+    expect(single?.entries[0]?.transactionCount).toBeNull();
+    const [none] = parseCamt053(wrap('')).statements;
+    expect(none?.entries[0]?.transactionCount).toBeNull();
+  });
+
+  it('sums across every NtryDtls the larger of Btch/NbOfTxs and its TxDtls', () => {
+    const declaredOnly = wrap('<NtryDtls><Btch><NbOfTxs>3</NbOfTxs></Btch></NtryDtls>');
+    expect(parseCamt053(declaredOnly).statements[0]?.entries[0]?.transactionCount).toBe(3);
+
+    const txOnly = wrap(
+      '<NtryDtls><TxDtls><RmtInf><Ustrd>Loon 1</Ustrd></RmtInf></TxDtls><TxDtls><RmtInf><Ustrd>Loon 2</Ustrd></RmtInf></TxDtls></NtryDtls>',
+    );
+    expect(parseCamt053(txOnly).statements[0]?.entries[0]?.transactionCount).toBe(2);
+
+    // Two NtryDtls: first declares 5 with 2 TxDtls (takes 5), second declares 1 with 3 TxDtls (takes 3) → 8.
+    const multi = wrap(
+      `<NtryDtls><Btch><NbOfTxs>5</NbOfTxs></Btch><TxDtls/><TxDtls/></NtryDtls>
+       <NtryDtls><Btch><NbOfTxs>1</NbOfTxs></Btch><TxDtls/><TxDtls/><TxDtls/></NtryDtls>`,
+    );
+    expect(parseCamt053(multi).statements[0]?.entries[0]?.transactionCount).toBe(8);
+  });
+
+  it('keeps transactionCount out of lineKey and lineHashOf so an earlier file keeps its identity', () => {
+    const plain = wrap('');
+    const withBatch = wrap('<NtryDtls><Btch><NbOfTxs>3</NbOfTxs></Btch></NtryDtls>');
+    const a = parseCamt053(plain).statements[0]?.entries[0];
+    const b = parseCamt053(withBatch).statements[0]?.entries[0];
+    expect(a?.transactionCount).toBeNull();
+    expect(b?.transactionCount).toBe(3);
+    expect(a?.lineHash).toBe(b?.lineHash);
+  });
+});

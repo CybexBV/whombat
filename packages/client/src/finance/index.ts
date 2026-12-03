@@ -180,6 +180,10 @@ export interface FinanceRefusal {
   current?: unknown;
   /** A proposal that can't be approved yet: what keeps it (`details.problems`). */
   problems?: readonly string[];
+  /** Extra refusal reason (`details.reason`, e.g. `DraftLookReason` on `needs_look` or `before_start`). */
+  reason?: unknown;
+  /** All refusal reasons (`details.reasons`, e.g. on `needs_look`). */
+  reasons?: readonly unknown[];
   /** The HTTP status the box answered with. */
   status: number;
 }
@@ -199,6 +203,8 @@ export function financeRefusal(error: unknown): FinanceRefusal | null {
   if (details && 'current' in details) out.current = details.current;
   if (details && Array.isArray(details.problems))
     out.problems = details.problems.filter((p): p is string => typeof p === 'string');
+  if (details && 'reason' in details) out.reason = details.reason;
+  if (details && Array.isArray(details.reasons)) out.reasons = details.reasons;
   return out;
 }
 
@@ -218,6 +224,11 @@ export function newIdempotencyKey(random: (n: number) => Uint8Array = randomByte
   let out = '';
   for (const b of bytes) out += KEY_CHARS[b % KEY_CHARS.length];
   return out;
+}
+
+/** One press id per *Book all* press (`BookAllPressId`: 8 to 64 of `[A-Za-z0-9_-]`), kept on every approval of it. */
+export function newBookAllPressId(random: (n: number) => Uint8Array = randomBytes): string {
+  return `press_${newIdempotencyKey(random)}`;
 }
 
 function randomBytes(n: number): Uint8Array {

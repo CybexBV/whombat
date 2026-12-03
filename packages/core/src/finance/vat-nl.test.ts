@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { VatCode, type VatRubric } from '../domain/finance.js';
+import { AccountRole, VatCode, type VatRubric } from '../domain/finance.js';
 import { MoneyRangeError } from './money.js';
 import {
   dutchVatMisfits,
+  FUTURE_NON_PURCHASE_ROLES,
   isEuCountry,
   isPurchaseBaseAccount,
   partyCountry,
@@ -697,5 +698,135 @@ describe('helpers', () => {
     expect(partyCountry({ vatId: '12345', country: 'nl' })).toBe('NL');
     expect(partyCountry({ vatId: null, country: null })).toBeNull();
     expect(vatIdCountry('nl 0000.99991.B11')).toBe('NL');
+  });
+});
+
+describe('future non-purchase roles in the VAT gates', () => {
+  const TYPES = ['asset', 'liability', 'equity', 'revenue', 'expense'] as const;
+
+  it('lists the five future roles as text outside AccountRole', () => {
+    expect([...FUTURE_NON_PURCHASE_ROLES]).toEqual([
+      'transit',
+      'vat_settlement',
+      'vpb_payable',
+      'private_withdrawals',
+      'private_deposits',
+    ]);
+    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+      expect((AccountRole.options as readonly string[]).includes(role)).toBe(false);
+    }
+  });
+
+  it('isPurchaseBaseAccount excludes the future roles on every type and keeps today’s rule for receivables, payables and current_account', () => {
+    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+      for (const type of TYPES) {
+        expect(isPurchaseBaseAccount({ type, role }), `${role} on ${type}`).toBe(false);
+      }
+    }
+    for (const role of ['receivables', 'payables', 'current_account'] as const) {
+      expect(isPurchaseBaseAccount({ type: 'asset', role })).toBe(true);
+      expect(isPurchaseBaseAccount({ type: 'expense', role })).toBe(true);
+      expect(isPurchaseBaseAccount({ type: 'liability', role })).toBe(false);
+      expect(isPurchaseBaseAccount({ type: 'equity', role })).toBe(false);
+      expect(isPurchaseBaseAccount({ type: 'revenue', role })).toBe(false);
+    }
+  });
+
+  it('vatItemFromLedgerLine skips coded lines on the future roles and keeps today’s rule for existing roles', () => {
+    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+      for (const type of ['asset', 'expense', 'liability', 'equity'] as const) {
+        expect(
+          vatItemFromLedgerLine(
+            { ref: 'l1', vatCode: 'eu_services', debit: 10000, credit: 0 },
+            { type, role },
+          ),
+        ).toBeNull();
+      }
+    }
+    for (const role of ['receivables', 'payables', 'current_account'] as const) {
+      expect(
+        vatItemFromLedgerLine(
+          { ref: 'l1', vatCode: 'eu_services', debit: 10000, credit: 0 },
+          { type: 'asset', role },
+        ),
+      ).toMatchObject({ side: 'purchase', part: 'base', amount: 10000 });
+      expect(
+        vatItemFromLedgerLine(
+          { ref: 'l1', vatCode: 'eu_services', debit: 10000, credit: 0 },
+          { type: 'expense', role },
+        ),
+      ).toMatchObject({ side: 'purchase', part: 'base', amount: 10000 });
+      expect(
+        vatItemFromLedgerLine(
+          { ref: 'l1', vatCode: 'eu_services', debit: 10000, credit: 0 },
+          { type: 'liability', role },
+        ),
+      ).toBeNull();
+    }
+  });
+
+  it('dutchVatMisfits skips the future roles as a purchase base and keeps today’s rule for existing roles', () => {
+    for (const role of FUTURE_NON_PURCHASE_ROLES) {
+      const acc = { type: 'asset' as const, role };
+      expect(
+        dutchVatMisfits(
+          [
+            { vatCode: 'nl_high', debit: 10000, credit: 0 },
+            { vatCode: null, debit: 0, credit: 10000 },
+          ],
+          (l) => (l.debit > 0 ? acc : { type: 'liability', role: 'payables' }),
+          'purchase',
+        ),
+      ).toEqual([]);
+    }
+    for (const role of ['receivables', 'payables', 'current_account'] as const) {
+      expect(
+        dutchVatMisfits(
+          [
+            { vatCode: 'nl_high', debit: 10000, credit: 0 },
+            { vatCode: null, debit: 0, credit: 10000 },
+          ],
+          (l) => (l.debit > 0 ? { type: 'expense', role } : { type: 'asset', role: 'bank' }),
+          'purchase',
+        ),
+      ).toEqual([0]);
+    }
+  });
+
+  it('vatLineMisfits holds a coded line on every future role on assets, liabilities and equity', () => {
+    const cases: { type: 'asset' | 'liability' | 'equity'; role: string }[] = [
+      { type: 'asset', role: 'transit' },
+      { type: 'asset', role: 'vat_settlement' },
+      { type: 'liability', role: 'vat_settlement' },
+      { type: 'liability', role: 'vpb_payable' },
+      { type: 'equity', role: 'private_withdrawals' },
+      { type: 'equity', role: 'private_deposits' },
+    ];
+    for (const account of cases) {
+      expect(
+        vatLineMisfits([{ vatCode: 'eu_services', debit: 10000, credit: 0 }], () => account),
+        `${account.role} on ${account.type}`,
+      ).toEqual([0]);
+    }
+    // Existing roles keep today's rule: coded line on asset receivables/current_account or liability payables is flagged,
+    // while an expense current_account is allowed.
+    expect(
+      vatLineMisfits([{ vatCode: 'eu_services', debit: 10000, credit: 0 }], () => ({
+        type: 'asset',
+        role: 'receivables',
+      })),
+    ).toEqual([0]);
+    expect(
+      vatLineMisfits([{ vatCode: 'eu_services', debit: 10000, credit: 0 }], () => ({
+        type: 'asset',
+        role: 'current_account',
+      })),
+    ).toEqual([0]);
+    expect(
+      vatLineMisfits([{ vatCode: 'eu_services', debit: 10000, credit: 0 }], () => ({
+        type: 'expense',
+        role: 'current_account',
+      })),
+    ).toEqual([]);
   });
 });

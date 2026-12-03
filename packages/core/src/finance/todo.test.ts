@@ -158,6 +158,37 @@ describe('placeTodo', () => {
     ]);
   });
 
+  it('places drafts with live look reasons or refusals, and blocked bank lines, in look', () => {
+    expect(
+      placed(
+        facts({
+          drafts: [
+            draft('clean'),
+            draft('refused', { refuses: true, lookReasons: [{ code: 'item_not_in_books' }] }),
+            draft('note', { refuses: false, lookReasons: [{ code: 'another_draft_first' }] }),
+          ],
+          bankLines: [
+            line('open'),
+            line('before_id'),
+            line('closed_note', { notes: [{ code: 'closed_period' }] }),
+            line('settled_note', { notes: [{ code: 'settled_reference' }] }),
+            line('batch_note', { notes: [{ code: 'batch_line' }] }),
+          ],
+          blockedBankLineIds: new Set(['before_id']),
+        }),
+      ),
+    ).toEqual([
+      ['p:clean', 'ready', 'draft'],
+      ['b:batch_note', 'choice', 'bank_line'],
+      ['b:open', 'choice', 'bank_line'],
+      ['b:settled_note', 'choice', 'bank_line'],
+      ['p:note', 'look', 'draft'],
+      ['p:refused', 'look', 'draft'],
+      ['b:before_id', 'look', 'bank_line'],
+      ['b:closed_note', 'look', 'bank_line'],
+    ]);
+  });
+
   it('asks a choice of a bank line without a draft, and a look when its invoice waits first', () => {
     const out = placeTodo(
       facts({
@@ -271,5 +302,31 @@ describe('the other half of a payment', () => {
     expect(relatedInvoice(payment(), [invoice('d1'), invoice('d2')])).toBeNull();
     expect(relatedPayment(invoice('d1'), [payment(), payment({ id: 'l2', amount: -1 })])).toBe('l1');
     expect(relatedPayment(invoice('d1'), [payment(), payment({ id: 'l2' })])).toBeNull();
+  });
+
+  it('never relates a bank line naming another of the business’s own bank accounts', () => {
+    const checking = 'NL01BANK0000000001';
+    const savings = 'NL02BANK0000000002';
+    const ownMap = new Map([
+      ['fba_checking', checking],
+      ['fba_savings', savings],
+    ]);
+    const transfer = payment({
+      bankAccountId: 'fba_checking',
+      counterpartyIban: savings,
+      description: 'Factuur 2027-0412',
+    });
+    expect(paysInvoice(transfer, invoice('d1'), ownMap)).toBe(false);
+    expect(relatedInvoice(transfer, [invoice('d1')], ownMap)).toBeNull();
+    expect(relatedPayment(invoice('d1'), [transfer], ownMap)).toBeNull();
+    // Set form also excludes own IBANs (whitespace-insensitive).
+    expect(paysInvoice(transfer, invoice('d1'), new Set(['NL02 BANK 0000 0000 02']))).toBe(false);
+    // A line to a third-party IBAN still relates normally.
+    const supplier = payment({
+      bankAccountId: 'fba_checking',
+      counterpartyIban: 'NL91ABNA0417164300',
+    });
+    expect(relatedInvoice(supplier, [invoice('d1')], ownMap)).toBe('d1');
+    expect(relatedPayment(invoice('d1'), [transfer, supplier], ownMap)).toBe('l1');
   });
 });

@@ -199,6 +199,8 @@ async function postOpening(
       description: c.documentName.slice(0, 200),
       lines,
       madeBy: 'import',
+      origin: null,
+      linesBy: 'import',
     },
     ctx.now,
   );
@@ -453,6 +455,8 @@ async function storePayrollRuns(
         description: proposal.description,
         lines: proposal.lines,
         madeBy: 'import',
+        origin: null,
+        linesBy: 'import',
       },
       ctx.now,
     );

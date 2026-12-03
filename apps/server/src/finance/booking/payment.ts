@@ -7,7 +7,13 @@ import type { FinanceBankLine, FinanceProposal } from '@whombat/core';
 import { itemRefFor, relatedPayment, type TodoInvoiceFacts } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
-import { financeBankLines, financeCounterparties, financeProposals } from '../../db/schema/index';
+import {
+  financeAccounts,
+  financeBankLines,
+  financeCounterparties,
+  financeProposals,
+} from '../../db/schema/index';
+import { ownAccountIbansMap, ownBankAccounts } from '../bank/own-accounts';
 import { toFinanceBankLine } from '../bank/views';
 import { type DossierRow, isSetAside, SALES_KINDS } from '../documents/views';
 import { withProblems } from './proposals';
@@ -18,20 +24,36 @@ const CANDIDATES = 50;
 export async function dossierPayment(
   db: Db,
   dossier: DossierRow,
+  protocolMinor?: number,
 ): Promise<{ bankLine: FinanceBankLine; proposal: FinanceProposal | null } | null> {
   if (!dossier.adminId) return null;
   const f = dossier.fields;
-  // The item its booking opened (or will open): what its drafts and booking name, and its party and number.
+  // Open items exist only on receivables and payables accounts: ignore any stale `itemRef` left on another account.
+  const itemAccounts = await db
+    .select({ code: financeAccounts.code })
+    .from(financeAccounts)
+    .where(
+      and(
+        eq(financeAccounts.adminId, dossier.adminId),
+        inArray(financeAccounts.role, ['receivables', 'payables']),
+      ),
+    );
+  const itemCodes = new Set(itemAccounts.map((a) => a.code));
+  // The item its booking opened (or will open): what its drafts and booking name on AR/AP, and its party and number.
   const own = await db
     .select({ lines: financeProposals.lines })
     .from(financeProposals)
     .where(
       and(eq(financeProposals.dossierId, dossier.id), inArray(financeProposals.status, ['draft', 'posted'])),
     );
-  const refs = new Set(own.flatMap((p) => p.lines.flatMap((l) => (l.itemRef ? [l.itemRef] : []))));
+  const refs = new Set(
+    own.flatMap((p) =>
+      p.lines.flatMap((l) => (l.itemRef && itemCodes.has(l.accountCode) ? [l.itemRef] : [])),
+    ),
+  );
   const named = itemRefFor(dossier.counterpartyId, f.invoiceNumber);
   if (named) refs.add(named);
-  if (refs.size > 0) {
+  if (refs.size > 0 && itemCodes.size > 0) {
     const settling = await db
       .select({ line: financeBankLines, proposal: financeProposals })
       .from(financeBankLines)
@@ -46,15 +68,19 @@ export async function dossierPayment(
             where l->>'itemRef' in (${sql.join(
               [...refs].map((r) => sql`${r}`),
               sql`, `,
-            )}))`,
+            )})
+              and l->>'accountCode' in (${sql.join(
+                [...itemCodes].map((c) => sql`${c}`),
+                sql`, `,
+              )}))`,
         ),
       )
       .limit(2);
     const [only] = settling;
     if (only && settling.length === 1)
       return {
-        bankLine: toFinanceBankLine(only.line),
-        proposal: (await withProblems(db, [only.proposal]))[0] ?? null,
+        bankLine: toFinanceBankLine(only.line, protocolMinor),
+        proposal: (await withProblems(db, [only.proposal], protocolMinor))[0] ?? null,
       };
     if (settling.length > 1) return null;
   }
@@ -80,22 +106,25 @@ export async function dossierPayment(
     paymentReference: f.paymentReference,
     setAside: isSetAside(dossier),
   };
-  const lines = await db
-    .select()
-    .from(financeBankLines)
-    .where(
-      and(
-        eq(financeBankLines.burrowId, dossier.burrowId),
-        eq(financeBankLines.adminId, dossier.adminId),
-        eq(financeBankLines.status, 'new'),
-        isNull(financeBankLines.proposalId),
-        sql`abs(${financeBankLines.amount}) = ${Math.abs(total)}`,
-        sql`upper(${financeBankLines.currency}) = ${f.currency.toUpperCase()}`,
-      ),
-    )
-    .limit(CANDIDATES);
-  const views = lines.map(toFinanceBankLine);
-  const pays = relatedPayment(invoice, views);
+  const [lines, ownAccounts] = await Promise.all([
+    db
+      .select()
+      .from(financeBankLines)
+      .where(
+        and(
+          eq(financeBankLines.burrowId, dossier.burrowId),
+          eq(financeBankLines.adminId, dossier.adminId),
+          eq(financeBankLines.status, 'new'),
+          isNull(financeBankLines.proposalId),
+          sql`abs(${financeBankLines.amount}) = ${Math.abs(total)}`,
+          sql`upper(${financeBankLines.currency}) = ${f.currency.toUpperCase()}`,
+        ),
+      )
+      .limit(CANDIDATES),
+    ownBankAccounts(db, [dossier.adminId]),
+  ]);
+  const views = lines.map((l) => toFinanceBankLine(l, protocolMinor));
+  const pays = relatedPayment(invoice, views, ownAccountIbansMap(ownAccounts, dossier.adminId));
   const line = pays ? views.find((l) => l.id === pays) : undefined;
   return line ? { bankLine: line, proposal: null } : null;
 }
