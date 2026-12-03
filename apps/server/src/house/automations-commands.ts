@@ -16,9 +16,9 @@
  */
 import {
   type AutomationDefinition,
+  AutomationId,
   type AutomationRunStatus,
   type AutomationStepState,
-  AutomationId,
   applyHelperOperationTransition,
   checkHouseForeignStepAllowed,
   checkHouseSequenceAllowed,
@@ -661,7 +661,7 @@ export const houseAutomationTurningOffNotice = defineCommand({
         ),
       )
       .for('update');
-    if (!row || row.state !== 'turning_off' || row.turningOffNotifiedAt !== null) return { notified: false };
+    if (row?.state !== 'turning_off' || row.turningOffNotifiedAt !== null) return { notified: false };
     const [auto] = await tx
       .select({
         name: automations.name,

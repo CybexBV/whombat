@@ -7,6 +7,12 @@ import {
   serverRuns,
 } from './automations-state';
 
+/** A step the test expects to change the row. */
+function must<T>(value: T | null): T {
+  if (value === null) throw new Error('expected a change');
+  return value;
+}
+
 const NOW = new Date('2026-12-04T10:00:00Z');
 const LATER = new Date('2026-12-04T10:05:00Z');
 
@@ -44,13 +50,13 @@ describe('house automation ownership', () => {
     const running = firstOwnership(true, 'house', ['all_native']);
     const turning = nextOwnership(running, off(), NOW);
     expect(turning).toMatchObject({ owner: 'house', state: 'turning_off', revision: 2, pendingSince: NOW });
-    expect(houseCopy(turning!)).toBe('stop');
+    expect(houseCopy(must(turning))).toBe('stop');
     // An answer about the older revision changes nothing.
-    expect(nextOwnership(turning!, { kind: 'house_ack', revision: 1, stopped: true }, LATER)).toBeNull();
+    expect(nextOwnership(must(turning), { kind: 'house_ack', revision: 1, stopped: true }, LATER)).toBeNull();
     // Still running a step of it: stays Turning off.
-    const busy = nextOwnership(turning!, { kind: 'house_ack', revision: 2, stopped: false }, LATER);
+    const busy = nextOwnership(must(turning), { kind: 'house_ack', revision: 2, stopped: false }, LATER);
     expect(busy?.state).toBe('turning_off');
-    const done = nextOwnership(busy!, { kind: 'house_ack', revision: 2, stopped: true }, LATER);
+    const done = nextOwnership(must(busy), { kind: 'house_ack', revision: 2, stopped: true }, LATER);
     expect(done).toMatchObject({ owner: null, state: 'off', pendingSince: null, houseAckRevision: 2 });
   });
 
@@ -58,7 +64,7 @@ describe('house automation ownership', () => {
     const running = firstOwnership(true, 'server', ['uses_bridge']);
     const stopped = nextOwnership(running, off('server'), NOW);
     expect(stopped).toMatchObject({ owner: null, state: 'off', revision: 2 });
-    expect(serverRuns(stopped!)).toBe(false);
+    expect(serverRuns(must(stopped))).toBe(false);
   });
 
   it('moves from the house to the server only after the house confirmed it stopped', () => {
@@ -75,24 +81,24 @@ describe('house automation ownership', () => {
       pendingSince: NOW,
     });
     // Neither engine runs it twice: the server waits, the house stops it.
-    expect(serverRuns(moving!)).toBe(false);
-    expect(houseCopy(moving!)).toBe('stop');
-    const moved = nextOwnership(moving!, { kind: 'house_ack', revision: 2, stopped: true }, LATER);
+    expect(serverRuns(must(moving))).toBe(false);
+    expect(houseCopy(must(moving))).toBe('stop');
+    const moved = nextOwnership(must(moving), { kind: 'house_ack', revision: 2, stopped: true }, LATER);
     expect(moved).toMatchObject({ owner: 'server', state: 'running_in_server', pendingSince: null });
-    expect(serverRuns(moved!)).toBe(true);
-    expect(houseCopy(moved!)).toBe('none');
+    expect(serverRuns(must(moved))).toBe(true);
+    expect(houseCopy(must(moved))).toBe('none');
   });
 
   it('moves from the server to the house: the server stops first, then the house takes the revision', () => {
     const running = firstOwnership(true, 'server', ['uses_bridge']);
     const moving = nextOwnership(running, { kind: 'placed', target: 'house', reasons: ['all_native'] }, NOW);
     expect(moving).toMatchObject({ owner: 'server', state: 'moving_to_house', revision: 2 });
-    expect(serverRuns(moving!)).toBe(false);
-    expect(houseCopy(moving!)).toBe('none');
-    const handed = nextOwnership(moving!, { kind: 'server_stopped' }, NOW);
+    expect(serverRuns(must(moving))).toBe(false);
+    expect(houseCopy(must(moving))).toBe('none');
+    const handed = nextOwnership(must(moving), { kind: 'server_stopped' }, NOW);
     expect(handed).toMatchObject({ owner: 'house', state: 'moving_to_house' });
-    expect(houseCopy(handed!)).toBe('run');
-    const moved = nextOwnership(handed!, { kind: 'house_ack', revision: 2, stopped: false }, LATER);
+    expect(houseCopy(must(handed))).toBe('run');
+    const moved = nextOwnership(must(handed), { kind: 'house_ack', revision: 2, stopped: false }, LATER);
     expect(moved).toMatchObject({ owner: 'house', state: 'running_in_house', pendingSince: null });
   });
 

@@ -7,12 +7,12 @@ import {
   type AutomationDefinition,
   checkHouseAutomationAllowed,
   classifyCapability,
-  decodeNativeCapabilityId,
   decideHouseAutomationPlacement,
+  decodeNativeCapabilityId,
   type HouseAllowlistLookup,
   type HouseAllowlistRefusalCode,
-  type HouseAutomationProgram,
   type HouseAutomationCapabilityInfo,
+  type HouseAutomationProgram,
   type HouseAutomationRunnerKind,
   type HouseCapabilityState,
   type HouseClimateLimits,
@@ -102,7 +102,7 @@ export async function loadHouseAutomationCatalog(
     const dev = deviceById.get(cap.deviceId);
     if (!dev || dev.goneAt !== null) continue;
     const src = sourceById.get(dev.sourceId);
-    if (!src || !src.enabled) continue;
+    if (!src?.enabled) continue;
 
     const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
     const engine = svc.engineFor(dev.engine);
