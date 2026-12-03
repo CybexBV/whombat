@@ -5,6 +5,9 @@ packages:
   - contracts/conformance
   - scripts/package
 allowBuilds:
+  # zigbee-herdsman depends on @serialport/bindings-cpp for USB paths; Whombat opens sticks only via tcp:// through
+  # ctx.serialBridge and never compiles or calls the native addon.
+  '@serialport/bindings-cpp': false
   esbuild: true
   # The sign-in console's PTY (SUB-20): node-pty builds its native addon from source (node-gyp).
   node-pty: true

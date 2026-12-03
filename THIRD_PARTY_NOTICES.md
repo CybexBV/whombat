@@ -443,7 +443,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 758 | permissive |
+| MIT | 773 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -455,10 +455,11 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 | OFL-1.1 | 2 | fonts, used as fonts and never relicensed |
 | CC-BY-4.0 | 1 | attribution required (browser data) |
 | CC0-1.0 | 1 | permissive |
+| GPL-3.0-or-later | 1 | copyleft: compatible with AGPL-3.0-only under GPL-3.0 section 13 (combined work stays AGPL-3.0-only; changes to those files stay GPL-3.0-or-later) |
 | MIT-0 | 1 | permissive |
 | Python-2.0 | 1 | the PSF licence, GPL-compatible |
 
-Where a package offers a choice, Whombat uses it under the most permissive licence it offers; these also offer one that couldn't be combined with the AGPL: @zone-eu/mailsplit (MIT OR EUPL-1.1+: MIT), node-forge (BSD-3-Clause OR GPL-2.0: BSD-3-Clause).
+Where a package offers a choice, Whombat uses it under the most permissive licence it offers; these also offer one that couldn't be combined with the AGPL: @zone-eu/mailsplit (MIT OR EUPL-1.1+: MIT), node-forge (BSD-3-Clause OR GPL-2.0: BSD-3-Clause), slip (MIT OR GPL-2.0: MIT).
 
 Corrected from the package's own files:
 
@@ -550,6 +551,7 @@ Corrected from the package's own files:
 | @chainsafe/is-ip | 2.1.0 | MIT | <https://github.com/ChainSafe/is-ip#readme> |
 | @chainsafe/netmask | 2.0.0 | MIT |  |
 | @chevrotain/types | 11.1.2 | Apache-2.0 | <https://chevrotain.io/documentation/> |
+| @date-fns/tz | 1.5.0 | MIT | <https://github.com/date-fns/date-fns#readme> |
 | @dnsquery/dns-packet | 6.1.1 | MIT | <https://github.com/dnsquery/dns-packet> |
 | @egjs/hammerjs | 2.0.17 | MIT | <http://naver.github.io/egjs> |
 | @expo-google-fonts/bricolage-grotesque | 0.4.1 | MIT AND OFL-1.1 | <https://github.com/expo/google-fonts/tree/master/font-packages/bricolage-grotesque#readme> |
@@ -682,6 +684,11 @@ Corrected from the package's own files:
 | @react-navigation/routers | 7.6.4 | MIT | <https://reactnavigation.org/docs/custom-routers/> |
 | @scure/base | 2.4.0 | MIT | <https://paulmillr.com/noble/#scure> |
 | @selderee/plugin-htmlparser2 | 0.12.0 | MIT | <https://github.com/mxxii/selderee> |
+| @serialport/bindings-cpp | 13.0.1 | MIT | <https://github.com/serialport/bindings-cpp#readme> |
+| @serialport/bindings-interface | 1.2.2 | MIT | <https://github.com/serialport/bindings-interface> |
+| @serialport/parser-delimiter | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
+| @serialport/parser-readline | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
+| @serialport/stream | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @simplewebauthn/server | 14.0.3 | MIT | <https://github.com/MasterKale/SimpleWebAuthn/tree/master/packages/server#readme> |
 | @sinclair/typebox | 0.27.12 | MIT | <https://github.com/sinclairzx81/sinclair-typebox#readme> |
 | @sindresorhus/fnv1a | 3.1.0 | MIT | <https://github.com/sindresorhus/fnv1a#readme> |
@@ -799,6 +806,7 @@ Corrected from the package's own files:
 | big-integer | 1.6.52 | Unlicense | <https://github.com/peterolson/BigInteger.js#readme> |
 | bn.js | 4.12.5 | MIT | <https://github.com/indutny/bn.js> |
 | body-parser | 2.3.0 | MIT | <https://github.com/expressjs/body-parser#readme> |
+| bonjour-service | 1.4.4 | MIT | <https://github.com/onlxltd/bonjour-service> |
 | boolbase | 1.0.0 | ISC | <https://github.com/fb55/boolbase> |
 | bplist-creator | 0.1.0 | MIT | <https://github.com/nearinfinity/node-bplist-creator#readme> |
 | bplist-parser | 0.3.1, 0.3.2 | MIT | <https://github.com/nearinfinity/node-bplist-parser> |
@@ -885,7 +893,8 @@ Corrected from the package's own files:
 | d3-zoom | 3.0.0 | ISC | <https://d3js.org/d3-zoom/> |
 | dagre-d3-es | 7.0.14 | MIT | <https://github.com/tbo47/dagre-es#readme> |
 | dayjs | 1.11.23 | MIT | <https://day.js.org> |
-| debug | 2.6.9, 3.2.7, 4.4.3 | MIT | <https://github.com/debug-js/debug#readme> |
+| debounce | 4.0.0 | MIT | <https://github.com/sindresorhus/debounce#readme> |
+| debug | 2.6.9, 3.2.7, 4.4.0, 4.4.3 | MIT | <https://github.com/debug-js/debug#readme> |
 | deepmerge | 4.3.1 | MIT | <https://github.com/TehShrike/deepmerge> |
 | deepmerge-ts | 8.0.2 | BSD-3-Clause | <https://github.com/RebeccaStevens/deepmerge-ts#readme> |
 | defaults | 1.0.4 | MIT | <https://github.com/sindresorhus/node-defaults#readme> |
@@ -896,6 +905,7 @@ Corrected from the package's own files:
 | destroy | 1.2.0 | MIT | <https://github.com/stream-utils/destroy#readme> |
 | detect-libc | 2.1.2 | Apache-2.0 | <https://github.com/lovell/detect-libc#readme> |
 | detect-node-es | 1.1.0 | MIT | <https://github.com/thekashey/detect-node> |
+| dns-packet | 5.6.1 | MIT | <https://github.com/mafintosh/dns-packet> |
 | dnssd-advertise | 1.1.6 | MIT | <https://github.com/kitten/dnssd-advertise#readme> |
 | dom-serializer | 2.0.0 | MIT | <https://github.com/cheeriojs/dom-serializer#readme> |
 | domelementtype | 2.3.0 | BSD-2-Clause | <https://github.com/fb55/domelementtype#readme> |
@@ -1117,13 +1127,15 @@ Corrected from the package's own files:
 | minipass | 7.1.3 | BlueOak-1.0.0 | <https://github.com/isaacs/minipass#readme> |
 | mkdirp | 1.0.4 | MIT | <https://github.com/isaacs/node-mkdirp#readme> |
 | ms | 2.0.0, 2.1.3, 4.0.0-nightly.202508271359 | MIT | <https://github.com/vercel/ms#readme> |
+| multicast-dns | 7.2.5 | MIT | <https://github.com/mafintosh/multicast-dns> |
 | multiformats | 14.0.5 | Apache-2.0 OR MIT | <https://github.com/multiformats/js-multiformats#readme> |
 | multitars | 1.0.2 | MIT | <https://github.com/expo/multitars#readme> |
 | nanoid | 3.3.19 | MIT | <https://github.com/ai/nanoid#readme> |
 | negotiator | 0.6.3, 0.6.4, 1.1.0 | MIT | <https://github.com/jshttp/negotiator#readme> |
 | netmask | 2.1.1 | MIT | <https://github.com/rs/node-netmask> |
-| node-addon-api | 7.1.1 | MIT | <https://github.com/nodejs/node-addon-api> |
+| node-addon-api | 7.1.1, 8.3.0 | MIT | <https://github.com/nodejs/node-addon-api> |
 | node-forge | 1.4.0 | (BSD-3-Clause OR GPL-2.0) | <https://github.com/digitalbazaar/forge> |
+| node-gyp-build | 4.8.4 | MIT | <https://github.com/prebuild/node-gyp-build> |
 | node-int64 | 0.4.0 | MIT | <https://github.com/broofa/node-int64#readme> |
 | node-pty | 1.1.0 | MIT | <https://github.com/microsoft/node-pty> |
 | node-releases | 2.0.56 | MIT | <https://github.com/chicoxyzzy/node-releases#readme> |
@@ -1254,7 +1266,7 @@ Corrected from the package's own files:
 | scheduler | 0.27.0, 0.28.0 | MIT | <https://react.dev/> |
 | secure-json-parse | 4.1.0 | BSD-3-Clause | <https://github.com/fastify/secure-json-parse#readme> |
 | selderee | 0.12.0 | MIT | <https://github.com/mxxii/selderee> |
-| semver | 6.3.1, 7.8.5 | ISC | <https://github.com/npm/node-semver#readme> |
+| semver | 6.3.1, 7.8.5, 7.8.6 | ISC | <https://github.com/npm/node-semver#readme> |
 | send | 0.19.2, 1.2.1 | MIT | <https://github.com/pillarjs/send#readme> |
 | serialize-error | 2.1.0 | MIT | <https://github.com/sindresorhus/serialize-error#readme> |
 | seroval | 1.6.7 | MIT | <https://github.com/lxsmnsyc/seroval/tree/main/packages/seroval> |
@@ -1274,6 +1286,7 @@ Corrected from the package's own files:
 | simple-plist | 1.3.1 | MIT | <https://github.com/wollardj/simple-plist.git> |
 | simple-swizzle | 0.2.4 | MIT | <https://github.com/qix-/node-simple-swizzle#readme> |
 | sisteransi | 1.0.5 | MIT | <https://github.com/terkelg/sisteransi#readme> |
+| slip | 1.0.2 | (MIT OR GPL-2.0) | <https://github.com/colinbdclark/slip.js> |
 | slugify | 1.6.9 | MIT | <https://github.com/simov/slugify> |
 | smart-buffer | 4.2.0 | MIT | <https://github.com/JoshGlazebrook/smart-buffer/> |
 | socks | 2.8.10 | MIT | <https://github.com/JoshGlazebrook/socks/> |
@@ -1303,6 +1316,7 @@ Corrected from the package's own files:
 | terser | 5.51.2 | BSD-2-Clause | <https://terser.org> |
 | thread-stream | 4.2.0 | MIT | <https://github.com/mcollina/thread-stream#readme> |
 | throat | 5.0.0 | MIT | <https://github.com/ForbesLindesay/throat#readme> |
+| thunky | 1.1.0 | MIT | <https://github.com/mafintosh/thunky#readme> |
 | tinyexec | 1.3.1 | MIT | <https://github.com/tinylibs/tinyexec#readme> |
 | tinyglobby | 0.2.17 | MIT | <https://superchupu.dev/tinyglobby> |
 | tlds | 1.261.0 | MIT | <https://github.com/stephenmathieson/node-tlds#readme> |
@@ -1369,6 +1383,9 @@ Corrected from the package's own files:
 | yargs | 17.7.3 | MIT | <https://yargs.js.org/> |
 | yargs-parser | 21.1.1 | ISC | <https://github.com/yargs/yargs-parser#readme> |
 | yjs | 13.6.32 | MIT | <https://docs.yjs.dev> |
+| zigbee-herdsman | 11.3.0 | MIT | <https://github.com/Koenkk/zigbee-herdsman> |
+| zigbee-herdsman-converters | 26.139.0 | MIT | <https://github.com/Koenkk/zigbee-herdsman-converters> |
+| zigbee-on-host | 0.3.3 | GPL-3.0-or-later | <https://github.com/Nerivec/zigbee-on-host#readme> |
 | zod | 3.25.76, 4.6.5 | MIT | <https://zod.dev> |
 | zod-to-json-schema | 3.25.2 | ISC | <https://github.com/StefanTerdell/zod-to-json-schema#readme> |
 | zxing-wasm | 3.1.3 | MIT | <https://github.com/Sec-ant/zxing-wasm> |

@@ -12,6 +12,8 @@
   },
   "dependencies": {
     "@whombat/core": "workspace:*",
+    "zigbee-herdsman": "^11.3.0",
+    "zigbee-herdsman-converters": "^26.139.0",
     "zod": "^4.6.5"
   },
   "devDependencies": {
