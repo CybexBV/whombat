@@ -2010,6 +2010,19 @@ cases.push(
       expect(qc.getQueryState(endpointKey(api.house.status, { params: B }))?.isInvalidated).toBe(true);
     },
   },
+  {
+    type: 'house.changed',
+    name: 'invalidates member house queries when permissions change',
+    seed: (qc) => {
+      qc.setQueryData(endpointKey(api.house.status, { params: B }), { exists: false });
+      qc.setQueryData(endpointKey(api.house.overview, { params: B }), { houseId: 'hse_1' });
+    },
+    events: [[{ type: 'house.changed' }, 1]],
+    check: (qc) => {
+      expect(qc.getQueryState(endpointKey(api.house.status, { params: B }))?.isInvalidated).toBe(true);
+      expect(qc.getQueryState(endpointKey(api.house.overview, { params: B }))?.isInvalidated).toBe(true);
+    },
+  },
 );
 
 function run_(c: Case, steps: Step[]) {
@@ -3496,6 +3509,164 @@ describe('compact house.update frames', () => {
       expect(roomReads).toBe(1);
     } finally {
       unsub2();
+      offMerge();
+    }
+  });
+
+  it('house.changed drops cached House version stamps and re-reads status and open House views with cancel', async () => {
+    const qc = new QueryClient();
+    const state = createCacheSyncState();
+    const offMerge = installHouseLiveMerge(qc);
+
+    const statusKey = endpointKey(api.house.status, { params: { burrow: BURROW_ID } });
+    const overviewKey = endpointKey(api.house.overview, { params: { burrow: BURROW_ID } });
+    const roomKey = endpointKey(api.house.room, { params: { burrow: BURROW_ID, roomId: 'hrm_keuken' } });
+    const deviceKey = endpointKey(api.house.device, {
+      params: { burrow: BURROW_ID, deviceId: 'hdv_1' },
+    });
+
+    let statusReads = 0;
+    let overviewReads = 0;
+    let roomReads = 0;
+    let deviceReads = 0;
+    let canSeeDoors = true;
+
+    const statusObs = new QueryObserver(qc, {
+      queryKey: statusKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        statusReads += 1;
+        return {
+          exists: true as const,
+          houseId: 'hse_1',
+          name: 'Thuis',
+          role: 'member' as const,
+          permissions: {
+            see: true,
+            use: true,
+            doors: canSeeDoors,
+            cameras: false,
+            alerts: false,
+            technical: false,
+          },
+        };
+      },
+    });
+    const overviewObs = new QueryObserver(qc, {
+      queryKey: overviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        overviewReads += 1;
+        return {
+          ...makeOverview(5),
+          doors: canSeeDoors ? [] : null,
+        };
+      },
+    });
+    const roomObs = new QueryObserver(qc, {
+      queryKey: roomKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        roomReads += 1;
+        return {
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          liveVersion: 5,
+          room: baseRoomSummary,
+          devices: [makeDev('hdv_1', 'Eettafel')],
+          sourcesNotAnswering: [],
+          nextCursor: null,
+        };
+      },
+    });
+    const deviceObs = new QueryObserver(qc, {
+      queryKey: deviceKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        deviceReads += 1;
+        return {
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          liveVersion: 5,
+          device: makeDev('hdv_1', 'Eettafel'),
+          allReadings: [],
+          sourcesNotAnswering: [],
+          nextCursor: null,
+        };
+      },
+    });
+
+    const unsubs = [
+      statusObs.subscribe(() => undefined),
+      overviewObs.subscribe(() => undefined),
+      roomObs.subscribe(() => undefined),
+      deviceObs.subscribe(() => undefined),
+    ];
+
+    try {
+      await vi.waitFor(() => {
+        expect(qc.getQueryData(statusKey)).toBeDefined();
+        expect(qc.getQueryData(overviewKey)).toBeDefined();
+        expect(qc.getQueryData(roomKey)).toBeDefined();
+        expect(qc.getQueryData(deviceKey)).toBeDefined();
+      });
+      expect(statusReads).toBe(1);
+      expect(overviewReads).toBe(1);
+      expect(roomReads).toBe(1);
+      expect(deviceReads).toBe(1);
+
+      // Stamp higher liveVersion (v50) into the version store from a pre-revocation live frame.
+      applyRealtimeEvent(
+        qc,
+        {
+          type: 'house.update',
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          seq: 1,
+          revision: 1,
+          liveVersion: 50,
+          summary: {
+            lightsOn: 2,
+            lightsTotal: 2,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: 0,
+          },
+          rooms: [{ ...baseRoomSummary, lightsOn: 2 }],
+          doors: [],
+          watchedRoom: {
+            room: { ...baseRoomSummary, lightsOn: 2 },
+            devices: [makeDev('hdv_1', 'Stale pre-revocation')],
+          },
+        },
+        { at: t(1), burrowId: BURROW_ID },
+        state,
+      );
+
+      // Owner revokes `doors` and publishes content-free `house.changed` on the member's `me:` topic.
+      canSeeDoors = false;
+      const applied = applyRealtimeEvent(
+        qc,
+        { type: 'house.changed' },
+        { at: t(2), topic: 'me:prn_noor', burrowId: BURROW_ID },
+        state,
+      );
+      expect(applied).toBe(true);
+
+      await vi.waitFor(() => {
+        expect(statusReads).toBe(2);
+        expect(overviewReads).toBe(2);
+        expect(roomReads).toBe(2);
+        expect(deviceReads).toBe(2);
+        expect(qc.getQueryData<{ permissions: { doors: boolean } }>(statusKey)?.permissions.doors).toBe(
+          false,
+        );
+        expect(qc.getQueryData<{ doors: unknown }>(overviewKey)?.doors).toBeNull();
+        expect(qc.getQueryData<{ devices: { name: string }[] }>(roomKey)?.devices[0]?.name).toBe('Eettafel');
+      });
+    } finally {
+      for (const u of unsubs) u();
       offMerge();
     }
   });

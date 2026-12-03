@@ -153,6 +153,11 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     // `channels.changed` and a channel's `conversation.unread` travel on `me` (Whombat members-channels.md).
     'channels.list',
     'channels.unread',
+    // `house.changed` travels on a member's `me` topic when House permissions change.
+    'house.status',
+    'house.overview',
+    'house.room',
+    'house.device',
     // `finance.changed` travels on the owner's `me` (Whombat finance.md): the Finance place's reads.
     'finance.status',
     'finance.administrationsList',

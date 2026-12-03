@@ -1,5 +1,6 @@
 /**
- * Ephemeral Whombat House realtime frames (`house.update`, `house.reset`) applied to TanStack Query caches.
+ * Ephemeral Whombat House realtime frames (`house.update`, `house.reset`) and permission change
+ * notices (`house.changed`) applied to TanStack Query caches.
  *
  * - Versions, not cancelling: every House read reply (`house.overview`, `house.room`, `house.device`) and
  *   every `house.update` frame carries a monotonic per-house `liveVersion` and a `serverStartId`. The client
@@ -744,7 +745,22 @@ export function applyHouseReset(qc: QueryClient, reset: HouseResetInput): void {
   invalidateHouseQueries(qc, HOUSE_READS, { cancelRefetch: true });
 }
 
-/** Realtime event handlers for `house.update` and `house.reset`, wired into `query/apply.ts`. */
+/**
+ * Clears cached House version stamps and room buffers and re-reads status and open House views
+ * (`cancelRefetch: true`) when a member's House permissions are granted, changed or revoked.
+ */
+export function applyHouseChanged(qc: QueryClient): void {
+  const store = versionStores.get(qc);
+  if (store) {
+    for (const bucket of store.houses.values()) clearBucket(bucket);
+    store.houses.clear();
+  }
+  invalidateHouseQueries(qc, ['house.status', 'house.overview', 'house.room', 'house.device'], {
+    cancelRefetch: true,
+  });
+}
+
+/** Realtime event handlers for `house.update`, `house.reset`, and `house.changed`, wired into `query/apply.ts`. */
 export function houseAppliers<C extends { qc: QueryClient; state: CacheSyncState; burrowId: string | null }>(
   isFresh: (ctx: C, entity: string) => boolean,
 ) {
@@ -774,6 +790,11 @@ export function houseAppliers<C extends { qc: QueryClient; state: CacheSyncState
         revision: e.revision,
         serverStartId: e.serverStartId,
       });
+      return true;
+    },
+    'house.changed': (ctx: C, _e: RealtimeEventOf<'house.changed'>): boolean => {
+      if (!isFresh(ctx, 'house:changed')) return false;
+      applyHouseChanged(ctx.qc);
       return true;
     },
   };

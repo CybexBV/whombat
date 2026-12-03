@@ -145,13 +145,16 @@ export function createSessionRealtime(
 
   function heldSession(): { burrowId: string; principalId: string } | null {
     let burrowId: string | null = null;
+    let houseBurrowId: string | null = null;
     let principalId: string | null = null;
     for (const topic of refs.keys()) {
       const t = parseTopic(topic);
       if (t?.kind === 'burrow') burrowId = t.id;
+      else if (t?.kind === 'house') houseBurrowId = t.id;
       else if (t?.kind === 'me') principalId = t.id;
     }
-    return burrowId && principalId ? { burrowId, principalId } : null;
+    const resolvedBurrowId = burrowId ?? houseBurrowId;
+    return resolvedBurrowId && principalId ? { burrowId: resolvedBurrowId, principalId } : null;
   }
 
   const add = <T>(set: Set<T>, l: T) => {

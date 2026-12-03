@@ -361,6 +361,103 @@ describe('realtime over session subscriptions', () => {
     }
   });
 
+  it('resolves member burrowId from house: topic and re-reads house.status and house.overview on house.changed', async () => {
+    let statusReads = 0;
+    let overviewReads = 0;
+    let hasSee = true;
+    const appliance = createFakeAppliance({
+      account: { id: 'acc_noor', name: 'Noor' },
+      handle: async () => ({ status: 200, body: {} }),
+    });
+    const session = createSecureSession({
+      connector: appliance.connector,
+      backoff: { initialMs: 2, maxMs: 5 },
+    });
+    live.push(session);
+
+    const qc = new QueryClient();
+    const realtime = createSessionRealtime(session);
+    const disconnectCache = connectRealtimeToQueryClient(realtime, qc);
+
+    const statusKey = endpointKey(api.house.status, { params: { burrow: 'bur_hq' } });
+    const overviewKey = endpointKey(api.house.overview, { params: { burrow: 'bur_hq' } });
+
+    const statusObs = new QueryObserver(qc, {
+      queryKey: statusKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        statusReads += 1;
+        return hasSee
+          ? {
+              exists: true as const,
+              houseId: 'hse_1',
+              name: 'Thuis',
+              role: 'member' as const,
+              permissions: {
+                see: true,
+                use: false,
+                doors: false,
+                cameras: false,
+                alerts: false,
+                technical: false,
+              },
+            }
+          : { exists: false as const };
+      },
+    });
+    const overviewObs = new QueryObserver(qc, {
+      queryKey: overviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        overviewReads += 1;
+        return {
+          houseId: 'hse_1',
+          serverStartId: 'srv_1',
+          name: 'Thuis',
+          revision: 1,
+          liveVersion: 1,
+          temperatureUnit: 'C' as const,
+          summary: {
+            lightsOn: 0,
+            lightsTotal: 1,
+            insideTemp: null,
+            outsideWeather: null,
+            gridPower: null,
+            needsLookCount: null,
+          },
+          forYou: [],
+          groups: [],
+          doors: null,
+          technical: null,
+          sourcesNotAnswering: [],
+        };
+      },
+    });
+
+    const release = realtime.subscribe(['me:prn_noor', 'house:bur_hq']);
+    realtime.connect();
+    const unsubStatus = statusObs.subscribe(() => undefined);
+    const unsubOverview = overviewObs.subscribe(() => undefined);
+
+    try {
+      await until(() => realtime.status() === 'open' && statusReads === 1 && overviewReads === 1);
+      // Members hold `me:` + `house:` without `burrow:`, and still get a resolved session().burrowId.
+      expect(realtime.session()).toEqual({ burrowId: 'bur_hq', principalId: 'prn_noor' });
+
+      hasSee = false;
+      appliance.publish('me:prn_noor', { type: 'house.changed' });
+
+      await until(() => statusReads === 2 && overviewReads === 2);
+      expect(qc.getQueryData<{ exists: boolean }>(statusKey)?.exists).toBe(false);
+    } finally {
+      unsubStatus();
+      unsubOverview();
+      release();
+      disconnectCache();
+      realtime.disconnect();
+    }
+  });
+
   it('after a runtime restart and after falling behind, events keep coming; each is one resync (AP-1097)', async () => {
     const { appliance, session } = world();
     const realtime = createSessionRealtime(session, { validate: false });
