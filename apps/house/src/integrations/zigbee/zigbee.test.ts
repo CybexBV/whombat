@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -37,7 +37,7 @@ import {
   ZIGBEE_MDNS_SERVICES,
 } from './hardware.js';
 import { zigbee } from './index.js';
-import { redactZigbeeLogMessage, startZigbeeInstance } from './instance.js';
+import { redactZigbeeLogMessage, startZigbeeInstance, wrapDoorDevice } from './instance.js';
 import {
   ASH_RST_FRAME,
   DECONZ_DEVICE_STATE_FRAME,
@@ -1088,6 +1088,83 @@ describe('zigbee backup parsing, adapter preparation, and real herdsman database
       expect(existingSleeper?.modelID).toBe('lumi.sensor_magnet.aq2');
       expect(addedRouter?.interviewState).toBe('PENDING');
       expect(addedRouter?.networkAddress).toBe(0x1234);
+    } finally {
+      RealDevice.resetCache();
+    }
+  });
+
+  it('keeps herdsman’s real Device getters working through the door wrapper', () => {
+    const req = herdsmanRequire();
+    const { Database } = req('./dist/controller/database') as { Database: { open(path: string): unknown } };
+    const { default: Entity } = req('./dist/controller/model/entity') as {
+      default: { injectDatabase(db: unknown): void };
+    };
+    const { Device: RealDevice } = req('./dist/controller/model/device') as {
+      Device: { resetCache(): void; byIeeeAddr(ieee: string): ZigbeeDeviceLike | undefined };
+    };
+    const lockRecord = {
+      id: 1,
+      type: 'EndDevice',
+      ieeeAddr: '0x00158d0001ab0001',
+      nwkAddr: 0x5001,
+      manufId: 4660,
+      manufName: 'Example Locks',
+      powerSource: 'Battery',
+      modelId: 'EX-LOCK',
+      epList: [1],
+      endpoints: {
+        1: {
+          profId: 260,
+          epId: 1,
+          devId: 10,
+          inClusterList: [0, 257],
+          outClusterList: [],
+          clusters: {},
+          binds: [],
+          configuredReportings: [],
+          meta: {},
+        },
+      },
+      interviewCompleted: true,
+      interviewState: 'SUCCESSFUL',
+      meta: {},
+    };
+    const dbPath = join(makeTempDir(), 'database.db');
+    writeFileSync(dbPath, `${JSON.stringify(lockRecord)}\n`);
+
+    try {
+      RealDevice.resetCache();
+      Entity.injectDatabase(Database.open(dbPath));
+      const real = must(RealDevice.byIeeeAddr(lockRecord.ieeeAddr), 'real herdsman device');
+      // Without the fix these getters threw "Cannot read private member" because `this` was the proxy.
+      const wrapped = wrapDoorDevice(real);
+      expect(wrapped.manufacturerName).toBe('Example Locks');
+      expect(wrapped.modelID).toBe('EX-LOCK');
+      expect(wrapped.powerSource).toBe('Battery');
+      expect(wrapped.interviewState).toBe('SUCCESSFUL');
+      expect(wrapped.networkAddress).toBe(0x5001);
+
+      // Endpoints still come out door-wrapped: every command is forced immediate, without recovery, within 10 s.
+      const realEp = must(real.getEndpoint(1), 'real endpoint');
+      const sent: unknown[][] = [];
+      Object.assign(realEp, {
+        command: async (...args: unknown[]) => {
+          sent.push(args);
+        },
+      });
+      const viaGet = must(wrapped.getEndpoint(1), 'wrapped endpoint');
+      const viaList = must(wrapped.endpoints[0], 'wrapped endpoint from list');
+      expect(viaGet.ID).toBe(1);
+      expect((viaGet as unknown as { binds: unknown[] }).binds).toEqual([]);
+      void viaGet.command?.('closuresDoorLock', 'unlockDoor', { pincodevalue: '' }, { timeout: 30_000 });
+      void viaList.command?.('closuresDoorLock', 'lockDoor', { pincodevalue: '' });
+      expect(sent).toHaveLength(2);
+      for (const call of sent) {
+        expect(call[3]).toMatchObject({ sendPolicy: 'immediate', disableRecovery: true });
+        expect(Number((call[3] as { timeout: number }).timeout)).toBeLessThanOrEqual(
+          ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
+        );
+      }
     } finally {
       RealDevice.resetCache();
     }

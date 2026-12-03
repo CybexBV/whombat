@@ -175,8 +175,10 @@ export function wrapDoorEndpoint<T extends ZigbeeEndpointLike>(
   };
 
   return new Proxy(endpoint, {
-    get(target, prop, receiver) {
-      const value = Reflect.get(target, prop, receiver);
+    get(target, prop) {
+      // Getters run on the real endpoint: herdsman's classes keep their data in `#private` fields, which throw
+      // when a getter runs with the proxy as `this`.
+      const value = Reflect.get(target, prop, target);
       if (typeof value !== 'function') return value;
       if (prop === 'command' || prop === 'commandResponse') {
         return function (this: unknown, ...args: unknown[]) {
@@ -198,13 +200,18 @@ export function wrapDoorEndpoint<T extends ZigbeeEndpointLike>(
 }
 
 /** Wraps a `ZigbeeDeviceLike` so `getEndpoint()` and `endpoints` yield door-wrapped endpoints for door commands. */
-function wrapDoorDevice<T extends ZigbeeDeviceLike>(device: T, timeoutMs: number): T {
+export function wrapDoorDevice<T extends ZigbeeDeviceLike>(
+  device: T,
+  timeoutMs = ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
+): T {
   return new Proxy(device, {
-    get(target, prop, receiver) {
+    get(target, prop) {
       if (prop === 'endpoints') {
         return target.endpoints.map((ep) => wrapDoorEndpoint(ep, timeoutMs));
       }
-      const value = Reflect.get(target, prop, receiver);
+      // Everything else reads from the real device: herdsman's `Device` getters (`manufacturerName`, `modelID`,
+      // `powerSource`…) read `#private` fields and throw when `this` is the proxy.
+      const value = Reflect.get(target, prop, target);
       if (prop === 'getEndpoint' && typeof value === 'function') {
         return (id: number) => {
           const ep = (value as (id: number) => ZigbeeEndpointLike | undefined).call(target, id);
