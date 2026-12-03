@@ -1,12 +1,14 @@
 import { formatHouseName, formatHouseStatus } from '@whombat/client/house';
-import type { HouseTechnicalDevice } from '@whombat/core';
+import type { HouseTechnicalDevice, Principal } from '@whombat/core';
 import { useEffect, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
+import { Touchable } from '../../ui/Touchable';
+import { HouseSectionLabel } from './HouseIcons';
 import { HouseDeviceDetailView } from './HouseRoomSheet';
 
 export interface HouseTechnicalSheetProps {
@@ -14,6 +16,7 @@ export interface HouseTechnicalSheetProps {
   visible: boolean;
   devices: readonly HouseTechnicalDevice[];
   assistantName: string;
+  agent?: Principal | undefined;
   onClose: () => void;
 }
 
@@ -22,6 +25,7 @@ export function HouseTechnicalSheet({
   visible,
   devices,
   assistantName,
+  agent,
   onClose,
 }: HouseTechnicalSheetProps) {
   const { rawLocale } = useI18n();
@@ -45,7 +49,7 @@ export function HouseTechnicalSheet({
       ) : (
         <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
           <View>
-            <Text size={20} weight={700}>
+            <Text size={22} weight={700}>
               {t('house.technical')}
             </Text>
             <Text size={13} color={theme.colors.mut}>
@@ -53,57 +57,57 @@ export function HouseTechnicalSheet({
             </Text>
           </View>
 
-          <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-            {t('house.tech.now')}
-          </Text>
+          <HouseSectionLabel>{t('house.tech.now')}</HouseSectionLabel>
 
-          <View
-            style={{
-              backgroundColor: theme.colors.sf,
-              borderRadius: 14,
-              borderWidth: 1,
-              borderColor: theme.colors.line,
-              overflow: 'hidden',
-            }}
-          >
+          <View>
             {devices.map((dev, idx) => {
               const name = formatHouseName(dev.name, dev.nameKey, dev.nameNumber, null, locale);
               const sub = dev.status ? formatHouseStatus(dev.status, locale) : '';
               return (
-                <View
+                <Touchable
                   key={dev.deviceId}
+                  onPress={() => setDetailDeviceId(dev.deviceId)}
+                  feedback="wash"
+                  ringRadius={0}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${name}${sub ? `, ${sub}` : ''}`}
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    paddingHorizontal: 14,
-                    paddingVertical: 12,
+                    minHeight: 52,
+                    paddingVertical: 10,
                     borderTopWidth: idx === 0 ? 0 : 1,
                     borderTopColor: theme.colors.line,
                     opacity: dev.stale ? 0.55 : 1,
+                    justifyContent: 'center',
                   }}
                 >
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text size={15} weight={600}>
-                      {name}
-                    </Text>
-                    <Text size={13} color={theme.colors.mut}>
+                  <Text size={15} weight={600}>
+                    {name}
+                  </Text>
+                  {sub ? (
+                    <Text size={12.5} color={theme.colors.mut}>
                       {sub}
                     </Text>
-                  </View>
-                  <Button
-                    label={t('house.moreDetail')}
-                    variant="secondary"
-                    onPress={() => setDetailDeviceId(dev.deviceId)}
-                  />
-                </View>
+                  ) : null}
+                </Touchable>
               );
             })}
           </View>
 
-          <View style={{ padding: 12, borderRadius: 12, backgroundColor: theme.colors.sf2 }}>
-            <Text size={13.5} color={theme.colors.mut}>
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 10,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
+              borderRadius: 12,
+              backgroundColor: theme.colors.sf,
+              borderWidth: 1,
+              borderColor: theme.colors.line,
+            }}
+          >
+            {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+            <Text size={13.5} color={theme.colors.mut} style={{ flex: 1 }}>
               {t('house.tech.askNote', { assistant: assistantName })}
             </Text>
           </View>

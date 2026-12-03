@@ -5,10 +5,12 @@ import {
   formatHouseHvacMode,
   formatHouseName,
   formatHousePower,
+  formatHouseReadingRow,
   formatHouseSourceNotAnswering,
   formatHouseStatus,
   formatHouseTemp,
-  formatHouseTime,
+  houseRoomSheetEmpty,
+  houseRoomSheetSections,
 } from '@whombat/client/house';
 import {
   useHouseAct,
@@ -17,7 +19,7 @@ import {
   useHouseTapState,
 } from '@whombat/client/house/react';
 import type { HouseWatchReporter } from '@whombat/client/session';
-import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
+import type { Principal, ProjectedHouseCapability } from '@whombat/core';
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
@@ -173,38 +175,8 @@ export function HouseRoomSheet({
   const downWords = downSource ? formatHouseSourceNotAnswering(downSource, locale) : null;
   const stale = Boolean(room?.stale || downSource);
 
-  type CapEntry = { device: ProjectedHouseDevice; cap: ProjectedHouseCapability };
-  const lights: CapEntry[] = [];
-  const covers: CapEntry[] = [];
-  const climates: CapEntry[] = [];
-  const controls: CapEntry[] = [];
-  const freezers: CapEntry[] = [];
-  const chargers: CapEntry[] = [];
-  const waterings: CapEntry[] = [];
-  const readings: CapEntry[] = [];
-
-  for (const device of roomQuery.devices) {
-    for (const cap of device.capabilities) {
-      if (cap.kind === 'light') lights.push({ device, cap });
-      else if (cap.kind === 'cover' && !cap.meta.doorKind) covers.push({ device, cap });
-      else if (cap.kind === 'climate') climates.push({ device, cap });
-      else if (cap.kind === 'switch' || cap.kind === 'fan' || cap.kind === 'button') {
-        controls.push({ device, cap });
-      } else if (cap.kind === 'energy' && (cap.state.powerW != null || cap.meta.deviceClass === 'power')) {
-        chargers.push({ device, cap });
-      } else if (cap.kind === 'valve') {
-        waterings.push({ device, cap });
-      } else if (
-        cap.kind === 'sensor' &&
-        cap.meta.deviceClass === 'temperature' &&
-        (cap.state.temperature != null ? cap.state.temperature < 0 : false)
-      ) {
-        freezers.push({ device, cap });
-      } else if (cap.kind === 'sensor' || cap.kind === 'energy' || cap.kind === 'binary') {
-        readings.push({ device, cap });
-      }
-    }
-  }
+  const sections = houseRoomSheetSections(roomQuery.devices);
+  const { lights, covers, climates, controls, readings } = sections;
 
   const runAction = async (
     key: string,
@@ -228,8 +200,10 @@ export function HouseRoomSheet({
     downWords?.lastHeard,
   ].filter(Boolean);
 
+  // Devices whose own section has no More detail of its own (a light, a thermostat) get one after the sections.
+  const readingDeviceIds = new Set(readings.map((r) => r.device.id));
   const devicesWithExtra = roomQuery.devices.filter(
-    (d) => d.extraReadingCount > 0 && !d.capabilities.some((c) => c.kind === 'climate'),
+    (d) => d.extraReadingCount > 0 && !readingDeviceIds.has(d.id),
   );
 
   return (
@@ -416,10 +390,14 @@ export function HouseRoomSheet({
                       current != null
                         ? t('house.room.tempNow', { temp: formatHouseTemp(current, unit, { decimals: 1 }) })
                         : formatHouseTemp(target, unit, { decimals: 1 });
-                    const climateSub =
-                      cap.name && cap.name.toLowerCase() !== 'temperature'
-                        ? formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)
-                        : t('house.room.floorHeating');
+                    // What heats the room, as the source names it (“Floor heating”).
+                    const climateSub = formatHouseName(
+                      device.name,
+                      device.nameKey,
+                      device.nameNumber,
+                      null,
+                      locale,
+                    );
                     const stepTemp = (delta: number) => {
                       const next = Math.round((target + delta) * 10) / 10;
                       if (next < min || next > max) return;
@@ -514,83 +492,6 @@ export function HouseRoomSheet({
                 </>
               ) : null}
 
-              {freezers.length > 0 ? (
-                <>
-                  <h3>{t('house.room.freezer')}</h3>
-                  {freezers.map(({ cap }) => {
-                    const unit = cap.meta.unit === '°F' ? 'F' : 'C';
-                    const val =
-                      cap.state.temperature != null
-                        ? formatHouseTemp(cap.state.temperature, unit, { decimals: 0 })
-                        : formatReadingValue(cap, locale);
-                    return (
-                      <div key={cap.id} className={styles.ctl}>
-                        <div className={styles.ctlTx}>
-                          <b>{val}</b>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
-              ) : null}
-
-              {chargers.length > 0 ? (
-                <>
-                  <h3>{t('house.room.charging')}</h3>
-                  {chargers.map(({ cap }) => {
-                    const powerVal =
-                      cap.state.powerW != null
-                        ? formatHousePower(cap.state.powerW, { kwOnly: true })
-                        : formatReadingValue(cap, locale);
-                    const subParts = [
-                      cap.state.lastChanged
-                        ? t('house.room.chargingStarted', {
-                            when: formatHouseTime(cap.state.lastChanged, { locale }),
-                          })
-                        : null,
-                      cap.state.energyKwh != null
-                        ? t('house.room.kwhSoFar', { kwh: cap.state.energyKwh.toFixed(1) })
-                        : null,
-                    ].filter(Boolean);
-                    return (
-                      <div key={cap.id} className={styles.ctl}>
-                        <div className={styles.ctlTx}>
-                          <b>{powerVal}</b>
-                          {subParts.length > 0 ? <small>{subParts.join(' · ')}</small> : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
-              ) : null}
-
-              {waterings.length > 0 ? (
-                <>
-                  <h3>{t('house.room.watering')}</h3>
-                  {waterings.map(({ cap }) => {
-                    const stateWord = cap.state.on ? t('house.room.on') : t('house.room.off');
-                    const subParts = [
-                      cap.state.lastChanged
-                        ? t('house.room.since', {
-                            when: formatHouseTime(cap.state.lastChanged, { locale }),
-                          })
-                        : null,
-                      typeof cap.state.value === 'string' && cap.state.value.trim()
-                        ? cap.state.value.trim()
-                        : null,
-                    ].filter(Boolean);
-                    return (
-                      <div key={cap.id} className={styles.ctl}>
-                        <div className={styles.ctlTx}>
-                          <b>{stateWord}</b>
-                          {subParts.length > 0 ? <small>{subParts.join(' · ')}</small> : null}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </>
-              ) : null}
-
               {controls.length > 0 ? (
                 <>
                   <h3>{t('house.room.controls')}</h3>
@@ -648,18 +549,18 @@ export function HouseRoomSheet({
                 </>
               ) : null}
 
-              {readings.length > 0 ? (
-                <>
-                  <h3>{t('house.room.readings')}</h3>
-                  {readings.map(({ device, cap }) => {
-                    const label = formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale);
+              {readings.map(({ device, caps }) => (
+                <Fragment key={device.id}>
+                  <h3>{formatHouseName(device.name, device.nameKey, device.nameNumber, null, locale)}</h3>
+                  {caps.map((cap, idx) => {
+                    const row = formatHouseReadingRow(cap, locale);
                     return (
                       <div key={cap.id} className={styles.ctl}>
                         <div className={styles.ctlTx}>
-                          <b>{formatReadingValue(cap, locale)}</b>
-                          <small>{label}</small>
+                          <b>{row.value}</b>
+                          {row.line ? <small>{row.line}</small> : null}
                         </div>
-                        {device.extraReadingCount > 0 ? (
+                        {idx === 0 && device.extraReadingCount > 0 ? (
                           <div className={styles.ctlEnd}>
                             <button
                               type="button"
@@ -673,10 +574,10 @@ export function HouseRoomSheet({
                       </div>
                     );
                   })}
-                </>
-              ) : null}
+                </Fragment>
+              ))}
 
-              {devicesWithExtra.length > 0 && readings.length === 0 ? (
+              {devicesWithExtra.length > 0 ? (
                 <div className={styles.fieldRow}>
                   {devicesWithExtra.map((dev) => (
                     <button
@@ -705,15 +606,7 @@ export function HouseRoomSheet({
                 </div>
               ) : null}
 
-              {!roomQuery.isLoading &&
-              lights.length === 0 &&
-              covers.length === 0 &&
-              climates.length === 0 &&
-              controls.length === 0 &&
-              freezers.length === 0 &&
-              chargers.length === 0 &&
-              waterings.length === 0 &&
-              readings.length === 0 ? (
+              {!roomQuery.isLoading && houseRoomSheetEmpty(sections) ? (
                 <p className={styles.hint}>{t('house.room.empty')}</p>
               ) : null}
 

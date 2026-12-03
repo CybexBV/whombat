@@ -1,5 +1,6 @@
+import { type HouseForYouOptionKind, houseForYouOptions } from '@whombat/client/house';
 import { useHouseDevicesPages } from '@whombat/client/house/react';
-import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTile, type HouseTileRef } from '@whombat/core';
+import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTileRef } from '@whombat/core';
 import { useEffect, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
@@ -10,39 +11,19 @@ import { useDialogFocus } from './useDialogFocus';
 export interface HousePickSheetProps {
   burrow: string;
   overview: HouseOverview;
-  onPin: (ref: HouseTileRef, label: string) => void;
+  onPin: (ref: HouseTileRef) => void;
   onClose: () => void;
 }
 
-export function tileRefOf(tile: HouseTile): HouseTileRef {
-  switch (tile.kind) {
-    case 'room':
-      return { kind: 'room', roomId: tile.roomId };
-    case 'device':
-      return { kind: 'device', deviceId: tile.deviceId };
-    case 'scene':
-      return { kind: 'scene', sceneId: tile.sceneId };
-    case 'door':
-      return { kind: 'door', deviceId: tile.deviceId, capabilityId: tile.capabilityId };
-    case 'technical':
-      return { kind: 'technical' };
-  }
-}
-
-export function tileRefKey(ref: HouseTileRef): string {
-  switch (ref.kind) {
-    case 'room':
-      return `room:${ref.roomId}`;
-    case 'device':
-      return `device:${ref.deviceId}`;
-    case 'scene':
-      return `scene:${ref.sceneId}`;
-    case 'door':
-      return `door:${ref.deviceId}:${ref.capabilityId}`;
-    case 'technical':
-      return 'technical';
-  }
-}
+const KIND_WORD = {
+  room: 'house.kindRoom',
+  light: 'house.kindLight',
+  switch: 'house.kindSwitch',
+  cover: 'house.kindCover',
+  climate: 'house.kindClimate',
+  door: 'house.kindDoor',
+  technical: 'house.kindTechnical',
+} as const satisfies Record<HouseForYouOptionKind, string>;
 
 export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSheetProps) {
   const { t } = useWebI18n();
@@ -58,71 +39,12 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const pinnedKeys = new Set(overview.forYou.map((tile) => tileRefKey(tileRefOf(tile))));
   const atLimit = overview.forYou.length >= HOUSE_FOR_YOU_MAX;
-
-  const roomNameById = new Map<string, string>();
-  const options: { key: string; name: string; kindLabel: string; ref: HouseTileRef }[] = [];
-
-  for (const group of overview.groups) {
-    for (const room of group.rooms) {
-      roomNameById.set(room.id, room.name);
-      const ref: HouseTileRef = { kind: 'room', roomId: room.id };
-      const key = tileRefKey(ref);
-      if (!pinnedKeys.has(key)) {
-        options.push({
-          key,
-          name: room.name,
-          kindLabel: `${t('house.kindRoom')} · ${group.name}`,
-          ref,
-        });
-      }
-    }
-  }
-
-  for (const dev of devices.devices) {
-    if (dev.hidden || dev.gone || dev.placement !== 'room') continue;
-    const primaryKind = dev.primaryKinds.find(
-      (k) => k === 'light' || k === 'switch' || k === 'cover' || k === 'climate',
-    );
-    if (!primaryKind) continue;
-    const ref: HouseTileRef = { kind: 'device', deviceId: dev.id };
-    const key = tileRefKey(ref);
-    if (!pinnedKeys.has(key)) {
-      const kindWord =
-        primaryKind === 'light'
-          ? t('house.kindLight')
-          : primaryKind === 'switch'
-            ? t('house.kindSwitch')
-            : primaryKind === 'cover'
-              ? t('house.kindCover')
-              : t('house.kindClimate');
-      const roomName = dev.roomId ? roomNameById.get(dev.roomId) : undefined;
-      options.push({
-        key,
-        name: dev.name,
-        kindLabel: roomName ? `${kindWord} · ${roomName}` : kindWord,
-        ref,
-      });
-    }
-  }
-
-  for (const door of overview.doors ?? []) {
-    const ref: HouseTileRef = { kind: 'door', deviceId: door.deviceId, capabilityId: door.capabilityId };
-    const key = tileRefKey(ref);
-    if (!pinnedKeys.has(key)) {
-      options.push({ key, name: door.name, kindLabel: t('house.kindDoor'), ref });
-    }
-  }
-
-  if (overview.technical && overview.technical.length > 0 && !pinnedKeys.has('technical')) {
-    options.push({
-      key: 'technical',
-      name: t('house.technicalTileTitle'),
-      kindLabel: t('house.kindTechnical'),
-      ref: { kind: 'technical' },
-    });
-  }
+  const options = houseForYouOptions(overview, devices.devices).map((option) => ({
+    ...option,
+    label: option.name ?? t('house.technicalTileTitle'),
+    kindLabel: [t(KIND_WORD[option.kind]), option.where].filter(Boolean).join(' · '),
+  }));
 
   return (
     <>
@@ -156,7 +78,7 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
             options.map((opt) => (
               <div key={opt.key} className={styles.ctl}>
                 <div className={styles.ctlTx}>
-                  <b>{opt.name}</b>
+                  <b>{opt.label}</b>
                   <small>{opt.kindLabel}</small>
                 </div>
                 <div className={styles.ctlEnd}>
@@ -164,7 +86,7 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
                     type="button"
                     className={cx(styles.btn, styles.btnSm)}
                     disabled={atLimit}
-                    onClick={() => onPin(opt.ref, opt.name)}
+                    onClick={() => onPin(opt.ref)}
                   >
                     {t('house.pickPin')}
                   </button>

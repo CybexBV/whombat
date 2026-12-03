@@ -10,9 +10,12 @@ import {
   formatHouseSourceNotAnswering,
   formatHouseStatus,
   formatHouseSummaryParts,
+  formatHouseTechnicalNames,
   formatHouseTemp,
   formatHouseTime,
   houseRefusal,
+  houseTileRefKey,
+  houseTileRefOf,
 } from '@whombat/client/house';
 import {
   useHouseDoor,
@@ -38,13 +41,14 @@ import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Screen } from '../../ui/headers';
-import { ChevronRight, Lightbulb, Plus, Settings, TriangleAlert, Wrench, X, Zap } from '../../ui/icons';
+import { Flame, Lightbulb, Plus, Settings, X } from '../../ui/icons';
 import { Button, ErrorState } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
-import { doorIconComponent, roomIconComponent } from './HouseIcons';
+import { hitSlopFor } from '../../ui/touchTarget';
+import { doorIconComponent, HouseSectionLabel, roomIconComponent } from './HouseIcons';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { HouseSettingsSheet } from './HouseSettingsSheet';
@@ -62,20 +66,6 @@ interface DoorConfirmState {
   capabilityId: string;
   name: string;
   command: HouseDoorActionKind;
-}
-
-function tileRefOf(tile: HouseTile): HouseTileRef {
-  if (tile.kind === 'room') return { kind: 'room', roomId: tile.roomId };
-  if (tile.kind === 'door') return { kind: 'door', deviceId: tile.deviceId, capabilityId: tile.capabilityId };
-  if (tile.kind === 'device') return { kind: 'device', deviceId: tile.deviceId };
-  return { kind: 'technical' };
-}
-
-function tileRefKey(ref: HouseTileRef): string {
-  if (ref.kind === 'room') return `room:${ref.roomId}`;
-  if (ref.kind === 'door') return `door:${ref.deviceId}:${ref.capabilityId}`;
-  if (ref.kind === 'device') return `device:${ref.deviceId}`;
-  return 'technical';
 }
 
 function formatTechnicalTileSub(
@@ -100,6 +90,32 @@ function formatTechnicalTileSub(
   return parts.join(' · ');
 }
 
+function RemoveTileButton({ label, onPress }: { label: string; onPress: () => void }) {
+  const theme = useTheme();
+  return (
+    <Touchable
+      onPress={onPress}
+      feedback="wash"
+      ringRadius={16}
+      hitSlop={hitSlopFor(32)}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={{
+        width: 32,
+        height: 32,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+        backgroundColor: theme.colors.sf,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+    >
+      <X size={16} color={theme.colors.ink2} strokeWidth={2} />
+    </Touchable>
+  );
+}
+
 export function HouseScreen() {
   const { slug } = useBurrowBase();
   const { rawLocale } = useI18n();
@@ -112,6 +128,7 @@ export function HouseScreen() {
 
   const overviewQuery = useHouseOverview({ params: { burrow: slug } });
   const { data: bootstrap } = useBootstrap({ params: { burrow: slug } });
+  const agent = bootstrap?.principals.find((p) => p.kind === 'agent');
   const focused = useIsFocused();
   // Subscribe to the burrow's House topic only while this House screen is focused, and re-read on return.
   useSubscription(
@@ -235,27 +252,27 @@ export function HouseScreen() {
     else void sendDoorCommand(target);
   };
 
-  const removeForYouTile = async (tile: HouseTile, name: string) => {
-    const dropKey = tileRefKey(tileRefOf(tile));
-    const next: HouseTileRef[] = overview.forYou.map(tileRefOf).filter((r) => tileRefKey(r) !== dropKey);
+  const removeForYouTile = async (tile: HouseTile) => {
+    const dropKey = houseTileRefKey(houseTileRefOf(tile));
+    const next: HouseTileRef[] = overview.forYou
+      .map(houseTileRefOf)
+      .filter((r) => houseTileRefKey(r) !== dropKey);
     await forYouSet.mutateAsync({ tiles: next });
-    toast(t('house.toast.removedTile', { name }));
   };
 
-  const pinForYouTile = async (ref: HouseTileRef, label: string) => {
-    const existing = overview.forYou.map(tileRefOf);
+  const pinForYouTile = async (ref: HouseTileRef) => {
+    const existing = overview.forYou.map(houseTileRefOf);
     if (existing.length >= HOUSE_FOR_YOU_MAX) return;
     await forYouSet.mutateAsync({ tiles: [...existing, ref] });
-    toast(t('house.toast.pinned', { name: label }));
     setSheet(null);
   };
 
   const groupNameOfRoom = (roomId: string): string | undefined =>
     overview.groups.find((g) => g.rooms.some((r) => r.id === roomId))?.name;
 
-  const techNames = (overview.technical ?? [])
-    .map((d) => formatHouseName(d.name, d.nameKey, d.nameNumber, null, locale))
-    .join(', ');
+  const techNames = formatHouseTechnicalNames(
+    (overview.technical ?? []).map((d) => formatHouseName(d.name, d.nameKey, d.nameNumber, null, locale)),
+  );
   const techSub =
     haDown && downSource
       ? t('house.technicalDownLine', { when: formatHouseTime(downSource.since, { locale }) })
@@ -267,23 +284,23 @@ export function HouseScreen() {
 
   return (
     <Screen>
-      <TabTop title={overview.name} />
+      <TabTop title={t('house.place')} />
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
         contentContainerStyle={{
           paddingHorizontal: 16,
           paddingTop: 12,
           paddingBottom: 28 + bottomRoom,
-          gap: 20,
+          gap: 22,
         }}
       >
         {/* Summary line + House settings gear */}
         <View
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}
+          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
         >
           <View style={{ flex: 1, minWidth: 0 }}>
             {summaryParts.length > 0 ? (
-              <Text size={14} color={theme.colors.mut}>
+              <Text size={13.5} color={theme.colors.mut}>
                 {summaryParts.join(' · ')}
               </Text>
             ) : null}
@@ -309,26 +326,28 @@ export function HouseScreen() {
           </Touchable>
         </View>
 
-        {/* Source-not-answering banner */}
+        {/* Source-not-answering banner (plain alert with muted left bar) */}
         {downWords ? (
           <View
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 10,
-              padding: 12,
+              gap: 12,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
               borderRadius: 14,
-              backgroundColor: theme.colors.sf2,
+              backgroundColor: theme.colors.sf,
               borderWidth: 1,
-              borderColor: theme.colors.warn,
+              borderColor: theme.colors.line,
+              borderLeftWidth: 3,
+              borderLeftColor: theme.colors.mut,
             }}
           >
-            <TriangleAlert size={19} color={theme.colors.warnText} strokeWidth={1.8} />
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text size={14} weight={600} color={theme.colors.warnText}>
+            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+              <Text size={15} weight={600}>
                 {downWords.title}
               </Text>
-              <Text size={13} color={theme.colors.mut}>
+              <Text size={13.5} color={theme.colors.mut}>
                 {downWords.subtitle}
               </Text>
             </View>
@@ -343,7 +362,7 @@ export function HouseScreen() {
         {/* For you (2-column grid matching #samphone-1) */}
         <View style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-            <Text size={17} weight={700} accessibilityRole="header">
+            <Text size={16.5} weight={700} accessibilityRole="header">
               {t('house.forYou')}
             </Text>
             <Button
@@ -360,11 +379,72 @@ export function HouseScreen() {
           ) : (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
               {overview.forYou.map((tile) => {
-                const key = tileRefKey(tileRefOf(tile));
+                const key = houseTileRefKey(houseTileRefOf(tile));
                 if (tile.kind === 'room') {
                   const lit = tile.lightsOn > 0;
                   const RoomIcon = roomIconComponent(tile.icon);
-                  const line = formatHouseRoomLine(tile, locale);
+                  const roomLine = [
+                    tile.temperature != null ? formatHouseTemp(tile.temperature, tile.tempUnit) : null,
+                    formatHouseRoomLine(tile, locale),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
+                  const inner = (
+                    <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'flex-start',
+                            gap: 8,
+                            flex: 1,
+                            minWidth: 0,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 30,
+                              height: 30,
+                              borderRadius: 9,
+                              backgroundColor: lit ? theme.house.litDot : theme.colors.sf2,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <RoomIcon
+                              size={17}
+                              color={lit ? theme.house.litDotInk : theme.colors.ink2}
+                              strokeWidth={1.8}
+                            />
+                          </View>
+                          <Text size={14} weight={600} lh={1.2} numberOfLines={2} style={{ flex: 1 }}>
+                            {tile.name}
+                          </Text>
+                        </View>
+                        {editing ? (
+                          <RemoveTileButton
+                            label={t('house.forYouRemove', { name: tile.name })}
+                            onPress={() => void removeForYouTile(tile)}
+                          />
+                        ) : null}
+                      </View>
+                      <Text
+                        size={13}
+                        lh={1.35}
+                        color={lit ? theme.house.litInk : theme.colors.mut}
+                        numberOfLines={2}
+                      >
+                        {roomLine}
+                      </Text>
+                    </View>
+                  );
                   return (
                     <View
                       key={key}
@@ -373,86 +453,86 @@ export function HouseScreen() {
                         flexGrow: 1,
                         borderRadius: 16,
                         borderWidth: 1,
-                        borderColor: lit ? theme.house.litDot : theme.colors.line,
+                        borderColor: lit ? 'transparent' : theme.colors.line,
                         backgroundColor: lit ? theme.house.lit : theme.colors.sf,
                         opacity: tile.stale ? 0.55 : 1,
                         overflow: 'hidden',
                       }}
                     >
-                      <Touchable
-                        onPress={() =>
-                          editing
-                            ? void removeForYouTile(tile, tile.name)
-                            : setSheet({
-                                kind: 'room',
-                                roomId: tile.roomId,
-                                groupName: groupNameOfRoom(tile.roomId),
-                              })
-                        }
-                        feedback="wash"
-                        ringRadius={16}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          editing ? t('house.forYouRemove', { name: tile.name }) : tile.name
-                        }
-                        style={{ minHeight: 96, padding: 13, justifyContent: 'space-between', gap: 8 }}
-                      >
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                          }}
+                      {editing ? (
+                        <View style={{ minHeight: 112, padding: 12 }}>{inner}</View>
+                      ) : (
+                        <Touchable
+                          onPress={() =>
+                            setSheet({
+                              kind: 'room',
+                              roomId: tile.roomId,
+                              groupName: groupNameOfRoom(tile.roomId),
+                            })
+                          }
+                          feedback="wash"
+                          ringRadius={16}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${tile.name}${roomLine ? `, ${roomLine}` : ''}`}
+                          style={{ minHeight: 112, padding: 12 }}
                         >
-                          <View
-                            style={{
-                              flexDirection: 'row',
-                              alignItems: 'center',
-                              gap: 8,
-                              flex: 1,
-                              minWidth: 0,
-                            }}
-                          >
-                            <RoomIcon
-                              size={18}
-                              color={lit ? theme.house.litInk : theme.colors.ink2}
-                              strokeWidth={1.8}
-                            />
-                            <Text size={14.5} weight={600} numberOfLines={1} style={{ flex: 1 }}>
-                              {tile.name}
-                            </Text>
-                          </View>
-                          {editing ? <X size={16} color={theme.colors.mut} strokeWidth={2} /> : null}
-                        </View>
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'baseline',
-                            justifyContent: 'space-between',
-                            gap: 6,
-                          }}
-                        >
-                          <Text
-                            size={13}
-                            color={lit ? theme.house.litInk : theme.colors.mut}
-                            numberOfLines={1}
-                            style={{ flex: 1 }}
-                          >
-                            {line}
-                          </Text>
-                          {tile.temperature != null ? (
-                            <Text size={14} weight={600} style={{ fontVariant: ['tabular-nums'] }}>
-                              {formatHouseTemp(tile.temperature, tile.tempUnit)}
-                            </Text>
-                          ) : null}
-                        </View>
-                      </Touchable>
+                          {inner}
+                        </Touchable>
+                      )}
                     </View>
                   );
                 }
 
                 if (tile.kind === 'technical') {
                   const sub = formatTechnicalTileSub(tile, locale, haDown);
+                  const techTitle = t('house.technicalTileTitle');
+                  const inner = (
+                    <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'flex-start',
+                            gap: 8,
+                            flex: 1,
+                            minWidth: 0,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 30,
+                              height: 30,
+                              borderRadius: 9,
+                              backgroundColor: theme.colors.sf2,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <Flame size={17} color={theme.colors.ink2} strokeWidth={1.8} />
+                          </View>
+                          <Text size={14} weight={600} lh={1.2} numberOfLines={2} style={{ flex: 1 }}>
+                            {techTitle}
+                          </Text>
+                        </View>
+                        {editing ? (
+                          <RemoveTileButton
+                            label={t('house.forYouRemove', { name: techTitle })}
+                            onPress={() => void removeForYouTile(tile)}
+                          />
+                        ) : null}
+                      </View>
+                      <Text size={13} lh={1.35} color={theme.colors.mut} numberOfLines={2}>
+                        {sub}
+                      </Text>
+                    </View>
+                  );
                   return (
                     <View
                       key={key}
@@ -467,41 +547,20 @@ export function HouseScreen() {
                         overflow: 'hidden',
                       }}
                     >
-                      <Touchable
-                        onPress={() =>
-                          editing
-                            ? void removeForYouTile(tile, t('house.energyTitle'))
-                            : setSheet({ kind: 'tech' })
-                        }
-                        feedback="wash"
-                        ringRadius={16}
-                        accessibilityRole="button"
-                        accessibilityLabel={
-                          editing
-                            ? t('house.forYouRemove', { name: t('house.energyTitle') })
-                            : t('house.energyTitle')
-                        }
-                        style={{ minHeight: 96, padding: 13, justifyContent: 'space-between', gap: 8 }}
-                      >
-                        <View
-                          style={{
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                          }}
+                      {editing ? (
+                        <View style={{ minHeight: 112, padding: 12 }}>{inner}</View>
+                      ) : (
+                        <Touchable
+                          onPress={() => setSheet({ kind: 'tech' })}
+                          feedback="wash"
+                          ringRadius={16}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${techTitle}${sub ? `, ${sub}` : ''}`}
+                          style={{ minHeight: 112, padding: 12 }}
                         >
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                            <Zap size={18} color={theme.colors.ink2} strokeWidth={1.8} />
-                            <Text size={14.5} weight={600}>
-                              {t('house.energyTitle')}
-                            </Text>
-                          </View>
-                          {editing ? <X size={16} color={theme.colors.mut} strokeWidth={2} /> : null}
-                        </View>
-                        <Text size={13} color={theme.colors.mut} numberOfLines={2}>
-                          {sub}
-                        </Text>
-                      </Touchable>
+                          {inner}
+                        </Touchable>
+                      )}
                     </View>
                   );
                 }
@@ -527,46 +586,88 @@ export function HouseScreen() {
                       style={{
                         width: '48%',
                         flexGrow: 1,
+                        minHeight: 112,
                         borderRadius: 16,
                         borderWidth: 1,
                         borderColor: theme.colors.line,
                         backgroundColor: theme.colors.sf,
                         opacity: tile.stale ? 0.55 : 1,
-                        padding: 13,
+                        padding: 12,
                         gap: 8,
                         justifyContent: 'space-between',
                       }}
                     >
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                        <DoorIcon size={18} color={theme.colors.ink2} strokeWidth={1.8} />
-                        <Text size={14.5} weight={600} numberOfLines={1} style={{ flex: 1 }}>
-                          {tile.name}
-                        </Text>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <View
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'flex-start',
+                            gap: 8,
+                            flex: 1,
+                            minWidth: 0,
+                          }}
+                        >
+                          <View
+                            style={{
+                              width: 30,
+                              height: 30,
+                              borderRadius: 9,
+                              backgroundColor: theme.colors.sf2,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                            }}
+                          >
+                            <DoorIcon size={17} color={theme.colors.ink2} strokeWidth={1.8} />
+                          </View>
+                          <Text size={14} weight={600} lh={1.2} numberOfLines={2} style={{ flex: 1 }}>
+                            {tile.name}
+                          </Text>
+                        </View>
+                        {editing ? (
+                          <RemoveTileButton
+                            label={t('house.forYouRemove', { name: tile.name })}
+                            onPress={() => void removeForYouTile(tile)}
+                          />
+                        ) : null}
                       </View>
-                      <Text size={13} color={openWarn ? theme.colors.warnText : theme.colors.mut}>
-                        {statusLabel}
-                      </Text>
-                      {editing ? (
-                        <Button
-                          label={t('house.settings.remove')}
-                          variant="secondary"
-                          onPress={() => void removeForYouTile(tile, tile.name)}
-                        />
-                      ) : primaryAction && tile.canAct && !tile.stale ? (
-                        <Button
-                          label={formatHouseDoorAction(primaryAction.kind, locale)}
-                          variant="secondary"
-                          onPress={() =>
-                            onDoorPress(
-                              tile.deviceId,
-                              tile.capabilityId,
-                              tile.name,
-                              primaryAction.kind,
-                              primaryAction.asksFirst,
-                            )
-                          }
-                        />
-                      ) : null}
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <Text
+                          size={13}
+                          color={openWarn ? theme.colors.warnText : theme.colors.mut}
+                          style={{ flex: 1 }}
+                        >
+                          {statusLabel}
+                        </Text>
+                        {!editing && primaryAction && tile.canAct && !tile.stale ? (
+                          <Button
+                            label={formatHouseDoorAction(primaryAction.kind, locale)}
+                            variant="secondary"
+                            onPress={() =>
+                              onDoorPress(
+                                tile.deviceId,
+                                tile.capabilityId,
+                                tile.name,
+                                primaryAction.kind,
+                                primaryAction.asksFirst,
+                              )
+                            }
+                          />
+                        ) : null}
+                      </View>
                     </View>
                   );
                 }
@@ -576,6 +677,58 @@ export function HouseScreen() {
                 // Device tile
                 const name = formatHouseName(tile.name, tile.nameKey, tile.nameNumber, null, locale);
                 const lit = tile.on === true;
+                const statusWord = tile.status ? formatHouseStatus(tile.status, locale) : '';
+                const inner = (
+                  <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'flex-start',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'flex-start',
+                          gap: 8,
+                          flex: 1,
+                          minWidth: 0,
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 30,
+                            height: 30,
+                            borderRadius: 9,
+                            backgroundColor: lit ? theme.house.litDot : theme.colors.sf2,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Lightbulb
+                            size={17}
+                            color={lit ? theme.house.litDotInk : theme.colors.ink2}
+                            strokeWidth={1.8}
+                          />
+                        </View>
+                        <Text size={14} weight={600} lh={1.2} numberOfLines={2} style={{ flex: 1 }}>
+                          {name}
+                        </Text>
+                      </View>
+                      {editing ? (
+                        <RemoveTileButton
+                          label={t('house.forYouRemove', { name })}
+                          onPress={() => void removeForYouTile(tile)}
+                        />
+                      ) : null}
+                    </View>
+                    <Text size={13} color={lit ? theme.house.litInk : theme.colors.mut}>
+                      {statusWord}
+                    </Text>
+                  </View>
+                );
                 return (
                   <View
                     key={key}
@@ -584,55 +737,34 @@ export function HouseScreen() {
                       flexGrow: 1,
                       borderRadius: 16,
                       borderWidth: 1,
-                      borderColor: lit ? theme.house.litDot : theme.colors.line,
+                      borderColor: lit ? 'transparent' : theme.colors.line,
                       backgroundColor: lit ? theme.house.lit : theme.colors.sf,
                       opacity: tile.stale ? 0.55 : 1,
                       overflow: 'hidden',
                     }}
                   >
-                    <Touchable
-                      onPress={() => {
-                        if (editing) {
-                          void removeForYouTile(tile, name);
-                        } else if (tile.roomId) {
-                          setSheet({
-                            kind: 'room',
-                            roomId: tile.roomId,
-                            groupName: groupNameOfRoom(tile.roomId),
-                          });
-                        }
-                      }}
-                      feedback="wash"
-                      ringRadius={16}
-                      accessibilityRole="button"
-                      accessibilityLabel={editing ? t('house.forYouRemove', { name }) : name}
-                      style={{ minHeight: 96, padding: 13, justifyContent: 'space-between', gap: 8 }}
-                    >
-                      <View
-                        style={{
-                          flexDirection: 'row',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
+                    {editing ? (
+                      <View style={{ minHeight: 112, padding: 12 }}>{inner}</View>
+                    ) : (
+                      <Touchable
+                        onPress={() => {
+                          if (tile.roomId) {
+                            setSheet({
+                              kind: 'room',
+                              roomId: tile.roomId,
+                              groupName: groupNameOfRoom(tile.roomId),
+                            });
+                          }
                         }}
+                        feedback="wash"
+                        ringRadius={16}
+                        accessibilityRole="button"
+                        accessibilityLabel={name}
+                        style={{ minHeight: 112, padding: 12 }}
                       >
-                        <View
-                          style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}
-                        >
-                          <Lightbulb
-                            size={18}
-                            color={lit ? theme.house.litInk : theme.colors.ink2}
-                            strokeWidth={1.8}
-                          />
-                          <Text size={14.5} weight={600} numberOfLines={1} style={{ flex: 1 }}>
-                            {name}
-                          </Text>
-                        </View>
-                        {editing ? <X size={16} color={theme.colors.mut} strokeWidth={2} /> : null}
-                      </View>
-                      <Text size={13} color={lit ? theme.house.litInk : theme.colors.mut}>
-                        {tile.status ? formatHouseStatus(tile.status, locale) : ''}
-                      </Text>
-                    </Touchable>
+                        {inner}
+                      </Touchable>
+                    )}
                   </View>
                 );
               })}
@@ -647,7 +779,7 @@ export function HouseScreen() {
                   style={{
                     width: '48%',
                     flexGrow: 1,
-                    minHeight: 96,
+                    minHeight: 112,
                     borderRadius: 16,
                     borderWidth: 1,
                     borderStyle: 'dashed',
@@ -665,18 +797,22 @@ export function HouseScreen() {
               ) : null}
             </View>
           )}
+
+          {editing ? (
+            <Text size={13} color={theme.colors.mut}>
+              {t('house.forYouEditHint')}
+            </Text>
+          ) : null}
         </View>
 
         {/* Rooms by group (rlist cards matching #samphone-1) */}
         <View style={{ gap: 14 }}>
-          <Text size={17} weight={700} accessibilityRole="header">
+          <Text size={16.5} weight={700} accessibilityRole="header">
             {t('house.rooms')}
           </Text>
           {overview.groups.map((group) => (
-            <View key={group.id} style={{ gap: 6 }}>
-              <Text size={12} weight={600} color={theme.colors.mut} style={{ textTransform: 'uppercase' }}>
-                {group.name}
-              </Text>
+            <View key={group.id} style={{ gap: 8 }}>
+              <HouseSectionLabel>{group.name}</HouseSectionLabel>
               <View
                 style={{
                   backgroundColor: theme.colors.sf,
@@ -704,7 +840,7 @@ export function HouseScreen() {
                         alignItems: 'center',
                         gap: 12,
                         paddingHorizontal: 14,
-                        paddingVertical: 10,
+                        paddingVertical: 11,
                         borderTopWidth: idx === 0 ? 0 : 1,
                         borderTopColor: theme.colors.line,
                         opacity: room.stale ? 0.55 : 1,
@@ -712,16 +848,16 @@ export function HouseScreen() {
                     >
                       <View
                         style={{
-                          width: 34,
-                          height: 34,
-                          borderRadius: 10,
+                          width: 32,
+                          height: 32,
+                          borderRadius: 9,
                           backgroundColor: lit ? theme.house.litDot : theme.colors.sf2,
                           alignItems: 'center',
                           justifyContent: 'center',
                         }}
                       >
                         <RoomIcon
-                          size={18}
+                          size={17}
                           color={lit ? theme.house.litDotInk : theme.colors.ink2}
                           strokeWidth={1.8}
                         />
@@ -732,7 +868,7 @@ export function HouseScreen() {
                         </Text>
                         {line ? (
                           <Text
-                            size={13}
+                            size={12.5}
                             color={lit ? theme.house.litInk : theme.colors.mut}
                             numberOfLines={1}
                           >
@@ -741,16 +877,10 @@ export function HouseScreen() {
                         ) : null}
                       </View>
                       {room.temperature != null ? (
-                        <Text
-                          size={14}
-                          weight={600}
-                          color={theme.colors.ink2}
-                          style={{ fontVariant: ['tabular-nums'] }}
-                        >
+                        <Text mono size={13} color={theme.colors.mut}>
                           {formatHouseTemp(room.temperature, room.tempUnit)}
                         </Text>
                       ) : null}
-                      <ChevronRight size={17} color={theme.colors.mut} strokeWidth={1.8} />
                     </Touchable>
                   );
                 })}
@@ -759,22 +889,14 @@ export function HouseScreen() {
           ))}
         </View>
 
-        {/* Doors and gates (1-column list matching #samphone-1) */}
+        {/* Doors and gates (one card per door matching #samphone-1) */}
         {overview.doors && overview.doors.length > 0 ? (
           <View style={{ gap: 10 }}>
-            <Text size={17} weight={700} accessibilityRole="header">
+            <Text size={16.5} weight={700} accessibilityRole="header">
               {t('house.doors')}
             </Text>
-            <View
-              style={{
-                backgroundColor: theme.colors.sf,
-                borderRadius: 14,
-                borderWidth: 1,
-                borderColor: theme.colors.line,
-                overflow: 'hidden',
-              }}
-            >
-              {overview.doors.map((door, idx) => {
+            <View style={{ gap: 8 }}>
+              {overview.doors.map((door) => {
                 const DoorIcon = doorIconComponent(door.doorKind, door.open);
                 const statusLabel = formatHouseDoorState(door, locale);
                 const openWarn = door.open === true || door.locked === false;
@@ -786,9 +908,11 @@ export function HouseScreen() {
                       alignItems: 'center',
                       gap: 12,
                       paddingHorizontal: 14,
-                      paddingVertical: 11,
-                      borderTopWidth: idx === 0 ? 0 : 1,
-                      borderTopColor: theme.colors.line,
+                      paddingVertical: 10,
+                      backgroundColor: theme.colors.sf,
+                      borderRadius: 14,
+                      borderWidth: 1,
+                      borderColor: theme.colors.line,
                       opacity: door.stale ? 0.55 : 1,
                     }}
                   >
@@ -805,10 +929,10 @@ export function HouseScreen() {
                       <DoorIcon size={18} color={theme.colors.ink2} strokeWidth={1.8} />
                     </View>
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text size={15} weight={600} numberOfLines={1}>
+                      <Text size={14.5} weight={600} numberOfLines={1}>
                         {door.name}
                       </Text>
-                      <Text size={13} color={openWarn ? theme.colors.warnText : theme.colors.mut}>
+                      <Text size={12.5} color={openWarn ? theme.colors.warnText : theme.colors.mut}>
                         {statusLabel}
                       </Text>
                     </View>
@@ -842,7 +966,7 @@ export function HouseScreen() {
         {/* Technical row */}
         {overview.technical && overview.technical.length > 0 ? (
           <View style={{ gap: 10 }}>
-            <Text size={17} weight={700} accessibilityRole="header">
+            <Text size={16.5} weight={700} accessibilityRole="header">
               {t('house.technical')}
             </Text>
             <View
@@ -868,7 +992,7 @@ export function HouseScreen() {
                   justifyContent: 'center',
                 }}
               >
-                <Wrench size={18} color={theme.colors.ink2} strokeWidth={1.8} />
+                <Flame size={18} color={theme.colors.ink2} strokeWidth={1.8} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text size={15} weight={600} numberOfLines={2}>
@@ -893,6 +1017,7 @@ export function HouseScreen() {
         roomId={sheet?.kind === 'room' ? sheet.roomId : null}
         groupName={sheet?.kind === 'room' ? (sheet.groupName ?? groupNameOfRoom(sheet.roomId)) : undefined}
         assistantName={assistantName}
+        agent={agent}
         meName={bootstrap?.me.name}
         reporter={reporter}
         onClose={() => setSheet(null)}
@@ -904,13 +1029,15 @@ export function HouseScreen() {
         visible={sheet?.kind === 'tech'}
         devices={overview.technical ?? []}
         assistantName={assistantName}
+        agent={agent}
         onClose={() => setSheet(null)}
       />
 
       <HousePickSheet
+        burrow={slug}
         visible={sheet?.kind === 'pick'}
         overview={overview}
-        onPin={(ref, label) => void pinForYouTile(ref, label)}
+        onPin={(ref) => void pinForYouTile(ref)}
         onClose={() => setSheet(null)}
       />
 

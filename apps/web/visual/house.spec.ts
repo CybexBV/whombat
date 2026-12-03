@@ -1,18 +1,21 @@
 /**
  * Whombat House on the web (milestone 1a, step 2) compared against `docs/design-handoff/house/house.html`
- * at 1440×900 in light and dark themes:
- * - `#sam-1`: Sam's House main page (summary line, For you, Rooms by group, Doors & gates, Technical)
- * - `#sam-1-down`: Home Assistant not answering banner and dimmed HA rooms while Victron stays live
- * - `#setup-1`: First-time setup (sources, Rooms & groups chips, Needs a word switches)
- * - Keuken room sheet: lights with why-on causes, blinds, climate
- * - House settings sheet: Sources, Rooms & devices, Comfort, People (HA users), Remove House
+ * at 1440 wide in light and dark themes:
+ * - `#sam-1`: Sam's House page, the whole page height (summary line, For you, Rooms by group, Doors and gates,
+ *   Technical), and For you's edit mode
+ * - `#sam-1-down`: Home Assistant not answering, the whole page height
+ * - `#setup-1`: setting up a house, the whole page height
+ * - Sheets and dialogs at 1440×900: the Keuken and Mara room sheets, House settings, Technical, “Add to For you”,
+ *   and the door's confirm
  *
- * Deliberate deviations masked/normalised:
- * - Sidebar shell (`mainRegion`: the real app uses the one-agent shell sidebar).
- * - Lucide icons (`svg.lucide`) vs hand-drawn inline SVGs in `house.html`.
- * - Assistant name (`Dusty` in `house.html` renamed to `Neo`, the fixture world's assistant name).
- * - House settings: members' permissions rows (`Who can use what`) are deferred to step 1b, so those
- *   two rows are hidden in the reference when comparing the step-1a settings sheet.
+ * Deliberate deviations, the only masks and renames:
+ * - The sidebar (`mainRegion`: the app has the one-agent shell's sidebar).
+ * - Lucide icons and the assistant's avatar (`deviationMasks`: `svg.lucide`, `[data-avatar]`).
+ * - The assistant is Neo in the fixture world (`renameInReference`; docs/decisions/house.md HOU-78).
+ * - The Technical tile's two lines are live readings where the reference has fixed words (HOU-77):
+ *   `[data-house-live]`, each line to the tile's edge.
+ * - Step 2 has no scenes, so For you's edit hint doesn't offer one (HOU-82); renamed in the reference.
+ * - House settings: members' rows are step 1b (HOU-80), so the reference's member rows and their note are hidden.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -20,11 +23,13 @@ import type { Page } from '@playwright/test';
 import { REPO_ROOT } from '@whombat/visual-tools';
 import {
   deviationMasks,
+  elementMasks,
   expectMatch,
   HEIGHT,
   mainRegion,
   openApp,
   type Rect,
+  renameInReference,
   settle,
   THEMES,
   type Theme,
@@ -33,6 +38,14 @@ import {
 
 const HOUSE_REF_PATH = resolve(REPO_ROOT, 'docs/design-handoff/house/house.html');
 const HAS_REF = existsSync(HOUSE_REF_PATH);
+const WIDTH = 1440;
+const BUDGET = 0.05;
+
+/** The reference's words the fixture world says differently, on purpose (see the header). */
+const REFERENCE_WORDS: Readonly<Record<string, string>> = {
+  Dusty: 'Neo',
+  'a room, a light, a scene or a door': 'a room, a light or a door',
+};
 
 type HouseFixture = 'seeded' | 'down' | 'setup';
 
@@ -44,207 +57,282 @@ async function openHouseApp(page: Page, path: string, fixture: HouseFixture, the
   await openApp(page, { path, theme });
 }
 
+/**
+ * Opens the reference at `hash` in `theme`, without the mock's own chrome. With `fullHeight` the frame grows to its
+ * content instead of scrolling inside 900px, so the whole page compares.
+ */
 async function openHouseReference(
   page: Page,
   hash: string,
   theme: Theme,
-  action?: (p: Page) => Promise<void>,
-): Promise<Buffer> {
-  await page.setViewportSize({ width: 1440, height: HEIGHT });
+  options: { fullHeight?: boolean; action?: (p: Page) => Promise<void> } = {},
+): Promise<void> {
+  await page.setViewportSize({ width: WIDTH, height: HEIGHT });
   await page.emulateMedia({ colorScheme: theme });
   await page.goto(`file://${HOUSE_REF_PATH}#${hash}`);
   await page.waitForSelector('.app.web');
-  if (theme === 'dark') {
-    await page.locator('#seg-theme button[data-v="dark"]').click();
-  } else {
-    await page.locator('#seg-theme button[data-v="light"]').click();
-  }
-  // Inject CSS instead of inline styles so house.html's `render()` re-renders keep the frameless 1440x900 layout.
+  await page.locator(`#seg-theme button[data-v="${theme}"]`).click();
+  // A style tag rather than inline styles, so the mock's re-renders keep the frameless layout.
   await page.addStyleTag({
     content: `
       .mockbar, .notes { display: none !important; }
       .stage { max-width: none !important; margin: 0 !important; justify-content: flex-start !important; }
-      .app.web { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; width: 1440px !important; height: 900px !important; }
+      .app.web { border: 0 !important; border-radius: 0 !important; box-shadow: none !important; width: ${WIDTH}px !important; height: ${HEIGHT}px !important; }
+      ${
+        options.fullHeight
+          ? `.app.web { height: auto !important; min-height: 100vh !important; }
+             .app.web .shell { height: auto !important; min-height: 100vh !important; }
+             .app.web .pane { overflow: visible !important; }`
+          : ''
+      }
     `,
   });
-  await page.evaluate(() => {
-    // Rename Dusty -> Neo (the fixture world's assistant name).
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node: Node | null = walker.nextNode();
-    while (node) {
-      if (node.nodeValue?.includes('Dusty')) {
-        node.nodeValue = node.nodeValue.replaceAll('Dusty', 'Neo');
-      }
-      if (node.nodeValue === 'D' && node.parentElement?.classList.contains('dusty')) {
-        node.nodeValue = 'N';
-      }
-      node = walker.nextNode();
-    }
-  });
-  if (action) await action(page);
-  // Re-apply Dusty -> Neo for sheets opened after initial render.
-  await page.evaluate(() => {
-    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-    let node: Node | null = walker.nextNode();
-    while (node) {
-      if (node.nodeValue?.includes('Dusty')) {
-        node.nodeValue = node.nodeValue.replaceAll('Dusty', 'Neo');
-      }
-      if (node.nodeValue === 'D' && node.parentElement?.classList.contains('dusty')) {
-        node.nodeValue = 'N';
-      }
-      node = walker.nextNode();
-    }
-  });
-  await settle(page, 150);
-  return page.screenshot();
+  await renameInReference(page, REFERENCE_WORDS);
+  if (options.action) await options.action(page);
 }
 
-const REGION: Rect = mainRegion(1440, HEIGHT);
+/** How tall the reference's frame is once it grows to its content. */
+async function referenceHeight(page: Page): Promise<number> {
+  return page.evaluate(() => Math.ceil(document.querySelector('.app.web')?.scrollHeight ?? 0));
+}
+
+/** How tall the House screen is, from the top of the page to the end of its scrolling column. */
+async function appHeight(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const screen = document.querySelector('[data-screen^="house"]');
+    let el: HTMLElement | null = screen instanceof HTMLElement ? screen : null;
+    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    if (!el) return document.documentElement.scrollHeight;
+    return Math.ceil(el.getBoundingClientRect().top + el.scrollHeight);
+  });
+}
+
+/** Grows both pages to the taller of the two, so a page longer or shorter than the reference shows in the diff. */
+async function matchHeights(app: Page, reference: Page): Promise<number> {
+  const height = Math.max(HEIGHT, await appHeight(app), await referenceHeight(reference));
+  await app.setViewportSize({ width: WIDTH, height });
+  await reference.setViewportSize({ width: WIDTH, height });
+  await settle(app);
+  await settle(reference, 150);
+  return height;
+}
+
+/** The documented masks: Lucide icons, the assistant's avatar, and the Technical tile's live lines. */
+async function houseMasks(page: Page, region: Rect): Promise<Rect[]> {
+  return [
+    ...(await deviationMasks(page, region, { icons: true, avatars: true, logos: true, pad: 2 })),
+    ...(await elementMasks(page.locator('[data-house-live]'), region, 2)),
+  ];
+}
+
+/** Puts the House column back at its top: the reference's sheets open over an unscrolled page. */
+async function scrollHouseToTop(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const screen = document.querySelector('[data-screen^="house"]');
+    let el: HTMLElement | null = screen instanceof HTMLElement ? screen : null;
+    while (el && !/(auto|scroll)/.test(getComputedStyle(el).overflowY)) el = el.parentElement;
+    if (el) el.scrollTop = 0;
+    window.scrollTo(0, 0);
+  });
+}
+
+async function waitForHousePage(page: Page): Promise<void> {
+  await page.getByRole('heading', { name: 'House', level: 1 }).waitFor();
+  await page.getByText('Keuken').first().waitFor();
+  await settle(page);
+}
 
 test.describe('Whombat House visual comparison against house.html', () => {
   test.skip(!HAS_REF, 'house.html design reference is not present');
 
   for (const theme of THEMES) {
-    test(`#sam-1 main House page (${theme})`, async ({ page, context }, testInfo) => {
-      await openHouseApp(page, '/house', 'seeded', theme);
-      await page.getByRole('heading', { name: 'House', level: 1 }).waitFor();
-      await page.getByText('Keuken').first().waitFor();
-      await settle(page);
+    for (const [title, hash, fixture, path, ready] of [
+      ['#sam-1 House page', 'sam-1', 'seeded', '/house', 'Keuken'],
+      ['#sam-1-down source not answering', 'sam-1-down', 'down', '/house', /Home Assistant isn’t answering/],
+      ['#setup-1 setting up', 'setup-1', 'setup', '/house/setup', 'Poort relais'],
+    ] as const) {
+      test(`${title}, whole page (${theme})`, async ({ page, context }, testInfo) => {
+        await openHouseApp(page, path, fixture, theme);
+        await page.getByText(ready).first().waitFor();
+        await settle(page);
 
-      const refPage = await context.newPage();
-      const reference = await openHouseReference(refPage, 'sam-1', theme);
-      await refPage.close();
+        const refPage = await context.newPage();
+        await openHouseReference(refPage, hash, theme, { fullHeight: true });
+        const height = await matchHeights(page, refPage);
+        const reference = await refPage.screenshot();
+        await refPage.close();
 
-      const masks = await deviationMasks(page, REGION, { icons: true, avatars: true, logos: true, pad: 2 });
-      const mine = await page.screenshot();
-      await expectMatch(testInfo, {
-        name: `house-sam-1-${theme}`,
-        reference,
-        mine,
-        region: REGION,
-        masks,
-        budget: 0.5,
-      });
-    });
-
-    test(`#sam-1-down source not answering (${theme})`, async ({ page, context }, testInfo) => {
-      await openHouseApp(page, '/house', 'down', theme);
-      await page.getByText(/Home Assistant isn’t answering/).waitFor();
-      await settle(page);
-
-      const refPage = await context.newPage();
-      const reference = await openHouseReference(refPage, 'sam-1-down', theme);
-      await refPage.close();
-
-      const masks = await deviationMasks(page, REGION, { icons: true, avatars: true, logos: true, pad: 2 });
-      const mine = await page.screenshot();
-      await expectMatch(testInfo, {
-        name: `house-sam-1-down-${theme}`,
-        reference,
-        mine,
-        region: REGION,
-        masks,
-        budget: 0.5,
-      });
-    });
-
-    test(`#setup-1 first-time setup (${theme})`, async ({ page, context }, testInfo) => {
-      await openHouseApp(page, '/house/setup', 'setup', theme);
-      await page.getByText('Home Assistant · Thuis').waitFor();
-      await page.getByText('Poort relais').waitFor();
-      await settle(page);
-
-      const refPage = await context.newPage();
-      const reference = await openHouseReference(refPage, 'setup-1', theme);
-      await refPage.close();
-
-      const masks = await deviationMasks(page, REGION, { icons: true, avatars: true, logos: true, pad: 2 });
-      const mine = await page.screenshot();
-      await expectMatch(testInfo, {
-        name: `house-setup-1-${theme}`,
-        reference,
-        mine,
-        region: REGION,
-        masks,
-        budget: 0.5,
-      });
-    });
-
-    test(`#sam-1 Keuken room sheet (${theme})`, async ({ page, context }, testInfo) => {
-      await openHouseApp(page, '/house', 'seeded', theme);
-      await page.getByRole('heading', { name: 'House', level: 1 }).waitFor();
-      await page
-        .getByRole('button', { name: /Keuken/ })
-        .first()
-        .click();
-      await page.getByRole('dialog', { name: 'Keuken' }).waitFor();
-      await page.getByText('Spots').waitFor();
-      await settle(page);
-
-      const refPage = await context.newPage();
-      const reference = await openHouseReference(refPage, 'sam-1', theme, async (p) => {
-        await p.locator('[data-act="room"][data-id="keuken"]').first().click();
-        await p.waitForSelector('.sheet');
-      });
-      await refPage.close();
-
-      const masks = await deviationMasks(page, REGION, { icons: true, avatars: true, logos: true, pad: 2 });
-      const mine = await page.screenshot();
-      await expectMatch(testInfo, {
-        name: `house-room-keuken-${theme}`,
-        reference,
-        mine,
-        region: REGION,
-        masks,
-        budget: 0.5,
-      });
-    });
-
-    test(`#sam-1 House settings sheet (${theme})`, async ({ page, context }, testInfo) => {
-      await openHouseApp(page, '/house', 'seeded', theme);
-      await page.getByRole('heading', { name: 'House', level: 1 }).waitFor();
-      await page.getByRole('button', { name: 'House settings' }).click();
-      await page.getByRole('dialog', { name: 'House settings' }).waitFor();
-      await page.getByText('18 rooms in 4 groups').waitFor();
-      await settle(page);
-
-      const refPage = await context.newPage();
-      const reference = await openHouseReference(refPage, 'sam-1', theme, async (p) => {
-        await p.locator('[data-act="settings"]').first().click();
-        await p.waitForSelector('.sheet');
-        // Step 1a omits members' permissions (left for step 1b); hide the reference's members rows and note so the rest compares cleanly.
-        await p.evaluate(() => {
-          for (const el of document.querySelectorAll('.sheet .ctl')) {
-            const text = el.textContent ?? '';
-            if (
-              text.includes('Anna') ||
-              text.includes('Mara') ||
-              text.includes('Tijn') ||
-              text.includes('Noor')
-            ) {
-              (el as HTMLElement).style.display = 'none';
-            }
-          }
-          for (const hint of document.querySelectorAll('.sheet .hint')) {
-            if (hint.textContent?.includes('Settings → People')) {
-              (hint as HTMLElement).style.display = 'none';
-            }
-          }
+        const region = mainRegion(WIDTH, height);
+        const masks = await houseMasks(page, region);
+        await expectMatch(testInfo, {
+          name: `house-${hash}-${theme}`,
+          reference,
+          mine: await page.screenshot(),
+          region,
+          masks,
+          budget: BUDGET,
         });
       });
+    }
+
+    test(`#sam-1 For you's edit mode, whole page (${theme})`, async ({ page, context }, testInfo) => {
+      await openHouseApp(page, '/house', 'seeded', theme);
+      await waitForHousePage(page);
+      await page.getByRole('button', { name: 'Change' }).first().click();
+      await page.getByText(/At most eight tiles/).waitFor();
+      await settle(page);
+
+      const refPage = await context.newPage();
+      await openHouseReference(refPage, 'sam-1', theme, {
+        fullHeight: true,
+        action: async (p) => {
+          await p.locator('[data-act="edit"]').first().click();
+          await p.waitForSelector('.tiles.editing');
+        },
+      });
+      const height = await matchHeights(page, refPage);
+      const reference = await refPage.screenshot();
       await refPage.close();
 
-      const masks = await deviationMasks(page, REGION, { icons: true, avatars: true, logos: true, pad: 2 });
-      const mine = await page.screenshot();
+      const region = mainRegion(WIDTH, height);
+      const masks = await houseMasks(page, region);
       await expectMatch(testInfo, {
-        name: `house-settings-${theme}`,
+        name: `house-edit-${theme}`,
         reference,
-        mine,
-        region: REGION,
+        mine: await page.screenshot(),
+        region,
         masks,
-        budget: 0.5,
+        budget: BUDGET,
       });
     });
+
+    const sheets: {
+      name: string;
+      title: string;
+      open: (p: Page) => Promise<void>;
+      openReference: (p: Page) => Promise<void>;
+      reference?: (p: Page) => Promise<void>;
+    }[] = [
+      {
+        name: 'room-keuken',
+        title: 'Keuken room sheet',
+        open: async (p) => {
+          await p
+            .getByRole('button', { name: /^Keuken/ })
+            .first()
+            .click();
+          await p.getByRole('dialog', { name: 'Keuken' }).waitFor();
+          await p.getByText('Spots').waitFor();
+        },
+        openReference: async (p) => {
+          await p.locator('[data-act="room"][data-id="keuken"]').first().click();
+          await p.waitForSelector('.sheet');
+        },
+      },
+      {
+        name: 'room-mara',
+        title: 'Mara’s room sheet: blinds and temperature',
+        open: async (p) => {
+          await p.getByRole('button', { name: /^Mara/ }).first().click();
+          await p.getByRole('dialog', { name: 'Mara' }).waitFor();
+          await p.getByText('Dakraam').waitFor();
+        },
+        openReference: async (p) => {
+          await p.locator('[data-act="room"][data-id="mara"]').first().click();
+          await p.waitForSelector('.sheet');
+        },
+      },
+      {
+        name: 'technical',
+        title: 'Technical sheet',
+        open: async (p) => {
+          await p.getByRole('button', { name: 'More detail' }).last().click();
+          await p.getByRole('dialog', { name: 'Technical' }).getByText('Thuisbatterij').waitFor();
+          // The Technical row is below the fold, so clicking it scrolled the page.
+          await scrollHouseToTop(p);
+        },
+        openReference: async (p) => {
+          await p.locator('.techrow [data-act="tech"]').click();
+          await p.waitForSelector('.sheet');
+        },
+      },
+      {
+        name: 'pick',
+        title: '“Add to For you”',
+        open: async (p) => {
+          await p.getByRole('button', { name: 'Change' }).first().click();
+          await p.getByRole('button', { name: 'Add' }).click();
+          await p.getByRole('dialog', { name: 'Add to For you' }).waitFor();
+          await p.getByText('Woonkamer').first().waitFor();
+        },
+        openReference: async (p) => {
+          await p.locator('[data-act="edit"]').first().click();
+          await p.locator('[data-act="pick"]').click();
+          await p.waitForSelector('.sheet');
+        },
+      },
+      {
+        name: 'door-confirm',
+        title: 'the gate’s confirm',
+        open: async (p) => {
+          await p.getByRole('button', { name: 'Open', exact: true }).first().click();
+          await p.getByRole('alertdialog').waitFor();
+        },
+        openReference: async (p) => {
+          await p.locator('[data-act="door"][data-id="poort"][data-a="open"]').first().click();
+          await p.waitForSelector('.dialog');
+        },
+      },
+      {
+        name: 'settings',
+        title: 'House settings',
+        open: async (p) => {
+          await p.getByRole('button', { name: 'House settings' }).click();
+          await p.getByRole('dialog', { name: 'House settings' }).waitFor();
+          await p.getByText('18 rooms in 4 groups').waitFor();
+        },
+        openReference: async (p) => {
+          await p.locator('[data-act="settings"]').first().click();
+          await p.waitForSelector('.sheet');
+          // Members' rows are step 1b: hide the reference's member rows and their note.
+          await p.evaluate(() => {
+            for (const el of document.querySelectorAll<HTMLElement>('.sheet .ctl')) {
+              if (/\b(Anna|Mara|Tijn|Noor)\b/.test(el.querySelector('b')?.textContent ?? '')) {
+                el.style.display = 'none';
+              }
+            }
+            for (const hint of document.querySelectorAll<HTMLElement>('.sheet .hint')) {
+              if (hint.textContent?.includes('Settings → People')) hint.style.display = 'none';
+            }
+          });
+        },
+      },
+    ];
+
+    for (const sheet of sheets) {
+      test(`#sam-1 ${sheet.title} (${theme})`, async ({ page, context }, testInfo) => {
+        await openHouseApp(page, '/house', 'seeded', theme);
+        await waitForHousePage(page);
+        await sheet.open(page);
+        await settle(page);
+
+        const refPage = await context.newPage();
+        await openHouseReference(refPage, 'sam-1', theme, { action: sheet.openReference });
+        await settle(refPage, 150);
+        const reference = await refPage.screenshot();
+        await refPage.close();
+
+        const region = mainRegion(WIDTH, HEIGHT);
+        const masks = await houseMasks(page, region);
+        await expectMatch(testInfo, {
+          name: `house-${sheet.name}-${theme}`,
+          reference,
+          mine: await page.screenshot(),
+          region,
+          masks,
+          budget: BUDGET,
+        });
+      });
+    }
   }
 });

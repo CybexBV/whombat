@@ -28,6 +28,11 @@ export const HOUSE_WORDS = treeCatalogs(
       quiet: 'Quiet',
       noLights: 'No lights',
     },
+    reading: {
+      since: 'Since {when}',
+      startedAt: 'Started {when}',
+      kwhSoFar: '{kwh} kWh so far',
+    },
     status: {
       on: 'On',
       off: 'Off',
@@ -354,6 +359,11 @@ export const HOUSE_WORDS = treeCatalogs(
       allOff: 'Lampen uit',
       quiet: 'Rustig',
       noLights: 'Geen lampen',
+    },
+    reading: {
+      since: 'Sinds {when}',
+      startedAt: 'Gestart om {when}',
+      kwhSoFar: '{kwh} kWh tot nu toe',
     },
     status: {
       on: 'Aan',

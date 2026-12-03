@@ -13,6 +13,7 @@ import {
 import { ApiError } from '../http/errors';
 
 export * from './format';
+export * from './sheet';
 
 /** House's main page address on the web. */
 export const HOUSE_PATH = '/house';
@@ -143,12 +144,14 @@ export function isHaHouseReplacedPanel(panel: { kind: string; id: string }): boo
  * - On `controls`, keeps pinned HA favourites (`pinned: true`, or unhinted groups from older boxes) and any
  *   scenes, scripts, buttons, media players, cameras, or alarms, dropping lights/switches/covers/climate/locks.
  */
-export function filterHaHousePanels<T extends FilterableHaPanel>(
+export function filterHaHousePanels<T extends { kind: string; id: string }>(
   panels: readonly T[],
 ): { panels: T[]; replaced: boolean } {
   const kept: T[] = [];
   let replaced = false;
-  for (const p of panels) {
+  for (const panel of panels) {
+    // Only Home now's list and the Controls panel are trimmed; read their rows through the shape they share.
+    const p = panel as T & FilterableHaPanel;
     if (p.id === 'rooms') {
       replaced = true;
       continue;

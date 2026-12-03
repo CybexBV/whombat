@@ -363,11 +363,12 @@ const FILES: Record<string, number> = {
   // (44dp).
   'src/screens/connect/FoundOnNetwork.tsx': 2,
   'src/screens/connect/ConnectionChanges.tsx': 0,
-  // Whombat House on the phone: gear (44dp), For you tiles (96dp), Add tile (96dp), room rows (56dp),
-  // sheet back buttons (44dp), and climate −/+ steppers (44dp); the rest is Button and Switch.
-  'src/screens/house/HouseScreen.tsx': 6,
+  // Whombat House on the phone: gear (44dp), For you tiles (112dp), edit-mode remove button (32dp padded),
+  // Add tile (112dp), room rows (56dp), sheet back buttons (44dp), technical detail rows (52dp), and climate
+  // −/+ steppers (44dp); the rest is Button and Switch.
+  'src/screens/house/HouseScreen.tsx': 7,
   'src/screens/house/HouseRoomSheet.tsx': 3,
-  'src/screens/house/HouseTechnicalSheet.tsx': 0,
+  'src/screens/house/HouseTechnicalSheet.tsx': 1,
   'src/screens/house/HousePickSheet.tsx': 0,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 0,
