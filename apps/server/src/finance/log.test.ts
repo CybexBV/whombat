@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { GoogleApiError } from '../connectors/types';
 import { ApiError } from '../lib/errors';
 import { loggedError } from './log';
 
@@ -22,5 +23,13 @@ describe('what Finance logs of an error', () => {
     const db = Object.assign(new Error('duplicate key value (invoice)=(2027-001)'), { code: '23505' });
     expect(loggedError(db)).toEqual({ name: 'Error', code: '23505' });
     expect(loggedError('Acme Supplies B.V. owes € 121,00')).toEqual({ name: 'string', code: null });
+  });
+
+  it('says what Google answered a mailbox call, without its message', () => {
+    const busy = loggedError(
+      new GoogleApiError(429, 'User-rate limit exceeded for acme@example.com', 'rate_limited'),
+    );
+    expect(busy).toEqual({ name: 'GoogleApiError', code: null, status: 429, reason: 'rate_limited' });
+    expect(JSON.stringify(busy)).not.toContain('acme');
   });
 });

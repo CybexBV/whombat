@@ -548,7 +548,10 @@ order: left alone (`leavesAlone`, with the same source ref the intake would stor
 anything: its kind and routing (`kindAndRouting`, the one step the intake and leaving alone use too), `in` for its
 business or `ask` with routing's reason, `in` with `unreadable` when it can't be read, and `known` with `same_invoice`
 for the same supplier, kind and number live in that business or twice in the run. A file the mailbox won't hand over or
-that is too large is `not_taken`. Nothing is written: no document, supplier, dossier, message record or event; only
+that is too large is `not_taken`. While the mailbox says it is busy (a rate limit, a 408 or a 5xx), each call to it is
+asked again after 1, 2, 4 and 8 seconds, never past the run's end; a run whose mailbox stayed busy through every wait
+asks without waiting until it answers again. Finance's log line for a file it couldn't fetch carries the provider's
+status and kind of refusal, never its message. Nothing is written: no document, supplier, dossier, message record or event; only
 counts are logged. A run is kept in memory for 30 minutes after it ends (at most 3 per box; a restart forgets them),
 stops by itself after 10 minutes, and lists at most 200 documents (`more` counts the rest).
 
