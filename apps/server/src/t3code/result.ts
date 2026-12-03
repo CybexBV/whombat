@@ -20,6 +20,7 @@ import { postMessage } from '../domain/messages';
 import { indexMessage } from '../domain/search-index';
 import { loadConversationRow } from '../read/conversations';
 import { loadMessageRow, loadMessages, type MessageRow } from '../read/messages';
+import { stripPlanWait } from './brief';
 import { progressOf } from './progress';
 
 /** What the watcher read of the run that ended: its report (null: it wrote none) and the facts beside it. */
@@ -34,9 +35,9 @@ export const NO_REPORT_WORDS = {
   stopped: 'T3 Code was stopped before it wrote a report.',
 } as const;
 
-/** The report as a result message keeps it: its start, up to `JOB_REPORT_MAX`, and whether it was longer. */
+/** The report as a result message keeps it: its start, up to `JOB_REPORT_MAX`, without the plan-wait marker. */
 export function reportOf(answer: string | null): { text: string | null; cut: boolean } {
-  const said = answer?.trim();
+  const said = stripPlanWait(answer)?.trim();
   if (!said) return { text: null, cut: false };
   if (said.length <= JOB_REPORT_MAX) return { text: said, cut: false };
   return { text: said.slice(0, JOB_REPORT_MAX).trimEnd(), cut: true };

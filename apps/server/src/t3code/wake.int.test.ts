@@ -18,6 +18,7 @@ import { useTestServer } from '../test/harness';
 import { mcpClient } from '../test/mcp';
 import { accountOf, agentTokenFor, sessionFor } from '../test/tokens';
 import { useVaultNetForTests } from '../vault/net';
+import { FINISH_BRIEF_MARK, GO_AHEAD_REFUSAL, PLAN_WAIT_MARKER } from './brief';
 import { OWNERS_QUESTION } from './open-question';
 import { PERSON_WORDS_MARK } from './person-words';
 import { progressOf } from './progress';
@@ -44,7 +45,12 @@ const pass = () => new T3Watcher(t.services).pass();
 const quietPass = () => new T3Watcher(t.services, { quietMs: 0 }).pass();
 
 /** A turn of Dusty's for Mara in that thread (or another kind of turn there), at work until `end`. */
-async function turn(kind: { trigger?: 'automation'; messageId?: string } = {}) {
+async function turn(
+  kind: {
+    trigger?: 'mention' | 'dm' | 'retry' | 't3_thread' | 'automation' | 'schedule';
+    messageId?: string;
+  } = {},
+) {
   const d = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.dmDusty, {
     onBehalfOfAccountId: mara,
     threadRootId: ROOT,
@@ -1081,5 +1087,166 @@ describe('the repository a thread works in', () => {
     // A project without a repository is marked as having none, so it isn't asked again.
     const plain = await launch('No repository here');
     expect((await watchOf(plain))?.repo).toBe('');
+  });
+});
+
+describe('finish lines and their brief', () => {
+  it('strips finishLine before T3 Code sees it, refuses bad values, records and updates it on the watch', async () => {
+    const before = t3.calls.length;
+    const a = await turn({ trigger: 'dm' });
+    const bad = await a.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Bad line',
+      message: 'Do it.',
+      finishLine: 'production',
+    });
+    expect(bad).toMatchObject({ status: 'failed', reason: 'invalid_arguments' });
+    expect(t3.calls.length).toBe(before);
+
+    const started = await a.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Add finish line',
+      message: 'Build the thing.',
+      finishLine: 'pr',
+    });
+    expect(started).toMatchObject({ status: 'ok', isError: false });
+    const threadId = JSON.parse(started.content).threadId as string;
+    const launchCall = t3.calls.filter((c) => c.name === 't3_thread_launch').at(-1);
+    expect('finishLine' in (launchCall?.args ?? {})).toBe(false);
+    expect(String(launchCall?.args.message)).toContain(FINISH_BRIEF_MARK);
+    expect(String(launchCall?.args.message)).toContain(PLAN_WAIT_MARKER);
+    expect((await watchOf(threadId))?.finishLine).toBe('pr');
+
+    // A send without finishLine keeps the watch's line and doesn't repeat the brief.
+    await a.call('t3_thread_send', { threadId, message: 'Also add a test.' });
+    const firstSend = t3.calls.filter((c) => c.name === 't3_thread_send').at(-1);
+    expect(String(firstSend?.args.message)).not.toContain(FINISH_BRIEF_MARK);
+    expect((await watchOf(threadId))?.finishLine).toBe('pr');
+
+    // A send with the same finishLine keeps it and doesn't repeat the brief.
+    await a.call('t3_thread_send', { threadId, message: 'Keep going.', finishLine: 'pr' });
+    const sameSend = t3.calls.filter((c) => c.name === 't3_thread_send').at(-1);
+    expect('finishLine' in (sameSend?.args ?? {})).toBe(false);
+    expect(String(sameSend?.args.message)).not.toContain(FINISH_BRIEF_MARK);
+
+    // A send with a new finishLine updates the watch and gives the updated line without repeating the full brief.
+    await a.call('t3_thread_send', { threadId, message: 'Land it now.', finishLine: 'landed' });
+    const changeSend = t3.calls.filter((c) => c.name === 't3_thread_send').at(-1);
+    expect('finishLine' in (changeSend?.args ?? {})).toBe(false);
+    expect(String(changeSend?.args.message)).toContain('land --no-ship');
+    expect(String(changeSend?.args.message)).not.toContain(FINISH_BRIEF_MARK);
+    expect((await watchOf(threadId))?.finishLine).toBe('landed');
+
+    // A thread started without finishLine (a look) gets none until a send carries one, then gets the full brief once.
+    const looked = await a.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Look first',
+      message: 'Check how auth works.',
+    });
+    const lookId = JSON.parse(looked.content).threadId as string;
+    expect((await watchOf(lookId))?.finishLine).toBeNull();
+    await a.call('t3_thread_send', { threadId: lookId, message: 'Now fix it.', finishLine: 'beta' });
+    const upgraded = t3.calls.filter((c) => c.name === 't3_thread_send').at(-1);
+    expect('finishLine' in (upgraded?.args ?? {})).toBe(false);
+    expect(String(upgraded?.args.message)).toContain(FINISH_BRIEF_MARK);
+    expect(String(upgraded?.args.message)).toContain('Beta');
+    expect((await watchOf(lookId))?.finishLine).toBe('beta');
+    await a.end();
+
+    // An automation turn gets the scheduled-run rule instead of big-job stop and council.
+    const auto = await turn({ trigger: 'automation' });
+    await auto.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Nightly fix',
+      message: 'Fix nightly failure.',
+      finishLine: 'landed',
+    });
+    const autoCall = t3.calls.filter((c) => c.name === 't3_thread_launch').at(-1);
+    expect('finishLine' in (autoCall?.args ?? {})).toBe(false);
+    expect(String(autoCall?.args.message)).toContain('scheduled run');
+    expect(String(autoCall?.args.message)).not.toContain(PLAN_WAIT_MARKER);
+    await auto.end();
+  });
+});
+
+describe('the plan stop and its go-ahead guard', () => {
+  it('sets goAheadSince, wakes with plan true, strips the marker, blocks non-person sends and settles, and clears on go-ahead', async () => {
+    const beforeWakes = (await wakes()).length;
+    const a = await turn({ trigger: 'dm' });
+    const started = await a.call('t3_thread_launch', {
+      projectId: 'mcp:project-1',
+      title: 'Big contract change',
+      message: 'Redesign the protocol.',
+      finishLine: 'beta',
+    });
+    await a.end();
+    const threadId = JSON.parse(started.content).threadId as string;
+
+    t3.finish(threadId, `Plan:\n1. Add the new field.\n2. Update the server.\n\n${PLAN_WAIT_MARKER}`);
+    await pass();
+
+    // Watch records goAheadSince, stays watching, doesn't settle, and wakes with plan: true.
+    const waiting = await watchOf(threadId);
+    expect(waiting?.goAheadSince).not.toBeNull();
+    expect(waiting?.state).toBe('watching');
+    expect(await wakes()).toHaveLength(beforeWakes + 1);
+    const wake = await toldOf(threadId);
+    expect(wake).toMatchObject({ event: 'finished', plan: true });
+    expect(wake?.answer).toContain('Add the new field.');
+    expect(wake?.answer).not.toContain(PLAN_WAIT_MARKER);
+    const [resultMsg] = await resultsOf(threadId);
+    expect(resultMsg?.text).toContain('Add the new field.');
+    expect(resultMsg?.text).not.toContain(PLAN_WAIT_MARKER);
+    for (const w of await wakes()) await done(w.id);
+
+    // Another pass and a quiet pass keep the plan waiting, never re-wake and never settle.
+    await pass();
+    await quietPass();
+    expect(await wakes()).toHaveLength(beforeWakes + 1);
+    expect((await watchOf(threadId))?.state).toBe('watching');
+    expect((await watchOf(threadId))?.goAheadSince).not.toBeNull();
+    expect(t3.threads.get(threadId)?.settled).toBe(false);
+
+    // Settling is refused while the plan waits.
+    expect(await settleAs(threadId)).toMatchObject({ status: 'blocked' });
+    expect(t3.threads.get(threadId)?.settled).toBe(false);
+
+    // Non-person turns (wake, automation) cannot send the thread on or answer pending requests, but may read.
+    const sendsBefore = t3.calls.filter((c) => c.name === 't3_thread_send').length;
+    for (const trigger of ['t3_thread', 'automation'] as const) {
+      const nonPerson = await turn({ trigger });
+      const sendBlocked = await nonPerson.call('t3_thread_send', { threadId, message: 'Go ahead.' });
+      expect(sendBlocked).toMatchObject({ status: 'blocked', message: GO_AHEAD_REFUSAL });
+      const respondBlocked = await nonPerson.call('t3_pending_request', {
+        action: 'respond',
+        threadId,
+        requestId: 'r1',
+        answers: { q1: 'Yes' },
+      });
+      expect(respondBlocked).toMatchObject({ status: 'blocked', message: GO_AHEAD_REFUSAL });
+      const readOk = await nonPerson.call('t3_thread_read', { threadId });
+      expect(readOk).toMatchObject({ status: 'ok', isError: false });
+      const listOk = await nonPerson.call('t3_pending_request', { action: 'list', threadId });
+      expect(listOk).toMatchObject({ status: 'ok', isError: false });
+      await nonPerson.end();
+    }
+    expect(t3.calls.filter((c) => c.name === 't3_thread_send')).toHaveLength(sendsBefore);
+
+    // The person's own turn may send it on; arming clears goAheadSince.
+    const personTurn = await turn({ trigger: 'dm' });
+    const sent = await personTurn.call('t3_thread_send', { threadId, message: 'Go ahead with the plan.' });
+    expect(sent).toMatchObject({ status: 'ok', isError: false });
+    await personTurn.end();
+    expect((await watchOf(threadId))?.goAheadSince).toBeNull();
+    expect((await watchOf(threadId))?.finishLine).toBe('beta');
+
+    // Once the build run finishes without the marker, wake has plan: false and the thread can be settled.
+    t3.finish(threadId, 'Built and landed.');
+    await pass();
+    expect(await toldOf(threadId)).toMatchObject({ event: 'finished', plan: false });
+    expect((await watchOf(threadId))?.state).toBe('idle');
+    for (const w of await wakes()) await done(w.id);
+    expect(await settleAs(threadId)).toMatchObject({ status: 'ok', isError: false });
+    expect(t3.threads.get(threadId)?.settled).toBe(true);
   });
 });
