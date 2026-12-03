@@ -1,9 +1,12 @@
-// Home-network fetch helper for native integrations: respects instance abort signals, per-call timeouts,
-// and self-signed LAN certificates (`insecureTls: true`) without disabling global TLS verification.
+// Home-network fetch helper for native integrations: supports arbitrary HTTP methods (e.g. UPnP
+// SUBSCRIBE / UNSUBSCRIBE), per-call timeouts, stop-time cleanup timeouts (only aborting on the
+// instance signal when passed in `init.signal`), and self-signed LAN certificates (`insecureTls: true`).
 import { request as httpsRequest } from 'node:https';
 import type { IntegrationContext } from '../integrations/integration.js';
 
 const DEFAULT_TIMEOUT_MS = 15_000;
+const STOP_TIME_TIMEOUT_MS = 2_000;
+const STOP_TIME_MAX_TIMEOUT_MS = 3_000;
 
 export function combineSignals(
   signals: readonly (AbortSignal | null | undefined)[],
@@ -59,7 +62,7 @@ async function fetchInsecureHttps(
         hostname: url.hostname,
         port: url.port ? Number(url.port) : 443,
         path: `${url.pathname}${url.search}`,
-        method: (init.method ?? 'GET').toUpperCase(),
+        method: init.method ?? 'GET',
         headers,
         rejectUnauthorized: false,
       },
@@ -108,12 +111,21 @@ async function fetchInsecureHttps(
   });
 }
 
-/** Creates an `IntegrationContext['fetch']` bound to `parentSignal`. */
+/**
+ * Creates an `IntegrationContext['fetch']` helper.
+ *
+ * Requests are NOT automatically aborted on `parentSignal` unless the caller passes it in `init.signal`, so
+ * stop-time cleanup calls (such as Sonos UPnP `UNSUBSCRIBE`) still complete within a short stop-time timeout.
+ */
 export function createHouseFetch(parentSignal: AbortSignal): IntegrationContext['fetch'] {
   return async (url, init) => {
-    const timeoutMs = init?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+    const stopping = parentSignal.aborted;
+    const requestedTimeout = init?.timeoutMs;
+    const timeoutMs = stopping
+      ? Math.min(requestedTimeout ?? STOP_TIME_TIMEOUT_MS, STOP_TIME_MAX_TIMEOUT_MS)
+      : (requestedTimeout ?? DEFAULT_TIMEOUT_MS);
     const timeoutSignal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
-    const signal = combineSignals([parentSignal, init?.signal, timeoutSignal]);
+    const signal = combineSignals([init?.signal, timeoutSignal]);
     const parsed = new URL(url);
     if (init?.insecureTls && parsed.protocol === 'https:') {
       return fetchInsecureHttps(parsed, init, signal);
