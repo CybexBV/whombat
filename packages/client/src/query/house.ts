@@ -26,7 +26,7 @@ import type {
   RealtimeEventOf,
 } from '@whombat/core';
 import type { CacheSyncState } from './apply';
-import { patchEndpoint } from './cache';
+import { onQueryCacheUpdated, patchEndpoint } from './cache';
 import { parseKey, queryKeys } from './keys';
 
 export const HOUSE_READS = [
@@ -373,7 +373,7 @@ export function installHouseLiveMerge(qc: QueryClient): () => void {
   const store = versionStore(qc);
   store.refCount += 1;
   if (!store.unsubscribe) {
-    store.unsubscribe = qc.getQueryCache().subscribe((event) => {
+    store.unsubscribe = onQueryCacheUpdated(qc, (event) => {
       if (store.merging) return;
       if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return;
       const parsed = parseKey(event.query.queryKey);
