@@ -29,17 +29,22 @@ import {
   type StoredDeadlineFilerFacts,
   type VatHistoryFacts,
   vatCadenceOnDay,
+  vatCadencePeriods,
   vatHistoryFrom,
   vatPeriodOf,
   vatReturnPeriods,
 } from '@whombat/core/finance';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, min, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   financeAdminChanges,
   financeAdministrations,
   financeDeadlineFilers,
   financeDeadlines,
+  financeDossiers,
+  financeEntries,
+  financePostings,
+  financeProposals,
 } from '../db/schema/index';
 import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
@@ -69,7 +74,8 @@ export function toDeadlineAdminFacts(
 
 /**
  * The dated `vatPeriod` and `vatFiling` changes of the given businesses (`finance_admin_changes`), so every period's
- * VAT return is judged by the cadence and filing in force for it, the same way the write command checks it.
+ * VAT return is judged by the cadence and filing in force for it, the same way the write command checks it. A first
+ * KOR or exemption answer learns whether a purchase was posted before it was saved, as the dated VAT schemes read it.
  */
 export async function loadVatHistories(
   db: Reader,
@@ -83,6 +89,7 @@ export async function loadVatHistories(
       version: financeAdminChanges.version,
       effectiveFrom: financeAdminChanges.effectiveFrom,
       changed: financeAdminChanges.changed,
+      at: financeAdminChanges.at,
     })
     .from(financeAdminChanges)
     .where(
@@ -98,8 +105,52 @@ export async function loadVatHistories(
     list.push(row);
     byAdmin.set(row.adminId, list);
   }
-  for (const id of adminIds) out.set(id, vatHistoryFrom(byAdmin.get(id) ?? []));
+  const firstPurchase = await firstPostedPurchaseAt(
+    db,
+    [...byAdmin].filter(([, list]) => list.some(answersNoReturnsFirst)).map(([id]) => id),
+  );
+  for (const id of adminIds) {
+    const posted = firstPurchase.get(id);
+    const records = (byAdmin.get(id) ?? []).map((r) => ({
+      ...r,
+      purchasePostedBefore: posted !== undefined && posted < r.at,
+    }));
+    out.set(id, vatHistoryFrom(records));
+  }
   return out;
+}
+
+/** Whether a settings record is a first answer of KOR or an exemption (`vatFiling` from not set). */
+const answersNoReturnsFirst = (r: { changed: unknown }): boolean => {
+  const diff = (r.changed as Record<string, { from?: unknown; to?: unknown } | undefined>).vatFiling;
+  return diff !== undefined && (diff.from ?? null) === null && (diff.to === 'kor' || diff.to === 'exempt');
+};
+
+/**
+ * When each business first posted a purchase that still stands: a purchase invoice, credit note or receipt, or a
+ * purchase entry without a document, not reversed. The dated VAT schemes read a first KOR answer by the same rule.
+ */
+async function firstPostedPurchaseAt(db: Reader, adminIds: readonly string[]): Promise<Map<string, Date>> {
+  if (adminIds.length === 0) return new Map();
+  const rows = await db
+    .select({ adminId: financeEntries.adminId, at: min(financeEntries.at) })
+    .from(financeEntries)
+    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+    .leftJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+    .where(
+      and(
+        inArray(financeEntries.adminId, [...adminIds]),
+        isNull(financeEntries.reversesEntryId),
+        sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})`,
+        or(
+          inArray(financeDossiers.kind, ['purchase_invoice', 'purchase_credit_note', 'receipt']),
+          and(isNull(financeProposals.dossierId), eq(financeEntries.kind, 'purchase')),
+        ),
+      ),
+    )
+    .groupBy(financeEntries.adminId);
+  return new Map(rows.flatMap((r) => (r.at ? [[r.adminId, r.at] as const] : [])));
 }
 
 /** One business's resolved obligations and deadlines, and the VAT period that holds today by its dated cadence. */
@@ -117,14 +168,15 @@ export interface LoadedDeadlines extends FinanceDeadlinesResponse {
 /**
  * Loads and resolves obligations and deadlines for all administrations (or one) in a burrow as of `today`. With
  * `period`, each business's list holds that period's rows only (its standard VAT date or a stored row), read whether
- * or not the capped list would keep them.
+ * or not the capped list would keep them. With `periods`, each business also gets the VAT periods Settings and the
+ * VAT report offer, read from its whole dated history (only the deadlines list sends them).
  */
 export async function loadBusinessDeadlines(
   db: Reader,
   burrowId: string,
   today: FinanceDate,
   administrationId?: string,
-  options: { allowMissing?: boolean; period?: PeriodKey } = {},
+  options: { allowMissing?: boolean; period?: PeriodKey; periods?: boolean } = {},
 ): Promise<LoadedDeadlines> {
   if (!isCalendarDate(today)) throw new RangeError('today is not a day');
   const admins = await db
@@ -189,10 +241,7 @@ export async function loadBusinessDeadlines(
     );
     byAdmin.set(admin.id, {
       ...resolved,
-      vatPeriodToday: vatPeriodOf(
-        today,
-        vatCadenceOnDay(facts.vatPeriod, facts.vatPeriodChanges ?? [], today),
-      ),
+      vatPeriodToday: vatPeriodOf(today, vatCadenceOnDay(facts, today)),
     });
     businesses.push({
       administrationId: admin.id,
@@ -200,8 +249,11 @@ export async function loadBusinessDeadlines(
       deadlines: options.period
         ? resolved.deadlines.filter((d) => d.period === options.period)
         : capDeadlineList(resolved.deadlines),
-      // Read from the whole dated history, so the VAT report and Settings offer the periods this box accepts.
-      vatPeriods: vatReturnPeriods(facts, today),
+      // Read from the whole dated history, so Settings offers the periods this box accepts and the VAT report those
+      // of the cadence in force for each.
+      ...(options.periods
+        ? { vatPeriods: vatReturnPeriods(facts, today), reportPeriods: vatCadencePeriods(facts, today) }
+        : {}),
     });
   }
 

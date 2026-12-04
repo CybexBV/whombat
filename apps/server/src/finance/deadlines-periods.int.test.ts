@@ -252,6 +252,70 @@ describe('each VAT period by the cadence in force for it', () => {
     ).not.toBeNull();
   });
 
+  it('reads a first KOR answer from the books’ first day only when no purchase was posted before it', async () => {
+    currentNow = new Date('2026-12-03T10:00:00Z');
+    const answerKor = async (biz: { id: string; version: number }) =>
+      apiCall('finance.administrationsUpdate', {
+        params: { administrationId: biz.id },
+        body: { expectedVersion: biz.version, changes: { formKind: 'eenmanszaak', vatFiling: 'kor' } },
+      });
+    const booked = await createAdmin('KOR After A Purchase', {
+      formKind: null,
+      vatFiling: null,
+      startDate: '2025-01-01',
+    });
+    await kit.bookInvoice({
+      adminId: booked.id,
+      side: 'purchase',
+      counterpartyName: 'Example Supplier B.V.',
+      invoiceNumber: 'P-2026-11',
+      issueDate: '2026-11-10',
+      dueDate: '2026-12-10',
+      gross: 12100,
+    });
+    currentNow = new Date('2026-12-03T10:05:00Z');
+    await answerKor(booked);
+    const fresh = await createAdmin('KOR Before Any Purchase', {
+      formKind: null,
+      vatFiling: null,
+      startDate: '2025-01-01',
+    });
+    await answerKor(fresh);
+
+    // The purchase was booked with its VAT, so the quarter before the answer still has its return.
+    currentNow = new Date('2027-01-20T10:00:00Z');
+    expect(await vatTodo(booked.id)).toEqual([{ period: '2026-Q4', dueDate: '2027-01-31' }]);
+    expect(await vatTodo(fresh.id)).toEqual([]);
+    const list = await apiCall('finance.deadlinesList', { query: { administrationId: fresh.id } });
+    expect(list.businesses[0].vatPeriods).toEqual([]);
+  });
+
+  it('takes a notice date for the last return before KOR on 20 April and reminds it', async () => {
+    currentNow = new Date('2026-02-03T10:00:00Z');
+    const biz = await createAdmin('KOR From February', {
+      formKind: 'eenmanszaak',
+      vatPeriod: 'month',
+      startDate: '2025-01-01',
+    });
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: biz.id },
+      body: { expectedVersion: biz.version, changes: { vatFiling: 'kor' }, effectiveFrom: '2026-02-01' },
+    });
+
+    currentNow = new Date('2026-04-20T10:00:00Z');
+    const before = (await apiCall('finance.deadlinesList', { query: { administrationId: biz.id } }))
+      .businesses[0];
+    expect(before.obligations.find((o: { kind: string }) => o.kind === 'vat').applicability).toBe(
+      'not_applicable',
+    );
+    expect(before.vatPeriods).toContain('2026-01');
+    expect(await vatTodo(biz.id)).toEqual([]);
+
+    await setDeadline(biz.id, { kind: 'vat', period: '2026-01', dueDate: '2026-04-30' });
+    expect(await vatTodo(biz.id)).toEqual([{ period: '2026-01', dueDate: '2026-04-30' }]);
+    expect(await inboxIds()).toContain(`${biz.id}:deadlines`);
+  });
+
   it('answers the VAT report for its own period, also a notice the capped list leaves out', async () => {
     currentNow = new Date('2026-09-23T10:00:00Z');
     const biz = await createAdmin('Many Rows BV', { startDate: '2005-01-01' });

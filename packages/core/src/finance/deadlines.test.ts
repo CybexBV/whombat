@@ -23,6 +23,7 @@ import {
   standardVatPeriods,
   vatCadenceChangeStart,
   vatCadenceForPeriod,
+  vatCadencePeriods,
   vatHistoryFrom,
   vatPeriodChangesFrom,
   vatReturnAppliesForPeriod,
@@ -96,10 +97,11 @@ describe('VAT seam and standard Dutch VAT dates', () => {
         changed: { vatPeriod: { from: 'year', to: 'quarter' } },
       },
     ]);
-    expect(vatCadenceForPeriod('quarter', changes, '2026')).toBe('year');
-    expect(vatCadenceForPeriod('quarter', changes, '2026-Q4')).toBe('year');
-    expect(vatCadenceForPeriod('quarter', changes, '2027-Q1')).toBe('quarter');
-    expect(vatCadenceForPeriod('quarter', changes, '2027')).toBe('quarter');
+    const cadence = { vatPeriod: 'quarter' as const, startDate: '2026-01-01', vatPeriodChanges: changes };
+    expect(vatCadenceForPeriod(cadence, '2026')).toBe('year');
+    expect(vatCadenceForPeriod(cadence, '2026-Q4')).toBe('year');
+    expect(vatCadenceForPeriod(cadence, '2027-Q1')).toBe('quarter');
+    expect(vatCadenceForPeriod(cadence, '2027')).toBe('quarter');
 
     const periods = allowedVatPeriods(
       { ...BV, vatPeriod: 'quarter', startDate: '2026-01-01', vatPeriodChanges: changes },
@@ -276,7 +278,7 @@ describe('a first VAT answer holds from the books’ first day', () => {
 
   it('keeps October and November for a monthly filer that answers on 3 December', () => {
     const monthly = answered(BV, '2026-12-03', 'returns', 'month');
-    expect(vatCadenceForPeriod(monthly.vatPeriod, monthly.vatPeriodChanges ?? [], '2026-10')).toBe('month');
+    expect(vatCadenceForPeriod(monthly, '2026-10')).toBe('month');
     expect(vatRows(monthly, '2026-12-04').map((d) => d.period)).toEqual(['2026-10', '2026-11', '2026-12']);
     const december = vatRows(monthly, '2026-12-20');
     expect(december.find((d) => d.period === '2026-11')).toMatchObject({
@@ -297,6 +299,34 @@ describe('a first VAT answer holds from the books’ first day', () => {
     expect(activeDeadlineReminders(vatRows(yearly, '2027-03-10')).map((r) => [r.period, r.dueDate])).toEqual([
       ['2026', '2027-03-31'],
     ]);
+  });
+
+  it('dates a first KOR answer from the day it counts from when a purchase was posted before it', () => {
+    const korAnswer = (purchasePostedBefore: boolean): DeadlineAdminFacts => ({
+      ...EZ,
+      startDate: '2025-01-01',
+      vatFiling: 'kor',
+      ...vatHistoryFrom([
+        {
+          version: 4,
+          effectiveFrom: '2026-12-03',
+          purchasePostedBefore,
+          changed: { vatFiling: { from: null, to: 'kor' } },
+        },
+      ]),
+    });
+    // That purchase was booked with its VAT: the days before the answer had returns, up to 2 December.
+    const booked = korAnswer(true);
+    expect(vatReturnAppliesForPeriod(booked, '2026-Q3')).toBe(true);
+    expect(vatReturnAppliesForPeriod(booked, '2026-Q4')).toBe(true);
+    expect(vatReturnAppliesForPeriod(booked, '2027-Q1')).toBe(false);
+    expect(activeDeadlineReminders(vatRows(booked, '2027-01-20')).map((r) => [r.period, r.dueDate])).toEqual([
+      ['2026-Q4', '2027-01-31'],
+    ]);
+    // Nothing posted before it: KOR from the books' first day, so no return at all.
+    const fresh = korAnswer(false);
+    expect(vatReturnAppliesForPeriod(fresh, '2026-Q4')).toBe(false);
+    expect(vatRows(fresh, '2027-01-20')).toEqual([]);
   });
 
   it('makes no return for the days before the books, also for KOR confirmed from their first day', () => {
@@ -320,7 +350,7 @@ describe('a first VAT answer holds from the books’ first day', () => {
   });
 });
 
-describe('a cadence change saved in the middle of a period', () => {
+describe('when a cadence change starts', () => {
   const changedOn = (day: string, from: 'year' | 'quarter' | 'month', to: 'year' | 'quarter' | 'month') => ({
     ...BV,
     vatPeriod: to,
@@ -328,32 +358,97 @@ describe('a cadence change saved in the middle of a period', () => {
   });
   const vatRows = (admin: DeadlineAdminFacts, today: string) =>
     resolveBusinessDeadlines(admin, [], [], today).deadlines.filter((d) => d.kind === 'vat');
+  const reminded = (admin: DeadlineAdminFacts, today: string) =>
+    activeDeadlineReminders(vatRows(admin, today)).map((r) => [r.period, r.dueDate]);
 
-  it('starts at the next period start both cadences share', () => {
-    expect(vatCadenceChangeStart({ effectiveFrom: '2026-12-04', from: 'year', to: 'quarter' })).toBe(
-      '2027-01-01',
+  it('holds from the books’ first day, from a period start of the new cadence, else from the next shared start', () => {
+    const start = (day: string, inForce: 'year' | 'quarter' | 'month', to: 'year' | 'quarter' | 'month') =>
+      vatCadenceChangeStart({ effectiveFrom: day, to }, inForce, '2026-01-01');
+    // Saved in the middle of a period: the next day both cadences start a period.
+    expect(start('2026-12-04', 'year', 'quarter')).toBe('2027-01-01');
+    expect(start('2026-11-15', 'quarter', 'month')).toBe('2027-01-01');
+    expect(start('2026-11-15', 'month', 'quarter')).toBe('2027-01-01');
+    expect(start('2026-11-01', 'month', 'quarter')).toBe('2027-01-01');
+    // The first day of a period of the new cadence, as the tax office's letter dates it.
+    expect(start('2026-10-01', 'quarter', 'month')).toBe('2026-10-01');
+    expect(start('2027-01-01', 'year', 'quarter')).toBe('2027-01-01');
+    expect(start('2026-04-01', 'year', 'quarter')).toBe('2026-04-01');
+    expect(start('2026-11-01', 'quarter', 'month')).toBe('2026-11-01');
+    // From the books' first day or earlier.
+    expect(start('2025-12-01', 'quarter', 'month')).toBe('2026-01-01');
+    expect(vatCadenceChangeStart({ effectiveFrom: '2026-11-15', to: 'month' }, 'quarter', '2026-11-15')).toBe(
+      '2026-11-15',
     );
-    expect(vatCadenceChangeStart({ effectiveFrom: '2026-11-15', from: 'quarter', to: 'month' })).toBe(
-      '2027-01-01',
-    );
-    expect(vatCadenceChangeStart({ effectiveFrom: '2026-11-15', from: 'month', to: 'quarter' })).toBe(
-      '2027-01-01',
-    );
-    expect(vatCadenceChangeStart({ effectiveFrom: '2026-10-01', from: 'quarter', to: 'month' })).toBe(
-      '2026-10-01',
-    );
-    expect(vatCadenceChangeStart({ effectiveFrom: '2027-01-01', from: 'year', to: 'quarter' })).toBe(
-      '2027-01-01',
-    );
+  });
+
+  it('gives the quarters of a yearly → quarterly switch dated 1 April their dates, and makes no yearly return', () => {
+    const admin = changedOn('2026-04-01', 'year', 'quarter');
+    expect(['2026-Q2', '2026-Q3', '2026-Q4'].map((p) => standardVatDueDate(admin, p))).toEqual([
+      '2026-07-31',
+      '2026-10-31',
+      '2027-01-31',
+    ]);
+    expect(standardVatDueDate(admin, '2026')).toBeNull();
+    expect(reminded(admin, '2026-07-25')).toEqual([['2026-Q2', '2026-07-31']]);
+    expect(reminded(admin, '2027-01-25')).toEqual([['2026-Q4', '2027-01-31']]);
+    expect(reminded(admin, '2027-03-25')).toEqual([]);
+    expect(vatReturnPeriods(admin, '2027-03-25').filter((p) => p.startsWith('2026'))).toEqual([
+      '2026-Q4',
+      '2026-Q3',
+      '2026-Q2',
+    ]);
+  });
+
+  it('gives November its return when books from 15 November switch to months from their first day', () => {
+    // Saved on the 16th, counting from the books' first day.
+    const admin: DeadlineAdminFacts = {
+      ...BV,
+      startDate: '2026-11-15',
+      vatPeriod: 'month',
+      ...vatHistoryFrom([
+        { version: 2, effectiveFrom: '2026-11-15', changed: { vatPeriod: { from: 'quarter', to: 'month' } } },
+      ]),
+    };
+    expect(vatRows(admin, '2026-12-20').map((d) => d.period)).toEqual(['2026-11', '2026-12']);
+    expect(reminded(admin, '2026-12-20')).toEqual([['2026-11', '2026-12-31']]);
+    const offered = allowedVatPeriods(admin, '2026-12-20');
+    expect(offered).toContain('2026-11');
+    expect(offered).not.toContain('2026-Q4');
+  });
+
+  it('measures a save from the cadence in force, so one replacing a change not started yet keeps the year', () => {
+    // A yearly filer saves monthly and then quarterly on 10 September, before either starts.
+    const admin: DeadlineAdminFacts = {
+      ...BV,
+      vatPeriod: 'quarter',
+      ...vatHistoryFrom([
+        { version: 3, effectiveFrom: '2026-09-10', changed: { vatPeriod: { from: 'year', to: 'month' } } },
+        { version: 4, effectiveFrom: '2026-09-10', changed: { vatPeriod: { from: 'month', to: 'quarter' } } },
+      ]),
+    };
+    expect(standardVatDueDate(admin, '2026')).toBe('2027-03-31');
+    expect(standardVatDueDate(admin, '2026-Q4')).toBeNull();
+    expect(standardVatDueDate(admin, '2026-10')).toBeNull();
+    expect(reminded(admin, '2027-01-20')).toEqual([]);
+    expect(reminded(admin, '2027-03-10')).toEqual([['2026', '2027-03-31']]);
+    expect(vatCadenceForPeriod(admin, '2027-Q1')).toBe('quarter');
+    // A replaced change dated on a month start doesn't come back after the save that replaced it starts.
+    const dated: DeadlineAdminFacts = {
+      ...admin,
+      ...vatHistoryFrom([
+        { version: 3, effectiveFrom: '2026-10-01', changed: { vatPeriod: { from: 'year', to: 'month' } } },
+        { version: 4, effectiveFrom: '2026-09-10', changed: { vatPeriod: { from: 'month', to: 'quarter' } } },
+      ]),
+    };
+    expect(standardVatDueDate(dated, '2026')).toBe('2027-03-31');
+    expect(standardVatDueDate(dated, '2026-10')).toBeNull();
   });
 
   it('keeps the yearly 2026 return after yearly → quarterly saved on 4 December', () => {
     const admin = changedOn('2026-12-04', 'year', 'quarter');
     expect(vatRows(admin, '2027-01-20').map((d) => d.period)).not.toContain('2026-Q4');
     expect(activeDeadlineReminders(vatRows(admin, '2027-01-20'))).toEqual([]);
-    expect(activeDeadlineReminders(vatRows(admin, '2027-03-10')).map((r) => [r.period, r.dueDate])).toEqual([
-      ['2026', '2027-03-31'],
-    ]);
+    expect(reminded(admin, '2027-03-10')).toEqual([['2026', '2027-03-31']]);
     const offered = allowedVatPeriods(admin, '2027-01-20');
     expect(offered).toContain('2026');
     expect(offered).not.toContain('2026-Q4');
@@ -404,7 +499,45 @@ describe('the VAT return periods of a business', () => {
   });
 });
 
+describe('the periods the VAT report offers', () => {
+  it('offers every period of the cadence in force begun by today, whatever the filing', () => {
+    const kor: DeadlineAdminFacts = {
+      ...EZ,
+      startDate: '2025-01-01',
+      vatFiling: 'kor',
+      ...vatHistoryFrom([
+        { version: 3, effectiveFrom: '2026-02-01', changed: { vatFiling: { from: 'returns', to: 'kor' } } },
+      ]),
+    };
+    expect(vatReturnPeriods(kor, '2026-12-04')[0]).toBe('2026-Q1');
+    expect(vatCadencePeriods(kor, '2026-12-04').slice(0, 4)).toEqual([
+      '2026-Q4',
+      '2026-Q3',
+      '2026-Q2',
+      '2026-Q1',
+    ]);
+    const switched: DeadlineAdminFacts = {
+      ...BV,
+      startDate: '2025-07-01',
+      ...vatHistoryFrom([
+        { version: 3, effectiveFrom: '2027-01-01', changed: { vatPeriod: { from: 'year', to: 'quarter' } } },
+      ]),
+    };
+    expect(vatCadencePeriods(switched, '2027-03-10')).toEqual(['2027-Q1', '2026', '2025']);
+  });
+});
+
 describe('obligation applicability per legal form and filer', () => {
+  it('applies VAT to a business set up ahead of its books, with no VAT date before their first day', () => {
+    const ahead: DeadlineAdminFacts = { ...BV, startDate: '2027-01-01' };
+    for (const today of ['2026-12-04', '2026-12-31']) {
+      const { obligations, deadlines } = resolveBusinessDeadlines(ahead, [], [], today);
+      expect(obligations.find((o) => o.kind === 'vat')?.applicability).toBe('applies');
+      expect(deadlines.filter((d) => d.kind === 'vat')).toEqual([]);
+    }
+    expect(allowedVatPeriods(ahead, '2026-12-04')[0]).toBe('2027-Q1');
+  });
+
   it('applies VPB and KVK to a BV, IB to an eenmanszaak, and handover when an accountant files', () => {
     expect(obligationApplicability(BV, 'vat')).toBe('applies');
     expect(obligationApplicability(BV, 'handover')).toBe('applies');

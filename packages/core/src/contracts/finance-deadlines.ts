@@ -45,9 +45,14 @@ export const FinanceBusinessDeadlines = z.object({
   deadlines: z.array(FinanceDeadlineItem).max(FINANCE_DEADLINES_MAX),
   /**
    * The business's VAT return periods, newest first, each by the cadence and filing in force for it (from the end of
-   * next year back to the books' first day): what the VAT report and the Settings editor offer.
+   * next year back to the books' first day): what the Settings editor offers. Sent by the list without `period`.
    */
   vatPeriods: z.array(PeriodKey).max(VAT_RETURN_PERIODS_MAX).optional(),
+  /**
+   * The periods the VAT report offers, newest first: each begun by today, back to the books' first day, by the cadence
+   * in force for it, whatever the VAT filing. Sent by the list without `period`.
+   */
+  reportPeriods: z.array(PeriodKey).max(VAT_RETURN_PERIODS_MAX).optional(),
 });
 export type FinanceBusinessDeadlines = z.infer<typeof FinanceBusinessDeadlines>;
 

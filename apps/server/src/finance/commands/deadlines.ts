@@ -112,11 +112,7 @@ export const financeDeadlineSet = financeCommand({
         }
         // New VAT dates must match the cadence in force for that period (dated vatPeriod changes, else today's).
         if (!existing) {
-          const expected = vatCadenceForPeriod(
-            admin.vatPeriod,
-            history?.vatPeriodChanges ?? [],
-            input.period,
-          );
+          const expected = vatCadenceForPeriod(adminFacts, input.period);
           if (pKind !== expected) {
             throw new ApiError('bad_request', 'That isn’t one of this business’s VAT periods.', {
               details: {
