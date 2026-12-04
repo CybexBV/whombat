@@ -580,6 +580,11 @@
   padding: 10px 14px;
 }
 
+/* A choice that belongs to the row above it: indented, its control still on the right edge. */
+.ctlSub {
+  padding-left: 14px;
+}
+
 .ctlTx {
   min-width: 0;
   flex: 1;

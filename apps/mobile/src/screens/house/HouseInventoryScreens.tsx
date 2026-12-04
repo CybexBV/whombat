@@ -185,17 +185,22 @@ export function HouseInventoryPage({
   sourceId,
   backRef,
   onToast,
+  onPage,
 }: {
   burrow: string;
   sourceId: string;
   backRef: InventoryBack;
   onToast: (message: string) => void;
+  /** A new page in the stack starts at its top. */
+  onPage?: () => void;
 }) {
   const locale = useLocale();
   const theme = useTheme();
   const w = houseInventoryWords(locale);
   const [stack, setStack] = useState<readonly InvView[]>([{ kind: 'list' }]);
   const top = stack[stack.length - 1] ?? { kind: 'list' };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the page changes
+  useEffect(() => onPage?.(), [stack.length, onPage]);
   const push = (view: InvView) => setStack((s) => [...s, view]);
   const pop = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
   const [decide, setDecide] = useState<DecideTarget | null>(null);

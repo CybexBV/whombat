@@ -112,6 +112,11 @@ export function HouseSettingsSheet({
   );
   const nativeInstances = useHouseNativeInstances(burrow, { enabled: visible });
   const nw = houseNativeWords(locale);
+  const scrollRef = useRef<ScrollView>(null);
+  const toTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), []);
+  // A page opened from far down the list starts at its top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the page changes
+  useEffect(toTop, [sub, native.length, memberId, toTop]);
 
   useEffect(() => {
     if (!visible) {
@@ -248,7 +253,10 @@ export function HouseSettingsSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} label={t('house.settings.title')} maxHeight="90%">
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}
+      >
         {nativeTop ? (
           backHeader(t('house.settings.title'))
         ) : sub === 'main' ? (
@@ -729,6 +737,7 @@ export function HouseSettingsSheet({
             sourceId={inventorySource}
             backRef={inventoryBack}
             onToast={onToast}
+            onPage={toTop}
           />
         ) : null}
 

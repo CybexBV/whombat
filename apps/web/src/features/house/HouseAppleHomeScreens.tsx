@@ -322,7 +322,7 @@ export function HouseAppleHomeSubView({
               </div>
             </div>
             {door && appleHomeDoorCanAct(d) ? (
-              <div className={cx(styles.ctl, styles.ctlPad)}>
+              <div className={cx(styles.ctl, styles.ctlSub)}>
                 <div className={styles.ctlTx}>
                   <b>{w.doors.allow}</b>
                   <small>{w.doors.allowWarn}</small>

@@ -91,7 +91,7 @@ describe('House for the household on the web', () => {
     const sheet = await openSettings(user);
 
     expect(await within(sheet).findByText('10 integrations · 20 devices')).toBeTruthy();
-    await user.click(within(sheet).getByRole('button', { name: 'Open' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Open What Home Assistant has' }));
     await within(sheet).findByText('Whombat can run these itself');
     expect(within(sheet).getByText('Whombat’s own connections cover these')).toBeTruthy();
     expect(within(sheet).getByText('These run through the maker’s cloud')).toBeTruthy();
@@ -120,7 +120,7 @@ describe('House for the household on the web', () => {
     const { fetch, calls } = recordingFetch();
     renderApp('/house', mockedServices(fetch));
     const sheet = await openSettings(user);
-    await user.click(await within(sheet).findByRole('button', { name: 'Open' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Open What Home Assistant has' }));
     await user.click(await within(sheet).findByRole('button', { name: 'Open Miele' }));
     await within(sheet).findByText('Vaatwasser');
 
@@ -146,7 +146,7 @@ describe('House for the household on the web', () => {
     const { fetch, calls } = recordingFetch();
     renderApp('/house', mockedServices(fetch));
     const sheet = await openSettings(user);
-    await user.click(await within(sheet).findByRole('button', { name: 'Open' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Open What Home Assistant has' }));
     await user.click(await within(sheet).findByRole('button', { name: 'Use a token' }));
     await user.type(within(sheet).getByLabelText('Token'), 'example-admin-token');
     await user.click(within(sheet).getByRole('button', { name: 'Use and read' }));

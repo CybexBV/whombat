@@ -105,9 +105,17 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const removeDialogRef = useRef<HTMLDivElement>(null);
+  const toTop = useCallback(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, []);
   useDialogFocus(true, sheetRef);
   useDialogFocus(confirmRemove, removeDialogRef);
+
+  // A page opened from far down the list starts at its top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the page changes
+  useEffect(toTop, [sub, native.length, memberId, toTop]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -252,7 +260,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
           </button>
         </div>
 
-        <div className={styles.sbd}>
+        <div ref={bodyRef} className={styles.sbd}>
           {errorMsg ? (
             <p className={styles.errorNote} role="alert">
               {errorMsg}
@@ -678,6 +686,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
               sourceId={inventorySource}
               backRef={inventoryBack}
               onToast={onToast}
+              onPage={toTop}
             />
           ) : (
             <PeopleMappingSubView
@@ -1340,7 +1349,12 @@ function InventorySourceRow({
         <small>{formatInventoryRowLine(read.data?.summary, locale)}</small>
       </div>
       <div className={styles.ctlEnd}>
-        <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={onOpen}>
+        <button
+          type="button"
+          className={cx(styles.btn, styles.btnSm)}
+          onClick={onOpen}
+          aria-label={`${w.open} ${w.title}`}
+        >
           {w.open}
         </button>
       </div>
