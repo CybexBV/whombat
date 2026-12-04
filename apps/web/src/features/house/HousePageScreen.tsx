@@ -64,6 +64,7 @@ import {
 } from './HouseIcons';
 import {
   HouseAlarmCard,
+  HouseAlarmTile,
   HouseAlertList,
   HouseMySharingSheet,
   HousePeopleSection,
@@ -467,6 +468,23 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           </span>
                         ))}
                       </div>
+                    );
+                  }
+                  if (tile.kind === 'door' && tile.doorKind === 'alarm') {
+                    return (
+                      <HouseAlarmTile
+                        key={key}
+                        burrow={burrow}
+                        tile={tile}
+                        doors={doors}
+                        locale={locale}
+                        editing={editing}
+                        busy={taps.busy(`door:${tile.capabilityId}`)}
+                        onCommand={(command, asksFirst) =>
+                          onDoorPress(tile.deviceId, tile.capabilityId, tile.name, command, asksFirst)
+                        }
+                        onRemove={() => void removeForYouTile(tile)}
+                      />
                     );
                   }
                   if (tile.kind === 'door') {

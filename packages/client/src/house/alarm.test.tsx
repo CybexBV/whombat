@@ -30,6 +30,7 @@ import {
   houseAlarmSensorLine,
   houseAlarmSettingsAvailable,
   houseAlarmStep,
+  houseAlarmTileDoor,
   houseAlarmUrgent,
   houseAlarmWords,
   isAlarmDisarmCommand,
@@ -564,6 +565,40 @@ describe('houseAlarmCardView', () => {
     );
     expect(on.actions).toEqual([expect.objectContaining({ kind: 'disarm', asksFirst: true })]);
     expect(on.notes.join(' ')).toContain('Raam');
+  });
+
+  it('builds an alarm tile on For you from its real row, and from nothing when the row is missing', () => {
+    const row: HouseDoorSummary = {
+      ...door,
+      deviceId: 'hdv_alarm',
+      capabilityId: 'hcp_alarm',
+      roomId: null,
+      roomName: null,
+      name: 'Alarm',
+      doorKind: 'alarm',
+      open: null,
+      locked: null,
+      alarmState: 'triggered',
+      needsCode: false,
+    };
+    const tile = {
+      kind: 'door' as const,
+      deviceId: row.deviceId,
+      capabilityId: row.capabilityId,
+      name: row.name,
+      doorKind: 'alarm' as const,
+      open: null,
+      locked: null,
+      available: true,
+      stale: false,
+      canAct: true,
+      actions: row.actions,
+    };
+    const found = houseAlarmCardView(houseAlarmTileDoor(tile, [row]), 0, 'en');
+    expect(found.actions).toEqual([expect.objectContaining({ kind: 'disarm', asksFirst: true })]);
+    const missing = houseAlarmCardView(houseAlarmTileDoor(tile, []), 0, 'en');
+    expect(missing.state).toBe('unknown');
+    expect(missing.actions).toEqual([]);
   });
 
   it('counts down the entry delay and names the sensor that set it off', () => {

@@ -1,10 +1,16 @@
 import { houseAlarmWords, housePeopleWords } from '@whombat/client/house';
 import { rememberAlarmNotReporting } from '@whombat/client/house/react';
-import type { HouseDoorActionKind, HouseDoorSummary, HouseOverview } from '@whombat/core';
+import type { HouseDoorActionKind, HouseDoorSummary, HouseOverview, HouseTile } from '@whombat/core';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../../test/render';
-import { HouseAlarmCard, HouseAlertList, HouseMySharingSheet, HousePeopleSection } from './HouseLater';
+import {
+  HouseAlarmCard,
+  HouseAlarmTile,
+  HouseAlertList,
+  HouseMySharingSheet,
+  HousePeopleSection,
+} from './HouseLater';
 
 const BURROW = 'thuis';
 const words = houseAlarmWords('en');
@@ -107,6 +113,71 @@ describe('the alarm card on the phone', () => {
       ]);
     });
     expect(screen.texts().join('\n')).toContain('Schuurdeur');
+  });
+});
+
+/** The alarm pinned to For you, as the server sends its tile: the door's fixed list of actions, Arm home first. */
+async function alarmTile(state: string, opts: { row?: boolean } = {}) {
+  const onCommand = vi.fn<(command: HouseDoorActionKind, asksFirst: boolean) => void>();
+  const screen = await renderOnPhone();
+  const fixture = (await laterOverview(screen.fetch)).doors?.find((d) => d.doorKind === 'alarm');
+  if (!fixture) throw new Error('the later house has no alarm');
+  const door: HouseDoorSummary = { ...fixture, alarmState: state, alarmDeadlineAt: null };
+  const tile: Extract<HouseTile, { kind: 'door' }> = {
+    kind: 'door',
+    deviceId: door.deviceId,
+    capabilityId: door.capabilityId,
+    name: door.name,
+    doorKind: door.doorKind,
+    open: door.open,
+    locked: door.locked,
+    available: door.available,
+    stale: door.stale,
+    canAct: door.canAct,
+    actions: door.actions,
+  };
+  await screen.rerender(
+    <HouseAlarmTile
+      burrow={BURROW}
+      tile={tile}
+      doors={opts.row === false ? [] : [door]}
+      locale="en"
+      width={170}
+      editing={false}
+      busy={false}
+      pending={false}
+      removeButton={null}
+      onCommand={onCommand}
+    />,
+  );
+  return { screen, onCommand };
+}
+
+describe('an alarm pinned to For you on the phone', () => {
+  it('follows the card: arm while disarmed, only Disarm while it goes off, and Disarm asks first', async () => {
+    const calm = await alarmTile('disarmed');
+    expect(labels(calm.screen)).toEqual([words.actions.arm_away]);
+    await calm.screen.unmount();
+
+    for (const state of ['armed_away', 'pending', 'triggered']) {
+      const { screen, onCommand } = await alarmTile(state);
+      expect(labels(screen), state).toEqual([words.actions.disarm]);
+      await screen.buttons()[0]?.press();
+      expect(onCommand, state).toHaveBeenCalledWith('disarm', true);
+      await screen.unmount();
+    }
+  });
+
+  it('offers nothing for a state it doesn’t know or an alarm it can’t find', async () => {
+    for (const [state, row] of [
+      ['armed_whatever', true],
+      ['armed_away', false],
+    ] as const) {
+      const { screen } = await alarmTile(state, { row });
+      expect(screen.texts(), state).toContain(words.states.unknown);
+      expect(labels(screen), state).toEqual([]);
+      await screen.unmount();
+    }
   });
 });
 

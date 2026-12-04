@@ -6,6 +6,7 @@ import { initialsFor, toneFor } from '@whombat/avatars';
 import {
   formatHouseTime,
   type HouseAlertLine,
+  houseAlarmTileDoor,
   houseAlarmWords,
   houseAlertLines,
   houseMySharingStatus,
@@ -51,7 +52,7 @@ import { Camera, type LucideIcon, Moon, Power, Settings, ShieldCheck, Sparkles, 
 import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
-import { HouseSectionLabel } from './HouseIcons';
+import { doorIconComponent, HouseSectionLabel } from './HouseIcons';
 
 const SCENE_ICONS: Record<string, LucideIcon> = { sun: Sun, moon: Moon, power: Power };
 
@@ -368,6 +369,98 @@ export function HouseAlarmCard({
           ))}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * An alarm pinned to For you: the card's state line and its first button, by the card's rules. So it never offers to
+ * arm an alarm that is armed, counting down or going off, and Disarm asks first.
+ */
+export function HouseAlarmTile({
+  burrow,
+  tile,
+  doors,
+  locale,
+  width,
+  editing,
+  busy,
+  pending,
+  removeButton,
+  onCommand,
+}: {
+  burrow: string;
+  tile: Extract<HouseTile, { kind: 'door' }>;
+  doors: readonly HouseDoorSummary[];
+  locale: string;
+  width: number | `${number}%`;
+  editing: boolean;
+  busy: boolean;
+  pending: boolean;
+  /** For you's remove button, drawn while it is being changed. */
+  removeButton: ReactNode;
+  onCommand: (command: HouseDoorActionKind, asksFirst: boolean) => void;
+}) {
+  const theme = useTheme();
+  const door = houseAlarmTileDoor(tile, doors);
+  const view = useHouseAlarmCardView(door, locale, burrow);
+  const action = view.actions[0];
+  const DoorIcon = doorIconComponent(tile.doorKind, null);
+  return (
+    <View
+      style={{
+        width,
+        minHeight: 112,
+        borderRadius: 16,
+        borderWidth: 1,
+        borderColor: theme.colors.line,
+        backgroundColor: theme.colors.sf,
+        opacity: door.stale || !door.available ? 0.55 : 1,
+        padding: 12,
+        gap: 8,
+        justifyContent: 'space-between',
+      }}
+    >
+      <View
+        style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 6 }}
+      >
+        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8, flex: 1, minWidth: 0 }}>
+          <View
+            style={{
+              width: 30,
+              height: 30,
+              borderRadius: 9,
+              backgroundColor: theme.colors.sf2,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <DoorIcon size={17} color={theme.colors.ink2} strokeWidth={1.8} />
+          </View>
+          <Text size={14} weight={600} lh={1.2} numberOfLines={2} style={{ flex: 1 }}>
+            {tile.name}
+          </Text>
+        </View>
+        {editing ? removeButton : null}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+        <Text
+          size={13}
+          color={view.tone === 'calm' ? theme.colors.mut : theme.colors.warnText}
+          style={{ flex: 1 }}
+        >
+          {view.line}
+        </Text>
+        {!editing && action ? (
+          <Button
+            label={action.label}
+            variant={action.kind === 'disarm' && view.tone !== 'calm' ? 'primary' : 'secondary'}
+            disabled={view.disabled || busy}
+            busy={pending}
+            onPress={() => onCommand(action.kind, action.asksFirst)}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }

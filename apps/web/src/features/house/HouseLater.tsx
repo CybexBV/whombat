@@ -8,6 +8,7 @@ import { HumanAvatar } from '@whombat/avatars/react';
 import {
   formatHouseTime,
   type HouseAlertLine,
+  houseAlarmTileDoor,
   houseAlarmWords,
   houseAlertLines,
   houseMySharingStatus,
@@ -49,7 +50,7 @@ import { useEffect, useRef } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
-import { CloseGlyph, GearGlyph } from './HouseIcons';
+import { CloseGlyph, DoorGlyph, GearGlyph } from './HouseIcons';
 import later from './HouseLater.module.css';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -277,8 +278,73 @@ export function HouseAlarmCard({
     </div>
   );
 }
+
+/**
+ * An alarm pinned to For you: the card's state line and its first button, by the card's rules. So it never offers to
+ * arm an alarm that is armed, counting down or going off, and Disarm asks first.
+ */
+export function HouseAlarmTile({
+  burrow,
+  tile,
+  doors,
+  locale,
+  editing,
+  busy,
+  onCommand,
+  onRemove,
+}: {
+  burrow: string;
+  tile: Extract<HouseTile, { kind: 'door' }>;
+  doors: readonly HouseDoorSummary[];
+  locale: string;
+  editing: boolean;
+  busy: boolean;
+  onCommand: (command: HouseDoorActionKind, asksFirst: boolean) => void;
+  onRemove: () => void;
+}) {
+  const { t } = useWebI18n();
+  const door = houseAlarmTileDoor(tile, doors);
+  const view = useHouseAlarmCardView(door, locale, burrow);
+  const action = view.actions[0];
+  return (
+    <div className={cx(styles.tile, (door.stale || !door.available) && styles.stale)}>
+      {editing ? (
+        <button
+          type="button"
+          className={styles.tileRm}
+          aria-label={t('house.forYouRemoveTile', { name: tile.name })}
+          onClick={onRemove}
+        >
+          <CloseGlyph size={16} strokeWidth={1.8} />
+        </button>
+      ) : null}
+      <div className={styles.tileTop}>
+        <span className={styles.tileIc}>
+          <DoorGlyph doorKind={tile.doorKind} size={18} />
+        </span>
+        <span className={styles.tileNm}>{tile.name}</span>
+      </div>
+      <span className={cx(styles.tileLn, view.tone !== 'calm' && later.alarmNote)}>{view.line}</span>
+      {!editing && action ? (
+        <button
+          type="button"
+          className={cx(
+            styles.btn,
+            styles.btnSm,
+            styles.tileRun,
+            action.kind === 'disarm' && view.tone !== 'calm' && styles.btnPrimary,
+          )}
+          disabled={view.disabled || busy}
+          onClick={() => onCommand(action.kind, action.asksFirst)}
+        >
+          {action.label}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 /** The viewer’s own sharing: how it stands now, and why phones don’t share Home or Away yet. */
-/** The viewer's own sharing: whether they share Home or Away, and how it stands now. */
 export function HouseMySharingSheet({ burrow, onClose }: { burrow: string; onClose: () => void }) {
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';

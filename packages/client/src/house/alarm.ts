@@ -14,6 +14,7 @@ import type {
   HouseDoorActionKind,
   HouseDoorSummary,
   HouseOverview,
+  HouseTile,
 } from '@whombat/core';
 import { HOUSE_ALARM_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
@@ -356,7 +357,6 @@ export function houseAlarmErrorWord(err: unknown, locale?: string | null): strin
   return (w.errors as Record<string, string>)[code] ?? w.errors.failed;
 }
 
-/** How the alarm's card on the House page looks and what it offers at this moment. */
 /**
  * What the card shows: Whombat's own states, the other armed kinds and the disarming a bridged alarm reports, and
  * `unknown` for anything else (no state yet, unavailable, or a word the apps don't know).
@@ -475,6 +475,34 @@ export function houseAlarmCardView(
     secondsLeft,
     actions,
     disabled: !door.canAct || door.stale || !door.available,
+  };
+}
+
+/**
+ * The alarm behind a For you tile, so the tile follows the card's rules: its row in the overview's doors, or, while
+ * that row isn't there, the tile alone with no state and no buttons (“Not known right now”).
+ */
+export function houseAlarmTileDoor(
+  tile: Extract<HouseTile, { kind: 'door' }>,
+  doors: readonly HouseDoorSummary[] | null | undefined,
+): HouseDoorSummary {
+  const door = doors?.find((d) => d.capabilityId === tile.capabilityId);
+  if (door) return door;
+  return {
+    deviceId: tile.deviceId,
+    capabilityId: tile.capabilityId,
+    roomId: null,
+    roomName: null,
+    name: tile.name,
+    doorKind: 'alarm',
+    open: null,
+    locked: null,
+    alarmState: null,
+    needsCode: false,
+    available: tile.available,
+    stale: tile.stale,
+    canAct: false,
+    actions: [],
   };
 }
 

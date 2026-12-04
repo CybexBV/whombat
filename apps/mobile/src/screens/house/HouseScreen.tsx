@@ -63,6 +63,7 @@ import { hitSlopFor } from '../../ui/touchTarget';
 import { deviceIconComponent, doorIconComponent, HouseSectionLabel, roomIconComponent } from './HouseIcons';
 import {
   HouseAlarmCard,
+  HouseAlarmTile,
   HouseAlertList,
   HouseMySharingSheet,
   HousePeopleSection,
@@ -646,6 +647,32 @@ export function HouseScreen() {
                         </Touchable>
                       )}
                     </View>
+                  );
+                }
+
+                if (tile.kind === 'door' && tile.doorKind === 'alarm') {
+                  const doorKey = `door:${tile.capabilityId}`;
+                  return (
+                    <HouseAlarmTile
+                      key={key}
+                      burrow={slug}
+                      tile={tile}
+                      doors={doors}
+                      locale={locale}
+                      width={tileWidth}
+                      editing={editing}
+                      busy={taps.busy(doorKey)}
+                      pending={taps.entries[doorKey]?.pending === true}
+                      removeButton={
+                        <RemoveTileButton
+                          label={t('house.forYouRemove', { name: tile.name })}
+                          onPress={() => void removeForYouTile(tile)}
+                        />
+                      }
+                      onCommand={(command, asksFirst) =>
+                        onDoorPress(tile.deviceId, tile.capabilityId, tile.name, command, asksFirst)
+                      }
+                    />
                   );
                 }
 

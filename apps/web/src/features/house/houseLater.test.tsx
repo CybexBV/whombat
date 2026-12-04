@@ -1,12 +1,16 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearRememberedHouseStatus } from '@whombat/client/house/status';
+import type { HouseOverview } from '@whombat/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { mockedServices, renderApp } from '../../test/renderApp';
 
-/** The later fixture house (scenes, people, alerts, the alarm), recording what the page sends. */
-function laterHouse() {
+/**
+ * The later fixture house (scenes, people, alerts, the alarm), recording what the page sends. `pinAlarm` puts the
+ * alarm on For you as the server would; `alarmRow: false` leaves its row out of the doors.
+ */
+function laterHouse(opts: { pinAlarm?: boolean; alarmRow?: boolean } = {}) {
   const fixture = createWebFixtureFetch({ house: 'later' });
   const sent: { path: string; body: unknown }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
@@ -16,7 +20,29 @@ function laterHouse() {
       const text = await req.clone().text();
       sent.push({ path: url.pathname, body: text ? JSON.parse(text) : null });
     }
-    return fixture(req, init);
+    const answer = await fixture(req, init);
+    if (!opts.pinAlarm || req.method !== 'GET' || !url.pathname.endsWith('/house/overview')) return answer;
+    const overview = (await answer.json()) as HouseOverview;
+    const alarm = overview.doors?.find((d) => d.doorKind === 'alarm');
+    if (!alarm) throw new Error('the later house has no alarm');
+    const tile = {
+      kind: 'door' as const,
+      deviceId: alarm.deviceId,
+      capabilityId: alarm.capabilityId,
+      name: alarm.name,
+      doorKind: alarm.doorKind,
+      open: alarm.open,
+      locked: alarm.locked,
+      available: alarm.available,
+      stale: alarm.stale,
+      canAct: alarm.canAct,
+      actions: alarm.actions,
+    };
+    return Response.json({
+      ...overview,
+      forYou: [tile, ...(overview.forYou ?? [])],
+      doors: opts.alarmRow === false ? overview.doors?.filter((d) => d !== alarm) : overview.doors,
+    });
   };
   return { fetch, sent };
 }
@@ -62,6 +88,33 @@ describe('Whombat House: alarm, scenes, people and alerts on the web', () => {
     expect(screen.getByRole('button', { name: 'Disarm' })).toBeTruthy();
     // A sensor that wasn't reporting stays named on the card, not only in the toast.
     expect(await screen.findByText(/^Not reporting: Schuurdeur$/)).toBeTruthy();
+  });
+
+  it('gives an alarm pinned to For you the card’s buttons: only Disarm while it goes off, and it asks', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('whombat:fixture-house-alarm', 'triggered');
+    const house = laterHouse({ pinAlarm: true });
+    renderApp('/house', mockedServices(house.fetch));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    // The card at the top and the tile on For you each offer Disarm; nothing offers to arm.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Disarm' })).toHaveLength(2));
+    expect(screen.queryByRole('button', { name: /^Arm / })).toBeNull();
+    const top = screen.getByRole('region', { name: 'Alarm' });
+    const tileDisarm = screen
+      .getAllByRole('button', { name: 'Disarm' })
+      .find((button) => !top.contains(button)) as HTMLElement;
+    await user.click(tileDisarm);
+    expect(await screen.findByRole('alertdialog')).toBeTruthy();
+    expect(house.sent.some((s) => s.path.endsWith('/house/door'))).toBe(false);
+  });
+
+  it('shows a pinned alarm it can’t find as not known, with no button', async () => {
+    const house = laterHouse({ pinAlarm: true, alarmRow: false });
+    renderApp('/house', mockedServices(house.fetch));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    expect(await screen.findByText('Not known right now')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Arm / })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Disarm' })).toBeNull();
   });
 
   it('asks before disarming a triggered alarm and names the sensor that set it off', async () => {
