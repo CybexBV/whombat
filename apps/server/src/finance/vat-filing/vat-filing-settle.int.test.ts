@@ -5,6 +5,8 @@
  * again, and *Keep aside* and the accountant's list follow the entries in force. Needs Postgres: each case books,
  * files, reverses and approves through the commit pipeline and reads the journal back.
  */
+
+import { betalingskenmerkCheckDigit } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeLines, financeProposals, financeVatFilings } from '../../db/schema/index';
@@ -40,15 +42,9 @@ async function payVat(
   day: string,
   amount: number,
   period: string,
+  description = 'Omzetbelasting',
 ) {
-  const lineId = await kit.bankLine(
-    where.admin,
-    where.bank,
-    where.statementId,
-    day,
-    -amount,
-    'Omzetbelasting',
-  );
+  const lineId = await kit.bankLine(where.admin, where.bank, where.statementId, day, -amount, description);
   const answered = await apiCall('finance.bankAnswer', {
     params: { bankLineId: lineId },
     body: { answer: 'vat', vatPeriod: period, expectedDraft: null },
@@ -331,7 +327,40 @@ describe('a correction’s day', () => {
   });
 });
 
+/** A made-up VAT payment reference for the first quarter of 2025: its return (`1`) or an additional assessment (`5`). */
+const q1Reference = (kind: '1' | '5') => {
+  const body = `12345678${kind}500210`;
+  return `${betalingskenmerkCheckDigit(body)}${body}`;
+};
+
 describe('keep aside', () => {
+  it('counts a paid additional assessment against its period’s correction, once', async () => {
+    const where = await covered('Assessed BV');
+    const { admin } = where;
+    await sale(admin, '2025-02-01', 100_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    await payVat(where, '2025-04-28', 100_000, '2025-Q1', `Betalingskenmerk ${q1Reference('1')}`);
+    // July: a forgotten Q1 sale with €1,300 VAT; in September the additional assessment is paid.
+    await kit.at('2025-07-10T09:00:00Z', () => sale(admin, '2025-03-20', 130_000));
+    const assessed = await payVat(
+      where,
+      '2025-09-15',
+      130_000,
+      '2025-Q1',
+      `Betalingskenmerk ${q1Reference('5')}`,
+    );
+    const [paid] = await db().select().from(financeProposals).where(eq(financeProposals.id, assessed));
+    expect(paid?.origin).toEqual({
+      kind: 'answer',
+      answer: 'vat',
+      vatPeriod: '2025-Q1',
+      vatFor: 'additional_assessment',
+    });
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+    // The return itself was paid once.
+    expect((await view(admin, '2025-Q1')).filing.paid).toBe(100_000);
+  });
+
   it('counts a payment the VAT answer named for its own period, before the return is filed', async () => {
     const where = await covered('Paid BV');
     await sale(where.admin, '2025-02-01', 21_000);

@@ -206,7 +206,8 @@ export async function bankStatementSpans(
 
 /**
  * What the tax answers for the period moved on `vat_settlement`, net and debit positive: posted entries of *VAT*
- * answers whose period is this one, neither reversed nor a reversal.
+ * answers whose period is this one, neither reversed nor a reversal. A payment of an additional assessment pays the
+ * correction, not the return.
  */
 export async function paidOnPeriod(
   db: Reader,
@@ -234,6 +235,7 @@ export async function paidOnPeriod(
         isNull(financeEntries.reversesEntryId),
         sql`not ${REVERSED_SQL}`,
         sql`${financeProposals.origin}->>'kind' = 'answer' and ${financeProposals.origin}->>'answer' = 'vat'`,
+        sql`${financeProposals.origin}->>'vatFor' is distinct from 'additional_assessment'`,
         inArray(sql`${financeProposals.origin}->>'vatPeriod'`, [...periods]),
       ),
     );

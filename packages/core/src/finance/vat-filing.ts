@@ -153,6 +153,20 @@ export function assessmentYearFromReference(reading: TaxReferenceReading, day: F
   return yearEndingIn(reading.yearDigit, Number(day.slice(0, 4)) + 1);
 }
 
+/**
+ * What a VAT payment pays by its reference: the return of `period` or an additional assessment of it (naheffing). Null
+ * when the reference doesn't read as one for that period. The reference itself is never kept.
+ */
+export function vatPaymentFor(
+  reference: string | null | undefined,
+  day: FinanceDate,
+  period: PeriodKey,
+): 'return' | 'additional_assessment' | null {
+  const reading = readTaxPaymentReference(reference);
+  if (reading?.tax !== 'vat' || vatPeriodFromReference(reading, day) !== period) return null;
+  return reading.kind === 'additional_assessment' ? 'additional_assessment' : 'return';
+}
+
 /** What a payment reference to the tax office pre-picks among the quick answers. */
 export interface TaxReferencePick {
   tax: TaxReferenceTax;

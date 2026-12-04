@@ -90,9 +90,9 @@ export async function vatToKeepAside(
     add(parts, part, -s.settlement);
   }
   let tagged = 0;
-  for (const [period, value] of paid) {
+  for (const [key, value] of paid) {
     tagged += value;
-    add(parts, partOf(period), value);
+    add(parts, key.endsWith(':correction') ? key : partOf(key), value);
   }
   add(parts, BEFORE_BOOKS, onSettlement.opening);
 
@@ -215,20 +215,23 @@ async function settlementAccount(
 
 /**
  * What the *VAT* bank answers moved on `vat_settlement` up to today, by the period they named, credit positive: posted
- * entries neither reversed nor a reversal.
+ * entries neither reversed nor a reversal. One that pays an additional assessment counts under the period's
+ * correction (`<period>:correction`), the rest under the period.
  */
 async function taggedPayments(
   db: Reader,
   adminId: string,
   settlementIds: readonly string[],
   today: FinanceDate,
-): Promise<Map<PeriodKey, number>> {
-  const out = new Map<PeriodKey, number>();
+): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
   if (settlementIds.length === 0) return out;
   const period = sql<string>`${financeProposals.origin}->>'vatPeriod'`;
+  const assessment = sql<boolean>`coalesce(${financeProposals.origin}->>'vatFor' = 'additional_assessment', false)`;
   const rows = await db
     .select({
       period,
+      assessment,
       sum: sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}), 0)::text`,
     })
     .from(financeLines)
@@ -246,8 +249,8 @@ async function taggedPayments(
         sql`${period} is not null`,
       ),
     )
-    .groupBy(sql`1`);
-  for (const r of rows) add(out, r.period, exactCents(r.sum));
+    .groupBy(sql`1`, sql`2`);
+  for (const r of rows) add(out, r.assessment ? `${r.period}:correction` : r.period, exactCents(r.sum));
   return out;
 }
 

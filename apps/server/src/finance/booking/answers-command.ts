@@ -19,10 +19,12 @@ import type {
 } from '@whombat/core';
 import {
   canHoldBankAccount,
+  extractTaxPaymentReference,
   formatFiscalYearLabel,
   isTaxOfficeIban,
   normalizeIban,
   proposalLine,
+  vatPaymentFor,
 } from '@whombat/core/finance';
 import { and, eq, inArray, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -228,7 +230,14 @@ export async function applyBankLineAnswer(
       // Tax descriptions carry tax and period only, never the bank line's payment reference (BSN/RSIN).
       description = `VAT · ${input.body.vatPeriod}`.slice(0, 200);
       lines = twoLines(bankAccount.accountCode, vatAcc.code, line, description);
-      origin = { kind: 'answer', answer: 'vat', vatPeriod: input.body.vatPeriod };
+      // Whether it pays the return or an additional assessment, read from the reference, which is never kept.
+      const vatFor = vatPaymentFor(extractTaxPaymentReference(line), line.bookingDate, input.body.vatPeriod);
+      origin = {
+        kind: 'answer',
+        answer: 'vat',
+        vatPeriod: input.body.vatPeriod,
+        ...(vatFor ? { vatFor } : {}),
+      };
       break;
     }
 

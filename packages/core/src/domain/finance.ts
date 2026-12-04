@@ -641,6 +641,11 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
     answer: DraftAnswer,
     /** *VAT*: the return period it pays, as the VAT return's period key. */
     vatPeriod: PeriodKey.optional(),
+    /**
+     * *VAT*: whether it pays that period's return or an additional assessment of it, as its payment reference says
+     * (the reference itself is never kept); left out when the reference doesn't say.
+     */
+    vatFor: z.enum(['return', 'additional_assessment']).optional(),
     /** *Payroll*: the part and the payroll-tax return period it pays. */
     payroll: z.object({ part: PayrollPart, period: PayrollPeriod }).optional(),
     /** *Corporate tax (VPB)*: the fiscal year, first and last day, so a broken or long first year fits. */
