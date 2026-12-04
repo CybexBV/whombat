@@ -67,6 +67,13 @@ import {
   houseMoveSwitch,
 } from './commands-moving';
 import { registerHouseHaReplacementListener } from './ha-automations-hook';
+import {
+  type EntityMatches,
+  entityCapabilityMatch,
+  entityIntegrations,
+  entityPreview,
+  matchEntitiesForHouse,
+} from './move-entities';
 import { houseMoveGatesFor } from './move-gates';
 import { importMovedDevicesHistory } from './move-history';
 
@@ -193,6 +200,8 @@ interface HouseMatchContext {
   activeMoveByDeviceId: Map<string, string>;
   /** The House integration each Home Assistant device's own integration stands for, when it has one. */
   haIntegrationByDeviceId: Map<string, HouseIntegrationId>;
+  /** The devices of integrations whose entities move one by one (KNX), matched by Home Assistant's unique ids. */
+  entities: EntityMatches;
 }
 
 async function collectMatchesForHouse(
@@ -330,6 +339,11 @@ async function collectMatchesForHouse(
     });
   }
 
+  // An entity without a device has no Home Assistant device to name its integration: its own platform does.
+  const noIntegration = haDeviceRows.filter((d) => !haIntegrationByDeviceId.has(d.id));
+  for (const [id, integration] of entityIntegrations(noIntegration, haCapRows, snapshotByHaSource.values()))
+    haIntegrationByDeviceId.set(id, integration);
+
   const strictResults = matchHaAndNativeDevices(haCandidates, nativeCandidates);
   const resultByDeviceId = new Map(strictResults.map((r) => [r.haDeviceId, r]));
 
@@ -337,7 +351,26 @@ async function collectMatchesForHouse(
   const offersByDeviceId = new Map<string, HouseDeviceMoveOffer>();
   const offersByHaDeviceId = new Map<string, HouseDeviceMoveOffer>();
 
+  // Home Assistant's KNX devices are groupings with no hardware ids: their entities pair one by one instead.
+  const entities = matchEntitiesForHouse({
+    haDevices: haDeviceRows,
+    haCapabilities: haCapRows,
+    haIntegrationByDeviceId,
+    haDomainByDeviceId,
+    nativeSources,
+    nativeDevicesBySource,
+    activeMoveByDeviceId,
+  });
+
   for (const d of haDeviceRows) {
+    const entityItem = entities.items.get(d.id);
+    if (entityItem) {
+      matches.push(entityItem);
+      const offer = entities.offers.get(d.id);
+      if (offer) offersByDeviceId.set(d.id, offer);
+      if (offer && d.deviceExternalId) offersByHaDeviceId.set(d.deviceExternalId, offer);
+      continue;
+    }
     const res = resultByDeviceId.get(d.id);
     const activeMoveId = activeMoveByDeviceId.get(d.id) ?? null;
     const haDomain = haDomainByDeviceId.get(d.id) ?? null;
@@ -412,6 +445,7 @@ async function collectMatchesForHouse(
     haCapRows,
     activeMoveByDeviceId,
     haIntegrationByDeviceId,
+    entities,
   };
 }
 
@@ -824,6 +858,8 @@ export async function readHouseMovePreview(
     for (const m of ctx.matches) {
       if (m.haSourceId !== haSource.id || m.status !== 'unmatched') continue;
       if (ctx.haIntegrationByDeviceId.get(m.deviceId) !== nativeSource.nativeIntegration) continue;
+      // An entity of KNX that has no partner stays with Home Assistant, which keeps running it on the same bus.
+      if (ctx.entities.deviceIds.has(m.deviceId)) continue;
       blocks.push({ code: 'integration_device_unmatched', deviceId: m.deviceId, deviceName: m.deviceName });
     }
     if (targetMatchItems.length === 0 && ambiguousForInteg.length === 0) {
@@ -859,25 +895,28 @@ export async function readHouseMovePreview(
       haEntityIds.unshift(devRow.entityId);
     }
 
-    const capMatch = matchDeviceCapabilities(
-      natDev.key,
-      haCaps.map((c) => ({
-        id: c.id,
-        externalId: c.externalId,
-        entityId: c.entityId,
-        name: c.name,
-        kind: c.kind,
-        meta: c.meta,
-      })),
-      natDev.capabilities.map((c) => ({
-        key: c.key,
-        name: c.name,
-        kind: c.kind,
-        meta: c.meta,
-        ...(c.haUniqueIds ? { haUniqueIds: c.haUniqueIds } : {}),
-        ...(c.channel !== undefined ? { channel: c.channel } : {}),
-      })),
-    );
+    const entityPairs = ctx.entities.pairs.get(devRow.id);
+    const capMatch = entityPairs
+      ? { ...entityCapabilityMatch(entityPairs, haCaps), ambiguous: [], unmatchedNative: [] }
+      : matchDeviceCapabilities(
+          natDev.key,
+          haCaps.map((c) => ({
+            id: c.id,
+            externalId: c.externalId,
+            entityId: c.entityId,
+            name: c.name,
+            kind: c.kind,
+            meta: c.meta,
+          })),
+          natDev.capabilities.map((c) => ({
+            key: c.key,
+            name: c.name,
+            kind: c.kind,
+            meta: c.meta,
+            ...(c.haUniqueIds ? { haUniqueIds: c.haUniqueIds } : {}),
+            ...(c.channel !== undefined ? { channel: c.channel } : {}),
+          })),
+        );
     const [unclear] = capMatch.ambiguous;
     if (unclear)
       blocks.push({
@@ -936,6 +975,20 @@ export async function readHouseMovePreview(
     });
   }
 
+  const byEntity = entityPreview({
+    matches: ctx.entities,
+    scope: effectiveScope,
+    haSource,
+    integration: nativeSource.nativeIntegration,
+    devices: ctx.haDeviceRows,
+    capabilities: capsByDeviceId,
+    roomNames,
+    plans: devicePlans,
+    nativeDevicesByKey,
+    haIntegrationByDeviceId: ctx.haIntegrationByDeviceId,
+  });
+  if (byEntity) blocks.push(...byEntity.blocks);
+
   const { dependants, blocks: depBlocks } = await collectDependantsForMove(services, {
     burrowId: access.burrow.id,
     houseId: house.id,
@@ -964,6 +1017,7 @@ export async function readHouseMovePreview(
     devices: devicePlans,
     dependants,
     existingMoveId,
+    ...(byEntity ? { entities: byEntity.entities } : {}),
   };
 }
 

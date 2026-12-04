@@ -23,10 +23,11 @@ import {
   type HouseMoveRecord,
   HouseMoveScope,
   HouseSourceId,
+  nativeDeviceRoles,
   newId,
   Timestamp,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { publishAutomation } from '../automations/store';
@@ -539,6 +540,12 @@ export const houseMoveSwitch = defineCommand({
     const devById = new Map(devRows.map((d) => [d.id, d]));
     const capsByDevice = byDevice(capRows);
     const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
+    // Several Home Assistant devices may move onto parts of one native device (a KNX thermostat and its reading): one
+    // takes the native device's key, the others are its parts.
+    const roles = nativeDeviceRoles(move.plan);
+    const planById = new Map(move.plan.map((p) => [p.deviceId, p]));
+    const groupOf = (plan: HouseMoveDevicePlan) =>
+      (roles.get(plan.deviceId)?.group ?? [plan.deviceId]).flatMap((id) => planById.get(id) ?? []);
     for (const plan of move.plan) {
       const dev = devById.get(plan.deviceId);
       if (!dev || dev.goneAt !== null || dev.sourceId !== move.haSourceId || dev.engine !== 'homeassistant')
@@ -556,6 +563,7 @@ export const houseMoveSwitch = defineCommand({
         plan,
         capsByDevice.get(dev.id) ?? [],
         nativeByKey.get(plan.nativeDeviceKey)?.capabilities ?? [],
+        groupOf(plan),
       );
       if (stale)
         throw moveError('conflict', 'move_plan_stale', 'The plan is out of date: prepare the move again.', {
@@ -666,10 +674,16 @@ export const houseMoveSwitch = defineCommand({
     const snapshot: HouseMoveRollbackSnapshot = { devices: [], absorbed: [], automations: [] };
     const hidden: (typeof houseBridgeHidden.$inferInsert)[] = [];
 
-    for (const plan of move.plan) {
+    // The device that keeps the native key goes first: it absorbs the native integration's own copy whole, before a part
+    // takes one of that copy's capability ids.
+    const ordered = [...move.plan].sort(
+      (a, b) => Number(roles.get(b.deviceId)?.main ?? true) - Number(roles.get(a.deviceId)?.main ?? true),
+    );
+    for (const plan of ordered) {
       const dev = devById.get(plan.deviceId) as DeviceRow;
       const caps = capsByDevice.get(dev.id) ?? [];
       const native = nativeByKey.get(plan.nativeDeviceKey) as HouseMoveNativeDeviceNow;
+      const role = roles.get(plan.deviceId) ?? { main: true, externalId: native.key, group: [plan.deviceId] };
       const addedCapabilityIds: string[] = [];
       snapshot.devices.push({
         deviceId: dev.id,
@@ -701,10 +715,7 @@ export const houseMoveSwitch = defineCommand({
         .select()
         .from(houseDevices)
         .where(
-          and(
-            eq(houseDevices.sourceId, move.nativeSourceId),
-            eq(houseDevices.externalId, plan.nativeDeviceKey),
-          ),
+          and(eq(houseDevices.sourceId, move.nativeSourceId), eq(houseDevices.externalId, role.externalId)),
         );
       for (const dup of dups) {
         if (dup.id === dev.id) continue;
@@ -745,6 +756,7 @@ export const houseMoveSwitch = defineCommand({
         });
         await tx.delete(houseDevices).where(eq(houseDevices.id, dup.id));
       }
+      // Stray native rows for these capabilities go; what a device of this move already took over stays.
       const nativeCapIds = native.capabilities.map((c) => encodeNativeCapabilityId(native.key, c.key));
       if (nativeCapIds.length)
         await tx
@@ -753,6 +765,7 @@ export const houseMoveSwitch = defineCommand({
             and(
               eq(houseCapabilities.sourceId, move.nativeSourceId),
               inArray(houseCapabilities.externalId, nativeCapIds),
+              notInArray(houseCapabilities.deviceId, move.deviceIds),
             ),
           );
 
@@ -771,7 +784,7 @@ export const houseMoveSwitch = defineCommand({
         .set({
           sourceId: move.nativeSourceId,
           engine: 'native',
-          externalId: native.key,
+          externalId: role.externalId,
           deviceExternalId: native.key,
           entityId: null,
           ownerSetName: true,
@@ -830,13 +843,16 @@ export const houseMoveSwitch = defineCommand({
       // new capabilities join the same device.
       const leaving = caps.filter((c) => !matched.has(c.id)).map((c) => c.id);
       if (leaving.length) await tx.delete(houseCapabilities).where(inArray(houseCapabilities.id, leaving));
+      // Only the device under the native key takes the native capabilities no device of its group pairs with.
       const taken = new Set(
-        plan.matchedCapabilities
-          .filter((m) => matched.has(m.haCapabilityId))
-          .map((m) => m.nativeCapabilityKey),
+        groupOf(plan).flatMap((p) =>
+          p.matchedCapabilities
+            .filter((m) => p.deviceId !== plan.deviceId || matched.has(m.haCapabilityId))
+            .map((m) => m.nativeCapabilityKey),
+        ),
       );
       for (const now of native.capabilities) {
-        if (taken.has(now.key)) continue;
+        if (!role.main || taken.has(now.key)) continue;
         const id = newId('houseCapability');
         addedCapabilityIds.push(id);
         await tx.insert(houseCapabilities).values({

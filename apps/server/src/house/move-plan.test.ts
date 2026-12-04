@@ -171,6 +171,29 @@ describe('a saved plan', () => {
     ).toBe('native_capabilities_changed');
     expect(planStaleReason(plan, [ha[0] as (typeof ha)[number]], native)).toBe('ha_capabilities_changed');
   });
+
+  it('counts what other devices moving onto parts of the same native device take', () => {
+    const reading = {
+      matchedCapabilities: [],
+      unmatchedHaCapabilities: [],
+      unmatchedNativeCapabilities: [],
+    };
+    const withLight = [...native, { key: 'light:1/2/3', kind: 'light' as const }];
+    const light = {
+      ...reading,
+      matchedCapabilities: [
+        {
+          ...(plan.matchedCapabilities[0] as (typeof plan.matchedCapabilities)[number]),
+          haCapabilityId: 'hcp_light',
+          nativeCapabilityKey: 'light:1/2/3',
+          kind: 'light' as const,
+        },
+      ],
+    };
+    expect(planStaleReason(plan, ha, withLight)).toBe('native_capabilities_changed');
+    expect(planStaleReason(plan, ha, withLight, [plan, light])).toBeNull();
+    expect(planStaleReason(light, [{ id: 'hcp_light', kind: 'light' }], withLight, [plan, light])).toBeNull();
+  });
 });
 
 describe('moving a take-over integration back', () => {
