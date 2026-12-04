@@ -72,7 +72,8 @@ export interface NativeEngineOptions {
   socketPath?: string | null;
   reconnectFirstMs?: number;
   reconnectMaxMs?: number;
-  onStateChanged?: (sourceId: string) => void;
+  /** `capabilityIds`: the native capability ids that changed (`encodeNativeCapabilityId`), when one push says. */
+  onStateChanged?: (sourceId: string, capabilityIds?: readonly string[]) => void;
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string) => void;
 }
@@ -192,7 +193,7 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #socketPathOverride: string | null | undefined;
   readonly #reconnectFirstMs: number;
   readonly #reconnectMaxMs: number;
-  readonly #onStateChanged?: (sourceId: string) => void;
+  readonly #onStateChanged?: (sourceId: string, capabilityIds?: readonly string[]) => void;
   readonly #onRegistryChanged?: (sourceId: string) => void;
   readonly #onHealthChanged?: (sourceId: string) => void;
 
@@ -963,9 +964,10 @@ export class NativeHouseEngine implements HouseEngine {
           stateMap = new Map();
           this.#states.set(push.instanceId, stateMap);
         }
-        stateMap.set(encodeNativeCapabilityId(push.deviceKey, push.capabilityKey), push.state);
+        const changed = encodeNativeCapabilityId(push.deviceKey, push.capabilityKey);
+        stateMap.set(changed, push.state);
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
-          this.#onStateChanged?.(sourceId);
+          this.#onStateChanged?.(sourceId, [changed]);
         }
         return;
       }
@@ -995,7 +997,7 @@ export class NativeHouseEngine implements HouseEngine {
           lastPressedAt: iso,
         });
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
-          this.#onStateChanged?.(sourceId);
+          this.#onStateChanged?.(sourceId, [extId]);
         }
         return;
       }

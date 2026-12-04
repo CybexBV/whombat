@@ -51,6 +51,11 @@ export async function loadHouseSnapshot(
   options: {
     resolveCausesForRoomId?: string | null;
     resolveCausesForRoomIds?: readonly string[];
+    /**
+     * Only these devices, without the outside weather: for a reader that needs a few devices, such as Apple Home,
+     * which follows the picked devices on every change and checks one device for each write.
+     */
+    deviceIds?: readonly string[];
   } = {},
 ): Promise<HouseSnapshot | null> {
   const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
@@ -61,12 +66,28 @@ export async function loadHouseSnapshot(
     .from(burrows)
     .where(eq(burrows.id, burrowId));
 
+  const only = options.deviceIds ? [...new Set(options.deviceIds)] : null;
   const [sources, groupRows, roomRows, deviceRows, capRows] = await Promise.all([
     services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
     services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
     services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-    services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
-    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    only?.length === 0
+      ? []
+      : services.db
+          .select()
+          .from(houseDevices)
+          .where(and(eq(houseDevices.houseId, house.id), only ? inArray(houseDevices.id, only) : undefined)),
+    only?.length === 0
+      ? []
+      : services.db
+          .select()
+          .from(houseCapabilities)
+          .where(
+            and(
+              eq(houseCapabilities.houseId, house.id),
+              only ? inArray(houseCapabilities.deviceId, only) : undefined,
+            ),
+          ),
   ]);
 
   const svc = houseServiceFor(services);
@@ -289,14 +310,16 @@ export async function loadHouseSnapshot(
     await attachLightCauses(services, house.id, pendingCauses);
   }
 
-  const outsideWeather = await outsideWeatherForHouse(
-    services,
-    {
-      place: (burrow?.place ?? null) as PlaceInput | null,
-      timeZone: burrow?.timeZone ?? 'UTC',
-    },
-    () => svc.haWeatherFor(enabledSources),
-  );
+  const outsideWeather = only
+    ? null
+    : await outsideWeatherForHouse(
+        services,
+        {
+          place: (burrow?.place ?? null) as PlaceInput | null,
+          timeZone: burrow?.timeZone ?? 'UTC',
+        },
+        () => svc.haWeatherFor(enabledSources),
+      );
 
   const groups: HouseGroup[] = groupRows.map((g) => ({
     id: g.id,

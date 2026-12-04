@@ -9,6 +9,7 @@ import {
   APPLE_HOME_MAX_PICKS,
   appleHomeCandidate,
   appleHomeDoorPolicy,
+  appleHomePickedIds,
   appleHomePicksWithin,
   appleHomeServiceKind,
   type HouseAppleHomeBridgeStatus,
@@ -33,6 +34,8 @@ import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
 import { houseDevices, houses } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
+import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import { protocolKnowsAppleHome, requireHouseOwner } from './access';
@@ -87,6 +90,16 @@ export const houseAppleHomeSet = defineCommand({
       normalizeAppleHomePicks(input.picks ?? current.picks),
       new Set(deviceIds.map((d) => d.id)),
     );
+    // A HAP bridge holds 150 accessories with itself: more picks would show different devices after each restart.
+    const pickedCount = appleHomePickedIds(picks).length;
+    if (pickedCount > APPLE_HOME_MAX_BRIDGED) {
+      const locale = await burrowLocale(ctx.services, ctx.burrow.id);
+      throw new ApiError(
+        'bad_request',
+        tServer(locale, 'house.appleHome.tooMany', { max: APPLE_HOME_MAX_BRIDGED, count: pickedCount }),
+        { details: { code: 'too_many_devices', max: APPLE_HOME_MAX_BRIDGED } },
+      );
+    }
     const settings: HouseAppleHomeSettings = { enabled, picks };
     if (JSON.stringify(settings) === JSON.stringify(current) && house.appleHome !== null) {
       return { changed: false, settings };

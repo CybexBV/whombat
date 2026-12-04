@@ -3,15 +3,19 @@
  * - tells the house service whether Apple Home is on, for which house and with which picks (on every hello, since the
  *   house service may have restarted, and whenever the owner changes Apple Home);
  * - hands it the picked devices from House's own snapshot, whatever source they come from (Home Assistant too), and
- *   after that only what changed: a new house when devices, names or rooms change, otherwise changed states;
+ *   after that only what changed: a new house when devices, names or rooms change, otherwise changed states. Only a
+ *   change to a picked device's source (or to the house itself) loads anything, and then only the picked devices;
+ * - tries again by itself while the house service is there but couldn't set Apple Home up;
  * - runs every write from Apple Home as the Apple Home signer through `house.act` or `house.door` (never straight to a
  *   device), after checking it against the owner's picks again, and answers the house service with the outcome;
  * - keeps the bridge's last status for the owner's Apple Home page.
  */
 import {
   APPLE_HOME_OFF,
+  appleHomePickedIds,
   appleHomePicksWithin,
   checkAppleHomeWrite,
+  HOUSE_SERVICE_HOMEKIT_STATES_MAX,
   type HouseActionErrorCode,
   type HouseActionOutcome,
   type HouseActionResult,
@@ -21,6 +25,7 @@ import {
   type HouseAppleHomeStateChange,
   type HouseServicePush,
   type HouseSnapshot,
+  isAppleHomeCapabilityShown,
 } from '@whombat/core';
 import { asc, sql } from 'drizzle-orm';
 import { houses } from '../db/schema/index';
@@ -32,6 +37,9 @@ import { HouseServiceRpcError, type NativeAppleHomeListener, type NativeHouseEng
 /** How often the bridge gets changes at most; Apple Home shows a state a moment late rather than flooding the socket. */
 const APPLE_HOME_FEED_THROTTLE_MS = 1_000;
 const HANDLED_REQUESTS_MAX = 256;
+/** How soon the server tries setting Apple Home up again while the house service is there but refused. */
+const RETRY_FIRST_MS = 2_000;
+const RETRY_MAX_MS = 60_000;
 
 type ActPush = Extract<HouseServicePush, { event: 'homekit_act' }>;
 type Answer = { outcome: HouseActionOutcome; errorCode: HouseActionErrorCode | null; detail: string | null };
@@ -54,19 +62,29 @@ export const APPLE_HOME_STATUS_OFF: HouseAppleHomeBridgeStatus = {
   pairing: null,
 };
 
-/** The house the bridge gets: every room, and only the devices the owner picked. */
+/**
+ * The house the bridge gets: every room, and the devices the owner picked, in pick order (the bridge keeps the first
+ * ones when it is full, so the same devices show after every restart), each with only the capabilities Apple Home
+ * shows.
+ */
 export function appleHomeHouse(
   snapshot: HouseSnapshot,
   settings: HouseAppleHomeSettings,
 ): HouseAppleHomeSnapshot {
   const picks = appleHomePicksWithin(settings.picks, new Set(snapshot.devices.map((d) => d.id)));
-  const picked = new Set([...picks.exposedDeviceIds, ...picks.doors.exposedDeviceIds]);
+  const byId = new Map(snapshot.devices.map((d) => [d.id, d]));
+  const devices = appleHomePickedIds(picks).flatMap((id) => {
+    const device = byId.get(id);
+    if (!device) return [];
+    const capabilities = device.capabilities.filter((cap) => isAppleHomeCapabilityShown(device, cap, picks));
+    return [{ ...device, capabilities }];
+  });
   return {
     houseName: snapshot.name,
     temperatureUnit: snapshot.temperatureUnit ?? 'C',
     climateLimits: snapshot.climateLimits,
     rooms: snapshot.rooms,
-    devices: snapshot.devices.filter((d) => picked.has(d.id)),
+    devices,
   };
 }
 
@@ -96,6 +114,50 @@ function stateKeys(
   return out;
 }
 
+/** What the bridge was last handed: the house's shape and each capability's state. */
+export interface AppleHomeSent {
+  structure: string | null;
+  states: ReadonlyMap<string, string>;
+}
+
+export function appleHomeSent(house: HouseAppleHomeSnapshot | null): AppleHomeSent {
+  const states = new Map<string, string>();
+  if (house) for (const [id, entry] of stateKeys(house)) states.set(id, entry.key);
+  return { structure: house ? structureKey(house) : null, states };
+}
+
+/**
+ * What to hand the bridge next: the whole house when its shape changed or when more states changed than one update
+ * carries, else the changed states, else nothing.
+ */
+export function appleHomeFeedFor(
+  house: HouseAppleHomeSnapshot,
+  sent: AppleHomeSent,
+  maxStates = HOUSE_SERVICE_HOMEKIT_STATES_MAX,
+): { snapshot: HouseAppleHomeSnapshot } | { states: HouseAppleHomeStateChange[] } | null {
+  if (structureKey(house) !== sent.structure) return { snapshot: house };
+  const states: HouseAppleHomeStateChange[] = [];
+  for (const [id, entry] of stateKeys(house)) {
+    if (sent.states.get(id) !== entry.key) states.push(entry.change);
+  }
+  if (states.length === 0) return null;
+  return states.length > maxStates ? { snapshot: house } : { states };
+}
+
+/** Which sources, and which of their entities or native capabilities, the picked devices come from. */
+function watchedKeys(house: HouseAppleHomeSnapshot | null): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  for (const dev of house?.devices ?? []) {
+    const keys = out.get(dev.source.sourceId) ?? new Set<string>();
+    for (const cap of dev.capabilities) {
+      if (cap.source.entityId) keys.add(cap.source.entityId);
+      keys.add(cap.source.externalId);
+    }
+    out.set(dev.source.sourceId, keys);
+  }
+  return out;
+}
+
 /** Why the server refused a write the bridge let through, in the words Apple Home's status code comes from. */
 function refusal(reason: string): Answer {
   const errorCode: HouseActionErrorCode =
@@ -106,8 +168,10 @@ function refusal(reason: string): Answer {
 export class AppleHomeFeeder implements NativeAppleHomeListener {
   readonly #services: Services;
   readonly #native: NativeHouseEngine;
-  readonly #loadSnapshot: (burrowId: string) => Promise<HouseSnapshot | null>;
+  readonly #loadSnapshot: (burrowId: string, deviceIds: readonly string[]) => Promise<HouseSnapshot | null>;
   readonly #throttleMs: number;
+  readonly #retryFirstMs: number;
+  readonly #retryMaxMs: number;
   readonly #handled = new Set<string>();
   readonly #statusListeners = new Set<(status: HouseAppleHomeBridgeStatus) => void>();
 
@@ -117,9 +181,14 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
   #configured = false;
   /** A new connection: the house service's bridge may be on from before, so an off setting is sent too. */
   #sendOff = false;
-  #sentStructure: string | null = null;
-  #sentStates = new Map<string, string>();
+  #sent: AppleHomeSent = appleHomeSent(null);
+  /** sourceId → the entity ids and native capability ids of picked devices from that source. */
+  #watched = new Map<string, Set<string>>();
   #resyncing: Promise<void> | null = null;
+  /** The house changed while Apple Home was being set up, after its devices were read: feed once it is. */
+  #changedWhileSettingUp = false;
+  #retryTimer: NodeJS.Timeout | null = null;
+  #retryBackoffMs: number | null = null;
   #resyncAgain = false;
   #feedTimer: NodeJS.Timeout | null = null;
   #feeding: Promise<void> | null = null;
@@ -129,12 +198,19 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
   constructor(
     services: Services,
     native: NativeHouseEngine,
-    options: { loadSnapshot: (burrowId: string) => Promise<HouseSnapshot | null>; throttleMs?: number },
+    options: {
+      /** Loads the house with only `deviceIds` (the picked devices, or the one a write is for). */
+      loadSnapshot: (burrowId: string, deviceIds: readonly string[]) => Promise<HouseSnapshot | null>;
+      throttleMs?: number;
+      retryTiming?: { firstMs: number; maxMs: number };
+    },
   ) {
     this.#services = services;
     this.#native = native;
     this.#loadSnapshot = options.loadSnapshot;
     this.#throttleMs = options.throttleMs ?? APPLE_HOME_FEED_THROTTLE_MS;
+    this.#retryFirstMs = options.retryTiming?.firstMs ?? RETRY_FIRST_MS;
+    this.#retryMaxMs = options.retryTiming?.maxMs ?? RETRY_MAX_MS;
   }
 
   /** The bridge's last known status (no setup code). */
@@ -165,6 +241,8 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
 
   disconnected(): void {
     this.#configured = false;
+    // Its next hello sets Apple Home up again; nothing to retry until then.
+    this.#settled();
     if (this.#target) {
       this.#setStatus({
         ...this.#status,
@@ -178,6 +256,8 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
   statusPushed(push: Extract<HouseServicePush, { event: 'homekit_status' }>): void {
     if (!this.#target) return;
     this.#setStatus(push.status);
+    // The house service speaks but has no bridge set up for us: try again now rather than at the next retry.
+    if (!this.#configured && !this.#resyncing) void this.resync();
   }
 
   act(push: ActPush): void {
@@ -209,9 +289,35 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
   // From House
   // -------------------------------------------------------------------------------------------------------------
 
-  /** Something in `burrowId`'s house changed: the bridge gets it within the throttle window. */
+  /** `burrowId`'s house itself changed (devices, names, rooms): the bridge gets it within the throttle window. */
   houseChanged(burrowId: string): void {
-    if (this.#closed || !this.#configured || this.#target?.burrowId !== burrowId) return;
+    if (this.#closed) return;
+    if (this.#resyncing) {
+      this.#changedWhileSettingUp = true;
+      return;
+    }
+    if (!this.#configured || this.#target?.burrowId !== burrowId) return;
+    this.#scheduleFeed();
+  }
+
+  /**
+   * States or health of a source changed (`keys`: which entities or native capabilities, when known). Only a source a
+   * picked device comes from matters; everything else costs nothing.
+   */
+  sourceChanged(sourceId: string, keys?: readonly string[]): void {
+    if (this.#closed) return;
+    if (this.#resyncing) {
+      this.#changedWhileSettingUp = true;
+      return;
+    }
+    if (!this.#configured || !this.#target) return;
+    const watched = this.#watched.get(sourceId);
+    if (!watched) return;
+    if (keys && keys.length > 0 && !keys.some((key) => watched.has(key))) return;
+    this.#scheduleFeed();
+  }
+
+  #scheduleFeed(): void {
     if (this.#feeding) {
       this.#feedAgain = true;
       return;
@@ -244,6 +350,7 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
             { err: err instanceof Error ? err.message : String(err) },
             'apple home could not be set up in the house service',
           );
+          this.#retryLater();
         }
       } while (this.#resyncAgain && !this.#closed);
     };
@@ -281,12 +388,34 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
     this.#closed = true;
     if (this.#feedTimer) clearTimeout(this.#feedTimer);
     this.#feedTimer = null;
+    this.#settled();
     this.#statusListeners.clear();
   }
 
   // -------------------------------------------------------------------------------------------------------------
   // Internals
   // -------------------------------------------------------------------------------------------------------------
+
+  /** The house service is there but couldn't set Apple Home up: try again later, a little later each time. */
+  #retryLater(): void {
+    if (this.#closed || this.#retryTimer || !this.#native.connected) return;
+    const delay =
+      this.#retryBackoffMs === null
+        ? this.#retryFirstMs
+        : Math.min(this.#retryBackoffMs * 2, this.#retryMaxMs);
+    this.#retryBackoffMs = delay;
+    this.#retryTimer = setTimeout(() => {
+      this.#retryTimer = null;
+      void this.resync();
+    }, delay);
+    this.#retryTimer.unref?.();
+  }
+
+  #settled(): void {
+    if (this.#retryTimer) clearTimeout(this.#retryTimer);
+    this.#retryTimer = null;
+    this.#retryBackoffMs = null;
+  }
 
   #setStatus(status: HouseAppleHomeBridgeStatus): void {
     const next = { ...status, pairing: null };
@@ -335,9 +464,13 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
           });
         } catch (err) {
           // A house service from before Apple Home has no bridge to turn off.
-          if (!(err instanceof HouseServiceRpcError && err.code === 'bad_request')) throw err;
+          if (!(err instanceof HouseServiceRpcError && err.code === 'bad_request')) {
+            this.#sendOff = true;
+            throw err;
+          }
         }
       }
+      this.#settled();
       return;
     }
     this.#sendOff = false;
@@ -346,7 +479,9 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
       this.#setStatus({ ...APPLE_HOME_STATUS_OFF, state: 'failed', problem: 'house_service_unavailable' });
       return;
     }
-    const snapshot = await this.#loadSnapshot(target.burrowId);
+    // What changes from here on isn't in the house read now; it follows once the bridge is set up.
+    this.#changedWhileSettingUp = false;
+    const snapshot = await this.#loadSnapshot(target.burrowId, appleHomePickedIds(target.settings.picks));
     const house = snapshot ? appleHomeHouse(snapshot, target.settings) : null;
     const picks = snapshot
       ? appleHomePicksWithin(target.settings.picks, new Set(snapshot.devices.map((d) => d.id)))
@@ -359,10 +494,16 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
         snapshot: house,
       });
       this.#configured = true;
+      this.#settled();
       this.#remember(house);
       this.#setStatus(status);
+      if (this.#changedWhileSettingUp) {
+        this.#changedWhileSettingUp = false;
+        this.#scheduleFeed();
+      }
     } catch (err) {
-      // Not running yet (just turned on, it starts in a moment) or gone: its hello sets Apple Home up again.
+      // Not running yet (just turned on, it starts in a moment) or gone: its hello sets Apple Home up again. Still
+      // there but refusing: try again in a while.
       this.#configured = false;
       this.#setStatus({
         ...APPLE_HOME_STATUS_OFF,
@@ -371,13 +512,13 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
         houseId: target.houseId,
       });
       if (!(err instanceof HouseServiceRpcError)) throw err;
+      this.#retryLater();
     }
   }
 
   #remember(house: HouseAppleHomeSnapshot | null): void {
-    this.#sentStructure = house ? structureKey(house) : null;
-    this.#sentStates = new Map();
-    if (house) for (const [id, entry] of stateKeys(house)) this.#sentStates.set(id, entry.key);
+    this.#sent = appleHomeSent(house);
+    this.#watched = watchedKeys(house);
   }
 
   #feed(): void {
@@ -385,25 +526,13 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
     if (this.#closed || !target || !this.#configured) return;
     this.#feeding = (async () => {
       try {
-        const snapshot = await this.#loadSnapshot(target.burrowId);
+        const snapshot = await this.#loadSnapshot(target.burrowId, appleHomePickedIds(target.settings.picks));
         if (!snapshot || this.#closed || this.#target !== target) return;
         const house = appleHomeHouse(snapshot, target.settings);
-        const structure = structureKey(house);
-        if (structure !== this.#sentStructure) {
-          await this.#native.request('homekit.update', { houseId: target.houseId, snapshot: house });
-          this.#remember(house);
-          return;
-        }
-        const changes: HouseAppleHomeStateChange[] = [];
-        const next = stateKeys(house);
-        for (const [id, entry] of next) {
-          if (this.#sentStates.get(id) !== entry.key) changes.push(entry.change);
-        }
-        if (changes.length === 0) return;
-        await this.#native.request('homekit.update', { houseId: target.houseId, states: changes });
-        for (const change of changes) {
-          this.#sentStates.set(`${change.deviceId}/${change.capabilityId}`, JSON.stringify(change.state));
-        }
+        const next = appleHomeFeedFor(house, this.#sent);
+        if (!next) return;
+        await this.#native.request('homekit.update', { houseId: target.houseId, ...next });
+        this.#remember(house);
       } catch (err) {
         this.#services.log.warn(
           { err: err instanceof Error ? err.message : String(err) },
@@ -414,7 +543,7 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
       this.#feeding = null;
       if (this.#feedAgain) {
         this.#feedAgain = false;
-        this.houseChanged(target.burrowId);
+        this.#scheduleFeed();
       }
     });
   }
@@ -430,7 +559,7 @@ export class AppleHomeFeeder implements NativeAppleHomeListener {
     }
     const settings = await loadAppleHomeSettings(this.#services.db, target.burrowId);
     if (!settings.enabled) return refusal('not_picked');
-    const snapshot = await this.#loadSnapshot(target.burrowId);
+    const snapshot = await this.#loadSnapshot(target.burrowId, [push.deviceId]);
     const device = snapshot?.devices.find((d) => d.id === push.deviceId);
     if (!device) return { outcome: 'failed', errorCode: 'unavailable', detail: null };
     const check = checkAppleHomeWrite(device, push.capabilityId, push.action, settings.picks);

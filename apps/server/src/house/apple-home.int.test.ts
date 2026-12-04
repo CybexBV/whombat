@@ -1,8 +1,8 @@
 /**
  * Postgres integration tests for Whombat's Apple Home bridge on the server: migration `0092_house_apple_home`
  * (`houses.apple_home`), `house.appleHome.set` through the commit pipeline, and every write from Apple Home running as
- * the Apple Home signer through `house.act` / `house.door` with its deadline, the door rules checked again on the
- * server. The house service is a fake on a socket (the bridge's own wiring is tested in `apps/house`).
+ * the Apple Home signer through `house.act` / `house.door` with its deadline, the picks and door rules checked again
+ * inside the commit. The house service is a fake on a socket (the bridge's own wiring is tested in `apps/house`).
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -10,6 +10,8 @@ import { createServer, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  APPLE_HOME_MAX_BRIDGED,
+  encodeNativeCapabilityId,
   HOUSE_SERVICE_PROTOCOL_VERSION,
   type HouseAppleHomeBridgeStatus,
   type HouseAppleHomeDevicesResponse,
@@ -21,16 +23,20 @@ import {
   HouseServiceRequest as HouseServiceRequestSchema,
 } from '@whombat/core';
 import { HOUSE_APPLE_HOME_MINOR } from '@whombat/protocol/session';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, like } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { houseActions, houses, principals } from '../db/schema/index';
-import type { TestSessionClient } from '../managed/testing';
+import { houseActions, houseDevices, houseSources, houses, principals } from '../db/schema/index';
+import type { ApiError } from '../lib/errors';
+import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
-import { SYSTEM_APPLE_HOME } from './apple-home-principal';
+import { AppleHomeFeeder } from './apple-home-feeder';
+import { appleHomePrincipal, SYSTEM_APPLE_HOME } from './apple-home-principal';
 import { bindHouseService, closeHouseService } from './index';
+import type { NativeHouseEngine } from './native-engine';
 import { useHouseManager } from './native-marker';
 import { HouseService, setHouseServiceForTest } from './service';
+import { loadHouseSnapshot } from './snapshot';
 
 const B = { burrow: 'burrow-hq' };
 const INSTANCE = 'hinst_apple_1';
@@ -90,6 +96,8 @@ class FakeHouseService {
   peers = new Set<Socket>();
   tokenHash: string | null = null;
   calls: Call[] = [];
+  /** How many `homekit.configure` calls to refuse next, as a house service that can't set the bridge up yet. */
+  failConfigure = 0;
   #waiters: { pred: (c: Call) => boolean; resolve: (c: Call) => void }[] = [];
   bridge: HouseAppleHomeBridgeStatus = {
     state: 'off',
@@ -149,15 +157,24 @@ class FakeHouseService {
     await new Promise<void>((resolve) => (this.server ? this.server.close(() => resolve()) : resolve()));
   }
 
+  /** Drops the server's connection, as a restarting house service would; the server connects again by itself. */
+  drop(): void {
+    for (const s of this.peers) s.destroy();
+  }
+
   push(push: Record<string, unknown>): void {
     const line = `${JSON.stringify({ kind: 'push', v: HOUSE_SERVICE_PROTOCOL_VERSION, ...push })}\n`;
     for (const s of this.peers) s.write(line);
   }
 
-  /** Resolves with the first call (made already or still to come) that matches. */
-  next(method: string, pred: (params: Record<string, unknown>) => boolean = () => true): Promise<Call> {
+  /** Resolves with the first call from call number `from` on (made already or still to come) that matches. */
+  next(
+    method: string,
+    pred: (params: Record<string, unknown>) => boolean = () => true,
+    from = 0,
+  ): Promise<Call> {
     const match = (c: Call) => c.method === method && pred(c.params);
-    const hit = this.calls.find(match);
+    const hit = this.calls.slice(from).find(match);
     if (hit) return Promise.resolve(hit);
     return new Promise((resolve) => this.#waiters.push({ pred: match, resolve }));
   }
@@ -175,7 +192,9 @@ class FakeHouseService {
       this.#waiters.splice(this.#waiters.indexOf(w), 1);
       w.resolve(call);
     }
-    const result = this.#result(req);
+    const refused = req.method === 'homekit.configure' && this.failConfigure > 0;
+    if (refused) this.failConfigure--;
+    const result = refused ? undefined : this.#result(req);
     if (result !== undefined) {
       this.#ok(socket, req.id, result);
       return;
@@ -186,7 +205,9 @@ class FakeHouseService {
         id: req.id,
         v: HOUSE_SERVICE_PROTOCOL_VERSION,
         ok: false,
-        error: { code: 'not_supported', message: 'Not in this fake.' },
+        error: refused
+          ? { code: 'internal', message: 'The bridge could not be set up yet.' }
+          : { code: 'not_supported', message: 'Not in this fake.' },
       })}\n`,
     );
   }
@@ -271,11 +292,43 @@ let fake: FakeHouseService;
 let svc: HouseService;
 let owner: TestSessionClient;
 let oldApp: TestSessionClient;
+let admin: TestSessionClient;
+let member: TestSessionClient;
 
 let houseId = '';
 let lamp = { deviceId: '', capabilityId: '' };
 let lock = { deviceId: '', capabilityId: '' };
 let seq = 0;
+
+/** Someone the owner invited, signed in on a new device with an app that knows Apple Home. */
+async function invited(name: string, role: 'admin' | 'member'): Promise<TestSessionClient> {
+  const made = await owner.request('members.invite', { name, access: 'ask', role });
+  const secret = okOut<{ secret: string }>(made).secret;
+  const client = await m.client(testIdentity(), { minor: HOUSE_APPLE_HOME_MINOR });
+  okOut(
+    await client.request('enroll.invite.accept', {
+      secret,
+      name,
+      endpoint: { label: `${name}’s phone`, platform: 'web' },
+    }),
+  );
+  return client;
+}
+
+/** A write committed straight as the Apple Home signer: what its details say when refused. */
+async function signerCommits(
+  op: 'house.act' | 'house.door',
+  target: { deviceId: string; capabilityId: string },
+  action: Record<string, unknown>,
+): Promise<unknown> {
+  const actorId = await appleHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
+  try {
+    await m.t.services.pipeline.commit(op, { ...target, action }, { burrowId: TEST_BURROW_ID, actorId });
+    return 'went through';
+  } catch (err) {
+    return (err as ApiError).extra?.details;
+  }
+}
 
 /** Apple Home writes once, as the bridge would; resolves with the server's answer. */
 async function appleHomeWrites(
@@ -311,6 +364,7 @@ beforeAll(async () => {
     nativeReconnectFirstMs: 30,
     nativeReconnectMaxMs: 100,
     appleHomeThrottleMs: 5,
+    appleHomeRetryTiming: { firstMs: 20, maxMs: 50 },
   });
   setHouseServiceForTest(m.t.services, svc);
   bindHouseService(m.t.services);
@@ -319,6 +373,10 @@ beforeAll(async () => {
   const ownerId = await m.enroll(IDS.mara);
   owner = await m.client(ownerId, { minor: HOUSE_APPLE_HOME_MINOR });
   oldApp = await m.client(ownerId, { minor: HOUSE_APPLE_HOME_MINOR - 1 });
+  // Inviting needs an address for the invitation's link.
+  m.runtime.trust.ways = () => TEST_WAYS;
+  admin = await invited('Pia', 'admin');
+  member = await invited('Sam', 'member');
 
   // A house with the native lamp and lock in the living room.
   const setup = okOut<{ revision: number }>(
@@ -364,6 +422,12 @@ describe('Whombat House Apple Home on the server', () => {
 
     const page = okOut<HouseAppleHomeResponse>(await owner.request('house.appleHome', { params: B }));
     expect(page).toMatchObject({ available: true, enabled: false, bridge: { state: 'off', pairing: null } });
+    // The page carries the setup code: an admin or a member never reads it (their apps don't even get the op).
+    for (const other of [admin, member]) {
+      const refused = (await other.request('house.appleHome', { params: B })) as { t: string; code?: string };
+      expect(refused.t).toBe('error');
+      expect(['unknown_op', 'not_allowed']).toContain(refused.code);
+    }
 
     const devices = okOut<HouseAppleHomeDevicesResponse>(
       await owner.request('house.appleHome.devices', { params: B, query: {} }),
@@ -455,6 +519,175 @@ describe('Whombat House Apple Home on the server', () => {
     expect(doors[0]).toMatchObject({ deviceId: lock.deviceId, action: { kind: 'door', command: 'lock' } });
   });
 
+  it('checks the picks again inside the commit, as they are when the write runs', async () => {
+    // The owner takes the lamp out of Apple Home; the lock stays, under the safe rule.
+    okOut(
+      await owner.request('house.appleHome.set', {
+        params: B,
+        body: {
+          picks: {
+            exposedDeviceIds: [],
+            doors: { exposedDeviceIds: [lock.deviceId], actionPolicy: 'safe_only', devicePolicies: {} },
+          },
+        },
+      }),
+    );
+    // Writes that passed the bridge's check before the change and commit after it.
+    expect(await signerCommits('house.act', lamp, { kind: 'turn_on' })).toMatchObject({
+      code: 'not_allowed',
+    });
+    expect(await signerCommits('house.door', lock, { kind: 'door', command: 'unlock' })).toMatchObject({
+      code: 'not_allowed',
+    });
+    expect(await signerCommits('house.door', lock, { kind: 'door', command: 'lock' })).toBe('went through');
+  });
+
+  it('refuses more devices than one bridge can show', async () => {
+    const [row] = await m.t.services.db.select().from(houseDevices).where(eq(houseDevices.id, lamp.deviceId));
+    if (!row) throw new Error('no lamp');
+    const extra = Array.from({ length: APPLE_HOME_MAX_BRIDGED }, (_, i) => `hdv_extra${i}`);
+    await m.t.services.db
+      .insert(houseDevices)
+      .values(extra.map((id, i) => ({ ...row, id, externalId: `extra-${i}`, name: `Extra lamp ${i}` })));
+    const picks = (everyday: string[]) => ({
+      exposedDeviceIds: everyday,
+      doors: { exposedDeviceIds: [lock.deviceId], actionPolicy: 'read_only', devicePolicies: {} },
+    });
+    try {
+      const tooMany = await owner.request('house.appleHome.set', {
+        params: B,
+        body: { picks: picks([lamp.deviceId, ...extra]) },
+      });
+      expect(tooMany).toMatchObject({
+        t: 'error',
+        code: 'bad_request',
+        details: { code: 'too_many_devices', max: APPLE_HOME_MAX_BRIDGED },
+      });
+      expect(String((tooMany as { message?: string }).message)).toContain(String(APPLE_HOME_MAX_BRIDGED));
+      // Exactly as many as fit, the lock among them, is fine.
+      okOut(
+        await owner.request('house.appleHome.set', { params: B, body: { picks: picks(extra.slice(1)) } }),
+      );
+    } finally {
+      await m.t.services.db.delete(houseDevices).where(like(houseDevices.id, 'hdv_extra%'));
+      okOut(
+        await owner.request('house.appleHome.set', {
+          params: B,
+          body: {
+            picks: {
+              exposedDeviceIds: [lamp.deviceId],
+              doors: { exposedDeviceIds: [lock.deviceId], actionPolicy: 'read_only', devicePolicies: {} },
+            },
+          },
+        }),
+      );
+    }
+  });
+
+  it('follows only changes to picked devices, and loads only those', async () => {
+    const [source] = await m.t.services.db
+      .select({ id: houseSources.id })
+      .from(houseSources)
+      .where(eq(houseSources.nativeInstanceId, INSTANCE));
+    if (!source) throw new Error('no native source');
+    const loads: (readonly string[] | undefined)[] = [];
+    const native = {
+      connected: true,
+      isConfigured: true,
+      request: async (method: string) => {
+        if (method === 'homekit.update') return { accepted: true };
+        if (method === 'homekit.answer') return { delivered: true };
+        return { ...fake.bridge, state: 'running' };
+      },
+    } as unknown as NativeHouseEngine;
+    const feeder = new AppleHomeFeeder(m.t.services, native, {
+      loadSnapshot: (burrowId, deviceIds) => {
+        loads.push(deviceIds);
+        return loadHouseSnapshot(m.t.services, burrowId, { deviceIds });
+      },
+      throttleMs: 0,
+    });
+    // A zero-delay timer set after the feeder's own fires after it: by then any feed it scheduled has started.
+    const afterFeeds = () => new Promise((resolve) => setTimeout(resolve, 0));
+    try {
+      okOut(
+        await owner.request('house.appleHome.set', {
+          params: B,
+          body: {
+            picks: {
+              exposedDeviceIds: [lamp.deviceId],
+              doors: { exposedDeviceIds: [], actionPolicy: 'read_only', devicePolicies: {} },
+            },
+          },
+        }),
+      );
+      await feeder.resync();
+      expect(loads).toEqual([[lamp.deviceId]]);
+
+      // Another source, or a device of this source nobody picked: nothing loads.
+      feeder.sourceChanged('hsr_somewhere_else');
+      feeder.sourceChanged(source.id, [encodeNativeCapabilityId('lock-1', 'lock')]);
+      await afterFeeds();
+      expect(loads).toHaveLength(1);
+
+      feeder.sourceChanged(source.id, [encodeNativeCapabilityId('lamp-1', 'light')]);
+      await afterFeeds();
+      expect(loads).toEqual([[lamp.deviceId], [lamp.deviceId]]);
+
+      // A write loads only the device it is for.
+      const before = fake.calls.length;
+      feeder.act({
+        kind: 'push',
+        v: HOUSE_SERVICE_PROTOCOL_VERSION,
+        event: 'homekit_act',
+        requestId: 'hka_loads_1',
+        houseId,
+        ...lamp,
+        action: { kind: 'turn_off' },
+        notAfter: new Date(Date.now() + 8_000).toISOString(),
+      } as Parameters<AppleHomeFeeder['act']>[0]);
+      await fake.next('act', (p) => (p.action as { kind: string }).kind === 'turn_off', before);
+      expect(loads).toEqual([[lamp.deviceId], [lamp.deviceId], [lamp.deviceId]]);
+    } finally {
+      feeder.close();
+      okOut(
+        await owner.request('house.appleHome.set', {
+          params: B,
+          body: {
+            picks: {
+              exposedDeviceIds: [lamp.deviceId],
+              doors: { exposedDeviceIds: [lock.deviceId], actionPolicy: 'read_only', devicePolicies: {} },
+            },
+          },
+        }),
+      );
+    }
+  });
+
+  it('tries again by itself when the house service couldn’t set the bridge up', async () => {
+    const from = fake.calls.length;
+    okOut(await owner.request('house.appleHome.set', { params: B, body: { enabled: false } }));
+    fake.failConfigure = 1;
+    okOut(await owner.request('house.appleHome.set', { params: B, body: { enabled: true } }));
+    // The first try is refused; the server tries again a moment later by itself.
+    const first = await fake.next('homekit.configure', (p) => p.enabled === true, from);
+    const retried = await fake.next(
+      'homekit.configure',
+      (p) => p.enabled === true,
+      fake.calls.indexOf(first) + 1,
+    );
+    expect(retried.params.houseId).toBe(houseId);
+    expect(fake.failConfigure).toBe(0);
+  });
+
+  it('sets Apple Home up again when the house service comes back', async () => {
+    const from = fake.calls.length;
+    fake.drop();
+    const again = await fake.next('homekit.configure', (p) => p.enabled === true, from);
+    expect(again.params).toMatchObject({ houseId });
+    expect((again.params.snapshot as { devices: unknown[] }).devices.length).toBeGreaterThan(0);
+  });
+
   it('hands the bridge changed states of picked devices', async () => {
     fake.push({
       event: 'state_changed',
@@ -486,9 +719,15 @@ describe('Whombat House Apple Home on the server', () => {
     expect(reset.pairing?.setupCode).toMatch(/^\d{3}-\d{2}-\d{3}$/);
     expect(reset.bridge.pairing).toBeNull();
 
+    const before = fake.calls.length;
     okOut(await owner.request('house.appleHome.set', { params: B, body: { enabled: false } }));
-    await fake.next('homekit.configure', (p) => p.enabled === false);
+    await fake.next('homekit.configure', (p) => p.enabled === false, before);
     expect(await appleHomeWrites(lamp, { kind: 'turn_on' })).toMatchObject({ outcome: 'failed' });
+
+    // A house service that comes back is told Apple Home is off, in case its bridge was left on.
+    const reconnect = fake.calls.length;
+    fake.drop();
+    await fake.next('homekit.configure', (p) => p.enabled === false, reconnect);
     const [row] = await m.t.services.db
       .select({ appleHome: houses.appleHome })
       .from(houses)

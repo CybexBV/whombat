@@ -368,6 +368,7 @@ export function startHouseService(services: Services): void {
       .where(and(eq(houseSources.engine, 'victron'), eq(houseSources.enabled, true)));
     for (const s of victronSources) {
       await svc.victron.refresh(s.id, s.connectionId);
+      svc.appleHome.sourceChanged(s.id);
       svc.scheduleUpdate(s.burrowId);
     }
   });

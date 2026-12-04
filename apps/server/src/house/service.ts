@@ -77,6 +77,7 @@ export type SnapshotLoader = (
   options?: {
     resolveCausesForRoomId?: string | null;
     resolveCausesForRoomIds?: readonly string[];
+    deviceIds?: readonly string[];
   },
 ) => Promise<HouseSnapshot | null>;
 
@@ -142,6 +143,7 @@ export class HouseService {
       nativeReconnectFirstMs?: number;
       nativeReconnectMaxMs?: number;
       appleHomeThrottleMs?: number;
+      appleHomeRetryTiming?: { firstMs: number; maxMs: number };
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -149,8 +151,8 @@ export class HouseService {
       debounceMs: options.debounceMs,
       splitGraceMs: options.splitGraceMs,
       exclusionRetryMs: options.exclusionRetryMs,
-      onStateChanged: (sourceId) => {
-        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      onStateChanged: (sourceId, entityIds) => {
+        void this.#onSourceStateChanged(sourceId, entityIds).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
         this.#triggerSync(sourceId);
@@ -173,8 +175,8 @@ export class HouseService {
       socketPath: options.nativeSocketPath,
       reconnectFirstMs: options.nativeReconnectFirstMs,
       reconnectMaxMs: options.nativeReconnectMaxMs,
-      onStateChanged: (sourceId) => {
-        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      onStateChanged: (sourceId, capabilityIds) => {
+        void this.#onSourceStateChanged(sourceId, capabilityIds).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
         this.#triggerSync(sourceId);
@@ -184,9 +186,12 @@ export class HouseService {
       },
     });
     this.appleHome = new AppleHomeFeeder(services, this.native, {
-      loadSnapshot: (burrowId) =>
-        this.#snapshotLoader ? this.#snapshotLoader(services, burrowId, {}) : Promise.resolve(null),
+      loadSnapshot: (burrowId, deviceIds) =>
+        this.#snapshotLoader
+          ? this.#snapshotLoader(services, burrowId, { deviceIds })
+          : Promise.resolve(null),
       throttleMs: options.appleHomeThrottleMs,
+      retryTiming: options.appleHomeRetryTiming,
     });
     this.native.setAppleHomeListener(this.appleHome);
 
@@ -278,6 +283,7 @@ export class HouseService {
       }
     }
 
+    for (const src of affected.values()) this.appleHome.sourceChanged(src.id);
     const burrows = new Set([...affected.values()].map((s) => s.burrowId));
     for (const burrowId of burrows) {
       await this.refreshBurrow(burrowId);
@@ -774,7 +780,6 @@ export class HouseService {
    */
   scheduleUpdate(burrowId: string, opts?: { immediate?: boolean }): void {
     if (this.#closed) return;
-    this.appleHome.houseChanged(burrowId);
     const now = this.services.clock().getTime();
     let st = this.#emitState.get(burrowId);
     if (!st) {
@@ -1049,8 +1054,10 @@ export class HouseService {
     return prepared.event;
   }
 
-  async #onSourceStateChanged(sourceId: string): Promise<void> {
+  /** `keys`: the entities (Home Assistant) or native capabilities that changed, when the engine knows them. */
+  async #onSourceStateChanged(sourceId: string, keys?: readonly string[]): Promise<void> {
     if (this.#closed) return;
+    this.appleHome.sourceChanged(sourceId, keys);
     const cached = this.#sourceBurrows.get(sourceId);
     if (cached) {
       this.scheduleUpdate(cached);

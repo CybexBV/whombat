@@ -342,11 +342,14 @@ export const HouseServiceHomeKitConfigureParams = z.object({
 });
 export const HouseServiceHomeKitStatusResult = HouseAppleHomeBridgeStatus;
 
+/** Most changed states one `homekit.update` carries; the server sends the whole house instead of more. */
+export const HOUSE_SERVICE_HOMEKIT_STATES_MAX = 4000;
+
 /** A newer house for the bridge (devices, rooms, names), or only changed capability states. */
 export const HouseServiceHomeKitUpdateParams = z.object({
   houseId: HouseId,
   snapshot: HouseAppleHomeSnapshot.optional(),
-  states: z.array(HouseAppleHomeStateChange).max(4000).optional(),
+  states: z.array(HouseAppleHomeStateChange).max(HOUSE_SERVICE_HOMEKIT_STATES_MAX).optional(),
 });
 export const HouseServiceHomeKitUpdateResult = z.object({ accepted: z.boolean() });
 
