@@ -1416,9 +1416,10 @@ box's own models (`claude`, `codex` or `local`, listed by `finance.aiReadingMode
 list yet come back as `unlisted`). Each model says where it takes a document (`FinanceAiModelWhere`, classified by
 `currentAiRoute`): `local` for a private address on the owner's network, `internet` for a public one, `cloud` for the
 vendor, `gateway` for the AI gateway, its address and the vendor, or nothing when Whombat can't reach it; the model
-list names each option by that place. A route is known by its `id` (the scheme, address, port and path of a model on
-the network, or the gateway's connection and address), never by display names, so renaming a model or a connection
-doesn't pause reads while an edited gateway address does (`sameAiRoute`). Switching on sends the place the owner saw (`where`): the box saves it as what they agreed to
+list names each option by that place, and the address it shows has its scheme and path. A route is known by its `id`
+(the whole scheme, address, port and path of a model on the network, or the gateway's connection and whole address; one
+too long to keep whole by its start and a SHA-256 of all of it, `routeId`), never by display names, so renaming a model
+or a connection doesn't pause reads while an edited gateway address does, its path included (`sameAiRoute`). Switching on sends the place the owner saw (`where`): the box saves it as what they agreed to
 (`aiReading.where`), or refuses a place that changed meanwhile (`ai_route_changed`, `details.where`) and the page shows
 the new one. Picking another model while reading is on shows its place and saves nothing until the owner sends it;
 switching off keeps the pick and its agreement, and a model picked while off is saved unagreed. A saved model that is
@@ -1443,7 +1444,8 @@ ask is refused (`ai_not_yet`), and Settings says AI reading starts after the nex
 route) and that the document is still in that business, not private, not put aside and not a typed receipt; a refusal
 at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
 files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
-`finance_read` turn only through the connection and address the read agreed to (`financeReadRelayAllowed`), else 403.
+`finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
+consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
 Switching off, another model, another route, a move to another business, *Private*, putting the dossier aside, typing
 its receipt, or a UBL file or readable PDF taking over a scan stop its queued and running reads (`stopAiReads`); a
 copy that takes over also clears `aiRead`. Every read that ends without a report ends one way (`endAiReads`): its
@@ -1489,8 +1491,9 @@ again (`saveDossier`), so it waits for the owner. Stored are values for the empt
 without a rate, and amounts read in another currency than the dossier's, are dropped), a receipt's form (`receipt`,
 without what the dossier already has: `receiptSuggestionKept`), and the totals check (`totalsCheck`: European rates as
 the PDF reader checks them, a 9%–21% receipt split without a breakdown left alone; a receipt's figures checked as
-reported, each VAT amount against its rate and the suggested VAT against the printed totals, before they become the
-form). A receipt's suggestion carries the currency its amounts are in (`receiptSuggestionInCurrency`): amounts in
+reported, each VAT amount against its rate and the suggested VAT (amounts in all and at each rate, a rate, or none)
+against the printed totals, before they become the form; *no VAT* is no contradiction for a shop abroad or VAT printed
+only at rates the Netherlands doesn't have). A receipt's suggestion carries the currency its amounts are in (`receiptSuggestionInCurrency`): amounts in
 another currency than the dossier's, or with none, are dropped. The dossier's fields, evidence,
 counterparty and supplier stay as they are, so nothing drafts or matches from a suggestion. The document page lays the
 suggestions over the empty fields, marked AI (`withAiShown`), each VAT row's base and rate and the total VAT among
@@ -1503,13 +1506,15 @@ goes when the document stops being a receipt.
 The receipt form takes a suggestion through `receiptFormWith` and `receiptSuggestionArrived`
 (`apps/web/src/features/finance/aiReadingModel.ts`): amounts in the suggestion's currency's decimals, its currency
 filled while the form has none, and AI's *Hotel* through the form's own change of kind (`changeReceiptForm`), which
-clears the whole bill's VAT. *Add receipt* on a bank line uploads the photo when picked for a business with AI reading
+clears the whole bill's VAT. A suggestion arriving late settles the kind on screen first (the owner's choice wins), so
+it fills only that kind's VAT. Another currency picked on the form empties the amounts AI filled in
+(`receiptCurrencyChanged`), and keeps those the owner typed. *Add receipt* on a bank line uploads the photo when picked for a business with AI reading
 on and fills the form in from that photo's reading when it arrives, in the fields not typed in and never over the bank
 line's total and date, unless the receipt is in another currency than the line's: then its printed total (or nothing)
 takes the line's amount's place. Picking another photo clears the first one's suggestions and keeps what the owner
 typed; a photo cancelled or replaced is dropped by its upload (`finance.receiptDropEarly` with `uploadId`, `early.ts`,
 the document locked first): that upload is marked dropped so the catch-up round doesn't read it again, and its
-untouched receipt dossier goes, read stopped and Home's *Needs you* told, only when no other upload or mail of the
+untouched receipt dossier (nothing typed, edited through *Edit*, answered, planned, linked or paid) goes, read stopped and Home's *Needs you* told, only when no other upload or mail of the
 same file still counts (the file stays in the archive). Saving the typed receipt ends its read, with no warning on it,
 and *Read with AI* is refused on a typed receipt. A form that opened with AI's reading sends `aiPrefilled`, and
 `/finance/receipt-typing` counts those apart (`checkedAi`).
