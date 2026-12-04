@@ -2479,16 +2479,16 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       const mapped = require('node:fs').readFileSync('/proc/self/maps', 'utf8').split('\\n');
       const native = [...new Set(mapped.map((l) => l.trim().split(/\\s+/)[5]).filter((p) => p && p.endsWith('.node')))];
       binding.list().then(
-        () => console.log(JSON.stringify({ native, list: 'answered' })),
+        (ports) => console.log(JSON.stringify({ native, list: ports })),
         () => console.log(JSON.stringify({ native, list: 'refused' })),
       );
     `;
       const out = JSON.parse(execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' }).trim()) as {
         native: string[];
-        list: string;
+        list: unknown;
       };
       expect(out.native).toEqual([]);
-      expect(out.list).toBe('refused');
+      expect(out.list).toEqual([]);
     },
   );
 
