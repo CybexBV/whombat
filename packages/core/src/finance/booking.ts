@@ -34,7 +34,7 @@ import {
   VAT_ROLES,
   withReverseChargeVat,
 } from './booking-reverse-charge.js';
-import { normalizeIban, normalizeInvoiceNumber, normalizeName } from './fields.js';
+import { documentGross, normalizeIban, normalizeInvoiceNumber, normalizeName } from './fields.js';
 import {
   convertMinor,
   currencyExponent,
@@ -633,7 +633,7 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
   // What is owed: the document's total, else the sum of its groups. A difference of a cent per group is rounding;
   // more than that goes to suspense for the owner to look at.
   const groupsTotal = sumMinor(raw.map((g) => g.base + g.vat));
-  const gross = fields.totalGross ?? fields.amountDue ?? groupsTotal;
+  const gross = documentGross(fields) ?? groupsTotal;
   lines.push({
     code: itemAccount.code,
     amount: -direction * gross,

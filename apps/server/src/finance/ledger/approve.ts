@@ -26,6 +26,7 @@ import { answerDraftStillFits, isChartBoundAnswerDraft } from '../booking/answer
 import { checkPayrollBoundForApproval } from '../booking/answers-payroll';
 import { isManualHandWork } from '../booking/drafts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
+import { checkPurchasePair } from '../booking/pairs';
 import { liveTwins } from '../documents/twins';
 import { draftCreditItem } from '../fx/credit-check';
 import { financeError, publishFinanceChanged, staleError } from '../module';
@@ -330,6 +331,7 @@ export async function checkDraftFits(
     }
   }
   await checkPayrollBoundForApproval(db, row);
+  await checkPurchasePair(db, row);
 }
 
 /**

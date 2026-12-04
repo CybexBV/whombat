@@ -1,5 +1,6 @@
 import type { JsonValue } from '@whombat/core';
-import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
+import { isCostAnswer } from '@whombat/core/finance';
+import { FINANCE_RECEIPTS_MINOR, FINANCE_REMATCH_MINOR } from '@whombat/protocol/session';
 
 /** The keys only an app that knows receipts reads, wherever they sit in the details. */
 const RECEIPTS_ONLY = new Set(['receipt', 'typeFirst', 'waitsFor', 'bookAfter', 'paidBy', 'holder']);
@@ -8,19 +9,25 @@ const RECEIPTS_ONLY = new Set(['receipt', 'typeFirst', 'waitsFor', 'bookAfter', 
  * An error's details as a caller's session minor reads them: a stale change answers with the dossier or draft as it is
  * now, and a line a receipt holds is refused naming that receipt, so what came with receipts (a typed receipt's facts,
  * whether it is typed first, an own-money origin, what a draft waits for, the receipt holding a line) is left out below
- * the receipts minor, as in every other answer.
+ * the receipts minor, and a cost answer's origin (*Receipt lost*, *No receipt for this kind*) below the double check's,
+ * as in every other answer.
  */
 export function detailsForMinor(details: JsonValue, protocolMinor?: number): JsonValue {
-  if (protocolMinor === undefined || protocolMinor >= FINANCE_RECEIPTS_MINOR) return details;
+  if (protocolMinor === undefined || protocolMinor >= FINANCE_REMATCH_MINOR) return details;
+  const knowsReceipts = protocolMinor >= FINANCE_RECEIPTS_MINOR;
+  const unknownOrigin = (v: JsonValue): boolean => {
+    if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+    if (v.kind === 'item_answer') return !knowsReceipts;
+    return v.kind === 'answer' && typeof v.answer === 'string' && isCostAnswer(v.answer);
+  };
   const walk = (value: JsonValue): JsonValue => {
     if (Array.isArray(value)) return value.map(walk);
     if (value === null || typeof value !== 'object') return value;
     const out: { [key: string]: JsonValue } = {};
     for (const [key, v] of Object.entries(value)) {
       if (v === undefined) continue;
-      if (RECEIPTS_ONLY.has(key)) continue;
-      const own = v !== null && typeof v === 'object' && !Array.isArray(v) && v.kind === 'item_answer';
-      out[key] = key === 'origin' && own ? null : walk(v);
+      if (!knowsReceipts && RECEIPTS_ONLY.has(key)) continue;
+      out[key] = key === 'origin' && unknownOrigin(v) ? null : walk(v);
     }
     return out;
   };
