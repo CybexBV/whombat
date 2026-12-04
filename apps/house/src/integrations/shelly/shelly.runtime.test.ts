@@ -2281,3 +2281,156 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     expect(sockets).toHaveLength(3);
   });
 });
+
+describe('Shelly action deadlines', () => {
+  const door = { kind: 'door', command: 'open' } as const;
+
+  it('sends nothing to a Gen1 relay once the action is late or given up', async () => {
+    const ctx = fakeContext([
+      {
+        match: 'GET http://192.0.2.81/settings',
+        body: { name: 'Gate', mode: 'relay', relays: [{ name: 'Gate' }] },
+      },
+      { match: 'GET http://192.0.2.81/status', body: { relays: [{ ison: false }] } },
+      { match: 'GET http://192.0.2.81/relay/0?turn=on', body: { ison: true } },
+    ]);
+    const cfg = baseConfig({ host: '192.0.2.81', generation: 1, model: 'SHSW-1', app: null });
+    const inst = await startShellyInstance(ctx, cfg, recordEvents(), { coiotHub: null });
+    const before = ctx.calls.length;
+
+    const late = await inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: door,
+        notAfter: ctx.now(),
+      }),
+    );
+    const given = new AbortController();
+    given.abort();
+    const aborted = await inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: door,
+        signal: given.signal,
+      }),
+    );
+
+    expect(late).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(aborted).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(ctx.calls.length).toBe(before);
+    await inst.stop();
+  });
+
+  it('drops a Gen2 command that was given up while it waited behind another call', async () => {
+    const ctx = fakeContext([
+      {
+        match: 'GET http://192.0.2.82/rpc/Shelly.GetConfig',
+        body: { sys: { device: { name: 'Gate' } }, 'switch:0': { id: 0 }, 'switch:1': { id: 1 } },
+      },
+      {
+        match: 'GET http://192.0.2.82/rpc/Shelly.GetStatus',
+        body: { 'switch:0': { id: 0, output: false }, 'switch:1': { id: 1, output: false } },
+      },
+      { match: 'POST http://192.0.2.82/rpc/Switch.Set', body: { was_on: false } },
+    ]);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const origFetch = ctx.fetch;
+    let holdNext = false;
+    ctx.fetch = async (url, init) => {
+      if (holdNext) {
+        holdNext = false;
+        await held;
+      }
+      return origFetch(url, init);
+    };
+    const cfg = baseConfig({ host: '192.0.2.82', generation: 2, model: 'SNSW-002P16EU' });
+    const inst = await startShellyInstance(ctx, cfg, recordEvents(), {
+      createWebSocket: () => new FakeWebSocket(),
+    });
+
+    holdNext = true;
+    const first = inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:1',
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
+    );
+    const given = new AbortController();
+    const second = inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: door,
+        signal: given.signal,
+      }),
+    );
+    given.abort();
+    release();
+
+    expect((await first).outcome).toBe('done');
+    expect(await second).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(ctx.calls.filter((c) => c.url.endsWith('/rpc/Switch.Set')).map((c) => c.body)).toEqual([
+      JSON.stringify({ id: 1, on: true }),
+    ]);
+    await inst.stop();
+  });
+
+  it('does not answer a Gen2 Digest challenge once the action’s deadline passed', async () => {
+    const ctx = fakeContext([
+      {
+        match: 'GET http://192.0.2.83/rpc/Shelly.GetConfig',
+        body: { sys: { device: { name: 'Gate' } }, 'switch:0': { id: 0 } },
+      },
+      { match: 'GET http://192.0.2.83/rpc/Shelly.GetStatus', body: { 'switch:0': { id: 0, output: false } } },
+      {
+        match: 'POST http://192.0.2.83/rpc/Switch.Set',
+        status: 401,
+        headers: {
+          'WWW-Authenticate': 'Digest qop="auth", realm="shelly", nonce="fresh", algorithm=SHA-256',
+        },
+      },
+    ]);
+    const origFetch = ctx.fetch;
+    ctx.fetch = async (url, init) => {
+      const res = await origFetch(url, init);
+      // The device answers the command slowly: its deadline passes before the challenge comes back.
+      if (String(url).endsWith('/rpc/Switch.Set')) ctx.advance(1_000);
+      return res;
+    };
+    const cfg = baseConfig({
+      host: '192.0.2.83',
+      generation: 2,
+      model: 'SNSW-001X16EU',
+      authEnabled: true,
+      username: 'admin',
+      password: 'secret',
+    });
+    const inst = await startShellyInstance(ctx, cfg, recordEvents(), {
+      createWebSocket: () => new FakeWebSocket(),
+    });
+
+    const res = await inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: door,
+        notAfter: ctx.now() + 500,
+      }),
+    );
+
+    expect(res).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(ctx.calls.filter((c) => c.url.endsWith('/rpc/Switch.Set'))).toHaveLength(1);
+    await inst.stop();
+  });
+});
