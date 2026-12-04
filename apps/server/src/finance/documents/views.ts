@@ -152,7 +152,8 @@ export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): bool
 /**
  * A dossier as a caller's session minor reads it:
  * - below `FINANCE_RECEIPTS_MINOR`, `receipt` and `typeFirst` are omitted;
- * - below `FINANCE_AI_READING_MINOR`, `aiRead` is omitted and `'ai'` evidence maps to `'assistant'`.
+ * - below `FINANCE_AI_READING_MINOR`, `aiRead` and a typed receipt's `aiPrefilled` are omitted and `'ai'` evidence maps
+ *   to `'assistant'`.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
   const keepsReceipts = readsFinanceReceipts(protocolMinor);
@@ -164,7 +165,12 @@ export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number |
     next = rest;
   }
   if (!keepsAi) {
-    const { aiRead: _, ...rest } = next;
+    const { aiRead: _, ...withoutRead } = next;
+    let rest: FinanceDossier = withoutRead;
+    if (rest.receipt && rest.receipt.aiPrefilled !== undefined) {
+      const { aiPrefilled: __, ...receipt } = rest.receipt;
+      rest = { ...rest, receipt };
+    }
     const hasAi = Object.values(rest.evidence).some((e) => e.source === 'ai');
     next = hasAi
       ? {
