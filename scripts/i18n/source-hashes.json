@@ -16684,6 +16684,7 @@
   "web:fin.err.form_other": "eca6f2656f05f680",
   "web:fin.err.form_unconfirmed": "e51ce0b28f64d21c",
   "web:fin.err.has_draft": "546ae4bbe8b80e66",
+  "web:fin.err.hotel_one_rate": "baf65c048ea3b5b7",
   "web:fin.err.iban_taken": "f1da35bedf4a8f4a",
   "web:fin.err.import_problems": "ea473f76aa984345",
   "web:fin.err.import_unfinished": "a935b7879f3257bb",

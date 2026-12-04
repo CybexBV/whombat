@@ -1286,8 +1286,8 @@ archive.
 date, the currency the receipt is printed in (confirmed or picked; left out, the one reading found; neither is refused
 `currency_needed`), the total including VAT in that currency's own decimals, the VAT (an amount per printed rate, at most two and each once; only the printed rate; or
 *No deductible VAT*), what was bought with the questions that choice asks (food and drink in horeca or elsewhere, a
-gift for a relation or staff, a hotel's food or that there is none (a hotel bill with neither is refused `food_needed`),
-and whose stay), whether the receipt shows the
+gift for a relation or staff, a hotel's food or that there is none (a hotel bill with neither is refused `food_needed`,
+and one with a second VAT rate `hotel_one_rate`: the room has one), and whose stay), whether the receipt shows the
 shop's address and whether the shop is abroad. It works on a receipt dossier (`expectedVersion`, refused with words for
 another kind) or on a document just uploaded, making its dossier when intake hasn't yet. The same file uploaded again
 reuses its dossier only while that is an untyped, unbooked receipt with no payment drafted for it, else it is refused.
@@ -1311,8 +1311,9 @@ gives only counts of them, per business and month of the receipts' dates (`recei
 
 **The web's form** (`ReceiptModal.tsx`, its state in `receiptModel.ts`) changes through `changeReceiptForm`: a hotel
 room's rate follows the bill's day (`hotelRoomRate`) until the owner picks one, a second rate is always the other one,
-and a food amount and *no food or drink* exclude each other. Turning a receipt into a hotel bill clears the whole
-bill's VAT reading filled in (`vatWholeBill`), unless reading gave the room's VAT apart. `readReceiptForm` doesn't send a hotel bill without one of
+and a food amount and *no food or drink* exclude each other. Turning a receipt into a hotel bill clears every VAT
+amount filled in while it was treated as a whole bill, read or typed (`vatWholeBill`), and a hotel bill keeps one rate
+(no second rate, and no *Add a second rate*). `readReceiptForm` doesn't send a hotel bill without one of
 them, nor a receipt without a currency or a rate. The currency is preselected only from the receipt itself (typed
 before, or read), never from the bank line, and amounts are read in its decimals (a lone separator before three digits
 is the decimals in a three-decimal currency, also with the currency code pasted around it). A shop the receipt places
@@ -2280,7 +2281,7 @@ tab, the `cash` gate and history, `Kas` with a closed month or VAT on it as Sett
 money, fuel of a closed month), and `receipts-follow.int.test.ts` one receipt with one payment (double use, a line kept
 for its receipt, a re-uploaded file, the payment following edits, rejects and a receipt drafted later and the link
 ending; a held line set aside, booked and reversed, picked from a list or pointed to, with the holder named), *Book all* with `bookAfter`, a receipt PDF never drafted from its reading, the currency asked and kept in its
-decimals, a hotel bill (its food required), a shop placed abroad by its own receipt, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
+decimals, a hotel bill (its food required, one rate), a shop placed abroad by its own receipt, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
 minor's schemas. Core's `finance/receipts.test.ts` covers the VAT rules and each account's days, `client`'s
 `finance/photo.test.ts` the metadata a photo loses and the pictures drawn again or refused, the phone's
 `financeFiles.test.ts` a chosen file told by its bytes, and the web's `receiptModel.test.ts` the form (a hotel bill

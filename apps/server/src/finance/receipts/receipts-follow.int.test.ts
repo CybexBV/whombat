@@ -633,6 +633,20 @@ describe('a receipt’s fields', () => {
     const omitted = await typeRaw(bill);
     expect(omitted.statusCode).toBe(400);
     expect(omitted.json().error.details).toMatchObject({ reason: 'food_needed' });
+    // Breakfast's €0.90 at 9% sent as a second rate would be deducted as the room's: refused.
+    const twoRates = await typeRaw({
+      ...bill,
+      hotelFood: 1090,
+      vat: {
+        kind: 'amounts',
+        parts: [
+          { rate: '21', vat: 1050 },
+          { rate: '9', vat: 90 },
+        ],
+      },
+    });
+    expect(twoRates.statusCode).toBe(400);
+    expect(twoRates.json().error.details).toMatchObject({ reason: 'hotel_one_rate' });
     const out = await typeReceipt({ ...bill, hotelFood: 1090 });
     const lines = out.proposal.lines as { vatCode: string | null; debit: number; credit: number }[];
     // Only the room's €10.50 is deducted: breakfast and city tax book without VAT.

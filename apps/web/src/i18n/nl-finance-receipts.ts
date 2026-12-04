@@ -134,6 +134,8 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.err.food_over_total':
     'Het eten en drinken is meer dan de hele rekening. Kijk de bedragen op de rekening na.',
   'fin.err.food_needed': 'Vul het eten en drinken op de rekening in, of vink aan dat er niets op staat.',
+  'fin.err.hotel_one_rate':
+    'Een hotelkamer heeft één btw-tarief. Zet ontbijt en andere maaltijden bij eten en drinken.',
   'fin.err.currency_needed': 'Kies de valuta die op het bonnetje staat.',
   'fin.err.paid_by_line':
     'De bank laat rond die dag een betaling van dit bedrag zien. Koppel het aan die betaling.',

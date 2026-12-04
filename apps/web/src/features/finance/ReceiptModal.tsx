@@ -607,7 +607,7 @@ function ReceiptFields({
           )}
         </div>
       ) : null}
-      {form.vatKind === 'amounts' ? (
+      {form.vatKind === 'amounts' && !asks.hotel ? (
         <div className={css.full}>
           <button
             type="button"
