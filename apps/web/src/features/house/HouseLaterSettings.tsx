@@ -32,6 +32,7 @@ import {
   houseSceneDraftReady,
   houseSceneErrorMessage,
   houseSceneLine,
+  houseSceneLineWithBounds,
   houseSceneSetBody,
   houseSceneStepTemperature,
   houseScenesAvailable,
@@ -455,7 +456,12 @@ function SceneEditor({
                   <button
                     type="button"
                     aria-label={w.action.lower}
-                    onClick={() => setLine(line.capabilityId, houseSceneStepTemperature(line, -0.5))}
+                    onClick={() =>
+                      setLine(
+                        line.capabilityId,
+                        houseSceneStepTemperature(houseSceneLineWithBounds(line, room.devices, unit), -1),
+                      )
+                    }
                   >
                     −
                   </button>
@@ -463,7 +469,12 @@ function SceneEditor({
                   <button
                     type="button"
                     aria-label={w.action.higher}
-                    onClick={() => setLine(line.capabilityId, houseSceneStepTemperature(line, 0.5))}
+                    onClick={() =>
+                      setLine(
+                        line.capabilityId,
+                        houseSceneStepTemperature(houseSceneLineWithBounds(line, room.devices, unit), 1),
+                      )
+                    }
                   >
                     +
                   </button>

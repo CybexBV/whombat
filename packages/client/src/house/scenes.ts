@@ -14,7 +14,7 @@ import type {
   ProjectedHouseDevice,
   ProjectedHouseScene,
 } from '@whombat/core';
-import { HOUSE_SCENE_ACTIONS_MAX } from '@whombat/core';
+import { convertTemp, HOUSE_SCENE_ACTIONS_MAX, parseTempUnit } from '@whombat/core';
 import {
   HOUSE_MEMBER_SCENES_MINOR,
   HOUSE_SCENES_MINOR,
@@ -261,6 +261,35 @@ export function houseSceneCapabilityAllowed(
   return true;
 }
 
+/** The unit a thermostat speaks: its own when it says, else the house's. */
+function climateUnit(cap: Pick<ProjectedHouseCapability, 'meta'>, houseUnit: HouseTempUnit): HouseTempUnit {
+  return parseTempUnit(cap.meta.unit) ?? houseUnit;
+}
+
+/**
+ * The lowest and highest target a thermostat takes, in `unit`: its own range, narrowed by the limits the owner set
+ * for this viewer (which keep the unit they were set in).
+ */
+export function houseSceneTemperatureBounds(
+  cap: Pick<ProjectedHouseCapability, 'meta' | 'climateLimits'>,
+  unit: HouseTempUnit,
+  houseUnit: HouseTempUnit = unit,
+): { min: number | null; max: number | null } {
+  const own = climateUnit(cap, houseUnit);
+  let min = cap.meta.min !== null ? convertTemp(cap.meta.min, own, unit) : null;
+  let max = cap.meta.max !== null ? convertTemp(cap.meta.max, own, unit) : null;
+  const limits = cap.climateLimits;
+  if (limits?.minTemp != null) {
+    const v = convertTemp(limits.minTemp, limits.unit, unit);
+    min = min === null ? v : Math.max(min, v);
+  }
+  if (limits?.maxTemp != null) {
+    const v = convertTemp(limits.maxTemp, limits.unit, unit);
+    max = max === null ? v : Math.min(max, v);
+  }
+  return { min, max };
+}
+
 /** What a scene does with a control at first: how it is right now, so “make a scene of this room” just works. */
 export function houseSceneDefaultAction(
   cap: Pick<ProjectedHouseCapability, 'kind' | 'state' | 'meta'>,
@@ -278,8 +307,9 @@ export function houseSceneDefaultAction(
       }
       return { kind: 'set_cover', command: cap.state.coverState === 'closed' ? 'close' : 'open' };
     case 'climate': {
-      const target = cap.state.targetTemp ?? cap.state.temperature ?? (houseUnit === 'F' ? 68 : 20);
-      return { kind: 'set_temperature', temperature: Math.round(target * 2) / 2, unit: houseUnit };
+      const unit = climateUnit(cap, houseUnit);
+      const target = cap.state.targetTemp ?? cap.state.temperature ?? (unit === 'F' ? 68 : 20);
+      return { kind: 'set_temperature', temperature: roundTemperature(target, unit), unit };
     }
     default:
       return cap.state.on === false ? { kind: 'turn_off' } : { kind: 'turn_on' };
@@ -305,8 +335,9 @@ export function houseSceneCandidates(
         deviceName,
         capabilityName: formatHouseName(cap.name, cap.nameKey, cap.nameNumber, null, locale),
         capabilityKind: cap.kind,
-        min: cap.climateLimits?.minTemp ?? cap.meta.min,
-        max: cap.climateLimits?.maxTemp ?? cap.meta.max,
+        ...(cap.kind === 'climate'
+          ? houseSceneTemperatureBounds(cap, climateUnit(cap, houseUnit), houseUnit)
+          : {}),
         action: houseSceneDefaultAction(cap, houseUnit),
       });
     }
@@ -368,14 +399,53 @@ export function houseSceneActionForChoice(
   }
 }
 
-/** A thermostat line's target moved by half a degree, within what the device takes. */
+/** A target as thermostats take it: half degrees Celsius, whole degrees Fahrenheit. */
+function roundTemperature(value: number, unit: HouseTempUnit): number {
+  return unit === 'F' ? Math.round(value) : Math.round(value * 2) / 2;
+}
+
+/** Where a thermostat line may go when the thermostat doesn't say: 5–35 °C, or 41–95 °F. */
+const FALLBACK_BOUNDS: Record<HouseTempUnit, { min: number; max: number }> = {
+  C: { min: 5, max: 35 },
+  F: { min: 41, max: 95 },
+};
+
+/**
+ * A thermostat line's target one step up (`1`) or down (`-1`): half a degree Celsius or one degree Fahrenheit, within
+ * what the thermostat takes, in the unit the line is in.
+ */
 export function houseSceneStepTemperature(
   line: Pick<HouseSceneDraftAction, 'action' | 'min' | 'max'>,
-  delta: number,
+  direction: 1 | -1,
 ): HouseSceneActionCommand {
   if (line.action.kind !== 'set_temperature') return line.action;
-  const min = line.min ?? 5;
-  const max = line.max ?? 35;
-  const next = Math.min(max, Math.max(min, Math.round((line.action.temperature + delta) * 2) / 2));
+  const unit = line.action.unit ?? 'C';
+  const fallback = FALLBACK_BOUNDS[unit];
+  const step = unit === 'F' ? 1 : 0.5;
+  // A converted limit (17 °C is 62.6 °F) rounds inwards, so every step lands on a target the thermostat takes.
+  const min = Math.ceil((line.min ?? fallback.min) / step) * step;
+  const max = Math.floor((line.max ?? fallback.max) / step) * step;
+  const next = Math.min(
+    max,
+    Math.max(min, roundTemperature(line.action.temperature + direction * step, unit)),
+  );
   return { ...line.action, temperature: next };
+}
+
+/**
+ * A draft line with its thermostat's range, from the room's devices when the line doesn't carry it yet (a stored
+ * scene says only its target), in the line's own unit.
+ */
+export function houseSceneLineWithBounds<
+  T extends Pick<HouseSceneDraftAction, 'capabilityId' | 'action' | 'min' | 'max'>,
+>(
+  line: T,
+  devices: readonly Pick<ProjectedHouseDevice, 'capabilities'>[],
+  houseUnit: HouseTempUnit = 'C',
+): T {
+  if (line.action.kind !== 'set_temperature' || (line.min != null && line.max != null)) return line;
+  const cap = devices.flatMap((d) => d.capabilities).find((c) => c.id === line.capabilityId);
+  if (!cap) return line;
+  const bounds = houseSceneTemperatureBounds(cap, line.action.unit ?? houseUnit, houseUnit);
+  return { ...line, min: line.min ?? bounds.min, max: line.max ?? bounds.max };
 }

@@ -1,4 +1,4 @@
-import type { ProjectedHouseDevice } from '@whombat/core';
+import type { ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import { createHouseFixtureWorld } from './fixtures';
@@ -9,13 +9,16 @@ import {
   houseSceneActionLabel,
   houseSceneCandidates,
   houseSceneChoiceOf,
+  houseSceneDefaultAction,
   houseSceneDraftReady,
   houseSceneErrorMessage,
   houseSceneLine,
+  houseSceneLineWithBounds,
   houseSceneName,
   houseSceneOutcomeMessage,
   houseSceneSetBody,
   houseSceneStepTemperature,
+  houseSceneTemperatureBounds,
 } from './scenes';
 
 async function roomDevices(roomId: string): Promise<ProjectedHouseDevice[]> {
@@ -119,11 +122,61 @@ describe('scene editor', () => {
       min: 18,
       max: 21,
     };
-    expect(houseSceneStepTemperature(line, 0.5)).toMatchObject({ temperature: 20.5 });
+    expect(houseSceneStepTemperature(line, 1)).toMatchObject({ temperature: 20.5 });
     expect(
-      houseSceneStepTemperature({ ...line, action: { ...line.action, temperature: 21 } }, 0.5),
+      houseSceneStepTemperature({ ...line, action: { ...line.action, temperature: 21 } }, 1),
     ).toMatchObject({
       temperature: 21,
     });
+  });
+
+  it('steps a thermostat in its own unit, within its own range, and falls back only when it has none', () => {
+    const fahrenheit = { kind: 'set_temperature' as const, temperature: 68, unit: 'F' as const };
+    // No range from the thermostat: 41–95 °F, never the Celsius 5–35.
+    expect(houseSceneStepTemperature({ action: fahrenheit }, 1)).toMatchObject({
+      temperature: 69,
+      unit: 'F',
+    });
+    expect(houseSceneStepTemperature({ action: { ...fahrenheit, temperature: 95 } }, 1)).toMatchObject({
+      temperature: 95,
+    });
+    expect(
+      houseSceneStepTemperature({ action: { kind: 'set_temperature', temperature: 35, unit: 'C' } }, 1),
+    ).toMatchObject({ temperature: 35 });
+
+    // A Fahrenheit thermostat in a Celsius house: its own range, and the owner's 17–22 °C limit for this viewer.
+    const cap = {
+      kind: 'climate' as const,
+      state: { targetTemp: 70 },
+      meta: { unit: '°F', min: 45, max: 90 },
+      climateLimits: { minTemp: 17, maxTemp: 22, unit: 'C' as const },
+    } as unknown as ProjectedHouseCapability;
+    expect(houseSceneDefaultAction(cap, 'C')).toEqual({
+      kind: 'set_temperature',
+      temperature: 70,
+      unit: 'F',
+    });
+    expect(houseSceneTemperatureBounds(cap, 'F', 'C')).toEqual({ min: 62.6, max: 71.6 });
+    expect(
+      houseSceneStepTemperature({ action: { ...fahrenheit, temperature: 71 }, min: 62.6, max: 71.6 }, 1),
+    ).toMatchObject({ temperature: 71 });
+    expect(houseSceneTemperatureBounds({ ...cap, climateLimits: null }, 'F', 'C')).toEqual({
+      min: 45,
+      max: 90,
+    });
+
+    // A stored scene's line takes its range from the room's devices when the editor opens it.
+    const stored = { capabilityId: 'hcp_thermo', action: fahrenheit };
+    const devices = [
+      { capabilities: [{ ...cap, id: 'hcp_thermo', climateLimits: null }] },
+    ] as ProjectedHouseDevice[];
+    const bounded = houseSceneLineWithBounds(stored, devices, 'C');
+    expect(bounded).toMatchObject({ min: 45, max: 90 });
+    expect(
+      houseSceneStepTemperature({ ...bounded, action: { ...fahrenheit, temperature: 90 } }, 1),
+    ).toMatchObject({
+      temperature: 90,
+    });
+    expect(houseSceneLineWithBounds(stored, [], 'C')).toBe(stored);
   });
 });

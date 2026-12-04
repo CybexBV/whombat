@@ -32,6 +32,7 @@ import {
   houseSceneDraftReady,
   houseSceneErrorMessage,
   houseSceneLine,
+  houseSceneLineWithBounds,
   houseSceneSetBody,
   houseSceneStepTemperature,
   houseScenesAvailable,
@@ -689,8 +690,18 @@ function SceneEditor({
                       })}
                       lowerLabel={`${w.action.lower}: ${name}`}
                       higherLabel={`${w.action.higher}: ${name}`}
-                      onLower={() => setLine(line.capabilityId, houseSceneStepTemperature(line, -0.5))}
-                      onRaise={() => setLine(line.capabilityId, houseSceneStepTemperature(line, 0.5))}
+                      onLower={() =>
+                        setLine(
+                          line.capabilityId,
+                          houseSceneStepTemperature(houseSceneLineWithBounds(line, room.devices, unit), -1),
+                        )
+                      }
+                      onRaise={() =>
+                        setLine(
+                          line.capabilityId,
+                          houseSceneStepTemperature(houseSceneLineWithBounds(line, room.devices, unit), 1),
+                        )
+                      }
                     />
                   ) : null
                 }
