@@ -8,7 +8,11 @@
  * administration's dated schemes and settings history in one transaction.
  */
 import type { HomeOverview } from '@whombat/core';
-import { FINANCE_ICP_MINOR, FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_ICP_MINOR,
+  FINANCE_PERIOD_PACKAGE_MINOR,
+  FINANCE_VAT_SCHEME_MINOR,
+} from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeEntries } from '../db/schema/index';
@@ -101,10 +105,10 @@ describe('a sale that takes KOR turnover past €20,000', () => {
         },
       },
     });
-    await expect(book(draft, { minor: FINANCE_ICP_MINOR - 4 })).rejects.toMatchObject({
+    await expect(book(draft, { minor: FINANCE_PERIOD_PACKAGE_MINOR })).rejects.toMatchObject({
       extra: { details: { code: 'needs_look', reasons: [{ code: 'draft_outdated' }] } },
     });
-    expect(await lookOf(draft.id, FINANCE_ICP_MINOR - 4)).toEqual([{ code: 'draft_outdated' }]);
+    expect(await lookOf(draft.id, FINANCE_PERIOD_PACKAGE_MINOR)).toEqual([{ code: 'draft_outdated' }]);
     await expect(book(draft, { all: true })).rejects.toMatchObject({
       extra: { details: { code: 'needs_look' } },
     });
@@ -251,7 +255,7 @@ describe('the Inbox item for a passed threshold', () => {
     const body = { needsYou: items, needsYouList: items } as unknown as HomeOverview;
     const has = (b: unknown) =>
       ((b as HomeOverview).needsYouList ?? []).some((i) => i.id === `finance:${adminId}:vat_threshold`);
-    for (const minor of [40, 43, FINANCE_VAT_SCHEME_MINOR, 46, FINANCE_ICP_MINOR - 1]) {
+    for (const minor of [40, FINANCE_PERIOD_PACKAGE_MINOR, FINANCE_VAT_SCHEME_MINOR, FINANCE_ICP_MINOR - 1]) {
       expect(has(await financeAnswerFor(t.services, 'home.overview', body, minor)), `minor ${minor}`).toBe(
         false,
       );
