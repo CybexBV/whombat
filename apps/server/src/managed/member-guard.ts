@@ -26,6 +26,7 @@ import {
   houseViewerFor,
   loadDeviceVisibility,
   protocolKnowsHouseMembers,
+  protocolKnowsHouseScenesFor,
 } from '../house/index';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
@@ -158,6 +159,13 @@ class Guard {
       .where(eq(houses.burrowId, burrowId));
     if (!house) throw notFound('House');
     return { houseId: house.id, viewer };
+  }
+
+  /** A member's app learns scenes later than the owner's; an older one gets plain “not found”. */
+  houseScenes(): void {
+    if (!protocolKnowsHouseScenesFor({ memberAccess: this.member.access }, this.protocolMinor)) {
+      throw notFound('House');
+    }
   }
 
   /** Confirms a room id belongs to `houseId`; else “not found”. */
@@ -338,6 +346,18 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   // A still needs a camera the member may see: the handler checks the `cameras` permission and the camera's device
   // the same way a room projects it, and answers “not found” for anything hidden.
   'house.image': async (g, i) => {
+    await g.house(params(i).burrow);
+  },
+  // Scenes: the handlers list and run only scenes whose every action the member may see and use, the same way a room
+  // projects them; changing or removing one stays the owner's.
+  'house.scenes': async (g, i) => {
+    g.houseScenes();
+    const { houseId } = await g.house(params(i).burrow);
+    const roomId = fields(i.query).roomId;
+    if (roomId !== undefined && roomId !== null) await g.houseRoom(houseId, roomId);
+  },
+  'house.scene.run': async (g, i) => {
+    g.houseScenes();
     await g.house(params(i).burrow);
   },
 };

@@ -208,6 +208,9 @@ export const MEMBER_SESSION_OPS = [
   'house.presence',
   'house.presence.set',
   'house.image',
+  // Scenes they may use (session minor 55): listed and run within their House permissions; only the owner changes them.
+  'house.scenes',
+  'house.scene.run',
 ] as const satisfies readonly OperationName[];
 export type MemberSessionOp = (typeof MEMBER_SESSION_OPS)[number];
 

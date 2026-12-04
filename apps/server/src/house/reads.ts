@@ -72,6 +72,7 @@ import {
   protocolKnowsHousePresenceAlerts,
   protocolKnowsHousePreview,
   protocolKnowsHouseScenes,
+  protocolKnowsHouseScenesFor,
   requireHouseOwner,
 } from './access';
 import { computeMoveOffersForHouse } from './moving';
@@ -217,7 +218,7 @@ export async function readHouseScenes(
   query: { roomId?: string; includeBuiltIn?: boolean; cursor?: string; limit?: number } = {},
   protocolMinor?: number,
 ): Promise<HouseScenesPageResponse> {
-  if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+  if (!protocolKnowsHouseScenesFor(access.principal, protocolMinor)) throw notFound('House');
   const viewer = await houseViewerFor(services.db, access, protocolMinor);
   if (!viewer) throw notFound('House');
 

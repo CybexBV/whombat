@@ -21,6 +21,7 @@ import {
   protocolKnowsHouseNative,
   protocolKnowsHousePresenceAlerts,
   protocolKnowsHouseScenes,
+  protocolKnowsHouseScenesFor,
   requireHouseOwner,
 } from './access';
 import { readHouseAlarmSettings } from './alarm-reads';
@@ -187,8 +188,13 @@ export const houseRoutes: RouteDef[] = [
   }),
 
   route(api.house['scene.run'], async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
-    await requireHouseOwner(services.db, access);
+    if (!protocolKnowsHouseScenesFor(access.principal, protocolMinor)) throw notFound('House');
+    // A member runs only what their House permissions let them use: the command plans the run for their view.
+    const viewer = await houseViewerFor(services.db, access, protocolMinor);
+    if (!viewer) {
+      if (access.principal.memberAccess !== null) throw notFound('House');
+      await requireHouseOwner(services.db, access);
+    }
     return ok(
       await services.pipeline.commit(houseSceneRun, body, {
         burrowId: access.burrow.id,
