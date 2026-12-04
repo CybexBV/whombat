@@ -29,6 +29,7 @@ import {
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
 import { houseRoomScreensWords } from '@whombat/client/house-room-screens';
+import { houseSwitchOffAvailable, houseSwitchOffWords } from '@whombat/client/house-switch-off';
 import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseSettingsResponse } from '@whombat/core/contracts';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -80,6 +81,7 @@ import {
   MobileTempLimitsEditor,
 } from './HouseSettingsPages';
 import { HouseSourceHistoryRow } from './HouseSourceHistory';
+import { HaNeedsSourceRow, HouseHaNeedsPage, KeptHaSourceRow } from './HouseSwitchOffScreens';
 import { type HeaderSave, SettingsPageContext, type SettingsPageFrame } from './settingsGuard';
 
 /** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
@@ -112,6 +114,7 @@ type SettingsSubView =
   | 'people'
   | 'member'
   | 'inventory'
+  | 'haNeeds'
   | 'appleHome'
   | 'roomScreen'
   | 'remove'
@@ -159,6 +162,7 @@ export function HouseSettingsSheet({
   const [innerBackTo, setInnerBackTo] = useState<string | null>(null);
   const protocol = useSessionProtocol();
   const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const switchOff = houseSwitchOffAvailable({ protocol, owner: true });
   const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
   const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgentHere()?.name ?? '';
@@ -181,6 +185,7 @@ export function HouseSettingsSheet({
   const nativeInstances = useHouseNativeInstances(burrow, { enabled: visible });
   const nw = houseNativeWords(locale);
   const movingWords = houseMovingWords(locale);
+  const switchOffWords = houseSwitchOffWords(locale);
   // A move's preview gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
   const openMove = useCallback(
     (moveId: string) =>
@@ -388,6 +393,8 @@ export function HouseSettingsSheet({
         return t('house.settings.people');
       case 'inventory':
         return houseInventoryWords(locale).title;
+      case 'haNeeds':
+        return houseSwitchOffWords(locale).title;
       case 'appleHome':
         return houseAppleHomeWords(locale).title;
       case 'roomScreen':
@@ -600,8 +607,20 @@ export function HouseSettingsSheet({
                 <HouseSectionLabel>{t('house.settings.sources')}</HouseSectionLabel>
                 <View>
                   {settings.sources.map((src, idx) => {
-                    const line =
-                      !src.answering && src.downSince
+                    if (src.retired) {
+                      return switchOff ? (
+                        <KeptHaSourceRow
+                          key={src.id}
+                          burrow={burrow}
+                          source={src}
+                          onToast={onToast}
+                          onError={setErrorMsg}
+                        />
+                      ) : null;
+                    }
+                    const line = src.paused
+                      ? switchOffWords.pausedLine
+                      : !src.answering && src.downSince
                         ? t('house.settings.sourceNotAnswering', {
                             when: formatHouseTime(src.downSince, { locale }),
                           })
@@ -652,7 +671,7 @@ export function HouseSettingsSheet({
                           ) : null}
                           {src.connectionId || (src.engine === 'homeassistant' && moveMatches.isSuccess) ? (
                             <View style={{ flexDirection: 'row', gap: 8, marginLeft: 'auto' }}>
-                              {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
+                              {src.engine === 'homeassistant' && moveMatches.isSuccess && !src.paused ? (
                                 <Button
                                   label={movingWords.source.title}
                                   accessibilityLabel={`${movingWords.source.title}: ${src.name}`}
@@ -681,7 +700,18 @@ export function HouseSettingsSheet({
                             </View>
                           ) : null}
                         </View>
-                        {inventory && src.engine === 'homeassistant' ? (
+                        {switchOff && src.engine === 'homeassistant' ? (
+                          <HaNeedsSourceRow
+                            burrow={burrow}
+                            sourceId={src.id}
+                            onOpen={() => {
+                              setErrorMsg(null);
+                              setInventorySource(src.id);
+                              setSub('haNeeds');
+                            }}
+                          />
+                        ) : null}
+                        {inventory && src.engine === 'homeassistant' && !src.paused ? (
                           <InventorySourceRow
                             burrow={burrow}
                             sourceId={src.id}
@@ -1090,6 +1120,19 @@ export function HouseSettingsSheet({
               rooms={settings.rooms}
               onDone={() => setSub('main')}
               onToast={onToast}
+            />
+          ) : null}
+
+          {settings && !nativeTop && sub === 'haNeeds' && inventorySource ? (
+            <HouseHaNeedsPage
+              key={inventorySource}
+              burrow={burrow}
+              sourceId={inventorySource}
+              onToast={onToast}
+              onRemoved={() => {
+                setInventorySource(null);
+                setSub('main');
+              }}
             />
           ) : null}
 
