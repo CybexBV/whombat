@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { endpointKey } from '../query/keys';
 import { WhombatClientProvider } from '../react/context';
 import { fakeClient } from '../test/session';
-import { useHouseSceneRunner, useHouseScenesAvailable } from './react';
+import { SCENE_RAN_QUIET_MS, useHouseSceneRunner, useHouseScenesAvailable } from './react';
 
 const BURROW = 'burrow-hq';
 const SCENE_ID = 'hsc_goedenavond';
@@ -103,10 +103,23 @@ describe('running scenes from a page', () => {
     expect(messages).toHaveLength(1);
     expect(hook.result.current.busy(SCENE_ID)).toBe(false);
 
-    // Once it has ended, the next tap runs it again.
+    // Right after it ran, a tap again is the same wish: nothing is sent and no second message shows.
     await act(async () => {
       await hook.result.current.run(SCENE_ID, 'Goedenavond');
     });
+    expect(runs).toHaveLength(1);
+    expect(messages).toHaveLength(1);
+
+    // A while later, the next tap runs it again.
+    const later = Date.now() + SCENE_RAN_QUIET_MS + 1;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      await act(async () => {
+        await hook.result.current.run(SCENE_ID, 'Goedenavond');
+      });
+    } finally {
+      clock.mockRestore();
+    }
     expect(runs).toHaveLength(2);
   });
 
