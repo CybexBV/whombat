@@ -472,6 +472,22 @@ export async function switchOffOriginalInHa(
 }
 
 /**
+ * Whether Whombat's copy of a brought-over automation is still on, read again just before Home Assistant is asked to
+ * switch its original off: turned off since, Home Assistant's is the one that runs.
+ */
+export async function replacementStillOn(
+  services: Services,
+  houseId: string,
+  whombatId: string,
+): Promise<boolean> {
+  const [row] = await services.db
+    .select({ enabled: houseHaAutomationImports.enabled })
+    .from(houseHaAutomationImports)
+    .where(and(eq(houseHaAutomationImports.id, whombatId), eq(houseHaAutomationImports.houseId, houseId)));
+  return row?.enabled === true;
+}
+
+/**
  * Switches Home Assistant's original off, or records that the owner did it there. Refused while the Whombat
  * replacement is off: nothing would run the automation then.
  */
@@ -545,6 +561,14 @@ export async function switchOffHouseHaAutomationInHa(
       bothOn: done.record.bothOn,
       nothingRunsIt: done.nothingRunsIt,
     };
+  }
+
+  // Asked again just before Home Assistant is: the Whombat one may have been turned off while this was getting ready.
+  // One turned off while Home Assistant answers is caught by the write, which then says nothing runs it.
+  if (!(await replacementStillOn(services, houseId, row.id))) {
+    throw new ApiError('conflict', 'Turn the Whombat one on first.', {
+      details: { code: 'replacement_off' },
+    });
   }
 
   if (holds.length > 0) {
