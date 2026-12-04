@@ -1,6 +1,4 @@
-- Finance now builds your Dutch Opgaaf ICP listing per EU customer VAT number (goods and services apart, matched to VAT
-  return box 3b), tracks the €50,000 quarterly EU goods limit and yearly permit rules, exports it as CSV, and includes
-  it in your accountant’s period package.
-- Finance now tracks your Dutch KOR (€20,000), EU-wide KOR (€100,000, with its quarterly turnover report and CSV), and
-  EU distance-sales (€10,000) limits across this year and last, warns you on Overview when you near or pass a limit, and
-  lets you confirm ending KOR from the crossing sale.
+- Finance makes your Opgaaf ICP: each supply in the period it was supplied, with its filing dates, corrections of
+  earlier filings apart, a check against your VAT return, and a CSV for your accountant’s period package.
+- Finance follows the KOR, EU-KOR and €10,000 limits as the tax office counts them, never books a sale without VAT once
+  you pass €20,000, and lets you end KOR from that sale in one step.
