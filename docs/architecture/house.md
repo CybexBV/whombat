@@ -105,7 +105,9 @@ never enters Postgres.
   `0083_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id`, and
   `house_sources.native_integration`): `houses`, `house_sources` (including `excluded_entities` with timestamps),
   `house_groups`, `house_rooms`, `house_devices` (including `name_number`), `house_capabilities` (including `phase`),
-  `house_for_you`, `house_people_map`, `house_permissions`, and `house_actions`.
+  `house_for_you`, `house_people_map`, `house_permissions`, and `house_actions`; `0087_house_automations` adds
+  `house_automations`, `house_helpers`, `house_sequences`, `house_automation_deadlines`, `house_automation_state` and
+  `house_automation_alerts`.
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
   esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
   server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
@@ -158,6 +160,46 @@ never enters Postgres.
     `VACUUM INTO` (`house.db` with `paused = 'restore'` on the exported copy only), `house.key`, and `manifest.json`
     atomically into `WHOMBAT_HOUSE_BACKUP`. Restored house services start paused and control nothing until the server's
     `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
+
+## House automations
+
+- **One list, one owner.** A house automation is a row of the Automations list whose definition carries a
+  `HouseAutomationProgram` in `definition.house` (outer `triggers` and `steps` empty). Saving runs the allowlist and
+  `decideHouseAutomationPlacement` (`apps/server/src/house/automations-lookup.ts`); `house_automations` keeps who runs
+  it (`owner`: `house`, `server` or nobody), where placement wants it (`target_runner`), the program's `revision`, the
+  revision the house service confirmed, and the state the screens show (`running_in_house`, `running_in_server`,
+  `turning_off`, `moving_to_house`, `moving_to_server`, `off`). The state machine is `automations-state.ts`; every
+  change goes through the commit pipeline (`automations-commands.ts`, signed by the smart-home principal for the
+  engines' own events). A move or a turn-off waits until the old engine said it stopped.
+- **The house service** (`apps/house/src/automations/runner.ts`) runs the core engine over its SQLite store
+  (definitions as versioned copies, deadlines, helpers, pending notices, interval anchors and run records), switches
+  overdue valves and sirens off first after a restart, and talks socket protocol v2: on each connect the server sends
+  `automations.sync` (the copies to run, helpers, presence, spot, climate limits) and gets back what happened while it
+  was away; `automations.upsert`, `automations.remove` (answering whether a run was still going), `automations.helper`,
+  `automations.presence` and `automations.spot` follow changes; the house pushes `automation_run`, `automation_notice`,
+  `automation_helper` and `automation_deadline_failed`.
+- **The server engine** (`automations-service.ts`, `HouseAutomationsService`) runs the same core engine per burrow
+  for automations placed in the server, acting through `HouseService.engineFor(kind).act`. Its deadlines, schedule
+  anchors, alarm firing start and last-active time live in `house_automation_deadlines` and `house_automation_state`;
+  pending actions aren't replayed after a restart. Foreign steps commit `house.automation_foreign_step`, which checks
+  the step again and never acts on a house device: `post_message` posts, `dispatch_agent` posts a mention that wakes
+  the agent, `request_approval` makes an approval card the step waits on. A housekeeping job every 30 s sends a changed
+  spot, decides placement again, and tells the owner once when an automation has been Turning off… for two minutes
+  while the house service can't be reached.
+- **Runs, notices and helpers.** A run is recorded once, when it ends (`automation_runs` with trigger kind `house`,
+  steps of kind `house`, kept once per `house:<runId>`), with `house.automation.ran` or `house.automation.refused` in
+  the audit log. Notices are posted by the automation's principal in its room or the owner's chat; one made while the
+  server was away says the local time it happened, and only each automation's latest is posted after an outage.
+  Helpers keep the newest value by `changedAt` (`house_helpers`); sequences live in `house_sequences`; presence in
+  `house_automation_state`. The house's spot is the box's place and time zone.
+- **Watching** (`automations-watch.ts`): `house.automation_failed` and `house.automation_refused` start off,
+  `house.automation_deadline_failed` starts on; open problems are `house_automation_alerts` rows shown in Needs You
+  (source `house-automations`).
+- **Ops (provisional session minor 50, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
+  `sequenceSet`, `presenceSet`, `watch` and `setWatch`. `Automation.house` carries the ownership view for the list and
+  the automation's page on web and phone. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
+  `NewerAutomationsGate.houseAutomationsReady()` reads `0087_house_automations` from `runtime_releases`; apps below
+  minor 50 get house automations without their program (`automations/older-apps.ts`).
 
 ## Discovery, mapping, and outages
 
