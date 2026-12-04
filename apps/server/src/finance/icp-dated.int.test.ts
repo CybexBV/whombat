@@ -265,6 +265,21 @@ describe('the ICP cadence', () => {
     await change(adminId, { icpYearlyPermitDue: '2026-03-15' }, '2026-01-10');
     expect((await icpOf(adminId, '2025')).cadence).toMatchObject({ due: '2026-03-15', dueSource: 'permit' });
   });
+
+  it('forgets a permit date entered by mistake once it is cleared', async () => {
+    const adminId = await business('IcpPermitDateClearedBiz', {
+      vatPeriod: 'year',
+      icpPeriod: 'year',
+      icpYearlyPermit: true,
+    });
+    const party = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    await postSale(adminId, '2025-06-10', goods(100_000, party), party);
+    await change(adminId, { icpYearlyPermitDue: '2026-03-15' }, '2026-01-10');
+    await change(adminId, { icpYearlyPermitDue: null }, '2026-01-11');
+    const { cadence } = await icpOf(adminId, '2025');
+    expect(cadence.due).toBeNull();
+    expect(cadence.yearlyPermit.dateMissing).toBe(true);
+  });
 });
 
 describe('an ICP row and an empty period', () => {

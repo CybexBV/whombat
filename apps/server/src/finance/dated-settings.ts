@@ -92,6 +92,20 @@ function valuesOf<T>(changes: readonly AdminSettingChange[], field: string, curr
   return out;
 }
 
+/** The dates a field held, in order, without a date cleared right after it was entered (a mistake taken back). */
+function datesKept(values: readonly unknown[]): FinanceDate[] {
+  const out: FinanceDate[] = [];
+  let previous: FinanceDate | null = null;
+  for (const v of values) {
+    const day = typeof v === 'string' ? (v as FinanceDate) : null;
+    if (day !== null && day !== previous) out.push(day);
+    const cleared = day === null && previous !== null ? out.lastIndexOf(previous) : -1;
+    if (cleared >= 0) out.splice(cleared, 1);
+    previous = day;
+  }
+  return out;
+}
+
 /**
  * The ICP settings of each quarter, read on its first day: a cadence change takes effect from the start of a filing
  * period, so the quarters before it keep their cadence. The yearly permit holds for a year only when it and the
@@ -110,11 +124,7 @@ export function icpSettingsFor(
     Boolean(settingOn(changes, 'icpYearlyPermit', day, admin.icpYearlyPermit ?? false));
   const chosenOn = (day: FinanceDate) =>
     settingOn<VatPeriod | null>(changes, 'icpPeriod', day, (admin.icpPeriod as VatPeriod | null) ?? null);
-  const duesEntered = valuesOf<FinanceDate | null>(
-    changes,
-    'icpYearlyPermitDue',
-    admin.icpYearlyPermitDue ?? null,
-  ).filter((d): d is FinanceDate => typeof d === 'string');
+  const duesEntered = datesKept(valuesOf(changes, 'icpYearlyPermitDue', admin.icpYearlyPermitDue ?? null));
   const settingsFor = (quarter: QuarterKey): IcpQuarterSettings => {
     const day = periodRange(quarter).from;
     const yearlyPermit = permitOn(day);
