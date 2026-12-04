@@ -1,6 +1,7 @@
 /**
  * Step execution helpers for `HouseAutomationEngine`: executes capability, scene, helper, notify,
- * foreign, and nested-sequence steps with pre- and post-write allowlist and revision re-checks.
+ * foreign, and nested-sequence steps with pre- and post-write allowlist and revision re-checks, wherever they sit
+ * (inside branches and loops too).
  */
 import type { HouseActionCommand, HouseActionOutcome } from '../../domain/house.js';
 import type { HouseSceneId } from '../../ids.js';
@@ -12,6 +13,7 @@ import {
   isSirenCapability,
 } from './allowlist.js';
 import type { DeadlineController } from './engine-deadlines.js';
+import { frameFits, type HouseRunEarlyEnd } from './engine-flow.js';
 import { capKey, type OfflineNoticeBuffer, safeHostCall } from './engine-state.js';
 import type {
   HouseAutomationActionContext,
@@ -23,23 +25,37 @@ import type {
   HouseEngineClock,
   HouseRunStopReason,
 } from './engine-types.js';
-import {
-  type HouseAlarmStatus,
-  type HouseAutomationCapabilityInfo,
-  type HouseAutomationStep,
-  type HouseHelperId,
-  type HouseHelperOperation,
-  type HouseSceneDefinition,
-  type HouseSequenceDefinition,
-  type HouseSequenceId,
-  MAX_SEQUENCE_DEPTH,
+import type {
+  HouseAlarmStatus,
+  HouseAutomationCapabilityInfo,
+  HouseAutomationEntry,
+  HouseAutomationStep,
+  HouseHelperId,
+  HouseHelperOperation,
+  HouseRepeatStep,
+  HouseSceneDefinition,
+  HouseSequenceDefinition,
+  HouseSequenceId,
+  HouseWaitForStep,
 } from './model.js';
 
 export interface RunFrame {
+  /** The run's own steps, a named sequence it calls, the path a branch took, or one round of a `repeat`. */
+  kind: 'root' | 'sequence' | 'branch' | 'repeat';
   steps: readonly HouseAutomationStep[];
   index: number;
   sequenceId: HouseSequenceId | null;
   sequenceRevision: number | null;
+  /** For a `repeat` frame: the loop, which round runs now (from 1), and the loop step's own index. */
+  repeat?: { step: HouseRepeatStep; round: number; stepIndex: number };
+}
+
+/** A run waiting in a `wait_for` step. */
+export interface ActiveWaitFor {
+  step: HouseWaitForStep;
+  stepIndex: number;
+  /** The stand-in entry whose triggers are the step's; trigger matching treats it like an automation. */
+  entry: HouseAutomationEntry | null;
 }
 
 export interface ActiveRun {
@@ -52,10 +68,22 @@ export interface ActiveRun {
   frames: RunFrame[];
   stepCounter: number;
   waitUntil: number | null;
+  /** Set while the run waits in a `wait_for` (then `waitUntil` is when its time runs out). */
+  waitFor: ActiveWaitFor | null;
+  /** How the latest `wait_for` ended: true when its time ran out; null before any. */
+  waitTimedOut: boolean | null;
+  /** Set when the run ended quietly before its last step (a check that didn't hold, a wait that gave up). */
+  endedBy: HouseRunEarlyEnd | null;
   cancelled: boolean;
   cancelReason: HouseRunStopReason | null;
   running: boolean;
 }
+
+/** The steps the executor runs; waits, checks, branches and loops are the engine's own. */
+export type HouseActionStep = Extract<
+  HouseAutomationStep,
+  { kind: 'capability' | 'scene' | 'helper' | 'notify' | 'foreign' | 'sequence' }
+>;
 
 export interface StepExecutorDeps {
   clock: HouseEngineClock;
@@ -102,7 +130,7 @@ interface CapabilityExecOutcome {
 export async function executeAutomationStep(
   deps: StepExecutorDeps,
   run: ActiveRun,
-  step: Exclude<HouseAutomationStep, { kind: 'wait' }>,
+  step: HouseActionStep,
   stepIndex: number,
 ): Promise<boolean> {
   const now = deps.clock.now();
@@ -327,7 +355,7 @@ export async function executeAutomationStep(
     return outcome === 'done' || step.onError !== 'stop';
   }
 
-  if (run.frames.length >= MAX_SEQUENCE_DEPTH + 1) {
+  if (!frameFits(run)) {
     deps.emitEvent({
       kind: 'step_refused',
       runId: run.runId,
@@ -361,7 +389,13 @@ export async function executeAutomationStep(
     });
     return step.onError !== 'stop';
   }
-  run.frames.push({ steps: seq.steps, index: 0, sequenceId: seq.id, sequenceRevision: seq.revision });
+  run.frames.push({
+    kind: 'sequence',
+    steps: seq.steps,
+    index: 0,
+    sequenceId: seq.id,
+    sequenceRevision: seq.revision,
+  });
   return true;
 }
 

@@ -128,7 +128,9 @@ export type HouseRunStopReason =
   | 'removed'
   | 'stopped'
   | 'step_error'
-  | 'step_budget_exceeded';
+  | 'step_budget_exceeded'
+  /** A `while` or `until` loop ran its most rounds without its check letting it go. */
+  | 'repeat_limit_reached';
 
 export type HouseAutomationRunEvent =
   | {
@@ -145,6 +147,8 @@ export type HouseAutomationRunEvent =
       runId: string;
       automationId: string | null;
       sequenceId: HouseSequenceId | null;
+      /** Set when the run ended quietly before its last step: a check that didn't hold, a wait that gave up. */
+      endedBy?: 'condition' | 'wait_timeout';
       at: number;
     }
   | {

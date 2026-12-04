@@ -110,4 +110,49 @@ describe('house Home Assistant automations in the apps', () => {
     expect(nl.steps[0]).not.toBe(en.steps[0]);
     for (const line of [...nl.triggers, ...nl.conditions, ...nl.steps]) expect(line).not.toMatch(/\{\w+\}/);
   });
+
+  it('indents the steps of branches, waits and loops under their head line', () => {
+    const door = { kind: 'state' as const, targetName: 'Back door', values: ['open'] };
+    const nested = {
+      triggers: [],
+      conditions: [],
+      steps: [
+        {
+          kind: 'wait_for' as const,
+          triggers: [{ kind: 'state' as const, targetName: 'Back door', to: 'closed' }],
+          timeoutSeconds: 600,
+          continueOnTimeout: true,
+        },
+        { kind: 'branch' as const, first: true, conditions: [{ kind: 'wait_timed_out' as const }, door] },
+        { kind: 'notify' as const, depth: 1, message: 'The back door is still open' },
+        { kind: 'otherwise' as const },
+        { kind: 'repeat' as const, depth: 1, count: 3 },
+        { kind: 'wait' as const, depth: 2, seconds: 60 },
+        { kind: 'condition' as const, conditions: [{ kind: 'wait_timed_out' as const, negated: true }] },
+        {
+          kind: 'wait_for' as const,
+          triggers: [],
+          condition: door,
+          timeoutSeconds: 3600,
+          continueOnTimeout: false,
+        },
+      ],
+    };
+    for (const locale of ['en', 'nl']) {
+      const t = houseHaAutomationsText(locale);
+      const text = t.describeSummary(nested);
+      expect(text.stepLines.map((l) => l.depth)).toEqual([0, 0, 1, 0, 1, 2, 0, 0]);
+      expect(text.steps).toEqual(text.stepLines.map((l) => l.text));
+      expect(text.steps[0]).toContain('Back door');
+      expect(text.steps[0]).toContain('10');
+      expect(text.steps[1]).toContain(t.summary.condition.waitTimedOut);
+      expect(text.steps[1]).toContain('Back door');
+      expect(text.steps[3]).toBe(t.summary.step.otherwise);
+      expect(text.steps[4]).toContain('3');
+      expect(text.steps[6]).toContain(t.summary.condition.waitCame);
+      expect(text.steps[7]).toContain('Back door');
+      expect(text.steps[7]).not.toBe(text.steps[0]);
+      for (const line of text.steps) expect(line).not.toMatch(/\{\w+\}/);
+    }
+  });
 });

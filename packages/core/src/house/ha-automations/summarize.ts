@@ -147,16 +147,22 @@ function summarizeCondition(
         ...(cond.below !== undefined ? { below: cond.below } : {}),
       };
     }
+    case 'wait_timed_out':
+      return { kind: 'wait_timed_out' };
     case 'all':
       return { kind: 'logic', operator: 'all', count: cond.conditions.length };
     case 'any':
       return { kind: 'logic', operator: 'any', count: cond.conditions.length };
     case 'not':
+      if (cond.condition.kind === 'wait_timed_out') return { kind: 'wait_timed_out', negated: true };
       return { kind: 'logic', operator: 'not', count: 1 };
   }
 }
 
-function summarizeStep(step: HouseAutomationStep, index: HouseHaLookupIndex): HouseHaSummaryStep | null {
+/** One step's own line, without its depth (null for a step the apps don't show, a foreign one). */
+function stepLine(step: HouseAutomationStep, index: HouseHaLookupIndex): HouseHaSummaryStep | null {
+  const checks = (conds: readonly HouseAutomationCondition[]) =>
+    conds.map((c) => summarizeCondition(c, index));
   switch (step.kind) {
     case 'capability':
       return {
@@ -185,9 +191,62 @@ function summarizeStep(step: HouseAutomationStep, index: HouseHaLookupIndex): Ho
         ...(step.title ? { title: step.title } : {}),
         message: step.message.slice(0, 240),
       };
+    case 'condition':
+      return { kind: 'condition', conditions: checks(step.conditions) };
+    case 'wait_for':
+      return {
+        kind: 'wait_for',
+        triggers: (step.triggers ?? []).map((t) => summarizeTrigger(t, index)),
+        ...(step.condition ? { condition: summarizeCondition(step.condition, index) } : {}),
+        timeoutSeconds: step.timeoutSeconds,
+        continueOnTimeout: step.continueOnTimeout,
+      };
+    case 'repeat':
+      return {
+        kind: 'repeat',
+        ...(step.count !== undefined ? { count: step.count } : {}),
+        ...(step.while ? { while: checks(step.while) } : {}),
+        ...(step.until ? { until: checks(step.until) } : {}),
+      };
+    case 'if':
+    case 'choose':
     case 'foreign':
       return null;
   }
+}
+
+/** The lines of a step list in order, a branch's or loop's steps one level deeper than its head. */
+function summarizeSteps(
+  steps: readonly HouseAutomationStep[],
+  index: HouseHaLookupIndex,
+  depth = 0,
+): HouseHaSummaryStep[] {
+  const out: HouseHaSummaryStep[] = [];
+  const at = (line: HouseHaSummaryStep): HouseHaSummaryStep => (depth > 0 ? { ...line, depth } : line);
+  const head = (line: HouseHaSummaryStep, inner: readonly HouseAutomationStep[]) => {
+    out.push(at(line));
+    out.push(...summarizeSteps(inner, index, depth + 1));
+  };
+  const checks = (conds: readonly HouseAutomationCondition[]) =>
+    conds.map((c) => summarizeCondition(c, index));
+  for (const step of steps) {
+    if (step.kind === 'if') {
+      head({ kind: 'branch', first: true, conditions: checks(step.conditions) }, step.then);
+      if (step.else) head({ kind: 'otherwise' }, step.else);
+    } else if (step.kind === 'choose') {
+      step.options.forEach((o, i) => {
+        head({ kind: 'branch', first: i === 0, conditions: checks(o.conditions) }, o.steps);
+      });
+      if (step.default) head({ kind: 'otherwise' }, step.default);
+    } else if (step.kind === 'repeat') {
+      const line = stepLine(step, index);
+      if (line) head(line, step.steps);
+    } else {
+      const line = stepLine(step, index);
+      if (line) out.push(at(line));
+    }
+  }
+  return out;
 }
 
 export function summarizeHouseProgram(
@@ -197,9 +256,7 @@ export function summarizeHouseProgram(
   return {
     triggers: program.triggers.map((t) => summarizeTrigger(t, index)),
     conditions: program.conditions.map((c) => summarizeCondition(c, index)),
-    steps: program.steps
-      .map((s) => summarizeStep(s, index))
-      .filter((s): s is HouseHaSummaryStep => s !== null),
+    steps: summarizeSteps(program.steps, index),
   };
 }
 
@@ -210,8 +267,6 @@ export function summarizeHouseSequence(
   return {
     triggers: [],
     conditions: [],
-    steps: sequence.steps
-      .map((s) => summarizeStep(s, index))
-      .filter((s): s is HouseHaSummaryStep => s !== null),
+    steps: summarizeSteps(sequence.steps, index),
   };
 }
