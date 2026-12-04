@@ -212,6 +212,23 @@ export function namesADoor(input: {
   return !isSettingEntityCategory(input.entityCategory) && matchesDoorWords(...input.names);
 }
 
+/**
+ * Whether a capability is a door by what it is rather than by its name: a lock, the alarm, a cover of a door, gate or
+ * garage class, or anything its integration reports as a door, gate, garage door or lock (`doorKind`). The owner's
+ * mark never takes such a door out of Doors and gates; only a door found by its name, or one the owner marked, is
+ * theirs to take out.
+ */
+export function reportsADoor(input: {
+  kind: HouseCapabilityKind;
+  entityDeviceClass?: string | null;
+  doorKind?: HouseDoorKind | null;
+}): boolean {
+  if (input.kind === 'lock' || input.kind === 'alarm') return true;
+  if (input.doorKind) return true;
+  const dc = input.entityDeviceClass?.toLowerCase() ?? null;
+  return isClassifiableKind(input.kind) && Boolean(dc && DOOR_COVER_CLASSES.has(dc));
+}
+
 /** True when `haDomain` is set and not explicitly mapped to an everyday, door, camera or reading domain. */
 export function isOwnerOnlyHaDomain(haDomain: string | null | undefined): boolean {
   if (!haDomain) return false;

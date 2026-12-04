@@ -10,6 +10,9 @@ import {
   houseDeviceTileLit,
   houseDeviceTileQuick,
   houseDoorButtons,
+  houseDoorRowMark,
+  houseMoveInList,
+  houseSettingsRowLine,
   houseTechnicalLineParts,
 } from './page';
 import { houseForYouOptions } from './sheet';
@@ -194,5 +197,64 @@ describe('House page rows', () => {
       expect(tech.map((o) => o.kind)).toEqual(['technical']);
     }
     expect(all.length).toBeGreaterThan(keuken.length);
+  });
+});
+
+describe('houseMoveInList', () => {
+  const list = (...positions: number[]) => positions.map((position, i) => ({ id: `d${i}`, position }));
+
+  it('numbers the list by its new order and saves only what changes', () => {
+    expect(houseMoveInList(list(0, 1, 2), 'd2', -1)).toEqual([
+      { deviceId: 'd2', position: 1 },
+      { deviceId: 'd1', position: 2 },
+    ]);
+    expect(houseMoveInList(list(0, 1, 2), 'd0', 1)).toEqual([
+      { deviceId: 'd1', position: 0 },
+      { deviceId: 'd0', position: 1 },
+    ]);
+  });
+
+  it('gives devices that all sat at 0 an order of their own on the first move', () => {
+    expect(houseMoveInList(list(0, 0, 0), 'd1', -1)).toEqual([
+      { deviceId: 'd0', position: 1 },
+      { deviceId: 'd2', position: 2 },
+    ]);
+  });
+
+  it('saves nothing for a move off either end or for a device not in the list', () => {
+    expect(houseMoveInList(list(0, 1), 'd0', -1)).toEqual([]);
+    expect(houseMoveInList(list(0, 1), 'd1', 1)).toEqual([]);
+    expect(houseMoveInList(list(0, 1), 'dx', 1)).toEqual([]);
+  });
+});
+
+describe('House settings rows', () => {
+  const words = {
+    technical: 'Verwarming',
+    notInRoom: 'Not in a room',
+    always: 'Always shown',
+    onlyYou: 'Only you',
+  };
+  const rooms = [{ id: 'hrm_hal', name: 'Hal' }];
+
+  it('gives a switch only where the owner may turn it, and says why the others have none', () => {
+    expect(houseDoorRowMark({ doorChoice: true, deviceClass: 'door', ownerSetClass: false })).toBe('switch');
+    expect(houseDoorRowMark({ doorChoice: false, deviceClass: 'door', ownerSetClass: false })).toBe('always');
+    expect(houseDoorRowMark({ doorChoice: false, deviceClass: 'owner', ownerSetClass: true })).toBe(
+      'only_you',
+    );
+    expect(houseDoorRowMark({ deviceClass: 'owner', ownerSetClass: false })).toBe('always');
+  });
+
+  it('says where a device is, and nothing for the alarm, which has no room', () => {
+    const line = (
+      dev: { placement: string; roomId: string | null },
+      mark?: 'switch' | 'always' | 'only_you',
+    ) => houseSettingsRowLine(dev, { rooms, words, mark });
+    expect(line({ placement: 'room', roomId: 'hrm_hal' }, 'always')).toBe('Hal · Always shown');
+    expect(line({ placement: 'room', roomId: 'hrm_hal' }, 'switch')).toBe('Hal');
+    expect(line({ placement: 'room', roomId: null }, 'always')).toBe('Always shown');
+    expect(line({ placement: 'technical', roomId: null }, 'only_you')).toBe('Verwarming · Only you');
+    expect(line({ placement: 'unplaced', roomId: null })).toBe('Not in a room');
   });
 });

@@ -1101,7 +1101,7 @@ export function projectOverview(
   const visibleSourceIds = new Set<string>();
   const doorsList: HouseDoorSummary[] = [];
   const doorsByCapId = new Map<string, HouseDoorSummary>();
-  const technicalList: HouseTechnicalDevice[] = [];
+  const technicalEntries: { device: HouseTechnicalDevice; sortKey: HouseRoomDeviceSortKey }[] = [];
 
   const canSeeDoors = viewerCanPass(viewer, 'doors');
   const canSeeTechnical = viewerCanPass(viewer, 'technical');
@@ -1133,7 +1133,10 @@ export function projectOverview(
       });
       roomDevices.set(raw.roomId, list);
     } else if (raw.placement === 'technical' && canSeeTechnical) {
-      technicalList.push(buildTechnicalDevice(raw, projected, houseTempUnit));
+      technicalEntries.push({
+        device: buildTechnicalDevice(raw, projected, houseTempUnit),
+        sortKey: { position: raw.position ?? 0, name: raw.name, id: raw.id },
+      });
     }
 
     if (canSeeDoors && raw.placement !== 'unplaced') {
@@ -1146,6 +1149,11 @@ export function projectOverview(
       }
     }
   }
+
+  // Technical lists its devices as a room does, so House and House settings show them in the same order.
+  const technicalList = technicalEntries
+    .sort((a, b) => compareHouseRoomDevices(a.sortKey, b.sortKey))
+    .map((e) => e.device);
 
   const projectedAlerts =
     snapshot.alerts !== undefined

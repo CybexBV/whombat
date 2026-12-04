@@ -32,7 +32,8 @@ state and people's coordinates never enter Postgres.
   sources not answering, and device details are computed after projecting for the viewer and converting temperatures
   into the house's unit (with no English prose built on the server or in core). The overview's `technicalGroupName` is
   the name the house gave its Technical group (none while it keeps setup's `Technical`); `houseTechnicalName` takes it,
-  else the one device in the live `technical` list, as the name the Technical tile, sheet and picker show. House and device climate limits store
+  else the one device in the live `technical` list, as the name the Technical tile, sheet and picker show; that list
+  is ordered as a room's devices are (`compareHouseRoomDevices`: position, then name). House and device climate limits store
   their own `unit` (`C` or `F`) and convert only where used: `effectiveClimateLimits` never widens when ranges disagree
   (an empty intersection blocks members, while an owner with an inverted device `min > max` gets `device_range`), owners
   see the device's own converted range while members see limits rounded inward to `0.1°` (min up, max down), and
@@ -149,7 +150,7 @@ state and people's coordinates never enter Postgres.
     against mid-watch disconnects), shared per-trigger snapshot loading, per-subscription sequenced (`seq`) ~1 frame/sec
     compact diffed live updates (throttle measured from update start, trailing updates rescheduled on subscription reset
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
-  - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
+  - `snapshot.ts`, `reads.ts`, `settings-lists.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
     `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
     `presence.ts`, `alerts.ts`, `stills.ts`, `apple-home.ts`, `apple-home-feeder.ts`, `apple-home-principal.ts`,
     `history-recorder.ts`, `history-sql.ts`, `history-reads.ts`, `history-import.ts`, the automations' own
@@ -362,8 +363,10 @@ state and people's coordinates never enter Postgres.
   when its switch-off time clears in any way (switched off at its time, by someone else, replaced).
 - **Ops (session minor 60, `HOUSE_AUTOMATIONS_MINOR`, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
   `sequenceSet`, `presenceSet`, `watch` and `setWatch`. `Automation.house` carries the ownership view for the list and
-  the automation's page on web and phone, which show Waiting for the house while the house hasn't taken the
-  newest revision and offer no Try it. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
+  the automation's page on web and phone (`houseAutomationWhere`): the page says what is under way beside its On/Off
+  switch (Turning off… until the house answers, Waiting for the house… while the house hasn't taken the newest
+  revision, Moving to… during a move), Where it runs says the place and why, the list row says the place and then
+  what is under way, and neither offers Try it. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
   `NewerAutomationsGate.houseAutomationsReady()` reads `0095_house_automations` from `runtime_releases`; apps below
   minor 60 get house automations without their program (`automations/older-apps.ts`).
 
@@ -583,6 +586,20 @@ form:
   app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
+- House settings' Doors and gates and Technical (owner only; `docs/decisions/house-settings.md`) list devices from
+  `house.devices` (`settings-lists.ts`). A device is in these lists only while the House page shows it: not hidden,
+  not gone, its source switched on. `doors` holds the placed devices that are a door now, plus Whombat's own alarm
+  while it is on (`alarmDoorItem`, it has no device row); `door_choices` the placed devices the owner may mark a door
+  (never one they keep to themselves, nor a switch still waiting for their word); `technical` Technical's devices by
+  position, then name; `technical_choices` every other shown device. Each item says `door`, `position` and
+  `doorChoice`: whether the owner may switch it there, which a door known by what it is (`reportsADoor` in core: a
+  lock, the alarm, a door, gate or garage cover, a door its integration reports) never is. `house.settings` counts
+  `doors` and `technical` the same way; the apps show the two rows only when those counts come. The rows' words come
+  from `houseDoorRowMark` and `houseSettingsRowLine` in the client (“Always shown”, “Only you”). Switching a door off
+  asks first and then marks it everyday; switching one on marks it a door. Technical's Take out makes a device
+  `unplaced`; Add puts it in Technical, where `house.devices.set` gives a device without a position the last one plus
+  one; Move up or down saves the positions of the devices it shifts (`houseMoveInList`) while the list waits, with one
+  toast at the end.
 - The house's own integrations are set up from House settings (owner only; `docs/decisions/house-setup-screens.md`):
   Add a source and each integration's page stack inside the settings sheet (`HouseNativeScreens.tsx`, with the step
   renderer in `HouseSetupSteps.tsx` on web and `HouseNativeSetup.tsx` on the phone). `packages/client/src/houseNative/`

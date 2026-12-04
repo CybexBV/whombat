@@ -261,6 +261,8 @@ them. How the split was made: `docs.md`.
   restarts.
 - `house-setup-screens.md` — setting up the house's own integrations in the apps: where, the step screens, words,
   waits, repair and removal.
+- `house-settings.md` — House settings' Doors and gates and Technical: the lists, the owner's mark, Technical's order;
+  and what an automation's page says while the house is still taking a change.
 - `house-ha-automations.md` — Home Assistant's automations, scripts, scenes and helpers brought over: the translator,
   the proposal, turning the brought-over one on and the original off.
 - `house-hue.md`, `house-shelly.md`, `house-homewizard.md`, `house-esphome.md`, `house-knx.md`, `house-nibe.md`,

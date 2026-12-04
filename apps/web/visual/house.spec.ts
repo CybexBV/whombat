@@ -20,6 +20,8 @@
  *   reference, so the reference gets the same rows in its own markup (`addLaterSettingsRows`).
  * - House settings: the Room screens section sits where the reference, drawn before room screens, has This house's
  *   head; its few changed pixels stay well inside the sheet's budget, so it compares unmasked.
+ * - House settings: the Doors and gates and Technical rows the reference doesn't draw (docs/decisions/house-settings.md)
+ *   are hidden in the app (`[data-house-settings-list]`); their own pages are checked in `house.test.tsx`.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -372,6 +374,12 @@ test.describe('Whombat House visual comparison against house.html', () => {
           await p.getByRole('button', { name: 'House settings' }).click();
           await p.getByRole('dialog', { name: 'House settings' }).waitFor();
           await p.getByText('18 rooms in 4 groups').waitFor();
+          // The reference has no Doors and gates or Technical rows here (see the header).
+          await p.evaluate(() => {
+            for (const el of document.querySelectorAll<HTMLElement>('[data-house-settings-list]')) {
+              el.style.display = 'none';
+            }
+          });
         },
         openReference: async (p) => {
           await p.locator('[data-act="settings"]').first().click();

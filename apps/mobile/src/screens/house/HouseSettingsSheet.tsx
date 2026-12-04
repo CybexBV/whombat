@@ -65,6 +65,12 @@ import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScre
 import { HouseSetupFlow } from './HouseNativeSetup';
 import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
 import {
+  MobileDoorsEditor,
+  MobileTechnicalEditor,
+  useShownCount,
+  useTechnicalName,
+} from './HouseSettingsLists';
+import {
   MobileDeviceDrawer,
   MobileInsideTempEditor,
   MobilePeopleMappingEditor,
@@ -93,6 +99,8 @@ type SettingsSubView =
   | 'main'
   | 'addSource'
   | 'rooms'
+  | 'doors'
+  | 'technical'
   | 'toPlace'
   | 'toMark'
   | 'gone'
@@ -291,6 +299,9 @@ export function HouseSettingsSheet({
       ? t('house.settings.haUsersMatched', { count: matchedUsers })
       : t('house.settings.haUsersNone');
 
+  const shownCount = useShownCount();
+  const technicalName = useTechnicalName(settings?.groups);
+
   const inputStyle = {
     minHeight: 44,
     paddingHorizontal: 12,
@@ -357,6 +368,10 @@ export function HouseSettingsSheet({
           backHeader(t('house.settings.addSource'))
         ) : sub === 'rooms' ? (
           backHeader(t('house.settings.roomsAndDevices'))
+        ) : sub === 'doors' ? (
+          backHeader(t('house.doors'))
+        ) : sub === 'technical' ? (
+          backHeader(technicalName)
         ) : sub === 'toPlace' ? (
           backHeader(t('house.settings.place'))
         ) : sub === 'toMark' ? (
@@ -616,6 +631,25 @@ export function HouseSettingsSheet({
                   first
                   onPress={() => setSub('rooms')}
                 />
+                {/* Only a box that counts them also lists them (`house.devices`' doors and technical lists). */}
+                {settings.counts.doors !== undefined ? (
+                  <SettingsActionRow
+                    title={t('house.doors')}
+                    sub={shownCount(settings.counts.doors)}
+                    action={t('house.settings.change')}
+                    actionLabel={`${t('house.settings.change')}: ${t('house.doors')}`}
+                    onPress={() => setSub('doors')}
+                  />
+                ) : null}
+                {settings.counts.technical !== undefined ? (
+                  <SettingsActionRow
+                    title={technicalName}
+                    sub={shownCount(settings.counts.technical)}
+                    action={t('house.settings.change')}
+                    actionLabel={`${t('house.settings.change')}: ${technicalName}`}
+                    onPress={() => setSub('technical')}
+                  />
+                ) : null}
                 <SettingsActionRow
                   title={
                     settings.counts.toPlace === 0
@@ -807,6 +841,31 @@ export function HouseSettingsSheet({
             }}
           />
         ) : null}
+
+        {settings && !nativeTop && (sub === 'doors' || sub === 'technical')
+          ? (() => {
+              const Editor = sub === 'doors' ? MobileDoorsEditor : MobileTechnicalEditor;
+              return (
+                <Editor
+                  burrow={burrow}
+                  settings={settings}
+                  busy={devicesSet.isPending}
+                  onUpdate={async (body, options) => {
+                    setErrorMsg(null);
+                    try {
+                      await devicesSet.mutateAsync(body);
+                      if (!options?.quiet) onToast(t('house.settings.saved'));
+                      return true;
+                    } catch (err) {
+                      handleSaveError(err);
+                      return false;
+                    }
+                  }}
+                  onToast={onToast}
+                />
+              );
+            })()
+          : null}
 
         {settings && !nativeTop && (sub === 'toPlace' || sub === 'toMark' || sub === 'gone') ? (
           <MobileDeviceDrawer
@@ -1005,12 +1064,15 @@ function SettingsActionRow({
   title,
   sub,
   action,
+  actionLabel,
   first = false,
   onPress,
 }: {
   title: string;
   sub: string;
   action: string;
+  /** What a screen reader says for the button, when its word alone doesn't say which row it changes. */
+  actionLabel?: string;
   first?: boolean;
   onPress: () => void;
 }) {
@@ -1035,7 +1097,7 @@ function SettingsActionRow({
           {sub}
         </Text>
       </View>
-      <Button label={action} variant="secondary" onPress={onPress} />
+      <Button label={action} accessibilityLabel={actionLabel} variant="secondary" onPress={onPress} />
     </View>
   );
 }

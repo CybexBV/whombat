@@ -38,3 +38,7 @@
 - Technical in House shows how much energy the house took from the grid, used from the sun and from the battery, by
   day, week, month or year, and which devices used the most.
 - House settings shows how much history came over from Home Assistant, or why it couldn't.
+- In House settings you choose which devices show under Doors and gates and in Technical, and put Technical in your
+  own order.
+- A house automation says Turning off… or Waiting for the house… next to its switch until the house has taken your
+  change.

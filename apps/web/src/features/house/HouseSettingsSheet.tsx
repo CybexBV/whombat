@@ -59,6 +59,7 @@ import {
 } from './HouseMovingScreens';
 import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
 import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
+import { DoorsSubView, TechnicalSubView, useShownCount, useTechnicalName } from './HouseSettingsLists';
 import {
   AddSourceSubView,
   DevicesSubView,
@@ -75,6 +76,8 @@ type SettingsSubView =
   | 'main'
   | 'addSource'
   | 'rooms'
+  | 'doors'
+  | 'technical'
   | 'toPlace'
   | 'toMark'
   | 'gone'
@@ -297,6 +300,9 @@ export function HouseSettingsSheet({
     matchedUsers > 0
       ? t('house.settings.haUsersMatched', { count: matchedUsers })
       : t('house.settings.haUsersNone');
+
+  const shownCount = useShownCount();
+  const technicalName = useTechnicalName(settings?.groups);
 
   const countLabel = (
     n: number,
@@ -570,6 +576,43 @@ export function HouseSettingsSheet({
                   </button>
                 </div>
               </div>
+              {/* Only a box that counts them also lists them (`house.devices`' doors and technical lists). */}
+              {settings.counts.doors !== undefined ? (
+                <div className={styles.ctl} data-house-settings-list="doors">
+                  <div className={styles.ctlTx}>
+                    <b>{t('house.doors')}</b>
+                    <small>{shownCount(settings.counts.doors)}</small>
+                  </div>
+                  <div className={styles.ctlEnd}>
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm)}
+                      aria-label={`${t('house.forYouChange')}: ${t('house.doors')}`}
+                      onClick={() => setSub('doors')}
+                    >
+                      {t('house.forYouChange')}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {settings.counts.technical !== undefined ? (
+                <div className={styles.ctl} data-house-settings-list="technical">
+                  <div className={styles.ctlTx}>
+                    <b>{technicalName}</b>
+                    <small>{shownCount(settings.counts.technical)}</small>
+                  </div>
+                  <div className={styles.ctlEnd}>
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm)}
+                      aria-label={`${t('house.forYouChange')}: ${technicalName}`}
+                      onClick={() => setSub('technical')}
+                    >
+                      {t('house.forYouChange')}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
                   <b>
@@ -791,6 +834,29 @@ export function HouseSettingsSheet({
                 }
               }}
             />
+          ) : sub === 'doors' || sub === 'technical' ? (
+            (() => {
+              const List = sub === 'doors' ? DoorsSubView : TechnicalSubView;
+              return (
+                <List
+                  burrow={burrow}
+                  settings={settings}
+                  busy={devicesSet.isPending}
+                  onUpdate={async (input, options) => {
+                    setErrorMsg(null);
+                    try {
+                      await devicesSet.mutateAsync(input);
+                      if (!options?.quiet) onToast(t('house.settings.saved'));
+                      return true;
+                    } catch (err) {
+                      handleSaveError(err);
+                      return false;
+                    }
+                  }}
+                  onToast={onToast}
+                />
+              );
+            })()
           ) : sub === 'toPlace' || sub === 'toMark' || sub === 'gone' ? (
             <DevicesSubView
               burrow={burrow}

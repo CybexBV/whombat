@@ -12,6 +12,7 @@
  */
 import {
   HOUSE_FOR_YOU_MAX,
+  HOUSE_POSITION_MAX,
   HOUSE_TECHNICAL_GROUP_NAME,
   HouseCapabilityId,
   HouseClimateLimits,
@@ -956,6 +957,16 @@ export const houseDevicesSet = defineCommand({
       roomName = room.name;
     }
 
+    // A device put in Technical without a place of its own goes last there, after the ones the owner ordered.
+    let nextPosition = input.position ?? dev.position;
+    if (input.position === undefined && nextPlacement === 'technical' && dev.placement !== 'technical') {
+      const [last] = await tx
+        .select({ top: sql<number | null>`max(${houseDevices.position})` })
+        .from(houseDevices)
+        .where(and(eq(houseDevices.houseId, house.id), eq(houseDevices.placement, 'technical')));
+      nextPosition = Math.min((last?.top ?? -1) + 1, HOUSE_POSITION_MAX);
+    }
+
     const nextDeviceClass = input.deviceClass ?? dev.deviceClass;
     const nextOwnerSetClass = input.deviceClass !== undefined ? true : dev.ownerSetClass;
     // Placing an ambiguous device resolves ambiguity.
@@ -975,7 +986,7 @@ export const houseDevicesSet = defineCommand({
         ownerSetName: nextOwnerSetName,
         placement: nextPlacement,
         roomId: nextRoomId,
-        position: input.position ?? dev.position,
+        position: nextPosition,
         deviceClass: nextDeviceClass,
         ownerSetClass: nextOwnerSetClass,
         climateLimits: input.climateLimits !== undefined ? input.climateLimits : dev.climateLimits,
