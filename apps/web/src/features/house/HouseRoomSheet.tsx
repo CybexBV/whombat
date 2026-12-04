@@ -42,6 +42,7 @@ import { HouseRoomScenes, HouseRoomStills } from './HouseLater';
 import later from './HouseLater.module.css';
 import { HouseSettingRow } from './HouseSettingRow';
 import { useDialogFocus } from './useDialogFocus';
+import { MonoFigures } from './MonoFigures';
 
 export interface HouseRoomSheetProps {
   burrow: string;
@@ -145,7 +146,9 @@ export function HouseDeviceDetailView({
               <b>{t('house.technicalNow')}</b>
             </div>
             <div className={styles.ctlEnd}>
-              <span className={styles.val}>{formatReadingValue(reading, locale)}</span>
+              <span className={styles.val}>
+                <MonoFigures>{formatReadingValue(reading, locale)}</MonoFigures>
+              </span>
             </div>
           </div>
           <HouseCapabilityHistoryChart
@@ -216,7 +219,9 @@ export function HouseDeviceDetailView({
                   <b>{label}</b>
                 </span>
                 <span className={styles.ctlEnd}>
-                  <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
+                  <span className={styles.val}>
+                    <MonoFigures>{formatReadingValue(cap, locale)}</MonoFigures>
+                  </span>
                   <RowArrowGlyph className={styles.rowArrow} size={16} strokeWidth={1.8} aria-hidden="true" />
                 </span>
               </button>
@@ -226,7 +231,9 @@ export function HouseDeviceDetailView({
                   <b>{label}</b>
                 </div>
                 <div className={styles.ctlEnd}>
-                  <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
+                  <span className={styles.val}>
+                    <MonoFigures>{formatReadingValue(cap, locale)}</MonoFigures>
+                  </span>
                 </div>
               </div>
             );

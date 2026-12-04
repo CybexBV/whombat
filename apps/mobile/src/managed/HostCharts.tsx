@@ -9,9 +9,10 @@
  * forecast into room after the last point (`slots`) and a fourth colour; figures add a small line with its wash
  * (`SmallLine`) and a meter in a tone. Colours only from the theme (`theme.chart`, `theme.colors`).
  */
+import { monoFigureParts } from '@whombat/client/i18n';
 import { type ReactNode, useState } from 'react';
 import { type AccessibilityActionEvent, type GestureResponderEvent, View } from 'react-native';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Text as SvgText, TSpan } from 'react-native-svg';
 import { fitTicks } from '../data/dashboard';
 import {
   areaPath,
@@ -31,6 +32,23 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 
 const AXIS_FONT = textMetrics({ size: 11, family: 'mono' }).fontFamily;
+const AXIS_PLAIN_FONT = textMetrics({ size: 11, family: 'sans' }).fontFamily;
+
+/** A chart word's decimal commas and lone zeros in the sans font, as the app's mono text draws them (“0,4”, “0”). */
+function axisFigures(word: string): ReactNode {
+  const parts = monoFigureParts(word);
+  if (parts.length === 1 && !parts[0]?.plain) return word;
+  return parts.map((part, i) =>
+    part.plain ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one word, in their order
+      <TSpan key={i} fontFamily={AXIS_PLAIN_FONT}>
+        {part.text}
+      </TSpan>
+    ) : (
+      part.text
+    ),
+  );
+}
 /** An axis letter's width (11 DM Mono, 0.6em). */
 const AXIS_CHAR = 6.6;
 
@@ -446,7 +464,7 @@ export function LineChart({
                 fontSize={11}
                 fill={theme.colors.mut}
               >
-                {tickLabel(v)}
+                {axisFigures(tickLabel(v))}
               </SvgText>
             ))}
             {words.map((t) => {
@@ -466,7 +484,7 @@ export function LineChart({
                   fontSize={11}
                   fill={theme.colors.mut}
                 >
-                  {t.label}
+                  {axisFigures(t.label)}
                 </SvgText>
               );
             })}
@@ -489,7 +507,7 @@ export function LineChart({
                     fontSize={10.5}
                     fill={theme.colors.warn}
                   >
-                    {markLabel}
+                    {axisFigures(markLabel)}
                   </SvgText>
                 ) : null}
               </>
@@ -540,7 +558,7 @@ export function LineChart({
                   fontSize={10.5}
                   fill={swatchColor(theme, forecast.swatch)}
                 >
-                  {forecast.label}
+                  {axisFigures(forecast.label)}
                 </SvgText>
               </>
             ) : null}
@@ -671,7 +689,7 @@ export function ColumnChart({
                     fontSize={11}
                     fill={theme.colors.mut}
                   >
-                    {tickLabel?.(v) ?? ''}
+                    {axisFigures(tickLabel?.(v) ?? '')}
                   </SvgText>
                 ))
               : null}
@@ -706,7 +724,7 @@ export function ColumnChart({
                       fontSize={11}
                       fill={theme.colors.mut}
                     >
-                      {t.label}
+                      {axisFigures(t.label)}
                     </SvgText>
                   );
                 })
@@ -728,7 +746,7 @@ export function ColumnChart({
                       fontSize={11}
                       fill={i === accent ? theme.colors.ink : theme.colors.mut}
                     >
-                      {word}
+                      {axisFigures(word)}
                     </SvgText>
                   ) : null,
                 )

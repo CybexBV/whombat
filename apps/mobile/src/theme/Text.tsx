@@ -1,5 +1,8 @@
+import { monoFigureParts } from '@whombat/client/i18n';
+import type { ReactNode } from 'react';
 import { Text as RNText, type TextProps as RNTextProps } from 'react-native';
 import { useTheme } from './theme';
+import { nativeFontFamilies } from '@whombat/tokens';
 import { type FontFamily, type FontWeight, textMetrics } from './type';
 
 export interface TextProps extends RNTextProps {
@@ -25,6 +28,7 @@ export function Text({
   color,
   uppercase,
   style,
+  children,
   ...rest
 }: TextProps) {
   const theme = useTheme();
@@ -42,6 +46,31 @@ export function Text({
         },
         style,
       ]}
-    />
+    >
+      {mono ? plainFigureMarks(children, nativeFontFamilies.sans[weight]) : children}
+    </RNText>
   );
+}
+
+/**
+ * A mono text's decimal commas and lone zeros in the sans font: DM Mono's comma reads as a gap (“21 , 4”) and its
+ * slashed zero as “Ø” (“Ø kWh”). Only plain strings are looked at; anything else is left as it is.
+ */
+function plainFigureMarks(children: ReactNode, sans: string): ReactNode {
+  const one = (child: ReactNode, key?: number): ReactNode => {
+    if (typeof child !== 'string' && typeof child !== 'number') return child;
+    const parts = monoFigureParts(String(child));
+    if (parts.length === 1 && !parts[0]?.plain) return child;
+    return parts.map((part, i) =>
+      part.plain ? (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one text, in their order
+        <RNText key={`${key ?? 0}:${i}`} style={{ fontFamily: sans }}>
+          {part.text}
+        </RNText>
+      ) : (
+        part.text
+      ),
+    );
+  };
+  return Array.isArray(children) ? children.map((child, i) => one(child, i)) : one(children);
 }

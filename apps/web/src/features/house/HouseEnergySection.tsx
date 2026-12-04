@@ -18,6 +18,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { TimeChart, type TimeSeries } from '../../components/charts';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './HouseHistory.module.css';
+import { MonoFigures } from './MonoFigures';
 
 export interface HouseEnergySectionProps {
   burrow: string;
@@ -229,7 +230,9 @@ export function HouseEnergySection({
                     <i className={styles.swatch} style={{ background: c.color }} aria-hidden="true" />
                     {c.label}
                   </span>
-                  <span className={styles.flowValue}>{c.value}</span>
+                  <span className={styles.flowValue}>
+                    <MonoFigures>{c.value}</MonoFigures>
+                  </span>
                   {c.meta ? <span className={styles.flowMeta}>{c.meta}</span> : null}
                 </div>
               ))}
@@ -275,7 +278,7 @@ export function HouseEnergySection({
                           {dev.roomName ? <span className={styles.deviceRoom}>{dev.roomName}</span> : null}
                         </span>
                         <span className={styles.deviceValue}>
-                          {formatHistoryValue(dev.energyKwh, 'kWh', locale)}
+                          <MonoFigures>{formatHistoryValue(dev.energyKwh, 'kWh', locale)}</MonoFigures>
                         </span>
                       </div>
                       <div className={styles.meterTrack} aria-hidden="true">
