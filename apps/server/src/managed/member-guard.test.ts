@@ -21,7 +21,19 @@ describe('the member guard', () => {
     await expect(
       guardMemberOp(services, admin, { op: 'members.list', channel: 'app' }, {}),
     ).resolves.toBeUndefined();
-    for (const op of ['members.setRole', 'members.remove', 'members.setAccess'])
+    for (const op of [
+      'members.setRole',
+      'members.remove',
+      'members.setAccess',
+      'house.settings',
+      'house.devices',
+      'house.setup',
+      'house.remove',
+      'house.rooms.set',
+      'house.devices.set',
+      'house.people.set',
+      'house.permissions.set',
+    ])
       await expect(guardMemberOp(services, admin, { op, channel: 'app' }, {}), op).rejects.toMatchObject({
         code: 'not_found',
       });

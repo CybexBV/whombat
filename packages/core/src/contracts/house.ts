@@ -1,5 +1,5 @@
 /**
- * Whombat House REST & session contract (`api.house`, session minor 42).
+ * Whombat House REST & session contract (`api.house`, session minor 42; members minor 46).
  *
  * Every read stays under the 64 KiB session result limit (device lists and large device readings are paged).
  * Every House read reply (`house.overview`, `house.room`, `house.device`) and every `house.update` frame
@@ -16,9 +16,13 @@ import { Count, Cursor, Timestamp } from '../domain/common.js';
 import {
   HOUSE_ACTION_ERROR_CODES,
   HOUSE_FOR_YOU_MAX,
+  HOUSE_IMAGE_MAX_SIDE,
+  HOUSE_SCENE_ACTIONS_MAX,
   HouseActionResult,
+  HouseCameraImage,
   HouseCapabilityKind,
   HouseClimateLimits,
+  HouseColdWatch,
   HouseDeviceClass,
   HouseDeviceDetail,
   HouseDevicePlacement,
@@ -26,19 +30,43 @@ import {
   HouseEngineKind,
   HouseEverydayAction,
   HouseGroup,
+  HouseLiveVersion,
   HouseMemberPermissions,
+  HouseMyPresence,
   HouseNameKey,
   HouseNameNumber,
   HouseOverview,
   HousePersonMapping,
+  HousePersonPresence,
   HousePosition,
+  HousePresenceReportState,
   HouseRoom,
   HouseRoomDetail,
+  HouseSceneAction,
+  HouseSceneRunResult,
+  HouseServerStartId,
   HouseSourceSummary,
+  HouseSpot,
   HouseTempUnit,
   HouseTile,
   HouseTileRef,
+  ProjectedHouseScene,
 } from '../domain/house.js';
+import {
+  HouseInventoryDecision,
+  HouseInventoryItemKey,
+  HouseInventoryItemKind,
+  HouseInventoryMissingPart,
+  HouseInventoryReadResponse,
+  HouseInventoryRelatedResponse,
+  HouseInventorySection,
+  HouseInventoryStatus,
+  HouseInventoryStatusFilter,
+  HouseInventorySummary,
+  HouseInventoryTakeoverFilter,
+} from '../domain/house-inventory.js';
+import { MemberAccess, MemberRole } from '../domain/members.js';
+import { HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX } from '../house/inventory.js';
 import {
   ConnectionId,
   HouseCapabilityId,
@@ -47,10 +75,11 @@ import {
   HouseId,
   HousePersonMapId,
   HouseRoomId,
+  HouseSceneId,
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
-import { BurrowParam, endpoint, limitQuery } from './endpoint.js';
+import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
@@ -58,6 +87,8 @@ export const HOUSE_ROOM_DEVICES_DEFAULT_LIMIT = 40;
 export const HOUSE_ROOM_DEVICES_MAX_LIMIT = 60;
 export const HOUSE_READINGS_DEFAULT_LIMIT = 60;
 export const HOUSE_READINGS_MAX_LIMIT = 100;
+export const HOUSE_SCENES_DEFAULT_LIMIT = 40;
+export const HOUSE_SCENES_MAX_LIMIT = 100;
 
 /**
  * Why a House read or mutation was refused before committing, carried in `error.details.code` over REST
@@ -74,9 +105,41 @@ export const HOUSE_ERROR_CODES = [
   'invalid_group',
   'room_required',
   'invalid_cursor',
+  'no_ha_source',
+  'source_unavailable',
+  'admin_token_rejected',
+  'admin_token_not_admin',
+  'invalid_target',
+  'room_screens_full',
+  'camera_invalid',
+  'room_not_assigned',
+  'screen_update_required',
+  'scene_limit',
+  'built_in_scene',
+  'duplicate_action',
+  'invalid_scene_action',
+  'not_sharing',
+  'invalid_timestamp',
+  'not_temperature_sensor',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
+
+/**
+ * Why an `out_of_range` climate target refusal happened, carried in `error.details.reason`
+ * alongside `details.code: 'out_of_range'`.
+ */
+export const HOUSE_CLIMATE_RANGE_REASONS = ['device_range', 'member_limits'] as const;
+export const HouseClimateRangeReason = z.enum(HOUSE_CLIMATE_RANGE_REASONS);
+export type HouseClimateRangeReason = z.infer<typeof HouseClimateRangeReason>;
+
+/** Structured details carried on pre-commit House refusals (`error.details`). */
+export const HouseErrorDetails = z.object({
+  code: HouseErrorCode,
+  reason: HouseClimateRangeReason.optional(),
+  revision: z.number().int().min(1).optional(),
+});
+export type HouseErrorDetails = z.infer<typeof HouseErrorDetails>;
 
 export const HouseStatusResponse = z.discriminatedUnion('exists', [
   z.object({ exists: z.literal(false) }),
@@ -127,10 +190,27 @@ export type HouseSettingsCounts = z.infer<typeof HouseSettingsCounts>;
 export const HouseMemberPermissionRow = z.object({
   principalId: PrincipalId,
   name: z.string().min(1).max(120),
+  /** Dusty access (`talk`, `ask`, `work`) shown beside House permissions in Settings. */
+  access: MemberAccess,
+  /** Member role (`member` or `admin`); admins cannot manage House or set House permissions. */
+  role: MemberRole.default('member'),
   permissions: HouseMemberPermissions,
   defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX),
 });
 export type HouseMemberPermissionRow = z.infer<typeof HouseMemberPermissionRow>;
+
+export const HousePermissionsSetBody = z.object({
+  principalId: PrincipalId,
+  permissions: HouseMemberPermissions,
+  /** Tiles this member's For you starts with (up to 8); omit to keep their current starting tiles. */
+  defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX).optional(),
+});
+export type HousePermissionsSetBody = z.infer<typeof HousePermissionsSetBody>;
+
+export const HousePermissionsSetResponse = z.object({
+  member: HouseMemberPermissionRow,
+});
+export type HousePermissionsSetResponse = z.infer<typeof HousePermissionsSetResponse>;
 
 export const HouseExcludedEntity = z.object({
   sourceId: HouseSourceId,
@@ -155,6 +235,10 @@ export const HouseSettingsResponse = z.object({
   insideSensorIds: z.array(HouseCapabilityId),
   insideSensorOptions: z.array(HouseInsideSensorOption),
   climateLimits: HouseClimateLimits.nullable(),
+  /** House spot and geofence radius for People presence (separate from the weather town). */
+  spot: HouseSpot.nullable().optional(),
+  /** What Whombat watches thing id (`house:<houseId>`) for managing the house's alert checks. */
+  houseThingId: z.string().min(1).max(100).optional(),
   peopleMapping: z.array(HousePersonMapping),
   counts: HouseSettingsCounts,
   members: z.array(HouseMemberPermissionRow),
@@ -163,6 +247,13 @@ export type HouseSettingsResponse = z.infer<typeof HouseSettingsResponse>;
 
 export const HouseDevicesFilter = z.enum(['all', 'to_place', 'to_mark', 'gone']);
 export type HouseDevicesFilter = z.infer<typeof HouseDevicesFilter>;
+
+export const HouseTemperatureCapabilityOption = z.object({
+  capabilityId: HouseCapabilityId,
+  name: z.string().min(1).max(120),
+  coldWatch: HouseColdWatch.nullable(),
+});
+export type HouseTemperatureCapabilityOption = z.infer<typeof HouseTemperatureCapabilityOption>;
 
 export const HouseSettingsDeviceItem = z.object({
   id: HouseDeviceId,
@@ -186,6 +277,8 @@ export const HouseSettingsDeviceItem = z.object({
   capabilityCount: Count,
   primaryKinds: z.array(HouseCapabilityKind).max(8),
   pairedContactId: HouseCapabilityId.nullable(),
+  /** Temperature sensor capabilities on this device that may be marked as a freezer or fridge watch. */
+  temperatureCapabilities: z.array(HouseTemperatureCapabilityOption).optional(),
 });
 export type HouseSettingsDeviceItem = z.infer<typeof HouseSettingsDeviceItem>;
 
@@ -196,11 +289,65 @@ export const HouseDevicesPageResponse = z.object({
 });
 export type HouseDevicesPageResponse = z.infer<typeof HouseDevicesPageResponse>;
 
+export const HouseSetupDeviceClassChoice = z.object({
+  connectionId: ConnectionId,
+  externalId: z.string().min(1).max(256),
+  deviceClass: HouseDeviceClass,
+});
+export type HouseSetupDeviceClassChoice = z.infer<typeof HouseSetupDeviceClassChoice>;
+
 export const HouseSetupBody = z.object({
   name: z.string().trim().min(1).max(80),
   connectionIds: z.array(ConnectionId).max(20).default([]),
+  /** Optional owner classifications chosen during setup preview so those devices start marked. */
+  deviceClasses: z.array(HouseSetupDeviceClassChoice).max(200).optional(),
 });
 export type HouseSetupBody = z.infer<typeof HouseSetupBody>;
+
+export const HousePreviewSource = z.object({
+  connectionId: ConnectionId,
+  engine: HouseEngineKind,
+  name: z.string().min(1).max(120),
+  readOnly: z.boolean(),
+  selected: z.boolean(),
+  answering: z.boolean(),
+  roomCount: Count,
+  deviceCount: Count,
+});
+export type HousePreviewSource = z.infer<typeof HousePreviewSource>;
+
+export const HousePreviewGroup = z.object({
+  connectionId: ConnectionId.optional(),
+  externalFloorId: z.string().min(1).max(256).nullable(),
+  name: z.string().min(1).max(80),
+});
+export type HousePreviewGroup = z.infer<typeof HousePreviewGroup>;
+
+export const HousePreviewRoom = z.object({
+  connectionId: ConnectionId.optional(),
+  externalAreaId: z.string().min(1).max(256),
+  externalFloorId: z.string().min(1).max(256).nullable(),
+  name: z.string().min(1).max(80),
+});
+export type HousePreviewRoom = z.infer<typeof HousePreviewRoom>;
+
+export const HousePreviewNeedsWord = z.object({
+  connectionId: ConnectionId,
+  externalId: z.string().min(1).max(256),
+  name: z.string().min(1).max(120),
+  roomName: z.string().max(80).nullable(),
+  what: z.enum(['switch', 'button', 'cover']),
+  suggestedClass: HouseDeviceClass.nullable(),
+});
+export type HousePreviewNeedsWord = z.infer<typeof HousePreviewNeedsWord>;
+
+export const HousePreviewResponse = z.object({
+  sources: z.array(HousePreviewSource),
+  groups: z.array(HousePreviewGroup),
+  rooms: z.array(HousePreviewRoom),
+  needsWord: z.array(HousePreviewNeedsWord),
+});
+export type HousePreviewResponse = z.infer<typeof HousePreviewResponse>;
 
 export const HouseSetupResponse = z.object({
   houseId: HouseId,
@@ -242,6 +389,8 @@ export const HouseRoomsSetBody = z.object({
   rooms: z.array(HouseRoomDraft).max(200),
   insideSensorIds: z.array(HouseCapabilityId).max(20).optional(),
   climateLimits: HouseClimateLimits.nullable().optional(),
+  /** House spot and geofence radius for People presence (null clears it). */
+  spot: HouseSpot.nullable().optional(),
   addConnectionIds: z.array(ConnectionId).max(20).optional(),
   removeSourceIds: z.array(HouseSourceId).max(20).optional(),
 });
@@ -255,12 +404,17 @@ export const HouseRoomsSetResponse = z.object({
   rooms: z.array(HouseRoom),
   insideSensorIds: z.array(HouseCapabilityId),
   climateLimits: HouseClimateLimits.nullable(),
+  spot: HouseSpot.nullable().optional(),
   sources: z.array(HouseSourceSummary),
 });
 export type HouseRoomsSetResponse = z.infer<typeof HouseRoomsSetResponse>;
 
 export const HouseDevicesSetBody = z.object({
   deviceId: HouseDeviceId,
+  /**
+   * Custom owner-chosen name. Apps send `name` only when the person actually edited it (never echo back
+   * a localized display name derived from `nameKey`, so showing a Dutch name never pins it).
+   */
   name: z.string().trim().min(1).max(120).optional(),
   position: HousePosition.optional(),
   placement: HouseDevicePlacement.optional(),
@@ -270,6 +424,13 @@ export const HouseDevicesSetBody = z.object({
   hidden: z.boolean().optional(),
   /** Pairs a door contact capability with a pulse door capability on this device (null clears). */
   pairedContactId: HouseCapabilityId.nullable().optional(),
+  /** Marks or clears a temperature sensor on this device as a watched freezer or fridge. */
+  coldWatch: z
+    .object({
+      capabilityId: HouseCapabilityId,
+      watch: HouseColdWatch.nullable(),
+    })
+    .optional(),
   /** Removes a gone or unwanted device from the house. */
   remove: z.boolean().optional(),
 });
@@ -293,6 +454,137 @@ export const HousePeopleSetBody = z.object({
     .max(100),
 });
 export type HousePeopleSetBody = z.infer<typeof HousePeopleSetBody>;
+
+export const HouseInventoryRefreshBody = z.object({
+  sourceId: HouseSourceId.optional(),
+});
+export type HouseInventoryRefreshBody = z.infer<typeof HouseInventoryRefreshBody>;
+
+export const HouseInventoryRefreshResponse = z.object({
+  sourceId: HouseSourceId,
+  readAt: Timestamp,
+  haVersion: z.string().max(64).nullable(),
+  readWithAdminToken: z.boolean(),
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+  missingParts: z.array(HouseInventoryMissingPart),
+  summary: HouseInventorySummary,
+});
+export type HouseInventoryRefreshResponse = z.infer<typeof HouseInventoryRefreshResponse>;
+
+export const HouseInventoryTokenBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  /** Long-lived Home Assistant admin token to store sealed for 24 hours, or null to drop any held token. */
+  token: z.string().trim().min(1).max(4096).nullable(),
+});
+export type HouseInventoryTokenBody = z.infer<typeof HouseInventoryTokenBody>;
+
+export const HouseInventoryTokenResponse = z.object({
+  sourceId: HouseSourceId,
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+});
+export type HouseInventoryTokenResponse = z.infer<typeof HouseInventoryTokenResponse>;
+
+export const HouseInventoryDecideBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  /** Owner choice (`keep_in_ha` or `drop`), or null to clear the decision. */
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().trim().max(240).nullable().optional(),
+});
+export type HouseInventoryDecideBody = z.infer<typeof HouseInventoryDecideBody>;
+
+export const HouseInventoryDecideResponse = z.object({
+  sourceId: HouseSourceId,
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().max(240).nullable(),
+  status: HouseInventoryStatus,
+  summary: HouseInventorySummary.nullable(),
+});
+export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
+
+export const HouseScenesPageResponse = z.object({
+  houseId: HouseId,
+  revision: z.number().int().min(1),
+  liveVersion: HouseLiveVersion,
+  serverStartId: HouseServerStartId,
+  scenes: z.array(ProjectedHouseScene),
+  totalScenes: Count,
+  nextCursor: Cursor.nullable(),
+});
+export type HouseScenesPageResponse = z.infer<typeof HouseScenesPageResponse>;
+
+export const HouseSceneSetBody = z.object({
+  /** Omit to create a new scene; supply an existing stored scene id to update it. */
+  sceneId: HouseSceneId.optional(),
+  name: z.string().trim().min(1).max(120),
+  roomId: HouseRoomId.nullable().optional(),
+  icon: z.string().trim().min(1).max(40).nullable().optional(),
+  position: HousePosition.optional(),
+  actions: z.array(HouseSceneAction).min(1).max(HOUSE_SCENE_ACTIONS_MAX),
+});
+export type HouseSceneSetBody = z.infer<typeof HouseSceneSetBody>;
+
+export const HouseSceneSetResponse = z.object({
+  scene: ProjectedHouseScene,
+  revision: z.number().int().min(1),
+});
+export type HouseSceneSetResponse = z.infer<typeof HouseSceneSetResponse>;
+
+export const HouseSceneRemoveBody = z.object({
+  sceneId: HouseSceneId,
+});
+export type HouseSceneRemoveBody = z.infer<typeof HouseSceneRemoveBody>;
+
+export const HouseSceneRemoveResponse = z.object({
+  removed: z.literal(true),
+  sceneId: HouseSceneId,
+  revision: z.number().int().min(1),
+});
+export type HouseSceneRemoveResponse = z.infer<typeof HouseSceneRemoveResponse>;
+
+export const HouseSceneRunBody = z.object({
+  sceneId: HouseSceneId,
+});
+export type HouseSceneRunBody = z.infer<typeof HouseSceneRunBody>;
+
+export const HousePresenceResponse = z.object({
+  houseId: HouseId,
+  /** House spot and radius so the phone can evaluate the geofence locally; null until set by the owner. */
+  spot: HouseSpot.nullable(),
+  me: HouseMyPresence,
+  people: z.array(HousePersonPresence),
+});
+export type HousePresenceResponse = z.infer<typeof HousePresenceResponse>;
+
+/**
+ * Own-only presence update. Strict object: rejects any unexpected keys (including coordinates) so no
+ * person's location ever crosses the wire.
+ */
+export const HousePresenceSetBody = z
+  .strictObject({
+    sharing: z.boolean().optional(),
+    state: HousePresenceReportState.optional(),
+    seenAt: Timestamp.optional(),
+    backgroundAllowed: z.boolean().optional(),
+  })
+  .refine((v) => v.state === undefined || v.seenAt !== undefined, {
+    message: 'seenAt is required when reporting Home or Away.',
+    path: ['seenAt'],
+  })
+  .refine((v) => v.sharing !== undefined || v.state !== undefined || v.backgroundAllowed !== undefined, {
+    message: 'Provide sharing, state, or backgroundAllowed.',
+  });
+export type HousePresenceSetBody = z.infer<typeof HousePresenceSetBody>;
+
+export const HousePresenceSetResponse = z.object({
+  me: HouseMyPresence,
+});
+export type HousePresenceSetResponse = z.infer<typeof HousePresenceSetResponse>;
 
 export const houseEndpoints = {
   status: endpoint({
@@ -414,6 +706,16 @@ export const houseEndpoints = {
     response: HouseSetupResponse,
   }),
 
+  preview: endpoint({
+    id: 'house.preview',
+    method: 'GET',
+    path: '/burrows/:burrow/house/preview',
+    summary:
+      'Preview available sources, rooms, groups and devices needing classification before creating a house',
+    params: z.object({ burrow: BurrowParam }),
+    response: HousePreviewResponse,
+  }),
+
   remove: endpoint({
     id: 'house.remove',
     method: 'POST',
@@ -452,6 +754,156 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HousePeopleSetBody,
     response: z.object({ mappings: z.array(HousePersonMapping) }),
+  }),
+
+  'permissions.set': endpoint({
+    id: 'house.permissions.set',
+    method: 'PUT',
+    path: '/burrows/:burrow/house/permissions',
+    summary: 'Set a member’s House permissions and starting For you tiles (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HousePermissionsSetBody,
+    response: HousePermissionsSetResponse,
+  }),
+
+  'inventory.read': endpoint({
+    id: 'house.inventory.read',
+    method: 'GET',
+    path: '/burrows/:burrow/house/inventory',
+    summary: 'Paged Home Assistant inventory with summary counts and last-read metadata',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      sourceId: HouseSourceId.optional(),
+      section: HouseInventorySection.default('integrations'),
+      integrationKey: HouseInventoryItemKey.optional(),
+      takeover: HouseInventoryTakeoverFilter.default('all'),
+      status: HouseInventoryStatusFilter.default('all'),
+      q: z.string().trim().max(80).optional(),
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX),
+    }),
+    response: HouseInventoryReadResponse,
+  }),
+
+  'inventory.refresh': endpoint({
+    id: 'house.inventory.refresh',
+    method: 'POST',
+    path: '/burrows/:burrow/house/inventory/refresh',
+    summary: 'Read the house’s Home Assistant inventory again (with or without a held admin token)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseInventoryRefreshBody,
+    response: HouseInventoryRefreshResponse,
+  }),
+
+  'inventory.token': endpoint({
+    id: 'house.inventory.token',
+    method: 'POST',
+    path: '/burrows/:burrow/house/inventory/token',
+    summary: 'Store a sealed Home Assistant admin token for up to 24 hours, or drop it (never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseInventoryTokenBody,
+    response: HouseInventoryTokenResponse,
+  }),
+
+  'inventory.decide': endpoint({
+    id: 'house.inventory.decide',
+    method: 'POST',
+    path: '/burrows/:burrow/house/inventory/decide',
+    summary: 'Record or clear the owner’s decision (keep in Home Assistant or drop) for an inventory item',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseInventoryDecideBody,
+    response: HouseInventoryDecideResponse,
+  }),
+
+  'inventory.related': endpoint({
+    id: 'house.inventory.related',
+    method: 'GET',
+    path: '/burrows/:burrow/house/inventory/related',
+    summary: 'Read what depends on one Home Assistant device or entity on demand (`search/related`)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      sourceId: HouseSourceId.optional(),
+      haDeviceId: z.string().trim().min(1).max(256).optional(),
+      entityId: z.string().trim().min(1).max(256).optional(),
+    }),
+    response: HouseInventoryRelatedResponse,
+  }),
+
+  scenes: endpoint({
+    id: 'house.scenes',
+    method: 'GET',
+    path: '/burrows/:burrow/house/scenes',
+    summary: 'Whombat scenes and built-in per-room All off scenes visible to this viewer (paged)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      roomId: HouseRoomId.optional(),
+      includeBuiltIn: QueryBool.optional(),
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_SCENES_DEFAULT_LIMIT, HOUSE_SCENES_MAX_LIMIT),
+    }),
+    response: HouseScenesPageResponse,
+  }),
+
+  'scene.set': endpoint({
+    id: 'house.scene.set',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/set',
+    summary: 'Create or update a Whombat scene (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneSetBody,
+    response: HouseSceneSetResponse,
+  }),
+
+  'scene.remove': endpoint({
+    id: 'house.scene.remove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/remove',
+    summary: 'Remove a stored Whombat scene (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneRemoveBody,
+    response: HouseSceneRemoveResponse,
+  }),
+
+  'scene.run': endpoint({
+    id: 'house.scene.run',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/run',
+    summary: 'Run a Whombat scene or a room’s All off (commit-then-act receipt op, one record per action)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneRunBody,
+    response: HouseSceneRunResult,
+  }),
+
+  presence: endpoint({
+    id: 'house.presence',
+    method: 'GET',
+    path: '/burrows/:burrow/house/presence',
+    summary: 'House geofence circle, the viewer’s own presence state, and People presence (viewers with see)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HousePresenceResponse,
+  }),
+
+  'presence.set': endpoint({
+    id: 'house.presence.set',
+    method: 'POST',
+    path: '/burrows/:burrow/house/presence',
+    summary:
+      'Update the viewer’s own presence sharing or report being home or away (never accepts coordinates)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HousePresenceSetBody,
+    response: HousePresenceSetResponse,
+  }),
+
+  image: endpoint({
+    id: 'house.image',
+    method: 'GET',
+    path: '/burrows/:burrow/house/cameras/:capabilityId/image',
+    summary: 'Fetch a sized, briefly cached still for one camera capability (viewers with cameras)',
+    params: z.object({ burrow: BurrowParam, capabilityId: HouseCapabilityId }),
+    query: z.object({
+      size: z.coerce.number().int().min(120).max(HOUSE_IMAGE_MAX_SIDE).optional(),
+    }),
+    response: HouseCameraImage,
   }),
 } as const;
 

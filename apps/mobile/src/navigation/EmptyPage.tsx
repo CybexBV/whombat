@@ -17,6 +17,7 @@ export function emptyPageWords(locale?: string): Record<Exclude<Tab, 'ChatRoom'>
   const { t } = mobileTranslator(locale);
   return {
     NeedsYou: t('data.emptyPage.needsYou'),
+    House: t('house.placeLine'),
     Automations: t('data.emptyPage.automations'),
     Settings: t('data.emptyPage.settings'),
   };

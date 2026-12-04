@@ -6,6 +6,7 @@ import { useTeamReportsEntry } from '@whombat/client/react';
 import {
   ChevronRight,
   Folder,
+  Home,
   Inbox,
   Lock,
   LogOut,
@@ -56,6 +57,7 @@ const NAV_ICONS: Record<AssistantNavId, LucideIcon> = {
   chat: MessageCircle,
   // What needs the person: what comes in for them to decide (needs-you-list.md NYL-05).
   needsYou: Inbox,
+  house: Home,
   // Servers and Connections, places of their own (servers-connections-places.md).
   servers: Server,
   connections: Plug,

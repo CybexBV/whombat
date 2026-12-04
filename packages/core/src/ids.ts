@@ -180,7 +180,7 @@ export const ID_PREFIXES = {
   financeAdminChange: 'fch',
   /** A filing or accountant-handover deadline entry for an administration and period. */
   financeDeadline: 'fdl',
-  // Whombat House: household, sources, rooms, groups, devices, capabilities, scenes, actions, user mappings.
+  // Whombat House: household, sources, rooms, groups, devices, capabilities, scenes, actions, user mappings, room screens.
   house: 'hse',
   houseSource: 'hsr',
   houseGroup: 'hgp',
@@ -190,6 +190,8 @@ export const ID_PREFIXES = {
   houseScene: 'hsc',
   houseAction: 'hac',
   housePersonMap: 'hpm',
+  houseAlertEvent: 'hal',
+  houseRoomScreen: 'hrs',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;
@@ -301,6 +303,10 @@ export const HouseActionId = idSchema('hac');
 export type HouseActionId = z.infer<typeof HouseActionId>;
 export const HousePersonMapId = idSchema('hpm');
 export type HousePersonMapId = z.infer<typeof HousePersonMapId>;
+export const HouseAlertEventId = idSchema('hal');
+export type HouseAlertEventId = z.infer<typeof HouseAlertEventId>;
+export const HouseRoomScreenId = idSchema('hrs');
+export type HouseRoomScreenId = z.infer<typeof HouseRoomScreenId>;
 
 /** Random nanoid-style body. Uses `crypto.getRandomValues` (browsers, Node, React Native with polyfill). */
 export function randomIdBody(length = 12): string {

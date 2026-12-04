@@ -80,7 +80,7 @@ the web app.
   `0082_finance_ecb_rates` adds the ECB's rates and what the box knows of each currency (`finance_fx_rates`,
   `finance_fx_currencies`, in `schema/finance-fx.ts`) and a proposal's nullable `fx_date`, expand-only at baseline
   floors.
-  `0083_finance_deadlines` adds `finance_deadlines` (owner-entered notice, KVK and handover dates, notes and done marks),
+  `0087_finance_deadlines` adds `finance_deadlines` (owner-entered notice, KVK and handover dates, notes and done marks),
   `finance_deadline_filers` (per-obligation filer overrides), `finance_opening_item_dates` (due dates carried from
   CSV and XAF opening receivable imports, kept per import and item) and the nullable
   `finance_imports.opening_dates_revision`, expand-only at baseline floors.

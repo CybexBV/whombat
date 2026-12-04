@@ -24,7 +24,17 @@ import { and, asc, eq, gt, inArray, lte, max } from 'drizzle-orm';
 import { knowsChannels } from '../channels/view';
 import { canvases, conversations, principals, runs, sessionEvents } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
-import { houseServiceFor, houseViewerFor, protocolKnowsHouse } from '../house/index';
+import {
+  type HouseMemberResetEvent,
+  houseServiceFor,
+  houseViewerFor,
+  loadRoomScreenByEndpoint,
+  onHouseMemberReset,
+  protocolKnowsHouse,
+  protocolKnowsHouseFor,
+  protocolKnowsHouseMembers,
+  type RoomScreenSubscriptionInfo,
+} from '../house/index';
 import { configuredAccountLocale } from '../i18n/locale';
 import { eventForMember, memberActivityFacts } from '../members/approval-view';
 import { isMemberRow } from '../members/session';
@@ -52,7 +62,13 @@ export type TopicDenial = 'not_member' | 'forbidden' | 'not_found';
 /** `/ws`'s reasons (`authorizeTopic`) as the protocol names them. */
 export function denialOf(reason: string): TopicDenial {
   if (reason === 'other_burrow') return 'not_member';
-  if (reason === 'unknown_run' || reason === 'unknown_canvas' || reason === 'bad_topic') return 'not_found';
+  if (
+    reason === 'unknown_run' ||
+    reason === 'unknown_canvas' ||
+    reason === 'bad_topic' ||
+    reason === 'not_found'
+  )
+    return 'not_found';
   return 'forbidden';
 }
 /** Events waiting for one slow subscriber before it is dropped with `snapshot_required{overflow}`. */
@@ -106,6 +122,8 @@ export interface LogSubscriber {
   protocolMinor?: number;
   /** Identifies this live connection so ephemeral per-session projections (such as House watched rooms) know it. */
   sessionKey?: string;
+  /** True when the subscriber is an enrolled room/desk screen (never receives House People). */
+  roomScreen?: boolean;
   /** Returns `false` when the frame could not be sent (closed session, dropped subscription, encode failure). */
   send(event: LogEvent): unknown;
   /** The subscription fell too far behind and was dropped: answer `snapshot_required{overflow}`. */
@@ -118,6 +136,10 @@ interface Row {
   event: RealtimeEvent;
   eventId: string | null;
   at: string;
+  /** Stamped on `house.update` rows when queued so frames predating `house.changed` are dropped. */
+  houseEpoch?: number;
+  /** Delivers a targeted `house.reset` even when the member's `see` permission was just revoked. */
+  forceHouseReset?: boolean;
 }
 
 interface Subscription {
@@ -127,6 +149,10 @@ interface Subscription {
   topics: Map<string, { principal: PrincipalRow }>;
   /** house:<burrowId> topic → cached `houseViewerFor` resolution (re-checked when people change). */
   houseViewers: Map<string, HouseViewer | null>;
+  /** Incremented whenever this subscriber's House permissions change so stale queued frames drop. */
+  houseEpoch: number;
+  /** Set only for a room screen's strictly room-scoped read-only `house` subscription. */
+  roomScreen?: RoomScreenSubscriptionInfo;
   /** Live rows that arrived while the replay ran. */
   buffer: Row[] | null;
   lastId: number;
@@ -140,10 +166,19 @@ export type SubscribeResult = {
   denied: { topic: string; reason: TopicDenial }[];
   /** Granted `house:` topics on this subscription (so `setTopics` keeping them preserves their sequence). */
   grantedHouseTopics: string[];
-  /** Set: nothing was subscribed; refetch snapshots, then subscribe `after: cursor`. */
+  /** Set: nothing was subscribed; refetch snapshots, then subscribe `after` cursor. */
   snapshotRequired: SnapshotReason | null;
+  /** Commits House subscription bookkeeping once the caller verifies this subscribe is still current. */
+  commitHouse?: (previousHouseTopics?: ReadonlySet<string>) => void;
   close(opts?: { replacing?: boolean }): void;
 };
+
+export type HouseViewerLookupHook = (info: {
+  phase: 'subscribe' | 'deliver';
+  topic: string;
+  principalId: string;
+  eventType?: 'house.update' | 'house.reset';
+}) => Promise<void> | void;
 
 export class SessionEventLog {
   readonly epoch = randomBytes(6).toString('base64url');
@@ -155,6 +190,9 @@ export class SessionEventLog {
   private readonly off: (() => void)[] = [];
   private timer: NodeJS.Timeout | null = null;
   private started = false;
+  /** Rises on every `house.changed`, member reset, or people event so stale viewer lookups never enter the cache. */
+  private houseAuthVersion = 0;
+  private houseViewerLookupHook: HouseViewerLookupHook | null = null;
 
   constructor(
     private readonly services: Services,
@@ -169,6 +207,7 @@ export class SessionEventLog {
     // Nothing from before this start is replayable (a new epoch): resuming needs a cursor at or after the head.
     this.floor = this.head;
     this.off.push(this.services.bus.onFrame((frame) => this.onFrame(frame)));
+    this.off.push(onHouseMemberReset(this.services, (ev) => this.resetHouseForMember(ev)));
     const every = this.options.sweepMs ?? 60_000;
     this.timer = setInterval(() => {
       this.sweep().catch((err) => this.services.log.warn({ err: String(err) }, 'session event sweep failed'));
@@ -198,8 +237,71 @@ export class SessionEventLog {
     return formatCursor({ epoch: this.epoch, generation, id });
   }
 
+  /** Test hook fired right after a `houseViewerFor` lookup, before the result would be cached. */
+  setHouseViewerLookupHookForTest(hook: HouseViewerLookupHook | null): void {
+    this.houseViewerLookupHook = hook;
+  }
+
+  private subscriptionIsForPrincipal(sub: Subscription, principalId: string): boolean {
+    for (const entry of sub.topics.values()) {
+      if (entry.principal.id === principalId) return true;
+    }
+    return false;
+  }
+
+  private resetHouseForMember(ev: HouseMemberResetEvent): void {
+    this.houseAuthVersion += 1;
+    const houseTopic = `house:${ev.burrowId}`;
+    const houseSvc = houseServiceFor(this.services);
+    for (const sub of this.subs) {
+      if (sub.closed) continue;
+      if (!this.subscriptionIsForPrincipal(sub, ev.principalId)) continue;
+      sub.houseEpoch += 1;
+      sub.houseViewers.delete(houseTopic);
+      if (sub.buffer) {
+        sub.buffer = sub.buffer.filter((r) => !(r.topic === houseTopic && r.event.type === 'house.update'));
+      }
+      const houseEntry = sub.topics.get(houseTopic);
+      if (!houseEntry || houseEntry.principal.id !== ev.principalId) continue;
+      const subKey = this.houseSubKey(sub);
+      houseSvc.resetSubscriptionForMemberChange(subKey, sub.subscriber.sessionKey, {
+        clearWatch: !ev.hasSee,
+      });
+      const resetRow: Row = {
+        id: null,
+        topic: houseTopic,
+        event: {
+          type: 'house.reset',
+          houseId: ev.houseId,
+          revision: ev.revision,
+          serverStartId: ev.serverStartId,
+        },
+        eventId: null,
+        at: ev.at,
+        forceHouseReset: true,
+      };
+      if (sub.buffer) {
+        if (sub.buffer.length >= MAX_PENDING_PER_SUBSCRIPTION) this.overflow(sub);
+        else sub.buffer.push(resetRow);
+      } else {
+        this.enqueue(sub, resetRow);
+      }
+    }
+  }
+
   private onFrame(frame: BusFrame): void {
-    if (HOUSE_VIEWER_INVALIDATING_EVENTS.has(frame.event.type)) {
+    if (frame.event.type === 'house.changed') {
+      this.houseAuthVersion += 1;
+      const parsed = parseTopic(frame.topic);
+      const targetPrincipalId = parsed?.kind === 'me' ? parsed.id : null;
+      for (const sub of this.subs) {
+        if (targetPrincipalId && !this.subscriptionIsForPrincipal(sub, targetPrincipalId)) continue;
+        sub.houseEpoch += 1;
+        sub.houseViewers.clear();
+        if (sub.buffer) sub.buffer = sub.buffer.filter((r) => r.event.type !== 'house.update');
+      }
+    } else if (HOUSE_VIEWER_INVALIDATING_EVENTS.has(frame.event.type)) {
+      this.houseAuthVersion += 1;
       const changedBurrow = burrowOfTopic(frame.topic);
       for (const sub of this.subs) {
         if (changedBurrow) sub.houseViewers.delete(`house:${changedBurrow}`);
@@ -263,6 +365,13 @@ export class SessionEventLog {
           }
         }
       }
+      if (sub.roomScreen && sub.subscriber.sessionKey) {
+        const sessionKey = sub.subscriber.sessionKey;
+        const otherRoomSub = [...this.subs].some(
+          (other) => !other.closed && other.roomScreen && other.subscriber.sessionKey === sessionKey,
+        );
+        if (!otherRoomSub) houseServiceFor(this.services).clearWatch(sessionKey);
+      }
     }
   }
 
@@ -283,8 +392,12 @@ export class SessionEventLog {
       return;
     }
     sub.pending += 1;
+    const queued =
+      row.event.type === 'house.update' && row.houseEpoch === undefined
+        ? { ...row, houseEpoch: sub.houseEpoch }
+        : row;
     sub.chain = sub.chain
-      .then(() => this.deliver(sub, row))
+      .then(() => this.deliver(sub, queued))
       .catch((err) => {
         this.services.log.warn({ err: String(err) }, 'session event delivery failed');
         // A later cursor would conceal the missed event. Refetch before following any more.
@@ -303,23 +416,124 @@ export class SessionEventLog {
       if (row.id <= sub.lastId) return;
       sub.lastId = row.id;
     }
+    // Room-screen subscriptions receive ONLY strictly room-scoped ephemeral `house.update` and `house.reset` frames.
+    if (sub.roomScreen) {
+      if (row.event.type !== 'house.update' && row.event.type !== 'house.reset') return;
+      try {
+        const houseSvc = houseServiceFor(this.services);
+        if (row.event.type === 'house.reset') {
+          const fresh = await loadRoomScreenByEndpoint(this.services.db, sub.roomScreen.endpointId);
+          if (!fresh || sub.closed || !sub.topics.has(row.topic)) {
+            this.closeSubscription(sub);
+            return;
+          }
+          const prevRoomId = sub.roomScreen.roomId;
+          sub.roomScreen = fresh;
+          if (sub.subscriber.sessionKey && prevRoomId !== fresh.roomId) {
+            await houseSvc.setWatch(sub.subscriber.sessionKey, fresh.burrowId, fresh.roomId, {
+              isClosed: () => sub.closed,
+            });
+          }
+          if (sub.closed || !sub.topics.has(row.topic)) return;
+          sub.subscriber.send({
+            subscription: sub.id,
+            cursor: null,
+            ephemeral: true,
+            topic: row.topic,
+            event: row.event,
+            eventId: null,
+            at: row.at,
+          });
+          return;
+        }
+        const subKey = this.houseSubKey(sub);
+        const prepared = await houseSvc.prepareRoomScreenLiveFrame(
+          sub.roomScreen,
+          { sessionKey: sub.subscriber.sessionKey, subKey },
+          row.event,
+        );
+        if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;
+        const accepted = sub.subscriber.send({
+          subscription: sub.id,
+          cursor: null,
+          ephemeral: true,
+          topic: row.topic,
+          event: prepared.event,
+          eventId: null,
+          at: row.at,
+        });
+        if (accepted !== false) prepared.commit();
+      } catch (err) {
+        this.services.log.warn(
+          { topic: row.topic, type: row.event.type, err: err instanceof Error ? err.message : String(err) },
+          'house room screen ephemeral frame delivery skipped',
+        );
+      }
+      return;
+    }
     const viewer = t.principal.id;
     // Live House frames are ephemeral and projected per subscription right before send.
     // The owner/viewer check is cached per subscription and re-read only when people change; any transient DB
     // error skips this ephemeral frame instead of answering `snapshot_required` for every topic.
     if (row.event.type === 'house.update' || row.event.type === 'house.reset') {
       try {
+        if (
+          row.event.type === 'house.update' &&
+          row.houseEpoch !== undefined &&
+          row.houseEpoch !== sub.houseEpoch
+        ) {
+          return;
+        }
+        if (row.event.type === 'house.reset' && row.forceHouseReset) {
+          if (
+            sub.closed ||
+            !sub.topics.has(row.topic) ||
+            !protocolKnowsHouseFor(t.principal, sub.subscriber.protocolMinor)
+          ) {
+            return;
+          }
+          sub.subscriber.send({
+            subscription: sub.id,
+            cursor: null,
+            ephemeral: true,
+            topic: row.topic,
+            event: row.event,
+            eventId: null,
+            at: row.at,
+          });
+          return;
+        }
         let houseViewer = sub.houseViewers.get(row.topic);
         if (houseViewer === undefined) {
+          const authVersionBefore = this.houseAuthVersion;
           const freshPrincipal = (await loadPrincipalRow(this.services.db, t.principal.id)) ?? t.principal;
           houseViewer = await houseViewerFor(
             this.services.db,
             { burrow: { id: freshPrincipal.burrowId }, principal: freshPrincipal },
             sub.subscriber.protocolMinor,
+            { roomScreen: sub.subscriber.roomScreen },
           );
+          if (this.houseViewerLookupHook) {
+            await this.houseViewerLookupHook({
+              phase: 'deliver',
+              topic: row.topic,
+              principalId: t.principal.id,
+              eventType: row.event.type,
+            });
+          }
           if (sub.closed || !sub.topics.has(row.topic)) return;
-          t.principal = freshPrincipal;
-          sub.houseViewers.set(row.topic, houseViewer);
+          if (
+            row.event.type === 'house.update' &&
+            ((row.houseEpoch !== undefined && row.houseEpoch !== sub.houseEpoch) ||
+              this.houseAuthVersion !== authVersionBefore)
+          ) {
+            return;
+          }
+          // Only cache the lookup when no permission change or member reset ran while it was in flight.
+          if (this.houseAuthVersion === authVersionBefore) {
+            t.principal = freshPrincipal;
+            sub.houseViewers.set(row.topic, houseViewer);
+          }
         }
         if (!houseViewer || sub.closed || !sub.topics.has(row.topic)) return;
         if (row.event.type === 'house.update') {
@@ -327,10 +541,16 @@ export class SessionEventLog {
           const prepared = await houseServiceFor(this.services).prepareLiveFrame(
             t.principal.burrowId,
             houseViewer,
-            { sessionKey: sub.subscriber.sessionKey, subKey },
+            {
+              sessionKey: sub.subscriber.sessionKey,
+              subKey,
+              protocolMinor: sub.subscriber.protocolMinor,
+              roomScreen: sub.subscriber.roomScreen,
+            },
             row.event,
           );
           if (!prepared || sub.closed || !sub.topics.has(row.topic)) return;
+          if (row.houseEpoch !== undefined && row.houseEpoch !== sub.houseEpoch) return;
           const accepted = sub.subscriber.send({
             subscription: sub.id,
             cursor: null,
@@ -359,6 +579,10 @@ export class SessionEventLog {
           'house ephemeral frame delivery skipped',
         );
       }
+      return;
+    }
+    // Older apps that don't know House for members drop `house.changed` (live and replayed alike).
+    if (row.event.type === 'house.changed' && !protocolKnowsHouseMembers(sub.subscriber.protocolMinor)) {
       return;
     }
     // A member gets only what is about channels, checked again now: a channel archived since the subscribe is dropped.
@@ -404,6 +628,8 @@ export class SessionEventLog {
       after: string | null;
       /** House topics already held by this subscription id before a `setTopics` re-subscribe. */
       previousHouseTopics?: ReadonlySet<string>;
+      /** Defer House subscription bookkeeping to the returned `commitHouse` callback (after caller checks currentness). */
+      deferHouseSetup?: boolean;
     },
   ): Promise<SubscribeResult> {
     const nothing = () => {};
@@ -435,11 +661,21 @@ export class SessionEventLog {
         continue;
       }
       const principal = found.principal;
-      const authz = await authorizeTopic(this.services, { principal, burrowId: principal.burrowId }, topic);
+      if (parsedTopic?.kind === 'house' && !protocolKnowsHouseFor(principal, subscriber.protocolMinor)) {
+        denied.push({ topic, reason: 'not_found' });
+        continue;
+      }
+      const authz = await authorizeTopic(
+        this.services,
+        { principal, burrowId: principal.burrowId },
+        topic,
+        subscriber.protocolMinor,
+      );
       if (authz.ok) topics.set(topic, { principal });
       else denied.push({ topic, reason: denialOf(authz.reason) });
     }
     const houseViewers = new Map<string, HouseViewer | null>();
+    const houseAuthBefore = this.houseAuthVersion;
     for (const [topic, { principal }] of topics) {
       if (parseTopic(topic)?.kind !== 'house') continue;
       const viewer = await houseViewerFor(
@@ -447,13 +683,26 @@ export class SessionEventLog {
         { burrow: { id: principal.burrowId }, principal },
         subscriber.protocolMinor,
       );
-      houseViewers.set(topic, viewer);
+      if (this.houseViewerLookupHook) {
+        await this.houseViewerLookupHook({
+          phase: 'subscribe',
+          topic,
+          principalId: principal.id,
+        });
+      }
+      if (this.houseAuthVersion === houseAuthBefore) {
+        houseViewers.set(topic, viewer);
+      }
+    }
+    if (this.houseAuthVersion !== houseAuthBefore) {
+      houseViewers.clear();
     }
     const sub: Subscription = {
       id: input.id,
       subscriber,
       topics,
       houseViewers,
+      houseEpoch: 0,
       buffer: [],
       lastId: 0,
       closed: false,
@@ -503,35 +752,39 @@ export class SessionEventLog {
       }
       // Keep a subscription's House sequence while it keeps the `house:` topic; start at 1 only when the
       // topic is new to this subscription, and clear subscription state when `house:` is dropped.
+      // Schedule an update for every granted `house:` topic (new or kept) so fresh state arrives promptly.
       const grantedHouseTopics = [...topics.keys()].filter((t) => parseTopic(t)?.kind === 'house');
       const subKey = this.houseSubKey(sub);
-      const prevHouse = input.previousHouseTopics;
       const houseSvc = houseServiceFor(this.services);
-      if (grantedHouseTopics.length > 0) {
-        const hasNewHouseTopic = grantedHouseTopics.some((t) => !prevHouse?.has(t));
-        if (hasNewHouseTopic) {
-          houseSvc.resetSubscription(subKey, subscriber.sessionKey);
-        } else {
-          houseSvc.trackSubscription(subKey, subscriber.sessionKey);
+      const applyHouseSetup = (prevHouse?: ReadonlySet<string>) => {
+        if (sub.closed) return;
+        if (grantedHouseTopics.length > 0) {
+          const hasNewHouseTopic = grantedHouseTopics.some((t) => !prevHouse?.has(t));
+          if (hasNewHouseTopic) {
+            houseSvc.resetSubscription(subKey, subscriber.sessionKey);
+          } else {
+            houseSvc.trackSubscription(subKey, subscriber.sessionKey);
+          }
+        } else if (prevHouse && prevHouse.size > 0) {
+          houseSvc.clearSubscription(subKey);
         }
-      } else if (prevHouse && prevHouse.size > 0) {
-        houseSvc.clearSubscription(subKey);
-      }
+        for (const topic of grantedHouseTopics) {
+          const parsed = parseTopic(topic);
+          if (parsed?.kind === 'house') houseSvc.scheduleUpdate(parsed.id);
+        }
+      };
       const buffered = sub.buffer ?? [];
       sub.buffer = null;
-      for (const row of buffered) this.enqueue(sub, row);
-      // After a re-subscribe that keeps `house:`, schedule an update so any live change or revision
-      // bump that happened during the subscribe handoff window is delivered in the next frame.
-      for (const topic of grantedHouseTopics) {
-        if (!prevHouse?.has(topic)) continue;
-        const parsed = parseTopic(topic);
-        if (parsed?.kind === 'house') houseSvc.scheduleUpdate(parsed.id);
+      if (!input.deferHouseSetup) {
+        applyHouseSetup(input.previousHouseTopics);
       }
+      for (const row of buffered) this.enqueue(sub, row);
       return {
         cursor: this.cursor(subscriber.generation, Math.max(sub.lastId, from)),
         denied,
         grantedHouseTopics,
         snapshotRequired: null,
+        ...(input.deferHouseSetup ? { commitHouse: applyHouseSetup } : {}),
         close: (opts?: { replacing?: boolean }) => this.closeSubscription(sub, opts),
       };
     } catch (err) {
@@ -539,6 +792,93 @@ export class SessionEventLog {
       this.closeSubscription(sub);
       throw err;
     }
+  }
+
+  /**
+   * Read-only subscription for a Whombat House room screen: grants ONLY `house:<burrowId>` for the room
+   * screen's own burrow, denies every other topic with `forbidden`, never replays persisted `session_events`,
+   * and registers the room screen's room watch so blinds and lights stream live.
+   */
+  async subscribeRoomScreen(
+    subscriber: Omit<LogSubscriber, 'accountId'> & { accountId?: string },
+    roomScreen: RoomScreenSubscriptionInfo,
+    input: {
+      id: string;
+      topics: readonly string[];
+      previousHouseTopics?: ReadonlySet<string>;
+    },
+  ): Promise<SubscribeResult> {
+    const allowedTopic = `house:${roomScreen.burrowId}`;
+    const principal = await loadPrincipalRow(this.services.db, roomScreen.principalId);
+    if (!principal || principal.revokedAt) {
+      return {
+        cursor: this.cursor(subscriber.generation),
+        denied: [...new Set(input.topics)].map((topic) => ({ topic, reason: 'forbidden' as const })),
+        grantedHouseTopics: [],
+        snapshotRequired: null,
+        close: () => {},
+      };
+    }
+
+    const granted = new Map<string, { principal: PrincipalRow }>();
+    const denied: { topic: string; reason: TopicDenial }[] = [];
+    for (const topic of new Set(input.topics)) {
+      if (topic === allowedTopic) granted.set(topic, { principal });
+      else denied.push({ topic, reason: 'forbidden' });
+    }
+
+    const sub: Subscription = {
+      id: input.id,
+      subscriber: { ...subscriber, accountId: subscriber.accountId ?? '' },
+      topics: granted,
+      houseViewers: new Map(),
+      houseEpoch: 0,
+      roomScreen,
+      buffer: null,
+      lastId: this.head,
+      closed: false,
+      chain: Promise.resolve(),
+      pending: 0,
+    };
+    this.subs.add(sub);
+
+    const grantedHouseTopics = [...granted.keys()];
+    const subKey = this.houseSubKey(sub);
+    const prevHouse = input.previousHouseTopics;
+    const houseSvc = houseServiceFor(this.services);
+    if (grantedHouseTopics.length > 0) {
+      if (!prevHouse?.has(allowedTopic)) {
+        houseSvc.resetSubscription(subKey, subscriber.sessionKey);
+      } else {
+        houseSvc.trackSubscription(subKey, subscriber.sessionKey);
+      }
+      if (subscriber.sessionKey) {
+        await houseSvc.setWatch(subscriber.sessionKey, roomScreen.burrowId, roomScreen.roomId, {
+          isClosed: () => sub.closed,
+        });
+      }
+      if (sub.closed) {
+        this.closeSubscription(sub);
+        return {
+          cursor: this.cursor(subscriber.generation),
+          denied,
+          grantedHouseTopics: [],
+          snapshotRequired: null,
+          close: () => {},
+        };
+      }
+    } else if (prevHouse && prevHouse.size > 0) {
+      houseSvc.clearSubscription(subKey);
+      if (subscriber.sessionKey) houseSvc.clearWatch(subscriber.sessionKey);
+    }
+
+    return {
+      cursor: this.cursor(subscriber.generation, this.head),
+      denied,
+      grantedHouseTopics,
+      snapshotRequired: null,
+      close: (opts?: { replacing?: boolean }) => this.closeSubscription(sub, opts),
+    };
   }
 
   /** The account's person principal in the burrow a topic belongs to. */

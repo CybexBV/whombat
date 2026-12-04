@@ -23,6 +23,7 @@ import {
 } from '../db/schema/index';
 import { agentNotesOf } from '../memory/notes';
 import type { PrincipalRow } from '../read/principals';
+import { estimateHouse } from './collect/house';
 import { readableConversations } from './collect/scope';
 
 /** What one Hermes home adds to a file, roughly (its memory files, session store and learned skills). */
@@ -175,6 +176,8 @@ export async function estimateBackup(
   // The servers are the hosts service's to count, where they are offered (BF-13).
   if (servers) out.set('servers', servers);
   else set('servers', 0, 0, { offered: false });
+  // House is offered only where this Whombat has a house set up.
+  out.set('house', await estimateHouse(db, burrow.id));
 
   return BACKUP_CATEGORY_IDS.map((id) => out.get(id) as BackupCategoryEstimate);
 }

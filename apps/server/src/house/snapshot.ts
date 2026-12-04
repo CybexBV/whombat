@@ -7,12 +7,14 @@
  */
 import {
   classifyCapability,
+  evaluateHouseAlerts,
   type HouseCapability,
   type HouseCapabilityState,
   type HouseClimateLimits,
   type HouseDevice,
   type HouseGroup,
   type HouseRoom,
+  type HouseScene,
   type HouseSnapshot,
   type HouseSourceNotAnswering,
   type HouseTempUnit,
@@ -28,11 +30,14 @@ import {
   houseGroups,
   housePeopleMap,
   houseRooms,
+  houseScenes,
   houseSources,
   houses,
   principals,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import { filterHouseAlertsByWatch } from './alerts';
+import { loadHousePeoplePresence } from './presence';
 import { houseServiceFor } from './service';
 import { outsideWeatherForHouse } from './weather';
 import { resolveLightCause, type WhombatActionCause } from './why-on';
@@ -51,6 +56,7 @@ export async function loadHouseSnapshot(
   options: {
     resolveCausesForRoomId?: string | null;
     resolveCausesForRoomIds?: readonly string[];
+    includeAlerts?: boolean;
   } = {},
 ): Promise<HouseSnapshot | null> {
   const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
@@ -61,12 +67,14 @@ export async function loadHouseSnapshot(
     .from(burrows)
     .where(eq(burrows.id, burrowId));
 
-  const [sources, groupRows, roomRows, deviceRows, capRows] = await Promise.all([
+  const [sources, groupRows, roomRows, deviceRows, capRows, sceneRows, people] = await Promise.all([
     services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
     services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
     services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
     services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
     services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    services.db.select().from(houseScenes).where(eq(houseScenes.houseId, house.id)),
+    loadHousePeoplePresence(services.db, burrowId, house.id),
   ]);
 
   const svc = houseServiceFor(services);
@@ -77,7 +85,7 @@ export async function loadHouseSnapshot(
   const connIds = [
     ...new Set(
       enabledSources
-        .filter((s) => s.engine === 'homeassistant' || s.engine === 'victron')
+        .filter((s) => s.engine === 'homeassistant' || s.engine === 'victron' || s.engine === 'protect')
         .map((s) => s.connectionId)
         .filter((id): id is string => Boolean(id)),
     ),
@@ -96,23 +104,39 @@ export async function loadHouseSnapshot(
   const liveVersion = svc.nextLiveVersion(burrowId);
   const gridPower = svc.gridPowerFor(enabledSources);
 
-  // Source outage lines (includes removed or switched-off connections for HA and Victron).
+  // Source outage lines (includes removed or switched-off connections for HA, Victron, and Protect).
+  // Sources still awaiting their first connect since server start (`downSince === null`) are tracked
+  // separately in `startingSourceIds` so they never raise a false outage on startup.
   const sourcesNotAnswering: HouseSourceNotAnswering[] = [];
   const downSourceIds = new Set<string>();
+  const startingSourceIds: string[] = [];
   for (const src of enabledSources) {
     const h = svc.sourceHealthFor(src.id, src.engine);
-    const needsConn = src.engine === 'homeassistant' || src.engine === 'victron';
+    const needsConn = src.engine === 'homeassistant' || src.engine === 'victron' || src.engine === 'protect';
     const connInactive =
       needsConn && (!src.connectionId || connStatusById.get(src.connectionId) !== 'active');
-    if (connInactive || (h && !h.answering)) {
+    if (connInactive) {
       downSourceIds.add(src.id);
       sourcesNotAnswering.push({
         sourceId: src.id,
         engine: src.engine,
         connectionId: src.connectionId,
         name: src.name,
-        since: (h?.downSince ?? src.updatedAt ?? services.clock()).toISOString(),
+        since: (h?.downSince ?? services.clock()).toISOString(),
       });
+    } else if (h && !h.answering) {
+      if (h.downSince === null) {
+        startingSourceIds.push(src.id);
+      } else {
+        downSourceIds.add(src.id);
+        sourcesNotAnswering.push({
+          sourceId: src.id,
+          engine: src.engine,
+          connectionId: src.connectionId,
+          name: src.name,
+          since: h.downSince.toISOString(),
+        });
+      }
     }
   }
 
@@ -193,6 +217,7 @@ export async function loadHouseSnapshot(
         isContact: classification.isContact,
         needsClass: classification.needsClass,
         pairedContactId: cap.pairedContactId ?? cap.meta.pairedContactId ?? null,
+        ...(cap.coldWatch ? { coldWatch: cap.coldWatch } : {}),
       };
 
       const built: HouseCapability = {
@@ -312,24 +337,55 @@ export async function loadHouseSnapshot(
     externalAreaId: r.externalAreaId,
   }));
 
-  return {
+  const scenes: HouseScene[] = sceneRows
+    .sort((a, b) => a.position - b.position || a.name.localeCompare(b.name) || a.id.localeCompare(b.id))
+    .map((s) => ({
+      id: s.id,
+      name: s.name,
+      roomId: s.roomId,
+      icon: s.icon,
+      position: s.position,
+      actions: s.actions,
+      seenWith: 'use',
+      actedWith: 'use',
+    }));
+
+  const now = services.clock();
+  const timeZone = burrow?.timeZone ?? 'UTC';
+  const baseSnapshot: HouseSnapshot = {
     houseId: house.id,
     serverStartId: svc.serverStartId,
     name: house.name,
     revision: house.revision,
     liveVersion,
     temperatureUnit: house.temperatureUnit,
-    timeZone: burrow?.timeZone ?? 'UTC',
+    timeZone,
     climateLimits: normalizeStoredLimits(house.climateLimits, house.temperatureUnit),
     insideSensorIds: house.insideSensorIds,
     groups,
     rooms,
     devices: assembledDevices,
-    scenes: [],
+    scenes,
     outsideWeather,
     gridPower,
     needsLookCount: 0,
+    people,
+    now: now.toISOString(),
+    sourceIds: enabledSources.map((s) => s.id),
+    ...(startingSourceIds.length > 0 ? { startingSourceIds } : {}),
     sourcesNotAnswering,
+  };
+
+  if (options.includeAlerts === false) {
+    return baseSnapshot;
+  }
+
+  const evaluated = evaluateHouseAlerts(baseSnapshot, now);
+  const activeAlerts = await filterHouseAlertsByWatch(services, burrowId, baseSnapshot, evaluated, now);
+  return {
+    ...baseSnapshot,
+    alerts: activeAlerts,
+    needsLookCount: activeAlerts.length,
   };
 }
 

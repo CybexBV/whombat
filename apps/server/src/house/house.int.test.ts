@@ -712,6 +712,23 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const before = await okResult<HouseStatusResponse>(owner, 'house.status', { params: B });
     expect(before.exists).toBe(false);
 
+    // Setup preview reads available sources, floors/areas, and switches needing a word before creating the house,
+    // detaching temporary engine state and hiding itself from sessions below HOUSE_SETUP_PREVIEW_MINOR.
+    const minor42 = await m.client(mara, { minor: HOUSE_MINOR });
+    const previewOld = await minor42.request('house.preview', { params: B });
+    expect(previewOld.t).toBe('error');
+    const preview = await okResult<{
+      sources: { connectionId: string; engine: string; selected: boolean; roomCount: number }[];
+      groups: { externalFloorId: string | null; name: string }[];
+      rooms: { externalAreaId: string; name: string }[];
+      needsWord: { connectionId: string; externalId: string; name: string; what: string }[];
+    }>(owner, 'house.preview', { params: B });
+    expect(preview.sources.map((s) => s.engine).sort()).toEqual(['homeassistant', 'victron']);
+    expect(preview.rooms.map((r) => r.name)).toEqual(expect.arrayContaining(['Keuken', 'Woonkamer', 'Hal']));
+    expect(preview.needsWord.some((n) => n.what === 'switch')).toBe(true);
+    const svcBefore = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
+    expect(svcBefore.ha.sourcesByConnectionId(haConnId)).toEqual([]);
+
     const setup = await okResult<{
       houseId: string;
       name: string;
@@ -2470,6 +2487,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
 
       // 5. Cached owner check (resolved once per subscription, re-checked only when people change) AND
       //    ephemeral House frame DB error skips the frame instead of answering `snapshot_required` (overflow).
+      offsetMs += 2_500;
       let overflowCalls = 0;
       const receivedEvents: unknown[] = [];
       const errSub = await m.runtime.events.subscribe(
@@ -2489,6 +2507,9 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
         { id: 'err-skip-sub', topics: [houseTopic], after: null },
       );
       try {
+        // Let the initial subscribe update finish before counting DB selects on steady-state frames.
+        await m.runtime.events.flushed();
+        receivedEvents.length = 0;
         // Count DB selects during two steady-state `house.reset` deliveries -> must be ZERO (cached per sub)!
         let selectCalls = 0;
         const origSelect = m.t.services.db.select.bind(m.t.services.db);
@@ -2595,6 +2616,136 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     // Clear exclusions so later tests start clean.
     await saveHouseExcludedEntities(m.t.services, haSourceId, []);
     svc.ha.retryExclusions(haSourceId);
+    await waitFor(() => svc.ha.excludedOversizedEntitiesOf(haSourceId).length === 0);
+
+    // 7. A brand-new `house:` subscription schedules and delivers an initial `house.update` frame on its own,
+    //    and two quick re-subscribes where the first drops `house:` never let the superseded subscribe clear
+    //    the newer subscription's House state.
+    const freshSub = await m.client(mara);
+    const freshEvents: number[] = [];
+    freshSub.send({ t: 'subscribe', sub: 'brand-new-house', topics: [houseTopic] });
+    await freshSub.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'brand-new-house');
+    const firstFrame = await freshSub.waitFor(
+      (msg) =>
+        msg.t === 'event' &&
+        msg.sub === 'brand-new-house' &&
+        (msg.event as { type?: string }).type === 'house.update',
+    );
+    if (firstFrame.t === 'event') {
+      freshEvents.push(Number((firstFrame.event as { seq?: number }).seq ?? 0));
+    }
+    expect(freshEvents[0]).toBe(1);
+
+    // Fire two rapid re-subscribes on the same sub id: first drops `house:`, second keeps `house:`.
+    // The second wins and keeps seq > 1 (superseded first subscribe does NOT clear House state).
+    const beforeRapidIdx = freshSub.received.length;
+    freshSub.send({ t: 'subscribe', sub: 'brand-new-house', topics: [topics.burrow(TEST_BURROW_ID)] });
+    freshSub.send({
+      t: 'subscribe',
+      sub: 'brand-new-house',
+      topics: [topics.burrow(TEST_BURROW_ID), houseTopic],
+    });
+    await freshSub.waitFor(
+      (msg) =>
+        freshSub.received.indexOf(msg) >= beforeRapidIdx &&
+        msg.t === 'subscribed' &&
+        msg.sub === 'brand-new-house',
+    );
+    const afterRapidFrame = await freshSub.waitFor(
+      (msg) =>
+        freshSub.received.indexOf(msg) >= beforeRapidIdx &&
+        msg.t === 'event' &&
+        msg.sub === 'brand-new-house' &&
+        (msg.event as { type?: string }).type === 'house.update',
+    );
+    expect(afterRapidFrame.t).toBe('event');
+    const afterRapidSeq = afterRapidFrame.t === 'event' ? (afterRapidFrame.event as { seq?: number }).seq : 0;
+    expect(Number(afterRapidSeq ?? 0)).toBeGreaterThan(freshEvents[0] ?? 0);
+    freshSub.send({ t: 'unsubscribe', sub: 'brand-new-house' });
+    await freshSub.close();
+
+    // 8. Cached owner check never stores an answer computed before a people-change event arrived mid-lookup.
+    let releaseSlowSelect!: () => void;
+    const slowSelectGate = new Promise<void>((r) => {
+      releaseSlowSelect = r;
+    });
+    let interceptedOnce = false;
+    const prevSelect = m.t.services.db.select.bind(m.t.services.db);
+    (m.t.services.db as { select: typeof prevSelect }).select = ((...args: Parameters<typeof prevSelect>) => {
+      const builder = prevSelect(...args);
+      if (!interceptedOnce) {
+        interceptedOnce = true;
+        const origFrom = builder.from.bind(builder);
+        builder.from = ((...fArgs: Parameters<typeof origFrom>) => {
+          const query = origFrom(...fArgs);
+          const origWhere = query.where.bind(query);
+          query.where = ((...wArgs: Parameters<typeof origWhere>) => {
+            const res = origWhere(...wArgs);
+            return Object.assign(
+              slowSelectGate.then(() => res),
+              res,
+            ) as typeof res;
+          }) as typeof query.where;
+          return query;
+        }) as typeof builder.from;
+      }
+      return builder;
+    }) as typeof m.t.services.db.select;
+
+    const raceSubPromise = m.runtime.events.subscribe(
+      {
+        accountId: mara.accountId,
+        generation: 0,
+        protocolMinor: HOUSE_MINOR,
+        sessionKey: 'session:r4_viewer_race:',
+        send: () => true,
+        overflow: () => undefined,
+      },
+      { id: 'race-sub', topics: [houseTopic], after: null },
+    );
+    await waitFor(() => interceptedOnce);
+    // People change arrives WHILE `houseViewerFor` is awaiting DB during subscribe!
+    m.t.services.bus.publish({
+      topic: topics.burrow(TEST_BURROW_ID),
+      event: {
+        type: 'person.updated',
+        person: {
+          id: IDS.mara,
+          burrowId: TEST_BURROW_ID,
+          kind: 'person',
+          name: 'Mara',
+          handle: 'mara',
+          avatar: null,
+          role: 'owner',
+          createdAt: new Date().toISOString(),
+        } as never,
+      },
+      eventId: null,
+      at: new Date().toISOString(),
+      outboxId: 0,
+    });
+    (m.t.services.db as { select: typeof prevSelect }).select = prevSelect;
+    releaseSlowSelect();
+    const raceSub = await raceSubPromise;
+    try {
+      let recheckSelects = 0;
+      const origSel2 = m.t.services.db.select.bind(m.t.services.db);
+      (m.t.services.db as { select: typeof origSel2 }).select = ((...args: Parameters<typeof origSel2>) => {
+        recheckSelects += 1;
+        return origSel2(...args);
+      }) as typeof m.t.services.db.select;
+      try {
+        // Because a people change arrived mid-lookup, the pre-change viewer was NOT cached -> next frame re-checks!
+        svc.emitReset(TEST_BURROW_ID, 60, houseId);
+        await m.runtime.events.flushed();
+        expect(recheckSelects).toBeGreaterThan(0);
+      } finally {
+        (m.t.services.db as { select: typeof origSel2 }).select = origSel2;
+      }
+    } finally {
+      raceSub.close();
+      svc.clearSession('session:r4_viewer_race:');
+    }
   });
 
   it('marks removed/switched-off Victron and HA connections not answering, drops HA socket cleanly, and removes the house only on exact name', async () => {
