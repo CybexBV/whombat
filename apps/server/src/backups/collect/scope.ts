@@ -11,6 +11,7 @@ import {
   backupRecordCount,
   backupSchemaVersionFor,
   encodeBackupLine,
+  mergeBackupNoteNames,
   parseBackupRecord,
 } from '@whombat/core';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -104,12 +105,18 @@ export class CategoryOut {
   }
 
   /** Something making the file had to leave out, for the manifest's notes (BF-19, BF-S12). */
-  note(code: BackupNoteCode, n = 1): void {
+  note(code: BackupNoteCode, n = 1, names?: readonly string[]): void {
     if (n <= 0) return;
     const key = `${code}:${this.id}`;
     const have = this.out.notes.get(key);
-    if (have) have.count += n;
-    else this.out.notes.set(key, { code, category: this.id, count: n });
+    if (have) {
+      have.count += n;
+      const merged = mergeBackupNoteNames(have.names, names);
+      if (merged) have.names = merged;
+    } else {
+      const merged = mergeBackupNoteNames(undefined, names);
+      this.out.notes.set(key, { code, category: this.id, count: n, ...(merged ? { names: merged } : {}) });
+    }
   }
 
   /** The record refers to these ids (their directory entries are written). */

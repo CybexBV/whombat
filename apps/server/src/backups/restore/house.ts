@@ -18,6 +18,7 @@ import {
   type BackupHouseTileRef,
   HOUSE_FOR_YOU_MAX,
   HouseAlarmConfig,
+  type HouseAppleHomeDoorPolicy,
   HouseAppleHomeSettings,
   type HouseClimateLimits,
   HouseHelperDefinition,
@@ -69,6 +70,16 @@ async function keptOrNewId(
     ? rows.length > 0
     : ((rows as { rows?: unknown[] }).rows?.length ?? 0) > 0;
   return taken ? make() : id;
+}
+
+/**
+ * A room and its own All off scene, whose id is made from the room's: a sequence, an automation or a tile that runs a
+ * room's All off finds the room's scene here. `id` null: the room isn't here (a preview's stand-in).
+ */
+function rememberRoom(run: RestoreRun, fileId: string, id: string | null): void {
+  run.remember(fileId, id ?? run.standIn(fileId), 'house');
+  const scene = allOffSceneId(fileId);
+  run.remember(scene, id ? allOffSceneId(id) : run.standIn(scene), 'house');
 }
 
 /** This Whombat's id for a file's id, unless it isn't here (or is only a preview's stand-in). */
@@ -538,7 +549,7 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
       const house = await targetHouse(run);
       const groupId = await run.resolve(record.groupId);
       if (!house || !groupId || run.isStandIn(groupId)) {
-        if (run.dry) run.remember(record.id, run.standIn(record.id), 'house');
+        if (run.dry) rememberRoom(run, record.id, null);
         return 'detail';
       }
       const allRooms = await run.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id));
@@ -554,7 +565,7 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
       }
 
       if (run.dry) {
-        run.remember(record.id, existing ? existing.id : run.standIn(record.id), 'house');
+        rememberRoom(run, record.id, existing?.id ?? null);
         return 'detail';
       }
 
@@ -571,11 +582,11 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
           createdAt: new Date(record.createdAt),
           updatedAt: new Date(record.updatedAt),
         });
-        run.remember(record.id, id, 'house');
+        rememberRoom(run, record.id, id);
         return 'detail';
       }
 
-      run.remember(record.id, existing.id, 'house');
+      rememberRoom(run, record.id, existing.id);
       if (run.onDifferent === 'replace') {
         await run.tx
           .update(houseRooms)
@@ -1109,13 +1120,15 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
       }
       const id =
         existing?.id ?? (await keptOrNewId(run, houseSequences.id, fileId, () => newId('houseSequence')));
-      // Its steps name devices, scenes and helpers: the ones here, by the restore's map.
-      run.remember(fileId, id, 'house');
-      const remapped = await run.remapJson(record.definition as JsonValue);
+      // Its steps name devices, scenes, helpers and people: the ones here, by the restore's map. Its own id isn't
+      // one of them; the sequence is remembered only once it is here, so nothing else points at one left out.
+      const remapped = await run.remapJson({ ...record.definition, id: null } as JsonValue);
+      const missing = remapped.missing.filter((m) => m !== fileId);
       const parsed = HouseSequenceDefinition.safeParse({ ...(remapped.value as object), id });
-      if (!parsed.success || remapped.missing.length > 0) {
+      if (!parsed.success || missing.length > 0) {
         // A sequence whose devices didn't all come back would run only half: it waits for the person instead.
-        if (!existing) run.note('missing_reference', 'house');
+        if (existing) run.remember(fileId, existing.id, 'house');
+        else run.note('missing_reference', 'house');
         return 'detail';
       }
       if (!existing) {
@@ -1132,6 +1145,7 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
           .set({ definition: parsed.data, updatedAt: run.ctx.now })
           .where(eq(houseSequences.id, existing.id));
       }
+      run.remember(fileId, id, 'house');
       return 'detail';
     }
 
@@ -1142,6 +1156,71 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
       return 'detail';
     }
   }
+}
+
+const DOOR_POLICY_RANK: Record<HouseAppleHomeDoorPolicy, number> = {
+  read_only: 0,
+  safe_only: 1,
+  allow_act: 2,
+};
+
+/**
+ * Apple Home's picks on the devices here: each picked device and each door's own rule by its id here; a device that
+ * didn't come back is no longer picked. A door never ends up with a looser rule than the file gave it: one whose rule
+ * can't come with it isn't shown, and two file doors that are one device here keep the stricter rule.
+ */
+async function remapAppleHome(
+  run: RestoreRun,
+  houseId: string,
+  stored: unknown,
+): Promise<HouseAppleHomeSettings | null> {
+  const read = HouseAppleHomeSettings.safeParse(stored);
+  if (!read.success) return null;
+  const { picks } = read.data;
+  const fileIds = [
+    ...picks.exposedDeviceIds,
+    ...picks.doors.exposedDeviceIds,
+    ...Object.keys(picks.doors.devicePolicies),
+  ];
+  const here = new Map<string, string>();
+  for (const fileId of new Set(fileIds)) {
+    const id = await resolved(run, fileId);
+    if (id) here.set(fileId, id);
+  }
+  if (here.size > 0) {
+    const present = await run.db
+      .select({ id: houseDevices.id })
+      .from(houseDevices)
+      .where(and(eq(houseDevices.houseId, houseId), inArray(houseDevices.id, [...new Set(here.values())])));
+    const ids = new Set(present.map((d) => d.id));
+    for (const [fileId, id] of here) if (!ids.has(id)) here.delete(fileId);
+  }
+  const devicePolicies: Record<string, HouseAppleHomeDoorPolicy> = {};
+  for (const [fileId, policy] of Object.entries(picks.doors.devicePolicies)) {
+    const id = here.get(fileId);
+    if (!id) continue;
+    const have = devicePolicies[id];
+    devicePolicies[id] = have && DOOR_POLICY_RANK[have] < DOOR_POLICY_RANK[policy] ? have : policy;
+  }
+  const doors = picks.doors.exposedDeviceIds.flatMap((fileId) => {
+    const id = here.get(fileId);
+    // Its own rule stayed behind: shown under the default, it could do more than the file allowed.
+    if (!id || (picks.doors.devicePolicies[fileId] !== undefined && devicePolicies[id] === undefined))
+      return [];
+    return [id];
+  });
+  const parsed = HouseAppleHomeSettings.safeParse({
+    enabled: read.data.enabled,
+    picks: {
+      exposedDeviceIds: [...new Set(picks.exposedDeviceIds.flatMap((fileId) => here.get(fileId) ?? []))],
+      doors: {
+        exposedDeviceIds: [...new Set(doors)],
+        actionPolicy: picks.doors.actionPolicy,
+        devicePolicies,
+      },
+    },
+  });
+  return parsed.success ? parsed.data : null;
 }
 
 /**
@@ -1172,10 +1251,7 @@ export async function restoreHouseLater(run: RestoreRun, record: BackupHouseLine
     // Apple Home's picks name devices and rooms: the ones here, now that they are back.
     let appleHome: HouseAppleHomeSettings | null = null;
     if (record.appleHome && (house.appleHome === null || run.onDifferent === 'replace')) {
-      const parsed = HouseAppleHomeSettings.safeParse(
-        (await run.remapJson(record.appleHome as unknown as JsonValue)).value,
-      );
-      if (parsed.success) appleHome = parsed.data;
+      appleHome = await remapAppleHome(run, house.id, record.appleHome);
     }
     await run.tx
       .update(houses)

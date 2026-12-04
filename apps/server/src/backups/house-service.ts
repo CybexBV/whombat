@@ -20,7 +20,9 @@ import {
   tarHeader,
   tarPadding,
 } from '@whombat/core';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
+import { houseSources, houses } from '../db/schema/index';
 import { anyHouseNeedsIt, wantHouseService } from '../house/native-marker';
 import { houseServiceFor } from '../house/service';
 import type { Services } from '../services';
@@ -28,6 +30,10 @@ import { Spool } from './spool';
 
 const SERVICE_JSON = 'service.json';
 const DATA_TAR = 'data.tar';
+/** The house service's own part that holds Apple Home's bridge: its identity and pairings. */
+const APPLE_HOME_SCOPE = 'apple_home';
+/** How a note names Apple Home's bridge (its maker's name, the same in every language). */
+const APPLE_HOME_NAME = 'Apple Home';
 
 /** `service.json`: the copy, and what its data folders are. */
 const HouseServiceCopyFile = z.object({ copy: HouseServiceCopy, data: HouseServiceCopyData });
@@ -39,7 +45,7 @@ const HouseServiceCopyFile = z.object({ copy: HouseServiceCopy, data: HouseServi
 export async function spoolHouseServiceCopy(
   services: Services,
   scratch: string,
-): Promise<{ spool: Spool; size: number; instances: number } | null> {
+): Promise<{ spool: Spool; size: number; instanceIds: string[]; scopes: string[] } | null> {
   const native = houseServiceFor(services).native;
   if (!native.isConfigured) return null;
   // A Whombat whose houses need no house service (no native source, Apple Home off) has nothing in it to carry.
@@ -76,7 +82,12 @@ export async function spoolHouseServiceCopy(
     }
     await spool.write(tarEnd());
     await spool.close();
-    return { spool, size: spool.size, instances: made.copy.instances.length };
+    return {
+      spool,
+      size: spool.size,
+      instanceIds: made.copy.instances.map((i) => i.id),
+      scopes: [...new Set(made.copy.service.map((k) => k.scope))],
+    };
   } catch (err) {
     await spool.remove().catch(() => {});
     throw err;
@@ -93,23 +104,27 @@ async function drain(services: Services, copyId: string): Promise<void> {
 }
 
 export interface HouseServiceTakeBack {
-  /** What the restore says about it (integrations that need setting up again). */
-  notes: BackupNote[];
-  /** Instances the house service took back (held until the owner starts the house). */
+  /** Whether the house service took the copy back (it answered `copy.import`). */
+  taken: boolean;
+  /** Instances it took back (held until the owner starts the house). */
   added: number;
+  /** The service's own parts the copy carried (`apple_home`): taken back, or kept as this house service had them. */
+  scopes: string[];
 }
+
+const NOTHING_TAKEN: HouseServiceTakeBack = { taken: false, added: 0, scopes: [] };
 
 /**
  * Hands the file's copy to this Whombat's house service: its data folders in pieces, then the copy, which it takes back
- * held. Instances it can't take back (no house service here, an integration it lacks, a device another instance here
- * runs) need setting up again: the restore says so.
+ * held. What it couldn't take back (no house service here, an integration it lacks, a device another instance here
+ * runs) the restore names afterwards (`houseServiceLeftOut`).
  */
 export async function takeBackHouseService(
   services: Services,
   entry: { spool: Spool | null } | null,
   startWaitMs?: number,
 ): Promise<HouseServiceTakeBack> {
-  if (!entry?.spool) return { notes: [], added: 0 };
+  if (!entry?.spool) return NOTHING_TAKEN;
   const native = houseServiceFor(services).native;
   const copyId = `hcp${randomBytes(9).toString('hex')}`;
   let file: z.infer<typeof HouseServiceCopyFile> | null = null;
@@ -120,10 +135,6 @@ export async function takeBackHouseService(
   let pending: Buffer[] = [];
   let pendingBytes = 0;
   let ready: boolean | null = null;
-  const leftOut = (n: number): HouseServiceTakeBack => ({
-    notes: n > 0 ? [{ code: 'sign_in_left_out', category: 'house', count: n }] : [],
-    added: 0,
-  });
   const ensureReady = async () => {
     if (ready === null) {
       if (native.isConfigured) {
@@ -133,13 +144,17 @@ export async function takeBackHouseService(
     }
     return ready;
   };
-  const flush = async () => {
-    if (pendingBytes === 0) return;
-    const bytes = Buffer.concat(pending);
-    pending = [];
-    pendingBytes = 0;
-    const res = await native.copyWrite(copyId, sent, bytes.toString('base64'));
-    sent = res.received;
+  // Pieces go at most `HOUSE_SERVICE_COPY_PIECE_BYTES` at a time, whatever sizes the file's chunks come in.
+  const flush = async (all: boolean) => {
+    while (pendingBytes >= HOUSE_SERVICE_COPY_PIECE_BYTES || (all && pendingBytes > 0)) {
+      const bytes = pending.length === 1 ? (pending[0] as Buffer) : Buffer.concat(pending, pendingBytes);
+      const piece = bytes.subarray(0, Math.min(HOUSE_SERVICE_COPY_PIECE_BYTES, bytes.length));
+      const rest = bytes.subarray(piece.length);
+      pending = rest.length > 0 ? [rest] : [];
+      pendingBytes = rest.length;
+      const res = await native.copyWrite(copyId, sent, piece.toString('base64'));
+      sent = res.received;
+    }
   };
 
   try {
@@ -152,7 +167,7 @@ export async function takeBackHouseService(
             json = [];
           } else if (ev.entry.name === DATA_TAR) {
             // The copy comes first: without a house service to take it, its files aren't read any further.
-            if (!file || !(await ensureReady())) return leftOut(file?.copy.instances.length ?? 0);
+            if (!file || !(await ensureReady())) return NOTHING_TAKEN;
             inData = true;
           }
         } else if (ev.type === 'data') {
@@ -162,7 +177,7 @@ export async function takeBackHouseService(
           } else if (inData) {
             pending.push(Buffer.from(ev.data));
             pendingBytes += ev.data.length;
-            if (pendingBytes >= HOUSE_SERVICE_COPY_PIECE_BYTES) await flush();
+            if (pendingBytes >= HOUSE_SERVICE_COPY_PIECE_BYTES) await flush(false);
           }
         } else if (json) {
           const parsed = HouseServiceCopyFile.safeParse(
@@ -172,7 +187,7 @@ export async function takeBackHouseService(
           if (!parsed.success) throw new Error('the house service’s copy doesn’t read');
           file = parsed.data;
         } else if (inData) {
-          await flush();
+          await flush(true);
           inData = false;
         }
       }
@@ -183,20 +198,55 @@ export async function takeBackHouseService(
       { err: err instanceof Error ? err.message : String(err) },
       'backup restore: the house service’s copy could not be read',
     );
-    return leftOut(file?.copy.instances.length ?? 1);
+    return NOTHING_TAKEN;
   }
-  if (!file) return leftOut(0);
-  if (!(await ensureReady())) return leftOut(file.copy.instances.length);
+  if (!file || !(await ensureReady())) return NOTHING_TAKEN;
   try {
     const res = await native.copyImport({ copyId, copy: file.copy, data: file.data });
-    const added = res.instances.filter((i) => i.outcome === 'added').length;
-    const missing = res.instances.filter((i) => i.outcome === 'unknown' || i.outcome === 'taken').length;
-    return { notes: leftOut(missing).notes, added };
+    return {
+      taken: true,
+      added: res.instances.filter((i) => i.outcome === 'added').length,
+      scopes: [...new Set(file.copy.service.map((k) => k.scope))],
+    };
   } catch (err) {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
       'backup restore: the house service didn’t take its copy back',
     );
-    return leftOut(file.copy.instances.length);
+    return NOTHING_TAKEN;
   }
+}
+
+/**
+ * What the restored house needs set up again, by the names people know: each native source whose instance this
+ * Whombat's house service doesn't run (never taken back, an integration it lacks, a device another instance runs, or
+ * no house service answering), and Apple Home when it is on and its bridge's pairing didn't come back.
+ */
+export async function houseServiceLeftOut(
+  services: Services,
+  burrowId: string,
+  back: HouseServiceTakeBack,
+): Promise<BackupNote[]> {
+  const [house] = await services.db
+    .select({ id: houses.id, appleHome: houses.appleHome })
+    .from(houses)
+    .where(eq(houses.burrowId, burrowId));
+  if (!house) return [];
+  const sources = await services.db
+    .select({ name: houseSources.name, instanceId: houseSources.nativeInstanceId })
+    .from(houseSources)
+    .where(and(eq(houseSources.houseId, house.id), isNotNull(houseSources.nativeInstanceId)));
+  const native = houseServiceFor(services).native;
+  let running = new Set<string>();
+  if (sources.length > 0 && native.isConfigured && native.connected) {
+    const status = await native.status().catch(() => null);
+    running = new Set(status?.instances.map((i) => i.id) ?? []);
+  }
+  const names = sources.filter((s) => !s.instanceId || !running.has(s.instanceId)).map((s) => s.name);
+  if (house.appleHome?.enabled && !(back.taken && back.scopes.includes(APPLE_HOME_SCOPE))) {
+    names.push(APPLE_HOME_NAME);
+  }
+  return names.length > 0
+    ? [{ code: 'sign_in_left_out', category: 'house', count: names.length, names: names.slice(0, 20) }]
+    : [];
 }

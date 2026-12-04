@@ -13,6 +13,7 @@ import {
   type BackupCategoryEstimate,
   type BackupHouseHistoryHour,
   type BackupHouseTileRef,
+  collectBackupIds,
   type HouseClimateLimits,
   type HouseTempUnit,
   type HouseTileRef,
@@ -454,6 +455,24 @@ export async function collectHouse(scope: CollectScope, out: CategoryOut, all: C
     });
   }
 
+  // The alarm's settings, never its state; its people are referred to like For you's. Before For you and the
+  // members' permissions, whose tiles may name the alarm's panel.
+  for (const alarm of alarmRows) {
+    for (const id of alarm.config.notifyPrincipalIds ?? []) if (activePersonIds.has(id)) out.ref(id);
+    await out.record({
+      type: 'house_alarm',
+      device: alarm.deviceId,
+      capability: alarm.capabilityId,
+      source: alarm.sourceId,
+      config: {
+        ...alarm.config,
+        notifyPrincipalIds: alarm.config.notifyPrincipalIds?.filter((id) => activePersonIds.has(id)) ?? null,
+      } as unknown as JsonObject,
+      createdAt: iso(alarm.createdAt),
+      updatedAt: iso(alarm.updatedAt),
+    });
+  }
+
   for (const row of forYouRows) {
     if (!activePersonIds.has(row.principalId)) continue;
     out.ref(row.principalId);
@@ -493,23 +512,6 @@ export async function collectHouse(scope: CollectScope, out: CategoryOut, all: C
     });
   }
 
-  // The alarm's settings, never its state; its people are referred to like For you's.
-  for (const alarm of alarmRows) {
-    for (const id of alarm.config.notifyPrincipalIds ?? []) if (activePersonIds.has(id)) out.ref(id);
-    await out.record({
-      type: 'house_alarm',
-      device: alarm.deviceId,
-      capability: alarm.capabilityId,
-      source: alarm.sourceId,
-      config: {
-        ...alarm.config,
-        notifyPrincipalIds: alarm.config.notifyPrincipalIds?.filter((id) => activePersonIds.has(id)) ?? null,
-      } as unknown as JsonObject,
-      createdAt: iso(alarm.createdAt),
-      updatedAt: iso(alarm.updatedAt),
-    });
-  }
-
   for (const h of helperRows) {
     await out.record({
       type: 'house_helper',
@@ -521,6 +523,9 @@ export async function collectHouse(scope: CollectScope, out: CategoryOut, all: C
   }
 
   for (const q of sequenceRows) {
+    // People its checks name (someone home or away) come back as the people here.
+    for (const id of collectBackupIds(q.definition as unknown as JsonObject))
+      if (id.startsWith('prn_')) out.ref(id);
     await out.record({
       type: 'house_sequence',
       id: q.id,
@@ -530,33 +535,40 @@ export async function collectHouse(scope: CollectScope, out: CategoryOut, all: C
   }
 
   await collectHistory(db, out, [...keptCapIds]);
-  await collectServiceCopy(
-    scope,
-    out,
-    all,
-    sourceRows.filter((s) => s.nativeInstanceId).length + (house.appleHome?.enabled ? 1 : 0),
-  );
+  await collectServiceCopy(scope, out, all, {
+    sources: sourceRows.flatMap((s) =>
+      s.nativeInstanceId ? [{ name: s.name, instanceId: s.nativeInstanceId }] : [],
+    ),
+    appleHome: house.appleHome?.enabled === true,
+  });
 }
 
 /**
- * The house service's copy as the file's own entry. When the house service is there but can't make it, its native
- * sources (and Apple Home) come back needing to be set up again, and the file says so.
+ * The house service's copy as the file's own entry. What it doesn't carry (no house service answering, a native
+ * source whose instance isn't in it, Apple Home's bridge without its pairing) comes back needing to be set up again,
+ * and the file says so by name.
  */
 async function collectServiceCopy(
   scope: CollectScope,
   out: CategoryOut,
   all: CollectOut,
-  /** Native sources, and Apple Home when it is on: what would need setting up again without the copy. */
-  needing: number,
+  needs: { sources: { name: string; instanceId: string }[]; appleHome: boolean },
 ): Promise<void> {
+  let carried: { instanceIds: string[]; scopes: string[] } | null = null;
   try {
     const copy = await spoolHouseServiceCopy(scope.services, scope.scratch);
-    if (copy) all.houseService = { spool: copy.spool, size: copy.size };
+    if (copy) {
+      all.houseService = { spool: copy.spool, size: copy.size };
+      carried = copy;
+    }
   } catch (err) {
     scope.services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
       'backup: the house service’s copy was left out',
     );
-    out.note('sign_in_left_out', needing);
   }
+  const instances = new Set(carried?.instanceIds ?? []);
+  const names = needs.sources.filter((s) => !instances.has(s.instanceId)).map((s) => s.name);
+  if (needs.appleHome && !carried?.scopes.includes('apple_home')) names.push('Apple Home');
+  out.note('sign_in_left_out', names.length, names);
 }
