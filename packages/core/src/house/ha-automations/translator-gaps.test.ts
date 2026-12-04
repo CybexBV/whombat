@@ -703,4 +703,71 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
       ]);
     }
   });
+
+  it('G4: maps motion_blinds.set_absolute_position with tilt_position to set_cover with position and tilt', () => {
+    const both = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [
+        {
+          action: 'motion_blinds.set_absolute_position',
+          target: { entity_id: 'cover.example_blind' },
+          data: { absolute_position: 100, tilt_position: 50 },
+        },
+      ],
+    }).auto;
+    expect(both.status).toBe('can_move');
+    expect(both.reasons).toEqual([]);
+    expect(both.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_blind',
+      command: { kind: 'set_cover', position: 100, tilt: 50 },
+    });
+
+    const tiltOnly = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [
+        {
+          action: 'motion_blinds.set_absolute_position',
+          target: { entity_id: 'cover.example_blind' },
+          data: { tilt_position: 25 },
+        },
+      ],
+    }).auto;
+    expect(tiltOnly.status).toBe('can_move');
+    expect(tiltOnly.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_blind',
+      command: { kind: 'set_cover', tilt: 25 },
+    });
+
+    const badTilt = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [
+        {
+          action: 'motion_blinds.set_absolute_position',
+          target: { entity_id: 'cover.example_blind' },
+          data: { absolute_position: 100, tilt_position: 150 },
+        },
+      ],
+    }).auto;
+    expect(badTilt.status).toBe('stays_in_ha');
+    expect(badTilt.reasons).toEqual([
+      expect.objectContaining({ code: 'unsupported_service_option', detail: 'tilt_position' }),
+    ]);
+
+    const extraWidth = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [
+        {
+          action: 'motion_blinds.set_absolute_position',
+          target: { entity_id: 'cover.example_blind' },
+          data: { absolute_position: 100, width: 50 },
+        },
+      ],
+    }).auto;
+    expect(extraWidth.status).toBe('stays_in_ha');
+    expect(extraWidth.reasons).toEqual([
+      expect.objectContaining({ code: 'unsupported_service_option', detail: 'width' }),
+    ]);
+  });
 });

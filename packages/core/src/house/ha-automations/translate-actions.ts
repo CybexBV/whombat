@@ -51,7 +51,7 @@ const SERVICE_DATA_KEYS: Readonly<Record<string, readonly string[]>> = {
   'light.toggle': ['transition'],
   'cover.set_cover_position': ['position'],
   'cover.set_cover_tilt_position': ['tilt_position'],
-  'motion_blinds.set_absolute_position': ['absolute_position'],
+  'motion_blinds.set_absolute_position': ['absolute_position', 'tilt_position'],
   'media_player.select_source': ['source'],
   'media_player.volume_set': ['volume_level'],
   'media_player.volume_mute': ['is_volume_muted'],
@@ -596,10 +596,13 @@ function translateCapabilityService(
       }
     } else if (domain === 'motion_blinds') {
       if (service === 'set_absolute_position') {
-        const pos = finiteNum(data.absolute_position);
-        if (pos !== null && pos >= 0 && pos <= 100) {
-          command = { kind: 'set_cover', position: Math.round(pos) };
-        } else {
+        const hasPos = data.absolute_position !== undefined && data.absolute_position !== null;
+        const hasTilt = data.tilt_position !== undefined && data.tilt_position !== null;
+        const pos = hasPos ? finiteNum(data.absolute_position) : null;
+        const tilt = hasTilt ? finiteNum(data.tilt_position) : null;
+        const posValid = !hasPos || (pos !== null && pos >= 0 && pos <= 100);
+        const tiltValid = !hasTilt || (tilt !== null && tilt >= 0 && tilt <= 100);
+        if (!posValid || (!hasPos && !hasTilt)) {
           c.reasons.push({
             code: 'unsupported_service_option',
             service: fullService,
@@ -608,6 +611,21 @@ function translateCapabilityService(
             detail: 'absolute_position',
           });
           specificRefusal = true;
+        } else if (!tiltValid) {
+          c.reasons.push({
+            code: 'unsupported_service_option',
+            service: fullService,
+            entityId: eid,
+            targetName: cap.deviceName,
+            detail: 'tilt_position',
+          });
+          specificRefusal = true;
+        } else {
+          command = {
+            kind: 'set_cover',
+            ...(pos !== null ? { position: Math.round(pos) } : {}),
+            ...(tilt !== null ? { tilt: Math.round(tilt) } : {}),
+          };
         }
       }
     } else if (domain === 'cover' || (domain === 'homeassistant' && cap.kind === 'cover')) {

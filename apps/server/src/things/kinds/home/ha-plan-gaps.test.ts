@@ -183,4 +183,23 @@ describe('HA bridge white channel and media source support', () => {
       ),
     ).toBe('unsupported');
   });
+
+  it('plans motion_blinds.set_absolute_position when a bridged Motionblinds cover sets both position and tilt', () => {
+    const call = planHouseHaCall({
+      entityId: 'cover.example_blind',
+      capabilityKind: 'cover',
+      doorKind: null,
+      name: 'Example blind',
+      state: { s: 'open', a: { supported_features: 4 | 128 } },
+      action: { kind: 'set_cover', position: 100, tilt: 50 },
+      haPlatform: 'motion_blinds',
+    });
+    expect(call.domain).toBe('motion_blinds');
+    expect(call.service).toBe('set_absolute_position');
+    expect(call.data).toEqual({
+      entity_id: 'cover.example_blind',
+      absolute_position: 100,
+      tilt_position: 50,
+    });
+  });
 });

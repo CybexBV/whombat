@@ -276,6 +276,8 @@ export interface PlanHouseCallInput {
   targetTemperatureUnit?: HouseTempUnit;
   /** Home Assistant's entity category: a setting (`config`, `diagnostic`) is never a door control. */
   entityCategory?: string | null;
+  /** Home Assistant's registry platform (integration domain, e.g. `androidtv` or `motion_blinds`), when known. */
+  haPlatform?: string | null;
   /** Source temperature unit (`C` or `F`) used by the entity and for thermostat defaults when HA omits them. */
   temperatureUnit?: HouseTempUnit;
 }
@@ -535,6 +537,24 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     case 'set_cover': {
       if (domain !== 'cover') throw houseBadRequest('unsupported', `${name} is not a cover.`);
       const features = num(attrs.supported_features) ?? 0;
+      if (
+        action.position !== undefined &&
+        action.tilt !== undefined &&
+        input.haPlatform?.trim().toLowerCase() === 'motion_blinds'
+      ) {
+        if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set a position.`);
+        if (!(features & 128)) throw houseBadRequest('unsupported', `${name} can’t set a tilt.`);
+        const pos = Math.round(Math.min(100, Math.max(0, action.position)));
+        const tilt = Math.round(Math.min(100, Math.max(0, action.tilt)));
+        return {
+          domain: 'motion_blinds',
+          service: 'set_absolute_position',
+          data: { ...baseData, absolute_position: pos, tilt_position: tilt },
+          message: `Set ${name} to ${pos}% (tilt ${tilt}%).`,
+          title: `Set ${name} to ${pos}%`,
+          everyday: true,
+        };
+      }
       if (action.position !== undefined) {
         if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set a position.`);
         const pos = Math.round(Math.min(100, Math.max(0, action.position)));
