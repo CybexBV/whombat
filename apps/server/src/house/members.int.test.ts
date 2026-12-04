@@ -1847,7 +1847,7 @@ describe('Whombat House members (milestone 1b)', () => {
       m.runtime.events.setHouseViewerLookupHookForTest(null);
     }
   });
-  it('lets a member list and run only the scenes they may use, from minor 62, and never change one', async () => {
+  it('lets a member list and run only the scenes they may use, from minor 63, and never change one', async () => {
     await ok(owner, 'house.permissions.set', {
       params: B,
       body: {

@@ -69,6 +69,7 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('4000', 'Lonen en salarissen', 'expense', 'wages'),
   a('4010', 'Sociale lasten', 'expense', 'employer_charges'),
   a('4020', 'Pensioenlasten', 'expense', 'pension_costs'),
+  a('4030', 'Overige personeelskosten', 'expense'),
   a('4100', 'Huur', 'expense'),
   a('4110', 'Gas, water en elektra', 'expense', null, 'nl_high'),
   a('4200', 'Kantoorbenodigdheden', 'expense', null, 'nl_high'),
@@ -78,6 +79,8 @@ const NL_SMALL_BUSINESS: readonly ChartTemplateAccount[] = Object.freeze([
   a('4300', 'Autokosten', 'expense', null, 'nl_high'),
   a('4310', 'Brandstof', 'expense', null, 'nl_high'),
   a('4400', 'Reis- en verblijfkosten', 'expense'),
+  a('4410', 'Representatiekosten', 'expense'),
+  a('4420', 'Relatiegeschenken', 'expense'),
   a('4500', 'Reclame- en advertentiekosten', 'expense', null, 'nl_high'),
   a('4600', 'Accountants- en advieskosten', 'expense', null, 'nl_high'),
   a('4610', 'Administratiekosten', 'expense', null, 'nl_high'),
@@ -163,6 +166,7 @@ const EENMANSZAAK_ROLES: readonly AccountRole[] = AccountRole.options.filter(
  */
 export const ROLE_ACCOUNT_TYPES: Partial<Record<AccountRole, readonly AccountType[]>> = {
   transit: ['asset'],
+  cash: ['asset'],
   vat_settlement: ['asset', 'liability'],
   vpb_payable: ['liability'],
   current_account: ['asset', 'liability'],
@@ -256,8 +260,14 @@ export function templateAccountsToAdd(
 }
 
 /**
+ * Roles a chart gets only when they are first used, never from a template: the cash box's role comes with the first
+ * *Paid from the business's cash*, since a role on `Kas` changes what may be booked on it.
+ */
+export const ROLES_ON_FIRST_USE: ReadonlySet<AccountRole> = new Set<AccountRole>(['cash']);
+
+/**
  * The roles that have no account in a chart, for the given legal form (or explicit list of expected roles; defaults to
- * a BV's roles when omitted).
+ * a BV's roles when omitted). A role given on first use isn't missing.
  */
 export function missingRoles(
   accounts: readonly Pick<FinanceAccount, 'role'>[],
@@ -265,5 +275,5 @@ export function missingRoles(
 ): AccountRole[] {
   const have = new Set(accounts.flatMap((x) => (x.role ? [x.role] : [])));
   const roles = Array.isArray(expected) ? expected : rolesFor(expected as FormKind | null);
-  return roles.filter((role) => !have.has(role));
+  return roles.filter((role) => !have.has(role) && !ROLES_ON_FIRST_USE.has(role));
 }

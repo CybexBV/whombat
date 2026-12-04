@@ -267,8 +267,8 @@ describe('Whombat House protocol surface (minors 42 to 49, alarm 55)', () => {
     }
   });
 
-  it('lets members list and run scenes from minor 62, never change or delete them', () => {
-    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(62);
+  it('lets members list and run scenes from minor 63, never change or delete them', () => {
+    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(63);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MEMBER_SCENES_MINOR);
     expect(memberSessionOp('house.scenes')).toBe(true);
     expect(memberSessionOp('house.scene.run')).toBe(true);

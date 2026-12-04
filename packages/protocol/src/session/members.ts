@@ -211,7 +211,7 @@ export const MEMBER_SESSION_OPS = [
   // Whombat House history and energy reads (session minor 59): guarded per capability and permission.
   'house.history',
   'house.energy',
-  // Scenes they may use (session minor 62): listed and run within their House permissions; only the owner changes them.
+  // Scenes they may use (session minor 63): listed and run within their House permissions; only the owner changes them.
   'house.scenes',
   'house.scene.run',
 ] as const satisfies readonly OperationName[];

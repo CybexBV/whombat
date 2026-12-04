@@ -50,5 +50,7 @@ export const FINANCE_ERROR_CODES = [
   // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
   // reason on that row and carry on with the rest. Any approval of a draft its VAT holds gets it too.
   'needs_look',
+  // A receipt photo in a format browsers can't show (HEIC, HEIF): convert it to JPEG first (from FINANCE_RECEIPTS_MINOR).
+  'unsupported_photo',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];

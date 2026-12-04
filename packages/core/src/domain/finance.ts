@@ -14,6 +14,7 @@ import {
   FinanceDeadlineSummary,
   FinanceOverdueInvoice,
 } from './finance-deadlines.js';
+import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -53,6 +54,7 @@ import {
 } from './finance-types.js';
 
 export * from './finance-imports.js';
+export * from './finance-receipt-types.js';
 export * from './finance-types.js';
 
 const Name = z.string().trim().min(1).max(200);
@@ -196,6 +198,8 @@ export const AccountRole = z.enum([
   // Eenmanszaak private roles (from FINANCE_EENMANSZAAK_MINOR): private withdrawals and private deposits.
   'private_withdrawals',
   'private_deposits',
+  // The business's cash box (from FINANCE_RECEIPTS_MINOR): what *Paid from the business's cash* books against.
+  'cash',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 
@@ -498,6 +502,10 @@ export const FinanceDossier = z.object({
   private: z.boolean().optional(),
   /** Why its document couldn't be read, while that holds (status `error`, or `needs_review` for `no_text`). */
   problem: DossierProblem.nullable().optional(),
+  /** A receipt the owner typed: what they typed, its VAT decision and checks (from FINANCE_RECEIPTS_MINOR). */
+  receipt: FinanceReceiptFacts.optional(),
+  /** See `FinanceDossierSummary.typeFirst`. */
+  typeFirst: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -529,6 +537,11 @@ export const FinanceDossierSummary = z.object({
   private: z.boolean().optional(),
   sender: Text(320).nullable().optional(),
   fileName: Text(255).nullable().optional(),
+  /**
+   * A receipt the owner added that nobody typed yet: its fields are checked by typing it (*Type receipt*), and the box
+   * refuses *The fields are right* for it (from FINANCE_RECEIPTS_MINOR; absent otherwise).
+   */
+  typeFirst: z.boolean().optional(),
   createdAt: z.string(),
 });
 export type FinanceDossierSummary = z.infer<typeof FinanceDossierSummary>;
@@ -634,6 +647,14 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('own_transfer') }),
   z.object({ kind: z.literal('fallback') }),
   z.object({ kind: z.literal('manual') }),
+  // The owner's answer to how an open receipt or invoice was paid (from FINANCE_RECEIPTS_MINOR). `fuelVat`: a fuel
+  // receipt whose booking deducted VAT, paid with own money: its VAT goes out of the return when this draft is booked,
+  // or is kept and listed for the accountant.
+  z.object({
+    kind: z.literal('item_answer'),
+    answer: z.enum(['own_money', 'cash']),
+    fuelVat: z.enum(['out', 'kept']).optional(),
+  }),
   z.object({
     kind: z.literal('answer'),
     answer: DraftAnswer,
@@ -658,6 +679,8 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     code: z.literal('item_not_in_books'),
     itemRef: Text(140),
     side: z.enum(['receivable', 'payable']),
+    /** The pending document draft that opens the item; *Book all* books it first (from FINANCE_RECEIPTS_MINOR). */
+    waitsFor: FinanceProposalId.optional(),
   }),
   z.object({
     code: z.literal('item_not_open'),
@@ -1287,11 +1310,12 @@ export const TodoKind = z.enum([
   'difference',
   'overdue_invoice',
   'deadline',
+  'item',
 ]);
 export type TodoKind = z.infer<typeof TodoKind>;
 
 export const FinanceTodoItem = z.object({
-  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`). */
+  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`, `i:<dossier>`). */
   key: Text(80),
   group: TodoGroup,
   kind: TodoKind,
@@ -1323,6 +1347,16 @@ export const FinanceTodoItem = z.object({
   overdueInvoice: FinanceOverdueInvoice.nullable().optional(),
   /** Upcoming or overdue tax, KVK or handover deadline (omitted below FINANCE_DEADLINES_MINOR). */
   deadline: FinanceDeadlineReminder.nullable().optional(),
+  /** Kind `item`: the open receipt or invoice the bank shows no payment of (from FINANCE_RECEIPTS_MINOR). */
+  itemAsk: FinanceItemAsk.optional(),
+  /**
+   * A document draft's payments that wait only for it to be booked: *Book all* books each right after it, wherever it is
+   * listed (from FINANCE_RECEIPTS_MINOR).
+   */
+  bookAfter: z
+    .array(z.object({ id: FinanceProposalId, version: z.number().int().min(1), description: Text(200) }))
+    .max(20)
+    .optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

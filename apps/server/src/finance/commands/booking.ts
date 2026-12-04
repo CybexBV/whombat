@@ -52,6 +52,8 @@ import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
+import { fuelVatOnApproval } from '../receipts/fuel';
+import { endLineHold } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 
 /** Who made a draft by hand: the owner, or the assistant acting in the owner's turn. */
@@ -106,11 +108,16 @@ export const financeApproveProposal = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     // Posted on the owner's card: the entry's trail names that yes.
     const decisionRef = input.decisionRef ?? ctx.approvalId ?? null;
+    // Fuel paid with own money: its VAT goes out together with the payment, never before it is approved.
+    await fuelVatOnApproval(tx, ctx, input, ownerId);
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
     if (!out.replay) {
       await afterPosting(tx, ctx, out.proposal, ownerId);
       // A booked invoice's credit notes Whombat drafted at another rate are drafted again at the booked one.
       await redraftLinkedCredits(tx, ctx, out.proposal.dossierId, ownerId);
+      // A line booked is done: a receipt added to it lets it go, so its reversal leaves the line free.
+      if (out.proposal.bankLineId)
+        await endLineHold(tx, ctx, out.proposal.bankLineId, ownerId, out.proposal.adminId);
       if (out.proposal.bankLineId) {
         await settledQuestions(ctx, ownerId, () =>
           settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
@@ -250,6 +257,8 @@ export const financeBankAct = financeCommand({
           missing: out.missing,
         });
       proposal = out.proposal;
+      // *Make a booking* pairs the line with what the owner asked for: a receipt added to it lets it go.
+      await endLineHold(tx, ctx, line.id, ownerId, line.adminId);
     } else if (action === 'ignore') {
       if (line.status !== 'ignored') {
         // A line set aside keeps no draft: it isn't going to be booked.
@@ -261,6 +270,8 @@ export const financeBankAct = financeCommand({
           .update(financeBankLines)
           .set({ status: 'ignored', proposalId: null, ignoredAt: ctx.now, updatedAt: ctx.now })
           .where(eq(financeBankLines.id, line.id));
+        // A receipt added to the line lets it go: brought back, the line takes a new receipt.
+        await endLineHold(tx, ctx, line.id, ownerId, line.adminId);
         await settledQuestions(ctx, ownerId, () => settleBankLineQuestions(tx, ctx, line.id, 'ignored'));
       }
     } else if (line.status === 'ignored') {
