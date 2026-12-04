@@ -248,6 +248,15 @@ export type DeskFlowWho = DeskFlowMakerId | 'other';
 export type DeskFlowState = 'idle' | 'queued' | 'running' | 'waiting' | 'passed' | 'failed';
 export type DeskFlowElder = 'scholar' | 'tinker' | 'weaver' | 'wanderer';
 export type DeskFlowPose = 'waiting' | 'thinking' | 'answered' | 'agrees' | 'doubts';
+/** The poses the page draws an elder in: a seat's, or dozing on the bench while no council sits. */
+export type DeskElderPose = DeskFlowPose | 'resting';
+export type DeskFlowTo = 'code' | 'whombat' | 'other';
+/** One place a maker's output went over the last minute, in tokens a second; another program by its name. */
+export interface DeskFlowOutlet {
+  to: DeskFlowTo;
+  name?: string | undefined;
+  rate: number;
+}
 
 export interface DeskFlowMaker {
   id: DeskFlowMakerId;
@@ -255,6 +264,8 @@ export interface DeskFlowMaker {
   models?: string | undefined;
   /** Output tokens a second over the last minute; absent where nothing measures it. */
   rate?: number | undefined;
+  /** Where that output went, the most first; absent where nothing says. */
+  to?: DeskFlowOutlet[] | undefined;
   busy: number;
   /** Output tokens a minute over the last hour, oldest first. */
   minutes?: number[] | undefined;

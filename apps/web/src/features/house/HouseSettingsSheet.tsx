@@ -671,26 +671,20 @@ export function HouseSettingsSheet({
                     </button>
                   </div>
                 </div>
+                {/* Every switch, button and cover starts everyday; this only opens them to fine-tune, so no count. */}
                 <div className={styles.ctl}>
                   <div className={styles.ctlTx}>
-                    <b>
-                      {countLabel(
-                        settings.counts.toMark,
-                        'house.settings.toMarkNone',
-                        'house.settings.toMarkOne',
-                        'house.settings.toMark',
-                      )}
-                    </b>
-                    <small>{t('house.settings.toMarkLine')}</small>
+                    <b>{t('house.settings.whoUses')}</b>
+                    <small>{t('house.settings.whoUsesLine')}</small>
                   </div>
                   <div className={styles.ctlEnd}>
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
-                      disabled={settings.counts.toMark === 0}
+                      aria-label={`${t('house.forYouChange')}: ${t('house.settings.whoUses')}`}
                       onClick={() => setSub('toMark')}
                     >
-                      {t('house.settings.mark')}
+                      {t('house.forYouChange')}
                     </button>
                   </div>
                 </div>

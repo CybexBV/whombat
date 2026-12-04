@@ -52,7 +52,12 @@ describe('Doors and gates on the phone', () => {
     const poort = (await list('doors')).find((d) => d.name === 'Poort');
     await mark(poort?.id ?? '', 'everyday');
     const choices = await list('door_choices');
-    expect(choices.map((d) => [d.name, doorChoiceRow(d, ctx).door])).toEqual([['Poort', false]]);
+    // Unmarked switches are everyday, so they are offered as doors too.
+    expect(choices.map((d) => [d.name, doorChoiceRow(d, ctx).door]).sort()).toEqual([
+      ['Kerstverlichting', false],
+      ['Pomp vijver', false],
+      ['Poort', false],
+    ]);
   });
 
   it('asks before a door is taken out, saying who can open it then', () => {

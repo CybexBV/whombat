@@ -180,16 +180,19 @@ function buildSnapshot(scenes: HouseScene[] = []): HouseSnapshot {
     ],
   });
 
-  const unclassifiedCover = makeDevice({
-    id: 'hdv_ucover',
-    name: 'Unknown cover',
+  // A cover nobody marked is everyday, but this one the owner keeps to themselves.
+  const ownersCover = makeDevice({
+    id: 'hdv_ocover',
+    name: 'Owner’s cover',
+    deviceClass: 'owner',
+    ownerSetClass: true,
     capabilities: [
       makeCap({
-        id: 'hcp_ucover',
-        deviceId: 'hdv_ucover',
+        id: 'hcp_ocover',
+        deviceId: 'hdv_ocover',
         kind: 'cover',
-        name: 'Unknown cover',
-        meta: { deviceClass: null, unit: null, min: null, max: null, step: null, needsClass: true },
+        name: 'Owner’s cover',
+        meta: { deviceClass: null, unit: null, min: null, max: null, step: null },
         state: { available: true, stale: false, lastChanged: NOW, coverState: 'closed' },
       }),
     ],
@@ -292,7 +295,7 @@ function buildSnapshot(scenes: HouseScene[] = []): HouseSnapshot {
       kitchenBlind,
       kitchenLock,
       garageDoorCover,
-      unclassifiedCover,
+      ownersCover,
       kitchenSwitch,
       kitchenThermostat,
       hiddenLight,

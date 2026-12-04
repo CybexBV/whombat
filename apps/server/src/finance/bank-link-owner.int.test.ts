@@ -2,7 +2,8 @@
  * The bank link as the owner and support meet it (docs/architecture/finance.md, “The bank link”): a new link only on a
  * box in the pilot and once per integration, the owner's alone; To do and the Inbox per business and per app version;
  * closing a month the link may still bring lines into; what support counts; open screens that follow; and one transfer
- * a statement file and the link date a day apart, never held twice. Needs Postgres: these read and write the link's
+ * a statement file and the link date a day apart, never held twice; a line it brings in that the owner books straight to
+ * revenue after KOR ended is held like any bank booking. Needs Postgres: these read and write the link's
  * rows, statements and journal through the commit pipeline, as the routes and the hourly round do.
  */
 import { randomBytes } from 'node:crypto';
@@ -15,6 +16,7 @@ import { decideApproval } from '../commands/approvals';
 import { sendMessage } from '../commands/messages';
 import {
   approvals,
+  financeAdministrations,
   financeBankLines,
   financeBankLinks,
   financeBankStatements,
@@ -27,6 +29,7 @@ import { callTool } from '../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import type { Services } from '../services';
 import { AS_OWNER, bankLinkWorld, camt, entry, line } from '../test/bank-link';
+import { debitLine, saleLine } from '../test/finance-sales';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor, sessionFor } from '../test/tokens';
 import { financeBankLinkSave, financeBankLinkStore } from './bank-link/commands';
@@ -821,5 +824,57 @@ describe('the bank link for the owner', () => {
     expect((await w.call('DELETE', `/bank-links/${s.linkId}`)).statusCode).toBe(200);
     expect((await w.call('GET', '/bank-links')).json().links).toEqual([]);
     expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-1']);
+  });
+
+  it('holds a line it brought in that the owner books straight to revenue without VAT after KOR ended', async () => {
+    const s = await w.setup('Link after KOR');
+    // KOR until the end of October, VAT returns from November.
+    const [admin] = await t.services.db
+      .select({ version: financeAdministrations.version })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, s.adminId));
+    const schemes = await w.call('PATCH', `/administrations/${s.adminId}`, {
+      expectedVersion: admin?.version,
+      changes: {
+        vatFiling: 'returns',
+        vatSchemes: [
+          { startsOn: '2026-01-01', endsOn: '2026-10-31', scheme: 'kor' },
+          { startsOn: '2026-11-01', endsOn: null, scheme: 'standard' },
+        ],
+      },
+    });
+    expect(schemes.statusCode, schemes.body).toBe(200);
+    s.ponto.book(s.account.id, line('tx-sale', '2026-11-21', '50.00', { counterpartName: 'Voorbeeldklant' }));
+    s.account.balance = '1050.00';
+    expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ problem: null, lines: 1 });
+    await t.services.background.settle();
+    const [bankLine] = await t.services.db
+      .select({ id: financeBankLines.id })
+      .from(financeBankLines)
+      .where(eq(financeBankLines.providerTxId, 'tx-sale'));
+    if (!bankLine) throw new Error('tx-sale not stored');
+
+    // The owner books the money that came in as a sale, without VAT.
+    const made = await w.call('POST', '/proposals', {
+      administrationId: s.adminId,
+      kind: 'bank',
+      entryDate: '2026-11-21',
+      description: 'Verkoop',
+      lines: [debitLine('1100', 5_000), saleLine('8000', 5_000, 'none')],
+      bankLineId: bankLine.id,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const draft = made.json().proposal as { id: string; version: number };
+    const look = await w.call('GET', `/proposals/${draft.id}`);
+    expect(look.json().proposal.lookReasons).toEqual([{ code: 'kor_ended_no_vat', endedOn: '2026-11-01' }]);
+    for (const bookAll of [false, true]) {
+      const booked = await w.call('POST', `/proposals/${draft.id}/approve`, {
+        expectedVersion: draft.version,
+        idempotencyKey: `k_${randomBytes(8).toString('hex')}`,
+        ...(bookAll ? { bookAll: { pressId: `press_${randomBytes(6).toString('hex')}` } } : {}),
+      });
+      expect(booked.statusCode, booked.body).toBe(409);
+      expect(booked.json().error.details.code).toBe('needs_look');
+    }
   });
 });

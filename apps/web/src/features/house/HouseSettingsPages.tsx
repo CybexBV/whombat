@@ -301,7 +301,7 @@ export function DevicesSubView({
                   <HouseMarkPick
                     label={displayName}
                     busy={busy}
-                    current={dev.ownerSetClass ? dev.deviceClass : null}
+                    current={dev.deviceClass}
                     onMark={(cls) => void onUpdate({ deviceId: dev.id, deviceClass: cls })}
                   />
                 ) : (

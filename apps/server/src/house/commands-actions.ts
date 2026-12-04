@@ -295,7 +295,6 @@ export async function validateHouseActionTarget(
       roomName,
       readOnly: c.readOnly || (src?.readOnly ?? false),
       needsCode: c.meta.needsCode,
-      needsClass: c.meta.needsClass,
       entityCategory: c.meta.entityCategory,
     }),
   }));

@@ -16,6 +16,7 @@ import type {
   FinanceBusinessFigures,
   FinanceStatus,
   FinanceTodoCounts,
+  OverviewThresholdNote,
 } from '@whombat/core';
 import {
   isNoVatReturns,
@@ -23,6 +24,7 @@ import {
   isWeekendDate,
   periodRange,
   rangeIncludesKor,
+  vatPeriodOf,
   vatSchemeOn,
   vatSchemeRefDay,
 } from '@whombat/core/finance';
@@ -373,6 +375,22 @@ function FiguresCard({
           <p className={stripCss.hint}>{t('fin.fig.vatKorLimit')}</p>
         </div>
       ) : null}
+      {figures?.thresholds && figures.thresholds.length > 0 ? (
+        <div className={fin.foot} data-overview-thresholds={figures.thresholds.length}>
+          <div className={fin.tx}>
+            {figures.thresholds.map((note) => (
+              <ThresholdNoteLine
+                key={`${note.kind}-${note.year ?? note.quarter ?? ''}`}
+                adminId={summary.id}
+                vatPeriod={figures.vat?.period ?? vatPeriodOf(today(), 'quarter')}
+                currency={figures.currency}
+                note={note}
+                fmt={fmt}
+              />
+            ))}
+          </div>
+        </div>
+      ) : null}
       {deadlinesOn && figures && figures.nextDeadline !== undefined ? (
         <div
           className={cx(fin.foot, deadlineCss.ovRow)}
@@ -604,6 +622,63 @@ function ComingIn({
         </div>
       </div>
     </section>
+  );
+}
+
+function ThresholdNoteLine({
+  adminId,
+  vatPeriod,
+  currency,
+  note,
+  fmt,
+}: {
+  adminId: string;
+  /** Today's VAT period: the limits are read for the year it is in. */
+  vatPeriod: string;
+  currency: string;
+  note: OverviewThresholdNote;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const amount = fmt.money(note.amount, currency);
+  const limit = fmt.money(note.limit, currency);
+  const quarter = note.exceededQuarter ?? note.quarter;
+  // A yearly limit's note set off by last year, not this year's turnover, says so.
+  const byLastYear = note.kind !== 'icp_goods' && note.previousYearExceeded && note.amount <= note.limit;
+  const text = byLastYear
+    ? t(`fin.ov.thr.${note.kind}.prevExceeded` as never, { limit, year: note.year ?? '' })
+    : note.kind === 'icp_goods' && note.exceededQuarter
+      ? t('fin.ov.thr.icp_goods.earlier', { limit, quarter: fmt.period(note.exceededQuarter) })
+      : t(`fin.ov.thr.${note.kind}.${note.status}` as never, {
+          amount,
+          limit,
+          year: note.year ?? '',
+          quarter: quarter ? fmt.period(quarter) : '',
+        });
+  const toIcp = note.kind === 'icp_goods';
+  return (
+    <p
+      className={cx(stripCss.hint, fin.stateLine)}
+      data-overview-threshold={note.kind}
+      data-threshold-status={note.status}
+    >
+      <Dot tone="warn" />
+      <span>
+        {text}{' '}
+        <TabLink
+          tab="reports"
+          search={{
+            admin: adminId,
+            report: toIcp ? 'icp' : 'vat',
+            // Today's period: the ICP quarter the note is about, else the VAT period that holds today.
+            period: toIcp && note.quarter ? note.quarter : vatPeriod,
+          }}
+          className={fin.linkish}
+        >
+          {t(toIcp ? 'fin.ov.thr.openIcp' : 'fin.ov.thr.openVat')}
+        </TabLink>
+      </span>
+    </p>
   );
 }
 

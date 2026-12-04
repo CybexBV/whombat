@@ -16,6 +16,12 @@ import {
   FinanceDeadlineSummary,
   FinanceOverdueInvoice,
 } from './finance-deadlines.js';
+import {
+  KorEndedNoVatReason,
+  KorThresholdCrossedReason,
+  OverviewThresholdNote,
+  RevenueKind,
+} from './finance-icp-kor.js';
 import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import { FinanceSetAside } from './finance-set-aside.js';
@@ -58,6 +64,7 @@ import {
 
 export * from './finance-ai-reading.js';
 export * from './finance-comparison.js';
+export * from './finance-icp-kor.js';
 export * from './finance-imports.js';
 export * from './finance-limits.js';
 export * from './finance-pairs.js';
@@ -116,6 +123,20 @@ export const FinanceAdministration = z.object({
     .array(z.lazy(() => AccountRole))
     .max(20)
     .optional(),
+  /** Chosen ICP listing cadence (omitted below FINANCE_ICP_MINOR; defaults to `quarter`). */
+  icpPeriod: VatPeriod.nullable().optional(),
+  /** Whether the business holds a written Belastingdienst permit for yearly ICP (omitted below FINANCE_ICP_MINOR). */
+  icpYearlyPermit: z.boolean().optional(),
+  /** Due date named on the yearly ICP permit (omitted below FINANCE_ICP_MINOR). */
+  icpYearlyPermitDue: FinanceDate.nullable().optional(),
+  /** Whether the business participates in EU-wide KOR (EU-KOR, €100,000 limit; omitted below FINANCE_ICP_MINOR). */
+  euKor: z.boolean().optional(),
+  /** Other EU countries where the business applies EU-KOR (omitted below FINANCE_ICP_MINOR). */
+  euKorCountries: z.array(CountryCode).max(30).optional(),
+  /** Charges the customer's country's VAT on goods sent to private customers elsewhere in the EU (FINANCE_ICP_MINOR). */
+  distanceSalesForeignVat: z.boolean().optional(),
+  /** Chose that below €10,000, a choice that lasts at least two years (omitted below FINANCE_ICP_MINOR). */
+  distanceSalesOptedForeign: z.boolean().optional(),
   /**
    * Whether an invoice sent to one of its addresses is its own, also when the invoice doesn't name it (off by default;
    * omitted below FINANCE_ADDRESS_MATCH_MINOR).
@@ -222,8 +243,10 @@ export const FinanceAccount = z.object({
   code: AccountCode,
   name: Name,
   type: AccountType,
-  /** The Dutch reference chart's code (RGS), when the owner or an import set it. */
+  /** The Dutch reference chart's code (RGS), when an import set it. */
   rgsCode: Text(40).nullable(),
+  /** What a revenue account holds, as the owner said; left out below `FINANCE_ICP_MINOR`. */
+  revenueKind: RevenueKind.nullable().optional(),
   defaultVatCode: z.lazy(() => VatCode).nullable(),
   role: AccountRole.nullable(),
   activeFrom: FinanceDate.nullable(),
@@ -385,6 +408,8 @@ export const InvoiceFields = z.object({
   paymentReference: Text(140).nullable(),
   /** The invoice a credit note corrects. */
   creditedInvoiceNumber: Text(80).nullable(),
+  /** When the goods or services were supplied, when the document says so (from FINANCE_ICP_MINOR). */
+  supplyDate: FinanceDate.nullable().optional(),
 });
 export type InvoiceFields = z.infer<typeof InvoiceFields>;
 
@@ -866,6 +891,9 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   // A purchase at the full amount (VAT as cost) on a standard VAT day, its VAT set for a KOR or exempt day (left out
   // below FINANCE_VAT_SCHEME_MINOR).
   z.object({ code: z.literal('vat_gross_in_returns') }),
+  // KOR turnover passing €20,000, and a no-VAT sale after KOR ended (from FINANCE_ICP_MINOR).
+  KorThresholdCrossedReason,
+  KorEndedNoVatReason,
   // A purchase credit note whose VAT differs from how the invoice it credits is booked now, on any day (left out below
   // FINANCE_VAT_SCHEME_MINOR).
   z.object({
@@ -1429,6 +1457,8 @@ export const FinanceBusinessFigures = z.object({
   receivable: FinanceOwed,
   /** The business owes (payables) today. */
   payable: FinanceOwed,
+  /** VAT thresholds near or above their limit (omitted below FINANCE_ICP_MINOR or when none apply). */
+  thresholds: z.array(OverviewThresholdNote).max(10).optional(),
   /** Count of unpaid sales invoices past their due date today (omitted below FINANCE_DEADLINES_MINOR). */
   overdueSalesCount: z.number().int().min(0).optional(),
   /** Next upcoming or overdue tax, KVK or handover date (omitted below FINANCE_DEADLINES_MINOR). */

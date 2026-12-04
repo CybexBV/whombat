@@ -204,6 +204,7 @@ export const SECRET_OPS = [
   'finance.importsPreview',
   'finance.importsRun',
   'finance.itemAnswer',
+  'finance.korEnd',
   'finance.mailSourcesBackfill',
   'finance.mailSourcesRemove',
   'finance.mailSourcesTrial',

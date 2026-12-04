@@ -748,7 +748,12 @@ export function evaluateVatSchemeLook(
       dossier: (draft.dossierId ? snapshot.dossiers.get(draft.dossierId) : undefined) ?? null,
     });
     if (out.hold) refusals.push(out.hold);
+    // The KOR's own reason: a refusal when approval refuses it (a sale held for VAT from the crossing on or after KOR
+    // ended), a note otherwise. Apps that know it see it in place of the KOR day's own sale note
+    // (`filterLookReasonsForMinor`); older apps keep that note.
     notes.push(...out.notes);
+    const korReason = snapshot.korLook?.reasonByDraft.get(draft.id);
+    if (korReason) (snapshot.korLook?.refuses.has(draft.id) ? refusals : notes).push(korReason);
     readyNotes.push(...out.readyNotes);
   }
 

@@ -12,13 +12,14 @@
  *   and not at all while it isn't paid (`cashSalesVat`);
  * - the balance from before the books: imported opening balances, the settlements counted for them and what was paid
  *   for a period before the books began.
+ * VAT counts from the day the owner ended KOR: what the VAT accounts hold from the KOR days before it no return counts.
  * A payment counts for a period when the *VAT* bank answer named it; one with an additional assessment's reference pays
  * what a filed return still lacks first and then its correction, and for a period not filed its own VAT. Whatever else
  * sits on `vat_settlement` (a payment or refund booked by hand, without a period) pays what is owed, or takes off what
  * is to get back, in total. Reads only.
  */
 import type { FinanceDate, PeriodKey } from '@whombat/core';
-import { periodRange } from '@whombat/core/finance';
+import { addDays, periodRange } from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, lte, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -29,6 +30,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
 import { BEFORE_BOOKS, type SettlementEntry, standsOn, vatSettlements } from './attribution';
@@ -50,16 +52,29 @@ type Reader = Db | Tx;
 const add = (map: Map<string, number>, key: string, value: number) =>
   map.set(key, (map.get(key) ?? 0) + value);
 
+type DaySpan = { from: FinanceDate; to: FinanceDate };
+
+/** The KOR days before the day the owner ended KOR (`kor_ended_on`), by the dated schemes; none while KOR never ended. */
+async function korDaysBeforeEnd(db: Reader, admin: AdministrationRow): Promise<DaySpan[]> {
+  const end = admin.korEndedOn;
+  if (end === null) return [];
+  const last = addDays(end, -1);
+  return (await loadAdminVatSchemes(db, admin))
+    .filter((p) => p.scheme === 'kor' && p.startsOn <= last)
+    .map((p) => ({ from: p.startsOn, to: p.endsOn !== null && p.endsOn < last ? p.endsOn : last }));
+}
+
 /** VAT owed and VAT to get back today, each part counted on its own (see the header). Credit positive amounts. */
 export async function vatToKeepAside(
   db: Reader,
   admin: AdministrationRow,
   today: FinanceDate,
 ): Promise<{ owed: number; refund: number }> {
-  const [chart, cadenceOn, filings] = await Promise.all([
+  const [chart, cadenceOn, filings, korDays] = await Promise.all([
     filingChart(db, admin.id),
     vatCadence(db, admin),
     liveFilings(db, admin.id),
+    korDaysBeforeEnd(db, admin),
   ]);
   const vatIds = chart.filter((a) => a.role !== null && VAT_ACCOUNT_ROLES.has(a.role)).map((a) => a.id);
   const settlementIds = chart.filter((a) => a.role === 'vat_settlement').map((a) => a.id);
@@ -97,7 +112,7 @@ export async function vatToKeepAside(
 
   const parts = new Map<string, number>();
   const [booked, onSettlement, paid] = await Promise.all([
-    vatByPeriod(db, admin.id, vatIds, all, filed, today, periodOf, laterYear),
+    vatByPeriod(db, admin.id, vatIds, all, filed, today, periodOf, laterYear, korDays),
     settlementAccount(db, admin.id, settlementIds, today),
     taggedPayments(db, admin.id, settlementIds, today),
   ]);
@@ -168,8 +183,9 @@ export async function vatToKeepAside(
 
 /**
  * The VAT accounts today by the period each line is dated in, credit positive, imported opening balances under
- * `BEFORE_BOOKS`, leaving out the settlements (counted by `attribution.ts`) and their reversals; and per filed period
- * apart, what was booked in it after its cut-off, but the entries `laterYear` names for it.
+ * `BEFORE_BOOKS`, leaving out the settlements (counted by `attribution.ts`) and their reversals, and the lines dated in
+ * `skip` (a reversal by its original's day); and per filed period apart, what was booked in it after its cut-off, but
+ * the entries `laterYear` names for it.
  */
 async function vatByPeriod(
   db: Reader,
@@ -180,11 +196,14 @@ async function vatByPeriod(
   today: FinanceDate,
   periodOf: (day: FinanceDate) => PeriodKey,
   laterYear: (period: PeriodKey) => Promise<ReadonlySet<string>>,
+  skip: readonly DaySpan[] = [],
 ): Promise<{ byPeriod: Map<string, number>; corrections: Map<PeriodKey, number> }> {
   const byPeriod = new Map<string, number>();
   const corrections = new Map<PeriodKey, number>();
   if (vatIds.length === 0) return { byPeriod, corrections };
   const ids = settlements.map((s) => s.entryId);
+  const dayOf = sql`coalesce((select o.entry_date from finance_entries o
+    where o.id = ${financeEntries.reversesEntryId}), ${financeEntries.entryDate})`;
   const where = and(
     eq(financeLines.adminId, adminId),
     inArray(financeLines.accountId, [...vatIds]),
@@ -193,6 +212,14 @@ async function vatByPeriod(
       ? [
           notInArray(financeEntries.id, ids),
           notInArray(sql`coalesce(${financeEntries.reversesEntryId}, '')`, ids),
+        ]
+      : []),
+    ...(skip.length > 0
+      ? [
+          sql`not (${sql.join(
+            skip.map((r) => sql`${dayOf} between ${r.from}::date and ${r.to}::date`),
+            sql` or `,
+          )})`,
         ]
       : []),
   );

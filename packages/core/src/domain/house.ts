@@ -475,7 +475,7 @@ export const HouseCapabilityMeta = z.object({
   /** Home Assistant's entity category (`config`, `diagnostic`): a setting or readout, never a door control. */
   entityCategory: z.string().max(32).nullable().optional(),
   isContact: z.boolean().optional(),
-  /** True for a switch, button or cover waiting on the owner to mark it everyday, door or owner. */
+  /** Kept for stored data and older apps; nothing waits for the owner's mark, so it is never true. */
   needsClass: z.boolean().optional(),
   /** Options for select-style owner settings. */
   options: z.array(z.string().max(120)).optional(),

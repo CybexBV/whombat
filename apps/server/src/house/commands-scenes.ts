@@ -323,7 +323,6 @@ export const houseSceneSet = defineCommand({
         meta: {
           ...cap.meta,
           doorKind: classification.doorKind,
-          needsClass: classification.needsClass,
         },
       };
       if (
@@ -651,7 +650,7 @@ async function planSceneRunForViewer(
           alsoSeenWith: classification.alsoSeenWith,
           actedWith: classification.actedWith,
           modeActedWith: classification.modeActedWith,
-          meta: { ...cap.meta, doorKind: classification.doorKind, needsClass: classification.needsClass },
+          meta: { ...cap.meta, doorKind: classification.doorKind },
         };
         if (!isCapabilityAllowedInScene(capCheck)) continue;
         if (!viewerCanSeeCapability(viewer, capCheck)) continue;
@@ -796,7 +795,6 @@ async function planSceneRunForViewer(
       meta: {
         ...safeCap.meta,
         doorKind: classification.doorKind,
-        needsClass: classification.needsClass,
       },
     };
 

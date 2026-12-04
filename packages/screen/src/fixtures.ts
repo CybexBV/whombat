@@ -1313,6 +1313,11 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       name: 'Claude',
       models: 'Opus 5.5 · Fable 5.2',
       rate: 1174,
+      to: [
+        { to: 'code', name: 'Claude Code', rate: 1020 },
+        { to: 'whombat', name: 'Whombat · Home', rate: 126 },
+        { to: 'other', name: 'Laptop', rate: 28 },
+      ],
       busy: 4,
       minutes: tokenMinutes(3, 40, 260, 70),
       limits: [
@@ -1326,6 +1331,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       name: 'ChatGPT',
       models: 'GPT-6.2 Sol',
       rate: 85,
+      to: [{ to: 'code', name: 'Codex', rate: 85 }],
       busy: 1,
       minutes: tokenMinutes(7, 5, 110, 5),
       limits: [
@@ -1338,6 +1344,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       name: 'Gemini',
       models: 'Gemini Neon 4',
       rate: 847,
+      to: [{ to: 'code', name: 'Gemini CLI', rate: 847 }],
       busy: 1,
       minutes: tokenMinutes(11, 0, 60, 50),
       limits: [{ label: 'Ultra', pct: 8 }],
@@ -1498,6 +1505,72 @@ export const FIXTURE_FLOWS_VIEW_LOCKED: DeskFlowsView = {
       candidate: shipToLock.release.candidate && lockedJob(shipToLock.release.candidate),
     },
     apps: shipToLock.apps.map((a) => ({ ...a, job: lockedJob(a.job) })),
+  },
+};
+
+/**
+ * A quiet hour: four Claude threads at work and no council (the elders rest on the bench), ChatGPT and Gemini quiet,
+ * Whombat's own assistant on Claude too, nothing building but the tests.
+ */
+export const FIXTURE_FLOWS_VIEW_QUIET: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  makers: [
+    {
+      id: 'claude',
+      name: 'Claude',
+      models: 'Opus 5.5',
+      rate: 131,
+      to: [
+        { to: 'code', name: 'Claude Code', rate: 112 },
+        { to: 'whombat', name: 'Whombat · Home', rate: 19 },
+      ],
+      busy: 4,
+      minutes: tokenMinutes(3, 40, 160, 60),
+      limits: [{ label: 'Max', pct: 46 }],
+    },
+    { id: 'openai', name: 'ChatGPT', rate: 0, busy: 0, minutes: tokenMinutes(7, 0, 30, 0), limits: [] },
+    { id: 'gemini', name: 'Gemini', rate: 0, busy: 0, minutes: tokenMinutes(11, 0, 0, 0) },
+  ],
+  threads: FIXTURE_FLOWS_VIEW.threads
+    .filter((t) => t.who === 'claude' && t.state !== 'council')
+    .map((t) => ({ ...t, state: 'working' as const, model: 'Opus 5.5' }))
+    .concat([
+      {
+        id: 'th_dash',
+        title: 'Software page: show where the tokens go',
+        project: 'Whombat',
+        who: 'claude',
+        model: 'Opus 5.5',
+        state: 'working',
+        step: '› FlowsView.tsx: the streams into Elsewhere',
+        since: ago(9 * 60),
+      },
+    ]),
+  more: 0,
+  done: 29,
+  council: undefined,
+  ship: {
+    tests: [{ label: 'The Dragon', what: 't3/house-everyday', state: 'running', progress: 40, at: ago(50) }],
+    land: { queue: [] },
+    ci: [{ label: 'Buildbot', what: 'nightly · every main', state: 'passed', at: '2026-10-27T01:57:00Z' }],
+    release: {
+      beta: { version: '0.378.0', at: '2026-10-27T09:58:00Z' },
+      production: { version: '0.361.2', at: '2026-10-26T09:12:00Z' },
+    },
+    apps: [
+      {
+        platform: 'android',
+        version: '3.236.0',
+        to: 'Downloads',
+        job: { label: 'The Beast', state: 'passed', at: '2026-10-27T09:40:00Z' },
+      },
+      {
+        platform: 'ios',
+        version: '3.236.0',
+        to: 'TestFlight',
+        job: { label: 'Mac Studio', state: 'passed', at: '2026-10-27T09:52:00Z' },
+      },
+    ],
   },
 };
 

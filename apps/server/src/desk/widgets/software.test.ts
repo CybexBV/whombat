@@ -8,6 +8,7 @@ import {
   makerOfModel,
   minutesOf,
   modelWords,
+  outletOf,
   type SoftwareParts,
   seatName,
   softwareView,
@@ -81,6 +82,63 @@ describe('the makers’ output from Fusebox’s request log', () => {
     ).tally;
     expect(restarted.lastId).toBe(2);
     expect(minutesOf(restarted, 'claude', NOW).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it('says where each maker’s output went: the coding agents, a Whombat, other programs by name', () => {
+    const who = (key: string | null, label: string | null, app: string | null) => ({
+      client: 'anthropic',
+      ...(key ? { key } : {}),
+      ...(label ? { key_label: label } : {}),
+      client_app: app,
+    });
+    const asked = [
+      {
+        id: 20,
+        ts: at(4),
+        model: 'claude-opus-5-5',
+        output_tokens: 1800,
+        ...who('k1', 'The Dragon', 'Claude Code'),
+      },
+      {
+        id: 21,
+        ts: at(9),
+        model: 'claude-opus-5-5',
+        output_tokens: 600,
+        ...who('whombat-home-a1b2c3', 'Whombat · Home', 'Claude Code'),
+      },
+      { id: 22, ts: at(12), model: 'claude-opus-5-5', output_tokens: 300, ...who('k2', 'Laptop', null) },
+      { id: 23, ts: at(14), model: 'claude-opus-5-5', output_tokens: 60, ...who(null, null, null) },
+      { id: 24, ts: at(20), model: 'gpt-6.2-sol', output_tokens: 1200, ...who('k1', 'The Dragon', 'Codex') },
+      { id: 25, ts: at(90), model: 'gpt-6.2-sol', output_tokens: 9000, ...who('k3', 'Old', 'Codex') },
+    ];
+    const { to } = tallyRequests(fresh(), asked, NOW);
+    expect(to.claude).toEqual([
+      { to: 'code', name: 'Claude Code', rate: 30 },
+      { to: 'whombat', name: 'Whombat · Home', rate: 10 },
+      { to: 'other', name: 'Laptop', rate: 5 },
+      { to: 'other', rate: 1 },
+    ]);
+    // Only the last minute counts; the coding agents' programs are one place.
+    expect(to.openai).toEqual([{ to: 'code', name: 'Codex', rate: 20 }]);
+    expect(to.gemini).toEqual([]);
+    // A Fusebox that doesn't say who asked says nothing about where it went.
+    expect(tallyRequests(fresh(), log, NOW).to.claude).toEqual([]);
+    expect(outletOf({ id: 1 })).toBeNull();
+  });
+
+  it('puts the smallest places together once there are more than four', () => {
+    const asked = ['A', 'B', 'C', 'D', 'E'].map((name, i) => ({
+      id: 30 + i,
+      ts: at(5),
+      model: 'claude-opus-5-5',
+      output_tokens: 600 - i * 60,
+      client: 'anthropic',
+      key: `k${i}`,
+      key_label: name,
+    }));
+    const { to } = tallyRequests(fresh(), asked, NOW);
+    expect(to.claude.map((o) => o.name ?? '·')).toEqual(['A', 'B', 'C', '·']);
+    expect(to.claude.at(-1)).toEqual({ to: 'other', rate: 13 });
   });
 
   it('takes the subscriptions’ week, one of a plan by its plan alone', () => {
@@ -227,6 +285,14 @@ describe('the threads at work and the council', () => {
       title: 'Software',
       models: {
         rate: { claude: 41.25, openai: 0, gemini: 0 },
+        to: {
+          claude: [
+            { to: 'code', name: 'Claude Code', rate: 36 },
+            { to: 'whombat', name: 'Whombat · Home', rate: 5.2 },
+          ],
+          openai: [],
+          gemini: [],
+        },
         minutes: {
           claude: new Array(60).fill(10),
           openai: new Array(60).fill(0),
@@ -258,6 +324,8 @@ describe('the threads at work and the council', () => {
       ['gemini', 1, 0],
     ]);
     expect(view.makers[0]?.models).toBe('Opus 5.5 · Fable 5.2');
+    expect(view.makers[0]?.to?.map((o) => o.to)).toEqual(['code', 'whombat']);
+    expect(view.makers[1]?.to).toBeUndefined();
     expect(view.missing).toEqual(['builds']);
     expect(view.down).toBeUndefined();
   });
@@ -285,8 +353,26 @@ describe('the threads at work and the council', () => {
       timeZone: 'UTC',
     }).view;
     if (view.kind !== 'flows') throw new Error('not flows');
-    const locked = lockedFlows(view, 'Unlock to see it');
+    const withTo = {
+      ...view,
+      makers: view.makers.map((m) =>
+        m.id === 'claude'
+          ? {
+              ...m,
+              to: [
+                { to: 'code' as const, name: 'Claude Code', rate: 30 },
+                { to: 'other' as const, name: 'Laptop', rate: 5 },
+              ],
+            }
+          : m,
+      ),
+    };
+    const locked = lockedFlows(withTo, 'Unlock to see it');
     expect(locked.locked).toBe(true);
+    expect(locked.makers[0]?.to).toEqual([
+      { to: 'code', name: 'Claude Code', rate: 30 },
+      { to: 'other', rate: 5 },
+    ]);
     expect(locked.threads.every((t) => t.title === 'Unlock to see it' && !t.project && !t.step)).toBe(true);
     expect(locked.council?.topic).toBe('Unlock to see it');
     expect(locked.ship?.tests[0]).toEqual({ label: 'The Dragon', state: 'running', step: 'web tests' });

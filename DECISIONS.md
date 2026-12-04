@@ -136,7 +136,8 @@ decision gets a row in the section it belongs to.
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |
 | DK-180…DK-189 | Pages can show at set times, the assistant can make a page, and the doorbell takes over a screen. (`desk-display.md`) |
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
-| SWP-01…SWP-11 | A Software page shows models, coding threads, one council and builds as live flows, from Fusebox, T3 Code and a build feed. (`software-page.md`) |
+| DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
+| SWP-01…SWP-14 | A Software page shows models, where their tokens go, one council and builds as live flows, lit when at work. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -152,6 +153,7 @@ decision gets a row in the section it belongs to.
 | HOU-01…HOU-03, HOU-34…HOU-38 | Whombat replaces Home Assistant: integrations are rebuilt in TypeScript and shipped in the release; Home Assistant is only a bridge while a house moves. (`house.md`) |
 | HOU-04…HOU-09, HOU-47, HOU-57 | House is a place once the owner sets up a house: rooms in the owner's groups, each person's own For you row, and one way to each thing. (`house.md`) |
 | HOU-10…HOU-18, HOU-45, HOU-46 | The owner sets members' house permissions; a tap is that person acting, committed before it is sent; Dusty follows each member's access as elsewhere. (`house.md`) |
+| HOU-750 | A switch, button or cover nobody marked is everyday and doors stay doors, by one rule in core; setup asks nothing, and the owner fine-tunes later. (`house.md`) |
 | HOU-19…HOU-27, HOU-54, HOU-58…HOU-72 | The server's database owns the household and each engine its devices' state; live House frames are short-lived, sequenced, version-merged, structured, and projected per viewer. (`house.md`) |
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |

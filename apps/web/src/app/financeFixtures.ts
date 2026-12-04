@@ -52,6 +52,13 @@ import {
 import { fixtureForget, fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
 import { createFixtureDeadlines, fixtureOpenItems } from './financeFixtureDeadlines';
 import { fixtureAtRate, fixtureEcbRate } from './financeFixtureFx';
+import {
+  fixtureEuKorCsv,
+  fixtureIcpCsv,
+  fixtureIcpReport,
+  fixtureOverviewThresholds,
+  fixtureThresholdsReport,
+} from './financeFixtureIcpKor';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
@@ -603,7 +610,9 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             items: open.items,
             deadlines,
           });
-          businesses.push(figures ? { ...figures, setAside: vatFiling.setAside(a.id) } : figures);
+          const thresholds = fixtureOverviewThresholds(a, day);
+          const shown = figures ? { ...figures, setAside: vatFiling.setAside(a.id) } : figures;
+          businesses.push(shown && thresholds.length > 0 ? { ...shown, thresholds } : shown);
         }
         return json({ businesses });
       }
@@ -1348,6 +1357,19 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         );
         return rep ? json(rep) : notFound();
       }
+      case f.reportsIcp.id: {
+        const admin = adminOf(q('administrationId') as string);
+        return admin ? json(fixtureIcpReport(admin, q('period') as string)) : notFound();
+      }
+      case f.reportsThresholds.id: {
+        const admin = adminOf(q('administrationId') as string);
+        if (!admin) return notFound();
+        const day = today();
+        const qParam = q('quarter') as string | undefined;
+        const year = qParam ? Number(qParam.slice(0, 4)) : Number(q('year') ?? day.slice(0, 4));
+        const quarter = (qParam ?? vatPeriodOf(day, 'quarter')) as `${number}-Q${1 | 2 | 3 | 4}`;
+        return json(fixtureThresholdsReport(admin, year, quarter, day));
+      }
       case f.reportsComparison.id: {
         const admin = q('administrationId') as string;
         const period = q('period') as string;
@@ -1387,6 +1409,17 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const csv = (text: string) =>
           new Response(text, { status: 200, headers: { 'content-type': 'text/csv' } });
         if (q('report') === 'accountant') return csv('date,kind,account,reference,amount,note\n');
+        if (q('report') === 'icp') {
+          const admin = adminOf(q('administrationId') as string);
+          return admin
+            ? csv(fixtureIcpCsv(admin, q('period') ?? vatPeriodOf(today(), 'quarter')))
+            : notFound();
+        }
+        if (q('report') === 'eu_kor') {
+          const admin = adminOf(q('administrationId') as string);
+          const period = (q('period') ?? vatPeriodOf(today(), 'quarter')) as `${number}-Q${1 | 2 | 3 | 4}`;
+          return admin ? csv(fixtureEuKorCsv(admin, period, today())) : notFound();
+        }
         if (q('report') !== 'profit_loss') return csv('code,name,debit,credit\n');
         const pl = profitAndLoss(
           trialBalance(world, q('administrationId') as string, q('from') as string, q('to') as string),

@@ -613,7 +613,6 @@ async function validateRoomScreenStep(
     meta: {
       ...cap.meta,
       doorKind: classification.doorKind,
-      needsClass: classification.needsClass,
     },
   };
   const devForCheck: Pick<HouseDevice, 'placement' | 'hidden' | 'gone' | 'deviceClass' | 'ownerSetClass'> = {
@@ -732,7 +731,7 @@ async function loadRoomDevicesSnapshotForSceneCheck(
         readOnly: cls.readOnly,
         seenWith: cls.seenWith,
         actedWith: cls.actedWith,
-        meta: { ...cap.meta, doorKind: cls.doorKind, needsClass: cls.needsClass },
+        meta: { ...cap.meta, doorKind: cls.doorKind },
         source: {
           engine: dev.engine,
           sourceId: dev.sourceId,

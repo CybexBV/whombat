@@ -732,7 +732,7 @@ describe('Home Assistant desk widgets reading House', () => {
     expect(vault?.buttons).toBeUndefined();
     expect(vault?.state).toContain('needs its code in Home Assistant');
 
-    // Unclassified switch (`needsClass: true`): usable by owner, hidden from members.
+    // A switch the owner keeps (`seenWith: 'owner'`): usable by owner, hidden from members.
     const pump = items.find((i) => i.id === 'switch.garden_pump');
     expect(pump?.toggle?.allowed).toBe(true);
     const memberPanel = buildHouseHaControlsPanel(

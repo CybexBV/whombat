@@ -215,7 +215,7 @@ export function MobileDeviceDrawer({
           {filter === 'to_place'
             ? t('house.settings.toPlaceNone')
             : filter === 'to_mark'
-              ? t('house.settings.toMarkNone')
+              ? t('house.settings.whoUsesNone')
               : t('house.settings.goneNone')}
         </Text>
       ) : (
@@ -260,7 +260,7 @@ export function MobileDeviceDrawer({
                   />
                 ) : filter === 'to_mark' ? (
                   <HouseMarkButtons
-                    current={dev.ownerSetClass ? dev.deviceClass : null}
+                    current={dev.deviceClass}
                     busy={busy}
                     onMark={(cls) => void onUpdate({ deviceId: dev.id, deviceClass: cls })}
                   />

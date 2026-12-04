@@ -22,10 +22,15 @@ state and people's coordinates never enter Postgres.
   `packages/core/src/house/` (`access.ts`, `classify.ts`, `doors.ts`, `scenes.ts`, `project.ts`, `presence.ts`,
   `alerts.ts`, `room-screen.ts`) plus EN/NL copy in `packages/core/src/i18n/messages/house.ts`. Every capability has its
   own id, availability, read-only flag, ranges/steps, `seenWith` (and optional `alsoSeenWith`) and `actedWith` rules,
-  and door actions by kind. Door classes and door words (whole words, `matchesDoorWords`; alarms and sirens aren't door
-  words) run before everyday defaults (including door contacts checking the room name); a setting
-  (`meta.entityCategory` `config` or `diagnostic`) is the owner's and never a door; unmapped Home Assistant domains stay
-  owner-only; an explicit owner device class applies to every capability of that device (readings included); inferred
+  and door actions by kind. One rule, `houseClassOf` in `classify.ts`, gives each capability its class, and
+  `classifyCapability`, the automation allowlist, scenes, room screens, Apple Home and the owner's lists all follow it:
+  the owner's choice when they marked the device; else a door when its class, its source's door kind or a door word
+  says so (whole words, `matchesDoorWords`; alarms and sirens aren't door words; door contacts check the room name);
+  else the owner's for a setting (`meta.entityCategory` `config` or `diagnostic`, never a door), valves, sirens, Home
+  Assistant scenes and scripts and unmapped Home Assistant domains; else everyday, every switch, button and cover
+  nobody marked included. Nothing waits for the owner's word (`needsClass` is never true). Classes are derived on every
+  read; the stored `device_class` counts only when `owner_set_class` is set, and `houseDeviceClassOf` gives a device's
+  class for the lists. An explicit owner device class applies to every capability of that device (readings included); inferred
   door devices without everyday controls stay hidden from viewers lacking `doors` (in rooms and Technical alike, and
   mixed devices omit `deviceClass`); and Technical placement only tightens visibility without loosening a capability's
   own gate. Counts, tiles, room summaries (preferring sensor readings over a button's last press), structured statuses,
@@ -483,8 +488,8 @@ form:
 - The owner creates, updates, and deletes Whombat scenes via `house.scene.set` and `house.scene.remove` (stored in
   `house_scenes`, up to 100 scenes with up to 60 actions each). Allowed targets are lights (on/off, brightness, colour
   temperature, colour), fans, media players, everyday covers (position, tilt, command), climate targets (stored with
-  their temperature unit and checked against device bounds), and switches marked everyday. Doors, locks, alarms,
-  unclassified controls, read-only devices, and Home Assistant scenes/scripts are refused. Removing a scene cleans
+  their temperature unit and checked against device bounds), and everyday switches. Doors, locks, alarms,
+  the owner's controls, read-only devices, and Home Assistant scenes/scripts are refused. Removing a scene cleans
   matching `For you` scene pins across `house_for_you` and `house_permissions.default_for_you`. Capabilities referenced
   by saved scenes join Home Assistant's `baseEntities` subscription so their live state stays ready when rooms are
   closed.
@@ -599,16 +604,19 @@ form:
   house doesn't fit one page); `page.ts` names the Technical tile as the house does (“Technical” when it has no single name) and words the Technical row and tile from the house's own Technical devices,
   says what a pinned device tile looks like and does by its capability, and which door buttons show (kept, switched
   off, while a source is down); `useHouseTapState().runOnce` sends a door's or a blind's command once until the box
-  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
-  app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
+  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every
+  eligible source) and filters rooms in the app as sources are toggled; it asks about no switch, button or cover (the
+  preview's `needsWord` is always empty, and the apps show its section only when an older box fills it). Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
 - House settings' Doors and gates and Technical (owner only; `docs/decisions/house-settings.md`) list devices from
   `house.devices` (`settings-lists.ts`). A device is in these lists only while the House page shows it: not hidden,
   not gone, its source switched on. `doors` holds the placed devices that are a door now, plus Whombat's own alarm
   while it is on (`alarmDoorItem`, it has no device row); `door_choices` the placed devices the owner may mark a door
-  (never one they keep to themselves, nor a switch still waiting for their word); `technical` Technical's devices by
-  position, then name; `technical_choices` every other shown device. Each item says `door`, `position` and
+  (never one they keep to themselves); `technical` Technical's devices by position, then name; `technical_choices`
+  every other shown device; `to_mark` the devices with a switch, button or cover whose mark matters
+  (`deviceHasClassChoice`), shown as “Switches, buttons and covers”, a calm row with no count (`counts.toMark` is 0)
+  whose list offers Everyday, Door and Only me on each, with its class now (`deviceClassNow`) pressed. Each item says `door`, `position` and
   `doorChoice`: whether the owner may switch it there, which a door known by what it is (`reportsADoor` in core: a
   lock, the alarm, a door, gate or garage cover, a door its integration reports) never is. `house.settings` counts
   `doors` and `technical` the same way; the apps show the two rows only when those counts come. The rows' words come
@@ -787,7 +795,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   `cameras`, and `weather` reflect House's live snapshot, names, hidden/technical exclusions, outages, and locked-screen
   privacy flags (never showing Technical devices, and showing cameras only with `cameras` permission). Favourites
   (`controls`) keeps the person's pinned items rather than replacing them with the whole house, draws door-marked pulse
-  switches/buttons as doors with a confirmed Open button, omits buttons on code-requiring locks, keeps unclassified
+  switches/buttons as doors with a confirmed Open button, omits buttons on code-requiring locks, keeps the owner's
   controls owner-usable, and keeps climate steppers in the capability's own unit. On writable House sources, Home
   Assistant control buttons (`things.action` for `ha-switch`, `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`)
   route through `house.act` or `house.door` with command-verb titles and one signed audit line per door action (devices
@@ -807,7 +815,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   resumes following the house; if a stream ends or throws while running, every bridged device is marked unavailable
   (`SERVICE_COMMUNICATION_FAILURE`) until updates flow again.
 - **Exposure and safety**: nothing is exposed by default. Everyday devices come from `exposedDeviceIds` (excluding
-  unclassified switches/covers, `button` action entities, hidden/gone/unplaced/technical/owner-only devices); doors,
+  the owner's switches/covers, `button` action entities, hidden/gone/unplaced/technical/owner-only devices); doors,
   locks, gates, garage doors, door contacts, and the alarm require a separate `doors.exposedDeviceIds` pick. The
   bridge-wide `doors.actionPolicy` defaults to `'read_only'` and permits at most `'safe_only'` (locking locks and
   arming the alarm only — never moving gates, garage doors, or doors). Full door control (`'allow_act'`) is available
@@ -1107,7 +1115,7 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   part under its own native id, after the device that takes the native key, which absorbs the native integration's
   own row first; only that device takes new native capabilities), and
   writes `house_bridge_hidden` rows for the moved entities (entity id and registry id) and for the device's Home
-  Assistant grouping. A matched capability keeps House's strictness in its meta (`doorKind`, `needsClass`), and the
+  Assistant grouping. A matched capability keeps House's strictness in its meta (`doorKind`), and the
   native source's later syncs keep it (`keepMovedStrictness`), and split a native device whole again into its moved
   parts before comparing (`splitNativeParts`), so each part keeps what it holds; the device's class stays the owner's
   only when they set it. `house.move.check` asks the native device for its states; `house.move.confirm` needs a check taken after the

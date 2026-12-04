@@ -71,6 +71,7 @@ import {
   ProposalLine,
   ProposalStatus,
   QuestionReason,
+  RevenueKind,
   VatCode,
   VatReport,
   VatRubric,
@@ -84,6 +85,7 @@ import { financeAiReadingEndpoints } from './finance-ai-reading.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeBankLinkEndpoints } from './finance-bank-link.js';
 import { financeDeadlineEndpoints } from './finance-deadlines.js';
+import { financeIcpEndpoints } from './finance-icp-kor.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePackageEndpoints } from './finance-package.js';
 import { financePairEndpoints } from './finance-pairs.js';
@@ -221,6 +223,8 @@ export const FinanceAccountInput = z.strictObject({
   name: z.string().trim().min(1).max(200),
   type: AccountType,
   rgsCode: z.string().max(40).nullable().default(null),
+  /** What a revenue account holds; left out (an app below `FINANCE_ICP_MINOR`) keeps what is saved. */
+  revenueKind: RevenueKind.nullable().optional(),
   defaultVatCode: VatCode.nullable().default(null),
   role: AccountRole.nullable().default(null),
   activeFrom: FinanceDate.nullable().default(null),
@@ -884,6 +888,8 @@ export const FinanceCsvReport = z.enum([
   'vat',
   'comparison',
   'accountant',
+  'icp',
+  'eu_kor',
 ]);
 export const FinanceCsvQuery = z.object({
   administrationId: FinanceAdministrationId,
@@ -1417,6 +1423,7 @@ export const financeEndpoints = {
   }),
   ...financePackageEndpoints,
   ...financeVatFilingEndpoints,
+  ...financeIcpEndpoints,
 
   // Mail intake and its test run (session minor 35).
   ...financeMailEndpoints,

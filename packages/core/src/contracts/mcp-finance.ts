@@ -16,6 +16,7 @@ import {
   AccountCode,
   AccountType,
   BankLineStatus,
+  CountryCode,
   CurrencyCode,
   DossierKind,
   DossierStatus,
@@ -41,13 +42,16 @@ import {
   FormKind,
   FxRate,
   FxSource,
+  IcpReport,
   MinorAmount,
   NonNegativeAmount,
   OfficialFiler,
   PeriodKey,
   ProposalKind,
   ProposalStatus,
+  QuarterKey,
   QuestionReason,
+  RevenueKind,
   VatCode,
   VatFiling,
   VatPeriod,
@@ -55,6 +59,7 @@ import {
   VatRate,
   VatReport,
   VatScheme,
+  VatThresholdsReport,
 } from '../domain/finance.js';
 import { FinanceAccountantReport } from '../domain/finance-answers.js';
 import { TrialBalance } from '../domain/finance-ledger.js';
@@ -230,6 +235,8 @@ export const FINANCE_REPORTS = [
   'vat',
   'comparison',
   'accountant',
+  'icp',
+  'thresholds',
 ] as const;
 export const FinanceReportInput = z.object({
   report: z.enum(FINANCE_REPORTS),
@@ -237,7 +244,17 @@ export const FinanceReportInput = z.object({
   from: Day.optional().describe('trial_balance, ledger, accountant; this fiscal year when left out'),
   to: Day.optional().describe('trial_balance, ledger, accountant; today when left out'),
   accountCode: AccountCode.optional().describe('ledger'),
-  period: PeriodKey.optional().describe('vat, comparison, accountant: 2027-Q1, 2027-01 or 2027'),
+  period: PeriodKey.optional().describe('vat, comparison, accountant, icp: 2027-Q1, 2027-01 or 2027'),
+  year: z
+    .number()
+    .int()
+    .min(1900)
+    .max(2999)
+    .optional()
+    .describe('thresholds: calendar year (this year when left out)'),
+  quarter: QuarterKey.optional().describe(
+    'thresholds: quarter for EU-KOR quarterly report (current quarter when left out)',
+  ),
   at: Day.optional().describe('open_items: open on this day (today when left out)'),
   side: z.enum(['receivable', 'payable']).optional().describe('open_items'),
   limit: Limit,
@@ -265,6 +282,8 @@ export const FinanceReportOutput = z.discriminatedUnion('report', [
   }),
   z.object({ report: z.literal('comparison'), comparison: FinanceComparison }),
   z.object({ report: z.literal('accountant'), accountant: FinanceAccountantReport }),
+  z.object({ report: z.literal('icp'), icp: IcpReport }),
+  z.object({ report: z.literal('thresholds'), thresholds: VatThresholdsReport }),
 ]);
 export type FinanceReportOutput = z.infer<typeof FinanceReportOutput>;
 
@@ -295,7 +314,7 @@ export const FinanceSetFieldsInput = z.object({
           .regex(/^[A-Za-z]+(\.(\d{1,3}|[A-Za-z]+))*$/)
           .max(60)
           .describe(
-            'A field path as in the dossier: invoiceNumber, issueDate, supplier.name, totalGross, vat.0.base',
+            'A field path as in the dossier: invoiceNumber, issueDate, supplyDate (when the document says when it was supplied), supplier.name, totalGross, vat.0.base',
           ),
         value: JsonValue.describe('The new value (null empties it); amounts in cents'),
         evidence: FinanceFieldEvidenceInput.optional(),
@@ -408,6 +427,23 @@ export const FinanceAdministrationFacts = z.object({
     .optional()
     .describe('Dated VAT scheme periods (standard, kor, exempt)'),
   vatCashScheme: z.boolean().optional().describe('kasstelsel (VAT by payment date)'),
+  icpPeriod: VatPeriod.nullable()
+    .optional()
+    .describe('ICP listing cadence (quarter by default; year needs permit)'),
+  icpYearlyPermit: z.boolean().optional().describe('Holds a written Belastingdienst permit for yearly ICP'),
+  icpYearlyPermitDue: Day.nullable().optional().describe('Due date named on the yearly ICP permit'),
+  euKor: z.boolean().optional().describe('Participates in EU-wide KOR (EU-KOR, €100,000 EU limit)'),
+  euKorCountries: z.array(CountryCode).max(30).optional().describe('Other EU countries where EU-KOR applies'),
+  distanceSalesForeignVat: z
+    .boolean()
+    .optional()
+    .describe(
+      "Charges the customer's country's VAT on goods sent to private customers in other EU countries",
+    ),
+  distanceSalesOptedForeign: z
+    .boolean()
+    .optional()
+    .describe("Chose to charge the customer's country's VAT below €10,000 (a choice for at least 2 years)"),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });
 export type FinanceAdministrationFacts = z.infer<typeof FinanceAdministrationFacts>;
@@ -418,6 +454,11 @@ export const FinanceAccountFacts = z.object({
   name: z.string().trim().min(1).max(200),
   type: AccountType,
   defaultVatCode: VatCode.nullable().optional(),
+  revenueKind: RevenueKind.nullable()
+    .optional()
+    .describe(
+      'What a revenue account holds, for the VAT limits; null when the owner does not say; left out keeps it',
+    ),
 });
 
 /** The Finance settings the assistant may change, each on the owner's card (Finance's own switch is never one). */
@@ -530,7 +571,7 @@ export const FINANCE_MCP_TOOLS = {
   finance_report: read({
     name: 'finance_report',
     title: 'Finance report',
-    description: `A report of one business: trial_balance (from, to), ledger (accountCode, from, to), open_items (receipts aren’t unpaid bills), vat (period, whole euros), comparison (period) or accountant (from/to or period: open suspense lines, tax/payroll/current-account items, anomalies and gaps; read before proposing a memorial to clear suspense). ${MONEY} ${NO_MEMORY}`,
+    description: `A report of one business: trial_balance (from, to), ledger (accountCode, from, to), open_items (receipts aren’t unpaid bills), vat (period, whole euros), comparison (period), accountant (from/to or period: open suspense lines, tax/payroll/current-account items, anomalies and gaps; read before proposing a memorial to clear suspense), icp (period: Opgaaf ICP per EU customer VAT id, goods and services apart, matched to box 3b) or thresholds (year, quarter: KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales, €50,000 ICP goods). ${MONEY} ${NO_MEMORY}`,
     input: FinanceReportInput,
     output: FinanceReportOutput,
   }),

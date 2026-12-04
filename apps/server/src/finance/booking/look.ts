@@ -78,6 +78,7 @@ import { invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
 import { evaluateAnswerLook, loadAnswerLookSnapshot } from './look-answers';
 import { ecbRateNotes } from './look-fx';
 import { emptyLookSnapshot, isStatementTimeout, loadBusinessDocuments } from './look-helpers';
+import { loadKorLookSnapshot } from './look-kor';
 import { itemOpener, loadItemOpeners } from './look-receipts';
 import type {
   DraftLookResult,
@@ -723,6 +724,7 @@ async function readLookSnapshot(
         formKind: financeAdministrations.formKind,
         vatFiling: financeAdministrations.vatFiling,
         vatCashScheme: financeAdministrations.vatCashScheme,
+        korEndedOn: financeAdministrations.korEndedOn,
       })
       .from(financeAdministrations)
       .where(
@@ -1198,6 +1200,7 @@ async function readLookSnapshot(
         vatCashScheme: a.vatCashScheme ?? false,
         vatSchemes: vatSchemesByAdmin.get(a.id) ?? [],
         startDate: a.startDate,
+        korEndedOn: a.korEndedOn,
       },
     ]),
   );
@@ -1343,19 +1346,22 @@ async function readLookSnapshot(
     });
     payrollAccountsByAdmin.set(a.adminId, list);
   }
-  const answerLook = hasAnswerOrFeeDrafts
-    ? await loadAnswerLookSnapshot(db, burrowId, drafts, {
-        baseCurrencyByAdmin,
-        startDateByAdmin,
-        adminVatByAdmin,
-        payrollAccountsByAdmin,
-        closedPeriods,
-        openItems:
-          options.openItems && options.openItems.length > 0
-            ? (options.openItems as unknown as Parameters<typeof loadAnswerLookSnapshot>[3]['openItems'])
-            : loadedOpenItems,
-      })
-    : undefined;
+  const [answerLook, korLook] = await Promise.all([
+    hasAnswerOrFeeDrafts
+      ? loadAnswerLookSnapshot(db, burrowId, drafts, {
+          baseCurrencyByAdmin,
+          startDateByAdmin,
+          adminVatByAdmin,
+          payrollAccountsByAdmin,
+          closedPeriods,
+          openItems:
+            options.openItems && options.openItems.length > 0
+              ? (options.openItems as unknown as Parameters<typeof loadAnswerLookSnapshot>[3]['openItems'])
+              : loadedOpenItems,
+        })
+      : Promise.resolve(undefined),
+    loadKorLookSnapshot(db, burrowId, drafts, { baseCurrencyByAdmin, adminVatByAdmin }),
+  ]);
   const openers = await loadItemOpeners(db, burrowId, drafts, journalItems);
   const { holds: purchasePairs, different: differentPurchases } = await purchasePairHolds(db, drafts);
 
@@ -1370,6 +1376,7 @@ async function readLookSnapshot(
     referenceVat5g,
     ownTransfers,
     answerLook,
+    korLook,
     bankLines,
     bankAccounts,
     ownIbansByAdmin,

@@ -15,7 +15,7 @@ import {
   useState,
 } from 'react';
 import { blocksIn } from './forms';
-import type { DeskFlowElder, DeskFlowPose, DeskImage, DeskViewTone } from './types';
+import type { DeskElderPose, DeskFlowElder, DeskImage, DeskViewTone } from './types';
 import s from './widgets.module.css';
 import { screenNumberText, screenWords } from './words';
 
@@ -34,7 +34,7 @@ export interface ScreenEnv {
    * The council's painted elders (`@whombat/avatars`, which the screen doesn't depend on): an elder in a pose as a
    * picture's URL, and the burrow's painted wall behind them. Without them the Software page draws a plain room.
    */
-  elderPicture?: ((elder: DeskFlowElder, pose: DeskFlowPose) => string | undefined) | undefined;
+  elderPicture?: ((elder: DeskFlowElder, pose: DeskElderPose) => string | undefined) | undefined;
   councilRoom?: string | undefined;
   /** A server's own screen (DK-83). */
   onServer?: ((id: string) => void) | undefined;

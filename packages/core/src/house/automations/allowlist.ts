@@ -11,11 +11,10 @@ import type {
 } from '../../domain/house.js';
 import type { HouseSceneId } from '../../ids.js';
 import {
-  DOOR_COVER_CLASSES,
-  EVERYDAY_COVER_CLASSES,
+  houseClassOf,
   isOwnerOnlyHaDomain,
-  namesADoor,
   READ_ONLY_ENGINES,
+  reportsADoor,
   resolveClimateTarget,
 } from '../classify.js';
 import {
@@ -168,67 +167,72 @@ export function isHaSceneOrScriptCapability(
   return domain === 'scene' || domain === 'script';
 }
 
+type ClassPart = Pick<
+  HouseAutomationCapabilityInfo,
+  | 'kind'
+  | 'deviceClass'
+  | 'ownerSetClass'
+  | 'readOnly'
+  | 'deviceName'
+  | 'capabilityName'
+  | 'roomName'
+  | 'entityId'
+  | 'meta'
+>;
+
+/** A capability's class by the one rule (`houseClassOf`), with every name that may hold a door word. */
+function automationClassOf(cap: ClassPart) {
+  return houseClassOf({
+    kind: cap.kind,
+    deviceClass: cap.deviceClass,
+    ownerSetClass: cap.ownerSetClass,
+    entityDeviceClass: cap.meta.deviceClass,
+    doorKind: cap.meta.doorKind,
+    isContact: cap.meta.isContact,
+    haDomain: cap.meta.haDomain,
+    entityCategory: cap.meta.entityCategory,
+    readOnly: cap.readOnly,
+    names: [cap.deviceName, cap.capabilityName, cap.roomName, cap.entityId],
+  });
+}
+
 /** True when a capability is a door, gate, garage, or door pulse control (excludes locks and alarms). */
 export function isDoorControlCapability(
-  cap: Pick<
-    HouseAutomationCapabilityInfo,
-    | 'kind'
-    | 'deviceClass'
-    | 'ownerSetClass'
-    | 'actedWith'
-    | 'deviceName'
-    | 'capabilityName'
-    | 'roomName'
-    | 'entityId'
-    | 'meta'
-  >,
+  cap: ClassPart & Pick<HouseAutomationCapabilityInfo, 'actedWith'>,
 ): boolean {
   if (cap.kind === 'lock' || cap.kind === 'alarm') return false;
   if (cap.meta.doorKind === 'cover' || cap.meta.doorKind === 'pulse') return true;
   if (cap.actedWith === 'doors') return true;
   if (cap.ownerSetClass && cap.deviceClass === 'door') return true;
-  const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
-  if (cap.kind === 'cover' && dc && DOOR_COVER_CLASSES.has(dc)) return true;
-  if (
+  // A cover of a door, gate or garage class stays a door for automations even if marked everyday.
+  if (reportsADoor({ kind: cap.kind, entityDeviceClass: cap.meta.deviceClass })) return true;
+  return (
     (cap.kind === 'switch' || cap.kind === 'cover' || cap.kind === 'button') &&
-    !(cap.ownerSetClass && cap.deviceClass === 'everyday') &&
-    namesADoor({
-      entityCategory: cap.meta.entityCategory,
-      names: [cap.deviceName, cap.capabilityName, cap.roomName, cap.entityId],
-    })
-  ) {
-    return true;
-  }
-  return false;
+    automationClassOf(cap) === 'door'
+  );
 }
 
-/** True when a switch capability is marked everyday (or an outlet) and not a door, siren, or owner-only. */
-export function isEverydaySwitchCapability(cap: HouseAutomationCapabilityInfo): boolean {
-  if (cap.kind !== 'switch') return false;
+/**
+ * Whether automations may use a switch or cover by themselves: it is everyday (every switch and cover nobody marked
+ * is), in a room, and not a door, a siren, a setting or the owner's.
+ */
+function isEverydayControl(cap: HouseAutomationCapabilityInfo): boolean {
   if (isSirenCapability(cap)) return false;
   if (isDoorControlCapability(cap)) return false;
-  if (cap.meta.needsClass) return false;
   if (isOwnerOnlyHaDomain(cap.meta.haDomain)) return false;
   if (cap.placement === 'unplaced' || cap.placement === 'technical') return false;
-  if (cap.ownerSetClass && cap.deviceClass === 'owner') return false;
   if (cap.actedWith !== 'use') return false;
-  const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
-  return dc === 'outlet' || (cap.ownerSetClass && cap.deviceClass === 'everyday');
+  return automationClassOf(cap) === 'everyday';
 }
 
-/** True when a cover capability is an everyday blind/shade/curtain/shutter/awning/window (never a door). */
+/** True when a switch capability is everyday and not a door, siren, setting or the owner's. */
+export function isEverydaySwitchCapability(cap: HouseAutomationCapabilityInfo): boolean {
+  return cap.kind === 'switch' && isEverydayControl(cap);
+}
+
+/** True when a cover capability is everyday (a blind, a curtain, a window, any cover nobody marked), never a door. */
 export function isEverydayCoverCapability(cap: HouseAutomationCapabilityInfo): boolean {
-  if (cap.kind !== 'cover') return false;
-  if (isDoorControlCapability(cap)) return false;
-  if (cap.meta.needsClass) return false;
-  if (isOwnerOnlyHaDomain(cap.meta.haDomain)) return false;
-  if (cap.placement === 'unplaced' || cap.placement === 'technical') return false;
-  if (cap.ownerSetClass && cap.deviceClass === 'owner') return false;
-  if (cap.actedWith !== 'use') return false;
-  const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
-  return (
-    Boolean(dc && EVERYDAY_COVER_CLASSES.has(dc)) || (cap.ownerSetClass && cap.deviceClass === 'everyday')
-  );
+  return cap.kind === 'cover' && isEverydayControl(cap);
 }
 
 /** True when every trigger in the program is a state trigger on an `alarm` capability entering `triggered`. */
@@ -363,7 +367,6 @@ export function checkCapabilityActionAllowed(
   }
 
   if (cap.kind === 'switch') {
-    if (cap.meta.needsClass) return { allowed: false, code: 'switch_unmarked' };
     if (!isEverydaySwitchCapability(cap)) return { allowed: false, code: 'owner_only_capability' };
     if (command.kind !== 'turn_on' && command.kind !== 'turn_off' && command.kind !== 'toggle') {
       return { allowed: false, code: 'command_not_allowed' };
@@ -372,7 +375,6 @@ export function checkCapabilityActionAllowed(
   }
 
   if (cap.kind === 'cover') {
-    if (cap.meta.needsClass) return { allowed: false, code: 'cover_unmarked' };
     if (!isEverydayCoverCapability(cap)) return { allowed: false, code: 'owner_only_capability' };
     if (
       command.kind !== 'set_cover' ||

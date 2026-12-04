@@ -763,9 +763,9 @@ function buildInitialExtraDevices(): FixtureExtraDevice[] {
       name: 'Pomp vijver',
       placement: 'room',
       roomId: 'hrm_tuinhuis',
-      deviceClass: 'owner',
+      deviceClass: 'everyday',
       ownerSetClass: false,
-      needsClass: true,
+      needsClass: false,
       hidden: false,
       gone: false,
       missingSince: null,
@@ -777,9 +777,9 @@ function buildInitialExtraDevices(): FixtureExtraDevice[] {
       name: 'Kerstverlichting',
       placement: 'room',
       roomId: 'hrm_buiten',
-      deviceClass: 'owner',
+      deviceClass: 'everyday',
       ownerSetClass: false,
-      needsClass: true,
+      needsClass: false,
       hidden: false,
       gone: false,
       missingSince: null,
@@ -903,8 +903,9 @@ function inFixtureList(item: HouseSettingsDeviceItem, filter: string): boolean {
   switch (filter) {
     case 'to_place':
       return item.placement === 'unplaced';
+    // The switches, buttons and covers the owner may fine-tune; nothing in it waits for them.
     case 'to_mark':
-      return item.needsClass;
+      return shown && item.primaryKinds.some((k) => k === 'switch' || k === 'button' || k === 'cover');
     case 'gone':
       return item.gone;
     case 'doors':
@@ -1441,7 +1442,8 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}): Hous
       },
     ];
     const toPlace = extraDevices.filter((d) => !d.gone && d.placement === 'unplaced').length;
-    const toMark = extraDevices.filter((d) => !d.gone && d.needsClass).length;
+    // Nothing waits for the owner's word: every switch, button and cover starts everyday.
+    const toMark = 0;
     const gone = extraDevices.filter((d) => d.gone).length;
     const listed = buildSettingsDevices('all', '');
     const doorCount = listed.filter((d) => inFixtureList(d, 'doors')).length;
@@ -1556,8 +1558,8 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}): Hous
       primaryKinds: d.primaryKinds,
       pairedContactId: d.pairedContactId,
       door: d.ownerSetClass && d.deviceClass === 'door' && opens(d.primaryKinds),
-      // As the server: a device kept to the owner, or one still waiting for their word, isn't offered.
-      doorChoice: opens(d.primaryKinds) && !d.needsClass && !(d.ownerSetClass && d.deviceClass === 'owner'),
+      // As the server: a device kept to the owner isn't offered.
+      doorChoice: opens(d.primaryKinds) && !(d.ownerSetClass && d.deviceClass === 'owner'),
     }));
     for (const d of doors) {
       // Only the relay found by its name may be taken out; the garage cover and the locks are doors by what they are.
@@ -1682,42 +1684,8 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}): Hous
             name: r.name,
           }))
         : [],
-      needsWord: haOn
-        ? [
-            {
-              connectionId: HA_CONN_ID,
-              externalId: 'ext_relais',
-              name: 'Poort relais',
-              roomName: 'Buiten',
-              what: 'switch',
-              suggestedClass: 'door',
-            },
-            {
-              connectionId: HA_CONN_ID,
-              externalId: 'ext_knop',
-              name: 'Garage knop',
-              roomName: 'Garage',
-              what: 'button',
-              suggestedClass: 'door',
-            },
-            {
-              connectionId: HA_CONN_ID,
-              externalId: 'ext_pomp',
-              name: 'Pomp vijver',
-              roomName: 'Tuinhuis',
-              what: 'switch',
-              suggestedClass: null,
-            },
-            {
-              connectionId: HA_CONN_ID,
-              externalId: 'ext_kerst',
-              name: 'Kerstverlichting',
-              roomName: 'Buiten',
-              what: 'switch',
-              suggestedClass: null,
-            },
-          ]
-        : [],
+      // Setup asks about no switch, button or cover: each starts everyday, or as a door by its class or name.
+      needsWord: [],
     };
   };
 

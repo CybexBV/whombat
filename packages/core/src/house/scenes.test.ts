@@ -355,17 +355,10 @@ describe('Whombat House scenes (pure core)', () => {
     expect(isCapabilityAllowedInScene(capOf('hcp_switch_1'))).toBe(true);
     expect(isCapabilityAllowedInScene(capOf('hcp_climate_1'))).toBe(true);
 
-    // Doors, HA scenes, read-only, and unclassified switches are refused.
+    // Doors, HA scenes, read-only, and switches the owner keeps are refused.
     expect(isCapabilityAllowedInScene(capOf('hcp_door_1'))).toBe(false);
     expect(isCapabilityAllowedInScene(capOf('hcp_ha_scene'))).toBe(false);
-    const swCap = capOf('hcp_switch_1');
-    expect(
-      isCapabilityAllowedInScene({
-        ...swCap,
-        actedWith: 'owner',
-        meta: { ...swCap.meta, needsClass: true },
-      }),
-    ).toBe(false);
+    expect(isCapabilityAllowedInScene({ ...capOf('hcp_switch_1'), actedWith: 'owner' })).toBe(false);
     expect(isCapabilityAllowedInScene({ ...capOf('hcp_light_1'), readOnly: true })).toBe(false);
 
     expect(sceneActionFitsCapability('light', { kind: 'turn_on', brightness: 40, colorTempK: 2700 })).toBe(
