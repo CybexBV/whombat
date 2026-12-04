@@ -43,7 +43,7 @@ export type FinanceKorEndBody = z.infer<typeof FinanceKorEndBody>;
 
 export const FinanceKorEndAnswer = z.object({
   administration: FinanceAdministration,
-  /** Sales drafts nobody changed that were made again for the new VAT setting. */
+  /** Purchase drafts nobody changed that were made again with the VAT that can now be claimed back. */
   redraftedDrafts: z.number().int().min(0),
 });
 export type FinanceKorEndAnswer = z.infer<typeof FinanceKorEndAnswer>;

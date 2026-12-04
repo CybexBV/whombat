@@ -1,19 +1,23 @@
 /**
  * Tolerant decoding across session minor 61 → 62 (`FINANCE_ICP_MINOR`):
- * verifies that minor-62 responses for `FinanceAdministration`, `FinanceOverview` (with `thresholds`),
- * `FinanceProposal` (with `kor_threshold_crossed`), `IcpReport`, `VatThresholdsReport`, and `FinancePackageManifest`
- * (with `icp` section and `icp`/`eu_kor` file sources) parse with minor-62 schemas and decode cleanly through
- * minor-61 schemas without breaking older apps.
+ * verifies that minor-62 responses for `FinanceAdministration` (with `distanceSalesForeignVat`), `FinanceAccount`
+ * (with `revenueKind`), `FinanceOverview` (with `thresholds`), `FinanceProposal` (with `kor_threshold_crossed` and
+ * `kor_ended_no_vat`), a sales invoice's fields (with `supplyDate`), `IcpReport`, `VatThresholdsReport`, and
+ * `FinancePackageManifest` (with `icp` section and `icp`/`eu_kor` file sources) parse with minor-62 schemas and decode
+ * cleanly through minor-61 schemas without breaking older apps.
  */
 import {
   api,
   DraftLookReason,
+  FinanceAccount,
   FinanceAdministration,
   FinanceBusinessFigures,
   FinancePackageManifest,
   FinanceProposal,
+  InvoiceFields,
   newId,
 } from '@whombat/core';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { decodeTolerant } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -32,18 +36,20 @@ const FinanceAdministration49 = FinanceAdministration.omit({
   icpYearlyPermitDue: true,
   euKor: true,
   euKorCountries: true,
+  distanceSalesForeignVat: true,
   distanceSalesOptedForeign: true,
 });
+const FinanceAccount49 = FinanceAccount.omit({ revenueKind: true });
+const InvoiceFields49 = InvoiceFields.omit({ supplyDate: true });
 const FinanceBusinessFigures49 = FinanceBusinessFigures.omit({ thresholds: true });
 const FinanceOverview49 = F.overview.response.extend({
   businesses: FinanceBusinessFigures49.array(),
 });
 const DraftLookReason49 = z.discriminatedUnion(
   'code',
-  DraftLookReason.options.filter((opt) => opt.shape.code.value !== 'kor_threshold_crossed') as unknown as [
-    (typeof DraftLookReason.options)[number],
-    ...(typeof DraftLookReason.options)[number][],
-  ],
+  DraftLookReason.options.filter(
+    (opt) => opt.shape.code.value !== 'kor_threshold_crossed' && opt.shape.code.value !== 'kor_ended_no_vat',
+  ) as unknown as [(typeof DraftLookReason.options)[number], ...(typeof DraftLookReason.options)[number][]],
 );
 const FinanceProposal49 = FinanceProposal.extend({
   lookReasons: z.array(DraftLookReason49).optional(),
@@ -77,6 +83,7 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 61 → 62) tolerant dec
       icpYearlyPermitDue: null,
       euKor: true,
       euKorCountries: ['BE', 'DE'],
+      distanceSalesForeignVat: true,
       distanceSalesOptedForeign: false,
       ledgerOfRecord: { kind: 'whombat' as const },
       chartTemplate: 'nl_small_business',
@@ -201,6 +208,7 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 61 → 62) tolerant dec
           taxed: true,
           crossing: 'this' as const,
         },
+        { code: 'kor_ended_no_vat' as const, endedOn: '2026-09-16' },
       ],
       refuses: false,
       problems: [],
@@ -218,6 +226,30 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 61 → 62) tolerant dec
       expect(decProp.data.id).toBe(PROP_ID);
       expect(decProp.data.lookReasons).toEqual([]);
     }
+
+    const account50 = {
+      id: newId('financeAccount'),
+      administrationId: ADMIN_ID,
+      code: '8000',
+      name: 'Omzet webshop',
+      type: 'revenue' as const,
+      rgsCode: null,
+      revenueKind: 'goods' as const,
+      defaultVatCode: 'nl_high' as const,
+      role: null,
+      activeFrom: null,
+      activeUntil: null,
+    };
+    expect(FinanceAccount.safeParse(account50).success).toBe(true);
+    const decAccount = decodeTolerant(FinanceAccount49, account50);
+    expect(decAccount.ok).toBe(true);
+    if (decAccount.ok) expect(decAccount.skipped).toEqual([]);
+
+    const fields50 = { ...emptyInvoiceFields(), issueDate: '2026-04-02', supplyDate: '2026-03-29' };
+    expect(InvoiceFields.safeParse(fields50).success).toBe(true);
+    const decFields = decodeTolerant(InvoiceFields49, fields50);
+    expect(decFields.ok).toBe(true);
+    if (decFields.ok) expect(decFields.data).not.toHaveProperty('supplyDate');
   });
 
   it('validates minor-62 ICP report, VAT thresholds report, and period package manifest with icp section', () => {

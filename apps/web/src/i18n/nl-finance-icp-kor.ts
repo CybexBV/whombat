@@ -152,7 +152,7 @@ export const NL_FINANCE_ICP_KOR = {
   },
   'fin.thr.kor.crossing':
     'Met boeking {entry} op {date} ({amount}) komt de omzet van {year} boven €20.000. Vanaf die verkoop reken je btw en doe je aangifte.',
-  'fin.thr.kor.crossingUntaxed': 'Op een paar regels staat nog geen btw: zet die eerst.',
+  'fin.thr.kor.crossingUntaxed': 'Op sommige regels staat nog geen btw: zet die eerst.',
   'fin.thr.kor.ended': 'Vanaf {date} geldt de KOR niet meer: je rekent btw en doet aangifte.',
   'fin.thr.kor.endBtn': 'KOR stoppen vanaf {date}',
   'fin.thr.kor.endConfirmTitle': 'KOR stoppen vanaf {date}?',
