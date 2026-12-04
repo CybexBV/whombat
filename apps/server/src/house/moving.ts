@@ -858,7 +858,8 @@ export async function readHouseMovePreview(
     for (const m of ctx.matches) {
       if (m.haSourceId !== haSource.id || m.status !== 'unmatched') continue;
       if (ctx.haIntegrationByDeviceId.get(m.deviceId) !== nativeSource.nativeIntegration) continue;
-      // An entity of KNX that has no partner stays with Home Assistant, which keeps running it on the same bus.
+      // A KNX entity without a partner stays in Home Assistant and is named in the preview; only a door, lock, gate,
+      // alarm or climate control left behind stops the move (one made in Home Assistant's screens never pairs).
       if (ctx.entities.deviceIds.has(m.deviceId)) continue;
       blocks.push({ code: 'integration_device_unmatched', deviceId: m.deviceId, deviceName: m.deviceName });
     }

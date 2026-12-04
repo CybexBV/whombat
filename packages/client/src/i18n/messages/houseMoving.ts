@@ -35,8 +35,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         other: '{count} of {total} parts move to Whombat.',
       },
       staying: {
-        one: '1 stays with Home Assistant, which keeps running it:',
-        other: '{count} stay with Home Assistant, which keeps running them:',
+        one: '1 stays in Home Assistant. Keep this integration on there if you still need it:',
+        other: '{count} stay in Home Assistant. Keep this integration on there if you still need them:',
       },
       why: {
         made_in_ha_ui: 'Made in Home Assistant’s screens, so Whombat can’t see which addresses they use.',
@@ -78,8 +78,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         other: '{count} van {total} onderdelen gaan naar Whombat.',
       },
       staying: {
-        one: '1 blijft bij Home Assistant, dat het blijft bedienen:',
-        other: '{count} blijven bij Home Assistant, dat ze blijft bedienen:',
+        one: '1 blijft in Home Assistant. Laat deze integratie daar aan als je het nog nodig hebt:',
+        other: '{count} blijven in Home Assistant. Laat deze integratie daar aan als je ze nog nodig hebt:',
       },
       why: {
         made_in_ha_ui:

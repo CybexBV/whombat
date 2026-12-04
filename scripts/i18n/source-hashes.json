@@ -6500,7 +6500,7 @@
   "client:houseHaAutomations.whatItDoes": "0894f6636d9ba16d",
   "client:houseHaAutomations.whyItStays": "3176ef9aaff1c1b8",
   "client:houseMoving.entities.moving": "e7ed3a029a12a5f0",
-  "client:houseMoving.entities.staying": "f43afdee58f88455",
+  "client:houseMoving.entities.staying": "6ce0d7c2e417510b",
   "client:houseMoving.entities.why.ha_connection": "4f80451606616eec",
   "client:houseMoving.entities.why.made_in_ha_ui": "153a7022053ef1fb",
   "client:houseMoving.entities.why.not_in_project": "4ca9df105a52164f",
