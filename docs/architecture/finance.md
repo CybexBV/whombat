@@ -1257,8 +1257,9 @@ currency, not a batch (`transactionCount`), in an open month on or after the fir
 without an open question; it is dated on or after the item's document; it takes no more than is open after pending
 drafts; the matcher's standout for it is that item, strong, by the invoice number or payment reference (A1's rules for
 short references); no other line that could take the item (in the books' currency, an open month on or after the
-first day, not to an own account, and still waiting: no draft, or only a parked answer or Finance's placeholder) has it
-as its standout, so a line drafted for something else, also earlier in the same run, never contests; and no earlier
+first day, not to an own account, still waiting: no draft, or only a parked answer or Finance's placeholder, and held
+by no receipt but the item's own document) has it as its standout, so a line drafted for something else, also earlier
+in the same run, or one a receipt holds for another document never contests; and no earlier
 draft of that line named the
 item (one the owner rejected, or a posting that was reversed); and no receipt holds the line (`receipts/holds.ts`) but
 the item's own document. The draft is `buildPaymentProposal`'s, made by `rule`
@@ -1276,10 +1277,13 @@ the same (the document's total, else its amount due, `documentGross`), in the di
 nothing pairs with money coming in) and in the same currency, and the line's day is from 14 days before the document's
 day to 60 days after it (C1's window). A booking that carries the document itself (`dossierId`) is that document's
 booking, never a pair with it, and a booked document that has its payment holds no new cost (`paidDocuments`): its own
-booking carries its bank line, its own item (one its booking opened) is settled, or the open item it is the document of
-has nothing left the payment's way after pending payment drafts. A booked document with no item of its own the books
-know (a receipt an earlier runtime booked without one, a credit note booked on the invoice it corrects) stays in the
-check; only the items these documents' bookings are on are read. The pair
+booking carries its bank line, its own item is settled in its own business (items keyed by business, side, party and
+number), or the open item it is the document of has nothing left the payment's way after pending payment drafts. Its
+own item is one its booking opens (a payable credited, a receivable debited), or one its booking is on that no other
+document's booking opens (a standalone credit note's, settled once its refund posts). A booked document with no item
+of its own the books know (a receipt an earlier runtime booked without one, a credit note booked on the invoice it
+corrects, also once that invoice is paid) stays in the check; only the items these documents' bookings are on are
+read. The pair
 holds when line and document are of the same party (core's `pairParties`): the line's IBAN among the party's; else,
 unless another counterparty is known to hold the line's IBAN, the line naming the document's number (5+ characters) or
 payment reference (6+) in full, whatever name it carries, as a payment provider (Mollie, Adyen, PayPal, Stripe)
@@ -1302,8 +1306,11 @@ with nothing open it drafts nothing and the reply says so (`paymentWaits`). With
 says the payment is drafted once it is (`paymentWhenBooked`): booking it hands its items to `itemsBooked`, whose
 listener (`booking/items-booked.ts`) first has Finance's signer run `finance_pair_payments`, drafting each such line's
 payment under the lock while the document and the cost booking still give the key the answer was given on
-(`answeredFactsStand`: a document corrected to another supplier, amount or reference drafts nothing; booking either
-side unchanged keeps it), with A2's guards (the line `new` without a draft, or with only Finance's unedited *For my
+(`answeredDocument`: a document corrected to another supplier, amount or reference drafts nothing; booking either
+side unchanged keeps it) and the document's own posting put its item on the books as that document says
+(`ownPostingFits`: its lines on the item on its party, for its amount, the way its payment is owed; a booking edited by
+hand to another amount or party drafts nothing, a payment booked on the item elsewhere changes nothing), with A2's
+guards (the line `new` without a draft, or with only Finance's unedited *For my
 accountant* or *Decide later* answer, which the payment supersedes; no other receipt holding the line; what is open
 takes it; no earlier draft of the line naming the item), then re-matches. Otherwise the refusal names why (foreign currency, a second VAT line, more than
 one cost, a closed month). A pair whose amounts match but whose parties don't holds nothing; it goes on *For your
@@ -2271,14 +2278,17 @@ counterparty, open item and document at saving and at posting. `booking/pairs.in
 payments and checks what re-matching drafts and leaves (more than is open, dated before, a batch, a short reference,
 two payments, a rejected draft, a reversed payment, two documents on one item, a payment reference, an IBAN and
 amount contest, a recurring invoice, references normalised before the lock and only those lines read under it, a line
-a receipt holds), the double check on costs (both sides held, each answer, a stale answer, an agent refused, *Same
-purchase* never freeing a later cost booking, a combined draft never held against its own document, two suppliers with
-one invoice number, *Same purchase* with less open than the payment or kept until the document is booked (not after a
-correction to another supplier or a larger total, superseding a parked answer, never on a line another receipt holds),
-a cost saved as a memorial, an invoice with only an amount due, *Different purchase* bound to the facts, a payment
-provider's payment, a paid document, a booked receipt without an item and a credit note booked on its invoice still
-checked, a line restored between the search and the lock, `ß` in a reference, the refusal an older app reads, and the
-accountant's held, amount-only and cost-answer rows: a split, part on a loan, a VAT correction after posting) and the
+a receipt holds, as a pick or a contender), the double check on costs (both sides held, each answer, a stale answer, an
+agent refused, *Same purchase* never freeing a later cost booking, a combined draft never held against its own
+document, two suppliers with one invoice number, *Same purchase* with less open than the payment or kept until the
+document is booked (not after a correction to another supplier or a larger total, nor after its booking was edited to
+another amount, superseding a parked answer, never on a line another receipt holds), a cost saved as a memorial, an
+invoice with only an amount due, *Different purchase* bound to the facts, a payment provider's payment, a paid document
+(a standalone credit note once refunded, an invoice paid in one business while another business's of the same party
+and number is open), a booked receipt without an item and a credit note booked on its invoice still checked, also once
+the invoice is paid, a line restored between the search and the lock, `ß` in a reference, the refusal an older app
+reads, and the accountant's held, amount-only and cost-answer rows: a split, part on a loan, a VAT correction after
+posting) and the
 cost answers (offered from their minor and on money out only, cost accounts only, the party's usual account by name
 when nobody holds its IBAN, hidden and refused through the route and the command while the release gate is closed,
 refused to the tax office, an own account and another business, booked on the account picked without VAT, held by the

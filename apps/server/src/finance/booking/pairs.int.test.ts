@@ -70,6 +70,7 @@ import { accountantReport } from '../reports/accountant';
 import { purchasePairItems } from '../reports/accountant-pairs';
 import { readBankLineAnswers } from './answers-read';
 import { listenForBookedItems } from './items-booked';
+import { paidDocuments, pairDocumentsByAmount } from './pairs';
 import { financePurchasePair } from './pairs-command';
 import { proposalView } from './proposals';
 import { financeRematchItems, rematchCandidateLines } from './rematch';
@@ -225,6 +226,8 @@ async function bankLine(opts: {
 async function dossier(opts: {
   cpId: string;
   name: string;
+  /** Another business on the box; PairCo's when left out. */
+  adminId?: string;
   kind?: 'purchase_invoice' | 'receipt' | 'purchase_credit_note';
   totalGross: number;
   issueDate: string;
@@ -258,7 +261,7 @@ async function dossier(opts: {
     .values({
       id,
       burrowId: TEST_BURROW_ID,
-      adminId,
+      adminId: opts.adminId ?? adminId,
       kind: opts.kind ?? 'purchase_invoice',
       status: opts.status ?? 'ready',
       counterpartyId: opts.cpId,
@@ -2262,6 +2265,17 @@ describe('the double check and re-matching, kept to their own facts', () => {
       ],
     });
     expect(await heldBy(refund.id)).toMatchObject({ dossierId: note, documentBooked: true });
+    // Its invoice paid, the item settles; the item is still the invoice's, so the credit note stays in the check.
+    const rest = await bankLine({
+      amount: -12367,
+      bookingDate: '2026-10-22',
+      counterpartyName: 'Harbor Lamps',
+      counterpartyIban: null,
+      description: 'HL-2026-0310',
+    });
+    expect(await rematch([itemRefFor(lamps, 'HL-2026-0310') as string])).toHaveLength(1);
+    expect((await approve(await view((await lineRow(rest)).proposalId as string))).status).toBe('ok');
+    expect(await heldBy(refund.id)).toMatchObject({ dossierId: note, documentBooked: true });
     expect(await purchasePairItems(db(), adminId, '2026-10-01', '2026-10-31')).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ kind: 'possibly_same_purchase', held: true, dossierId: receipt }),
@@ -2413,6 +2427,209 @@ describe('the double check and re-matching, kept to their own facts', () => {
     expect(row.proposalId).not.toBe(later?.id);
     expect(await view(row.proposalId as string)).toMatchObject({ origin: { kind: 'pays_item' } });
     expect((await view(later?.id as string)).status).toBe('superseded');
+  });
+
+  it('drafts no remembered Same purchase when the document’s booking was changed to another amount', async () => {
+    const stall = await counterparty('Canal Stall Example');
+    const doc = await dossier({
+      cpId: stall,
+      name: 'Canal Stall Example',
+      totalGross: 7399,
+      issueDate: '2026-11-02',
+      invoiceNumber: 'CSE-7399',
+    });
+    const line = await bankLine({
+      amount: -7399,
+      bookingDate: '2026-11-02',
+      counterpartyName: 'Canal Stall Example',
+      counterpartyIban: null,
+    });
+    const hold = await heldBy((await costDraft(line, 7399, '2026-11-02')).id);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'same')).status).toBe('ok');
+    // The owner puts €90 on the payable in the booking's editor; the document's fields stay as they were.
+    const draft = await documentDraft(doc, stall, 'CSE-7399', 7399, '2026-11-02');
+    const edited = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: draft.id,
+      expectedVersion: draft.version,
+      lines: [
+        pLine(expenseCode, 9000, 0, { vatCode: 'none' }),
+        pLine(payablesCode, 0, 9000, { counterpartyId: stall, itemRef: itemRefFor(stall, 'CSE-7399') }),
+      ],
+    });
+    if (edited.status !== 'ok') throw new Error(`save failed: ${JSON.stringify(edited)}`);
+    const stop = listenForBookedItems();
+    try {
+      expect((await approve(edited.result)).status).toBe('ok');
+      await t.services.background.settle();
+    } finally {
+      stop();
+    }
+    expect(await lineRow(line)).toMatchObject({ status: 'new', proposalId: null });
+  });
+
+  it('counts a standalone credit note as paid once its refund posts', async () => {
+    const desk = await counterparty('Return Desk Example');
+    const refundLine = (bookingDate: string) =>
+      bankLine({
+        amount: 4995,
+        bookingDate,
+        counterpartyName: 'Return Desk Example',
+        counterpartyIban: null,
+      });
+    // A credit note on an item of its own, not linked to an invoice: its booking debits the payable.
+    const note = await dossier({
+      cpId: desk,
+      name: 'Return Desk Example',
+      kind: 'purchase_credit_note',
+      totalGross: 4995,
+      issueDate: '2026-11-03',
+      invoiceNumber: 'RDE-CN-4995',
+    });
+    const ref = itemRefFor(desk, 'RDE-CN-4995') as string;
+    const noteBooking = await create({
+      kind: 'credit_note',
+      entryDate: '2026-11-03',
+      dossierId: note,
+      counterpartyId: desk,
+      invoiceNumber: 'RDE-CN-4995',
+      lines: [
+        pLine(payablesCode, 4995, 0, { counterpartyId: desk, itemRef: ref }),
+        pLine(expenseCode, 0, 4995, { vatCode: 'none' }),
+      ],
+    });
+    expect((await approve(noteBooking)).status).toBe('ok');
+    // The supplier's refund of it, booked as *Pays an invoice* books it.
+    const first = await refundLine('2026-11-05');
+    const refund = await create({
+      kind: 'bank',
+      entryDate: '2026-11-05',
+      bankLineId: first,
+      lines: [
+        pLine('1100', 4995, 0, { bankLineId: first }),
+        pLine(payablesCode, 0, 4995, { bankLineId: first, counterpartyId: desk, itemRef: ref }),
+      ],
+    });
+    expect((await approve(refund)).status).toBe('ok');
+    // Another refund of the same amount for another return, booked as a cost: the note has its refund.
+    const second = await refundLine('2026-11-09');
+    const cost = await create({
+      kind: 'bank',
+      entryDate: '2026-11-09',
+      bankLineId: second,
+      lines: [
+        pLine('1100', 4995, 0, { bankLineId: second }),
+        pLine(expenseCode, 0, 4995, { bankLineId: second, vatCode: 'none' }),
+      ],
+    });
+    expect(await heldBy(cost.id)).toBeNull();
+    expect(
+      (await purchasePairItems(db(), adminId, '2026-11-01', '2026-11-30')).filter(
+        (i) => 'dossierId' in i && i.dossierId === note,
+      ),
+    ).toEqual([]);
+  });
+
+  it('reads whether a booked invoice is paid in its own business, when another has the same party and number', async () => {
+    const made = await call('POST', '/administrations', {
+      name: 'PairCo Works',
+      legalName: 'PairCo Works Example B.V.',
+      legalForm: 'B.V.',
+      country: 'NL',
+      registrationId: null,
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2026-01-01',
+      vatPeriod: 'quarter',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const works = made.json().administration.id as string;
+    const chart = (await call('GET', `/administrations/${works}/accounts`)).json().accounts as Array<{
+      code: string;
+      type: string;
+      role: string | null;
+    }>;
+    const worksExpense = chart.find((a) => a.type === 'expense' && !a.role)?.code as string;
+    const worksPayables = chart.find((a) => a.role === 'payables')?.code as string;
+    const shared = await counterparty('Shared Supplier Example');
+    const number = 'SSE-2026-5011';
+    // PairCo books the invoice and pays it.
+    const paid = await dossier({
+      cpId: shared,
+      name: 'Shared Supplier Example',
+      totalGross: 5011,
+      issueDate: '2026-11-04',
+      invoiceNumber: number,
+    });
+    expect((await approve(await documentDraft(paid, shared, number, 5011, '2026-11-04'))).status).toBe('ok');
+    const payment = await bankLine({
+      amount: -5011,
+      bookingDate: '2026-11-06',
+      counterpartyName: 'Shared Supplier Example',
+      counterpartyIban: null,
+      description: number,
+    });
+    expect(await rematch([itemRefFor(shared, number) as string])).toHaveLength(1);
+    expect((await approve(await view((await lineRow(payment)).proposalId as string))).status).toBe('ok');
+    // The other business books its own invoice of that party and number, not paid yet.
+    const open = await dossier({
+      adminId: works,
+      cpId: shared,
+      name: 'Shared Supplier Example',
+      totalGross: 5011,
+      issueDate: '2026-11-04',
+      invoiceNumber: number,
+    });
+    const booking = await t.commit(IDS.mara, financeCreateProposal, {
+      administrationId: works,
+      description: 'Test',
+      kind: 'purchase',
+      entryDate: '2026-11-04',
+      dossierId: open,
+      counterpartyId: shared,
+      invoiceNumber: number,
+      lines: [
+        pLine(worksExpense, 5011, 0, { vatCode: 'none' }),
+        pLine(worksPayables, 0, 5011, { counterpartyId: shared, itemRef: itemRefFor(shared, number) }),
+      ],
+    });
+    if (booking.status !== 'ok') throw new Error(`create failed: ${JSON.stringify(booking)}`);
+    expect((await approve(booking.result)).status).toBe('ok');
+    // Both businesses read together, as To do does for all of them.
+    const found = (await pairDocumentsByAmount(db(), [adminId, works], [-5011])).filter(
+      (d) => d.id === paid || d.id === open,
+    );
+    expect(found).toHaveLength(2);
+    const { paid: paidIds } = await paidDocuments(db(), found);
+    expect([...paidIds].filter((id) => id === paid || id === open)).toEqual([paid]);
+  });
+
+  it('lets a line a receipt holds for another document contest no invoice it names', async () => {
+    const office = await counterparty('Slate Office Example');
+    const pays = (bookingDate: string) =>
+      bankLine({
+        amount: -7733,
+        bookingDate,
+        counterpartyName: 'Slate Office Example',
+        counterpartyIban: null,
+        description: 'Factuur SOE2026-7733',
+      });
+    const first = await pays('2026-11-06');
+    const second = await pays('2026-11-07');
+    // The owner added a receipt to the second payment; it waits to be typed, so that line pays only the receipt.
+    await receiptHolding(second, office, 'Slate Office Example', 7733, '2026-11-07');
+    const ref = await openItem(office, 'SOE2026-7733', 7733, '2026-11-05');
+    const drafted = await rematch([ref]);
+    expect(drafted).toHaveLength(1);
+    expect(await lineRow(first)).toMatchObject({ status: 'proposed', proposalId: drafted[0] });
+    expect(await lineRow(second)).toMatchObject({ status: 'new', proposalId: null });
   });
 
   it('lists every cost answer whole: split across costs, partly a loan, or with its VAT corrected after posting', async () => {
