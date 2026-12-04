@@ -65,10 +65,6 @@ async function openHouseApp(page: Page, path: string, fixture: HouseFixture, the
 }
 
 /**
- * Opens the reference at `hash` in `theme`, without the mock's own chrome. With `fullHeight` the frame grows to its
- * content instead of scrolling inside 900px, so the whole page compares.
- */
-/**
  * The rows House settings gained after the reference, added to it in its own markup: what Home Assistant has, under its
  * source, and the Apple Home section before This house.
  */
@@ -95,6 +91,10 @@ async function addLaterSettingsRows(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Opens the reference at `hash` in `theme`, without the mock's own chrome. With `fullHeight` the frame grows to its
+ * content instead of scrolling inside 900px, so the whole page compares.
+ */
 async function openHouseReference(
   page: Page,
   hash: string,

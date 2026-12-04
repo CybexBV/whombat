@@ -502,11 +502,12 @@ form:
   `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
 - A member sees House in their own app once `house.status` says the owner shares it (remembered per box): a sidebar
   row after Chat on the web (`BurrowShell`), a tab after Chat on the phone (`MEMBER_HOUSE_TABS` in `memberApp.ts`).
-  The page is the owner's page as the box projects it for them, with their own row heading For you and no House
-  settings; a `not_found` reads as the owner not sharing House. Their “Add to For you” lists only what their overview
+  The page is the owner's page as the box projects it for them, with their own row heading For you, no House
+  settings and no “Ask the assistant about the house” field or notes; a `not_found` reads as the owner not sharing
+  House. Their “Add to For you” lists only what their overview
   holds (rooms, doors, Technical), because `house.devices` stays the owner's.
 - House settings' People (`HouseMembersScreens.tsx` in both apps) lists each member with their rights and opens an
-  editor that sends `house.permissions.set`: the five rights (turning See off clears the rest) and the eight tiles
+  editor that sends `house.permissions.set`: the six rights (turning See off clears the rest) and the eight tiles
   their For you starts with, picked from the house's rooms, doors and Technical. The member's access to the assistant
   shows beside it and opens Settings → People. `packages/client/src/house/members.ts` holds the shared drafts and
   words; `fixturesHousehold.ts` adds made-up members, the inventory and a member viewer to the fixture world.
@@ -514,14 +515,18 @@ form:
   and walks a stack inside the sheet: the sections, one integration, one device or entity with what uses it
   (`house.inventory.related`), and the admin token page. Every `house.inventory.decide` is asked first in a dialog
   (web) or in place (phone); a lost answer is sent again only when the person presses it. The token field keeps
-  nothing once its page closes. Words and helpers are `@whombat/client/house-inventory`.
+  nothing once its page closes, and the request that sent the token is forgotten once sent (`gcTime: 0`, `reset()`).
+  The inventory's own refusals have their own words (`formatInventoryError`). Words and helpers are `@whombat/client/house-inventory`.
 - Apple Home (`HouseAppleHomeScreens.tsx`) has its row in House settings before This house: on/off, the bridge's
-  status, the setup code and QR, what Apple Home shows, the doors' default, “Start with what Home Assistant showed”,
-  and Reset pairing behind a confirm. The picks are a draft saved at once with Save; picking past 149 devices blocks
-  saving with its words. A door may also act only by its own switch, offered only for a door Apple Home can move,
-  with the warning shown beside it. `useHouseAppleHome` strips the setup code before the query cache sees it;
-  `useHouseAppleHomeCode` reads it again on Show code into the screen's own state, and a reset hands its new code to
-  the screen, never to the mutation's kept result. Helpers and hooks are `packages/client/src/house/appleHome*.ts`.
+  status, the setup code and QR, what Apple Home shows, the doors' default, “Start with what Home Assistant showed”
+  (each device counted once), and Reset pairing behind a confirm. While it is open the page reads the bridge's status
+  again (`appleHomePollMs`: every 2.5 s while it starts or failed, every 30 s while it runs). The picks are a draft
+  saved at once with Save; picking past 149 devices blocks saving with its words. A device that is both everyday and a
+  door has two switches, each with its word beside it. A door may also act only by its own switch, offered only for a
+  door Apple Home can move, with the warning shown beside it. `useHouseAppleHome` never asks for the setup code (and
+  strips it if one came); `useHouseAppleHomeCode` asks for it (`code`) on Show code into the screen's own state, and a
+  reset hands its new code to the screen, never to the mutation's kept result. Helpers and hooks are
+  `packages/client/src/house/appleHome*.ts`.
 
 ## Alarm mode
 
@@ -738,13 +743,14 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   only for an everyday pick or a picked door whose policy allows the command (`appleHomeActionAllowed`). `house.act`
   and `house.door` refuse an action past its `notAfter` (`not_reached`) at commit and again before sending. Having Apple Home on keeps the house
   service's manager marker on (turning it off lets the marker go when nothing else uses the house service), and the release gate that guards native setup guards turning it on.
-- **Owner-only ops (session minor `55`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status with the setup code, QR
-  payload and paired controllers; a secret op), `house.appleHome.set` (on/off and picks, receipt),
+- **Owner-only ops (session minor `55`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status
+  and paired controllers, and with `code` the setup code and QR payload, which only then are read from the house service;
+  a secret op), `house.appleHome.set` (on/off and picks, receipt),
   `house.appleHome.devices` (paged candidates with how each would show and what is picked),
   `house.appleHome.fromHa` (picks suggested from Home Assistant's HomeKit Bridge: `readHaAppleHomeBridges` reads
   the stored inventory, each bridge's filter matched with `appleHomeBridgesForEntities`; nothing is saved until the owner sets picks), `house.appleHome.unpair` (one controller or all) and
-  `house.appleHome.reset` (a new bridge and setup code; a secret op). Unpair and reset are never resent. The apps read
-  `house.appleHome` again for the bridge's status; no realtime event carries it.
+  `house.appleHome.reset` (a new bridge and setup code; a secret op). Unpair and reset are never resent. No realtime event
+  carries the bridge's status: the open Apple Home page reads `house.appleHome` again by itself.
 
 ## Home Assistant automations
 
