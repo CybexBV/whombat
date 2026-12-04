@@ -740,8 +740,13 @@ let
 
   # The stop's own commands as the kiosk's user, but outside its PAM session: systemd opens one for every command of a
   # unit with PAMName= (as that user), and while the box shuts down logind refuses new sessions, so the stop's
-  # commands would never run. They run with `+` (no PAM, no sandbox) and drop to the kiosk's user here.
+  # commands would never run. They run with `+` (no PAM, no sandbox) and drop to the kiosk's user here. A shutdown also
+  # ends the kiosk's session (and cage with it) before ExecStop= sees a main process: whether the whole box is stopping
+  # is asked here, as root (systemd's own socket; D-Bus may be gone by then).
   asKiosk = pkgs.writeShellScript "whombat-kiosk-as-kiosk" ''
+    if [ "$(${config.systemd.package}/bin/systemctl is-system-running 2>/dev/null || true)" = stopping ]; then
+      export WHOMBAT_RENDER_SYSTEM_STOPPING=1
+    fi
     exec ${pkgs.util-linux}/bin/setpriv --reuid=whombat-kiosk --regid=whombat-kiosk --clear-groups --inh-caps=-all \
       --bounding-set=-all "$@"
   '';

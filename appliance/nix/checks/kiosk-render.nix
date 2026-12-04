@@ -155,6 +155,14 @@ runCommand "kiosk-render-check" { } ''
   $render fail "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" a "Chromium never drew with the graphics chip"
   want_verdict "failed *"
 
+  echo "== the box shutting down: clean, even when the session ended before ExecStop= saw a main process"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a expect "gpu card1 *"
+  $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" a
+  INVOCATION_ID=a $render stopping
+  INVOCATION_ID=a WHOMBAT_RENDER_SYSTEM_STOPPING=1 SERVICE_RESULT=success $render stopped; want_verdict ok
+  [ ! -e $WHOMBAT_RENDER_STATE/current ]
+
   echo "== a stop flag another start left: not this start's stop"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
   INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped

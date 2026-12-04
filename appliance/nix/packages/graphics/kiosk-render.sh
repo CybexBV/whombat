@@ -9,7 +9,8 @@
 #   abandon       the launcher gave up on a choice that took too long: that start's chip failed
 #   stopping      from ExecStop=: a stop someone asked for (the main process is still there), not a failure; it names
 #                 the start it belongs to
-#   stopped       from ExecStopPost=: a kiosk that failed on the chip draws in software from its next start
+#   stopped       from ExecStopPost=: a kiosk that failed on the chip draws in software from its next start (a stop
+#                 someone asked for, or WHOMBAT_RENDER_SYSTEM_STOPPING=1 while the box shuts down, is clean)
 #
 # The chip is used only when everything agrees: a real graphics chip's driver drives the displays that are connected,
 # its render node is there, the drivers are installed, and whombat-gpu-probe draws with it (in a time limit) through
@@ -304,6 +305,8 @@ case ${1:-} in
     # Only a stop someone asked for is clean: a kiosk that ended by itself, even with 0, didn't keep the screen.
     clean=""
     stopRequested && clean=1
+    # The box shutting down (the launcher's wrapper asks systemd): its session ended before ExecStop= could tell.
+    if [ "${WHOMBAT_RENDER_SYSTEM_STOPPING:-}" = 1 ]; then clean=1; fi
     rm -f "$state/current" "$state/stop-requested"
     if [ -n "$clean" ]; then
       # Stopped before the chip proved itself: the next start tries it again.
