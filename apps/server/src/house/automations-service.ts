@@ -437,14 +437,22 @@ export class HouseAutomationsService {
       e = this.#newEngine(burrowId, catalog);
       this.#engines.set(burrowId, e);
     }
+    // The alarm switched off: what the engine last heard of it goes too, so switched on again it starts from the
+    // alarm as it is then.
+    for (const c of e.catalog.capabilities.values()) {
+      const key = capKey(c.info.deviceId, c.info.capabilityId);
+      if (c.ownAlarm && !catalog.capabilities.has(key)) e.seen.delete(key);
+    }
     e.catalog = catalog;
     for (const r of rows) {
       e.principals.set(r.automationId, r.principalId);
       e.names.set(r.automationId, r.name);
     }
-    // A running engine hears the own alarm's changes one by one (`#alarmChanged`); its newest state here would make
-    // the engine miss the change it is about to hear.
-    const fresh = (c: ResolvedHouseCapability) => c.liveState && !(e.started && c.ownAlarm);
+    // Once a running engine holds the own alarm's state it hears each change one by one (`#alarmChanged`): the newest
+    // state here would make it miss the change it is about to hear. Until then (the alarm just switched on) it takes
+    // this one.
+    const fresh = (c: ResolvedHouseCapability) =>
+      c.liveState && !(e.started && c.ownAlarm && e.seen.has(capKey(c.info.deviceId, c.info.capabilityId)));
     e.engine.syncCapabilities(
       [...catalog.capabilities.values()].map((c) => ({
         info: c.info,
@@ -462,6 +470,8 @@ export class HouseAutomationsService {
     e.engine.setHouseClimateLimits(catalog.houseClimateLimits, catalog.houseTempUnit);
     e.engine.syncAutomations(mine.map((r) => this.#entry(r, true)));
     if (!e.started) {
+      // A change made while the catalog was read, before there was an engine to hear it: the alarm as it is now.
+      this.#takeOwnAlarmNow(burrowId, e);
       e.started = true;
       const deadlines = await this.services.db
         .select({ deadline: houseAutomationDeadlines.deadline })
@@ -604,6 +614,16 @@ export class HouseAutomationsService {
     } catch {
       return { outcome: 'failed', errorCode: 'failed' };
     }
+  }
+
+  /** Gives a starting engine the own alarm's state as the alarm holds it now. */
+  #takeOwnAlarmNow(burrowId: string, e: ServerEngine): void {
+    const cap = [...e.catalog.capabilities.values()].find((c) => c.ownAlarm);
+    const running = cap ? houseServiceFor(this.services).alarm.runtimeStateFor(burrowId) : null;
+    if (!cap || !running) return;
+    const state = alarmRuntimeToCapabilityState(running);
+    e.engine.upsertCapability(cap.info, state);
+    e.seen.set(capKey(cap.info.deviceId, cap.info.capabilityId), JSON.stringify(state));
   }
 
   /**

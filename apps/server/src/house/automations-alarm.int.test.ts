@@ -503,6 +503,53 @@ describe('house automations and Whombat’s own alarm', () => {
       ),
     ).rejects.toMatchObject({ code: 'unavailable', extra: { details: { code: 'update_app' } } });
   });
+
+  it('knows the alarm’s state from the moment it is switched on while automations run', async () => {
+    nextMoment();
+    await disarmAsOwner();
+    const alarmIs = { deviceId: alarm.device, capabilityId: alarm.cap };
+    const leaving = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'state', ...alarmIs, from: 'disarmed', to: 'armed_away' }],
+        steps: [porchOn],
+      }),
+      { name: 'Porch on when leaving' },
+    );
+    const home = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        conditions: [{ kind: 'state', ...alarmIs, is: 'disarmed' }],
+        steps: [porchOn],
+      }),
+      { name: 'Porch on at sunset when home' },
+    );
+    // The alarm off and the service restarted: its engine runs without ever having heard of the alarm.
+    const [row] = await w.services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, HOUSE));
+    if (!row) throw new Error('no alarm');
+    await w.ok(IDS.mara, houseAlarmSet, { config: { ...row.config, enabled: false } } as never);
+    svc.close();
+    svc = new HouseAutomationsService(w.services, { firstSweep: 'period', sweepMs: 3_600_000 });
+    svc.start();
+    await svc.sweep();
+    expect(svc.serverEngineOf(w.burrowId)).not.toBeNull();
+
+    // Switched on while it runs, the alarm is disarmed to it before it ever changes.
+    await w.ok(IDS.mara, houseAlarmSet, { config: { ...row.config, enabled: true } } as never);
+    await houseServiceFor(w.services).alarm.startBurrow(w.burrowId);
+    await svc.idle();
+    expect(svc.serverEngineOf(w.burrowId)?.triggerAutomation(home)).toBe(true);
+    await vi.waitFor(async () => expect(await runs(home)).toHaveLength(1));
+
+    // And its first arm is from disarmed.
+    nextMoment();
+    await w.ok(IDS.mara, houseDoor, door('arm_away'));
+    await vi.waitFor(async () => expect(await runs(leaving)).toHaveLength(1));
+    for (const automationId of [leaving, home])
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId, enabled: false });
+    await disarmAsOwner();
+  });
 });
 
 async function ownerAccess() {
