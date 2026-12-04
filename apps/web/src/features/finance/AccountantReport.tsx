@@ -54,6 +54,8 @@ export function AccountantReport({
     bankTab?: boolean;
     /** A pair the double check holds in To do until the owner answers. */
     held?: boolean;
+    /** A cost without a receipt the owner changed by hand before it was posted. */
+    edited?: boolean;
   } => {
     switch (item.kind) {
       case 'suspense_open':
@@ -316,7 +318,10 @@ export function AccountantReport({
               ? t('fin.acct.note.entry', { entry: item.entryNumber })
               : t('fin.acct.note.costDraft'),
             item.documentBooked ? null : t('fin.acct.note.documentDraft'),
-            item.partyMatch ? null : t('fin.acct.note.sameAmount'),
+            // Amount only: "probably two purchases" only when the payment is known to have gone to someone else.
+            item.partyMatch
+              ? null
+              : t(item.partiesDiffer ? 'fin.acct.note.otherParty' : 'fin.acct.note.sameAmount'),
           ]
             .filter(Boolean)
             .join(' · '),
@@ -336,9 +341,11 @@ export function AccountantReport({
             item.counterpartyName ?? item.description,
             t('fin.acct.note.account', { code: item.accountCode, name: item.accountName }),
             t('fin.acct.note.entry', { entry: item.entryNumber }),
+            item.edited ? t('fin.acct.note.changedByHand') : null,
           ]
             .filter(Boolean)
             .join(' · '),
+          edited: item.edited,
           amount: { cents: item.debit - item.credit, currency },
         };
       case 'foreign_new_line':
@@ -398,6 +405,7 @@ export function AccountantReport({
                       key={row.key}
                       data-acct-kind={item.kind}
                       {...(row.held ? { 'data-acct-held': '' } : {})}
+                      {...(row.edited ? { 'data-acct-edited': '' } : {})}
                     >
                       <td className={fin.date}>{fmt.dayShort(row.date)}</td>
                       <td>

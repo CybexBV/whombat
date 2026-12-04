@@ -4,8 +4,9 @@
  * been in the books then. Approving a document says which items it booked (`itemsBooked`). The listener first finds,
  * outside the write lock, the waiting lines that could pay or contest each item (`rematchCandidates`: the item's
  * references in their words, normalised and with the corroboration the matcher needs, its end-to-end id, or its IBAN
- * with exactly what is open), then runs `finance_rematch_items`, signed by Finance's signer, which reads only those
- * lines again under the lock and drafts a line only when every one of these holds:
+ * with exactly what is open), then runs `finance_rematch_items`, signed by Finance's signer, which runs the same bounded
+ * search again under the lock (a line restored or freed meanwhile counts too), reads those lines with `for update` and
+ * drafts a line only when every one of these holds:
  *
  * - the line names the item's invoice number or payment reference strongly (A1's short-reference rule), and the item is
  *   the line's standout among all of the business's open items (open less what pending drafts take);
@@ -30,6 +31,7 @@ import {
   buildPaymentProposal,
   normalizeIban,
   normalizeInvoiceNumber,
+  UNICODE_ONLY_UPPER_CASE,
 } from '@whombat/core/finance';
 import { and, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -39,7 +41,7 @@ import { financeBankLines, financeProposals, financeQuestions } from '../../db/s
 import { publishHomeChanged } from '../../home/notify';
 import type { Services } from '../../services';
 import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/own-accounts';
-import { emitFinanceHook, onFinanceHook } from '../hooks';
+import { emitFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
@@ -155,12 +157,20 @@ export function emitItemsBooked(
     burrowId: ctx.burrow.id,
     adminId: proposal.adminId,
     itemRefs: itemRefs.slice(0, ITEMS_MAX),
+    dossierId: proposal.dossierId,
   });
 }
 
-/** SQL's form of `normalizeInvoiceNumber` on a text: NFKD, ASCII upper case, only letters and digits left. */
-const compactSql = (text: SQL) =>
-  sql`regexp_replace(upper(normalize(${text}, NFKD) collate "C"), '[^A-Z0-9]', '', 'g')`;
+/**
+ * SQL's form of `normalizeInvoiceNumber` on a text: NFKD, the letters whose upper case only Unicode knows replaced
+ * first (`UNICODE_ONLY_UPPER_CASE`: `ß` is `SS`), ASCII upper case, only letters and digits left. The same key as the
+ * matcher's, so the search finds every line the matcher would.
+ */
+const compactSql = (text: SQL) => {
+  let folded = sql`normalize(${text}, NFKD)`;
+  for (const [from, to] of UNICODE_ONLY_UPPER_CASE) folded = sql`replace(${folded}, ${from}, ${to})`;
+  return sql`regexp_replace(upper(${folded} collate "C"), '[^A-Z0-9]', '', 'g')`;
+};
 
 /** A like pattern that matches `value` literally anywhere (compact keys hold only letters and digits). */
 const containing = (value: string) => `%${value}%`;
@@ -252,7 +262,7 @@ export const financeRematchItems = financeCommand({
   schema: z.object({
     adminId: z.string().min(1).max(64),
     itemRefs: z.array(z.string().min(1).max(140)).min(1).max(ITEMS_MAX),
-    /** The lines `rematchCandidates` found: the only lines read under the lock. */
+    /** The lines `rematchCandidates` found before the lock; the command adds what the same search finds under it. */
     lineIds: z.array(z.string().min(1).max(64)).max(LINES_MAX),
   }),
   async apply(tx, ctx, input, { ownerId }) {
@@ -265,7 +275,19 @@ export const financeRematchItems = financeCommand({
     const proposalIds: string[] = [];
     if (booked.length === 0) return { proposalIds };
 
-    const lines = await lockCandidateLines(tx, burrowId, input.adminId, input.lineIds);
+    // The same bounded search again, now under the lock: a line restored, freed or reserved differently since the
+    // listener looked is a candidate or a contender too, so no payment is drafted while another could claim the item.
+    const openBefore = new Map(raw.map((i) => [`${i.side}\0${i.itemRef}`, i.open]));
+    const again = await rematchCandidates(
+      tx,
+      burrowId,
+      input.adminId,
+      booked.map((i) => ({ ...i, openBefore: openBefore.get(`${i.side}\0${i.itemRef}`) ?? i.open })),
+    );
+    if (again === null) return { proposalIds };
+    const lines = await lockCandidateLines(tx, burrowId, input.adminId, [
+      ...new Set([...input.lineIds, ...again]),
+    ]);
     if (lines.length === 0) return { proposalIds };
     const lineIds = lines.map((l) => l.id);
     const [chart, boundsByAdmin, ownByAdmin, asked, proposals] = await Promise.all([
@@ -449,10 +471,4 @@ export async function rematchBookedItems(
     { burrowId: event.burrowId, actorId: signer },
   );
   return out.status === 'ok' ? out.result.proposalIds.length : 0;
-}
-
-export function listenForBookedItems(): () => void {
-  return onFinanceHook('itemsBooked', async (services, event) => {
-    await rematchBookedItems(services, event);
-  });
 }

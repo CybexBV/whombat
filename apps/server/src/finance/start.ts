@@ -16,7 +16,7 @@ import { onFinanceDocumentStored } from './archive';
 import { closeOwnAccountQuestions } from './bank/own-accounts';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
-import { listenForBookedItems } from './booking/rematch';
+import { listenForBookedItems } from './booking/items-booked';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';

@@ -180,6 +180,7 @@ describe('Finance re-matching minor decoded with the receipts minor’s schemas'
         {
           kind: 'possibly_same_purchase' as const,
           partyMatch: false,
+          partiesDiffer: true,
           held: false,
           entryId: ENTRY_ID,
           entryNumber: 12,
@@ -198,6 +199,7 @@ describe('Finance re-matching minor decoded with the receipts minor’s schemas'
           // A held pair: the cost is still a draft, so it has no entry yet.
           kind: 'possibly_same_purchase' as const,
           partyMatch: true,
+          partiesDiffer: false,
           held: true,
           entryId: null,
           entryNumber: null,
@@ -215,6 +217,7 @@ describe('Finance re-matching minor decoded with the receipts minor’s schemas'
         {
           kind: 'cost_answer' as const,
           answer: 'receipt_lost' as const,
+          edited: false,
           entryId: ENTRY_ID,
           entryNumber: 13,
           entryDate: '2027-03-11',

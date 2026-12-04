@@ -25,16 +25,20 @@ export const NL_FINANCE_PAIRS = {
   'fin.pair.different': 'Andere aankoop',
   'fin.pair.same': 'Dezelfde aankoop',
   'fin.pair.waits': 'Op dat document staat niets open voor deze betaling: de betaling wacht in Te doen.',
+  'fin.pair.whenBooked': 'Zodra dat document is geboekt, maakt Whombat het concept van deze betaling ervoor.',
 
   // Voor je accountant
   'fin.acct.kind.possibly_same_purchase': 'Misschien dezelfde aankoop',
   'fin.acct.kind.same_amount_purchase': 'Zelfde bedrag als een aankoop',
   'fin.acct.note.samePurchase':
     'Geboekt als kosten én als document van dezelfde leverancier: kijk of het niet dubbel telt.',
-  'fin.acct.note.sameAmount': 'Alleen het bedrag is hetzelfde: waarschijnlijk twee aankopen.',
+  'fin.acct.note.sameAmount': 'Alleen het bedrag is hetzelfde: kijk of het één aankoop is.',
+  'fin.acct.note.otherParty':
+    'Alleen het bedrag is hetzelfde, en de betaling ging naar iemand anders: waarschijnlijk twee aankopen.',
   'fin.acct.note.pairHeld': 'Wacht in Te doen tot je zegt of het dezelfde aankoop is.',
   'fin.acct.note.costDraft': 'Kosten nog niet geboekt',
   'fin.acct.note.documentDraft': 'Document nog niet geboekt',
   'fin.acct.kind.cost_answer.receipt_lost': 'Kosten zonder bonnetje: bonnetje kwijt',
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Kosten zonder bonnetje: daar is er geen voor',
+  'fin.acct.note.changedByHand': 'Met de hand aangepast',
 } as const satisfies Record<keyof typeof EN_FINANCE_PAIRS, MessageEntry>;

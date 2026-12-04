@@ -992,6 +992,8 @@ export const financePurchasePairs = pgTable(
     dossierVersion: integer('dossier_version').notNull(),
     costProposalId: text('cost_proposal_id').notNull(),
     costVersion: integer('cost_version').notNull(),
+    /** What *Different purchase* answered: both sides' facts as the owner saw them (`pairFactsKey`). */
+    factsKey: text('facts_key').notNull(),
     createdAt: ts('created_at').notNull(),
     createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
   },

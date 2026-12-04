@@ -13,8 +13,11 @@ export interface FinanceHookEvents {
   dossiersReady: { burrowId: string; dossierIds: string[] };
   /** Bank lines an import stored (new ones only). Booking matches them with open items and makes drafts. */
   bankLinesStored: { burrowId: string; bankLineIds: string[] };
-  /** Items an approved document booked in one business. Booking drafts the payments that arrived before them. */
-  itemsBooked: { burrowId: string; adminId: string; itemRefs: string[] };
+  /**
+   * Items an approved document (`dossierId`) booked in one business. Booking drafts the payments that arrived before
+   * them, first those the owner said are the same purchase as that document.
+   */
+  itemsBooked: { burrowId: string; adminId: string; itemRefs: string[]; dossierId?: string };
 }
 
 export type FinanceHookName = keyof FinanceHookEvents;

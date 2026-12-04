@@ -22,16 +22,20 @@ export const EN_FINANCE_PAIRS = {
   'fin.pair.different': 'Different purchase',
   'fin.pair.same': 'Same purchase',
   'fin.pair.waits': 'Nothing is open on that document for this payment: the payment waits in To do.',
+  'fin.pair.whenBooked': 'Once that document is booked, Whombat makes this payment’s draft for it.',
 
   // For your accountant
   'fin.acct.kind.possibly_same_purchase': 'Possibly the same purchase',
   'fin.acct.kind.same_amount_purchase': 'Same amount as a purchase',
   'fin.acct.note.samePurchase':
     'Booked as a cost and as a document of the same supplier: check it isn’t counted twice.',
-  'fin.acct.note.sameAmount': 'Only the amount is the same: probably two purchases.',
+  'fin.acct.note.sameAmount': 'Only the amount is the same: check whether it is one purchase.',
+  'fin.acct.note.otherParty':
+    'Only the amount is the same, and the payment went to someone else: probably two purchases.',
   'fin.acct.note.pairHeld': 'Waiting in To do until you say whether it is the same purchase.',
   'fin.acct.note.costDraft': 'Cost not booked yet',
   'fin.acct.note.documentDraft': 'Document not booked yet',
   'fin.acct.kind.cost_answer.receipt_lost': 'Cost without a receipt: receipt lost',
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Cost without a receipt: none for this kind',
+  'fin.acct.note.changedByHand': 'Changed by hand',
 } as const;
