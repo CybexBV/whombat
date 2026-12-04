@@ -1,7 +1,11 @@
-import { type HouseForYouOptionKind, houseForYouOptions } from '@whombat/client/house';
+import {
+  formatHouseTechnicalName,
+  type HouseForYouOptionKind,
+  houseForYouOptions,
+} from '@whombat/client/house';
 import { useHouseDevicesPages } from '@whombat/client/house/react';
 import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTileRef } from '@whombat/core';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
@@ -26,8 +30,12 @@ const KIND_WORD = {
 } as const satisfies Record<HouseForYouOptionKind, string>;
 
 export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSheetProps) {
-  const { t } = useWebI18n();
-  const devices = useHouseDevicesPages(burrow, 'all');
+  const { t, tag: locale } = useWebI18n();
+  const [query, setQuery] = useState('');
+  // The box pages its devices and searches them itself, so a house of hundreds can still pin any light.
+  const devices = useHouseDevicesPages(burrow, 'all', query);
+  // A house that fits on one page lists everything at once, as the reference does; a larger one gets a search.
+  const searchable = devices.hasMore || query.trim() !== '';
   const sheetRef = useRef<HTMLDivElement>(null);
   useDialogFocus(true, sheetRef);
 
@@ -40,9 +48,12 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
   }, [onClose]);
 
   const atLimit = overview.forYou.length >= HOUSE_FOR_YOU_MAX;
-  const options = houseForYouOptions(overview, devices.devices).map((option) => ({
+  const technicalWord = t('house.technical');
+  const technicalName = formatHouseTechnicalName(overview, locale) ?? technicalWord;
+  const technicalNames = [technicalName, technicalWord];
+  const options = houseForYouOptions(overview, devices.devices, { query, technicalNames }).map((option) => ({
     ...option,
-    label: option.name ?? t('house.technicalTileTitle'),
+    label: option.name ?? technicalName,
     kindLabel: [t(KIND_WORD[option.kind]), option.where].filter(Boolean).join(' · '),
   }));
 
@@ -72,8 +83,20 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
           </button>
         </div>
         <div className={styles.sbd}>
-          {options.length === 0 ? (
-            <p className={styles.hint}>{t('house.pickEmpty')}</p>
+          {searchable ? (
+            <input
+              type="search"
+              className={styles.input}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('house.pickSearch')}
+              aria-label={t('house.pickSearch')}
+            />
+          ) : null}
+          {options.length === 0 && !devices.isFetching ? (
+            <p className={styles.hint}>
+              {query.trim() ? t('house.pickNoMatch', { query: query.trim() }) : t('house.pickEmpty')}
+            </p>
           ) : (
             options.map((opt) => (
               <div key={opt.key} className={styles.ctl}>
@@ -94,6 +117,18 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
               </div>
             ))
           )}
+          {devices.hasMore ? (
+            <div className={styles.fieldRow}>
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnSm)}
+                onClick={devices.more}
+                disabled={devices.isFetching}
+              >
+                {t('house.showMore')}
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
     </>

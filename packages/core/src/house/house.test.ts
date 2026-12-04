@@ -10,6 +10,7 @@ import {
   EMPTY_HOUSE_PERMISSIONS,
   FULL_HOUSE_PERMISSIONS,
   HOUSE_POSITION_MAX,
+  HOUSE_TECHNICAL_GROUP_NAME,
   HouseActionResult,
   type HouseCapability,
   HouseClimateLimits,
@@ -36,6 +37,8 @@ import {
 import { doorActionsFor } from './doors.js';
 import {
   decodeHouseRoomCursor,
+  houseTechnicalGroupName,
+  houseTechnicalName,
   MAX_PRIMARY_CONTROLS,
   normalizeHousePermissions,
   projectDevice,
@@ -589,6 +592,11 @@ describe('projection and viewer permissions', () => {
     expect(ownerView?.doors?.[0]?.open).toBe(true);
     expect(ownerView?.doors?.[0]?.actions).toEqual([{ kind: 'open', asksFirst: true }]);
     expect(ownerView?.technical).toHaveLength(1);
+    // The group keeps Whombat's name, so the house's one Technical device names the tile.
+    expect(ownerView?.technicalGroupName).toBeNull();
+    expect(houseTechnicalName(ownerView?.technicalGroupName, ownerView?.technical ?? [])?.name).toBe(
+      'Warmtepomp',
+    );
     expect(ownerView?.forYou.map((t) => t.kind)).toEqual(['room', 'door', 'technical']);
 
     const maraView = projectOverview(snapshot, mara, forYouRefs);
@@ -599,10 +607,30 @@ describe('projection and viewer permissions', () => {
     expect(maraView?.summary.needsLookCount).toBeNull();
     expect(maraView?.doors).toBeNull();
     expect(maraView?.technical).toBeNull();
+    expect(maraView?.technicalGroupName).toBeNull();
     // Door and technical tiles are dropped for Mara.
     expect(maraView?.forYou.map((t) => t.kind)).toEqual(['room']);
     expect(projectDeviceDetail(snapshot, 'hdv_heatpump', mara)).toBeNull();
     expect(projectRoom(snapshot, 'hrm_keuken', mara)?.devices.map((d) => d.id)).toEqual(['hdv_light']);
+  });
+
+  it('names the Technical part as the house does, and gives no name when there is no single one', () => {
+    const heatPump = { name: 'Warmtepomp' };
+    const solar = { name: 'Solar', nameKey: 'solar' as const };
+    const setup = { kind: 'technical' as const, name: HOUSE_TECHNICAL_GROUP_NAME };
+    const rooms = { kind: 'rooms' as const, name: 'Ruimtes' };
+    const renamed = { kind: 'technical' as const, name: 'Verwarming' };
+    // Only a name the house gave its Technical group counts as the group's own.
+    expect(houseTechnicalGroupName([rooms, renamed])).toBe('Verwarming');
+    expect(houseTechnicalGroupName([rooms, setup])).toBeNull();
+    // The group's own name wins over its devices.
+    expect(houseTechnicalName('Verwarming', [heatPump, solar])).toEqual({ name: 'Verwarming' });
+    // Else its one device, keeping a Whombat-given name worded per language.
+    expect(houseTechnicalName(null, [solar])).toEqual(solar);
+    expect(houseTechnicalName(null, [heatPump])).toEqual(heatPump);
+    // Several devices and no name of the group's own, or none at all: no single name.
+    expect(houseTechnicalName(null, [heatPump, solar])).toBeNull();
+    expect(houseTechnicalName(null, [])).toBeNull();
   });
 
   it('enforces climate limits for `use` and keeps climate mode owner-only', () => {

@@ -12,6 +12,7 @@
  */
 import {
   HOUSE_FOR_YOU_MAX,
+  HOUSE_TECHNICAL_GROUP_NAME,
   HouseCapabilityId,
   HouseClimateLimits,
   HouseColdWatch,
@@ -251,7 +252,7 @@ export const houseSetup = defineCommand({
       {
         id: newId('houseGroup'),
         houseId,
-        name: 'Technical',
+        name: HOUSE_TECHNICAL_GROUP_NAME,
         kind: 'technical',
         position: groupPos++,
         externalFloorId: null,

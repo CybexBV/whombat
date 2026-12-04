@@ -181,7 +181,9 @@ const DEVICE_OPTION_KINDS: readonly HouseForYouOptionKind[] = ['light', 'switch'
 
 /**
  * The options “Add to For you” offers, in the reference's order: rooms, devices, doors, then Technical, leaving out
- * what is pinned already.
+ * what is pinned already. With a search, rooms, doors and Technical are matched here by their names (Technical by
+ * the house's own name for it and the app's own word); devices come already searched by the box, which pages through
+ * all of them.
  */
 export function houseForYouOptions(
   overview: Pick<HouseOverview, 'forYou' | 'groups' | 'doors' | 'technical'>,
@@ -189,8 +191,12 @@ export function houseForYouOptions(
     HouseSettingsDeviceItem,
     'id' | 'name' | 'placement' | 'roomId' | 'hidden' | 'gone' | 'primaryKinds'
   >[],
+  search?: { query?: string; technicalNames?: readonly string[] },
 ): HouseForYouOption[] {
   const pinned = new Set(overview.forYou.map((tile) => houseTileRefKey(houseTileRefOf(tile))));
+  const needle = search?.query?.trim().toLocaleLowerCase() ?? '';
+  const matches = (...words: (string | null | undefined)[]) =>
+    !needle || words.some((word) => word?.toLocaleLowerCase().includes(needle));
   const roomNames = new Map<string, string>();
   const out: HouseForYouOption[] = [];
   const add = (option: Omit<HouseForYouOption, 'key'>) => {
@@ -201,6 +207,7 @@ export function houseForYouOptions(
   for (const group of overview.groups) {
     for (const room of group.rooms) {
       roomNames.set(room.id, room.name);
+      if (!matches(room.name, group.name)) continue;
       add({ ref: { kind: 'room', roomId: room.id }, kind: 'room', name: room.name, where: group.name });
     }
   }
@@ -216,6 +223,7 @@ export function houseForYouOptions(
     });
   }
   for (const door of overview.doors ?? []) {
+    if (!matches(door.name)) continue;
     add({
       ref: { kind: 'door', deviceId: door.deviceId, capabilityId: door.capabilityId },
       kind: 'door',
@@ -223,7 +231,7 @@ export function houseForYouOptions(
       where: null,
     });
   }
-  if ((overview.technical?.length ?? 0) > 0) {
+  if ((overview.technical?.length ?? 0) > 0 && matches(...(search?.technicalNames ?? []))) {
     add({ ref: { kind: 'technical' }, kind: 'technical', name: null, where: null });
   }
   return out;

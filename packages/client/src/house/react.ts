@@ -46,7 +46,6 @@ function read<E extends AnyEndpoint>(ep: E) {
 
 export const useHouseOverview = read(h.overview);
 export const useHouseRoom = read(h.room);
-export const useHouseDevice = read(h.device);
 export const useHouseSettings = read(h.settings);
 export const useHouseDevices = read(h.devices);
 
@@ -471,6 +470,8 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
   const [entries, setEntries] = useState<Record<string, HouseTapEntry>>({});
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const seqRef = useRef<Map<string, number>>(new Map());
+  // Keys with a command on its way, kept outside React state so a second tap in the same frame sees it.
+  const inFlight = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const map = timers.current;
@@ -497,6 +498,7 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
       clearTimer(key);
       const runSeq = (seqRef.current.get(key) ?? 0) + 1;
       seqRef.current.set(key, runSeq);
+      inFlight.current.add(key);
 
       setEntries((prev) => ({
         ...prev,
@@ -563,9 +565,30 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
           },
         }));
         return null;
+      } finally {
+        if (seqRef.current.get(key) === runSeq) inFlight.current.delete(key);
       }
     },
     [clearTimer, delayMs],
+  );
+
+  /** Like `run`, but a tap while the same key's command is still on its way sends nothing (doors, blinds). */
+  const runOnce = useCallback(
+    async <T extends HouseActionResult>(
+      key: string,
+      optimistic: unknown,
+      action: () => Promise<T>,
+    ): Promise<T | null> => (inFlight.current.has(key) ? null : run(key, optimistic, action)),
+    [run],
+  );
+
+  /** Whether `key`'s command is on its way and has no answer yet. */
+  const busy = useCallback(
+    (key: string): boolean => {
+      const entry = entries[key];
+      return Boolean(entry && !entry.outcome);
+    },
+    [entries],
   );
 
   const clear = useCallback(
@@ -581,5 +604,5 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
     [clearTimer],
   );
 
-  return { entries, run, clear };
+  return { entries, run, runOnce, busy, clear };
 }

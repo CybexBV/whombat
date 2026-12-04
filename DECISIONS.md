@@ -154,7 +154,7 @@ decision gets a row in the section it belongs to.
 | HOU-19…HOU-27, HOU-54, HOU-58…HOU-72 | The server's database owns the household and each engine its devices' state; live House frames are short-lived, sequenced, version-merged, structured, and projected per viewer. (`house.md`) |
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
-| HOU-73…HOU-82 | The owner's House screens on web and phone follow the reference, set up from one preview read, and appear once a house exists; members wait for screens of their own. (`house.md`) |
+| HOU-73…HOU-87 | The owner's House screens on web and phone follow the reference, set up from one preview read, and appear once a house exists; members wait for screens of their own. (`house.md`) |
 | HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
 | HOU-100…HOU-109 | Members reach only the House parts the owner granted them, from session minor 45; House settings and members' permissions travel in backup files. (`house-members.md`) |
 | HOU-120…HOU-130 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, and every part moved, decided or blocking. (`house-inventory.md`) |

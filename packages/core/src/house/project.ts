@@ -7,6 +7,7 @@
  */
 import {
   HOUSE_FOR_YOU_MAX,
+  HOUSE_TECHNICAL_GROUP_NAME,
   type HouseAlert,
   type HouseCapability,
   type HouseClimateLimits,
@@ -14,6 +15,7 @@ import {
   type HouseDeviceClass,
   type HouseDeviceDetail,
   type HouseDoorSummary,
+  type HouseGroup,
   type HouseOverview,
   type HouseOverviewGroup,
   type HouseReadingSummary,
@@ -1027,6 +1029,34 @@ function projectForYouTiles(
   return tiles;
 }
 
+/** The name the house gave its Technical group, or null while it keeps the one Whombat gives it at setup. */
+export function houseTechnicalGroupName(groups: readonly Pick<HouseGroup, 'kind' | 'name'>[]): string | null {
+  const group = groups.find((g) => g.kind === 'technical');
+  return group && group.name !== HOUSE_TECHNICAL_GROUP_NAME ? group.name : null;
+}
+
+/** A name as a device carries it: a Whombat-given `nameKey` is worded per language. */
+export type HouseTechnicalOwnName = Pick<HouseTechnicalDevice, 'name' | 'nameKey' | 'nameNumber'>;
+
+/**
+ * The house's own name for its Technical part: its Technical group's name when the house gave it one, else its one
+ * Technical device's name, else null (no single one). The device comes from the overview's live `technical` list, so
+ * a renamed device renames the tile without a new read.
+ */
+export function houseTechnicalName(
+  groupName: string | null | undefined,
+  technical: readonly HouseTechnicalOwnName[],
+): HouseTechnicalOwnName | null {
+  if (groupName) return { name: groupName };
+  const only = technical.length === 1 ? technical[0] : undefined;
+  if (!only) return null;
+  return {
+    name: only.name,
+    ...(only.nameKey != null ? { nameKey: only.nameKey } : {}),
+    ...(only.nameNumber != null ? { nameNumber: only.nameNumber } : {}),
+  };
+}
+
 /** Projects the full house overview for `viewer`, or returns null when the viewer has no House access. */
 export function projectOverview(
   snapshot: HouseSnapshot,
@@ -1149,6 +1179,7 @@ export function projectOverview(
       .map((r) => roomsById.get(r.id) as HouseRoomSummary),
   }));
 
+  const technicalGroupName = canSeeTechnical ? houseTechnicalGroupName(snapshot.groups) : null;
   const gridPower = canSeeTechnical ? snapshot.gridPower : null;
   const summary: HouseSummaryLine = {
     lightsOn: totalLightsOn,
@@ -1201,6 +1232,7 @@ export function projectOverview(
     technical: canSeeTechnical ? technicalList : null,
     ...(people !== null ? { people } : {}),
     ...(snapshot.alerts !== undefined ? { alerts: projectedAlerts } : {}),
+    technicalGroupName,
     sourcesNotAnswering: projectSourcesNotAnswering(snapshot.sourcesNotAnswering, visibleSourceIds, viewer, {
       includeAllForOwner: true,
     }),

@@ -16,6 +16,8 @@ export interface HouseStatusStorage {
   get(burrow: string): HouseStatusResponse | null;
   set(burrow: string, status: HouseStatusResponse): void;
   clear?(burrow: string): void;
+  /** Forgets every burrow's stored answer, including ones this run never read. */
+  clearAll?(): void;
 }
 
 const remembered = new Map<string, HouseStatusResponse>();
@@ -47,14 +49,16 @@ export function rememberHouseStatus(burrow: string, status: HouseStatusResponse)
   persistentStorage?.set(burrow, status);
 }
 
-/** Clears remembered `house.status` entries (used on sign-out or in tests). */
+/** Clears remembered `house.status` entries, in memory and in the configured storage (sign-out, tests). */
 export function clearRememberedHouseStatus(burrow?: string): void {
   if (burrow) {
     remembered.delete(burrow);
     persistentStorage?.clear?.(burrow);
-  } else {
-    remembered.clear();
+    return;
   }
+  for (const known of remembered.keys()) persistentStorage?.clear?.(known);
+  remembered.clear();
+  persistentStorage?.clearAll?.();
 }
 
 /**

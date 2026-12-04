@@ -12,8 +12,10 @@
  * - The sidebar (`mainRegion`: the app has the one-agent shell's sidebar).
  * - Lucide icons and the assistant's avatar (`deviationMasks`: `svg.lucide`, `[data-avatar]`).
  * - The assistant is Neo in the fixture world (`renameInReference`; docs/decisions/house.md HOU-78).
- * - The Technical tile's two lines are live readings where the reference has fixed words (HOU-77):
- *   `[data-house-live]`, each line to the tile's edge.
+ * - The Technical tile's lines are live readings where the reference has fixed words, and so is the Technical row's
+ *   line, built from the house's own devices (HOU-77, HOU-83): `[data-house-live]`, each to its own edge. The tile's
+ *   name and the Technical sheet's subtitle are the house's own name for its heating group, as the reference's are,
+ *   and compare unmasked; the tile's name also on its own, as one word is too little for the page's budget.
  * - Step 2 has no scenes, so For you's edit hint doesn't offer one (HOU-82); renamed in the reference.
  * - House settings: members' rows are step 1b (HOU-80), so the reference's member rows and their note are hidden.
  */
@@ -24,6 +26,7 @@ import { REPO_ROOT } from '@whombat/visual-tools';
 import {
   deviationMasks,
   elementMasks,
+  expect,
   expectMatch,
   HEIGHT,
   mainRegion,
@@ -52,7 +55,10 @@ type HouseFixture = 'seeded' | 'down' | 'setup';
 async function openHouseApp(page: Page, path: string, fixture: HouseFixture, theme: Theme): Promise<void> {
   await page.addInitScript((kind) => {
     localStorage.setItem('whombat:fixture-house', kind);
-    localStorage.removeItem('whombat:house-status:v1');
+    // The sidebar remembers each burrow's last House answer; start every page without one.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('whombat:house-status:')) localStorage.removeItem(key);
+    }
   }, fixture);
   await openApp(page, { path, theme });
 }
@@ -136,6 +142,21 @@ async function scrollHouseToTop(page: Page): Promise<void> {
   });
 }
 
+/**
+ * Where the reference draws the house's own name for its heating group (`selector`: the Technical tile's name, the
+ * sheet's subtitle). The page's budget would let one short word through, so the name compares on its own as well.
+ */
+async function technicalNameRegion(reference: Page, selector: string): Promise<Rect> {
+  const box = await reference.locator(selector, { hasText: 'Verwarming' }).first().boundingBox();
+  if (!box) throw new Error(`the reference has no ${selector} “Verwarming”`);
+  return {
+    x: Math.floor(box.x) - 2,
+    y: Math.floor(box.y) - 2,
+    width: Math.ceil(box.width) + 4,
+    height: Math.ceil(box.height) + 4,
+  };
+}
+
 async function waitForHousePage(page: Page): Promise<void> {
   await page.getByRole('heading', { name: 'House', level: 1 }).waitFor();
   await page.getByText('Keuken').first().waitFor();
@@ -160,20 +181,50 @@ test.describe('Whombat House visual comparison against house.html', () => {
         await openHouseReference(refPage, hash, theme, { fullHeight: true });
         const height = await matchHeights(page, refPage);
         const reference = await refPage.screenshot();
+        const nameRegion = fixture === 'setup' ? null : await technicalNameRegion(refPage, '.tile .nm');
         await refPage.close();
 
         const region = mainRegion(WIDTH, height);
         const masks = await houseMasks(page, region);
+        const mine = await page.screenshot();
         await expectMatch(testInfo, {
           name: `house-${hash}-${theme}`,
           reference,
-          mine: await page.screenshot(),
+          mine,
           region,
           masks,
           budget: BUDGET,
         });
+        if (nameRegion) {
+          await expectMatch(testInfo, {
+            name: `house-${hash}-${theme}-technical-name`,
+            reference,
+            mine,
+            region: nameRegion,
+            budget: 1,
+          });
+        }
       });
     }
+
+    test(`#sam-1 the Technical tile's live lines fit without cutting (${theme})`, async ({ page }) => {
+      // Masked in the comparisons above, so measured here: a cut line ends in “…” where its text overflows.
+      for (const fixture of ['seeded', 'down'] as const) {
+        await openHouseApp(page, '/house', fixture, theme);
+        await waitForHousePage(page);
+        const tile = page
+          .locator('div', { has: page.getByRole('button', { name: 'Verwarming', exact: true }) })
+          .last();
+        const lines = tile.locator('[data-house-live]');
+        expect(await lines.count()).toBeGreaterThan(0);
+        // Only the lines are masked: the tile's name is the house's own and compares as it is.
+        expect(await lines.filter({ hasText: 'Verwarming' }).count()).toBe(0);
+        for (const line of await lines.all()) {
+          const fits = await line.evaluate((el) => el.scrollWidth <= el.clientWidth);
+          expect(fits, `${fixture}: “${await line.textContent()}” is cut`).toBe(true);
+        }
+      }
+    });
 
     test(`#sam-1 For you's edit mode, whole page (${theme})`, async ({ page, context }, testInfo) => {
       await openHouseApp(page, '/house', 'seeded', theme);
@@ -212,6 +263,8 @@ test.describe('Whombat House visual comparison against house.html', () => {
       open: (p: Page) => Promise<void>;
       openReference: (p: Page) => Promise<void>;
       reference?: (p: Page) => Promise<void>;
+      /** Where the reference shows the house's own name for its heating group in this sheet, compared on its own. */
+      technicalName?: string;
     }[] = [
       {
         name: 'room-keuken',
@@ -255,6 +308,7 @@ test.describe('Whombat House visual comparison against house.html', () => {
           await p.locator('.techrow [data-act="tech"]').click();
           await p.waitForSelector('.sheet');
         },
+        technicalName: '.sheet .shd small',
       },
       {
         name: 'pick',
@@ -320,18 +374,31 @@ test.describe('Whombat House visual comparison against house.html', () => {
         await openHouseReference(refPage, 'sam-1', theme, { action: sheet.openReference });
         await settle(refPage, 150);
         const reference = await refPage.screenshot();
+        const nameRegion = sheet.technicalName
+          ? await technicalNameRegion(refPage, sheet.technicalName)
+          : null;
         await refPage.close();
 
         const region = mainRegion(WIDTH, HEIGHT);
         const masks = await houseMasks(page, region);
+        const mine = await page.screenshot();
         await expectMatch(testInfo, {
           name: `house-${sheet.name}-${theme}`,
           reference,
-          mine: await page.screenshot(),
+          mine,
           region,
           masks,
           budget: BUDGET,
         });
+        if (nameRegion) {
+          await expectMatch(testInfo, {
+            name: `house-${sheet.name}-${theme}-technical-name`,
+            reference,
+            mine,
+            region: nameRegion,
+            budget: 1,
+          });
+        }
       });
     }
   }

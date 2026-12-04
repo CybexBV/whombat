@@ -1,19 +1,24 @@
 import { WhombatAvatar } from '@whombat/avatars/react';
 import {
+  formatHouseDeviceTileStatus,
   formatHouseDoorAction,
   formatHouseDoorConfirm,
   formatHouseDoorState,
   formatHouseError,
   formatHouseName,
-  formatHousePower,
   formatHouseRoomLine,
   formatHouseSourceNotAnswering,
-  formatHouseStatus,
   formatHouseSummaryParts,
+  formatHouseTechnicalName,
   formatHouseTechnicalNames,
+  formatHouseTechnicalTileLines,
   formatHouseTemp,
-  formatHouseTime,
   HOUSE_SETUP_PATH,
+  houseDeviceTileLit,
+  houseDeviceTileQuick,
+  houseDoorButtons,
+  houseRefusal,
+  houseTechnicalLineParts,
   houseTileRefKey,
   houseTileRefOf,
 } from '@whombat/client/house';
@@ -40,7 +45,15 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
-import { BulbGlyph, CloseGlyph, DoorGlyph, GearGlyph, HouseGlyph, PlusGlyph, TechGlyph } from './HouseIcons';
+import {
+  CloseGlyph,
+  DeviceGlyph,
+  DoorGlyph,
+  GearGlyph,
+  HouseGlyph,
+  PlusGlyph,
+  TechGlyph,
+} from './HouseIcons';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { HouseSettingsSheet } from './HouseSettingsSheet';
@@ -66,43 +79,6 @@ interface DoorConfirmState {
   capabilityId: string;
   name: string;
   command: HouseDoorActionKind;
-}
-
-function staleDoorActionKind(door: {
-  doorKind: 'lock' | 'cover' | 'pulse' | 'alarm';
-  open: boolean | null;
-  locked: boolean | null;
-  needsCode?: boolean;
-}): HouseDoorActionKind | null {
-  if (door.needsCode) return null;
-  if (door.doorKind === 'pulse') return 'open';
-  if (door.doorKind === 'cover') return door.open ? 'close' : 'open';
-  if (door.doorKind === 'lock') return door.locked === false ? 'lock' : 'unlock';
-  return null;
-}
-
-function formatTechnicalTileLines(
-  tile: Extract<HouseTile, { kind: 'technical' }>,
-  locale: string,
-  haDown: boolean,
-): string[] {
-  const parts: string[] = [];
-  for (const s of tile.statuses ?? []) {
-    const label = formatHouseName(s.name, s.nameKey, s.nameNumber, null, locale);
-    const val =
-      s.status.kind === 'power'
-        ? formatHousePower(s.status.powerW, { kwOnly: true })
-        : formatHouseStatus(s.status, locale);
-    parts.push(`${label} ${val}`);
-  }
-  if (!haDown && tile.gridPowerW != null) {
-    parts.push(
-      `${formatHouseName('Grid', 'grid', null, null, locale)} ${formatHousePower(tile.gridPowerW, { kwOnly: true })}`,
-    );
-  }
-  if (parts.length <= 1) return parts;
-  if (parts.length === 2) return [parts[0] ?? '', parts[1] ?? ''];
-  return [parts.slice(0, 2).join(' · '), parts.slice(2).join(' · ')];
 }
 
 export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePageScreenProps) {
@@ -205,13 +181,20 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const haDown = overview.sourcesNotAnswering.some((s) => s.engine === 'homeassistant');
 
   const sendDoorCommand = async (target: DoorConfirmState) => {
-    const res = await taps.run(`door:${target.capabilityId}`, target.command, () =>
-      doorMut.mutateAsync({
-        deviceId: target.deviceId,
-        capabilityId: target.capabilityId,
-        action: { kind: 'door', command: target.command },
-      }),
-    );
+    // Once per door until the box answers: a quick second press never sends the command twice.
+    const res = await taps.runOnce(`door:${target.capabilityId}`, target.command, async () => {
+      try {
+        return await doorMut.mutateAsync({
+          deviceId: target.deviceId,
+          capabilityId: target.capabilityId,
+          action: { kind: 'door', command: target.command },
+        });
+      } catch (err) {
+        const refusal = houseRefusal(err);
+        showToast(formatHouseError(refusal?.code, locale, { reason: refusal?.reason }));
+        throw err;
+      }
+    });
     if (!res) return;
     if (res.outcome !== 'done') {
       showToast(
@@ -261,10 +244,10 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const techNames = formatHouseTechnicalNames(
     (overview.technical ?? []).map((d) => formatHouseName(d.name, d.nameKey, d.nameNumber, null, locale)),
   );
-  const techSub =
-    haDown && downSource
-      ? t('house.technicalDownLine', { when: formatHouseTime(downSource.since, { locale }) })
-      : t('house.technicalNormal');
+  const techParts = houseTechnicalLineParts(overview.technical ?? [], overview.sourcesNotAnswering, locale);
+  const techLine = techParts.join(' · ');
+  const techOwnName = formatHouseTechnicalName(overview, locale);
+  const techName = techOwnName ?? t('house.technical');
 
   return (
     <div className={styles.screen} data-screen="house">
@@ -377,22 +360,21 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                     );
                   }
                   if (tile.kind === 'technical') {
-                    const lines = formatTechnicalTileLines(tile, locale, haDown);
-                    const techTitle = t('house.technicalTileTitle');
+                    const lines = formatHouseTechnicalTileLines(tile, locale, { gridAnswering: !haDown });
                     return (
                       <div key={key} className={cx(styles.tile, tile.stale && styles.stale)}>
                         {!editing ? (
                           <button
                             type="button"
                             className={styles.tileOpen}
-                            aria-label={techTitle}
+                            aria-label={techName}
                             onClick={() => setSheet({ kind: 'tech' })}
                           />
                         ) : (
                           <button
                             type="button"
                             className={styles.tileRm}
-                            aria-label={t('house.forYouRemoveTile', { name: techTitle })}
+                            aria-label={t('house.forYouRemoveTile', { name: techName })}
                             onClick={() => void removeForYouTile(tile)}
                           >
                             <CloseGlyph size={16} strokeWidth={1.8} />
@@ -402,11 +384,16 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           <span className={styles.tileIc}>
                             <TechGlyph size={18} strokeWidth={1.8} />
                           </span>
-                          <span className={styles.tileNm}>{techTitle}</span>
+                          <span className={styles.tileNm}>{techName}</span>
                         </div>
                         {lines.map((line) => (
-                          // Live readings where the reference has fixed words (marked for the visual check).
-                          <span key={line} className={styles.tileLn} data-house-live="">
+                          // Live readings where the reference has fixed words (marked for the visual check); no
+                          // button sits in this corner, so the line may use the tile's full width.
+                          <span
+                            key={line}
+                            className={cx(styles.tileLn, styles.tileLnWide)}
+                            data-house-live=""
+                          >
                             {line}
                           </span>
                         ))}
@@ -425,8 +412,9 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                       },
                       locale,
                     );
-                    const primaryAction = tile.actions[0];
-                    const staleAction = tile.stale && tile.available ? staleDoorActionKind(tile) : null;
+                    const buttons = houseDoorButtons(tile);
+                    const primaryAction = buttons.actions[0];
+                    const doorBusy = taps.busy(`door:${tile.capabilityId}`);
                     return (
                       <div key={key} className={cx(styles.tile, tile.stale && styles.stale)}>
                         {editing ? (
@@ -446,10 +434,11 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           <span className={styles.tileNm}>{tile.name}</span>
                         </div>
                         <span className={styles.tileLn}>{stateText}</span>
-                        {!editing && primaryAction && tile.canAct && !tile.stale ? (
+                        {!editing && primaryAction ? (
                           <button
                             type="button"
                             className={cx(styles.btn, styles.btnSm, styles.tileRun)}
+                            disabled={buttons.disabled || doorBusy}
                             onClick={() =>
                               onDoorPress(
                                 tile.deviceId,
@@ -462,14 +451,6 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           >
                             {formatHouseDoorAction(primaryAction.kind, locale)}
                           </button>
-                        ) : !editing && staleAction ? (
-                          <button
-                            type="button"
-                            className={cx(styles.btn, styles.btnSm, styles.tileRun)}
-                            disabled
-                          >
-                            {formatHouseDoorAction(staleAction, locale)}
-                          </button>
                         ) : null}
                       </div>
                     );
@@ -477,14 +458,14 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   if (tile.kind === 'device') {
                     const name = formatHouseName(tile.name, tile.nameKey, tile.nameNumber, null, locale);
                     const tap = taps.entries[tile.capabilityId];
-                    const isOn = typeof tap?.optimistic === 'boolean' ? tap.optimistic : Boolean(tile.on);
-                    const line = tile.status
-                      ? formatHouseStatus(tile.status, locale)
-                      : formatHouseStatus({ kind: isOn ? 'on' : 'off' }, locale);
+                    const optimisticOn = typeof tap?.optimistic === 'boolean' ? tap.optimistic : undefined;
+                    const lit = houseDeviceTileLit(tile, optimisticOn);
+                    const quick = houseDeviceTileQuick(tile, optimisticOn);
+                    const line = formatHouseDeviceTileStatus(tile, locale, optimisticOn);
                     return (
                       <div
                         key={key}
-                        className={cx(styles.tile, isOn && styles.tileLit, tile.stale && styles.stale)}
+                        className={cx(styles.tile, lit && styles.tileLit, tile.stale && styles.stale)}
                       >
                         {editing ? (
                           <button
@@ -516,30 +497,47 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                         ) : null}
                         <div className={styles.tileTop}>
                           <span className={styles.tileIc}>
-                            <BulbGlyph size={18} strokeWidth={1.8} />
+                            <DeviceGlyph kind={tile.capabilityKind} size={18} />
                           </span>
                           <span className={styles.tileNm}>{name}</span>
                         </div>
-                        <span className={styles.tileLn}>
+                        <span className={cx(styles.tileLn, !quick && styles.tileLnWide)}>
                           {[tile.roomName, line].filter(Boolean).join(' · ')}
                         </span>
-                        {!editing && tile.canAct && tile.available && !tile.stale && !tile.doorKind ? (
+                        {!editing && quick?.kind === 'toggle' ? (
                           <button
                             type="button"
                             className={styles.tileQa}
-                            aria-pressed={isOn}
+                            aria-pressed={quick.on}
                             aria-label={name}
                             onClick={() =>
-                              void taps.run(tile.capabilityId, !isOn, () =>
+                              void taps.run(tile.capabilityId, !quick.on, () =>
                                 act.mutateAsync({
                                   deviceId: tile.deviceId,
                                   capabilityId: tile.capabilityId,
-                                  action: { kind: isOn ? 'turn_off' : 'turn_on' },
+                                  action: { kind: quick.on ? 'turn_off' : 'turn_on' },
                                 }),
                               )
                             }
                           >
-                            <BulbGlyph size={18} strokeWidth={1.8} />
+                            <DeviceGlyph kind={tile.capabilityKind} size={18} />
+                          </button>
+                        ) : !editing && quick?.kind === 'cover' ? (
+                          <button
+                            type="button"
+                            className={cx(styles.btn, styles.btnSm, styles.tileRun)}
+                            disabled={taps.busy(tile.capabilityId)}
+                            onClick={() =>
+                              void taps.runOnce(tile.capabilityId, quick.command, () =>
+                                act.mutateAsync({
+                                  deviceId: tile.deviceId,
+                                  capabilityId: tile.capabilityId,
+                                  action: { kind: 'set_cover', command: quick.command },
+                                }),
+                              )
+                            }
+                          >
+                            {formatHouseDoorAction(quick.command, locale)}
                           </button>
                         ) : null}
                       </div>
@@ -622,6 +620,8 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
               {overview.doors.map((door) => {
                 const stateText = formatHouseDoorState(door, locale);
                 const isOpen = door.open === true || door.locked === false;
+                const buttons = houseDoorButtons(door);
+                const doorBusy = taps.busy(`door:${door.capabilityId}`);
                 return (
                   <div key={door.capabilityId} className={cx(styles.door, door.stale && styles.stale)}>
                     <span className={styles.doorIc}>
@@ -631,13 +631,14 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                       <b>{door.name}</b>
                       <small className={cx(isOpen && styles.doorOpen)}>{stateText}</small>
                     </div>
-                    {door.canAct && !door.stale && door.actions.length > 0 ? (
+                    {buttons.actions.length > 0 ? (
                       <div className={styles.doorActions}>
-                        {door.actions.map((action) => (
+                        {buttons.actions.map((action) => (
                           <button
                             key={action.kind}
                             type="button"
                             className={cx(styles.btn, styles.btnSm)}
+                            disabled={buttons.disabled || doorBusy}
                             onClick={() =>
                               onDoorPress(
                                 door.deviceId,
@@ -651,12 +652,6 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             {formatHouseDoorAction(action.kind, locale)}
                           </button>
                         ))}
-                      </div>
-                    ) : door.stale && door.available && staleDoorActionKind(door) ? (
-                      <div className={styles.doorActions}>
-                        <button type="button" className={cx(styles.btn, styles.btnSm)} disabled>
-                          {formatHouseDoorAction(staleDoorActionKind(door) as HouseDoorActionKind, locale)}
-                        </button>
                       </div>
                     ) : null}
                   </div>
@@ -677,7 +672,8 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
               </span>
               <div className={styles.doorTx}>
                 <b>{techNames}</b>
-                <small>{techSub}</small>
+                {/* Built from the house's own devices, where the reference has fixed words. */}
+                <small data-house-live="">{techLine}</small>
               </div>
               <button
                 type="button"
@@ -709,6 +705,8 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         <HouseTechnicalSheet
           burrow={burrow}
           devices={overview.technical ?? []}
+          name={techOwnName}
+          line={techParts[0] ?? ''}
           assistantName={assistantName}
           agent={agent}
           onClose={() => setSheet(null)}

@@ -15,6 +15,10 @@ export interface HouseTechnicalSheetProps {
   burrow: string;
   visible: boolean;
   devices: readonly HouseTechnicalDevice[];
+  /** The house's own name for its Technical part, under the sheet's title; null when it has none. */
+  name: string | null;
+  /** How everything is doing in a few words (the Technical row's first part), under the title when there's no name. */
+  line: string;
   assistantName: string;
   agent?: Principal | undefined;
   onClose: () => void;
@@ -24,6 +28,8 @@ export function HouseTechnicalSheet({
   burrow,
   visible,
   devices,
+  name,
+  line,
   assistantName,
   agent,
   onClose,
@@ -53,7 +59,7 @@ export function HouseTechnicalSheet({
               {t('house.technical')}
             </Text>
             <Text size={13} color={theme.colors.mut}>
-              {t('house.tech.subtitle')}
+              {name ?? line}
             </Text>
           </View>
 

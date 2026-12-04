@@ -30,7 +30,9 @@ state and people's coordinates never enter Postgres.
   mixed devices omit `deviceClass`); and Technical placement only tightens visibility without loosening a capability's
   own gate. Counts, tiles, room summaries (preferring sensor readings over a button's last press), structured statuses,
   sources not answering, and device details are computed after projecting for the viewer and converting temperatures
-  into the house's unit (with no English prose built on the server or in core). House and device climate limits store
+  into the house's unit (with no English prose built on the server or in core). The overview's `technicalGroupName` is
+  the name the house gave its Technical group (none while it keeps setup's `Technical`); `houseTechnicalName` takes it,
+  else the one device in the live `technical` list, as the name the Technical tile, sheet and picker show. House and device climate limits store
   their own `unit` (`C` or `F`) and convert only where used: `effectiveClimateLimits` never widens when ranges disagree
   (an empty intersection blocks members, while an owner with an inverted device `min > max` gets `device_range`), owners
   see the device's own converted range while members see limits rounded inward to `0.1°` (min up, max down), and
@@ -366,8 +368,11 @@ form:
 - The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
   topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
   both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
-  own name), how a reading reads, and what “Add to For you” offers; `format.ts` words every status in English and
-  Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
+  own name), how a reading reads, and what “Add to For you” offers (paged from `house.devices`, searched once the
+  house doesn't fit one page); `page.ts` names the Technical tile as the house does (“Technical” when it has no single name) and words the Technical row and tile from the house's own Technical devices,
+  says what a pinned device tile looks like and does by its capability, and which door buttons show (kept, switched
+  off, while a source is down); `useHouseTapState().runOnce` sends a door's or a blind's command once until the box
+  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
   app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
