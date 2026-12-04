@@ -1390,9 +1390,9 @@ past today counts from today (the end of the month after it plus three days, or 
 
 A drafted answer is dated the document's day, moved to the books' start and then to the first open day after a closed
 month (`memorialDay`; the accounts are looked up on that day), has `origin: item_answer` with the answer, made by the
-owner and lines by Finance, and goes to *Book all*; To do names it by its answer and its account. Edited onto other
-terms, it says what it is now (`originAfterEdit`): the cash box or own money by the account it comes from, else the
-owner's own booking (`manual`). Approval and the live
+owner and lines by Finance, and goes to *Book all*; To do names it by its answer and the account it is paid from (its
+line that settles no item). Edited onto other terms, it says what it is now (`originAfterEdit`): the cash box or own
+money by the account it comes from, else it keeps its answer, so it stays a payment of its item. Approval and the live
 `look` refuse it once the item is no longer open for its amount, and an unedited one is superseded like other
 chart-bound answers when the legal form or the role moves (`booking/answers.ts`). *For your accountant* lists posted
 receipts whose facts carry a check as `receipt_check`, their shop and date read from the dossier's own fields and their
