@@ -22,6 +22,7 @@ import { OutcomeUnknownError } from '../session/types';
 import { fakeClient } from '../test/session';
 import { createHouseMovingFixtureWorld } from './fixtures';
 import {
+  houseMoveAnswersLine,
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
@@ -33,6 +34,7 @@ import {
   houseMoveRefusalText,
   houseMoveRewriteText,
   houseMoveSourceView,
+  houseMoveStateWord,
   houseMoveStayingGroups,
   houseMoveSteps,
   houseMovingAvailable,
@@ -129,13 +131,37 @@ describe('house moving helpers', () => {
     expect(houseMoveSteps(switched).map((s) => s.state)).toEqual(['done', 'done', 'current', 'waiting']);
     expect(houseMoveSteps(switched)[1]?.at).toBe('2026-12-04T08:05:00.000Z');
     expect(houseMoveSteps(record({ state: 'confirmed' })).every((s) => s.state === 'done')).toBe(true);
-    expect(houseMoveSteps(record({ state: 'rolled_back' })).every((s) => s.state === 'undone')).toBe(true);
+    const movedBack = record({ state: 'rolled_back', switchedAt: '2026-12-04T08:05:00.000Z' });
+    expect(houseMoveSteps(movedBack).every((s) => s.state === 'undone')).toBe(true);
+    expect(houseMoveStateWord(movedBack, 'en')).toBe('Moved back');
+    // Cancelled before it switched: nothing moved, so nothing was moved back.
+    const cancelled = record({ state: 'rolled_back', switchedAt: null });
+    expect(houseMoveSteps(cancelled).map((s) => s.state)).toEqual([
+      'done',
+      'cancelled',
+      'cancelled',
+      'cancelled',
+    ]);
+    expect(houseMoveStateWord(cancelled, 'en')).toBe('Cancelled');
     expect(houseMoveNext(record())).toEqual({ next: 'switch', moveBack: true });
     expect(houseMoveNext(record({ state: 'checked' }))).toEqual({ next: 'confirm', moveBack: true });
     expect(houseMoveNext(record({ state: 'confirmed', canRollback: false }))).toEqual({
       next: null,
       moveBack: false,
     });
+  });
+
+  it('says a checked device answers, and how much only when part of it does', () => {
+    const w = houseMovingWords('en').move;
+    const line = (available: boolean, live: number, total: number) =>
+      houseMoveAnswersLine({ available, liveCapabilities: live, totalCapabilities: total }, 'en');
+    expect(line(true, 1, 1)).toEqual({ text: w.answers, answers: true });
+    const partly = line(true, 1, 2);
+    expect(partly.answers).toBe(true);
+    expect(partly.text).toContain('1');
+    expect(partly.text).toContain('2');
+    expect(line(true, 0, 2)).toEqual({ text: w.silent, answers: false });
+    expect(line(false, 1, 1)).toEqual({ text: w.silent, answers: false });
   });
 });
 

@@ -322,7 +322,9 @@ export function HouseEnergySection({
                   <View
                     key={tile.key}
                     style={{
+                      // Two to a row, each as wide as the other whatever its figure; the last one alone fills its row.
                       flexGrow: 1,
+                      flexBasis: '40%',
                       minWidth: 130,
                       backgroundColor: theme.colors.sf2,
                       borderRadius: 12,
@@ -402,7 +404,8 @@ export function HouseEnergySection({
                           style={{ flexShrink: 1 }}
                         >
                           {dev.name}
-                          {dev.roomName ? (
+                          {/* A device alone in a room of its own name (Laadpaal in Laadpaal) says it once. */}
+                          {dev.roomName && dev.roomName !== dev.name ? (
                             <Text size={12.5} color={theme.colors.mut}>
                               {` · ${dev.roomName}`}
                             </Text>

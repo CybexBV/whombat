@@ -366,7 +366,7 @@ describe('moving devices off Home Assistant in House settings', () => {
     const sheet = await openSettings(user);
     const hue = await within(sheet).findByText('Hue Bridge');
     await user.click(
-      within(hue.parentElement?.parentElement as HTMLElement).getByRole('button', { name: 'Open' }),
+      within(hue.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
     );
     await within(sheet).findByText('From Home Assistant');
     await user.click(within(sheet).getByRole('button', { name: 'Move: Eettafel' }));

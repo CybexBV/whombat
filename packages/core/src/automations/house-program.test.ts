@@ -137,7 +137,7 @@ describe('house automation definitions', () => {
     expect(lines).toContain(said);
     const flow = automationFlow(definition, [], names, 'en');
     const first = flow[0];
-    expect(first && 'details' in first ? first.details : []).toContain(said);
+    expect(first?.kind === 'when' ? first.warning : undefined).toBe(said);
     const marks = flow.flatMap((i) => ('marks' in i ? (i.marks ?? []) : [])).map((m) => m.label);
     expect(marks).toContain(tr.t('houseAuto.mark.disarms'));
     expect(houseStepSummary(DISARM as never, 'Dusty', tr).title).toBe(tr.t('houseAuto.step.disarm'));
@@ -150,15 +150,24 @@ describe('house automation definitions', () => {
     const told = { ...(names as object), houseCanDisarm: true } as never;
     const planLines = (n: never) =>
       planSections(definition, [], n, 'en').flatMap((s) => s.lines.map((l) => l.text));
-    const flowDetails = (n: never) => {
+    const flowWarning = (n: never) => {
       const first = automationFlow(definition, [], n, 'en')[0];
-      return first && 'details' in first ? first.details : [];
+      return first?.kind === 'when' ? first.warning : undefined;
     };
     // The app can't read the house's sequences: without the server's word it says nothing.
     expect(planLines(names)).not.toContain(said);
-    expect(flowDetails(names)).not.toContain(said);
+    expect(flowWarning(names)).toBeUndefined();
     expect(planLines(told)).toContain(said);
-    expect(flowDetails(told)).toContain(said);
+    expect(flowWarning(told)).toBe(said);
+  });
+
+  it('names the sun event on its own beside an offset', () => {
+    const before = houseTriggerText({ kind: 'sun', event: 'sunset', offsetMinutes: -15 }, 'en');
+    expect(before).toContain('before sunset');
+    expect(before).not.toContain('At');
+    expect(houseTriggerText({ kind: 'sun', event: 'sunrise', offsetMinutes: 10 }, 'nl')).toContain(
+      'na zonsopkomst',
+    );
   });
 
   it('describes trigger ids, months, colour with white, media controls, and live-reading alerts on plan cards and automation pages in EN and NL', () => {

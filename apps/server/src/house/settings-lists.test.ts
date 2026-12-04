@@ -191,7 +191,7 @@ describe('inDevicesList', () => {
     expect(inDevicesList(base, 'door_choices')).toBe(false);
   });
 
-  it('lists what is in Technical, and every other shown device as a choice for it', () => {
+  it('lists what is in Technical, and every other shown device but doors and gates as a choice for it', () => {
     expect(inDevicesList({ ...base, placement: 'technical' }, 'technical')).toBe(true);
     expect(inDevicesList({ ...base, placement: 'technical', hidden: true }, 'technical')).toBe(false);
     expect(inDevicesList(base, 'technical')).toBe(false);
@@ -199,6 +199,7 @@ describe('inDevicesList', () => {
     expect(inDevicesList({ ...base, placement: 'unplaced' }, 'technical_choices')).toBe(true);
     expect(inDevicesList({ ...base, placement: 'technical' }, 'technical_choices')).toBe(false);
     expect(inDevicesList({ ...base, gone: true }, 'technical_choices')).toBe(false);
+    expect(inDevicesList({ ...base, door: true }, 'technical_choices')).toBe(false);
   });
 
   it('leaves a switched-off source’s devices out of the lists of what House shows', () => {

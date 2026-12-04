@@ -20,6 +20,7 @@ import { interpolate } from '@whombat/core/i18n';
 import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import styles from './House.module.css';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 import { useDialogFocus } from './useDialogFocus';
 
 /** Which room screen page is open: a new one, or the screen with this id. */
@@ -60,7 +61,7 @@ export function HouseRoomScreensSection({
             <button
               type="button"
               className={cx(styles.btn, styles.btnSm)}
-              aria-label={`${w.change} ${screen.name}`}
+              aria-label={`${w.change}: ${screen.name}`}
               onClick={() => onOpen({ kind: 'change', screenId: screen.id })}
             >
               {w.change}
@@ -208,6 +209,17 @@ function RoomScreenForm({
   const [lettersProblem, setLettersProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  useUnsavedChanges(
+    !sameDraft(
+      { letters, name, roomId, cameraId },
+      {
+        letters: '',
+        name: screen?.name ?? '',
+        roomId: screen?.roomId ?? '',
+        cameraId: screen?.cameraDeviceId ?? '',
+      },
+    ),
+  );
   const removeRef = useRef<HTMLDivElement>(null);
   useDialogFocus(confirmRemove, removeRef);
 

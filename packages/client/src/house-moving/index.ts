@@ -75,7 +75,7 @@ export function houseMoveStayingGroups(
 
 /** A step of a move on the sheet: prepare, switch, check, confirm. */
 export type HouseMoveStepKey = 'prepare' | 'switch' | 'check' | 'confirm';
-export type HouseMoveStepState = 'done' | 'current' | 'waiting' | 'undone';
+export type HouseMoveStepState = 'done' | 'current' | 'waiting' | 'undone' | 'cancelled';
 
 export interface HouseMoveStepView {
   key: HouseMoveStepKey;
@@ -95,7 +95,7 @@ const DONE_THROUGH: Record<HouseMoveState, number> = {
 
 /**
  * The four steps of a move with their state: the ones behind it done, the next one current, the rest waiting. A move
- * that was moved back shows its steps undone.
+ * that was moved back shows its steps undone; one cancelled before it switched kept its plan and did nothing else.
  */
 export function houseMoveSteps(
   move: Pick<HouseMoveRecord, 'state' | 'createdAt' | 'switchedAt' | 'checkedAt' | 'confirmedAt'>,
@@ -107,11 +107,15 @@ export function houseMoveSteps(
     check: move.checkedAt,
     confirm: move.confirmedAt,
   };
+  const cancelled = houseMoveCancelled(move);
   return ORDER.map((key, i) => ({
     key,
     at: at[key],
-    state:
-      move.state === 'rolled_back'
+    state: cancelled
+      ? key === 'prepare'
+        ? 'done'
+        : 'cancelled'
+      : move.state === 'rolled_back'
         ? 'undone'
         : i <= through
           ? 'done'
@@ -119,6 +123,20 @@ export function houseMoveSteps(
             ? 'current'
             : 'waiting',
   }));
+}
+
+/** A move cancelled before it switched: nothing moved, so nothing was moved back. */
+export function houseMoveCancelled(move: Pick<HouseMoveRecord, 'state' | 'switchedAt'>): boolean {
+  return move.state === 'rolled_back' && !move.switchedAt;
+}
+
+/** A move's state in words: “Cancelled” for one that never switched, not “Moved back”. */
+export function houseMoveStateWord(
+  move: Pick<HouseMoveRecord, 'state' | 'switchedAt'>,
+  locale?: string | null,
+): string {
+  const states = houseMovingWords(locale).move.states;
+  return houseMoveCancelled(move) ? states.cancelled : states[move.state];
 }
 
 /** What the owner may do with a move now: the next step, and whether Move back is still there. */
@@ -415,6 +433,21 @@ export function houseMoveAskText(ask: HouseMoveAsk, locale?: string | null): str
             ? w.turningOff
             : w.manual;
   return interpolate(template, { name: ask.name });
+}
+
+/**
+ * A checked device's line: whether it answers, and when only some of what it does works, how much (`Partly answers · 1
+ * of 2 controls`). A device that answers with nothing working doesn't answer.
+ */
+export function houseMoveAnswersLine(
+  device: { available: boolean; liveCapabilities: number; totalCapabilities: number },
+  locale?: string | null,
+): { text: string; answers: boolean } {
+  const w = houseMovingWords(locale).move;
+  const { liveCapabilities: live, totalCapabilities: total } = device;
+  if (!device.available || (live === 0 && total > 0)) return { text: w.silent, answers: false };
+  if (live >= total) return { text: w.answers, answers: true };
+  return { text: interpolate(w.answersPartly, { live, total }), answers: true };
 }
 
 /** The moving screens' words in a locale, with the counts and names filled in by the screens. */

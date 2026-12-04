@@ -15,6 +15,7 @@ import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 import { HouseMarkPick, HousePlaceSelect } from './HousePlaceMark';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 
 export function AddSourceSubView({
   settings,
@@ -83,6 +84,10 @@ export function RoomsGroupsSubView({
   );
   const [newGroup, setNewGroup] = useState('');
   const [newRoom, setNewRoom] = useState('');
+  const [opened] = useState(() => ({ name, groups, rooms }));
+  useUnsavedChanges(
+    !sameDraft({ name, groups, rooms }, opened) || Boolean(newGroup.trim() || newRoom.trim()),
+  );
 
   return (
     <>
@@ -341,6 +346,7 @@ export function InsideTempSubView({
 }) {
   const { t } = useWebI18n();
   const [selected, setSelected] = useState<Set<string>>(() => new Set(settings.insideSensorIds));
+  useUnsavedChanges(!sameDraft([...selected].sort(), [...settings.insideSensorIds].sort()));
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -404,6 +410,16 @@ export function LimitsSubView({
     n != null ? formatLocaleNumber(n, locale, { maximumFractionDigits: 2, useGrouping: false }) : '';
   const [minText, setMinText] = useState(shown(settings.climateLimits?.minTemp));
   const [maxText, setMaxText] = useState(shown(settings.climateLimits?.maxTemp));
+  useUnsavedChanges(
+    !sameDraft(
+      { unit, minText, maxText },
+      {
+        unit: settings.temperatureUnit ?? settings.climateLimits?.unit ?? 'C',
+        minText: shown(settings.climateLimits?.minTemp),
+        maxText: shown(settings.climateLimits?.maxTemp),
+      },
+    ),
+  );
 
   const parseNum = (v: string) => parseLocaleNumber(v, locale);
 
@@ -487,6 +503,8 @@ export function PeopleMappingSubView({
       confirmed: m.confirmed,
     })),
   );
+  const [opened] = useState(draft);
+  useUnsavedChanges(!sameDraft(draft, opened));
 
   return (
     <>

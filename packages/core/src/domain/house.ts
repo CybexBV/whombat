@@ -153,6 +153,8 @@ export const HouseSourceSummary = z.object({
   answering: z.boolean(),
   downSince: Timestamp.nullable(),
   deviceCount: z.number().int().min(0),
+  /** The rooms its devices are in; an older box leaves it out, and the apps then name only the devices. */
+  roomCount: z.number().int().min(0).optional(),
   temperatureUnit: HouseTempUnit.default('C'),
 });
 export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;

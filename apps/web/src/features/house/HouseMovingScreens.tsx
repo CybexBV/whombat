@@ -15,6 +15,7 @@ import {
 } from '@whombat/client/house-ha-automations/react';
 import {
   houseMoveActive,
+  houseMoveAnswersLine,
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
@@ -25,6 +26,7 @@ import {
   houseMoveProofText,
   houseMoveRefusalText,
   houseMoveSourceView,
+  houseMoveStateWord,
   houseMoveStayingGroups,
   houseMoveSteps,
   houseMoveTitle,
@@ -236,7 +238,7 @@ export function HouseMoveSourcePage({
               key={m.id}
               mark={<MarkTile mark={integrationMark(m.nativeIntegration)} />}
               title={houseMoveTitle(m, locale)}
-              line={`${integrationName(m.nativeIntegration)} · ${w.move.states[m.state]}`}
+              line={`${integrationName(m.nativeIntegration)} · ${houseMoveStateWord(m, locale)}`}
               end={
                 <button
                   type="button"
@@ -405,7 +407,7 @@ export function HouseMoveFromHaSection({
         <Row
           key={m.id}
           title={houseMoveTitle(m, locale)}
-          line={w.move.states[m.state]}
+          line={houseMoveStateWord(m, locale)}
           end={
             <button
               type="button"
@@ -838,7 +840,7 @@ export function HouseMovePage({
       <Head
         mark={integrationMark(move.nativeIntegration)}
         title={title}
-        sub={`${integration} · ${w.move.states[move.state]}`}
+        sub={`${integration} · ${houseMoveStateWord(move, locale)}`}
       />
 
       <ol className={styles.moveSteps}>
@@ -867,24 +869,23 @@ export function HouseMovePage({
           {!check.nativeAnswering ? (
             <p className={styles.errorNote}>{interpolate(w.move.notAnswering, { integration })}</p>
           ) : null}
-          {check.devices.map((d) => (
-            <Row
-              key={d.deviceId}
-              title={
-                <span
-                  className={styles.nativeHealth}
-                  data-health={d.available ? 'answering' : 'not_answering'}
-                >
-                  {d.name}
-                </span>
-              }
-              line={
-                d.available
-                  ? interpolate(w.move.answers, { live: d.liveCapabilities, total: d.totalCapabilities })
-                  : w.move.silent
-              }
-            />
-          ))}
+          {check.devices.map((d) => {
+            const said = houseMoveAnswersLine(d, locale);
+            return (
+              <Row
+                key={d.deviceId}
+                title={
+                  <span
+                    className={styles.nativeHealth}
+                    data-health={said.answers ? 'answering' : 'not_answering'}
+                  >
+                    {d.name}
+                  </span>
+                }
+                line={said.text}
+              />
+            );
+          })}
           <p className={styles.hint}>
             {interpolate(w.move.checkedAt, { time: formatHouseTime(check.checkedAt, { locale }) })}
             {move.state === 'checked' || move.state === 'switched'
@@ -956,7 +957,7 @@ export function HouseMovePage({
           ) : null}
         </div>
       ) : null}
-      {canMoveBack ? (
+      {canMoveBack && !prepared ? (
         <p className={styles.nativeFoot}>
           {w.moveBack[network ? 'needs_home_assistant' : 'until_confirmed']}
         </p>

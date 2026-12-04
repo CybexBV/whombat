@@ -1333,3 +1333,8 @@
 .fieldLabel small.fieldProblem {
   color: var(--bad);
 }
+
+/* A mono figure's decimal comma and lone zero (MonoFigures). */
+.plainMark {
+  font-family: var(--font-sans);
+}

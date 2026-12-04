@@ -250,10 +250,15 @@ export function houseTriggerText(
         text = base;
       } else {
         const mins = Math.abs(trigger.offsetMinutes);
+        // The bare word (“sunset”), not the whole phrase: “15 min before sunset”.
+        const event =
+          trigger.event === 'sunrise'
+            ? tr.t('houseAuto.when.sunriseWord')
+            : tr.t('houseAuto.when.sunsetWord');
         text =
           trigger.offsetMinutes < 0
-            ? tr.t('houseAuto.when.sunOffsetBefore', { minutes: mins, event: base.toLowerCase() })
-            : tr.t('houseAuto.when.sunOffsetAfter', { minutes: mins, event: base.toLowerCase() });
+            ? tr.t('houseAuto.when.sunOffsetBefore', { minutes: mins, event })
+            : tr.t('houseAuto.when.sunOffsetAfter', { minutes: mins, event });
       }
       break;
     }
@@ -662,9 +667,11 @@ export function houseAutomationFlow(
       details: [
         ...others.map((o) => tr.t('flow.or', { text: o.charAt(0).toLowerCase() + o.slice(1) })),
         postLine,
-        // Said up front, where the page starts: it can switch the house's alarm off.
-        ...(houseProgramCanDisarm(program) || names.houseCanDisarm ? [tr.t('houseAuto.canDisarm')] : []),
       ],
+      // Said up front, where the page starts, and so it stands out: it can switch the house's alarm off.
+      ...(houseProgramCanDisarm(program) || names.houseCanDisarm
+        ? { warning: tr.t('houseAuto.canDisarm') }
+        : {}),
     },
   ];
   if (program.conditions.length > 0) {

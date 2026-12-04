@@ -545,8 +545,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       use: 'Gebruiken',
     },
     fix: {
-      place: 'Zet {name} in een kamer, dan kijkt Whombat opnieuw naar deze.',
-      mark: 'Markeer {name}, dan kijkt Whombat opnieuw naar deze.',
+      place: 'Zet {name} in een kamer, dan kijkt Whombat er nog eens naar.',
+      mark: 'Markeer {name}, dan kijkt Whombat er nog eens naar.',
       room: 'Kamer',
       looking: 'Opnieuw kijken…',
       nowMoves: 'Hij kan nu over.',
@@ -696,7 +696,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     allowlist: {
       capability_not_found: 'Whombat kan een apparaat dat het gebruikt niet vinden.',
       read_only_capability: 'Een apparaat dat het gebruikt kan alleen bekeken worden.',
-      owner_only_capability: 'Een apparaat dat het gebruikt schakel alleen jij.',
+      owner_only_capability: 'Een apparaat dat het gebruikt mag alleen jij schakelen.',
       door_not_allowed: 'Een deur openen of sluiten gaat nooit vanzelf.',
       unlock_not_allowed: 'Ontgrendelen gaat nooit vanzelf.',
       disarm_not_allowed: 'Het alarm uitzetten gaat nooit vanzelf.',

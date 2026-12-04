@@ -296,7 +296,7 @@ describe('the house’s own integrations in House settings', () => {
   it('adds a source: found first, then everything by name with its maker’s mark, then a setup to the end', async () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user);
-    await user.click(within(sheet).getByRole('button', { name: 'Add' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Add a source' }));
     await within(sheet).findByText('Philips Hue · 192.0.2.21');
     const headings = within(sheet)
       .getAllByRole('heading', { level: 3 })
@@ -308,7 +308,7 @@ describe('the house’s own integrations in House settings', () => {
     expect(sheet.querySelector('[data-mark="zwave"]')).toBeTruthy();
     // Shelly is set up already: it opens, it doesn't set up twice.
     expect(
-      within(rowOf(within(sheet).getByText('Shelly · 192.0.2.31'))).getByRole('button', { name: 'Open' }),
+      within(rowOf(within(sheet).getByText('Shelly · 192.0.2.31'))).getByRole('button', { name: /^Open\b/ }),
     ).toBeTruthy();
 
     await user.click(
@@ -329,7 +329,7 @@ describe('the house’s own integrations in House settings', () => {
   it('stops a setup when the person goes back', async () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user);
-    await user.click(within(sheet).getByRole('button', { name: 'Add' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Add a source' }));
     await within(sheet).findByText('Everything Whombat can set up');
     await user.click(
       within(rowOf(within(sheet).getByText('DoorBird'))).getByRole('button', { name: 'Set up' }),
@@ -344,7 +344,7 @@ describe('the house’s own integrations in House settings', () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user);
     const matter = await within(sheet).findByText('Matter');
-    await user.click(within(rowOf(matter)).getByRole('button', { name: 'Open' }));
+    await user.click(within(rowOf(matter)).getByRole('button', { name: /^Open\b/ }));
     await within(sheet).findByText('Answering');
     await within(sheet).findByText('Hall motion');
     expect(within(sheet).getByRole('button', { name: 'Add a device' })).toBeTruthy();
@@ -383,7 +383,7 @@ describe('the house’s own integrations in House settings', () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user);
     const zwave = await within(sheet).findByText('Z-Wave');
-    await user.click(within(rowOf(zwave)).getByRole('button', { name: 'Open' }));
+    await user.click(within(rowOf(zwave)).getByRole('button', { name: /^Open\b/ }));
     await within(sheet).findByText('Garden valve');
     // A single integration has no way to set it up again: a new setup adds a device to it.
     expect(within(sheet).queryByRole('button', { name: 'Set up again' })).toBeNull();
@@ -409,7 +409,7 @@ describe('the house’s own integrations in House settings', () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user, 300);
     const zwave = await within(sheet).findByText('Z-Wave');
-    await user.click(within(rowOf(zwave)).getByRole('button', { name: 'Open' }));
+    await user.click(within(rowOf(zwave)).getByRole('button', { name: /^Open\b/ }));
     await within(sheet).findByText('Bathroom floor');
 
     await user.click(
@@ -436,7 +436,7 @@ describe('the house’s own integrations in House settings', () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user);
     const shelly = await within(sheet).findByText('Shelly Pro 2PM');
-    await user.click(within(rowOf(shelly)).getByRole('button', { name: 'Open' }));
+    await user.click(within(rowOf(shelly)).getByRole('button', { name: /^Open\b/ }));
     await within(sheet).findByText('The key was refused: set it up again');
     // A hub that isn't single has no “Add a device”; its devices go with it.
     expect(within(sheet).queryByRole('button', { name: 'Add a device' })).toBeNull();

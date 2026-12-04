@@ -101,24 +101,33 @@ export function useHouseSceneRun(burrow: string) {
   });
 }
 
+/** How long after a scene ran a tap on it again is left alone. */
+export const SCENE_RAN_QUIET_MS = 3000;
+
 /**
- * Runs scenes from a page's tiles and rows: a scene already on its way ignores another tap, and each run ends in one
- * short message for the page's toast.
+ * Runs scenes from a page's tiles and rows: a scene already on its way, or that just ran, ignores another tap, and each
+ * run ends in one short message for the page's toast.
  */
 export function useHouseSceneRunner(burrow: string, locale: string, onMessage: (message: string) => void) {
   const run = useHouseSceneRun(burrow);
   const available = useHouseScenesAvailable(burrow);
   // The ref answers a second tap that lands before the page draws again; the state redraws the busy button.
   const running = useRef<Set<string>>(new Set());
+  // When each scene last ran: its devices are still switching and its message still shows, so a tap then is the same
+  // wish again, not a second run.
+  const ranAt = useRef<Map<string, number>>(new Map());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const { mutateAsync } = run;
   const start = useCallback(
     async (sceneId: string, name: string) => {
       if (running.current.has(sceneId)) return;
+      const ran = ranAt.current.get(sceneId);
+      if (ran !== undefined && Date.now() - ran < SCENE_RAN_QUIET_MS) return;
       running.current.add(sceneId);
       setBusy(new Set(running.current));
       try {
         const result = await mutateAsync({ sceneId });
+        ranAt.current.set(sceneId, Date.now());
         onMessage(houseSceneOutcomeMessage(result, name, locale).message);
       } catch (err) {
         onMessage(houseSceneErrorMessage(err, locale));
