@@ -809,14 +809,26 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
   that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
   `unique_id`, so it proves a channel's control and nothing for an id that ends otherwise, such as a channel's reading,
-  which needs `haUniqueIds`. Home Assistant's shapes:
+  which needs `haUniqueIds`. Shapes from Home Assistant 2026.12.0:
 
-  | Integration | `unique_id` | Example | Proof to give |
+  | Integration | `unique_id` | Example | Proof given |
   |---|---|---|---|
-  | Shelly, a relay | `{mac}-switch:N` | `a8032ab12345-switch:0` | `channel: 0`, or the id |
-  | Shelly, its reading | `{mac}-switch:N-power` | `a8032ab12345-switch:0-power` | `haUniqueIds` |
-  | HomeWizard | `{serial}_{key}` | `5c2faf123456_total_power_import_kwh` | `haUniqueIds` |
-  | Z-Wave JS | `{homeId}.{nodeId}.{valueId}` | `3967834534.5.5-37-0-currentValue` | `haUniqueIds` |
+  | Hue | `{resourceId}` (CLIP v2 UUID) | `11111111-2222-4333-8444-555555555502` | `haUniqueIds` |
+  | Shelly Gen2+ control / button | `{MAC}-{comp}:{N}` | `A8032AB12345-switch:0` | `haUniqueIds` and `channel: N` |
+  | Shelly Gen2+ reading / input | `{MAC}-{comp}:{N}-{key}` | `A8032AB12345-switch:0-power` | `haUniqueIds` |
+  | Shelly Gen1 control | `{MAC}-{relay\|roller\|light}_{N}` | `B8032AB12345-relay_0` | `haUniqueIds` and `channel: N` |
+  | Shelly Gen1 reading / input | `{MAC}-{block}_{N}-{attr}` | `B8032AB12345-relay_0-power` | `haUniqueIds` |
+  | Shelly BLU (BTHome) | `{AA:BB:CC:DD:EE:FF}-{key}[_{N}]` | `A4:C1:38:12:34:56-window` | `haUniqueIds` |
+  | HomeWizard | `{productType}_{serial}_{key}` (external P1: `homewizard_{type}_{id}`) | `HWE-P1_5c2faf123456_total_power_import_kwh` | `haUniqueIds` (`battery_count` omitted: no HA entity) |
+  | ESPHome | `{MAC}/{deviceId}/{type}/{name}` and legacy `{MAC}-{type}-{objectId}[@{deviceId}]` (`text` → `text_info`) | `11:22:33:44:55:AA/0/sensor/Shed Temp` | `haUniqueIds` |
+  | KNX | UI: `knx_es_<ULID>`; YAML: user/option tuple | — | none (random ULID for UI entities) |
+  | Nibe (`nibe_heatpump`) | `{config_entry.entry_id}-{coilAddress}` | — | none (random HA config entry id) |
+  | Sonos | `{rinconUuid}` | `RINCON_A8032AB1234501400` | `haUniqueIds` |
+  | Motion Blinds (`motion_blinds`) | `{mac}`, `{mac}-Top`/`-Bottom`, `{mac}[-Top\|-Bottom]-battery`, `{mac}-RSSI` | `a8032ab123450001-Top` | `haUniqueIds` |
+  | DoorBird | `{MAC}_live`, `{MAC}_{relayId}`, `{MAC}___ir_light__` | `1CCAE3123456_1` | `haUniqueIds` (events omitted: use HA station name) |
+  | Matter | `{fabricId:016X}-{nodeId:016X}-{postfix}-{ep}-{key}-{cluster}-{attr}` | — | none (uses HA's own fabric and node ids) |
+  | Zigbee (`zha`) | `{ieee}-{ep}` or `{ieee}-{ep}-{clusterId}[-{suffix}]` | `00:15:8d:00:01:02:03:04-1-6` | `haUniqueIds` (standard ZCL; quirks/actions omitted) |
+  | Z-Wave (`zwave_js`) | `{homeId}.{nodeId}-{cc}-{ep}-{prop}[-{propKey}][.{stateKey}]` | `3245146787.5-37-1-currentValue` | `haUniqueIds` |
 - **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
   `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
   `house.move.switch` reads the native integration fresh (never its cache; `native_source_not_answering` when it
