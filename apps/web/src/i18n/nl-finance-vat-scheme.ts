@@ -60,6 +60,8 @@ export const NL_FINANCE_VAT_SCHEME = {
   'fin.fig.vatExemptIncidental': 'Volledig vrijgesteld · incidentele btw-aangifte nodig',
   'fin.fig.vatNoReturnsDeducts':
     'Sommige boekingen trekken btw af, terwijl het bedrijf toen geen btw-aangifte deed: bekijk ze met je accountant.',
+  'fin.fig.vatIncidentalPart':
+    'Plus {amount} btw over de dagen met KOR of vrijstelling, voor een incidentele aangifte',
   'fin.fig.vatSchemeMixed': 'Btw-regeling veranderde in dit tijdvak',
   'fin.rep.vatSchemeNoReturnsNote':
     'Geen reguliere btw-aangifte voor dit tijdvak: inkopen worden bruto geboekt zonder voorbelasting. Verlegde diensten uit het buitenland en binnenlandse verlegging vragen wel een incidentele btw-aangifte, en EU-goederen ook boven €10.000 per jaar, of altijd als je ervoor hebt gekozen er btw over te betalen of het een nieuw vervoermiddel of accijnsgoederen zijn.',

@@ -102,6 +102,13 @@ export type VatSchemePeriod = z.infer<typeof VatSchemePeriod>;
 export const VatPeriodScheme = z.enum(['standard', 'kor', 'exempt', 'changed']);
 export type VatPeriodScheme = z.infer<typeof VatPeriodScheme>;
 
+/**
+ * A `changed` VAT period's figures by return: the regular return's VAT to pay from its standard days (box 5g, negative
+ * to claim back), and the VAT due on its KOR or exempt days, which an incidental return takes.
+ */
+export const VatReturnSplit = z.object({ regular: MinorAmount, incidental: MinorAmount });
+export type VatReturnSplit = z.infer<typeof VatReturnSplit>;
+
 /** Who files the official returns for an administration while Whombat keeps its books in shadow. */
 export const OfficialFiler = z.enum(['accountant', 'whombat', 'other']);
 export type OfficialFiler = z.infer<typeof OfficialFiler>;

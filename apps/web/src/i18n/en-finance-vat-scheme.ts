@@ -55,6 +55,7 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.fig.vatExemptIncidental': 'Wholly exempt · incidental VAT return needed',
   'fin.fig.vatNoReturnsDeducts':
     'Some bookings deduct VAT although the business didn’t file returns then: check them with your accountant.',
+  'fin.fig.vatIncidentalPart': 'Plus {amount} VAT due on its KOR or exempt days, for an incidental return',
   'fin.fig.vatSchemeMixed': 'VAT scheme changed during this period',
   'fin.rep.vatSchemeNoReturnsNote':
     'No regular VAT return for this period: purchases are drafted gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return, and EU goods do above €10,000 a year, or always if you chose to be taxed on them or they are a new means of transport or excise goods.',

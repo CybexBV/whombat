@@ -43,6 +43,7 @@ import {
   VatPeriod,
   VatPeriodScheme,
   VatRate,
+  VatReturnSplit,
   VatSchemePeriod,
 } from './finance-types.js';
 
@@ -1233,6 +1234,8 @@ export const VatReport = z.object({
   incomingOtherAnswers: z.number().int().min(0).optional(),
   /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
   vatScheme: VatPeriodScheme.nullable().optional(),
+  /** A `changed` period's regular return and incidental VAT apart (only for such a period; omitted below FINANCE_VAT_SCHEME_MINOR). */
+  split: VatReturnSplit.optional(),
 });
 export type VatReport = z.infer<typeof VatReport>;
 
@@ -1452,6 +1455,8 @@ export const FinanceBusinessFigures = z.object({
       scheme: VatPeriodScheme.nullable().optional(),
       /** Input VAT deducted in a `kor` or `exempt` period (rubric 5b), so its figure isn't read as an incidental return when bookings deduct VAT (only for such a period; omitted below FINANCE_VAT_SCHEME_MINOR). */
       inputVat: MinorAmount.optional(),
+      /** A `changed` period's regular return and incidental VAT apart, so `amount` (all of its 5g) isn't shown as what is due by `due` (omitted below FINANCE_VAT_SCHEME_MINOR). */
+      split: VatReturnSplit.optional(),
     })
     .nullable(),
   /** Owed to the business (receivables) today. */

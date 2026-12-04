@@ -157,6 +157,8 @@ async function figuresOf(
             ...(knowsVatScheme && isNoVatScheme(periodScheme)
               ? { inputVat: report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0 }
               : {}),
+            // Where the scheme changed, what is due by the due day is the regular return's alone.
+            ...(report.split ? { split: report.split } : {}),
           };
         })(),
   ]);

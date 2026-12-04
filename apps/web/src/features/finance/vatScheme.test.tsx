@@ -874,3 +874,91 @@ describe('a period without returns that deducts input VAT, and KOR then exempt',
     expect(document.querySelector('[data-vat-deducts-without-returns]')).toBeTruthy();
   });
 });
+
+describe('a quarter whose scheme changed', () => {
+  const standardThenKor: VatSchemePeriod[] = [
+    { startsOn: '2026-01-01', endsOn: '2026-05-14', scheme: 'standard' },
+    { startsOn: '2026-05-15', endsOn: null, scheme: 'kor' },
+  ];
+  const split = { regular: 21_000, incidental: 2_100 };
+  const withAdmin = async (call: RecordedCall, res: Response) => {
+    if (call.method === 'GET' && call.path.endsWith('/administrations')) {
+      const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+      return jsonAnswer({
+        administrations: data.administrations.map((a) =>
+          a.id === HOLD ? { ...a, vatFiling: 'kor', vatSchemes: standardThenKor } : a,
+        ),
+      });
+    }
+    return null;
+  };
+
+  it('shows the regular return’s figure by its due day on Overview, and the KOR days’ VAT due apart', async () => {
+    open('/finance', {
+      answer: async (call, res) => {
+        const changed = await withAdmin(call, res);
+        if (changed) return changed;
+        if (call.method === 'GET' && call.path.endsWith('/overview')) {
+          const data = (await res.clone().json()) as {
+            businesses: { administrationId: string; vat: Record<string, unknown> | null }[];
+          };
+          return jsonAnswer({
+            ...data,
+            businesses: data.businesses.map((b) =>
+              b.administrationId === HOLD
+                ? {
+                    ...b,
+                    vat: {
+                      period: '2026-Q2',
+                      amount: 23_100,
+                      due: '2026-07-31',
+                      toReview: 0,
+                      scheme: 'changed',
+                      split,
+                    },
+                  }
+                : b,
+            ),
+          });
+        }
+        return res;
+      },
+    });
+    const part = await waitFor(() => {
+      const el = document.querySelector('[data-overview-vat-incidental]') as HTMLElement | null;
+      if (!el) throw new Error('incidental part not rendered');
+      return el;
+    });
+    expect(part.textContent).toContain('€21');
+    const tile = part.closest('[data-finance-tile="vat"]') as HTMLElement;
+    expect(tile.textContent).toContain('€210');
+    expect(tile.textContent).not.toContain('€231');
+  });
+
+  it('heads Reports → VAT with the regular return’s figure, and the KOR days’ VAT due apart', async () => {
+    open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`, {
+      answer: async (call, res) => {
+        const changed = await withAdmin(call, res);
+        if (changed) return changed;
+        if (call.method === 'GET' && call.path.endsWith('/reports/vat')) {
+          const data = (await res.clone().json()) as { rubrics: { rubric: string; vat: number }[] };
+          return jsonAnswer({
+            ...data,
+            vatScheme: 'changed',
+            split,
+            rubrics: data.rubrics.map((r) => (r.rubric === '5g' ? { ...r, vat: 23_100 } : r)),
+          });
+        }
+        return res;
+      },
+    });
+    const hero = await waitFor(() => {
+      const el = document.querySelector('[data-vat-hero]') as HTMLElement | null;
+      if (!el) throw new Error('vat hero not rendered');
+      return el;
+    });
+    expect(hero.getAttribute('data-vat-hero')).toBe('210');
+    expect(hero.querySelector('[data-vat-due]')).toBeTruthy();
+    expect(hero.querySelector('[data-vat-incidental]')?.textContent).toContain('€21');
+  });
+});

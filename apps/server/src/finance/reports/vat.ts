@@ -9,9 +9,10 @@
  * marked `none`) carry VAT an earlier return counted, so they stay out; what makes an entry an opening balance is the
  * import that posted it, never the label alone.
  */
-import type { AccountRole, PeriodKey, VatFiling, VatReport } from '@whombat/core';
+import type { AccountRole, PeriodKey, VatFiling, VatReport, VatReturnSplit } from '@whombat/core';
 import {
   dutchVatMisfits,
+  isNoVatScheme,
   MoneyRangeError,
   monthsOfPeriod,
   periodRange,
@@ -21,6 +22,7 @@ import {
   vatLineMisfits,
   vatReturn,
   vatSchemeForRange,
+  vatSchemeOn,
 } from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -292,15 +294,28 @@ async function readVatReport(
         })
       : Promise.resolve(null),
   ]);
+  const filing = (administration.vatFiling as VatFiling | null) ?? null;
   const periodScheme = schemes
-    ? vatSchemeForRange(
-        schemes,
-        from,
-        to,
-        (administration.vatFiling as VatFiling | null) ?? null,
-        administration.startDate,
-      )
+    ? vatSchemeForRange(schemes, from, to, filing, administration.startDate)
     : undefined;
+  // Where standard days and KOR or exempt days meet, 5g adds up two returns: the regular one counts its standard days,
+  // and what the other days owe goes on an incidental return.
+  let split: VatReturnSplit | undefined;
+  if (schemes && periodScheme === 'changed') {
+    const noReturnsDay = (item: VatReturnItem<string>) => {
+      const line = item.ref ? lineOf.get(item.ref) : undefined;
+      return !!line && isNoVatScheme(vatSchemeOn(schemes, line.entryDate, filing));
+    };
+    const vatIn = (part: VatReturnItem<string>[], rubric: string) =>
+      exactReturn(() => vatReturn(part)).rubrics.find((r) => r.rubric === rubric)?.vat ?? 0;
+    split = {
+      regular: vatIn(
+        items.filter((i) => !noReturnsDay(i)),
+        '5g',
+      ),
+      incidental: vatIn(items.filter(noReturnsDay), '5a'),
+    };
+  }
   return {
     report: {
       administrationId: administration.id,
@@ -316,6 +331,7 @@ async function readVatReport(
           }
         : {}),
       ...(periodScheme !== undefined ? { vatScheme: periodScheme } : {}),
+      ...(split ? { split } : {}),
     },
     review,
   };

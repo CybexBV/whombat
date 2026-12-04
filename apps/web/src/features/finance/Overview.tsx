@@ -196,6 +196,10 @@ function FiguresCard({
   // Input VAT deducted in a period without returns makes its figure no incidental return: bookings to check.
   const deductsWithoutReturns = noReturns && (figures?.vat?.inputVat ?? 0) !== 0;
   const incidental = !deductsWithoutReturns && figures?.vat?.amount !== 0;
+  // Where the scheme changed in the period, what is due by its day is the regular return's alone; what its KOR or exempt
+  // days owe is an incidental return's, shown apart.
+  const split = figures?.vat?.split;
+  const regular = split?.regular ?? figures?.vat?.amount ?? 0;
   const vatDays = figures?.vat ? periodRange(figures.vat.period) : null;
   const korInPeriod =
     !!admin &&
@@ -253,7 +257,7 @@ function FiguresCard({
               </span>
               <span className={fin.tileV}>
                 {/* Without a regular return no “to pay” or “to claim” says the direction: the sign says it. */}
-                {whole(noReturns ? figures.vat.amount : Math.abs(figures.vat.amount), figures.currency, fmt)}
+                {whole(noReturns ? figures.vat.amount : Math.abs(regular), figures.currency, fmt)}
               </span>
               <span className={fin.tileS} data-overview-vat-scheme={figures.vat.scheme}>
                 {figures.vat.scheme === 'kor'
@@ -263,10 +267,10 @@ function FiguresCard({
                     : admin.vatFiling === 'unity'
                       ? t('fin.fig.vatUnity')
                       : figures.vat.due
-                        ? t(figures.vat.amount < 0 ? 'fin.fig.toClaim' : 'fin.fig.toPay', {
+                        ? t(regular < 0 ? 'fin.fig.toClaim' : 'fin.fig.toPay', {
                             day: fmt.dayShort(figures.vat.due),
                           })
-                        : t(figures.vat.amount < 0 ? 'fin.fig.toClaimNoDue' : 'fin.fig.toPayNoDue')}
+                        : t(regular < 0 ? 'fin.fig.toClaimNoDue' : 'fin.fig.toPayNoDue')}
                 {admin.vatCashScheme && !noReturns ? ` · ${t('fin.fig.vatCashNote')}` : ''}
                 {figures.vat.toReview > 0 ? (
                   <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
@@ -280,6 +284,11 @@ function FiguresCard({
               {figures.vat.scheme === 'changed' ? (
                 <span className={fin.tileS} data-overview-vat-scheme-changed="">
                   {t('fin.fig.vatSchemeMixed')}
+                </span>
+              ) : null}
+              {split && split.incidental !== 0 ? (
+                <span className={fin.tileS} data-overview-vat-incidental={split.incidental}>
+                  {t('fin.fig.vatIncidentalPart', { amount: whole(split.incidental, figures.currency, fmt) })}
                 </span>
               ) : null}
               {admin.vatFiling === 'mixed' && !noReturns ? (

@@ -43,6 +43,7 @@ import {
   financeReverseEntry,
   financeUpdateProposal,
 } from './commands/booking';
+import { financeOverview } from './overview';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -421,6 +422,79 @@ describe('a quarter’s regular return', () => {
     });
     const q3 = await apiCall('finance.reportsVat', { query: { administrationId: late, period: '2026-Q3' } });
     expect(q3.vatScheme).toBe('kor');
+  });
+
+  it('shows the regular return’s figure from its standard days, and its KOR days’ VAT due apart', async () => {
+    const adminId = await korBusiness('SplitQuarter', {
+      vatFiling: 'kor',
+      vatSchemes: [
+        { startsOn: '2026-01-01', endsOn: '2026-05-14', scheme: 'standard' },
+        { startsOn: '2026-05-15', endsOn: null, scheme: 'kor' },
+      ],
+    });
+    const post = async (draft: { id: string; version: number }) =>
+      expect((await approve(draft)).status).toBe('ok');
+    // €210 VAT on a sale in April, a standard day.
+    const customer = await seedParty(adminId, 'Voorbeeld Klant B.V.', { accountCode: '8000' });
+    const sale = await seedDossier({
+      adminId,
+      counterpartyId: customer,
+      kind: 'sales_invoice',
+      issueDate: '2026-04-10',
+      invoiceNumber: 'SQ-1',
+      buyerName: 'Voorbeeld Klant B.V.',
+      net: 100_000,
+      vat: 21_000,
+      vatRate: '21',
+    });
+    await post(await draftForDossier(sale));
+    // €21 VAT due on a service from abroad in June, a KOR day.
+    const supplier = await seedParty(adminId, 'Example Cloud GmbH', {
+      accountCode: '4100',
+      country: 'DE',
+      vatId: 'DE123456789',
+      vatCode: 'eu_services',
+    });
+    const service = await seedDossier({
+      adminId,
+      counterpartyId: supplier,
+      issueDate: '2026-06-10',
+      invoiceNumber: 'sq-2',
+      supplierName: 'Example Cloud GmbH',
+      supplierVatId: 'DE123456789',
+      net: 10_000,
+      vat: 0,
+      vatRate: '21',
+      vatCode: 'eu_services',
+    });
+    await post(await draftForDossier(service));
+
+    const report = await apiCall('finance.reportsVat', {
+      query: { administrationId: adminId, period: '2026-Q2' },
+    });
+    expect(report.vatScheme).toBe('changed');
+    expect(report.rubrics.find((r: { rubric: string }) => r.rubric === '5g')?.vat).toBe(23_100);
+    expect(report.split).toEqual({ regular: 21_000, incidental: 2_100 });
+    const older = await apiCall(
+      'finance.reportsVat',
+      { query: { administrationId: adminId, period: '2026-Q2' } },
+      FINANCE_VAT_SCHEME_MINOR - 1,
+    );
+    expect(older.split).toBeUndefined();
+
+    const overview = await financeOverview(
+      db(),
+      TEST_BURROW_ID,
+      '2026-06-20',
+      adminId,
+      FINANCE_VAT_SCHEME_MINOR,
+    );
+    expect(overview.businesses[0]?.vat).toMatchObject({
+      period: '2026-Q2',
+      scheme: 'changed',
+      due: '2026-07-31',
+      split: { regular: 21_000, incidental: 2_100 },
+    });
   });
 
   it('waits for the accountant’s 5g when it combines standard and KOR days', async () => {

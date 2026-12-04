@@ -68,7 +68,15 @@ export function VatReturn({
   if (!report) return null;
   const lines = vatLines(report.rubrics);
   const coverage = vatCoverage(lines);
-  const hero = vatHero(lines);
+  // Where the scheme changed in the period, the regular return's figure is its standard days': what its KOR or exempt
+  // days owe goes on an incidental return, shown apart. The split is in cents, the boxes in whole euros.
+  const split = report.split
+    ? {
+        regular: Math.round(report.split.regular / 100),
+        incidental: Math.round(report.split.incidental / 100),
+      }
+    : null;
+  const hero = { ...vatHero(lines), ...(split ? { toPay: split.regular } : {}) };
   const boxes = shownBoxes(lines);
   const review = pages.flatMap((p) => p.toReview);
   // All of them, also those past this page (an older box gives only the page).
@@ -137,6 +145,11 @@ export function VatReturn({
               {admin.officialFiler === 'accountant'
                 ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
                 : t('fin.rep.hero.due', { date: due })}
+            </div>
+          ) : null}
+          {split && split.incidental !== 0 ? (
+            <div className={pg.heroSub} data-vat-incidental={split.incidental}>
+              {t('fin.fig.vatIncidentalPart', { amount: fmt.whole(split.incidental) })}
             </div>
           ) : null}
           {admin.vatCashScheme && !noReturnsPeriod ? (
