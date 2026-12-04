@@ -493,7 +493,11 @@ const BUTTON_DEVICE_DOMAINS = new Set([
 
 const BUTTON_WORDS = /press|click|button|release|hold|rotat|shake|tap|double|triple|long|short|remote/;
 
-function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollector): HouseAutomationTrigger[] {
+function translateSingleTrigger(
+  rawTrigger: unknown,
+  c: TriggerConditionCollector,
+  defaultId?: string,
+): HouseAutomationTrigger[] {
   const raw = asRecord(rawTrigger);
   if (!raw) {
     c.reasons.push({ code: 'unsupported_trigger', platform: 'unknown' });
@@ -511,6 +515,9 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
     } else if (typeof raw.id === 'number' && Number.isFinite(raw.id)) {
       triggerId = String(raw.id);
     }
+  }
+  if (!triggerId && defaultId !== undefined) {
+    triggerId = defaultId;
   }
   const translated = translateSingleTriggerBody(raw, c);
   if (!triggerId) return translated;
@@ -881,6 +888,7 @@ function translateSingleTriggerBody(
 export function translateHaTriggers(
   rawTriggers: unknown,
   c: TriggerConditionCollector,
+  opts?: { includeDefaultIds?: boolean },
 ): HouseAutomationTrigger[] {
   const list = asList(rawTriggers);
   if (list.length === 0) {
@@ -888,9 +896,11 @@ export function translateHaTriggers(
     return [];
   }
   const out: HouseAutomationTrigger[] = [];
-  for (const item of list) {
+  // Home Assistant assigns unnamed triggers their 0-based index in the original trigger list, counting disabled ones.
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
     if (!haItemEnabled(item, c)) continue;
-    out.push(...translateSingleTrigger(item, c));
+    out.push(...translateSingleTrigger(item, c, opts?.includeDefaultIds ? String(i) : undefined));
   }
   if (out.length === 0 && c.reasons.length === 0) {
     // Every trigger is switched off in Home Assistant: it never starts there, so nothing can start it here.

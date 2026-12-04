@@ -9,6 +9,7 @@ import type {
   HouseHaSummaryStep,
   HouseHaSummaryTrigger,
 } from '../../domain/house-ha-automations.js';
+import { referencedTriggerIds } from '../automations/extended.js';
 import type {
   HouseAutomationCondition,
   HouseAutomationProgram,
@@ -24,8 +25,12 @@ function capabilityLabel(index: HouseHaLookupIndex, deviceId: string, capability
   return cap.roomName ? `${cap.deviceName} (${cap.roomName})` : cap.deviceName;
 }
 
-function summarizeTrigger(trigger: HouseAutomationTrigger, index: HouseHaLookupIndex): HouseHaSummaryTrigger {
-  const idField = trigger.id ? { triggerId: trigger.id } : {};
+function summarizeTrigger(
+  trigger: HouseAutomationTrigger,
+  index: HouseHaLookupIndex,
+  usedTriggerIds?: ReadonlySet<string>,
+): HouseHaSummaryTrigger {
+  const idField = trigger.id && usedTriggerIds?.has(trigger.id) ? { triggerId: trigger.id } : {};
   switch (trigger.kind) {
     case 'state':
       return {
@@ -167,13 +172,18 @@ function summarizeCondition(
       return { kind: 'logic', operator: 'any', count: cond.conditions.length };
     case 'not': {
       if (cond.condition.kind === 'wait_timed_out') return { kind: 'wait_timed_out', negated: true };
-      // One device, trigger or time check turned round reads as that check turned round, not as a check that fails.
+      // One device, trigger or months-only time check turned round reads as that check turned round.
+      // Other negated time checks (such as "not between 22:00 and 06:00") stay as a negated logic node.
       const check = summarizeCondition(cond.condition, index);
       if (
         check.kind === 'state' ||
         check.kind === 'numeric' ||
         check.kind === 'trigger' ||
-        check.kind === 'time'
+        (check.kind === 'time' &&
+          Boolean(check.months?.length) &&
+          !check.after &&
+          !check.before &&
+          !check.days?.length)
       ) {
         return { ...check, negated: !check.negated };
       }
@@ -276,8 +286,9 @@ export function summarizeHouseProgram(
   program: HouseAutomationProgram,
   index: HouseHaLookupIndex,
 ): HouseHaPlainSummary {
+  const usedTriggerIds = referencedTriggerIds(program);
   return {
-    triggers: program.triggers.map((t) => summarizeTrigger(t, index)),
+    triggers: program.triggers.map((t) => summarizeTrigger(t, index, usedTriggerIds)),
     conditions: program.conditions.map((c) => summarizeCondition(c, index)),
     steps: summarizeSteps(program.steps, index),
   };

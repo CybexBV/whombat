@@ -50,14 +50,21 @@ describe('light values from Home Assistant', () => {
       ok: true,
       values: { brightness: 60, rgb: [255, 0, 128], white: 40 },
     });
-    expect(readHaLightValues({ rgbww_color: [255, 80, 0, 20, 160] }, 'call')).toMatchObject({
+    expect(readHaLightValues({ rgbww_color: [255, 80, 0, 160, 160] }, 'call')).toMatchObject({
       ok: true,
       values: { rgb: [255, 80, 0], white: 160, fromRgbww: true },
     });
-    expect(readHaLightValues({ rgbww_color: [255, 80, 0, 20, 160] }, 'call', { allowRgbww: false })).toEqual({
+    // Unequal cold and warm white channels cannot be represented losslessly by one white value.
+    expect(readHaLightValues({ rgbww_color: [255, 80, 0, 20, 160] }, 'call')).toEqual({
       ok: false,
       detail: 'rgbww_color',
     });
+    expect(readHaLightValues({ rgbww_color: [255, 80, 0, 160, 160] }, 'call', { allowRgbww: false })).toEqual(
+      {
+        ok: false,
+        detail: 'rgbww_color',
+      },
+    );
     // A scene keeps every form of its colour side by side.
     expect(
       readHaLightValues(

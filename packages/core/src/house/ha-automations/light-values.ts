@@ -153,7 +153,8 @@ function readColor(
       ? { ok: true, rgb: [rgbw[0] as number, rgbw[1] as number, rgbw[2] as number], white: rgbw[3] as number }
       : { ok: false, detail: 'rgbw_color' };
   }
-  if (present(data.rgbww_color) && allowRgbww) {
+  if (present(data.rgbww_color)) {
+    if (!allowRgbww) return { ok: false, detail: 'rgbww_color' };
     const rgbww = numberList(
       data.rgbww_color,
       [
@@ -165,14 +166,15 @@ function readColor(
       ],
       true,
     );
-    return rgbww
-      ? {
-          ok: true,
-          rgb: [rgbww[0] as number, rgbww[1] as number, rgbww[2] as number],
-          white: Math.max(rgbww[3] as number, rgbww[4] as number),
-          fromRgbww: true,
-        }
-      : { ok: false, detail: 'rgbww_color' };
+    // Only bring rgbww_color over when cold white and warm white are equal; otherwise Whombat's single
+    // white channel would change the colour temperature and brightness.
+    if (!rgbww || rgbww[3] !== rgbww[4]) return { ok: false, detail: 'rgbww_color' };
+    return {
+      ok: true,
+      rgb: [rgbww[0] as number, rgbww[1] as number, rgbww[2] as number],
+      white: rgbww[3] as number,
+      fromRgbww: true,
+    };
   }
   if (present(data.rgb_color)) {
     const rgb = numberList(
@@ -185,9 +187,6 @@ function readColor(
       true,
     );
     return rgb ? { ok: true, rgb: rgb as [number, number, number] } : { ok: false, detail: 'rgb_color' };
-  }
-  if (present(data.rgbww_color)) {
-    return { ok: false, detail: 'rgbww_color' };
   }
   if (present(data.hs_color)) {
     const hs = numberList(

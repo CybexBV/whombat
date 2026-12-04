@@ -837,7 +837,18 @@ export function translateServiceAction(
   }
   const domain = clean.slice(0, dot);
   const service = clean.slice(dot + 1);
-  const data = asRecord(raw.data) ?? asRecord(raw.data_template) ?? {};
+  const hasData = raw.data !== undefined && raw.data !== null;
+  const hasDataTemplate = raw.data_template !== undefined && raw.data_template !== null;
+  if (hasData && hasDataTemplate) {
+    c.reasons.push({ code: 'unsupported_template', service: clean });
+    return [];
+  }
+  const rawPayload = hasData ? raw.data : hasDataTemplate ? raw.data_template : undefined;
+  if (rawPayload !== undefined && !asRecord(rawPayload) && hasTemplateSyntax(rawPayload)) {
+    c.reasons.push({ code: 'unsupported_template', service: clean });
+    return [];
+  }
+  const data = asRecord(rawPayload) ?? {};
 
   // Notifications -> Whombat House alert notice (`HouseNotifyAction`)
   if (

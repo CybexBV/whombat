@@ -3,6 +3,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { HouseCapabilityMeta, HouseHaMigrationSnapshot } from '../../domain/index.js';
+import { usesExtendedHouseAutomationModel } from '../automations/extended.js';
 import type { HouseAutomationCapabilityInfo } from '../automations/model.js';
 import { translateHaMigrationSnapshot } from './translator.js';
 import type { HouseHaTranslationContext } from './types.js';
@@ -255,7 +256,23 @@ describe('HA automation translator gaps F1–F7', () => {
       command: { kind: 'turn_on', brightness: 60, rgb: [255, 0, 128], white: 40 },
     });
 
-    const rgbwwOnWhite = translateOne({
+    const rgbwwEqualOnWhite = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [
+        {
+          action: 'light.turn_on',
+          target: { entity_id: 'light.example_led_strip' },
+          data: { rgbww_color: [255, 80, 0, 180, 180] },
+        },
+      ],
+    }).auto;
+    expect(rgbwwEqualOnWhite.status).toBe('can_move');
+    expect(rgbwwEqualOnWhite.program?.steps[0]).toMatchObject({
+      command: { kind: 'turn_on', rgb: [255, 80, 0], white: 180 },
+    });
+
+    // Unequal cold and warm white values stay in Home Assistant with unsupported_service_option.
+    const rgbwwUnequalOnWhite = translateOne({
       triggers: [{ trigger: 'sun', event: 'sunset' }],
       actions: [
         {
@@ -265,10 +282,10 @@ describe('HA automation translator gaps F1–F7', () => {
         },
       ],
     }).auto;
-    expect(rgbwwOnWhite.status).toBe('can_move');
-    expect(rgbwwOnWhite.program?.steps[0]).toMatchObject({
-      command: { kind: 'turn_on', rgb: [255, 80, 0], white: 180 },
-    });
+    expect(rgbwwUnequalOnWhite.status).toBe('stays_in_ha');
+    expect(rgbwwUnequalOnWhite.reasons).toEqual([
+      expect.objectContaining({ code: 'unsupported_service_option', detail: 'rgbww_color' }),
+    ]);
 
     const rgbwwOnRgbOnly = translateOne({
       triggers: [{ trigger: 'sun', event: 'sunset' }],
@@ -276,7 +293,7 @@ describe('HA automation translator gaps F1–F7', () => {
         {
           action: 'light.turn_on',
           target: { entity_id: 'light.example_rgb_lamp' },
-          data: { rgbww_color: [255, 80, 0, 10, 180] },
+          data: { rgbww_color: [255, 80, 0, 180, 180] },
         },
       ],
     }).auto;
@@ -328,6 +345,33 @@ describe('HA automation translator gaps F1–F7', () => {
     }).auto;
     expect(inList.status).toBe('can_move');
     expect(inList.program?.conditions).toEqual([{ kind: 'trigger', ids: ['a', 'b'] }]);
+
+    // Unnamed triggers get their 0-based index in the original trigger list, counting disabled triggers;
+    // only ids referenced by a condition are kept.
+    const positional = translateOne({
+      triggers: [
+        { trigger: 'sun', event: 'sunrise', enabled: false },
+        { trigger: 'sun', event: 'sunset' },
+        { trigger: 'time', at: '07:00:00' },
+      ],
+      conditions: [{ condition: 'trigger', id: '1' }],
+      actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_hall' } }],
+    }).auto;
+    expect(positional.status).toBe('can_move');
+    expect(positional.program?.triggers[0]).toMatchObject({ kind: 'sun', event: 'sunset', id: '1' });
+    expect(positional.program?.triggers[1]?.id).toBeUndefined();
+    expect(positional.summary.triggers[0]?.triggerId).toBe('1');
+    expect(positional.summary.triggers[1]?.triggerId).toBeUndefined();
+
+    // Unreferenced explicit trigger ids are dropped so older apps can still read the automation.
+    const unusedId = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset', id: 'unused_label' }],
+      actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_hall' } }],
+    }).auto;
+    expect(unusedId.status).toBe('can_move');
+    expect(unusedId.program?.triggers[0]?.id).toBeUndefined();
+    expect(unusedId.summary.triggers[0]?.triggerId).toBeUndefined();
+    expect(unusedId.program ? usesExtendedHouseAutomationModel(unusedId.program) : true).toBe(false);
   });
 
   it('F4: maps media_player.select_source when known, refuses unknown source, and keeps play_media with its own reason', () => {
@@ -428,6 +472,20 @@ describe('HA automation translator gaps F1–F7', () => {
     }).auto;
     expect(complexNotify.status).toBe('stays_in_ha');
     expect(complexNotify.reasons.map((r) => r.code)).toContain('unsupported_template');
+
+    // A notify call carrying both data and data_template is refused, never half-taken.
+    const bothDataAndTemplate = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [
+        {
+          action: 'notify.notify',
+          data: { title: 'Alert' },
+          data_template: { message: "Shed is {{ states('sensor.example_shed_temperature') }} °C" },
+        },
+      ],
+    }).auto;
+    expect(bothDataAndTemplate.status).toBe('stays_in_ha');
+    expect(bothDataAndTemplate.reasons.map((r) => r.code)).toContain('unsupported_template');
   });
 
   it('F6: translates now().month in [...] and now().month == n into HouseTimeCondition months', () => {
@@ -450,6 +508,26 @@ describe('HA automation translator gaps F1–F7', () => {
     expect(december.program?.conditions).toEqual([
       { kind: 'time', months: [12], timeZone: 'Europe/Amsterdam' },
     ]);
+
+    // Negated months-only folds into { kind: 'time', months, negated: true }, whereas negated time-of-day stays logic 'not'.
+    const notSummer = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      conditions: '{{ now().month not in [6, 7, 8] }}',
+      actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_tree' } }],
+    }).auto;
+    expect(notSummer.summary.conditions).toEqual([{ kind: 'time', months: [6, 7, 8], negated: true }]);
+
+    const notOvernight = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      conditions: [
+        {
+          condition: 'not',
+          conditions: [{ condition: 'time', after: '22:00:00', before: '06:00:00' }],
+        },
+      ],
+      actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_tree' } }],
+    }).auto;
+    expect(notOvernight.summary.conditions).toEqual([{ kind: 'logic', operator: 'not', count: 1 }]);
   });
 
   it('F7: maps motion_blinds.set_absolute_position and media_player volume/playback/mute controls', () => {
