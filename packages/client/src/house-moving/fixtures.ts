@@ -23,9 +23,13 @@ import type {
   HouseMoveBlock,
   HouseMoveDependants,
   HouseMoveDevicePlan,
+  HouseMoveGatewayHandover,
   HouseMoveMatchItem,
+  HouseMoveOwnerConfirm,
   HouseMovePreview,
   HouseMoveRecord,
+  HouseMoveScope,
+  HouseMoveStayingDevice,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 
@@ -50,22 +54,27 @@ const NATIVE: Record<string, FixtureNative> = {
   hsr_fx_hue: { sourceId: 'hsr_fx_hue', integration: 'hue', sharing: 'shared', answering: true },
   hsr_fx_shelly: { sourceId: 'hsr_fx_shelly', integration: 'shelly', sharing: 'shared', answering: false },
   hsr_fx_zwave: { sourceId: 'hsr_fx_zwave', integration: 'zwave', sharing: 'takeover', answering: true },
+  hsr_fx_nibe: { sourceId: 'hsr_fx_nibe', integration: 'nibe', sharing: 'takeover', answering: true },
 };
 
 interface FixturePart {
   name: string;
   kind: HouseCapabilityKind;
   unit?: string;
+  readOnly?: boolean;
 }
 
 interface FixtureDevice {
   id: string;
   name: string;
+  haIntegration?: HouseIntegrationId;
   nativeSourceId: string | null;
   nativeKey: string | null;
   nativeName: string | null;
   status: HouseMoveMatchItem['status'];
   proofs: HouseMoveMatchItem['proofs'];
+  requiresOwnerConfirm?: boolean;
+  sampleCoils?: number[];
   parts: FixturePart[];
   leftOut: FixturePart[];
   added: FixturePart[];
@@ -138,6 +147,27 @@ function seededDevices(): FixtureDevice[] {
     device('hdv_ha_tuinklep', 'Klep tuin', 'hsr_fx_zwave', {
       proofs: [{ kind: 'zwave_node', value: '3967834534.7' }],
       parts: [{ name: 'Klep tuin', kind: 'valve' }],
+    }),
+    device('hdv_ha_nibe_pump', 'Warmtepomp', 'hsr_fx_nibe', {
+      nativeKey: 'nibe-f1145-192-0-2-50',
+      nativeName: 'Nibe F1145',
+      proofs: [
+        { kind: 'owner_confirm', value: 'single_nibe_pump' },
+        { kind: 'coil_address', value: 'nibe:40004' },
+      ],
+      requiresOwnerConfirm: true,
+      sampleCoils: [40004, 40008, 43005, 47011, 47041],
+      parts: [
+        { name: 'Outdoor temperature', kind: 'sensor', unit: '°C', readOnly: true },
+        { name: 'Supply line temperature', kind: 'sensor', unit: '°C', readOnly: true },
+        { name: 'Degree minutes', kind: 'sensor', unit: 'DM', readOnly: true },
+        { name: 'Heating curve offset', kind: 'button', readOnly: false },
+        { name: 'Hot water comfort mode', kind: 'button', readOnly: false },
+      ],
+    }),
+    device('hdv_ha_zolderlamp', 'Zolder lamp', null, {
+      haIntegration: 'hue',
+      status: 'unmatched',
     }),
     device('hdv_ha_voordeur', 'Voordeurslot', null, {
       status: 'ambiguous',
@@ -550,10 +580,12 @@ export function createHouseMovingFixtureWorld(
   const recordFor = (
     id: string,
     list: FixtureDevice[],
-    scope: 'device' | 'integration',
+    scope: HouseMoveScope,
     nativeSourceId: string,
+    handover?: HouseMoveGatewayHandover,
   ): HouseMoveRecord => {
     const native = NATIVE[nativeSourceId] as FixtureNative;
+    const plans = list.map((d, idx) => (idx === 0 && handover ? { ...plan(d), handover } : plan(d)));
     return {
       id,
       houseId: HOUSE_ID,
@@ -564,7 +596,7 @@ export function createHouseMovingFixtureWorld(
       nativeIntegration: native.integration,
       sharing: native.sharing,
       deviceIds: list.map((d) => d.id),
-      devices: list.map(plan),
+      devices: plans,
       dependants: dependants(list),
       checkResult: null,
       haAutomationHandoffs: list.flatMap((d) =>
@@ -587,6 +619,7 @@ export function createHouseMovingFixtureWorld(
       ),
       rewrittenAutomationIds: [],
       canRollback: true,
+      ...(handover ? { handover } : {}),
       createdById: SAM,
       createdAt: READ_AT,
       updatedAt: READ_AT,
@@ -625,6 +658,7 @@ export function createHouseMovingFixtureWorld(
       proofs: d.proofs,
       candidateKeys: d.status === 'ambiguous' ? ['matter-front-lock-a', 'matter-front-lock-b'] : [],
       activeMoveId: d.moveId,
+      ...(d.requiresOwnerConfirm ? { requiresOwnerConfirm: true } : {}),
     };
   };
 
@@ -632,17 +666,104 @@ export function createHouseMovingFixtureWorld(
     const nativeSourceId = q.get('nativeSourceId') ?? '';
     const native = NATIVE[nativeSourceId];
     if (!native) return null;
-    const scope = native.sharing === 'takeover' ? 'integration' : 'device';
-    const list =
-      scope === 'integration'
-        ? devices.filter((d) => d.nativeSourceId === nativeSourceId && d.status === 'matched')
-        : devices.filter((d) => d.id === q.get('deviceId'));
+    const reqScope = q.get('scope') as HouseMoveScope | null;
+    const scope: HouseMoveScope =
+      native.sharing === 'takeover' ? 'integration' : reqScope === 'matched' ? 'matched' : 'device';
     const blocks: HouseMoveBlock[] = [];
     if (!native.answering) blocks.push({ code: 'native_source_not_answering' });
+
+    let list: FixtureDevice[];
+    let stayingDevices: HouseMoveStayingDevice[] | undefined;
+    if (scope === 'matched') {
+      const sameInteg = devices.filter((d) => {
+        const integ =
+          d.haIntegration ?? (d.nativeSourceId ? NATIVE[d.nativeSourceId]?.integration : undefined);
+        return integ === native.integration;
+      });
+      list = [];
+      stayingDevices = [];
+      for (const d of sameInteg) {
+        if (d.status === 'matched' && d.nativeSourceId === nativeSourceId && !d.moveId) {
+          list.push(d);
+        } else {
+          stayingDevices.push({
+            deviceId: d.id,
+            deviceName: d.name,
+            reason: d.moveId
+              ? 'moving'
+              : d.status === 'matched' && d.nativeSourceId !== nativeSourceId
+                ? 'other_source'
+                : d.status === 'ambiguous'
+                  ? 'ambiguous'
+                  : 'unmatched',
+          });
+        }
+      }
+      if (list.length === 0) blocks.push({ code: 'no_devices_to_move' });
+    } else if (scope === 'integration') {
+      list = devices.filter((d) => d.nativeSourceId === nativeSourceId && d.status === 'matched');
+    } else {
+      list = devices.filter((d) => d.id === q.get('deviceId'));
+    }
+
     const existing = list.find((d) => d.moveId)?.moveId ?? null;
     for (const d of list) {
       if (d.moveId) blocks.push({ code: 'move_already_in_progress', deviceId: d.id, deviceName: d.name });
     }
+
+    const confirmDev = list.find((d) => d.requiresOwnerConfirm);
+    const confirmed = q.get('confirmedDeviceMatch') === 'true';
+    let ownerConfirm: HouseMoveOwnerConfirm | undefined;
+    if (confirmDev) {
+      ownerConfirm = {
+        deviceId: confirmDev.id,
+        deviceName: confirmDev.name,
+        nativeDeviceKey: confirmDev.nativeKey ?? confirmDev.id,
+        nativeDeviceName: confirmDev.nativeName ?? confirmDev.name,
+        matchedCoilCount: confirmDev.sampleCoils?.length ?? confirmDev.parts.length,
+        sampleCoils: confirmDev.sampleCoils ?? [],
+        confirmed,
+      };
+      if (!confirmed) {
+        blocks.push({
+          code: 'owner_confirmation_required',
+          deviceId: confirmDev.id,
+          deviceName: confirmDev.name,
+        });
+      }
+    }
+
+    let handover: HouseMoveGatewayHandover | undefined;
+    if (native.integration === 'nibe' && native.sharing === 'takeover' && list.length > 0) {
+      const totalReadings = list.reduce(
+        (n, d) =>
+          n + d.parts.filter((p) => p.readOnly ?? (p.kind === 'sensor' || p.kind === 'binary')).length,
+        0,
+      );
+      const totalSettings = list.reduce(
+        (n, d) =>
+          n + d.parts.filter((p) => !(p.readOnly ?? (p.kind === 'sensor' || p.kind === 'binary'))).length,
+        0,
+      );
+      handover = {
+        kind: 'nibegw',
+        gatewayHost: '192.0.2.50',
+        boxAddress: '192.0.2.5',
+        listenPort: 9999,
+        readPort: 9999,
+        writePort: 10000,
+        previousTarget: q.get('gatewayPreviousTarget')?.trim() || null,
+        relayTarget: null,
+        relayReadOnly: true,
+        liveReadVerified: native.answering,
+        checkedReadings: native.answering ? totalReadings : 0,
+        totalReadings,
+        checkedSettings: native.answering ? totalSettings : 0,
+        totalSettings,
+      };
+    }
+
+    const plans = list.map((d, idx) => (idx === 0 && handover ? { ...plan(d), handover } : plan(d)));
     return {
       houseId: HOUSE_ID,
       scope,
@@ -653,9 +774,12 @@ export function createHouseMovingFixtureWorld(
       moveBack: native.sharing === 'takeover' ? 'needs_home_assistant' : 'until_confirmed',
       canProceed: blocks.length === 0 && list.length > 0,
       blocks,
-      devices: list.map(plan),
+      devices: plans,
       dependants: dependants(list),
       existingMoveId: existing,
+      ...(stayingDevices ? { stayingDevices } : {}),
+      ...(ownerConfirm ? { ownerConfirm } : {}),
+      ...(handover ? { handover } : {}),
     };
   };
 
@@ -759,16 +883,25 @@ export function createHouseMovingFixtureWorld(
       const b = await body();
       const q = new URLSearchParams({
         nativeSourceId: String(b.nativeSourceId ?? ''),
+        ...(b.scope ? { scope: String(b.scope) } : {}),
         ...(b.deviceId ? { deviceId: String(b.deviceId) } : {}),
+        ...(b.confirmedDeviceMatch === true ? { confirmedDeviceMatch: 'true' } : {}),
+        ...(typeof b.gatewayPreviousTarget === 'string' && b.gatewayPreviousTarget.trim()
+          ? { gatewayPreviousTarget: b.gatewayPreviousTarget.trim() }
+          : {}),
       });
       const p = preview(q);
       if (!p) return errJson(404, 'not_found', 'Not found', { code: 'native_instance_not_found' });
       const [first] = p.blocks;
-      if (first) return errJson(409, 'conflict', 'Blocked', { code: first.code });
+      if (first) return errJson(409, 'conflict', 'Blocked', { code: first.code, blocks: p.blocks });
       const id = `hmv_fx_new_${++seq}`;
       const list = devices.filter((d) => p.devices.some((x) => x.deviceId === d.id));
       for (const d of list) d.moveId = id;
-      const m = { ...recordFor(id, list, p.scope, p.nativeSourceId), createdAt: now(), updatedAt: now() };
+      const m = {
+        ...recordFor(id, list, p.scope, p.nativeSourceId, p.handover ?? undefined),
+        createdAt: now(),
+        updatedAt: now(),
+      };
       moves.set(id, m);
       return json({ move: m }, 201);
     }
@@ -792,14 +925,25 @@ export function createHouseMovingFixtureWorld(
         m.checkResult = {
           checkedAt: at,
           nativeAnswering: true,
-          devices: m.devices.map((d) => ({
-            deviceId: d.deviceId,
-            name: d.deviceName,
-            available: true,
-            liveCapabilities: d.matchedCapabilities.length + d.unmatchedNativeCapabilities.length,
-            totalCapabilities: d.matchedCapabilities.length + d.unmatchedNativeCapabilities.length,
-            lastChanged: at,
-          })),
+          devices: m.devices.map((d) => {
+            const readings = d.matchedCapabilities.filter(
+              (c) => c.kind === 'sensor' || c.kind === 'binary' || c.kind === 'energy',
+            ).length;
+            const settings = d.matchedCapabilities.length - readings;
+            const total = d.matchedCapabilities.length + d.unmatchedNativeCapabilities.length;
+            return {
+              deviceId: d.deviceId,
+              name: d.deviceName,
+              available: true,
+              liveCapabilities: total,
+              totalCapabilities: total,
+              liveReadings: readings,
+              totalReadings: readings,
+              liveSettings: settings,
+              totalSettings: settings,
+              lastChanged: at,
+            };
+          }),
         };
       } else if (step === 'confirm') {
         if (m.state !== 'checked') return wrong();

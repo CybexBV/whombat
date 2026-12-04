@@ -8,6 +8,7 @@ import {
   type EntityMatchNativeDevice,
   isNativePart,
   knxHaUniqueIdShape,
+  knxUiEntityToMatchInfo,
   matchHaEntitiesByUniqueId,
   nativeDeviceRoles,
 } from './moving-entities.js';
@@ -239,6 +240,74 @@ describe('matchHaEntitiesByUniqueId', () => {
     expect(matched.staying.map((st) => [st.capabilityId, st.reason])).toEqual([
       ['hcp_hall', 'unclear'],
       ['hcp_door', 'unclear'],
+    ]);
+  });
+
+  it('pairs KNX entities made in Home Assistant UI by group address when UI configs are read', () => {
+    const shiftThermostat = nativeDevice(
+      'fn:living_shift',
+      [
+        {
+          key: 'climate:3/1/6',
+          kind: 'climate',
+          ids: ['3/1/1_3/1/3_None_3/1/6'],
+        },
+      ],
+      ['3/1/1', '3/1/3', '3/1/6'],
+    );
+    const uiLight = entity('ui_light', 'light', 'knx_es_01JD3XAMPLE000000000000001', 'Hall UI light');
+    const uiClimate = entity(
+      'ui_climate',
+      'climate',
+      'knx_es_01JD3XAMPLE000000000000002',
+      'Living UI climate',
+    );
+    const uiMissing = entity('ui_missing', 'light', 'knx_es_01JD3XAMPLE000000000000003', 'Not in project UI');
+    const uiNoConfig = entity('ui_unread', 'light', 'knx_es_01JD3XAMPLE000000000000004', 'Unread UI');
+
+    const knxUiConfigs = {
+      'light.example_ui_light': {
+        platform: 'light',
+        addresses: { ga_switch: { write: '1/2/3', state: '1/2/4' } },
+      },
+      'climate.example_ui_climate': {
+        platform: 'climate',
+        addresses: {
+          ga_temperature_current: { state: '3/1/1' },
+          ga_temperature_target: { state: '3/1/3' },
+          ga_setpoint_shift: { write: '3/1/6', state: '3/1/7', dpt: '6.010' },
+        },
+        temperatureStep: 0.5,
+        setpointShiftMin: -5,
+        setpointShiftMax: 5,
+      },
+      'light.example_ui_missing': {
+        platform: 'light',
+        addresses: { ga_switch: { write: '9/9/9' } },
+      },
+    };
+
+    const info = knxUiEntityToMatchInfo(knxUiConfigs['climate.example_ui_climate']);
+    expect(info.uniqueIds).toEqual(['3/1/1_3/1/3_None_3/1/6']);
+    expect(info.usesSetpointShift).toBe(true);
+    expect(info.setpointShiftStep).toBe(0.5);
+
+    const res = matchHaEntitiesByUniqueId(
+      [uiLight, uiClimate, uiMissing, uiNoConfig],
+      [hallLight, shiftThermostat],
+      { knxUiConfigs },
+    );
+    expect(res.devices.find((d) => d.deviceId === 'hdv_ui_light')).toMatchObject({
+      status: 'matched',
+      proofs: [{ kind: 'integration_uid', value: 'knx:1/2/3' }],
+    });
+    expect(res.devices.find((d) => d.deviceId === 'hdv_ui_climate')).toMatchObject({
+      status: 'matched',
+      proofs: [{ kind: 'integration_uid', value: 'knx:3/1/1_3/1/3_none_3/1/6' }],
+    });
+    expect(res.staying.map((s) => [s.deviceId, s.reason])).toEqual([
+      ['hdv_ui_missing', 'not_in_project'],
+      ['hdv_ui_unread', 'made_in_ha_ui'],
     ]);
   });
 });

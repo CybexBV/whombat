@@ -188,6 +188,22 @@ const WORDS: Readonly<Record<string, readonly [en: string, nl: string]>> = {
     'Set target port 9999, read port 9999 and write port 10000 in NibeGW.',
     'Stel doelpoort 9999, leespoort 9999 en schrijfpoort 10000 in op NibeGW.',
   ],
+  'nibe.point_gateway.relay_host': [
+    'Also forward readings to Home Assistant (optional)',
+    'Metingen ook doorsturen naar Home Assistant (optioneel)',
+  ],
+  'nibe.point_gateway.relay_host_hint': [
+    'Home Assistant’s IP address or hostname to run side by side. Forwarded traffic is read-only for Home Assistant; Whombat alone writes.',
+    'IP-adres of hostnaam van Home Assistant om samen te draaien. Doorgestuurd verkeer is alleen-lezen voor Home Assistant; alleen Whombat schrijft.',
+  ],
+  'nibe.point_gateway.relay_port': [
+    'Home Assistant UDP port (optional)',
+    'UDP-poort van Home Assistant (optioneel)',
+  ],
+  'nibe.point_gateway.relay_port_hint': [
+    'Defaults to 9999. Used only when a Home Assistant address is set above.',
+    'Standaard 9999. Alleen gebruikt als hierboven een adres van Home Assistant is ingevuld.',
+  ],
   'nibe.point_gateway_unanswered': [
     'Whombat heard frames from NibeGW, but read requests were not answered. Set Whombat’s address as both the gateway’s UDP target and an allowed source (udp.source in ESPHome NibeGW), then try again.',
     'Whombat ontving berichten van NibeGW, maar leesverzoeken kregen geen antwoord. Stel het adres van Whombat in als zowel het UDP-doel als een toegestane bron (udp.source in ESPHome NibeGW) en probeer opnieuw.',

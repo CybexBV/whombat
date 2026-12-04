@@ -26,7 +26,7 @@ export { HouseDeviceMoveOffer };
 // Move states, scopes, blocks, and identifier proofs
 // ---------------------------------------------------------------------------------------------------------------
 
-export const HOUSE_MOVE_SCOPES = ['device', 'integration'] as const;
+export const HOUSE_MOVE_SCOPES = ['device', 'integration', 'matched'] as const;
 export const HouseMoveScope = z.enum(HOUSE_MOVE_SCOPES);
 export type HouseMoveScope = z.infer<typeof HouseMoveScope>;
 
@@ -46,6 +46,8 @@ export const HOUSE_MOVE_IDENTIFIER_KINDS = [
   'zigbee_ieee',
   'zwave_node',
   'integration_uid',
+  'coil_address',
+  'owner_confirm',
 ] as const;
 export const HouseMoveIdentifierKind = z.enum(HOUSE_MOVE_IDENTIFIER_KINDS);
 export type HouseMoveIdentifierKind = z.infer<typeof HouseMoveIdentifierKind>;
@@ -76,6 +78,8 @@ export const HOUSE_MOVE_BLOCK_CODES = [
   'move_unmatched_control',
   // A capability the native device doesn't have that something in Whombat uses (a For you door tile).
   'unmatched_capability_in_use',
+  // A device pair proven by integration-level evidence (e.g. single Nibe pump + overlapping coil addresses) awaits owner confirmation.
+  'owner_confirmation_required',
 ] as const;
 export const HouseMoveBlockCode = z.enum(HOUSE_MOVE_BLOCK_CODES);
 export type HouseMoveBlockCode = z.infer<typeof HouseMoveBlockCode>;
@@ -143,6 +147,33 @@ export const HouseUnmatchedNativeCapability = z.object({
 });
 export type HouseUnmatchedNativeCapability = z.infer<typeof HouseUnmatchedNativeCapability>;
 
+/**
+ * Guided network handover for a single-target UDP gateway (NibeGW).
+ * Keeps the gateway's previous target (usually Home Assistant) for rollback, the box's own address/ports to point the
+ * gateway at, any active read-only relay destination for Home Assistant, and live reading/setting check counts.
+ */
+export const HouseMoveGatewayHandover = z.object({
+  kind: z.literal('nibegw'),
+  gatewayHost: z.string().min(1).max(255).nullable(),
+  boxAddress: z.string().min(1).max(255).nullable(),
+  listenPort: z.number().int().min(1).max(65535),
+  readPort: z.number().int().min(1).max(65535),
+  writePort: z.number().int().min(1).max(65535),
+  /** Where the gateway pointed before the move (usually Home Assistant), noted by the owner for rollback. */
+  previousTarget: z.string().min(1).max(255).nullable(),
+  /** Active read-only relay target (`host:port`) when forwarding NibeGW frames to Home Assistant side by side. */
+  relayTarget: z.string().min(1).max(255).nullable(),
+  /** Always true: Home Assistant receives frames and read replies over the relay while Whombat alone writes. */
+  relayReadOnly: z.literal(true),
+  /** True once Whombat has seen live heat-pump traffic on the native integration. */
+  liveReadVerified: z.boolean(),
+  checkedReadings: Count,
+  totalReadings: Count,
+  checkedSettings: Count,
+  totalSettings: Count,
+});
+export type HouseMoveGatewayHandover = z.infer<typeof HouseMoveGatewayHandover>;
+
 export const HouseMoveDevicePlan = z.object({
   deviceId: HouseDeviceId,
   deviceName: z.string().min(1).max(120),
@@ -158,6 +189,8 @@ export const HouseMoveDevicePlan = z.object({
   unmatchedHaCapabilities: z.array(HouseUnmatchedHaCapability),
   unmatchedNativeCapabilities: z.array(HouseUnmatchedNativeCapability),
   exposedToAppleHome: z.boolean(),
+  /** Guided gateway handover metadata persisted with the move plan when moving a NibeGW pump. */
+  handover: HouseMoveGatewayHandover.optional(),
 });
 export type HouseMoveDevicePlan = z.infer<typeof HouseMoveDevicePlan>;
 
@@ -249,6 +282,35 @@ export const HouseMoveEntities = z.object({
 });
 export type HouseMoveEntities = z.infer<typeof HouseMoveEntities>;
 
+/** Why a Home Assistant device of a shared integration stays in Home Assistant during a `matched` move. */
+export const HOUSE_MOVE_STAYING_DEVICE_REASONS = [
+  'unmatched',
+  'ambiguous',
+  'moving',
+  'other_source',
+] as const;
+export const HouseMoveStayingDeviceReason = z.enum(HOUSE_MOVE_STAYING_DEVICE_REASONS);
+export type HouseMoveStayingDeviceReason = z.infer<typeof HouseMoveStayingDeviceReason>;
+
+export const HouseMoveStayingDevice = z.object({
+  deviceId: HouseDeviceId,
+  deviceName: z.string().min(1).max(120),
+  reason: HouseMoveStayingDeviceReason,
+});
+export type HouseMoveStayingDevice = z.infer<typeof HouseMoveStayingDevice>;
+
+/** Device pairing backed by coil-address overlap that still needs the owner to confirm it is the same unit. */
+export const HouseMoveOwnerConfirm = z.object({
+  deviceId: HouseDeviceId,
+  deviceName: z.string().min(1).max(120),
+  nativeDeviceKey: z.string().min(1).max(200),
+  nativeDeviceName: z.string().min(1).max(120),
+  matchedCoilCount: Count,
+  sampleCoils: z.array(z.number().int().min(0).max(65535)).max(8),
+  confirmed: z.boolean(),
+});
+export type HouseMoveOwnerConfirm = z.infer<typeof HouseMoveOwnerConfirm>;
+
 export const HouseMovePreview = z.object({
   houseId: HouseId,
   scope: HouseMoveScope,
@@ -264,6 +326,12 @@ export const HouseMovePreview = z.object({
   existingMoveId: HouseMoveId.nullable(),
   /** For an integration whose entities move one by one (KNX): the count and what stays with Home Assistant. */
   entities: HouseMoveEntities.optional(),
+  /** For `scope: 'matched'` on a shared integration: devices of that integration staying in Home Assistant. */
+  stayingDevices: z.array(HouseMoveStayingDevice).max(2000).optional(),
+  /** When the device pair is proven by coil addresses and requires explicit owner confirmation before moving. */
+  ownerConfirm: HouseMoveOwnerConfirm.nullable().optional(),
+  /** Guided UDP gateway handover details for NibeGW moves. */
+  handover: HouseMoveGatewayHandover.nullable().optional(),
 });
 export type HouseMovePreview = z.infer<typeof HouseMovePreview>;
 
@@ -274,6 +342,12 @@ export const HouseMoveDeviceCheck = z.object({
   liveCapabilities: Count,
   totalCapabilities: Count,
   lastChanged: Timestamp.nullable(),
+  /** Breakdown for heating moves: how many moved readings answered live. */
+  liveReadings: Count.optional(),
+  totalReadings: Count.optional(),
+  /** Breakdown for heating moves: how many moved bounded settings answered live. */
+  liveSettings: Count.optional(),
+  totalSettings: Count.optional(),
 });
 export type HouseMoveDeviceCheck = z.infer<typeof HouseMoveDeviceCheck>;
 
@@ -333,6 +407,8 @@ export const HouseMoveRecord = z.object({
   checkedAt: Timestamp.nullable(),
   confirmedAt: Timestamp.nullable(),
   rolledBackAt: Timestamp.nullable(),
+  /** Guided UDP gateway handover details for NibeGW moves, including the owner's noted rollback target. */
+  handover: HouseMoveGatewayHandover.nullable().optional(),
 });
 export type HouseMoveRecord = z.infer<typeof HouseMoveRecord>;
 
@@ -352,5 +428,7 @@ export const HouseMoveMatchItem = z.object({
   proofs: z.array(HouseMoveMatchProof),
   candidateKeys: z.array(z.string().min(1).max(200)),
   activeMoveId: HouseMoveId.nullable(),
+  /** True when the device pair needs owner confirmation in preview (e.g. Nibe single-pump + coil overlap). */
+  requiresOwnerConfirm: z.boolean().optional(),
 });
 export type HouseMoveMatchItem = z.infer<typeof HouseMoveMatchItem>;

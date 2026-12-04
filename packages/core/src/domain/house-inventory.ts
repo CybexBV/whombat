@@ -255,6 +255,31 @@ export const HouseInventoryAppleHomeBridge = z.object({
 });
 export type HouseInventoryAppleHomeBridge = z.infer<typeof HouseInventoryAppleHomeBridge>;
 
+export const HouseHaKnxGroupAddressConfig = z.object({
+  write: z.string().min(5).max(16).nullable().optional(),
+  state: z.string().min(5).max(16).nullable().optional(),
+  passive: z.array(z.string().min(5).max(16)).max(32).optional(),
+  dpt: z.string().min(1).max(24).nullable().optional(),
+});
+export type HouseHaKnxGroupAddressConfig = z.infer<typeof HouseHaKnxGroupAddressConfig>;
+
+/**
+ * Normalized config read from Home Assistant's `knx/get_entity_config` for a UI-created KNX entity (`knx_es_<ULID>`).
+ * Keeps only the group addresses and thermostat parameters needed to pair it by proof; no raw prose.
+ */
+export const HouseHaKnxUiEntityConfig = z.object({
+  platform: z.string().min(1).max(40),
+  addresses: z.record(z.string().min(1).max(64), HouseHaKnxGroupAddressConfig).default({}),
+  sceneNumber: z.number().int().min(1).max(64).nullable().optional(),
+  buttonPayload: z.string().min(1).max(40).nullable().optional(),
+  temperatureStep: z.number().positive().max(5).nullable().optional(),
+  setpointShiftMin: z.number().min(-30).max(0).nullable().optional(),
+  setpointShiftMax: z.number().min(0).max(30).nullable().optional(),
+  minTemp: z.number().min(-20).max(60).nullable().optional(),
+  maxTemp: z.number().min(-20).max(60).nullable().optional(),
+});
+export type HouseHaKnxUiEntityConfig = z.infer<typeof HouseHaKnxUiEntityConfig>;
+
 /** Persisted raw snapshot of the last Home Assistant inventory read (stored in `house_inventories.snapshot`). */
 export const HouseInventoryStoredSnapshot = z.object({
   haVersion: z.string().max(64).nullable(),
@@ -274,6 +299,8 @@ export const HouseInventoryStoredSnapshot = z.object({
   entityNames: z.record(z.string(), z.string()).default({}),
   entityAreaIds: z.record(z.string(), z.string()).default({}),
   entityLabels: z.record(z.string(), z.array(z.string())).default({}),
+  /** Group-address configs read via `knx/get_entity_config` for UI-created KNX entities (`knx_es_*`), keyed by `entity_id`. */
+  knxUiEntities: z.record(z.string(), HouseHaKnxUiEntityConfig).optional(),
 });
 export type HouseInventoryStoredSnapshot = z.infer<typeof HouseInventoryStoredSnapshot>;
 

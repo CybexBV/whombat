@@ -9,7 +9,7 @@ import {
   HouseMoveScope,
 } from '../domain/house-moving.js';
 import { HouseDeviceId, HouseId, HouseMoveId, HouseSourceId } from '../ids.js';
-import { BurrowParam, endpoint } from './endpoint.js';
+import { BurrowParam, endpoint, QueryBool } from './endpoint.js';
 
 export const HouseMoveMatchesResponse = z.object({
   houseId: HouseId,
@@ -23,6 +23,10 @@ export const HouseMovePrepareBody = z
     haSourceId: HouseSourceId.optional(),
     nativeSourceId: HouseSourceId,
     deviceId: HouseDeviceId.optional(),
+    /** Explicit owner confirmation for a coil-matched single-pump Nibe device pair. */
+    confirmedDeviceMatch: z.boolean().optional(),
+    /** Gateway target address before handover (usually Home Assistant), kept for rollback guidance. */
+    gatewayPreviousTarget: z.string().trim().min(1).max(255).optional(),
   })
   .refine((v) => v.scope !== 'device' || v.deviceId !== undefined, {
     message: 'deviceId is required for a single-device move',
@@ -66,6 +70,8 @@ export const houseMoveEndpoints = {
       haSourceId: HouseSourceId.optional(),
       nativeSourceId: HouseSourceId,
       deviceId: HouseDeviceId.optional(),
+      confirmedDeviceMatch: QueryBool.optional(),
+      gatewayPreviousTarget: z.string().trim().min(1).max(255).optional(),
     }),
     response: HouseMovePreview,
   }),

@@ -6,6 +6,7 @@
 import type {
   HouseIntegrationId,
   HouseNativeFound,
+  HouseNativeInstancePatch,
   HouseNativeInstanceSummary,
   HouseNativeIntegrationSummary,
   HouseSettingsDeviceItem,
@@ -206,6 +207,29 @@ function seededInstances(): FixtureInstance[] {
           name: 'Front door',
           roomId: 'hrm_entree',
           primary: ['button'],
+          remove: FORGOTTEN,
+        },
+      ],
+    },
+    {
+      ...base,
+      id: 'hin_fx_nibe',
+      integration: 'nibe',
+      title: 'Nibe F1145',
+      uniqueKey: 'nibe:nibegw:192.0.2.50',
+      answering: true,
+      deviceCount: 1,
+      sourceId: 'hsr_fx_nibe',
+      host: '192.0.2.50',
+      protocol: 'nibegw',
+      gatewayHost: '192.0.2.50',
+      relay: null,
+      devices: [
+        {
+          id: 'hdv_fx_nibe_pump',
+          name: 'Nibe F1145',
+          roomId: 'hrm_garage',
+          primary: ['sensor', 'button'],
           remove: FORGOTTEN,
         },
       ],
@@ -846,6 +870,26 @@ export function createHouseNativeFixtureWorld(
         return errJson(404, 'not_found', 'Not found', { code: 'native_instance_not_found' });
       }
       return json({ removed: true });
+    }
+    if (method === 'POST' && matchPath(h['native.configure'].path, path)) {
+      const b = await body();
+      const inst = instances.find((i) => i.id === b.instanceId);
+      if (!inst) {
+        return errJson(404, 'not_found', 'Not found', { code: 'native_instance_not_found' });
+      }
+      const patch = b.patch as HouseNativeInstancePatch | undefined;
+      if (patch?.kind === 'nibe_relay') {
+        if (patch.relay) {
+          const host = patch.relay.targetHost.trim();
+          if (!host || host === inst.gatewayHost) {
+            return errJson(400, 'bad_request', 'Invalid relay target.', { code: 'invalid_relay_target' });
+          }
+          inst.relay = { targetHost: host, targetPort: patch.relay.targetPort, readOnly: true };
+        } else {
+          inst.relay = null;
+        }
+      }
+      return json({ instance: summary(inst) });
     }
     if (method === 'POST' && matchPath(h['native.deviceRemove'].path, path)) {
       const b = await body();

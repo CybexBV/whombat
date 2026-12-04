@@ -11,6 +11,7 @@ import {
   type EntityUnclear,
   type HouseCapabilityMatch,
   type HouseDeviceMoveOffer,
+  type HouseHaKnxUiEntityConfig,
   type HouseIntegrationId,
   type HouseInventoryStoredSnapshot,
   type HouseMoveBlock,
@@ -106,6 +107,8 @@ export function matchEntitiesForHouse(input: {
   nativeSources: readonly SourceRow[];
   nativeDevicesBySource: ReadonlyMap<string, HouseServiceNativeDevice[]>;
   activeMoveByDeviceId: ReadonlyMap<string, string>;
+  /** Group-address configs read from HA `knx/get_entity_config` for UI-created KNX entities, keyed by `entity_id`. */
+  knxUiConfigs?: Readonly<Record<string, HouseHaKnxUiEntityConfig>>;
 }): EntityMatches {
   const out: EntityMatches = {
     deviceIds: new Set(),
@@ -148,6 +151,7 @@ export function matchEntitiesForHouse(input: {
           })),
       })),
       natives,
+      input.knxUiConfigs ? { knxUiConfigs: input.knxUiConfigs } : undefined,
     );
     out.staying.push(...result.staying);
     out.unclear.push(...result.unclear);

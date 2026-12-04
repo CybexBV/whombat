@@ -1108,6 +1108,8 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  // Live instance settings (e.g. NibeGW read-only relay): restarts the integration outside a receipt, reversible.
+  'house.native.configure': NEVER,
 
   // Whombat House device moving (session minor `HOUSE_MOVING_MINOR`): reads are safe; prepare and check are covered
   // by their commit receipt; switch, confirm and rollback change the controlling source and are never resent

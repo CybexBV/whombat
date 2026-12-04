@@ -24,7 +24,12 @@ import {
   type HouseMoveStayingReason,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
-import { HOUSE_MOVING_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  HOUSE_HEATING_MOVES_MINOR,
+  HOUSE_MOVING_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { formatHouseError } from '../house/format';
 import { houseHaAutomationsText } from '../house-ha-automations/index';
 import { houseOutcomeUnknown } from '../house-inventory/index';
@@ -44,6 +49,11 @@ export interface HouseMovingAvailableInput {
 /** Whether “Move to Whombat” is offered to this viewer on this box. */
 export function houseMovingAvailable(input: HouseMovingAvailableInput): boolean {
   return input.owner && protocolAtLeast(input.protocol, HOUSE_MOVING_MINOR);
+}
+
+/** Whether Move all matched, Nibe handover and native configure are supported by this box. */
+export function houseHeatingMovesAvailable(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOUSE_HEATING_MOVES_MINOR);
 }
 
 /** The declared `HouseErrorCode` a move op refused with, or null (the sheet phrases it in the viewer's language). */
@@ -377,12 +387,12 @@ export function houseMoveSourceView(matches: readonly HouseMoveMatchItem[]): Hou
     if (m.activeMoveId) continue;
     movableCount += 1;
     const key = m.nativeSourceId;
-    const group = groups.get(key) ?? {
+    const group: HouseMoveGroup = groups.get(key) ?? {
       nativeSourceId: m.nativeSourceId,
       integration: m.nativeIntegration,
       name: integrationName(m.nativeIntegration),
       sharing: m.sharing ?? 'shared',
-      scope: m.scope ?? (m.sharing === 'takeover' ? 'integration' : 'device'),
+      scope: m.scope === 'integration' || m.sharing === 'takeover' ? 'integration' : 'device',
       devices: [],
     };
     group.devices.push(m);
@@ -457,13 +467,39 @@ export function houseMoveAskText(ask: HouseMoveAsk, locale?: string | null): str
  * of 2 controls`). A device that answers with nothing working doesn't answer.
  */
 export function houseMoveAnswersLine(
-  device: { available: boolean; liveCapabilities: number; totalCapabilities: number },
+  device: {
+    available: boolean;
+    liveCapabilities: number;
+    totalCapabilities: number;
+    liveReadings?: number;
+    totalReadings?: number;
+    liveSettings?: number;
+    totalSettings?: number;
+  },
   locale?: string | null,
 ): { text: string; answers: boolean } {
   const w = houseMovingWords(locale).move;
   const { liveCapabilities: live, totalCapabilities: total } = device;
   if (!device.available || (live === 0 && total > 0)) return { text: w.silent, answers: false };
-  if (live >= total) return { text: w.answers, answers: true };
+  if (live >= total) {
+    if (
+      device.totalReadings !== undefined &&
+      device.totalSettings !== undefined &&
+      device.totalReadings > 0 &&
+      device.totalSettings > 0
+    ) {
+      return {
+        text: interpolate(w.answersSplit, {
+          readings: device.liveReadings ?? device.totalReadings,
+          totalReadings: device.totalReadings,
+          settings: device.liveSettings ?? device.totalSettings,
+          totalSettings: device.totalSettings,
+        }),
+        answers: true,
+      };
+    }
+    return { text: w.answers, answers: true };
+  }
   return { text: interpolate(w.answersPartly, { live, total }), answers: true };
 }
 

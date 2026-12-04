@@ -24,6 +24,8 @@ import {
 import {
   type BeginHouseSetup,
   useHouseNativeAddToHouse,
+  useHouseNativeConfigure,
+  useHouseNativeConfigureSupported,
   useHouseNativeDeviceRemove,
   useHouseNativeDevices,
   useHouseNativeFound,
@@ -33,8 +35,8 @@ import {
 import type { HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
 import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
-import { type ReactNode, useState } from 'react';
-import { View } from 'react-native';
+import { type ReactNode, useEffect, useState } from 'react';
+import { TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -333,8 +335,19 @@ export function HouseNativeInstancePage({
   const removeDevice = useHouseNativeDeviceRemove(burrow);
   const removeInstance = useHouseNativeInstanceRemove(burrow);
   const addToHouse = useHouseNativeAddToHouse(burrow);
+  const configureOk = useHouseNativeConfigureSupported();
+  const configure = useHouseNativeConfigure(burrow);
+  const [relayHost, setRelayHost] = useState(inst?.relay?.targetHost ?? '');
+  const [relayPort, setRelayPort] = useState(String(inst?.relay?.targetPort ?? 9999));
+  const [relayNote, setRelayNote] = useState<string | null>(null);
+  const [relayError, setRelayError] = useState<string | null>(null);
   const [askDevice, setAskDevice] = useState<{ id: string; name: string } | null>(null);
   const [askRemove, setAskRemove] = useState(false);
+
+  useEffect(() => {
+    setRelayHost(inst?.relay?.targetHost ?? '');
+    setRelayPort(String(inst?.relay?.targetPort ?? 9999));
+  }, [inst?.relay?.targetHost, inst?.relay?.targetPort]);
   const [outcome, setOutcome] = useState<{
     text: string;
     detail: string | null;
@@ -508,6 +521,142 @@ export function HouseNativeInstancePage({
         ) : null}
       </View>
       {inst.sourceId && fromHa ? fromHa({ sourceId: inst.sourceId, integration: inst.integration }) : null}
+
+      {configureOk && inst.integration === 'nibe' && inst.protocol === 'nibegw' ? (
+        <View style={{ gap: 6 }}>
+          <HouseSectionLabel>{w.instance.relayTitle}</HouseSectionLabel>
+          <View
+            style={{
+              padding: 14,
+              gap: 10,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: theme.colors.line,
+              backgroundColor: theme.colors.sf,
+            }}
+          >
+            <Text size={14} weight={600} color={inst.relay ? theme.colors.ok : theme.colors.mut}>
+              {inst.relay
+                ? interpolate(w.instance.relayActive, {
+                    target: `${inst.relay.targetHost}:${inst.relay.targetPort}`,
+                  })
+                : w.instance.relayOff}
+            </Text>
+            <Text size={13.5} color={theme.colors.mut}>
+              {w.instance.relayLead}
+            </Text>
+            <View style={{ gap: 4 }}>
+              <Text size={13} weight={600}>
+                {w.instance.relayHostLabel}
+              </Text>
+              <TextInput
+                value={relayHost}
+                onChangeText={(v) => {
+                  setRelayHost(v);
+                  setRelayError(null);
+                  setRelayNote(null);
+                }}
+                placeholder={w.instance.relayHostPlaceholder}
+                placeholderTextColor={theme.colors.mut}
+                autoCapitalize="none"
+                autoCorrect={false}
+                accessibilityLabel={w.instance.relayHostLabel}
+                style={{
+                  minHeight: 44,
+                  paddingHorizontal: 12,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: theme.colors.line2,
+                  backgroundColor: theme.colors.bg,
+                  color: theme.colors.ink,
+                  fontSize: 15,
+                }}
+              />
+            </View>
+            <View style={{ gap: 4 }}>
+              <Text size={13} weight={600}>
+                {w.instance.relayPortLabel}
+              </Text>
+              <TextInput
+                value={relayPort}
+                onChangeText={(v) => {
+                  setRelayPort(v);
+                  setRelayError(null);
+                  setRelayNote(null);
+                }}
+                keyboardType="number-pad"
+                accessibilityLabel={w.instance.relayPortLabel}
+                style={{
+                  minHeight: 44,
+                  paddingHorizontal: 12,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: theme.colors.line2,
+                  backgroundColor: theme.colors.bg,
+                  color: theme.colors.ink,
+                  fontSize: 15,
+                }}
+              />
+            </View>
+            {relayError ? (
+              <Text size={13.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
+                {relayError}
+              </Text>
+            ) : null}
+            {relayNote ? (
+              <Text size={13.5} color={theme.colors.mut} accessibilityLiveRegion="polite">
+                {relayNote}
+              </Text>
+            ) : null}
+            <Button
+              label={configure.isPending ? w.instance.relaySaving : w.instance.relaySave}
+              disabled={configure.isPending || !relayHost.trim()}
+              busy={configure.isPending}
+              onPress={async () => {
+                setRelayError(null);
+                setRelayNote(null);
+                const portNum = Number(relayPort.trim() || '9999');
+                if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+                  setRelayError(w.instance.relayBadPort);
+                  return;
+                }
+                try {
+                  await configure.mutateAsync({
+                    instanceId: inst.id,
+                    patch: {
+                      kind: 'nibe_relay',
+                      relay: { targetHost: relayHost.trim(), targetPort: portNum, readOnly: true },
+                    },
+                  });
+                  setRelayNote(w.instance.relaySaved);
+                } catch (err) {
+                  setRelayError(houseNativeFailureText(err, locale));
+                }
+              }}
+            />
+            {inst.relay ? (
+              <Button
+                label={w.instance.relayTurnOff}
+                variant="secondary"
+                disabled={configure.isPending}
+                onPress={async () => {
+                  setRelayError(null);
+                  setRelayNote(null);
+                  try {
+                    await configure.mutateAsync({
+                      instanceId: inst.id,
+                      patch: { kind: 'nibe_relay', relay: null },
+                    });
+                    setRelayNote(w.instance.relaySaved);
+                  } catch (err) {
+                    setRelayError(houseNativeFailureText(err, locale));
+                  }
+                }}
+              />
+            ) : null}
+          </View>
+        </View>
+      ) : null}
 
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.instance.manage}</HouseSectionLabel>

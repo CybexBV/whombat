@@ -183,9 +183,22 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
- * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * minor 78 (`HOUSE_HEATING_MOVES_MINOR`) adds Move all matched (`scope: 'matched'`, `stayingDevices`), Nibe coil
+ * matching with owner confirmation (`coil_address`, `owner_confirm`, `owner_confirmation_required`, `ownerConfirm`),
+ * NibeGW guided gateway handover (`handover`, `gatewayPreviousTarget`), and `house.native.configure` (Nibe read-only
+ * side-by-side relay and KNX setpoint-shift step calibration).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
+/**
+ * Session protocol minor (major 5) for heating and moving tools: Move all matched (`scope: 'matched'`,
+ * `stayingDevices`), Nibe coil-address matching with owner confirmation (`ownerConfirm`, `coil_address`,
+ * `owner_confirm`, `owner_confirmation_required`), NibeGW guided handover (`handover`, `gatewayPreviousTarget`), and
+ * live native instance settings (`house.native.configure`, plus `protocol`, `gatewayHost` and `relay` on
+ * `HouseNativeInstanceSummary`). Older sessions omit these fields and do not offer `scope: 'matched'` or Nibe relay.
+ */
+export const HOUSE_HEATING_MOVES_MINOR = 78;
+
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_HEATING_MOVES_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

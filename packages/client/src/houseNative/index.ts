@@ -28,7 +28,12 @@ import { api, type HouseNativeDeviceRemoveOutcome } from '@whombat/core/contract
 import { interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
 import { SESSION_MAX_DEADLINE_MS } from '@whombat/protocol';
-import { HOUSE_NATIVE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  HOUSE_HEATING_MOVES_MINOR,
+  HOUSE_NATIVE_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { formatHouseError, houseErrorWords, houseRefusal } from '../house/index';
 import type { WhombatClient } from '../http/client';
 import { clientTree } from '../i18n/catalog';
@@ -121,6 +126,11 @@ export function canSetUpAgain(
 /** True when the box speaks the native setup ops (`house.native.*`). */
 export function houseNativeAvailable(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOUSE_NATIVE_MINOR);
+}
+
+/** True when the box supports live native instance configuration (`house.native.configure`). */
+export function houseNativeConfigureAvailable(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOUSE_HEATING_MOVES_MINOR);
 }
 
 export interface HouseIntegrationListItem {

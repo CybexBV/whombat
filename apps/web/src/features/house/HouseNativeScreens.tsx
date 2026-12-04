@@ -25,6 +25,8 @@ import {
 import {
   type BeginHouseSetup,
   useHouseNativeAddToHouse,
+  useHouseNativeConfigure,
+  useHouseNativeConfigureSupported,
   useHouseNativeDeviceRemove,
   useHouseNativeDevices,
   useHouseNativeFound,
@@ -261,8 +263,19 @@ export function HouseNativeInstancePage({
   const removeDevice = useHouseNativeDeviceRemove(burrow);
   const removeInstance = useHouseNativeInstanceRemove(burrow);
   const addToHouse = useHouseNativeAddToHouse(burrow);
+  const configureOk = useHouseNativeConfigureSupported();
+  const configure = useHouseNativeConfigure(burrow);
+  const [relayHost, setRelayHost] = useState(inst?.relay?.targetHost ?? '');
+  const [relayPort, setRelayPort] = useState(String(inst?.relay?.targetPort ?? 9999));
+  const [relayNote, setRelayNote] = useState<string | null>(null);
+  const [relayError, setRelayError] = useState<string | null>(null);
   const [askDevice, setAskDevice] = useState<{ id: string; name: string } | null>(null);
   const [askRemove, setAskRemove] = useState(false);
+
+  useEffect(() => {
+    setRelayHost(inst?.relay?.targetHost ?? '');
+    setRelayPort(String(inst?.relay?.targetPort ?? 9999));
+  }, [inst?.relay?.targetHost, inst?.relay?.targetPort]);
   const [outcome, setOutcome] = useState<{
     text: string;
     detail: string | null;
@@ -427,6 +440,114 @@ export function HouseNativeInstancePage({
         />
       ) : null}
       {inst.sourceId && fromHa ? fromHa({ sourceId: inst.sourceId, integration: inst.integration }) : null}
+
+      {configureOk && inst.integration === 'nibe' && inst.protocol === 'nibegw' ? (
+        <>
+          <h3>{w.instance.relayTitle}</h3>
+          <div className={styles.moveCard}>
+            <span className={styles.nativeHealth} data-health={inst.relay ? 'answering' : 'off'}>
+              {inst.relay
+                ? interpolate(w.instance.relayActive, {
+                    target: `${inst.relay.targetHost}:${inst.relay.targetPort}`,
+                  })
+                : w.instance.relayOff}
+            </span>
+            <p>{w.instance.relayLead}</p>
+            <div className={styles.relayGrid}>
+              <label className={styles.fieldLabel}>
+                {w.instance.relayHostLabel}
+                <input
+                  type="text"
+                  className={styles.input}
+                  placeholder={w.instance.relayHostPlaceholder}
+                  value={relayHost}
+                  onChange={(e) => {
+                    setRelayHost(e.target.value);
+                    setRelayError(null);
+                    setRelayNote(null);
+                  }}
+                />
+              </label>
+              <label className={styles.fieldLabel}>
+                {w.instance.relayPortLabel}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className={styles.input}
+                  value={relayPort}
+                  onChange={(e) => {
+                    setRelayPort(e.target.value);
+                    setRelayError(null);
+                    setRelayNote(null);
+                  }}
+                />
+              </label>
+            </div>
+            {relayError ? (
+              <p className={styles.errorNote} role="alert">
+                {relayError}
+              </p>
+            ) : null}
+            {relayNote ? (
+              <p className={styles.hint} role="status">
+                {relayNote}
+              </p>
+            ) : null}
+            <div className={styles.rowEnd}>
+              {inst.relay ? (
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.btnSm)}
+                  disabled={configure.isPending}
+                  onClick={async () => {
+                    setRelayError(null);
+                    setRelayNote(null);
+                    try {
+                      await configure.mutateAsync({
+                        instanceId: inst.id,
+                        patch: { kind: 'nibe_relay', relay: null },
+                      });
+                      setRelayNote(w.instance.relaySaved);
+                    } catch (err) {
+                      setRelayError(houseNativeFailureText(err, locale));
+                    }
+                  }}
+                >
+                  {w.instance.relayTurnOff}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                disabled={configure.isPending || !relayHost.trim()}
+                onClick={async () => {
+                  setRelayError(null);
+                  setRelayNote(null);
+                  const portNum = Number(relayPort.trim() || '9999');
+                  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+                    setRelayError(w.instance.relayBadPort);
+                    return;
+                  }
+                  try {
+                    await configure.mutateAsync({
+                      instanceId: inst.id,
+                      patch: {
+                        kind: 'nibe_relay',
+                        relay: { targetHost: relayHost.trim(), targetPort: portNum, readOnly: true },
+                      },
+                    });
+                    setRelayNote(w.instance.relaySaved);
+                  } catch (err) {
+                    setRelayError(houseNativeFailureText(err, locale));
+                  }
+                }}
+              >
+                {configure.isPending ? w.instance.relaySaving : w.instance.relaySave}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
 
       <h3>{w.instance.manage}</h3>
       {health !== 'auth_revoked' && setUpAgain ? (

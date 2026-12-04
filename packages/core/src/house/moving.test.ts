@@ -4,6 +4,7 @@ import { validateDefinition } from '../automations/validate.js';
 import type { AutomationDefinition } from '../domain/automation.js';
 import type { HouseAutomationCapabilityInfo } from './automations/model.js';
 import {
+  extractHaCoilAddress,
   type HaCapabilityMatchInput,
   type HaDeviceMatchCandidate,
   haWordForHouseState,
@@ -11,6 +12,7 @@ import {
   type MovingEntityRewriteTarget,
   matchDeviceCapabilities,
   matchHaAndNativeDevices,
+  matchSingleNibePump,
   type NativeCapabilityMatchInput,
   type NativeDeviceMatchCandidate,
   normalizeCapabilityUnit,
@@ -1082,5 +1084,147 @@ describe('free text about the trigger’s state after the move', () => {
     expect(
       haWordForHouseState({ kind: 'valve', meta: { deviceClass: null, haDomain: 'switch' } }, 'on'),
     ).toBe('on');
+  });
+});
+
+describe('Nibe coil-address matching and single-pump proof', () => {
+  it('extracts numeric coil addresses from Home Assistant nibe_heatpump unique ids', () => {
+    expect(extractHaCoilAddress('01abcde234567890-40004')).toBe(40004);
+    expect(extractHaCoilAddress('entry-id-47370')).toBe(47370);
+    expect(extractHaCoilAddress('40004')).toBe(40004);
+    expect(extractHaCoilAddress('entry-id-s1')).toBeNull();
+    expect(extractHaCoilAddress('entry-id-main')).toBeNull();
+    expect(extractHaCoilAddress('entry-id-99999')).toBeNull();
+    expect(extractHaCoilAddress(null)).toBeNull();
+  });
+
+  it('pairs one HA Nibe pump with one native Nibe pump when coil addresses overlap and refuses ambiguous sets', () => {
+    const haPump = {
+      deviceId: 'hdv_nibe_ha',
+      capabilities: [
+        { meta: { haUniqueId: 'cfg123-40004' } },
+        { meta: { haUniqueId: 'cfg123-43005' } },
+        { meta: { haUniqueId: 'cfg123-47011' } },
+      ],
+    };
+    const nativePump = {
+      nativeSourceId: 'hsr_nibe_1',
+      deviceKey: 'nibegw_10_100_0_20',
+      deviceName: 'Nibe F1255',
+      capabilities: [{ registerAddress: 40004 }, { registerAddress: 47011 }],
+    };
+
+    const ok = matchSingleNibePump([haPump], [nativePump]);
+    expect(ok.status).toBe('matched');
+    expect(ok.haDeviceId).toBe('hdv_nibe_ha');
+    expect(ok.matchedCoils).toEqual([40004, 47011]);
+    expect(ok.proofs).toContainEqual({ kind: 'owner_confirm', value: 'nibe:nibegw_10_100_0_20' });
+    expect(ok.proofs).toContainEqual({ kind: 'coil_address', value: '40004' });
+
+    // No shared coil addresses: never guesses by device count alone.
+    expect(
+      matchSingleNibePump([haPump], [{ ...nativePump, capabilities: [{ registerAddress: 40012 }] }]).status,
+    ).toBe('none');
+
+    // More than one pump on either side: ambiguous.
+    expect(matchSingleNibePump([haPump, { ...haPump, deviceId: 'hdv_nibe_2' }], [nativePump]).status).toBe(
+      'ambiguous',
+    );
+    expect(matchSingleNibePump([haPump], [nativePump, { ...nativePump, deviceKey: 'nibegw_2' }]).status).toBe(
+      'ambiguous',
+    );
+  });
+
+  it('pairs Nibe readings and multiple button settings by coil address with zero ambiguity', () => {
+    const haCaps: HaCapabilityMatchInput[] = [
+      {
+        id: 'hcp_bt1',
+        externalId: 'reg_bt1',
+        entityId: 'sensor.nibe_bt1',
+        name: 'Outdoor temp',
+        kind: 'sensor',
+        meta: { deviceClass: 'temperature', unit: '°C', haUniqueId: 'cfg123-40004' },
+      },
+      {
+        id: 'hcp_dm',
+        externalId: 'reg_dm',
+        entityId: 'sensor.nibe_dm',
+        name: 'Degree minutes',
+        kind: 'sensor',
+        meta: { deviceClass: null, unit: 'DM', haUniqueId: 'cfg123-43005' },
+      },
+      {
+        id: 'hcp_offset',
+        externalId: 'reg_offset',
+        entityId: 'number.nibe_offset',
+        name: 'Heating offset',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null, haUniqueId: 'cfg123-47011' },
+      },
+      {
+        id: 'hcp_lux',
+        externalId: 'reg_lux',
+        entityId: 'select.nibe_lux',
+        name: 'Temporary lux',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null, haUniqueId: 'cfg123-48043' },
+      },
+      {
+        id: 'hcp_extra',
+        externalId: 'reg_extra',
+        entityId: 'number.nibe_extra',
+        name: 'Extra setting not in native',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null, haUniqueId: 'cfg123-47999' },
+      },
+    ];
+    const nativeCaps: NativeCapabilityMatchInput[] = [
+      {
+        key: 'reg_40004',
+        name: 'BT1 Outdoor',
+        kind: 'sensor',
+        meta: { deviceClass: 'temperature', unit: '°C' },
+        registerAddress: 40004,
+      },
+      {
+        key: 'reg_43005',
+        name: 'Gradenminuten',
+        kind: 'sensor',
+        meta: { deviceClass: null, unit: 'GM' },
+        registerAddress: 43005,
+      },
+      {
+        key: 'reg_48043',
+        name: 'Tijdelijke luxe',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null },
+        registerAddress: 48043,
+      },
+      {
+        key: 'reg_47011',
+        name: 'Stooklijn verschuiving',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null },
+        registerAddress: 47011,
+      },
+      {
+        key: 'reg_47041',
+        name: 'Hot water mode',
+        kind: 'button',
+        meta: { deviceClass: null, unit: null },
+        registerAddress: 47041,
+      },
+    ];
+
+    const res = matchDeviceCapabilities('nibegw_10_100_0_20', haCaps, nativeCaps);
+    expect(res.matched.map((m) => [m.haCapabilityId, m.nativeCapabilityKey])).toEqual([
+      ['hcp_bt1', 'reg_40004'],
+      ['hcp_dm', 'reg_43005'],
+      ['hcp_offset', 'reg_47011'],
+      ['hcp_lux', 'reg_48043'],
+    ]);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.unmatchedHa.map((u) => u.capabilityId)).toEqual(['hcp_extra']);
+    expect(res.unmatchedNative.map((u) => u.capabilityKey)).toEqual(['reg_47041']);
   });
 });

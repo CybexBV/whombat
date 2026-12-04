@@ -95,6 +95,7 @@ import {
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
+  configureHouseNativeInstance,
   continueHouseNativeSetup,
   readHouseNativeFound,
   readHouseNativeInstances,
@@ -460,6 +461,10 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['native.instanceRemove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseNativeInstance(services, access, body.instanceId, protocolMinor);
+  }),
+
+  route(api.house['native.configure'], async ({ services, access, body, protocolMinor }) => {
+    return configureHouseNativeInstance(services, access, body, protocolMinor);
   }),
 
   route(api.house['automations.helpers'], async ({ services, access, protocolMinor }) => {

@@ -33,6 +33,11 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       },
       move: 'Move',
       moveAll: 'Move all',
+      moveAllMatched: 'Move all matched',
+      matchedGroup: {
+        one: '{count} matched device through {integration}',
+        other: '{count} matched devices through {integration}',
+      },
       open: 'Open',
       notYet: 'Not yet',
       ambiguous: 'Whombat found more than one match, so it won’t guess.',
@@ -53,7 +58,13 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
     preview: {
       device: 'Move {name} to Whombat',
       integration: 'Move {integration} to Whombat',
+      matched: 'Move matched {integration} devices to Whombat',
       lead: 'Whombat will talk to it through {integration} itself, instead of through Home Assistant.',
+      leadMatched: {
+        one: 'Whombat moves 1 matched {integration} device over from Home Assistant. Everything else stays as it is.',
+        other:
+          'Whombat moves {count} matched {integration} devices over from Home Assistant. Everything else stays as it is.',
+      },
       leadNetwork:
         'Whombat takes the whole {integration} network over from Home Assistant. Home Assistant stops running it.',
       leadNetworkStaying: {
@@ -94,6 +105,49 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       preparing: 'Getting it ready…',
       alreadyMoving: 'This one is being moved already.',
       openMove: 'Open the move',
+      stayingDevices: {
+        one: '1 {integration} device stays in Home Assistant',
+        other: '{count} {integration} devices stay in Home Assistant',
+      },
+      stayingDeviceReason: {
+        unmatched: 'No clear match in Whombat yet.',
+        ambiguous: 'More than one match, so Whombat won’t guess.',
+        moving: 'Already being moved.',
+        other_source: 'Matched to another hub in Whombat.',
+      },
+      ownerConfirm: {
+        title: 'Confirm it’s the same heat pump',
+        body: {
+          one: 'Whombat matched 1 register ({coils}) between Home Assistant’s {haName} and Whombat’s {nativeName}.',
+          other:
+            'Whombat matched {count} registers ({coils}) between Home Assistant’s {haName} and Whombat’s {nativeName}.',
+        },
+        checkbox: 'Yes, {haName} and {nativeName} are the same heat pump',
+      },
+      handover: {
+        title: 'NibeGW handover',
+        stepNote:
+          '1. Note where your NibeGW sends data now (Home Assistant’s address) so you know where to point it back if needed.',
+        previousTargetLabel: 'Home Assistant’s address (for moving back)',
+        previousTargetPlaceholder: '10.100.0.10',
+        stepPoint:
+          '2. Point your NibeGW gateway at Whombat ({address}, target port {listenPort}, read port {readPort}, write port {writePort}).',
+        stepPointNoAddress:
+          '2. Point your NibeGW gateway at this Whombat box (target port {listenPort}, read port {readPort}, write port {writePort}).',
+        activeTarget:
+          'Point your NibeGW gateway at Whombat ({address}, target port {listenPort}, read port {readPort}, write port {writePort}).',
+        activeTargetNoAddress:
+          'Point your NibeGW gateway at this Whombat box (target port {listenPort}, read port {readPort}, write port {writePort}).',
+        rollbackNote: 'To move back later, point NibeGW back to {target} first.',
+        stepVerify: '3. Check that Whombat receives live readings before switching.',
+        liveReadOk: 'Live read confirmed · {readings} of {totalReadings} readings answering.',
+        liveReadWaiting: 'Waiting for a live reading from NibeGW.',
+        checkConnection: 'Check connection',
+        relayActive:
+          'Side-by-side relay active to {target} (read-only for Home Assistant; Whombat alone writes).',
+        relayNote:
+          'Want Home Assistant to keep reading alongside Whombat? Turn on the read-only relay on Nibe’s integration page. Whombat alone writes.',
+      },
       proofs: {
         mac: 'its network address',
         serial: 'its serial number',
@@ -102,6 +156,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         zigbee_ieee: 'its Zigbee address',
         zwave_node: 'its Z-Wave node',
         integration_uid: 'its own id',
+        coil_address: 'its heat pump registers',
+        owner_confirm: 'your confirmation',
       },
     },
     move: {
@@ -134,6 +190,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       confirming: 'Saving…',
       checkedAt: 'Checked {time}',
       answers: 'Answers',
+      answersSplit: 'Answers · {readings}/{totalReadings} readings, {settings}/{totalSettings} settings',
       answersPartly: 'Partly answers · {live} of {total} controls',
       silent: 'Doesn’t answer',
       notAnswering: '{integration} didn’t answer.',
@@ -148,6 +205,10 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         'Home Assistant runs it again, and the Whombat automations this move updated go back to how they were. One you changed since keeps your change.',
       moveBackNetwork:
         'First turn {integration} back on in Home Assistant, so Home Assistant answers for these devices again.',
+      moveBackGateway:
+        'First point your NibeGW gateway back to {target} so Home Assistant answers for the heat pump again.',
+      moveBackGatewayUnknown:
+        'First point your NibeGW gateway back to Home Assistant so it answers for the heat pump again.',
       keep: 'Keep it',
       cancel: 'Cancel this move',
       cancelling: 'Cancelling…',
@@ -226,6 +287,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       move_would_loosen_access: 'Members would get more of {device} on Whombat than they have now.',
       move_unmatched_control: 'Whombat can’t control {part} itself yet, so moving would take it away.',
       unmatched_capability_in_use: 'Something in Whombat uses {part}, and Whombat can’t read it itself yet.',
+      owner_confirmation_required: 'Confirm {device} is the same device before moving it.',
     },
     fixes: {
       no_device_match: 'Set up its integration in Whombat first.',
@@ -243,6 +305,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       move_would_loosen_access: 'Check how {device} is marked in House settings first.',
       move_unmatched_control: 'Keep it in Home Assistant for now.',
       unmatched_capability_in_use: 'Take it off For you, or out of the automation, first.',
+      owner_confirmation_required: 'Tick the confirmation box above once you have checked the registers.',
     },
     rewrite: {
       unmatched_entity: 'It uses a part Whombat can’t read itself yet.',
@@ -290,6 +353,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       replacement_not_ready: 'Turn Whombat’s copy on first, so something still runs it.',
       manual_turn_off_required: 'Switch it off in Home Assistant yourself, then tell Whombat.',
       no_devices_to_move: 'There’s nothing here to move.',
+      owner_confirmation_required: 'Confirm this is the same device before moving it.',
+      invalid_relay_target: 'Enter a valid Home Assistant address on your network, not the gateway itself.',
     },
     next: {
       move_plan_stale: 'Cancel this move, then get it ready again.',
@@ -352,6 +417,11 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       },
       move: 'Verhuizen',
       moveAll: 'Alles verhuizen',
+      moveAllMatched: 'Alle gekoppelde verhuizen',
+      matchedGroup: {
+        one: '{count} gekoppeld apparaat via {integration}',
+        other: '{count} gekoppelde apparaten via {integration}',
+      },
       open: 'Openen',
       notYet: 'Nog niet',
       ambiguous: 'Whombat vond meer dan één apparaat dat het kan zijn, dus het gokt niet.',
@@ -372,7 +442,13 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
     preview: {
       device: '{name} naar Whombat verhuizen',
       integration: '{integration} naar Whombat verhuizen',
+      matched: 'Gekoppelde {integration}-apparaten naar Whombat verhuizen',
       lead: 'Whombat praat er dan zelf mee via {integration}, niet meer via Home Assistant.',
+      leadMatched: {
+        one: 'Whombat verhuist 1 gekoppeld {integration}-apparaat vanuit Home Assistant. De rest blijft zoals het is.',
+        other:
+          'Whombat verhuist {count} gekoppelde {integration}-apparaten vanuit Home Assistant. De rest blijft zoals het is.',
+      },
       leadNetwork:
         'Whombat neemt het hele {integration}-netwerk over van Home Assistant. Home Assistant stopt ermee.',
       leadNetworkStaying: {
@@ -415,6 +491,49 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       preparing: 'Klaarzetten…',
       alreadyMoving: 'Deze wordt al verhuisd.',
       openMove: 'Verhuizing openen',
+      stayingDevices: {
+        one: '1 {integration}-apparaat blijft in Home Assistant',
+        other: '{count} {integration}-apparaten blijven in Home Assistant',
+      },
+      stayingDeviceReason: {
+        unmatched: 'Nog geen duidelijke match in Whombat.',
+        ambiguous: 'Meer dan één match, dus Whombat gokt niet.',
+        moving: 'Wordt al verhuisd.',
+        other_source: 'Gekoppeld aan een andere hub in Whombat.',
+      },
+      ownerConfirm: {
+        title: 'Bevestig dat dit dezelfde warmtepomp is',
+        body: {
+          one: 'Whombat koppelde 1 register ({coils}) tussen {haName} in Home Assistant en {nativeName} in Whombat.',
+          other:
+            'Whombat koppelde {count} registers ({coils}) tussen {haName} in Home Assistant en {nativeName} in Whombat.',
+        },
+        checkbox: 'Ja, {haName} en {nativeName} zijn dezelfde warmtepomp',
+      },
+      handover: {
+        title: 'NibeGW overzetten',
+        stepNote:
+          '1. Noteer waar je NibeGW nu naartoe stuurt (het adres van Home Assistant), zodat je hem zo nodig kunt terugzetten.',
+        previousTargetLabel: 'Adres van Home Assistant (voor terugzetten)',
+        previousTargetPlaceholder: '10.100.0.10',
+        stepPoint:
+          '2. Richt je NibeGW-gateway op Whombat ({address}, doelpoort {listenPort}, leespoort {readPort}, schrijfpoort {writePort}).',
+        stepPointNoAddress:
+          '2. Richt je NibeGW-gateway op deze Whombat (doelpoort {listenPort}, leespoort {readPort}, schrijfpoort {writePort}).',
+        activeTarget:
+          'Richt je NibeGW-gateway op Whombat ({address}, doelpoort {listenPort}, leespoort {readPort}, schrijfpoort {writePort}).',
+        activeTargetNoAddress:
+          'Richt je NibeGW-gateway op deze Whombat (doelpoort {listenPort}, leespoort {readPort}, schrijfpoort {writePort}).',
+        rollbackNote: 'Om later terug te verhuizen, richt je NibeGW eerst weer op {target}.',
+        stepVerify: '3. Controleer of Whombat live metingen ontvangt voordat je omschakelt.',
+        liveReadOk: 'Live meting bevestigd · {readings} van {totalReadings} metingen antwoorden.',
+        liveReadWaiting: 'Wachten op een live meting van NibeGW.',
+        checkConnection: 'Verbinding controleren',
+        relayActive:
+          'Relay actief naar {target} (alleen-lezen voor Home Assistant; alleen Whombat schrijft).',
+        relayNote:
+          'Wil je dat Home Assistant blijft meelezen naast Whombat? Zet de alleen-lezen relay aan op de Nibe-integratiepagina. Alleen Whombat schrijft.',
+      },
       proofs: {
         mac: 'het netwerkadres',
         serial: 'het serienummer',
@@ -423,6 +542,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         zigbee_ieee: 'het Zigbee-adres',
         zwave_node: 'de Z-Wave-node',
         integration_uid: 'het eigen id',
+        coil_address: 'de warmtepompregisters',
+        owner_confirm: 'jouw bevestiging',
       },
     },
     move: {
@@ -455,6 +576,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       confirming: 'Opslaan…',
       checkedAt: 'Gecontroleerd {time}',
       answers: 'Antwoordt',
+      answersSplit:
+        'Antwoordt · {readings}/{totalReadings} metingen, {settings}/{totalSettings} instellingen',
       answersPartly: 'Antwoordt deels · {live} van {total} bedieningen',
       silent: 'Antwoordt niet',
       notAnswering: '{integration} antwoordde niet.',
@@ -469,6 +592,10 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         'Home Assistant doet het weer, en de Whombat-automatiseringen die deze verhuizing bijwerkte, worden weer zoals ze waren. Een die je sindsdien hebt aangepast, houdt jouw aanpassing.',
       moveBackNetwork:
         'Zet {integration} eerst weer aan in Home Assistant, zodat Home Assistant weer voor deze apparaten antwoordt.',
+      moveBackGateway:
+        'Richt je NibeGW-gateway eerst weer op {target}, zodat Home Assistant weer voor de warmtepomp antwoordt.',
+      moveBackGatewayUnknown:
+        'Richt je NibeGW-gateway eerst weer op Home Assistant, zodat die weer voor de warmtepomp antwoordt.',
       keep: 'Laten staan',
       cancel: 'Deze verhuizing annuleren',
       cancelling: 'Annuleren…',
@@ -551,6 +678,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       move_unmatched_control:
         'Whombat kan {part} nog niet zelf bedienen, dus met de verhuizing raak je dat kwijt.',
       unmatched_capability_in_use: 'Iets in Whombat gebruikt {part}, en Whombat kan dat nog niet zelf lezen.',
+      owner_confirmation_required:
+        'Bevestig eerst dat {device} hetzelfde apparaat is voordat je het verhuist.',
     },
     fixes: {
       no_device_match: 'Zet eerst de integratie ervan op in Whombat.',
@@ -567,6 +696,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       move_would_loosen_access: 'Kijk eerst hoe {device} gemarkeerd is in de huisinstellingen.',
       move_unmatched_control: 'Laat het voorlopig in Home Assistant.',
       unmatched_capability_in_use: 'Haal het eerst van Voor jou of uit de automatisering.',
+      owner_confirmation_required:
+        'Vink het bevestigingsvakje hierboven aan zodra je de registers hebt gecontroleerd.',
     },
     rewrite: {
       unmatched_entity: 'Hij gebruikt een onderdeel dat Whombat nog niet zelf kan lezen.',
@@ -616,6 +747,9 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       replacement_not_ready: 'Zet eerst de kopie in Whombat aan, zodat iets het blijft doen.',
       manual_turn_off_required: 'Zet hem zelf uit in Home Assistant, en laat het Whombat dan weten.',
       no_devices_to_move: 'Hier valt niets te verhuizen.',
+      owner_confirmation_required: 'Bevestig eerst dat dit hetzelfde apparaat is voordat je het verhuist.',
+      invalid_relay_target:
+        'Vul een geldig adres van Home Assistant op je netwerk in, niet dat van de gateway zelf.',
     },
     next: {
       move_plan_stale: 'Annuleer deze verhuizing en zet hem dan opnieuw klaar.',

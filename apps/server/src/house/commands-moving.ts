@@ -99,6 +99,31 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     .sort((a, b) => a.haAutomationEntityId.localeCompare(b.haAutomationEntityId))
     .map(formatHaHandoffRow);
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
+  const planHandover = row.plan.find((p) => p.handover)?.handover ?? null;
+  let handover = planHandover;
+  if (planHandover && row.checkResult) {
+    let checkedReadings = 0;
+    let totalReadings = 0;
+    let checkedSettings = 0;
+    let totalSettings = 0;
+    let hasSplit = false;
+    for (const d of row.checkResult.devices) {
+      if (d.totalReadings !== undefined || d.totalSettings !== undefined) {
+        hasSplit = true;
+        checkedReadings += d.liveReadings ?? 0;
+        totalReadings += d.totalReadings ?? 0;
+        checkedSettings += d.liveSettings ?? 0;
+        totalSettings += d.totalSettings ?? 0;
+      }
+    }
+    handover = {
+      ...planHandover,
+      ...(hasSplit ? { checkedReadings, totalReadings, checkedSettings, totalSettings } : {}),
+      liveReadVerified:
+        planHandover.liveReadVerified ||
+        (row.checkResult.nativeAnswering && (hasSplit ? checkedReadings > 0 : true)),
+    };
+  }
   return {
     id: row.id,
     houseId: row.houseId,
@@ -115,6 +140,7 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     haAutomationHandoffs: handoffs,
     rewrittenAutomationIds: row.rewrittenAutomationIds,
     canRollback: row.state === 'prepared' || row.state === 'switched' || row.state === 'checked',
+    ...(handover ? { handover } : {}),
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

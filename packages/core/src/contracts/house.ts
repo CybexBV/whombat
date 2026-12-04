@@ -71,6 +71,8 @@ import {
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseNativeFound,
+  HouseNativeInstancePatch,
+  HouseNibeRelaySetting,
   HouseSetupAnswer,
   HouseSetupTurn,
   HouseTextKey,
@@ -193,6 +195,8 @@ export const HOUSE_ERROR_CODES = [
   'move_in_progress',
   'move_unmatched_control',
   'unmatched_capability_in_use',
+  'owner_confirmation_required',
+  'invalid_relay_target',
   'native_source_not_answering',
   'ha_not_answering_for_device',
   'already_set_up',
@@ -748,8 +752,25 @@ export const HouseNativeInstanceSummary = z.object({
   deviceCount: Count,
   /** House source id if this instance is already joined to the house, else null. */
   sourceId: HouseSourceId.nullable(),
+  /** Protocol variant (`nibegw` vs `modbus` for Nibe); omitted for sessions below `HOUSE_HEATING_MOVES_MINOR`. */
+  protocol: z.string().min(1).max(40).nullable().optional(),
+  /** Gateway IP/host for single-target UDP gateways (NibeGW); omitted below `HOUSE_HEATING_MOVES_MINOR`. */
+  gatewayHost: z.string().min(1).max(255).nullable().optional(),
+  /** Active read-only side-by-side relay target on NibeGW; omitted below `HOUSE_HEATING_MOVES_MINOR`. */
+  relay: HouseNibeRelaySetting.nullable().optional(),
 });
 export type HouseNativeInstanceSummary = z.infer<typeof HouseNativeInstanceSummary>;
+
+export const HouseNativeConfigureBody = z.object({
+  instanceId: HouseNativeInstanceId,
+  patch: HouseNativeInstancePatch,
+});
+export type HouseNativeConfigureBody = z.infer<typeof HouseNativeConfigureBody>;
+
+export const HouseNativeConfigureResponse = z.object({
+  instance: HouseNativeInstanceSummary,
+});
+export type HouseNativeConfigureResponse = z.infer<typeof HouseNativeConfigureResponse>;
 
 export const HouseNativeFoundResponse = z.object({
   found: z.array(HouseNativeFound),
@@ -1293,6 +1314,17 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseNativeInstanceRemoveBody,
     response: z.object({ removed: z.boolean() }),
+  }),
+
+  'native.configure': endpoint({
+    id: 'house.native.configure',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/instances/configure',
+    summary:
+      'Update live settings of a running native integration instance such as NibeGW read-only relay (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeConfigureBody,
+    response: HouseNativeConfigureResponse,
   }),
 
   'automations.helpers': endpoint({

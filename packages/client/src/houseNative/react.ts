@@ -6,6 +6,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   HouseIntegrationId,
+  HouseNativeConfigureBody,
+  HouseNativeConfigureResponse,
   HouseNativeDeviceRemoveResponse,
   HouseNativeFound,
   HouseSetupAnswer,
@@ -25,6 +27,7 @@ import { useSessionProtocol, useWhombat } from '../react/context';
 import type { ChunkSource } from '../session/types';
 import {
   houseNativeAvailable,
+  houseNativeConfigureAvailable,
   houseNativeDeadlineMs,
   houseServiceStarting,
   sendSetupFile,
@@ -183,6 +186,32 @@ export function useHouseNativeInstanceRemove(burrow: string) {
         }),
       ),
     onSettled: () => invalidateHouseNative(qc),
+  });
+}
+
+/** Whether this box supports live native instance configuration (`house.native.configure`). */
+export function useHouseNativeConfigureSupported(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || houseNativeConfigureAvailable(protocol);
+}
+
+/** Updates a live native integration's configuration (e.g. NibeGW side-by-side read-only relay). */
+export function useHouseNativeConfigure(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<HouseNativeConfigureResponse, Error, HouseNativeConfigureBody>({
+    mutationFn: async (body) =>
+      okOrThrow(
+        await client.request(h['native.configure'], {
+          params: { burrow },
+          body,
+        }),
+      ),
+    onSettled: () => {
+      invalidateHouseNative(qc);
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.move.preview') });
+    },
   });
 }
 

@@ -13,7 +13,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { HouseMoveRecord, HouseMoveScope } from '@whombat/core';
 import { api, type HouseMovePrepareBody } from '@whombat/core/contracts';
-import { HOUSE_MOVING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { HOUSE_HEATING_MOVES_MINOR, HOUSE_MOVING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import type { CommitResult } from '../http/types';
 import { useSessionProtocol, useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
@@ -44,6 +44,13 @@ export function useHouseMovingSupported(): boolean {
   return !client.session || protocolAtLeast(protocol, HOUSE_MOVING_MINOR);
 }
 
+/** Whether this box knows Move all matched, Nibe handover and native configure (`HOUSE_HEATING_MOVES_MINOR`). */
+export function useHouseHeatingMovesSupported(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || protocolAtLeast(protocol, HOUSE_HEATING_MOVES_MINOR);
+}
+
 const useMatchesRaw = queryHook(matchesOp);
 const usePreviewRaw = queryHook(previewOp);
 const useListRaw = queryHook(listOp);
@@ -67,6 +74,8 @@ export interface HouseMovePreviewQuery {
   nativeSourceId: string;
   haSourceId?: string;
   deviceId?: string;
+  confirmedDeviceMatch?: boolean;
+  gatewayPreviousTarget?: string;
 }
 
 /** The preview of one move; pass a null query until the owner opens the move sheet. */
@@ -75,7 +84,19 @@ export function useHouseMovePreview(
   query: HouseMovePreviewQuery | null | undefined,
   options?: QueryHookOptions<typeof previewOp>,
 ) {
-  return usePreviewRaw(burrow && query ? { params: { burrow }, query } : null, {
+  const wireQuery = query
+    ? {
+        scope: query.scope,
+        nativeSourceId: query.nativeSourceId,
+        ...(query.haSourceId ? { haSourceId: query.haSourceId } : {}),
+        ...(query.deviceId ? { deviceId: query.deviceId } : {}),
+        ...(query.confirmedDeviceMatch ? { confirmedDeviceMatch: 'true' as const } : {}),
+        ...(query.gatewayPreviousTarget?.trim()
+          ? { gatewayPreviousTarget: query.gatewayPreviousTarget.trim() }
+          : {}),
+      }
+    : null;
+  return usePreviewRaw(burrow && wireQuery ? { params: { burrow }, query: wireQuery } : null, {
     retry: false,
     staleTime: 15_000,
     ...options,

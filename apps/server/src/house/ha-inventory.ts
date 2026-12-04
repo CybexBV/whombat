@@ -11,8 +11,11 @@
  *   during refresh.
  */
 import {
+  type HouseHaKnxGroupAddressConfig,
+  HouseHaKnxUiEntityConfig,
   type HouseInventoryMissingPart,
   type HouseInventoryStoredSnapshot,
+  knxHaUniqueIdShape,
   mapHaInventoryReplies,
   parseHomeKitDiagnostics,
   parseHomeKitFilter,
@@ -172,6 +175,206 @@ export function isAccessDenied(res: HaResult): boolean {
   if (res.success) return false;
   const code = res.code.toLowerCase();
   return code === 'unauthorized' || code === 'forbidden' || code === 'admin_required';
+}
+
+function isUnknownCommand(res: HaResult): boolean {
+  if (res.success) return false;
+  return res.code.toLowerCase() === 'unknown_command';
+}
+
+function parseKnxGaEntry(raw: unknown, key: string): HouseHaKnxGroupAddressConfig | null {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const isStateOnly = key === 'ga_sensor' || key === 'ga_temperature_current';
+    return isStateOnly ? { state: trimmed } : { write: trimmed };
+  }
+  const rec = asRecord(raw);
+  if (!rec) return null;
+  const write = typeof rec.write === 'string' && rec.write.trim() ? rec.write.trim() : null;
+  const state = typeof rec.state === 'string' && rec.state.trim() ? rec.state.trim() : null;
+  const passive = Array.isArray(rec.passive)
+    ? rec.passive
+        .filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+        .map((p) => p.trim())
+        .slice(0, 16)
+    : [];
+  const dpt = typeof rec.dpt === 'string' && rec.dpt.trim() ? rec.dpt.trim() : null;
+  if (!write && !state && passive.length === 0) return null;
+  return {
+    ...(write ? { write } : {}),
+    ...(state ? { state } : {}),
+    ...(passive.length > 0 ? { passive } : {}),
+    ...(dpt ? { dpt } : {}),
+  };
+}
+
+function normalizeButtonPayload(raw: unknown): string | undefined {
+  if (typeof raw === 'number' && Number.isFinite(raw)) return String(Math.trunc(raw));
+  if (typeof raw === 'string') {
+    const t = raw.trim();
+    if (!t) return undefined;
+    if (/^0x[0-9a-f]+$/i.test(t)) return String(Number.parseInt(t, 16));
+    return t.slice(0, 32);
+  }
+  return undefined;
+}
+
+/**
+ * Normalizes a Home Assistant `knx/get_entity_config` WebSocket reply into `HouseHaKnxUiEntityConfig`.
+ * Handles both flat `data.knx.ga_*` entries and nested climate/light sub-objects (such as `target_temperature`).
+ */
+export function normalizeHaKnxUiEntityConfig(raw: unknown): HouseHaKnxUiEntityConfig | null {
+  const root = asRecord(raw);
+  if (!root) return null;
+  const platform = typeof root.platform === 'string' ? root.platform.trim().toLowerCase() : '';
+  if (!platform) return null;
+  const data = asRecord(root.data) ?? root;
+  const knx = asRecord(data.knx) ?? data;
+
+  const addresses: Record<string, HouseHaKnxGroupAddressConfig> = {};
+  let sceneNumber: number | undefined;
+  let buttonPayload: string | undefined;
+  let temperatureStep: number | undefined;
+  let setpointShiftMin: number | undefined;
+  let setpointShiftMax: number | undefined;
+
+  const inspectScope = (scope: Record<string, unknown>, depth: number): void => {
+    for (const [k, v] of Object.entries(scope)) {
+      if (k.startsWith('ga_')) {
+        const parsed = parseKnxGaEntry(v, k);
+        if (parsed) addresses[k] = parsed;
+        continue;
+      }
+      if (k === 'scene_number' && typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= 64) {
+        sceneNumber = v;
+      } else if ((k === 'payload' || k === 'value') && buttonPayload === undefined) {
+        buttonPayload = normalizeButtonPayload(v);
+      } else if (k === 'temperature_step' && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        temperatureStep = v;
+      } else if (k === 'setpoint_shift_min' && typeof v === 'number' && Number.isFinite(v)) {
+        setpointShiftMin = v;
+      } else if (k === 'setpoint_shift_max' && typeof v === 'number' && Number.isFinite(v)) {
+        setpointShiftMax = v;
+      } else if (depth < 2 && v && typeof v === 'object' && !Array.isArray(v)) {
+        inspectScope(v as Record<string, unknown>, depth + 1);
+      }
+    }
+  };
+
+  inspectScope(knx, 0);
+  if (Object.keys(addresses).length === 0) return null;
+
+  const parsed = HouseHaKnxUiEntityConfig.safeParse({
+    platform,
+    addresses,
+    ...(sceneNumber !== undefined ? { sceneNumber } : {}),
+    ...(buttonPayload !== undefined ? { buttonPayload } : {}),
+    ...(temperatureStep !== undefined ? { temperatureStep } : {}),
+    ...(setpointShiftMin !== undefined ? { setpointShiftMin } : {}),
+    ...(setpointShiftMax !== undefined ? { setpointShiftMax } : {}),
+  });
+  return parsed.success ? parsed.data : null;
+}
+
+const KNX_UI_CONFIG_MAX = 500;
+const KNX_UI_CACHE_MS = 2 * 60_000;
+const KNX_UI_CACHE_MAX = 2_000;
+const knxUiConfigCache = new Map<string, { at: number; config: HouseHaKnxUiEntityConfig | null }>();
+
+async function readKnxUiConfigsOnSocket(
+  ha: Pick<HaLive, 'call'>,
+  entityIds: readonly string[],
+  deadlineAt: number,
+  cachePrefix?: string,
+): Promise<Record<string, HouseHaKnxUiEntityConfig>> {
+  const out: Record<string, HouseHaKnxUiEntityConfig> = {};
+  const capped = entityIds.slice(0, KNX_UI_CONFIG_MAX);
+  if (capped.length === 0 || Date.now() >= deadlineAt) return out;
+
+  const firstId = capped[0];
+  if (!firstId) return out;
+  const firstRes = await ha.call(
+    'knx/get_entity_config',
+    { entity_id: firstId },
+    Math.max(1, Math.min(INVENTORY_CALL_TIMEOUT_MS, deadlineAt - Date.now())),
+  );
+  if (isAccessDenied(firstRes) || isUnknownCommand(firstRes) || isSocketLost(firstRes)) {
+    return out;
+  }
+  const firstCfg = firstRes.success ? normalizeHaKnxUiEntityConfig(firstRes.result) : null;
+  if (firstCfg) out[firstId] = firstCfg;
+  if (cachePrefix) {
+    if (knxUiConfigCache.size >= KNX_UI_CACHE_MAX) knxUiConfigCache.clear();
+    knxUiConfigCache.set(`${cachePrefix}\u0000${firstId}`, { at: Date.now(), config: firstCfg });
+  }
+
+  let stopNow = false;
+  await mapBounded(
+    capped.slice(1),
+    CONFIG_CONCURRENCY,
+    () => stopNow || Date.now() >= deadlineAt,
+    async (eid) => {
+      const rem = deadlineAt - Date.now();
+      if (rem <= 0) return;
+      const res = await ha.call(
+        'knx/get_entity_config',
+        { entity_id: eid },
+        Math.max(1, Math.min(INVENTORY_CALL_TIMEOUT_MS, rem)),
+      );
+      if (isAccessDenied(res) || isUnknownCommand(res) || isSocketLost(res)) {
+        stopNow = true;
+        return;
+      }
+      const cfg = res.success ? normalizeHaKnxUiEntityConfig(res.result) : null;
+      if (cfg) out[eid] = cfg;
+      if (cachePrefix) {
+        if (knxUiConfigCache.size >= KNX_UI_CACHE_MAX) knxUiConfigCache.clear();
+        knxUiConfigCache.set(`${cachePrefix}\u0000${eid}`, { at: Date.now(), config: cfg });
+      }
+    },
+  );
+  return out;
+}
+
+/**
+ * Reads Home Assistant's UI-created KNX entity configs (`knx/get_entity_config`) over a short-lived read socket,
+ * caching answers briefly so a prepare right after a preview doesn't ask Home Assistant twice.
+ */
+export async function readHaKnxUiEntityConfigs(
+  services: Services,
+  row: CatalogConnectionRow,
+  options: {
+    adminToken: string | null;
+    entityIds: readonly string[];
+    limitMs?: number;
+  },
+): Promise<Record<string, HouseHaKnxUiEntityConfig>> {
+  const now = Date.now();
+  const out: Record<string, HouseHaKnxUiEntityConfig> = {};
+  const missing: string[] = [];
+  for (const eid of options.entityIds) {
+    const hit = knxUiConfigCache.get(`${row.id}\u0000${eid}`);
+    if (hit && now - hit.at < KNX_UI_CACHE_MS) {
+      if (hit.config) out[eid] = hit.config;
+    } else if (!missing.includes(eid)) {
+      missing.push(eid);
+    }
+  }
+  if (missing.length === 0) return out;
+  const deadline = now + (options.limitMs ?? 10_000);
+  try {
+    const fetched = await haLivePoolFor(services).withReadSocket(
+      row,
+      Math.min(RELATED_SOCKET_TIMEOUT_MS, Math.max(1, deadline - now)),
+      (ha) => readKnxUiConfigsOnSocket(ha, missing, deadline, row.id),
+      options.adminToken ? { accessToken: options.adminToken } : undefined,
+    );
+    Object.assign(out, fetched);
+  } catch {
+    // Non-admin token, older HA without `knx/get_entity_config`, or unreachable: fall back to what's cached.
+  }
+  return out;
 }
 
 function isConfigNotFound(res: HaResult): boolean {
@@ -513,6 +716,21 @@ export async function readHaInventory(
         if (autoResult.denied || autoResult.incomplete) missingParts.push('automation_configs');
         if (scriptResult.denied || scriptResult.incomplete) missingParts.push('script_configs');
 
+        // Read group-address configs for KNX entities created in Home Assistant's UI (`knx_es_<ULID>`),
+        // so moving KNX pairs them by group address instead of leaving them behind.
+        const knxUiEntityIds = entities
+          .filter(
+            (ent) =>
+              ent.platform?.trim().toLowerCase() === 'knx' &&
+              knxHaUniqueIdShape(ent.unique_id).kind === 'made_in_ha_ui',
+          )
+          .map((ent) => ent.entity_id)
+          .sort();
+        const knxUiEntities =
+          knxUiEntityIds.length > 0 && !pastDeadline()
+            ? await readKnxUiConfigsOnSocket(ha, knxUiEntityIds, deadlineAt, row.id)
+            : {};
+
         // Optional admin-only REST enrichment (under connection destination policy) for HomeKit diagnostics
         // and scene configs when config_entries/get omitted options or scene state attributes lacked entities.
         const homekitNeedingDiag = (configEntries ?? []).filter((e) => {
@@ -599,6 +817,7 @@ export async function readHaInventory(
           sceneConfigs,
           homekitDiagnostics,
           deviceDescriptionNames: options.deviceDescriptionNames,
+          ...(Object.keys(knxUiEntities).length > 0 ? { knxUiEntities } : {}),
         });
         return { ok: true as const, snapshot };
       },

@@ -36,6 +36,7 @@ import {
   type HouseMovePreviewQuery,
   useCheckHouseMove,
   useConfirmHouseMove,
+  useHouseHeatingMovesSupported,
   useHouseMove,
   useHouseMoveMatches,
   useHouseMovePreview,
@@ -50,6 +51,8 @@ import type {
   HouseHaAutomationHandoff,
   HouseIntegrationId,
   HouseMoveEntities,
+  HouseMoveStayingDevice,
+  HouseMoveStayingDeviceReason,
   HouseSourceSummary,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
@@ -216,6 +219,7 @@ export function HouseMoveSourcePage({
   const locale = useLocale();
   const w = houseMovingWords(locale);
   const ha = houseHaAutomationsText(locale);
+  const heatingMovesOk = useHouseHeatingMovesSupported();
   const matches = useHouseMoveMatches(burrow, { haSourceId });
   const moves = useHouseMoves(burrow);
   const view = houseMoveSourceView(matches.data?.matches ?? []);
@@ -295,6 +299,25 @@ export function HouseMoveSourcePage({
             />
           ) : (
             <Fragment key={g.nativeSourceId}>
+              {heatingMovesOk && g.devices.length >= 2 ? (
+                <Row
+                  mark={<MarkTile mark={integrationMark(g.integration)} />}
+                  title={g.name}
+                  line={w.source.matchedGroup(g.devices.length, { integration: g.name })}
+                  end={
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                      aria-label={`${w.source.moveAllMatched}: ${g.name}`}
+                      onClick={() =>
+                        onPreview({ scope: 'matched', nativeSourceId: g.nativeSourceId, haSourceId })
+                      }
+                    >
+                      {w.source.moveAllMatched}
+                    </button>
+                  }
+                />
+              ) : null}
               {g.devices.map((d) => (
                 <Row
                   key={d.deviceId}
@@ -391,6 +414,7 @@ export function HouseMoveFromHaSection({
   const locale = useLocale();
   const w = houseMovingWords(locale);
   const ok = useHouseMovingSupported();
+  const heatingMovesOk = useHouseHeatingMovesSupported();
   const matches = useHouseMoveMatches(ok ? burrow : null, { nativeSourceId });
   const moves = useHouseMoves(ok ? burrow : null, { activeOnly: true });
   const view = houseMoveSourceView(matches.data?.matches ?? []);
@@ -442,29 +466,53 @@ export function HouseMoveFromHaSection({
           }
         />
       ) : (
-        group?.devices.map((d) => (
-          <Row
-            key={d.deviceId}
-            title={d.deviceName}
-            end={
-              <button
-                type="button"
-                className={cx(styles.btn, styles.btnSm)}
-                aria-label={`${w.source.move}: ${d.deviceName}`}
-                onClick={() =>
-                  onPreview({
-                    scope: 'device',
-                    nativeSourceId,
-                    haSourceId: d.haSourceId,
-                    deviceId: d.deviceId,
-                  })
-                }
-              >
-                {w.source.move}
-              </button>
-            }
-          />
-        ))
+        <>
+          {heatingMovesOk && group && group.devices.length >= 2 ? (
+            <Row
+              title={name}
+              line={w.source.matchedGroup(group.devices.length, { integration: name })}
+              end={
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                  aria-label={`${w.source.moveAllMatched}: ${name}`}
+                  onClick={() =>
+                    onPreview({
+                      scope: 'matched',
+                      nativeSourceId,
+                      haSourceId: group.devices[0]?.haSourceId,
+                    })
+                  }
+                >
+                  {w.source.moveAllMatched}
+                </button>
+              }
+            />
+          ) : null}
+          {group?.devices.map((d) => (
+            <Row
+              key={d.deviceId}
+              title={d.deviceName}
+              end={
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.btnSm)}
+                  aria-label={`${w.source.move}: ${d.deviceName}`}
+                  onClick={() =>
+                    onPreview({
+                      scope: 'device',
+                      nativeSourceId,
+                      haSourceId: d.haSourceId,
+                      deviceId: d.deviceId,
+                    })
+                  }
+                >
+                  {w.source.move}
+                </button>
+              }
+            />
+          ))}
+        </>
       )}
     </>
   );
@@ -518,6 +566,44 @@ function MovingEntities({
   );
 }
 
+const STAYING_DEVICE_ORDER: readonly HouseMoveStayingDeviceReason[] = [
+  'unmatched',
+  'ambiguous',
+  'moving',
+  'other_source',
+];
+
+function StayingDevices({
+  devices,
+  integration,
+  locale,
+}: {
+  devices: readonly HouseMoveStayingDevice[];
+  integration: string;
+  locale: string;
+}) {
+  const w = houseMovingWords(locale);
+  const groups = STAYING_DEVICE_ORDER.map((reason) => ({
+    reason,
+    items: devices.filter((d) => d.reason === reason),
+  })).filter((g) => g.items.length > 0);
+  if (groups.length === 0) return null;
+  return (
+    <details className={styles.moveStaying}>
+      <summary>
+        {w.preview.stayingDevices(devices.length, { integration })}
+        <Icon icon={ChevronRight} size={13} />
+      </summary>
+      {groups.map((g) => (
+        <div key={g.reason} className={styles.moveStayingGroup}>
+          <p className={styles.hint}>{w.preview.stayingDeviceReason[g.reason]}</p>
+          <Chips names={g.items.map((d) => d.deviceName)} />
+        </div>
+      ))}
+    </details>
+  );
+}
+
 /** A move's preview: what moves, what changes for Whombat and Home Assistant, what stops it, then “Get it ready”. */
 export function HouseMovePreviewPage({
   burrow,
@@ -532,7 +618,23 @@ export function HouseMovePreviewPage({
 }) {
   const locale = useLocale();
   const w = houseMovingWords(locale);
-  const preview = useHouseMovePreview(burrow, query);
+  const [confirmedMatch, setConfirmedMatch] = useState(Boolean(query.confirmedDeviceMatch));
+  const [previousTarget, setPreviousTarget] = useState(query.gatewayPreviousTarget ?? '');
+  const targetKey = `${query.scope}:${query.nativeSourceId}:${query.deviceId ?? ''}`;
+  const lastTargetKey = useRef(targetKey);
+  if (lastTargetKey.current !== targetKey) {
+    lastTargetKey.current = targetKey;
+    setConfirmedMatch(Boolean(query.confirmedDeviceMatch));
+    setPreviousTarget(query.gatewayPreviousTarget ?? '');
+  }
+
+  const effectiveQuery: HouseMovePreviewQuery = {
+    ...query,
+    ...(confirmedMatch ? { confirmedDeviceMatch: true } : {}),
+  };
+  const preview = useHouseMovePreview(burrow, effectiveQuery, {
+    placeholderData: (prev) => prev,
+  });
   const prepare = usePrepareHouseMove(burrow);
   const [failure, setFailure] = useState<string | null>(null);
   const p = preview.data;
@@ -560,9 +662,11 @@ export function HouseMovePreviewPage({
   const staying = p.entities?.staying.length ?? 0;
   const [only] = p.devices;
   const title =
-    p.scope === 'integration' || !only
-      ? interpolate(w.preview.integration, { integration })
-      : interpolate(w.preview.device, { name: only.deviceName });
+    p.scope === 'matched'
+      ? interpolate(w.preview.matched, { integration })
+      : p.scope === 'integration' || !only
+        ? interpolate(w.preview.integration, { integration })
+        : interpolate(w.preview.device, { name: only.deviceName });
   const added = p.devices.flatMap((d) => d.unmatchedNativeCapabilities.map((c) => c.name));
   const leftOut = p.devices.flatMap((d) => d.unmatchedHaCapabilities.map((c) => c.name));
   const rewritten = p.dependants.whombatAutomations.filter((a) => a.canRewrite);
@@ -577,6 +681,8 @@ export function HouseMovePreviewPage({
         nativeSourceId: p.nativeSourceId,
         haSourceId: p.haSourceId,
         ...(p.scope === 'device' && only ? { deviceId: only.deviceId } : {}),
+        ...(confirmedMatch ? { confirmedDeviceMatch: true } : {}),
+        ...(previousTarget.trim() ? { gatewayPreviousTarget: previousTarget.trim() } : {}),
       });
       onPrepared(res.move.id);
     } catch (err) {
@@ -589,12 +695,97 @@ export function HouseMovePreviewPage({
     <section aria-label={title}>
       <Head mark={integrationMark(p.nativeIntegration)} title={title} sub={integration} />
       <p className={styles.nativeLead}>
-        {network
-          ? staying > 0
-            ? w.preview.leadNetworkStaying(staying, { integration })
-            : interpolate(w.preview.leadNetwork, { integration })
-          : interpolate(w.preview.lead, { integration })}
+        {p.scope === 'matched'
+          ? w.preview.leadMatched(p.devices.length, { integration })
+          : network
+            ? staying > 0
+              ? w.preview.leadNetworkStaying(staying, { integration })
+              : interpolate(w.preview.leadNetwork, { integration })
+            : interpolate(w.preview.lead, { integration })}
       </p>
+
+      {p.handover ? (
+        <div className={styles.moveCard}>
+          <b>{w.preview.handover.title}</b>
+          <p>{w.preview.handover.stepNote}</p>
+          <label className={styles.fieldLabel}>
+            {w.preview.handover.previousTargetLabel}
+            <input
+              type="text"
+              className={styles.input}
+              placeholder={w.preview.handover.previousTargetPlaceholder}
+              value={previousTarget}
+              onChange={(e) => setPreviousTarget(e.target.value)}
+            />
+          </label>
+          <p>
+            {p.handover.boxAddress
+              ? interpolate(w.preview.handover.stepPoint, {
+                  address: p.handover.boxAddress,
+                  listenPort: p.handover.listenPort,
+                  readPort: p.handover.readPort,
+                  writePort: p.handover.writePort,
+                })
+              : interpolate(w.preview.handover.stepPointNoAddress, {
+                  listenPort: p.handover.listenPort,
+                  readPort: p.handover.readPort,
+                  writePort: p.handover.writePort,
+                })}
+          </p>
+          <p>{w.preview.handover.stepVerify}</p>
+          <div className={styles.fieldRow}>
+            <span
+              className={styles.nativeHealth}
+              data-health={p.handover.liveReadVerified ? 'answering' : 'not_answering'}
+            >
+              {p.handover.liveReadVerified
+                ? interpolate(w.preview.handover.liveReadOk, {
+                    readings: p.handover.checkedReadings,
+                    totalReadings: p.handover.totalReadings,
+                  })
+                : w.preview.handover.liveReadWaiting}
+            </span>
+            <button
+              type="button"
+              className={cx(styles.btn, styles.btnSm)}
+              onClick={() => void preview.refetch()}
+            >
+              {w.preview.handover.checkConnection}
+            </button>
+          </div>
+          <p>
+            {p.handover.relayTarget
+              ? interpolate(w.preview.handover.relayActive, { target: p.handover.relayTarget })
+              : w.preview.handover.relayNote}
+          </p>
+        </div>
+      ) : null}
+
+      {p.ownerConfirm ? (
+        <div className={styles.moveCard}>
+          <b>{w.preview.ownerConfirm.title}</b>
+          <p>
+            {w.preview.ownerConfirm.body(p.ownerConfirm.matchedCoilCount, {
+              coils: p.ownerConfirm.sampleCoils.join(', '),
+              haName: p.ownerConfirm.deviceName,
+              nativeName: p.ownerConfirm.nativeDeviceName,
+            })}
+          </p>
+          <label className={styles.moveCheckLabel}>
+            <input
+              type="checkbox"
+              checked={confirmedMatch}
+              onChange={(e) => setConfirmedMatch(e.target.checked)}
+            />
+            <span>
+              {interpolate(w.preview.ownerConfirm.checkbox, {
+                haName: p.ownerConfirm.deviceName,
+                nativeName: p.ownerConfirm.nativeDeviceName,
+              })}
+            </span>
+          </label>
+        </div>
+      ) : null}
 
       {p.blocks.length > 0 ? (
         <>
@@ -624,6 +815,9 @@ export function HouseMovePreviewPage({
         />
       ))}
       {p.entities ? <MovingEntities entities={p.entities} integration={integration} locale={locale} /> : null}
+      {p.stayingDevices && p.stayingDevices.length > 0 ? (
+        <StayingDevices devices={p.stayingDevices} integration={integration} locale={locale} />
+      ) : null}
       {added.length > 0 ? (
         <>
           <h3>{w.preview.newParts}</h3>
@@ -871,6 +1065,34 @@ export function HouseMovePage({
         ))}
       </ol>
 
+      {move.handover ? (
+        <div className={styles.moveCard}>
+          <b>{w.preview.handover.title}</b>
+          <p>
+            {move.handover.boxAddress
+              ? interpolate(w.preview.handover.activeTarget, {
+                  address: move.handover.boxAddress,
+                  listenPort: move.handover.listenPort,
+                  readPort: move.handover.readPort,
+                  writePort: move.handover.writePort,
+                })
+              : interpolate(w.preview.handover.activeTargetNoAddress, {
+                  listenPort: move.handover.listenPort,
+                  readPort: move.handover.readPort,
+                  writePort: move.handover.writePort,
+                })}
+          </p>
+          {move.handover.previousTarget ? (
+            <p>{interpolate(w.preview.handover.rollbackNote, { target: move.handover.previousTarget })}</p>
+          ) : null}
+          <p>
+            {move.handover.relayTarget
+              ? interpolate(w.preview.handover.relayActive, { target: move.handover.relayTarget })
+              : w.preview.handover.relayNote}
+          </p>
+        </div>
+      ) : null}
+
       {check ? (
         <>
           <h3>{w.move.steps.check}</h3>
@@ -1063,7 +1285,15 @@ export function HouseMovePage({
           >
             <h2>{backTitle}</h2>
             <p>{prepared ? w.move.cancelBody : w.move.moveBackBody}</p>
-            {networkBack ? <p>{interpolate(w.move.moveBackNetwork, { integration })}</p> : null}
+            {networkBack ? (
+              <p>
+                {move.handover
+                  ? move.handover.previousTarget
+                    ? interpolate(w.move.moveBackGateway, { target: move.handover.previousTarget })
+                    : w.move.moveBackGatewayUnknown
+                  : interpolate(w.move.moveBackNetwork, { integration })}
+              </p>
+            ) : null}
             <div className={cx(styles.rowEnd, styles.fieldRow)}>
               <button
                 type="button"

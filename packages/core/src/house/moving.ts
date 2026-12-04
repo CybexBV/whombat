@@ -33,7 +33,6 @@ import type {
   HouseMoveAutomationRefusalCode,
   HouseMoveIdentifierKind,
   HouseMoveMatchProof,
-  HouseMoveScope,
   HouseUnmatchedHaCapability,
   HouseUnmatchedNativeCapability,
 } from '../domain/house-moving.js';
@@ -82,7 +81,7 @@ export interface IntegrationScopeInput {
  */
 export function integrationMoveScope(input: IntegrationScopeInput): {
   sharing: HouseIntegrationSharing;
-  scope: HouseMoveScope;
+  scope: 'device' | 'integration';
 } {
   if (input.integration === 'nibe') {
     const proto = input.protocol?.trim().toLowerCase() ?? '';
@@ -558,6 +557,89 @@ export interface NativeCapabilityMatchInput {
   haUniqueIds?: readonly string[];
   /** The channel number in the device's own numbering, as it ends Home Assistant's `unique_id`. */
   channel?: number;
+  /** Numeric register/coil address in the device's own protocol table (e.g. Nibe coil `40004`, `47370`). */
+  registerAddress?: number;
+}
+
+const TRAILING_COIL_RE = /^(?:.+-)?(\d{1,5})$/;
+
+/**
+ * Extracts the numeric Nibe coil address from Home Assistant's `nibe_heatpump` entity `unique_id`
+ * (`{coordinator.unique_id}-{coil.address}`), returning null for non-coil entities (`-s1`, `-main`) or invalid numbers.
+ */
+export function extractHaCoilAddress(uniqueId: string | null | undefined): number | null {
+  const uid = uniqueId?.trim();
+  if (!uid) return null;
+  const m = TRAILING_COIL_RE.exec(uid);
+  if (!m?.[1]) return null;
+  const n = Number(m[1]);
+  if (!Number.isInteger(n) || n < 0 || n > 65_535) return null;
+  return n;
+}
+
+export interface NibeHaPumpCandidate {
+  deviceId: HouseDeviceId;
+  capabilities: readonly { meta: Pick<HouseCapabilityMeta, 'haUniqueId'> }[];
+}
+
+export interface NibeNativePumpCandidate {
+  nativeSourceId: string;
+  deviceKey: string;
+  deviceName: string;
+  capabilities: readonly Pick<NativeCapabilityMatchInput, 'registerAddress'>[];
+}
+
+export interface SingleNibePumpMatch {
+  status: 'matched' | 'ambiguous' | 'none';
+  haDeviceId?: HouseDeviceId;
+  native?: NibeNativePumpCandidate;
+  matchedCoils: number[];
+  proofs: HouseMoveMatchProof[];
+}
+
+/**
+ * Matches a Nibe heat pump when there is exactly one Home Assistant Nibe pump and one native Nibe pump and they share
+ * at least one numeric coil address. The owner still confirms the pairing in the move preview before anything switches.
+ * Never guesses when either side has more than one Nibe pump or when no coil addresses overlap.
+ */
+export function matchSingleNibePump(
+  haPumps: readonly NibeHaPumpCandidate[],
+  nativePumps: readonly NibeNativePumpCandidate[],
+): SingleNibePumpMatch {
+  if (haPumps.length === 0 || nativePumps.length === 0) {
+    return { status: 'none', matchedCoils: [], proofs: [] };
+  }
+  if (haPumps.length > 1 || nativePumps.length > 1) {
+    return { status: 'ambiguous', matchedCoils: [], proofs: [] };
+  }
+  const haPump = haPumps[0] as NibeHaPumpCandidate;
+  const nativePump = nativePumps[0] as NibeNativePumpCandidate;
+  const nativeCoils = new Set<number>();
+  for (const cap of nativePump.capabilities) {
+    if (cap.registerAddress !== undefined) nativeCoils.add(cap.registerAddress);
+  }
+  if (nativeCoils.size === 0) return { status: 'none', matchedCoils: [], proofs: [] };
+
+  const overlap = new Set<number>();
+  for (const cap of haPump.capabilities) {
+    const coil = extractHaCoilAddress(cap.meta.haUniqueId);
+    if (coil !== null && nativeCoils.has(coil)) overlap.add(coil);
+  }
+  const matchedCoils = [...overlap].sort((a, b) => a - b);
+  if (matchedCoils.length === 0) {
+    return { status: 'none', matchedCoils: [], proofs: [] };
+  }
+  const proofs: HouseMoveMatchProof[] = [
+    { kind: 'owner_confirm', value: `nibe:${nativePump.deviceKey}`.slice(0, 200) },
+    ...matchedCoils.slice(0, 6).map((c) => ({ kind: 'coil_address' as const, value: String(c) })),
+  ];
+  return {
+    status: 'matched',
+    haDeviceId: haPump.deviceId,
+    native: nativePump,
+    matchedCoils,
+    proofs,
+  };
 }
 
 function isDoorCoverCap(cap: {
@@ -594,6 +676,11 @@ function channelEvidence(
   if (!uid) return null;
   if (nat.haUniqueIds?.length)
     return nat.haUniqueIds.some((u) => u.trim().toLowerCase() === uid) ? 'same' : 'different';
+  if (nat.registerAddress !== undefined) {
+    const coil = extractHaCoilAddress(uid);
+    if (coil === null) return null;
+    return coil === nat.registerAddress ? 'same' : 'different';
+  }
   if (nat.channel !== undefined) {
     const n = /(\d+)$/.exec(uid)?.[1];
     if (n === undefined) return null;
@@ -651,7 +738,8 @@ export function matchDeviceCapabilities(
     pass: 'strict' | 'relaxed',
   ): boolean => {
     if (ha.kind !== nat.kind) return false;
-    if (channelEvidence(ha, nat) === 'different') return false;
+    const ev = channelEvidence(ha, nat);
+    if (ev === 'different') return false;
 
     const haDc = normalizeDeviceClass(ha.meta.deviceClass);
     const natDc = normalizeDeviceClass(nat.meta.deviceClass);
@@ -661,6 +749,8 @@ export function matchDeviceCapabilities(
     if (READING_KINDS.has(ha.kind)) {
       if (ha.kind === 'binary' && isContactBinaryCap(ha) !== isContactBinaryCap(nat)) return false;
       if (pass === 'strict') return haDc === natDc && haUnit === natUnit;
+      // An exact register/coil address proves the reading is the same channel even when CSV units are localized (e.g. GM vs DM).
+      if (nat.registerAddress !== undefined && ev === 'same') return true;
       // Relaxed: never against an explicit class or unit, and only with one of them in common.
       if (haDc && natDc && haDc !== natDc) return false;
       if (haUnit && natUnit && haUnit !== natUnit) return false;
@@ -670,6 +760,7 @@ export function matchDeviceCapabilities(
     // Controls: never pair a door cover with a non-door blind.
     if (ha.kind === 'cover' && isDoorCoverCap(ha) !== isDoorCoverCap(nat)) return false;
     if (pass === 'strict') return haDc === natDc;
+    if (nat.registerAddress !== undefined && ev === 'same') return true;
     return !(haDc && natDc && haDc !== natDc);
   };
 

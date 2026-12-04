@@ -153,11 +153,26 @@ describe('house moving helpers', () => {
     });
   });
 
-  it('says a checked device answers, and how much only when part of it does', () => {
+  it('says a checked device answers, splits readings and settings when both are present, and notes partial answers', () => {
     const w = houseMovingWords('en').move;
     const line = (available: boolean, live: number, total: number) =>
       houseMoveAnswersLine({ available, liveCapabilities: live, totalCapabilities: total }, 'en');
     expect(line(true, 1, 1)).toEqual({ text: w.answers, answers: true });
+    const split = houseMoveAnswersLine(
+      {
+        available: true,
+        liveCapabilities: 5,
+        totalCapabilities: 5,
+        liveReadings: 3,
+        totalReadings: 3,
+        liveSettings: 2,
+        totalSettings: 2,
+      },
+      'en',
+    );
+    expect(split.answers).toBe(true);
+    expect(split.text).toContain('3/3');
+    expect(split.text).toContain('2/2');
     const partly = line(true, 1, 2);
     expect(partly.answers).toBe(true);
     expect(partly.text).toContain('1');

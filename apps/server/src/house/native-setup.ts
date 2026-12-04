@@ -20,10 +20,14 @@ import {
   HOUSE_SETUP_FILE_MAX_BYTES,
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
   type HouseIntegrationId,
+  type HouseNativeConfigureBody,
+  type HouseNativeConfigureResponse,
   type HouseNativeDeviceRemoveResponse,
   type HouseNativeFound,
   type HouseNativeFoundResponse,
+  type HouseNativeInstanceSummary,
   type HouseNativeInstancesResponse,
+  type HouseServiceInstanceInfo,
   type HouseSetupAnswer,
   type HouseSetupStep,
   type HouseSetupTurn,
@@ -38,7 +42,7 @@ import { ApiError, badRequest, notFound } from '../lib/errors';
 import type { SessionPrincipal } from '../managed/trust';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
-import { protocolKnowsHouseNative, requireHouseOwner } from './access';
+import { protocolKnowsHouseHeatingMoves, protocolKnowsHouseNative, requireHouseOwner } from './access';
 import { houseDetachNativeSource, houseDevicesSet } from './commands';
 import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { HouseServiceRpcError } from './native-engine';
@@ -317,6 +321,28 @@ export async function readHouseNativeFound(
   }
 }
 
+function formatNativeInstanceSummary(
+  inst: HouseServiceInstanceInfo,
+  sourceId: string | null,
+  includeHeatingMoves: boolean,
+): HouseNativeInstanceSummary {
+  return {
+    id: inst.id,
+    integration: inst.integration,
+    title: inst.title,
+    uniqueKey: inst.uniqueKey,
+    enabled: inst.enabled,
+    answering: inst.answering,
+    downSince: inst.downSince,
+    reason: inst.answering ? null : (inst.reason ?? null),
+    deviceCount: inst.deviceCount,
+    sourceId,
+    ...(includeHeatingMoves && inst.protocol ? { protocol: inst.protocol } : {}),
+    ...(includeHeatingMoves && inst.gatewayHost ? { gatewayHost: inst.gatewayHost } : {}),
+    ...(includeHeatingMoves && inst.relay !== undefined ? { relay: inst.relay } : {}),
+  };
+}
+
 /**
  * Lists native integration instances with health and whether each is already joined to the house. While the house
  * service isn't running (nothing set up yet, or starting) the list says `ready: false` and is empty.
@@ -355,6 +381,7 @@ export async function readHouseNativeInstances(
   const svc = houseServiceFor(services);
   if (!svc.native.isConfigured) return notRunning;
 
+  const includeHeatingMoves = protocolKnowsHouseHeatingMoves(protocolMinor);
   try {
     const st = await svc.native.status();
     return {
@@ -363,23 +390,69 @@ export async function readHouseNativeInstances(
       storeVersion: st.storeVersion,
       storeFloor: st.storeFloor,
       integrations: st.integrations,
-      instances: st.instances.map((inst) => ({
-        id: inst.id,
-        integration: inst.integration,
-        title: inst.title,
-        uniqueKey: inst.uniqueKey,
-        enabled: inst.enabled,
-        answering: inst.answering,
-        downSince: inst.downSince,
-        reason: inst.answering ? null : (inst.reason ?? null),
-        deviceCount: inst.deviceCount,
-        sourceId: sourceByInstance.get(inst.id) ?? null,
-      })),
+      instances: st.instances.map((inst) =>
+        formatNativeInstanceSummary(inst, sourceByInstance.get(inst.id) ?? null, includeHeatingMoves),
+      ),
     };
   } catch (err) {
     if (err instanceof HouseServiceRpcError && err.code === 'house_service_unavailable') return notRunning;
     mapHouseRpcError(err);
   }
+}
+
+/**
+ * Updates live configuration on an existing native integration instance (for example, turning NibeGW's read-only
+ * side-by-side relay on or off, or setting a KNX thermostat's setpoint shift step).
+ */
+export async function configureHouseNativeInstance(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseNativeConfigureBody,
+  protocolMinor?: number,
+): Promise<HouseNativeConfigureResponse> {
+  if (!protocolKnowsHouseHeatingMoves(protocolMinor)) throw notFound('House');
+  await requireHouseOwner(services.db, access);
+  await requireHouseServiceReleaseGate(services);
+
+  const svc = houseServiceFor(services);
+  if (!svc.native.isConfigured) throw unavailable('The house service is not configured on this Whombat.');
+  if (services.maintenance.quarantined) throw pausedForRestore();
+
+  let instance: HouseServiceInstanceInfo;
+  try {
+    const res = await svc.native.configureInstance(body.instanceId, body.patch);
+    instance = res.instance;
+  } catch (err) {
+    if (
+      err instanceof HouseServiceRpcError &&
+      err.code === 'bad_request' &&
+      body.patch.kind === 'nibe_relay'
+    ) {
+      throw new ApiError('bad_request', err.message, { details: { code: 'invalid_relay_target' } });
+    }
+    mapHouseRpcError(err);
+  }
+
+  const [house] = await services.db
+    .select({ id: houses.id })
+    .from(houses)
+    .where(eq(houses.burrowId, access.burrow.id));
+  const [attached] = house
+    ? await services.db
+        .select({ id: houseSources.id })
+        .from(houseSources)
+        .where(
+          and(
+            eq(houseSources.houseId, house.id),
+            eq(houseSources.engine, 'native'),
+            eq(houseSources.nativeInstanceId, instance.id),
+          ),
+        )
+    : [];
+
+  return {
+    instance: formatNativeInstanceSummary(instance, attached?.id ?? null, true),
+  };
 }
 
 /** Starts a native integration setup (gated by the `0088_house_service` release gate), starting the house service. */

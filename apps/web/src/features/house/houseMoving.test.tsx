@@ -98,8 +98,9 @@ describe('moving devices off Home Assistant in House settings', () => {
     await within(sheet).findByText('Moving now');
     expect(within(sheet).getByRole('button', { name: 'Open: Moving Leeslamp' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Move: Eettafel' })).toBeTruthy();
-    // A network that moves as a whole moves with one button.
-    expect(within(sheet).getByRole('button', { name: /^Move all: / })).toBeTruthy();
+    // A network that moves as a whole moves with one button; shared integrations with >=2 matches offer Move all matched.
+    expect(within(sheet).getByRole('button', { name: 'Move all: Z-Wave' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Move all matched: Philips Hue' })).toBeTruthy();
     // More than one match: Whombat doesn't guess.
     expect(within(sheet).getByText('Voordeurslot')).toBeTruthy();
     expect(within(sheet).getByText(/won’t guess/)).toBeTruthy();
@@ -207,7 +208,7 @@ describe('moving devices off Home Assistant in House settings', () => {
   it('warns that Home Assistant must answer again before a whole network moves back', async () => {
     const user = userEvent.setup();
     const sheet = await openMoving(user);
-    await user.click(await within(sheet).findByRole('button', { name: /^Move all: / }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Move all: Z-Wave' }));
     await within(sheet).findByText(/takes the whole Z-Wave network over/);
     await user.click(within(sheet).getByRole('button', { name: 'Get it ready' }));
     // Before the switch nothing changed in Home Assistant, so there's nothing to turn back on.
@@ -370,8 +371,83 @@ describe('moving devices off Home Assistant in House settings', () => {
       within(hue.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
     );
     await within(sheet).findByText('From Home Assistant');
+    expect(within(sheet).getByRole('button', { name: 'Move all matched: Philips Hue' })).toBeTruthy();
     await user.click(within(sheet).getByRole('button', { name: 'Move: Eettafel' }));
     await within(sheet).findByRole('heading', { name: 'Move Eettafel to Whombat' });
+  });
+
+  it('moves all matched devices for one shared integration and folds staying devices', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Move all matched: Philips Hue' }));
+    await within(sheet).findByRole('heading', { name: 'Move matched Philips Hue devices to Whombat' });
+    expect(within(sheet).getByText('Eettafel')).toBeTruthy();
+    expect(within(sheet).getByText('Keuken spots')).toBeTruthy();
+
+    const stayingSummary = within(sheet).getByText(/Philips Hue devices stay in Home Assistant/);
+    const fold = stayingSummary.closest('details') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    await user.click(stayingSummary);
+    expect(fold.open).toBe(true);
+    expect(within(fold).getByText('Zolder lamp')).toBeTruthy();
+    expect(within(fold).getByText('Leeslamp')).toBeTruthy();
+
+    await user.click(within(sheet).getByRole('button', { name: 'Get it ready' }));
+    await within(sheet).findByRole('heading', { name: 'Moving 2 devices' });
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Check it' }));
+    const works = await within(sheet).findByRole('button', { name: 'It works' });
+    await waitFor(() => expect((works as HTMLButtonElement).disabled).toBe(false));
+    await user.click(works);
+    await within(sheet).findByText('Moved. Whombat runs it now.');
+  });
+
+  it('guides NibeGW handover, requires owner confirmation, checks readings and settings, and names rollback target', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Move all: Nibe' }));
+    await within(sheet).findByRole('heading', { name: 'Move Nibe to Whombat' });
+    expect(within(sheet).getByText('NibeGW handover')).toBeTruthy();
+    expect(within(sheet).getByText(/192\.0\.2\.5/)).toBeTruthy();
+    expect(within(sheet).getByText(/40004/)).toBeTruthy();
+
+    // Blocked until owner confirms the heat pump match.
+    const getReadyBtn = within(sheet).getByRole('button', { name: 'Get it ready' }) as HTMLButtonElement;
+    expect(getReadyBtn.disabled).toBe(true);
+
+    await user.type(within(sheet).getByLabelText(/Home Assistant’s address/), '10.100.0.10');
+    await user.click(within(sheet).getByRole('checkbox', { name: /Warmtepomp and Nibe F1145/ }));
+    await waitFor(() => expect(getReadyBtn.disabled).toBe(false));
+
+    await user.click(getReadyBtn);
+    await within(sheet).findByRole('heading', { name: 'Moving Warmtepomp' });
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Check it' }));
+    await within(sheet).findByText(/3\/3 readings, 2\/2 settings/);
+
+    // Rollback dialog names the noted Home Assistant address to point NibeGW back to first.
+    await user.click(within(sheet).getByRole('button', { name: 'Move back' }));
+    const ask = await screen.findByRole('alertdialog');
+    expect(within(ask).getByText(/10\.100\.0\.10/)).toBeTruthy();
+  });
+
+  it('configures NibeGW read-only side-by-side relay on its integration page', async () => {
+    const user = userEvent.setup();
+    const sheet = await openSettings(user);
+    const nibe = await within(sheet).findByText('Nibe F1145');
+    await user.click(
+      within(nibe.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
+    );
+    await within(sheet).findByText('Run side by side with Home Assistant');
+    expect(within(sheet).getByText(/Whombat alone writes/)).toBeTruthy();
+
+    const hostInput = within(sheet).getByLabelText('Home Assistant address');
+    await user.type(hostInput, '10.100.0.10');
+    await user.click(within(sheet).getByRole('button', { name: 'Save relay' }));
+    await within(sheet).findByText(/10\.100\.0\.10:9999/);
+
+    await user.click(within(sheet).getByRole('button', { name: 'Turn off relay' }));
+    await within(sheet).findByText(/NibeGW talks to Whombat alone/);
   });
 });
 

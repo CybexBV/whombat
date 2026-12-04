@@ -243,6 +243,8 @@ export const HOUSE_WORDS = treeCatalogs(
       automation_invalid: 'This automation can’t run as it is. Check its steps and the devices it uses.',
       no_devices_to_move: 'There’s nothing here to move.',
       in_use: 'Something you brought over still uses it. Remove that first.',
+      owner_confirmation_required: 'Confirm this is the same device before moving it.',
+      invalid_relay_target: 'Enter a valid Home Assistant address on your network, not the gateway itself.',
     },
     weather: {
       'clear-night': 'clear',
@@ -687,6 +689,9 @@ export const HOUSE_WORDS = treeCatalogs(
         'Deze automatisering kan zo niet werken. Kijk naar de stappen en de apparaten die ze gebruikt.',
       no_devices_to_move: 'Hier valt niets te verhuizen.',
       in_use: 'Iets wat je hebt overgezet gebruikt het nog. Verwijder dat eerst.',
+      owner_confirmation_required: 'Bevestig eerst dat dit hetzelfde apparaat is voordat je het verhuist.',
+      invalid_relay_target:
+        'Vul een geldig adres van Home Assistant op je netwerk in, niet dat van de gateway zelf.',
     },
     weather: {
       'clear-night': 'helder',

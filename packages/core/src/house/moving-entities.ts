@@ -10,6 +10,7 @@
  * Pure module: no I/O, no Node-only APIs.
  */
 import type { HouseCapabilityKind } from '../domain/house.js';
+import type { HouseHaKnxUiEntityConfig } from '../domain/house-inventory.js';
 import type {
   HouseCapabilityMatch,
   HouseMoveDevicePlan,
@@ -130,9 +131,117 @@ const lowerOrNull = (s: string | null | undefined): string | null => {
  * - A House device with nothing paired stays with Home Assistant, each entity with the reason; so does one with only
  *   some paired: the whole device stays, its paired entities `with_its_device`.
  */
+export interface KnxUiEntityMatchInfo {
+  /** Canonical YAML-shape `unique_id`s derived from the UI config's group addresses. */
+  uniqueIds: string[];
+  /** All valid group addresses referenced by the UI config, in order. */
+  addresses: string[];
+  /** True when this UI climate entity drives its thermostat through a setpoint shift address. */
+  usesSetpointShift: boolean;
+  setpointShiftStep?: number;
+  setpointShiftMin?: number;
+  setpointShiftMax?: number;
+}
+
+function validGa(raw: string | null | undefined): string | null {
+  const s = raw?.trim() ?? '';
+  return isGroupAddress(s) ? s : null;
+}
+
+/**
+ * Translates a Home Assistant KNX UI entity config (`knx/get_entity_config`) into the canonical YAML-shape
+ * `unique_id`(s) Home Assistant uses for those exact group addresses, so UI-created entities (`knx_es_<ULID>`) pair
+ * against native KNX capabilities by group address proof just like YAML entities.
+ */
+export function knxUiEntityToMatchInfo(config: HouseHaKnxUiEntityConfig): KnxUiEntityMatchInfo {
+  const addresses: string[] = [];
+  const seenAddr = new Set<string>();
+  const addAddr = (raw: string | null | undefined) => {
+    const ga = validGa(raw);
+    if (!ga || seenAddr.has(ga)) return;
+    seenAddr.add(ga);
+    addresses.push(ga);
+  };
+  for (const gaCfg of Object.values(config.addresses)) {
+    addAddr(gaCfg.write);
+    addAddr(gaCfg.state);
+    for (const p of gaCfg.passive ?? []) addAddr(p);
+  }
+
+  const writeOf = (key: string): string | null => validGa(config.addresses[key]?.write);
+  const stateOf = (key: string): string | null => validGa(config.addresses[key]?.state);
+  const uniqueIds: string[] = [];
+  const addUid = (uid: string | null) => {
+    if (uid && !uniqueIds.includes(uid)) uniqueIds.push(uid);
+  };
+
+  let usesSetpointShift = false;
+  const platform = config.platform.trim().toLowerCase();
+
+  switch (platform) {
+    case 'light': {
+      addUid(writeOf('ga_switch') ?? writeOf('ga_brightness'));
+      break;
+    }
+    case 'switch': {
+      addUid(writeOf('ga_switch'));
+      break;
+    }
+    case 'cover': {
+      const upDown = writeOf('ga_up_down');
+      const pos = writeOf('ga_position_set');
+      if (upDown || pos) addUid(`${upDown ?? 'None'}_${pos ?? 'None'}`);
+      break;
+    }
+    case 'climate': {
+      const temp = stateOf('ga_temperature_current') ?? writeOf('ga_temperature_current');
+      const targetState = stateOf('ga_temperature_target');
+      const targetWrite = writeOf('ga_temperature_target');
+      const shiftWrite = writeOf('ga_setpoint_shift');
+      if (shiftWrite && !targetWrite) usesSetpointShift = true;
+      if (temp || targetState || targetWrite || shiftWrite) {
+        addUid(`${temp ?? 'None'}_${targetState ?? 'None'}_${targetWrite ?? 'None'}_${shiftWrite ?? 'None'}`);
+      }
+      break;
+    }
+    case 'binary_sensor':
+    case 'sensor': {
+      addUid(stateOf('ga_sensor') ?? writeOf('ga_sensor'));
+      break;
+    }
+    case 'scene': {
+      const ga = writeOf('ga_scene');
+      if (ga && config.sceneNumber != null) addUid(`${ga}_${config.sceneNumber}`);
+      break;
+    }
+    case 'button': {
+      const ga = writeOf('ga_send');
+      if (ga && config.buttonPayload) addUid(`${ga}_${config.buttonPayload}`);
+      break;
+    }
+    default:
+      break;
+  }
+
+  return {
+    uniqueIds,
+    addresses,
+    usesSetpointShift,
+    ...(config.temperatureStep != null ? { setpointShiftStep: config.temperatureStep } : {}),
+    ...(config.setpointShiftMin != null ? { setpointShiftMin: config.setpointShiftMin } : {}),
+    ...(config.setpointShiftMax != null ? { setpointShiftMax: config.setpointShiftMax } : {}),
+  };
+}
+
+export interface MatchHaEntitiesOptions {
+  /** Group-address configs read from HA `knx/get_entity_config` for UI-created KNX entities, keyed by `entity_id`. */
+  knxUiConfigs?: Readonly<Record<string, HouseHaKnxUiEntityConfig>>;
+}
+
 export function matchHaEntitiesByUniqueId(
   haDevices: readonly EntityMatchHaDevice[],
   nativeDevices: readonly EntityMatchNativeDevice[],
+  options?: MatchHaEntitiesOptions,
 ): EntityMatchResult {
   const byUid = new Map<string, { native: EntityMatchNativeDevice; cap: NativeCapabilityMatchInput }[]>();
   const heldTokens = new Set<string>();
@@ -190,14 +299,43 @@ export function matchHaEntitiesByUniqueId(
     };
   };
 
+  const knxUiConfigs = options?.knxUiConfigs;
+
   for (const dev of haDevices) {
     for (const cap of dev.capabilities) {
-      const uid = lowerOrNull(cap.meta.haUniqueId);
-      const hits = uid ? (byUid.get(uid) ?? []) : [];
+      const rawUid = lowerOrNull(cap.meta.haUniqueId);
+      const uiConfig =
+        knxHaUniqueIdShape(cap.meta.haUniqueId).kind === 'made_in_ha_ui' && cap.entityId && knxUiConfigs
+          ? knxUiConfigs[cap.entityId]
+          : undefined;
+      const uiInfo = uiConfig ? knxUiEntityToMatchInfo(uiConfig) : null;
+
+      const candidateUids: string[] = [];
+      if (uiInfo) {
+        for (const u of uiInfo.uniqueIds) {
+          const lower = lowerOrNull(u);
+          if (lower && !candidateUids.includes(lower)) candidateUids.push(lower);
+        }
+      } else if (rawUid) {
+        candidateUids.push(rawUid);
+      }
+
+      const hits: { native: EntityMatchNativeDevice; cap: NativeCapabilityMatchInput; matchedUid: string }[] =
+        [];
+      const seenHit = new Set<string>();
+      for (const uid of candidateUids) {
+        for (const h of byUid.get(uid) ?? []) {
+          const hitKey = `${h.native.nativeSourceId}\u0000${h.native.deviceKey}\u0000${h.cap.key}`;
+          if (seenHit.has(hitKey)) continue;
+          seenHit.add(hitKey);
+          hits.push({ ...h, matchedUid: uid });
+        }
+      }
+
       const sameKind = hits.filter((h) => h.cap.kind === cap.kind);
       const [only] = sameKind;
-      if (uid && only && sameKind.length === 1) {
-        claims.push({ dev, cap, native: only.native, natCap: only.cap, uid });
+      if (only && sameKind.length === 1) {
+        claims.push({ dev, cap, native: only.native, natCap: only.cap, uid: only.matchedUid });
         continue;
       }
       if (sameKind.length > 1) {
@@ -211,6 +349,7 @@ export function matchHaEntitiesByUniqueId(
         hits.length > 0,
         heldTokens,
         nativeDevices[0]?.nativeIntegration,
+        uiInfo,
       );
       list.push(stayingOf(dev, cap, reason));
       stayingByDevice.set(dev.deviceId, list);
@@ -317,20 +456,26 @@ function stayingReason(
   idKnown: boolean,
   heldTokens: ReadonlySet<string>,
   integration: HouseIntegrationId | undefined,
+  uiInfo: KnxUiEntityMatchInfo | null,
 ): HouseMoveStayingReason {
   if (dev.haConnection) return 'ha_connection';
   // The native side has this very id, for another kind of thing.
   if (idKnown) return 'read_differently';
+  const isHeld = (ga: string) => heldTokens.has(`integration_uid:${integration ?? 'knx'}:${ga}`);
+  if (uiInfo) {
+    if (!uiInfo.addresses.some(isHeld)) return 'not_in_project';
+    if (cap.kind !== 'climate') return 'read_differently';
+    if (uiInfo.usesSetpointShift) return 'setpoint_shift';
+    return 'setpoint_differs';
+  }
   const shape = knxHaUniqueIdShape(cap.meta.haUniqueId);
   if (shape.kind === 'made_in_ha_ui') return 'made_in_ha_ui';
   if (shape.kind === 'ha_connection') return 'ha_connection';
   if (shape.kind === 'own') return 'own_unique_id';
   // A native device uses one of its addresses, in another way than Home Assistant does.
-  const isHeld = (ga: string) => heldTokens.has(`integration_uid:${integration ?? 'knx'}:${ga}`);
   if (!shape.addresses.some(isHeld)) return 'not_in_project';
   if (cap.kind !== 'climate') return 'read_differently';
-  // Home Assistant's climate id ends in its setpoint shift address, or `None`. With a shift Home Assistant sets the
-  // temperature through it, which Whombat doesn't do yet, so such a thermostat never pairs.
+  // Home Assistant's climate id ends in its setpoint shift address, or `None`.
   const shift = cap.meta.haUniqueId?.trim().split('_')[3];
   if (shift && isGroupAddress(shift)) return 'setpoint_shift';
   return 'setpoint_differs';
