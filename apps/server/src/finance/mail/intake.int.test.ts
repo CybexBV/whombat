@@ -14,6 +14,7 @@ import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
 import { and, count, eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { addTestMember } from '../../channels/testing';
+import { readPdf } from '../../connectors/pdf-read';
 import { storeGoogleConnection } from '../../connectors/store';
 import { GoogleApiError } from '../../connectors/types';
 import type { FakeGoogleWorkspace } from '../../connectors/workspace-fake';
@@ -34,9 +35,9 @@ import { useTestServer } from '../../test/harness';
 import { minimalPdf, minimalPdfPages } from '../../test/pdf';
 import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
-import { financeArchive } from '../archive';
+import { financeArchive, onFinanceDocumentStored } from '../archive';
 import { financeMailSetState } from '../commands/mail';
-import { readWaitingDocuments } from '../documents/process';
+import { readStoredDocument, readWaitingDocuments } from '../documents/process';
 import { FinanceMailIntake, financeMailIntakeFor } from './intake';
 
 const t = useTestServer({ seed: true, app: true });
@@ -1030,5 +1031,69 @@ describe('invoices that wait for a business', () => {
       .from(principals)
       .where(eq(principals.id, signed?.actorId ?? ''));
     expect(signer?.system).toBe('finance');
+  });
+
+  it('reads each kept inbox PDF only once, reusing its fields and evidence for the dossier', async () => {
+    const [inbox] = await t.services.db
+      .select({ id: financeMailSources.id })
+      .from(financeMailSources)
+      .where(eq(financeMailSources.folderId, MAIL_FOLDER_INBOX));
+    expect(inbox?.id).toBeTruthy();
+    const inboxId = inbox?.id ?? '';
+
+    const invoiceBytes = bill({ number: 'RO-2027-01', buyer: TO_HOLDING });
+    const letterBytes = minimalPdf([
+      'Hondsrug College',
+      'Newsletter for May',
+      'Sports day is on Friday afternoon',
+    ]);
+    deliver('m-read-once-invoice', {
+      labels: ['INBOX'],
+      from: 'Supplier <billing@supplier.example.com>',
+      pdfBytes: invoiceBytes,
+    });
+    deliver('m-read-once-letter', {
+      labels: ['INBOX'],
+      from: 'Hondsrug College <office@school.example.com>',
+      pdfBytes: letterBytes,
+    });
+
+    const spy = vi.fn((bytes: Uint8Array, maxChars: number) => readPdf(bytes, maxChars));
+    const intake = new FinanceMailIntake(t.services, { read: { readPdf: spy } });
+    const stop = onFinanceDocumentStored(readStoredDocument({ readPdf: spy }));
+    try {
+      for (let i = 0; i < 4; i++) await intake.syncSource(inboxId);
+      await t.services.background.settle();
+      // Catch-up finds nothing unread and reads nothing again.
+      const catchUp = await readWaitingDocuments(t.services, { readPdf: spy });
+      expect(catchUp).toEqual({ read: 0, failed: 0 });
+    } finally {
+      stop();
+    }
+
+    const callsFor = (target: Buffer) =>
+      spy.mock.calls.filter(([b]) => Buffer.compare(Buffer.from(b), target) === 0).length;
+    expect(callsFor(invoiceBytes)).toBe(1);
+    expect(callsFor(letterBytes)).toBe(1);
+
+    expect(await storedFrom('m-read-once-letter')).toBe(0);
+    const kept = await dossierOf('m-read-once-invoice');
+    expect(kept?.fields.invoiceNumber).toBe('RO-2027-01');
+    expect(kept?.fields.totalGross).toBe(12100);
+    const [docLink] = await t.services.db
+      .select({ documentId: financeDossierDocuments.documentId })
+      .from(financeDossierDocuments)
+      .where(eq(financeDossierDocuments.dossierId, kept?.id ?? ''));
+    expect(docLink?.documentId).toBeTruthy();
+    expect(kept?.evidence.invoiceNumber).toMatchObject({
+      source: 'pdf_text',
+      documentId: docLink?.documentId,
+      page: 1,
+    });
+    expect(kept?.evidence.totalGross).toMatchObject({
+      source: 'pdf_text',
+      documentId: docLink?.documentId,
+      page: 2,
+    });
   });
 });

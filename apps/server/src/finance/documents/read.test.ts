@@ -3,7 +3,14 @@ import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import { minimalPdfPages } from '../../test/pdf';
 import { changedPaths } from './commands';
-import { cleanFields, documentFormat, readPdfDocument, readUbl } from './read';
+import {
+  cleanFields,
+  documentFormat,
+  readDocumentBytes,
+  readPdfDocument,
+  readUbl,
+  withEvidenceDocumentId,
+} from './read';
 
 const fixture = (name: string) =>
   new Uint8Array(readFileSync(new URL(`../formats/fixtures/${name}`, import.meta.url)));
@@ -83,6 +90,16 @@ describe('reading a PDF', () => {
       supplier: { name: 'Acme Supplies B.V.' },
     });
     expect(read.evidence.totalGross).toMatchObject({ source: 'pdf_text', documentId: DOC, page: 2 });
+  });
+
+  it('keeps evidence before storage with a null document id and attaches the stored id on reuse', async () => {
+    const bytes = new Uint8Array(minimalPdfPages(INVOICE_PDF_PAGES));
+    const pre = await readDocumentBytes({ mediaType: 'application/pdf', originalName: 'invoice.pdf' }, bytes);
+    expect(pre.problem).toBeNull();
+    expect(pre.evidence.totalGross).toMatchObject({ source: 'pdf_text', documentId: null, page: 2 });
+    const attached = withEvidenceDocumentId(pre, DOC);
+    const direct = await readPdfDocument(bytes, DOC);
+    expect(attached).toEqual(direct);
   });
 
   it('says a PDF without text can’t be read, keeping its page count', async () => {
