@@ -1246,4 +1246,53 @@ describe('UniFi Protect device and capability matching', () => {
       'protect:camera:cam_1:detection',
     ]);
   });
+
+  it('never pairs a writable HA floodlight control with a read-only Protect floodlight target', () => {
+    const haCaps: HaCapabilityMatchInput[] = [
+      {
+        id: 'hcp_ha_flood',
+        externalId: 'reg_light_flood',
+        entityId: 'light.driveway_floodlight',
+        name: 'Driveway floodlight',
+        kind: 'light',
+        readOnly: false,
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        id: 'hcp_ha_flood_motion',
+        externalId: 'reg_bin_flood_motion',
+        entityId: 'binary_sensor.driveway_floodlight_motion',
+        name: 'Driveway motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion', unit: null },
+      },
+    ];
+    const protectCaps: NativeCapabilityMatchInput[] = [
+      {
+        key: 'protect:light:light_1',
+        externalId: 'protect:light:light_1',
+        name: 'Driveway floodlight',
+        kind: 'light',
+        readOnly: true,
+        meta: { deviceClass: null, unit: null },
+      },
+      {
+        key: 'protect:light:light_1:motion',
+        externalId: 'protect:light:light_1:motion',
+        name: 'Driveway floodlight motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion', unit: null },
+      },
+    ];
+
+    const res = matchDeviceCapabilities('protect:light:light_1', haCaps, protectCaps);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.matched.map((m) => [m.haCapabilityId, m.nativeExternalId])).toEqual([
+      ['hcp_ha_flood_motion', 'protect:light:light_1:motion'],
+    ]);
+    expect(res.unmatchedHa.map((u) => u.capabilityId)).toEqual(['hcp_ha_flood']);
+    expect(res.unmatchedNative.map((u) => u.capabilityKey)).toEqual(['protect:light:light_1']);
+  });
 });

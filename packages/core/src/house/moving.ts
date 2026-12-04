@@ -706,13 +706,13 @@ export function matchDeviceCapabilities(
       return Boolean((haDc && haDc === natDc) || (haUnit && haUnit === natUnit));
     }
 
-    // Controls: never pair a door cover with a non-door blind, and never pair read-only event buttons
-    // (doorbell rings, smart detections) with writable command buttons or unrelated event classes.
+    // Controls (anything other than readings and cameras): never pair a writable Home Assistant control
+    // with a read-only target (e.g. a writable HA floodlight onto read-only Protect), never pair a door
+    // cover with a non-door blind, and never pair read-only event buttons with writable buttons.
+    if (ha.kind !== 'camera' && ha.readOnly !== true && nat.readOnly === true) return false;
     if (ha.kind === 'cover' && isDoorCoverCap(ha) !== isDoorCoverCap(nat)) return false;
     if (ha.kind === 'button') {
-      if (ha.readOnly !== undefined && nat.readOnly !== undefined && ha.readOnly !== nat.readOnly) {
-        return false;
-      }
+      if (ha.readOnly === true && nat.readOnly !== true) return false;
       if (ha.readOnly === true || nat.readOnly === true) {
         return Boolean(haDc && natDc && haDc === natDc);
       }
