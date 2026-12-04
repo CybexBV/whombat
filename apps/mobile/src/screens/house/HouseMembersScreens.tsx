@@ -30,6 +30,7 @@ import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 
 const KIND_WORD = {
   room: 'house.kindRoom',
@@ -150,6 +151,9 @@ export function HouseMemberPage({
   const devices = useHouseDevicesPages(burrow, 'all', query, { enabled: adding });
   const [permissions, setPermissions] = useState(member.permissions);
   const [picked, setPicked] = useState<HouseTileRef[]>(() => [...member.defaultForYou]);
+  useUnsavedChanges(
+    !sameDraft({ permissions, picked }, { permissions: member.permissions, picked: member.defaultForYou }),
+  );
 
   const technicalWord = t('house.technical');
   const technicalName = (overview && formatHouseTechnicalName(overview, locale)) ?? technicalWord;

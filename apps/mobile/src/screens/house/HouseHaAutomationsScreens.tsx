@@ -496,11 +496,7 @@ export function HouseHaAutomationPage({
 
   return (
     <View style={{ gap: 16 }}>
-      <MovingHead
-        integration="homeassistant"
-        title={item.name}
-        sub={headLine(w, item)}
-      />
+      <MovingHead integration="homeassistant" title={item.name} sub={headLine(w, item)} />
       {item.haEnabled === false && !rec ? <Note>{w.haOff}</Note> : null}
 
       {rec ? (

@@ -46,6 +46,7 @@ import { QrCode } from '../../ui/QrCode';
 import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseRow } from './HouseMembersScreens';
+import { useHeaderSave, useUnsavedChanges } from './settingsGuard';
 
 /** What the settings sheet's Back asks Apple Home first: true when it closed its own question. */
 export type AppleHomeBack = MutableRefObject<(() => boolean) | null>;
@@ -132,6 +133,32 @@ export function HouseAppleHomePage({
     </Text>
   );
 
+  const changed = Boolean(page && draft !== null && !sameAppleHomePicks(draft, page.picks));
+  const over = page ? appleHomeOverLimit(draft ?? page.picks, page.maxBridged) : 0;
+  const save = async () => {
+    if (!page) return;
+    setError(null);
+    try {
+      await set.mutateAsync({ picks: draft ?? page.picks });
+      setDraft(null);
+      onToast(w.picks.saved);
+    } catch (err) {
+      setError(refusalWords(err, locale));
+    }
+  };
+  useUnsavedChanges(changed);
+  // A long page: Save sits in the header, in reach wherever the person is on it.
+  useHeaderSave(
+    page?.available
+      ? {
+          label: w.picks.save,
+          busy: set.isPending,
+          disabled: !changed || over > 0 || set.isPending,
+          onPress: () => void save(),
+        }
+      : null,
+  );
+
   if (pageQuery.isLoading) return hint(t('house.loading'));
   if (!page) {
     return (
@@ -143,9 +170,7 @@ export function HouseAppleHomePage({
   if (!page.available) return hint(w.unavailable);
 
   const picks = draft ?? page.picks;
-  const changed = draft !== null && !sameAppleHomePicks(draft, page.picks);
   const count = appleHomePickCount(picks);
-  const over = appleHomeOverLimit(picks, page.maxBridged);
   const status = formatAppleHomeStatus(page.bridge, locale);
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? null;
   const edit = (next: (p: HouseAppleHomePicks) => HouseAppleHomePicks) => setDraft(next(picks));
@@ -163,17 +188,6 @@ export function HouseAppleHomePage({
       setError(refusalWords(err, locale));
     }
   };
-  const save = async () => {
-    setError(null);
-    try {
-      await set.mutateAsync({ picks });
-      setDraft(null);
-      onToast(w.picks.saved);
-    } catch (err) {
-      setError(refusalWords(err, locale));
-    }
-  };
-
   return (
     <View style={{ gap: 16 }}>
       {error ? (
@@ -405,14 +419,6 @@ export function HouseAppleHomePage({
         </View>
         {hint(w.doors[picks.doors.actionPolicy].hint)}
       </View>
-
-      <Button
-        label={w.picks.save}
-        variant="primary"
-        busy={set.isPending}
-        disabled={!changed || over > 0}
-        onPress={() => void save()}
-      />
 
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.reset.title}</HouseSectionLabel>

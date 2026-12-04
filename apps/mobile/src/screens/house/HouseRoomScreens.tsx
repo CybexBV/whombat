@@ -23,6 +23,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { HouseSectionLabel } from './HouseIcons';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 
 /** Which room screen page is open: a new one, or the screen with this id. */
 export type RoomScreenPage = { kind: 'add' } | { kind: 'change'; screenId: string };
@@ -243,6 +244,17 @@ function RoomScreenForm({
   const [lettersProblem, setLettersProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  useUnsavedChanges(
+    !sameDraft(
+      { letters, name, roomId, cameraId },
+      {
+        letters: '',
+        name: screen?.name ?? '',
+        roomId: screen?.roomId ?? '',
+        cameraId: screen?.cameraDeviceId ?? '',
+      },
+    ),
+  );
 
   const inputStyle = {
     minHeight: 44,

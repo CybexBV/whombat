@@ -85,6 +85,7 @@ import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { WhatWhombatWatches } from '../thing/WhatWhombatWatches';
 import { HouseSectionLabel } from './HouseIcons';
+import { sameDraft, useHeaderSave, useUnsavedChanges } from './settingsGuard';
 
 /** The House settings pages this file draws. */
 export type HouseLaterSub = 'alarm' | 'scenes' | 'sceneEdit' | 'spot' | 'alerts' | 'cold';
@@ -570,6 +571,9 @@ function SceneEditor({
   const room = useHouseRoomPages(burrow, pickRoomId || null);
   const candidates = houseSceneCandidates(room.devices, draft, locale, unit);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The scene as the editor opened it: Back asks before it drops changes to it.
+  const [opened] = useState(draft);
+  useUnsavedChanges(!sameDraft(draft, opened));
   const full = draft.actions.length >= 60;
   const roomOptions = settings.rooms.map((r) => ({ value: r.id as string, label: r.name }));
 
@@ -858,7 +862,9 @@ function AlarmEditor({
   const w = houseAlarmWords(locale);
   const save = useHouseAlarmSave(burrow);
   // Picks that left the lists (a person without Alerts, a siren that went read-only) would stop every Save.
-  const [config, setConfig] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [initial] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [config, setConfig] = useState<HouseAlarmConfig>(initial);
+  useUnsavedChanges(!sameDraft(config, initial));
   const intruders = data.sensorOptions.filter((o) => o.safetyKind === null);
   const safetyRows = alarmSafetySensorRows(data.sensorOptions, config);
   const sensorModes = (capabilityId: string) => config.sensors.find((s) => s.capabilityId === capabilityId);
@@ -881,6 +887,14 @@ function AlarmEditor({
       onError(houseAlarmErrorWord(err, locale));
     }
   };
+
+  // A long page: Save sits in the header, in reach wherever the person is on it.
+  useHeaderSave({
+    label: save.isPending ? w.saving : w.save,
+    busy: save.isPending,
+    disabled: save.isPending,
+    onPress: () => void submit(),
+  });
 
   const delayRow = (
     kind: 'exitDelaySeconds' | 'entryDelaySeconds',
@@ -1164,13 +1178,6 @@ function AlarmEditor({
           </View>
         </View>
       ) : null}
-
-      <Button
-        label={save.isPending ? w.saving : w.save}
-        variant="primary"
-        disabled={save.isPending}
-        onPress={() => void submit()}
-      />
     </View>
   );
 }
@@ -1202,6 +1209,17 @@ function SpotEditor({
   const [label, setLabel] = useState(spot?.label ?? '');
   const [radius, setRadius] = useState(spot?.radiusM ?? 150);
   const [note, setNote] = useState<string | null>(null);
+  useUnsavedChanges(
+    !sameDraft(
+      { lat, lon, label, radius },
+      {
+        lat: spot ? String(spot.lat) : '',
+        lon: spot ? String(spot.lon) : '',
+        label: spot?.label ?? '',
+        radius: spot?.radiusM ?? 150,
+      },
+    ),
+  );
 
   const write = async (next: HouseSpot | null) => {
     onError(null);
