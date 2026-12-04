@@ -200,6 +200,13 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
+| HOU-780 | House automations load and run Whombat scenes on both engines, resync on scene edits, and move previews list dependent Whombat scenes. (`house-wiring.md`) |
+| HOU-781 | Imported Home Assistant scenes, scripts and helpers can be adopted standalone into Whombat, and automations adopt valid scenes on turn-on. (`house-wiring.md`) |
+| HOU-782 | Allowed lock actions inside imported Home Assistant scenes split onto calling automations as lock steps at minor 75; unlocks stay refused. (`house-wiring.md`) |
+| HOU-783 | Re-importing Home Assistant automations resolves moved devices through `originHa*` fields, preferring moved non-HA devices without guessing. (`house-wiring.md`) |
+| HOU-784 | Phone Home/Away presence and 12-hour staleness feed `house_automation_state.presence` and both engines in the commit pipeline without presence events. (`house-wiring.md`) |
+| HOU-785 | Dusty's House approval error messages name the failing device's or scene's real source instead of always blaming Home Assistant. (`house-wiring.md`) |
+| HOU-786 | "Why it's on" also resolves lights on native sources from Whombat's own action records and house automation runs within a tight time window. (`house-wiring.md`) |
 
 ## Conversations and behaviour
 

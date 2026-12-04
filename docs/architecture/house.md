@@ -3,7 +3,8 @@
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
 Decisions and their reasons: [house.md](../decisions/house.md), [house-members.md](../decisions/house-members.md),
 [house-scenes.md](../decisions/house-scenes.md), [house-presence-alerts.md](../decisions/house-presence-alerts.md),
-[house-room-screens.md](../decisions/house-room-screens.md) and [house-service.md](../decisions/house-service.md).
+[house-room-screens.md](../decisions/house-room-screens.md), [house-service.md](../decisions/house-service.md) and
+[house-wiring.md](../decisions/house-wiring.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
 (house, temperature unit, spot and geofence radius, groups, rooms, devices, capability ids, classes, limits, cold
@@ -56,7 +57,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
-  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`):
+  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`;
+  standalone scene/script/helper adoption and scene lock splitting from 75, `HOUSE_WIRING_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
@@ -128,9 +130,10 @@ state and people's coordinates never enter Postgres.
     read).
   - `presence.ts`: per-person opt-in Home/Away reporting (`house.presence`, `house.presence.set` in `SECRET_API_OPS`
     with `retry: 'never'` and a strict schema rejecting coordinates, deleting the row when a person without `see`
-    turns sharing off or keeping a cleared `sharing: false` row for people with `see`, recording only sharing on/off
-    without state in `events`, deleting rows on member removal, and checking 12-hour `unknown` transitions every 30
-    seconds).
+    turns sharing off or keeping a cleared `sharing: false` row for people with `see`, updating
+    `house_automation_state.presence` in the same transaction without emitting signed presence events, recording only
+    sharing on/off without state in `events`, deleting rows and automation presence on member removal or revoked `see`,
+    and checking 12-hour `unknown` transitions every 30 seconds via `house.presence.sync_automations`).
   - `alerts.ts`: 10 house checks registered in What Whombat watches under `house:<houseId>` (6 ON, 4 OFF), 30-second
     alert evaluation with 5-minute What Whombat watches pass writes, urgent life-safety checks ignoring House quiet
     windows while quiet windows quiet only non-urgent alerts and never resolve open episodes, 3-minute
@@ -143,10 +146,12 @@ state and people's coordinates never enter Postgres.
   - `stills.ts`: `house.image` camera still loader enforcing `cameras` permission and device/capability visibility
     before an in-memory 5 s / 16 MiB LRU single-flight cache, sizing JPEG/PNG/WebP bytes to at most 480 px (or 1280 px
     when requested) and fetching from Home Assistant `camera_proxy`, UniFi Protect, or registered native engines.
-  - `why-on.ts`: pure "why it's on" resolver (Whombat action record matched by HA `last_changed` context id, else a
-    context-filtered HA logbook entry within the 10-day recorder window naming an automation/script via
-    `context_domain`/`context_entity_id`/`context_name` or a person via `context_user_id` through the owner-confirmed
-    user mapping, else time only).
+  - `why-on.ts`: pure "why it's on" resolver: for Home Assistant lights, matches Whombat action records by HA
+    `last_changed` context id, else a context-filtered HA logbook entry within the 10-day recorder window naming an
+    automation/script via `context_domain`/`context_entity_id`/`context_name` or a person via `context_user_id` through
+    the owner-confirmed user mapping; for native lights, matches Whombat's own `house_actions` and house
+    `automation_runs` / `automation_run_steps` (including Whombat scenes and sequences) within a tight window around
+    `lastChanged` (15 s before, 5 s after); else shows time only.
   - `weather.ts`: outside weather from Whombat's configured place (raw MET symbol code), falling back to Home
     Assistant's persisted `weather.*` entity (raw HA state string).
   - `service.ts`: `HouseService` coordinating engines, process-scoped `serverStartId`, monotonic per-house `liveVersion`
@@ -355,8 +360,12 @@ state and people's coordinates never enter Postgres.
   steps of kind `house`, kept once per `house:<runId>`), with `house.automation.ran` or `house.automation.refused` in
   the audit log. Notices are posted by the automation's principal in its room or the owner's chat; one made while the
   server was away says the local time it happened, and only each automation's latest is posted after an outage.
-  Helpers keep the newest value by `changedAt` (`house_helpers`); sequences live in `house_sequences`; presence in
-  `house_automation_state`. The house's spot is the box's place and time zone.
+  Helpers keep the newest value by `changedAt` (`house_helpers`); sequences live in `house_sequences`; Whombat scenes
+  live in `house_scenes` (converted into `HouseSceneDefinition` in `loadHouseAutomationCatalog`, synced to both engines
+  on `house.scene.set` / `house.scene.remove` and tracked in the 30-second sweep's `factsOf`); presence lives in
+  `house_automation_state` (kept in step by `house.presence.set`, `house.presence.sync_automations`, `house.permissions.set`,
+  member removal, and `house.automations.presenceSet`, delivered in order to both engines). The house's spot is the
+  box's place and time zone.
 - **Moves and brought-over automations.** The service registers itself as the runtime for brought-over Home
   Assistant automations (`setHouseHaAutomationRuntime`) when it starts, and tells device moves that house automations
   run (`registerHouseAutomationsReady`) while the release gate is open and it runs. A brought-over automation turned on
@@ -459,7 +468,10 @@ form:
   row for callers without `see`, or keeping a `sharing: false` row with cleared state for callers with `see`), removing
   a member deletes their row, and only toggling sharing on/off writes a `house.presence_updated` event without state.
   Effective status turns `unknown` after 12 hours without a report, when background location is denied, or before a
-  first report; the 30-second housekeeping tick broadcasts a live `house.update` when a person turns `unknown`.
+  first report; both `house.presence.set` and the 30-second housekeeping tick (`house.presence.sync_automations`) keep
+  `house_automation_state.presence` and both automation engines in step inside the commit pipeline while broadcasting a
+  live `house.update` on status transitions. Turning sharing off, revoking `see`, or removing a member deletes their
+  automation presence entry and cancels their presence holds so they cannot block `everyone_away`.
   `HouseOverview.people` is shown to viewers with `see` and always omitted on room screens (`HouseViewer.roomScreen`).
 - **House alerts and pushes**: ten checks register in What Whombat watches under `house:<houseId>` (`house.leak`,
   `house.smoke`, `house.carbon_monoxide`, `house.gas_heat`, `house.cold_warm`, and `house.source_down` start ON;
@@ -532,8 +544,9 @@ form:
 - `house_door` always routes through `house.assistant_door` (keyed on `connections.write`, clamped to `ask`), binding
   the connection's `callTarget` into the approval hash. Cards name both control and device (and gate/garage/door for
   doors), resolve `toggle` into concrete `turn_on`/`turn_off` at ask time, wake Dusty with plain short lines after
-  approval (including when execution fails before anything is sent, and saying "Part of the scene ran" in EN/NL on
-  partial scene runs), and keep raw source details on the card/receipt, never in chat.
+  approval (including when execution fails before anything is sent, naming the failing device's or scene's real source
+  rather than assuming Home Assistant, and saying "Part of the scene ran" in EN/NL on partial scene runs), and keep raw
+  source details on the card/receipt, never in chat.
 
 ## Access, older apps, and live updates
 
@@ -929,9 +942,14 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
 
 - **Translator (pure, `packages/core/src/house/ha-automations/`)**: turns one stored read
   (`HouseHaMigrationSnapshot`) and the house's mapping (`HouseHaTranslationContext`: live capabilities with their
-  safety classification, rooms and floors by Home Assistant area and floor id, confirmed people, climate limits, time
-  zone) into `HouseHelperDefinition`s with their current state, `HouseSceneDefinition`s, `HouseSequenceDefinition`s
-  and `HouseAutomationProgram`s, in that order so references resolve. Each item is `can_move`,
+  safety classification and moved devices' `originHa*` ids, rooms and floors by Home Assistant area and floor id,
+  confirmed people, climate limits, time zone) into `HouseHelperDefinition`s with their current state,
+  `HouseSceneDefinition`s, `HouseSequenceDefinition`s and `HouseAutomationProgram`s, in that order so references
+  resolve (preferring a moved non-HA device over a bridge copy without guessing on multi-relay devices). Whombat scenes
+  keep locks out, so an allowed lock (`door: lock`) action inside a Home Assistant scene moves onto calling automations
+  as a door-lock step (`scene_locks_to_steps`), a lock-only scene stays out of Whombat scenes
+  (`scene_locks_not_allowed`), and unlocks stay refused (apps below `HOUSE_WIRING_MINOR` receive compatible fallback
+  codes). Each item is `can_move`,
   `can_move_with_changes` (with `HouseHaChange` codes) or `stays_in_ha` (with `HouseHaReason` codes, an allowlist
   refusal carrying its exact code). Parts switched off in Home Assistant are skipped. What can't be expressed exactly
   is refused or named as a change, never dropped: device triggers, conditions and actions resolve their entity through
@@ -974,19 +992,23 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   automation it goes through the move (“Moving a device off Home Assistant”), so both record the same.
 - **Running on the box (`ha-automations-adopt.ts`, `ha-automations-follow.ts`)**: turning a brought-over automation
   on adopts it in the same commit: it becomes a row of the Automations list under its `aut_` id, published as the
-  owner's and posting in the owner's own Chat (`ensurePersonalDm`), and the helpers and scripts it uses become `house_helpers` and
-  `house_sequences` rows under their `hhp_` and `hsq_` ids; the server engine then runs it. Before that every device it
-  acts on, its scripts' too, must be one Whombat can change (`device_not_writable` with the device's name and
-  `look_only`, `read_only` or `gone` otherwise), and an automation or script that uses a brought-over scene is refused
-  (`uses_scene`). Turning an adopted one on again switches the automation on as it is now. From then on its record
-  follows the automation: every switch, on either page or by the housekeeping job, goes through
-  `applyHouseAutomationChange`, which calls `followAdoptedAutomation` to update the record and sign the replacement
-  event; deleting the automation, helper or sequence removes its record (`forgetBroughtOverItem`), an automation deleted
-  while on signing its replacement off first, and removing an adopted automation on the Home Assistant page deletes it
-  from the Automations list. A Home Assistant source can be removed once nothing brought over still needs it
-  (`broughtOverStillDependingOn`) and no adopted automation that is on still starts on, checks or acts on a device of it
-  that never moved (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while anything brought over
-  remains (`has_house_automations`).
+  owner's and posting in the owner's own Chat (`ensurePersonalDm`), and the helpers, scripts and valid scenes it uses
+  become `house_helpers`, `house_sequences` and `house_scenes` rows under their `hhp_`, `hsq_` and `hsc_` ids; the
+  server or house engine then runs it. Brought-over helpers, scripts (with their transitive dependencies) and scenes
+  can also be adopted on their own via `house.haAutomations.set_enabled` (`enabled: true`, shown as "Add to Whombat" on
+  web and phone). Before adoption every device acted on, its scripts' and scenes' too, must be one Whombat can change
+  (`device_not_writable` with the device's name and `look_only`, `read_only` or `gone` otherwise), and scenes are
+  re-checked against the scene allowlist and 100-scene cap (`uses_scene` applies only when an automation references a
+  brought-over scene without a valid scene definition). Turning an adopted automation on again switches it on as it is
+  now. From then on its record follows the automation: every switch, on either page or by the housekeeping job, goes
+  through `applyHouseAutomationChange`, which calls `followAdoptedAutomation` to update the record and sign the
+  replacement event; deleting the automation, helper, sequence or scene removes its record (`forgetBroughtOverItem`),
+  an automation deleted while on signing its replacement off first, and removing an adopted automation or scene on the
+  Home Assistant page deletes it from the Automations list or `house_scenes` (stripping For you pins) too. A Home
+  Assistant source can be removed once nothing brought over still needs it (`broughtOverStillDependingOn`) and no
+  adopted automation that is on still starts on, checks or acts on a device of it that never moved, including through
+  adopted scenes (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while
+  anything brought over remains (`has_house_automations`).
 - **The originals, followed live (`ha-automations-originals.ts`, `ha-automations-originals-watch.ts`)**: the Home
   Assistant bridge follows the `automation.*` entity of every brought-over automation on a `subscribe_entities` of its
   own (`followOriginals`), set at each house refresh and after an import or removal; its changes go to the follower, not
@@ -1038,7 +1060,7 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   (`readHaRelatedMany`; a preview asks afresh, the prepare that follows reuses its answers for two minutes), and from
   the stored inventory for whatever it didn't answer (`haFromStoredList`); Whombat
   automations (those that can't be rewritten, including ones made on the native integration's own copy of the device),
-  For you pins and screens. Whombat scenes aren't part of House yet, so the preview lists none. Device detail carries a
+  For you pins, screens, and Whombat scenes (`whombatScenes`) referencing moving devices. Device detail carries a
   `moveOffer` for the owner when one clear match exists.
 - **KNX, entity by entity** (`move-entities.ts`, `matchHaEntitiesByUniqueId` in `@whombat/core`): most of Home
   Assistant's KNX entities have no device there, and its KNX devices are groupings, not hardware. Every Home Assistant
