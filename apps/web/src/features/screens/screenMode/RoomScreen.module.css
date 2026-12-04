@@ -138,7 +138,8 @@
 
 .event {
   display: grid;
-  grid-template-columns: 76px minmax(0, 1fr);
+  /* Wide enough for an all-day label in either language (“All day”, “Hele dag”) on one line. */
+  grid-template-columns: 88px minmax(0, 1fr);
   gap: 12px;
   align-items: baseline;
   font-size: 18px;
@@ -149,6 +150,7 @@
   font-family: var(--font-mono);
   font-size: 16px;
   color: var(--ink2);
+  white-space: nowrap;
 }
 
 .eventTitle {
