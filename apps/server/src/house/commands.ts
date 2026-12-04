@@ -12,43 +12,64 @@
  */
 import {
   HOUSE_FOR_YOU_MAX,
+  HOUSE_TECHNICAL_GROUP_NAME,
   HouseCapabilityId,
   HouseClimateLimits,
+  HouseColdWatch,
   HouseDeviceClass,
   HouseDeviceId,
   HouseDevicePlacement,
   HouseGroupDraft,
+  HouseMemberPermissions,
   HouseNativeInstanceId,
   HousePersonMapId,
   HousePosition,
   HouseRoomDraft,
   HouseRoomId,
+  HouseSetupDeviceClassChoice,
   HouseSourceId,
+  HouseSpot,
   HouseTempUnit,
   HouseTileRef,
+  houseThingId,
+  isColdWatchCapableSensor,
   newId,
+  normalizeHousePermissions,
   PrincipalId,
+  topics,
 } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
+  applianceEndpoints,
   catalogConnections,
   houseCapabilities,
   houseDevices,
   houseForYou,
   houseGroups,
   housePeopleMap,
+  housePermissions,
+  houseRoomScreens,
   houseRooms,
   houseSources,
   houses,
+  noticeQuiets,
+  noticeStates,
   principals,
+  quietWindows,
+  thingCauses,
+  watchOffs,
+  watchOns,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
+import { announceRevocation, type Revocation, revokeEndpointIn } from '../managed/trust';
+import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import { houseSyncAlerts } from './alerts';
 import {
   HOUSE_ACTION_COMMANDS,
   HOUSE_ACTION_RETENTION_MS,
@@ -61,6 +82,26 @@ import {
   viewerForActor,
 } from './commands-actions';
 import {
+  HOUSE_ASSISTANT_COMMANDS,
+  houseAssistantAct,
+  houseAssistantDoor,
+  houseAssistantSceneRun,
+} from './commands-assistant';
+import {
+  HOUSE_INVENTORY_COMMANDS,
+  houseInventoryDecide,
+  houseInventoryPruneTokens,
+  houseInventorySaveSnapshot,
+  houseInventorySetToken,
+} from './commands-inventory';
+import {
+  HOUSE_SCENE_COMMANDS,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
+  houseSettleSceneActions,
+} from './commands-scenes';
+import {
   houseSetExcludedEntities,
   houseSyncSource,
   INSERT_CHUNK_SIZE,
@@ -71,17 +112,34 @@ import {
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
 import { syncHouseNativeMarker } from './native-marker';
+import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
+import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
+import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer } from './visibility';
 
 export {
   HOUSE_ACTION_RETENTION_MS,
+  HOUSE_INVENTORY_COMMANDS,
   houseAct,
+  houseAssistantAct,
+  houseAssistantDoor,
+  houseAssistantSceneRun,
   houseDoor,
+  houseInventoryDecide,
+  houseInventoryPruneTokens,
+  houseInventorySaveSnapshot,
+  houseInventorySetToken,
+  housePresenceSet,
   housePruneActions,
   houseRecoverActions,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
   houseSetExcludedEntities,
   houseSettleAction,
+  houseSettleSceneActions,
+  houseSyncAlerts,
   houseSyncSource,
   validateHouseActionTarget,
 };
@@ -100,6 +158,7 @@ export const houseSetup = defineCommand({
   schema: z.object({
     name: z.string().trim().min(1).max(80),
     sources: z.array(SetupSourceInput).max(20).default([]),
+    deviceClasses: z.array(HouseSetupDeviceClassChoice).max(200).optional(),
   }),
   async apply(tx, ctx, input) {
     await requireOwnerActor(tx, ctx);
@@ -195,7 +254,7 @@ export const houseSetup = defineCommand({
       {
         id: newId('houseGroup'),
         houseId,
-        name: 'Technical',
+        name: HOUSE_TECHNICAL_GROUP_NAME,
         kind: 'technical',
         position: groupPos++,
         externalFloorId: null,
@@ -243,6 +302,15 @@ export const houseSetup = defineCommand({
       await insertChunked(roomValues, INSERT_CHUNK_SIZE, (chunk) => tx.insert(houseRooms).values(chunk));
     }
 
+    // Index optional owner classifications from setup preview by connectionId + externalId.
+    const overridesByConn = new Map<string, Map<string, z.output<typeof HouseDeviceClass>>>();
+    for (const choice of input.deviceClasses ?? []) {
+      const m =
+        overridesByConn.get(choice.connectionId) ?? new Map<string, z.output<typeof HouseDeviceClass>>();
+      m.set(choice.externalId, choice.deviceClass);
+      overridesByConn.set(choice.connectionId, m);
+    }
+
     // Insert sources, devices, capabilities and HA people mappings.
     for (const src of input.sources) {
       await tx.insert(houseSources).values({
@@ -268,6 +336,8 @@ export const houseSetup = defineCommand({
         engine: src.engine,
         devices: src.discovery.devices,
         roomByAreaId,
+        // A native source has no connection, so no preview choices.
+        classOverrides: src.connectionId ? overridesByConn.get(src.connectionId) : undefined,
         now: ctx.now,
       });
       await upsertDiscoveredPeople(tx, houseId, src.sourceId, src.discovery.people, ctx.now);
@@ -326,8 +396,66 @@ export const houseRemove = defineCommand({
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
       .where(eq(houseSources.houseId, house.id));
+    const permRows = await tx
+      .select({ principalId: housePermissions.principalId, permissions: housePermissions.permissions })
+      .from(housePermissions)
+      .where(eq(housePermissions.houseId, house.id));
+    const notifiedMemberIds = permRows
+      .filter((p) => normalizeHousePermissions(p.permissions).see)
+      .map((p) => p.principalId);
+
+    // Revoke every enrolled room screen's endpoint and dedicated principal atomically before deleting House.
+    const roomScreenRows = await tx
+      .select({
+        id: houseRoomScreens.id,
+        principalId: houseRoomScreens.principalId,
+        endpointId: houseRoomScreens.endpointId,
+      })
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.houseId, house.id));
+    const revocations: Revocation[] = [];
+    if (roomScreenRows.length > 0) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext('whombat/endpoints'))`);
+      for (const rs of roomScreenRows) {
+        await tx
+          .update(principals)
+          .set({ revokedAt: ctx.now })
+          .where(and(eq(principals.id, rs.principalId), isNull(principals.revokedAt)));
+        const [ep] = await tx
+          .select()
+          .from(applianceEndpoints)
+          .where(eq(applianceEndpoints.id, rs.endpointId))
+          .for('update');
+        if (ep && !ep.revokedAt) {
+          revocations.push(
+            await revokeEndpointIn(tx, ctx.services, {
+              row: ep,
+              by: { accountId: ep.accountId, endpointId: null },
+              now: ctx.now,
+            }),
+          );
+        }
+      }
+    }
 
     await tx.delete(houses).where(eq(houses.id, house.id));
+    const watchThingId = houseThingId(house.id);
+    await Promise.all([
+      tx
+        .delete(noticeQuiets)
+        .where(and(eq(noticeQuiets.ownerId, ctx.burrow.id), eq(noticeQuiets.thingId, watchThingId))),
+      tx
+        .delete(watchOffs)
+        .where(and(eq(watchOffs.ownerId, ctx.burrow.id), eq(watchOffs.thingId, watchThingId))),
+      tx.delete(watchOns).where(and(eq(watchOns.ownerId, ctx.burrow.id), eq(watchOns.thingId, watchThingId))),
+      tx.delete(noticeStates).where(eq(noticeStates.thingId, watchThingId)),
+      tx
+        .delete(quietWindows)
+        .where(and(eq(quietWindows.ownerId, ctx.burrow.id), eq(quietWindows.thingId, watchThingId))),
+      tx
+        .delete(thingCauses)
+        .where(and(eq(thingCauses.ownerId, ctx.burrow.id), eq(thingCauses.thingId, watchThingId))),
+    ]);
 
     await ctx.emit({
       type: 'house.removed',
@@ -337,16 +465,31 @@ export const houseRemove = defineCommand({
       payload: { houseId: house.id, name: house.name },
     });
 
+    for (const memberId of notifiedMemberIds) {
+      ctx.publish(topics.me(memberId), { type: 'house.changed' });
+    }
+
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
     const removedHouseId = house.id;
     const nextRev = house.revision + 1;
     ctx.after(async () => {
+      for (const rev of revocations) announceRevocation(services, rev);
       const svc = houseServiceFor(services);
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
         else if (s.engine === 'native') svc.native.detachSource(s.id);
+        else if (s.engine === 'protect') svc.protect.detachSource(s.id);
+      }
+      for (const memberId of notifiedMemberIds) {
+        svc.notifyMemberChanged({
+          burrowId,
+          principalId: memberId,
+          houseId: removedHouseId,
+          revision: nextRev,
+          hasSee: false,
+        });
       }
       svc.emitReset(burrowId, nextRev, removedHouseId);
       await syncHouseNativeMarker(services);
@@ -367,6 +510,7 @@ export const houseRoomsSet = defineCommand({
     rooms: z.array(HouseRoomDraft).max(200),
     insideSensorIds: z.array(HouseCapabilityId).max(20).optional(),
     climateLimits: HouseClimateLimits.nullable().optional(),
+    spot: HouseSpot.nullable().optional(),
     addSources: z.array(SetupSourceInput).max(20).optional(),
     removeSourceIds: z.array(HouseSourceId).max(20).optional(),
   }),
@@ -387,6 +531,7 @@ export const houseRoomsSet = defineCommand({
     const nextInsideSensors = input.insideSensorIds ?? house.insideSensorIds;
     // Limits keep the unit they were set in and are never rewritten on a house unit switch.
     const nextLimits = input.climateLimits !== undefined ? input.climateLimits : house.climateLimits;
+    const nextSpot = input.spot !== undefined ? input.spot : house.spot;
 
     await tx
       .update(houses)
@@ -396,6 +541,7 @@ export const houseRoomsSet = defineCommand({
         temperatureUnit: nextTempUnit,
         insideSensorIds: nextInsideSensors,
         climateLimits: nextLimits,
+        spot: nextSpot,
         updatedAt: ctx.now,
       })
       .where(eq(houses.id, house.id));
@@ -604,6 +750,7 @@ export const houseRoomsSet = defineCommand({
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
         else if (s.engine === 'native') svc.native.detachSource(s.id);
+        else if (s.engine === 'protect') svc.protect.detachSource(s.id);
       }
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, nextRevision, houseId);
@@ -627,6 +774,12 @@ export const houseDevicesSet = defineCommand({
     climateLimits: HouseClimateLimits.nullable().optional(),
     hidden: z.boolean().optional(),
     pairedContactId: HouseCapabilityId.nullable().optional(),
+    coldWatch: z
+      .object({
+        capabilityId: HouseCapabilityId,
+        watch: HouseColdWatch.nullable(),
+      })
+      .optional(),
     remove: z.boolean().optional(),
   }),
   async apply(tx, ctx, input) {
@@ -756,6 +909,31 @@ export const houseDevicesSet = defineCommand({
       }
     }
 
+    if (input.coldWatch !== undefined) {
+      const targetCap = caps.find((c) => c.id === input.coldWatch?.capabilityId);
+      if (!targetCap) throw notFound('Capability');
+      if (
+        input.coldWatch.watch !== null &&
+        !isColdWatchCapableSensor({
+          kind: targetCap.kind,
+          meta: targetCap.meta,
+          state: { available: true, stale: false, lastChanged: null },
+        })
+      ) {
+        throw new ApiError(
+          'bad_request',
+          'Only a temperature sensor can be watched as a freezer or fridge.',
+          {
+            details: { code: 'not_temperature_sensor' },
+          },
+        );
+      }
+      await tx
+        .update(houseCapabilities)
+        .set({ coldWatch: input.coldWatch.watch, updatedAt: ctx.now })
+        .where(eq(houseCapabilities.id, targetCap.id));
+    }
+
     await tx
       .update(houses)
       .set({ revision: nextRevision, updatedAt: ctx.now })
@@ -790,7 +968,7 @@ export const houseDevicesSet = defineCommand({
   },
 });
 
-/** Saves up to eight pinned For you tiles for the calling person. */
+/** Saves up to eight pinned For you tiles for the calling person (own row only). */
 export const houseForYouSet = defineCommand({
   name: 'house.forYou.set',
   schema: z.object({
@@ -798,9 +976,19 @@ export const houseForYouSet = defineCommand({
   }),
   async apply(tx, ctx, input) {
     const viewer = await viewerForActor(tx, ctx.burrow.id, ctx.actor.id);
-    if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
+    if (!viewer) {
+      const actor = await loadPrincipalRow(tx, ctx.actor.id);
+      if (actor && actor.kind === 'person' && actor.memberAccess !== null) {
+        throw notFound('House');
+      }
+      throw ownerOnlyError('House is for the owner of this Whombat only.');
+    }
     const [house] = await tx.select({ id: houses.id }).from(houses).where(eq(houses.burrowId, ctx.burrow.id));
     if (!house) throw notFound('House');
+
+    if (viewer.role === 'member') {
+      await assertTilesVisibleToViewer(tx, house.id, viewer, input.tiles);
+    }
 
     await tx
       .insert(houseForYou)
@@ -822,6 +1010,129 @@ export const houseForYouSet = defineCommand({
     });
 
     return { houseId: house.id };
+  },
+});
+
+/** Sets one active member's House permissions and starting For you tiles (owner only, never admins). */
+export const housePermissionsSet = defineCommand({
+  name: 'house.permissions.set',
+  schema: z.object({
+    principalId: PrincipalId,
+    permissions: HouseMemberPermissions,
+    defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX).optional(),
+  }),
+  async apply(tx, ctx, input) {
+    await requireOwnerActor(tx, ctx);
+    const [house] = await tx
+      .select({ id: houses.id, revision: houses.revision })
+      .from(houses)
+      .where(eq(houses.burrowId, ctx.burrow.id));
+    if (!house) throw notFound('House');
+
+    const [target] = await tx
+      .select({
+        id: principals.id,
+        name: principals.name,
+        memberAccess: principals.memberAccess,
+        memberRole: principals.memberRole,
+      })
+      .from(principals)
+      .where(
+        and(
+          eq(principals.id, input.principalId),
+          eq(principals.burrowId, ctx.burrow.id),
+          eq(principals.kind, 'person'),
+          isNull(principals.system),
+          isNotNull(principals.memberAccess),
+          isNull(principals.memberRemovedAt),
+        ),
+      );
+    if (!target?.memberAccess) throw notFound('Member');
+
+    const [existing] = await tx
+      .select({
+        permissions: housePermissions.permissions,
+        defaultForYou: housePermissions.defaultForYou,
+      })
+      .from(housePermissions)
+      .where(and(eq(housePermissions.houseId, house.id), eq(housePermissions.principalId, target.id)));
+
+    const permissions = normalizeHousePermissions(input.permissions);
+    const prevSee = existing ? normalizeHousePermissions(existing.permissions).see : false;
+    const seeChanged = prevSee !== permissions.see;
+    if (input.defaultForYou !== undefined) {
+      await assertOwnerDefaultTilesExist(tx, house.id, input.defaultForYou);
+    }
+    const defaultForYou = input.defaultForYou ?? ((existing?.defaultForYou ?? []) as HouseTileRef[]);
+    const defaultForYouChanged =
+      input.defaultForYou !== undefined &&
+      JSON.stringify(existing?.defaultForYou ?? []) !== JSON.stringify(defaultForYou);
+
+    await tx
+      .insert(housePermissions)
+      .values({
+        houseId: house.id,
+        principalId: target.id,
+        permissions,
+        defaultForYou,
+        updatedAt: ctx.now,
+      })
+      .onConflictDoUpdate({
+        target: [housePermissions.houseId, housePermissions.principalId],
+        set: {
+          permissions,
+          defaultForYou,
+          updatedAt: ctx.now,
+        },
+      });
+
+    await ctx.emit({
+      type: 'house.permissions_set',
+      kind: 'System',
+      text: null,
+      where: 'House',
+      aboutId: target.id,
+      payload: {
+        houseId: house.id,
+        principalId: target.id,
+        permissions,
+        defaultForYouCount: defaultForYou.length,
+      },
+    });
+
+    // Content-free signal on this member's own `me:` topic only.
+    ctx.publish(topics.me(target.id), { type: 'house.changed' });
+
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    const houseId = house.id;
+    const houseRevision = house.revision;
+    const targetId = target.id;
+    const hasSee = permissions.see;
+    ctx.after(async () => {
+      const svc = houseServiceFor(services);
+      svc.notifyMemberChanged({
+        burrowId,
+        principalId: targetId,
+        houseId,
+        revision: houseRevision,
+        hasSee,
+      });
+      if (defaultForYouChanged || seeChanged) {
+        await svc.refreshBurrow(burrowId);
+      }
+    });
+
+    return {
+      member: {
+        principalId: target.id,
+        name: target.name,
+        access: target.memberAccess,
+        role: target.memberRole === 'admin' ? ('admin' as const) : ('member' as const),
+        permissions,
+        defaultForYou,
+      },
+    };
   },
 });
 
@@ -1026,8 +1337,15 @@ export const HOUSE_COMMANDS = [
   houseDevicesSet,
   houseForYouSet,
   housePeopleSet,
+  housePermissionsSet,
+  housePresenceSet,
+  houseSyncAlerts,
   houseSyncSource,
   houseSetExcludedEntities,
   houseDetachNativeSource,
   ...HOUSE_ACTION_COMMANDS,
+  ...HOUSE_INVENTORY_COMMANDS,
+  ...HOUSE_SCENE_COMMANDS,
+  ...HOUSE_ASSISTANT_COMMANDS,
+  ...HOUSE_ROOM_SCREEN_COMMANDS,
 ];

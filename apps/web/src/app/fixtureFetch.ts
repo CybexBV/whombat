@@ -55,6 +55,7 @@ import { type FirstDayFixture, firstDayFixtureOf } from './firstDayFixtures';
 import { createGatewayFixtures, type GatewayFixtureKind } from './gatewayFixtures';
 import { createHostFixtures } from './hostFixtures';
 import { createHostsFixtureLayer, type HostsFixtureLayer } from './hostsFixtures';
+import { createHouseFixtures, type HouseFixtureKind } from './houseFixtures';
 import { createInboxFixtures } from './inboxFixtures';
 import { createKeptSiteFixtures } from './keptSiteFixtures';
 import { createLocalModelFixtures } from './localModelFixtures';
@@ -361,6 +362,8 @@ export interface WebFixtureOptions {
    * `whombat:fixture-finance`, else off.
    */
   finance?: FinanceFixtureKind;
+  /** Whombat House (`houseFixtures.ts`): `seeded` Sam's house, `down` HA not answering, `setup` preview, else `off`. */
+  house?: HouseFixtureKind;
   /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
@@ -1038,6 +1041,19 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       const req = input instanceof Request ? input : new Request(input, init);
       if (signedIn) {
         const own = await finance.handle(req.clone());
+        if (own) return own;
+      }
+      return inner(req);
+    };
+  }
+  {
+    // Whombat House (`houseFixtures.ts`): Sam's made-up house matching house.html, off unless asked for.
+    const inner = out;
+    const house = createHouseFixtures(options.house === undefined ? {} : { kind: options.house });
+    out = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      if (signedIn) {
+        const own = await house.handle(req.clone());
         if (own) return own;
       }
       return inner(req);

@@ -93,6 +93,7 @@ export class CategoryOut {
       if (value.visibility === 'picked') this.out.channelAccess = true;
     }
     if (value.finance === true) this.out.finance = true;
+    if (this.id === 'house') this.out.house = true;
     const line = encodeBackupLine(value);
     await this.spool.write(line);
     this.bytes += line.length;
@@ -144,6 +145,8 @@ export class CollectOut {
   channelAccess = false;
   /** Whether a record carrying the Finance mark (a message, a Hermes home) went in. */
   finance = false;
+  /** Whether a house record went into the `house` category. */
+  house = false;
 
   constructor(
     readonly services: Services,
@@ -166,6 +169,7 @@ export class CollectOut {
       members,
       access: this.channelAccess || admins,
       finance: this.finance,
+      house: this.house,
     });
   }
 }

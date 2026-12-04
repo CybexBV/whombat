@@ -2,7 +2,13 @@
  * Outside weather for the House status line: uses Whombat's own weather for the box's place when the
  * owner set one, and falls back to Home Assistant's `weather.*` entity when no place is set.
  */
-import { type HouseSummaryLine, type PlaceInput, temperatureIn, weatherUnitsFor } from '@whombat/core';
+import {
+  type HouseSummaryLine,
+  type PlaceInput,
+  temperatureIn,
+  weatherUnitsFor,
+  windMsToBeaufort,
+} from '@whombat/core';
 import { placeOfBurrow } from '../place/store';
 import type { Services } from '../services';
 import { stepNow, stepSymbol } from '../weather/forecast';
@@ -32,6 +38,7 @@ export async function outsideWeatherForHouse(
               unit: units.temperature,
               condition: condition.slice(0, 80),
               source: 'whombat',
+              windBft: windMsToBeaufort(step.wind),
             };
           }
         }

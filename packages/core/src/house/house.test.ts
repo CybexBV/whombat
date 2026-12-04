@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { HouseDevicesSetBody, HouseGroupDraft, HouseRoomDraft } from '../contracts/house.js';
+import {
+  HOUSE_CLIMATE_RANGE_REASONS,
+  HouseDevicesSetBody,
+  HouseErrorDetails,
+  HouseGroupDraft,
+  HouseRoomDraft,
+} from '../contracts/house.js';
 import {
   EMPTY_HOUSE_PERMISSIONS,
   FULL_HOUSE_PERMISSIONS,
   HOUSE_POSITION_MAX,
+  HOUSE_TECHNICAL_GROUP_NAME,
   HouseActionResult,
   type HouseCapability,
   HouseClimateLimits,
@@ -30,6 +37,8 @@ import {
 import { doorActionsFor } from './doors.js';
 import {
   decodeHouseRoomCursor,
+  houseTechnicalGroupName,
+  houseTechnicalName,
   MAX_PRIMARY_CONTROLS,
   normalizeHousePermissions,
   projectDevice,
@@ -903,6 +912,11 @@ describe('projection and viewer permissions', () => {
     expect(ownerView?.doors?.[0]?.open).toBe(true);
     expect(ownerView?.doors?.[0]?.actions).toEqual([{ kind: 'open', asksFirst: true }]);
     expect(ownerView?.technical).toHaveLength(1);
+    // The group keeps Whombat's name, so the house's one Technical device names the tile.
+    expect(ownerView?.technicalGroupName).toBeNull();
+    expect(houseTechnicalName(ownerView?.technicalGroupName, ownerView?.technical ?? [])?.name).toBe(
+      'Warmtepomp',
+    );
     expect(ownerView?.forYou.map((t) => t.kind)).toEqual(['room', 'door', 'technical']);
 
     const maraView = projectOverview(snapshot, mara, forYouRefs);
@@ -913,10 +927,30 @@ describe('projection and viewer permissions', () => {
     expect(maraView?.summary.needsLookCount).toBeNull();
     expect(maraView?.doors).toBeNull();
     expect(maraView?.technical).toBeNull();
+    expect(maraView?.technicalGroupName).toBeNull();
     // Door and technical tiles are dropped for Mara.
     expect(maraView?.forYou.map((t) => t.kind)).toEqual(['room']);
     expect(projectDeviceDetail(snapshot, 'hdv_heatpump', mara)).toBeNull();
     expect(projectRoom(snapshot, 'hrm_keuken', mara)?.devices.map((d) => d.id)).toEqual(['hdv_light']);
+  });
+
+  it('names the Technical part as the house does, and gives no name when there is no single one', () => {
+    const heatPump = { name: 'Warmtepomp' };
+    const solar = { name: 'Solar', nameKey: 'solar' as const };
+    const setup = { kind: 'technical' as const, name: HOUSE_TECHNICAL_GROUP_NAME };
+    const rooms = { kind: 'rooms' as const, name: 'Ruimtes' };
+    const renamed = { kind: 'technical' as const, name: 'Verwarming' };
+    // Only a name the house gave its Technical group counts as the group's own.
+    expect(houseTechnicalGroupName([rooms, renamed])).toBe('Verwarming');
+    expect(houseTechnicalGroupName([rooms, setup])).toBeNull();
+    // The group's own name wins over its devices.
+    expect(houseTechnicalName('Verwarming', [heatPump, solar])).toEqual({ name: 'Verwarming' });
+    // Else its one device, keeping a Whombat-given name worded per language.
+    expect(houseTechnicalName(null, [solar])).toEqual(solar);
+    expect(houseTechnicalName(null, [heatPump])).toEqual(heatPump);
+    // Several devices and no name of the group's own, or none at all: no single name.
+    expect(houseTechnicalName(null, [heatPump, solar])).toBeNull();
+    expect(houseTechnicalName(null, [])).toBeNull();
   });
 
   it('enforces climate limits for `use` and keeps climate mode owner-only', () => {
@@ -3065,5 +3099,98 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     expect(ov?.groups[0]?.rooms[0]?.lightsTotal).toBe(2);
     expect(ov?.summary.lightsOn).toBe(1);
     expect(ov?.summary.lightsTotal).toBe(2);
+  });
+
+  it('reports member climate range narrower than one step as none and declares details.reason in the contract', () => {
+    // 20.1..20.4°C on a 0.5°C step thermostat has no step-aligned value -> returns 'none'.
+    expect(
+      effectiveClimateLimits(null, { minTemp: 20.1, maxTemp: 20.4, unit: 'C' }, 10, 30, {
+        houseUnit: 'C',
+        capabilityUnit: 'C',
+        step: 0.5,
+      }),
+    ).toBe('none');
+
+    // 20.2..20.8°C on a 1°C step thermostat has no whole-degree value -> returns 'none'.
+    expect(
+      effectiveClimateLimits(null, { minTemp: 20.2, maxTemp: 20.8, unit: 'C' }, 10, 30, {
+        houseUnit: 'C',
+        capabilityUnit: 'C',
+        step: 1,
+      }),
+    ).toBe('none');
+
+    // 20.1..20.5°C on a 0.5°C step fits 20.5°C -> returns the range.
+    expect(
+      effectiveClimateLimits(null, { minTemp: 20.1, maxTemp: 20.5, unit: 'C' }, 10, 30, {
+        houseUnit: 'C',
+        capabilityUnit: 'C',
+        step: 0.5,
+      }),
+    ).toEqual({ minTemp: 20.1, maxTemp: 20.5, unit: 'C' });
+
+    // Projection blocks member control (`canAct: false`, `climateLimits: null`) while owners keep the device range.
+    const climateDev: HouseDevice = {
+      id: 'hdv_step',
+      placement: 'room',
+      roomId: 'hrm_1',
+      name: 'Radiator',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: { minTemp: 20.2, maxTemp: 20.8, unit: 'C' },
+      source: baseSource('step_dev', 'climate.rad'),
+      capabilities: [
+        classifiedCap({
+          id: 'hcp_step',
+          deviceId: 'hdv_step',
+          kind: 'climate',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          name: 'Radiator',
+          meta: { unit: '°C', min: 10, max: 30, step: 1, matter: true },
+          state: { temperature: 20, targetTemp: 20, hvacMode: 'heat' },
+        }),
+      ],
+    };
+    const memberViewer: HouseViewer = {
+      role: 'member',
+      permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true },
+    };
+    const memberProjected = projectDevice(climateDev, memberViewer, {
+      houseLimits: null,
+      houseTempUnit: 'C',
+    });
+    expect(memberProjected?.device.capabilities[0]?.canAct).toBe(false);
+    expect(memberProjected?.device.capabilities[0]?.climateLimits).toBeNull();
+
+    const ownerProjected = projectDevice(
+      climateDev,
+      { role: 'owner' },
+      {
+        houseLimits: null,
+        houseTempUnit: 'C',
+      },
+    );
+    expect(ownerProjected?.device.capabilities[0]?.canAct).toBe(true);
+    expect(ownerProjected?.device.capabilities[0]?.climateLimits).toEqual({
+      minTemp: 10,
+      maxTemp: 30,
+      unit: 'C',
+    });
+
+    // Contract declares `details.reason` (`device_range`, `member_limits`) and allows `house.devices.set` without `name`.
+    expect(HOUSE_CLIMATE_RANGE_REASONS).toEqual(['device_range', 'member_limits']);
+    expect(HouseErrorDetails.safeParse({ code: 'out_of_range', reason: 'device_range' }).success).toBe(true);
+    expect(HouseErrorDetails.safeParse({ code: 'out_of_range', reason: 'member_limits' }).success).toBe(true);
+    expect(HouseErrorDetails.safeParse({ code: 'out_of_range', reason: 'other' }).success).toBe(false);
+    expect(HouseDevicesSetBody.safeParse({ deviceId: 'hdv_1', deviceClass: 'everyday' }).success).toBe(true);
   });
 });

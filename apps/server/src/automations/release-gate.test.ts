@@ -456,15 +456,15 @@ describe('Whombat House native service gate', () => {
   };
 
   it('waits until the release a box would go back to recorded HOUSE_SERVICE_SCHEMA', async () => {
-    expect(HOUSE_SERVICE_SCHEMA).toBe('0081_house_service');
-    expect(schemaKnowsHouseService('0080_house')).toBe(false);
+    expect(HOUSE_SERVICE_SCHEMA).toBe('0086_house_service');
+    expect(schemaKnowsHouseService('0085_house_room_screens')).toBe(false);
     expect(schemaKnowsHouseService(null)).toBe(false);
     expect(schemaKnowsHouseService(HOUSE_SERVICE_SCHEMA)).toBe(true);
-    expect(schemaKnowsHouseService('0084_later')).toBe(true);
-    expect(await gate('0080_house').houseServiceReady()).toBe(false);
+    expect(schemaKnowsHouseService('0087_later')).toBe(true);
+    expect(await gate('0085_house_room_screens').houseServiceReady()).toBe(false);
     expect(await gate(null).houseServiceReady()).toBe(false);
     expect(await gate(HOUSE_SERVICE_SCHEMA).houseServiceReady()).toBe(true);
-    expect(await gate('0084_later').houseServiceReady()).toBe(true);
+    expect(await gate('0087_later').houseServiceReady()).toBe(true);
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).houseServiceReady(),
     ).toBe(true);

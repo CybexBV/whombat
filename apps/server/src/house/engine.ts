@@ -127,6 +127,11 @@ export interface LiveCapabilityReading {
   contextId: string | null;
 }
 
+export interface EngineCameraStill {
+  bytes: Buffer | Uint8Array;
+  contentType?: string | null;
+}
+
 export interface HouseEngine {
   readonly kind: HouseEngineKind;
   readonly readOnly: boolean;
@@ -148,6 +153,16 @@ export interface HouseEngine {
   gridPower?(sourceId: string): HouseSummaryLine['gridPower'];
   /** Optional outside weather fallback (provided by Home Assistant when no box place is set). */
   weather?(sourceId: string): HouseSummaryLine['outsideWeather'];
+  /** Optional camera still reader (Home Assistant `camera_proxy`, UniFi Protect snapshot, native `still`). */
+  still?(
+    sourceId: string,
+    lookup: {
+      connectionId: string | null;
+      externalId: string;
+      deviceExternalId: string | null;
+      entityId: string | null;
+    },
+  ): Promise<EngineCameraStill | null>;
   /** Executes a control command against the source. */
   act(req: EngineActionRequest): Promise<EngineActionResult>;
 }

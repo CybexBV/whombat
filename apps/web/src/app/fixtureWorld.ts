@@ -88,6 +88,10 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
   const channelsKind = channelsSeeded(options.channels);
   const people = channelsKind ? channelsFixturesFor(options, channelsKind) : null;
   const handle: FakeHandler = (op, input, context) => {
+    if (op === 'house.watch') {
+      const roomId = (input as { roomId?: string | null } | undefined)?.roomId ?? null;
+      return Promise.resolve({ status: 200, body: { ok: true, roomId } });
+    }
     const member = people?.call(op, input);
     if (member) return Promise.resolve(member);
     return (

@@ -70,6 +70,7 @@ import {
   TRADE,
   trialBalance,
 } from './financeFixtureWorld';
+import { fixtureYearEnd } from './financeFixtureYearEnd';
 
 export type { FinanceFixtureKind };
 
@@ -554,7 +555,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query));
+        return json(todoAnswer(world, query, today()));
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();
@@ -1442,7 +1443,10 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.mailSourcesTrialStop.id:
         return json({ ok: true });
       default:
-        return refuse(501, 'not_implemented', 'not_built');
+        return (
+          (await fixtureYearEnd(world, ep.id, query, req, today())) ??
+          refuse(501, 'not_implemented', 'not_built')
+        );
     }
   }
 

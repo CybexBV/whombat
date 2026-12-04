@@ -52,6 +52,7 @@ import type {
   DiscoveredRoom,
   EngineActionRequest,
   EngineActionResult,
+  EngineCameraStill,
   EngineDiscovery,
   EngineHealth,
   HouseEngine,
@@ -673,12 +674,22 @@ export class NativeHouseEngine implements HouseEngine {
     return this.request('instance.disable', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
   }
 
-  still(
+  requestStill(
     instanceId: string,
     deviceKey: string,
     capabilityKey: string,
   ): Promise<HouseServiceResultMap['still']> {
     return this.request('still', { instanceId, deviceKey, capabilityKey }, DEFAULT_RPC_TIMEOUT_MS);
+  }
+
+  /** A camera's still picture for House (`house.image`), asked of the instance behind the source. */
+  async still(sourceId: string, lookup: { externalId: string }): Promise<EngineCameraStill | null> {
+    const meta = this.#sources.get(sourceId);
+    const decoded = decodeNativeCapabilityId(lookup.externalId);
+    if (!meta || !decoded) return null;
+    const res = await this.requestStill(meta.instanceId, decoded.deviceKey, decoded.capabilityKey);
+    if (!res.still) return null;
+    return { bytes: Buffer.from(res.still.bytesBase64, 'base64'), contentType: res.still.contentType };
   }
 
   exportBackup(checkpointId?: string | null): Promise<HouseServiceResultMap['export']> {

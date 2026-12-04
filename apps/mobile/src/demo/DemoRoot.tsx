@@ -98,6 +98,8 @@ async function openDemo(): Promise<Demo> {
   const server = createFixtureServer({
     inner: createFixtureFetch({ vaultEntries: [deployKey] }),
     now: clock,
+    house:
+      (process.env.EXPO_PUBLIC_WHOMBAT_HOUSE as 'off' | 'seeded' | 'down' | 'setup' | undefined) ?? 'seeded',
   });
   return {
     client: demoClient(server.fetch),

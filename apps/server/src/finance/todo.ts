@@ -62,8 +62,15 @@ import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
+import { yearEndTodo } from './reports/year-end';
 import { roleVisibleTo } from './roles';
-import { readsFinanceAnswers, readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from './views';
+import {
+  readsFinanceAnswers,
+  readsFinanceForms,
+  readsFinanceGuards,
+  readsFinancePaysItem,
+  readsFinanceYearEnd,
+} from './views';
 
 type Reader = Db | Tx;
 
@@ -491,6 +498,8 @@ export async function financeTodo(
   query: TodoQuery,
   protocolMinor?: number,
   rolesReady = true,
+  /** The box's today: with it (and from the year-end minor) To do also names the year-end checklists still open. */
+  today?: string,
 ): Promise<FinanceTodoList> {
   return inSnapshot(db, async (snapshot) => {
     const guards = readsFinanceGuards(protocolMinor);
@@ -580,7 +589,7 @@ export async function financeTodo(
         (!query.only || (query.only === 'bank' && i.bankLineId !== null && i.questionId === null)),
     );
     const page = todoPage(shown, query.cursor, query.limit);
-    const [items, strips] = await Promise.all([
+    const [items, strips, yearEnd] = await Promise.all([
       fill(snapshot, burrowId, page.items, {
         gathered,
         drafts,
@@ -599,12 +608,16 @@ export async function financeTodo(
       forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
         : undefined,
+      readsFinanceYearEnd(protocolMinor) && today && !query.staging
+        ? yearEndTodo(snapshot, burrowId, query.administrationId, today)
+        : undefined,
     ]);
     return {
       items,
       nextCursor: page.nextCursor,
       counts: todoCounts(scoped, reading),
       ...(strips !== undefined ? { strips } : {}),
+      ...(yearEnd !== undefined ? { yearEnd } : {}),
     };
   });
 }

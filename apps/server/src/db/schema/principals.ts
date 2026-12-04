@@ -97,8 +97,10 @@ export const principals = pgTable(
      * the log only). Null: its last completed turn ran on its own model, or its model changed since.
      */
     modelFallback: jsonb('model_fallback').$type<StoredModelFallback>(),
-    /** Which of Whombat's own signers a `system` principal is (`github`, `automation`, …); they never get dispatches. */
+    /** Which of Whombat's own signers a `system` principal is (`github`, `automation`, `room_screen`, …); they never get dispatches. */
     system: text('system'),
+    /** When a dedicated system principal (such as a removed room screen) was revoked and may no longer sign or commit. */
+    revokedAt: ts('revoked_at'),
     /** People's order within the burrow (seed order, then join order). */
     position: integer('position').notNull().default(0),
   },

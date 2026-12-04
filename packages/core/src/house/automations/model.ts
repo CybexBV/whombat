@@ -104,7 +104,7 @@ export const HousePresenceState = z.enum(['home', 'away', 'unknown']);
 export type HousePresenceState = z.infer<typeof HousePresenceState>;
 
 /** The house's geographic spot and time zone, used to compute sunrise, sunset, and local schedules. */
-export const HouseSpot = z
+export const HouseAutomationSpot = z
   .object({
     lat: z.number().min(-90).max(90),
     lon: z.number().min(-180).max(180),
@@ -115,7 +115,7 @@ export const HouseSpot = z
       .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' }),
   })
   .strict();
-export type HouseSpot = z.infer<typeof HouseSpot>;
+export type HouseAutomationSpot = z.infer<typeof HouseAutomationSpot>;
 
 /** Current state of the house's alarm mode for gating siren actions. */
 export const HouseAlarmStatus = z
@@ -655,7 +655,7 @@ export const HouseCapabilityAction = z
   .strict();
 export type HouseCapabilityAction = z.infer<typeof HouseCapabilityAction>;
 
-export const HouseSceneAction = z
+export const HouseRunSceneAction = z
   .object({
     kind: z.literal('scene'),
     id: HouseStepId.optional(),
@@ -663,7 +663,7 @@ export const HouseSceneAction = z
     onError: HouseStepErrorPolicy.default('continue'),
   })
   .strict();
-export type HouseSceneAction = z.infer<typeof HouseSceneAction>;
+export type HouseRunSceneAction = z.infer<typeof HouseRunSceneAction>;
 
 export const HouseHelperOperation = z.discriminatedUnion('op', [
   z.object({ op: z.literal('mode_on') }).strict(),
@@ -754,7 +754,7 @@ export type HouseForeignStep = z.infer<typeof HouseForeignStep>;
 
 export const HouseAutomationAction = z.discriminatedUnion('kind', [
   HouseCapabilityAction,
-  HouseSceneAction,
+  HouseRunSceneAction,
   HouseHelperAction,
   HouseWaitAction,
   HouseNotifyAction,
@@ -765,7 +765,7 @@ export type HouseAutomationAction = z.infer<typeof HouseAutomationAction>;
 /** A step in a `HouseAutomationProgram`: any house action or a foreign step run by the server host. */
 export const HouseAutomationStep = z.discriminatedUnion('kind', [
   HouseCapabilityAction,
-  HouseSceneAction,
+  HouseRunSceneAction,
   HouseHelperAction,
   HouseWaitAction,
   HouseNotifyAction,

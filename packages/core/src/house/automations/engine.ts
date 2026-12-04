@@ -68,6 +68,7 @@ import {
   type HouseAutomationCapabilityInfo,
   type HouseAutomationEntry,
   type HouseAutomationMode,
+  type HouseAutomationSpot,
   type HouseAutomationStep,
   type HouseAutomationTrigger,
   type HouseDeadlineId,
@@ -79,7 +80,6 @@ import {
   type HouseSceneDefinition,
   type HouseSequenceDefinition,
   type HouseSequenceId,
-  type HouseSpot,
   initialHelperState,
   MAX_EXPANDED_STEPS,
   MAX_RECOVERY_REPLAY_AGE_MS,
@@ -120,7 +120,7 @@ export class HouseAutomationEngine {
   private wakeHandle: HouseEngineTimerHandle | null = null;
   private wakeAt: number | null = null;
 
-  private spot: HouseSpot | null = null;
+  private spot: HouseAutomationSpot | null = null;
   private houseClimateLimits: HouseClimateLimits | null = null;
   private houseTempUnit: HouseTempUnit = 'C';
   private explicitAlarmStatus: HouseAlarmStatus | null = null;
@@ -342,7 +342,7 @@ export class HouseAutomationEngine {
   // Configuration & World Sync
   // -------------------------------------------------------------------------------------------------------------
 
-  setSpot(spot: HouseSpot | null): void {
+  setSpot(spot: HouseAutomationSpot | null): void {
     this.spot = spot;
     if (!this.started) return;
     for (const entry of this.automations.values()) {

@@ -46,6 +46,7 @@ import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
+import { YearEndSavedRefusal, yearEndSavedRefusal } from './YearEnd';
 
 const f = api.finance;
 
@@ -249,6 +250,8 @@ function Form({
   const [freedCount, setFreedCount] = useState(0);
   const create = useFinanceChange(burrow, f.administrationsCreate);
   const update = useFinanceChange(burrow, f.administrationsUpdate);
+  // Saved year-end answers keep the currency and the year: the refusal names the years.
+  const yearEndSaved = yearEndSavedRefusal(update.error);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setSaved(false);
     setFreedCount(0);
@@ -685,7 +688,9 @@ function Form({
           )}
         </p>
       ) : null}
-      {financeRefusal(update.error)?.code === 'stale' ? null : (
+      {financeRefusal(update.error)?.code === 'stale' ? null : admin && yearEndSaved ? (
+        <YearEndSavedRefusal admin={admin} fmt={fmt} {...yearEndSaved} />
+      ) : (
         <Refusal error={create.error ?? update.error} />
       )}
       {saved ? (

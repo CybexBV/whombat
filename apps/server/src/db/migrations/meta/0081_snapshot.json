@@ -1,5 +1,5 @@
 {
-  "id": "6ef5be60-ea1b-4b76-ab62-26df190f2e8a",
+  "id": "c023bbc0-827b-4e03-9b6e-ae13111f8dd5",
   "prevId": "b77d0d5a-091a-4f7b-8b39-36ce28bc9104",
   "version": "7",
   "dialect": "postgresql",
@@ -18164,6 +18164,121 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.finance_year_ends": {
+      "name": "finance_year_ends",
+      "schema": "",
+      "columns": {
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fiscal_year": {
+          "name": "fiscal_year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answers": {
+          "name": "answers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "handed_over_at": {
+          "name": "handed_over_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_year_ends_burrow_id_burrows_id_fk": {
+          "name": "finance_year_ends_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_year_ends",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_year_ends_admin_id_finance_administrations_id_fk": {
+          "name": "finance_year_ends_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_year_ends",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_year_ends_updated_by_principals_id_fk": {
+          "name": "finance_year_ends_updated_by_principals_id_fk",
+          "tableFrom": "finance_year_ends",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_year_ends_admin_id_fiscal_year_pk": {
+          "name": "finance_year_ends_admin_id_fiscal_year_pk",
+          "columns": [
+            "admin_id",
+            "fiscal_year"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.findmy_places": {
       "name": "findmy_places",
       "schema": "",
@@ -22942,18 +23057,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "native_instance_id": {
-          "name": "native_instance_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_integration": {
-          "name": "native_integration",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "name": {
           "name": "name",
           "type": "text",
@@ -23048,28 +23151,6 @@
           ],
           "isUnique": true,
           "where": "\"house_sources\".\"connection_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "house_sources_house_native_uidx": {
-          "name": "house_sources_house_native_uidx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "native_instance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"house_sources\".\"native_instance_id\" is not null",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -25692,12 +25773,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
-        },
-        "house_service_token_enc": {
-          "name": "house_service_token_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         },
         "updated_at": {
           "name": "updated_at",

@@ -1,10 +1,62 @@
 import { describe, expect, it } from 'vitest';
 import { assistantSetting } from './assistant-settings/index.js';
-import { HouseWatchInput, HouseWatchOutput } from './house.js';
-import { UploadTarget } from './messages.js';
+import { EnrollDisplayStatusOutput } from './desk-screens.js';
+import { ENDPOINT_ENROLLED_VIA } from './enrollment.js';
+import {
+  HouseRoomScreensAddInput,
+  HouseWatchInput,
+  HouseWatchOutput,
+  isRoomScreenOp,
+  ROOM_SCREEN_OPS,
+  ScreenHouseActInput,
+} from './house.js';
+import { UploadTarget, Welcome } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
-import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
+import {
+  API_OPERATIONS,
+  createOperationAllowlist,
+  EXPORT_READ_OPS,
+  receiptDigest,
+  SECRET_API_OPS,
+  SESSION_OPERATIONS,
+} from './operations.js';
+import {
+  HOUSE_INVENTORY_MINOR,
+  HOUSE_MEMBERS_MINOR,
+  HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
+  HOUSE_PRESENCE_ALERTS_MINOR,
+  HOUSE_ROOM_SCREENS_MINOR,
+  HOUSE_SCENES_MINOR,
+  SESSION_PROTOCOL,
+} from './version.js';
+
+const MEMBER_HOUSE_OPS = [
+  'house.status',
+  'house.overview',
+  'house.room',
+  'house.device',
+  'house.watch',
+  'house.act',
+  'house.door',
+  'house.forYou.set',
+  'house.presence',
+  'house.presence.set',
+  'house.image',
+] as const;
+
+const OWNER_ONLY_HOUSE_OPS = [
+  'house.settings',
+  'house.devices',
+  'house.setup',
+  'house.remove',
+  'house.rooms.set',
+  'house.devices.set',
+  'house.people.set',
+  'house.permissions.set',
+  'house.scene.set',
+  'house.scene.remove',
+] as const;
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -13,14 +65,31 @@ const HOUSE_API_OPS = [
   'house.device',
   'house.act',
   'house.door',
+  'house.scenes',
+  'house.scene.set',
+  'house.scene.remove',
+  'house.scene.run',
   'house.forYou.set',
   'house.settings',
   'house.devices',
   'house.setup',
+  'house.preview',
   'house.remove',
   'house.rooms.set',
   'house.devices.set',
   'house.people.set',
+  'house.permissions.set',
+  'house.presence',
+  'house.presence.set',
+  'house.image',
+] as const;
+
+const HOUSE_INVENTORY_API_OPS = [
+  'house.inventory.read',
+  'house.inventory.refresh',
+  'house.inventory.token',
+  'house.inventory.decide',
+  'house.inventory.related',
 ] as const;
 
 const HOUSE_NATIVE_API_OPS = [
@@ -33,14 +102,39 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.deviceRemove',
 ] as const;
 
-describe('Whombat House protocol surface (minor 42)', () => {
+describe('Whombat House protocol surface (minors 42 to 48)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
     expect(HOUSE_MINOR).toBe(42);
-    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MINOR);
+    expect(HOUSE_MEMBERS_MINOR).toBe(45);
+    expect(HOUSE_SCENES_MINOR).toBe(47);
+    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(48);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_PRESENCE_ALERTS_MINOR);
 
     for (const op of HOUSE_API_OPS) {
       expect(API_OPERATIONS.has(op), op).toBe(true);
     }
+
+    expect(EXPORT_READ_OPS).toContain('house.image');
+    expect(API_OPERATIONS.get('house.image')?.exportable).toBe(true);
+    expect(OPERATION_SAFETY['house.presence']).toEqual({ destructive: false, retry: 'safe' });
+    expect(SECRET_API_OPS).toContain('house.presence.set');
+    const presenceSetSpec = API_OPERATIONS.get('house.presence.set');
+    expect(presenceSetSpec?.secret).toBe(true);
+    expect(OPERATION_SAFETY['house.presence.set']).toEqual({ destructive: false, retry: 'never' });
+    expect(resendAfterNotFound('house.presence.set')).toBe(false);
+    // Secret receipt digest ignores presence payload so receipts never leak Home/Away history.
+    expect(
+      receiptDigest(presenceSetSpec as NonNullable<typeof presenceSetSpec>, {
+        params: { burrow: 'home' },
+        body: { state: 'home', seenAt: '2026-12-03T10:00:00.000Z' },
+      }),
+    ).toBe(
+      receiptDigest(presenceSetSpec as NonNullable<typeof presenceSetSpec>, {
+        params: { burrow: 'home' },
+        body: { state: 'away', seenAt: '2026-12-03T11:00:00.000Z' },
+      }),
+    );
+    expect(OPERATION_SAFETY['house.image']).toEqual({ destructive: false, retry: 'safe' });
 
     const watch = SESSION_OPERATIONS.get('house.watch');
     expect(watch).toBeDefined();
@@ -53,9 +147,17 @@ describe('Whombat House protocol surface (minor 42)', () => {
     expect(HouseWatchOutput.parse({ ok: true, roomId: null })).toEqual({ ok: true, roomId: null });
   });
 
-  it('keeps house.door and house.remove never resent while house.act uses receipts', () => {
+  it('classifies house scene ops, keeps house.door and house.remove never resent, and uses receipts for house.act and house.scene.run', () => {
     expect(OPERATION_SAFETY['house.act']).toEqual({ destructive: false, retry: 'receipt' });
     expect(resendAfterNotFound('house.act')).toBe(true);
+
+    expect(OPERATION_SAFETY['house.scenes']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.scene.set']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(resendAfterNotFound('house.scene.set')).toBe(true);
+    expect(OPERATION_SAFETY['house.scene.remove']).toEqual({ destructive: true, retry: 'receipt' });
+    expect(resendAfterNotFound('house.scene.remove')).toBe(false);
+    expect(OPERATION_SAFETY['house.scene.run']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(resendAfterNotFound('house.scene.run')).toBe(true);
 
     expect(OPERATION_SAFETY['house.door']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.door')).toBe(false);
@@ -65,21 +167,190 @@ describe('Whombat House protocol surface (minor 42)', () => {
 
     expect(OPERATION_SAFETY['house.watch']).toEqual({ destructive: false, retry: 'never' });
     expect(resendAfterNotFound('house.watch')).toBe(false);
+
+    expect(OPERATION_SAFETY['house.permissions.set']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(resendAfterNotFound('house.permissions.set')).toBe(true);
   });
 
-  it('excludes all House ops from the assistant settings tools and from member allowlist in step 1a', () => {
+  it('excludes all House ops from assistant settings tools and allows only member House ops for members', () => {
     const allowlist = createOperationAllowlist();
-    for (const op of [...HOUSE_API_OPS, ...HOUSE_NATIVE_API_OPS, 'house.watch']) {
+    for (const op of [...HOUSE_API_OPS, ...HOUSE_INVENTORY_API_OPS, ...HOUSE_NATIVE_API_OPS, 'house.watch']) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
-      // Members do not receive House ops yet in step 1a.
-      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
       // Owner enrolled sessions resolve every House op.
       expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
     }
+    for (const op of MEMBER_HOUSE_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(true);
+      expect(allowlist.resolve(op, { enrolled: true, member: true, admin: true }).ok, op).toBe(true);
+    }
+    // Members never receive the owner's management ops or the inventory.
+    for (const op of [...OWNER_ONLY_HOUSE_OPS, ...HOUSE_INVENTORY_API_OPS]) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
+      // Admins cannot manage House or set House permissions either.
+      expect(allowlist.resolve(op, { enrolled: true, member: true, admin: true }).ok, op).toBe(false);
+    }
+  });
+
+  it('registers all five House inventory ops at minor 46 with token marked secret and never resent', () => {
+    expect(HOUSE_INVENTORY_MINOR).toBe(46);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_INVENTORY_MINOR);
+
+    for (const op of HOUSE_INVENTORY_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+    }
+
+    expect(API_OPERATIONS.get('house.inventory.token')?.secret).toBe(true);
+    expect(OPERATION_SAFETY['house.inventory.token']).toEqual({ destructive: false, retry: 'never' });
+    expect(resendAfterNotFound('house.inventory.token')).toBe(false);
+
+    expect(OPERATION_SAFETY['house.inventory.read']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.inventory.related']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.inventory.refresh']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.inventory.decide']).toEqual({ destructive: true, retry: 'receipt' });
+  });
+});
+
+describe('Whombat House room screens protocol surface (minor 49)', () => {
+  const OWNER_ROOM_SCREEN_OPS = [
+    'house.roomScreens.list',
+    'house.roomScreens.add',
+    'house.roomScreens.update',
+    'house.roomScreens.remove',
+  ] as const;
+
+  it('registers room-screen ops, welcome.screenKind and enrollment status fields', () => {
+    expect(HOUSE_ROOM_SCREENS_MINOR).toBe(49);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_ROOM_SCREENS_MINOR);
+    expect(ENDPOINT_ENROLLED_VIA).toContain('display');
+    expect(ENDPOINT_ENROLLED_VIA).not.toContain('room_screen');
+
+    for (const op of [...OWNER_ROOM_SCREEN_OPS, ...ROOM_SCREEN_OPS]) {
+      expect(SESSION_OPERATIONS.has(op), op).toBe(true);
+      expect(assistantSetting(op), op).toEqual({ access: 'none' });
+    }
+    expect(isRoomScreenOp('screen.house.state')).toBe(true);
+    expect(isRoomScreenOp('screen.house.act')).toBe(true);
+    expect(isRoomScreenOp('screen.house.image')).toBe(true);
+    expect(isRoomScreenOp('screen.state')).toBe(false);
+    expect(isRoomScreenOp('screen.unlock')).toBe(false);
+
+    expect(
+      HouseRoomScreensAddInput.parse({ code: 'ABCDFG', name: 'Kitchen tablet', roomId: 'hrm_kitchen' }),
+    ).toEqual({
+      code: 'ABCDFG',
+      name: 'Kitchen tablet',
+      roomId: 'hrm_kitchen',
+    });
+
+    expect(
+      ScreenHouseActInput.parse({
+        kind: 'capability',
+        deviceId: 'hdv_lamp1',
+        capabilityId: 'hcp_lamp1',
+        action: { kind: 'turn_on', brightness: 60 },
+      }).kind,
+    ).toBe('capability');
+    expect(ScreenHouseActInput.parse({ kind: 'scene', sceneId: 'hsc_evening' }).kind).toBe('scene');
+    // Room screens cannot pass door, temperature, or press actions even at schema level.
+    expect(
+      ScreenHouseActInput.safeParse({
+        kind: 'capability',
+        deviceId: 'hdv_lock1',
+        capabilityId: 'hcp_lock1',
+        action: { kind: 'door', command: 'unlock' },
+      }).success,
+    ).toBe(false);
+    expect(
+      ScreenHouseActInput.safeParse({
+        kind: 'capability',
+        deviceId: 'hdv_therm1',
+        capabilityId: 'hcp_therm1',
+        action: { kind: 'set_temperature', temperature: 22 },
+      }).success,
+    ).toBe(false);
+
+    expect(
+      EnrollDisplayStatusOutput.parse({
+        state: 'added',
+        screen: { id: 'hrs_kitchen1', name: 'Kitchen tablet', kind: 'room', roomId: 'hrm_kitchen' },
+      }).screen?.kind,
+    ).toBe('room');
+
+    expect(Welcome.shape.screenKind.parse('room')).toBe('room');
+    expect(Welcome.shape.screenKind.parse('desk')).toBe('desk');
+  });
+
+  it('strictly isolates room-screen sessions from desk-screen and app sessions', () => {
+    const allowlist = createOperationAllowlist();
+
+    // Room screens resolve ONLY screen.house.*.
+    for (const op of ROOM_SCREEN_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, screen: true, roomScreen: true }).ok, op).toBe(true);
+      expect(allowlist.resolve(op, { enrolled: true, screen: true }).ok, op).toBe(false);
+      expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(false);
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
+    }
+
+    // Room screens cannot call desk screen ops (unlock/lock/state/image) or app/House ops.
+    for (const op of [
+      'screen.state',
+      'screen.unlock',
+      'screen.lock',
+      'screen.image',
+      'house.overview',
+      'house.act',
+      'house.door',
+      'house.watch',
+      'house.roomScreens.list',
+      'desk.screens',
+      'burrows.list',
+    ]) {
+      expect(allowlist.resolve(op, { enrolled: true, screen: true, roomScreen: true }).ok, op).toBe(false);
+    }
+
+    // Desk screens keep their own ops and cannot call room-screen ops.
+    for (const op of ['screen.state', 'screen.unlock', 'screen.lock', 'screen.image']) {
+      expect(allowlist.resolve(op, { enrolled: true, screen: true, deskScreen: true }).ok, op).toBe(true);
+    }
+
+    // An orphaned display key (neither a desk screen nor a room screen row) fails closed on every op.
+    for (const op of [
+      'screen.state',
+      'screen.unlock',
+      'screen.house.state',
+      'screen.house.act',
+      'house.overview',
+      'burrows.list',
+      'enroll.display.request',
+    ]) {
+      expect(
+        allowlist.resolve(op, { enrolled: true, screen: true, deskScreen: false, roomScreen: false }).ok,
+        op,
+      ).toBe(false);
+    }
+
+    // Owner app sessions resolve owner management ops; members do not.
+    for (const op of OWNER_ROOM_SCREEN_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
+    }
+  });
+
+  it('classifies room-screen operation safety correctly', () => {
+    expect(OPERATION_SAFETY['house.roomScreens.list']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.roomScreens.add']).toEqual({ destructive: false, retry: 'never' });
+    expect(OPERATION_SAFETY['house.roomScreens.update']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.roomScreens.remove']).toEqual({ destructive: true, retry: 'receipt' });
+    expect(OPERATION_SAFETY['screen.house.state']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['screen.house.act']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['screen.house.image']).toEqual({ destructive: false, retry: 'safe' });
+    expect(resendAfterNotFound('house.roomScreens.add')).toBe(false);
+    expect(resendAfterNotFound('house.roomScreens.remove')).toBe(false);
+    expect(resendAfterNotFound('screen.house.act')).toBe(true);
   });
 
   it('registers native House setup ops (HOUSE_NATIVE_MINOR), safety rules, secret flag, and upload target', () => {
-    expect(HOUSE_NATIVE_MINOR).toBe(44);
+    expect(HOUSE_NATIVE_MINOR).toBe(51);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_NATIVE_MINOR);
 
     for (const op of HOUSE_NATIVE_API_OPS) {

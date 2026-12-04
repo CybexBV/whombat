@@ -5,7 +5,7 @@
  */
 import { localParts } from '../../automations/schedule.js';
 import { type SunTimes, sunTimes } from '../../domain/sun.js';
-import type { HouseSpot, HouseSunCondition, HouseSunEvent, HouseWeekday } from './model.js';
+import type { HouseAutomationSpot, HouseSunCondition, HouseSunEvent, HouseWeekday } from './model.js';
 
 const DAY_MS = 86_400_000;
 const MINUTE_MS = 60_000;
@@ -32,7 +32,7 @@ export function localDateString(ms: number, timeZone: string): string {
 }
 
 /** Computes sunrise and sunset (UTC epoch ms) for a local calendar date (`YYYY-MM-DD`) at `spot`. */
-export function sunTimesForSpot(date: string, spot: Pick<HouseSpot, 'lat' | 'lon'>): SunTimes {
+export function sunTimesForSpot(date: string, spot: Pick<HouseAutomationSpot, 'lat' | 'lon'>): SunTimes {
   return sunTimes(date, spot.lat, spot.lon);
 }
 
@@ -45,7 +45,7 @@ export function nextSunEventAfter(
   event: HouseSunEvent,
   offsetMinutes: number,
   afterMs: number,
-  spot: HouseSpot,
+  spot: HouseAutomationSpot,
   days?: readonly HouseWeekday[],
 ): number | null {
   const daySet = days && days.length > 0 ? new Set<number>(days) : null;
@@ -71,7 +71,7 @@ export function nextSunEventAfter(
   return earliest;
 }
 
-function sunTimesWindow(nowMs: number, spot: HouseSpot): [SunTimes, SunTimes, SunTimes] {
+function sunTimesWindow(nowMs: number, spot: HouseAutomationSpot): [SunTimes, SunTimes, SunTimes] {
   const todayUtc = localDateUtcMidnight(nowMs, spot.timeZone);
   return [
     sunTimes(utcDateString(todayUtc - DAY_MS), spot.lat, spot.lon),
@@ -111,7 +111,7 @@ function isWithinDaylight(
 export function evaluateSunCondition(
   cond: HouseSunCondition,
   nowMs: number,
-  spot: HouseSpot | null | undefined,
+  spot: HouseAutomationSpot | null | undefined,
 ): boolean {
   if (!spot) return false;
   const window = sunTimesWindow(nowMs, spot);

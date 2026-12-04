@@ -7,10 +7,11 @@ import type { HouseWatchInput, HouseWatchOutput } from '@whombat/protocol/sessio
 import { and, eq } from 'drizzle-orm';
 import { houseRooms, houses, principals } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
+import { notFound } from '../lib/errors';
 import type { SessionOpContext } from '../managed/dispatcher';
-import { requireEnrolled } from '../managed/trust';
+import { isMemberSession, requireEnrolled } from '../managed/trust';
 import type { PrincipalRow } from '../read/principals';
-import { houseViewerFor, protocolKnowsHouse } from './access';
+import { houseViewerFor, protocolKnowsHouse, protocolKnowsHouseMembers } from './access';
 import { houseServiceFor } from './service';
 
 const OWNER_ONLY_MESSAGE = 'House is for the owner of this Whombat only.';
@@ -18,7 +19,12 @@ const OWNER_ONLY_MESSAGE = 'House is for the owner of this Whombat only.';
 export const HOUSE_SESSION_HANDLERS = {
   'house.watch': async (c: SessionOpContext, input: HouseWatchInput): Promise<HouseWatchOutput> => {
     const { account } = requireEnrolled(c.principal);
-    if (!protocolKnowsHouse(c.principal.protocolMinor)) {
+    const isMember = isMemberSession(c.principal);
+    const knows = isMember
+      ? protocolKnowsHouseMembers(c.principal.protocolMinor)
+      : protocolKnowsHouse(c.principal.protocolMinor);
+    if (!knows) {
+      if (isMember && input.roomId) throw notFound('Room');
       return { ok: true, roomId: null };
     }
     const sessionKey = c.session?.presenceKey;
@@ -49,8 +55,8 @@ export const HOUSE_SESSION_HANDLERS = {
         }
       }
       if (!allowedBurrowId) {
-        if (rows.length > 0) throw ownerOnlyError(OWNER_ONLY_MESSAGE);
-        // House is gone: drop only the watch so this session's subscription sequences stay intact.
+        if (!isMember && rows.length > 0) throw ownerOnlyError(OWNER_ONLY_MESSAGE);
+        // House is gone or member lost access: drop only the watch so subscription sequences stay intact.
         svc.clearWatch(sessionKey);
         return { ok: true, roomId: null };
       }
@@ -93,6 +99,10 @@ export const HOUSE_SESSION_HANDLERS = {
     }
 
     if (!matched) {
+      if (isMember) {
+        svc.clearWatch(sessionKey);
+        throw notFound('Room');
+      }
       if (rows.length > 0) throw ownerOnlyError(OWNER_ONLY_MESSAGE);
       // Room or house is gone: clear only the watch, not this session's subscription sequences.
       svc.clearWatch(sessionKey);

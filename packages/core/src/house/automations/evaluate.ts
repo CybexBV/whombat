@@ -6,11 +6,11 @@ import { localParts } from '../../automations/schedule.js';
 import type { HouseCapabilityKind, HouseCapabilityState } from '../../domain/house.js';
 import type {
   HouseAutomationCondition,
+  HouseAutomationSpot,
   HouseHelperId,
   HouseHelperState,
   HouseNumericAttribute,
   HousePresenceState,
-  HouseSpot,
   HouseStateAttribute,
   HouseTimeCondition,
 } from './model.js';
@@ -292,7 +292,7 @@ export function evaluateTimeCondition(
 
 export interface HouseConditionEvalContext {
   nowMs: number;
-  spot: HouseSpot | null;
+  spot: HouseAutomationSpot | null;
   presence: ReadonlyMap<string, HousePresenceState>;
   getCapabilityState(
     deviceId: string,

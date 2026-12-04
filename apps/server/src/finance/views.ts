@@ -28,6 +28,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -72,6 +73,10 @@ export function routingFor<R extends { rule: RoutingRule | null } | null>(
   if (!routing || readsAddressMatch(minor) || routing.rule !== 'buyer_address') return routing;
   return { ...routing, rule: null };
 }
+
+/** Whether the caller reads the year-end checklist: To do's `yearEnd` (an internal call reads everything). */
+export const readsFinanceYearEnd = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_YEAR_END_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
