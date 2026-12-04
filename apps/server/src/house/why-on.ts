@@ -275,6 +275,126 @@ export function houseProgramLightOnKinds(
   return kinds;
 }
 
+/**
+ * Top-level-only light-on step kinds for legacy runs recorded before step `output` stored target device/capability.
+ * Never descends into `if`, `choose`, or `repeat`, and stops at mid-run stop gates (`condition` / stopping `wait_for`),
+ * so an untaken branch in an older run can never be credited for turning on a different light.
+ */
+export function houseProgramTopLevelLightOnKinds(
+  program: Pick<HouseAutomationProgram, 'steps'>,
+  target: { deviceId: string; capabilityId: string },
+  lookup: {
+    scenes: ReadonlyMap<string, readonly HouseSceneAction[]>;
+    sequences: ReadonlyMap<string, Pick<HouseSequenceDefinition, 'steps'>>;
+  },
+): Set<'capability' | 'scene'> {
+  const kinds = new Set<'capability' | 'scene'>();
+  const visitedSequences = new Set<string>();
+
+  const walkTop = (steps: readonly HouseAutomationStep[]): void => {
+    for (const step of steps) {
+      if (step.kind === 'capability') {
+        if (
+          step.deviceId === target.deviceId &&
+          step.capabilityId === target.capabilityId &&
+          actionTurnsLightOn(step.command)
+        ) {
+          kinds.add('capability');
+        }
+      } else if (step.kind === 'scene') {
+        const actions = lookup.scenes.get(step.sceneId);
+        if (
+          actions?.some(
+            (a) =>
+              a.deviceId === target.deviceId &&
+              a.capabilityId === target.capabilityId &&
+              actionTurnsLightOn(a.action),
+          )
+        ) {
+          kinds.add('scene');
+        }
+      } else if (step.kind === 'sequence') {
+        if (visitedSequences.has(step.sequenceId)) continue;
+        visitedSequences.add(step.sequenceId);
+        const seq = lookup.sequences.get(step.sequenceId);
+        if (seq) walkTop(seq.steps);
+      } else if (
+        step.kind === 'condition' ||
+        (step.kind === 'wait_for' && step.continueOnTimeout === false)
+      ) {
+        break;
+      }
+    }
+  };
+
+  walkTop(program.steps);
+  return kinds;
+}
+
+export type StepOutputLightOnMatch = 'matched' | 'unmatched' | 'legacy';
+
+/**
+ * Checks whether a recorded house run step's `output` proves it turned `target` on.
+ * - `'matched'`: `output` carries target device/capability info and matches a light-on command for `target`.
+ * - `'unmatched'`: `output` carries target info and did NOT turn `target` on (wrong device, wrong control,
+ *   failed/blocked, or turned off) — or the step is not a capability/scene step.
+ * - `'legacy'`: `output` was recorded before step target attribution existed (no device/capability/targets).
+ */
+export function stepOutputLightOnMatch(
+  step: { name: string; state: string; output: unknown },
+  target: { deviceId: string; capabilityId: string },
+): StepOutputLightOnMatch {
+  const out =
+    step.output && typeof step.output === 'object' && !Array.isArray(step.output)
+      ? (step.output as Record<string, unknown>)
+      : null;
+
+  if (step.name === 'capability') {
+    const hasTarget = typeof out?.deviceId === 'string' || typeof out?.capabilityId === 'string';
+    if (!hasTarget) return 'legacy';
+    if (step.state !== 'succeeded' && step.state !== 'uncertain') return 'unmatched';
+    if (out?.deviceId !== target.deviceId || out?.capabilityId !== target.capabilityId) {
+      return 'unmatched';
+    }
+    if (typeof out?.commandKind === 'string') {
+      return actionTurnsLightOn({
+        kind: out.commandKind,
+        brightness: typeof out.brightness === 'number' ? out.brightness : null,
+      })
+        ? 'matched'
+        : 'unmatched';
+    }
+    return 'matched';
+  }
+
+  if (step.name === 'scene') {
+    if (!Array.isArray(out?.targets)) return 'legacy';
+    if (step.state !== 'succeeded' && step.state !== 'uncertain' && step.state !== 'failed') {
+      return 'unmatched';
+    }
+    for (const raw of out.targets) {
+      if (!raw || typeof raw !== 'object') continue;
+      const t = raw as Record<string, unknown>;
+      if (t.deviceId !== target.deviceId || t.capabilityId !== target.capabilityId) continue;
+      if (typeof t.commandKind === 'string') {
+        if (
+          actionTurnsLightOn({
+            kind: t.commandKind,
+            brightness: typeof t.brightness === 'number' ? t.brightness : null,
+          })
+        ) {
+          return 'matched';
+        }
+      } else {
+        return 'matched';
+      }
+    }
+    return 'unmatched';
+  }
+
+  return 'unmatched';
+}
+
 function windowDistanceMs(startMs: number, endMs: number, targetMs: number): number | null {
   const lo = Math.min(startMs, endMs);
   const hi = Math.max(startMs, endMs);

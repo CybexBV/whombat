@@ -288,8 +288,8 @@ export const housePresenceSet = defineCommand({
           .delete(housePresence)
           .where(and(eq(housePresence.houseId, house.id), eq(housePresence.principalId, ctx.actor.id)));
       }
-      await removeAutomationPresenceInTx(tx, ctx, house.id, ctx.actor.id, ctx.now);
       if (prevSharing) {
+        await removeAutomationPresenceInTx(tx, ctx, house.id, ctx.actor.id, ctx.now);
         await ctx.emit({
           type: 'house.presence_updated',
           kind: 'System',
@@ -370,7 +370,9 @@ export const housePresenceSet = defineCommand({
       });
 
     if (!nextSharing) {
-      await removeAutomationPresenceInTx(tx, ctx, house.id, ctx.actor.id, ctx.now);
+      if (prevSharing) {
+        await removeAutomationPresenceInTx(tx, ctx, house.id, ctx.actor.id, ctx.now);
+      }
     } else {
       const eff = effectivePresenceStatus(
         {

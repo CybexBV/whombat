@@ -46,7 +46,7 @@ import { ApiError } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { capKey, type HouseAutomationCatalog, loadHouseAutomationCatalog } from './automations-lookup';
 import { houseAutomationsAfterCommit } from './automations-notify';
-import { followAdoptedAutomation } from './ha-automations-follow';
+import { followAdoptedAutomation, usesBroughtOverId } from './ha-automations-follow';
 import { houseServiceFor } from './service';
 
 type ImportRow = typeof houseHaAutomationImports.$inferSelect;
@@ -698,7 +698,57 @@ export async function adoptedActingOnSources(
 }
 
 /**
- * What still uses an adopted helper or script outside what was brought over: another house sequence, or a house
+ * Every live automation, house sequence, or brought-over item in this house that references `id`
+ * (a scene, helper, or script). Used to refuse deletion while something still depends on it.
+ */
+export async function itemUsersInHouse(
+  tx: Tx,
+  houseId: string,
+  id: string,
+): Promise<{ id: string; name: string }[]> {
+  const named = (value: unknown) => JSON.stringify(value).includes(`"${id}"`);
+  const seen = new Set<string>();
+  const users: { id: string; name: string }[] = [];
+  const add = (itemId: string, name: string) => {
+    if (itemId === id || seen.has(itemId)) return;
+    seen.add(itemId);
+    users.push({ id: itemId, name });
+  };
+
+  const [sequences, definitions, imports] = await Promise.all([
+    tx
+      .select({ id: houseSequences.id, definition: houseSequences.definition })
+      .from(houseSequences)
+      .where(eq(houseSequences.houseId, houseId)),
+    tx
+      .select({ id: automations.id, name: automations.name, definition: automationVersions.definition })
+      .from(houseAutomations)
+      .innerJoin(automations, eq(automations.id, houseAutomations.automationId))
+      .innerJoin(
+        automationVersions,
+        and(
+          eq(automationVersions.automationId, automations.id),
+          eq(automationVersions.n, automations.currentVersion),
+        ),
+      )
+      .where(and(eq(houseAutomations.houseId, houseId), isNull(automations.deletedAt))),
+    tx.select().from(houseHaAutomationImports).where(eq(houseHaAutomationImports.houseId, houseId)),
+  ]);
+
+  for (const s of sequences) {
+    if (s.id !== id && named(s.definition)) add(s.id, s.definition.name);
+  }
+  for (const d of definitions) {
+    if (named(d.definition.house)) add(d.id, d.name);
+  }
+  for (const o of imports) {
+    if (o.id !== id && usesBroughtOverId(o, id)) add(o.id, o.name);
+  }
+  return users;
+}
+
+/**
+ * What still uses an adopted helper, script or scene outside what was brought over: another house sequence, or a house
  * automation's current version (deleted ones aside). Null when nothing does.
  */
 export async function adoptedItemUsedBy(tx: Tx, houseId: string, id: string): Promise<string | null> {

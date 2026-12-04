@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { grantedResultOf } from '../approvals/granted-result';
 import type { AgentAuth } from '../auth/agent-tokens';
 import {
+  deleteAutomation,
   publishAutomationDraft,
   runAutomationNow,
   saveAutomationDraft,
@@ -59,6 +60,7 @@ import {
   houseAutomationForeignStep,
   houseAutomationHelperSet,
   houseAutomationOwnership,
+  houseAutomationPresenceSet,
   houseAutomationRecordRun,
   houseAutomationSetWatch,
 } from './automations-commands';
@@ -979,9 +981,41 @@ describe('house automations', () => {
       }),
     );
 
-    // Removing the scene removes it from the next sync too.
+    // Removing a scene while an automation still uses it (even disabled) is refused with `in_use`, naming it.
     await w.ok(IDS.mara, setAutomationEnabled, { automationId: houseSceneAuto, enabled: false });
     await w.ok(IDS.mara, setAutomationEnabled, { automationId: serverSceneAuto, enabled: false });
+    const refusedNative = await w
+      .ok(IDS.mara, houseSceneRemove, { sceneId: nativeScene.sceneId })
+      .catch((err) => err);
+    expect(refusedNative).toMatchObject({
+      code: 'conflict',
+      extra: {
+        details: expect.objectContaining({
+          code: 'in_use',
+          usedBy: houseSceneAuto,
+          name: 'Hall warm scene',
+          names: ['Hall warm scene'],
+        }),
+      },
+    });
+    const refusedPorch = await w
+      .ok(IDS.mara, houseSceneRemove, { sceneId: porchScene.sceneId })
+      .catch((err) => err);
+    expect(refusedPorch).toMatchObject({
+      code: 'conflict',
+      extra: {
+        details: expect.objectContaining({
+          code: 'in_use',
+          usedBy: serverSceneAuto,
+          name: 'Porch evening scene',
+          names: ['Porch evening scene'],
+        }),
+      },
+    });
+
+    // Once the automations using the scenes are deleted, removing the scenes succeeds and removes them from sync.
+    await w.ok(IDS.mara, deleteAutomation, { automationId: houseSceneAuto });
+    await w.ok(IDS.mara, deleteAutomation, { automationId: serverSceneAuto });
     await w.ok(IDS.mara, houseSceneRemove, { sceneId: nativeScene.sceneId });
     await w.ok(IDS.mara, houseSceneRemove, { sceneId: porchScene.sceneId });
     await svc.idle();
@@ -1068,10 +1102,25 @@ describe('house automations', () => {
       )[0]?.presence ?? {};
 
     try {
+      // Owner sets a manual Home/Away entry for Tijn while Tijn has never shared -> Tijn sending `sharing: false`
+      // or `backgroundAllowed: false` must preserve the owner's manual entry.
+      await w.ok(IDS.mara, houseAutomationPresenceSet, { personId: tijnId, state: 'home' });
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [tijnId]: 'home' });
+      await w.ok(tijnId, housePresenceSet, { sharing: false });
+      await w.ok(tijnId, housePresenceSet, { backgroundAllowed: false });
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [tijnId]: 'home' });
+
       // Both Mara and member Tijn turn on presence sharing and report Home.
       const t0 = w.now().toISOString();
       await w.ok(IDS.mara, housePresenceSet, { sharing: true, state: 'home', seenAt: t0 });
-      await w.ok(tijnId, housePresenceSet, { sharing: true, state: 'home', seenAt: t0 });
+      await w.ok(tijnId, housePresenceSet, {
+        sharing: true,
+        backgroundAllowed: true,
+        state: 'home',
+        seenAt: t0,
+      });
       await svc.idle();
       expect(await autoPresence()).toMatchObject({ [IDS.mara]: 'home', [tijnId]: 'home' });
 
@@ -1275,6 +1324,226 @@ describe('house automations', () => {
         actionId: null,
       });
 
+      // 3b. Branched automation (`if` hall else kitchen): step target attribution credits ONLY the light that
+      // actually ran, and legacy runs recorded without step targets get NO credit for steps inside `if`/`else`.
+      const KITCHEN = { device: 'hdv_kitchen', cap: 'hcp_kitchen' };
+      const kitchenExt = encodeNativeCapabilityId('kitchen', 'light');
+      const loadKitchenCause = async () => {
+        const snap = await loadHouseSnapshot(w.services, w.burrowId, {
+          resolveCausesForRoomId: 'hrm_hall',
+          includeAlerts: false,
+        });
+        const dev = snap?.devices.find((d) => d.id === KITCHEN.device);
+        return dev?.capabilities.find((c) => c.id === KITCHEN.cap)?.state.cause;
+      };
+      const kitchenCreatedAt = w.now();
+      await w.services.db.insert(houseDevices).values({
+        id: KITCHEN.device,
+        houseId: HOUSE,
+        sourceId: NATIVE_SRC,
+        engine: 'native',
+        placement: 'room',
+        roomId: 'hrm_hall',
+        name: 'Kitchen light',
+        deviceClass: 'everyday',
+        externalId: 'hdv_kitchen-ext',
+        createdAt: kitchenCreatedAt,
+        updatedAt: kitchenCreatedAt,
+      });
+      await w.services.db.insert(houseCapabilities).values({
+        id: KITCHEN.cap,
+        houseId: HOUSE,
+        deviceId: KITCHEN.device,
+        sourceId: NATIVE_SRC,
+        kind: 'light',
+        name: 'Kitchen light',
+        externalId: kitchenExt,
+        meta: BARE_META,
+        createdAt: kitchenCreatedAt,
+        updatedAt: kitchenCreatedAt,
+      });
+
+      const branchAutoId = await w.publish(
+        def({
+          revision: 1,
+          triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+          conditions: [],
+          steps: [
+            {
+              kind: 'if',
+              conditions: [
+                {
+                  kind: 'state',
+                  deviceId: HALL.device as never,
+                  capabilityId: HALL.cap as never,
+                  is: 'off',
+                },
+              ],
+              // biome-ignore lint/suspicious/noThenProperty: HouseAutomationIfStep schema property
+              then: [
+                {
+                  kind: 'capability',
+                  deviceId: HALL.device as never,
+                  capabilityId: HALL.cap as never,
+                  command: { kind: 'turn_on' },
+                  onError: 'stop',
+                  skipUnavailable: false,
+                },
+              ],
+              else: [
+                {
+                  kind: 'capability',
+                  deviceId: KITCHEN.device as never,
+                  capabilityId: KITCHEN.cap as never,
+                  command: { kind: 'turn_on' },
+                  onError: 'stop',
+                  skipUnavailable: false,
+                },
+              ],
+            },
+          ],
+          mode: 'ignore',
+          maxRunsPerHour: 60,
+        }),
+        { name: 'Hall or kitchen light' },
+      );
+      await svc.idle();
+
+      try {
+        // New run takes the hall branch and records `{ deviceId, capabilityId, commandKind }` in step output.
+        w.advance(10 * 60_000);
+        const branchRunAt = w.now().getTime();
+        await svc.handlePush({
+          kind: 'push',
+          v: 2,
+          event: 'automation_run',
+          run: {
+            runId: 'hrun_branch_hall_1',
+            automationId: branchAutoId as never,
+            sequenceId: null,
+            revision: 1,
+            triggerKind: 'sun',
+            status: 'succeeded',
+            stopReason: null,
+            refusalCode: null,
+            startedAt: branchRunAt - 300,
+            finishedAt: branchRunAt,
+            steps: [
+              {
+                stepIndex: 0,
+                actionKind: 'capability',
+                outcome: 'succeeded',
+                refusalCode: null,
+                deviceId: HALL.device,
+                capabilityId: HALL.cap,
+                commandKind: 'turn_on',
+                at: branchRunAt - 100,
+              },
+            ],
+          },
+        });
+        await svc.idle();
+
+        const [persistedRun] = await w.services.db
+          .select({ id: automationRuns.id })
+          .from(automationRuns)
+          .where(eq(automationRuns.automationId, branchAutoId));
+        if (!persistedRun) throw new Error('expected persisted run');
+        const persistedSteps = await w.services.db
+          .select({ output: automationRunSteps.output })
+          .from(automationRunSteps)
+          .where(eq(automationRunSteps.runId, persistedRun.id));
+        expect(persistedSteps[0]?.output).toMatchObject({
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          commandKind: 'turn_on',
+        });
+
+        // Both Hall and Kitchen lights turn on at the same second -> Hall credits the automation, Kitchen is unknown.
+        w.advance(1_000);
+        const bothChangedAt = w.now().toISOString();
+        house.states.set(hallExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: bothChangedAt,
+        });
+        house.states.set(kitchenExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: bothChangedAt,
+        });
+        expect(await loadHallCause()).toMatchObject({
+          kind: 'automation',
+          automationName: 'Hall or kitchen light',
+          since: bothChangedAt,
+        });
+        expect(await loadKitchenCause()).toEqual({
+          kind: 'unknown',
+          since: bothChangedAt,
+          olderThanDay: false,
+          byName: null,
+          automationName: null,
+          actionId: null,
+        });
+
+        // Legacy run (no deviceId/capabilityId in step output) for the same `if`/`else` automation -> NEITHER gets credit.
+        w.advance(10 * 60_000);
+        const legacyRunAt = w.now().getTime();
+        await svc.handlePush({
+          kind: 'push',
+          v: 2,
+          event: 'automation_run',
+          run: {
+            runId: 'hrun_branch_legacy_1',
+            automationId: branchAutoId as never,
+            sequenceId: null,
+            revision: 1,
+            triggerKind: 'sun',
+            status: 'succeeded',
+            stopReason: null,
+            refusalCode: null,
+            startedAt: legacyRunAt - 300,
+            finishedAt: legacyRunAt,
+            steps: [
+              {
+                stepIndex: 0,
+                actionKind: 'capability',
+                outcome: 'succeeded',
+                refusalCode: null,
+                at: legacyRunAt - 100,
+              },
+            ],
+          },
+        });
+        await svc.idle();
+        w.advance(1_000);
+        const legacyChangedAt = w.now().toISOString();
+        house.states.set(hallExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: legacyChangedAt,
+        });
+        house.states.set(kitchenExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: legacyChangedAt,
+        });
+        expect(await loadHallCause()).toMatchObject({ kind: 'unknown', since: legacyChangedAt });
+        expect(await loadKitchenCause()).toMatchObject({ kind: 'unknown', since: legacyChangedAt });
+      } finally {
+        await w.ok(IDS.mara, deleteAutomation, { automationId: branchAutoId });
+        await w.services.db.delete(houseCapabilities).where(eq(houseCapabilities.id, KITCHEN.cap));
+        await w.services.db.delete(houseDevices).where(eq(houseDevices.id, KITCHEN.device));
+      }
+
       // 4. Dusty approval error on native source names the real source ("Lights"), not "Home Assistant".
       await w.services.db
         .insert(grants)
@@ -1328,7 +1597,7 @@ describe('house automations', () => {
       expect(wokenResult?.text).toContain('Lights didn’t answer just now.');
       expect(wokenResult?.text).not.toContain('Home Assistant');
 
-      await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: false });
+      await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
       await w.ok(IDS.mara, houseSceneRemove, { sceneId: hallScene.sceneId });
     } finally {
       house.states.clear();

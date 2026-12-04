@@ -243,6 +243,7 @@ export const HOUSE_WORDS = treeCatalogs(
       automation_invalid: 'This automation can’t run as it is. Check its steps and the devices it uses.',
       no_devices_to_move: 'There’s nothing here to move.',
       in_use: 'Something you brought over still uses it. Remove that first.',
+      in_use_named: '“{name}” still uses this. Change or remove it first.',
     },
     weather: {
       'clear-night': 'clear',
@@ -687,6 +688,7 @@ export const HOUSE_WORDS = treeCatalogs(
         'Deze automatisering kan zo niet werken. Kijk naar de stappen en de apparaten die ze gebruikt.',
       no_devices_to_move: 'Hier valt niets te verhuizen.',
       in_use: 'Iets wat je hebt overgezet gebruikt het nog. Verwijder dat eerst.',
+      in_use_named: '“{name}” gebruikt dit nog. Pas dat eerst aan of verwijder het.',
     },
     weather: {
       'clear-night': 'helder',

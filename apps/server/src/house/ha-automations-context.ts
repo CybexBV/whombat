@@ -200,8 +200,10 @@ export async function loadImportRows(db: Db | Tx, houseId: string, sourceId?: st
 }
 
 /**
- * Import records as the apps see them: a helper, script or scene that is already in Whombat's own tables reads as
- * adopted (`enabled: true`) even if it was brought over before standalone adoption existed.
+ * Import records as the apps see them: for helpers, scripts and scenes, `enabled` reflects whether the row
+ * currently exists in Whombat's own tables (`house_helpers`, `house_sequences`, `house_scenes`) in either
+ * direction (promoted pre-existing rows read `true`; rows whose Whombat copy was deleted while another
+ * brought-over item still references them read `false`).
  */
 export async function loadImportRecords(
   db: Db | Tx,
@@ -209,7 +211,7 @@ export async function loadImportRecords(
   sourceId?: string,
 ): Promise<HouseHaImportRecord[]> {
   const rows = await loadImportRows(db, houseId, sourceId);
-  const nonAuto = rows.filter((r) => r.itemKind !== 'automation' && !r.enabled);
+  const nonAuto = rows.filter((r) => r.itemKind !== 'automation');
   if (nonAuto.length === 0) return rows.map(importRecordOf);
   const [helperIds, seqIds, sceneIds] = await Promise.all([
     nonAuto.some((r) => r.itemKind === 'helper')
@@ -223,11 +225,13 @@ export async function loadImportRecords(
       : Promise.resolve([]),
   ]);
   const adopted = new Set([...helperIds, ...seqIds, ...sceneIds].map((r) => r.id));
-  return rows.map((row) =>
-    row.itemKind !== 'automation' && !row.enabled && adopted.has(row.id)
-      ? importRecordOf({ ...row, enabled: true })
-      : importRecordOf(row),
-  );
+  return rows.map((row) => {
+    if (row.itemKind === 'automation') return importRecordOf(row);
+    const liveAdopted = adopted.has(row.id);
+    return row.enabled === liveAdopted
+      ? importRecordOf(row)
+      : importRecordOf({ ...row, enabled: liveAdopted });
+  });
 }
 
 /** The entity ids of Home Assistant's own copies of the automations brought over from one source: followed live. */

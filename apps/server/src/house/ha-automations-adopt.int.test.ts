@@ -58,6 +58,7 @@ import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
 import { haLivePoolFor } from '../things/kinds/ha-live';
+import { houseAutomationHelperSet } from './automations-commands';
 import { HouseAutomationsService } from './automations-service';
 import { houseRoomsSet } from './commands';
 import {
@@ -67,9 +68,10 @@ import {
   houseHaAutomationsSetEnabled,
 } from './commands-ha-automations';
 import { houseMovePrepare, houseMoveRollback, houseMoveSwitch } from './commands-moving';
-import { houseSceneRun } from './commands-scenes';
+import { houseSceneRemove, houseSceneRun } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
 import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
+import { loadImportRecords } from './ha-automations-context';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
 import {
   downgradeHaProposalDetailForMinor,
@@ -1135,6 +1137,49 @@ describe('adopting brought-over scenes, scripts and helpers on their own', () =>
       automationId: autoId,
       name: 'Porch cozy at door',
     });
+
+    // `house.scene.remove` refuses with `in_use` naming the automation and sequence while they still use the scene.
+    const sceneInUse = await w.ok(IDS.mara, houseSceneRemove, { sceneId }).catch((err) => err);
+    expect(codeOf(sceneInUse)).toBe('in_use');
+    expect(detailsOf(sceneInUse)?.names).toEqual(expect.arrayContaining(['Porch dim', 'Porch cozy at door']));
+
+    // `loadImportRecords` reflects `house_helpers`/`house_sequences`/`house_scenes` existence in BOTH directions:
+    // 1) A row present in `house_helpers` reads `enabled: true` even if the import row's flag is false.
+    await db()
+      .update(houseHaAutomationImports)
+      .set({ enabled: false })
+      .where(eq(houseHaAutomationImports.id, helperId));
+    expect((await loadImportRecords(db(), houseId)).find((r) => r.whombatId === helperId)?.enabled).toBe(
+      true,
+    );
+    // 2) A row missing from `house_helpers` reads `enabled: false` even if the kept import row's flag is true.
+    const helperUserId = newId('automation');
+    await broughtOver({
+      id: helperUserId,
+      itemKind: 'automation',
+      name: 'Helper user',
+      program: HouseAutomationProgram.parse({
+        revision: 1,
+        triggers: [doorTrigger()],
+        steps: [{ kind: 'helper', helperId, operation: { op: 'mode_on' } }],
+      }),
+    });
+    await db()
+      .update(houseHaAutomationImports)
+      .set({ enabled: true })
+      .where(eq(houseHaAutomationImports.id, helperId));
+    await w.ok(IDS.mara, houseAutomationHelperSet, { action: 'remove', helperId });
+    // `forgetBroughtOverItem` kept the import row (because `helperUserId` still uses it) and set `enabled: false`.
+    expect((await importRow(helperId))?.enabled).toBe(false);
+    // Even if the column still held `true`, `loadImportRecords` derives `enabled: false` from `house_helpers`.
+    await db()
+      .update(houseHaAutomationImports)
+      .set({ enabled: true })
+      .where(eq(houseHaAutomationImports.id, helperId));
+    expect((await loadImportRecords(db(), houseId)).find((r) => r.whombatId === helperId)?.enabled).toBe(
+      false,
+    );
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: helperUserId });
 
     // Clean up in reverse dependency order; removing an adopted scene deletes its house_scenes row too.
     await turn(autoId, false);

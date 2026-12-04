@@ -55,10 +55,12 @@ import { mapVictronOverview, VictronHouseEngine } from './victron-engine';
 import {
   actionTurnsLightOn,
   houseProgramLightOnKinds,
+  houseProgramTopLevelLightOnKinds,
   LogbookCauseCache,
   RECORDER_WINDOW_MS,
   resolveLightCause,
   resolveNativeLightCause,
+  stepOutputLightOnMatch,
   withinRecorderWindow,
 } from './why-on';
 
@@ -1163,6 +1165,151 @@ describe("Why it's on resolution (evidence only)", () => {
       },
     );
     expect([...directKinds]).toEqual(['scene']);
+
+    // Step output attribution matches the exact device/capability that ran, and never credits another light.
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'capability',
+          state: 'succeeded',
+          output: {
+            outcome: 'succeeded',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            commandKind: 'turn_on',
+          },
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('matched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'capability',
+          state: 'succeeded',
+          output: {
+            outcome: 'succeeded',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            commandKind: 'turn_on',
+          },
+        },
+        { deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen' },
+      ),
+    ).toBe('unmatched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'capability',
+          state: 'succeeded',
+          output: {
+            outcome: 'succeeded',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            commandKind: 'turn_off',
+          },
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('unmatched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'scene',
+          state: 'failed',
+          output: {
+            outcome: 'failed',
+            sceneId: 'hsc_evening',
+            targets: [{ deviceId: 'hdv_hall', capabilityId: 'hcp_hall', commandKind: 'turn_on' }],
+          },
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('matched');
+    expect(
+      stepOutputLightOnMatch(
+        {
+          name: 'scene',
+          state: 'failed',
+          output: {
+            outcome: 'failed',
+            sceneId: 'hsc_evening',
+            targets: [{ deviceId: 'hdv_hall', capabilityId: 'hcp_hall', commandKind: 'turn_on' }],
+          },
+        },
+        { deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen' },
+      ),
+    ).toBe('unmatched');
+    expect(
+      stepOutputLightOnMatch(
+        { name: 'capability', state: 'succeeded', output: { outcome: 'succeeded' } },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+      ),
+    ).toBe('legacy');
+
+    // Legacy runs only get credit for top-level light-on steps (never inside if / choose / repeat).
+    const emptyLookup = { scenes: new Map(), sequences: new Map() };
+    const branchedProgram = {
+      steps: [
+        {
+          kind: 'if' as const,
+          conditions: [],
+          // biome-ignore lint/suspicious/noThenProperty: HouseAutomationIfStep schema property
+          then: [
+            {
+              kind: 'capability' as const,
+              deviceId: 'hdv_hall' as never,
+              capabilityId: 'hcp_hall' as never,
+              command: { kind: 'turn_on' as const },
+              onError: 'stop' as const,
+              skipUnavailable: false,
+            },
+          ],
+          else: [
+            {
+              kind: 'capability' as const,
+              deviceId: 'hdv_kitchen' as never,
+              capabilityId: 'hcp_kitchen' as never,
+              command: { kind: 'turn_on' as const },
+              onError: 'stop' as const,
+              skipUnavailable: false,
+            },
+          ],
+        },
+      ],
+    };
+    expect([
+      ...houseProgramTopLevelLightOnKinds(
+        branchedProgram,
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+        emptyLookup,
+      ),
+    ]).toEqual([]);
+    expect([
+      ...houseProgramTopLevelLightOnKinds(
+        branchedProgram,
+        { deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen' },
+        emptyLookup,
+      ),
+    ]).toEqual([]);
+    expect([
+      ...houseProgramTopLevelLightOnKinds(
+        {
+          steps: [
+            {
+              kind: 'capability',
+              deviceId: 'hdv_hall' as never,
+              capabilityId: 'hcp_hall' as never,
+              command: { kind: 'turn_on' },
+              onError: 'stop',
+              skipUnavailable: false,
+            },
+          ],
+        },
+        { deviceId: 'hdv_hall', capabilityId: 'hcp_hall' },
+        emptyLookup,
+      ),
+    ]).toEqual(['capability']);
   });
 });
 

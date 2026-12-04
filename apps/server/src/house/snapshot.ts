@@ -50,13 +50,14 @@ import { loadHousePeoplePresence } from './presence';
 import { houseServiceFor } from './service';
 import { outsideWeatherForHouse } from './weather';
 import {
-  houseProgramLightOnKinds,
+  houseProgramTopLevelLightOnKinds,
   NATIVE_CAUSE_AFTER_MS,
   NATIVE_CAUSE_BEFORE_MS,
   type NativeAutomationRunCandidate,
   type NativeWhombatActionCandidate,
   resolveLightCause,
   resolveNativeLightCause,
+  stepOutputLightOnMatch,
   type WhombatActionCause,
 } from './why-on';
 
@@ -710,13 +711,14 @@ async function attachNativeLightCauses(
   }
 
   const houseRuns = runRows.filter((r) => Boolean(r.definition?.house));
-  const stepsByRun = new Map<string, { name: string; state: string; atMs: number }[]>();
+  const stepsByRun = new Map<string, { name: string; state: string; output: unknown; atMs: number }[]>();
   if (houseRuns.length > 0) {
     const stepRows = await services.db
       .select({
         runId: automationRunSteps.runId,
         name: automationRunSteps.name,
         state: automationRunSteps.state,
+        output: automationRunSteps.output,
         startedAt: automationRunSteps.startedAt,
         finishedAt: automationRunSteps.finishedAt,
       })
@@ -731,7 +733,7 @@ async function attachNativeLightCauses(
       const at = s.finishedAt ?? s.startedAt;
       if (!at) continue;
       const list = stepsByRun.get(s.runId) ?? [];
-      list.push({ name: s.name, state: s.state, atMs: at.getTime() });
+      list.push({ name: s.name, state: s.state, output: s.output, atMs: at.getTime() });
       stepsByRun.set(s.runId, list);
     }
   }
@@ -742,25 +744,41 @@ async function attachNativeLightCauses(
   for (const light of lights) {
     const key = `${light.deviceId}\0${light.capabilityId}`;
     const actions = actionsByCap.get(key) ?? [];
+    const target = { deviceId: light.deviceId, capabilityId: light.capabilityId };
     const automationCandidates: NativeAutomationRunCandidate[] = [];
     for (const run of houseRuns) {
       const program = run.definition?.house;
       if (!program) continue;
-      const matchKinds = houseProgramLightOnKinds(
-        program,
-        { deviceId: light.deviceId, capabilityId: light.capabilityId },
-        { scenes: sceneMap, sequences: seqMap },
-      );
-      if (matchKinds.size === 0) continue;
       const recordedSteps = stepsByRun.get(run.runId) ?? [];
-      const matchingTimestamps = recordedSteps
-        .filter(
-          (s) =>
-            (s.state === 'succeeded' || s.state === 'uncertain') &&
-            (s.name === 'capability' || s.name === 'scene') &&
-            matchKinds.has(s.name),
-        )
-        .map((s) => s.atMs);
+      let topLevelKinds: Set<'capability' | 'scene'> | null = null;
+      const getTopLevelKinds = (): Set<'capability' | 'scene'> => {
+        if (!topLevelKinds) {
+          topLevelKinds = houseProgramTopLevelLightOnKinds(program, target, {
+            scenes: sceneMap,
+            sequences: seqMap,
+          });
+        }
+        return topLevelKinds;
+      };
+
+      const matchingTimestamps: number[] = [];
+      for (const s of recordedSteps) {
+        const match = stepOutputLightOnMatch(s, target);
+        if (match === 'matched') {
+          matchingTimestamps.push(s.atMs);
+        } else if (
+          match === 'legacy' &&
+          (s.state === 'succeeded' || s.state === 'uncertain') &&
+          (s.name === 'capability' || s.name === 'scene') &&
+          getTopLevelKinds().has(s.name)
+        ) {
+          matchingTimestamps.push(s.atMs);
+        }
+      }
+
+      if (recordedSteps.length > 0 && matchingTimestamps.length === 0) continue;
+      if (recordedSteps.length === 0 && getTopLevelKinds().size === 0) continue;
+
       const startedAt = run.startedAt ?? run.createdAt;
       automationCandidates.push({
         automationName: run.automationName,

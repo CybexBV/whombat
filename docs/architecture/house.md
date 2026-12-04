@@ -150,8 +150,9 @@ state and people's coordinates never enter Postgres.
     `last_changed` context id, else a context-filtered HA logbook entry within the 10-day recorder window naming an
     automation/script via `context_domain`/`context_entity_id`/`context_name` or a person via `context_user_id` through
     the owner-confirmed user mapping; for native lights, matches Whombat's own `house_actions` and house
-    `automation_runs` / `automation_run_steps` (including Whombat scenes and sequences) within a tight window around
-    `lastChanged` (15 s before, 5 s after); else shows time only.
+    `automation_runs` / `automation_run_steps` (matching recorded target `deviceId`/`capabilityId`/`commandKind` and
+    executed scene `targets` in step `output`, falling back for older runs without target output only to unconditional
+    top-level light-on steps) within a tight window around `lastChanged` (15 s before, 5 s after); else shows time only.
   - `weather.ts`: outside weather from Whombat's configured place (raw MET symbol code), falling back to Home
     Assistant's persisted `weather.*` entity (raw HA state string).
   - `service.ts`: `HouseService` coordinating engines, process-scoped `serverStartId`, monotonic per-house `liveVersion`
@@ -470,8 +471,9 @@ form:
   Effective status turns `unknown` after 12 hours without a report, when background location is denied, or before a
   first report; both `house.presence.set` and the 30-second housekeeping tick (`house.presence.sync_automations`) keep
   `house_automation_state.presence` and both automation engines in step inside the commit pipeline while broadcasting a
-  live `house.update` on status transitions. Turning sharing off, revoking `see`, or removing a member deletes their
-  automation presence entry and cancels their presence holds so they cannot block `everyone_away`.
+  live `house.update` on status transitions. Turning sharing off when sharing was previously on, revoking `see`, or
+  removing a member deletes their automation presence entry and cancels their presence holds so they cannot block
+  `everyone_away` (sending `sharing: false` while not sharing leaves any owner-set manual entry untouched).
   `HouseOverview.people` is shown to viewers with `see` and always omitted on room screens (`HouseViewer.roomScreen`).
 - **House alerts and pushes**: ten checks register in What Whombat watches under `house:<houseId>` (`house.leak`,
   `house.smoke`, `house.carbon_monoxide`, `house.gas_heat`, `house.cold_warm`, and `house.source_down` start ON;
@@ -501,8 +503,9 @@ form:
   `house_scenes`, up to 100 scenes with up to 60 actions each). Allowed targets are lights (on/off, brightness, colour
   temperature, colour), fans, media players, everyday covers (position, tilt, command), climate targets (stored with
   their temperature unit and checked against device bounds), and everyday switches. Doors, locks, alarms,
-  the owner's controls, read-only devices, and Home Assistant scenes/scripts are refused. Removing a scene cleans
-  matching `For you` scene pins across `house_for_you` and `house_permissions.default_for_you`. Capabilities referenced
+  the owner's controls, read-only devices, and Home Assistant scenes/scripts are refused. `house.scene.remove` refuses
+  with `in_use` (naming the users) while an automation, sequence, or brought-over item still uses the scene; otherwise
+  removing a scene cleans matching `For you` scene pins across `house_for_you` and `house_permissions.default_for_you`. Capabilities referenced
   by saved scenes join Home Assistant's `baseEntities` subscription so their live state stays ready when rooms are
   closed.
 - Every room with at least one controllable non-door light, fan, or media player automatically exposes a built-in
@@ -945,11 +948,12 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   safety classification and moved devices' `originHa*` ids, rooms and floors by Home Assistant area and floor id,
   confirmed people, climate limits, time zone) into `HouseHelperDefinition`s with their current state,
   `HouseSceneDefinition`s, `HouseSequenceDefinition`s and `HouseAutomationProgram`s, in that order so references
-  resolve (preferring a moved non-HA device over a bridge copy without guessing on multi-relay devices). Whombat scenes
-  keep locks out, so an allowed lock (`door: lock`) action inside a Home Assistant scene moves onto calling automations
-  as a door-lock step (`scene_locks_to_steps`), a lock-only scene stays out of Whombat scenes
-  (`scene_locks_not_allowed`), and unlocks stay refused (apps below `HOUSE_WIRING_MINOR` receive compatible fallback
-  codes). Each item is `can_move`,
+  resolve (preferring a moved non-HA device over a bridge copy, mapping device-level `originHaEntityIds` only on an
+  exact 1-to-1 match of one unmapped old id and one unowned control of that kind). Whombat scenes keep locks out, so an
+  allowed lock (`door: lock`) action inside a Home Assistant scene moves onto calling automations as a door-lock step
+  (`scene_locks_to_steps`, with `onError: 'continue'` on the preceding scene step so a light failure never blocks
+  locking), a lock-only scene stays out of Whombat scenes (`scene_locks_not_allowed`), and unlocks stay refused (apps
+  below `HOUSE_WIRING_MINOR` receive compatible fallback codes). Each item is `can_move`,
   `can_move_with_changes` (with `HouseHaChange` codes) or `stays_in_ha` (with `HouseHaReason` codes, an allowlist
   refusal carrying its exact code). Parts switched off in Home Assistant are skipped. What can't be expressed exactly
   is refused or named as a change, never dropped: device triggers, conditions and actions resolve their entity through

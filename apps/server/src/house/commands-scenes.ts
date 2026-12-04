@@ -70,6 +70,7 @@ import { buttonRefusal } from '../things/kinds/buttons';
 import { houseActionErrorCodeOf } from '../things/kinds/home/ha-plan';
 import { houseAutomationsAfterCommit } from './automations-notify';
 import { viewerForActor } from './commands-actions';
+import { itemUsersInHouse } from './ha-automations-adopt';
 import { forgetBroughtOverItem } from './ha-automations-follow';
 import { type HouseService, houseServiceFor } from './service';
 
@@ -455,11 +456,30 @@ export const houseSceneRemove = defineCommand({
       throw sceneError('bad_request', 'built_in_scene', 'Built-in All off scenes cannot be removed.');
     }
 
-    const deleted = await tx
+    const [existing] = await tx
+      .select({ id: houseScenes.id })
+      .from(houseScenes)
+      .where(and(eq(houseScenes.id, input.sceneId), eq(houseScenes.houseId, house.id)));
+    if (!existing) throw notFound('Scene');
+
+    const users = await itemUsersInHouse(tx, house.id, input.sceneId);
+    const firstUser = users[0];
+    if (firstUser) {
+      const names = users.map((u) => u.name);
+      const label = names.map((n) => `“${n}”`).join(', ');
+      throw sceneError(
+        'conflict',
+        'in_use',
+        names.length === 1
+          ? `${label} still uses this scene. Change or remove it first.`
+          : `${label} still use this scene. Change or remove them first.`,
+        { usedBy: firstUser.id, name: firstUser.name, names },
+      );
+    }
+
+    await tx
       .delete(houseScenes)
-      .where(and(eq(houseScenes.id, input.sceneId), eq(houseScenes.houseId, house.id)))
-      .returning({ id: houseScenes.id });
-    if (deleted.length === 0) throw notFound('Scene');
+      .where(and(eq(houseScenes.id, input.sceneId), eq(houseScenes.houseId, house.id)));
 
     const stripScene = (tiles: readonly HouseTileRef[]) =>
       tiles.filter((t) => !(t.kind === 'scene' && t.sceneId === input.sceneId));

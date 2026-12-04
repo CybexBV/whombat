@@ -5863,6 +5863,7 @@
   "client:house.error.house_service_unavailable": "c0c1ce17afc0f94b",
   "client:house.error.import_not_found": "1f88c9b53a58ffe3",
   "client:house.error.in_use": "4a96f7fcab43e8fb",
+  "client:house.error.in_use_named": "90dd6e0a07686465",
   "client:house.error.integration_device_unmatched": "bcc92f079d50dd74",
   "client:house.error.invalid_cursor": "eff2383bef420a32",
   "client:house.error.invalid_group": "eea1ff5aafc6f4e7",
