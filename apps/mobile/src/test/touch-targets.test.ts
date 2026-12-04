@@ -376,6 +376,8 @@ const FILES: Record<string, number> = {
   // each 44dp.
   'src/screens/house/HouseLaterSettings.tsx': 5,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
+  // House settings' own pages for the house: only Button and Switch.
+  'src/screens/house/HouseSettingsPages.tsx': 0,
   'src/screens/house/HouseSetupScreen.tsx': 0,
   'src/screens/house/HouseConnectionCard.tsx': 0,
   // The house's own integrations: a setup's choice rows (48dp each); Add a source and an integration's page use only
@@ -421,7 +423,8 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/thing/WhatWhombatWatches.tsx': 1,
   // Whombat House: light/control switches, inside-temp sensor toggle, and setup source switches.
   'src/screens/house/HouseRoomSheet.tsx': 2,
-  'src/screens/house/HouseSettingsSheet.tsx': 1,
+  // House settings' inside temperature: one switch per sensor.
+  'src/screens/house/HouseSettingsPages.tsx': 1,
   // House settings' later pages' on/off rows. Your sharing has no switch until a phone can report Home or Away.
   'src/screens/house/HouseLater.tsx': 0,
   'src/screens/house/HouseLaterSettings.tsx': 1,
