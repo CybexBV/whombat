@@ -44,9 +44,9 @@ for part in "${parts[@]}"; do
 done
 [ ${#parts[@]} -gt 0 ] || { echo "full: passed: nothing to run"; exit 0; }
 
-# The container's CPU quota holds the parts together to the run's share. Within it the longest part, Whombat's, starts
-# a worker per processor and takes the room the others leave when they end; the others start fewer, so they don't
-# crowd it out while they run.
+# The container's CPU quota holds the parts together to the run's share. When several parts run side by side, divide
+# workers across them (whombat 1/2, server-int 1/3, appliance and hosts 1/4) so they don't oversubscribe a 20-CPU
+# container by 2x and starve timing-sensitive integration tests. A part running alone keeps all workers.
 workers=${VITEST_MAX_WORKERS:-${FAST_TEST_CPUS:-$(nproc)}}
 share() { # share <divisor>: the run's workers divided, at least 2
   local n=$((workers / $1))
@@ -74,12 +74,12 @@ with_postgres() {
 }
 top=$PWD
 
-whombat() { pnpm check; }
+whombat() { small 2 pnpm check; }
 appliance() { small 4 sh -c 'cd appliance && exec scripts/ci/fast-test-full.sh'; }
 hosts() { small 4 sh -c 'cd hosts && exec make lint-go test-go GO=go'; }
 server_int() {
   if [ "$server_all" = 1 ]; then
-    small 2 with_postgres pnpm test:server
+    small 3 with_postgres pnpm test:server
     return
   fi
   # The integration tests next to the changed server files, as the recipe's server-int step picks them.
