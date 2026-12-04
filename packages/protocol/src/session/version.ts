@@ -154,9 +154,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * target for large setup file imports; owner only); minor 52 is Whombat House's alarm mode (`house.alarm.get`,
  * `house.alarm.set`, `arm_night`); minor 53 is moving Home Assistant automations, scripts, scenes and helpers into
  * Whombat (`house.haAutomations.*`, owner only); minor 54 is moving devices off Home Assistant (`house.move.*` ops,
- * `moveOffer` on device detail and inventory, and `kind: 'house'` automation triggers and steps; owner only).
+ * `moveOffer` on device detail and inventory, and `kind: 'house'` automation triggers and steps; owner only); minor 55
+ * is Whombat House's Apple Home bridge (`house.appleHome*` ops; owner only); minor 56 is House history, energy figures,
+ * and importing Home Assistant's long-term hourly statistics (`house.history`, `house.energy`, `house.history.import`,
+ * `house.history.imports`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 56 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -343,6 +346,20 @@ export const HOUSE_HA_AUTOMATIONS_MINOR = 53;
  * from move ops and do not receive `kind: 'house'` automation definitions.
  */
 export const HOUSE_MOVING_MINOR = 54;
+
+/**
+ * Session protocol minor (major 5) with Whombat House's Apple Home bridge (`house.appleHome`, `house.appleHome.set`,
+ * `house.appleHome.devices`, `house.appleHome.fromHa`, `house.appleHome.unpair`, `house.appleHome.reset`; owner only).
+ * Apps below it get `not_found` from these ops.
+ */
+export const HOUSE_APPLE_HOME_MINOR = 55;
+
+/**
+ * Session protocol minor (major 5) with Whombat House history, energy figures, and Home Assistant long-term statistics
+ * import (`house.history`, `house.energy`, `house.history.import`, `house.history.imports`). Older apps below this
+ * minor get `not_found` from those ops.
+ */
+export const HOUSE_HISTORY_MINOR = 56;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

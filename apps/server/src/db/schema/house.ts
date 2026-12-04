@@ -16,6 +16,7 @@ import type {
   HouseAlarmConfig,
   HouseAlarmState,
   HouseAlarmTriggerInfo,
+  HouseAppleHomeSettings,
   HouseAutomationDeadline,
   HouseCapabilityKind,
   HouseCapabilityMeta,
@@ -27,6 +28,7 @@ import type {
   HouseEngineKind,
   HouseGroupKind,
   HouseHaAutomationHandoffStatus,
+  HouseHaEnergyPrefs,
   HouseIntegrationId,
   HouseIntegrationSharing,
   HouseInventoryDecision,
@@ -67,6 +69,8 @@ export const houses = pgTable('houses', {
   climateLimits: jsonb('climate_limits').$type<HouseClimateLimits | null>(),
   /** House spot and geofence radius for People presence (separate from the burrow's weather place). */
   spot: jsonb('spot').$type<HouseSpot | null>(),
+  /** Whether the owner turned Whombat's Apple Home bridge on, and what it shows; null: never set (off). */
+  appleHome: jsonb('apple_home').$type<HouseAppleHomeSettings | null>(),
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });
@@ -95,6 +99,8 @@ export const houseSources = pgTable(
       .$type<{ entityId: string; excludedAt: string }[]>()
       .notNull()
       .default([]),
+    /** A Home Assistant source's own energy setup (`energy/get_prefs`), read with each sync; null when it has none. */
+    energyPrefs: jsonb('energy_prefs').$type<HouseHaEnergyPrefs | null>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },

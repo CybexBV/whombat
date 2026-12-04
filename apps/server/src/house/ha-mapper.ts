@@ -279,7 +279,18 @@ function buildCapabilityMeta(input: {
       disabledBy: input.disabledBy,
       deviceClass: dc,
     }),
+    ...(input.entityCategory ? { entityCategory: input.entityCategory.slice(0, 32) } : {}),
   };
+
+  // What Home Assistant keeps statistics for, and what it marks as a diagnostic or a setting: House keeps the history
+  // of the first and never of the second.
+  if (input.kind === 'sensor' || input.kind === 'energy') {
+    const stateClass = str(a.state_class) ?? str(caps.state_class);
+    if (stateClass === 'measurement' || stateClass === 'total' || stateClass === 'total_increasing') {
+      meta.stateClass = stateClass;
+    }
+  }
+  if (input.entityCategory === 'diagnostic' || input.entityCategory === 'config') meta.diagnostic = true;
 
   if (input.kind === 'light') {
     const supportsBrightness =
@@ -688,6 +699,7 @@ export function initialClassForDevice(
       roomName,
       readOnly: cap.readOnly,
       needsCode: cap.meta.needsCode,
+      entityCategory: cap.meta.entityCategory,
     }),
   );
   return inferDeviceClass(classes);

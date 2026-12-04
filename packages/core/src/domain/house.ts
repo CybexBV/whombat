@@ -439,6 +439,10 @@ export const HouseCause = z.object({
 });
 export type HouseCause = z.infer<typeof HouseCause>;
 
+/** Home Assistant's state classes: a reading that goes up and down, or a counter. */
+export const HouseStateClass = z.enum(['measurement', 'total', 'total_increasing']);
+export type HouseStateClass = z.infer<typeof HouseStateClass>;
+
 export const HouseCapabilityMeta = z.object({
   deviceClass: z.string().max(64).nullable().default(null),
   unit: z.string().max(32).nullable().default(null),
@@ -464,6 +468,8 @@ export const HouseCapabilityMeta = z.object({
   haDomain: z.string().max(48).nullable().optional(),
   /** True for the primary readings shown on a room or technical card; false for More detail only. */
   matter: z.boolean().optional(),
+  /** Home Assistant's entity category (`config`, `diagnostic`): a setting or readout, never a door control. */
+  entityCategory: z.string().max(32).nullable().optional(),
   isContact: z.boolean().optional(),
   /** True for a switch, button or cover waiting on the owner to mark it everyday, door or owner. */
   needsClass: z.boolean().optional(),
@@ -482,6 +488,10 @@ export const HouseCapabilityMeta = z.object({
   phase: HousePhase.nullable().optional(),
   /** Owner-marked freezer or fridge temperature watch on this sensor capability. */
   coldWatch: HouseColdWatch.nullable().optional(),
+  /** Home Assistant's `state_class` of a reading: the readings Home Assistant keeps long-term statistics for. */
+  stateClass: HouseStateClass.nullable().optional(),
+  /** A diagnostic or configuration reading (battery level, signal strength, link quality): House keeps no history. */
+  diagnostic: z.boolean().optional(),
 });
 export type HouseCapabilityMeta = z.infer<typeof HouseCapabilityMeta>;
 

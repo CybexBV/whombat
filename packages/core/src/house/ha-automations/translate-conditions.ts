@@ -53,6 +53,21 @@ function translateStateConditionForEntity(
     return null;
   }
 
+  // `sun.sun` below the horizon is the night (sunset to sunrise), above it the day. A hold, an attribute or several
+  // states mean something else and stay as they are.
+  if (eid === 'sun.sun' && !forSeconds && (raw.attribute === undefined || raw.attribute === null)) {
+    const value = valParsed.values.length === 1 ? valParsed.values[0]?.toLowerCase() : undefined;
+    const night = value === 'below_horizon' ? true : value === 'above_horizon' ? false : null;
+    if (night !== null) {
+      return {
+        kind: 'sun',
+        is: night !== negated ? 'night' : 'day',
+        sunriseOffsetMinutes: 0,
+        sunsetOffsetMinutes: 0,
+      };
+    }
+  }
+
   // `person.*` -> presence condition
   if (eid.startsWith('person.')) {
     const mapped = c.index.personByEntityId.get(eid);

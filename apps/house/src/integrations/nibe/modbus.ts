@@ -1,5 +1,6 @@
 // Zero-dependency Modbus TCP client for Nibe S-series heat pumps and SMO S40 (port 502).
 import { connect } from 'node:net';
+import { type ActionDeadline, ActionTooLateError, tooLate } from '../deadline.js';
 import type { IntegrationContext } from '../integration.js';
 import type { NibeModbusRegisterType } from './schema.js';
 
@@ -123,7 +124,7 @@ export interface ModbusClientOptions {
   unitId: number;
   timeoutMs: number;
   connectTimeoutMs?: number;
-  ctx: Pick<IntegrationContext, 'setTimeout' | 'signal'>;
+  ctx: Pick<IntegrationContext, 'setTimeout' | 'signal' | 'now'>;
   connector?: TcpConnector;
 }
 
@@ -173,7 +174,7 @@ export class ModbusTcpClient {
   private readonly socket: TcpSocketLike;
   private readonly unitId: number;
   private readonly timeoutMs: number;
-  private readonly ctx: Pick<IntegrationContext, 'setTimeout' | 'signal'>;
+  private readonly ctx: Pick<IntegrationContext, 'setTimeout' | 'signal' | 'now'>;
   private buffer = Buffer.alloc(0);
   private nextTid = 1;
   private pending: PendingRequest | null = null;
@@ -184,7 +185,7 @@ export class ModbusTcpClient {
     socket: TcpSocketLike,
     unitId: number,
     timeoutMs: number,
-    ctx: Pick<IntegrationContext, 'setTimeout' | 'signal'>,
+    ctx: Pick<IntegrationContext, 'setTimeout' | 'signal' | 'now'>,
   ) {
     this.socket = socket;
     this.unitId = unitId;
@@ -269,34 +270,38 @@ export class ModbusTcpClient {
   }
 
   /** FC05: writes one coil. */
-  async writeSingleCoil(address: number, value: boolean): Promise<void> {
+  async writeSingleCoil(address: number, value: boolean, deadline?: ActionDeadline): Promise<void> {
     checkRange(address, 1, 1);
     const req = Buffer.alloc(5);
     req[0] = 5;
     req.writeUInt16BE(address, 1);
     req.writeUInt16BE(value ? 0xff00 : 0x0000, 3);
-    const pdu = await this.request(req);
+    const pdu = await this.request(req, deadline);
     if (pdu.length < 5 || !pdu.subarray(0, 5).equals(req)) {
       throw new ModbusError('protocol', 'Heat pump did not confirm coil write.');
     }
   }
 
   /** FC06: writes one 16-bit holding register. */
-  async writeSingleRegister(address: number, value: number): Promise<void> {
+  async writeSingleRegister(address: number, value: number, deadline?: ActionDeadline): Promise<void> {
     checkRange(address, 1, 1);
     checkWord(value);
     const req = Buffer.alloc(5);
     req[0] = 6;
     req.writeUInt16BE(address, 1);
     req.writeUInt16BE(value, 3);
-    const pdu = await this.request(req);
+    const pdu = await this.request(req, deadline);
     if (pdu.length < 5 || !pdu.subarray(0, 5).equals(req)) {
       throw new ModbusError('protocol', 'Heat pump did not confirm register write.');
     }
   }
 
   /** FC16: writes multiple consecutive 16-bit holding registers (used for 32-bit settings). */
-  async writeMultipleRegisters(address: number, values: readonly number[]): Promise<void> {
+  async writeMultipleRegisters(
+    address: number,
+    values: readonly number[],
+    deadline?: ActionDeadline,
+  ): Promise<void> {
     checkRange(address, values.length, MODBUS_LIMITS.writeRegisters);
     for (const v of values) checkWord(v);
     const req = Buffer.alloc(6 + values.length * 2);
@@ -307,7 +312,7 @@ export class ModbusTcpClient {
     values.forEach((v, i) => {
       req.writeUInt16BE(v, 6 + i * 2);
     });
-    const pdu = await this.request(req);
+    const pdu = await this.request(req, deadline);
     if (pdu.length < 5 || !pdu.subarray(0, 5).equals(req.subarray(0, 5))) {
       throw new ModbusError('protocol', 'Heat pump did not confirm multi-register write.');
     }
@@ -345,8 +350,12 @@ export class ModbusTcpClient {
     return out.vendor || out.product ? out : null;
   }
 
-  private request(pdu: Buffer): Promise<Buffer> {
-    const run = this.queue.then(() => this.send(pdu));
+  /** Sends `pdu` when its turn comes; a write for an action whose deadline passed by then isn't sent. */
+  private request(pdu: Buffer, deadline?: ActionDeadline): Promise<Buffer> {
+    const run = this.queue.then(() => {
+      if (deadline && tooLate(deadline, this.ctx.now())) throw new ActionTooLateError();
+      return this.send(pdu);
+    });
     this.queue = run.catch(() => undefined);
     return run;
   }

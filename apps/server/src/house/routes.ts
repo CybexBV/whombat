@@ -1,7 +1,8 @@
 /**
  * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 45, Home Assistant inventory minor 46,
  * native setup `HOUSE_NATIVE_MINOR`, the alarm `HOUSE_ALARM_MINOR`, bringing Home Assistant automations over
- * `HOUSE_HA_AUTOMATIONS_MINOR` and moving devices off Home Assistant `HOUSE_MOVING_MINOR`).
+ * `HOUSE_HA_AUTOMATIONS_MINOR`, moving devices off Home Assistant `HOUSE_MOVING_MINOR`, Apple Home
+ * `HOUSE_APPLE_HOME_MINOR` and history and energy `HOUSE_HISTORY_MINOR`).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` (owners) or `HOUSE_MEMBERS_MINOR` (members) get `{ exists: false }` from
@@ -24,6 +25,14 @@ import {
   requireHouseOwner,
 } from './access';
 import { readHouseAlarmSettings } from './alarm-reads';
+import {
+  readHouseAppleHome,
+  readHouseAppleHomeDevices,
+  readHouseAppleHomeFromHa,
+  resetHouseAppleHome,
+  setHouseAppleHome,
+  unpairHouseAppleHome,
+} from './apple-home';
 import {
   discoverConnectionsForHouse,
   discoverNativeInstancesForHouse,
@@ -51,6 +60,8 @@ import {
   setHouseHaAutomationEnabled,
   switchOffHouseHaAutomationInHa,
 } from './ha-automations-reads';
+import { requestHouseHistoryImport } from './history-import';
+import { readHouseCapabilityHistory, readHouseEnergy, readHouseHistoryImports } from './history-reads';
 import {
   decideHouseInventory,
   readHouseInventory,
@@ -512,5 +523,45 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['move.rollback'], async ({ services, access, params, protocolMinor }) => {
     return rollbackHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house.appleHome, async ({ services, access, protocolMinor }) => {
+    return readHouseAppleHome(services, access, protocolMinor);
+  }),
+
+  route(api.house['appleHome.set'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseAppleHome(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['appleHome.devices'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseAppleHomeDevices(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['appleHome.fromHa'], async ({ services, access, protocolMinor }) => {
+    return readHouseAppleHomeFromHa(services, access, protocolMinor);
+  }),
+
+  route(api.house['appleHome.unpair'], async ({ services, access, body, protocolMinor }) => {
+    return unpairHouseAppleHome(services, access, body.controllerId, protocolMinor);
+  }),
+
+  route(api.house['appleHome.reset'], async ({ services, access, protocolMinor }) => {
+    return resetHouseAppleHome(services, access, protocolMinor);
+  }),
+
+  route(api.house.history, async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseCapabilityHistory(services, access, params.capabilityId, query, protocolMinor);
+  }),
+
+  route(api.house.energy, async ({ services, access, query, protocolMinor }) => {
+    return readHouseEnergy(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['history.import'], async ({ services, access, body, protocolMinor }) => {
+    return requestHouseHistoryImport(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['history.imports'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHistoryImports(services, access, query, protocolMinor);
   }),
 ];

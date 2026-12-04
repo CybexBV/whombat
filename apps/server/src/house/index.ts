@@ -8,6 +8,7 @@ import { smartHomePrincipal } from '../automations/home-triggers';
 import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
 import { syncHouseAlertsPass } from './alerts';
+import { registerHouseAppleHomeHaReader } from './apple-home';
 import {
   housePruneActions,
   houseRecoverActions,
@@ -15,8 +16,14 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import { closeHistoryImportWorkers, resumePendingHistoryImports } from './history-import';
+import {
+  HISTORY_FORGET_INTERVAL_MS,
+  HISTORY_PRUNE_INTERVAL_MS,
+  houseHistoryRecorderFor,
+} from './history-recorder';
 import { houseTriggersFor } from './house-triggers';
-import { pruneExpiredInventoryTokens } from './inventory-reads';
+import { pruneExpiredInventoryTokens, readHaAppleHomeBridges } from './inventory-reads';
 import { followHaAutomationReplacements } from './moving';
 import { syncHouseNativeMarker } from './native-marker';
 import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
@@ -137,7 +144,9 @@ async function runOneSyncPass(
     { sourceId: src.id, discovery },
     { burrowId: src.burrowId, actorId },
   );
-  return { complete: true, changed: res.status === 'ok' ? res.result.changed : false };
+  const changed = res.status === 'ok' ? res.result.changed : false;
+  if (changed) houseHistoryRecorderFor(services).invalidateSource(src.id);
+  return { complete: true, changed };
 }
 
 /**
@@ -354,6 +363,9 @@ export function startHouseService(services: Services): void {
   // A brought-over automation turned on or off moves the handoff of a move that holds Home Assistant's original, so the
   // original is offered for switching off only while its replacement runs.
   stopReplacementListeners.set(services, followHaAutomationReplacements(services));
+  // “Start with what Home Assistant showed” reads Home Assistant's HomeKit Bridges from the stored inventory.
+  registerHouseAppleHomeHaReader(services, readHaAppleHomeBridges);
+  houseHistoryRecorderFor(services).start();
 
   void recoverPendingHouseActions(services, startedAt).catch((err) => {
     services.log.warn(
@@ -380,6 +392,8 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+    await houseHistoryRecorderFor(services).recoverUnwrittenHours();
+    await resumePendingHistoryImports(services);
   })().catch((err) => {
     services.log.warn(
       { err: err instanceof Error ? err.message : String(err) },
@@ -405,6 +419,14 @@ export function startHouseService(services: Services): void {
     await pruneOldHouseActions(services);
   });
 
+  services.housekeeping.add('house prune history', HISTORY_PRUNE_INTERVAL_MS, async () => {
+    await houseHistoryRecorderFor(services).pruneShortHistory();
+  });
+
+  services.housekeeping.add('house forget removed history', HISTORY_FORGET_INTERVAL_MS, async () => {
+    await houseHistoryRecorderFor(services).forgetRemovedHistory();
+  });
+
   services.housekeeping.add('house prune inventory tokens', INVENTORY_TOKEN_PRUNE_MS, async () => {
     await pruneExpiredInventoryTokens(services);
   });
@@ -422,9 +444,11 @@ export function startHouseService(services: Services): void {
     for (const s of polledSources) {
       if (s.engine === 'victron') {
         await svc.victron.refresh(s.id, s.connectionId);
+        svc.appleHome.sourceChanged(s.id);
         svc.scheduleUpdate(s.burrowId);
       } else if (s.engine === 'protect') {
         await svc.protect.refresh(s.id, s.connectionId);
+        svc.appleHome.sourceChanged(s.id);
         svc.scheduleUpdate(s.burrowId);
       }
     }
@@ -460,7 +484,10 @@ export function closeHouseService(services: Services): void {
   }
   stopReplacementListeners.get(services)?.();
   stopReplacementListeners.delete(services);
+  registerHouseAppleHomeHaReader(services, null);
   houseTriggersFor(services).close();
+  closeHistoryImportWorkers(services);
+  void houseHistoryRecorderFor(services).close();
   houseServiceFor(services).close();
 }
 
@@ -478,6 +505,9 @@ export * from './engine';
 export * from './ha-bridge';
 export * from './ha-inventory';
 export * from './ha-mapper';
+export * from './history-import';
+export * from './history-reads';
+export * from './history-recorder';
 export * from './inventory-reads';
 export * from './moving';
 export * from './native-engine';

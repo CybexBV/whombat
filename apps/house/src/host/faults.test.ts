@@ -158,7 +158,7 @@ describe('an integration that misbehaves', () => {
     // Only the failing instance was reported down.
     const downs = pushes.filter((p) => p.event === 'health_changed' && !p.answering);
     expect(downs.length).toBeGreaterThan(0);
-    expect(downs.every((p) => p.instanceId === 'hin_hue')).toBe(true);
+    expect(downs.every((p) => p.event === 'health_changed' && p.instanceId === 'hin_hue')).toBe(true);
   });
 
   it('keeps the good devices and readings of a list with bad ones, and never throws back', async () => {
@@ -418,6 +418,46 @@ describe('actions keep to their deadline', () => {
       outcome: 'not_confirmed',
       errorCode: 'not_confirmed',
     });
+  });
+
+  it('never hands an integration an action whose deadline passed or whose instance stopped on its way in', async () => {
+    const seen: NativeActionRequest[] = [];
+    const doorbird = integration('doorbird', async (_ctx, _config, events) => {
+      events.health(true);
+      return instance({
+        act: (req) => {
+          seen.push(req);
+          return Promise.resolve({ outcome: 'done', errorCode: null, detail: null });
+        },
+      });
+    });
+    let skewMs = 0;
+    const { host } = makeHost([doorbird], [{ id: 'hin_gate', integration: 'doorbird' }], {
+      now: () => Date.now() + skewMs,
+    });
+    await host.start();
+    await vi.waitFor(() => expect(host.status().instances[0]?.answering).toBe(true));
+    const open = () =>
+      host.act({
+        instanceId: 'hin_gate',
+        deviceKey: 'gate',
+        capabilityKey: 'relay:1',
+        kind: 'button',
+        action: { kind: 'door', command: 'open' },
+        notAfter: Date.now() + 10_000,
+      });
+
+    // The deadline passes between the runner's first look and the call.
+    const late = open();
+    skewMs = 60_000;
+    expect(await late).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    skewMs = 0;
+
+    // The instance stops between the runner's first look and the call.
+    const stopping = open();
+    void host.disableInstance('hin_gate');
+    expect(await stopping).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(seen).toHaveLength(0);
   });
 
   it('says not confirmed when a gate’s request that follows the signal is cut off at the deadline', async () => {

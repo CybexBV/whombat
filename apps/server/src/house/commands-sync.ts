@@ -16,6 +16,7 @@ import {
   type HouseDeviceClass,
   HouseDevicePlacement,
   HouseEngineKind,
+  HouseHaEnergyPrefs,
   HouseIntegrationId,
   HouseNameKey,
   HouseNameNumber,
@@ -108,6 +109,7 @@ export const DiscoverySchema = z.object({
   ),
   temperatureUnit: HouseTempUnit,
   weatherEntityId: z.string().max(256).nullable().optional(),
+  energyPrefs: HouseHaEnergyPrefs.nullable().optional(),
 });
 
 export const SetupSourceInput = z.object({
@@ -794,10 +796,14 @@ export const houseSyncSource = defineCommand({
       floorName: a.externalFloorId ? (floorNames.get(a.externalFloorId) ?? null) : null,
     }));
     const nextWeatherId = input.discovery.weatherEntityId ?? null;
+    // An energy setup that wasn't read this time stays as it was.
+    const nextEnergyPrefs =
+      input.discovery.energyPrefs === undefined ? (src.energyPrefs ?? null) : input.discovery.energyPrefs;
     const sourceMetaChanged =
       src.temperatureUnit !== input.discovery.temperatureUnit ||
       src.weatherEntityId !== nextWeatherId ||
-      canonicalJson(src.discoveredAreas ?? []) !== canonicalJson(discoveredAreas);
+      canonicalJson(src.discoveredAreas ?? []) !== canonicalJson(discoveredAreas) ||
+      canonicalJson(src.energyPrefs ?? null) !== canonicalJson(nextEnergyPrefs);
 
     if (sourceMetaChanged) {
       await tx
@@ -806,6 +812,7 @@ export const houseSyncSource = defineCommand({
           discoveredAreas,
           temperatureUnit: input.discovery.temperatureUnit,
           weatherEntityId: nextWeatherId,
+          energyPrefs: nextEnergyPrefs,
           updatedAt: ctx.now,
         })
         .where(eq(houseSources.id, src.id));

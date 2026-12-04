@@ -1094,6 +1094,80 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
     await inst.stop();
   });
 
+  it('drops a queued command whose deadline passes or whose signal fires, and never retries past the deadline', async () => {
+    const stream = makeStreamSlot();
+    const ctx = fakeContext([
+      {
+        match: `GET https://${BRIDGE_A_HOST}/clip/v2/resource`,
+        body: { errors: [], data: sampleHueResources() },
+      },
+      {
+        match: `PUT https://${BRIDGE_A_HOST}/clip/v2/resource/light/light-lamp`,
+        body: { errors: [], data: [{ rid: 'light-lamp', rtype: 'light' }] },
+      },
+      {
+        match: `PUT https://${BRIDGE_A_HOST}/clip/v2/resource/grouped_light/gl-living`,
+        status: 503,
+        headers: { 'retry-after': '2' },
+        body: '',
+      },
+    ]);
+    const integration = createHueIntegration({
+      transportFactory: (c) =>
+        makeTestTransportFactory(c as ReturnType<typeof fakeContext>, { onOpenStream: stream.handler }),
+    });
+    const inst = await integration.start(ctx, baseConfig, recordEvents());
+    const lamp = (extra: { notAfter?: number; signal?: AbortSignal } = {}) =>
+      inst.act(
+        actionRequest({
+          deviceKey: 'dev-lamp',
+          capabilityKey: 'light:light-lamp',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+          ...extra,
+        }),
+      );
+    const lampPuts = () => ctx.calls.filter((c) => c.url.endsWith('/light/light-lamp')).length;
+
+    // The second command waits 100 ms for its turn, but its deadline comes after 50 ms: it never goes.
+    const first = lamp();
+    const late = lamp({ notAfter: ctx.now() + 50 });
+    await flushMicrotasks();
+    expect(lampPuts()).toBe(1);
+    ctx.advance(100);
+    await flushMicrotasks();
+    expect(await first).toMatchObject({ outcome: 'done' });
+    expect(await late).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(lampPuts()).toBe(1);
+
+    // Given up while it waits: it leaves the queue at once, unsent.
+    const third = lamp();
+    const giveUp = new AbortController();
+    const abandoned = lamp({ signal: giveUp.signal });
+    await flushMicrotasks();
+    giveUp.abort();
+    expect(await abandoned).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    ctx.advance(100);
+    await flushMicrotasks();
+    expect(await third).toMatchObject({ outcome: 'done' });
+    expect(lampPuts()).toBe(2);
+
+    // The bridge is overloaded and asks for 2 s; the action has 1 s left, so it isn't tried again.
+    const group = await inst.act(
+      actionRequest({
+        deviceKey: 'group:room-living',
+        capabilityKey: 'grouped_light:gl-living',
+        kind: 'light',
+        action: { kind: 'turn_off' },
+        notAfter: ctx.now() + 1_000,
+      }),
+    );
+    expect(group).toMatchObject({ outcome: 'failed', errorCode: 'not_answering' });
+    expect(ctx.calls.filter((c) => c.url.includes('/grouped_light/'))).toHaveLength(1);
+
+    await inst.stop();
+  });
+
   it('rediscovers a bridge that moved to a new IP over mDNS and reports the new config via events.config', async () => {
     const streams: ControllableStream[] = [];
     const ctx = fakeContext(

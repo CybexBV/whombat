@@ -1,7 +1,7 @@
 // Bundles `@whombat/house` into a self-contained Node 24 ESM file (`dist/main.js`) that runs with `node dist/main.js`.
 // Node 24 built-ins including `node:sqlite` stay external, and `serialport` / `@serialport/bindings-cpp` are aliased
-// to a pure-JS stub so no native serial addon is ever loaded (serial sticks connect via `ctx.serialBridge()`); any other
-// native addon fails the build.
+// to the same pure-JS stand-in the install uses (stubs/serialport-bindings-cpp), so no native serial addon is ever
+// loaded (serial sticks connect via the house service's serial bridge); any other native addon fails the build.
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const thisFile = fileURLToPath(import.meta.url);
 const pkgDir = resolve(dirname(thisFile), '..');
 const repoRoot = resolve(pkgDir, '../..');
-const serialportStubPath = resolve(pkgDir, 'src/net/serialport-stub.ts');
+const serialportStubPath = resolve(pkgDir, 'stubs/serialport-bindings-cpp/index.cjs');
 
 export function loadEsbuild() {
   for (const manifest of [
@@ -27,8 +27,8 @@ export function loadEsbuild() {
 }
 
 /**
- * Aliases `serialport` and `@serialport/bindings-cpp` (including deep subpaths) to the throwing/empty stub so
- * libraries such as zigbee-herdsman and zwave-js never try to load a native serial addon.
+ * Aliases `serialport` and `@serialport/bindings-cpp` (including deep subpaths) to the stand-in that lists no ports and
+ * refuses to open one, so libraries such as zigbee-herdsman and zwave-js never try to load a native serial addon.
  */
 export function createSerialportStubPlugin() {
   return {

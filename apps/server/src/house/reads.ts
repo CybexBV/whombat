@@ -321,6 +321,7 @@ export function deviceNeedsClass(
         readOnly: c.readOnly || sourceReadOnly,
         needsCode: c.meta.needsCode,
         needsClass: c.meta.needsClass,
+        entityCategory: c.meta.entityCategory,
       }).needsClass,
   );
 }
@@ -808,6 +809,7 @@ export async function previewHouseSetup(
             roomName,
             readOnly: cap.readOnly || readOnly,
             needsCode: cap.meta.needsCode,
+            entityCategory: cap.meta.entityCategory,
           });
           if (res.needsClass) {
             flaggedKind = cap.kind;

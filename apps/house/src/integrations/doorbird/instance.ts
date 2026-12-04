@@ -9,7 +9,9 @@
 // - Aborts dead `monitor.cgi` streams immediately on health loss and restarts them on recovery.
 // - Never retries a door relay pulse (`open-door.cgi`), and during `remove()` reads `schedule.cgi`
 //   again after cleaning and deletes ONLY favorites no schedule entry uses.
+
 import type { HouseCapabilityState } from '@whombat/core';
+import { actionSignal, notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -947,7 +949,8 @@ export async function startDoorBird(
           if (!isOpenCommand) {
             return { outcome: 'failed', errorCode: 'unsupported', detail: null };
           }
-          const res = await openDoor(ctx, target, relayId, instanceAbort.signal);
+          if (tooLate(req, ctx.now())) return notSent();
+          const res = await openDoor(ctx, target, relayId, actionSignal(req, instanceAbort.signal));
           if (!res.ok) return mapActionFailure(res.kind, res.detail);
           const iso = nowIso();
           const pressedState: HouseCapabilityState = {
@@ -966,7 +969,8 @@ export async function startDoorBird(
           if (req.action.kind !== 'press') {
             return { outcome: 'failed', errorCode: 'unsupported', detail: null };
           }
-          const res = await turnLightOn(ctx, target, instanceAbort.signal);
+          if (tooLate(req, ctx.now())) return notSent();
+          const res = await turnLightOn(ctx, target, actionSignal(req, instanceAbort.signal));
           if (!res.ok) return mapActionFailure(res.kind, res.detail);
           const iso = nowIso();
           const pressedState: HouseCapabilityState = {

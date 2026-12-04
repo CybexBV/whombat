@@ -18,7 +18,6 @@ import {
   type HouseSummaryLine,
   type HouseViewer,
   type HouseWatchedRoomUpdate,
-  houseThingId,
   projectOverview,
   projectRoomScreenLiveSection,
   projectWatchedRoom,
@@ -32,22 +31,24 @@ import {
   catalogConnections,
   houseCapabilities,
   houseDevices,
-  houseForYou,
-  housePermissions,
-  houseRooms,
-  houseScenes,
   houseSources,
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
-import { checkWatched } from '../things/quiet/defaults';
-import { thingQuiet } from '../things/quiet/store';
 import { protocolKnowsHousePresenceAlerts } from './access';
 import { HouseAlarmManager } from './alarm-runtime';
 import { registerHouseAlertPushResolver } from './alerts';
-import { isBaseHouseCapability } from './base-capabilities';
+import { AppleHomeFeeder } from './apple-home-feeder';
+import { haSubscriptionsForSource, loadHouseSubscriptionContext } from './base-capabilities';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, type HaCameraStillFetcher, HomeAssistantBridgeEngine } from './ha-bridge';
+import {
+  type HouseDeviceMovedEvent,
+  type ImportHaStatisticsOptions,
+  importHaStatistics,
+  onHouseDeviceMoved,
+} from './history-import';
+import { houseHistoryRecorderFor } from './history-recorder';
 import { NativeHouseEngine } from './native-engine';
 import { ProtectHouseEngine, type ProtectReader, type ProtectStillFetcher } from './protect-engine';
 import { clearHouseStillCache } from './stills';
@@ -92,6 +93,7 @@ export type SnapshotLoader = (
   options?: {
     resolveCausesForRoomId?: string | null;
     resolveCausesForRoomIds?: readonly string[];
+    deviceIds?: readonly string[];
   },
 ) => Promise<HouseSnapshot | null>;
 
@@ -130,6 +132,8 @@ export class HouseService {
   readonly native: NativeHouseEngine;
   readonly alarm: HouseAlarmManager;
   readonly protect: ProtectHouseEngine;
+  /** Whombat's Apple Home bridge, as the server feeds it and runs its writes. */
+  readonly appleHome: AppleHomeFeeder;
 
   /** Extra registered engines (e.g. native integrations) keyed by `HouseEngine.kind`. */
   readonly #customEngines = new Map<string, HouseEngine>();
@@ -166,6 +170,11 @@ export class HouseService {
   readonly #sourceBurrows = new Map<string, string>();
   /** Sources whose connection is currently missing or inactive so re-enabling/re-attaching triggers a sync. */
   readonly #disconnectedSources = new Set<string>();
+  /**
+   * sourceId → the Home Assistant entities followed only to keep their history (a meter in no room House shows live):
+   * a change of only those, outside every room someone has open, is recorded and sends nobody a live update.
+   */
+  readonly #historyOnlyEntities = new Map<string, Set<string>>();
   readonly #frameThrottleMs: number;
 
   #syncHandler: ((sourceId: string) => Promise<void>) | null = null;
@@ -195,6 +204,8 @@ export class HouseService {
       protectReader?: ProtectReader;
       protectStillFetcher?: ProtectStillFetcher;
       haStillFetcher?: HaCameraStillFetcher;
+      appleHomeThrottleMs?: number;
+      appleHomeRetryTiming?: { firstMs: number; maxMs: number };
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -204,7 +215,17 @@ export class HouseService {
       exclusionRetryMs: options.exclusionRetryMs,
       stillFetcher: options.haStillFetcher,
       onStateChanged: (sourceId, entityIds) => {
+        houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.ha, entityIds);
         options.onStateChanged?.(sourceId);
+        // A room someone opens after the set was made shows its readings live, so the open rooms are asked now.
+        const historyOnly = this.#historyOnlyEntities.get(sourceId);
+        if (
+          historyOnly &&
+          entityIds.length > 0 &&
+          entityIds.every((id) => historyOnly.has(id) && !this.ha.inWatchedRoom(sourceId, id))
+        ) {
+          return;
+        }
         void this.#onSourceStateChanged(sourceId, entityIds).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -223,14 +244,18 @@ export class HouseService {
         });
       },
     });
-    this.victron = new VictronHouseEngine(services, options.victronReader);
+    this.victron = new VictronHouseEngine(services, options.victronReader, (sourceId) => {
+      houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.victron);
+      void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+    });
     this.native = new NativeHouseEngine(services, {
       socketPath: options.nativeSocketPath,
       reconnectFirstMs: options.nativeReconnectFirstMs,
       reconnectMaxMs: options.nativeReconnectMaxMs,
       startWaitMs: options.nativeStartWaitMs,
-      onStateChanged: (sourceId) => {
-        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      onStateChanged: (sourceId, capabilityIds) => {
+        houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.native, capabilityIds);
+        void this.#onSourceStateChanged(sourceId, capabilityIds).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
         this.#triggerSync(sourceId);
@@ -247,6 +272,15 @@ export class HouseService {
     });
     this.protect = new ProtectHouseEngine(services, options.protectReader, options.protectStillFetcher);
     this.#stopAlertResolver = registerHouseAlertPushResolver(services);
+    this.appleHome = new AppleHomeFeeder(services, this.native, {
+      loadSnapshot: (burrowId, deviceIds) =>
+        this.#snapshotLoader
+          ? this.#snapshotLoader(services, burrowId, { deviceIds })
+          : Promise.resolve(null),
+      throttleMs: options.appleHomeThrottleMs,
+      retryTiming: options.appleHomeRetryTiming,
+    });
+    this.native.setAppleHomeListener(this.appleHome);
 
     this.#stopConnLifecycle = onConnectionLifecycle(services, (event) => {
       if (event.type === 'tiers' || this.#closed) return;
@@ -302,6 +336,26 @@ export class HouseService {
     return null;
   }
 
+  /**
+   * Unified live-state notification entry point for any House engine (including Protect or device
+   * engines): records numeric-with-unit readings into the bounded history accumulator and schedules
+   * a throttled live update frame.
+   */
+  notifyEngineStateChanged(sourceId: string, engine: HouseEngine, changedIds?: readonly string[]): void {
+    houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, engine, changedIds);
+    void this.#onSourceStateChanged(sourceId, changedIds).catch(() => undefined);
+  }
+
+  /** Convenience entry point for importing Home Assistant long-term hourly statistics for a device. */
+  importHaStatistics(deviceId: string, haEntityIds?: readonly string[], options?: ImportHaStatisticsOptions) {
+    return importHaStatistics(this.services, deviceId, haEntityIds, options);
+  }
+
+  /** Device-move hook: schedules Home Assistant long-term statistics import for a moved device. */
+  onDeviceMoved(event: HouseDeviceMovedEvent) {
+    return onHouseDeviceMoved(this.services, event);
+  }
+
   async #onConnectionLifecycle(type: 'removed' | 'credential', connectionId: string): Promise<void> {
     if (this.#closed) return;
     // Check both DB and in-memory engines because ON DELETE SET NULL may already have cleared `connection_id`.
@@ -353,6 +407,7 @@ export class HouseService {
       }
     }
 
+    for (const src of affected.values()) this.appleHome.sourceChanged(src.id);
     const burrows = new Set([...affected.values()].map((s) => s.burrowId));
     for (const burrowId of burrows) {
       await this.refreshBurrow(burrowId);
@@ -374,53 +429,7 @@ export class HouseService {
       .from(houseSources)
       .where(and(eq(houseSources.houseId, house.id), eq(houseSources.enabled, true)));
 
-    const devices = await this.services.db
-      .select()
-      .from(houseDevices)
-      .where(eq(houseDevices.houseId, house.id));
-    const roomRows = await this.services.db
-      .select({ id: houseRooms.id, name: houseRooms.name })
-      .from(houseRooms)
-      .where(eq(houseRooms.houseId, house.id));
-    const caps = await this.services.db
-      .select()
-      .from(houseCapabilities)
-      .where(eq(houseCapabilities.houseId, house.id));
-    const forYouRows = await this.services.db
-      .select()
-      .from(houseForYou)
-      .where(eq(houseForYou.houseId, house.id));
-    const permRows = await this.services.db
-      .select({ permissions: housePermissions.permissions, defaultForYou: housePermissions.defaultForYou })
-      .from(housePermissions)
-      .where(eq(housePermissions.houseId, house.id));
-    const sceneRows = await this.services.db
-      .select({ actions: houseScenes.actions })
-      .from(houseScenes)
-      .where(eq(houseScenes.houseId, house.id));
-    const quiet = await thingQuiet(this.services.db, burrowId, houseThingId(house.id));
-    const watchBattery = checkWatched(quiet, 'house.low_battery');
-    const watchWarning = checkWatched(quiet, 'house.warning');
-
-    const forYouDeviceIds = new Set<string>();
-    for (const fy of forYouRows) {
-      for (const tile of fy.tiles) {
-        if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
-      }
-    }
-    for (const perm of permRows) {
-      if (!perm.permissions?.see) continue;
-      for (const tile of perm.defaultForYou ?? []) {
-        if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
-      }
-    }
-    const sceneCapIds = new Set<string>();
-    for (const scene of sceneRows) {
-      for (const item of scene.actions) sceneCapIds.add(item.capabilityId);
-    }
-    const insideSensorSet = new Set(house.insideSensorIds);
-    const deviceById = new Map(devices.map((d) => [d.id, d]));
-    const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
+    const subs = await loadHouseSubscriptionContext(this.services, burrowId, house);
 
     // Watched rooms for this burrow.
     const watchedRoomIds = new Set<string>();
@@ -428,8 +437,10 @@ export class HouseService {
       if (w.burrowId === burrowId) watchedRoomIds.add(w.roomId);
     }
 
+    const recorder = houseHistoryRecorderFor(this.services);
     for (const src of sources) {
       this.#sourceBurrows.set(src.id, burrowId);
+      recorder.invalidateSource(src.id);
       if (src.engine === 'homeassistant') {
         if (!src.connectionId) {
           this.#disconnectedSources.add(src.id);
@@ -454,51 +465,20 @@ export class HouseService {
           excludedEntities: src.excludedEntities,
         });
 
-        // Compute base subscription entities: lights, room summary temps/humidity, doors + contacts
-        // (including paired contacts of pulse doors), Technical entities, inside sensors, For you
-        // device entities, and HA weather fallback.
-        const pairedContactIds = new Set(
-          caps.map((c) => c.pairedContactId).filter((id): id is string => Boolean(id)),
-        );
-        const baseEntities: string[] = [];
-        const roomEntityMap = new Map<string, string[]>();
+        const {
+          baseEntities,
+          roomEntities: roomEntityMap,
+          historyOnly,
+        } = haSubscriptionsForSource(subs, src, watchedRoomIds);
         const weatherEid = this.ha.weatherEntityIdOf(src.id) ?? src.weatherEntityId;
-        if (weatherEid) baseEntities.push(weatherEid);
-
-        for (const cap of caps) {
-          if (cap.sourceId !== src.id || !cap.entityId) continue;
-          const dev = deviceById.get(cap.deviceId);
-          if (!dev || dev.hidden || dev.goneAt) continue;
-
-          const roomName = dev.roomId ? (roomNameById.get(dev.roomId) ?? null) : null;
-          if (
-            isBaseHouseCapability({
-              cap,
-              dev,
-              sourceReadOnly: src.readOnly,
-              roomName,
-              insideSensorSet,
-              forYouDeviceIds,
-              sceneCapIds,
-              pairedContactIds,
-              watchBattery,
-              watchWarning,
-            })
-          ) {
-            baseEntities.push(cap.entityId);
-          }
-
-          if (dev.placement === 'room' && dev.roomId && watchedRoomIds.has(dev.roomId)) {
-            const list = roomEntityMap.get(dev.roomId) ?? [];
-            list.push(cap.entityId);
-            roomEntityMap.set(dev.roomId, list);
-          }
-        }
+        if (weatherEid) baseEntities.unshift(weatherEid);
 
         const alarmEntities = await this.alarm.subscribedEntityIdsForSource(house.id, src.id);
         for (const eid of alarmEntities) baseEntities.push(eid);
+        for (const eid of alarmEntities) historyOnly.delete(eid);
 
         this.ha.setBaseEntities(src.id, conn, baseEntities);
+        this.#historyOnlyEntities.set(src.id, historyOnly);
 
         // Sync watched room subscriptions independently.
         for (const roomId of watchedRoomIds) {
@@ -570,10 +550,12 @@ export class HouseService {
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
       .where(eq(houseSources.burrowId, burrowId));
+    const recorder = houseHistoryRecorderFor(this.services);
     for (const s of sources) {
       this.#sourceBurrows.delete(s.id);
       this.#disconnectedSources.delete(s.id);
       this.#cancelSyncRetry?.(s.id);
+      recorder.forgetSource(s.id);
       if (s.engine === 'homeassistant') this.ha.detachSource(s.id);
       else if (s.engine === 'victron') this.victron.detachSource(s.id);
       else if (s.engine === 'native') this.native.detachSource(s.id);
@@ -923,6 +905,7 @@ export class HouseService {
   /** Emits an ephemeral `house.reset` frame on the `house:<burrowId>` topic when house structure changes. */
   emitReset(burrowId: string, revision: number, houseId: string): void {
     if (this.#closed) return;
+    this.appleHome.houseChanged(burrowId);
     // Bump live version past any pre-reset frame and clear compact diff baselines / throttle windows for this burrow.
     this.nextLiveVersion(burrowId);
     for (const [subKey, state] of this.#subFrameState) {
@@ -1419,8 +1402,10 @@ export class HouseService {
     }
   }
 
-  async #onSourceStateChanged(sourceId: string, changedEntityIds?: readonly string[]): Promise<void> {
+  /** `changedKeys`: the entities (Home Assistant) or native capabilities that changed, when the engine knows them. */
+  async #onSourceStateChanged(sourceId: string, changedKeys?: readonly string[]): Promise<void> {
     if (this.#closed) return;
+    this.appleHome.sourceChanged(sourceId, changedKeys);
     let burrowId = this.#sourceBurrows.get(sourceId);
     if (!burrowId) {
       const [src] = await this.services.db
@@ -1432,7 +1417,7 @@ export class HouseService {
       this.#sourceBurrows.set(sourceId, burrowId);
     }
     this.#stateChangedIn(burrowId);
-    await this.alarm.onSourceStateChanged(burrowId, sourceId, changedEntityIds);
+    await this.alarm.onSourceStateChanged(burrowId, sourceId, changedKeys);
   }
 
   close(): void {
@@ -1463,6 +1448,7 @@ export class HouseService {
     clearHouseStillCache(this.services);
     this.ha.close();
     this.victron.close();
+    this.appleHome.close();
     this.native.close();
     this.protect.close();
   }

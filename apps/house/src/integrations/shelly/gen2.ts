@@ -3,6 +3,7 @@
 // outbound WebSocket listener support for sleeping battery devices.
 import { randomBytes } from 'node:crypto';
 import type { HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
+import { type ActionDeadline, notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   InstanceHealthReason,
@@ -65,6 +66,16 @@ export interface Gen2RpcFailure {
   rpcCode: number | null;
   detail: string | null;
   networkError: boolean;
+  /** True when it was never sent (or never sent again) because its action's deadline passed first. */
+  late?: true;
+}
+
+export interface Gen2CallOptions {
+  httpMethod?: 'GET' | 'POST';
+  timeoutMs?: number;
+  isCommand?: boolean;
+  /** The action a command belongs to: sent (and retried) only before its deadline, ended by its signal. */
+  deadline?: ActionDeadline;
 }
 
 export interface Gen2HttpClient {
@@ -72,9 +83,18 @@ export interface Gen2HttpClient {
   call(
     method: string,
     params?: Record<string, unknown>,
-    opts?: { httpMethod?: 'GET' | 'POST'; timeoutMs?: number; isCommand?: boolean },
+    opts?: Gen2CallOptions,
   ): Promise<Gen2RpcResult | Gen2RpcFailure>;
 }
+
+const LATE: Gen2RpcFailure = {
+  ok: false,
+  status: 0,
+  rpcCode: null,
+  detail: null,
+  networkError: false,
+  late: true,
+};
 
 function asObj(v: unknown): Record<string, unknown> | null {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -139,6 +159,7 @@ export function createGen2HttpClient(
     bodyStr: string | undefined,
     challenge: HttpDigestChallenge | null,
     timeoutMs: number,
+    actionSignal: AbortSignal | null,
   ): Promise<Response> {
     const headers: Record<string, string> = {};
     if (bodyStr !== undefined) headers['Content-Type'] = 'application/json';
@@ -156,7 +177,7 @@ export function createGen2HttpClient(
       method: httpMethod,
       headers,
       ...(bodyStr !== undefined ? { body: bodyStr } : {}),
-      signal: ctx.signal,
+      signal: actionSignal ? AbortSignal.any([ctx.signal, actionSignal]) : ctx.signal,
       timeoutMs,
     });
   }
@@ -164,11 +185,14 @@ export function createGen2HttpClient(
   async function executeCall(
     method: string,
     params?: Record<string, unknown>,
-    callOpts?: { httpMethod?: 'GET' | 'POST'; timeoutMs?: number; isCommand?: boolean },
+    callOpts?: Gen2CallOptions,
   ): Promise<Gen2RpcResult | Gen2RpcFailure> {
     const httpMethod = callOpts?.httpMethod ?? (params && Object.keys(params).length > 0 ? 'POST' : 'GET');
     const timeoutMs = callOpts?.timeoutMs ?? HTTP_TIMEOUT_MS;
     const isCommand = Boolean(callOpts?.isCommand);
+    const deadline = callOpts?.deadline ?? null;
+    // A command waits its turn behind other calls: once its action's deadline passed, it isn't sent.
+    if (deadline && tooLate(deadline, ctx.now())) return LATE;
     let uri = `/rpc/${method}`;
     let bodyStr: string | undefined;
 
@@ -186,7 +210,7 @@ export function createGen2HttpClient(
       challenge: HttpDigestChallenge | null,
     ): Promise<{ ok: true; res: Response } | { ok: false; failure: Gen2RpcFailure }> => {
       try {
-        const res = await doFetch(httpMethod, uri, bodyStr, challenge, timeoutMs);
+        const res = await doFetch(httpMethod, uri, bodyStr, challenge, timeoutMs, deadline?.signal ?? null);
         return { ok: true, res };
       } catch (err) {
         return {
@@ -217,12 +241,14 @@ export function createGen2HttpClient(
       res = attempt.res;
     }
 
-    // Retry once on an explicit HTTP 401 Digest challenge (device rejected auth before executing the method).
+    // Retry once on an explicit HTTP 401 Digest challenge (device rejected auth before executing the method), but
+    // never after the action's deadline.
     if (res.status === 401 && opts.password !== null) {
       const fresh = parseWwwAuthenticate(res.headers.get('www-authenticate'));
       if (fresh) {
         cachedChallenge = fresh;
         nc = 0;
+        if (deadline && tooLate(deadline, ctx.now())) return LATE;
         attempt = await sendOnce(cachedChallenge);
         if (!attempt.ok) return attempt.failure;
         res = attempt.res;
@@ -1327,8 +1353,13 @@ export async function startGen2Instance(
       const rpc = buildGen2ActionRpc(spec, req);
       if (!rpc.ok) return { outcome: 'failed', errorCode: rpc.errorCode, detail: null };
 
-      const res = await http.call(rpc.method, rpc.params, { httpMethod: 'POST', isCommand: true });
+      const res = await http.call(rpc.method, rpc.params, {
+        httpMethod: 'POST',
+        isCommand: true,
+        deadline: req,
+      });
       if (!res.ok) {
+        if (res.late) return notSent();
         if (res.networkError) {
           return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: res.detail };
         }

@@ -67,6 +67,16 @@ import {
   houseMoveSwitch,
 } from './commands-moving';
 import { registerHouseHaReplacementListener } from './ha-automations-hook';
+import { houseMoveGatesFor } from './move-gates';
+import { importMovedDevicesHistory } from './move-history';
+
+export {
+  type HouseMoveGates,
+  registerHouseAppleHomeBridgeReady,
+  registerHouseAutomationsReady,
+  setHouseMoveGatesForTest,
+} from './move-gates';
+
 import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
 import { openInventoryAdminToken, readHaRelated } from './ha-inventory';
 import {
@@ -79,43 +89,6 @@ import {
   olderAutomationRewrites,
 } from './move-plan';
 import { houseServiceFor } from './service';
-
-// ---------------------------------------------------------------------------------------------------------------
-// Feature-readiness gates (house automations & Apple Home bridge)
-// ---------------------------------------------------------------------------------------------------------------
-
-export interface HouseMoveGates {
-  houseAutomationsReady: boolean;
-  appleHomeBridgeReady: boolean;
-}
-
-const gatesByServices = new WeakMap<Services, HouseMoveGates>();
-
-function gatesFor(services: Services): HouseMoveGates {
-  let g = gatesByServices.get(services);
-  if (!g) {
-    g = { houseAutomationsReady: false, appleHomeBridgeReady: false };
-    gatesByServices.set(services, g);
-  }
-  return g;
-}
-
-/** Called by the house automation runtime once house automations are active on this server. */
-export function registerHouseAutomationsReady(services: Services, ready: boolean): void {
-  gatesFor(services).houseAutomationsReady = ready;
-}
-
-/** Called by Whombat's Apple Home bridge once it is active on this server. */
-export function registerHouseAppleHomeBridgeReady(services: Services, ready: boolean): void {
-  gatesFor(services).appleHomeBridgeReady = ready;
-}
-
-/** Tests only: sets feature-readiness gates for take-over integrations and Apple Home-exposed devices. */
-export function setHouseMoveGatesForTest(services: Services, patch: Partial<HouseMoveGates>): void {
-  const g = gatesFor(services);
-  if (patch.houseAutomationsReady !== undefined) g.houseAutomationsReady = patch.houseAutomationsReady;
-  if (patch.appleHomeBridgeReady !== undefined) g.appleHomeBridgeReady = patch.appleHomeBridgeReady;
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Internal helpers: house, sources, held admin token, live native devices, strict matches
@@ -768,7 +741,7 @@ export async function readHouseMovePreview(
 
   const effectiveScope: HouseMoveScope = scopeInfo.sharing === 'takeover' ? 'integration' : query.scope;
   const blocks: HouseMoveBlock[] = [];
-  const gates = gatesFor(services);
+  const gates = houseMoveGatesFor(services);
 
   if (scopeInfo.sharing === 'takeover' && !gates.houseAutomationsReady) {
     blocks.push({ code: 'house_automations_required' });
@@ -1138,13 +1111,15 @@ export async function switchHouseMove(
     .filter((d) => wanted.has(d.key))
     .map((d) => ({ key: d.key, name: d.name, capabilities: d.capabilities }));
 
-  return ok(
+  const switched = ok(
     await services.pipeline.commit(
       houseMoveSwitch,
       { moveId: move.id, nativeDevices },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+  await importMovedDevicesHistory(services, switched.move);
+  return switched;
 }
 
 /** Refuses a switch while the release the box would go back to can't read what a move writes. */
@@ -1264,13 +1239,15 @@ export async function confirmHouseMove(
   if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
   await requireHouseOwner(services.db, access);
 
-  return ok(
+  const confirmed = ok(
     await services.pipeline.commit(
       houseMoveConfirm,
       { moveId },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+  await importMovedDevicesHistory(services, confirmed.move);
+  return confirmed;
 }
 
 export async function rollbackHouseMove(

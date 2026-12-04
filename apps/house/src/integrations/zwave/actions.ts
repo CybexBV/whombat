@@ -6,6 +6,7 @@
 // anything else may have reached the door and is "not confirmed".
 import type { HouseActionErrorCode, HouseCapabilityState, HouseRgb } from '@whombat/core';
 import { ZWaveErrorCodes, type ZWaveNode } from 'zwave-js';
+import { ActionTooLateError, actionSignal, notSent, tooLate } from '../deadline.js';
 import type { IntegrationContext, NativeActionRequest, NativeActionResult } from '../integration.js';
 import { sanitizeDetail, type ZwaveSecurityKeys } from './config.js';
 import { valueLookupKey, type ZwaveValueKeyParts } from './keys.js';
@@ -347,6 +348,7 @@ async function sendAndConfirm(params: {
     const gotReport = await new Promise<boolean>((resolve) => {
       resolveWait = resolve;
       const timer = ctx.setTimeout(() => {
+        ctx.signal.removeEventListener('abort', onAbort);
         resolveWait = null;
         resolve(false);
       }, confirmTimeoutMs);
@@ -607,8 +609,62 @@ export interface ExecuteActionOptions {
   keys?: ZwaveSecurityKeys;
 }
 
-/** Executes one Whombat House action against a Z-Wave node binding with confirmation safety. */
+/**
+ * Executes one Whombat House action against a Z-Wave node binding with confirmation safety, within the action's
+ * deadline: a door command's own deadline (and so its zwave-js `expire`) ends by then, every wait (a ping, a
+ * confirmation) also ends with the action's signal, and each command checks the deadline right before it goes to
+ * zwave-js. When nothing went out the answer is "not reached"; when part did, "not confirmed".
+ */
 export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionResult> {
+  const { ctx, req } = opts;
+  if (tooLate(req, ctx.now())) return notSent();
+  let sent = 0;
+  let refusedLate = false;
+  const node = guardSends(opts.node, () => {
+    if (tooLate(req, ctx.now())) {
+      refusedLate = true;
+      return false;
+    }
+    sent += 1;
+    return true;
+  });
+  const result = await runZwaveAction({
+    ...opts,
+    ctx: { ...ctx, signal: actionSignal(req, ctx.signal) },
+    node,
+    doorDeadlineMs: Math.min(opts.doorDeadlineMs ?? DEFAULT_DOOR_DEADLINE_MS, req.notAfter - ctx.now()),
+  });
+  if (sent === 0 && (refusedLate || tooLate(req, ctx.now()))) return notSent();
+  if (refusedLate) return notConfirmed();
+  return result;
+}
+
+/** The node as one action sees it: a command goes to zwave-js only while `maySend()` says so. */
+function guardSends(node: ZwaveActionNode, maySend: () => boolean): ZwaveActionNode {
+  const gate =
+    <A extends unknown[], R>(fn: (...args: A) => Promise<R>) =>
+    (...args: A): Promise<R> =>
+      maySend() ? fn(...args) : Promise.reject(new ActionTooLateError());
+  return {
+    id: node.id,
+    get status() {
+      return node.status;
+    },
+    ping: () => node.ping(),
+    getValue: (vid) => node.getValue(vid),
+    onValueUpdated: (listener) => node.onValueUpdated(listener),
+    setValue: gate(node.setValue.bind(node)),
+    setBinarySwitchOnce: gate(node.setBinarySwitchOnce.bind(node)),
+    setMultilevelSwitchOnce: gate(node.setMultilevelSwitchOnce.bind(node)),
+    setWindowCoveringOnce: gate(node.setWindowCoveringOnce.bind(node)),
+    setDoorLock: gate(node.setDoorLock.bind(node)),
+    setBarrierOperator: gate(node.setBarrierOperator.bind(node)),
+    stopMultilevelSwitch: gate(node.stopMultilevelSwitch.bind(node)),
+    stopWindowCovering: gate(node.stopWindowCovering.bind(node)),
+  };
+}
+
+async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionResult> {
   const { ctx, node, binding, currentState, req, keys } = opts;
   const confirmTimeoutMs = opts.confirmTimeoutMs ?? DEFAULT_CONFIRM_TIMEOUT_MS;
   let doorDeadlineMs = opts.doorDeadlineMs ?? DEFAULT_DOOR_DEADLINE_MS;

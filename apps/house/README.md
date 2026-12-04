@@ -59,6 +59,7 @@ multicast groups on every home-network IPv4 interface:
     `WHOMBAT_HOUSE_BACKUP/<exportId>/data.tar` (with `dataSha256` in `manifest.json`) when any live instance
     has files, and deleted when the instance is removed.
 - `scripts/build.mjs` aliases `serialport` and `@serialport/bindings-cpp` to
-  `src/net/serialport-stub.ts` (whose `SerialPort` constructor throws and `list()` returns `[]`) so
-  the bundle stays free of native addons, and fails the build on any other one (a `.node` file,
-  `node-gyp-build` or `bindings`).
+  `stubs/serialport-bindings-cpp/index.cjs`, the same stand-in pnpm installs in place of
+  `@serialport/bindings-cpp` (`list()` returns `[]`; opening a port, or making a `SerialPort`, fails
+  with one error naming the serial bridge), so the bundle stays free of native addons, and fails the
+  build on any other one (a `.node` file, `node-gyp-build` or `bindings`).

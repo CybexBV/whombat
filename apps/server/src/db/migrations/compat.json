@@ -549,6 +549,18 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House device moving (docs/decisions/house-moving.md): defaulted/nullable HA identifier and origin columns on house_devices and house_capabilities, plus three new tables (house_moves, house_bridge_hidden, house_ha_automation_handoffs) for the four-step move record, bridge entity suppression, and Home Assistant automation handoff. Older releases read and write past these columns and never touch the new tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0090_house_apple_home": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat's Apple Home bridge (docs/decisions/house-homekit-bridge.md): nullable houses.apple_home holding whether the owner turned Apple Home on and what it shows. The release before it never reads or writes it and its inserts leave it null. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0091_house_history": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House history, energy, and Home Assistant statistics import (docs/decisions/house-history.md): new tables house_history_hourly (permanent hourly statistics), house_history_short (5-minute statistics kept 10 days), house_history_imports (resumable HA long-term statistics import jobs) and house_history_forget (capabilities whose history housekeeping deletes in batches, filled by an AFTER DELETE trigger on house_capabilities, so removing a house never deletes a year of history inside its commit); a nullable house_sources.energy_prefs. The release before it never reads or writes them; the trigger only adds rows to the new table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

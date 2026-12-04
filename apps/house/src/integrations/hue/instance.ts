@@ -7,6 +7,7 @@
 //   bridge ID (verified by Signify CA + CN) and emits `events.config` if its IP address changed.
 // - HTTP 401/403 (revoked application key) marks the bridge unhealthy and logs a pair-again error instead of looping.
 // - Rate-limited command queue (`HueCommandQueue`) for light (10/s) and group/scene (1/s) commands.
+import { ActionTooLateError, actionSignal, notSent } from '../deadline.js';
 import type {
   InstanceEvents,
   InstanceHealthReason,
@@ -668,18 +669,22 @@ export async function startHueInstance(
       }
 
       try {
-        const res = await queue.enqueue(plan.lane, () =>
-          transport.request({
-            method: 'PUT',
-            path: plan.path,
-            headers: {
-              ...authHeaders,
-              'content-type': 'application/json',
-            },
-            body: JSON.stringify(plan.body),
-            timeoutMs: requestTimeoutMs,
-            signal: abortController.signal,
-          }),
+        // The command waits its turn in the bridge's queue; it goes only before the action's deadline.
+        const res = await queue.enqueue(
+          plan.lane,
+          () =>
+            transport.request({
+              method: 'PUT',
+              path: plan.path,
+              headers: {
+                ...authHeaders,
+                'content-type': 'application/json',
+              },
+              body: JSON.stringify(plan.body),
+              timeoutMs: requestTimeoutMs,
+              signal: actionSignal(req, abortController.signal),
+            }),
+          req,
         );
 
         if (isAuthStatus(res.status)) {
@@ -731,6 +736,7 @@ export async function startHueInstance(
 
         return { outcome: 'done', errorCode: null, detail: null };
       } catch (err) {
+        if (err instanceof ActionTooLateError) return notSent();
         if (err instanceof HueQueueError) {
           return { outcome: 'failed', errorCode: 'not_answering', detail: null };
         }

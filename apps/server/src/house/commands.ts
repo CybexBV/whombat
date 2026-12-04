@@ -340,6 +340,7 @@ export const houseSetup = defineCommand({
         enabled: true,
         temperatureUnit: src.discovery.temperatureUnit,
         weatherEntityId: src.discovery.weatherEntityId ?? null,
+        energyPrefs: src.discovery.energyPrefs ?? null,
         discoveredAreas: [],
         createdAt: ctx.now,
         updatedAt: ctx.now,
@@ -560,6 +561,8 @@ export const houseRemove = defineCommand({
         });
       }
       svc.emitReset(burrowId, nextRev, removedHouseId);
+      // A removed house leaves Apple Home before the house service may stop.
+      await svc.appleHome.resync();
       await syncHouseNativeMarker(services);
     });
 
@@ -809,6 +812,7 @@ export const houseRoomsSet = defineCommand({
           enabled: true,
           temperatureUnit: src.discovery.temperatureUnit,
           weatherEntityId: src.discovery.weatherEntityId ?? null,
+          energyPrefs: src.discovery.energyPrefs ?? null,
           discoveredAreas,
           createdAt: ctx.now,
           updatedAt: ctx.now,

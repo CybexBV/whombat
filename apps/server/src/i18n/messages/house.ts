@@ -1,4 +1,7 @@
-/** Whombat House alarm alert sentences (English and Dutch, plain short words for pushes and Inbox). */
+/**
+ * House's own words (English and Dutch, plain and short): the alarm's alert sentences for pushes and Inbox, and what the
+ * owner reads when Apple Home refuses their picks (`house/apple-home.ts`).
+ */
 import { splitPairs } from './pairs';
 
 export const HOUSE = splitPairs({
@@ -33,5 +36,9 @@ export const HOUSE = splitPairs({
   'house.alarm.fired.waterLeak.noRoom': [
     '{sensor} detected a water leak at {time}.',
     '{sensor} heeft een waterlek gedetecteerd om {time}.',
+  ],
+  'house.appleHome.tooMany': [
+    'Apple Home can show at most {max} devices from Whombat. You picked {count}.',
+    'Apple Home kan hooguit {max} apparaten van Whombat tonen. Je hebt er {count} gekozen.',
   ],
 });

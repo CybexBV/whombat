@@ -183,6 +183,8 @@ export interface ZigbeeDeviceLike {
   readonly powerSource?: string;
   readonly interviewState?: string;
   readonly lastSeen?: number;
+  /** Non-zero for a device herdsman keeps requests for until it wakes (it knows the device's check-in). */
+  readonly pendingRequestTimeout?: number;
   readonly endpoints: ZigbeeEndpointLike[];
   meta: Record<string, unknown>;
   getEndpoint(id: number): ZigbeeEndpointLike | undefined;
