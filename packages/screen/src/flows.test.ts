@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER } from './fixtures';
 import {
+  BEAD_DRIFT_SECONDS,
+  beadsOf,
   councilPath,
+  dotSpeed,
   flowsOf,
   lanesOf,
-  pulseSpeed,
   ribbonPath,
   ribbonsOf,
   ribbonWidth,
@@ -19,13 +21,29 @@ describe('the Software page’s ribbons', () => {
     expect(ribbonPath(200, 100, 316, 60)).toBe('M 200 100 C 263.8 100 252.2 60 316 60');
   });
 
-  it('are wider and their pulses faster with more tokens, thin at most, and calm where nothing measures them', () => {
+  it('are wider and their dots faster with more tokens, thin at most, and calm where nothing measures them', () => {
     expect(ribbonWidth(0)).toBe(1.5);
     expect(ribbonWidth(10)).toBeLessThan(ribbonWidth(1000));
     expect(ribbonWidth(1e9)).toBe(5);
     expect(ribbonWidth(undefined)).toBe(1.5);
-    expect(pulseSpeed(10)).toBeLessThan(pulseSpeed(1000));
-    expect(pulseSpeed(undefined)).toBe(45);
+    expect(dotSpeed(ribbonWidth(10))).toBeLessThan(dotSpeed(ribbonWidth(1000)));
+    expect(dotSpeed(1.5)).toBe(40);
+  });
+
+  it('flow as dots, closer together and faster with more tokens, the lighter string slipping through the other', () => {
+    const trickle = beadsOf(1.5);
+    const busy = beadsOf(5);
+    expect(trickle.gap).toBe(60);
+    expect(busy.gap).toBeLessThan(trickle.gap);
+    // Pixels a second: faster with more tokens.
+    expect(busy.gap / busy.seconds).toBeGreaterThan(trickle.gap / trickle.seconds);
+    for (const b of [trickle, busy]) {
+      // A little faster, by about one gap in the drift's time.
+      expect(b.shadeSeconds).toBeLessThan(b.seconds);
+      const slip = (b.gap / b.shadeSeconds - b.gap / b.seconds) * BEAD_DRIFT_SECONDS;
+      expect(slip).toBeGreaterThan(b.gap * 0.7);
+      expect(slip).toBeLessThan(b.gap * 1.3);
+    }
   });
 
   it('curve down to the council in their maker’s channel and reach its card from above', () => {

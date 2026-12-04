@@ -137,7 +137,7 @@ decision gets a row in the section it belongs to.
 | DK-180…DK-189 | Pages can show at set times, the assistant can make a page, and the doorbell takes over a screen. (`desk-display.md`) |
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
-| SWP-01…SWP-29 | A Software page shows models, ribbons of their tokens into the work using them, one council, the builds and the machines they run on, lit when at work. (`software-page.md`) |
+| SWP-01…SWP-30 | A Software page shows models, their tokens as dots flowing into the work using them, one council, the builds and the machines they run on, lit when at work. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
