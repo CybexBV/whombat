@@ -14,7 +14,12 @@ import {
   FinanceDeadlineSummary,
   FinanceOverdueInvoice,
 } from './finance-deadlines.js';
-import { KorEndedNoVatReason, KorThresholdCrossedReason, OverviewThresholdNote } from './finance-icp-kor.js';
+import {
+  KorEndedNoVatReason,
+  KorThresholdCrossedReason,
+  OverviewThresholdNote,
+  RevenueKind,
+} from './finance-icp-kor.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -223,8 +228,10 @@ export const FinanceAccount = z.object({
   code: AccountCode,
   name: Name,
   type: AccountType,
-  /** The Dutch reference chart's code (RGS), when the owner or an import set it. */
+  /** The Dutch reference chart's code (RGS), when an import set it. */
   rgsCode: Text(40).nullable(),
+  /** What a revenue account holds, as the owner said; left out below `FINANCE_ICP_MINOR`. */
+  revenueKind: RevenueKind.nullable().optional(),
   defaultVatCode: z.lazy(() => VatCode).nullable(),
   role: AccountRole.nullable(),
   activeFrom: FinanceDate.nullable(),

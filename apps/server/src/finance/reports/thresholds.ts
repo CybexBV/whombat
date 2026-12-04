@@ -106,6 +106,7 @@ function thresholdsOf(input: {
     startDate: admin.startDate,
     schemes,
     vatFiling: filing,
+    korEndedOn: admin.korEndedOn,
     settings: thresholdSettingsFor(admin, changes, today, quarter),
     thisYearLines,
     previousYearLines,

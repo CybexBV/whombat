@@ -272,18 +272,25 @@ export function placeDistanceSalesYears(input: {
 // National KOR (€20,000)
 // ---------------------------------------------------------------------------------------------------------------
 
+/** A business's dated schemes as the KOR reads them, with the day End KOR was confirmed from. */
+export interface KorSchemes {
+  schemes: readonly VatSchemePeriod[];
+  vatFiling: VatFiling | null;
+  /** The day KOR ended from the sale that passed €20,000 (End KOR), when it did. */
+  korEndedOn?: FinanceDate | null | undefined;
+}
+
 function korTreatmentOf(
   line: RevenueThresholdLine,
-  schemes: readonly VatSchemePeriod[],
-  vatFiling: VatFiling | null,
+  k: KorSchemes,
   isAbroad: (line: RevenueThresholdLine) => boolean,
 ) {
-  const schemeOnDay = vatSchemeOn(schemes, line.entryDate, vatFiling);
+  const schemeOnDay = vatSchemeOn(k.schemes, line.entryDate, k.vatFiling);
   return korLineTreatment({
     vatCode: line.vatCode,
     day: line.entryDate,
     schemeOnDay,
-    korEndedOn: korEndedBefore(schemes, line.entryDate, schemeOnDay),
+    korEndedOn: korEndedBefore(k.schemes, line.entryDate, schemeOnDay, k.korEndedOn ?? null),
     placedAbroad: isAbroad(line),
     account: line.account,
   });
@@ -292,8 +299,7 @@ function korTreatmentOf(
 /** Counts one calendar year's KOR turnover (`./kor-crossing` says what counts). */
 function countKorYear(
   lines: readonly RevenueThresholdLine[],
-  schemes: readonly VatSchemePeriod[],
-  vatFiling: VatFiling | null,
+  k: KorSchemes,
   isAbroad: (line: RevenueThresholdLine) => boolean,
 ) {
   const counted: RevenueThresholdLine[] = [];
@@ -304,7 +310,7 @@ function countKorYear(
   const abroad: number[] = [];
   const noneStandard: number[] = [];
   for (const line of lines) {
-    const treatment = korTreatmentOf(line, schemes, vatFiling, isAbroad);
+    const treatment = korTreatmentOf(line, k, isAbroad);
     if (korCounts(treatment)) counted.push(line);
     if (treatment === 'exempt') exempt.push(line);
     else if (treatment === 'exempt_check') exemptCheck.push(line);
@@ -329,24 +335,26 @@ function countKorYear(
   };
 }
 
-/** The first day without KOR when a KOR period ended in `year` or the year before. */
-function korEndedIn(schemes: readonly VatSchemePeriod[], year: number): FinanceDate | null {
-  let out: FinanceDate | null = null;
-  for (const p of schemes) {
+/** The first day without KOR when KOR ended in `year` or the year before (a KOR period's end, or End KOR's day). */
+function korEndedIn(k: KorSchemes, year: number): FinanceDate | null {
+  const inYears = (day: FinanceDate) => {
+    const y = Number(day.slice(0, 4));
+    return y >= year - 1 && y <= year;
+  };
+  let out: FinanceDate | null = k.korEndedOn && inYears(k.korEndedOn) ? k.korEndedOn : null;
+  for (const p of k.schemes) {
     if (p.scheme !== 'kor' || p.endsOn === null) continue;
-    const endYear = Number(p.endsOn.slice(0, 4));
-    if (endYear < year - 1 || endYear > year) continue;
-    if (out === null || p.endsOn >= out) out = p.endsOn;
+    const next = addDays(p.endsOn, 1);
+    if (!inYears(p.endsOn) || (out !== null && next <= out)) continue;
+    out = next;
   }
-  return out === null ? null : addDays(out, 1);
+  return out;
 }
 
-type KorTurnoverInput = {
+type KorTurnoverInput = KorSchemes & {
   year: number;
   today: FinanceDate;
   startDate: FinanceDate;
-  schemes: readonly VatSchemePeriod[];
-  vatFiling: VatFiling | null;
   thisYearLines: readonly RevenueThresholdLine[];
   previousYearLines: readonly RevenueThresholdLine[];
   /** Qualifying EU distance sales taxed in the customer's country, left out of KOR. */
@@ -365,14 +373,9 @@ function korTurnover(input: KorTurnoverInput): {
 } {
   const { hasPreviousYear, previousYearComplete } = yearCoverage(input.year, input.startDate);
   const never = () => false;
-  const curr = countKorYear(input.thisYearLines, input.schemes, input.vatFiling, input.isAbroad ?? never);
+  const curr = countKorYear(input.thisYearLines, input, input.isAbroad ?? never);
   const prev = hasPreviousYear
-    ? countKorYear(
-        input.previousYearLines,
-        input.schemes,
-        input.vatFiling,
-        input.isAbroadPreviousYear ?? never,
-      )
+    ? countKorYear(input.previousYearLines, input, input.isAbroadPreviousYear ?? never)
     : null;
   const thisYearExceeded = curr.counted > NL_KOR_TURNOVER_LIMIT_CENTS;
   const previousYearExceeded = prev !== null && prev.counted > NL_KOR_TURNOVER_LIMIT_CENTS;
@@ -401,7 +404,7 @@ function korTurnover(input: KorTurnoverInput): {
     crossingSale: curr.crossingSale,
     korActiveOnCrossing,
     korActiveToday,
-    korEndedOn: korEndedIn(input.schemes, input.year),
+    korEndedOn: korEndedIn(input, input.year),
   };
   return { summary, previousCrossingDay: prev?.crossingSale?.entryDate ?? null };
 }
@@ -411,18 +414,18 @@ function korTurnover(input: KorTurnoverInput): {
  * lines, placed with `extraLines` (pending drafts, placed by the same €10,000 rule as when booked). The live check of
  * sales drafts adds the pending drafts to these and finds one crossing over both.
  */
-export function korCountedTimeline(input: {
-  year: number;
-  startDate: FinanceDate;
-  schemes: readonly VatSchemePeriod[];
-  vatFiling: VatFiling | null;
-  chosenAbroadOn: (day: FinanceDate) => boolean;
-  thisYearLines: readonly RevenueThresholdLine[];
-  previousYearLines: readonly RevenueThresholdLine[];
-  twoYearsAgoLines: readonly RevenueThresholdLine[];
-  /** Lines of pending drafts, placed together with the booked ones. */
-  extraLines?: readonly RevenueThresholdLine[];
-}): { posted: ThresholdTimelineItem[]; isAbroad: (line: RevenueThresholdLine) => boolean } {
+export function korCountedTimeline(
+  input: KorSchemes & {
+    year: number;
+    startDate: FinanceDate;
+    chosenAbroadOn: (day: FinanceDate) => boolean;
+    thisYearLines: readonly RevenueThresholdLine[];
+    previousYearLines: readonly RevenueThresholdLine[];
+    twoYearsAgoLines: readonly RevenueThresholdLine[];
+    /** Lines of pending drafts, placed together with the booked ones. */
+    extraLines?: readonly RevenueThresholdLine[];
+  },
+): { posted: ThresholdTimelineItem[]; isAbroad: (line: RevenueThresholdLine) => boolean } {
   const { hasPreviousYear } = yearCoverage(input.year, input.startDate);
   const { placement } = placeDistanceSalesYears({
     thisYearLines: [...input.thisYearLines, ...(input.extraLines ?? [])],
@@ -432,7 +435,7 @@ export function korCountedTimeline(input: {
     chosenAbroadOn: input.chosenAbroadOn,
   });
   const counted = input.thisYearLines.filter((line) =>
-    korCounts(korTreatmentOf(line, input.schemes, input.vatFiling, placement.isAbroad)),
+    korCounts(korTreatmentOf(line, input, placement.isAbroad)),
   );
   return {
     posted: timelineFromLines(counted.map((l) => ({ ...l, taxed: taxedLine(l) }))),
@@ -458,11 +461,7 @@ function countryOfVatId(vatId: string): string {
  */
 export function euKorCountryOfLine(
   line: RevenueThresholdLine,
-  options: {
-    schemes: readonly VatSchemePeriod[];
-    vatFiling: VatFiling | null;
-    isAbroad: (line: RevenueThresholdLine) => boolean;
-  },
+  options: KorSchemes & { isAbroad: (line: RevenueThresholdLine) => boolean },
 ): string | 'UNKNOWN' | null {
   const code = line.vatCode;
   const account = line.account ?? UNTOLD_SALES_ACCOUNT;
@@ -479,7 +478,10 @@ export function euKorCountryOfLine(
   if (code !== null && NL_KOR_COUNTED_CODES.has(code)) return 'NL';
   // No VAT, or no code at all: Dutch turnover on a KOR day or after KOR ended (it needs VAT); otherwise not turnover.
   const schemeOnDay = vatSchemeOn(options.schemes, line.entryDate, options.vatFiling);
-  if (schemeOnDay === 'kor' || korEndedBefore(options.schemes, line.entryDate, schemeOnDay) !== null) {
+  if (
+    schemeOnDay === 'kor' ||
+    korEndedBefore(options.schemes, line.entryDate, schemeOnDay, options.korEndedOn ?? null) !== null
+  ) {
     return 'NL';
   }
   return null;
@@ -498,17 +500,17 @@ function countEuKorYear(
 }
 
 /** Builds the quarterly EU-KOR turnover report (`Opgaaf kwartaalomzet EU-KOR`) for `quarter`. */
-export function buildEuKorQuarterReport(input: {
-  quarter: QuarterKey;
-  lines: readonly RevenueThresholdLine[];
-  schemes: readonly VatSchemePeriod[];
-  vatFiling: VatFiling | null;
-  /** Whether EU-KOR applied on some day of the quarter. */
-  required: boolean;
-  /** The countries EU-KOR was used in during the quarter. */
-  euKorCountries: readonly string[];
-  isAbroad: (line: RevenueThresholdLine) => boolean;
-}): EuKorQuarterReport {
+export function buildEuKorQuarterReport(
+  input: KorSchemes & {
+    quarter: QuarterKey;
+    lines: readonly RevenueThresholdLine[];
+    /** Whether EU-KOR applied on some day of the quarter. */
+    required: boolean;
+    /** The countries EU-KOR was used in during the quarter. */
+    euKorCountries: readonly string[];
+    isAbroad: (line: RevenueThresholdLine) => boolean;
+  },
+): EuKorQuarterReport {
   const { from, to } = periodRange(input.quarter);
   const euKorSet = new Set(input.euKorCountries.map((c) => c.toUpperCase()));
   const buckets = new Map<string, number[]>([['NL', []]]);
@@ -586,19 +588,19 @@ export interface VatThresholdSettings {
 }
 
 /** KOR, EU-KOR (with the quarter's turnover report) and distance sales for one business, `year` and the year before. */
-export function computeVatThresholds(input: {
-  year: number;
-  quarter: QuarterKey;
-  today: FinanceDate;
-  startDate: FinanceDate;
-  schemes: readonly VatSchemePeriod[];
-  vatFiling: VatFiling | null;
-  settings: VatThresholdSettings;
-  thisYearLines: readonly RevenueThresholdLine[];
-  previousYearLines: readonly RevenueThresholdLine[];
-  /** The year before the previous one, for where the previous year's goods sent abroad were placed. */
-  twoYearsAgoLines?: readonly RevenueThresholdLine[];
-}): {
+export function computeVatThresholds(
+  input: KorSchemes & {
+    year: number;
+    quarter: QuarterKey;
+    today: FinanceDate;
+    startDate: FinanceDate;
+    settings: VatThresholdSettings;
+    thisYearLines: readonly RevenueThresholdLine[];
+    previousYearLines: readonly RevenueThresholdLine[];
+    /** The year before the previous one, for where the previous year's goods sent abroad were placed. */
+    twoYearsAgoLines?: readonly RevenueThresholdLine[];
+  },
+): {
   kor: KorTurnoverSummary;
   euKor: EuKorSummary;
   distanceSales: DistanceSalesSummary;
@@ -646,6 +648,7 @@ export function computeVatThresholds(input: {
     startDate: input.startDate,
     schemes: input.schemes,
     vatFiling: input.vatFiling,
+    korEndedOn: input.korEndedOn ?? null,
     thisYearLines: input.thisYearLines,
     previousYearLines: input.previousYearLines,
     isAbroad: placement.isAbroad,
@@ -653,7 +656,11 @@ export function computeVatThresholds(input: {
   });
   const kor = korResult.summary;
 
-  const euOptions = { schemes: input.schemes, vatFiling: input.vatFiling };
+  const euOptions = {
+    schemes: input.schemes,
+    vatFiling: input.vatFiling,
+    korEndedOn: input.korEndedOn ?? null,
+  };
   const euCurr = countEuKorYear(input.thisYearLines, { ...euOptions, isAbroad: placement.isAbroad });
   const euPrev = prevPlacement
     ? countEuKorYear(input.previousYearLines, { ...euOptions, isAbroad: prevPlacement.isAbroad })

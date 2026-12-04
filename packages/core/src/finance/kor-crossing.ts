@@ -101,23 +101,26 @@ export function korLineHasTreatment(code: VatCode | null): boolean {
 }
 
 /**
- * The first day without KOR when a KOR period ended before `day`, in `day`'s year or the year before (the years in
- * which a business that left KOR can't use it again), and `day` is a standard VAT day. On a KOR, exempt or
- * unconfirmed day a sale without VAT is no sale that needs VAT.
+ * The first day without KOR when KOR ended on or before `day`, in `day`'s year or the year before (the years in which a
+ * business that left KOR can't use it again), and `day` is a standard VAT day: a KOR period that ended before it, or
+ * the day End KOR was confirmed from (`endedByCrossing`), kept even when the crossing was on KOR's first day and no KOR
+ * day is left. On a KOR, exempt or unconfirmed day a sale without VAT is no sale that needs VAT.
  */
 export function korEndedBefore(
   schemes: readonly VatSchemePeriod[],
   day: FinanceDate,
   schemeOnDay: VatScheme | null,
+  endedByCrossing: FinanceDate | null = null,
 ): FinanceDate | null {
   if (schemeOnDay !== 'standard') return null;
-  let latest: FinanceDate | null = null;
+  let endedOn: FinanceDate | null =
+    endedByCrossing !== null && endedByCrossing <= day ? endedByCrossing : null;
   for (const p of schemes) {
     if (p.scheme !== 'kor' || p.endsOn === null || p.endsOn >= day) continue;
-    if (latest === null || p.endsOn > latest) latest = p.endsOn;
+    const next = addDays(p.endsOn, 1);
+    if (endedOn === null || next > endedOn) endedOn = next;
   }
-  if (latest === null) return null;
-  const endedOn = addDays(latest, 1);
+  if (endedOn === null) return null;
   return Number(endedOn.slice(0, 4)) >= Number(day.slice(0, 4)) - 1 ? endedOn : null;
 }
 

@@ -24,6 +24,7 @@ import type {
   LedgerOfRecord,
   PostalAddress,
   ProposalLine,
+  RevenueKind,
   VatCode,
   VatScheme,
   YearEndAnswers,
@@ -130,6 +131,11 @@ export const financeAdministrations = pgTable(
     distanceSalesForeignVat: boolean('distance_sales_foreign_vat'),
     /** Whether it chose that below €10,000 (a choice that lasts at least two years). */
     distanceSalesOptedForeign: boolean('distance_sales_opted_foreign'),
+    /**
+     * The day KOR ended from the sale that passed €20,000 (End KOR), kept even when no KOR day is left before it: sales
+     * without VAT from it on, in its year and the next, need VAT. Null when KOR never ended that way.
+     */
+    korEndedOn: day('kor_ended_on'),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
@@ -174,6 +180,8 @@ export const financeAccounts = pgTable(
     name: text('name').notNull(),
     type: text('type').$type<'asset' | 'liability' | 'equity' | 'revenue' | 'expense'>().notNull(),
     rgsCode: text('rgs_code'),
+    /** What a revenue account holds, as the owner said (goods, services, rent, …); null when not said. */
+    revenueKind: text('revenue_kind').$type<RevenueKind>(),
     defaultVatCode: text('default_vat_code').$type<VatCode>(),
     role: text('role'),
     activeFrom: day('active_from'),

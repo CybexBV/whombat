@@ -24,6 +24,15 @@ const Text = (max: number) => z.string().max(max);
 export const QuarterKey = z.string().regex(/^\d{4}-Q[1-4]$/);
 export type QuarterKey = z.infer<typeof QuarterKey>;
 
+/**
+ * What a revenue account holds, as the owner says in Settings → Accounts. It tells the VAT limits which turnover counts
+ * (goods and digital services towards €10,000 for private customers elsewhere in the EU; rent and financial or insurance
+ * services count for KOR when exempt) and what isn't a sale (interest, grants). Not said: the account's reference code
+ * (RGS) tells what it can.
+ */
+export const RevenueKind = z.enum(['goods', 'services', 'digital_services', 'rent', 'financial', 'not_sale']);
+export type RevenueKind = z.infer<typeof RevenueKind>;
+
 /** Threshold progress state against a Dutch/EU calendar-year or quarterly VAT threshold. */
 export const VatThresholdStatus = z.enum(['ok', 'near', 'exceeded']);
 export type VatThresholdStatus = z.infer<typeof VatThresholdStatus>;

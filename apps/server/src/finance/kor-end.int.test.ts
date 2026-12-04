@@ -237,6 +237,36 @@ describe('a sale that takes KOR turnover past €20,000', () => {
   });
 });
 
+describe('after End KOR', () => {
+  it('holds a later sale without VAT, when KOR ended on its first day and when it ended partway', async () => {
+    const first = await korBusiness('KorEndFirstDayBiz', {
+      startDate: '2026-01-01',
+      vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'kor' }],
+    });
+    const partway = await korBusiness('KorEndPartwayBiz');
+    await postSale(partway, '2026-02-01', untaxedSale(1_990_000));
+    for (const [adminId, crossingDay] of [
+      [first, '2026-01-01'],
+      [partway, '2026-05-01'],
+    ] as const) {
+      const crossing = await draftSale(adminId, crossingDay, taxedSale(2_100_000));
+      await endKor(adminId, crossingDay);
+      await book(crossing);
+      const later = await draftSale(adminId, '2026-06-01', untaxedSale(50_000));
+      const { proposal } = await apiCall('finance.proposalsGet', { params: { proposalId: later.id } });
+      expect(proposal.lookReasons, crossingDay).toEqual([{ code: 'kor_ended_no_vat', endedOn: crossingDay }]);
+      expect(proposal.refuses, crossingDay).toBe(true);
+      await expect(book(later), crossingDay).rejects.toMatchObject({
+        extra: { details: { code: 'needs_look' } },
+      });
+      const report = await apiCall('finance.reportsThresholds', {
+        query: { administrationId: adminId, year: 2026, quarter: '2026-Q2' },
+      });
+      expect(report.kor.korEndedOn, crossingDay).toBe(crossingDay);
+    }
+  });
+});
+
 describe('the Inbox item for a passed threshold', () => {
   it('is dated when the threshold was passed, and left out for apps before the thresholds', async () => {
     const adminId = await korBusiness('KorInboxBiz');

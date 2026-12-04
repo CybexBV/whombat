@@ -72,6 +72,7 @@ import {
   ProposalLine,
   ProposalStatus,
   QuestionReason,
+  RevenueKind,
   VatCode,
   VatReport,
   VatRubric,
@@ -218,6 +219,8 @@ export const FinanceAccountInput = z.strictObject({
   name: z.string().trim().min(1).max(200),
   type: AccountType,
   rgsCode: z.string().max(40).nullable().default(null),
+  /** What a revenue account holds; left out (an app below `FINANCE_ICP_MINOR`) keeps what is saved. */
+  revenueKind: RevenueKind.nullable().optional(),
   defaultVatCode: VatCode.nullable().default(null),
   role: AccountRole.nullable().default(null),
   activeFrom: FinanceDate.nullable().default(null),

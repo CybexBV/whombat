@@ -1,5 +1,5 @@
 {
-  "id": "723fee20-5b68-4303-b814-04cf5677721c",
+  "id": "c718f4b1-4e6a-4b4c-81ae-f90a6e3ede57",
   "prevId": "fdf6fe3e-6d00-4867-9cb7-1f188d9cfc03",
   "version": "7",
   "dialect": "postgresql",
@@ -13591,6 +13591,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "revenue_kind": {
+          "name": "revenue_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "default_vat_code": {
           "name": "default_vat_code",
           "type": "text",
@@ -14036,6 +14042,12 @@
         "distance_sales_opted_foreign": {
           "name": "distance_sales_opted_foreign",
           "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kor_ended_on": {
+          "name": "kor_ended_on",
+          "type": "date",
           "primaryKey": false,
           "notNull": false
         },

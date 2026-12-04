@@ -2,7 +2,9 @@
  * Ending KOR from the sale that passes €20,000 (`finance.korEnd`). The tax office's rule (Afmelden KOR, read
  * 2026-12-04: https://www.belastingdienst.nl/wps/wcm/connect/nl/btw/content/afmelden-kor): that sale carries VAT and
  * KOR stops from it. The command checks the crossing again as it stands now (booked sales and pending drafts), sets
- * KOR to end the day before and standard VAT from that day in the dated schemes, whatever `vatFiling` says, and
+ * KOR to end the day before and standard VAT from that day in the dated schemes, whatever `vatFiling` says, keeps that
+ * day (`kor_ended_on`) so a crossing on KOR's first day, with no KOR day left before it, still holds later sales
+ * without VAT, and
  * refuses with a reason when it can't apply: KOR doesn't apply that day, a later VAT period follows, a month from that
  * day on is closed, or the crossing moved. It never answers success for a change that did nothing.
  */
@@ -10,7 +12,7 @@ import { FinanceAdministrationId, FinanceDate, type VatFiling, type VatSchemePer
 import { addDays, vatSchemeOn } from '@whombat/core/finance';
 import { and, eq, gte } from 'drizzle-orm';
 import { z } from 'zod';
-import { financePeriods } from '../../db/schema/index';
+import { financeAdministrations, financePeriods } from '../../db/schema/index';
 import { badRequest } from '../../lib/errors';
 import { korCrossingNow } from '../booking/look-kor';
 import { dayIn } from '../dates';
@@ -87,6 +89,7 @@ export const financeKorEnd = financeCommand({
       vatCashScheme: false,
       vatSchemes: schemes,
       startDate: row.startDate,
+      korEndedOn: row.korEndedOn,
     };
     const crossing = await korCrossingNow(tx, ctx.burrow.id, row.id, Number(day.slice(0, 4)), facts);
     if (!crossing || crossing.entryDate !== day) {
@@ -120,6 +123,10 @@ export const financeKorEnd = financeCommand({
       changes: { vatSchemes: next.periods },
       ...(input.protocolMinor !== undefined ? { protocolMinor: input.protocolMinor } : {}),
     });
+    await tx
+      .update(financeAdministrations)
+      .set({ korEndedOn: day })
+      .where(eq(financeAdministrations.id, row.id));
     return out;
   },
 });

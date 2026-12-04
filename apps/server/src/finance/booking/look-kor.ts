@@ -105,7 +105,11 @@ async function loadKorAccounts(db: Reader, adminIds: readonly string[]): Promise
 
 const dayFacts = (schemes: readonly VatSchemePeriod[], day: FinanceDate, facts: LookAdminVatFacts) => {
   const schemeOnDay = vatSchemeOn(schemes, day, facts.vatFiling);
-  return { day, schemeOnDay, korEndedOn: korEndedBefore(schemes, day, schemeOnDay) };
+  return {
+    day,
+    schemeOnDay,
+    korEndedOn: korEndedBefore(schemes, day, schemeOnDay, facts.korEndedOn ?? null),
+  };
 };
 
 /**
@@ -416,6 +420,7 @@ async function loadKorTimelines(
         startDate: admin.startDate,
         schemes,
         vatFiling: facts.vatFiling,
+        korEndedOn: facts.korEndedOn ?? null,
         chosenAbroadOn: (day) =>
           Boolean(
             settingOn(changes, 'distanceSalesForeignVat', day, admin.distanceSalesForeignVat ?? false),
@@ -470,7 +475,13 @@ async function loadKorTimelines(
 export async function korReasonsHoldingBook(
   db: Reader,
   row: LookDraft,
-  admin: { id: string; startDate: string; baseCurrency: string; vatFiling: string | null },
+  admin: {
+    id: string;
+    startDate: string;
+    baseCurrency: string;
+    vatFiling: string | null;
+    korEndedOn: string | null;
+  },
 ): Promise<KorLookReason[]> {
   if (admin.baseCurrency !== 'EUR') return [];
   const schemes = await loadAdminVatSchemes(db, admin);
@@ -480,6 +491,7 @@ export async function korReasonsHoldingBook(
     vatCashScheme: false,
     vatSchemes: schemes,
     startDate: admin.startDate,
+    korEndedOn: admin.korEndedOn,
   };
   const snapshot = await loadKorLookSnapshot(
     db,

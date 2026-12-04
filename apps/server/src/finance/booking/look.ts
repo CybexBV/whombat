@@ -719,6 +719,7 @@ async function readLookSnapshot(
         formKind: financeAdministrations.formKind,
         vatFiling: financeAdministrations.vatFiling,
         vatCashScheme: financeAdministrations.vatCashScheme,
+        korEndedOn: financeAdministrations.korEndedOn,
       })
       .from(financeAdministrations)
       .where(
@@ -1194,6 +1195,7 @@ async function readLookSnapshot(
         vatCashScheme: a.vatCashScheme ?? false,
         vatSchemes: vatSchemesByAdmin.get(a.id) ?? [],
         startDate: a.startDate,
+        korEndedOn: a.korEndedOn,
       },
     ]),
   );

@@ -150,6 +150,8 @@ export interface LookAdminVatFacts {
   vatSchemes?: readonly VatSchemePeriod[] | undefined;
   /** The books' first day: days before it belong to no return of these books. */
   startDate?: string | undefined;
+  /** The day KOR ended from the sale that passed €20,000 (End KOR), kept when no KOR day is left before it. */
+  korEndedOn?: string | null | undefined;
 }
 
 /**

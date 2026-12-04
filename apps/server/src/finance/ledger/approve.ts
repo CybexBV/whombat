@@ -134,6 +134,7 @@ export async function approveAndPost(
       baseCurrency: financeAdministrations.baseCurrency,
       vatFiling: financeAdministrations.vatFiling,
       ledgerOfRecord: financeAdministrations.ledgerOfRecord,
+      korEndedOn: financeAdministrations.korEndedOn,
     })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, row.adminId));
