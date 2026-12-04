@@ -286,13 +286,15 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
   minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
   a T3 lead thread whose helpers name their round); and a build feed (`DeskBuildFeed`) read through an API connection
-  the widget names. The runtime shares each maker's coding tokens equally among the work that moved in the last minute
+  the widget names. Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
+  untouched): Claude's and ChatGPT's from the gateway poller's accounts, Gemini's from the Antigravity accounts in
+  Fusebox's list (read once a minute). The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
   and Elsewhere (`inflow` per card, `sinks`). It also picks up to two machines from the servers the hosts hub watches
   (the widget's choice, else those the build feed's jobs name and the one T3 Code runs on; `software-machines.ts`)
   with their processor and memory now and over the hour, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCouncil`, `FlowsShip` and
-  `FlowsMachines`) draws a lane per maker with its threads, the builds on one track, the council card and the machines
+  `FlowsMachines`) draws a lane per maker with its threads and its week as one bar, the builds on one track, the council card and the machines
   under the lanes, and each running flow as a faint line from the maker's card to the card it feeds with a short dash
   travelling it, moved by CSS alone.
 

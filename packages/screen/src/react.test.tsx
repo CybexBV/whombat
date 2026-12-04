@@ -506,7 +506,9 @@ describe('the Software page', () => {
       'Claude',
       '1,174',
       '4 answering',
-      'Max 1: 62 % used this week',
+      // What is left of Claude's three subscriptions this week, together.
+      '179 % left',
+      '179 % of 300 % left this week',
       'Finance books receipts from mail',
       '>Working<',
       '>18 min<',
@@ -623,6 +625,33 @@ describe('the Software page', () => {
       threads: FIXTURE_FLOWS_VIEW_OLDER.threads.filter((t) => t.who !== 'openai'),
     });
     expect(ribbons(away, 'openai')).toEqual(['sinks:openai']);
+  });
+
+  it('draws a maker’s subscriptions as one bar of what is left of them all this week', () => {
+    const bar = (html: string, maker: string) =>
+      new RegExp(`data-maker="${maker}"[^]*?data-tone="(\\w+)"[^]*?<i style="width:([0-9.]+)%"`)
+        .exec(html)
+        ?.slice(1);
+    const html = page(FIXTURE_FLOWS_VIEW);
+    // Claude 179 of 300, ChatGPT 154 of 200, Gemini 92 of 100.
+    expect(html).toContain('<i style="width:59.7%"');
+    expect(html).toContain('154 % left');
+    expect(html).toContain('92 % left');
+    // An older Whombat sends each subscription's use alone: the screen adds it up itself.
+    const older = page({
+      ...FIXTURE_FLOWS_VIEW,
+      makers: FIXTURE_FLOWS_VIEW.makers.map(({ week: _week, ...m }) => m),
+    });
+    expect(older).toContain('179 % of 300 % left this week');
+    // Little left warns, nothing left is bad.
+    const low = page({
+      ...FIXTURE_FLOWS_VIEW,
+      makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
+        m.id === 'claude' ? { ...m, week: { left: 0, of: 3, tone: 'bad' as const } } : m,
+      ),
+    });
+    expect(bar(low, 'claude')).toEqual(['bad', '0']);
+    expect(low).toContain('0 % of 300 % left this week');
   });
 
   it('keeps the council on its bench, resting, while none sits', () => {
