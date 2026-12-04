@@ -190,7 +190,7 @@ decision gets a row in the section it belongs to.
 | HOU-650…HOU-659 | A brought-over automation turned on becomes the box's own with its helpers and scripts, refused when Whombat can't act on a device it needs. (`house-ha-automations.md`) |
 | HOU-660…HOU-664 | Automations start on, check, arm and disarm Whombat's own alarm on the server, which judges each ask; Apple Home can do neither, and disarming is shown at save and logged by name. (`house-alarm.md`) |
 | HOU-670…HOU-679 | Only a door found by its name or marked by the owner leaves Doors and gates, after a question; real doors stay; marking never widens; Technical keeps the owner's order. (`house-settings.md`) |
-| HOU-720…HOU-729 | Whombat follows Home Assistant's originals live and switches one Home Assistant turned back on by itself off again; a person's stays on, both run, the owner hears. (`house-ha-automations.md`) |
+| HOU-720…HOU-729 | Whombat switches an original Home Assistant turned back on by itself off again; a person's or an unclear one stays on; one message per check names them. (`house-ha-automations.md`) |
 
 ## Conversations and behaviour
 
