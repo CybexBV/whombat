@@ -27,6 +27,7 @@ import {
   houseDevices,
   houseHaAutomationImports,
   houseHelpers,
+  houseScenes,
   houseSequences,
   houseSources,
 } from '../db/schema/index';
@@ -378,14 +379,18 @@ export async function adoptedActingOnSources(
         eq(automations.status, 'published'),
       ),
     );
-  const sequences = new Map(
-    (
-      await tx
-        .select({ id: houseSequences.id, definition: houseSequences.definition })
-        .from(houseSequences)
-        .where(inArray(houseSequences.houseId, houseIds))
-    ).map((r) => [r.id, r.definition]),
-  );
+  const [seqRows, sceneRows] = await Promise.all([
+    tx
+      .select({ id: houseSequences.id, definition: houseSequences.definition })
+      .from(houseSequences)
+      .where(inArray(houseSequences.houseId, houseIds)),
+    tx
+      .select({ id: houseScenes.id, actions: houseScenes.actions })
+      .from(houseScenes)
+      .where(inArray(houseScenes.houseId, houseIds)),
+  ]);
+  const sequences = new Map(seqRows.map((r) => [r.id, r.definition]));
+  const scenes = new Map(sceneRows.map((r) => [r.id, r.actions]));
   for (const auto of autos) {
     const program = await currentProgram(tx, auto);
     if (!program) continue;
@@ -393,12 +398,17 @@ export async function adoptedActingOnSources(
     const seen = new Set<string>();
     const visit = (part: unknown) => {
       namedDeviceIds(part, deviceIds);
-      for (const match of JSON.stringify(part).matchAll(/"(hsq_[A-Za-z0-9_-]{1,64})"/g)) {
+      for (const match of JSON.stringify(part).matchAll(/"((?:hsq|hsc)_[A-Za-z0-9_-]{1,64})"/g)) {
         const id = match[1] as string;
-        const sequence = sequences.get(id);
-        if (seen.has(id) || !sequence) continue;
+        if (seen.has(id)) continue;
         seen.add(id);
-        visit(sequence.steps);
+        const sequence = sequences.get(id);
+        if (sequence) {
+          visit(sequence.steps);
+          continue;
+        }
+        const sceneActions = scenes.get(id);
+        if (sceneActions) visit(sceneActions);
       }
     };
     visit({ triggers: program.triggers, conditions: program.conditions, steps: program.steps });

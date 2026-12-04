@@ -55,6 +55,7 @@ import {
 } from './automations-commands';
 import { HouseAutomationsService } from './automations-service';
 import { readHouseAutomationWatchChecks } from './automations-watch';
+import { houseSceneRemove, houseSceneSet } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { houseMoveGatesFor } from './move-gates';
@@ -140,6 +141,12 @@ class FakeHouseService {
   }
   health() {
     return null;
+  }
+  attachSource() {
+    return undefined;
+  }
+  detachSource() {
+    return undefined;
   }
 }
 
@@ -799,5 +806,162 @@ describe('house automations', () => {
       planId: null,
       problems: [expect.stringContaining('siren')],
     });
+  });
+
+  it('runs Whombat scenes on both the server and house-service paths and resyncs when a scene changes', async () => {
+    // 1. Bridge scene -> runs on the server engine, updates when edited, and respects run-time safety rules.
+    const porchScene = await w.ok(IDS.mara, houseSceneSet, {
+      name: 'Porch evening',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: PORCH.device,
+          capabilityId: PORCH.cap,
+          action: { kind: 'turn_on', brightness: 55 },
+        },
+      ],
+    });
+    await svc.idle();
+
+    const serverSceneAuto = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+        conditions: [],
+        steps: [
+          { kind: 'scene', sceneId: porchScene.sceneId as never, onError: 'stop', skipUnavailable: false },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Porch evening scene' },
+    );
+    await svc.idle();
+    expect(await own(serverSceneAuto)).toMatchObject({ owner: 'server', state: 'running_in_server' });
+
+    bridge.acts = [];
+    expect(await svc.runNow(w.burrowId, serverSceneAuto)).toBe(true);
+    await svc.idle();
+    expect(bridge.acts.at(-1)).toMatchObject({
+      externalId: 'light.porch',
+      action: { kind: 'turn_on', brightness: 55 },
+    });
+
+    // Editing the scene immediately resyncs the server engine AND pushes a sync to the house service.
+    const syncsBeforeEdit = house.of('automations.sync').length;
+    await w.ok(IDS.mara, houseSceneSet, {
+      sceneId: porchScene.sceneId,
+      name: 'Porch evening',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: PORCH.device,
+          capabilityId: PORCH.cap,
+          action: { kind: 'turn_on', brightness: 90 },
+        },
+      ],
+    });
+    await svc.idle();
+    expect(house.of('automations.sync').length).toBeGreaterThan(syncsBeforeEdit);
+
+    bridge.acts = [];
+    expect(await svc.runNow(w.burrowId, serverSceneAuto)).toBe(true);
+    await svc.idle();
+    expect(bridge.acts.at(-1)).toMatchObject({
+      externalId: 'light.porch',
+      action: { kind: 'turn_on', brightness: 90 },
+    });
+
+    // Making the device read-only stops the scene action at run time.
+    await w.services.db
+      .update(houseCapabilities)
+      .set({ readOnly: true })
+      .where(eq(houseCapabilities.id, PORCH.cap));
+    await svc.settle(w.burrowId);
+    await svc.idle();
+    bridge.acts = [];
+    expect(await svc.runNow(w.burrowId, serverSceneAuto)).toBe(true);
+    await svc.idle();
+    expect(bridge.acts).toHaveLength(0);
+    await w.services.db
+      .update(houseCapabilities)
+      .set({ readOnly: false })
+      .where(eq(houseCapabilities.id, PORCH.cap));
+    await svc.settle(w.burrowId);
+    await svc.idle();
+
+    // 2. Native scene -> placed on the house service and synced there on create, edit, and remove.
+    const nativeScene = await w.ok(IDS.mara, houseSceneSet, {
+      name: 'Hall warm',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          action: { kind: 'turn_on', brightness: 40 },
+        },
+      ],
+    });
+    await svc.idle();
+    const syncedAfterCreate = house.of('automations.sync').at(-1)?.params.scenes as
+      | { id: string; actions: { command: { brightness?: number } }[] }[]
+      | undefined;
+    expect(syncedAfterCreate).toContainEqual(
+      expect.objectContaining({
+        id: nativeScene.sceneId,
+        actions: [expect.objectContaining({ command: { kind: 'turn_on', brightness: 40 } })],
+      }),
+    );
+
+    const houseSceneAuto = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+        conditions: [],
+        steps: [
+          { kind: 'scene', sceneId: nativeScene.sceneId as never, onError: 'stop', skipUnavailable: false },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Hall warm scene' },
+    );
+    await svc.idle();
+    expect(await own(houseSceneAuto)).toMatchObject({ owner: 'house', state: 'running_in_house' });
+
+    // Edit native scene -> resyncs updated definition to house service.
+    await w.ok(IDS.mara, houseSceneSet, {
+      sceneId: nativeScene.sceneId,
+      name: 'Hall warm',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          action: { kind: 'turn_on', brightness: 75 },
+        },
+      ],
+    });
+    await svc.idle();
+    const syncedAfterEdit = house.of('automations.sync').at(-1)?.params.scenes as
+      | { id: string; actions: { command: { brightness?: number } }[] }[]
+      | undefined;
+    expect(syncedAfterEdit).toContainEqual(
+      expect.objectContaining({
+        id: nativeScene.sceneId,
+        actions: [expect.objectContaining({ command: { kind: 'turn_on', brightness: 75 } })],
+      }),
+    );
+
+    // Removing the scene removes it from the next sync too.
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: houseSceneAuto, enabled: false });
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: serverSceneAuto, enabled: false });
+    await w.ok(IDS.mara, houseSceneRemove, { sceneId: nativeScene.sceneId });
+    await w.ok(IDS.mara, houseSceneRemove, { sceneId: porchScene.sceneId });
+    await svc.idle();
+    const syncedAfterRemove = house.of('automations.sync').at(-1)?.params.scenes as
+      | { id: string }[]
+      | undefined;
+    expect(syncedAfterRemove?.some((s) => s.id === nativeScene.sceneId)).toBe(false);
   });
 });

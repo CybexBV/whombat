@@ -8,23 +8,24 @@
  */
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
-import type {
-  HouseCapability,
-  HouseCapabilityKind,
-  HouseClimateLimits,
-  HouseDevice,
-  HouseRoom,
-  HouseRoomSceneSummary,
-  HouseScene,
-  HouseSceneAction,
-  HouseSceneActionCommand,
-  HouseSnapshot,
-  HouseTempUnit,
-  HouseViewer,
-  ProjectedHouseScene,
-  ProjectedHouseSceneAction,
+import {
+  type HouseCapability,
+  type HouseCapabilityKind,
+  type HouseClimateLimits,
+  type HouseDevice,
+  type HouseRoom,
+  type HouseRoomSceneSummary,
+  type HouseScene,
+  type HouseSceneAction,
+  type HouseSceneActionCommand,
+  HouseSceneActionCommand as HouseSceneActionCommandSchema,
+  type HouseSnapshot,
+  type HouseTempUnit,
+  type HouseViewer,
+  type ProjectedHouseScene,
+  type ProjectedHouseSceneAction,
 } from '../domain/house.js';
-import { idBody } from '../ids.js';
+import { type HouseSceneId, idBody } from '../ids.js';
 import { utf8ByteLength } from '../text/utf8.js';
 import {
   compareHouseRoomDevices,
@@ -33,6 +34,7 @@ import {
   viewerCanSeeCapability,
   viewerHasHouse,
 } from './access.js';
+import type { HouseSceneDefinition } from './automations/model.js';
 import { parseTempUnit, resolveClimateTarget } from './classify.js';
 
 /** Prefix shared by every built-in per-room All off scene id (`hsc_alloff_<room body or hash>`). */
@@ -643,4 +645,39 @@ export function hasDuplicateSceneActions(
     seen.add(key);
   }
   return false;
+}
+
+/** Converts a stored Whombat scene (`{ action }`) into the automation engine's `HouseSceneDefinition` (`{ command }`). */
+export function houseSceneToDefinition(
+  scene: Pick<HouseScene, 'id' | 'name' | 'actions'>,
+): HouseSceneDefinition {
+  const name = scene.name.trim().slice(0, 120) || scene.id;
+  return {
+    id: scene.id as HouseSceneId,
+    name,
+    actions: scene.actions.map((a) => ({
+      deviceId: a.deviceId,
+      capabilityId: a.capabilityId,
+      command: a.action,
+    })),
+  };
+}
+
+/**
+ * Converts an automation `HouseSceneDefinition` (`{ command }`) into stored Whombat scene actions (`{ action }`).
+ * Returns null if any action uses a command that Whombat scenes do not allow (such as doors, locks, alarms, or climate modes).
+ */
+export function houseSceneDefinitionToActions(def: HouseSceneDefinition): HouseSceneAction[] | null {
+  const out: HouseSceneAction[] = [];
+  for (const target of def.actions) {
+    if (target.durationSeconds !== undefined) return null;
+    const parsed = HouseSceneActionCommandSchema.safeParse(target.command);
+    if (!parsed.success) return null;
+    out.push({
+      deviceId: target.deviceId,
+      capabilityId: target.capabilityId,
+      action: parsed.data,
+    });
+  }
+  return out;
 }

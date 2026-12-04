@@ -555,7 +555,7 @@ export class NativeHouseEngine implements HouseEngine {
       const sourceUnit = req.sourceTempUnit ?? 'C';
       const resolved = resolveClimateTarget({
         target: req.action.temperature,
-        targetUnit: req.houseTempUnit ?? sourceUnit,
+        targetUnit: req.action.unit ?? req.houseTempUnit ?? sourceUnit,
         sourceUnit,
         deviceMin: req.capabilityMeta?.min ?? (sourceUnit === 'F' ? 45 : 7),
         deviceMax: req.capabilityMeta?.max ?? (sourceUnit === 'F' ? 95 : 35),

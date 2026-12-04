@@ -152,7 +152,13 @@ const realTimers: HouseEngineTimers = {
  * gate), to tell when either changed since it was sent.
  */
 const factsOf = (catalog: HouseAutomationCatalog, ready: boolean): string =>
-  JSON.stringify([ready, catalog.nativeMappings, catalog.houseClimateLimits, catalog.houseTempUnit]);
+  JSON.stringify([
+    ready,
+    catalog.nativeMappings,
+    catalog.houseClimateLimits,
+    catalog.houseTempUnit,
+    [...catalog.scenes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+  ]);
 
 export class HouseAutomationsService {
   readonly #engines = new Map<string, ServerEngine>();
@@ -550,7 +556,11 @@ export class HouseAutomationsService {
     if (health && !health.answering) return { outcome: 'failed', errorCode: 'not_answering' };
     const action =
       req.command.kind === 'set_temperature' && typeof req.context.resolvedTemperature === 'number'
-        ? { ...req.command, temperature: req.context.resolvedTemperature }
+        ? {
+            ...req.command,
+            temperature: req.context.resolvedTemperature,
+            ...(cap.info.sourceTempUnit ? { unit: cap.info.sourceTempUnit } : {}),
+          }
         : req.command;
     // A valve or siren turned on with a time limit: its switch-off time goes along to the house service.
     const deadline =

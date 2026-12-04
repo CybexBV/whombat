@@ -499,4 +499,152 @@ describe('HouseServiceAutomations', () => {
     await runner2.stop();
     store2.close();
   });
+
+  it('runs a synced Whombat scene on the house service, picks up scene edits, and enforces run-time safety rules', async () => {
+    const dir = makeStateDir();
+    const store = new HouseStore({ stateDir: dir, sealingKey: randomBytes(32) });
+    const timers = new FakeTimers(Date.parse('2026-04-12T18:00:00.000Z'));
+    const acted: { deviceKey: string; action: HouseActionCommand }[] = [];
+    const pushes: HousePushPayload[] = [];
+    const states = new Map<string, HouseCapabilityState>();
+
+    const sensor: HouseServiceCapabilityMapping = {
+      instanceId: 'hin_hue1',
+      deviceKey: 'motion-1',
+      capabilityKey: 'motion',
+      info: capInfo({
+        deviceId: 'hdv_motion',
+        capabilityId: 'hcp_motion',
+        kind: 'binary_sensor',
+        readOnly: true,
+        seenWith: 'see',
+        actedWith: null,
+      }),
+    };
+    const lamp: HouseServiceCapabilityMapping = {
+      instanceId: 'hin_hue1',
+      deviceKey: 'lamp-1',
+      capabilityKey: 'light',
+      info: capInfo({ deviceId: 'hdv_hall', capabilityId: 'hcp_light', kind: 'light' }),
+    };
+
+    const runner = new HouseServiceAutomations({
+      store,
+      timers,
+      now: () => timers.now(),
+      act: async (req) => {
+        acted.push({ deviceKey: req.deviceKey, action: req.action });
+        return { outcome: 'done' };
+      },
+      getNativeState: (i, d, c) => states.get(`${i}:${d}:${c}`) ?? null,
+      emitPush: (p) => pushes.push(p),
+    });
+    await runner.start();
+
+    const entry: HouseAutomationEntry = {
+      id: 'aut_scene_house',
+      enabled: true,
+      program: {
+        revision: 1,
+        triggers: [{ kind: 'state', deviceId: 'hdv_motion', capabilityId: 'hcp_motion', to: 'on' }],
+        conditions: [],
+        steps: [{ kind: 'scene', sceneId: 'hsc_evening', onError: 'stop', skipUnavailable: false }],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      },
+    };
+
+    await runner.sync({
+      automations: [entry],
+      removedIds: [],
+      sequences: [],
+      scenes: [
+        {
+          id: 'hsc_evening',
+          name: 'Evening',
+          actions: [
+            {
+              deviceId: 'hdv_hall',
+              capabilityId: 'hcp_light',
+              command: { kind: 'turn_on', brightness: 40 },
+            },
+          ],
+        },
+      ],
+      capabilities: [sensor, lamp],
+      helpers: [],
+      spot: null,
+      presence: {},
+      climateLimits: null,
+    });
+
+    await runner.runNow({ automationId: 'aut_scene_house' });
+    await runner.flush();
+    expect(acted).toEqual([{ deviceKey: 'lamp-1', action: { kind: 'turn_on', brightness: 40 } }]);
+
+    // Editing the scene and resyncing updates what the house service runs.
+    acted.length = 0;
+    await runner.sync({
+      automations: [entry],
+      removedIds: [],
+      sequences: [],
+      scenes: [
+        {
+          id: 'hsc_evening',
+          name: 'Evening',
+          actions: [
+            {
+              deviceId: 'hdv_hall',
+              capabilityId: 'hcp_light',
+              command: { kind: 'turn_on', brightness: 85 },
+            },
+          ],
+        },
+      ],
+      capabilities: [sensor, lamp],
+      helpers: [],
+      spot: null,
+      presence: {},
+      climateLimits: null,
+    });
+
+    await runner.runNow({ automationId: 'aut_scene_house' });
+    await runner.flush();
+    expect(acted).toEqual([{ deviceKey: 'lamp-1', action: { kind: 'turn_on', brightness: 85 } }]);
+
+    // If the lamp becomes read-only at runtime, the scene step is refused instead of acting.
+    acted.length = 0;
+    pushes.length = 0;
+    await runner.sync({
+      automations: [entry],
+      removedIds: [],
+      sequences: [],
+      scenes: [
+        {
+          id: 'hsc_evening',
+          name: 'Evening',
+          actions: [
+            {
+              deviceId: 'hdv_hall',
+              capabilityId: 'hcp_light',
+              command: { kind: 'turn_on', brightness: 85 },
+            },
+          ],
+        },
+      ],
+      capabilities: [sensor, { ...lamp, info: { ...lamp.info, readOnly: true } }],
+      helpers: [],
+      spot: null,
+      presence: {},
+      climateLimits: null,
+    });
+    await runner.runNow({ automationId: 'aut_scene_house' });
+    await runner.flush();
+    expect(acted).toEqual([]);
+    const runPush = pushes.find((p) => p.event === 'automation_run');
+    expect(runPush && 'run' in runPush ? runPush.run.refusalCode : null).toBe('scene_action_not_allowed');
+
+    await runner.stop();
+    store.close();
+  });
 });

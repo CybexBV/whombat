@@ -68,7 +68,9 @@ import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { buttonRefusal } from '../things/kinds/buttons';
 import { houseActionErrorCodeOf } from '../things/kinds/home/ha-plan';
+import { houseAutomationsAfterCommit } from './automations-notify';
 import { viewerForActor } from './commands-actions';
+import { forgetBroughtOverItem } from './ha-automations-follow';
 import { type HouseService, houseServiceFor } from './service';
 
 const SCENE_RUN_CONCURRENCY = 6;
@@ -434,6 +436,7 @@ export const houseSceneSet = defineCommand({
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, nextRevision, houseId);
     });
+    houseAutomationsAfterCommit(ctx, null);
 
     return { sceneId, revision: nextRevision };
   },
@@ -502,11 +505,13 @@ export const houseSceneRemove = defineCommand({
     const services = ctx.services;
     const burrowId = ctx.burrow.id;
     const houseId = house.id;
+    await forgetBroughtOverItem(ctx, input.sceneId);
     ctx.after(async () => {
       const svc = houseServiceFor(services);
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, nextRevision, houseId);
     });
+    houseAutomationsAfterCommit(ctx, null);
 
     return { removed: true as const, sceneId: input.sceneId, revision: nextRevision };
   },

@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { isTimeZone, parseCron } from '../../automations/schedule.js';
 import { AutomationId, DstPolicy } from '../../domain/automation-common.js';
 import {
+  HOUSE_SCENE_ACTIONS_MAX,
   HouseActionCommand,
   HouseCapabilityGate,
   HouseCapabilityKind,
@@ -53,7 +54,7 @@ export const MAX_EXPANDED_STEPS = 500;
 export const MAX_AUTOMATION_TRIGGERS = 16;
 export const MAX_AUTOMATION_CONDITIONS = 32;
 export const MAX_AUTOMATION_ACTIONS = 50;
-export const MAX_SCENE_ACTIONS = 50;
+export const MAX_SCENE_ACTIONS = HOUSE_SCENE_ACTIONS_MAX;
 /** Maximum options of one `choose` step. */
 export const MAX_CHOOSE_OPTIONS = 10;
 /** Maximum rounds of one `repeat` step: the highest `count`, and where a `while` or `until` loop stops. */

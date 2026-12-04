@@ -28,6 +28,7 @@ import {
   type HouseSequenceDefinition,
   type HouseServiceCapabilityMapping,
   type HouseTempUnit,
+  houseSceneToDefinition,
 } from '@whombat/core';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -40,6 +41,7 @@ import {
   houseDevices,
   houseHelpers,
   houseRooms,
+  houseScenes,
   houseSequences,
   houseSources,
   houses,
@@ -110,7 +112,7 @@ export async function loadHouseAutomationCatalog(
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, burrowId));
   if (!house) return null;
 
-  const [sources, roomRows, deviceRows, capRows, helperRows, sequenceRows, stateRows, alarmRows] =
+  const [sources, roomRows, deviceRows, capRows, helperRows, sequenceRows, sceneRows, stateRows, alarmRows] =
     await Promise.all([
       db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
       db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
@@ -118,6 +120,7 @@ export async function loadHouseAutomationCatalog(
       db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
       db.select().from(houseHelpers).where(eq(houseHelpers.houseId, house.id)),
       db.select().from(houseSequences).where(eq(houseSequences.houseId, house.id)),
+      db.select().from(houseScenes).where(eq(houseScenes.houseId, house.id)),
       db.select().from(houseAutomationState).where(eq(houseAutomationState.houseId, house.id)),
       db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
     ]);
@@ -255,7 +258,7 @@ export async function loadHouseAutomationCatalog(
 
   const helpers = new Map(helperRows.map((h) => [h.id, { definition: h.definition, state: h.state }]));
   const sequences = new Map(sequenceRows.map((s) => [s.id, s.definition]));
-  const scenes = new Map<string, HouseSceneDefinition>();
+  const scenes = new Map(sceneRows.map((s) => [s.id, houseSceneToDefinition(s)]));
   const st = stateRows[0];
 
   const lookup: HouseAllowlistLookup & HousePlacementLookup = {
