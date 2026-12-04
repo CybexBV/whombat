@@ -98,6 +98,57 @@ function parseCompKey(key: string): { type: string; id: number } | null {
   return { type, id };
 }
 
+/** Formats a Shelly MAC as 12 uppercase hex chars (matching HA `shelly` `coordinator.mac`). */
+function haShellyMac(raw: string): string | null {
+  const norm = normalizeMac(raw);
+  return norm ? norm.toUpperCase() : null;
+}
+
+/** Formats a 12-hex BLE MAC as uppercase colon-separated hex (matching HA `bthome` `address`). */
+function haColonMac(norm12: string): string {
+  const u = norm12.toUpperCase();
+  return `${u.slice(0, 2)}:${u.slice(2, 4)}:${u.slice(4, 6)}:${u.slice(6, 8)}:${u.slice(8, 10)}:${u.slice(10, 12)}`;
+}
+
+// Home Assistant 2026.12.0 (`homeassistant/components/shelly/sensor.py`, `RPC_SENSORS`):
+// metering sensors on switch/cover keep short legacy suffixes (`-power`, `-energy`, `-voltage`, `-current`, `-freq`,
+// `-temperature`, `-ret_energy`), while light/cct/rgb/rgbw/rgbcct/pm1 append `_{component}` (e.g. `-power_pm1`).
+function rpcMeterHaUniqueId(
+  haMac: string | null,
+  prefix: string,
+  compType: string,
+  metric: 'power' | 'energy' | 'ret_energy' | 'voltage' | 'current' | 'frequency' | 'temperature',
+): string | null {
+  if (!haMac) return null;
+  const legacyShort = compType === 'switch' || compType === 'cover';
+  switch (metric) {
+    case 'power':
+      return `${haMac}-${prefix}-${legacyShort ? 'power' : `power_${compType}`}`;
+    case 'energy':
+      return `${haMac}-${prefix}-${legacyShort ? 'energy' : `energy_${compType}`}`;
+    case 'ret_energy':
+      if (compType === 'switch') return `${haMac}-${prefix}-ret_energy`;
+      if (compType === 'pm1') return `${haMac}-${prefix}-ret_energy_pm1`;
+      return null;
+    case 'voltage':
+      if (legacyShort) return `${haMac}-${prefix}-voltage`;
+      if (compType === 'rgbcct') return null;
+      return `${haMac}-${prefix}-voltage_${compType}`;
+    case 'current':
+      if (legacyShort) return `${haMac}-${prefix}-current`;
+      if (compType === 'rgbcct') return null;
+      return `${haMac}-${prefix}-current_${compType}`;
+    case 'frequency':
+      if (legacyShort) return `${haMac}-${prefix}-freq`;
+      if (compType === 'pm1') return `${haMac}-${prefix}-freq_pm1`;
+      return null;
+    case 'temperature':
+      if (legacyShort) return `${haMac}-${prefix}-temperature`;
+      if (compType === 'pm1' || compType === 'rgbcct') return null;
+      return `${haMac}-${prefix}-temperature_${compType}`;
+  }
+}
+
 function mapCoverState(raw: unknown): HouseCoverState {
   const s = asStr(raw)?.toLowerCase();
   if (s === 'open' || s === 'opening' || s === 'closed' || s === 'closing' || s === 'stopped') return s;
@@ -128,6 +179,8 @@ function extractCtRange(cfg: Record<string, unknown> | null): { min?: number; ma
 function addMeteringSubCaps(
   prefix: string,
   opts: {
+    haMac: string | null;
+    compType: string;
     customLabel: string | null;
     nameNumber?: number;
     energyMatters: boolean;
@@ -145,6 +198,12 @@ function addMeteringSubCaps(
   };
   const keyOpt = (nameKey: HouseNameKey): { nameKey?: HouseNameKey; nameNumber?: number } =>
     opts.customLabel ? {} : { nameKey, ...numOpt };
+  const meterUid = (
+    metric: 'power' | 'energy' | 'ret_energy' | 'voltage' | 'current' | 'frequency' | 'temperature',
+  ): { haUniqueIds?: string[] } => {
+    const uid = rpcMeterHaUniqueId(opts.haMac, prefix, opts.compType, metric);
+    return uid ? { haUniqueIds: [uid] } : {};
+  };
 
   const apower = asNum(st.apower);
   if (apower !== null) {
@@ -155,6 +214,7 @@ function addMeteringSubCaps(
       name: labelText('Power'),
       readOnly: true,
       meta: readingMeta({ deviceClass: 'power', unit: 'W', matter: true, ...keyOpt('power') }),
+      ...meterUid('power'),
     });
     states.set(key, {
       available: true,
@@ -183,6 +243,7 @@ function addMeteringSubCaps(
         matter: opts.energyMatters,
         ...keyOpt(opts.energyNameKey),
       }),
+      ...meterUid('energy'),
     });
     states.set(key, {
       available: true,
@@ -205,6 +266,7 @@ function addMeteringSubCaps(
       name: labelText('Returned energy'),
       readOnly: true,
       meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, ...keyOpt('energy_out') }),
+      ...meterUid('ret_energy'),
     });
     states.set(key, {
       available: true,
@@ -225,6 +287,7 @@ function addMeteringSubCaps(
       name: labelText('Voltage'),
       readOnly: true,
       meta: readingMeta({ deviceClass: 'voltage', unit: 'V', matter: false, ...keyOpt('voltage') }),
+      ...meterUid('voltage'),
     });
     states.set(key, { available: true, stale: false, lastChanged: nowIso, value: voltage, unit: 'V' });
   }
@@ -238,6 +301,7 @@ function addMeteringSubCaps(
       name: labelText('Current'),
       readOnly: true,
       meta: readingMeta({ deviceClass: 'current', unit: 'A', matter: false, ...keyOpt('current') }),
+      ...meterUid('current'),
     });
     states.set(key, { available: true, stale: false, lastChanged: nowIso, value: current, unit: 'A' });
   }
@@ -251,6 +315,7 @@ function addMeteringSubCaps(
       name: labelText('Frequency'),
       readOnly: true,
       meta: readingMeta({ deviceClass: 'frequency', unit: 'Hz', matter: false, ...keyOpt('frequency') }),
+      ...meterUid('frequency'),
     });
     states.set(key, { available: true, stale: false, lastChanged: nowIso, value: freq, unit: 'Hz' });
   }
@@ -270,6 +335,7 @@ function addMeteringSubCaps(
         matter: false,
         ...keyOpt('device_temperature'),
       }),
+      ...meterUid('temperature'),
     });
     states.set(key, {
       available: true,
@@ -285,6 +351,8 @@ function addMeteringSubCaps(
 interface BtHomeObjectSpec {
   kind: 'sensor' | 'binary' | 'button';
   name: string;
+  /** Exact key suffix in HA 2026.12.0 `homeassistant/components/bthome` (`bthome-ble==3.25.0`). */
+  haKey: string;
   deviceClass: string | null;
   unit: string | null;
   nameKey?: HouseNameKey;
@@ -293,10 +361,19 @@ interface BtHomeObjectSpec {
 }
 
 const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
-  1: { kind: 'sensor', name: 'Battery', deviceClass: 'battery', unit: '%', nameKey: 'battery', matter: true },
+  1: {
+    kind: 'sensor',
+    name: 'Battery',
+    haKey: 'battery',
+    deviceClass: 'battery',
+    unit: '%',
+    nameKey: 'battery',
+    matter: true,
+  },
   2: {
     kind: 'sensor',
     name: 'Temperature',
+    haKey: 'temperature',
     deviceClass: 'temperature',
     unit: '°C',
     nameKey: 'temperature',
@@ -305,6 +382,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   69: {
     kind: 'sensor',
     name: 'Temperature',
+    haKey: 'temperature',
     deviceClass: 'temperature',
     unit: '°C',
     nameKey: 'temperature',
@@ -313,6 +391,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   3: {
     kind: 'sensor',
     name: 'Humidity',
+    haKey: 'humidity',
     deviceClass: 'humidity',
     unit: '%',
     nameKey: 'humidity',
@@ -321,6 +400,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   46: {
     kind: 'sensor',
     name: 'Humidity',
+    haKey: 'humidity',
     deviceClass: 'humidity',
     unit: '%',
     nameKey: 'humidity',
@@ -329,6 +409,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   5: {
     kind: 'sensor',
     name: 'Illuminance',
+    haKey: 'illuminance',
     deviceClass: 'illuminance',
     unit: 'lx',
     nameKey: 'illuminance',
@@ -337,6 +418,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   17: {
     kind: 'binary',
     name: 'Contact',
+    haKey: 'opening',
     deviceClass: 'opening',
     unit: null,
     nameKey: 'contact',
@@ -346,6 +428,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   26: {
     kind: 'binary',
     name: 'Door',
+    haKey: 'door',
     deviceClass: 'door',
     unit: null,
     nameKey: 'contact',
@@ -355,6 +438,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   32: {
     kind: 'binary',
     name: 'Water leak',
+    haKey: 'moisture',
     deviceClass: 'moisture',
     unit: null,
     nameKey: 'water_leak',
@@ -363,6 +447,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   33: {
     kind: 'binary',
     name: 'Motion',
+    haKey: 'motion',
     deviceClass: 'motion',
     unit: null,
     nameKey: 'motion',
@@ -371,6 +456,7 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   41: {
     kind: 'binary',
     name: 'Smoke',
+    haKey: 'smoke',
     deviceClass: 'smoke',
     unit: null,
     nameKey: 'smoke',
@@ -379,14 +465,31 @@ const BTHOME_SPECS: Readonly<Record<number, BtHomeObjectSpec>> = {
   45: {
     kind: 'binary',
     name: 'Window',
+    haKey: 'window',
     deviceClass: 'window',
     unit: null,
     nameKey: 'contact',
     isContact: true,
     matter: true,
   },
-  58: { kind: 'button', name: 'Button', deviceClass: null, unit: null, nameKey: 'button', matter: true },
-  63: { kind: 'sensor', name: 'Tilt', deviceClass: null, unit: '°', nameKey: 'tilt', matter: false },
+  58: {
+    kind: 'button',
+    name: 'Button',
+    haKey: 'button',
+    deviceClass: null,
+    unit: null,
+    nameKey: 'button',
+    matter: true,
+  },
+  63: {
+    kind: 'sensor',
+    name: 'Tilt',
+    haKey: 'rotation',
+    deviceClass: null,
+    unit: '°',
+    nameKey: 'tilt',
+    matter: false,
+  },
 };
 
 const LIGHT_PREFIXES: Readonly<Record<string, Gen2LightPrefix>> = {
@@ -415,6 +518,9 @@ export function mapGen2Devices(
   const primaryName =
     customDeviceName ?? config.name ?? defaultDeviceName(config.model, config.mac, config.app);
   const isPlug = isPlugModel(config.model, config.app);
+  // Home Assistant 2026.12.0 (`homeassistant/components/shelly/{entity,switch,cover,light,sensor,binary_sensor,event}.py`):
+  // RPC entities set `_attr_unique_id` to `{MAC_UPPER}-{key}` (controls/events) or `{MAC_UPPER}-{key}-{desc.key}`.
+  const haMac = haShellyMac(config.mac);
 
   const capabilities: NativeCapability[] = [];
   const primaryStates = new Map<string, HouseCapabilityState>();
@@ -461,6 +567,8 @@ export function mapGen2Devices(
       name: label,
       readOnly: false,
       meta: { deviceClass: isPlug ? 'outlet' : null, matter: true, ...relayNaming },
+      ...(haMac ? { haUniqueIds: [`${haMac}-${key}`] } : {}),
+      channel: parsed.id,
     });
     primaryStates.set(key, {
       available: true,
@@ -472,6 +580,8 @@ export function mapGen2Devices(
     addMeteringSubCaps(
       key,
       {
+        haMac,
+        compType: parsed.type,
         customLabel: switchKeys.length > 1 ? customName : null,
         nameNumber: switchKeys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: switchKeys.length <= 2,
@@ -514,6 +624,8 @@ export function mapGen2Devices(
         matter: true,
         ...coverNaming,
       },
+      ...(haMac ? { haUniqueIds: [`${haMac}-${key}`] } : {}),
+      channel: parsed.id,
     });
     const rawPos = asNum(st.current_pos);
     const rawTilt = asNum(st.slat_pos);
@@ -529,6 +641,8 @@ export function mapGen2Devices(
     addMeteringSubCaps(
       key,
       {
+        haMac,
+        compType: parsed.type,
         customLabel: coverKeys.length > 1 ? customName : null,
         nameNumber: coverKeys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: false,
@@ -575,6 +689,8 @@ export function mapGen2Devices(
         matter: true,
         ...lightNaming,
       },
+      ...(haMac ? { haUniqueIds: [`${haMac}-${key}`] } : {}),
+      channel: parsed.id,
     });
     const br = asNum(st.brightness);
     const rgb = supportsColor ? extractRgb(st.rgb) : null;
@@ -599,6 +715,8 @@ export function mapGen2Devices(
     addMeteringSubCaps(
       key,
       {
+        haMac,
+        compType: parsed.type,
         customLabel: lightKeys.length > 1 ? customName : null,
         nameNumber: lightKeys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: false,
@@ -635,6 +753,8 @@ export function mapGen2Devices(
             ? {}
             : { nameKey: 'button', ...(inputKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
         },
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}`] } : {}),
+        channel: parsed.id,
       });
       primaryStates.set(key, {
         available: true,
@@ -658,6 +778,7 @@ export function mapGen2Devices(
             ? {}
             : { nameKey: 'sensor', ...(inputKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
         }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-analoginput`] } : {}),
       });
       primaryStates.set(key, {
         available: pct !== null,
@@ -681,6 +802,7 @@ export function mapGen2Devices(
             ? {}
             : { nameKey: 'digital_input', ...(inputKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
         }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-input`] } : {}),
       });
       primaryStates.set(key, {
         available: true,
@@ -701,6 +823,8 @@ export function mapGen2Devices(
     addMeteringSubCaps(
       key,
       {
+        haMac,
+        compType: parsed.type,
         customLabel: asStr(cfg?.name),
         nameNumber: pm1Keys.length > 1 ? parsed.id + 1 : undefined,
         energyMatters: true,
@@ -737,6 +861,7 @@ export function mapGen2Devices(
         name: labelText('Power'),
         readOnly: true,
         meta: readingMeta({ deviceClass: 'power', unit: 'W', matter: true, ...keyOpt('power') }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-power_em1`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -764,6 +889,7 @@ export function mapGen2Devices(
           matter: em1Keys.length <= 2,
           ...keyOpt('energy_in'),
         }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-em1data:${parsed.id}-total_act_energy`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -785,6 +911,7 @@ export function mapGen2Devices(
         name: labelText('Returned energy'),
         readOnly: true,
         meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, ...keyOpt('energy_out') }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-em1data:${parsed.id}-total_act_ret_energy`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -805,6 +932,7 @@ export function mapGen2Devices(
         name: labelText('Voltage'),
         readOnly: true,
         meta: readingMeta({ deviceClass: 'voltage', unit: 'V', matter: false, ...keyOpt('voltage') }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-voltage_em1`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -823,6 +951,7 @@ export function mapGen2Devices(
         name: labelText('Current'),
         readOnly: true,
         meta: readingMeta({ deviceClass: 'current', unit: 'A', matter: false, ...keyOpt('current') }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-current_em1`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -841,6 +970,7 @@ export function mapGen2Devices(
         name: labelText('Frequency'),
         readOnly: true,
         meta: readingMeta({ deviceClass: 'frequency', unit: 'Hz', matter: false, ...keyOpt('frequency') }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-freq_em1`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -872,6 +1002,7 @@ export function mapGen2Devices(
         name: 'Power',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'power', unit: 'W', matter: true, nameKey: 'power' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-total_act_power`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -894,6 +1025,7 @@ export function mapGen2Devices(
           name: `Power ${phase}`,
           readOnly: true,
           meta: readingMeta({ deviceClass: 'power', unit: 'W', phase, matter: true, nameKey: 'power' }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-${key}-${field}_act_power`] } : {}),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -917,6 +1049,7 @@ export function mapGen2Devices(
         name: 'Energy',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, nameKey: 'energy_in' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-emdata:${parsed.id}-total_act`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -938,6 +1071,7 @@ export function mapGen2Devices(
         name: 'Returned energy',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'energy', unit: 'kWh', matter: false, nameKey: 'energy_out' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-emdata:${parsed.id}-total_act_ret`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -966,6 +1100,7 @@ export function mapGen2Devices(
             matter: false,
             nameKey: 'energy_in',
           }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-emdata:${parsed.id}-${field}_total_act_energy`] } : {}),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -985,6 +1120,7 @@ export function mapGen2Devices(
           name: `Voltage ${phase}`,
           readOnly: true,
           meta: readingMeta({ deviceClass: 'voltage', unit: 'V', phase, matter: false, nameKey: 'voltage' }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-${key}-${field}_voltage`] } : {}),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -1003,6 +1139,7 @@ export function mapGen2Devices(
           name: `Current ${phase}`,
           readOnly: true,
           meta: readingMeta({ deviceClass: 'current', unit: 'A', phase, matter: false, nameKey: 'current' }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-${key}-${field}_current`] } : {}),
         });
         primaryStates.set(capKey, {
           available: true,
@@ -1038,6 +1175,8 @@ export function mapGen2Devices(
           ? {}
           : { nameKey: defaultNameKey, ...(tempKeys.length > 1 ? { nameNumber: idx + 1 } : {}) }),
       }),
+      // HA 2026.12.0 (`shelly/utils.py`) migrated `-temperature_0` to `-temperature_tc`.
+      ...(haMac ? { haUniqueIds: [`${haMac}-${key}-temperature_tc`, `${haMac}-${key}-temperature_0`] } : {}),
     });
     primaryStates.set(key, {
       available: tC !== null,
@@ -1067,6 +1206,7 @@ export function mapGen2Devices(
           ? {}
           : { nameKey: 'humidity', ...(humKeys.length > 1 ? { nameNumber: idx + 1 } : {}) }),
       }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-${key}-humidity_rh`, `${haMac}-${key}-humidity_0`] } : {}),
     });
     primaryStates.set(key, {
       available: rh !== null,
@@ -1096,6 +1236,7 @@ export function mapGen2Devices(
           ? {}
           : { nameKey: 'smoke', ...(smokeKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
       }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-${key}-smoke`] } : {}),
     });
     primaryStates.set(key, { available: true, stale: false, lastChanged: nowIso, on: alarm, value: alarm });
   }
@@ -1120,6 +1261,7 @@ export function mapGen2Devices(
           ? {}
           : { nameKey: 'water_leak', ...(floodKeys.length > 1 ? { nameNumber: parsed.id + 1 } : {}) }),
       }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-${key}-flood`] } : {}),
     });
     primaryStates.set(key, { available: true, stale: false, lastChanged: nowIso, on: alarm, value: alarm });
   }
@@ -1137,6 +1279,7 @@ export function mapGen2Devices(
         name: 'Battery',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-battery`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -1155,6 +1298,7 @@ export function mapGen2Devices(
         name: 'External power',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'plug', unit: null, matter: false, nameKey: 'external_power' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-${key}-external_power`] } : {}),
       });
       primaryStates.set(capKey, {
         available: true,
@@ -1218,6 +1362,7 @@ export function mapGen2Devices(
     }
     const objIdSeen = new Map<number, number>();
 
+    const bluColonMac = haColonMac(addr);
     for (const btSen of btSensors) {
       const senAddr = normalizeMac(btSen.config.addr);
       if (senAddr !== addr) continue;
@@ -1240,6 +1385,9 @@ export function mapGen2Devices(
       if (objId === 1) hasBatterySensor = true;
       if (spec.kind === 'button' && !firstButtonCapKey) firstButtonCapKey = btSen.key;
 
+      // Home Assistant 2026.12.0 (`homeassistant/components/bthome/{sensor,binary_sensor,event}.py` and
+      // `bluetooth/passive_update_processor.py`) builds `{AA:BB:CC:DD:EE:FF}-{key}[_{n}]`.
+      const bthomeSuffix = numForKind !== undefined ? `${spec.haKey}_${numForKind}` : spec.haKey;
       bluCaps.push({
         key: btSen.key,
         kind: spec.kind,
@@ -1257,6 +1405,7 @@ export function mapGen2Devices(
                 ...(numForKind !== undefined ? { nameNumber: numForKind } : {}),
               }),
         }),
+        haUniqueIds: [`${bluColonMac}-${bthomeSuffix}`],
       });
 
       const val = senStatus.value;
@@ -1307,6 +1456,7 @@ export function mapGen2Devices(
           name: 'Battery',
           readOnly: true,
           meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
+          haUniqueIds: [`${bluColonMac}-battery`],
         });
         bluStates.set(batKey, {
           available: true,
