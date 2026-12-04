@@ -5,6 +5,7 @@ import { createHouseFixtureWorld } from './fixtures';
 import {
   formatHouseDeviceTileStatus,
   formatHouseTechnicalLine,
+  formatHouseTechnicalName,
   formatHouseTechnicalTileLines,
   houseDeviceTileLit,
   houseDeviceTileQuick,
@@ -71,6 +72,24 @@ describe('House page rows', () => {
     const quiet = (seeded.technical ?? []).map((d, i) => (i === 1 ? { ...d, stale: true } : d));
     expect(formatHouseTechnicalLine(quiet, [], 'en')).toMatch(/^Vloerverwarming not answering · /);
     expect(formatHouseTechnicalLine([], [], 'en')).toBe('');
+  });
+
+  it('names the Technical tile as the house does, and “Technical” only when there is no single name', async () => {
+    const seeded = await overviewOf('seeded');
+    // The fixture's heating group, as the reference's tile is named.
+    expect(formatHouseTechnicalName(seeded, 'en')).toBe('Verwarming');
+    const technical = seeded.technical ?? [];
+    const [first] = technical;
+    if (!first) throw new Error('no Technical devices');
+    // Several devices and no group name of the house's own: no single name, so the apps say “Technical”.
+    expect(technical.length).toBeGreaterThan(1);
+    expect(formatHouseTechnicalName({ technicalGroupName: null, technical }, 'en')).toBeNull();
+    // One device names it, from the live list, worded per language when Whombat named it.
+    const solar = { ...first, name: 'Solar', nameKey: 'solar' as const };
+    expect(formatHouseTechnicalName({ technicalGroupName: null, technical: [solar] }, 'nl')).toBe(
+      'Zonnepanelen',
+    );
+    expect(formatHouseTechnicalName({ technicalGroupName: null, technical: [first] }, 'en')).toBe(first.name);
   });
 
   it('keeps the Technical tile to two lines of at most two readings', () => {
@@ -165,17 +184,15 @@ describe('House page rows', () => {
 
   it('matches rooms, doors and Technical by name when the picker searches', async () => {
     const seeded = await overviewOf('seeded');
-    const all = houseForYouOptions({ ...seeded, forYou: [] }, [], { technicalName: 'Technical' });
-    const keuken = houseForYouOptions({ ...seeded, forYou: [] }, [], {
-      query: 'keuk',
-      technicalName: 'Technical',
-    });
+    const technicalNames = ['Verwarming', 'Technical'];
+    const all = houseForYouOptions({ ...seeded, forYou: [] }, [], { technicalNames });
+    const keuken = houseForYouOptions({ ...seeded, forYou: [] }, [], { query: 'keuk', technicalNames });
     expect(keuken.map((o) => o.name)).toEqual(['Keuken', 'Bijkeuken']);
-    const tech = houseForYouOptions({ ...seeded, forYou: [] }, [], {
-      query: 'techn',
-      technicalName: 'Technical',
-    });
-    expect(tech.map((o) => o.kind)).toEqual(['technical']);
+    // Technical answers to the house's own name for it and to the app's word.
+    for (const query of ['techn', 'verwarm']) {
+      const tech = houseForYouOptions({ ...seeded, forYou: [] }, [], { query, technicalNames });
+      expect(tech.map((o) => o.kind)).toEqual(['technical']);
+    }
     expect(all.length).toBeGreaterThan(keuken.length);
   });
 });

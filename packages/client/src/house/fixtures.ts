@@ -34,6 +34,7 @@ import type {
   ProjectedHouseCapability,
   ProjectedHouseDevice,
 } from '@whombat/core';
+import { houseTechnicalGroupName } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 
 export type HouseFixtureKind = 'off' | 'seeded' | 'down' | 'setup';
@@ -483,7 +484,8 @@ function buildInitialGroups(): HouseGroup[] {
     { id: 'hgp_kids', name: 'Kids', kind: 'rooms', position: 1, externalFloorId: 'fl_kids' },
     { id: 'hgp_kantoren', name: 'Kantoren', kind: 'rooms', position: 2, externalFloorId: 'fl_kantoren' },
     { id: 'hgp_buiten', name: 'Buiten & overig', kind: 'rooms', position: 3, externalFloorId: 'fl_buiten' },
-    { id: 'hgp_technical', name: 'Technical', kind: 'technical', position: 4, externalFloorId: null },
+    // The house's own name for its Technical group, which the Technical tile carries, as the reference's does.
+    { id: 'hgp_technical', name: 'Verwarming', kind: 'technical', position: 4, externalFloorId: null },
     { id: 'hgp_unplaced', name: 'Unplaced', kind: 'unplaced', position: 5, externalFloorId: null },
   ];
 }
@@ -979,6 +981,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       forYou: forYouRefs.map(buildTile).filter((t): t is HouseTile => t !== null),
       groups: roomGroups,
       doors: doors.map(doorSummaryOf),
+      technicalGroupName: houseTechnicalGroupName(groups),
       technical: technical.map((td) => {
         const stale = td.engine === 'homeassistant' && !haAnswering;
         return {
