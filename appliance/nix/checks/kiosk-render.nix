@@ -6,6 +6,7 @@
   writeShellScript,
   util-linux,
   renderTool,
+  gpuWatch,
 }:
 let
   # The probe: what FAKE_PROBE says ("fail", "hang" or the JSON it prints); it notes the driver override it saw and
@@ -144,7 +145,8 @@ runCommand "kiosk-render-check" { } ''
   INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped; want_verdict "ok 1000000"
   INVOCATION_ID=b expect "gpu card1 *"
   # An earlier start's watcher changes nothing.
-  $render fail "$key" a "the graphics chip hung"; want_verdict "ok 1000000"
+  if $render fail "$key" a "the graphics chip hung"; then echo "FAIL: a stale start's failure counted"; exit 1; fi
+  want_verdict "ok 1000000"
   WHOMBAT_RENDER_NOW=1050000 $render fail "$key" b "Chromium stopped drawing with the graphics chip"
   want_verdict "failed 1050000"
   INVOCATION_ID=c expect "software (the chip failed before*"
@@ -162,6 +164,30 @@ runCommand "kiosk-render-check" { } ''
   INVOCATION_ID=a $render stopping
   INVOCATION_ID=a WHOMBAT_RENDER_SYSTEM_STOPPING=1 SERVICE_RESULT=success $render stopped; want_verdict ok
   [ ! -e $WHOMBAT_RENDER_STATE/current ]
+
+  echo "== the watcher's kernel words, per driver, for its own chip only"
+  watch=${gpuWatch}/bin/whombat-kiosk-gpu-watch
+  export WHOMBAT_WATCH_PROC=$root/proc WHOMBAT_WATCH_USER=$(id -un)
+  # A made-up /proc: 1234 is the kiosk's (this user's), 999 isn't there (speech's, as far as this can tell).
+  mkdir -p $root/proc/1234
+  hang() { $watch --hung "$1" "$2" "$3" || { echo "FAIL: not a hang of $1: $3"; exit 1; }; }
+  nohang() { if $watch --hung "$1" "$2" "$3"; then echo "FAIL: a hang of $1: $3"; exit 1; fi; }
+  k="1796413601.123456 whombat kernel:"
+  hang 0000:c4:00.0 amdgpu "$k amdgpu 0000:c4:00.0: amdgpu: GPU reset begin!"
+  nohang 0000:c4:00.0 amdgpu "$k amdgpu 0000:c5:00.0: amdgpu: GPU reset begin!"
+  nohang 0000:c4:00.0 amdgpu "$k amdgpu 0000:c4:00.0: amdgpu: ring gfx_0.0.0 timeout, but soft recovered"
+  hang 0000:01:00.0 radeon "$k radeon 0000:01:00.0: GPU lockup (current fence id 0x00000000000a1b2c last fence id 0x00000000000a1b2d on ring 0)"
+  hang 0000:00:02.0 i915 "$k i915 0000:00:02.0: [drm] Resetting chip for stopped heartbeat on rcs0"
+  hang 0000:00:02.0 i915 "$k i915 0000:00:02.0: [drm] GPU HANG: ecode 12:1:85dffffb, in chromium [1234]"
+  nohang 0000:00:02.0 i915 "$k i915 0000:00:02.0: [drm] GPU HANG: ecode 12:1:85dffffb, in whisper-server [999]"
+  hang 0000:00:02.0 xe "$k xe 0000:00:02.0: [drm] GT0: Timedout job: seqno=4242, lrc_seqno=4242, guc_id=2, flags=0x0 in chromium [1234]"
+  nohang 0000:00:02.0 xe "$k xe 0000:00:02.0: [drm] GT0: Timedout job: seqno=4242, lrc_seqno=4242, guc_id=2, flags=0x0 in whisper-server [999]"
+  hang 0000:00:02.0 xe "$k xe 0000:00:02.0: [drm] GT0: reset started"
+  hang 0000:00:02.0 xe "$k xe 0000:00:02.0: [drm] CRITICAL: Xe has declared device 0000:00:02.0 as wedged."
+  hang 0000:01:00.0 nouveau "$k nouveau 0000:01:00.0: chromium[1234]: job timeout, channel 3 killed!"
+  hang 0000:01:00.0 nouveau "$k nouveau 0000:01:00.0: fifo: fault 00 [VIRT_READ] at 0000000000a1b000 engine 40 [gr] client 13 [GPC0/PE_0] reason 02 [PTE] on channel 3"
+  nohang 0000:01:00.0 amdgpu "$k amdgpu 0000:01:00.0: amdgpu: [gfxhub] page fault (src_id:0 ring:24 vmid:3 pasid:32771)"
+  echo "ok: the watcher's kernel words"
 
   echo "== a stop flag another start left: not this start's stop"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
