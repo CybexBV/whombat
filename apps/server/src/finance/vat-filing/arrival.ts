@@ -3,12 +3,24 @@
  * return: filed, settled, paid”). Input VAT counts in the return of the period the invoice was received in, never
  * before, whether or not the earlier return is marked filed yet. What says when it came in: the day the owner gave on
  * the document's page, the mailbox's own date for a mail (backfilled mail too), and otherwise the day Whombat stored it,
- * which the business may have had earlier: an upload or photo stored only after its period ended asks the owner, and is
- * never booked on the day it happened to be stored. A till receipt is received at the till, on its own date. Core's
- * `documentArrival` holds the rule; this reads its facts.
+ * which the business may have had earlier: an upload or photo stored only after its period ended asks the owner. Until
+ * they say, it is drafted on the day it was stored, and that draft waits for the answer (`arrivalWait`). A till receipt
+ * is received at the till, on its own date. One that arrived in a later fiscal year keeps its invoice date, so its cost
+ * stays in its year, and is listed for the accountant to place its VAT; on a day the business reclaims no VAT (KOR,
+ * exemption, books in another currency) the day it arrived changes nothing. Core's `documentArrival` holds the rule;
+ * this reads its facts.
  */
-import type { FinanceDate, FinanceDossierArrival, PeriodKey } from '@whombat/core';
-import { type DocumentArrival, documentArrival, lateInvoiceDay, periodRange } from '@whombat/core/finance';
+import type { FinanceDate, FinanceDossierArrival, PeriodKey, VatFiling } from '@whombat/core';
+import {
+  type DocumentArrival,
+  documentArrival,
+  fiscalYearOf,
+  fiscalYearRange,
+  isNoVatScheme,
+  lateInvoiceDay,
+  periodRange,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -20,7 +32,8 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { dayIn } from '../dates';
-import { closedMonths } from './facts';
+import { loadAdminVatSchemes } from '../vat-schemes';
+import { closedMonths, REVERSED_SQL } from './facts';
 import { type CadenceOn, periodOn, vatCadence } from './movement';
 
 type Reader = Db | Tx;
@@ -86,20 +99,59 @@ export interface DossierDating {
   issueDate: FinanceDate | null;
 }
 
+/** What dates a business's documents: its cadence by day, its closed months, its fiscal year and its VAT by day. */
+export interface DatingRules {
+  cadenceOn: CadenceOn;
+  closed: ReadonlySet<PeriodKey>;
+  fiscalYearStartMonth: number;
+  /** Whether the business reclaims no input VAT on that day: under KOR or exemption, or keeping books in another currency. */
+  noVatOn: (day: FinanceDate) => boolean;
+}
+
+/** The business fields `datingRules` reads. */
+export interface DatingAdmin {
+  id: string;
+  vatPeriod: string;
+  startDate: string;
+  vatFiling: string | null;
+  baseCurrency: string;
+  fiscalYearStartMonth: number;
+}
+
+export async function datingRules(
+  db: Reader,
+  admin: DatingAdmin,
+  known: { cadenceOn?: CadenceOn; closed?: ReadonlySet<PeriodKey> } = {},
+): Promise<DatingRules> {
+  const euro = admin.baseCurrency === 'EUR';
+  const [cadenceOn, closed, schemes] = await Promise.all([
+    known.cadenceOn ?? vatCadence(db, admin),
+    known.closed ?? closedMonths(db, admin.id),
+    euro ? loadAdminVatSchemes(db, admin) : Promise.resolve([]),
+  ]);
+  const filing = (admin.vatFiling as VatFiling | null) ?? null;
+  return {
+    cadenceOn,
+    closed,
+    fiscalYearStartMonth: admin.fiscalYearStartMonth,
+    noVatOn: (day) => !euro || isNoVatScheme(vatSchemeOn(schemes, day, filing)),
+  };
+}
+
 /**
- * When a document is booked: `day`, or `ask` while the owner still gives the day a late purchase arrived (it can fall
- * anywhere from its invoice date to the day Whombat stored it), or null when nothing dates it yet.
+ * When a document is booked: `day`, or `ask` while the owner still gives the day a late purchase arrived: it can fall
+ * anywhere from its invoice date to the day Whombat stored it (within its fiscal year), and is drafted on `draftDay`
+ * meanwhile, the day the rule gives for the day it was stored. Null when nothing dates it yet.
  */
 export type BookingDay =
   | { kind: 'day'; day: FinanceDate; arrival: DocumentArrival | null }
-  | { kind: 'ask'; from: FinanceDate; to: FinanceDate; arrival: DocumentArrival }
+  | { kind: 'ask'; from: FinanceDate; to: FinanceDate; draftDay: FinanceDate; arrival: DocumentArrival }
   | null;
 
 export function bookingDayOf(
   dossier: DossierDating,
   facts: ArrivalFacts | undefined,
-  cadenceOn: CadenceOn,
-  closed: ReadonlySet<PeriodKey>,
+  rules: DatingRules,
 ): BookingDay {
   const known = facts ?? { ownerDay: null, mailDays: [], storedDays: [] };
   const issue = dossier.issueDate;
@@ -108,11 +160,50 @@ export function bookingDayOf(
     const arrival = documentArrival({ ...known, periodEnd: null });
     return arrival && arrival.kind !== 'ask' ? { kind: 'day', day: arrival.day, arrival } : null;
   }
-  if (!LATE_DOSSIER_KINDS.includes(dossier.kind)) return { kind: 'day', day: issue, arrival: null };
-  const arrival = documentArrival({ ...known, periodEnd: periodEndOn(issue, cadenceOn) });
+  // Without VAT to reclaim on its day, the day it arrived moves nothing between returns.
+  if (!LATE_DOSSIER_KINDS.includes(dossier.kind) || rules.noVatOn(issue))
+    return { kind: 'day', day: issue, arrival: null };
+  const periodEnd = periodEndOn(issue, rules.cadenceOn);
+  const arrival = documentArrival({ ...known, periodEnd });
   if (arrival === null || arrival.kind === 'on_time') return { kind: 'day', day: issue, arrival };
-  if (arrival.kind === 'late') return { kind: 'day', day: lateInvoiceDay(arrival.day, closed), arrival };
-  return { kind: 'ask', from: issue, to: arrival.suggested, arrival };
+  // Arrived in a later fiscal year, its cost stays in its own: booked on its invoice date, its VAT placed by the
+  // accountant.
+  const yearEnd = fiscalYearRange(
+    fiscalYearOf(issue, rules.fiscalYearStartMonth),
+    rules.fiscalYearStartMonth,
+  ).to;
+  const dayFor = (arrived: FinanceDate) =>
+    arrived > yearEnd ? issue : lateInvoiceDay(arrived, rules.closed);
+  if (arrival.kind === 'late') return { kind: 'day', day: dayFor(arrival.day), arrival };
+  // Its period ends with the year: whatever day it came, it is booked on its invoice date.
+  if (periodEnd >= yearEnd) return { kind: 'day', day: issue, arrival };
+  return {
+    kind: 'ask',
+    from: issue,
+    to: arrival.suggested < yearEnd ? arrival.suggested : yearEnd,
+    draftDay: dayFor(arrival.suggested),
+    arrival,
+  };
+}
+
+/** Why a draft the rule made for a purchase waits on the day it arrived (`arrivalWait`). */
+export type ArrivalWait = 'ask' | 'stale';
+
+/**
+ * Whether a draft the rule made for a purchase waits on the day it arrived: `ask` while the owner is still asked (it is
+ * drafted on the day the rule gives for the day it was stored), `stale` when it arrived late and the draft's day isn't
+ * the one the rule gives now (a draft made before this rule). Null when it books as drafted; a draft the owner or the
+ * assistant made or changed is theirs.
+ */
+export function arrivalWait(
+  draft: { entryDate: FinanceDate; madeBy: string; edited: boolean },
+  day: BookingDay,
+): ArrivalWait | null {
+  if (draft.madeBy !== 'rule' || draft.edited || day === null) return null;
+  if (day.kind === 'ask') return draft.entryDate === day.draftDay ? 'ask' : 'stale';
+  return day.arrival?.kind !== 'on_time' && day.arrival !== null && draft.entryDate !== day.day
+    ? 'stale'
+    : null;
 }
 
 /** Whether a document's booking day falls in `[from, to]`, or may while the owner still gives its arrival. */
@@ -150,19 +241,29 @@ export async function dossierArrivalOf(
   };
   if (!dossier.adminId || !LATE_DOSSIER_KINDS.includes(dossier.kind) || issueDate === null) return none;
   const [admin] = await db
-    .select({ id: financeAdministrations.id, vatPeriod: financeAdministrations.vatPeriod })
+    .select({
+      id: financeAdministrations.id,
+      vatPeriod: financeAdministrations.vatPeriod,
+      startDate: financeAdministrations.startDate,
+      vatFiling: financeAdministrations.vatFiling,
+      baseCurrency: financeAdministrations.baseCurrency,
+      fiscalYearStartMonth: financeAdministrations.fiscalYearStartMonth,
+    })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, dossier.adminId));
   if (!admin) return none;
-  const [cadenceOn, closed, facts, proposals] = await Promise.all([
-    vatCadence(db, admin),
-    closedMonths(db, admin.id),
+  const [rules, facts, proposals] = await Promise.all([
+    datingRules(db, admin),
     arrivalFacts(db, [dossier], timeZone),
     db
       .select({
         status: financeProposals.status,
         entryDate: financeProposals.entryDate,
+        madeBy: financeProposals.madeBy,
+        edited: financeProposals.edited,
         postedOn: financeEntries.entryDate,
+        // A posting reversed since books it no more.
+        reversed: sql<boolean>`coalesce(${REVERSED_SQL}, false)`,
       })
       .from(financeProposals)
       .leftJoin(financeEntries, eq(financeEntries.id, financeProposals.entryId))
@@ -173,10 +274,11 @@ export async function dossierArrivalOf(
         ),
       ),
   ]);
-  const day = bookingDayOf({ kind: dossier.kind, issueDate }, facts.get(dossier.id), cadenceOn, closed);
+  if (rules.noVatOn(issueDate)) return none;
+  const day = bookingDayOf({ kind: dossier.kind, issueDate }, facts.get(dossier.id), rules);
   const arrival = day?.arrival ?? null;
-  const posted = proposals.find((p) => p.status === 'posted' && p.postedOn !== null);
-  const drafted = proposals.find((p) => p.status !== 'posted');
+  const posted = proposals.find((p) => p.status === 'posted' && p.postedOn !== null && !p.reversed);
+  const drafted = proposals.find((p) => p.status !== 'posted' && arrivalWait(p, day) === null);
   return {
     dossierId: dossier.id,
     applies: true,
@@ -184,7 +286,7 @@ export async function dossierArrivalOf(
     arrivedOn: arrival !== null && arrival.kind !== 'ask' ? arrival.day : null,
     suggested: arrival?.kind === 'ask' ? arrival.suggested : null,
     byOwner: dossier.arrivedOn !== null,
-    periodEnd: periodEndOn(issueDate, cadenceOn),
+    periodEnd: periodEndOn(issueDate, rules.cadenceOn),
     bookingDay: posted?.postedOn ?? drafted?.entryDate ?? (day?.kind === 'day' ? day.day : null),
   };
 }

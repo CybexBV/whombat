@@ -128,7 +128,7 @@ export function FinanceScreen({ burrow, tab, dossierId, search, onSearch }: Fina
           </EmptyCard>
         </div>
       ) : dossierId ? (
-        <DossierScreen burrow={burrow} dossierId={dossierId} admins={admins} />
+        <DossierScreen key={dossierId} burrow={burrow} dossierId={dossierId} admins={admins} />
       ) : (
         <TabBody
           burrow={burrow}

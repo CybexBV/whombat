@@ -31,8 +31,14 @@ import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } fro
 import { liveTwins } from '../documents/twins';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
+import { arrivalWaits } from '../vat-filing/late';
 import { afterVatBooksChanged, checkVatSettlementFits } from '../vat-filing/refresh';
-import { filterLookReasonsForMinor, type ProposalRow, toFinanceProposal } from '../views';
+import {
+  filterLookReasonsForMinor,
+  type ProposalRow,
+  readsFinanceVatFiled,
+  toFinanceProposal,
+} from '../views';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -136,7 +142,7 @@ export async function approveAndPost(
     );
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
-  await checkDraftFits(tx, row, admin.baseCurrency, true);
+  await checkDraftFits(tx, row, admin.baseCurrency, true, input.protocolMinor);
   if (input.bookAll) {
     // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
     const facts = await problemFacts(
@@ -248,8 +254,10 @@ export async function checkDraftFits(
   row: ProposalRow,
   baseCurrency: string,
   lock = false,
+  protocolMinor?: number,
 ): Promise<void> {
   await checkDossier(db, row, lock);
+  await checkArrival(db, row, protocolMinor);
   await checkDossierTwin(db, row);
   await checkCreditLink(db, row);
   const line = await checkBankLine(db, row, baseCurrency, lock);
@@ -315,6 +323,29 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
   if (problem === 'draft_outdated') throw financeError('draft_outdated', OUTDATED);
   if (problem === 'dossier_not_ready')
     throw financeError('not_ready', 'Answer this document’s questions first, then post its booking.');
+}
+
+/**
+ * A draft the rule made for a purchase books on the day its document arrived says (`vat-filing/arrival.ts`). One dated
+ * on a day the rule no longer gives (made before the rule, or before the day was known) is refused until the owner says
+ * when it arrived, which drafts it again, or dates it themselves. One drafted while the owner is still asked waits for
+ * the answer, except from an app that can't ask it: there it books on the day the rule gives for the day it was stored.
+ */
+async function checkArrival(db: Reader, row: ProposalRow, protocolMinor: number | undefined): Promise<void> {
+  if (!row.dossierId || row.madeBy !== 'rule' || row.edited) return;
+  const wait = (await arrivalWaits(db, [row])).get(row.id);
+  if (wait === 'stale')
+    throw financeError(
+      'not_ready',
+      'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
+      { reason: 'arrival_day' },
+    );
+  if (wait === 'ask' && readsFinanceVatFiled(protocolMinor))
+    throw financeError(
+      'not_ready',
+      'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
+      { reason: 'arrival' },
+    );
 }
 
 /**

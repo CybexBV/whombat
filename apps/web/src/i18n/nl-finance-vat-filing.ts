@@ -104,6 +104,8 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.arr.range': 'Kies een dag vanaf de factuurdatum tot en met vandaag.',
   'fin.arr.late': 'Binnengekomen op {day}, na zijn btw-periode. Hij komt in de boeken op {booked}.',
   'fin.arr.onTime': 'Binnengekomen op {day}, in zijn btw-periode. Hij komt in de boeken op de factuurdatum.',
+  'fin.arr.nextYear':
+    'Binnengekomen op {day}, in het volgende boekjaar. Hij blijft in zijn eigen jaar, op de factuurdatum, en je boekhouder verwerkt de btw.',
   'fin.arr.change': 'Wijzigen',
 
   // Het venster

@@ -99,6 +99,16 @@ export const EN_FINANCE = {
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
+  'fin.err.arrival':
+    'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
+  'fin.err.arrival_day':
+    'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
+  'fin.err.vat_settlement_codes':
+    'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
+  'fin.err.vat_settlement_amounts':
+    'A VAT settlement moves the VAT accounts and the VAT settlement account by what the filed return needs. Put those amounts back, or reject the settlement.',
+  'fin.err.vat_settlement_day':
+    'A VAT settlement is dated in its VAT period or after it, in a month that is still open. Pick another day.',
   'fin.err.not_ready':
     'This can’t be ready yet: it needs a business and a supplier or customer, its open questions answered, and it can’t be a duplicate.',
   'fin.err.duplicate_number':
@@ -1007,6 +1017,7 @@ export const EN_FINANCE = {
   'fin.todo.paymentWaits': 'its payment on {day} waits for this',
   'fin.todo.cantBook': 'Can’t be booked yet: {problem}',
   'fin.todo.checkFails': 'A check doesn’t pass. Open it to see which.',
+  'fin.todo.arrival': 'Say when it arrived: its VAT goes in that day’s return.',
   'fin.todo.unread': 'Whombat couldn’t read it. Open it to fill it in.',
   'fin.todo.differs': '{period} differs from your accountant’s',
   'fin.todo.diffLine': '{what}: {difference}',

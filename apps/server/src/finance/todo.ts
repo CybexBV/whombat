@@ -63,7 +63,14 @@ import { dossierSummaries } from './reads';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
 import { roleVisibleTo } from './roles';
-import { readsFinanceAnswers, readsFinanceForms, readsFinanceGuards, readsFinancePaysItem } from './views';
+import { arrivalWaits } from './vat-filing/late';
+import {
+  readsFinanceAnswers,
+  readsFinanceForms,
+  readsFinanceGuards,
+  readsFinancePaysItem,
+  readsFinanceVatFiled,
+} from './views';
 
 type Reader = Db | Tx;
 
@@ -523,12 +530,26 @@ export async function financeTodo(
         ? await withProblems(snapshot, gathered.draftRows, protocolMinor, { lookSnapshot: lookSnap })
         : [];
 
+    // A purchase's draft that waits on the day its document arrived is held, as approval holds it: one dated on a day
+    // the rule no longer gives always, one still asked only for an app that can ask it (`ledger/approve.ts`).
+    const vatFiled = readsFinanceVatFiled(protocolMinor);
+    const waits =
+      gathered.draftRows.length > 0 ? await arrivalWaits(snapshot, gathered.draftRows) : new Map();
+    const waitsOnArrival = new Set(
+      [...waits].flatMap(([id, wait]) => (wait === 'stale' || vatFiled ? [id] : [])),
+    );
+
     // Placement always uses live `look` reasons and refusals even when an older app omits those fields on the wire.
     const draftFacts: TodoDraftFacts[] = drafts.map((d, idx) => {
       const row = gathered.draftRows[idx];
       if (!row || !lookSnap) return d;
       const look = evaluateDraftLook(row, lookSnap);
-      return { ...d, origin: row.origin, lookReasons: look.reasons, refuses: look.refuses };
+      return {
+        ...d,
+        origin: row.origin,
+        lookReasons: look.reasons,
+        refuses: look.refuses || waitsOnArrival.has(d.id),
+      };
     });
 
     const lineViews = gathered.lineRows.map((r) => toFinanceBankLine(r, protocolMinor));
@@ -595,6 +616,7 @@ export async function financeTodo(
         lookSnap,
         protocolMinor,
         guards,
+        waitsOnArrival: vatFiled ? waitsOnArrival : new Set(),
       }),
       forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
@@ -628,6 +650,8 @@ async function fill(
     lookSnap: Awaited<ReturnType<typeof loadLookSnapshot>> | undefined;
     protocolMinor: number | undefined;
     guards: boolean;
+    /** Drafts whose line asks the owner when their document arrived (from the VAT return minor). */
+    waitsOnArrival: ReadonlySet<string>;
   },
 ): Promise<FinanceTodoItem[]> {
   const { gathered, drafts, toBookViews, ownIbansByAdmin, protocolMinor, guards } = ctx;
@@ -782,6 +806,9 @@ async function fill(
         question?.reason === 'choose_administration' && dossier ? leansTo(dossier.routing) : null,
       duplicateOf: summary(duplicateOf(place)),
       related: related && (related.dossier || related.bankLine) ? related : null,
+      ...(place.proposalId !== null && ctx.waitsOnArrival.has(place.proposalId)
+        ? { waitsOn: 'arrival' as const }
+        : {}),
       ...(guards
         ? {
             draftAccount: proposal

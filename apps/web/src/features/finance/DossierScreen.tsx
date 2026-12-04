@@ -323,6 +323,7 @@ export function DossierScreen({
           dossier.administrationId &&
           (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
             <DossierArrival
+              key={dossier.id}
               burrow={burrow}
               dossierId={dossier.id}
               issueDate={dossier.fields.issueDate}

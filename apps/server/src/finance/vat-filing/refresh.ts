@@ -249,7 +249,7 @@ export function settlementDraftProblem(
 /** What approving a settlement draft that breaks the settlement's own rules says, by what it breaks. */
 const BROKEN: Record<Exclude<SettlementDraftProblem, 'outdated'>, string> = {
   codes:
-    'Every line of a VAT settlement stays coded ‘none’, so no VAT return counts it again. Put the code back, or reject the settlement.',
+    'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
   amounts:
     'A VAT settlement moves the VAT accounts and the VAT settlement account by what the filed return needs. Put those amounts back, or reject the settlement.',
   day: 'A VAT settlement is dated in its VAT period or after it, in a month that is still open. Pick another day.',

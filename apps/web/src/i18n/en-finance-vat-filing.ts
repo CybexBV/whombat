@@ -98,6 +98,8 @@ export const EN_FINANCE_VAT_FILING = {
   'fin.arr.range': 'Pick a day from its invoice date up to today.',
   'fin.arr.late': 'Arrived on {day}, after its VAT period. It goes in the books on {booked}.',
   'fin.arr.onTime': 'Arrived on {day}, in its VAT period. It goes in the books on its invoice date.',
+  'fin.arr.nextYear':
+    'Arrived on {day}, in the next fiscal year. It stays in its own year, on its invoice date, and your accountant places its VAT.',
   'fin.arr.change': 'Change',
 
   // The dialog

@@ -28,7 +28,7 @@ import {
   vatFilingKit,
 } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
-import { financeApproveProposal } from '../commands/booking';
+import { financeApproveProposal, financeReverseEntry } from '../commands/booking';
 import { financeClosePeriod } from '../commands/settings';
 import { financeTaxAssessmentSet } from './commands';
 import { vatFilingPackageSection } from './package';
@@ -372,14 +372,14 @@ describe('late purchase invoices', () => {
     });
   });
 
-  it('asks the day a catch-up upload arrived, and never books it on the day it was stored', async () => {
+  it('asks the day a catch-up upload arrived, and drafts it meanwhile on the day it was stored', async () => {
     const { admin } = await covered('Catch-up BV');
     await sale(admin, '2025-02-01', 21_000);
     await approve((await fileAsComputed(admin, '2025-Q1')) as string);
     const uploaded = await purchaseDossier(admin, '2025-02-10', new Date('2025-06-15T09:00:00Z'));
 
     const day = await t.commit(IDS.mara, draftDay, { dossierId: uploaded });
-    expect(day.status === 'ok' && day.result).toBe('missing:arrival');
+    expect(day.status === 'ok' && day.result).toBe('2025-06-15');
     const asked = await apiCall('finance.dossierArrival', { query: { dossierId: uploaded } });
     expect(asked).toMatchObject({ applies: true, state: 'ask', suggested: '2025-06-15', bookingDay: null });
     expect((await view(admin, '2025-Q2')).blocks).toEqual([{ kind: 'documents', count: 1 }]);
@@ -403,6 +403,172 @@ describe('late purchase invoices', () => {
     await expect(
       apiCall('finance.dossierArrivalSet', { body: { dossierId: uploaded, arrivedOn: '2025-02-01' } }),
     ).rejects.toThrow();
+  });
+});
+
+/** Puts lines a rule could have made on a draft of the made-up €1,000 invoice, leaving it the rule's own. */
+async function placeLines(proposalId: string) {
+  await db()
+    .update(financeProposals)
+    .set({
+      lines: [
+        line('4200', 100_000, 0, vat('nl_high', 100_000)),
+        line('1520', 21_000, 0, vat('nl_high', 100_000)),
+        line('1600', 0, 121_000),
+      ],
+    })
+    .where(eq(financeProposals.id, proposalId));
+}
+
+/** A draft's row in To do, as an app at `minor` reads it. */
+async function todoRow(admin: string, proposalId: string, minor = MINOR) {
+  const todo = await apiCall('finance.todo', { query: { administrationId: admin } }, minor);
+  return todo.items.find((i: { proposal: { id: string } | null }) => i.proposal?.id === proposalId);
+}
+
+/** Approves a draft as an app at `minor` does from To do. */
+async function approveAt(proposalId: string, minor: number) {
+  const [p] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
+  return t.commit(IDS.mara, financeApproveProposal, {
+    proposalId,
+    expectedVersion: p?.version ?? 0,
+    idempotencyKey: `approve-${proposalId}-${minor}`,
+    protocolMinor: minor,
+  });
+}
+
+const arrivalRefused = (reason: string) => ({
+  extra: { details: expect.objectContaining({ code: 'not_ready', reason }) },
+});
+
+describe('late purchase invoices: years, drafts from before and older apps', () => {
+  it('keeps a December invoice mailed on 2 January in its own year, and lists it for the accountant', async () => {
+    const { admin } = await covered('Year end BV');
+    const mailed = new Date('2026-01-02T08:00:00Z');
+    const december = await purchaseDossier(admin, '2025-12-15', mailed, 'ready', mailed);
+    const day = await t.commit(IDS.mara, draftDay, { dossierId: december });
+    expect(day.status === 'ok' && day.result).toBe('2025-12-15');
+    expect(await apiCall('finance.dossierArrival', { query: { dossierId: december } })).toMatchObject({
+      state: 'late',
+      arrivedOn: '2026-01-02',
+      bookingDay: '2025-12-15',
+    });
+    expect((await view(admin, '2025-Q4')).blocks).toEqual([{ kind: 'documents', count: 1 }]);
+    expect((await view(admin, '2025-Q4')).lateDocuments).toMatchObject([
+      { dossierId: december, arrivedOn: '2026-01-02', asked: false, entryDate: '2025-12-15' },
+    ]);
+    const report = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: admin, from: '2026-01-01', to: '2026-03-31' },
+    });
+    expect(
+      report.items.find((i: { kind: string; dossierId?: string }) => i.dossierId === december),
+    ).toMatchObject({ kind: 'vat_late_document', period: '2025-Q4', entryDate: '2025-12-15' });
+
+    // Uploaded in January without a mail: whatever day it came, it stays on its invoice date, and nothing waits.
+    const uploaded = await purchaseDossier(admin, '2025-12-16', new Date('2026-01-20T09:00:00Z'));
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: uploaded });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    expect(drafted.result.entryDate).toBe('2025-12-16');
+    await placeLines(drafted.result.id);
+    expect(await todoRow(admin, drafted.result.id)).toMatchObject({ group: 'ready' });
+  });
+
+  it('holds a draft made before arrivals counted until the owner says when it arrived', async () => {
+    const { admin } = await covered('Before BV');
+    const uploaded = await purchaseDossier(admin, '2025-03-28', new Date('2025-04-05T09:00:00Z'));
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: uploaded });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    // As the runtime before this one drafted it: on its invoice date.
+    await db()
+      .update(financeProposals)
+      .set({ entryDate: '2025-03-28' })
+      .where(eq(financeProposals.id, drafted.result.id));
+    await placeLines(drafted.result.id);
+
+    expect(await todoRow(admin, drafted.result.id)).toMatchObject({ group: 'look', waitsOn: 'arrival' });
+    expect(await todoRow(admin, drafted.result.id, MINOR - 1)).toMatchObject({ group: 'look' });
+    await expect(approveAt(drafted.result.id, MINOR)).rejects.toMatchObject(arrivalRefused('arrival_day'));
+    await expect(approveAt(drafted.result.id, MINOR - 1)).rejects.toMatchObject(
+      arrivalRefused('arrival_day'),
+    );
+    expect(await balance(admin, '1520')).toBe(0);
+
+    // The owner says it came on 3 April: drafted again on that day, and it books.
+    await apiCall('finance.dossierArrivalSet', { body: { dossierId: uploaded, arrivedOn: '2025-04-03' } });
+    const live = (
+      await db().select().from(financeProposals).where(eq(financeProposals.dossierId, uploaded))
+    ).find((p) => p.status === 'draft');
+    if (!live) throw new Error('no new draft');
+    expect(live.entryDate).toBe('2025-04-03');
+    await placeLines(live.id);
+    expect(await todoRow(admin, live.id)).toMatchObject({ group: 'ready' });
+    expect((await approveAt(live.id, MINOR)).status).toBe('ok');
+    expect(await balance(admin, '1520')).toBe(21_000);
+  });
+
+  it('asks only an app that can, and only where the day moves VAT between returns', async () => {
+    const { admin } = await covered('Asks BV');
+    const uploaded = await purchaseDossier(admin, '2025-02-10', new Date('2025-06-15T09:00:00Z'));
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: uploaded });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    expect(drafted.result.entryDate).toBe('2025-06-15');
+    await placeLines(drafted.result.id);
+
+    // An app that asks: a line of its own, and approval waits for the answer.
+    const asked = await todoRow(admin, drafted.result.id);
+    expect(asked).toMatchObject({ group: 'look', waitsOn: 'arrival' });
+    await expect(approveAt(drafted.result.id, MINOR)).rejects.toMatchObject(arrivalRefused('arrival'));
+    // An app from before can't ask: it books on the day the rule gives.
+    const older = await todoRow(admin, drafted.result.id, MINOR - 1);
+    expect(older).toMatchObject({ group: 'ready' });
+    expect(older).not.toHaveProperty('waitsOn');
+    expect((await approveAt(drafted.result.id, MINOR - 1)).status).toBe('ok');
+    expect(await apiCall('finance.dossierArrival', { query: { dossierId: uploaded } })).toMatchObject({
+      state: 'ask',
+      bookingDay: '2025-06-15',
+    });
+
+    // Under KOR no VAT is reclaimed, so the day it arrived changes nothing: drafted on its invoice date, unasked.
+    const kor = await createBv('Kor arrival BV');
+    await kit.update(kor, { vatSchemes: [{ startsOn: '2025-01-01', endsOn: null, scheme: 'kor' }] });
+    const korUpload = await purchaseDossier(kor, '2025-02-10', new Date('2025-06-15T09:00:00Z'));
+    const korDay = await t.commit(IDS.mara, draftDay, { dossierId: korUpload });
+    expect(korDay.status === 'ok' && korDay.result).toBe('2025-02-10');
+    expect(await apiCall('finance.dossierArrival', { query: { dossierId: korUpload } })).toMatchObject({
+      applies: false,
+    });
+  });
+
+  it('leaves a reversed booking out of a late invoice’s booking day', async () => {
+    const { admin } = await covered('Reversed late BV');
+    const mailed = new Date('2025-04-05T08:00:00Z');
+    const late = await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: late });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    // The owner dates it themselves.
+    await placeLines(drafted.result.id);
+    await db()
+      .update(financeProposals)
+      .set({ entryDate: '2025-04-10', edited: true })
+      .where(eq(financeProposals.id, drafted.result.id));
+    await approve(drafted.result.id);
+    const [posted] = await db()
+      .select({ entryId: financeProposals.entryId })
+      .from(financeProposals)
+      .where(eq(financeProposals.id, drafted.result.id));
+    const reversed = await t.commit(IDS.mara, financeReverseEntry, {
+      entryId: posted?.entryId as string,
+      entryDate: '2025-04-20',
+      reason: 'Wrong day',
+      idempotencyKey: `reverse-${drafted.result.id}`,
+    });
+    expect(reversed.status).toBe('ok');
+    expect(await apiCall('finance.dossierArrival', { query: { dossierId: late } })).toMatchObject({
+      bookingDay: '2025-04-05',
+    });
+    expect((await view(admin, '2025-Q1')).lateDocuments).toMatchObject([
+      { dossierId: late, entryDate: '2025-04-05' },
+    ]);
   });
 });
 

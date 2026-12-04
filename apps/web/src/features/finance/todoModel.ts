@@ -204,6 +204,8 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ];
       };
       const paysActions: TodoAction[] = paysAction ? [paysAction] : [];
+      // Its VAT goes in the return of the day the document arrived: the document's page asks it.
+      if (item.waitsOn === 'arrival') return row(t('fin.todo.arrival'), [...paysActions, ...openAction]);
       const reasons = p.lookReasons ?? [];
       const problem = p.problems[0];
       if (problem) {

@@ -1338,6 +1338,11 @@ export const FinanceTodoItem = z.object({
     .nullable(),
   /** The draft's main account (code and name), so To do names it without loading charts (from the Finance guards minor). */
   draftAccount: z.object({ code: AccountCode, name: Name }).nullable().optional(),
+  /**
+   * `arrival`: the draft waits until the owner says on the document's page when it arrived, as its VAT goes in the
+   * return of that day (from the VAT return minor).
+   */
+  waitsOn: z.enum(['arrival']).optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

@@ -13,22 +13,40 @@ import {
   financeEntries,
   financeProposals,
 } from '../../db/schema/index';
-import { arrivalFacts, bookingDayOf, booksIn, LATE_DOSSIER_KINDS } from './arrival';
-import type { CadenceOn } from './movement';
+import {
+  arrivalFacts,
+  arrivalWait,
+  type BookingDay,
+  bookingDayOf,
+  booksIn,
+  type DatingRules,
+  LATE_DOSSIER_KINDS,
+} from './arrival';
+import { REVERSED_SQL } from './facts';
 
 type Reader = Db | Tx;
 
 export interface DatingContext {
   timeZone: string;
-  cadenceOn: CadenceOn;
-  closed: ReadonlySet<PeriodKey>;
+  rules: DatingRules;
 }
 
-/** The day each dossier's live draft is dated, by dossier id. */
-async function draftDays(db: Reader, dossierIds: readonly string[]): Promise<Map<string, FinanceDate>> {
+interface DraftDay {
+  entryDate: FinanceDate;
+  madeBy: string;
+  edited: boolean;
+}
+
+/** Each dossier's live draft: its day and who made it, by dossier id. */
+async function draftDays(db: Reader, dossierIds: readonly string[]): Promise<Map<string, DraftDay>> {
   if (dossierIds.length === 0) return new Map();
   const rows = await db
-    .select({ dossierId: financeProposals.dossierId, entryDate: financeProposals.entryDate })
+    .select({
+      dossierId: financeProposals.dossierId,
+      entryDate: financeProposals.entryDate,
+      madeBy: financeProposals.madeBy,
+      edited: financeProposals.edited,
+    })
     .from(financeProposals)
     .where(
       and(
@@ -36,13 +54,21 @@ async function draftDays(db: Reader, dossierIds: readonly string[]): Promise<Map
         inArray(financeProposals.status, ['draft', 'approved']),
       ),
     );
-  return new Map(rows.flatMap((r) => (r.dossierId ? [[r.dossierId, r.entryDate] as const] : [])));
+  return new Map(rows.flatMap((r) => (r.dossierId ? [[r.dossierId, r] as const] : [])));
+}
+
+/** The day a document books on: its draft's, unless that draft waits on the day it arrived; else the rule's. */
+function bookedOn(draft: DraftDay | undefined, day: BookingDay): BookingDay {
+  return draft !== undefined && arrivalWait(draft, day) === null
+    ? { kind: 'day', day: draft.entryDate, arrival: null }
+    : day;
 }
 
 /**
  * Documents not booked yet (set aside and private ones aside) whose booking day falls in the period: by their draft's
- * day when they have one, else by the rule (their invoice date, a late purchase's arrival, the arrival of one without an
- * invoice date), and one whose arrival the owner still gives in every period it may fall in.
+ * day when they have one that doesn't wait on the day it arrived, else by the rule (their invoice date, a late
+ * purchase's arrival, the arrival of one without an invoice date), and one whose arrival the owner still gives in every
+ * period it may fall in.
  */
 export async function unbookedDocumentCount(
   db: Reader,
@@ -81,15 +107,8 @@ export async function unbookedDocumentCount(
     ),
   ]);
   return rows.filter((r) => {
-    const draft = drafts.get(r.id);
-    if (draft !== undefined) return draft >= from && draft <= to;
-    const day = bookingDayOf(
-      { kind: r.kind, issueDate: r.issueDate },
-      facts.get(r.id),
-      dating.cadenceOn,
-      dating.closed,
-    );
-    return booksIn(day, from, to);
+    const day = bookingDayOf({ kind: r.kind, issueDate: r.issueDate }, facts.get(r.id), dating.rules);
+    return booksIn(bookedOn(drafts.get(r.id), day), from, to);
   }).length;
 }
 
@@ -103,7 +122,10 @@ export interface LateDocumentRow {
   /** Whether the owner is still asked which day it arrived. */
   asked: boolean;
   status: string;
-  /** The day it is booked on, or would be (its draft's, or the rule's); null while the owner is still asked. */
+  /**
+   * The day it is booked on (a posting not reversed), or would be (its draft's when that doesn't wait on the day it
+   * arrived, or the rule's); null while the owner is still asked.
+   */
   entryDate: string | null;
 }
 
@@ -145,11 +167,13 @@ export async function lateDocuments(
       ),
     );
   const facts = await arrivalFacts(db, rows, dating.timeZone);
+  const dayOf = new Map<string, BookingDay>();
   const late = rows.flatMap((r) => {
     const issueDate = r.fields.issueDate;
     if (!issueDate) return [];
-    const day = bookingDayOf({ kind: r.kind, issueDate }, facts.get(r.id), dating.cadenceOn, dating.closed);
+    const day = bookingDayOf({ kind: r.kind, issueDate }, facts.get(r.id), dating.rules);
     if (day === null || day.arrival === null || day.arrival.kind === 'on_time') return [];
+    dayOf.set(r.id, day);
     const asked = day.arrival.kind === 'ask';
     const arrivedOn = day.arrival.kind === 'ask' ? day.arrival.suggested : day.arrival.day;
     if (range.arrived && (arrivedOn < range.arrived.from || arrivedOn > range.arrived.to)) return [];
@@ -175,12 +199,22 @@ export async function lateDocuments(
       .select({ dossierId: financeProposals.dossierId, entryDate: financeEntries.entryDate })
       .from(financeProposals)
       .innerJoin(financeEntries, eq(financeEntries.id, financeProposals.entryId))
-      .where(and(inArray(financeProposals.dossierId, ids), eq(financeProposals.status, 'posted'))),
+      .where(
+        and(
+          inArray(financeProposals.dossierId, ids),
+          eq(financeProposals.status, 'posted'),
+          // A posting reversed since books it no more.
+          sql`not ${REVERSED_SQL}`,
+        ),
+      ),
     draftDays(db, ids),
   ]);
   const postedOn = new Map(posted.map((p) => [p.dossierId, p.entryDate]));
-  return page.map((p) => ({
-    ...p,
-    entryDate: postedOn.get(p.dossierId) ?? drafts.get(p.dossierId) ?? p.entryDate,
-  }));
+  return page.map((p) => {
+    const drafted = bookedOn(drafts.get(p.dossierId), dayOf.get(p.dossierId) ?? null);
+    return {
+      ...p,
+      entryDate: postedOn.get(p.dossierId) ?? (drafted?.kind === 'day' ? drafted.day : null),
+    };
+  });
 }

@@ -2,8 +2,8 @@
  * A purchase invoice's page: the day it reached the business, which decides the VAT return its VAT goes in
  * (docs/architecture/finance.md, “VAT return: filed, settled, paid”). When only the day Whombat stored it says when it
  * came in, and that was after its VAT period ended, the page asks, with that day filled in: until the owner says it,
- * nothing books it on the day it happened to be stored. Once known, it says the day and where it goes in the books,
- * and the owner can change it while it isn't booked. A box at session minor 49.
+ * its draft waits (To do says so). Once known, it says the day and where it goes in the books (on its invoice date when
+ * it arrived in the next fiscal year), and the owner can change it while it isn't booked. A box at session minor 49.
  */
 import { useFinanceChange, useFinanceDossierArrival } from '@whombat/client/finance/react';
 import { api } from '@whombat/core/contracts';
@@ -72,7 +72,9 @@ export function DossierArrival({
       ) : (
         <p className={cx(fin.txt, css.pad)}>
           {a.state === 'late' && a.arrivedOn && a.bookingDay
-            ? t('fin.arr.late', { day: fmt.dayShort(a.arrivedOn), booked: fmt.dayShort(a.bookingDay) })
+            ? a.bookingDay === issueDate
+              ? t('fin.arr.nextYear', { day: fmt.dayShort(a.arrivedOn) })
+              : t('fin.arr.late', { day: fmt.dayShort(a.arrivedOn), booked: fmt.dayShort(a.bookingDay) })
             : t('fin.arr.onTime', { day: fmt.dayShort(a.arrivedOn ?? '') })}
         </p>
       )}

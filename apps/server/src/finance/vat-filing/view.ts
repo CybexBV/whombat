@@ -29,6 +29,7 @@ import { accountantReport } from '../reports/accountant';
 import { type VatReviewLine, vatReturnWhole } from '../reports/vat';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
+import { datingRules } from './arrival';
 import { statementGaps } from './coverage';
 import { type DatingContext, lateDocuments, unbookedDocumentCount } from './documents';
 import {
@@ -171,7 +172,10 @@ async function filingBlocks(
   quiet: ReadonlySet<string> = new Set(),
 ): Promise<VatFilingBlock[]> {
   const { from, to } = periodRange(period);
-  const dating: DatingContext = { timeZone, cadenceOn: facts.cadenceOn, closed: facts.closed };
+  const dating: DatingContext = {
+    timeZone,
+    rules: await datingRules(db, admin, { cadenceOn: facts.cadenceOn, closed: facts.closed }),
+  };
   const [spans, documents] = await Promise.all([
     bankStatementSpans(db, admin.id),
     unbookedDocumentCount(db, admin.id, period, dating),
@@ -358,7 +362,10 @@ async function readFilingView(
   const ownSettlement = new Set(
     facts.movement.settlements.filter((s) => s.own === period).map((s) => s.entryId),
   );
-  const dating: DatingContext = { timeZone: ctx.timeZone, cadenceOn, closed: facts.closed };
+  const dating: DatingContext = {
+    timeZone: ctx.timeZone,
+    rules: await datingRules(db, admin, { cadenceOn, closed: facts.closed }),
+  };
   const [ref, late, accountant] = await Promise.all([
     reference5g(db, admin.id, period),
     lateDocuments(db, admin.id, dating, { issued: { from, to } }),

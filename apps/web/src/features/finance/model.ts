@@ -1080,6 +1080,11 @@ export type RefusalKey =
   | 'fin.err.role_not_for_form'
   | 'fin.err.other_business_account'
   | 'fin.err.missing_transit_role'
+  | 'fin.err.arrival'
+  | 'fin.err.arrival_day'
+  | 'fin.err.vat_settlement_codes'
+  | 'fin.err.vat_settlement_amounts'
+  | 'fin.err.vat_settlement_day'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1092,6 +1097,11 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   role_not_for_form: 'fin.err.role_not_for_form',
   other_business_account: 'fin.err.other_business_account',
   missing_transit_role: 'fin.err.missing_transit_role',
+  arrival: 'fin.err.arrival',
+  arrival_day: 'fin.err.arrival_day',
+  vat_settlement_codes: 'fin.err.vat_settlement_codes',
+  vat_settlement_amounts: 'fin.err.vat_settlement_amounts',
+  vat_settlement_day: 'fin.err.vat_settlement_day',
 };
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */

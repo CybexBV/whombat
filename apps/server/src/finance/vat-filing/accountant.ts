@@ -20,6 +20,7 @@ import {
 import { exactCents } from '../reports/balances';
 import { vatReturnWhole } from '../reports/vat';
 import type { AdministrationRow } from '../views';
+import { datingRules } from './arrival';
 import { lateDocuments } from './documents';
 import { closedMonths, filingChart, liveFilings, REVERSED_SQL } from './facts';
 import { periodOn, periodVatMovement, vatCadence, vatOpeningBalance } from './movement';
@@ -99,7 +100,7 @@ export async function vatAccountantItems(
   for (const row of await lateDocuments(
     db,
     admin.id,
-    { timeZone, cadenceOn, closed },
+    { timeZone, rules: await datingRules(db, admin, { cadenceOn, closed }) },
     { arrived: { from, to } },
   ))
     items.push({

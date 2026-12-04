@@ -115,7 +115,8 @@ export async function buildDossierDraft(
       l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
     );
   }
-  // A purchase that arrived after its period counts in the period it was received in; asked, it waits for the day.
+  // A purchase that arrived after its period counts in the period it was received in; asked, its draft waits for the
+  // day (`arrivalWait`).
   const entryDate = await lateInvoiceEntryDate(
     tx,
     ctx.burrow.timeZone,
@@ -123,7 +124,6 @@ export async function buildDossierDraft(
     dossier,
     built.entryDate,
   );
-  if (entryDate === null) return { missing: ['arrival'] };
   return {
     draft: {
       burrowId: ctx.burrow.id,
