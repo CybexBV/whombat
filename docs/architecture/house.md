@@ -997,7 +997,10 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   move, a reading left over doesn't. The switch drops what has no native partner, except that leftover controls and
   used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
   (`move_unmatched_control`, named), and any part a For you door tile (`unmatched_capability_in_use`) or a Whombat
-  automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and Apple Home bridges from the inventory; Whombat
+  automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and
+  Apple Home bridges, from `search/related` for all moving devices over one socket, eight at a time, within 15 seconds
+  (`readHaRelatedMany`, whose answers serve the prepare for two minutes), and from the stored inventory for whatever
+  it didn't answer (`haFromStoredList`); Whombat
   automations (those that can't be rewritten, including ones made on the native integration's own copy of the device),
   For you pins and screens. Whombat scenes aren't part of House yet, so the preview lists none. Device detail carries a
   `moveOffer` for the owner when one clear match exists.
@@ -1008,13 +1011,19 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   `haUniqueIds`, whole and of the same kind, with `integration_uid` (`knx:<unique id>`) as the proof. Two entities
   naming one native capability, or one naming several, block (`ambiguous_capability_match`, each named); a House
   device whose entities pair with several native devices is `ambiguous`. An entity without a partner stays in Home
-  Assistant: the preview's `entities` counts all of the integration's entities, how many move, and names each that
-  stays with why (`made_in_ha_ui`, `own_unique_id`, `not_in_project`, `read_differently`, `ha_connection`); only a
-  door, lock, gate, alarm or climate control among them blocks (`move_unmatched_control`), so `integration_device_unmatched`
-  doesn't apply to KNX. Several House devices may pair with parts of one native device (`nativeDeviceRoles`): one with
+  Assistant, and so does every entity of a House device of which only some pair (the device stays whole; the paired
+  ones `with_its_device`): the preview's `entities` counts all of the integration's entities, how many move, and names
+  each that stays with why (`made_in_ha_ui`, `own_unique_id`, `not_in_project`, `read_differently`, `ha_connection`,
+  `with_its_device`, and for a thermostat `setpoint_shift` when its shift address isn't in the project, else
+  `setpoint_differs`); only a door, lock, gate, alarm or climate control among them blocks (`move_unmatched_control`),
+  so `integration_device_unmatched` doesn't apply to KNX. The move screens show the count under What moves and fold
+  what stays, grouped by why. Several House devices may pair with parts of one native device (`nativeDeviceRoles`): one with
   a control (the thermostat, not its reading) takes the native key and the native capabilities nobody pairs with; each
   other one is a *part*, a native row whose `externalId` is the native id of the first capability it holds and whose
-  `deviceExternalId` is the native key (`isNativePart`).
+  `deviceExternalId` is the native key (`isNativePart`). A part can't be removed alone (`device_is_part`, naming its
+  device). A native device that a moved row or part holds already (`movedNativeHolders`) blocks a later move onto it
+  (`device_already_moved`, in the preview and again at the switch), and the switch's clean-up of stray native rows and
+  capabilities leaves every moved row and part alone.
 - **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
   `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
   that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
@@ -1033,7 +1042,7 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   | ESPHome | `{MAC}/{deviceId}/{type}/{name}` and legacy `{MAC}-{type}-{objectId}[@{deviceId}]` (`text` → `text_info`) | `11:22:33:44:55:AA/0/sensor/Shed Temp` | `haUniqueIds` |
   | KNX, a light or switch (YAML) | `{address}` | `1/2/3` | `haUniqueIds` |
   | KNX, a cover (YAML) | `{move_long_address}_{position_address}` | `2/1/1_2/1/3`, `None_2/1/3` | `haUniqueIds` |
-  | KNX, a climate (YAML) | `{temperature}_{target_state}_{target}_{setpoint_shift}` | `3/1/1_3/1/3_3/1/2_None` | `haUniqueIds` |
+  | KNX, a climate (YAML) | `{temperature}_{target_state}_{target}_{setpoint_shift}` | `3/1/1_3/1/3_3/1/2_None`, `3/1/1_3/1/3_3/1/2_3/1/6` | `haUniqueIds` |
   | KNX, a reading (YAML) | `{state_address}` | `4/0/1` | `haUniqueIds` |
   | KNX, a scene or button (YAML) | `{address}_{scene number or payload}` | `5/0/1_1` | `haUniqueIds` |
   | KNX, made in Home Assistant's screens | `knx_es_{ULID}` | | none: it stays |
@@ -1046,9 +1055,12 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   | Z-Wave (`zwave_js`) | `{homeId}.{nodeId}-{cc}-{ep}-{prop}[-{propKey}][.{stateKey}]` | `3245146787.5-37-1-currentValue` | `haUniqueIds` |
 
   Home Assistant writes each group address as `main/middle/sub` and a missing one as `None`. The native KNX integration
-  builds these ids from the addresses of the ETS project (`apps/house/src/integrations/knx/ha-ids.ts`; a climate with
-  one setpoint address gives both forms Home Assistant may use) and gives each native KNX device its group addresses
-  as identifiers (`groupAddresses`, tokens `integration_uid:knx:<address>`). An id an owner set in YAML
+  builds these ids from the addresses of the ETS project (`apps/house/src/integrations/knx/ha-ids.ts`). A climate's
+  state address is its setpoint address when the project has only one; when Whombat can set the setpoint it gives the
+  id with `None` for the shift and, when the project has a setpoint shift (DPT 6.010 or 9.002, kept on the thermostat
+  as `setpointShiftGa` but never read or written), the id with it too; when it can only read the setpoint, only
+  `…_None_None`. Each native KNX device gives its group addresses as identifiers (`groupAddresses`, up to 1024, tokens
+  `integration_uid:knx:<address>`). An id an owner set in YAML
   (`unique_id:`) or a light built from separate colour addresses has nothing to pair with.
 - **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
   `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
