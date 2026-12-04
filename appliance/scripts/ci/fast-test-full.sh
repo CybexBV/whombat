@@ -5,11 +5,15 @@
 set -euo pipefail
 modules=(nix/packages/standins nix/packages/hosts/manifest-check)
 # Several tests refuse to run as root (remote help's commands, the manager's peer checks), and the container's user
-# is root: the Go tests run as nobody, in a copy of the commit that nobody can read, with their own build cache. The
-# copy holds this folder and, beside it, the contracts' Go module that go.mod uses (replace … => ../contracts/go).
+# is root: the Go tests run as nobody, in a copy of the commit that nobody can read, with a build cache of their own.
+# The copy holds this folder and, beside it, the contracts' Go module that go.mod uses (replace … => ../contracts/go).
+# The build cache stays between runs in the folder the build server keeps for the repository (FAST_TEST_CACHE_DIR):
+# built afresh, the race detector's packages took about three minutes of every run.
 top=$PWD
 repo=$(git rev-parse --show-toplevel)
 folder=${top#"$repo"}
+gocache=/tmp/ft-user/go-build
+[ -z "${FAST_TEST_CACHE_DIR:-}" ] || gocache=$FAST_TEST_CACHE_DIR/go-build-nobody
 as_user() {
   if [ "$(id -u)" != 0 ]; then "$@"; return; fi
   if [ ! -d /tmp/ft-user/src ]; then
@@ -17,8 +21,9 @@ as_user() {
     git -C "$repo" archive HEAD -- "${folder#/}" contracts/go | tar -x -C /tmp/ft-user/src
     chown -R 65534:65534 /tmp/ft-user
   fi
+  mkdir -p "$gocache" && chown 65534:65534 "$gocache"
   (cd "/tmp/ft-user/src$folder${PWD#"$top"}" && setpriv --reuid=65534 --regid=65534 --clear-groups \
-    env HOME=/tmp/ft-user TMPDIR=/tmp/ft-user GOCACHE=/tmp/ft-user/go-build GOMODCACHE="$(go env GOMODCACHE)" \
+    env HOME=/tmp/ft-user TMPDIR=/tmp/ft-user GOCACHE="$gocache" GOMODCACHE="$(go env GOMODCACHE)" \
     GOTOOLCHAIN=local "$@")
 }
 go mod download
