@@ -326,7 +326,12 @@ export function planKnxAction(
       if (action.rgb !== undefined) {
         if (a.rgbwGa) {
           writes.push(
-            encodeWrite(a.rgbwGa, [action.rgb[0], action.rgb[1], action.rgb[2], action.white ?? 0]),
+            encodeWrite(
+              a.rgbwGa,
+              action.white !== undefined
+                ? { r: action.rgb[0], g: action.rgb[1], b: action.rgb[2], w: action.white }
+                : { r: action.rgb[0], g: action.rgb[1], b: action.rgb[2] },
+            ),
           );
         } else if (a.rgbGa) {
           const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
@@ -378,7 +383,14 @@ export function planKnxAction(
       if (a.rgbwGa) {
         return {
           ok: true,
-          writes: [encodeWrite(a.rgbwGa, [action.rgb[0], action.rgb[1], action.rgb[2], action.white ?? 0])],
+          writes: [
+            encodeWrite(
+              a.rgbwGa,
+              action.white !== undefined
+                ? { r: action.rgb[0], g: action.rgb[1], b: action.rgb[2], w: action.white }
+                : { r: action.rgb[0], g: action.rgb[1], b: action.rgb[2] },
+            ),
+          ],
           isDoor: false,
         };
       }

@@ -13,6 +13,7 @@ import {
   ClimateAction,
   ClimateFeature,
   ClimateMode,
+  ColorMode,
   CoverOperation,
   type DeviceInfoResponseMsg,
   EntityCategory,
@@ -121,9 +122,9 @@ export function lightCapabilities(entity: LightEntity): {
     supportsBrightness = modes.some((m) => (m & COLOR_CAP_BRIGHTNESS) !== 0);
     supportsColorTemp = modes.some((m) => (m & (COLOR_CAP_COLOR_TEMP | COLOR_CAP_COLD_WARM_WHITE)) !== 0);
     supportsColor = modes.some((m) => (m & COLOR_CAP_RGB) !== 0);
-    supportsWhite = modes.some(
-      (m) => (m & COLOR_CAP_RGB) !== 0 && (m & (COLOR_CAP_WHITE | COLOR_CAP_COLD_WARM_WHITE)) !== 0,
-    );
+    // Only RgbWhite and RgbColdWarmWhite expose a real white channel; RgbColorTemperature (47) sets
+    // the white capability bit too but drives RGB and colour temperature separately.
+    supportsWhite = modes.some((m) => m === ColorMode.RgbWhite || m === ColorMode.RgbColdWarmWhite);
   }
   const minColorTempK =
     entity.maxMireds > 0 && Number.isFinite(entity.maxMireds)

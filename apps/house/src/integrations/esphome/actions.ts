@@ -89,16 +89,28 @@ function planLightAction(
     if (white !== undefined) {
       const rgbwMode = pickRgbwMode();
       if (rgbwMode === ColorMode.RgbWhite || (rgbwMode === undefined && entity.legacySupportsWhiteValue)) {
-        cmd.rgb = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
-        cmd.colorBrightness = 1;
+        const maxRgb = Math.max(rgb[0], rgb[1], rgb[2]);
+        if (maxRgb > 0) {
+          cmd.rgb = [rgb[0] / maxRgb, rgb[1] / maxRgb, rgb[2] / maxRgb];
+          cmd.colorBrightness = clamp01(maxRgb / 255);
+        } else {
+          cmd.rgb = [0, 0, 0];
+          cmd.colorBrightness = 0;
+        }
         cmd.white = clamp01(white / 255);
         if (rgbwMode !== undefined) cmd.colorMode = rgbwMode;
         return;
       }
       if (rgbwMode === ColorMode.RgbColdWarmWhite) {
+        const maxRgb = Math.max(rgb[0], rgb[1], rgb[2]);
+        if (maxRgb > 0) {
+          cmd.rgb = [rgb[0] / maxRgb, rgb[1] / maxRgb, rgb[2] / maxRgb];
+          cmd.colorBrightness = clamp01(maxRgb / 255);
+        } else {
+          cmd.rgb = [0, 0, 0];
+          cmd.colorBrightness = 0;
+        }
         const w = clamp01(white / 255);
-        cmd.rgb = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
-        cmd.colorBrightness = 1;
         cmd.coldWhite = w;
         cmd.warmWhite = w;
         cmd.colorMode = rgbwMode;

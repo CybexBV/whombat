@@ -759,11 +759,9 @@ function buildLightCapability(
     addresses.brightnessGa?.ga ??
     addresses.dimmingGa?.ga ??
     addresses.rgbwGa?.ga ??
-    addresses.rgbGa?.ga ??
     addresses.switchStatusGa?.ga ??
     addresses.brightnessStatusGa?.ga ??
-    addresses.rgbwStatusGa?.ga ??
-    addresses.rgbStatusGa?.ga;
+    addresses.rgbwStatusGa?.ga;
   if (!primaryGa) return null;
 
   return {

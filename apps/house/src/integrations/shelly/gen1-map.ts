@@ -157,7 +157,8 @@ function gen1LightSpec(
     return {
       endpoint: 'color',
       supportsColor: true,
-      supportsWhite: true,
+      // SHCB-1 exposes RGB + colour temperature only (no separate white channel alongside RGB).
+      supportsWhite: m === 'SHBLB-1',
       supportsColorTemp: true,
       minColorTempK: 3000,
       maxColorTempK: 6500,

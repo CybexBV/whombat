@@ -5,7 +5,7 @@ import { ColorMode, EntityCategory, type LightEntity, MSG } from './esphome/mess
 import { ProtoReader } from './esphome/protobuf.js';
 import { type HueCapabilityBinding, planHueAction } from './hue/mapper.js';
 import { decodeDpt, encodeDpt } from './knx/dpt.js';
-import type { KnxCapabilityConfig } from './knx/mapping.js';
+import { groupEtsProject, type KnxCapabilityConfig } from './knx/mapping.js';
 import { ApciType } from './knx/protocol.js';
 import { applyTelegramToCapability, planKnxAction } from './knx/state.js';
 import { planMatterAction } from './matter/actions.js';
@@ -48,6 +48,7 @@ function shellyConfig(overrides: Partial<ShellyConfig> = {}): ShellyConfig {
 
 function decodeEsphomeLightCommand(buf: Uint8Array): {
   rgb?: [number, number, number];
+  colorBrightness?: number;
   white?: number;
   coldWhite?: number;
   warmWhite?: number;
@@ -58,6 +59,8 @@ function decodeEsphomeLightCommand(buf: Uint8Array): {
   let red = 0;
   let green = 0;
   let blue = 0;
+  let hasColorBrightness = false;
+  let colorBrightness = 0;
   let hasWhite = false;
   let white = 0;
   let hasColorMode = false;
@@ -86,6 +89,12 @@ function decodeEsphomeLightCommand(buf: Uint8Array): {
       case 11:
         white = r.readFloat();
         break;
+      case 20:
+        hasColorBrightness = r.readBool();
+        break;
+      case 21:
+        colorBrightness = r.readFloat();
+        break;
       case 22:
         hasColorMode = r.readBool();
         break;
@@ -111,6 +120,7 @@ function decodeEsphomeLightCommand(buf: Uint8Array): {
   }
   return {
     ...(hasRgb ? { rgb: [red, green, blue] as [number, number, number] } : {}),
+    ...(hasColorBrightness ? { colorBrightness } : {}),
     ...(hasWhite ? { white } : {}),
     ...(hasColdWhite ? { coldWhite } : {}),
     ...(hasWarmWhite ? { warmWhite } : {}),
@@ -149,6 +159,32 @@ describe('light white channel across integrations', () => {
       expect(plan.writes[0]?.ga).toBe('1/1/10');
       expect(Array.from(plan.writes[0]?.payload ?? [])).toEqual([255, 80, 0, 180, 0, 0x0f]);
     }
+
+    // An RGB-only command on a DPT 251.600 light leaves the white bit unset in the validity mask (0x0e).
+    const rgbOnlyOnRgbw = planKnxAction(rgbwCap, null, {
+      kind: 'set_color',
+      rgb: [255, 80, 0],
+    });
+    expect(rgbOnlyOnRgbw.ok).toBe(true);
+    if (rgbOnlyOnRgbw.ok) {
+      expect(Array.from(rgbOnlyOnRgbw.writes[0]?.payload ?? [])).toEqual([255, 80, 0, 0, 0, 0x0e]);
+    }
+    const turnOnRgbOnlyOnRgbw = planKnxAction(rgbwCap, null, {
+      kind: 'turn_on',
+      rgb: [10, 20, 30],
+    });
+    expect(turnOnRgbOnlyOnRgbw.ok).toBe(true);
+    if (turnOnRgbOnlyOnRgbw.ok) {
+      expect(Array.from(turnOnRgbOnlyOnRgbw.writes[0]?.payload ?? [])).toEqual([10, 20, 30, 0, 0, 0x0e]);
+    }
+
+    // A group with only a 232.600 colour address (no switch/brightness/dimming) is not made into a light.
+    const only232 = groupEtsProject({
+      projectName: 'Example',
+      groupAddresses: [{ address: '1/2/1', name: 'Indicator RGB', dpt: '232.600', groupPath: ['Hall'] }],
+      functions: [],
+    });
+    expect(only232).toEqual([]);
 
     const applied = applyTelegramToCapability(
       rgbwCap,
@@ -279,6 +315,39 @@ describe('light white channel across integrations', () => {
         expect(params.get('white')).toBe('210');
       }
     }
+
+    // Shelly Color Bulb SHCB-1 is RGB-only: no supportsWhite, and white mixes into RGB.
+    const shcb = mapGen1Device(
+      shellyConfig({ generation: 1, model: 'SHCB-1', app: null }),
+      { mode: 'color', lights: [{ name: 'Example bulb' }] },
+      { lights: [{ ison: true, mode: 'color', red: 100, green: 20, blue: 0, gain: 80 }] },
+      NOW_MS,
+    );
+    const shcbCap = shcb.device.capabilities.find((c) => c.kind === 'light');
+    expect(shcbCap?.meta.supportsWhite).toBeUndefined();
+    const shcbCh = shcb.channels.get(shcbCap?.key ?? '');
+    expect(shcbCh?.supportsWhite).toBe(false);
+    if (shcbCh) {
+      const mixedRes = buildGen1ActionUrl(
+        'http://10.100.1.21',
+        shcbCh,
+        actionRequest({
+          deviceKey: shcb.device.key,
+          capabilityKey: shcbCap?.key ?? 'light:0',
+          kind: 'light',
+          action: { kind: 'turn_on', rgb: [100, 0, 0], white: 80 },
+        }),
+      );
+      expect(mixedRes.ok).toBe(true);
+      if (mixedRes.ok) {
+        const params = new URL(mixedRes.url).searchParams;
+        const expected = mixRgbWhite([100, 0, 0], 80);
+        expect(params.get('red')).toBe(String(expected[0]));
+        expect(params.get('green')).toBe(String(expected[1]));
+        expect(params.get('blue')).toBe(String(expected[2]));
+        expect(params.get('white')).toBeNull();
+      }
+    }
   });
 
   it('ESPHome sends native white on RgbWhite, cold/warm white on RgbColdWarmWhite, and mixes on Rgb', () => {
@@ -316,6 +385,13 @@ describe('light white channel across integrations', () => {
       name: 'RGB strip',
       supportedColorModes: [ColorMode.Rgb],
     };
+    const rgbCtEntity: LightEntity = {
+      ...baseEntity,
+      key: 4,
+      objectId: 'rgbct_bulb',
+      name: 'RGBCT bulb',
+      supportedColorModes: [ColorMode.RgbColorTemperature],
+    };
 
     const devices = mapEsphomeDevices(
       {
@@ -336,13 +412,14 @@ describe('light white channel across integrations', () => {
         area: null,
         apiEncryptionProvisionable: false,
       },
-      [rgbwEntity, rgbcwEntity, rgbEntity],
+      [rgbwEntity, rgbcwEntity, rgbEntity, rgbCtEntity],
       'Example node',
     );
     const caps = devices[0]?.capabilities ?? [];
     expect(caps.find((c) => c.name === 'RGBW strip')?.meta.supportsWhite).toBe(true);
     expect(caps.find((c) => c.name === 'RGBCW strip')?.meta.supportsWhite).toBe(true);
     expect(caps.find((c) => c.name === 'RGB strip')?.meta.supportsWhite).toBeUndefined();
+    expect(caps.find((c) => c.name === 'RGBCT bulb')?.meta.supportsWhite).toBeUndefined();
 
     const mappedState = mapEsphomeState(
       rgbwEntity,
@@ -367,46 +444,88 @@ describe('light white channel across integrations', () => {
     );
     expect(mappedState?.white).toBe(200);
 
-    const rgbwPlan = planEsphomeAction(rgbwEntity, null, {
+    // White-only [0, 0, 0] + white 255 sets colorBrightness = 0 so RGB stays off.
+    const rgbwWhiteOnly = planEsphomeAction(rgbwEntity, null, {
       kind: 'set_color',
-      rgb: [255, 0, 0],
+      rgb: [0, 0, 0],
+      white: 255,
+    });
+    expect(rgbwWhiteOnly.ok).toBe(true);
+    if (rgbwWhiteOnly.ok) {
+      expect(rgbwWhiteOnly.messageId).toBe(MSG.LightCommandRequest);
+      const decoded = decodeEsphomeLightCommand(rgbwWhiteOnly.payload);
+      expect(decoded.colorMode).toBe(ColorMode.RgbWhite);
+      expect(decoded.rgb).toEqual([0, 0, 0]);
+      expect(decoded.colorBrightness).toBe(0);
+      expect(decoded.white).toBeCloseTo(1, 3);
+    }
+
+    // Dim colour normalizes RGB to its maximum and puts max(rgb)/255 in colorBrightness.
+    const rgbwDim = planEsphomeAction(rgbwEntity, null, {
+      kind: 'set_color',
+      rgb: [51, 25, 0],
       white: 128,
     });
-    expect(rgbwPlan.ok).toBe(true);
-    if (rgbwPlan.ok) {
-      expect(rgbwPlan.messageId).toBe(MSG.LightCommandRequest);
-      const decoded = decodeEsphomeLightCommand(rgbwPlan.payload);
+    expect(rgbwDim.ok).toBe(true);
+    if (rgbwDim.ok) {
+      const decoded = decodeEsphomeLightCommand(rgbwDim.payload);
       expect(decoded.colorMode).toBe(ColorMode.RgbWhite);
-      expect(decoded.rgb?.[0]).toBeCloseTo(1, 2);
-      expect(decoded.white).toBeCloseTo(128 / 255, 2);
+      expect(decoded.colorBrightness).toBeCloseTo(51 / 255, 3);
+      expect(decoded.rgb?.[0]).toBeCloseTo(1, 3);
+      expect(decoded.rgb?.[1]).toBeCloseTo(25 / 51, 3);
+      expect(decoded.rgb?.[2]).toBeCloseTo(0, 3);
+      expect(decoded.white).toBeCloseTo(128 / 255, 3);
     }
 
-    const rgbcwPlan = planEsphomeAction(rgbcwEntity, null, {
+    // Same HA normalization on RgbColdWarmWhite (both white-only and dim colour).
+    const rgbcwWhiteOnly = planEsphomeAction(rgbcwEntity, null, {
       kind: 'turn_on',
-      rgb: [0, 255, 0],
+      rgb: [0, 0, 0],
+      white: 255,
+    });
+    expect(rgbcwWhiteOnly.ok).toBe(true);
+    if (rgbcwWhiteOnly.ok) {
+      const decoded = decodeEsphomeLightCommand(rgbcwWhiteOnly.payload);
+      expect(decoded.colorMode).toBe(ColorMode.RgbColdWarmWhite);
+      expect(decoded.rgb).toEqual([0, 0, 0]);
+      expect(decoded.colorBrightness).toBe(0);
+      expect(decoded.coldWhite).toBeCloseTo(1, 3);
+      expect(decoded.warmWhite).toBeCloseTo(1, 3);
+    }
+
+    const rgbcwDim = planEsphomeAction(rgbcwEntity, null, {
+      kind: 'turn_on',
+      rgb: [0, 64, 32],
       white: 102,
     });
-    expect(rgbcwPlan.ok).toBe(true);
-    if (rgbcwPlan.ok) {
-      const decoded = decodeEsphomeLightCommand(rgbcwPlan.payload);
+    expect(rgbcwDim.ok).toBe(true);
+    if (rgbcwDim.ok) {
+      const decoded = decodeEsphomeLightCommand(rgbcwDim.payload);
       expect(decoded.colorMode).toBe(ColorMode.RgbColdWarmWhite);
-      expect(decoded.coldWhite).toBeCloseTo(102 / 255, 2);
-      expect(decoded.warmWhite).toBeCloseTo(102 / 255, 2);
+      expect(decoded.colorBrightness).toBeCloseTo(64 / 255, 3);
+      expect(decoded.rgb?.[0]).toBeCloseTo(0, 3);
+      expect(decoded.rgb?.[1]).toBeCloseTo(1, 3);
+      expect(decoded.rgb?.[2]).toBeCloseTo(0.5, 3);
+      expect(decoded.coldWhite).toBeCloseTo(102 / 255, 3);
+      expect(decoded.warmWhite).toBeCloseTo(102 / 255, 3);
     }
 
-    const rgbPlan = planEsphomeAction(rgbEntity, null, {
-      kind: 'set_color',
-      rgb: [100, 0, 0],
-      white: 80,
-    });
-    expect(rgbPlan.ok).toBe(true);
-    if (rgbPlan.ok) {
-      const decoded = decodeEsphomeLightCommand(rgbPlan.payload);
-      const expected = mixRgbWhite([100, 0, 0], 80);
-      expect(decoded.white).toBeUndefined();
-      expect(decoded.rgb?.[0]).toBeCloseTo(expected[0] / 255, 2);
-      expect(decoded.rgb?.[1]).toBeCloseTo(expected[1] / 255, 2);
-      expect(decoded.rgb?.[2]).toBeCloseTo(expected[2] / 255, 2);
+    // Rgb and RgbColorTemperature (47) mix white into RGB.
+    for (const nonWhite of [rgbEntity, rgbCtEntity]) {
+      const rgbPlan = planEsphomeAction(nonWhite, null, {
+        kind: 'set_color',
+        rgb: [100, 0, 0],
+        white: 80,
+      });
+      expect(rgbPlan.ok).toBe(true);
+      if (rgbPlan.ok) {
+        const decoded = decodeEsphomeLightCommand(rgbPlan.payload);
+        const expected = mixRgbWhite([100, 0, 0], 80);
+        expect(decoded.white).toBeUndefined();
+        expect(decoded.rgb?.[0]).toBeCloseTo(expected[0] / 255, 2);
+        expect(decoded.rgb?.[1]).toBeCloseTo(expected[1] / 255, 2);
+        expect(decoded.rgb?.[2]).toBeCloseTo(expected[2] / 255, 2);
+      }
     }
   });
 
@@ -504,6 +623,28 @@ describe('light white channel across integrations', () => {
         [ZWAVE_COLOR_COMPONENT.Green]: 50,
         [ZWAVE_COLOR_COMPONENT.Blue]: 10,
         [ZWAVE_COLOR_COMPONENT.WarmWhite]: 180,
+      });
+
+      // Turning off a single-white RGBW light zeroes the white channel too, so it switches fully off.
+      sent.length = 0;
+      const offRes = await executeZwaveAction({
+        ctx,
+        node,
+        binding: rgbwBinding,
+        currentState: mappedRgbw.states.get(rgbwCap.key) ?? null,
+        req: actionRequest({
+          deviceKey: mappedRgbw.device.key,
+          capabilityKey: rgbwCap.key,
+          kind: 'light',
+          action: { kind: 'turn_off' },
+        }),
+      });
+      expect(offRes.outcome).toBe('done');
+      expect(sent[0]?.value).toEqual({
+        [ZWAVE_COLOR_COMPONENT.Red]: 0,
+        [ZWAVE_COLOR_COMPONENT.Green]: 0,
+        [ZWAVE_COLOR_COMPONENT.Blue]: 0,
+        [ZWAVE_COLOR_COMPONENT.WarmWhite]: 0,
       });
     }
 
