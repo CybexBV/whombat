@@ -5,11 +5,11 @@
  * - **The makers' output** from Fusebox, the gateway the coding programs send their turns through: its request log gives
  *   each request's model and output tokens, so Whombat counts them per maker, a minute at a time, for the last hour,
  *   and says the last minute's as tokens a second. The subscriptions' week comes from what Whombat's gateway poller
- *   last read.
+ *   last read and, for the other tools' (Antigravity's), from Fusebox's list of accounts.
  * - **The coding threads at work** from T3 Code, with their helpers, whether they wait for the person and since when.
  *   T3 Code doesn't say how many tokens a thread uses, so the page splits a maker's output over its threads.
  * - **One council**: Whombat's own council at work, else a T3 Code thread whose helpers are a council's reviewers
- *   (titled by their seat and round). The same lead thread is one council, whichever started it.
+ *   (titled by their seat and round, or only “council” when the lead worded them itself). The same lead thread is one council, whichever started it.
  * - **The builds** from a build feed (`DeskBuildFeed`) an API connection the widget names (`opts.builds`) answers.
  * - **The machines** the software is made on, from the servers Whombat watches (`software-machines.ts`).
  * - **The newest thing that happened**, from what changed since the page's last read (`software-news.ts`).
@@ -19,6 +19,7 @@
 import { createHash } from 'node:crypto';
 import {
   DESK_FLOW_MINUTES,
+  DESK_FLOW_SUBSCRIPTIONS_MAX,
   DESK_FLOW_THREADS_MAX,
   DeskBuildFeed,
   type DeskFlowCouncil,
@@ -32,6 +33,7 @@ import {
   type DeskFlowShip,
   type DeskFlowSinks,
   type DeskFlowThread,
+  type DeskFlowWeek,
   type DeskFlowWho,
   type DeskWidgetView,
   deskScreenWords,
@@ -43,6 +45,7 @@ import type { CatalogConnectionRow } from '../../connections/types';
 import { roundOfTitle } from '../../council/briefs';
 import { childrenOf, type ListedChild } from '../../council/lead';
 import { councilMembers, councils } from '../../db/schema/index';
+import { type FuseboxOtherSubscription, mapFuseboxOtherSubscriptions } from '../../gateway/fusebox';
 import { gatewayUsageOf } from '../../gateway/store';
 import { tServer } from '../../i18n/catalog';
 import type { Services } from '../../services';
@@ -74,6 +77,8 @@ export const SOFTWARE_REFRESH_S = 10;
 const SOURCE_DEADLINE_MS = 6_000;
 /** Fusebox's request log entries read each time: more than a busy minute brings. */
 const REQUESTS_READ = 400;
+/** Fusebox's subscriptions' weeks change slowly: their list is read once a minute. */
+const ACCOUNTS_KEEP_MS = 60_000;
 /** T3 Code's threads read: those at work, and the latest, which holds a council's reviewers that answered. */
 const THREADS_AT_WORK = 60;
 const THREADS_LATEST = 60;
@@ -527,29 +532,59 @@ export function withCollected(
   return outletsOf(found);
 }
 
-/** Each maker's subscriptions' week as the gateway poller last read them: “Max 1 · 62 %”. */
-export function limitsOf(
+/** A subscription's week as the page adds it up: its maker, its plan's name, how much is used and whether it is at its limit. */
+export interface Weekly {
+  maker: DeskFlowMakerId;
+  plan: string;
+  usedPct: number;
+  limited: boolean;
+}
+
+/**
+ * The subscriptions whose week Fusebox read, in its order: Claude's and ChatGPT's as the gateway poller last read them,
+ * then the other tools' of a maker the page shows (Antigravity's and Gemini's are Gemini's). One switched off counts for
+ * nothing.
+ */
+export function weeklyOf(
   accounts: readonly GatewayAccountUsage[],
-): Map<DeskFlowMakerId, DeskFlowMaker['limits']> {
+  others: readonly FuseboxOtherSubscription[] = [],
+): Weekly[] {
+  const subs = [
+    ...accounts.map((a) => ({ ...a, plan: a.planName ?? a.plan })),
+    ...others.map((o) => ({ ...o, plan: o.plan })),
+  ];
+  return subs.flatMap((a): Weekly[] => {
+    const maker = makerOfProgram(a.provider);
+    if (!maker || a.status === 'off') return [];
+    const week = a.windows.find((w) => w.kind === 'seven_day');
+    if (!week || week.usedPct === null) return [];
+    const plan = (a.plan ?? MAKER_NAMES[maker]).replace(/_/g, ' ');
+    return [
+      {
+        maker,
+        plan: plan.charAt(0).toUpperCase() + plan.slice(1),
+        usedPct: Math.min(100, Math.max(0, week.usedPct)),
+        limited: week.status === 'limited',
+      },
+    ];
+  });
+}
+
+/** Each maker's subscriptions' week one by one, for apps that draw a bar each: “Max 1 · 62 %”. */
+export function limitsOf(weekly: readonly Weekly[]): Map<DeskFlowMakerId, DeskFlowMaker['limits']> {
   const out = new Map<DeskFlowMakerId, NonNullable<DeskFlowMaker['limits']>>();
   const counts = new Map<string, number>();
-  for (const a of accounts) {
-    const maker = makerOfProgram(a.provider);
-    if (!maker || a.status === 'off') continue;
-    const week = a.windows.find((w) => w.kind === 'seven_day');
-    if (!week || week.usedPct === null) continue;
-    const plan = (a.planName ?? a.plan ?? MAKER_NAMES[maker]).replace(/_/g, ' ');
-    const name = plan.charAt(0).toUpperCase() + plan.slice(1);
-    const n = (counts.get(`${maker}:${name}`) ?? 0) + 1;
-    counts.set(`${maker}:${name}`, n);
-    const rows = out.get(maker) ?? [];
-    const pct = Math.round(Math.min(100, Math.max(0, week.usedPct)));
+  for (const w of weekly) {
+    const n = (counts.get(`${w.maker}:${w.plan}`) ?? 0) + 1;
+    counts.set(`${w.maker}:${w.plan}`, n);
+    const rows = out.get(w.maker) ?? [];
+    const pct = Math.round(w.usedPct);
     rows.push({
-      label: `${name} ${n}`.slice(0, 24),
+      label: `${w.plan} ${n}`.slice(0, 24),
       pct,
-      ...(week.status === 'limited' ? { tone: 'bad' as const } : pct >= 80 ? { tone: 'warn' as const } : {}),
+      ...(w.limited ? { tone: 'bad' as const } : pct >= 80 ? { tone: 'warn' as const } : {}),
     });
-    out.set(maker, rows);
+    out.set(w.maker, rows);
   }
   // One of a plan reads as its plan alone.
   for (const [maker, rows] of out)
@@ -567,6 +602,27 @@ export function limitsOf(
   return out;
 }
 
+/**
+ * Each maker's subscriptions' week together: what is left of them all, so three untouched leave 300 % and three with one
+ * used up 200 %. One at its limit has nothing left, whatever its percentage says. It warns at a fifth of the whole or
+ * less left, as one subscription warns at 80 % used.
+ */
+export function weeksOf(weekly: readonly Weekly[]): Map<DeskFlowMakerId, DeskFlowWeek> {
+  const out = new Map<DeskFlowMakerId, DeskFlowWeek>();
+  for (const maker of MAKERS) {
+    const mine = weekly.filter((w) => w.maker === maker).slice(0, DESK_FLOW_SUBSCRIPTIONS_MAX);
+    if (mine.length === 0) continue;
+    const left = Math.round(mine.reduce((sum, w) => sum + (w.limited ? 0 : 100 - w.usedPct), 0));
+    const of = mine.length;
+    out.set(maker, {
+      left,
+      of,
+      ...(left === 0 ? { tone: 'bad' as const } : left <= of * 20 ? { tone: 'warn' as const } : {}),
+    });
+  }
+  return out;
+}
+
 export interface ModelsRead {
   rate: Record<DeskFlowMakerId, number>;
   to: Record<DeskFlowMakerId, DeskFlowOutlet[]>;
@@ -576,13 +632,14 @@ export interface ModelsRead {
   lagged: Record<DeskFlowMakerId, boolean>;
   minutes: Record<DeskFlowMakerId, number[]>;
   limits: Map<DeskFlowMakerId, DeskFlowMaker['limits']>;
+  week: Map<DeskFlowMakerId, DeskFlowWeek>;
 }
 
 /** The request log's counts with the collected records' added. */
 export function modelsOf(
   log: ReturnType<typeof tallyRequests>,
   collected: Collected | null,
-  limits: Map<DeskFlowMakerId, DeskFlowMaker['limits']>,
+  weekly: readonly Weekly[],
   now: Date,
 ): ModelsRead {
   const late = collectedFlow(collected, now);
@@ -598,11 +655,11 @@ export function modelsOf(
     to[m] = withCollected({ rate: log.rate[m], to: log.to[m] }, late.programs[m]);
     minutes[m] = minutesOf(log.tally, m, now, collected);
   }
-  return { rate, to, split, lagged, minutes, limits };
+  return { rate, to, split, lagged, minutes, limits: limitsOf(weekly), week: weeksOf(weekly) };
 }
 
 async function readModels(services: Services, row: CatalogConnectionRow, now: Date): Promise<ModelsRead> {
-  const [log, usage, collected] = await Promise.all([
+  const [log, usage, collected, accounts] = await Promise.all([
     withDeadline(
       getJson(services, row, 'Fusebox', '/api/requests', { limit: String(REQUESTS_READ) }),
       SOURCE_DEADLINE_MS,
@@ -616,10 +673,24 @@ async function readModels(services: Services, row: CatalogConnectionRow, now: Da
       (fields, message) => services.log.warn(fields, message),
       SOURCE_DEADLINE_MS,
     ).catch(() => null),
+    // The gateway poller keeps Claude's and ChatGPT's accounts; the other tools' (Antigravity's) only Fusebox lists.
+    cachedRead(
+      services,
+      `software-accounts:${row.id}`,
+      row,
+      () =>
+        withDeadline(
+          getJson(services, row, 'Fusebox', '/api/accounts'),
+          SOURCE_DEADLINE_MS,
+          'Fusebox didn’t answer in time.',
+        ),
+      ACCOUNTS_KEEP_MS,
+    ).catch(() => null),
   ]);
   const counted = tallyRequests(TALLIES.get(row.id) ?? { lastId: -1, minutes: new Map() }, log, now);
   TALLIES.set(row.id, counted.tally);
-  return modelsOf(counted, collected, limitsOf(usage?.accounts ?? []), now);
+  const others = accounts ? mapFuseboxOtherSubscriptions(row.id, accounts, usage?.faults ?? [], now) : [];
+  return modelsOf(counted, collected, weeklyOf(usage?.accounts ?? [], others), now);
 }
 
 /* The threads at work and the council, from T3 Code -------------------------------------------------------------------- */
@@ -785,21 +856,16 @@ function t3CouncilSat(
   reviewers: readonly ListedChild[],
   model: (program: string | null, model: string | null) => string | null,
 ): { council: DeskFlowCouncil; seatThreads: (string | null)[] } | null {
-  const placed = reviewers.flatMap((r) => {
-    const round = roundOfTitle(r.title);
-    return round ? [{ r, round }] : [];
-  });
-  if (!placed.length) return null;
-  const last = placed.reduce((a, b) => (b.round.round >= a.round.round ? b : a)).round;
-  const seats = placed
-    .filter((p) => p.round.round === last.round && p.round.stage === last.stage)
+  const sat = latestSeats(reviewers);
+  if (!sat) return null;
+  const seats = sat.seats
     .slice(0, 4)
-    .map(({ r, round }): { seat: DeskFlowSeat; thread: string } => {
+    .map(({ r, label }): { seat: DeskFlowSeat; thread: string } => {
       const who = whoOf(r.model, r.provider);
       const words = model(r.provider, r.model) ?? MAKER_NAMES[who as DeskFlowMakerId] ?? '—';
       return {
         seat: {
-          name: (round.label ?? seatName(words)).slice(0, 24),
+          name: (label ?? seatName(words)).slice(0, 24),
           model: words,
           who,
           elder: ELDER_BY_MAKER[who],
@@ -816,9 +882,53 @@ function t3CouncilSat(
     })
     .sort((a, b) => laneOrder(a.seat.who) - laneOrder(b.seat.who));
   return {
-    council: { topic: lead.title.slice(0, 120) || '—', round: last.round, seats: seats.map((x) => x.seat) },
+    council: {
+      topic: lead.title.slice(0, 120) || '—',
+      ...(sat.round ? { round: sat.round } : {}),
+      seats: seats.map((x) => x.seat),
+    },
     seatThreads: seats.map((x) => x.thread),
   };
+}
+
+/** A round in a title the lead worded itself: “Council r4 · …”, “Round 2 · …”. */
+const LOOSE_ROUND = /\b(?:r|round|ronde)\s*#?\s*(\d{1,2})\b/i;
+
+/**
+ * The seats of a council's latest round. Reviewers titled the way Whombat's brief asks (“Council · Opus · look 2”) sit
+ * by that round. A lead that worded its tasks itself (“Council Sol: invoice review”, as T3 Code's own council skill
+ * does) still leads a council: its reviewers whose title says “council” sit, those of the highest round a title names,
+ * else the newest reviewer of each model, and the round is left out where no title names one.
+ */
+export function latestSeats(
+  reviewers: readonly ListedChild[],
+): { round: number | null; seats: { r: ListedChild; label: string | null }[] } | null {
+  const placed = reviewers.flatMap((r) => {
+    const round = roundOfTitle(r.title);
+    return round ? [{ r, round }] : [];
+  });
+  if (placed.length) {
+    const last = placed.reduce((a, b) => (b.round.round >= a.round.round ? b : a)).round;
+    return {
+      round: last.round,
+      seats: placed
+        .filter((p) => p.round.round === last.round && p.round.stage === last.stage)
+        .map(({ r, round }) => ({ r, label: round.label })),
+    };
+  }
+  const named = reviewers.filter((r) => /council/i.test(r.title));
+  if (!named.length) return null;
+  const rounds = named.map((r) => {
+    const n = Number(LOOSE_ROUND.exec(r.title)?.[1] ?? 0);
+    return n >= 1 && n <= 10 ? n : 0;
+  });
+  const top = Math.max(...rounds);
+  if (top > 0)
+    return { round: top, seats: named.filter((_, i) => rounds[i] === top).map((r) => ({ r, label: null })) };
+  // Reviewers come oldest first: the newest of each model is its seat now.
+  const newest = new Map<string, ListedChild>();
+  for (const r of named) newest.set(`${r.provider ?? ''}/${r.model ?? ''}`, r);
+  return { round: null, seats: [...newest.values()].map((r) => ({ r, label: null })) };
 }
 
 /** Seats sit in the order of their makers' lanes (Gemini, ChatGPT, Claude from the left), so no line crosses another. */
@@ -1276,6 +1386,7 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
   const makers = MAKERS.map((maker): DeskFlowMaker => {
     const models = inUse(maker);
     const limits = p.models?.limits.get(maker);
+    const week = p.models?.week.get(maker);
     return {
       id: maker,
       name: MAKER_NAMES[maker],
@@ -1285,6 +1396,7 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
       busy: busy(maker),
       ...(p.models ? { minutes: p.models.minutes[maker] } : {}),
       ...(limits?.length ? { limits } : {}),
+      ...(week ? { week } : {}),
     };
   });
   const done = p.code?.snapshot ? finishedToday(p.code.snapshot, p.now, p.timeZone).done.length : undefined;

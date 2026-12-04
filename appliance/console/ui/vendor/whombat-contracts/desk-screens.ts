@@ -547,11 +547,31 @@ export const DeskFlowInflow = z.object({
 export type DeskFlowInflow = z.infer<typeof DeskFlowInflow>;
 const Inflows = z.array(DeskFlowInflow).max(DESK_FLOW_MAKERS.length);
 
+/** How many of a maker's subscriptions the Software page adds up at most (Fusebox's accounts). */
+export const DESK_FLOW_SUBSCRIPTIONS_MAX = 64;
+
+/**
+ * A maker's subscriptions' week together: what is left of all of them in percent, so three untouched subscriptions
+ * leave 300 and three with one used up 200, of `of` subscriptions. `tone` warns at a fifth or less left, and is bad at
+ * nothing left.
+ */
+export const DeskFlowWeek = z.object({
+  left: z
+    .number()
+    .int()
+    .min(0)
+    .max(100 * DESK_FLOW_SUBSCRIPTIONS_MAX),
+  of: z.number().int().min(1).max(DESK_FLOW_SUBSCRIPTIONS_MAX),
+  tone: DeskViewTone.optional(),
+});
+export type DeskFlowWeek = z.infer<typeof DeskFlowWeek>;
+
 /**
  * An AI maker: the models of it in use, its output now (tokens a second over the last minute) and a minute at a time
  * over the last hour, where that output went (`to`, the most first), what is answering now (`busy`: threads and council
- * seats) and its subscriptions' use this week. `rate`, `minutes` and `to` are absent where nothing measures them (no
- * gateway connected, or one that doesn't say who asked).
+ * seats) and its subscriptions' week: each one's use (`limits`, at most four, for apps before `week`) and what is left
+ * of them together (`week`). `rate`, `minutes` and `to` are absent where nothing measures them (no gateway connected,
+ * or one that doesn't say who asked).
  */
 export const DeskFlowMaker = z.object({
   id: DeskFlowMakerId,
@@ -565,6 +585,7 @@ export const DeskFlowMaker = z.object({
     .array(z.object({ label: line(24), pct: Pct, tone: DeskViewTone.optional() }))
     .max(4)
     .optional(),
+  week: DeskFlowWeek.optional(),
 });
 export type DeskFlowMaker = z.infer<typeof DeskFlowMaker>;
 

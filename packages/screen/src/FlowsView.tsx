@@ -66,6 +66,7 @@ import {
   seatX,
   tightCard,
   WEEK_H,
+  weekOf,
   XT,
 } from './flowsLayout';
 import {
@@ -467,18 +468,13 @@ function MakerCard({
   const models =
     m?.models ?? [...new Set(threads.map((t) => t.model).filter((x): x is string => !!x))].join(' · ');
   // The week only where the card has room for it (a busy page leaves a quiet maker's card at its tightest).
-  const limits = height >= tightCard(true) ? (m?.limits ?? []).slice(0, 4) : [];
+  const week = height >= tightCard(true) ? weekOf(m) : undefined;
   const spark = m?.minutes?.slice(-60) ?? [];
-  const room =
-    height - CARD_PAD_T - CARD_PAD_B - CARD_HEAD - (limits.length ? WEEK_H + 4 : 0) - SPARK_GAP - 2;
+  const room = height - CARD_PAD_T - CARD_PAD_B - CARD_HEAD - (week ? WEEK_H + 4 : 0) - SPARK_GAP - 2;
   const axis = room >= 64;
   const sparkH = Math.floor(room - (axis ? AXIS_H : 0));
   const busy = m?.busy ?? 0;
   const colour = who === 'other' ? undefined : MAKER_COLOUR[who];
-  const most = limits.reduce<(typeof limits)[number] | undefined>(
-    (a, l) => (!a || l.pct > a.pct ? l : a),
-    undefined,
-  );
   return (
     <div
       className={cx(f.card, f.maker)}
@@ -520,32 +516,25 @@ function MakerCard({
           <span>{words.now}</span>
         </div>
       )}
-      {limits.length > 0 && (
+      {week && (
         <div className={f.week}>
-          <span className={f.weekBars}>
-            {limits.map((l, i) => (
-              <span
-                // biome-ignore lint/suspicious/noArrayIndexKey: two subscriptions may share a label
-                key={i}
-                className={f.weekBar}
-                role="img"
-                aria-label={fillWords(words.weekBar, {
-                  label: l.label,
-                  pct: screenNumberText(l.pct, locale),
-                })}
-                data-tone={l.tone}
-              >
-                <i style={{ width: `${Math.max(0, Math.min(100, l.pct))}%` }} />
-              </span>
-            ))}
+          <span
+            className={f.weekBar}
+            role="img"
+            aria-label={fillWords(words.weekLeftOf, {
+              pct: screenNumberText(week.left, locale),
+              max: screenNumberText(week.of * 100, locale),
+            })}
+            data-tone={week.tone}
+          >
+            <i style={{ width: `${r1(Math.max(0, Math.min(100, week.left / week.of)))}%` }} />
           </span>
-          {most && (
-            <span
-              className={cx(f.weekPct, most.tone === 'warn' && f.warnText, most.tone === 'bad' && f.badText)}
-            >
-              {screenNumberText(most.pct, locale)}&nbsp;%
-            </span>
-          )}
+          <span
+            className={cx(f.weekPct, week.tone === 'warn' && f.warnText, week.tone === 'bad' && f.badText)}
+            aria-hidden="true"
+          >
+            {fillWords(words.weekLeft, { pct: screenNumberText(week.left, locale) })}
+          </span>
         </div>
       )}
     </div>
