@@ -10,13 +10,14 @@
  * bundle, built and run twice.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  allOffSceneId,
   BACKUP_SCHEMA_VERSION,
   BackupFileReader,
   type BackupFileView,
@@ -38,7 +39,9 @@ import { and, eq, inArray } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createBurrow } from '../commands/burrows';
 import {
+  backupRestoreMap,
   burrows,
+  events,
   houseAlarms,
   houseCapabilities,
   houseDevices,
@@ -164,7 +167,16 @@ function startHouse(dir: string, name: string, bundle: string) {
   };
 }
 
-function houseServiceAt(sock: string): HouseService {
+/** Sends a data folders' file to a house service in pieces, as the restore does. */
+async function sendPieces(svc: HouseService, copyId: string, data: Buffer): Promise<void> {
+  const piece = 512 * 1024;
+  for (let at = 0; at < data.length; at += piece) {
+    await svc.native.copyWrite(copyId, at, data.subarray(at, at + piece).toString('base64'));
+  }
+}
+
+/** A house service of this server's: at `sock`, or none set up on this Whombat (`null`). */
+function houseServiceAt(sock: string | null): HouseService {
   const svc = new HouseService(m.t.services, {
     frameThrottleMs: 15,
     nativeSocketPath: sock,
@@ -173,8 +185,107 @@ function houseServiceAt(sock: string): HouseService {
   });
   setHouseServiceForTest(m.t.services, svc);
   bindHouseService(m.t.services);
-  svc.native.start();
+  // On no home network: Apple Home's bridge can't be put on the network the test runs on, whatever a house asks.
+  void svc.native.setLocalAddress(null);
+  if (sock) svc.native.start();
   return svc;
+}
+
+/** Makes a file of `burrow`'s house and returns its bytes. */
+async function makeFile(burrow: {
+  id: string;
+  slug: string;
+  owner: string;
+}): Promise<{ bytes: Buffer; file: BackupFileView }> {
+  const created = out<{ file: BackupFileView }>(
+    await owner.request('backups.create', {
+      params: { burrow: burrow.slug },
+      body: { categories: ['house'], password: PASSWORD },
+    }),
+  );
+  await backupsFor(m.t.services).settle();
+  const ready = out<{ file: BackupFileView }>(
+    await owner.request('backups.get', { params: { burrow: burrow.slug, backupFileId: created.file.id } }),
+  );
+  expect(ready.file.status).toBe('ready');
+  const [ownerRow] = await m.t.services.db.select().from(principals).where(eq(principals.id, burrow.owner));
+  const { path } = await backupsFor(m.t.services).downloadable(burrow.id, ownerRow as never, ready.file.id);
+  return { bytes: await readFile(path), file: ready.file };
+}
+
+/** A new Whombat of the owner's beside this one, with the file restored into it. */
+async function restoreIntoNew(name: string, fileBytes: Buffer) {
+  const services = m.t.services;
+  const target = await createBurrow(services, accountId, name, { besideOwn: true });
+  const [targetRow] = await services.db.select().from(burrows).where(eq(burrows.id, target.burrowId));
+  const slug = targetRow?.slug as string;
+  const staged = out<{ upload: BackupUploadView }>(
+    await owner.request('backups.stage', {
+      params: { burrow: slug },
+      body: { fileName: 'house.wbk', size: fileBytes.length },
+    }),
+  );
+  const [targetPerson] = await services.db
+    .select()
+    .from(principals)
+    .where(eq(principals.id, target.principalId));
+  const sha256 = createHash('sha256').update(fileBytes).digest('hex');
+  const sink = await backupsFor(services).sessionTarget(
+    target.burrowId,
+    targetPerson as never,
+    staged.upload.id,
+    {
+      size: fileBytes.length,
+      sha256,
+    },
+  );
+  await writeFile(sink.path, fileBytes);
+  await sink.complete(sha256);
+  const started = out<{ restore: BackupRestoreView }>(
+    await owner.request('backups.restore', {
+      params: { burrow: slug, stagedBackupId: staged.upload.id },
+      body: { password: PASSWORD, categories: ['house'], onDifferent: 'keep' },
+    }),
+  );
+  await backupsFor(services).settle();
+  const done = out<{ restore: BackupRestoreView }>(
+    await owner.request('backups.getRestore', { params: { burrow: slug, restoreId: started.restore.id } }),
+  );
+  expect(done.restore.status).toBe('done');
+  return { target, slug, restore: done.restore };
+}
+
+/** The house's devices, capabilities and rooms by their names on the integration. */
+async function houseOf(burrowId: string) {
+  const db = m.t.services.db;
+  const [house] = await db.select().from(houses).where(eq(houses.burrowId, burrowId));
+  if (!house) throw new Error('no house');
+  const devices = await db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id));
+  const caps = await db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id));
+  const rooms = await db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id));
+  const sources = await db.select().from(houseSources).where(eq(houseSources.houseId, house.id));
+  return {
+    house,
+    devices,
+    caps,
+    rooms,
+    sources,
+    dev: (key: string) => devices.find((d) => d.externalId === key) as (typeof devices)[number],
+    cap: (key: string) => caps.find((c) => c.deviceExternalId === key) as (typeof caps)[number],
+  };
+}
+
+/** Reads a house service's copy out and its data folders' file with it (so it doesn't wait there). */
+async function serviceCopyOf(svc: HouseService) {
+  const made = await svc.native.copyExport();
+  if (made.data) {
+    for (let offset = 0, end = false; !end; ) {
+      const piece = await svc.native.copyRead(made.copyId, offset);
+      offset += Buffer.from(piece.data, 'base64').length;
+      end = piece.end;
+    }
+  }
+  return made.copy;
 }
 
 async function unpack(bytes: Uint8Array) {
@@ -209,6 +320,8 @@ let bundle = '';
 let owner: TestSessionClient;
 let accountId = '';
 const stops: (() => Promise<void>)[] = [];
+/** The house the first test brought back, for the second to make a file of. */
+let restored: { burrowId: string; slug: string; owner: string } | null = null;
 
 beforeAll(async () => {
   workDir = mkdtempSync(join(tmpdir(), 'hwhole-'));
@@ -238,10 +351,15 @@ describe('a whole house in a backup file', () => {
     const oldSvc = houseServiceAt(oldBox.sock);
     await waitFor(() => oldSvc.native.connected);
     const pem = Buffer.from('certificate bytes');
+    // Larger than one piece and not a whole number of them: the restore sends it on in pieces of its own.
+    const big = randomBytes(1024 * 1024 + 512 * 1024 + 123);
     const dataTar = Buffer.concat([
       tarHeader({ name: `${INSTANCE}/certs/bridge.pem`, size: pem.length, mtime: 0 }),
       pem,
       tarPadding(pem.length),
+      tarHeader({ name: `${INSTANCE}/big.bin`, size: big.length, mtime: 0 }),
+      big,
+      tarPadding(big.length),
       tarEnd(),
     ]);
     const seed: HouseServiceCopy = {
@@ -270,7 +388,7 @@ describe('a whole house in a backup file', () => {
       ],
       service: [],
     };
-    await oldSvc.native.copyWrite('hcpseed', 0, dataTar.toString('base64'));
+    await sendPieces(oldSvc, 'hcpseed', dataTar);
     const seeded = await oldSvc.native.copyImport({
       copyId: 'hcpseed',
       copy: seed,
@@ -318,9 +436,21 @@ describe('a whole house in a backup file', () => {
 
     // Everything else a house has: its spot, Apple Home, a cold watch, a scene on For you, the alarm, helpers, a
     // sequence and hourly history.
+    // Apple Home's bridge, paired with this house, its pairing kept in the house service.
+    const pairing = [
+      { scope: 'apple_home', key: 'whombat.houseId', value: house.id },
+      { scope: 'apple_home', key: 'accessory', value: '{"pairing":"kept"}' },
+    ];
+    const paired = await oldSvc.native.copyImport({
+      copyId: 'hcpseed2',
+      copy: { ...seed, instances: [], service: pairing },
+      data: null,
+    });
+    expect(paired.serviceScopes).toEqual(['apple_home']);
+    await oldSvc.native.copyRelease();
     const spot = { lat: 52.1, lon: 5.1, radiusM: 150, label: 'Home' };
     const appleHome = {
-      enabled: false,
+      enabled: true,
       picks: {
         exposedDeviceIds: [devOf('lamp-1').id],
         doors: { exposedDeviceIds: [] as string[], actionPolicy: 'read_only' as const, devicePolicies: {} },
@@ -352,6 +482,7 @@ describe('a whole house in a backup file', () => {
         tiles: [
           { kind: 'scene', sceneId },
           { kind: 'device', deviceId: lamp.deviceId },
+          { kind: 'device', deviceId: 'hdv_alarmpanel1' },
         ],
         updatedAt: now,
       })
@@ -361,6 +492,7 @@ describe('a whole house in a backup file', () => {
           tiles: [
             { kind: 'scene', sceneId },
             { kind: 'device', deviceId: lamp.deviceId },
+            { kind: 'device', deviceId: 'hdv_alarmpanel1' },
           ],
         },
       });
@@ -439,15 +571,40 @@ describe('a whole house in a backup file', () => {
           command: { kind: 'turn_off' as const },
           onError: 'continue' as const,
         },
+        // The room's own All off, and a check on a person: both come back as the ones here.
+        { kind: 'scene' as const, sceneId: allOffSceneId(room?.id ?? ''), onError: 'continue' as const },
+        {
+          kind: 'condition' as const,
+          conditions: [{ kind: 'presence' as const, match: 'person_home' as const, personId: IDS.mara }],
+        },
       ],
     };
-    await db.insert(houseSequences).values({
-      id: sequence.id,
-      burrowId: TEST_BURROW_ID,
-      houseId: house.id,
-      definition: sequence as never,
-      updatedAt: now,
-    });
+    // A sequence on a device the house no longer has: it can't come back whole, so it stays out.
+    const broken = {
+      id: 'hsq_broken01',
+      name: 'Broken',
+      revision: 1,
+      mode: 'ignore' as const,
+      maxRunsPerHour: 10,
+      steps: [
+        {
+          kind: 'capability' as const,
+          deviceId: 'hdv_gone01',
+          capabilityId: 'hcp_gone01',
+          command: { kind: 'turn_off' as const },
+          onError: 'continue' as const,
+        },
+      ],
+    };
+    await db.insert(houseSequences).values(
+      [sequence, broken].map((q) => ({
+        id: q.id,
+        burrowId: TEST_BURROW_ID,
+        houseId: house.id,
+        definition: q as never,
+        updatedAt: now,
+      })),
+    );
     const hour = 3_600_000;
     const first = Math.floor(now.getTime() / hour) * hour - 800 * hour;
     // 800 hours of the fridge's temperature (more than one record holds) and a few of the lamp's.
@@ -489,22 +646,10 @@ describe('a whole house in a backup file', () => {
       await db.insert(houseHistoryHourly).values(history.slice(i, i + 400));
 
     // The file.
-    const created = out<{ file: BackupFileView }>(
-      await owner.request('backups.create', {
-        params: B,
-        body: { categories: ['house'], password: PASSWORD },
-      }),
-    );
-    await backupsFor(services).settle();
-    const ready = out<{ file: BackupFileView }>(
-      await owner.request('backups.get', { params: { ...B, backupFileId: created.file.id } }),
-    );
-    expect(ready.file.status).toBe('ready');
+    const made = await makeFile({ id: TEST_BURROW_ID, slug: B.burrow, owner: IDS.mara });
     // The house service's keys are in it: the file holds sign-ins.
-    expect(ready.file.includesSecrets).toBe(true);
-    const [maraRow] = await db.select().from(principals).where(eq(principals.id, IDS.mara));
-    const { path } = await backupsFor(services).downloadable(TEST_BURROW_ID, maraRow as never, ready.file.id);
-    const fileBytes = await readFile(path);
+    expect(made.file.includesSecrets).toBe(true);
+    const fileBytes = made.bytes;
     const unpacked = await unpack(fileBytes);
     expect(unpacked.manifest.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
     expect(unpacked.manifest.notes).toEqual([]);
@@ -519,6 +664,9 @@ describe('a whole house in a backup file', () => {
     const types = new Set(lines.map((l) => l.type));
     for (const t of ['house_scene', 'house_alarm', 'house_helper', 'house_sequence', 'house_history'])
       expect(types.has(t), t).toBe(true);
+    // The alarm comes before For you, so a tile on its panel finds it.
+    const at = (type: string) => lines.findIndex((l) => l.type === type);
+    expect(at('house_alarm')).toBeLessThan(at('house_for_you'));
     // The alarm's settings, never its state.
     expect(Object.keys(lines.find((l) => l.type === 'house_alarm') ?? {}).sort()).toEqual([
       'capability',
@@ -547,40 +695,13 @@ describe('a whole house in a backup file', () => {
     await waitFor(() => freshSvc.native.connected);
     expect((await freshSvc.native.status()).instances).toEqual([]);
 
-    const target = await createBurrow(services, accountId, 'Fresh box', { besideOwn: true });
-    const [targetRow] = await db.select().from(burrows).where(eq(burrows.id, target.burrowId));
-    const T = { burrow: targetRow?.slug as string };
-    const staged = out<{ upload: BackupUploadView }>(
-      await owner.request('backups.stage', {
-        params: T,
-        body: { fileName: 'house.wbk', size: fileBytes.length },
-      }),
+    const { target, slug, restore } = await restoreIntoNew('Fresh box', fileBytes);
+    const T = { burrow: slug };
+    expect(JSON.stringify(restore)).not.toContain('sign_in_left_out');
+    // The sequence on a device that is gone stays out, and the restore says so.
+    expect(restore.summary?.notes).toContainEqual(
+      expect.objectContaining({ code: 'missing_reference', category: 'house' }),
     );
-    const [targetPerson] = await db.select().from(principals).where(eq(principals.id, target.principalId));
-    const sha256 = createHash('sha256').update(fileBytes).digest('hex');
-    const sink = await backupsFor(services).sessionTarget(
-      target.burrowId,
-      targetPerson as never,
-      staged.upload.id,
-      {
-        size: fileBytes.length,
-        sha256,
-      },
-    );
-    await writeFile(sink.path, fileBytes);
-    await sink.complete(sha256);
-    const started = out<{ restore: BackupRestoreView }>(
-      await owner.request('backups.restore', {
-        params: { ...T, stagedBackupId: staged.upload.id },
-        body: { password: PASSWORD, categories: ['house'], onDifferent: 'keep' },
-      }),
-    );
-    await backupsFor(services).settle();
-    const done = out<{ restore: BackupRestoreView }>(
-      await owner.request('backups.getRestore', { params: { ...T, restoreId: started.restore.id } }),
-    );
-    expect(done.restore.status).toBe('done');
-    expect(JSON.stringify(done.restore)).not.toContain('sign_in_left_out');
 
     // The same house, with the same ids.
     const [back] = await db.select().from(houses).where(eq(houses.burrowId, target.burrowId));
@@ -610,6 +731,7 @@ describe('a whole house in a backup file', () => {
     expect(forYou?.tiles).toEqual([
       { kind: 'scene', sceneId },
       { kind: 'device', deviceId: lamp.deviceId },
+      { kind: 'device', deviceId: 'hdv_alarmpanel1' },
     ]);
     const [alarm] = await db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id));
     expect(alarm).toMatchObject({
@@ -627,8 +749,17 @@ describe('a whole house in a backup file', () => {
       changedAt: 1_000,
     });
     expect(helpers.find((h) => h.id === 'hhp_oven01')?.state).toMatchObject({ status: 'idle', endsAt: null });
-    const [seq] = await db.select().from(houseSequences).where(eq(houseSequences.houseId, house.id));
-    expect(seq?.definition).toEqual(sequence);
+    // The sequence, its check on Mara now on Mara here; the broken one isn't there, nor remembered as restored.
+    const seqs = await db.select().from(houseSequences).where(eq(houseSequences.houseId, house.id));
+    expect(seqs.map((q) => q.id)).toEqual([sequence.id]);
+    expect(seqs[0]?.definition).toEqual(
+      JSON.parse(JSON.stringify(sequence).replaceAll(IDS.mara, target.principalId)),
+    );
+    const brokenMapped = await db
+      .select()
+      .from(backupRestoreMap)
+      .where(and(eq(backupRestoreMap.burrowId, target.burrowId), eq(backupRestoreMap.sourceId, broken.id)));
+    expect(brokenMapped).toEqual([]);
     const backHistory = await db
       .select()
       .from(houseHistoryHourly)
@@ -657,26 +788,147 @@ describe('a whole house in a backup file', () => {
     expect(readFileSync(join(freshBox.state, 'data', INSTANCE, 'certs', 'bridge.pem'), 'utf8')).toBe(
       'certificate bytes',
     );
+    expect(readFileSync(join(freshBox.state, 'data', INSTANCE, 'big.bin')).equals(big)).toBe(true);
     const instances = out<HouseNativeInstancesResponse>(
       await owner.request('house.native.instances', { params: T }),
     );
     expect(instances.heldSince).toEqual(expect.any(String));
     expect(instances.instances.find((i) => i.id === INSTANCE)?.sourceId).toBe(source.id);
+    // Apple Home's bridge came back with its pairing, and waits with the rest.
+    await waitFor(() => freshSvc.appleHome.status.state === 'paused');
+    expect((await serviceCopyOf(freshSvc)).service).toEqual(expect.arrayContaining(pairing));
 
     // Syncing it again reads its devices from the copy: none goes missing.
     await syncAllNativeSources(services);
     const afterSync = await db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id));
     expect(afterSync.every((d) => d.missingSince === null)).toBe(true);
 
-    // The owner starts it.
+    // The owner starts it (Apple Home off first: the test never puts a bridge on the network).
+    await db
+      .update(houses)
+      .set({ appleHome: { ...appleHome, enabled: false } })
+      .where(eq(houses.id, house.id));
+    await freshSvc.appleHome.resync();
     expect(out<{ released: boolean }>(await owner.request('house.native.release', { params: T }))).toEqual({
       released: true,
     });
     const released = await freshSvc.native.status();
     expect(released.heldSince ?? null).toBeNull();
     expect(released.paused).toBe(false);
+    // The owner's signed record of it.
+    const startedEvents = await db
+      .select()
+      .from(events)
+      .where(and(eq(events.burrowId, target.burrowId), eq(events.type, 'house.native_released')));
+    expect(startedEvents.map((e) => e.actorId)).toEqual([target.principalId]);
     expect(out<{ released: boolean }>(await owner.request('house.native.release', { params: T }))).toEqual({
       released: false,
     });
+    restored = { burrowId: target.burrowId, slug, owner: target.principalId };
+  }, 120_000);
+
+  it('comes back beside that house under new ids, and names what to set up again without the house service’s part', async () => {
+    const services = m.t.services;
+    const db = services.db;
+    if (!restored) throw new Error('the first test brought no house back');
+    const from = restored;
+
+    // No house service on this Whombat: the file is made without its part. Apple Home shows a device that is gone,
+    // and a door with a rule of its own.
+    closeHouseService(services);
+    houseServiceAt(null);
+    const before = await houseOf(from.burrowId);
+    const lampBefore = before.dev('lamp-1');
+    const doorBefore = before.dev('door-1');
+    await db
+      .update(houses)
+      .set({
+        appleHome: {
+          enabled: true,
+          picks: {
+            exposedDeviceIds: [lampBefore.id, 'hdv_gone01'],
+            doors: {
+              exposedDeviceIds: [doorBefore.id],
+              actionPolicy: 'read_only',
+              devicePolicies: { [doorBefore.id]: 'allow_act', hdv_gone02: 'allow_act' },
+            },
+          },
+        },
+      })
+      .where(eq(houses.id, before.house.id));
+    const sourceName = before.sources.find((s) => s.engine === 'native')?.name ?? '';
+    expect(sourceName).not.toBe('');
+    const leftOut = {
+      code: 'sign_in_left_out',
+      category: 'house',
+      count: 2,
+      names: [sourceName, 'Apple Home'],
+    };
+    const made = await makeFile({ id: from.burrowId, slug: from.slug, owner: from.owner });
+    const unpacked = await unpack(made.bytes);
+    expect(unpacked.names).not.toContain('house/service.tar');
+    expect(unpacked.manifest.notes).toEqual([leftOut]);
+
+    // Another box with a house service of its own, empty: the source's instance isn't in it.
+    closeHouseService(services);
+    const box = startHouse(workDir, 'third', bundle);
+    stops.push(() => box.stop());
+    await waitFor(() => box.ready());
+    const svc = houseServiceAt(box.sock);
+    await waitFor(() => svc.native.connected);
+    const { target, slug, restore } = await restoreIntoNew('Third box', made.bytes);
+    expect(restore.summary?.notes).toContainEqual(leftOut);
+
+    // Every id is taken by the house it came from, so each is new here.
+    const after = await houseOf(target.burrowId);
+    expect(after.house.id).not.toBe(before.house.id);
+    const lamp = after.dev('lamp-1');
+    const door = after.dev('door-1');
+    expect(lamp.id).not.toBe(lampBefore.id);
+    expect(door.id).not.toBe(doorBefore.id);
+    // Apple Home shows the devices here; the gone one is no longer picked and the door keeps its own rule.
+    expect(after.house.appleHome).toEqual({
+      enabled: true,
+      picks: {
+        exposedDeviceIds: [lamp.id],
+        doors: {
+          exposedDeviceIds: [door.id],
+          actionPolicy: 'read_only',
+          devicePolicies: { [door.id]: 'allow_act' },
+        },
+      },
+    });
+    // The alarm's panel is new here, and the For you tile on it follows.
+    const [alarm] = await db.select().from(houseAlarms).where(eq(houseAlarms.houseId, after.house.id));
+    expect(alarm?.deviceId).toMatch(/^hdv_/);
+    expect(alarm?.deviceId).not.toBe('hdv_alarmpanel1');
+    const [forYou] = await db
+      .select()
+      .from(houseForYou)
+      .where(and(eq(houseForYou.houseId, after.house.id), eq(houseForYou.principalId, target.principalId)));
+    expect(forYou?.tiles).toContainEqual({ kind: 'device', deviceId: alarm?.deviceId });
+    // The sequence's All off is its room's here.
+    const [seq] = await db.select().from(houseSequences).where(eq(houseSequences.houseId, after.house.id));
+    const room = after.rooms[0];
+    expect(seq?.id).not.toBe('hsq_night01');
+    expect(JSON.stringify(seq?.definition)).toContain(`"${allOffSceneId(room?.id ?? '')}"`);
+    expect(JSON.stringify(seq?.definition)).not.toContain(before.rooms[0]?.id ?? 'none');
+
+    // Its instance isn't here: the source says it doesn't answer, and its devices aren't marked gone.
+    const native = after.sources.find((s) => s.engine === 'native');
+    if (!native) throw new Error('no native source');
+    await waitFor(() => svc.native.health(native.id)?.answering === false);
+    await syncAllNativeSources(services);
+    const devices = await db.select().from(houseDevices).where(eq(houseDevices.houseId, after.house.id));
+    expect(devices.length).toBeGreaterThan(0);
+    expect(devices.every((d) => d.missingSince === null)).toBe(true);
+    expect(svc.native.health(native.id)?.answering).toBe(false);
+
+    // Starting a house needs its house service: one that doesn't answer says so, never “started”.
+    closeHouseService(services);
+    houseServiceAt(join(workDir, 'nobody.sock'));
+    const notStarted = await owner.request('house.native.release', { params: { burrow: slug } });
+    expect(notStarted).toMatchObject({ t: 'error', code: 'conflict' });
+    expect(JSON.stringify(notStarted)).toContain('house_service_unavailable');
   }, 120_000);
 });
