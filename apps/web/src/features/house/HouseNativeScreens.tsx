@@ -269,7 +269,7 @@ export function HouseNativeInstancePage({
         <MarkTile mark={integrationMark(inst.integration)} />
         <div className={styles.ctlTx}>
           <h3 className={styles.nativeTitle}>{inst.title}</h3>
-          <small>{name}</small>
+          {inst.title !== name ? <small>{name}</small> : null}
         </div>
       </div>
 

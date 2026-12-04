@@ -340,9 +340,11 @@ export function HouseNativeInstancePage({
           <Text size={17} weight={700}>
             {inst.title}
           </Text>
-          <Text size={13} color={theme.colors.mut}>
-            {name}
-          </Text>
+          {inst.title !== name ? (
+            <Text size={13} color={theme.colors.mut}>
+              {name}
+            </Text>
+          ) : null}
         </View>
       </View>
 

@@ -215,6 +215,32 @@ describe('a setup step, whatever the integration sends', () => {
     expect(within(alert).getByText('checksum failed')).toBeTruthy();
   });
 
+  it('shows the advice once when the field already carries it', () => {
+    renderStep(
+      {
+        kind: 'form',
+        stepKey: 'matter.pairing_code',
+        fields: [
+          {
+            key: 'code',
+            kind: 'text',
+            labelKey: 'matter.pairing_code.label',
+            hintKey: 'matter.pairing_code.hint',
+            optional: false,
+          },
+        ],
+      },
+      {
+        integration: 'matter',
+        problem: { code: 'wrong_code', hintKey: 'matter.pairing_code.hint', detail: null },
+      },
+    );
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('That code didn’t work.');
+    expect(alert.textContent).not.toMatch(/digit/i);
+    expect(screen.getAllByText(/digit/i)).toHaveLength(1);
+  });
+
   it('phrases a key only the integration knows with its own English, else a plain line', () => {
     renderStep(
       { kind: 'press_button', stepKey: 'acme.press_dial', seconds: 30 },

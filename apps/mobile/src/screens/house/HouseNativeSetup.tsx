@@ -352,7 +352,13 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
     }
   };
 
-  const problemLines = problem ? setupProblemLines(problem, locale, words) : null;
+  const shownProblem = problem ? setupProblemLines(problem, locale, words) : null;
+  // A field that already shows the same advice under itself keeps it there only.
+  const fieldHints = new Set(step.kind === 'form' ? step.fields.map((f) => f.hintKey).filter(Boolean) : []);
+  const problemLines =
+    shownProblem && problem?.hintKey && fieldHints.has(problem.hintKey)
+      ? { ...shownProblem, hint: null }
+      : shownProblem;
   const continueLabel =
     step.kind === 'pairing_window' ? w.startPairing : step.kind === 'confirm' ? w.confirmYes : w.continue;
   const inputStyle = {
