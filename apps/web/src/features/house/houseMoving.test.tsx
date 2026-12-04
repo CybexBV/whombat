@@ -1,0 +1,226 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { clearRememberedHouseStatus } from '@whombat/client/house/status';
+import { afterEach, describe, expect, it } from 'vitest';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+type User = ReturnType<typeof userEvent.setup>;
+
+const services = (moving: 'seeded' | 'off' = 'seeded') =>
+  fixtureServices({ house: 'seeded', houseNative: 'seeded', houseMoving: moving });
+
+async function openHouse(moving: 'seeded' | 'off' = 'seeded') {
+  renderApp('/house', services(moving));
+  await screen.findByRole('heading', { name: 'House', level: 1 });
+}
+
+async function openSettings(user: User, moving: 'seeded' | 'off' = 'seeded') {
+  await openHouse(moving);
+  await user.click(screen.getByRole('button', { name: 'House settings' }));
+  return screen.findByRole('dialog', { name: 'House settings' });
+}
+
+async function openMoving(user: User) {
+  const sheet = await openSettings(user);
+  await user.click(await within(sheet).findByRole('button', { name: 'Open: Devices' }));
+  await within(sheet).findByRole('heading', { name: 'Move to Whombat' });
+  return sheet;
+}
+
+describe('moving devices off Home Assistant in House settings', () => {
+  afterEach(() => {
+    clearRememberedHouseStatus();
+    try {
+      localStorage.removeItem('whombat:house-status:v1');
+    } catch {
+      // ignore
+    }
+  });
+
+  it('shows nothing about moving when the box doesn’t move devices', async () => {
+    const user = userEvent.setup();
+    const sheet = await openSettings(user, 'off');
+    await within(sheet).findByText('Sources');
+    // Give the hidden section's reads a moment to fail.
+    await waitFor(() => expect(within(sheet).queryByText('Moving from Home Assistant')).toBeNull());
+    expect(within(sheet).queryByRole('button', { name: 'Move to Whombat' })).toBeNull();
+  });
+
+  it('lists what can move, what moves now and what can’t yet, on the Home Assistant source’s page', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await within(sheet).findByText('Moving now');
+    expect(within(sheet).getByRole('button', { name: 'Open: Moving Leeslamp' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Move: Eettafel' })).toBeTruthy();
+    // A network that moves as a whole moves with one button.
+    expect(within(sheet).getByRole('button', { name: /^Move all: / })).toBeTruthy();
+    // More than one match: Whombat doesn't guess.
+    expect(within(sheet).getByText('Voordeurslot')).toBeTruthy();
+    expect(within(sheet).getByText(/won’t guess/)).toBeTruthy();
+    expect(within(sheet).getByText(/no match in Whombat yet/)).toBeTruthy();
+  });
+
+  it('previews a move, gets it ready, switches, checks and says it works', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Move: Keuken spots' }));
+    await within(sheet).findByRole('heading', { name: 'Move Keuken spots to Whombat' });
+    expect(within(sheet).getByText('What moves')).toBeTruthy();
+    expect(within(sheet).getByText('Keuken spots signal')).toBeTruthy();
+    expect(within(sheet).getByText('Keuken spots firmware')).toBeTruthy();
+    expect(within(sheet).getByText('Spots at dinner time')).toBeTruthy();
+    expect(within(sheet).getByText('What Home Assistant keeps')).toBeTruthy();
+    expect(within(sheet).getByText('Lights on at sunset')).toBeTruthy();
+
+    await user.click(within(sheet).getByRole('button', { name: 'Get it ready' }));
+    await within(sheet).findByRole('heading', { name: 'Moving Keuken spots' });
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Check it' }));
+    const works = await within(sheet).findByRole('button', { name: 'It works' });
+    await waitFor(() => expect((works as HTMLButtonElement).disabled).toBe(false));
+    await user.click(works);
+    await within(sheet).findByText('Moved. Whombat runs it now.');
+    expect(within(sheet).queryByRole('button', { name: 'Move back' })).toBeNull();
+
+    // Back goes to the source's page, not to a preview that would get it ready twice.
+    await user.click(within(sheet).getByRole('button', { name: 'Back' }));
+    await within(sheet).findByRole('heading', { name: 'Move to Whombat' });
+  });
+
+  it('says what stops a move and keeps “Get it ready” off', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Move: Werkbank plug' }));
+    await within(sheet).findByText('What stops it');
+    expect((within(sheet).getByRole('button', { name: 'Get it ready' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it('switches Home Assistant’s automation off during a move, then moves it back', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Moving Leeslamp' }));
+    await within(sheet).findByRole('heading', { name: 'Moving Leeslamp' });
+    await user.click(within(sheet).getByRole('button', { name: 'Switch it off: Leeslamp uit om 23:00' }));
+    await within(sheet).findByText('Off in Home Assistant.');
+
+    await user.click(within(sheet).getByRole('button', { name: 'Move back' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Move Leeslamp back?' });
+    await user.click(within(ask).getByRole('button', { name: 'Move back' }));
+    await within(sheet).findByText('Moved back. Home Assistant runs it again.');
+  });
+
+  it('warns that Home Assistant must answer again before a whole network moves back', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: /^Move all: / }));
+    await within(sheet).findByText(/takes the whole Z-Wave network over/);
+    await user.click(within(sheet).getByRole('button', { name: 'Get it ready' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Move back' }));
+    const ask = await screen.findByRole('alertdialog');
+    expect(within(ask).getByText(/turn Z-Wave back on in Home Assistant/)).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    // Escape closed the question, not the page.
+    expect(within(sheet).getByRole('button', { name: 'Move back' })).toBeTruthy();
+  });
+
+  it('offers moving from an integration’s own page', async () => {
+    const user = userEvent.setup();
+    const sheet = await openSettings(user);
+    const hue = await within(sheet).findByText('Hue Bridge');
+    await user.click(
+      within(hue.parentElement?.parentElement as HTMLElement).getByRole('button', { name: 'Open' }),
+    );
+    await within(sheet).findByText('From Home Assistant');
+    await user.click(within(sheet).getByRole('button', { name: 'Move: Eettafel' }));
+    await within(sheet).findByRole('heading', { name: 'Move Eettafel to Whombat' });
+  });
+});
+
+describe('bringing Home Assistant’s automations over', () => {
+  afterEach(() => {
+    clearRememberedHouseStatus();
+  });
+
+  async function openAutomations(user: User) {
+    const sheet = await openSettings(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Home Assistant automations' }));
+    await within(sheet).findByRole('heading', { name: 'Home Assistant automations', level: 3 });
+    return sheet;
+  }
+
+  it('groups them: can come over, comes over with changes, stays in Home Assistant', async () => {
+    const user = userEvent.setup();
+    const sheet = await openAutomations(user);
+    await within(sheet).findByRole('heading', { name: /^Can come over · \d+$/ });
+    await within(sheet).findByRole('heading', { name: /^Comes over with changes · \d+$/ });
+    await within(sheet).findByRole('heading', { name: /^Stays in Home Assistant · \d+$/ });
+    expect(within(sheet).getByText('Open the gate when Sam arrives')).toBeTruthy();
+
+    // Scripts only.
+    await user.click(within(sheet).getByRole('button', { name: 'Scripts' }));
+    await within(sheet).findByText('Movie time');
+    await waitFor(() => expect(within(sheet).queryByText('Open the gate when Sam arrives')).toBeNull());
+  });
+
+  it('brings one over off, turns it on and switches Home Assistant’s off', async () => {
+    const user = userEvent.setup();
+    const sheet = await openAutomations(user);
+    await user.click(await within(sheet).findByRole('button', { name: /Lights on at sunset/ }));
+    await within(sheet).findByRole('heading', { name: 'Lights on at sunset' });
+    await user.click(within(sheet).getByRole('button', { name: 'Bring over' }));
+    const copy = await within(sheet).findByRole('switch', { name: 'Whombat’s copy' });
+    expect(copy.getAttribute('aria-checked')).toBe('false');
+    await user.click(copy);
+    await within(sheet).findByText(/Both are on now/);
+    await user.click(within(sheet).getByRole('button', { name: 'Switch it off' }));
+    await within(sheet).findByText('Home Assistant’s one is off now.');
+    await waitFor(() => expect(within(sheet).queryByText(/Both are on now/)).toBeNull());
+  });
+
+  it('marks the switch an automation waits for right where the reason shows, then looks again', async () => {
+    const user = userEvent.setup();
+    const sheet = await openAutomations(user);
+    await user.click(await within(sheet).findByRole('button', { name: /Pond pump at night/ }));
+    await within(sheet).findByText('Why it stays in Home Assistant');
+    await user.click(within(sheet).getByRole('button', { name: 'Everyday' }));
+    await within(sheet).findByText('It can come over now.');
+    expect(within(sheet).getByRole('button', { name: 'Bring over' })).toBeTruthy();
+  });
+
+  it('places a device in a room for an automation that needs it there', async () => {
+    const user = userEvent.setup();
+    const sheet = await openAutomations(user);
+    await user.click(await within(sheet).findByRole('button', { name: /Workbench plug off at night/ }));
+    const room = await within(sheet).findByRole('combobox', { name: /^Room: / });
+    const first = within(room).getAllByRole('option')[1] as HTMLOptionElement;
+    await user.selectOptions(room, first.value);
+    await within(sheet).findByText('It can come over now.');
+  });
+});
+
+describe('the House page asks about moves', () => {
+  afterEach(() => {
+    clearRememberedHouseStatus();
+  });
+
+  it('shows what a move waits for and opens the move in House settings', async () => {
+    const user = userEvent.setup();
+    await openHouse();
+    await screen.findByRole('heading', { name: 'Needs a word from you' });
+    expect(screen.getByText('Check that Leeslamp answers through Whombat.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Open: Leeslamp' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+    await within(sheet).findByRole('heading', { name: 'Moving Leeslamp' });
+    await user.click(within(sheet).getByRole('button', { name: 'Back' }));
+    await within(sheet).findByText('Sources');
+  });
+
+  it('asks nothing when the box doesn’t move devices', async () => {
+    await openHouse('off');
+    await screen.findByText('For you');
+    expect(screen.queryByText('Needs a word from you')).toBeNull();
+  });
+});

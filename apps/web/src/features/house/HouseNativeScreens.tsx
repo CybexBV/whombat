@@ -30,7 +30,7 @@ import {
   useHouseNativeInstanceRemove,
   useHouseNativeInstances,
 } from '@whombat/client/house-native/react';
-import type { HouseSettingsResponse } from '@whombat/core';
+import type { HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
 import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -234,6 +234,7 @@ export function HouseNativeInstancePage({
   onSetUp,
   onRemoved,
   escapeRef,
+  fromHa,
 }: {
   escapeRef?: NativeEscape;
   burrow: string;
@@ -241,6 +242,8 @@ export function HouseNativeInstancePage({
   rooms: HouseSettingsResponse['rooms'];
   onSetUp: (begin: BeginHouseSetup) => void;
   onRemoved: (title: string) => void;
+  /** Its devices that still go through Home Assistant, shown under its own devices once it is in the house. */
+  fromHa?: (source: { sourceId: string; integration: HouseIntegrationId }) => ReactNode;
 }) {
   const { tag } = useWebI18n();
   const locale = tag ?? 'en';
@@ -418,6 +421,7 @@ export function HouseNativeInstancePage({
           }
         />
       ) : null}
+      {inst.sourceId && fromHa ? fromHa({ sourceId: inst.sourceId, integration: inst.integration }) : null}
 
       <h3>{w.instance.manage}</h3>
       {health !== 'auth_revoked' && setUpAgain ? (

@@ -54,9 +54,10 @@ import {
   PlusGlyph,
   TechGlyph,
 } from './HouseIcons';
+import { HouseMovingNeedsWord } from './HouseMovingScreens';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
-import { HouseSettingsSheet } from './HouseSettingsSheet';
+import { type HouseSettingsPage, HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -71,7 +72,7 @@ type OpenSheet =
   | { kind: 'room'; roomId: string; groupName?: string }
   | { kind: 'tech' }
   | { kind: 'pick' }
-  | { kind: 'settings' }
+  | { kind: 'settings'; page?: HouseSettingsPage }
   | null;
 
 interface DoorConfirmState {
@@ -294,6 +295,14 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
             </button>
           </div>
         ) : null}
+
+        <HouseMovingNeedsWord
+          burrow={isMember ? null : burrow}
+          onOpenMove={(moveId) => setSheet({ kind: 'settings', page: { kind: 'move', moveId } })}
+          onOpenAutomations={() =>
+            setSheet({ kind: 'settings', page: { kind: 'haAutomations', sourceId: null } })
+          }
+        />
 
         <section aria-labelledby="house-foryou-heading">
           <div className={styles.sh}>
@@ -731,6 +740,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
             navigate('/chat');
           }}
           onToast={showToast}
+          initialPage={sheet.page}
         />
       ) : null}
 
