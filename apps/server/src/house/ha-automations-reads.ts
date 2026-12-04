@@ -387,6 +387,7 @@ export async function setHouseHaAutomationEnabled(
     offerSwitchOffHa: result.record.enabled && result.record.haStillEnabled,
     haWritable,
     replacementEventEmitted: result.changed,
+    nothingRunsIt: !result.record.enabled && !result.record.haStillEnabled,
   };
 }
 
@@ -419,7 +420,10 @@ export async function switchOffHouseHaAutomationInHa(
     });
   }
   const record = importRecordOf(row);
-  if (!record.haStillEnabled) return { record, outcome: 'already_off', bothOn: false };
+  const nothingRunsIt = !record.enabled && !record.haStillEnabled;
+  if (!record.haStillEnabled) return { record, outcome: 'already_off', bothOn: false, nothingRunsIt };
+  // Refused before Home Assistant is asked; the write below decides again, since the Whombat one can be turned off
+  // while Home Assistant answers.
   if (!row.enabled) {
     throw new ApiError('conflict', 'Turn the Whombat one on first.', {
       details: { code: 'replacement_off' },
@@ -433,26 +437,36 @@ export async function switchOffHouseHaAutomationInHa(
         { whombatId: row.id, how },
         { burrowId: access.burrow.id, actorId: access.principal.id },
       ),
-    ).record;
+    );
 
   if (body.confirmManual) {
-    const updated = await commitOff('manual_confirmed');
-    return { record: updated, outcome: 'manual_confirmed', bothOn: updated.bothOn };
+    const done = await commitOff('manual_confirmed');
+    return {
+      record: done.record,
+      outcome: 'manual_confirmed',
+      bothOn: done.record.bothOn,
+      nothingRunsIt: done.nothingRunsIt,
+    };
   }
 
   const source = haSources.find((s) => s.id === row.sourceId);
   const conn = await connectionRow(services, source?.connectionId ?? null);
   if (!source || !conn || conn.catalogId !== 'homeassistant' || conn.status !== 'active') {
-    return { record, outcome: 'ha_unreachable', bothOn: record.bothOn };
+    return { record, outcome: 'ha_unreachable', bothOn: record.bothOn, nothingRunsIt: false };
   }
   const tok = await heldToken(services, access.burrow.id, houseId, source.id);
   const outcome = await switchOffHaAutomationInHa(services, conn, {
     adminToken: tok.token,
     haEntityId: row.haEntityId,
   });
-  if (outcome !== 'switched_off') return { record, outcome, bothOn: record.bothOn };
-  const updated = await commitOff('switched_off');
-  return { record: updated, outcome: 'switched_off', bothOn: updated.bothOn };
+  if (outcome !== 'switched_off') return { record, outcome, bothOn: record.bothOn, nothingRunsIt: false };
+  const done = await commitOff('switched_off');
+  return {
+    record: done.record,
+    outcome: 'switched_off',
+    bothOn: done.record.bothOn,
+    nothingRunsIt: done.nothingRunsIt,
+  };
 }
 
 /** Removes a brought-over item. */

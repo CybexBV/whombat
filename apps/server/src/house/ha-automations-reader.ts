@@ -333,10 +333,13 @@ export async function readHaAutomationConfigs(
         const entityNames: Record<string, string> = {};
         const entityAreaIds: Record<string, string> = {};
         const entityLabels: Record<string, string[]> = {};
+        // Editor-made device triggers, conditions and actions name the entity by its registry id.
+        const entityRegistryIds: Record<string, string> = {};
         for (const ent of entities) {
           if (!ent.entity_id) continue;
           const eid = ent.entity_id.trim().toLowerCase();
           entityById.set(eid, ent);
+          if (typeof ent.id === 'string' && ent.id.trim()) entityRegistryIds[ent.id.trim()] = eid;
           const nm = nonEmptyStr(ent.name, 160) ?? nonEmptyStr(ent.original_name, 160);
           if (nm) entityNames[eid] = nm;
           const areaId =
@@ -537,6 +540,7 @@ export async function readHaAutomationConfigs(
           entityAreaIds,
           entityLabels,
           deviceLabels,
+          entityRegistryIds,
         };
 
         return { ok: true as const, snapshot };

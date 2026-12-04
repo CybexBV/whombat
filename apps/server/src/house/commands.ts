@@ -545,6 +545,25 @@ export const houseRoomsSet = defineCommand({
         .select()
         .from(houseSources)
         .where(and(eq(houseSources.houseId, house.id), inArray(houseSources.id, input.removeSourceIds)));
+      if (toRemove.length > 0) {
+        // Automations brought over from Home Assistant would vanish with their source, turned-on ones too, while
+        // the originals may already be off there. The source stays until none are left.
+        const imported = await tx
+          .select({ id: houseHaAutomationImports.id })
+          .from(houseHaAutomationImports)
+          .where(
+            inArray(
+              houseHaAutomationImports.sourceId,
+              toRemove.map((s) => s.id),
+            ),
+          )
+          .limit(1);
+        if (imported.length > 0) {
+          throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
+            details: { code: 'has_house_automations' },
+          });
+        }
+      }
       for (const s of toRemove) detachedSources.push({ id: s.id, engine: s.engine });
       if (toRemove.length > 0) {
         await tx.delete(houseSources).where(

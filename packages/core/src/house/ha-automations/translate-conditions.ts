@@ -24,10 +24,11 @@ import {
   lookupHelper,
   mapNumericAttribute,
   mapStateAttribute,
+  numericTemplateMatches,
   parseEntityIdList,
   parseHoldSeconds,
   parseStringOrList,
-  pickDeviceCapability,
+  resolveDeviceEntity,
   type TriggerConditionCollector,
 } from './translate-common.js';
 
@@ -323,6 +324,7 @@ function translateSimpleTemplateAsCondition(
       c,
     );
   }
+  if (!numericTemplateMatches(expr, c)) return null;
   const isAbove = expr.op === '>' || expr.op === '>=';
   if (expr.op === '>=' || expr.op === '<=') {
     c.changes.push({
@@ -488,6 +490,32 @@ export function translateSingleCondition(
       }
       days = parsedDays;
     }
+    if (after !== undefined && after === before) {
+      // Home Assistant passes such a window at every time of day; keep it there rather than guess.
+      c.reasons.push({ code: 'unsupported_condition', platform: 'time', detail: `${after}-${before}` });
+      return null;
+    }
+    if (after !== undefined && before !== undefined && days && after > before) {
+      // Home Assistant checks today's weekday on both sides of midnight; Whombat's overnight window counts the
+      // small hours as the evening before. Two one-sided windows on the same days mean exactly Home Assistant's.
+      const evening = HouseTimeCondition.safeParse({
+        kind: 'time',
+        after,
+        days,
+        timeZone: c.index.ctx.timeZone,
+      });
+      const morning = HouseTimeCondition.safeParse({
+        kind: 'time',
+        before,
+        days,
+        timeZone: c.index.ctx.timeZone,
+      });
+      if (!evening.success || !morning.success) {
+        c.reasons.push({ code: 'unsupported_condition', platform: 'time' });
+        return null;
+      }
+      return { kind: 'any', conditions: [evening.data, morning.data] };
+    }
     const parsed = HouseTimeCondition.safeParse({
       kind: 'time',
       ...(after ? { after } : {}),
@@ -589,15 +617,23 @@ export function translateSingleCondition(
     const eid = typeof raw.entity_id === 'string' ? raw.entity_id.trim() : undefined;
     const domain = typeof raw.domain === 'string' ? raw.domain.trim().toLowerCase() : '';
     const type = typeof raw.type === 'string' ? raw.type.trim().toLowerCase() : '';
-    const cap = pickDeviceCapability(c.index, devId, eid, domain, type);
-    if (!cap) {
-      c.reasons.push({ code: 'unmapped_device', entityId: eid ?? devId, platform: domain || 'device' });
-      return null;
-    }
+    const cap = resolveDeviceEntity(c, eid, devId, domain || 'device');
+    if (!cap) return null;
+    const forSec = parseHoldSeconds(raw.for, c, cap.entityId ?? undefined);
+    if (forSec === null) return null;
 
     if (raw.above !== undefined || raw.below !== undefined) {
       const above = finiteNum(raw.above) ?? undefined;
       const below = finiteNum(raw.below) ?? undefined;
+      if (forSec !== undefined) {
+        // Whombat's numeric check has no hold time.
+        c.reasons.push({
+          code: 'unsupported_device_condition',
+          platform: `${domain}:${type}:for`,
+          targetName: cap.deviceName,
+        });
+        return null;
+      }
       const parsed = HouseNumericCondition.safeParse({
         kind: 'numeric',
         deviceId: cap.deviceId,
@@ -641,6 +677,7 @@ export function translateSingleCondition(
         capabilityId: cap.capabilityId,
         ...(mapped.is ? { is: mapped.is } : {}),
         ...(mapped.isNot ? { isNot: mapped.isNot } : {}),
+        ...(forSec ? { forSeconds: forSec } : {}),
       };
     }
 

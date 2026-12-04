@@ -317,7 +317,16 @@ export function houseHaAutomationsText(locale?: string | null) {
     reasonText: (reason: Pick<HouseHaReason, 'code' | 'allowlistCode'>) =>
       reason.allowlistCode ? w.allowlist[reason.allowlistCode] : w.reasons[reason.code],
     allowlistText: (code: HouseAllowlistRefusalCode) => w.allowlist[code],
-    changeText: (change: Pick<HouseHaChange, 'code'>) => w.changes[change.code],
+    /** One change it makes; a helper copy names what in Home Assistant keeps using the original. */
+    changeText: (change: Pick<HouseHaChange, 'code' | 'names'>) =>
+      change.code === 'helper_copied' && change.names && change.names.length > 0
+        ? interpolate(w.helperCopiedUsedBy, {
+            names: listText(
+              w,
+              change.names.map((n) => `“${n}”`),
+            ),
+          })
+        : w.changes[change.code],
     switchOutcomeText: (outcome: HouseHaSwitchOffOutcome) => w.switchOutcome[outcome],
     /** A refused op in words (`failed` when the server sent no known code). */
     refusalText: (err: unknown) => {

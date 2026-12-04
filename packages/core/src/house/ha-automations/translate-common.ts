@@ -10,7 +10,7 @@ import {
   MAX_HOLD_SECONDS,
 } from '../automations/model.js';
 import { parseHaDurationSeconds } from './duration.js';
-import { hasTemplateSyntax } from './templates.js';
+import { hasTemplateSyntax, type SimpleTemplateNumericCmp } from './templates.js';
 import type { HouseHaLookupIndex } from './types.js';
 
 export interface TriggerConditionCollector {
@@ -18,6 +18,11 @@ export interface TriggerConditionCollector {
   changes: HouseHaChange[];
   reasons: HouseHaReason[];
   dependencies: Map<string, { kind: HouseHaItemKind; haEntityId: string }>;
+  /**
+   * Steps that start a script without waiting for it (`script.turn_on`); once the whole list is known, each is
+   * checked against what follows it.
+   */
+  startedScripts?: Set<object>;
 }
 
 export function asRecord(v: unknown): Record<string, unknown> | null {
@@ -198,69 +203,64 @@ export function isHelperEntityId(eid: string): boolean {
   );
 }
 
-export function pickDeviceCapability(
-  index: HouseHaLookupIndex,
+/**
+ * Finds the capability a device trigger, condition or action names. Home Assistant's editor stores the entity as
+ * its registry id (older configs as an entity id); a registry id is looked up in the read's registry map. One that
+ * isn't there, or a device-level reference with no entity at all, is refused: picking one of the device's parts
+ * would act on the wrong relay or watch the wrong sensor on a device with several.
+ */
+export function resolveDeviceEntity(
+  c: TriggerConditionCollector,
+  entityRef: string | undefined,
   deviceId: string | undefined,
-  entityId: string | undefined,
-  domain: string,
-  deviceType: string,
+  platform: string,
 ): HouseAutomationCapabilityInfo | null {
-  if (entityId) {
-    const direct = index.byEntityId.get(entityId.trim().toLowerCase());
-    if (direct) return direct;
+  const ref = entityRef?.trim();
+  if (!ref) {
+    c.reasons.push({ code: 'unmapped_device', entityId: deviceId, platform });
+    return null;
   }
-  if (!deviceId) return null;
-  const caps = index.byHaDeviceId.get(deviceId) ?? [];
-  if (caps.length === 0) return null;
-
-  const dom = domain.trim().toLowerCase();
-  const type = deviceType.trim().toLowerCase();
-
-  if (dom === 'binary_sensor') {
-    const binaries = caps.filter((c) => c.kind === 'binary');
-    const dcMatch = (want: string[]) =>
-      binaries.find((c) => c.meta.deviceClass && want.includes(c.meta.deviceClass.toLowerCase()));
-    if (type.includes('motion')) return dcMatch(['motion', 'occupancy', 'presence']) ?? binaries[0] ?? null;
-    if (type.includes('occupied')) return dcMatch(['occupancy', 'presence', 'motion']) ?? binaries[0] ?? null;
-    if (type === 'opened' || type === 'closed' || type === 'is_open' || type === 'is_not_open') {
-      return dcMatch(['door', 'window', 'opening', 'garage_door']) ?? binaries[0] ?? null;
+  let eid = ref.toLowerCase();
+  if (!eid.includes('.')) {
+    const registry = c.index.ctx.snapshotMeta?.entityRegistryIds;
+    const mapped = registry?.[ref] ?? registry?.[eid];
+    if (!mapped) {
+      c.reasons.push({ code: 'unknown_registry_entry', entityId: ref, platform });
+      return null;
     }
-    if (type.includes('moisture')) return dcMatch(['moisture']) ?? binaries[0] ?? null;
-    if (type.includes('smoke')) return dcMatch(['smoke']) ?? binaries[0] ?? null;
-    if (type.includes('gas')) return dcMatch(['gas', 'carbon_monoxide']) ?? binaries[0] ?? null;
-    return binaries[0] ?? null;
+    eid = mapped.trim().toLowerCase();
   }
-
-  if (dom === 'sensor') {
-    const sensors = caps.filter((c) => c.kind === 'sensor' || c.kind === 'energy');
-    if (type === 'temperature')
-      return sensors.find((c) => c.meta.deviceClass === 'temperature') ?? sensors[0] ?? null;
-    if (type === 'humidity')
-      return sensors.find((c) => c.meta.deviceClass === 'humidity') ?? sensors[0] ?? null;
-    if (type === 'illuminance')
-      return sensors.find((c) => c.meta.deviceClass === 'illuminance') ?? sensors[0] ?? null;
-    if (type === 'power')
-      return sensors.find((c) => c.meta.deviceClass === 'power' || c.kind === 'energy') ?? sensors[0] ?? null;
-    if (type === 'battery_level')
-      return sensors.find((c) => c.meta.deviceClass === 'battery') ?? sensors[0] ?? null;
-    return sensors[0] ?? null;
+  const cap = c.index.byEntityId.get(eid);
+  if (!cap) {
+    c.reasons.push({
+      code: 'unmapped_entity',
+      entityId: eid,
+      targetName: c.index.ctx.snapshotMeta?.entityNames?.[eid] ?? eid,
+    });
+    return null;
   }
+  return cap;
+}
 
-  if (
-    dom === 'light' ||
-    dom === 'switch' ||
-    dom === 'fan' ||
-    dom === 'cover' ||
-    dom === 'lock' ||
-    dom === 'climate'
-  ) {
-    return caps.find((c) => c.kind === dom) ?? null;
-  }
-  if (dom === 'alarm_control_panel') return caps.find((c) => c.kind === 'alarm') ?? null;
-  if (dom === 'media_player') return caps.find((c) => c.kind === 'media') ?? null;
-
-  // Button / remote device triggers (hue, zha, shelly, mqtt, zwave_js, button, etc.).
-  const btn = caps.find((c) => c.kind === 'button');
-  if (btn) return btn;
-  return null;
+/**
+ * Whether a numeric template comparison means the same as Whombat's numeric check. Whombat's check is false while
+ * the value isn't a number; Home Assistant's `| float(D)` uses D then, `| int` rounds toward zero first, and a bare
+ * `states(...)` is text that never compares to a number. Those are refused unless they come out the same.
+ */
+export function numericTemplateMatches(
+  expr: SimpleTemplateNumericCmp,
+  c: TriggerConditionCollector,
+): boolean {
+  const refuse = (detail: string) => {
+    c.reasons.push({ code: 'unsupported_template', entityId: expr.entityId, detail });
+    return false;
+  };
+  if (expr.cast === 'int') return refuse('int');
+  if (expr.cast === 'none') return expr.attribute ? true : refuse('text');
+  if (expr.castDefault === undefined) return true;
+  const d = expr.castDefault;
+  const t = expr.threshold;
+  const defaultPasses =
+    expr.op === '>' ? d > t : expr.op === '>=' ? d >= t : expr.op === '<' ? d < t : d <= t;
+  return defaultPasses ? refuse(`float(${d})`) : true;
 }

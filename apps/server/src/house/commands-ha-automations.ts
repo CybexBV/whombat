@@ -497,6 +497,10 @@ export const houseHaAutomationsSwitchedOff = defineCommand({
         details: { code: 'invalid_target' },
       });
     }
+    // Whether the Whombat one is on is decided here, inside the write: it may have been turned off while Home
+    // Assistant was being asked. Home Assistant's original is off either way, so that is recorded, and the answer
+    // says nothing runs the automation now.
+    const nothingRunsIt = !row.enabled;
     const [updated] = await tx
       .update(houseHaAutomationImports)
       .set({ haEnabledLastSeen: false, haSwitchedOffAt: ctx.now, bothOnSince: null, updatedAt: ctx.now })
@@ -508,9 +512,9 @@ export const houseHaAutomationsSwitchedOff = defineCommand({
       kind: 'System',
       text: null,
       where: 'House',
-      payload: { houseId, whombatId: row.id, haEntityId: row.haEntityId, how: input.how },
+      payload: { houseId, whombatId: row.id, haEntityId: row.haEntityId, how: input.how, nothingRunsIt },
     });
-    return { record: importRecordOf(updated) };
+    return { record: importRecordOf(updated), nothingRunsIt };
   },
 });
 

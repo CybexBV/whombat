@@ -28,7 +28,7 @@ import { stablePreviewId } from './duration.js';
 import { translateHaHelper } from './helpers-translator.js';
 import { translateHaScene } from './scenes-translator.js';
 import { summarizeHouseProgram, summarizeHouseSequence } from './summarize.js';
-import { translateHaActions } from './translate-actions.js';
+import { settleStartedScripts, translateHaActions } from './translate-actions.js';
 import { translateHaConditions } from './translate-conditions.js';
 import { asRecord, type TriggerConditionCollector, translateHaTriggers } from './translate-triggers.js';
 import {
@@ -64,6 +64,16 @@ function dedupeChanges(changes: readonly HouseHaChange[]): HouseHaChange[] {
     out.push(ch);
   }
   return out;
+}
+
+/** Every helper an automation or script uses becomes Whombat's own copy; that is a change worth naming. */
+function noteHelperCopies(c: TriggerConditionCollector): void {
+  for (const dep of c.dependencies.values()) {
+    if (dep.kind !== 'helper') continue;
+    const helper = c.index.helperByEntityId.get(dep.haEntityId);
+    if (!helper?.definition) continue;
+    c.changes.push({ code: 'helper_copied', entityId: dep.haEntityId, targetName: helper.name });
+  }
 }
 
 function translateMode(
@@ -139,10 +149,13 @@ export function translateHaScript(script: RawHaStoredScript, index: HouseHaLooku
     changes: [],
     reasons: [],
     dependencies: new Map(),
+    startedScripts: new Set(),
   };
 
   const { mode, sourceMode } = translateMode(cfg.mode, collector.changes);
   const steps = translateHaActions(cfg.sequence, collector, { allowConditionLift: false });
+  settleStartedScripts(steps, collector);
+  noteHelperCopies(collector);
 
   const reasons = dedupeReasons(collector.reasons);
   const changes = dedupeChanges(collector.changes);
@@ -329,6 +342,7 @@ export function translateHaAutomation(
     changes: [],
     reasons: [],
     dependencies: new Map(),
+    startedScripts: new Set(),
   };
 
   const { mode, sourceMode } = translateMode(cfg.mode, collector.changes);
@@ -338,6 +352,12 @@ export function translateHaAutomation(
     allowConditionLift: true,
     liftedConditions: conditions,
   });
+  settleStartedScripts(steps, collector);
+  noteHelperCopies(collector);
+  if (cfg.initial_state === true || cfg.initial_state === 'true' || cfg.initial_state === 'on') {
+    // Home Assistant turns its original back on at every restart, even after it was switched off for this one.
+    collector.changes.push({ code: 'ha_turns_it_back_on', entityId: haEntityId, targetName: name });
+  }
 
   const reasons = dedupeReasons(collector.reasons);
   const changes = dedupeChanges(collector.changes);
@@ -487,6 +507,7 @@ export function translateHaMigrationSnapshot(
       entityAreaIds: snapshot.entityAreaIds,
       entityLabels: snapshot.entityLabels,
       deviceLabels: snapshot.deviceLabels,
+      entityRegistryIds: snapshot.entityRegistryIds,
     },
   });
 
@@ -534,6 +555,25 @@ export function translateHaMigrationSnapshot(
     const tr = translateHaAutomation(a, index);
     automations.push(tr);
     automationByEntityId.set(tr.haEntityId, tr);
+  }
+
+  // A helper brought over is a copy: what stays in Home Assistant and uses it keeps using Home Assistant's own.
+  for (const helper of helpers) {
+    if (!helper.definition) continue;
+    const users = [...automations, ...scripts]
+      .filter(
+        (item) =>
+          item.status === 'stays_in_ha' && item.dependencies.some((d) => d.haEntityId === helper.haEntityId),
+      )
+      .map((item) => item.name)
+      .sort((a, b) => a.localeCompare(b));
+    helper.changes.push({
+      code: 'helper_copied',
+      entityId: helper.haEntityId,
+      targetName: helper.name,
+      ...(users.length > 0 ? { names: users.slice(0, 12) } : {}),
+    });
+    if (helper.status === 'can_move') helper.status = 'can_move_with_changes';
   }
 
   helpers.sort((a, b) => a.name.localeCompare(b.name) || a.haEntityId.localeCompare(b.haEntityId));

@@ -12,7 +12,7 @@ import {
   MAX_AUTOMATION_TRIGGERS,
   MAX_SUN_OFFSET_MINUTES,
 } from '../automations/model.js';
-import { parseHaClockTime, parseHaDurationSeconds } from './duration.js';
+import { parseHaClockTime, parseHaDurationSeconds, parseHaWeekdays } from './duration.js';
 import { hasTemplateSyntax, parseSimpleHaTemplate, type SimpleTemplateExpr } from './templates.js';
 import {
   asList,
@@ -23,10 +23,11 @@ import {
   lookupHelper,
   mapNumericAttribute,
   mapStateAttribute,
+  numericTemplateMatches,
   parseEntityIdList,
   parseHoldSeconds,
   parseStringOrList,
-  pickDeviceCapability,
+  resolveDeviceEntity,
   type TriggerConditionCollector,
 } from './translate-common.js';
 
@@ -84,29 +85,40 @@ function translateStateTriggerForEntity(
       c.reasons.push({ code: 'unmapped_person', entityId: eid });
       return [];
     }
-    const toVals = toParsed?.values.map((v) => v.toLowerCase()) ?? [];
-    const fromVals = fromParsed?.values.map((v) => v.toLowerCase()) ?? [];
-    const out: HouseAutomationTrigger[] = [];
-    if (toVals.includes('home')) {
-      c.changes.push({ code: 'presence_uses_whombat_sharing', entityId: eid, targetName: mapped.name });
-      out.push({
-        kind: 'presence',
-        event: 'arrives',
-        personId: mapped.principalId,
-        ...(forSeconds ? { forSeconds } : {}),
-      });
-    } else if (toVals.includes('not_home') || (toVals.length === 0 && fromVals.includes('home'))) {
-      c.changes.push({ code: 'presence_uses_whombat_sharing', entityId: eid, targetName: mapped.name });
-      out.push({
-        kind: 'presence',
-        event: 'leaves',
-        personId: mapped.principalId,
-        ...(forSeconds ? { forSeconds } : {}),
-      });
-    } else {
-      c.reasons.push({ code: 'non_home_zone', entityId: eid, detail: toVals[0] });
+    const toVals = [...new Set(toParsed?.values.map((v) => v.toLowerCase()) ?? [])];
+    const fromVals = [...new Set(fromParsed?.values.map((v) => v.toLowerCase()) ?? [])];
+    // Whombat knows home and away, not Home Assistant's other zones: every value must be one of those, or the
+    // trigger stays there (`to: [home, work]` would otherwise lose “work”).
+    const otherZone = [...toVals, ...fromVals].find((v) => v !== 'home' && v !== 'not_home');
+    if (otherZone !== undefined) {
+      c.reasons.push({ code: 'non_home_zone', entityId: eid, detail: otherZone.slice(0, 80) });
+      return [];
     }
-    return out;
+    const events: ('arrives' | 'leaves')[] = [];
+    if (toVals.length === 0) {
+      if (fromVals.length === 1 && fromVals[0] === 'home') events.push('leaves');
+    } else {
+      for (const v of toVals) {
+        // A `from` that isn't simply the other side narrows the change in a way Whombat can't express.
+        const other = v === 'home' ? 'not_home' : 'home';
+        if (fromVals.some((f) => f !== other)) {
+          c.reasons.push({ code: 'non_home_zone', entityId: eid, detail: fromVals.join(',').slice(0, 80) });
+          return [];
+        }
+        events.push(v === 'home' ? 'arrives' : 'leaves');
+      }
+    }
+    if (events.length === 0) {
+      c.reasons.push({ code: 'non_home_zone', entityId: eid });
+      return [];
+    }
+    c.changes.push({ code: 'presence_uses_whombat_sharing', entityId: eid, targetName: mapped.name });
+    return events.map((event) => ({
+      kind: 'presence' as const,
+      event,
+      personId: mapped.principalId,
+      ...(forSeconds ? { forSeconds } : {}),
+    }));
   }
 
   // 2. Household presence via `zone.home`
@@ -375,6 +387,7 @@ function translateSimpleTemplateAsTrigger(
     );
   }
   if (expr.kind === 'numeric_cmp') {
+    if (!numericTemplateMatches(expr, c)) return [];
     const isAbove = expr.op === '>' || expr.op === '>=';
     if (expr.op === '>=' || expr.op === '<=') {
       c.changes.push({
@@ -397,6 +410,54 @@ function translateSimpleTemplateAsTrigger(
   c.reasons.push({ code: 'unsupported_template' });
   return [];
 }
+
+/** Home Assistant events that report a remote's or wall switch's button press. */
+const BUTTON_EVENT_TYPES = new Set([
+  'hue_event',
+  'zha_event',
+  'deconz_event',
+  'shelly.click',
+  'knx_event',
+  'zwave_js_value_notification',
+  'zwave_js_notification',
+  'lutron_caseta_button_event',
+  'homematic.keypress',
+  'esphome.button_pressed',
+]);
+
+/** Device trigger domains that name one of the device's entities (the rest are device-level events). */
+const ENTITY_DEVICE_DOMAINS = new Set([
+  'binary_sensor',
+  'sensor',
+  'light',
+  'switch',
+  'fan',
+  'cover',
+  'lock',
+  'climate',
+  'alarm_control_panel',
+  'media_player',
+  'valve',
+  'siren',
+]);
+
+/** Device-level trigger domains whose events are presses (buttons, remotes, wall switches). */
+const BUTTON_DEVICE_DOMAINS = new Set([
+  'button',
+  'event',
+  'hue',
+  'zha',
+  'deconz',
+  'shelly',
+  'mqtt',
+  'zwave_js',
+  'knx',
+  'lutron_caseta',
+  'tasmota',
+  'homekit_controller',
+]);
+
+const BUTTON_WORDS = /press|click|button|release|hold|rotat|shake|tap|double|triple|long|short|remote/;
 
 function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollector): HouseAutomationTrigger[] {
   const raw = asRecord(rawTrigger);
@@ -451,6 +512,16 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
       c.reasons.push({ code: 'unsupported_trigger', platform: 'time' });
       return [];
     }
+    // Home Assistant 2025.8+ limits a time trigger to some weekdays; they go in the cron's day-of-week field.
+    let dow = '*';
+    if (raw.weekday !== undefined && raw.weekday !== null) {
+      const days = parseHaWeekdays(raw.weekday);
+      if (!days) {
+        c.reasons.push({ code: 'unsupported_trigger', platform: 'time:weekday' });
+        return [];
+      }
+      dow = days.length === 7 ? '*' : days.join(',');
+    }
     const out: HouseAutomationTrigger[] = [];
     for (const at of ats) {
       const parsed = parseHaClockTime(at);
@@ -471,7 +542,7 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
       }
       const trig = HouseScheduleTrigger.safeParse({
         kind: 'schedule',
-        schedule: { kind: 'cron', expr: `${parsed.minute} ${parsed.hour} * * *` },
+        schedule: { kind: 'cron', expr: `${parsed.minute} ${parsed.hour} * * ${dow}` },
         timeZone: c.index.ctx.timeZone,
       });
       if (!trig.success) {
@@ -622,45 +693,11 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
       return [{ kind: 'helper', helperId: found.def.id, change: 'timer', event: mappedTimerEv }];
     }
 
-    // Known button/remote hardware events mapped to a house `button` capability
-    const buttonEvents = new Set([
-      'hue_event',
-      'zha_event',
-      'deconz_event',
-      'shelly.click',
-      'knx_event',
-      'zwave_js_value_notification',
-    ]);
-    if (buttonEvents.has(eventType)) {
-      const devId = typeof data.device_id === 'string' ? data.device_id.trim() : undefined;
-      const eid = typeof data.entity_id === 'string' ? data.entity_id.trim().toLowerCase() : undefined;
-      const cap = pickDeviceCapability(c.index, devId, eid, 'button', eventType);
-      if (cap && cap.kind === 'button') {
-        const rawKind =
-          typeof data.type === 'string'
-            ? data.type
-            : typeof data.command === 'string'
-              ? data.command
-              : typeof data.click_type === 'string'
-                ? data.click_type
-                : typeof data.event === 'number' || typeof data.event === 'string'
-                  ? String(data.event)
-                  : undefined;
-        c.changes.push({
-          code: 'event_trigger_normalized',
-          entityId: cap.entityId ?? undefined,
-          targetName: cap.deviceName,
-          from: eventType,
-        });
-        return [
-          {
-            kind: 'event',
-            deviceId: cap.deviceId,
-            capabilityId: cap.capabilityId,
-            ...(rawKind ? { eventKind: rawKind.slice(0, 64) } : {}),
-          },
-        ];
-      }
+    // Remote and wall-switch presses stay in Home Assistant until Whombat's automations name button events: a
+    // translation would lose which button (Hue's `subtype`, Shelly's `channel`, Z-Wave's `property_key`).
+    if (BUTTON_EVENT_TYPES.has(eventType)) {
+      c.reasons.push({ code: 'button_press_not_brought_over', platform: eventType });
+      return [];
     }
 
     c.reasons.push({ code: 'unsupported_event_trigger', platform: eventType || 'event' });
@@ -672,11 +709,21 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
     const eid = typeof raw.entity_id === 'string' ? raw.entity_id.trim() : undefined;
     const domain = typeof raw.domain === 'string' ? raw.domain.trim().toLowerCase() : '';
     const type = typeof raw.type === 'string' ? raw.type.trim().toLowerCase() : '';
-    const subtype = typeof raw.subtype === 'string' ? raw.subtype.trim().toLowerCase() : undefined;
+    const subtype = typeof raw.subtype === 'string' ? raw.subtype.trim().toLowerCase() : '';
 
-    const cap = pickDeviceCapability(c.index, devId, eid, domain, type);
-    if (!cap) {
-      c.reasons.push({ code: 'unmapped_device', entityId: eid ?? devId, platform: domain || 'device' });
+    if (!ENTITY_DEVICE_DOMAINS.has(domain)) {
+      const press = BUTTON_DEVICE_DOMAINS.has(domain) || BUTTON_WORDS.test(`${type} ${subtype}`);
+      c.reasons.push({
+        code: press ? 'button_press_not_brought_over' : 'unsupported_device_trigger',
+        platform: `${domain || 'device'}:${type}`.slice(0, 80),
+      });
+      return [];
+    }
+
+    const cap = resolveDeviceEntity(c, eid, devId, domain);
+    if (!cap) return [];
+    if (cap.kind === 'button') {
+      c.reasons.push({ code: 'button_press_not_brought_over', platform: `${domain}:${type}`.slice(0, 80) });
       return [];
     }
 
@@ -711,19 +758,6 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
         return [];
       }
       return [parsed.data];
-    }
-
-    // Button device triggers
-    if (cap.kind === 'button') {
-      const eventKind = [type, subtype].filter(Boolean).join(':').slice(0, 64) || undefined;
-      return [
-        {
-          kind: 'event',
-          deviceId: cap.deviceId,
-          capabilityId: cap.capabilityId,
-          ...(eventKind ? { eventKind } : {}),
-        },
-      ];
     }
 
     // Discrete state device triggers

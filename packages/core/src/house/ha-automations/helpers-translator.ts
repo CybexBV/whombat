@@ -29,14 +29,19 @@ const ON_OPTION_WORDS = new Set([
 ]);
 const OFF_OPTION_WORDS = new Set(['off', 'false', 'no', 'inactive', 'disabled', 'closed', 'uit', 'nee']);
 
-function pickTwoOptionMapping(options: readonly [string, string]): { off: string; on: string } {
+function pickTwoOptionMapping(options: readonly [string, string]): {
+  off: string;
+  on: string;
+  first: string;
+} {
   const [a, b] = options;
   const al = a.trim().toLowerCase();
   const bl = b.trim().toLowerCase();
-  if (ON_OPTION_WORDS.has(al) && !ON_OPTION_WORDS.has(bl)) return { off: b, on: a };
-  if (OFF_OPTION_WORDS.has(bl) && !OFF_OPTION_WORDS.has(al)) return { off: b, on: a };
+  // `first` keeps Home Assistant's order, so `select_first` and `select_last` pick by position, not by meaning.
+  if (ON_OPTION_WORDS.has(al) && !ON_OPTION_WORDS.has(bl)) return { off: b, on: a, first: a };
+  if (OFF_OPTION_WORDS.has(bl) && !OFF_OPTION_WORDS.has(al)) return { off: b, on: a, first: a };
   // Default: first option is the resting/off state, second is the active/on state.
-  return { off: a, on: b };
+  return { off: a, on: b, first: a };
 }
 
 function finiteNum(v: unknown): number | null {

@@ -68,6 +68,18 @@ describe('house Home Assistant automations in the apps', () => {
     );
   });
 
+  it('names what keeps using a copied helper, and warns when nothing runs an automation', () => {
+    for (const locale of ['en', 'nl']) {
+      const t = houseHaAutomationsText(locale);
+      const named = t.changeText({ code: 'helper_copied', names: ['Guest unlock', 'Night lock'] });
+      expect(named).toContain('Guest unlock');
+      expect(named).toContain('Night lock');
+      expect(named).not.toMatch(/\{\w+\}/);
+      expect(t.changeText({ code: 'helper_copied' })).toBe(t.changes.helper_copied);
+      expect(t.nothingRunsIt).toContain('Home Assistant');
+    }
+  });
+
   it('describes what an automation does with its names, numbers and times', () => {
     const en = houseHaAutomationsText('en').describeSummary(SUMMARY);
     expect(en.triggers).toHaveLength(3);

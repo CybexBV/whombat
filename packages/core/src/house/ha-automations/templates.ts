@@ -21,6 +21,9 @@ export type SimpleTemplateExpr =
       attribute?: string;
       op: '>' | '>=' | '<' | '<=';
       threshold: number;
+      /** How the value was made a number first: not at all (`none`), `| float` (with its default) or `| int`. */
+      cast: 'none' | 'float' | 'int';
+      castDefault?: number;
     }
   | {
       kind: 'and';
@@ -30,6 +33,8 @@ export type SimpleTemplateExpr =
       kind: 'or';
       clauses: SimpleTemplateExpr[];
     };
+
+export type SimpleTemplateNumericCmp = Extract<SimpleTemplateExpr, { kind: 'numeric_cmp' }>;
 
 export type ParseSimpleTemplateResult = { ok: true; expr: SimpleTemplateExpr } | { ok: false };
 
@@ -169,21 +174,35 @@ function parseQuotedStringOrList(raw: string): string[] | null {
 interface ParsedAccessor {
   entityId: string;
   attribute?: string;
-  castNumeric: boolean;
+  cast: 'none' | 'float' | 'int';
+  castDefault?: number;
 }
 
 function parseAccessor(raw: string): ParsedAccessor | null {
   const s = stripBalancedParens(raw);
-  // Split optional safe filters: `| float`, `| float(0)`, `| int`, `| int(0)`, `| lower`, `| trim`.
+  // Split optional filters: `| float`, `| float(0)`, `| int`, `| int(0)`, `| lower`, `| trim`, `| string`, in order:
+  // what the value is at the end (text or a number, and how it got there) decides what the comparison means.
   const pipeParts = s.split('|').map((p) => p.trim());
   const base = stripBalancedParens(pipeParts[0] ?? '');
-  let castNumeric = false;
+  let cast: ParsedAccessor['cast'] = 'none';
+  let castDefault: number | undefined;
   for (let i = 1; i < pipeParts.length; i++) {
     const f = pipeParts[i] ?? '';
-    if (/^(?:float|int)(?:\(\s*[+-]?\d+(?:\.\d+)?\s*\))?$/i.test(f)) {
-      castNumeric = true;
-    } else if (/^(?:lower|trim|string)$/i.test(f)) {
-      // Harmless normalization on state strings.
+    const num = /^(float|int)(?:\(\s*([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
+    if (num) {
+      const kind = (num[1] ?? '').toLowerCase() as 'float' | 'int';
+      if (kind === 'int' || cast === 'int') {
+        cast = 'int';
+      } else if (cast === 'none') {
+        cast = 'float';
+        castDefault = num[2] !== undefined ? Number(num[2]) : undefined;
+      }
+    } else if (/^string$/i.test(f)) {
+      cast = 'none';
+      castDefault = undefined;
+    } else if (/^(?:lower|trim)$/i.test(f)) {
+      // Text normalization; on a number it is an error in Home Assistant, so that stays there.
+      if (cast !== 'none') return null;
     } else {
       return null;
     }
@@ -193,7 +212,7 @@ function parseAccessor(raw: string): ParsedAccessor | null {
   if (statesMatch) {
     const eid = unquote(statesMatch[1] ?? '')?.toLowerCase();
     if (!eid || !ENTITY_RE.test(eid)) return null;
-    return { entityId: eid, castNumeric };
+    return { entityId: eid, cast, ...(castDefault !== undefined ? { castDefault } : {}) };
   }
 
   const attrMatch = /^state_attr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(base);
@@ -201,7 +220,7 @@ function parseAccessor(raw: string): ParsedAccessor | null {
     const eid = unquote(attrMatch[1] ?? '')?.toLowerCase();
     const attr = unquote(attrMatch[2] ?? '');
     if (!eid || !ENTITY_RE.test(eid) || !attr || !ATTR_RE.test(attr)) return null;
-    return { entityId: eid, attribute: attr, castNumeric };
+    return { entityId: eid, attribute: attr, cast, ...(castDefault !== undefined ? { castDefault } : {}) };
   }
 
   return null;
@@ -256,7 +275,7 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
     const effNeg = op === '!=' ? !negated : negated;
     const accL = parseAccessor(lhs);
     const strR = unquote(rhs);
-    if (accL && strR !== null) {
+    if (accL && strR !== null && accL.cast === 'none') {
       return {
         kind: 'state_eq',
         entityId: accL.entityId,
@@ -267,7 +286,7 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
     }
     const accR = parseAccessor(rhs);
     const strL = unquote(lhs);
-    if (accR && strL !== null) {
+    if (accR && strL !== null && accR.cast === 'none') {
       return {
         kind: 'state_eq',
         entityId: accR.entityId,
@@ -298,6 +317,8 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
           ...(accL.attribute ? { attribute: accL.attribute } : {}),
           op,
           threshold,
+          cast: accL.cast,
+          ...(accL.castDefault !== undefined ? { castDefault: accL.castDefault } : {}),
         };
       }
       const accR = parseAccessor(rhs);
@@ -316,6 +337,8 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
           ...(accR.attribute ? { attribute: accR.attribute } : {}),
           op: flipped[op],
           threshold,
+          cast: accR.cast,
+          ...(accR.castDefault !== undefined ? { castDefault: accR.castDefault } : {}),
         };
       }
     }

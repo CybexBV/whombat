@@ -62,7 +62,7 @@ export const houseHaAutomationImports = pgTable(
     sequence: jsonb('sequence').$type<HouseSequenceDefinition | null>(),
     helperDefinition: jsonb('helper_definition').$type<HouseHelperDefinition | null>(),
     helperState: jsonb('helper_state').$type<HouseHelperState | null>(),
-    selectOptionMap: jsonb('select_option_map').$type<{ off: string; on: string } | null>(),
+    selectOptionMap: jsonb('select_option_map').$type<{ off: string; on: string; first?: string } | null>(),
     scene: jsonb('scene').$type<HouseSceneDefinition | null>(),
     changes: jsonb('changes').$type<HouseHaChange[]>().notNull().default([]),
     haEnabledLastSeen: boolean('ha_enabled_last_seen').notNull().default(false),

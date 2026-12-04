@@ -12,12 +12,14 @@ import {
   type HouseAutomationCapabilityInfo,
   type HouseAutomationCondition,
   type HouseHelperOperation,
+  type HouseSequenceId,
   MAX_AUTOMATION_ACTIONS,
   MAX_DURATION_SECONDS,
   MAX_WAIT_SECONDS,
 } from '../automations/model.js';
 import { colorNameToRgb, hsToRgb, parseHaDurationSeconds, xyToRgb } from './duration.js';
 import { hasTemplateSyntax } from './templates.js';
+import { resolveDeviceEntity } from './translate-common.js';
 import { translateHaConditions } from './translate-conditions.js';
 import {
   asList,
@@ -29,6 +31,61 @@ import {
 import type { HouseHaLookupIndex } from './types.js';
 
 const MAX_STATIC_REPEAT_COUNT = 10;
+
+/** Data keys that only say what a call targets. */
+const TARGET_DATA_KEYS = new Set(['entity_id', 'device_id', 'area_id', 'floor_id', 'label_id']);
+
+/**
+ * The settings a service call may carry that Whombat carries over or names as a change (a transition). Any other
+ * setting (a light's `rgbw_color` or `profile`, a fan's `percentage`, a siren's `tone`, a lock's `code`…) keeps the
+ * automation in Home Assistant: leaving it out would do something else.
+ */
+const SERVICE_DATA_KEYS: Readonly<Record<string, readonly string[]>> = {
+  'light.turn_on': [
+    'brightness_pct',
+    'brightness',
+    'color_temp_kelvin',
+    'kelvin',
+    'color_temp',
+    'rgb_color',
+    'hs_color',
+    'xy_color',
+    'color_name',
+    'transition',
+    'effect',
+    'flash',
+    'brightness_step',
+    'brightness_step_pct',
+  ],
+  'light.turn_off': ['transition', 'flash'],
+  'light.toggle': ['transition'],
+  'cover.set_cover_position': ['position'],
+  'cover.set_cover_tilt_position': ['tilt_position'],
+  'climate.set_temperature': ['temperature', 'hvac_mode'],
+  'climate.set_hvac_mode': ['hvac_mode'],
+  'siren.turn_on': ['duration'],
+  'input_number.set_value': ['value'],
+  'input_select.select_option': ['option'],
+  'input_select.select_next': ['cycle'],
+  'input_select.select_previous': ['cycle'],
+  'timer.start': ['duration'],
+  'scene.turn_on': ['transition'],
+};
+
+/** The first data key of a call that Whombat can't carry over, or null when all are known. */
+function unknownServiceKey(service: string, data: Record<string, unknown>): string | null {
+  const allowed = SERVICE_DATA_KEYS[service] ?? [];
+  for (const key of Object.keys(data)) {
+    if (TARGET_DATA_KEYS.has(key) || allowed.includes(key)) continue;
+    return key;
+  }
+  return null;
+}
+
+/** The domain `homeassistant.turn_on` hands a call to, by the kind of thing it reaches. */
+function domainOfKind(kind: HouseAutomationCapabilityInfo['kind']): string {
+  return kind === 'media' ? 'media_player' : kind === 'alarm' ? 'alarm_control_panel' : kind;
+}
 
 export interface ActionTranslationOptions {
   /** True for top-level automation actions (allows lifting leading conditions / single-branch if/choose). */
@@ -399,6 +456,11 @@ function translateHelperService(
     c.reasons.push({ code: 'unsupported_service', service: `${domain}.${service}` });
     return [];
   }
+  const extraKey = unknownServiceKey(`${domain}.${service}`, data);
+  if (extraKey) {
+    c.reasons.push({ code: 'unsupported_service_option', service: `${domain}.${service}`, detail: extraKey });
+    return [];
+  }
 
   const out: HouseAutomationAction[] = [];
   for (const eid of rawEntityIds) {
@@ -433,11 +495,14 @@ function translateHelperService(
         if (opt === h.selectOptionMap.on.toLowerCase()) op = { op: 'mode_on' };
         else if (opt === h.selectOptionMap.off.toLowerCase()) op = { op: 'mode_off' };
       } else if (service === 'select_next' || service === 'select_previous') {
-        op = { op: 'mode_toggle' };
-      } else if (service === 'select_first') {
-        op = { op: 'mode_off' };
-      } else if (service === 'select_last') {
-        op = { op: 'mode_on' };
+        // With two options, next and previous swap them, unless `cycle: false` stops at the end.
+        if (data.cycle === undefined || data.cycle === true) op = { op: 'mode_toggle' };
+      } else if (service === 'select_first' || service === 'select_last') {
+        // By position in Home Assistant's list, whichever of the two that is.
+        const map = h.selectOptionMap;
+        const wantFirst = service === 'select_first';
+        const firstIsOn = map.first.toLowerCase() === map.on.toLowerCase();
+        op = wantFirst === firstIsOn ? { op: 'mode_on' } : { op: 'mode_off' };
       }
     } else if (domain === 'timer' && h.definition.kind === 'timer') {
       if (service === 'start') {
@@ -478,7 +543,7 @@ function translateHelperService(
       kind: 'helper',
       helperId: h.definition.id,
       operation: op,
-      onError: 'continue',
+      onError: 'stop',
     });
   }
   return out;
@@ -503,6 +568,38 @@ function translateCapabilityService(
     const eid = cap.entityId ?? undefined;
     let command: HouseActionCommand | null = null;
     let durationSeconds: number | undefined;
+
+    const effectiveService =
+      domain === 'homeassistant' ? `${domainOfKind(cap.kind)}.${service}` : fullService;
+    const extraKey = unknownServiceKey(effectiveService, data);
+    if (extraKey) {
+      c.reasons.push({
+        code: 'unsupported_service_option',
+        service: fullService,
+        entityId: eid,
+        targetName: cap.deviceName,
+        detail: extraKey,
+      });
+      continue;
+    }
+    if (service !== 'turn_on' && data.transition !== undefined && data.transition !== null) {
+      c.changes.push({
+        code: 'light_transition_omitted',
+        entityId: eid,
+        targetName: cap.deviceName,
+        from: String(data.transition),
+      });
+    }
+    if (service === 'turn_off' && data.flash !== undefined && data.flash !== null) {
+      c.reasons.push({
+        code: 'unsupported_service_option',
+        service: fullService,
+        entityId: eid,
+        targetName: cap.deviceName,
+        detail: 'flash',
+      });
+      continue;
+    }
 
     if (domain === 'light' || (domain === 'homeassistant' && cap.kind === 'light')) {
       if (service === 'turn_on') command = buildLightTurnOnCommand(data, eid, cap.deviceName, c);
@@ -591,9 +688,16 @@ function translateCapabilityService(
         command = { kind: 'turn_on' };
         if (data.duration !== undefined && data.duration !== null) {
           const parsed = parseHaDurationSeconds(data.duration);
-          if (parsed.ok && parsed.seconds >= 1 && parsed.seconds <= MAX_DURATION_SECONDS) {
-            durationSeconds = parsed.seconds;
+          if (!parsed.ok || parsed.seconds < 1 || parsed.seconds > MAX_DURATION_SECONDS) {
+            c.reasons.push({
+              code: 'duration_out_of_range',
+              service: fullService,
+              entityId: eid,
+              targetName: cap.deviceName,
+            });
+            continue;
           }
+          durationSeconds = parsed.seconds;
         }
       } else if (service === 'turn_off') {
         command = { kind: 'turn_off' };
@@ -621,37 +725,73 @@ function translateCapabilityService(
       capabilityId: cap.capabilityId,
       command,
       ...(durationSeconds !== undefined ? { durationSeconds } : {}),
-      onError: 'continue',
+      onError: 'stop',
+      skipUnavailable: true,
     });
   }
 
   return out;
 }
 
+/** Keys every device action has; the rest are its settings. */
+const DEVICE_ACTION_BASE_KEYS = new Set([
+  'device_id',
+  'domain',
+  'entity_id',
+  'type',
+  'metadata',
+  'alias',
+  'enabled',
+  'continue_on_error',
+]);
+
+/** Settings a device action may carry per type, and the service key each becomes. */
+const DEVICE_ACTION_SETTINGS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  turn_on: { brightness_pct: 'brightness_pct', flash: 'flash' },
+  set_position: { position: 'position' },
+  // Home Assistant's cover tilt action keeps its value under `position` too.
+  set_tilt_position: { position: 'tilt_position' },
+  set_hvac_mode: { hvac_mode: 'hvac_mode' },
+};
+
 function translateDeviceAction(
   raw: Record<string, unknown>,
   c: TriggerConditionCollector,
 ): HouseAutomationAction[] {
   const devId = typeof raw.device_id === 'string' ? raw.device_id.trim() : undefined;
-  const eid = typeof raw.entity_id === 'string' ? raw.entity_id.trim().toLowerCase() : undefined;
+  const eid = typeof raw.entity_id === 'string' ? raw.entity_id.trim() : undefined;
   const domain = typeof raw.domain === 'string' ? raw.domain.trim().toLowerCase() : '';
   const type = typeof raw.type === 'string' ? raw.type.trim().toLowerCase() : '';
 
-  let cap: HouseAutomationCapabilityInfo | undefined;
-  if (eid) cap = c.index.byEntityId.get(eid);
-  if (!cap && devId) {
-    cap = capabilitiesForDomain(c.index.byHaDeviceId.get(devId) ?? [], domain)[0];
-  }
-  if (!cap) {
-    c.reasons.push({ code: 'unmapped_device', entityId: eid ?? devId, service: `${domain}:${type}` });
+  const cap = resolveDeviceEntity(c, eid, devId, `${domain}:${type}`.slice(0, 80));
+  if (!cap) return [];
+  if (capabilitiesForDomain([cap], domain).length === 0) {
+    c.reasons.push({
+      code: 'unsupported_service',
+      service: `${domain}:${type}`,
+      entityId: cap.entityId ?? undefined,
+      targetName: cap.deviceName,
+    });
     return [];
   }
 
+  const settings = DEVICE_ACTION_SETTINGS[type] ?? {};
   const data: Record<string, unknown> = {};
-  if (raw.brightness_pct !== undefined) data.brightness_pct = raw.brightness_pct;
-  if (raw.position !== undefined) data.position = raw.position;
-  if (raw.tilt_position !== undefined) data.tilt_position = raw.tilt_position;
-  if (raw.hvac_mode !== undefined) data.hvac_mode = raw.hvac_mode;
+  for (const [key, value] of Object.entries(raw)) {
+    if (DEVICE_ACTION_BASE_KEYS.has(key)) continue;
+    const serviceKey = settings[key];
+    if (!serviceKey) {
+      c.reasons.push({
+        code: 'unsupported_service_option',
+        service: `${domain}:${type}`,
+        entityId: cap.entityId ?? undefined,
+        targetName: cap.deviceName,
+        detail: key.slice(0, 80),
+      });
+      return [];
+    }
+    data[serviceKey] = value;
+  }
 
   const serviceByType: Readonly<Record<string, string>> = {
     turn_on: 'turn_on',
@@ -748,6 +888,12 @@ function translateServiceAction(
       c.reasons.push({ code: 'unsupported_template', service: clean });
       return [];
     }
+    // Values handed to a script (`variables`, or its fields on a direct call) aren't carried over.
+    const extraKey = unknownServiceKey(clean, data);
+    if (extraKey) {
+      c.reasons.push({ code: 'unsupported_service_option', service: clean, detail: extraKey.slice(0, 80) });
+      return [];
+    }
     const out: HouseAutomationAction[] = [];
     for (const seid of scriptEntityIds) {
       const tr = c.index.scriptByEntityId.get(seid);
@@ -765,7 +911,19 @@ function translateServiceAction(
         c.reasons.push({ code: 'dependency_stays_in_ha', entityId: seid, targetName: tr.name });
         continue;
       }
-      out.push({ kind: 'sequence', sequenceId: tr.sequence.id, onError: 'continue' });
+      if (service === 'turn_on') {
+        // Home Assistant starts the script and goes on without waiting, and its errors don't reach the caller;
+        // Whombat runs it in line, which is checked against what follows once the whole list is known.
+        const step: HouseAutomationAction = {
+          kind: 'sequence',
+          sequenceId: tr.sequence.id,
+          onError: 'continue',
+        };
+        c.startedScripts?.add(step);
+        out.push(step);
+      } else {
+        out.push({ kind: 'sequence', sequenceId: tr.sequence.id, onError: 'stop' });
+      }
     }
     return out;
   }
@@ -785,6 +943,11 @@ function translateServiceAction(
       c.reasons.push({ code: 'unsupported_service', service: clean });
       return [];
     }
+    const extraKey = unknownServiceKey(clean, data);
+    if (extraKey) {
+      c.reasons.push({ code: 'unsupported_service_option', service: clean, detail: extraKey.slice(0, 80) });
+      return [];
+    }
     const out: HouseAutomationAction[] = [];
     for (const scid of sceneIds.ids) {
       const tr = c.index.sceneByEntityId.get(scid);
@@ -802,7 +965,15 @@ function translateServiceAction(
         c.reasons.push({ code: 'dependency_stays_in_ha', entityId: scid, targetName: tr.name });
         continue;
       }
-      out.push({ kind: 'scene', sceneId: tr.scene.id, onError: 'continue' });
+      if (data.transition !== undefined && data.transition !== null) {
+        c.changes.push({
+          code: 'light_transition_omitted',
+          entityId: scid,
+          targetName: tr.name,
+          from: String(data.transition),
+        });
+      }
+      out.push({ kind: 'scene', sceneId: tr.scene.id, onError: 'stop', skipUnavailable: true });
     }
     return out;
   }
@@ -929,6 +1100,73 @@ function collapseWateringValveTriplets(
   return out;
 }
 
+/**
+ * Whether Home Assistant goes on after this action fails (`continue_on_error: true`); it stops otherwise. Null when
+ * that can't be known ahead (a template), which keeps the automation there.
+ */
+function continueOnError(raw: Record<string, unknown>, c: TriggerConditionCollector): boolean | null {
+  const flag = raw.continue_on_error;
+  if (flag === undefined || flag === null || flag === false || flag === 'false') return false;
+  if (flag === true || flag === 'true') return true;
+  c.reasons.push({ code: 'unsupported_template', platform: 'continue_on_error' });
+  return null;
+}
+
+function isContainerAction(raw: Record<string, unknown>): boolean {
+  return (
+    'if' in raw ||
+    'choose' in raw ||
+    'repeat' in raw ||
+    'parallel' in raw ||
+    ('sequence' in raw && !('action' in raw) && !('service' in raw))
+  );
+}
+
+/** Marks the steps made from one action as going on after a failure, as Home Assistant's original does. */
+function keepGoingFrom(out: HouseAutomationAction[], firstNew: number): void {
+  for (let i = firstNew; i < out.length; i++) {
+    const step = out[i];
+    if (step && 'onError' in step) step.onError = 'continue';
+  }
+}
+
+/** True when the sequence (or one it runs) waits somewhere. */
+function sequenceWaits(sequenceId: HouseSequenceId, index: HouseHaLookupIndex, seen: Set<string>): boolean {
+  if (seen.has(sequenceId)) return false;
+  seen.add(sequenceId);
+  const seq = index.scriptById.get(sequenceId as HouseSequenceId)?.sequence;
+  if (!seq) return false;
+  return seq.steps.some(
+    (step) =>
+      step.kind === 'wait' || (step.kind === 'sequence' && sequenceWaits(step.sequenceId, index, seen)),
+  );
+}
+
+/**
+ * Settles each `script.turn_on` once the whole step list is known. Home Assistant goes on right away while Whombat
+ * runs the script in line: harmless (a listed change) unless the script waits and steps follow, whose timing
+ * would then shift (kept in Home Assistant).
+ */
+export function settleStartedScripts(
+  steps: readonly HouseAutomationAction[],
+  c: TriggerConditionCollector,
+): void {
+  const started = c.startedScripts;
+  if (!started || started.size === 0) return;
+  const done = new Set<string>();
+  steps.forEach((step, i) => {
+    if (step.kind !== 'sequence' || !started.has(step)) return;
+    const tr = c.index.scriptById.get(step.sequenceId);
+    const target = { entityId: tr?.haEntityId, targetName: tr?.name };
+    if (i < steps.length - 1 && sequenceWaits(step.sequenceId, c.index, new Set())) {
+      c.reasons.push({ code: 'script_start_waits', ...target });
+    } else if (!done.has(step.sequenceId)) {
+      done.add(step.sequenceId);
+      c.changes.push({ code: 'script_started_in_line', ...target });
+    }
+  });
+}
+
 export function translateHaActions(
   rawActions: unknown,
   c: TriggerConditionCollector,
@@ -943,7 +1181,10 @@ export function translateHaActions(
   const out: HouseAutomationAction[] = [];
   let hadSideEffectOrWait = false;
 
-  const walkList = (items: unknown[], isRoot: boolean, depth: number) => {
+  // `canLift`: a check here may become one of the automation's conditions. Only while nothing has happened yet and
+  // the check would end the whole run in Home Assistant too: a check inside a nested block that isn't the
+  // automation's only step ends just that block there.
+  const walkList = (items: unknown[], isRoot: boolean, depth: number, canLift: boolean) => {
     if (depth > 8) {
       c.reasons.push({ code: 'unsupported_action', detail: 'nesting_too_deep' });
       return;
@@ -957,6 +1198,15 @@ export function translateHaActions(
       }
       // Home Assistant skips an action marked `enabled: false`.
       if (!haItemEnabled(raw, c)) continue;
+
+      const keepGoing = continueOnError(raw, c);
+      if (keepGoing === null) continue;
+      if (keepGoing && isContainerAction(raw)) {
+        // Home Assistant would leave the block at its first failure and go on after it; Whombat can't.
+        c.reasons.push({ code: 'unsupported_action', platform: 'continue_on_error' });
+        continue;
+      }
+      const firstNew = out.length;
 
       // 1. Wait for trigger / wait template -> stays in HA
       if ('wait_for_trigger' in raw) {
@@ -1010,7 +1260,7 @@ export function translateHaActions(
 
       // 4. Inline `condition` step (only liftable before any action/wait at top level of an automation)
       if ('condition' in raw && !('action' in raw) && !('service' in raw) && !('choose' in raw)) {
-        if (opts.allowConditionLift && opts.liftedConditions && !hadSideEffectOrWait) {
+        if (canLift && opts.liftedConditions && !hadSideEffectOrWait) {
           const lifted = translateHaConditions([raw], c);
           opts.liftedConditions.push(...lifted);
           continue;
@@ -1025,7 +1275,7 @@ export function translateHaActions(
         const liftedTarget = opts.liftedConditions;
         if (
           isRoot &&
-          opts.allowConditionLift &&
+          canLift &&
           liftedTarget !== undefined &&
           !hadSideEffectOrWait &&
           !hasElse &&
@@ -1034,7 +1284,7 @@ export function translateHaActions(
           const lifted = translateHaConditions(raw.if, c);
           liftedTarget.push(...lifted);
           c.changes.push({ code: 'single_branch_flattened', from: 'if' });
-          walkList(asList(raw.then), false, depth + 1);
+          walkList(asList(raw.then), false, depth + 1, canLift);
           continue;
         }
         c.reasons.push({ code: 'unsupported_action_if_else' });
@@ -1048,7 +1298,7 @@ export function translateHaActions(
         const liftedTarget = opts.liftedConditions;
         if (
           isRoot &&
-          opts.allowConditionLift &&
+          canLift &&
           liftedTarget !== undefined &&
           !hadSideEffectOrWait &&
           !hasDefault &&
@@ -1060,7 +1310,7 @@ export function translateHaActions(
             const lifted = translateHaConditions(branch.conditions, c);
             liftedTarget.push(...lifted);
             c.changes.push({ code: 'single_branch_flattened', from: 'choose' });
-            walkList(asList(branch.sequence), false, depth + 1);
+            walkList(asList(branch.sequence), false, depth + 1, canLift);
             continue;
           }
         }
@@ -1092,6 +1342,7 @@ export function translateHaActions(
           changes: [],
           reasons: [],
           dependencies: c.dependencies,
+          startedScripts: c.startedScripts,
         };
         const subSteps = translateHaActions(rep.sequence, subCollector, { allowConditionLift: false });
         c.reasons.push(...subCollector.reasons);
@@ -1122,6 +1373,7 @@ export function translateHaActions(
             changes: [],
             reasons: [],
             dependencies: c.dependencies,
+            startedScripts: c.startedScripts,
           };
           const subSteps = translateHaActions(brItems, subCollector, { allowConditionLift: false });
           c.reasons.push(...subCollector.reasons);
@@ -1143,7 +1395,8 @@ export function translateHaActions(
 
       // 9. Inline `sequence` block
       if ('sequence' in raw && !('action' in raw) && !('service' in raw)) {
-        walkList(asList(raw.sequence), false, depth + 1);
+        const onlyStep = isRoot && items.length === 1;
+        walkList(asList(raw.sequence), onlyStep, depth + 1, canLift && onlyStep);
         continue;
       }
 
@@ -1151,6 +1404,7 @@ export function translateHaActions(
       if (typeof raw.scene === 'string') {
         hadSideEffectOrWait = true;
         out.push(...translateServiceAction({ entity_id: raw.scene }, 'scene.turn_on', c));
+        if (keepGoing) keepGoingFrom(out, firstNew);
         continue;
       }
 
@@ -1166,6 +1420,7 @@ export function translateHaActions(
       if (svcName !== null) {
         hadSideEffectOrWait = true;
         out.push(...translateServiceAction(raw, svcName, c));
+        if (keepGoing) keepGoingFrom(out, firstNew);
         continue;
       }
 
@@ -1177,6 +1432,7 @@ export function translateHaActions(
       ) {
         hadSideEffectOrWait = true;
         out.push(...translateDeviceAction(raw, c));
+        if (keepGoing) keepGoingFrom(out, firstNew);
         continue;
       }
 
@@ -1184,7 +1440,7 @@ export function translateHaActions(
     }
   };
 
-  walkList(list, true, 0);
+  walkList(list, true, 0, opts.allowConditionLift);
 
   const collapsed = collapseWateringValveTriplets(out, c.index);
   if (collapsed.length > MAX_AUTOMATION_ACTIONS) {

@@ -65,6 +65,7 @@ export const HOUSE_HA_REASON_CODES = [
   'unmapped_device',
   'unmapped_area',
   'unmapped_person',
+  'unknown_registry_entry',
   'unsupported_trigger',
   'wildcard_state_trigger',
   'dynamic_time_trigger',
@@ -72,6 +73,7 @@ export const HOUSE_HA_REASON_CODES = [
   'dynamic_numeric_threshold',
   'non_home_zone',
   'unsupported_event_trigger',
+  'button_press_not_brought_over',
   'unsupported_device_trigger',
   'unsupported_attribute',
   'unsupported_condition',
@@ -88,6 +90,7 @@ export const HOUSE_HA_REASON_CODES = [
   'unsupported_action_event',
   'unsupported_action_parallel_with_wait',
   'mid_sequence_condition',
+  'script_start_waits',
   'unsupported_service',
   'unsupported_service_option',
   'wildcard_target_all',
@@ -135,12 +138,14 @@ export const HOUSE_HA_CHANGE_CODES = [
   'floor_target_expanded',
   'label_target_expanded',
   'input_select_to_mode',
-  'event_trigger_normalized',
   'unavailable_guard_built_in',
   'comparison_boundary_strict',
   'helper_current_value_clamped',
   'timer_idle_mapped_to_finished',
   'scene_attribute_omitted',
+  'ha_turns_it_back_on',
+  'helper_copied',
+  'script_started_in_line',
 ] as const;
 export const HouseHaChangeCode = z.enum(HOUSE_HA_CHANGE_CODES);
 export type HouseHaChangeCode = z.infer<typeof HouseHaChangeCode>;
@@ -152,6 +157,8 @@ export const HouseHaChange = z.object({
   from: z.string().max(120).optional(),
   to: z.string().max(120).optional(),
   count: z.number().int().min(0).optional(),
+  /** Names a change is about beyond its target, such as what in Home Assistant keeps using a copied helper. */
+  names: z.array(z.string().max(160)).max(12).optional(),
 });
 export type HouseHaChange = z.infer<typeof HouseHaChange>;
 
@@ -371,6 +378,11 @@ export const HouseHaMigrationSnapshot = z.object({
   entityAreaIds: z.record(z.string(), z.string()).default({}),
   entityLabels: z.record(z.string(), z.array(z.string())).default({}),
   deviceLabels: z.record(z.string(), z.array(z.string())).default({}),
+  /**
+   * Entity registry id -> entity id. Automations made in Home Assistant's editor name a device's entity by its
+   * registry id, so a device trigger, condition or action is resolved through this map (never guessed).
+   */
+  entityRegistryIds: z.record(z.string(), z.string()).default({}),
 });
 export type HouseHaMigrationSnapshot = z.infer<typeof HouseHaMigrationSnapshot>;
 
@@ -432,7 +444,10 @@ export const HouseHaProposalItemDetail = HouseHaProposalItemSummary.extend({
     .object({
       definition: HouseHelperDefinition,
       initialState: HouseHelperState,
-      selectOptionMap: z.object({ off: z.string(), on: z.string() }).nullable().optional(),
+      selectOptionMap: z
+        .object({ off: z.string(), on: z.string(), first: z.string().optional() })
+        .nullable()
+        .optional(),
     })
     .nullable(),
   scene: HouseSceneDefinition.nullable(),

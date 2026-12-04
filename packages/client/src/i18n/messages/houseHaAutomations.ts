@@ -61,6 +61,10 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       'Both are on now: this one and Home Assistant’s. Keep it that way only for a moment, or things happen twice.',
     bothOnSince: 'Both on since {time}',
     offerSwitchOff: 'Switch off the one in Home Assistant?',
+    nothingRunsIt:
+      'Nothing runs it now: Home Assistant’s one is off too. Turn that back on in Home Assistant, or turn this one on again.',
+    helperCopiedUsedBy:
+      'Whombat keeps its own copy of this helper. {names} and anything else in Home Assistant keep using Home Assistant’s.',
     switchOff: 'Switch it off',
     switching: 'Switching off…',
     switchedByHand: 'I switched it off there',
@@ -110,6 +114,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       unmapped_device: 'It uses a device Whombat doesn’t have.',
       unmapped_area: 'It uses an area that isn’t a room in Whombat.',
       unmapped_person: 'It uses a person Whombat doesn’t know.',
+      unknown_registry_entry: 'It uses a part of a device Whombat couldn’t find in Home Assistant.',
       unsupported_trigger: 'Whombat can’t start an automation that way.',
       wildcard_state_trigger: 'It starts on any change, which Whombat doesn’t do.',
       dynamic_time_trigger: 'Its time comes from somewhere else.',
@@ -117,6 +122,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       dynamic_numeric_threshold: 'Its limit comes from somewhere else.',
       non_home_zone: 'It uses a zone other than home.',
       unsupported_event_trigger: 'It starts on an event Whombat doesn’t know.',
+      button_press_not_brought_over: 'It starts on a button press. Button presses aren’t brought over yet.',
       unsupported_device_trigger: 'It starts on a device event Whombat doesn’t know.',
       unsupported_attribute: 'It looks at a detail Whombat doesn’t follow.',
       unsupported_condition: 'One of its checks isn’t something Whombat can do.',
@@ -133,6 +139,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       unsupported_action_event: 'It sends a Home Assistant event.',
       unsupported_action_parallel_with_wait: 'It runs steps side by side with waits.',
       mid_sequence_condition: 'It checks something in the middle of its steps.',
+      script_start_waits:
+        'It starts a script that waits and goes on without it. Whombat would wait for it first.',
       unsupported_service: 'It calls a service Whombat can’t.',
       unsupported_service_option: 'It uses a setting Whombat can’t copy.',
       wildcard_target_all: 'It targets everything at once.',
@@ -163,12 +171,16 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       floor_target_expanded: 'A floor becomes the devices on it.',
       label_target_expanded: 'A label becomes the devices that have it.',
       input_select_to_mode: 'A two-choice list becomes an on/off switch.',
-      event_trigger_normalized: 'A button event is read the Whombat way.',
       unavailable_guard_built_in: 'Whombat skips devices that aren’t answering by itself.',
       comparison_boundary_strict: 'A limit compares slightly differently.',
       helper_current_value_clamped: 'Its current value was brought within its limits.',
       timer_idle_mapped_to_finished: 'A stopped timer counts as finished.',
       scene_attribute_omitted: 'A detail of the scene is left out.',
+      ha_turns_it_back_on:
+        'Home Assistant turns its own one back on when it restarts. Remove “initial_state” from it there.',
+      helper_copied:
+        'Whombat keeps its own copy of this helper. Anything else in Home Assistant keeps using Home Assistant’s.',
+      script_started_in_line: 'Whombat runs the script it starts as one of its steps, not next to them.',
     },
     allowlist: {
       capability_not_found: 'Whombat can’t find a device it uses.',
@@ -393,6 +405,10 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       'Ze staan nu allebei aan: deze en die in Home Assistant. Laat dat maar even zo, anders gebeurt alles twee keer.',
     bothOnSince: 'Allebei aan sinds {time}',
     offerSwitchOff: 'Die in Home Assistant uitzetten?',
+    nothingRunsIt:
+      'Nu voert niets het uit: die in Home Assistant staat ook uit. Zet die daar weer aan, of zet deze weer aan.',
+    helperCopiedUsedBy:
+      'Whombat houdt een eigen kopie van deze helper bij. {names} en de rest van Home Assistant blijven die van Home Assistant gebruiken.',
     switchOff: 'Uitzetten',
     switching: 'Uitzetten…',
     switchedByHand: 'Ik heb hem daar uitgezet',
@@ -442,6 +458,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       unmapped_device: 'Het gebruikt een apparaat dat Whombat niet heeft.',
       unmapped_area: 'Het gebruikt een ruimte die in Whombat geen kamer is.',
       unmapped_person: 'Het gebruikt iemand die Whombat niet kent.',
+      unknown_registry_entry:
+        'Het gebruikt een deel van een apparaat dat Whombat niet in Home Assistant kon vinden.',
       unsupported_trigger: 'Zo kan Whombat geen automatisering starten.',
       wildcard_state_trigger: 'Het start bij elke verandering, en dat doet Whombat niet.',
       dynamic_time_trigger: 'De tijd komt ergens anders vandaan.',
@@ -449,6 +467,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       dynamic_numeric_threshold: 'De grens komt ergens anders vandaan.',
       non_home_zone: 'Het gebruikt een andere zone dan thuis.',
       unsupported_event_trigger: 'Het start bij een gebeurtenis die Whombat niet kent.',
+      button_press_not_brought_over: 'Het start bij een druk op een knop. Knoppen gaan nog niet mee.',
       unsupported_device_trigger: 'Het start bij een apparaatgebeurtenis die Whombat niet kent.',
       unsupported_attribute: 'Het kijkt naar een detail dat Whombat niet volgt.',
       unsupported_condition: 'Een van de controles kan Whombat niet doen.',
@@ -465,6 +484,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       unsupported_action_event: 'Het stuurt een Home Assistant-gebeurtenis.',
       unsupported_action_parallel_with_wait: 'Het doet stappen naast elkaar met wachttijden.',
       mid_sequence_condition: 'Het controleert iets midden in de stappen.',
+      script_start_waits:
+        'Het start een script dat wacht en gaat zelf meteen door. Whombat zou eerst op het script wachten.',
       unsupported_service: 'Het roept een dienst aan die Whombat niet kan.',
       unsupported_service_option: 'Het gebruikt een instelling die Whombat niet kan overnemen.',
       wildcard_target_all: 'Het richt zich op alles tegelijk.',
@@ -496,12 +517,17 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       floor_target_expanded: 'Een verdieping wordt de apparaten daarop.',
       label_target_expanded: 'Een label wordt de apparaten die het hebben.',
       input_select_to_mode: 'Een lijst met twee keuzes wordt een aan/uit-schakelaar.',
-      event_trigger_normalized: 'Een knopgebeurtenis wordt op de Whombat-manier gelezen.',
       unavailable_guard_built_in: 'Whombat slaat apparaten die geen antwoord geven zelf over.',
       comparison_boundary_strict: 'Een grens vergelijkt net iets anders.',
       helper_current_value_clamped: 'De huidige waarde is binnen de grenzen gebracht.',
       timer_idle_mapped_to_finished: 'Een gestopte timer telt als afgelopen.',
       scene_attribute_omitted: 'Een detail van de scène valt weg.',
+      ha_turns_it_back_on:
+        'Home Assistant zet die van zichzelf weer aan als het opnieuw start. Haal daar “initial_state” weg.',
+      helper_copied:
+        'Whombat houdt een eigen kopie van deze helper bij. De rest van Home Assistant blijft die van Home Assistant gebruiken.',
+      script_started_in_line:
+        'Whombat voert het script dat het start uit als een van de stappen, niet ernaast.',
     },
     allowlist: {
       capability_not_found: 'Whombat kan een apparaat dat het gebruikt niet vinden.',

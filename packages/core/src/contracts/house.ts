@@ -551,6 +551,11 @@ export const HouseHaAutomationSetEnabledResponse = z.object({
   offerSwitchOffHa: z.boolean(),
   haWritable: z.boolean(),
   replacementEventEmitted: z.boolean(),
+  /**
+   * The Whombat one is off and Home Assistant's was switched off too: nothing runs the automation now. The screens
+   * warn and offer turning Home Assistant's back on (or this one on again).
+   */
+  nothingRunsIt: z.boolean(),
 });
 export type HouseHaAutomationSetEnabledResponse = z.infer<typeof HouseHaAutomationSetEnabledResponse>;
 
@@ -575,6 +580,8 @@ export const HouseHaAutomationSwitchOffHaResponse = z.object({
   record: HouseHaImportRecord,
   outcome: HouseHaSwitchOffOutcome,
   bothOn: z.boolean(),
+  /** The Whombat one was turned off while Home Assistant's was being switched off: nothing runs it now. */
+  nothingRunsIt: z.boolean(),
 });
 export type HouseHaAutomationSwitchOffHaResponse = z.infer<typeof HouseHaAutomationSwitchOffHaResponse>;
 

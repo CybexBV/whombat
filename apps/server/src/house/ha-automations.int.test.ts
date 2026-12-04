@@ -14,6 +14,7 @@ import {
   type HouseHaAutomationsImportResponse,
   type HouseHaAutomationsReadResponse,
   type HouseHaAutomationsRefreshResponse,
+  type HouseSettingsResponse,
   newId,
 } from '@whombat/core';
 import { HOUSE_HA_AUTOMATIONS_MINOR } from '@whombat/protocol/session';
@@ -26,6 +27,7 @@ import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
+import { houseHaAutomationsSetEnabled } from './commands-ha-automations';
 import {
   type HouseHaReplacementEvent,
   registerHouseHaReplacementListener,
@@ -49,6 +51,8 @@ async function startFakeHa() {
   const wss = new WebSocketServer({ server, path: '/api/websocket' });
   const serviceCalls: { domain: string; service: string; data: Record<string, unknown> }[] = [];
   let denyTurnOff = false;
+  // Runs while Home Assistant is answering a switch-off, to change things on the Whombat side meanwhile.
+  let duringTurnOff: (() => Promise<void>) | null = null;
 
   const areas = [
     { area_id: 'area_living', name: 'Living room', floor_id: 'floor_ground' },
@@ -129,7 +133,7 @@ async function startFakeHa() {
     let authed = false;
     let isAdmin = false;
     ws.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.11.2' }));
-    ws.on('message', (raw) => {
+    ws.on('message', async (raw) => {
       const msg = JSON.parse(String(raw)) as Record<string, unknown>;
       if (!authed) {
         if (msg.type !== 'auth') return;
@@ -195,6 +199,7 @@ async function startFakeHa() {
             if (denyTurnOff) return fail('unauthorized');
             const st = states.get(String(data.entity_id));
             if (st) st.state = 'off';
+            if (duringTurnOff) await duringTurnOff();
           }
           return ok({ context: { id: `ctx_call_${serviceCalls.length}` } });
         }
@@ -218,6 +223,9 @@ async function startFakeHa() {
     states,
     setDenyTurnOff(v: boolean) {
       denyTurnOff = v;
+    },
+    setDuringTurnOff(fn: (() => Promise<void>) | null) {
+      duringTurnOff = fn;
     },
     async close() {
       for (const c of wss.clients) c.terminate();
@@ -650,6 +658,46 @@ describe('Home Assistant automations become Whombat’s', () => {
     );
     expect(manual.outcome).toBe('manual_confirmed');
     expect(manual.bothOn).toBe(false);
+    expect(manual.nothingRunsIt).toBe(false);
+
+    // Turned off in Whombat while Home Assistant switches its own off: the write itself sees nothing runs it now.
+    if (st) st.state = 'on';
+    await okResult(owner, 'house.haAutomations.refresh', { params: B, body: {} });
+    fakeHa.setDuringTurnOff(async () => {
+      const turnedOff = await m.t.services.pipeline.commit(
+        houseHaAutomationsSetEnabled,
+        { whombatId: evening.id, enabled: false },
+        { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+      );
+      expect(turnedOff.status).toBe('ok');
+    });
+    const raced = await okResult<HouseHaAutomationSwitchOffHaResponse>(
+      owner,
+      'house.haAutomations.switchOffHa',
+      {
+        params: B,
+        body: { whombatId: evening.id },
+      },
+    );
+    fakeHa.setDuringTurnOff(null);
+    expect(raced.outcome).toBe('switched_off');
+    expect(raced.nothingRunsIt).toBe(true);
+    expect(raced.record).toMatchObject({ enabled: false, haStillEnabled: false });
+
+    // Turning it on again leaves it as the next test expects: Whombat's on, Home Assistant's off.
+    const [now] = await m.t.services.db
+      .select()
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.id, evening.id));
+    const back = await okResult<HouseHaAutomationSetEnabledResponse>(
+      owner,
+      'house.haAutomations.setEnabled',
+      {
+        params: B,
+        body: { whombatId: evening.id, enabled: true, revision: now?.revision },
+      },
+    );
+    expect(back.nothingRunsIt).toBe(false);
   });
 
   it('removes only what is off and unused, and House can’t go while anything brought over stays', async () => {
@@ -678,10 +726,43 @@ describe('Home Assistant automations become Whombat’s', () => {
     const houseGone = await errorOf(owner, 'house.remove', { params: B, body: { name: 'Maple House' } });
     expect(houseGone.details?.code).toBe('has_house_automations');
 
-    await okResult(owner, 'house.haAutomations.setEnabled', {
+    // Removing the Home Assistant source would take what was brought over with it.
+    const settings = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
+    const haSource = settings.sources.find((src) => src.engine === 'homeassistant');
+    if (!haSource) throw new Error('no Home Assistant source');
+    const sourceGone = await errorOf(owner, 'house.rooms.set', {
       params: B,
-      body: { whombatId: evening.id, enabled: false },
+      body: {
+        revision: settings.revision,
+        groups: settings.groups
+          .filter((g) => g.kind === 'rooms')
+          .map((g, i) => ({ id: g.id, name: g.name, position: i, externalFloorId: g.externalFloorId })),
+        rooms: settings.rooms.map((r, i) => ({
+          id: r.id,
+          groupId: r.groupId,
+          name: r.name,
+          icon: r.icon,
+          position: i,
+          externalAreaId: r.externalAreaId,
+        })),
+        removeSourceIds: [haSource.id],
+      },
     });
+    expect(sourceGone.details?.code).toBe('has_house_automations');
+    expect(
+      (await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B })).sources,
+    ).toHaveLength(settings.sources.length);
+
+    // Home Assistant's original is off, so turning this one off leaves nothing running it: the answer says so.
+    const offToo = await okResult<HouseHaAutomationSetEnabledResponse>(
+      owner,
+      'house.haAutomations.setEnabled',
+      {
+        params: B,
+        body: { whombatId: evening.id, enabled: false },
+      },
+    );
+    expect(offToo.nothingRunsIt).toBe(true);
     expect(replacements.at(-1)).toMatchObject({ whombatId: evening.id, on: false });
 
     for (const id of [evening.id, guest.id, helper.id]) {

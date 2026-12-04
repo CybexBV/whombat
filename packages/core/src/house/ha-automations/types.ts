@@ -78,6 +78,7 @@ export interface HouseHaTranslationContext {
     | 'entityAreaIds'
     | 'entityLabels'
     | 'deviceLabels'
+    | 'entityRegistryIds'
   >;
   /** True when the runtime stores Whombat scenes in `house_scenes` directly (false flags pending wiring). */
   runtimeSupportsScenes?: boolean;
@@ -94,7 +95,7 @@ export interface TranslatedHaHelper {
   definition: HouseHelperDefinition | null;
   initialState: HouseHelperState | null;
   /** When a 2-option `input_select` became a `mode` helper, maps option text -> boolean. */
-  selectOptionMap: { off: string; on: string } | null;
+  selectOptionMap: { off: string; on: string; first: string } | null;
   summary: HouseHaPlainSummary;
 }
 
