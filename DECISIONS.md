@@ -155,6 +155,7 @@ decision gets a row in the section it belongs to.
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
 | HOU-140…HOU-169 | The house service keeps sealed configs in its own SQLite store, runs each integration instance apart, and answers the server on its socket; native setup is owner-only. (`house-service.md`) |
+| HOU-530…HOU-532 | Integrations send nothing after an action's deadline or signal; one serialport stand-in for install and bundle; a setup turn follows its step's wait, at most 270 s. (`house-service.md`) |
 | HOU-170…HOU-189 | The box runs the house service as its own unit and user, opens only its integrations' ports, serves USB sticks on loopback, and backs it up with the box. (`house-appliance.md`) |
 | HOU-200…HOU-209 | Hue speaks the bridge's local CLIP API v2 over verified TLS, one instance per bridge, with a room light only when every member is a light. (`house-hue.md`) |
 | HOU-210…HOU-219 | Shelly uses only local APIs, one instance per device by its MAC, for Gen1 CoIoT and Gen2+ RPC devices, sleeping ones included. (`house-shelly.md`) |

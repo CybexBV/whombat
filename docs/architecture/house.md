@@ -118,7 +118,10 @@ never enters Postgres.
     `WHOMBAT_HOUSE_BRIDGE_PORTS`, opens the SQLite store, binds the `0660` Unix socket, signals `sd_notify READY=1` via
     `systemd-notify` once both are open, starts the integration host in the background, and stops gracefully on
     `SIGTERM`/`SIGINT` (`STOPPING=1`). A stray uncaught error or rejection is logged and the program keeps running
-    (`crash-guard.ts`). The bundle build (`scripts/build.mjs`) fails on any native addon.
+    (`crash-guard.ts`). The bundle build (`scripts/build.mjs`) fails on any native addon. `serialport` and
+    `@serialport/bindings-cpp` are one pure-JS stand-in, `stubs/serialport-bindings-cpp/index.cjs`, in the bundle (the
+    build aliases them to it) and in the install (pnpm's override): listing ports finds none, and opening one fails with
+    one error saying the house service opens sticks only through its serial bridge.
   - `store/store.ts`, `store/migrations.ts`, `store/seal.ts`: `node:sqlite` (`DatabaseSync`, WAL mode) with additive
     migrations and a stored compatibility floor (`store_version`, `store_floor`), `instances` with AES-256-GCM sealed
     config (fresh 12-byte random nonce per write, AAD binding instance id and integration), `instance_kv` for each
@@ -138,10 +141,16 @@ never enters Postgres.
     left out one by one, and readings of devices the instance doesn't list are dropped; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
     action gets `notAfter` (at most 20 s ahead) and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
     1 s later, if it throws or if its answer doesn't fit (only the integration answers `failed`, when it knows nothing
-    was sent). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
+    was sent). The host hands an integration no action whose `notAfter` passed or whose signal fired on its way in
+    (`not_reached`). Each integration checks both right before its command goes to the device, after any queue,
+    connection, lock, ping or retry wait (`integrations/deadline.ts`), answers `not_reached` when nothing went out,
+    ends its requests and waits with the action's signal and never retries past `notAfter`; Z-Wave's and Matter's door
+    deadlines and Zigbee's send gate (which every Zigbee action runs under, its requests sent at once, never kept for a
+    sleeping device) end by `notAfter` too. A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
     `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
   - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
-    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
+    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (the
+    `seconds` a button, pairing window or form step says it waits, at most 270, and 20 s, else a minute; a turn
     past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
     and by themselves an hour after their last turn or file piece (the server ends them sooner); staging an earlier run
     left is cleared at start; setup files arrive in pieces (one file held at a time, sha256 checked), and a
