@@ -103,6 +103,8 @@ export interface PeriodPackageSectionContext {
   to: FinanceDate;
   today: FinanceDate;
   exp: number;
+  /** The box's language, for the words a section writes in the manifest. */
+  locale: string;
 }
 
 /**
@@ -676,6 +678,7 @@ export async function* streamPeriodPackage(
     to: bounds.to,
     today,
     exp,
+    locale,
   };
   const stop = () => {
     if (options.signal?.aborted) throw new Error('Period package stream aborted');

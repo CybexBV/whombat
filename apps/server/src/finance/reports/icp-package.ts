@@ -11,6 +11,7 @@ import type {
 } from '@whombat/core';
 import { monthsOfPeriod, periodRange } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
+import { tServer } from '../../i18n/catalog';
 import { loadSettingChanges } from '../dated-settings';
 import { formatIcpCsv, readIcpReport } from './icp';
 import type { PeriodPackageSection, PeriodPackageSectionContext } from './package';
@@ -53,12 +54,11 @@ function quartersOverlapping(from: string, to: string): QuarterKey[] {
 export const icpPackageSection: PeriodPackageSection = {
   id: 'icp',
 
-  sectionNote(snapshotData) {
+  sectionNote(snapshotData, ctx) {
     const snap = snapshotData as IcpPackageSnapshot | undefined;
     if (!snap?.eur) return undefined;
-    if (snap.icpFiles.length === 0 && snap.euKorFiles.length === 0) {
-      return 'No supplies to other EU countries in this period.';
-    }
+    if (snap.icpFiles.length === 0 && snap.euKorFiles.length === 0)
+      return tServer(ctx.locale, 'finance.package.icp.none');
     return undefined;
   },
 
@@ -136,7 +136,7 @@ export const icpPackageSection: PeriodPackageSection = {
 
   async *entries(
     snapshotData: unknown,
-    _ctx: PeriodPackageSectionContext,
+    ctx: PeriodPackageSectionContext,
     record: (file: FinancePackageManifestFile) => void,
     omit: (omission: FinancePackageOmission) => void,
   ): AsyncIterable<ZipStreamEntry> {
@@ -146,7 +146,7 @@ export const icpPackageSection: PeriodPackageSection = {
         path: 'icp/icp.csv',
         section: 'icp',
         reason: 'vat_not_eur',
-        message: 'Dutch Opgaaf ICP and EU-KOR apply only to books kept in EUR.',
+        message: tServer(ctx.locale, 'finance.package.icp.notEur'),
       });
       return;
     }

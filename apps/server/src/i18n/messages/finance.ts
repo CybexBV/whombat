@@ -680,6 +680,14 @@ export const FINANCE = splitPairs({
     'Whombat couldn’t make a clean copy of this photo; it stays in Files.',
     'Whombat kon geen schone kopie van deze foto maken; hij blijft in Bestanden.',
   ],
+  'finance.package.icp.none': [
+    'No supplies to other EU countries in this period.',
+    'Geen leveringen aan andere EU-landen in deze periode.',
+  ],
+  'finance.package.icp.notEur': [
+    'The Dutch Opgaaf ICP and EU-KOR are in euros, and this business keeps its books in another currency.',
+    'De Opgaaf ICP en de EU-KOR zijn in euro’s, en dit bedrijf houdt zijn boeken bij in een andere valuta.',
+  ],
   'finance.package.omitted.vat_not_eur': [
     'The VAT return is in euros, and this business keeps its books in another currency.',
     'De btw-aangifte is in euro’s, en dit bedrijf houdt zijn boeken bij in een andere valuta.',

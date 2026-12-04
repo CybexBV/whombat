@@ -12,6 +12,7 @@ import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
 import { eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeAdministrations, financeCounterparties } from '../db/schema/index';
+import { tServer } from '../i18n/catalog';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
 import { financeVatKit } from '../test/finance-vat';
@@ -60,7 +61,7 @@ const icpOf = (adminId: string, period: string) =>
 const thresholdsOf = (adminId: string, quarter: string) =>
   apiCall('finance.reportsThresholds', { query: { administrationId: adminId, quarter } });
 
-async function packageFiles(adminId: string, period: string) {
+async function packageEntries(adminId: string, period: string, locale?: string) {
   const chunks: Buffer[] = [];
   for await (const chunk of streamPeriodPackage(
     db(),
@@ -70,12 +71,19 @@ async function packageFiles(adminId: string, period: string) {
     period,
     '2026-12-01',
     'Europe/Amsterdam',
-    { extraSections: [icpPackageSection] },
+    { extraSections: [icpPackageSection], ...(locale ? { locale } : {}) },
   )) {
     chunks.push(Buffer.from(chunk));
   }
   const entries = readZipEntries(Buffer.concat(chunks));
-  FinancePackageManifest.parse(JSON.parse(entries.get('manifest.json')?.bytes.toString('utf8') as string));
+  const manifest = FinancePackageManifest.parse(
+    JSON.parse(entries.get('manifest.json')?.bytes.toString('utf8') as string),
+  );
+  return { entries, manifest };
+}
+
+async function packageFiles(adminId: string, period: string) {
+  const { entries } = await packageEntries(adminId, period);
   return [...entries.keys()].filter((k) => k.startsWith('icp/')).sort();
 }
 
@@ -312,6 +320,25 @@ describe('an ICP row and an empty period', () => {
     const may = await icpOf(quarterly, '2026-05');
     expect(may.hasSupplies).toBe(false);
     expect(may.cadence.filings).toEqual([expect.objectContaining({ kind: 'quarter', due: '2026-07-31' })]);
+  });
+});
+
+describe('the period package in the box’s language', () => {
+  it('says in Dutch that nothing went to other EU countries, and why a business in dollars has no ICP files', async () => {
+    const empty = await business('IcpPackageDutchBiz');
+    const { manifest } = await packageEntries(empty, '2026-Q2', 'nl');
+    expect(manifest.sections.icp?.note).toBe(tServer('nl', 'finance.package.icp.none'));
+    expect(manifest.sections.icp?.note).not.toBe(tServer('en', 'finance.package.icp.none'));
+
+    const dollars = await business('IcpPackageDollarBiz', { baseCurrency: 'USD' });
+    const usd = await packageEntries(dollars, '2026-Q2', 'nl');
+    expect(usd.manifest.omitted).toContainEqual(
+      expect.objectContaining({
+        section: 'icp',
+        reason: 'vat_not_eur',
+        message: tServer('nl', 'finance.package.icp.notEur'),
+      }),
+    );
   });
 });
 
