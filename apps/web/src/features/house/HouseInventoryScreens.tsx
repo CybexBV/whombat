@@ -645,9 +645,7 @@ function InventoryDevice({
       <div className={styles.ctl}>
         <div className={styles.ctlTx}>
           <b>{formatInventoryStatus(d, locale)}</b>
-          <small>
-            {[d.manufacturer, d.model, d.areaName].filter(Boolean).join(' · ')}
-          </small>
+          <small>{[d.manufacturer, d.model, d.areaName].filter(Boolean).join(' · ')}</small>
         </div>
         <div className={styles.ctlEnd}>
           <DecideButton

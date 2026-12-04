@@ -76,8 +76,8 @@ import { WatchSettings } from '../things/quiet/WatchSettings';
 import styles from './House.module.css';
 import { CloseGlyph } from './HouseIcons';
 import later from './HouseLater.module.css';
-import { useDialogFocus } from './useDialogFocus';
 import { sameDraft, useUnsavedChanges } from './settingsGuard';
+import { useDialogFocus } from './useDialogFocus';
 
 /** The House settings pages this file draws. */
 export type HouseLaterSub = 'alarm' | 'scenes' | 'sceneEdit' | 'spot' | 'alerts' | 'cold';

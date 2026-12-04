@@ -1,8 +1,8 @@
 import { monoFigureParts } from '@whombat/client/i18n';
+import { nativeFontFamilies } from '@whombat/tokens';
 import type { ReactNode } from 'react';
 import { Text as RNText, type TextProps as RNTextProps } from 'react-native';
 import { useTheme } from './theme';
-import { nativeFontFamilies } from '@whombat/tokens';
 import { type FontFamily, type FontWeight, textMetrics } from './type';
 
 export interface TextProps extends RNTextProps {

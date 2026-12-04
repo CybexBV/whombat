@@ -21,6 +21,7 @@ import { OutcomeUnknownError } from '../session/types';
 import { fakeClient } from '../test/session';
 import { createHouseMovingFixtureWorld } from './fixtures';
 import {
+  houseMoveAnswersLine,
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
@@ -30,7 +31,6 @@ import {
   houseMoveProofText,
   houseMoveRefusal,
   houseMoveRefusalText,
-  houseMoveAnswersLine,
   houseMoveRewriteText,
   houseMoveSourceView,
   houseMoveStateWord,
@@ -134,7 +134,12 @@ describe('house moving helpers', () => {
     expect(houseMoveStateWord(movedBack, 'en')).toBe('Moved back');
     // Cancelled before it switched: nothing moved, so nothing was moved back.
     const cancelled = record({ state: 'rolled_back', switchedAt: null });
-    expect(houseMoveSteps(cancelled).map((s) => s.state)).toEqual(['done', 'cancelled', 'cancelled', 'cancelled']);
+    expect(houseMoveSteps(cancelled).map((s) => s.state)).toEqual([
+      'done',
+      'cancelled',
+      'cancelled',
+      'cancelled',
+    ]);
     expect(houseMoveStateWord(cancelled, 'en')).toBe('Cancelled');
     expect(houseMoveNext(record())).toEqual({ next: 'switch', moveBack: true });
     expect(houseMoveNext(record({ state: 'checked' }))).toEqual({ next: 'confirm', moveBack: true });

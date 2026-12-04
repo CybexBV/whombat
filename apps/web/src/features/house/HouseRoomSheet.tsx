@@ -41,8 +41,8 @@ import { BackGlyph, CloseGlyph, HouseGlyph, RowArrowGlyph } from './HouseIcons';
 import { HouseRoomScenes, HouseRoomStills } from './HouseLater';
 import later from './HouseLater.module.css';
 import { HouseSettingRow } from './HouseSettingRow';
-import { useDialogFocus } from './useDialogFocus';
 import { MonoFigures } from './MonoFigures';
+import { useDialogFocus } from './useDialogFocus';
 
 export interface HouseRoomSheetProps {
   burrow: string;

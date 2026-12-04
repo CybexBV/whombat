@@ -15,6 +15,7 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import { houseHaAutomationsText } from '@whombat/client/house-ha-automations';
 import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
 import { houseHistoryAvailable } from '@whombat/client/house-history';
 import { useHouseHistoryImports } from '@whombat/client/house-history/react';
@@ -25,7 +26,6 @@ import {
   useHouseMoveMatches,
   useHouseMovingSupported,
 } from '@whombat/client/house-moving/react';
-import { houseHaAutomationsText } from '@whombat/client/house-ha-automations';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
 import { houseRoomScreensWords } from '@whombat/client/house-room-screens';

@@ -21,10 +21,10 @@ import {
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { HOUSE_INVENTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { integrationMark } from '../houseNative/index';
 import { ApiError, BlockedError, InvalidRequestError, NetworkError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_INVENTORY_WORDS } from '../i18n/messages/houseInventory';
-import { integrationMark } from '../houseNative/index';
 import { queryKeys } from '../query/keys';
 import { OutcomeRedactedError } from '../session/types';
 
