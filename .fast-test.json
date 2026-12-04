@@ -1,5 +1,5 @@
 {
-  "about": "What `fast-test` (a tool outside this repository) runs for a change. Quick steps run on the development machine; a change to a shared package's source runs its dependents' types and tests on the build server; any other wide change runs the full check there (scripts/ci/full.sh: only the parts that changed). appliance/ and hosts/ have steps of their own, which run inside their folder (scripts/ci/in-folder.sh). The NixOS builds and VM tests run in the maintainers' CI (ci/platform/).",
+  "about": "What `fast-test` (a tool outside this repository) runs for a change. Quick steps run on the development machine; a change to a shared package's source runs its dependents' types and tests on the build server; any other wide change runs the full check there (scripts/ci/full.sh: only the parts that changed, side by side, the server's integration tests among them). appliance/ and hosts/ have steps of their own, which run inside their folder (scripts/ci/in-folder.sh). The NixOS builds and VM tests run in the maintainers' CI (ci/platform/).",
   "steps": [
     {
       "name": "biome",
@@ -63,7 +63,6 @@
       "timeout": 20,
       "where": "beast",
       "run": "scripts/ci/fast-test-postgres.sh pnpm test:server",
-      "inFull": false,
       "retry": false
     },
     {
@@ -81,6 +80,13 @@
         "packages/{core,protocol,fixtures,canvas-schema,secure-channel,control-contracts,release}/src/**"
       ],
       "run": "pnpm contracts:gen:check && pnpm contracts:test:go"
+    },
+    {
+      "name": "i18n",
+      "about": "Every catalog's English and Dutch keys, placeholders and plurals, and the source hashes beside them (scripts/i18n/check.ts, a second or two). A change to the hashes alone runs only this.",
+      "when": ["**/i18n/**"],
+      "run": "pnpm exec tsx scripts/i18n/check.ts",
+      "retry": false
     },
     {
       "name": "scanner-allowlists",
@@ -264,7 +270,7 @@
     "hosts/Makefile",
     "hosts/internal/{proto,wire}/**"
   ],
-  "wideUnless": ["packages/*/src/**"],
+  "wideUnless": ["packages/*/src/**", "scripts/i18n/source-hashes.json"],
   "wideIfDeleted": ["apps/**/*.{ts,tsx}", "packages/**", "tools/**", "appliance/**/*.go", "hosts/**/*.go"],
   "full": "if [ -x scripts/ci/full.sh ]; then scripts/ci/full.sh; else pnpm check; fi",
   "fullRetry": false,
