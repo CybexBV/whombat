@@ -42,8 +42,8 @@ export function sameSupplierAsk(
 
 /** The yes to an offer: everything it named, so the box answers exactly what it showed. */
 export function sameSupplierYes(offer: FinanceSameSupplier) {
-  const { counterpartyId, side, answer, dossierIds } = offer;
-  return { counterpartyId, side, answer, dossierIds };
+  const { counterpartyId, answer, dossierIds } = offer;
+  return { counterpartyId, answer, dossierIds };
 }
 
 /** A list with the offer at `index`, where the answered row was (at the end once the list is shorter). */

@@ -1,7 +1,8 @@
 /**
  * The fixture world's stand-in for the same answer for a supplier's other invoices (Whombat finance.md): after an answer
- * to “Which business?”, the others from that supplier that wait for it and may take that answer are listed, and the yes
- * answers those it listed alike. Fixture dossiers carry no supplier id, so the supplier's name stands in for it.
+ * to “Which business?” for something bought, the others bought from that supplier that wait for it and may take that
+ * answer are listed, and the yes answers those it listed alike. Fixture dossiers carry no supplier id, so the
+ * supplier's name stands in for it.
  */
 import type {
   FinanceDossier,
@@ -13,12 +14,12 @@ import type {
 import { FINANCE_SAME_SUPPLIER_MAX } from '@whombat/core';
 
 const SETTLED = ['booked', 'duplicate', 'not_invoice'];
-const SOLD = ['sales_invoice', 'sales_credit_note'];
+const BOUGHT = ['purchase_invoice', 'purchase_credit_note', 'receipt', 'other'];
 
 const supplierOf = (d: FinanceDossier) =>
   d.counterpartyId ??
   (d.fields.supplier.name ? `fcp_fx${d.fields.supplier.name.replace(/[^A-Za-z0-9]/g, '')}` : null);
-const sideOf = (d: FinanceDossier) => (SOLD.includes(d.kind) ? 'sold' : 'bought');
+const bought = (d: FinanceDossier) => BOUGHT.includes(d.kind);
 
 /** Whether the dossier waits for “Which business?” as nobody answered it yet. */
 export function fixtureWaitsForBusiness(d: FinanceDossier): boolean {
@@ -47,13 +48,13 @@ function othersWaiting(
   answer: FinanceSameSupplierAnswer,
 ): FinanceDossier[] {
   const supplier = supplierOf(source);
-  if (!supplier) return [];
+  if (!supplier || !bought(source)) return [];
   return dossiers
     .filter(
       (d) =>
         d.id !== source.id &&
         supplierOf(d) === supplier &&
-        sideOf(d) === sideOf(source) &&
+        bought(d) &&
         fixtureWaitsForBusiness(d) &&
         fits(d, answer),
     )
@@ -71,7 +72,6 @@ function offerOf(
   return {
     counterpartyId: supplier,
     name: source.fields.supplier.name,
-    side: sideOf(source),
     answer,
     dossierIds: waiting.slice(0, FINANCE_SAME_SUPPLIER_MAX).map((d) => d.id),
     waiting: waiting.length,
@@ -101,7 +101,7 @@ export function fixtureAnswerSameSupplier(
   const { answer } = yes;
   const carries =
     supplierOf(source) === yes.counterpartyId &&
-    sideOf(source) === yes.side &&
+    bought(source) &&
     (answer.to === 'private' ? !!source.private : source.administrationId === answer.administrationId);
   if (!carries) return null;
   const listed = othersWaiting(dossiers, source, answer).filter((d) => yes.dossierIds.includes(d.id));

@@ -2,10 +2,11 @@
  * The same answer for a supplier's other invoices (docs/architecture/finance.md, “Dossiers, routing and questions”).
  * Once the owner answers “Which business?” for one invoice, the answer's own command lists the other invoices from that
  * supplier that still wait for the same question and may take that answer (`withSameSupplierOffer`), read from the row
- * it just saved. The owner's yes sends that offer back (`finance_same_supplier`): while the answer still holds on the
- * answered invoice, for the supplier and side offered, each listed one that still waits gets exactly what answering it
- * alone does, oldest first. Nothing the offer didn't list, and nothing remembered as a rule: without the owner's yes
- * nothing happens.
+ * it just saved. Only for what the owner bought from that supplier: a sale's answer offers nothing. The owner's yes sends
+ * that offer back (`finance_same_supplier`): while the answer still holds on the answered invoice, for the supplier
+ * offered, each listed one that still waits gets what answering it alone does, oldest first, except that *Private* never
+ * marks the supplier: that stays the owner's own answer to one invoice. Nothing the offer didn't list, and nothing
+ * remembered as a rule: without the owner's yes nothing happens.
  */
 import {
   FINANCE_SAME_SUPPLIER_MAX,
@@ -16,7 +17,6 @@ import {
   type FinanceSameSupplier,
   FinanceSameSupplierAnswer,
   type FinanceSameSupplierDone,
-  FinanceSameSupplierSide,
 } from '@whombat/core';
 import { FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNull, ne, not, notInArray, sql } from 'drizzle-orm';
@@ -25,17 +25,18 @@ import type { CommandDef } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeCounterparties, financeDossiers, financeQuestions } from '../../db/schema/index';
 import { financeCommand, financeError } from '../module';
-import { financeActOnDossier, financeRouteDossier, lockDossier } from './commands';
+import { financeActOnDossier, financeRouteDossier, lockDossier, putAsidePrivate } from './commands';
 import { type DossierRow, isSetAside } from './views';
 
 type Reader = Pick<Db | Tx, 'select'>;
 
-/** What a supplier sells the owner (or a document whose kind wasn't told), and what the owner sells them. */
+/**
+ * What a supplier sells the owner: invoices, credit notes and receipts, and a document whose kind wasn't told (read as
+ * its sender's, as *Private* reads it). Only these offer the same answer and take it: the ask is about a supplier's
+ * bills, and a sale's answer says nothing about a purchase from that party.
+ */
 const BOUGHT = ['purchase_invoice', 'purchase_credit_note', 'receipt', 'other'];
-const SOLD = ['sales_invoice', 'sales_credit_note'];
-
-/** An answer to one invoice holds for the same side only: a purchase's answer never moves a sale to that party. */
-const sideOf = (kind: string): FinanceSameSupplierSide => (SOLD.includes(kind) ? 'sold' : 'bought');
+const bought = (kind: string) => BOUGHT.includes(kind);
 
 /** Statuses that never wait for a business: booked, a copy of another, or no invoice. */
 const SETTLED = ['booked', 'duplicate', 'not_invoice'];
@@ -43,12 +44,11 @@ const SETTLED = ['booked', 'duplicate', 'not_invoice'];
 /** Routing reasons where nothing on the invoice points to any business, as on a private supplier's bills. */
 const NAMES_NONE = ['no_evidence', 'not_ours'];
 
-/** Whose invoices an offer is about: the answered one's supplier and side, and the answer it got. */
+/** Whose invoices an offer is about: the answered one's supplier, and the answer it got. */
 interface Offered {
   burrowId: string;
   sourceId: string;
   counterpartyId: string;
-  side: FinanceSameSupplierSide;
   answer: FinanceSameSupplierAnswer;
 }
 
@@ -91,7 +91,7 @@ function waitingLike(o: Offered) {
     eq(financeDossiers.burrowId, o.burrowId),
     eq(financeDossiers.counterpartyId, o.counterpartyId),
     ne(financeDossiers.id, o.sourceId),
-    inArray(financeDossiers.kind, o.side === 'sold' ? SOLD : BOUGHT),
+    inArray(financeDossiers.kind, BOUGHT),
     isNull(financeDossiers.adminId),
     isNull(financeDossiers.setAsideAt),
     isNull(financeDossiers.privateAt),
@@ -109,7 +109,7 @@ function waitingLike(o: Offered) {
 function stillWaits(row: DossierRow, o: Offered): boolean {
   return (
     row.counterpartyId === o.counterpartyId &&
-    sideOf(row.kind) === o.side &&
+    bought(row.kind) &&
     row.adminId === null &&
     row.setAsideAt === null &&
     row.privateAt === null &&
@@ -121,12 +121,14 @@ function stillWaits(row: DossierRow, o: Offered): boolean {
 }
 
 /**
- * Whether the answer is still in effect on the answered invoice, for the supplier and side the offer named: a business
- * while it is a live invoice in that business by the person's own choice (not set aside, no copy, not private); private
- * while it is put aside as private. Otherwise the offer repeats an answer the owner has since taken back.
+ * Whether the answer is still in effect on the answered invoice, for the supplier the offer named, and it is still one
+ * the owner bought: a business while it is a live invoice in that business by the person's own choice (not set aside,
+ * no copy, not private); private while it is put aside as private. Otherwise the offer repeats an answer the owner has
+ * since taken back. A receipt that became its waiting invoice's copy as it was answered (the invoice took its place and
+ * business) offers nothing: such pairs settle as their mail arrives, and the owner's next answer offers again.
  */
 function inEffect(source: DossierRow, o: Omit<Offered, 'burrowId' | 'sourceId'>): boolean {
-  if (source.counterpartyId !== o.counterpartyId || sideOf(source.kind) !== o.side) return false;
+  if (source.counterpartyId !== o.counterpartyId || !bought(source.kind)) return false;
   if (o.answer.to === 'private') return source.privateAt !== null && isSetAside(source);
   return (
     source.adminId === o.answer.administrationId &&
@@ -161,7 +163,6 @@ async function offerFor(db: Reader, o: Offered, max: number): Promise<FinanceSam
   return {
     counterpartyId: o.counterpartyId,
     name: party?.name || null,
-    side: o.side,
     answer: o.answer,
     dossierIds: rows.map((r) => r.id),
     waiting: Math.max(count.n, rows.length),
@@ -185,8 +186,8 @@ async function waitsForBusiness(db: Reader, burrowId: string, dossierId: string)
 
 /**
  * After the owner's `answer` to one invoice: the others from its supplier that wait for the same question, if any, and
- * only while the answer is in effect on it. Read in the answer's own transaction, so it counts for the supplier and side
- * the answer saved.
+ * only while the answer is in effect on it. Read in the answer's own transaction, so it counts for the supplier the
+ * answer saved.
  */
 export async function sameSupplierOffer(
   db: Reader,
@@ -200,13 +201,7 @@ export async function sameSupplierOffer(
     .from(financeDossiers)
     .where(and(eq(financeDossiers.burrowId, burrowId), eq(financeDossiers.id, dossierId)));
   if (!source?.counterpartyId) return null;
-  const offered = {
-    burrowId,
-    sourceId: source.id,
-    counterpartyId: source.counterpartyId,
-    side: sideOf(source.kind),
-    answer,
-  };
+  const offered = { burrowId, sourceId: source.id, counterpartyId: source.counterpartyId, answer };
   return inEffect(source, offered) ? offerFor(db, offered, max) : null;
 }
 
@@ -257,14 +252,13 @@ export const financeSameSupplier = financeCommand({
   schema: z.object({
     dossierId: FinanceDossierId,
     counterpartyId: FinanceCounterpartyId,
-    side: FinanceSameSupplierSide,
     answer: FinanceSameSupplierAnswer,
     dossierIds: z.array(FinanceDossierId).min(1).max(FINANCE_SAME_SUPPLIER_MAX),
     /** A smaller bound for the next offer, for tests. */
     max: z.number().int().min(1).max(FINANCE_SAME_SUPPLIER_MAX).optional(),
   }),
   // Only the owner's own yes: the assistant answers one invoice at a time, on its card.
-  async apply(tx, ctx, input): Promise<FinanceSameSupplierDone> {
+  async apply(tx, ctx, input, { ownerId }): Promise<FinanceSameSupplierDone> {
     const source = await lockDossier(tx, ctx, input.dossierId);
     // An offer left on screen after the answer was taken back, or the supplier changed, elsewhere would give the wrong
     // invoices an answer the owner no longer gives: they answer again and get a fresh offer.
@@ -276,7 +270,6 @@ export const financeSameSupplier = financeCommand({
       burrowId: ctx.burrow.id,
       sourceId: source.id,
       counterpartyId: input.counterpartyId,
-      side: input.side,
       answer: input.answer,
     };
     // Chosen under the box's write lock, among those the offer listed: one placed, set aside or booked since is simply
@@ -291,18 +284,16 @@ export const financeSameSupplier = financeCommand({
       const row = await lockDossier(tx, ctx, id);
       // Answering one may change another (a credit note linked to its invoice): only one still waiting is answered.
       if (!stillWaits(row, offered)) continue;
-      // Each exactly as the owner's own answer to it alone: the same command, with what it settles and starts.
+      // Each as the owner's own answer to it alone, with what it settles and starts. *Private* puts it aside and never
+      // marks the supplier: the owner may have taken that back since the offer, and only their own answer to one
+      // invoice says it.
       if (input.answer.to === 'business')
         await financeRouteDossier.apply(tx, ctx, {
           dossierId: id,
           expectedVersion: row.version,
           administrationId: input.answer.administrationId,
         });
-      else
-        await financeActOnDossier.apply(tx, ctx, {
-          dossierId: id,
-          act: { action: 'private', expectedVersion: row.version },
-        });
+      else await putAsidePrivate(tx, ctx, row, ownerId, { markSupplier: false });
       done++;
     }
     const next = await offerFor(tx, offered, input.max ?? FINANCE_SAME_SUPPLIER_MAX);

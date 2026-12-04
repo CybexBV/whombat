@@ -1,13 +1,14 @@
 /**
  * The same answer for a supplier's other invoices (docs/architecture/finance.md): after the owner answers “Which
  * business?” for one invoice, the answer lists the other invoices from that supplier still waiting for it, and the
- * owner's yes gives exactly those the same answer, as if each was answered alone. Another supplier's, a sale to that
- * supplier, and ones set aside, private, copies, in a business already, answered before, filled in by the assistant or
- * naming another business stay as they are; one placed since the offer is left alone and one arrived since waits for
- * its own yes; a yes to an invoice whose answer or supplier changed since is refused; past the bound the answer says how
- * many are left; an older app hears of none. A yes after the answer was taken back (not an invoice, set aside, a copy,
- * private instead, another's choice, another side) is refused too. Needs Postgres: what waits is dossiers and questions read together under
- * the write lock, and each answer goes through the commit pipeline.
+ * owner's yes gives exactly those the same answer, as if each was answered alone, except that a yes to *Private* never
+ * marks the supplier. Another supplier's, a sale to that supplier, and ones set aside, private, copies, in a business
+ * already, answered before, filled in by the assistant or naming another business stay as they are; one placed since
+ * the offer is left alone and one arrived since waits for its own yes; a yes to an invoice whose answer or supplier
+ * changed since is refused; past the bound the answer says how many are left; an older app and a sale hear of none. A
+ * yes after the answer was taken back (not an invoice, set aside, a copy, private instead, another's choice, read as a
+ * sale) is refused too. Needs Postgres: what waits is dossiers and questions read together under the write lock, and
+ * each answer goes through the commit pipeline.
  */
 import {
   type FinanceRouting,
@@ -144,10 +145,10 @@ const route = (dossierId: string, administrationId: string, minor = MINOR) =>
 /** The yes to `offer`, sent as the web sends it: everything the offer named. */
 const yes = (dossierId: string, offer: FinanceSameSupplier | null | undefined, over: object = {}) => {
   if (!offer) throw new Error('no offer');
-  const { counterpartyId, side, answer, dossierIds } = offer;
+  const { counterpartyId, answer, dossierIds } = offer;
   return apiCall<FinanceSameSupplierDone>('finance.dossiersSameSupplier', {
     params: { dossierId },
-    body: { counterpartyId, side, answer, dossierIds, ...over },
+    body: { counterpartyId, answer, dossierIds, ...over },
   });
 };
 
@@ -211,7 +212,6 @@ describe('the same answer for a supplier’s other invoices', () => {
     expect(answered.sameSupplier).toEqual({
       counterpartyId: supplier.id,
       name: supplier.name,
-      side: 'bought',
       answer: { to: 'business', administrationId: trading },
       dossierIds: [second, third, fourth],
       waiting: 3,
@@ -237,7 +237,7 @@ describe('the same answer for a supplier’s other invoices', () => {
     expect(await yes(first, answered.sameSupplier)).toEqual({ done: 0, left: 0 });
   });
 
-  it('calls the others private as the single answer does: the supplier marked, each put aside', async () => {
+  it('calls the others private as the single answer does: each put aside, the supplier marked by that answer', async () => {
     const supplier = await party('Voorbeeld Energie B.V.');
     const first = await seed(supplier);
     const second = await seed(supplier, { kind: 'other' });
@@ -267,6 +267,70 @@ describe('the same answer for a supplier’s other invoices', () => {
     expect(await businessQuestion(second)).toEqual(['answered']);
   });
 
+  it('never marks the supplier private with a yes: the owner may have taken that back since the offer', async () => {
+    const supplier = await party('Voorbeeld Fietsen B.V.');
+    const privateMark = async () =>
+      (
+        await db()
+          .select({ privateAt: financeCounterparties.privateAt })
+          .from(financeCounterparties)
+          .where(eq(financeCounterparties.id, supplier.id))
+      )[0]?.privateAt ?? null;
+    const act = async (dossierId: string, body: object) =>
+      apiCall('finance.dossiersAct', {
+        params: { dossierId },
+        body: { ...body, expectedVersion: (await dossier(dossierId)).version },
+      });
+    const earlier = await seed(supplier);
+    const first = await seed(supplier);
+    const waiting = [await seed(supplier), await seed(supplier)];
+    // The owner called an earlier one private, then this one: the supplier is marked and the two others are offered.
+    await act(earlier, { action: 'private' });
+    const offer = (await act(first, { action: 'private' })).sameSupplier;
+    expect(offer?.dossierIds).toEqual(waiting);
+    expect(await privateMark()).not.toBeNull();
+    // In another tab the owner brings the earlier one back, which takes the supplier's mark off.
+    await act(earlier, { action: 'reopen' });
+    expect(await privateMark()).toBeNull();
+    // The offer still on screen puts the two aside as private and leaves the supplier unmarked: its next mail comes in.
+    expect(await yes(first, offer)).toEqual({ done: 2, left: 0 });
+    for (const id of waiting) {
+      const row = await dossier(id);
+      expect(row.privateAt, id).not.toBeNull();
+      expect(row.setAsideAt, id).not.toBeNull();
+    }
+    expect(await privateMark()).toBeNull();
+  });
+
+  it('offers nothing for a sale: only what was bought from a supplier', async () => {
+    const customer = await party('Voorbeeld Klant B.V.');
+    const sale = { kind: 'sales_invoice' as const };
+    const first = await seed(customer, sale);
+    const waiting = await seed(customer, sale);
+    const purchase = await seed(customer);
+    const routed = await route(first, trading);
+    expect(routed.dossier.administrationId).toBe(trading);
+    expect(routed).not.toHaveProperty('sameSupplier');
+    const second = await seed(customer, sale);
+    const privately = await apiCall('finance.dossiersAct', {
+      params: { dossierId: second },
+      body: { action: 'private', expectedVersion: (await dossier(second)).version },
+    });
+    expect(privately).not.toHaveProperty('sameSupplier');
+    // A yes made by hand for a sale is refused and moves nothing.
+    await expect(
+      yes(first, {
+        counterpartyId: customer.id,
+        name: customer.name,
+        answer: { to: 'business', administrationId: trading },
+        dossierIds: [waiting, purchase],
+        waiting: 2,
+      }),
+    ).rejects.toMatchObject({ extra: { details: { code: 'not_ready', reason: 'same_supplier_changed' } } });
+    expect((await dossier(waiting)).adminId).toBeNull();
+    expect((await dossier(purchase)).adminId).toBeNull();
+  });
+
   it('answers at most the bound at a time and says how many are left', async () => {
     const supplier = await party('Voorbeeld Telecom B.V.');
     const first = await seed(supplier);
@@ -280,7 +344,6 @@ describe('the same answer for a supplier’s other invoices', () => {
       t.commit(IDS.mara, financeSameSupplier, {
         dossierId: first,
         counterpartyId: o.counterpartyId,
-        side: o.side,
         answer: o.answer,
         dossierIds: o.dossierIds,
         max: 2,
@@ -490,7 +553,6 @@ describe('the same answer for a supplier’s other invoices', () => {
       t.commit(IDS.dusty, financeSameSupplier, {
         dossierId: first,
         counterpartyId: supplier.id,
-        side: 'bought',
         answer: { to: 'business', administrationId: trading },
         dossierIds: [waiting],
       }),

@@ -1,7 +1,7 @@
 /**
  * The offer after one “Which business?” answer (Whombat finance.md): To do shows it where the answered row was and the
  * document's page where its question was, only when the box says others wait and knows the op, with the box's count;
- * *Yes* sends the box's offer back once (supplier, side, answer, the invoices it listed), asks again with the box's next
+ * *Yes* sends the box's offer back once (supplier, answer, the invoices it listed), asks again with the box's next
  * offer for what is left (saying the listed ones were answered when none was done), keeps the offer with the box's
  * reason when refused or with the plain failure line when it wasn't done, and *No* only closes it. Facts (which call,
  * which count, which answer, which catalog line), not sentences.
@@ -28,7 +28,6 @@ const ids = (n: number, from = 0) =>
 const OFFER = {
   counterpartyId: 'fcp_fxprint',
   name: 'Example Print B.V.',
-  side: 'bought',
   dossierIds: ids(11),
   waiting: 11,
 };
@@ -143,10 +142,9 @@ describe('To do’s offer after a “Which business?” answer', () => {
     expect(yeses()).toHaveLength(1);
     const [sent] = yeses();
     expect(sent?.path).toBe(`${FIN}/dossiers/${route?.path.split('/').at(-2)}/same-supplier`);
-    // The offer as the box made it: the supplier, the side, the answer and exactly the invoices it counted.
+    // The offer as the box made it: the supplier, the answer and exactly the invoices it counted.
     expect(sent?.body).toEqual({
       counterpartyId: OFFER.counterpartyId,
-      side: 'bought',
       answer: { to: 'business', administrationId: business },
       dossierIds: OFFER.dossierIds,
     });
@@ -294,7 +292,6 @@ describe('the document page’s offer', () => {
     expect(yeses().map((c) => c.body)).toEqual([
       {
         counterpartyId: OFFER.counterpartyId,
-        side: 'bought',
         answer: { to: 'private' },
         dossierIds: OFFER.dossierIds,
       },
