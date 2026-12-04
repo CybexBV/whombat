@@ -150,9 +150,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * and camera stills (`house.image` via export stream); minor 50 adds Whombat House room screens (`house.roomScreens.*`,
  * `screen.house.*`, `welcome.screenKind`, room-screen enrollment via `enroll.display.status`, and read-only room-scoped
  * `house` subscriptions); minor 51 adds House setup preview (`house.preview`), initial `deviceClasses` on
- * `house.setup`, and Beaufort wind force (`windBft`) on outside weather.
+ * `house.setup`, and Beaufort wind force (`windBft`) on outside weather; minor 52 is overdue sales invoices and tax, KVK and
+ * accountant-handover dates (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do
+ * `overdue_invoice` and `deadline` items, `only=overdue|deadlines`, and Overview's `nextDeadline` and
+ * `overdueSalesCount`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 51 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 52 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -319,6 +322,15 @@ export const HOUSE_ROOM_SCREENS_MINOR = 50;
  * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
  */
 export const HOUSE_SETUP_PREVIEW_MINOR = 51;
+
+/**
+ * Session protocol minor (major 5) for Finance overdue sales invoices and tax, KVK and accountant-handover dates:
+ * `finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do `overdue_invoice` and `deadline`
+ * items with `only=overdue|deadlines`, Overview's `nextDeadline` and `overdueSalesCount`, and Inbox items
+ * `<business>:overdue_sales` and `<business>:deadlines`. Below it new optional fields and new To do kinds are omitted
+ * and Inbox rewrites those reminders to Reports → Open invoices or Finance Overview.
+ */
+export const FINANCE_DEADLINES_MINOR = 52;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

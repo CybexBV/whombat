@@ -57,7 +57,7 @@ function movement(row: TrialBalanceRow): number {
 export function vatDueDate(period: PeriodKey): FinanceDate {
   const kind = periodKind(period);
   if (kind === null) throw new RangeError('not a period');
-  if (kind === 'year') return `${Number(period) + 1}-03-31`;
+  if (kind === 'year') return `${String(Number(period) + 1).padStart(4, '0')}-03-31`;
   const lastMonth = periodRange(period).to.slice(0, 7) as PeriodKey;
   return periodRange(addMonths(lastMonth, 1)).to;
 }

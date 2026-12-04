@@ -4,13 +4,16 @@
  * item, apart from the screen so it is tested on its own. Pure: the words come from the formatter it is given.
  */
 import type {
+  DeadlineKind,
   FinanceAdministration,
   FinanceBankLine,
   FinanceDossierSummary,
   FinanceProposal,
   FinanceTodoItem,
+  PeriodKey,
 } from '@whombat/core';
 import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import { deadlinePeriodLabel } from './format';
 import {
   bankLineNoteText,
   draftOriginSubtitle,
@@ -21,12 +24,21 @@ import {
 import type { FinanceReport, FinanceSearch } from './search';
 
 /** The kind chip at a row's left. */
-export type TodoChip = 'invoice' | 'credit' | 'receipt' | 'bank' | 'booking' | 'accountant' | 'document';
+export type TodoChip =
+  | 'invoice'
+  | 'credit'
+  | 'receipt'
+  | 'bank'
+  | 'booking'
+  | 'accountant'
+  | 'document'
+  | 'deadline';
 
-/** Where a row's title and Open lead: a document's page, or a tab with its address. */
+/** Where a row's title and Open lead: a document's page, a tab with its address, or a business's Finance settings. */
 export type TodoTarget =
   | { dossierId: string }
-  | { tab: 'bank' | 'reports'; search: FinanceSearch & { report?: FinanceReport } };
+  | { tab: 'bank' | 'reports'; search: FinanceSearch & { report?: FinanceReport } }
+  | { settingsAdminId: string };
 
 /** A button in the row; each answers the item with one call, or opens its page. */
 export type TodoAction =
@@ -49,6 +61,7 @@ export type TodoAction =
   | { kind: 'propose'; bankLineId: string }
   | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
   | { kind: 'ignore'; bankLineId: string }
+  | { kind: 'deadline_done'; administrationId: string; deadlineKind: DeadlineKind; period: PeriodKey }
   | { kind: 'open'; target: TodoTarget };
 
 export interface TodoRow {
@@ -69,6 +82,7 @@ export interface TodoRow {
 /** What the rows need from the screen: words, dates and amounts in the page's language, the businesses, a chart. */
 export interface TodoContext {
   t: (key: string, values?: Record<string, string | number>) => string;
+  tp?: (key: string, count: number, values?: Record<string, string | number>) => string;
   dayShort: (date: string) => string;
   money: (cents: number, currency?: string | null) => string;
   period: (key: string) => string;
@@ -76,6 +90,7 @@ export interface TodoContext {
   rate?: (rate: string) => string;
   admins: readonly (Pick<FinanceAdministration, 'id' | 'name' | 'legalName' | 'baseCurrency'> & {
     officialFiler?: FinanceAdministration['officialFiler'];
+    fiscalYearStartMonth?: FinanceAdministration['fiscalYearStartMonth'];
   })[];
   /** The assistant's name, for a draft it made. */
   assistant: string;
@@ -91,6 +106,8 @@ export interface TodoContext {
   formsOn?: boolean;
   /** Whether the box speaks quick answers and For your accountant (session minor 40+). */
   answersOn?: boolean;
+  /** Whether the box speaks overdue sales invoices and tax/KVK/handover dates (FINANCE_DEADLINES_MINOR+). */
+  deadlinesOn?: boolean;
 }
 
 const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
@@ -103,6 +120,8 @@ const KIND_CHIP: Record<FinanceDossierSummary['kind'], TodoChip> = {
 };
 
 export function todoChip(item: FinanceTodoItem): TodoChip {
+  if (item.kind === 'overdue_invoice' || item.overdueInvoice) return 'invoice';
+  if (item.kind === 'deadline' || item.deadline) return 'deadline';
   if (item.difference) return 'accountant';
   if (item.dossier) return KIND_CHIP[item.dossier.kind] ?? 'document';
   if (item.bankLine) return 'bank';
@@ -110,6 +129,28 @@ export function todoChip(item: FinanceTodoItem): TodoChip {
 }
 
 function target(item: FinanceTodoItem): TodoTarget | null {
+  if (item.overdueInvoice) {
+    if (item.overdueInvoice.dossierId) return { dossierId: item.overdueInvoice.dossierId };
+    return {
+      tab: 'reports',
+      search: { admin: item.overdueInvoice.administrationId, report: 'open' },
+    };
+  }
+  if (item.deadline) {
+    if (item.deadline.kind === 'vat') {
+      return {
+        tab: 'reports',
+        search: { admin: item.deadline.administrationId, report: 'vat', period: item.deadline.period },
+      };
+    }
+    if (item.deadline.kind === 'handover') {
+      return {
+        tab: 'reports',
+        search: { admin: item.deadline.administrationId, report: 'accountant', period: item.deadline.period },
+      };
+    }
+    return { settingsAdminId: item.deadline.administrationId };
+  }
   if (item.dossier) return { dossierId: item.dossier.id };
   if (item.related?.dossier && item.kind === 'bank_line') return { dossierId: item.related.dossier.id };
   if (item.bankLine) return { tab: 'bank', search: { admin: item.bankLine.administrationId } };
@@ -124,6 +165,8 @@ function target(item: FinanceTodoItem): TodoTarget | null {
 }
 
 function amountOf(item: FinanceTodoItem): TodoRow['amount'] {
+  if (item.deadline) return null;
+  if (item.overdueInvoice) return { cents: item.overdueInvoice.open, currency: item.overdueInvoice.currency };
   if (item.difference) return { cents: item.difference.ours - item.difference.theirs, currency: 'EUR' };
   if (item.dossier && item.dossier.totalGross !== null)
     return { cents: item.dossier.totalGross, currency: item.dossier.currency };
@@ -162,6 +205,73 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     actions,
     target: open,
   });
+
+  const plural = (key: string, count: number, values?: Record<string, string | number>) =>
+    ctx.tp ? ctx.tp(key, count, values) : t(key, { count, ...values });
+
+  if (item.kind === 'overdue_invoice' && item.overdueInvoice) {
+    const inv = item.overdueInvoice;
+    const invTitle = [inv.counterpartyName ?? t('fin.docs.unnamed'), inv.invoiceNumber]
+      .filter(Boolean)
+      .join(' · ');
+    const parts = [
+      plural('fin.todo.overdueLine', inv.daysOverdue, { day: day(inv.dueDate) }),
+      inv.open !== inv.original
+        ? t('fin.todo.overduePart', {
+            open: ctx.money(inv.open, inv.currency),
+            original: ctx.money(inv.original, inv.currency),
+          })
+        : null,
+      admin(inv.administrationId)?.name,
+    ].filter(Boolean);
+    return {
+      key: item.key,
+      group: item.group,
+      chip: 'invoice',
+      title: invTitle,
+      line: parts.join(' · '),
+      amount: { cents: inv.open, currency: inv.currency },
+      actions: openAction,
+      target: open,
+    };
+  }
+
+  if (item.kind === 'deadline' && item.deadline) {
+    const dl = item.deadline;
+    const biz = admin(dl.administrationId);
+    const dlPeriod = deadlinePeriodLabel(dl.kind, dl.period, biz?.fiscalYearStartMonth ?? 1, ctx.period);
+    const dlTitle = `${t(`fin.dl.kind.${dl.kind}`)} · ${dlPeriod}`;
+    const duePart = dl.overdue
+      ? plural('fin.todo.deadlineOverdue', Math.abs(dl.daysUntil), { day: day(dl.dueDate) })
+      : dl.daysUntil === 0
+        ? t('fin.todo.deadlineDueToday', { day: day(dl.dueDate) })
+        : t('fin.todo.deadlineDue', { day: day(dl.dueDate) });
+    const parts = [
+      duePart,
+      dl.weekend && dl.kind === 'vat' ? t('fin.todo.deadlineWeekend', { payBy: day(dl.payByDate) }) : null,
+      dl.dateSource === 'notice' ? t('fin.todo.deadlineNotice') : null,
+      dl.kind !== 'handover' ? t(`fin.filer.${dl.filer}`) : null,
+      biz?.name,
+    ].filter(Boolean);
+    return {
+      key: item.key,
+      group: item.group,
+      chip: 'deadline',
+      title: dlTitle,
+      line: parts.join(' · '),
+      amount: null,
+      actions: [
+        {
+          kind: 'deadline_done',
+          administrationId: dl.administrationId,
+          deadlineKind: dl.kind,
+          period: dl.period,
+        },
+        ...openAction,
+      ],
+      target: open,
+    };
+  }
 
   // A draft: ready to book in one press, or held by its problems or live `look` reasons.
   const wordFmt = { money: ctx.money, period: ctx.period, day: ctx.dayShort, rate: ctx.rate };

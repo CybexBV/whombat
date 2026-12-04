@@ -610,6 +610,13 @@
       "when": 1796345000000,
       "tag": "0086_house_room_screens",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796346000000,
+      "tag": "0087_finance_deadlines",
+      "breakpoints": true
     }
   ]
 }

@@ -10,6 +10,7 @@ export * from './banks.js';
 export * from './booking.js';
 export * from './chart-template.js';
 export * from './csv.js';
+export * from './deadlines.js';
 export * from './fields.js';
 export * from './fx.js';
 export * from './mail.js';

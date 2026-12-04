@@ -50,7 +50,6 @@ import {
   typedAmount,
   VAT_CHOICES,
   vatCoverage,
-  vatDueOf,
   vatLines,
   waitingRows,
 } from './model';
@@ -886,18 +885,6 @@ describe('reports', () => {
     // An older box says nothing of where they came from.
     expect(comparisonSources({ hasReference: both })).toBeNull();
   });
-
-  it('dues VAT by the period the business files, 31 March after a year', () => {
-    expect(vatDueOf('2027-03', 'month')).toBe('2027-04-30');
-    expect(vatDueOf('2027-12', 'month')).toBe('2028-01-31');
-    expect(vatDueOf('2027-Q4', 'quarter')).toBe('2028-01-31');
-    expect(vatDueOf('2028-01', 'month')).toBe('2028-02-29');
-    // A yearly return is due by the end of March, not the end of January.
-    expect(vatDueOf('2027', 'year')).toBe('2028-03-31');
-    // A period that isn't one of the business's own return periods has no due date.
-    expect(vatDueOf('2027', 'quarter')).toBeNull();
-    expect(vatDueOf('2027-Q1', 'month')).toBeNull();
-  });
 });
 
 describe('imports', () => {
@@ -985,6 +972,12 @@ describe('refusals', () => {
     );
     expect(refusalKey({ code: 'draft_outdated', status: 409, reason: 'own_account_line' })).toBe(
       'fin.err.own_account_line',
+    );
+    expect(refusalKey({ code: 'bad_request', status: 400, reason: 'vat_period_mismatch' })).toBe(
+      'fin.err.vat_period_mismatch',
+    );
+    expect(refusalKey({ code: 'bad_request', status: 400, reason: 'obligation_not_applicable' })).toBe(
+      'fin.err.obligation_not_applicable',
     );
     expect(refusalKey({ code: 'not_found', status: 404 })).toBe('fin.err.not_found');
     expect(refusalKey({ code: 'validation_failed', status: 400 })).toBe('fin.err.invalid');

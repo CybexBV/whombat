@@ -18,13 +18,16 @@ the web app.
 ## Where it lives
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes in
-  `finance-answers.ts` and the year-end checklist's in `finance-year-end.ts`) and `packages/core/src/contracts/finance.ts`
-  (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, quick answers and the
-  accountant's list in `finance-answers.ts`, the year-end checklist in `finance-year-end.ts`, and
-  `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the chart template
-  `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
-  thresholds), the year-end checklist's rules `year-end.ts` and the ECB rates' pick, rounding and conversion `fx.ts`.
-  The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts`.
+  `finance-answers.ts`, the year-end checklist's in `finance-year-end.ts` and overdue-sales and tax/filing deadline
+  shapes in `finance-deadlines.ts`) and `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per
+  operation, To do's and the overview's in `finance-todo.ts`, quick answers and the accountant's list in
+  `finance-answers.ts`, the year-end checklist in `finance-year-end.ts`, tax and filing deadlines in
+  `finance-deadlines.ts`, and `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the
+  chart template `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and
+  current-account thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and
+  conversion `fx.ts`, and Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
+  as the single seam deciding whether a VAT period has returns). The assistant's tools are in
+  `packages/core/src/contracts/mcp-finance.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
 - The server: `apps/server/src/finance/`. It holds:
@@ -38,7 +41,8 @@ the web app.
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
-  - `todo.ts` and `overview.ts`: To do and each business's figures (served by `routes/todo.ts`);
+  - `todo.ts`, `overview.ts` and `deadlines.ts`: To do, each business's figures and resolved tax, KVK and handover dates
+    (served by `routes/todo.ts` and `routes/deadlines.ts`);
   - `start.ts`: what starts with the server (`startFinance`), and `principal.ts`, Finance's own signer for the work it
     does by itself (reading documents, routing, drafts);
   - `ledger/`;
@@ -56,8 +60,8 @@ the web app.
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
     `accountant-checks.ts`), the year-end checklist's reads (`year-end.ts`) and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
-  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail, year
-    end.
+  - `commands/` and `routes/`, one file per area: settings, deadlines, documents, booking, bank, imports, reports, mail,
+    year end.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
   journal's triggers in hand-written SQL. `0063_finance_dossier_problem` adds a dossier's `problem`.
   `0064_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
@@ -76,12 +80,17 @@ the web app.
   `0082_finance_ecb_rates` adds the ECB's rates and what the box knows of each currency (`finance_fx_rates`,
   `finance_fx_currencies`, in `schema/finance-fx.ts`) and a proposal's nullable `fx_date`, expand-only at baseline
   floors.
+  `0087_finance_deadlines` adds `finance_deadlines` (owner-entered notice, KVK and handover dates, notes and done marks),
+  `finance_deadline_filers` (per-obligation filer overrides), `finance_opening_item_dates` (due dates carried from
+  CSV and XAF opening receivable imports, kept per import and item) and the nullable
+  `finance_imports.opening_dates_revision`, expand-only at baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
-  `financeFixtureAnswers.ts`, `financeFixtureYearEnd.ts` and `financeFixtureWorld.ts`, and its words in
-  `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-year-end.ts` and their `nl-` twins.
+  `financeFixtureAnswers.ts`, `financeFixtureDeadlines.ts`, `financeFixtureYearEnd.ts` and `financeFixtureWorld.ts`,
+  and its words in `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-deadlines.ts`,
+  `en-finance-year-end.ts` and their `nl-` twins.
 
 ## The switch and the owner
 
@@ -221,6 +230,50 @@ months.
   count as final. Reopening needs a reason. Approved proposals dated in a reopened month that weren't posted yet go
   back to draft, and eligible `new` bank lines in that month (those with no rejected, posted or live draft) have their
   looked-at mark cleared and are handed to matching (`reopenBankLinesForMatching`).
+- **Tax and filing dates.** `deadlines.ts`, `commands/deadlines.ts` and `routes/deadlines.ts` (`finance.deadlinesList`,
+  `finance.deadlinesSet`, `finance.deadlineFilerSet`, owner-only with no assistant tool) track what applies to each
+  business, who files it (`finance_deadline_filers` overriding the business's `officialFiler`, including on Reports →
+  VAT) and by when (`finance_deadlines`). Obligations appear with VAT (`vat`) and accountant handover (`handover`)
+  first, followed by income tax (`ib`), corporate tax (`vpb`) and KVK annual accounts (`kvk`). Applicability follows
+  `formKind`, the single VAT-return seam `vatReturnAppliesForPeriod` and filers. Each VAT period is judged by the
+  settings in force for it: `loadBusinessDeadlines` reads the dated `vatPeriod` and `vatFiling` changes
+  (`finance_admin_changes`, `loadVatHistories`), the seam says whether the business filed returns during the period's
+  days from the books' first day on (`kor`, `exempt`, `unity` and non-euro books have none; a period wholly before the
+  books has none), and `standardVatDueDate` gives a date only to a period of the cadence in force at its end. A first
+  answer to how the business files VAT (a `vatFiling` change from not set, and a cadence saved with it, as the strip
+  saves them on the day it is pressed) holds from the books' first day, except a first KOR or exemption answer saved
+  after a purchase was posted (`firstPostedPurchaseAt`), which holds from the day it counts from. A cadence change
+  (`vatCadenceChangeStart`) holds from the books' first day when it counts from that day or earlier, else from the day
+  it counts from when that is the first day of a period of the new cadence (the tax office's letter), else from the next
+  day that begins a period of both the cadence in force and the new one, so a change saved on 4 December from yearly
+  to quarterly starts on 1 January. The cadence in force is read from the changes started by then (`vatCadenceOnDay`,
+  `vatCadenceForPeriod`): a save replaces a change not started yet and is not measured from it. So after a
+  switch the old cadence's last return keeps its standard date and reminder (the Overview's VAT line stays on its
+  period until the new cadence starts), no month or quarter of the new cadence is
+  made up for the old days, and the last return before KOR or an exemption still reminds. VAT applies while the period
+  holding the later of today and the books' first day, or the one before it, has a return, a standard period is
+  still shown or an open stored VAT row applies; a single VAT row is blocked only when its own period has no return.
+  Rows of a `not_applicable` obligation stay in storage so Settings can list them with *Remove*, never remind or appear
+  in To do, Inbox or Overview, and refuse new dates. Whombat computes only standard Dutch VAT dates (monthly/quarterly
+  last day of the following month, yearly 31 March; walking back from today's period of each cadence across the
+  14-day overdue window so monthly filers keep overdue reminders across month boundaries) and treats them as not
+  moving for a weekend (`weekend`, `payByDate`); an owner-entered notice date always wins over the standard date and
+  survives filing-cadence changes. New VAT dates validate against the cadence in force for that period, and years
+  outside `1900–2999` are refused. Without `period`, each business's list carries its VAT return periods (`vatPeriods`,
+  `vatReturnPeriods`) and the VAT report's periods (`reportPeriods`, those of the cadence in force begun by today,
+  whatever the filing, `vatCadencePeriods`), newest first, at most 400 each, read from the whole dated history; the
+  Overview, To do and Inbox reads build neither. The Settings editor offers the return periods from three years back
+  (`noticeVatPeriods`), also beside the reason VAT doesn't apply now, so a notice for the last return before KOR can be
+  entered. IB, VPB, KVK and handover dates are entered by the owner or accountant from the
+  notice or agreement (broken fiscal years label VPB and KVK periods as `YYYY/YYYY+1`). Marking a period done records
+  `done_at` (Whombat files nothing); clearing a date, note and done mark deletes the row; *Use standard date* keeps the
+  note, and the editor of a row with a standard date saves with the date left empty, so the note can be changed or
+  cleared (*Save* stays off while nothing was entered). A done row keeps its date in Settings also after its
+  obligation stops applying; a row without a date shows its notice's. `deadlinesList` keeps all open rows plus the most recent done rows inside the 200-row contract cap
+  (`capDeadlineList`); with `period` it answers only that period's rows, outside the cap, which is how Reports → VAT
+  reads its own period's date, notice and filer and how `deadlinesSet` answers its row. Signed audit events
+  (`finance.deadline_saved`, `finance.deadline_filer_saved`) carry only ids, kind, period, filer and booleans, never
+  free-text notes or amounts.
 
 ## The archive and documents
 
@@ -478,25 +531,47 @@ business (`counts`). `proposalsList` and `entriesList` give their total on the f
 
 ## The Inbox
 
-`inbox.ts` is a needs-you source for the owner only, while Finance is on. It gives one item per administration (or
-staging) and reason with open questions, staging first, and one waiting-lines reminder (`<administrationId>:waiting_lines`)
-per business that has eligible `new` or `proposed` bank lines (in an open month on or after the books' first day, any
-currency, with no open `paid_by_other` question) waiting more than 14 days since
-`max(coalesce(waiting_since, created_at), c1_answers)`. Each item:
+`inbox.ts` is a needs-you source for the owner only, while Finance is on. It gives:
 
-- is an `alert` with fixed words: how many and why, and the business's short name;
-- never shows an amount, a supplier or a number;
-- has one action, *Open*, to `/finance/todo?admin=<administration id or staging>&reason=<reason>` (or
-  `/finance/todo?admin=<administration id>&only=bank` for waiting bank lines, `financeTodoHref`).
+- one item per administration (or staging) and reason with open questions, staging first;
+- one waiting-lines reminder (`<administrationId>:waiting_lines`) per business that has eligible `new` or `proposed`
+  bank lines (in an open month on or after the books' first day, any currency, with no open `paid_by_other` question)
+  waiting more than 14 days since `max(coalesce(waiting_since, created_at), c1_answers)`;
+- one unpaid-sales reminder (`<administrationId>:overdue_sales`) per business with unpaid sales invoices strictly past
+  their payment term (`isOverdueSalesInvoice`, open amount less pending drafts via `booking/reservations.ts`, read in
+  one snapshot, using dossier due dates or, for opening-imported receivables, the dates of the opening in force);
+- one filing-date reminder (`<administrationId>:deadlines`) per business with active reminders from
+  `resolveBusinessDeadlines` (14-day lead for monthly/quarterly VAT and handover; 30-day lead for yearly VAT, IB, VPB
+  and KVK; untouched standard VAT dates stop reminding 14 days after due so historical periods stay quiet, while
+  owner-entered dates stay reminded until marked done or cleared).
+
+Each item:
+
+- is an `alert` with fixed words: how many (or which obligation and its date, keeping the pay-before-the-weekend note
+  and Friday date whenever an upcoming VAT date falls on Saturday or Sunday, single or grouped), and the business's
+  short name;
+- has its `at` set to the burrow-local start of the day the reminder began (for deadlines, the lead day while upcoming
+  or the day after the due date once overdue; for overdue sales, the day after the oldest overdue due date; clamped
+  `<= now` so reminders never jump ahead of fresh questions);
+- never shows an amount, a customer or supplier name, an invoice number or an owner's free-text note;
+- has one action, *Open*, to `/finance/todo?admin=<administration id or staging>&reason=<reason>`,
+  `/finance/todo?admin=<administration id>&only=bank`, `/finance/todo?admin=<administration id>&only=overdue` or
+  `/finance/todo?admin=<administration id>&only=deadlines` (`financeTodoHref`).
 
 The apps draw it with Finance's sign and “Finance” before its time (`needsYouGlyph`, `needsYouListView`). Question items
-go when their questions are answered, waiting-line reminders go when no bank line crosses 14 days, and the server
-refuses *Ignore* on the `finance` ref kind (`registerAnswerOnly`, while still allowing *Snooze*). An hourly round in
-`start.ts` (`createWaitingReminderRefresher`) refreshes the owner's Inbox as lines pass 14 days. An app below
-`FINANCE_MINOR` gets the item without *Open*, with words saying to update the app or use a browser (`financeAnswerFor`,
-adapted in `managed/dispatcher.ts`). An app from `FINANCE_MINOR` up to before `FINANCE_TODO_MINOR` gets question items
-opening `/finance/questions?…`, and every app from `FINANCE_MINOR` up to before `FINANCE_ANSWERS_MINOR` gets
-waiting-line reminders opening `/finance/bank?admin=<id>`. Finance sends no push of its own.
+go when their questions are answered, waiting-line reminders go when no bank line crosses 14 days, overdue-sales items
+go when those invoices are paid or covered by a pending draft, deadline reminders go when marked done or cleared, and
+the server refuses *Ignore* on the `finance` ref kind (`registerAnswerOnly`, while still allowing *Snooze*). An hourly
+round in `start.ts` (`createWaitingReminderRefresher`) refreshes the owner's Inbox (`home.changed`, only when its own
+items change) as bank lines pass 14 days, sales invoices pass their due date or filing dates enter their reminder
+window, and open Finance screens (`finance.changed`, without amounts) when a business's reminders change and, while a
+business shows an overdue invoice or a deadline reminder, once per burrow-local day so ages and day counts move at
+midnight; creating or updating a business refreshes the Inbox as well. An app below `FINANCE_MINOR` gets the item without *Open*, with words
+saying to update the app or use a browser (`financeAnswerFor`, adapted in `managed/dispatcher.ts`). An app from
+`FINANCE_MINOR` up to before `FINANCE_TODO_MINOR` gets question items opening `/finance/questions?…`; apps before
+`FINANCE_ANSWERS_MINOR` get waiting-line reminders opening `/finance/bank?admin=<id>`; apps before
+`FINANCE_DEADLINES_MINOR` get overdue-sales items opening `/finance/reports?admin=<id>&report=open` and deadline items
+opening `/finance?admin=<id>`. Finance sends no push of its own.
 
 ## Mail intake
 
@@ -818,7 +893,8 @@ that currency, and no total when there is none or for such a preview made before
 and what else it read that running it needs unchanged (`depends` in its `progress`; `imports/depends.ts` compares them):
 each statement's bank account with its ledger account and currency, and for an opening that day's opening revision (the
 newest entry number among other imports' opening entries of the day and their reversals dated that day, `openingRevision` in
-`imports/posted.ts`, read before the posted figures). The same document, kind, administration, target and period (only
+`imports/posted.ts`, read before the posted figures) and its due dates' revision (the highest `opening_dates_revision` of
+the business's other imports, `openingDatesRevision`), so a date-only correction makes another file's preview stale. The same document, kind, administration, target and period (only
 the accountant's VAT return has one, kept in the import's `progress`) again answers with the import made of it before,
 unless that one was only previewed, or failed and its business or what it read changed since, or failed as `stale`
 (a chunk found a change under the lock); then it is read again. So
@@ -885,6 +961,21 @@ chunk that posts records every part it names with its import, and the chunk with
 whichever import left it. So an import that stops between the balances and the open items leaves the open items
 recorded. The row stays whatever happens to the import (a new preview makes it `previewed` again while its entries
 stay), so no month closes and the start date stays until that part is whole (Settings).
+
+A chunk with open items also keeps the file's due dates of its range's receivables under its own import
+(`imports/opening-dates.ts`): a row in `finance_opening_item_dates` per import and item for each one the file dates,
+none for one the file leaves undated or no longer holds. Reads take only rows of the opening in force, the business's
+latest finished opening import into the books that held open items (`openingDatesInForce`), and only when this release
+finished it (`opening_dates_revision` set), so while an import runs, and after it stopped or failed, the finished
+opening's dates are the ones read, and a correction finished by a release that kept no dates makes the older dates stop
+reminding. A runner going on with an import first stages again the dates of the ranges written before
+(`finance_stage_opening_dates`, `restageOpeningDates`), as a release that kept no dates may have written them, so an
+import that runs across an update finishes with its whole set. When an import holding open items finishes, its finish
+transaction makes its dates the ones read (`switchOpeningItemDates`): the other finished imports' dates go (one that
+still runs keeps its own), and its `opening_dates_revision` moves past every other import's when the dates read
+change, else takes the highest there is; running the same dates again changes nothing. A chunk that posts publishes
+`home.changed` (it can settle an overdue invoice, the last one included, also from an empty open-items range); the
+finish of an opening import publishes the reports area and `home.changed`.
 
 **Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
 administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
@@ -1445,14 +1536,18 @@ order:
   checks passed, a `new` bank line on or after the first day in an open month with no draft and nothing to link it to;
 - `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
   draft with problems, a refusal or any live `look` reason, a `new` bank line before the business's first day or in a
-  closed month, a bank line that a document fits, a difference (dated at its period's end).
+  closed month, a bank line that a document fits, a difference (dated at its period's end), and (from
+  `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`, dated at due
+  date, keyed by their dossier or else a digest of the business and the full item reference, `overdueInvoiceTodoKey`,
+  so two long invoice numbers never share a row) and active tax, KVK and handover reminders (`kind: 'deadline'`, dated at due date, carrying structured fields
+  only and no amounts or notes).
 
 A question hides its dossier and that dossier's draft; a `paid_by_other` question hides its bank line and its draft too,
 except when that bank line has a `for_accountant` or `decide_later` answer draft, in which case To do shows the draft in
 the question's place until it posts.
 A `new` dossier without a problem is still being read: it only counts as `reading`. Within a group items go by date,
-undated last, then by key. The counts are of the scope; the group, `reason` and `only=bank` (from minor 40, keeping only
-bank lines and bank-line drafts) filters apply after counting, then a page
+undated last, then by key. The counts are of the scope; the group, `reason` and `only` (`bank` from minor 40; `overdue`
+and `deadlines` from `FINANCE_DEADLINES_MINOR`) filters apply after counting, then a page
 by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary, the business routing leans to
 (`suggestedAdministrationId`: a routing that asks with one candidate it had evidence for), the dossier a possible
 duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts`) and (from session minor 37)
@@ -1477,15 +1572,19 @@ today comes from its clock in the burrow's time zone.
   revenue and expenses, and last year's over the same days when the books go back that far, plus (from minor 40)
   `waitingPayments` (unbooked `new` bank lines + uncleared suspense answer entries) and `beforeCorporateTax` (true for
   BVs without a posted entry on `9000` in the fiscal year);
-- for books in euros, the VAT of the current period (rubric 5g), its due day, how many lines wait to be placed, and
-  (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
+- for books in euros, the VAT of the current period (rubric 5g), its due day (the period's row from
+  `loadBusinessDeadlines`, so an owner-entered notice date wins over the standard VAT date and the cadence and filing
+  in force for the period decide whether it has one), how many lines wait
+  to be placed, and (from minor 40) `incomingWaiting` and `incomingOtherAnswers` counts (excluding own-IBAN transfers) —
   omitted (`vat: null`) for `kor` and `exempt` businesses, and for `unity` businesses sent without `due` at
   `FINANCE_FORMS_MINOR` (39) and `vat: null` below minor 39;
 - the bank: the last statement's closing balance of each bank account in the books' currency, plus the ledger's balance
   of an account without statements (a ledger account two bank accounts share counts once), the earliest statement day,
   and the sum of the gaps between statements (none when there are no gaps). No bank accounts, no bank figure;
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
-  parties.
+  parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
+  `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
+  open date, or `null`).
 
 **A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
 proposed or booked line settles on the document's item (from its live draft or unreversed posting in this business, or
@@ -1511,13 +1610,15 @@ proposal; else none.
   row names its document, dossier and bank line. A page's account, opening, the sum before its cursor, its lines and
   their dossiers are read in one snapshot.
 - **Open items**: what is open on a day per `item_ref` and side, with the invoice's number, kind and date
-  (`documentKind`, `documentDate`, sent from session minor 36), due date (from its dossier's fields), original amount
+  (`documentKind`, `documentDate`, sent from session minor 36), due date (from its dossier's fields, or for an item an
+  opening import brought, the opening in force's date), original amount
   (reversals come off it; for an item an opening import brought, what the opening imports posted on it and what
   reversals of those entries undid, so a later file's correction, or reversing it, changes it and is never read as
   paid), dossier, and how many distinct opening-direction documents share the item (`documentCount`). Each item's
   details and entry date come from its winning active line as of the query day (reversals and entries reversed by that
-  day left out), ranked by document in the opening direction, then any document, then opening direction, then earliest
-  line. Sums
+  day left out), ranked by document in the opening direction, then an opening entry's line in the opening direction (an
+  imported invoice keeps its identity when a credit note on it is booked later), then any document, then opening
+  direction, then earliest line. Sums
   are exact or refused (`too_large`). A page at a time, in day, item and side order compared code unit by code unit
   (cursor `date|side|item`), so the same item open on both sides is never lost at a page's edge. Receipt items stay
   apart from unpaid bills: Reports' open items lists them under “Receipts without a payment yet”, the open-items CSV
@@ -1972,7 +2073,10 @@ N.V. `bv`, Eenmanszaak `eenmanszaak`, any other form `other`; an unconfirmed bus
 it asks `vatFiling` (hiding cadence on `kor`/`exempt`) and `vatCashScheme`, offers only the chosen form's template
 (`templateForForm(formKind)` at minor 43, `nl_small_business` below 43) plus *Empty chart* on creation, and when
 leaving `kor`/`exempt` offers “It changed on <day>” vs “It was
-always so” (sending the start date) before saving. A change that touches VAT asks from which day it counts. It shows the business's first
+always so” (sending the start date) before saving. For an existing business from `FINANCE_DEADLINES_MINOR`,
+`BusinessDeadlines.tsx` sits below the form to show what applies, who files each obligation (VAT and accountant handover
+first, then IB, VPB and KVK with the verified Dutch rules), standard VAT dates with weekend pay-before reminders, and
+owner-entered notice, KVK and handover dates with *Mark done*. A change that touches VAT asks from which day it counts. It shows the business's first
 address; one cleared is left out when saved and the others stay (`savedDraft`, which also trims what was typed and
 makes an empty short name from the legal name, `shortNameOf`). On a
 box at session minor 31 (`financeAddressLookup`) a Dutch address is asked as its postcode and house number: the box
@@ -2001,8 +2105,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   claim back with its due day, lines to decide, and incoming-payment notes (not for books outside euros; omitted with a
   one-liner and the KOR €20,000 note for `kor`/`exempt`, shown without due date for `unity`, and labelled with
   cash-scheme or `mixed` notes),
-  and what is owed both ways. Each tile
-  opens Bank or the report behind it. The card's foot names the last closed month and who files. Below the cards is
+  and what is owed both ways (noting how many sales invoices are past due from `FINANCE_DEADLINES_MINOR`). Each tile
+  opens Bank or the report behind it. From `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's
+  next tax or filing date (with a pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance);
+  the card's foot names the last closed month and who files. Below the cards is
   where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
   these books sit next to the accountant's.
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
@@ -2029,7 +2135,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   *Pays an invoice* first on a replaceable fallback draft from minor 37, *Book* for non-refusal `look` drafts, *Quick
   answer…* / *Own transfer* on unedited `fallback` drafts, *For my accountant* / *Decide later* on `paid_by_other`
   questions, a link to the strip or Settings on `vat_unconfirmed` rows,
-  `overpayment_suspense` words on overpayment drafts, and *Not to book* for `before_start` lines; a bank line with a
+  `overpayment_suspense` words on overpayment drafts, *Not to book* for `before_start` lines, unpaid sales invoices past
+  their due date (`overdue_invoice`, linking to the document or Open invoices), and tax, KVK and handover reminders
+  (`deadline`, showing no amount, with *Mark done* and *Open* to the VAT return, *For your accountant* or Settings); a
+  bank line with a
   fitting unbooked document says “book this document first, then pay it here”). A bank-line draft's subtitle reads
   `origin` while unedited (`!edited && version === 1`) and “changed by hand” once edited (an app below minor 36 keeps
   the earlier subtitle), with any `readyNotes` (`unseen_account` from minor 37; `current_account_balance`,
@@ -2038,9 +2147,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   To do reads each draft's account from `draftAccount` without loading charts. *Pays an invoice* opens
   `PaysItemModal.tsx` with search, part-payment stays-open breakdown, greyed fully-reserved items naming the draft,
   pre-tap warnings and notes, and one-tap drafting. A row's kind chip, title, line and amount come from its item; its title and *Open* lead to the
-  document's page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version
+  document's page (`?from=todo`), Bank, All bookings, the VAT return, *For your accountant*, Settings or the comparison. An answer about a dossier reads its version
   first; a refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
-  `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank`: only matching rows show, with *Show everything*.
+  `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank|overdue|deadlines`: only matching rows show, with *Show everything*.
   From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
   year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
   fiscal year.
@@ -2154,12 +2263,17 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   a changed legal form, currency or year, never the list from before a save); at
   phone width a
   select. The periods
-  to choose are every VAT period and fiscal year from the business's first day to today; Profit and loss starts on the
-  fiscal year, the others on the last VAT period, and moving into or out of All bookings clears the period. Profit and
+  to choose are every VAT period and fiscal year from the business's first day to today; the VAT return offers the
+  business's periods begun by the box's day as the box lists them (`reportPeriods`, each by the cadence in force for
+  it, whatever the filing; today's cadence on an older box or without any) and reads or exports nothing until they
+  arrive. Profit and loss starts on the fiscal year, the others on the last VAT period that is over, a period carried
+  into the VAT return from another report or business is kept only when it is one of those, and moving into or out of
+  All bookings clears the period. Profit and
   loss (`ProfitLoss.tsx`) shows revenue, then costs, each with its total, then the profit or loss, from the balances
   (core's `profitAndLoss`), each account opening its ledger. The VAT return (`VatReturn.tsx`) answers first: what to
-  pay or get back and by when (core's `vatDueDate` on the report's period key, so a yearly return is due 31 March; no
-  date for a period that isn't one of the cadence the business files now, `vatDueOf`), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
+  pay or get back and by when (the box's row for the report's own period, `deadlinesList?period=`: its notice date,
+  else the standard date of the cadence and filing in force for it, and who files it; core's `standardVatDueDate` on
+  an older box), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
   asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
   behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under

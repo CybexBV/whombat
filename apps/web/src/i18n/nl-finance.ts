@@ -2,6 +2,7 @@
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
+import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
 
 export const NL_FINANCE = {
@@ -1299,5 +1300,6 @@ export const NL_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
   ...NL_FINANCE_ANSWERS,
+  ...NL_FINANCE_DEADLINES,
   ...NL_FINANCE_YEAR_END,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

@@ -14,7 +14,12 @@ import { financeAdministrations, financeImports } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import type { Services } from '../../services';
 import { statementFiles } from '../bank/camt';
-import { financeFailImport, financeFinishImport, financeImportChunk } from '../commands/imports';
+import {
+  financeFailImport,
+  financeFinishImport,
+  financeImportChunk,
+  financeStageOpeningDates,
+} from '../commands/imports';
 import { loggedError } from '../log';
 import { documentBytes, documentOf } from './document';
 import { planImport } from './plan';
@@ -27,6 +32,8 @@ const importKey = (burrowId: string) => `finance-import:${burrowId}`;
 export interface RunOptions {
   /** Stop after committing this many chunks, leaving the import running (tests stand in for a restart this way). */
   maxChunks?: number;
+  /** Stop after the last chunk, before the import finishes (tests look at what its chunks alone did). */
+  holdFinish?: boolean;
 }
 
 export type RunOutcome = 'done' | 'failed' | 'stopped' | 'idle';
@@ -131,6 +138,16 @@ export async function runImport(
     let committed = 0;
     for await (const chunk of plan.chunks) {
       if (index < next.chunk) {
+        // Written before this runner went on with it, maybe by a release that kept no due dates: its dates are staged
+        // again, so the set is whole when the import finishes.
+        if (chunk.work.type === 'opening' && chunk.work.items) {
+          const staged = await services.pipeline.commit(
+            financeStageOpeningDates,
+            { importId, chunk: index, work: chunk.work },
+            as,
+          );
+          if (staged.status !== 'ok' || staged.result.skipped) return 'idle';
+        }
         index++;
         continue;
       }
@@ -151,6 +168,7 @@ export async function runImport(
       index++;
       committed++;
     }
+    if (options.holdFinish) return 'stopped';
     const finished = await services.pipeline.commit(financeFinishImport, { importId, chunk: index }, as);
     return finished.status === 'ok' && finished.result.status === 'done' ? 'done' : 'idle';
   } catch (err) {

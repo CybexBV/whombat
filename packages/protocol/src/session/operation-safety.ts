@@ -1020,6 +1020,9 @@ const TABLE = {
   'finance.mailSourcesTrial': NEVER,
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
+  'finance.deadlinesList': READ,
+  'finance.deadlinesSet': NEVER,
+  'finance.deadlineFilerSet': NEVER,
 
   // Whombat House (session minor 42; scenes in minor 48): reads are safe; everyday actions, scene edits and scene runs
   // commit first under receipts; removing a scene is destructive; doors and removing the house are never resent
