@@ -363,14 +363,52 @@ function describeHouseCondition(cond: HouseAutomationCondition, w: ConditionWord
   }
 }
 
-/** The checks of a condition list, each in words: an `all` opens into its own checks. */
+/** The states a check says its device is not in, or null when it says something else. */
+function notStates(cond: HouseAutomationCondition): readonly string[] | null {
+  if (cond.kind === 'state' && cond.is === undefined) return asList(cond.isNot);
+  if (cond.kind === 'not' && cond.condition.kind === 'state' && cond.condition.is !== undefined) {
+    return asList(cond.condition.is);
+  }
+  return null;
+}
+
+/**
+ * The checks of a condition list, each in words: an `all` opens into its own checks, and devices next to each other
+ * that must each not be in the same state read as one line (“None of 2 house devices is on”), as on the Home
+ * Assistant page, instead of the same sentence twice.
+ */
 function describeHouseConditions(
   conditions: readonly HouseAutomationCondition[],
   w: ConditionWords,
 ): string[] {
-  return conditions.flatMap((c) =>
-    c.kind === 'all' ? describeHouseConditions(c.conditions, w) : [describeHouseCondition(c, w)],
-  );
+  const flat: HouseAutomationCondition[] = [];
+  const open = (list: readonly HouseAutomationCondition[]) => {
+    for (const c of list) {
+      if (c.kind === 'all') open(c.conditions);
+      else flat.push(c);
+    }
+  };
+  open(conditions);
+  const lines: string[] = [];
+  for (let i = 0; i < flat.length; ) {
+    const states = notStates(flat[i] as HouseAutomationCondition);
+    let end = i + 1;
+    while (
+      states &&
+      end < flat.length &&
+      notStates(flat[end] as HouseAutomationCondition)?.join() === states.join()
+    ) {
+      end++;
+    }
+    if (states && end - i >= 2 && !anyArmedMode(states)) {
+      lines.push(w.tr.t('houseAuto.cond.noneOf', { count: end - i, states: statesText(w.tr, states) }));
+    } else {
+      end = i + 1;
+      lines.push(describeHouseCondition(flat[i] as HouseAutomationCondition, w));
+    }
+    i = end;
+  }
+  return lines;
 }
 
 /** Short plain-language summary of one house automation trigger. */

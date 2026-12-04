@@ -389,6 +389,13 @@ describe('house automation definitions', () => {
             capabilityId: 'hcp_hall',
             command: { kind: 'turn_on' },
           },
+          {
+            kind: 'condition',
+            conditions: [
+              { kind: 'state', deviceId: 'hdv_smoke_hall', capabilityId: 'hcp_smoke_hall', isNot: 'on' },
+              { kind: 'not', condition: state('smoke_attic', 'on') },
+            ],
+          },
         ],
       },
     });
@@ -413,6 +420,8 @@ describe('house automation definitions', () => {
       expect(check?.text).toBe(tr.t('houseAuto.step.condition'));
       expect(check?.detail).toContain(houseStateWords('off', locale));
       expect(check?.detail).toContain(tr.t('houseAuto.cond.presence.everyone_away'));
+      // Two devices that must each not be on read as one line, as the “none of these” above.
+      expect(does[10]?.detail).toBe(noneOf);
       for (const line of does) expect(`${line.text} ${line.detail ?? ''}`).not.toMatch(/armed_|\{\w+\}/);
 
       // The automation page says the same checks.
