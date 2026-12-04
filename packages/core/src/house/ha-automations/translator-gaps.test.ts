@@ -770,4 +770,193 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
       expect.objectContaining({ code: 'unsupported_service_option', detail: 'width' }),
     ]);
   });
+
+  it('G5: translates alarm startswith(armed_) and literal expand/is_state count checks, refusing groups and areas', () => {
+    const extraCaps = [
+      cap({
+        deviceId: 'hdv_driveway',
+        capabilityId: 'hcp_driveway',
+        deviceName: 'Example driveway person',
+        entityId: 'binary_sensor.example_driveway_person',
+        kind: 'binary',
+        readOnly: true,
+      }),
+      cap({
+        deviceId: 'hdv_alarm',
+        capabilityId: 'hcp_alarm',
+        deviceName: 'Example alarm',
+        entityId: 'alarm_control_panel.example_alarm',
+        kind: 'alarm',
+        deviceClass: 'door',
+        actedWith: 'doors',
+      }),
+      cap({
+        deviceId: 'hdv_flash',
+        capabilityId: 'hcp_flash',
+        deviceName: 'Example flash lamp',
+        entityId: 'switch.example_flash_lamp',
+        kind: 'switch',
+        ownerSetClass: true,
+      }),
+      cap({
+        deviceId: 'hdv_smoke_1',
+        capabilityId: 'hcp_smoke_1',
+        deviceName: 'Example smoke 1',
+        entityId: 'binary_sensor.example_smoke_1',
+        kind: 'binary',
+        readOnly: true,
+      }),
+      cap({
+        deviceId: 'hdv_smoke_2',
+        capabilityId: 'hcp_smoke_2',
+        deviceName: 'Example smoke 2',
+        entityId: 'binary_sensor.example_smoke_2',
+        kind: 'binary',
+        readOnly: true,
+      }),
+      cap({
+        deviceId: 'hdv_smoke_group',
+        capabilityId: 'hcp_smoke_group',
+        deviceName: 'Example smoke group',
+        entityId: 'binary_sensor.example_smoke_group',
+        kind: 'binary',
+        readOnly: true,
+        meta: meta({ haPlatform: 'group' }),
+      }),
+    ];
+
+    // Findings fixture: alarm startswith('armed_') + mid-action expand(...) | selectattr('state', 'eq', 'on') | list | count == 0
+    const fixture = translateOne(
+      {
+        triggers: [
+          {
+            trigger: 'state',
+            entity_id: 'binary_sensor.example_driveway_person',
+            from: 'off',
+            to: 'on',
+          },
+        ],
+        conditions: [
+          {
+            condition: 'template',
+            value_template: "{{ states('alarm_control_panel.example_alarm').startswith('armed_') }}",
+          },
+        ],
+        actions: [
+          { action: 'switch.turn_on', target: { entity_id: 'switch.example_flash_lamp' } },
+          { delay: '00:05:00' },
+          {
+            condition: 'template',
+            value_template:
+              "{{ expand(['binary_sensor.example_smoke_1', 'binary_sensor.example_smoke_2'])\n   | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+          },
+          { action: 'switch.turn_off', target: { entity_id: 'switch.example_flash_lamp' } },
+        ],
+      },
+      extraCaps,
+    ).auto;
+    expect(fixture.status).toBe('can_move');
+    expect(fixture.reasons).toEqual([]);
+    expect(fixture.program?.conditions).toEqual([
+      {
+        kind: 'state',
+        deviceId: 'hdv_alarm',
+        capabilityId: 'hcp_alarm',
+        is: ['armed_away', 'armed_home', 'armed_night', 'armed_vacation', 'armed_custom_bypass'],
+      },
+    ]);
+    expect(fixture.program?.steps[2]).toEqual({
+      kind: 'condition',
+      conditions: [
+        {
+          kind: 'all',
+          conditions: [
+            { kind: 'state', deviceId: 'hdv_smoke_1', capabilityId: 'hcp_smoke_1', isNot: 'on' },
+            { kind: 'state', deviceId: 'hdv_smoke_2', capabilityId: 'hcp_smoke_2', isNot: 'on' },
+          ],
+        },
+      ],
+    });
+
+    const check = (value_template: string) =>
+      translateOne(
+        {
+          triggers: [{ trigger: 'sun', event: 'sunset' }],
+          conditions: [{ condition: 'template', value_template }],
+          actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_hall' } }],
+        },
+        extraCaps,
+      ).auto;
+
+    // Twins: `not ... startswith('armed_')`, `!= 0`, `> 0`, `select('is_state', 'on')`.
+    const notArmed = check("{{ not states('alarm_control_panel.example_alarm').startswith('armed_') }}");
+    expect(notArmed.status).toBe('can_move');
+    expect(notArmed.program?.conditions).toEqual([
+      {
+        kind: 'state',
+        deviceId: 'hdv_alarm',
+        capabilityId: 'hcp_alarm',
+        isNot: ['armed_away', 'armed_home', 'armed_night', 'armed_vacation', 'armed_custom_bypass'],
+      },
+    ]);
+
+    const anyOn = check(
+      "{{ expand(['binary_sensor.example_smoke_1', 'binary_sensor.example_smoke_2']) | selectattr('state','eq','on') | list | count != 0 }}",
+    );
+    expect(anyOn.status).toBe('can_move');
+    expect(anyOn.program?.conditions).toEqual([
+      {
+        kind: 'any',
+        conditions: [
+          { kind: 'state', deviceId: 'hdv_smoke_1', capabilityId: 'hcp_smoke_1', is: 'on' },
+          { kind: 'state', deviceId: 'hdv_smoke_2', capabilityId: 'hcp_smoke_2', is: 'on' },
+        ],
+      },
+    ]);
+
+    const isStateTwin = check(
+      "{{ ['binary_sensor.example_smoke_1', 'binary_sensor.example_smoke_2'] | select('is_state', 'on') | list | count == 0 }}",
+    );
+    expect(isStateTwin.status).toBe('can_move');
+    expect(isStateTwin.program?.conditions).toEqual([
+      {
+        kind: 'all',
+        conditions: [
+          { kind: 'state', deviceId: 'hdv_smoke_1', capabilityId: 'hcp_smoke_1', isNot: 'on' },
+          { kind: 'state', deviceId: 'hdv_smoke_2', capabilityId: 'hcp_smoke_2', isNot: 'on' },
+        ],
+      },
+    ]);
+
+    // Refused: expand of a group, a group helper entity, an area, non-zero count, or non-armed prefix / non-alarm entity.
+    for (const tmpl of [
+      "{{ expand('group.example_smoke') | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+      "{{ expand(['group.example_smoke']) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+      "{{ expand(['binary_sensor.example_smoke_group', 'binary_sensor.example_smoke_1']) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+      "{{ expand(area_entities('hall')) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+      "{{ expand(['binary_sensor.example_smoke_1', 'binary_sensor.example_smoke_2']) | selectattr('state', 'eq', 'on') | list | count == 1 }}",
+      "{{ states('alarm_control_panel.example_alarm').startswith('arm') }}",
+      "{{ states('sensor.example_shed_temperature').startswith('armed_') }}",
+    ]) {
+      const refused = check(tmpl);
+      expect(refused.status, tmpl).toBe('stays_in_ha');
+      expect(refused.reasons.map((r) => r.code), tmpl).toEqual(['unsupported_template']);
+    }
+
+    // Template trigger with startswith('armed_') stays refused (state trigger would over-fire across armed modes).
+    const trigRefused = translateOne(
+      {
+        triggers: [
+          {
+            trigger: 'template',
+            value_template: "{{ states('alarm_control_panel.example_alarm').startswith('armed_') }}",
+          },
+        ],
+        actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_hall' } }],
+      },
+      extraCaps,
+    ).auto;
+    expect(trigRefused.status).toBe('stays_in_ha');
+    expect(trigRefused.reasons.map((r) => r.code)).toEqual(['unsupported_template']);
+  });
 });

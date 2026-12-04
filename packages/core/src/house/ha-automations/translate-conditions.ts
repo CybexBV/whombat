@@ -349,6 +349,24 @@ function translateSimpleTemplateAsCondition(
     }
     return expr.negated ? { kind: 'not', condition: parsed.data } : parsed.data;
   }
+  if (expr.kind === 'entity_list_state') {
+    if (expr.expanded) {
+      for (const eid of expr.entityIds) {
+        if (c.index.byEntityId.get(eid)?.meta.haPlatform === 'group') {
+          c.reasons.push({ code: 'unsupported_template', entityId: eid, detail: 'expand:group' });
+          return null;
+        }
+      }
+    }
+    const parts: HouseAutomationCondition[] = [];
+    for (const eid of expr.entityIds) {
+      const sub = translateStateConditionForEntity(eid, { state: expr.value }, undefined, expr.wantNone, c);
+      if (sub) parts.push(sub);
+    }
+    if (parts.length !== expr.entityIds.length) return null;
+    if (parts.length === 1) return parts[0] as HouseAutomationCondition;
+    return { kind: expr.wantNone ? 'all' : 'any', conditions: parts };
+  }
   if (expr.kind === 'state_eq') {
     return translateStateConditionForEntity(
       expr.entityId,

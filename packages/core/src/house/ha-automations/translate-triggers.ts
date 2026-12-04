@@ -409,7 +409,7 @@ function translateSimpleTemplateAsTrigger(
   forSeconds: number | undefined,
   c: TriggerConditionCollector,
 ): HouseAutomationTrigger[] {
-  if (expr.kind === 'state_eq' && !expr.negated) {
+  if (expr.kind === 'state_eq' && !expr.negated && !expr.conditionOnly) {
     return translateStateTriggerForEntity(
       expr.entityId,
       {
