@@ -171,6 +171,8 @@ const PARITY_FILES = [
   'screens/house/HouseTechnicalSheet.tsx',
   'screens/house/HousePickSheet.tsx',
   'screens/house/HouseSettingsSheet.tsx',
+  'screens/house/HouseLater.tsx',
+  'screens/house/HouseLaterSettings.tsx',
   'screens/house/HouseSetupScreen.tsx',
   'screens/house/HouseConnectionCard.tsx',
 ];

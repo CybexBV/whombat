@@ -30,6 +30,15 @@ import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
+import {
+  HouseLaterSettingsRows,
+  HouseLaterSettingsView,
+  type HouseLaterSub,
+  HouseSpotRow,
+  houseLaterParent,
+  houseLaterTitle,
+  isHouseLaterSub,
+} from './HouseLaterSettings';
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseNativeSetup';
 
@@ -46,11 +55,14 @@ type SettingsSubView =
   | 'insideTemp'
   | 'limits'
   | 'people'
-  | 'remove';
+  | 'remove'
+  | HouseLaterSub;
 
 export interface HouseSettingsSheetProps {
   burrow: string;
   visible: boolean;
+  /** The page it opens on: the alarm card's gear opens Alarm. */
+  initialSub?: 'alarm' | undefined;
   onClose: () => void;
   onRemoved: () => void;
   onToast: (message: string) => void;
@@ -59,6 +71,7 @@ export interface HouseSettingsSheetProps {
 export function HouseSettingsSheet({
   burrow,
   visible,
+  initialSub,
   onClose,
   onRemoved,
   onToast,
@@ -102,8 +115,10 @@ export function HouseSettingsSheet({
       setSub('main');
       setRemoveTyped('');
       setErrorMsg(null);
+    } else if (initialSub) {
+      setSub(initialSub);
     }
-  }, [visible]);
+  }, [visible, initialSub]);
 
   const settings = settingsQuery.data;
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
@@ -198,7 +213,7 @@ export function HouseSettingsSheet({
         onPress={() => {
           setErrorMsg(null);
           if (nativeTop) popNative();
-          else setSub('main');
+          else setSub(houseLaterParent(sub));
         }}
         feedback="wash"
         ringRadius={10}
@@ -253,6 +268,8 @@ export function HouseSettingsSheet({
           backHeader(t('house.settings.tempLimits'))
         ) : sub === 'people' ? (
           backHeader(t('house.settings.haUsers'))
+        ) : isHouseLaterSub(sub) ? (
+          backHeader(houseLaterTitle(sub, locale))
         ) : (
           backHeader(t('house.settings.removeHouse'))
         )}
@@ -463,8 +480,11 @@ export function HouseSettingsSheet({
                   first
                   onPress={() => setSub('people')}
                 />
+                <HouseSpotRow settings={settings} onOpen={() => setSub('spot')} />
               </View>
             </View>
+
+            <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
 
             <View style={{ gap: 6 }}>
               <HouseSectionLabel>{t('house.settings.thisHouse')}</HouseSectionLabel>
@@ -627,6 +647,22 @@ export function HouseSettingsSheet({
                 handleSaveError(err);
               }
             }}
+          />
+        ) : null}
+
+        {settings && !nativeTop && isHouseLaterSub(sub) ? (
+          <HouseLaterSettingsView
+            burrow={burrow}
+            sub={sub}
+            settings={settings}
+            roomsDraftBase={roomsDraftBase}
+            inputStyle={inputStyle}
+            setSub={(next) => {
+              setErrorMsg(null);
+              setSub(next);
+            }}
+            onToast={onToast}
+            onError={setErrorMsg}
           />
         ) : null}
 

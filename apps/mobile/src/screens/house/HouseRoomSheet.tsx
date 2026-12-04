@@ -7,6 +7,7 @@ import {
   formatHouseSourceNotAnswering,
   formatHouseStatus,
   formatHouseTemp,
+  houseAlertLines,
   houseRefusal,
   houseRoomSheetEmpty,
   houseRoomSheetSections,
@@ -15,8 +16,10 @@ import {
   useHouseAct,
   useHouseDevicePages,
   useHouseRoomWatch,
+  useHouseSceneRunner,
   useHouseTapState,
 } from '@whombat/client/house/react';
+import { useBootstrap } from '@whombat/client/react';
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
 import { Fragment, useEffect, useState } from 'react';
@@ -30,6 +33,7 @@ import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel, roomIconComponent } from './HouseIcons';
+import { HouseRoomScenes, HouseRoomStills } from './HouseLater';
 import { houseLightLine } from './lightLine';
 
 export function formatReadingValue(cap: ProjectedHouseCapability, locale: string): string {
@@ -176,8 +180,12 @@ export function HouseRoomSheet({
   const { t } = useMobileT();
   const theme = useTheme();
   const roomQuery = useHouseRoomWatch(burrow, roomId, reporter);
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
+  // Alerts say their times in the house's own time zone.
+  const timeZone = bootstrap?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const act = useHouseAct(burrow);
   const taps = useHouseTapState();
+  const sceneRunner = useHouseSceneRunner(burrow, locale, onToast);
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
   const [pickingModeCapId, setPickingModeCapId] = useState<string | null>(null);
 
@@ -194,6 +202,7 @@ export function HouseRoomSheet({
   const stale = Boolean(room?.stale || downSource);
 
   const sections = houseRoomSheetSections(roomQuery.devices);
+  const roomAlerts = houseAlertLines(roomQuery.pages[0]?.alerts, locale, { timeZone });
   const { lights, covers, climates, controls, readings } = sections;
   // Devices whose own section has no More detail of its own (a light, a thermostat) get one after the sections.
   const readingDeviceIds = new Set(readings.map((r) => r.device.id));
@@ -682,6 +691,7 @@ export function HouseRoomSheet({
                 <View>
                   {caps.map((cap, idx) => {
                     const row = formatHouseReadingRow(cap, locale);
+                    const alertNote = roomAlerts.find((a) => a.capabilityId === cap.id)?.detail ?? null;
                     return (
                       <View
                         key={cap.id}
@@ -702,6 +712,11 @@ export function HouseRoomSheet({
                           {row.line ? (
                             <Text size={12.5} color={theme.colors.mut}>
                               {row.line}
+                            </Text>
+                          ) : null}
+                          {alertNote ? (
+                            <Text size={12.5} color={theme.colors.warnText}>
+                              {alertNote}
                             </Text>
                           ) : null}
                         </View>
@@ -737,6 +752,14 @@ export function HouseRoomSheet({
                 {t('house.room.empty')}
               </Text>
             ) : null}
+
+            <HouseRoomScenes
+              scenes={roomQuery.pages[0]?.scenes}
+              locale={locale}
+              disabled={stale}
+              runner={sceneRunner}
+            />
+            <HouseRoomStills burrow={burrow} devices={roomQuery.devices} locale={locale} />
 
             {roomQuery.hasMore ? (
               <Button

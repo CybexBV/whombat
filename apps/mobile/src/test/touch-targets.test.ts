@@ -370,6 +370,11 @@ const FILES: Record<string, number> = {
   'src/screens/house/HouseRoomSheet.tsx': 3,
   'src/screens/house/HouseTechnicalSheet.tsx': 1,
   'src/screens/house/HousePickSheet.tsx': 0,
+  // The alarm card's settings gear (44dp); scenes, alerts and People use Button.
+  'src/screens/house/HouseLater.tsx': 1,
+  // House settings' later pages: an alarm mode's toggle, a room choice, a stepper's − and +, a scene line's remove,
+  // each 44dp.
+  'src/screens/house/HouseLaterSettings.tsx': 5,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 0,
   'src/screens/house/HouseConnectionCard.tsx': 0,
@@ -412,6 +417,9 @@ const SWITCH_FILES: Record<string, number> = {
   // Whombat House: light/control switches, inside-temp sensor toggle, and setup source switches.
   'src/screens/house/HouseRoomSheet.tsx': 2,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
+  // Your sharing's switch, and House settings' later pages' on/off rows.
+  'src/screens/house/HouseLater.tsx': 1,
+  'src/screens/house/HouseLaterSettings.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 1,
   // A setup step's on/off field.
   'src/screens/house/HouseNativeSetup.tsx': 1,
