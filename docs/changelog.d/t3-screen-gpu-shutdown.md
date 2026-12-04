@@ -1,0 +1,1 @@
+- Restarting Whombat no longer makes its screen stop using the graphics chip.

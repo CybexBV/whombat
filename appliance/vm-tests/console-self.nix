@@ -824,6 +824,24 @@ in
           machine.succeed("journalctl --no-pager | grep -q 'whombat-kiosk: Chromium .* with the graphics chip'")
           machine.succeed("rm /var/lib/whombat-kiosk/gpu-k1")
 
+      with subtest("a shutdown is a requested stop: the chip's start ends cleanly and no failure counts (NX-531)"):
+          machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'type=renderer'", timeout=90)
+          inv = sh(machine, "systemctl show -P InvocationID whombat-kiosk")
+          # As if this start had drawn with a chip for its minute; the marker shows the state survives the reboot.
+          machine.succeed(f"echo 'k1 {inv} ok' > /var/lib/whombat-kiosk/current && echo ok > /var/lib/whombat-kiosk/gpu-k1 && touch /var/lib/whombat-kiosk/marker")
+          machine.succeed("chown whombat-kiosk: /var/lib/whombat-kiosk/current /var/lib/whombat-kiosk/gpu-k1")
+          machine.shutdown()
+          machine.start()
+          machine.wait_for_unit("multi-user.target")
+          machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'type=renderer'", timeout=120)
+          machine.succeed("test -e /var/lib/whombat-kiosk/marker && rm /var/lib/whombat-kiosk/marker")
+          # The shutdown's ExecStop= and ExecStopPost= ran (logind takes no new session then): the start is gone, the
+          # chip still "ok", and the next start found nothing that froze.
+          machine.succeed("test ! -e /var/lib/whombat-kiosk/current")
+          assert sh(machine, "cat /var/lib/whombat-kiosk/gpu-k1") == "ok"
+          machine.fail("journalctl -b --no-pager | grep -q 'the last start on the graphics chip'")
+          machine.succeed("rm /var/lib/whombat-kiosk/gpu-k1")
+
       with subtest("four kiosk crashes in a row: the text console takes tty1 (CG-05)"):
           machine.fail("systemctl is-active whombat-console.service")
           # From a restart from outside, as the server's ExecStartPost= does it (its start count reset): nothing above

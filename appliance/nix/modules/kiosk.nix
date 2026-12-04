@@ -738,6 +738,14 @@ let
     ${pkgs.procps}/bin/pkill -KILL -u whombat-kiosk -f chromium || true
   '';
 
+  # The stop's own commands as the kiosk's user, but outside its PAM session: systemd opens one for every command of a
+  # unit with PAMName= (as that user), and while the box shuts down logind refuses new sessions, so the stop's
+  # commands would never run. They run with `+` (no PAM, no sandbox) and drop to the kiosk's user here.
+  asKiosk = pkgs.writeShellScript "whombat-kiosk-as-kiosk" ''
+    exec ${pkgs.util-linux}/bin/setpriv --reuid=whombat-kiosk --regid=whombat-kiosk --clear-groups --inh-caps=-all \
+      --bounding-set=-all "$@"
+  '';
+
   launcher = pkgs.writeShellApplication {
     name = "whombat-kiosk";
     runtimeInputs = [
@@ -1326,9 +1334,12 @@ in
         # text console. The kiosk keeps nothing worth a graceful exit (a fresh profile every start), so a stop kills
         # Chromium first and cage then ends at once; the short timeout is the backstop (NX-87).
         # With the chip, first whether someone asked for this stop: once Chromium is killed cage may end on its own.
-        ExecStop = lib.optional cfg.gpu "-${renderTool}/bin/whombat-kiosk-render stopping" ++ [ "-${stopBrowser}" ];
+        # Both through asKiosk, so they run while the box shuts down too.
+        ExecStop = lib.optional cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopping" ++ [
+          "+-${asKiosk} ${stopBrowser}"
+        ];
         # A start that failed on the graphics chip makes the next ones draw in software (NX-531).
-        ExecStopPost = lib.mkIf cfg.gpu "-${renderTool}/bin/whombat-kiosk-render stopped";
+        ExecStopPost = lib.mkIf cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopped";
         # What it learnt about the chip, kept across restarts and boots.
         StateDirectory = lib.mkIf cfg.gpu "whombat-kiosk";
         StateDirectoryMode = lib.mkIf cfg.gpu "0700";
