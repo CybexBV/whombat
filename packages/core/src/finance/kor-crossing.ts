@@ -302,6 +302,31 @@ export function korDraftSaleStats<Line extends { vatCode: VatCode | null; debit:
   return { saleAmount: sumMinor(amounts), taxed: noVat.length === 0, noVatRevenue };
 }
 
+/** The VAT accounts a settlement moves VAT off. */
+const SETTLED_VAT_ROLES: ReadonlySet<string> = new Set([
+  'vat_payable',
+  'vat_receivable',
+  'vat_reverse_charge',
+]);
+
+/**
+ * Whether a booking settles VAT, as the VAT return counts one: it moves VAT off the VAT accounts with lines coded
+ * `none` and touches no bank account. Such a booking is no sale, whatever account its rounding is on, so it never
+ * counts towards €20,000 and is never held for VAT.
+ */
+export function settlesVat<Line extends { vatCode: VatCode | null }>(
+  lines: readonly Line[],
+  accountOf: (line: Line) => { role: string | null } | null | undefined,
+): boolean {
+  let movesVat = false;
+  for (const line of lines) {
+    const role = accountOf(line)?.role ?? null;
+    if (role === 'bank') return false;
+    if (line.vatCode === 'none' && role !== null && SETTLED_VAT_ROLES.has(role)) movesVat = true;
+  }
+  return movesVat;
+}
+
 /** A pending sales draft on the KOR running total. */
 export interface KorDraftCandidate extends ThresholdTimelineItem {
   posted: false;

@@ -38,6 +38,7 @@ import {
   type RevenueThresholdLine,
   revenueAccountKind,
   settingOn,
+  settlesVat,
   sumMinor,
   type ThresholdTimelineItem,
   type VatAccountFacts,
@@ -77,7 +78,10 @@ const DRAFT_ENTRY_NUMBER = 1_000_000_000;
 
 const yearStr = (y: number) => String(y).padStart(4, '0');
 
-/** The revenue, VAT and bank accounts of each business, with what each revenue account tells (one query). */
+/**
+ * The revenue, VAT and bank accounts of each business, with what each revenue account tells (one query): the VAT
+ * accounts tell a VAT settlement, which is no sale.
+ */
 async function loadKorAccounts(db: Reader, adminIds: readonly string[]): Promise<Map<string, AccountOf>> {
   const rows =
     adminIds.length === 0
@@ -96,7 +100,15 @@ async function loadKorAccounts(db: Reader, adminIds: readonly string[]): Promise
           .where(
             and(
               inArray(financeAccounts.adminId, [...adminIds]),
-              or(eq(financeAccounts.type, 'revenue'), inArray(financeAccounts.role, ['vat_payable', 'bank'])),
+              or(
+                eq(financeAccounts.type, 'revenue'),
+                inArray(financeAccounts.role, [
+                  'vat_payable',
+                  'vat_receivable',
+                  'vat_reverse_charge',
+                  'bank',
+                ]),
+              ),
             ),
           );
   const byAdmin = new Map<string, Map<string, KorAccount>>();
@@ -162,6 +174,8 @@ export async function loadKorLookSnapshot(
   const endedToPlace = new Map<string, Parameters<typeof classifyKorEndedNoVat>[0]>();
   for (const { draft, day } of relevant) {
     const accountOf = accountsByAdmin.get(draft.adminId) ?? (() => undefined);
+    // The VAT return's settlement (or one by hand) moves VAT, whatever account its rounding is on: no sale.
+    if (settlesVat(draft.lines, accountOf)) continue;
     const stats = korDraftSaleStats(draft.lines, accountOf, day);
     if (day.schemeOnDay === 'kor') {
       if (stats.saleAmount > 0) countYearOf(draft);
@@ -421,7 +435,7 @@ async function loadKorTimelines(
       const now = inRead.get(p.id);
       const entryDate = now?.entryDate ?? p.entryDate;
       const lines = now?.lines ?? p.lines;
-      if (!entryDate.startsWith(prefix)) continue;
+      if (!entryDate.startsWith(prefix) || settlesVat(lines, accountOf)) continue;
       const revenue = sumMinor(
         lines.filter((l) => accountOf(l)?.type === 'revenue').map((l) => l.credit - l.debit),
       );

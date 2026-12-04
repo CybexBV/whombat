@@ -2718,7 +2718,9 @@ was.
   and such a draft with a line without one dated on a standard day after KOR ended (`kor_ended_on`, kept by End KOR even
   when the crossing was on KOR's first day) `kor_ended_no_vat`, unless the €10,000 places that goods or digital sale in
   the customer's country (booked entries plus the draft). An untaxed `this` or `after` and `kor_ended_no_vat` are
-  refusals in live look and are never booked. A sale is held when either of two counts holds it: booked entries plus the
+  refusals in live look and are never booked. A VAT settlement (lines coded `none` moving VAT off the VAT accounts,
+  touching no bank account: the one a filed return drafts, or one by hand, `settlesVat`) is no sale, booked or pending,
+  whatever account its rounding is on. A sale is held when either of two counts holds it: booked entries plus the
   one draft, placed by its own place of supply, or booked entries plus the pending drafts dated before it. Book, Book
   all and the assistant's card check again under the write lock (`korReasonsHoldingBook`) and refuse with `needs_look`;
   apps below `FINANCE_ICP_MINOR` see `draft_outdated`, and a taxed crossing reaches them as `vat_sale_in_no_returns`

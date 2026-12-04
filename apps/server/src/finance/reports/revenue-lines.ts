@@ -37,6 +37,16 @@ export const EXCLUDE_IMPORTED_OPENINGS = sql`not (${financeEntries.kind} = 'open
     and brought.import_id is not null)))`;
 
 /**
+ * An entry that settles VAT, as the VAT return counts one (`vat-filing/attribution.ts`): it moves VAT off the VAT
+ * accounts with lines coded `none` and touches no bank account. Its rounding is no sale, whatever account it is on.
+ */
+const SETTLES_VAT = sql`exists (select 1 from finance_lines sl join finance_accounts sa on sa.id = sl.account_id
+    where sl.entry_id = ${financeEntries.id} and sl.vat_code = 'none'
+      and sa.role in ('vat_payable', 'vat_receivable', 'vat_reverse_charge'))
+  and not exists (select 1 from finance_lines bl join finance_bank_accounts ba on ba.account_id = bl.account_id
+    where bl.entry_id = ${financeEntries.id})`;
+
+/**
  * One booked revenue line with its customer (the invoice's own buyer first), its account's kind, the sale a credit
  * belongs to, its document's dates and whether its entry charges Dutch VAT.
  */
@@ -162,9 +172,10 @@ async function creditedInvoices(
 }
 
 /**
- * Loads every booked, non-opening revenue line of `adminIds` in `[from, to]` with its customer (line counterparty,
- * else a counterparty on the same entry, else its document's) and whether its entry charges Dutch VAT. With
- * `withCredits`, also what a reversal or credit note credits (for the ICP listing's corrections).
+ * Loads every booked revenue line of `adminIds` in `[from, to]`, leaving out imported openings and VAT settlements,
+ * with its customer (line counterparty, else a counterparty on the same entry, else its document's) and whether its
+ * entry charges Dutch VAT. With `withCredits`, also what a reversal or credit note credits (for the ICP listing's
+ * corrections).
  */
 export async function loadEnrichedRevenueLines(
   db: Reader,
@@ -203,7 +214,7 @@ export async function loadEnrichedRevenueLines(
       .from(financeLines)
       .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
       .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-      .where(and(inRange, eq(financeAccounts.type, 'revenue')))
+      .where(and(inRange, eq(financeAccounts.type, 'revenue'), sql`not (${SETTLES_VAT})`))
       .orderBy(financeEntries.entryDate, financeEntries.number, financeLines.lineNo),
     // Only the VAT and counterparty lines of entries that have a revenue line.
     db
