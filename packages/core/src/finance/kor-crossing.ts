@@ -259,7 +259,8 @@ export function thresholdBookings<
 /**
  * A draft's counted KOR amount on its day, whether every sales line has its VAT treatment under the normal rules
  * (`korLineHasTreatment`), and its sales revenue without one (held from the crossing on and after KOR ended). Lines on
- * accounts that don't hold sales (interest, a grant) are neither counted nor held.
+ * accounts that don't hold sales (interest, a grant), and sales the €10,000 places in the customer's country (taxed
+ * there), are neither counted nor held.
  */
 export function korDraftSaleStats<Line extends { vatCode: VatCode | null; debit: number; credit: number }>(
   lines: readonly Line[],
@@ -282,7 +283,7 @@ export function korDraftSaleStats<Line extends { vatCode: VatCode | null; debit:
       placedAbroad: placedAbroad(line),
       account: account.kind,
     });
-    if (treatment === 'not_sale' || treatment === 'sale_check') continue;
+    if (treatment === 'not_sale' || treatment === 'sale_check' || treatment === 'abroad') continue;
     if (korCounts(treatment)) amounts.push(amount);
     if (!korLineHasTreatment(code) && amount !== 0) noVat.push(amount);
   }

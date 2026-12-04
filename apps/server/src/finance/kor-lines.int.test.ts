@@ -2,6 +2,8 @@
  * What counts towards the national KOR (€20,000) and what holds a sale, line by line, against real Postgres:
  * - each sales line's VAT treatment: a line without VAT is held even beside a taxed one, and a crossing sale with a
  *   documented normal treatment (reverse charge, 0% export) ends KOR instead;
+ * - approval holds a sale when either count does: booked sales with this draft alone, or with the drafts dated before
+ *   it; each revenue line is placed by its own customer, and a sale the €10,000 places abroad after KOR isn't held;
  * - pending credits and drafts marked as duplicates don't make room under the write lock;
  * - *Book* and *Book all* agree on an exempt day after KOR;
  * - only turnover that counts: rent and financial services count, other exemptions go to check, interest isn't a sale;
@@ -243,9 +245,11 @@ describe('the KOR day’s own note beside a crossing', () => {
   });
 });
 
-describe('approval counts what is booked, not other drafts', () => {
+describe('approval refuses when either count does: booked sales with this draft, or with the drafts before it', () => {
   it('holds a sale another pending sale would move abroad: Book, Book all and the card, April still pending', async () => {
     const adminId = await korBusiness('KorApprovalBasisBiz');
+    // Its sales account says it holds goods, so April's shipment would place May abroad by the €10,000.
+    await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
     const consumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
     await postSale(adminId, '2026-02-01', untaxedSale(1_900_000));
     // With April's €9,000 still waiting, May's €3,000 would pass €10,000 abroad and leave Dutch KOR turnover. Booked
@@ -265,6 +269,82 @@ describe('approval counts what is booked, not other drafts', () => {
     await expect(book(may)).rejects.toMatchObject(held);
     await expect(book(may, { all: true })).rejects.toMatchObject(held);
     expect(await cardBooks(may)).toBe(false);
+  });
+
+  it('holds a sale after a pending crossing sale: Book, Book all and the card, April still pending', async () => {
+    const adminId = await korBusiness('KorPendingCrossingBiz');
+    await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
+    await postSale(adminId, '2026-02-01', untaxedSale(1_900_000));
+    // April's €2,000 still waiting passes €20,000. Booked alone, May's €500 stays under it.
+    await draftSale(adminId, '2026-04-01', untaxedSale(200_000));
+    const may = await draftSale(adminId, '2026-05-01', untaxedSale(50_000));
+    const proposal = await proposalOf(may.id);
+    expect(proposal.lookReasons).toEqual([
+      expect.objectContaining({ code: 'kor_threshold_crossed', crossing: 'after', taxed: false }),
+    ]);
+    expect(proposal.refuses).toBe(true);
+    await expect(book(may)).rejects.toMatchObject(held);
+    await expect(book(may, { all: true })).rejects.toMatchObject(held);
+    expect(await cardBooks(may)).toBe(false);
+  });
+});
+
+describe('each revenue line’s own customer', () => {
+  it('places a Belgian and a Dutch line of one memorial each by its own customer, in either order', async () => {
+    for (const belgianFirst of [true, false]) {
+      const label = belgianFirst ? 'Belgian first' : 'Dutch first';
+      const adminId = await korBusiness(`KorLineCustomers_${belgianFirst}`);
+      await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
+      const belgian = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
+      const dutch = await seedParty(adminId, 'Eva Voorbeeld', { vatId: null, country: 'NL' });
+      // Last year's sales to private customers in Belgium passed €10,000: this year's are taxed there.
+      await postSale(adminId, '2025-03-01', untaxedSale(1_100_000, 'none', belgian), belgian);
+      await postSale(adminId, '2026-02-01', untaxedSale(1_975_000));
+      const sales = [saleLine('8000', 10_000, 'none', belgian), saleLine('8000', 50_000, 'none', dutch)];
+      const memorial = await draftSale(
+        adminId,
+        '2026-05-01',
+        [debitLine('1000', 60_000), ...(belgianFirst ? sales : sales.reverse())],
+        null,
+        null,
+        'memorial',
+      );
+      // Only the Dutch €500 is Dutch turnover, and it passes €20,000.
+      const proposal = await proposalOf(memorial.id);
+      expect(proposal.lookReasons, label).toEqual([
+        expect.objectContaining({
+          code: 'kor_threshold_crossed',
+          crossing: 'this',
+          saleAmount: 50_000,
+          taxed: false,
+        }),
+      ]);
+      expect(proposal.refuses, label).toBe(true);
+      await expect(book(memorial), label).rejects.toMatchObject(held);
+      await expect(book(memorial, { all: true }), label).rejects.toMatchObject(held);
+      expect(await cardBooks(memorial), label).toBe(false);
+    }
+  });
+});
+
+describe('a sale the €10,000 places abroad after KOR ended', () => {
+  it('isn’t held as a Dutch sale without VAT, in Look, approval and the panel', async () => {
+    const adminId = await korUntilMarch('KorEndedAbroadBiz', 'standard');
+    await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
+    const consumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
+    // Last year's sales to private customers in Belgium passed €10,000: this year's are taxed there.
+    await postSale(adminId, '2025-03-01', untaxedSale(1_100_000, 'none', consumer), consumer);
+    const abroad = await draftSale(adminId, '2026-05-01', untaxedSale(50_000, 'none', consumer), consumer);
+    const proposal = await proposalOf(abroad.id);
+    expect(proposal.lookReasons).toEqual([]);
+    expect(proposal.refuses).toBe(false);
+    await book(abroad, { all: true });
+    const report = await thresholdsOf(adminId);
+    expect(report.kor.needsVat.count).toBe(0);
+    expect(report.kor.abroadExcluded).toBe(50_000);
+    // The same sale to a customer in the Netherlands still needs its VAT.
+    const dutch = await draftSale(adminId, '2026-05-02', untaxedSale(50_000));
+    expect(await lookOf(dutch.id)).toEqual([{ code: 'kor_ended_no_vat', endedOn: '2026-04-01' }]);
   });
 });
 

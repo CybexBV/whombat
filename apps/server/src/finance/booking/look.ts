@@ -602,8 +602,6 @@ export interface LoadLookSnapshotOptions {
    * to the draft's own referenced items and accounts.
    */
   narrowToDraftItems?: boolean | undefined;
-  /** Approval's check: the KOR counts booked sales and this draft, never another pending draft. */
-  korApproval?: boolean | undefined;
 }
 
 /**
@@ -1355,13 +1353,7 @@ async function readLookSnapshot(
               : loadedOpenItems,
         })
       : Promise.resolve(undefined),
-    loadKorLookSnapshot(
-      db,
-      burrowId,
-      drafts,
-      { baseCurrencyByAdmin, adminVatByAdmin },
-      { approval: options.korApproval === true },
-    ),
+    loadKorLookSnapshot(db, burrowId, drafts, { baseCurrencyByAdmin, adminVatByAdmin }),
   ]);
 
   return {
@@ -1412,7 +1404,7 @@ export async function checkDraftLookForApproval(
   await tx.execute(sql`select set_config('statement_timeout', ${limit}, true)`);
   let snapshot: LookSnapshot;
   try {
-    snapshot = await loadSingleDraftLookSnapshot(tx, row, { korApproval: true });
+    snapshot = await loadSingleDraftLookSnapshot(tx, row);
   } catch (error) {
     if (isStatementTimeout(error)) throw new LookTimeoutError();
     throw error;
