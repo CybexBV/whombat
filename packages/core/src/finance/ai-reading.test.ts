@@ -356,7 +356,7 @@ describe('Finance AI reading pure rules', () => {
         totalGross: 16450,
         vat: [
           { rate: '10', base: 10000, vat: 1000 },
-          { rate: null, base: 5000, vat: 400 },
+          { base: 5000, vat: 400 },
         ],
       },
     };
