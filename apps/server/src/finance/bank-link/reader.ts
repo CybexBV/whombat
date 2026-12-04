@@ -24,6 +24,9 @@
  *   the credentials' revision under the lock.
  * - A box that was off reads what it missed at its next read: the days settle from where the feed opens, a chunk's
  *   worth per pass, as many passes as it takes (and the rest at the next read).
+ * - What the link has proved runs on from where it stood without a gap: when a newer file becomes the opening, or a
+ *   pass stores days after it, the account's last day moves only as far as statements and the link's own checks hold
+ *   every day since, and the month's close walks the gap (`close.ts`).
  */
 import { type FinanceDate, topics } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
@@ -45,6 +48,7 @@ import type { CamtFile } from '../formats/camt053';
 import { BANK_CHUNK_LINES } from '../imports/work';
 import { loggedError } from '../log';
 import { financeSigner } from '../principal';
+import { reach, type Span, statementSpans } from './close';
 import { type BankLinkAccountState, financeBankLinkState, financeBankLinkStore } from './commands';
 import { PONTO_REFERENCE_IS_BANKS } from './days';
 import { BANK_LINK_FILE, bankLinkFile, bankLinkFileName } from './envelope';
@@ -70,6 +74,8 @@ type Outcome = Pick<BankLinkAccountState, 'status' | 'behind' | 'through' | 'sta
 type As = { burrowId: string; actorId: string; now: Date };
 type Bank = { id: string; adminId: string; iban: string; currency: string; startDate: string };
 type Start = { day: FinanceDate; closing: number } | null;
+/** Where an account stood before this read: its start, and the last day the link had proved without a gap. */
+type Before = { start: Start; through: FinanceDate | null };
 
 /** What one read of a link did: for tests and the log. */
 export interface LinkReadResult {
@@ -95,6 +101,8 @@ interface AccountRead {
 }
 
 const earlier = (a: string | null, b: string | null) => (a === null ? b : b === null || a < b ? a : b);
+const later = (a: FinanceDate | null, b: FinanceDate | null) =>
+  a === null ? b : b === null || a > b ? a : b;
 
 function isFinanceOff(err: unknown): boolean {
   return (
@@ -342,6 +350,7 @@ export class FinanceBankLinkReader {
         providerAccountId: financeBankLinkAccounts.providerAccountId,
         startDay: financeBankLinkAccounts.startDay,
         startClosing: financeBankLinkAccounts.startClosing,
+        through: financeBankLinkAccounts.through,
         consentInvalid: financeBankLinkAccounts.consentInvalid,
         consentEndsAt: financeBankLinkAccounts.consentEndsAt,
         fetchedAt: financeBankLinkAccounts.fetchedAt,
@@ -375,7 +384,10 @@ export class FinanceBankLinkReader {
             reader,
             { account, raw },
             bank,
-            starts.get(account.id) ?? null,
+            {
+              start: starts.get(account.id) ?? null,
+              through: (known.get(account.id)?.through as FinanceDate | null | undefined) ?? null,
+            },
             { ended: consentEnded, stopAt },
             as,
             base.basedOn,
@@ -423,7 +435,7 @@ export class FinanceBankLinkReader {
     reader: BankLinkReader,
     answer: { account: PontoAccount; raw: string },
     bank: Bank,
-    start: Start,
+    before: Before,
     /** Whether the consent ended, by the time as it is when asked, and when it ends on the box's clock. */
     consent: { ended: () => boolean; stopAt: string | null },
     as: As,
@@ -488,8 +500,24 @@ export class FinanceBankLinkReader {
     const transactions = booked.pages.flatMap((p) => p.page.transactions);
     const pendingLines =
       pending?.complete === true ? pending.pages.flatMap((p) => p.page.transactions) : null;
+    const { start } = before;
     let reached: FinanceDate | null | undefined;
     let lastFrom: FinanceDate | null = null;
+    // The last day proved without a gap so far, and how far a day the link would count now is: as far as statements
+    // and the link's own check of this pass (`checked`) hold every day since.
+    let proved = later(before.through, start?.day ?? null);
+    const contiguous = async (day: FinanceDate | null | undefined, checked?: Span) => {
+      if (day === null || day === undefined || proved === null || day <= proved) return day;
+      const spans = await statementSpans(this.services.db, bank.id, proved);
+      const upTo = reach(proved, checked ? [...spans, checked] : spans) as FinanceDate | null;
+      return upTo !== null && upTo < day ? upTo : day;
+    };
+    const checkedSpan = (from: FinanceDate, to: FinanceDate): Span => ({
+      from,
+      to,
+      opening: null,
+      closing: null,
+    });
     for (let pass = 0; pass < PASSES_MAX; pass++) {
       const opening = await openingOf(this.services.db, bank.id, start);
       if (opening === 'unknown') return behind('overlap');
@@ -537,14 +565,19 @@ export class FinanceBankLinkReader {
         };
       if (result.kind === 'current') {
         // Days the check covered are in; without a check, as far as the statement the feed opens after covers whole.
-        const checked = opening && result.settled && addDays(opening.toDate, 1) <= result.settled;
+        const checked =
+          opening && result.settled && addDays(opening.toDate, 1) <= result.settled
+            ? checkedSpan(addDays(opening.toDate, 1), result.settled)
+            : undefined;
         const file =
           opening?.kind === 'statement'
             ? opening.whole
               ? opening.toDate
               : addDays(opening.toDate, -1)
             : undefined;
-        return settledOr(checked ? result.settled : (file ?? reached ?? undefined));
+        return settledOr(
+          await contiguous(checked ? (checked.to as FinanceDate) : (file ?? reached ?? undefined), checked),
+        );
       }
       if (!opening || result.from === lastFrom) return behind('overlap');
       lastFrom = result.from;
@@ -566,10 +599,15 @@ export class FinanceBankLinkReader {
       const [chunk] = chunks;
       if (!chunk || chunks.length !== 1 || chunk.work.type !== 'bank') return behind('unreadable');
       if (consentEnded()) return behind('consent', reached);
+      const through = (await contiguous(
+        result.through,
+        checkedSpan(result.from, result.through),
+      )) as FinanceDate;
       const stored = await this.store(link, answer, booked.pages, pending?.pages ?? [], bank, {
         chunk: chunk.work,
         result,
         opening,
+        through,
         as,
         basedOn,
         stopAt: consent.stopAt,
@@ -582,8 +620,9 @@ export class FinanceBankLinkReader {
       read.lines += stored.lines;
       if (result.balance === 'with_pending') read.balance = 'with_pending';
       else read.balance ??= 'booked';
-      reached = result.through;
-      if (!result.more) return settledOr(result.through);
+      reached = through;
+      proved = later(proved, through);
+      if (!result.more) return settledOr(through);
     }
     // Passes left over go in at the next read; the account is in up to the furthest day reached.
     return settledOr(reached);
@@ -600,6 +639,8 @@ export class FinanceBankLinkReader {
       chunk: Parameters<typeof financeBankLinkStore.apply>[2]['work'];
       result: Extract<ReturnType<typeof settle>, { kind: 'store' }>;
       opening: NonNullable<Exclude<Awaited<ReturnType<typeof openingOf>>, string>>;
+      /** How far the account is in after it, without a gap. */
+      through: FinanceDate;
       as: As;
       basedOn: string;
       stopAt: string | null;
@@ -655,7 +696,7 @@ export class FinanceBankLinkReader {
             closing: pass.opening.closing,
             statementId: pass.opening.statementId,
           },
-          through: result.through,
+          through: pass.through,
           stopAt: pass.stopAt,
         },
         as,

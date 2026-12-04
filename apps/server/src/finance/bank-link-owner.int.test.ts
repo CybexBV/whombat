@@ -255,6 +255,13 @@ describe('the bank link for the owner', () => {
       code: 'bank_link_behind_month',
       through: '2026-11-25',
     });
+    // A normal read on 2 December opens after the December file, but what the link proved doesn't jump the gap.
+    s.account.synchronizedAt = '2026-12-02T07:31:00.000Z';
+    await w.read(s, '2026-12-02T09:00:00.000Z');
+    expect(await w.accountOf(s, '2026-12-02T09:00:00.000Z')).toMatchObject({ through: '2026-11-25' });
+    const still = await close();
+    expect(still.statusCode).toBe(409);
+    expect(still.json().error.details).toMatchObject({ through: '2026-11-25' });
     // A file for those days fills the gap.
     await w.importCamt(
       s.adminId,
@@ -269,6 +276,45 @@ describe('the bank link for the owner', () => {
     );
     const closed = await close();
     expect(closed.statusCode, closed.body).toBe(200);
+  });
+
+  it('counts days between two statements whose balance didn’t move as in when closing a month', async () => {
+    // Thursday and Friday in one file, Monday in the next: the bank wrote none for the weekend.
+    const weekend = async (name: string, monday: [string, string]) => {
+      const s = await w.setup(name);
+      await w.read(s, '2026-11-30T09:00:00.000Z');
+      await w.importCamt(
+        s.adminId,
+        camt(
+          s.iban,
+          `${name}-FRI`,
+          ['2026-11-26', '2026-11-27'],
+          ['1000.00', '1010.00'],
+          entry('10.00', 'CRDT', '2026-11-27', `${name}-F`, 'Vrijdag'),
+        ),
+      );
+      await w.importCamt(
+        s.adminId,
+        camt(
+          s.iban,
+          `${name}-MON`,
+          ['2026-11-30', '2026-11-30'],
+          monday,
+          entry('5.00', 'DBIT', '2026-11-30', `${name}-M`, 'Maandag'),
+        ),
+      );
+      return w.call('POST', `/administrations/${s.adminId}/periods/2026-11/close`);
+    };
+    // Monday opens at Friday's closing: nothing moved over the weekend.
+    const quiet = await weekend('Closing weekend', ['1010.00', '1005.00']);
+    expect(quiet.statusCode, quiet.body).toBe(200);
+    // Monday opens at another balance: the weekend holds a line no file brought.
+    const moved = await weekend('Closing weekend moved', ['1020.00', '1015.00']);
+    expect(moved.statusCode).toBe(409);
+    expect(moved.json().error.details).toMatchObject({
+      code: 'bank_link_behind_month',
+      through: '2026-11-27',
+    });
   });
 
   it('takes an account Ponto no longer gives off the link, and with it off To do and the Inbox', async () => {
