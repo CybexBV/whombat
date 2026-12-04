@@ -175,11 +175,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 67 is re-matching payments after their invoice is booked and the double check on costs
  * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
  * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
- * (`FINANCE_COST_ANSWERS_MINOR`); minor 62 is a VAT return marked filed, its settlement and payment, and *Set aside*
+ * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 is a VAT return marked filed, its settlement and payment, and *Set aside*
  * (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `finance.taxAssessments`,
  * `finance.taxAssessmentSet`, `finance.dossierArrival`, `finance.dossierArrivalSet`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 68 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 69 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -478,7 +478,7 @@ export const FINANCE_COST_ANSWERS_MINOR = 68;
  * `finance.dossierArrivalSet`). Below it the new fields and items are left out and the web hides *Filed*, *Set aside*
  * and the arrival question.
  */
-export const FINANCE_VAT_FILED_MINOR = 62;
+export const FINANCE_VAT_FILED_MINOR = 69;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

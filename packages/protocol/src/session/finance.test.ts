@@ -78,7 +78,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_REMATCH_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_COST_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_BANK_LINK_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
-    expect(FINANCE_VAT_FILED_MINOR).toBe(62);
+    expect(FINANCE_VAT_FILED_MINOR).toBe(69);
     expect(FINANCE_VAT_FILED_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });
 

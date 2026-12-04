@@ -1595,7 +1595,7 @@ in the look snapshot; only live holds leave out a paid document), so a document 
 note (a late payment that names its invoice). Once posted it is listed on *For your accountant* (`cost_answer`, whole,
 marked when changed), and as `answer_fits_document` when a document of its party is booked later outside the check's
 pairing (no answer name below minor 67).
-From `FINANCE_VAT_FILED_MINOR` (62) a line to the tax office's IBAN has its payment reference read by the tax office's
+From `FINANCE_VAT_FILED_MINOR` (69) a line to the tax office's IBAN has its payment reference read by the tax office's
 own layout (core's `taxReferencePick`: the check digit, the tax, its year and period; `booking/answers-reference.ts`):
 VAT puts *VAT* first with its period when that is one of the business's own, payroll tax *Payroll* with its part and
 period, corporate tax *Corporate tax* with its year, and the owner's income tax or Zvw paid by a BV *Current account*.
@@ -2085,7 +2085,7 @@ order:
   checks passed, a `new` bank line on or after the first day in an open month with no draft and nothing to link it to;
 - `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
   draft with problems, a refusal or any live `look` reason, a purchase's draft that waits on the day its document
-  arrived (from minor 62 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`), a `new` bank line before
+  arrived (from minor 69 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`), a `new` bank line before
   the business's first day or in a closed month, a bank line that a document fits, a difference (dated at its period's
   end), and (from `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`,
   dated at due date, keyed by their dossier or else a digest of the business and the full item reference,
@@ -2135,7 +2135,7 @@ today comes from its clock in the burrow's time zone.
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
   open date, or `null`);
-- from minor 62, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
+- from minor 69, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
   fiscal year and its reversal, `laterYearEntries`, and less what a later return took in, `included_corrections`);
@@ -2239,7 +2239,7 @@ proposal; else none.
   bank's (a split across costs, part of it on a loan; a CSV row each), `edited` unless posted at its first version,
   never edited (a VAT correction after posting counts as changed). Posted entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
-  last four digits, and normal invoice payments and balanced payroll are omitted. From minor 62 it adds the VAT
+  last four digits, and normal invoice payments and balanced payroll are omitted. From minor 69 it adds the VAT
   returns' items (`vat-filing/accountant.ts`): a balance on the VAT accounts from before the first period filed (with
   that period), what a filed return's settlement put on suspense (instead of listing it as an unpaired memorial; a
   posted one as its entry holds it while that stands, also after *Not filed after all*, gone once reversed; a draft's
@@ -2398,7 +2398,7 @@ destroys the deflater and throws before writing any descriptor or central direct
 the size of one session data frame.
 
 **VAT return: filed, settled, paid** (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `vat-filing/`,
-core's `finance/vat-filing.ts`; from `FINANCE_VAT_FILED_MINOR` 62, owner only, no assistant tool). Whombat files
+core's `finance/vat-filing.ts`; from `FINANCE_VAT_FILED_MINOR` 69, owner only, no assistant tool). Whombat files
 nothing: *Filed* records that the owner or the accountant filed the return. The rules come from the tax office's own
 pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
 
@@ -2499,9 +2499,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   and a KOR or exempt day (`redraftForSchemeChange`). The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
   mailbox's own date for a mail, else the day Whombat stored it; an upload or photo stored only after its period asks
   the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
-  that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 62 To do holds it in `look`
+  that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 69 To do holds it in `look`
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
-  `arrival`) until the owner answers, which drafts it again; below minor 62 it books on that day. A draft the rule made
+  `arrival`) until the owner answers, which drafts it again; below minor 69 it books on that day. A draft the rule made
   on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
   (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
   the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
@@ -2888,7 +2888,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   and KOR/exempt days, and has a due date only when it holds a standard day in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
   periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
   and what is owed both ways (noting how many sales invoices are past due from `FINANCE_DEADLINES_MINOR`). Each tile
-  opens Bank or the report behind it. From minor 62, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
+  opens Bank or the report behind it. From minor 69, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
   as money that isn't the owner's to spend, with *Assessments* to enter the provisional ones. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
@@ -2963,7 +2963,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   on …”, from or into which IBAN, matched when approved or booked after it. Then the checks as chips (totals, VAT per
   rate, dates, nothing missing; another only when it fails), the fields with where each was read, and the business. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
-  rejection or a reversal, or an invoice in another currency than the books'). From minor 62 a purchase invoice or
+  rejection or a reversal, or an invoice in another currency than the books'). From minor 69 a purchase invoice or
   credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
   it asks the day first (`DossierArrival.tsx`, mounted afresh per document), and To do's line for its draft says
@@ -3077,7 +3077,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   from its standard days, `split`, with the VAT due on its KOR or exempt days beside it and the accountant warning when
   those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
-  asset line whose VAT is missing or to review (`entriesSetVat`); from minor 62, under the answer, *Mark as filed*
+  asset line whose VAT is missing or to review (`entriesSetVat`); from minor 69, under the answer, *Mark as filed*
   (`VatFiling.tsx`): what still waits, the settlement Whombat will draft and a dialog for the day, who filed, the 5g
   as filed and the bank accounts that had no movement; once filed, the settlement's state, the payment and a correction, and the purchase invoices that arrived
   after the period; then the boxes with an amount and 5g, the empty ones behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under

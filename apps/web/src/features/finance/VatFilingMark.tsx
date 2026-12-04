@@ -3,7 +3,7 @@
  * hand (docs/architecture/finance.md, “VAT return: filed, settled, paid”). The form shows and files one reading of the
  * figures: when the books change while it is open, it says so and shows the new figures before the owner confirms
  * again. A bank account without statements up to the period's end is confirmed here as having had no movement, and a 5g
- * that differs from the books says what it puts on suspense for the accountant. A box at session minor 62.
+ * that differs from the books says what it puts on suspense for the accountant. A box at session minor 69.
  */
 import { useFinanceChange } from '@whombat/client/finance/react';
 import type { FinanceAdministration, FinanceVatFilingView, VatFiledBy, VatManualRubric } from '@whombat/core';

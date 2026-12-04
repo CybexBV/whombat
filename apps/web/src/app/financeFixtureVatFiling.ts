@@ -1,5 +1,5 @@
 /**
- * Fixture mode's answers for a VAT return marked filed and *Keep aside for tax* (session minor 62): Holding's return
+ * Fixture mode's answers for a VAT return marked filed and *Keep aside for tax* (session minor 69): Holding's return
  * waits on nothing and drafts its settlement from the mock's 5a and 5b; Trading's waits on one document. A return
  * marked filed is kept until it is taken back; assessments are kept as entered, and their years stay listed. Nothing
  * posts: the settlement stays a draft, unpaid. Each business's first purchase invoice arrived after its quarter: its page
