@@ -1423,6 +1423,8 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const ready = gate.financeAiReadingReady.bind(gate);
     gate.financeAiReadingReady = async () => false;
     let next: FinanceDossier;
+    let typed: FinanceDossier;
+    let filled: FinanceDossier;
     try {
       // The waiting read ends without running, and says it starts after the update.
       await onlyQueued(dispatch.id);
@@ -1452,6 +1454,51 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       expect(asked.statusCode, asked.body).toBe(409);
       expect(asked.json().error.details.code).toBe('ai_not_yet');
       expect((await call('GET', '/ai-reading/models')).json().waitsForUpdate).toBe(true);
+      // Typed by the owner while it waits: it promises no reading any more.
+      typed = await dossierForDocument(
+        await uploadFile({
+          name: 'alpha-rollback-typed.jpg',
+          bytes: uniqueJpeg('alpha-rollback-typed'),
+          purpose: 'receipt',
+          administrationId: adminAId,
+        }),
+      );
+      expect(typed.aiRead?.problem).toBe('not_yet');
+      await apiAt('finance.receiptType', FINANCE_AI_READING_MINOR, {
+        body: {
+          administrationId: adminAId,
+          dossierId: typed.id,
+          expectedVersion: typed.version,
+          receipt: {
+            shop: 'Bakkerij Voorbeeld',
+            date: '2026-03-21',
+            currency: 'EUR',
+            total: 545,
+            vat: { kind: 'amounts', parts: [{ rate: '9', vat: 45 }] },
+            bought: 'food_drink',
+            shopAddress: true,
+            abroad: false,
+            typingSeconds: 5,
+          } satisfies FinanceReceiptTyped,
+        },
+      });
+      expect((await getDossier(typed.id)).aiRead?.problem ?? null).toBeNull();
+      // Nor does a scanned invoice the owner filled in.
+      filled = await dossierForDocument(
+        await uploadFile({
+          name: 'rollback-invoice.pdf',
+          bytes: scannedPdf('rollback-invoice', 1),
+          purpose: 'dossier',
+          administrationId: adminAId,
+        }),
+      );
+      expect(filled.aiRead?.problem).toBe('not_yet');
+      const edited = await call('PATCH', `/dossiers/${filled.id}/fields`, {
+        expectedVersion: filled.version,
+        fields: { ...filled.fields, supplier: { ...filled.fields.supplier, name: 'Drukkerij Voorbeeld' } },
+      });
+      expect(edited.statusCode, edited.body).toBe(200);
+      expect((await getDossier(filled.id)).aiRead?.problem ?? null).toBeNull();
       // Nothing starts while it waits.
       expect(await resumeWaitingAiReads(t.services)).toEqual({ resumed: 0 });
     } finally {
@@ -1464,6 +1511,9 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     await t.services.background.settle();
     expect((await getDossier(dossier.id)).aiRead?.status).toBe('reading');
     expect((await getDossier(next.id)).aiRead?.status).toBe('reading');
+    // The typed and filled-in ones neither read nor say they stopped.
+    for (const done of [typed, filled])
+      expect((await getDossier(done.id)).aiRead).toMatchObject({ problem: null });
   });
 
   it('ends a read that runs past its time: its turn is stopped where it is, and the read says why', async () => {
@@ -1541,6 +1591,11 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(again.documentId).toBe(docId);
     const back = await dossierForDocument(docId);
     expect(back.id).not.toBe(dossier.id);
+    const backRead = await readOf(back.id);
+    const backFile = must(
+      (await buildDispatchContext(t.services, backRead.dispatch)).attachments[0],
+      'file',
+    ).id;
     await apiAt('finance.receiptType', FINANCE_AI_READING_MINOR, {
       body: {
         administrationId: adminAId,
@@ -1559,6 +1614,21 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         } satisfies FinanceReceiptTyped,
       },
     });
+    // Typing it ended its read: the turn is stopped, and nothing more of the photo goes to the model.
+    const [endedRead] = await db()
+      .select()
+      .from(financeAiReads)
+      .where(eq(financeAiReads.id, backRead.read.id));
+    expect(endedRead?.state).toBe('failed');
+    const [endedTurn] = await db().select().from(dispatches).where(eq(dispatches.id, backRead.dispatch.id));
+    expect(endedTurn?.state).toBe('cancelled');
+    expect(await financeReadAttachment(t.services, backRead.dispatch, backFile)).toBeNull();
+    // Nor does asking for a reading by hand start one.
+    const manual = await call('POST', `/dossiers/${back.id}/ai-read`, {
+      expectedVersion: (await getDossier(back.id)).version,
+    });
+    expect(manual.statusCode, manual.body).toBe(409);
+    expect(manual.json().error.details.code).toBe('not_ready');
     const kept = await call('POST', `/documents/${docId}/drop-early-receipt`, { uploadId: again.uploadId });
     expect(kept.json()).toEqual({ dropped: false });
     expect((await getDossier(back.id)).receipt).not.toBeNull();

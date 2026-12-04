@@ -40,6 +40,35 @@ export const SKIP_STATUSES: ReadonlySet<DossierStatus> = new Set([
   'duplicate',
 ]);
 
+/**
+ * Whether a dossier needs AI reading automatically when its business has AI reading turned on:
+ * - A receipt photo or receipt PDF without extracted supplier/total (and without an owner-typed receipt yet).
+ * - A document the PDF reader couldn't read (`problem === 'no_text'`, or a PDF whose deterministic reader left
+ *   supplier name or total missing).
+ */
+export function dossierNeedsAutoAiRead(row: DossierRow): boolean {
+  if (SKIP_STATUSES.has(row.status as DossierStatus) || row.privateAt) return false;
+  if (row.receipt) return false;
+  if (row.aiRead?.status === 'reading' || row.aiRead?.status === 'done') return false;
+  if (Object.values(row.evidence).some((e) => e.source === 'ubl' || e.source === 'person')) return false;
+
+  if (row.kind === 'receipt') {
+    return (
+      row.problem === 'no_text' ||
+      !row.fields.supplier.name ||
+      (row.fields.totalGross === null && row.fields.amountDue === null)
+    );
+  }
+  if (row.problem === 'no_text') return true;
+  if (row.problem !== null) return false;
+  // A PDF that had text, yet the PDF reader could not extract key invoice fields.
+  const missingCore =
+    !row.fields.supplier.name ||
+    !row.fields.issueDate ||
+    (row.fields.totalGross === null && row.fields.amountDue === null);
+  return row.extractorVersion?.startsWith('pdf-') === true && missingCore;
+}
+
 /** Resolves the unambiguous business id governing a dossier (its own `adminId`, or a single explicit upload/mail source). */
 export async function governingAdminIdOf(
   tx: Db | Tx,
@@ -103,8 +132,8 @@ export async function readableDocumentOf(
 
 /**
  * Why this read may not go on now, or null when it may: `stopped` (the read ended, Finance or the business's AI reading
- * is off, another model was picked, the dossier moved to another business, was made private or finished, or the
- * document left it), `route_changed` (where the model runs is not where the owner agreed a document goes), or
+ * is off, another model was picked, the dossier moved to another business, was made private or finished, its receipt
+ * was typed, or the document left it), `route_changed` (where the model runs is not where the owner agreed a document goes), or
  * `provider_not_ready` (the model can't be reached where it is set up). `route` is where a document would go right now
  * (`currentAiRoute`), worked out outside the transaction.
  */
@@ -122,6 +151,7 @@ export async function aiReadRefusal(
         adminId: financeDossiers.adminId,
         status: financeDossiers.status,
         privateAt: financeDossiers.privateAt,
+        receipt: financeDossiers.receipt,
       })
       .from(financeDossiers)
       .where(and(eq(financeDossiers.id, read.dossierId), eq(financeDossiers.burrowId, read.burrowId))),
@@ -142,7 +172,14 @@ export async function aiReadRefusal(
         and(eq(financeAdministrations.id, read.adminId), eq(financeAdministrations.burrowId, read.burrowId)),
       ),
   ]);
-  if (!dossier || !attached || dossier.privateAt || SKIP_STATUSES.has(dossier.status as DossierStatus))
+  // A typed receipt is what the owner says it is: nothing more of it goes to a model.
+  if (
+    !dossier ||
+    !attached ||
+    dossier.privateAt ||
+    dossier.receipt !== null ||
+    SKIP_STATUSES.has(dossier.status as DossierStatus)
+  )
     return 'stopped';
   if ((await governingAdminIdOf(db, dossier)) !== read.adminId) return 'stopped';
   const setting = admin?.aiReading;

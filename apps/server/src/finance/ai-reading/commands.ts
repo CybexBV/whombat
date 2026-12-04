@@ -60,6 +60,7 @@ import { disposeReadScan } from './scan-cache';
 import { aiReadOfTurn } from './turn';
 
 export { FINANCE_AI_READ_MAX_MS } from './limits';
+export { dossierNeedsAutoAiRead } from './consent';
 export { governingAdminIdOf, readableDocumentOf };
 
 /** What a turn hears when it calls `finance_document_report` outside a `finance_read` turn. */
@@ -79,35 +80,6 @@ export const AI_NOT_YET = 'AI reading starts after the next update.';
 /** What the owner hears when switching on a model Whombat can't reach where it is set up. */
 export const AI_MODEL_UNREACHABLE =
   'Whombat can’t reach that model right now. Check it under Models in Settings, then try again.';
-
-/**
- * Whether a dossier needs AI reading automatically when its business has AI reading turned on:
- * - A receipt photo or receipt PDF without extracted supplier/total (and without an owner-typed receipt yet).
- * - A document the PDF reader couldn't read (`problem === 'no_text'`, or a PDF whose deterministic reader left
- *   supplier name or total missing).
- */
-export function dossierNeedsAutoAiRead(row: DossierRow): boolean {
-  if (SKIP_STATUSES.has(row.status as DossierStatus) || row.privateAt) return false;
-  if (row.receipt) return false;
-  if (row.aiRead?.status === 'reading' || row.aiRead?.status === 'done') return false;
-  if (Object.values(row.evidence).some((e) => e.source === 'ubl' || e.source === 'person')) return false;
-
-  if (row.kind === 'receipt') {
-    return (
-      row.problem === 'no_text' ||
-      !row.fields.supplier.name ||
-      (row.fields.totalGross === null && row.fields.amountDue === null)
-    );
-  }
-  if (row.problem === 'no_text') return true;
-  if (row.problem !== null) return false;
-  // A PDF that had text, yet the PDF reader could not extract key invoice fields.
-  const missingCore =
-    !row.fields.supplier.name ||
-    !row.fields.issueDate ||
-    (row.fields.totalGross === null && row.fields.amountDue === null);
-  return row.extractorVersion?.startsWith('pdf-') === true && missingCore;
-}
 
 /** Ends reads without a report (`endAiReads`), and tells the owner's apps of the dossiers it changed. */
 async function failReads(
@@ -242,7 +214,9 @@ export const financeStartAiRead = financeCommand({
         throw financeError('not_ready', 'This document cannot be read with AI in its current state.');
       return { dossier: row, started: false, dispatchId: null };
     }
-    if (row.receipt && !input.manual) {
+    // A typed receipt has nothing left for AI to read: what the owner typed is what counts.
+    if (row.receipt) {
+      if (input.manual) throw financeError('not_ready', 'This receipt is typed already.');
       return { dossier: row, started: false, dispatchId: null };
     }
 
