@@ -28,18 +28,20 @@ export interface SettledTotals<L> {
 
 /** Lines that sum an invoice up: totals, subtotals, VAT, what to pay. */
 const SUMMARY =
-  /\b(sub\s?tota(?:al|l)|tota(?:al|l)|totaalbedrag|factuurbedrag|te\s*betalen|amount\s*due|balance|btw|vat|omzetbelasting|tax|netto|bruto|excl(?:\.|usief|uding)?|incl(?:\.|usief|uding)?)\b/i;
+  /\b(sub\s?tota(?:al|l)|tota(?:al|l)|totaalbedrag|factuurbedrag|factuurtotaal|eindtotaal|(?:factuur)?eindbedrag|te\s*betalen|amount\s*due|balance|btw|vat|omzetbelasting|tax|netto|bruto|excl(?:\.|usief|uding)?|incl(?:\.|usief|uding)?)\b/i;
 /** Lines that state VAT. */
 const VAT_WORD = /\b(btw|vat|omzetbelasting|tax|mwst|tva|iva)\b/i;
 /** Lines with a total that includes VAT: preferred for the total when amounts tie. */
 const GROSS_WORD =
-  /\b(incl(?:\.|usief|uding)?|te\s*betalen|factuurbedrag|amount\s*due|total\s*due|eindtotaal|grand\s*total)\b/i;
+  /\b(incl(?:\.|usief|uding)?|te\s*betalen|factuurbedrag|factuurtotaal|(?:factuur)?eindbedrag|amount\s*due|total\s*due|eindtotaal|grand\s*total)\b/i;
 
 /**
  * The amount without VAT, the VAT and the total that add up, from the lines that sum the invoice up; null when no
  * amounts there do. Three amounts on their lines beat two; then the largest total wins (a subtotal and its VAT add up
  * to it too), and the last lines when totals tie (the summary is below the items). Without the amount without VAT on any
  * line, the total and its VAT are enough when the total says it includes VAT and the VAT is a rate of what is left.
+ * With one rate that charges VAT, the VAT may be a rate of a base its own line names that is less than the amount
+ * without VAT: the rest carries none.
  */
 export function settleTotals<L>(lines: readonly AmountLine<L>[]): SettledTotals<L> | null {
   const summary = lines
@@ -47,6 +49,8 @@ export function settleTotals<L>(lines: readonly AmountLine<L>[]): SettledTotals<
     .filter((l) => l.amounts.length > 0 && SUMMARY.test(l.text) && !/%\s*$/.test(l.text));
   if (summary.length === 0) return null;
   const vats = summary.filter((l) => VAT_WORD.test(l.text));
+  // Rates that charge VAT (`btw 0% over € 0,13 € 0,00` charges none).
+  const rated = vats.filter((l) => /\d\s*%/.test(l.text) && (l.amounts.at(-1) ?? 0) > 0).length;
   type Pick = {
     net: number;
     netAt: (typeof summary)[number] | null;
@@ -70,7 +74,11 @@ export function settleTotals<L>(lines: readonly AmountLine<L>[]): SettledTotals<
         const vat = vatAt.amounts.at(-1) as number;
         if (vatAt === grossAt || vat <= 0 || vat >= gross) continue;
         const net = gross - vat;
-        const rate = rateOf(net, vat);
+        // The VAT line's own base (`BTW 21% over 10.783,70`) when part of the invoice carries no VAT (a fee, a deposit);
+        // only with one rate that charges VAT, else the other rates' VAT is missing from the total.
+        const ownBase = rated > 1 ? [] : vatAt.amounts.slice(0, -1).filter((base) => base > 0 && base < net);
+        const rate =
+          rateOf(net, vat) ?? ownBase.map((base) => rateOf(base, vat)).find((r) => r !== null) ?? null;
         if (rate === null) continue;
         const netAt =
           summary.find((l) => l !== vatAt && l !== grossAt && l.amounts.includes(net)) ??

@@ -11,10 +11,13 @@
  * issuer's footer does; its name without the legal form does so on a line of its own above a street and postcode, as an
  * address block without a heading has it. Anything else is listed as unassigned and the field stays empty: a wrong buyer VAT id would
  * route the invoice to the wrong books. Once the buyer is known, the one other VAT id and KvK number are the supplier's
- * (an invoice has two parties), and its name the company name nearest them that isn't the buyer's.
+ * (an invoice has two parties), and its name the company name nearest them that isn't the buyer's. Whoever the buyer
+ * is, a supplier without a name gets the company name nearest its numbers, or its name without a legal form above its
+ * street, postcode and numbers (`issuerName`).
  *
  * Labels are looked up in the text as the file stores it, then in the page's lines as they look (`rows`): some invoices
- * (Google's) draw a column of values apart from their labels. Totals are made to add up (`pdf-totals.ts`).
+ * (Google's) draw a column of values apart from their labels. Totals are made to add up (`pdf-totals.ts`); an invoice
+ * whose total is below zero and adds up turned round is a credit note.
  */
 
 import type {
@@ -43,6 +46,8 @@ import {
   parseDateText,
   parseDecimalText,
   partyCountry,
+  rateOf,
+  sumMinor,
 } from '@whombat/core/finance';
 import { type AmountLine, settleTotals } from './pdf-totals';
 
@@ -147,6 +152,7 @@ function moneyOf(raw: string, exponent: number): number | null {
 }
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text);
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** Lines the supplier's name may stand above its VAT id, in a block without a heading. */
 const NAME_ABOVE_LINES = 6;
@@ -239,7 +245,7 @@ export function guessPdfFields(
 
   // The invoice number: the first token with a digit after its label.
   const numberHit = find(
-    /\b(factuurnummer|factuurnr\.?|factuur\s*(?:nr\.?|nummer)|creditnota\s*(?:nr\.?|nummer)|invoice\s*(?:number|no\.?|nr\.?|#)|credit\s*note\s*(?:number|no\.?)|factuur(?=\s*:)|invoice(?=\s*:))\s*[:.#]?\s*/i,
+    /\b(factuurnummer|factuurnr\.?|factuur[-\s]*(?:nr\.?|nummer)|declaratienummer|declaratienr\.?|creditnota\s*(?:nr\.?|nummer)|invoice\s*(?:number|no\.?|nr\.?|#)|credit\s*note\s*(?:number|no\.?)|factuur(?=\s*:)|invoice(?=\s*:))\s*[:.#]?\s*/i,
     invoiceNumberAt,
     (value) => /\d/.test(value) && !/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(value),
   );
@@ -252,9 +258,17 @@ export function guessPdfFields(
     const match = DATE_PATTERN.exec(rest);
     return match ? parseDateText(match[0]) : null;
   };
+  // Else the date beside the invoice number (`Factuur-nr. 458579733 / 17.06.2026`), never a due date's.
+  const besideNumber = (rest: string) => {
+    const at = DATE_PATTERN.exec(rest)?.index;
+    return at === undefined || /verval|due|betaal|pay|lever|deliver/i.test(rest.slice(0, at))
+      ? null
+      : dateOf(rest);
+  };
   const issue =
     find(/\b(factuurdatum|invoice\s*date|date\s*of\s*invoice)\b\s*[:.]?\s*/i, dateOf) ??
-    find(/(?<!verval|due\s)\b(datum|date)\b\s*[:.]?\s*/i, dateOf);
+    find(/(?<!verval|due\s)\b(datum|date)\b\s*[:.]?\s*/i, dateOf) ??
+    (numberHit ? labelled([numberHit.line], new RegExp(escapeRegExp(numberHit.value)), besideNumber) : null);
   if (issue) {
     fields.issueDate = issue.value as FinanceDate;
     note('issueDate', issue.line);
@@ -291,7 +305,7 @@ export function guessPdfFields(
   );
   const gross =
     find(
-      /\b(tota(?:al|l)(?:bedrag)?\s*\(?\s*incl(?:\.|usief|uding)?|totaal\s*factuurbedrag|totaal\s*te\s*betalen|te\s*betalen|total\s*due|totaalbedrag|total\s*amount)\b/i,
+      /\b(tota(?:al|l)(?:bedrag)?\s*\(?\s*incl(?:\.|usief|uding)?|totaal\s*factuurbedrag|totaal\s*te\s*betalen|te\s*betalen|total\s*due|totaalbedrag|total\s*amount|factuurtotaal|eindtotaal|(?:factuur)?eindbedrag)\b/i,
       lastAmount,
     ) ??
     find(/(?<![a-z])(totaal|total)\b(?!\s*\(?\s*(?:excl|btw|vat))/i, lastAmount) ??
@@ -347,16 +361,26 @@ export function guessPdfFields(
     fields.totalVat = groups.reduce((a, g) => a + g.vat, 0);
   }
 
-  // Totals that don't add up (or aren't all there) are read again together: the amounts that do add up win.
+  // Totals that don't add up (or aren't all there) are read again together: the amounts that do add up win. A total below
+  // zero (an energy bill that pays out) is read turned round: when its amounts add up that way, the document credits
+  // them, a credit note.
   const { totalNet: n, totalVat: v, totalGross: g } = fields;
   if (n === null || v === null || g === null || n + v !== g) {
+    const sign = g !== null && g < 0 ? -1 : 1;
     const withAmounts = (source: readonly Line[]): AmountLine<Line>[] =>
       source.map((line) => ({
         line,
         text: line.text,
-        amounts: amountsOn(line.text, exponent).map((a) => a.value),
+        amounts: amountsOn(line.text, exponent).map((a) => a.value * sign),
       }));
     const settled = settleTotals(withAmounts(looks)) ?? settleTotals(withAmounts(lines));
+    if (settled && sign < 0) {
+      fields.vat = fields.vat.map((x) => ({ ...x, base: -x.base, vat: -x.vat }));
+      if (fields.documentType === 'invoice') {
+        fields.documentType = 'credit_note';
+        note('documentType', settled.gross.line);
+      }
+    }
     if (settled) {
       fields.totalNet = settled.net.value;
       if (settled.net.line) note('totalNet', settled.net.line);
@@ -370,6 +394,24 @@ export function guessPdfFields(
         note('vat.0.vat', settled.vat.line);
       }
     }
+  }
+  // VAT per rate whose bases come to less than the amount without VAT, where the totals add up: the rest carries no VAT
+  // (`BTW 21% over 10.783,70` under a subtotal of 10.918,70 with a fee in it), a group at 0% of its own.
+  const based = sumMinor(fields.vat.map((x) => x.base));
+  if (
+    fields.vat.length > 0 &&
+    fields.vat.every((x) => x.vat > 0 && x.rate !== null && rateOf(x.base, x.vat) === Number(x.rate)) &&
+    fields.totalNet !== null &&
+    fields.totalVat !== null &&
+    fields.totalGross !== null &&
+    fields.totalNet + fields.totalVat === fields.totalGross &&
+    sumMinor(fields.vat.map((x) => x.vat)) === fields.totalVat &&
+    based > 0 &&
+    based < fields.totalNet
+  ) {
+    fields.vat.push({ vatCode: null, rate: '0', base: fields.totalNet - based, vat: 0 });
+    const at = evidence.totalNet;
+    if (at) evidence[`vat.${fields.vat.length - 1}.vat`] = at;
   }
   fields.amountDue = owed?.value ?? fields.totalGross;
   if (owed) note('amountDue', owed.line);
@@ -385,6 +427,7 @@ export function guessPdfFields(
 
   parties(lines, fields, note, unassigned);
   ownParties(lines, looks, fields, note, unassigned, known);
+  issuerName(lines, looks, fields, note, unassigned, known);
   reverseChargeWords(lines, fields, note);
   return { fields, evidence, unassigned };
 }
@@ -535,7 +578,13 @@ function parties(
             line.text,
           )?.[1];
           if (named && !fields.supplier.name) {
-            fields.supplier.name = clip(named.replace(/\s*(?:BIC|SWIFT).*$/i, '').trim(), 200);
+            fields.supplier.name = clip(
+              named
+                .replace(/\s*(?:BIC|SWIFT).*$/i, '')
+                .replace(/[\s•·|,;–-]+$/, '')
+                .trim(),
+              200,
+            );
             note('supplier.name', line);
           }
         }
@@ -690,9 +739,9 @@ const squash = (text: string) => text.toUpperCase().replace(/[\s.]/g, '');
  */
 const ownColumn = (text: string) =>
   text.replace(/\s+(?:(?:btw|vat|kvk|k\.v\.k\.|iban|tax)\s+)?\S+:(?:\s.*)?$/i, '').trim();
-/** A street with its house number (`Voorbeeldstraat 12H`, `Dorpsweg 4-2`): no label, no identifier. */
+/** A street with its house number (`Voorbeeldstraat 12H`, `Voorbeeldstraat 12/H`, `Dorpsweg 4-2`): no label, no identifier. */
 const STREET_LINE =
-  /^[^\d:@]*[A-Za-zÀ-ÿ][^\d:@]*\s\d{1,5}(?:\s?[A-Za-z]{1,2})?(?:\s?[-/]\s?\d{1,4}[A-Za-z]?)?$/;
+  /^[^\d:@]*[A-Za-zÀ-ÿ][^\d:@]*\s\d{1,5}(?:\s?\/?\s?[A-Za-z]{1,2})?(?:\s?[-/]\s?\d{1,4}[A-Za-z]?)?$/;
 /** A line that starts with a Dutch postcode, the city after it. */
 const POSTCODE_LINE = /^(\d{4}\s?[A-Z]{2})\b\s*(.*)$/;
 
@@ -734,12 +783,34 @@ function ownParties(
     const at = unassigned.findIndex((u) => u.kind === kind && u.value === value);
     if (at >= 0) unassigned.splice(at, 1);
   };
-  // An issuer's footer: an IBAN or a KvK number on the line or the lines around it, on the same page.
+  // A line with only someone else's numbers on it (the supplier's KvK right above the owner's name as addressee).
+  const theirsOnly = (line: Line) => {
+    const flat = squash(line.text);
+    if ([...ownVatIds].some((v) => flat.includes(v)) || [...ownKvks].some((k) => flat.includes(k)))
+      return false;
+    const kvks = [...line.text.matchAll(KVK_LABEL)].map((m) =>
+      normalizeRegistrationId(m[2]?.replace(/\./g, '') ?? ''),
+    );
+    const vats = [...unassigned.filter((u) => u.kind === 'vatId').map((u) => u.value), fields.supplier.vatId];
+    return (
+      kvks.some((k) => k !== null && !ownKvks.has(k)) ||
+      vats.some((v) => v !== null && !ownVatIds.has(v) && flat.includes(v))
+    );
+  };
+  // An issuer's footer: an IBAN or a KvK number on the line or the lines around it, on the same page, unless that line
+  // holds only someone else's numbers.
   const issuerNear = (source: readonly Line[], i: number) => {
     const at = source[i] as Line;
     return source
       .slice(Math.max(0, i - ISSUER_NEAR_LINES), i + ISSUER_NEAR_LINES + 1)
-      .some((l) => l.page === at.page && ISSUER_CUE.test(l.text));
+      .some((l) => l.page === at.page && ISSUER_CUE.test(l.text) && !theirsOnly(l));
+  };
+  // A name heading an address: a street and a postcode within the four lines under it (a contact's line between).
+  const headsAddress = (source: readonly Line[], i: number) => {
+    const at = source[i] as Line;
+    const below = source.slice(i + 1, i + 5).filter((l) => l.page === at.page);
+    const postcode = below.findIndex((l) => POSTCODE_LINE.test(ownColumn(l.text)));
+    return postcode > 0 && STREET_LINE.test(ownColumn((below[postcode - 1] as Line).text));
   };
 
   // Company names with their lines; a name split over two lines (`Acme Accountancy` above `B.V.`) is joined.
@@ -793,7 +864,8 @@ function ownParties(
     });
 
   // An owner's business named with its legal form: the buyer's name (over a contact person's), with the address below.
-  // Only when someone else is the other party, or the buyer's identifiers are the owner's already.
+  // Only when someone else is the other party, or the buyer's identifiers are the owner's already, or it heads an address
+  // on an invoice none of the owner's numbers say it issued.
   const ownIds =
     (fields.buyer.vatId !== null && ownVatIds.has(fields.buyer.vatId)) ||
     (fields.buyer.registrationId !== null && ownKvks.has(fields.buyer.registrationId));
@@ -804,12 +876,13 @@ function ownParties(
       k.registrationIds.some((r) => normalizeRegistrationId(r) === fields.supplier.registrationId),
   );
   const issuerNames = new Set((issuer?.names ?? []).map((n) => normalizeName(n)));
-  const ownAt =
-    others || ownIds
-      ? names.filter(
-          (n) => isOwnName(n.name) && !issuerNames.has(normalizeName(n.name)) && !issuerNear(n.source, n.i),
-        )
-      : [];
+  const ownAt = names.filter(
+    (n) =>
+      isOwnName(n.name) &&
+      !issuerNames.has(normalizeName(n.name)) &&
+      !issuerNear(n.source, n.i) &&
+      (others || ownIds || (!issuer && headsAddress(n.source, n.i))),
+  );
   const own = ownAt[0];
   if (own && (!fields.buyer.name || (!hasLegalForm(fields.buyer.name) && !isOwnName(fields.buyer.name)))) {
     fields.buyer.name = clip(own.name, 200);
@@ -919,6 +992,151 @@ function ownParties(
   if (chosen) {
     fields.supplier.name = clip(chosen.name, 200);
     note('supplier.name', chosen.source[chosen.i] as Line);
+  }
+}
+
+/** Lines around the supplier's numbers that may hold its name: above them, and below them. */
+const ISSUER_ABOVE_LINES = 6;
+const ISSUER_BELOW_LINES = 3;
+/** A line of its own that is nobody's name: a title, a country, a page number. */
+const NOT_A_NAME =
+  /^(factuur|invoice|creditnota|credit\s*note|receipt|kwitantie|pagina|page|nederland|the\s+netherlands|netherlands|belgi[eë]|belgium|deutschland|germany|nl|be|de)\b/i;
+/** A person's line (`Dhr. J. Jansen`, `T.a.v. J. Jansen`), never the supplier's name. */
+const PERSON_LINE = /^(dhr|mevr|mw|mr|mrs|ms|de\s+heer|mevrouw|t\.?\s?a\.?\s?v|attn|attention)\b/i;
+
+/**
+ * The supplier's name when nothing above gave it: the company name nearest the supplier's VAT id or KvK number (else
+ * nearest the VAT ids and KvK numbers nobody else's), in an issuer's block: six lines above them to three below. Never
+ * the owner's, the buyer's, or one in the buyer's block. Without a company name there, a name without its legal form
+ * counts on a line of its own above its street and postcode, with the numbers right under them (`Voorbeeld.nl`,
+ * `Voorbeeldstraat 8`, `1234 AB Plaats`, `KvK 00099995`), as long as that address is neither the owner's nor the
+ * buyer's. Two names as near and as frequent are left alone: the field stays empty for a person to fill in.
+ */
+function issuerName(
+  lines: readonly Line[],
+  looks: readonly Line[],
+  fields: InvoiceFields,
+  note: (field: string, line: Line) => void,
+  unassigned: PdfFieldGuess['unassigned'],
+  known: readonly KnownBusiness[],
+): void {
+  if (fields.supplier.name) return;
+  const ownVatIds = new Set(
+    known.flatMap((k) => k.vatIds.map((v) => normalizeVatId(v)).filter((v) => v !== null)),
+  );
+  const ownKvks = new Set(
+    known.flatMap((k) => k.registrationIds.map((r) => normalizeRegistrationId(r)).filter((r) => r !== null)),
+  );
+  const ownNames = known.flatMap((k) => k.names.map((n) => normalizeName(n)).filter((n) => n !== null));
+  const buyerName = normalizeName(fields.buyer.name);
+  const nobody = (name: string) => {
+    const n = normalizeName(name);
+    return (
+      n === null ||
+      n === buyerName ||
+      ownNames.some((own) => n === own || n.endsWith(` ${own}`) || n.startsWith(`${own} `))
+    );
+  };
+  const others = [
+    ...(fields.buyer.address ? [fields.buyer.address] : []),
+    ...known.flatMap((k) => k.addresses ?? []),
+  ];
+
+  // Where the supplier's numbers stand: its own once read, else the ones nobody else's.
+  const theirs: { kind: 'vatId' | 'registrationId'; value: string }[] = [];
+  if (fields.supplier.vatId) theirs.push({ kind: 'vatId', value: fields.supplier.vatId });
+  if (fields.supplier.registrationId)
+    theirs.push({ kind: 'registrationId', value: fields.supplier.registrationId });
+  if (theirs.length === 0)
+    for (const u of unassigned)
+      if (
+        (u.kind === 'vatId' && !ownVatIds.has(u.value)) ||
+        (u.kind === 'registrationId' && !ownKvks.has(u.value))
+      )
+        theirs.push({ kind: u.kind, value: u.value });
+  if (theirs.length === 0) return;
+  const holds = (line: Line, id: (typeof theirs)[number]) => {
+    if (line.block === 'buyer') return false;
+    if (id.kind === 'registrationId')
+      return [...line.text.matchAll(KVK_LABEL)].some((m) => m[2]?.replace(/\./g, '') === id.value);
+    const flat = squash(line.text);
+    return flat.includes(id.value) || (/^NL\d/.test(id.value) && flat.includes(id.value.slice(2)));
+  };
+
+  type Found = { name: string; line: Line; distance: number };
+  const named: Found[] = [];
+  const bare: Found[] = [];
+  for (const source of [lines, looks]) {
+    const anchors = source.flatMap((line, a) => (theirs.some((id) => holds(line, id)) ? [a] : []));
+    // How far a line is from the numbers as printed: an empty line between counts.
+    const apart = (line: Line, a: number) => Math.abs(line.index - (source[a] as Line).index);
+    for (const a of anchors) {
+      const page = (source[a] as Line).page;
+      for (
+        let i = Math.max(0, a - ISSUER_ABOVE_LINES);
+        i <= a + ISSUER_BELOW_LINES && i < source.length;
+        i++
+      ) {
+        const line = source[i] as Line;
+        if (line.page !== page || line.block === 'buyer') continue;
+        const prev = source[i - 1];
+        const found = legalNamesIn(line.text);
+        if (found.length === 0 && prev && prev.page === page && !/\s/.test(line.text))
+          found.push(...legalNamesIn(`${prev.text} ${line.text}`));
+        for (const name of found) if (!nobody(name)) named.push({ name, line, distance: apart(line, a) });
+      }
+      // A name of its own above a street and a postcode, the numbers right under that address with no empty line between
+      // (as stored only: lines as they look run other columns into it). Numbers above a name are the block before.
+      if (source !== lines) continue;
+      for (let i = Math.max(0, a - ISSUER_ABOVE_LINES); i <= a - 2; i++) {
+        const [name, street, postcode] = [source[i], source[i + 1], source[i + 2]] as Line[];
+        if (!name || !street || !postcode || postcode.page !== page || name.page !== page) continue;
+        if (name.block === 'buyer' || street.block === 'buyer') continue;
+        const text = ownColumn(name.text);
+        const m = POSTCODE_LINE.exec(ownColumn(postcode.text));
+        const road = ownColumn(street.text);
+        const beside = a >= i + 2 && a <= i + 6;
+        if (!m || !STREET_LINE.test(road) || !beside || apart(name, a) !== Math.abs(i - a)) continue;
+        if (
+          text.length < 2 ||
+          text.length > 60 ||
+          text.split(/\s+/).length > 5 ||
+          !/^[\p{Lu}\d]/u.test(text) ||
+          !/\p{L}/u.test(text) ||
+          /[:@]|^(?:www\.|https?:)/i.test(text) ||
+          PERSON_LINE.test(text) ||
+          NOT_A_NAME.test(text) ||
+          STREET_LINE.test(text) ||
+          POSTCODE_LINE.test(text) ||
+          nobody(text)
+        )
+          continue;
+        if (addressMatches({ street: road, postcode: m[1] ?? null, city: null, country: null }, others))
+          continue;
+        bare.push({ name: text, line: name, distance: apart(name, a) });
+      }
+    }
+  }
+
+  // The nearest name, then the one the invoice repeats most; none when another is as near and as frequent.
+  for (const found of [named, bare]) {
+    if (found.length === 0) continue;
+    const key = (f: Found) => normalizeName(f.name) as string;
+    const best = new Map<string, { first: Found; distance: number; count: number }>();
+    for (const f of found) {
+      const seen = best.get(key(f));
+      if (!seen) best.set(key(f), { first: f, distance: f.distance, count: 1 });
+      else {
+        seen.count++;
+        if (f.distance < seen.distance) Object.assign(seen, { first: f, distance: f.distance });
+      }
+    }
+    const ranked = [...best.values()].sort((x, y) => x.distance - y.distance || y.count - x.count);
+    const [top, next] = ranked;
+    if (!top || (next && next.distance === top.distance && next.count === top.count)) return;
+    fields.supplier.name = clip(top.first.name, 200);
+    note('supplier.name', top.first.line);
+    return;
   }
 }
 

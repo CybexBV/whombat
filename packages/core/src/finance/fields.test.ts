@@ -128,6 +128,14 @@ describe('normalizers', () => {
     expect(legalNamesIn('Stichting Voorbeeld')).toEqual([]);
     expect(legalNamesIn('Totaal te betalen € 12,10')).toEqual([]);
     expect(legalNamesIn('wij danken u voor uw bestelling bij Voorbeeld BV')).toEqual(['Voorbeeld BV']);
+    expect(legalNamesIn('Voorbeeld Wevers notarissen B.V. Postbus 820')).toEqual([
+      'Voorbeeld Wevers notarissen B.V.',
+    ]);
+    expect(legalNamesIn('betaald aan notarissen B.V.')).toEqual([]);
+    expect(legalNamesIn('Voorbeeld AI, PBC')).toEqual(['Voorbeeld AI, PBC']);
+    expect(legalNamesIn('(Voorbeeld Hulpmiddelen B.V.)')).toEqual(['Voorbeeld Hulpmiddelen B.V.']);
+    expect(legalNamesIn('ADRES Voorbeeld Holding BV')).toEqual(['Voorbeeld Holding BV']);
+    expect(legalNamesIn('Afleveradres Voorbeeld BV')).toEqual(['Voorbeeld BV']);
   });
 
   it('makes postcodes comparable', () => {
