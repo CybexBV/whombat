@@ -8,11 +8,18 @@
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
-import { protocolKnowsHouse, protocolKnowsHouseNative, requireHouseOwner } from './access';
+import {
+  protocolKnowsHouse,
+  protocolKnowsHouseAlarm,
+  protocolKnowsHouseNative,
+  requireHouseOwner,
+} from './access';
+import { readHouseAlarmSettings } from './alarm-reads';
 import {
   discoverConnectionsForHouse,
   discoverNativeInstancesForHouse,
   houseAct,
+  houseAlarmSet,
   houseDevicesSet,
   houseDoor,
   houseForYouSet,
@@ -267,5 +274,21 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['native.deviceRemove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseNativeDevice(services, access, body.deviceId, protocolMinor);
+  }),
+
+  route(api.house['alarm.get'], async ({ services, access, protocolMinor }) => {
+    return readHouseAlarmSettings(services, access, protocolMinor);
+  }),
+
+  route(api.house['alarm.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAlarm(protocolMinor)) throw notFound('House alarm');
+    await requireHouseOwner(services.db, access);
+    ok(
+      await services.pipeline.commit(houseAlarmSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+    return readHouseAlarmSettings(services, access, protocolMinor);
   }),
 ];

@@ -6,6 +6,7 @@
  * in that room from Whombat's action records (exact HA context id match) or cached HA logbook entries.
  */
 import {
+  alarmRuntimeToCapabilityState,
   classifyCapability,
   type HouseCapability,
   type HouseCapabilityState,
@@ -23,6 +24,7 @@ import {
   burrows,
   catalogConnections,
   houseActions,
+  houseAlarms,
   houseCapabilities,
   houseDevices,
   houseGroups,
@@ -33,6 +35,7 @@ import {
   principals,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import { alarmRuntimeOfRow } from './alarm-runtime';
 import { houseServiceFor } from './service';
 import { outsideWeatherForHouse } from './weather';
 import { resolveLightCause, type WhombatActionCause } from './why-on';
@@ -61,12 +64,13 @@ export async function loadHouseSnapshot(
     .from(burrows)
     .where(eq(burrows.id, burrowId));
 
-  const [sources, groupRows, roomRows, deviceRows, capRows] = await Promise.all([
+  const [sources, groupRows, roomRows, deviceRows, capRows, alarmRows] = await Promise.all([
     services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
     services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
     services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
     services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
     services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
   ]);
 
   const svc = houseServiceFor(services);
@@ -280,6 +284,64 @@ export async function loadHouseSnapshot(
         temperatureUnit: src.temperatureUnit,
       },
       capabilities: builtCaps,
+    });
+  }
+
+  // Append Whombat's built-in house alarm mode as a door-gated `alarm` capability when enabled.
+  const alarmRow = alarmRows[0];
+  if (alarmRow?.config.enabled) {
+    const liveAlarm = svc.alarm.runtimeStateFor(burrowId) ?? alarmRuntimeOfRow(alarmRow);
+    const alarmSource = {
+      engine: 'native' as const,
+      sourceId: alarmRow.sourceId,
+      externalId: 'whombat:alarm',
+      deviceExternalId: 'whombat:alarm',
+      entityId: null,
+      unregistered: false,
+      ambiguous: false,
+    };
+    assembledDevices.push({
+      id: alarmRow.deviceId,
+      placement: 'room',
+      roomId: null,
+      position: 0,
+      name: alarmRow.config.name,
+      deviceClass: 'door',
+      ownerSetClass: true,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: alarmSource,
+      capabilities: [
+        {
+          id: alarmRow.capabilityId,
+          deviceId: alarmRow.deviceId,
+          kind: 'alarm',
+          name: alarmRow.config.name,
+          available: true,
+          readOnly: false,
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: {
+            deviceClass: 'alarm',
+            unit: null,
+            min: null,
+            max: null,
+            step: null,
+            doorKind: 'alarm',
+            needsCode: false,
+            supportsArmNight: true,
+            isWhombatAlarm: true,
+            matter: true,
+          },
+          source: alarmSource,
+          state: alarmRuntimeToCapabilityState(liveAlarm),
+        },
+      ],
     });
   }
 

@@ -501,6 +501,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House native service (docs/decisions/house-service.md): nullable appliance_state.house_service_token_enc (sealed house socket token) and nullable house_sources.native_instance_id and native_integration with a partial unique index. It also marks the first release that carries the house service: native setup waits until the release a box would go back to recorded at least this schema in runtime_releases. The release before it reads and writes past these columns. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0082_house_alarm": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House alarm mode (docs/decisions/house-alarm.md): new house_alarms table storing one alarm mode per house (owner configuration, persisted alarm state and deadlines, and crash-surviving siren deadlines). The release before it never reads or writes this table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

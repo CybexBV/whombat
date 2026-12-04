@@ -21,6 +21,7 @@ export function doorActionsFor(input: {
   readOnly?: boolean;
   needsCode?: boolean;
   supportsStop?: boolean;
+  supportsArmNight?: boolean;
 }): HouseDoorAction[] {
   if (!input.doorKind || input.readOnly) return [];
   switch (input.doorKind) {
@@ -40,13 +41,16 @@ export function doorActionsFor(input: {
     }
     case 'pulse':
       return [{ kind: 'open', asksFirst: true }];
-    case 'alarm':
+    case 'alarm': {
       if (input.needsCode) return [];
-      return [
+      const actions: HouseDoorAction[] = [
         { kind: 'arm_home', asksFirst: false },
         { kind: 'arm_away', asksFirst: false },
-        { kind: 'disarm', asksFirst: true },
       ];
+      if (input.supportsArmNight) actions.push({ kind: 'arm_night', asksFirst: false });
+      actions.push({ kind: 'disarm', asksFirst: true });
+      return actions;
+    }
   }
 }
 
@@ -56,5 +60,6 @@ export function doorActionsForCapability(cap: Pick<HouseCapability, 'readOnly' |
     readOnly: cap.readOnly,
     needsCode: cap.meta.needsCode,
     supportsStop: cap.meta.supportsStop,
+    supportsArmNight: cap.meta.supportsArmNight,
   });
 }

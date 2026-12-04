@@ -141,9 +141,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
  * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Whombat House's native
  * house service setup (`house.native.*` ops and the `house-setup-file` upload target for large setup file imports; owner
- * only).
+ * only); minor 45 is Whombat House's alarm mode (`house.alarm.get`, `house.alarm.set`, `arm_night`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 44 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -266,6 +266,12 @@ export const FINANCE_EENMANSZAAK_MINOR = 43;
  * upload target).
  */
 export const HOUSE_NATIVE_MINOR = 44;
+
+/**
+ * Session protocol minor (major 5) for Whombat House alarm mode (`house.alarm.get`, `house.alarm.set`,
+ * and `arm_night` on `house.door`). Older apps below this minor do not receive alarm settings ops.
+ */
+export const HOUSE_ALARM_MINOR = 45;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

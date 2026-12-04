@@ -424,6 +424,7 @@ export const HouseDoorActionKind = z.enum([
   'stop',
   'arm_home',
   'arm_away',
+  'arm_night',
   'disarm',
 ]);
 export type HouseDoorActionKind = z.infer<typeof HouseDoorActionKind>;
@@ -461,6 +462,10 @@ export const HouseCapabilityMeta = z.object({
   supportsStop: z.boolean().optional(),
   hvacModes: z.array(z.string().max(40)).optional(),
   needsCode: z.boolean().optional(),
+  /** True when an alarm capability supports arming in night mode (`arm_night`). */
+  supportsArmNight: z.boolean().optional(),
+  /** True when this capability is Whombat's own built-in house alarm mode. */
+  isWhombatAlarm: z.boolean().optional(),
   doorKind: HouseDoorKind.nullable().optional(),
   pairedContactId: HouseCapabilityId.nullable().optional(),
   haDomain: z.string().max(48).nullable().optional(),
@@ -496,6 +501,20 @@ export const HouseRgb = z.tuple([
 ]);
 export type HouseRgb = z.infer<typeof HouseRgb>;
 
+export const HouseAlarmArmedMode = z.enum(['armed_home', 'armed_away', 'armed_night']);
+export type HouseAlarmArmedMode = z.infer<typeof HouseAlarmArmedMode>;
+
+export const HouseAlarmState = z.enum([
+  'disarmed',
+  'arming',
+  'armed_home',
+  'armed_away',
+  'armed_night',
+  'pending',
+  'triggered',
+]);
+export type HouseAlarmState = z.infer<typeof HouseAlarmState>;
+
 export const HouseCapabilityState = z.object({
   available: z.boolean(),
   stale: z.boolean().default(false),
@@ -513,6 +532,16 @@ export const HouseCapabilityState = z.object({
   hvacAction: z.string().max(40).nullable().optional(),
   lockState: HouseLockState.nullable().optional(),
   alarmState: z.string().max(40).nullable().optional(),
+  /** Target armed mode while in `arming` (or prior armed mode while `pending`/`triggered`). */
+  alarmTargetMode: HouseAlarmArmedMode.nullable().optional(),
+  /** Deadline timestamp while `arming` (exit delay), `pending` (entry delay), or `triggered`. */
+  alarmDeadlineAt: Timestamp.nullable().optional(),
+  /** Names of sensors open at arming that are bypassed until they close. */
+  alarmBypassedNames: z.array(z.string().max(120)).max(32).optional(),
+  /** Name of the sensor that tripped the current `pending` or `triggered` sequence. */
+  alarmTriggerSensor: z.string().max(120).nullable().optional(),
+  /** Room name of the sensor that tripped the current `pending` or `triggered` sequence. */
+  alarmTriggerRoom: z.string().max(80).nullable().optional(),
   contactOpen: z.boolean().nullable().optional(),
   value: z
     .union([z.number(), z.string().max(200), z.boolean()])
@@ -895,6 +924,17 @@ export const HouseActionRecord = z.object({
 });
 export type HouseActionRecord = z.infer<typeof HouseActionRecord>;
 
+/** Sensor left out when arming Whombat's alarm mode (rejoins automatically once it reports closed). */
+export const HouseActionBypassedSensor = z.object({
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  name: z.string().min(1).max(120),
+  roomName: z.string().max(80).nullable(),
+  /** `open` (also when absent): left out until it closes; `offline`: not reporting, still watched. */
+  reason: z.enum(['open', 'offline']).optional(),
+});
+export type HouseActionBypassedSensor = z.infer<typeof HouseActionBypassedSensor>;
+
 /** Receipt payload for `house.act` and `house.door`: outcome, action id and structured error code only. */
 export const HouseActionResult = z.object({
   actionId: HouseActionId,
@@ -902,6 +942,8 @@ export const HouseActionResult = z.object({
   errorCode: HouseActionErrorCode.nullable().optional(),
   /** Optional refusal text returned by the source itself (shown under More detail). */
   detail: z.string().max(300).nullable().optional(),
+  /** Present on `house.door` alarm arming when sensors were open or silent and left out until they close. */
+  bypassedSensors: z.array(HouseActionBypassedSensor).max(128).optional(),
 });
 export type HouseActionResult = z.infer<typeof HouseActionResult>;
 
@@ -991,6 +1033,12 @@ export const HouseDoorSummary = z.object({
   open: z.boolean().nullable(),
   locked: z.boolean().nullable(),
   alarmState: z.string().max(40).nullable(),
+  alarmTargetMode: HouseAlarmArmedMode.nullable().optional(),
+  alarmDeadlineAt: Timestamp.nullable().optional(),
+  alarmBypassedNames: z.array(z.string().max(120)).max(32).optional(),
+  alarmTriggerSensor: z.string().max(120).nullable().optional(),
+  alarmTriggerRoom: z.string().max(80).nullable().optional(),
+  isWhombatAlarm: z.boolean().optional(),
   needsCode: z.boolean(),
   available: z.boolean(),
   stale: z.boolean(),

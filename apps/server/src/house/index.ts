@@ -313,6 +313,24 @@ export function bindHouseService(services: Services): void {
 }
 
 /**
+ * Attaches one house at startup: its bridges, and its alarm. Refreshing starts the alarm too; when the refresh
+ * fails (a source that can't be reached, a sync that throws), the alarm is started anyway, since an armed house must
+ * stay armed whatever its bridges do, and an alarm that fails to load tries again by itself.
+ */
+export async function attachHouseAtStartup(services: Services, burrowId: string): Promise<void> {
+  const svc = houseServiceFor(services);
+  try {
+    await svc.refreshBurrow(burrowId);
+  } catch (err) {
+    services.log.warn(
+      { burrowId, err: err instanceof Error ? err.name : typeof err },
+      'house startup attach failed for one house',
+    );
+    await svc.alarm.startBurrow(burrowId);
+  }
+}
+
+/**
  * Starts Whombat House on the running server: sweeps pre-start pending actions, attaches sources, runs an
  * initial startup sync for Home Assistant sources, and schedules hourly syncs, Victron polling, and pruning.
  */
@@ -330,13 +348,13 @@ export function startHouseService(services: Services): void {
   });
 
   // Reconcile `/var/lib/whombat/house-native` at every server start before syncing native sources so
-  // `whombat-house.service` starts (or stops) right away after a boot or backup restore.
+  // `whombat-house.service` starts (or stops) right away after a boot or backup restore. Then attach live bridges
+  // for any existing houses, recover alarm state/siren deadlines, and run startup sync.
   void (async () => {
     await syncHouseNativeMarker(services);
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
-    for (const h of existing) {
-      await svc.refreshBurrow(h.burrowId);
-    }
+    // Each house on its own: one that fails doesn't keep the next one's bridges and alarm from starting.
+    for (const h of existing) await attachHouseAtStartup(services, h.burrowId);
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
@@ -399,6 +417,11 @@ export function closeHouseService(services: Services): void {
 }
 
 export * from './access';
+export * from './alarm-commands';
+export * from './alarm-notify';
+export * from './alarm-reads';
+export * from './alarm-runtime';
+export * from './alarm-tools';
 export * from './commands';
 export * from './engine';
 export * from './ha-bridge';

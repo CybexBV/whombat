@@ -35,6 +35,7 @@ import {
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import { HouseAlarmManager } from './alarm-runtime';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, HomeAssistantBridgeEngine } from './ha-bridge';
 import { NativeHouseEngine } from './native-engine';
@@ -84,6 +85,7 @@ export class HouseService {
   readonly ha: HomeAssistantBridgeEngine;
   readonly victron: VictronHouseEngine;
   readonly native: NativeHouseEngine;
+  readonly alarm: HouseAlarmManager;
 
   /** sessionKey → currently watched room. */
   readonly #watches = new Map<string, WatchEntry>();
@@ -146,8 +148,8 @@ export class HouseService {
       debounceMs: options.debounceMs,
       splitGraceMs: options.splitGraceMs,
       exclusionRetryMs: options.exclusionRetryMs,
-      onStateChanged: (sourceId) => {
-        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      onStateChanged: (sourceId, entityIds) => {
+        void this.#onSourceStateChanged(sourceId, entityIds).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
         this.#triggerSync(sourceId);
@@ -179,6 +181,12 @@ export class HouseService {
       },
       onHealthChanged: (sourceId) => {
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      },
+    });
+    this.alarm = new HouseAlarmManager(services, {
+      engineFor: (kind) => this.engineFor(kind),
+      onStateUpdated: (burrowId) => {
+        this.scheduleUpdate(burrowId, { immediate: true });
       },
     });
 
@@ -277,7 +285,7 @@ export class HouseService {
     }
   }
 
-  /** Attaches all active sources for a burrow and refreshes base + watched-room subscriptions. */
+  /** Attaches all active sources for a burrow, refreshes base + watched-room subscriptions and the alarm's sensors. */
   async refreshBurrow(burrowId: string): Promise<void> {
     if (this.#closed) return;
     const [house] = await this.services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
@@ -379,6 +387,9 @@ export class HouseService {
           }
         }
 
+        const alarmEntities = await this.alarm.subscribedEntityIdsForSource(house.id, src.id);
+        for (const eid of alarmEntities) baseEntities.push(eid);
+
         this.ha.setBaseEntities(src.id, conn, baseEntities);
 
         // Sync watched room subscriptions independently.
@@ -413,10 +424,20 @@ export class HouseService {
         this.native.attachSource(src.id, src.nativeInstanceId, src.name);
       }
     }
+
+    // Whatever changed the house (a sync, a device edit, an exclusion, the alarm's settings) may have changed the
+    // alarm's sensors, their names and rooms: it takes them now, not at its next restart.
+    await this.alarm.reloadBurrow(burrowId).catch((err: unknown) => {
+      this.services.log.warn(
+        { burrowId, err: err instanceof Error ? err.name : typeof err },
+        'house alarm reload failed',
+      );
+    });
   }
 
   /** Detaches all HA/Victron/native runtime subscriptions for sources belonging to a removed house. */
   async detachBurrowSources(burrowId: string): Promise<void> {
+    this.alarm.stopBurrow(burrowId);
     const sources = await this.services.db
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
@@ -1031,21 +1052,20 @@ export class HouseService {
     return prepared.event;
   }
 
-  async #onSourceStateChanged(sourceId: string): Promise<void> {
+  async #onSourceStateChanged(sourceId: string, changedEntityIds?: readonly string[]): Promise<void> {
     if (this.#closed) return;
-    const cached = this.#sourceBurrows.get(sourceId);
-    if (cached) {
-      this.scheduleUpdate(cached);
-      return;
+    let burrowId = this.#sourceBurrows.get(sourceId);
+    if (!burrowId) {
+      const [src] = await this.services.db
+        .select({ burrowId: houseSources.burrowId })
+        .from(houseSources)
+        .where(eq(houseSources.id, sourceId));
+      if (!src || this.#closed) return;
+      burrowId = src.burrowId;
+      this.#sourceBurrows.set(sourceId, burrowId);
     }
-    const [src] = await this.services.db
-      .select({ burrowId: houseSources.burrowId })
-      .from(houseSources)
-      .where(eq(houseSources.id, sourceId));
-    if (src && !this.#closed) {
-      this.#sourceBurrows.set(sourceId, src.burrowId);
-      this.scheduleUpdate(src.burrowId);
-    }
+    this.scheduleUpdate(burrowId);
+    await this.alarm.onSourceStateChanged(burrowId, sourceId, changedEntityIds);
   }
 
   close(): void {
@@ -1068,6 +1088,7 @@ export class HouseService {
     this.#subFrameState.clear();
     this.#sourceBurrows.clear();
     this.#disconnectedSources.clear();
+    this.alarm.close();
     this.ha.close();
     this.victron.close();
     this.native.close();

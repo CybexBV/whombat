@@ -9,6 +9,13 @@ import type {
   HouseActionCommand,
   HouseActionErrorCode,
   HouseActionState,
+  HouseAlarmActorRef,
+  HouseAlarmArmedMode,
+  HouseAlarmBypassedSensor,
+  HouseAlarmConfig,
+  HouseAlarmState,
+  HouseAlarmTriggerInfo,
+  HouseAutomationDeadline,
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseClimateLimits,
@@ -283,3 +290,31 @@ export const houseActions = pgTable(
       .where(isNotNull(t.requestId)),
   ],
 );
+
+/** One Whombat alarm mode per house: settings, persisted state/deadlines, and crash-surviving siren deadlines. */
+export const houseAlarms = pgTable('house_alarms', {
+  houseId: text('house_id')
+    .primaryKey()
+    .references(() => houses.id, { onDelete: 'cascade' }),
+  burrowId: text('burrow_id')
+    .notNull()
+    .unique()
+    .references(() => burrows.id, { onDelete: 'cascade' }),
+  deviceId: text('device_id').notNull().unique(),
+  capabilityId: text('capability_id').notNull().unique(),
+  sourceId: text('source_id').notNull().unique(),
+  revision: integer('revision').notNull().default(1),
+  config: jsonb('config').$type<HouseAlarmConfig>().notNull(),
+  state: text('state').$type<HouseAlarmState>().notNull().default('disarmed'),
+  targetMode: text('target_mode').$type<HouseAlarmArmedMode | null>(),
+  previousArmedMode: text('previous_armed_mode').$type<HouseAlarmArmedMode | null>(),
+  stateChangedAt: ts('state_changed_at').notNull(),
+  deadlineAt: ts('deadline_at'),
+  bypassedSensors: jsonb('bypassed_sensors').$type<HouseAlarmBypassedSensor[]>().notNull().default([]),
+  activeSensorIds: jsonb('active_sensor_ids').$type<string[]>().notNull().default([]),
+  triggerInfo: jsonb('trigger_info').$type<HouseAlarmTriggerInfo | null>(),
+  changedBy: jsonb('changed_by').$type<HouseAlarmActorRef | null>(),
+  sirenDeadlines: jsonb('siren_deadlines').$type<HouseAutomationDeadline[]>().notNull().default([]),
+  createdAt: ts('created_at').notNull(),
+  updatedAt: ts('updated_at').notNull(),
+});

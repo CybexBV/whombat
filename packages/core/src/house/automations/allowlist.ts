@@ -260,7 +260,10 @@ export function checkCapabilityActionAllowed(
     if (command.kind === 'door' && command.command === 'disarm') {
       return { allowed: false, code: 'disarm_not_allowed' };
     }
-    if (command.kind !== 'door' || (command.command !== 'arm_home' && command.command !== 'arm_away')) {
+    if (
+      command.kind !== 'door' ||
+      (command.command !== 'arm_home' && command.command !== 'arm_away' && command.command !== 'arm_night')
+    ) {
       return { allowed: false, code: 'command_not_allowed' };
     }
     if (cap.meta.needsCode) return { allowed: false, code: 'needs_code' };
@@ -650,7 +653,12 @@ export function isHouseActionIdempotent(
     case 'turn_on':
       return capabilityKind !== 'valve' && !opts?.isSiren;
     case 'door':
-      return raw.command === 'lock' || raw.command === 'arm_home' || raw.command === 'arm_away';
+      return (
+        raw.command === 'lock' ||
+        raw.command === 'arm_home' ||
+        raw.command === 'arm_away' ||
+        raw.command === 'arm_night'
+      );
     case 'set_media':
       if (raw.command === undefined) {
         return typeof raw.volume === 'number' && Number.isFinite(raw.volume);

@@ -50,6 +50,7 @@ import { dispatches, repos, runs } from '../db/schema/index';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
+import { houseAlarmServedIn } from '../house/alarm-tools';
 import { ApiError, zodFields } from '../lib/errors';
 import { looksInTurn, NOT_A_LOOK } from '../looks/research';
 import { aheadDocSources } from '../looks-ahead/docs';
@@ -293,6 +294,15 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
       const [row, agentRow] = await Promise.all([dispatch(), agent()]);
       return (
         !!row && !!agentRow && row.agentId === agentId && (await financeServedIn(db, agentRow.burrowId, row))
+      );
+    }),
+    houseAlarm: once(async () => {
+      const [row, agentRow] = await Promise.all([dispatch(), agent()]);
+      return (
+        !!row &&
+        !!agentRow &&
+        row.agentId === agentId &&
+        (await houseAlarmServedIn(db, agentRow.burrowId, row))
       );
     }),
     unlandedFix: once(async () => {

@@ -17,6 +17,7 @@ import {
   DELEGATE_TOOL_NAMES,
   FEEDBACK_ONLY_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
+  HOUSE_ALARM_TOOL_NAMES,
   inputJsonSchema,
   MCP_TOOL_NAMES,
   MCP_TOOLS,
@@ -669,6 +670,11 @@ export interface ServedSelection {
    * Finance tools. Absent: no.
    */
   finance?: boolean;
+  /**
+   * The house alarm is enabled and the person asking holds `doors` permission: serves `house_alarm_status` and
+   * `house_alarm_arm` (never disarm). Absent: no.
+   */
+  houseAlarm?: boolean;
 }
 
 /** Reports to the Whombat Team (team-reports.md): the person's own turns, where they can send reports or have some. */
@@ -760,6 +766,12 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (
     (FINANCE_TOOL_NAMES as readonly string[]).includes(name) &&
     (!sel.finance || sel.automationStep || sel.memberAsked || sel.turn.answer)
+  )
+    return false;
+  // House alarm status and arming: only when the alarm is enabled and the person asking has Doors permission.
+  if (
+    (HOUSE_ALARM_TOOL_NAMES as readonly string[]).includes(name) &&
+    (!sel.houseAlarm || sel.automationStep || sel.turn.answer)
   )
     return false;
   // Settings are the person's to change, when they ask: never from an automation's own step (assistant-settings.md).

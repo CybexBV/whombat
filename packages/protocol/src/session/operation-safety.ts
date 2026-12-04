@@ -1046,6 +1046,9 @@ const TABLE = {
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
   // Removing one native device may unpair it from its hub or controller: destructive, never resent.
   'house.native.deviceRemove': DESTRUCTIVE_NEVER,
+  // Whombat House alarm mode (session minor `HOUSE_ALARM_MINOR`): owner settings ops; arming/disarming uses `house.door`.
+  'house.alarm.get': READ,
+  'house.alarm.set': RECEIPT,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

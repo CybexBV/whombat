@@ -107,7 +107,13 @@ export class DeadlineController {
     const k = capKey(input.deviceId, input.capabilityId);
     const existing = this.deadlines.get(k);
     const limitSeconds = input.kind === 'siren' ? SIREN_MAX_RUN_SECONDS : input.maxCapSeconds;
-    const startedAt = existing ? existing.deadline.startedAt : now;
+    // A siren still running from an earlier alarm firing starts afresh for a new one (a fire during a break-in).
+    const fromEarlierFiring =
+      existing !== undefined &&
+      input.kind === 'siren' &&
+      input.firingStartedAt != null &&
+      existing.deadline.startedAt < input.firingStartedAt;
+    const startedAt = existing && !fromEarlierFiring ? existing.deadline.startedAt : now;
     let cappedDeadline = Math.min(now + input.durationSeconds * 1000, startedAt + limitSeconds * 1000);
     if (input.kind === 'siren' && input.firingStartedAt != null) {
       cappedDeadline = Math.min(cappedDeadline, input.firingStartedAt + SIREN_MAX_RUN_SECONDS * 1000);

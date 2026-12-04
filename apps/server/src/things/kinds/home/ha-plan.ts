@@ -356,6 +356,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       const alarmMap: Record<string, { service: string; bit: number; doing: string; done: string }> = {
         arm_home: { service: 'alarm_arm_home', bit: 1, doing: 'Arming', done: 'Armed home' },
         arm_away: { service: 'alarm_arm_away', bit: 2, doing: 'Arming', done: 'Armed away' },
+        arm_night: { service: 'alarm_arm_night', bit: 4, doing: 'Arming', done: 'Armed night' },
         disarm: { service: 'alarm_disarm', bit: 0, doing: 'Disarming', done: 'Disarmed' },
       };
       const spec = alarmMap[action.command];
@@ -429,7 +430,12 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'turn_on': {
-      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve') {
+      if (
+        !SWITCH_DOMAINS.has(domain) &&
+        domain !== 'media_player' &&
+        domain !== 'valve' &&
+        domain !== 'siren'
+      ) {
         throw houseBadRequest('unsupported', `${name} can’t be turned on.`);
       }
       const extra: Record<string, unknown> = {};
@@ -444,11 +450,16 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         data: { ...baseData, ...extra },
         message: `Turned on ${name}.`,
         title: `Turned on ${name}`,
-        everyday: domain !== 'valve',
+        everyday: domain !== 'valve' && domain !== 'siren',
       };
     }
     case 'turn_off': {
-      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve') {
+      if (
+        !SWITCH_DOMAINS.has(domain) &&
+        domain !== 'media_player' &&
+        domain !== 'valve' &&
+        domain !== 'siren'
+      ) {
         throw houseBadRequest('unsupported', `${name} can’t be turned off.`);
       }
       return {
@@ -457,7 +468,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         data: baseData,
         message: `Turned off ${name}.`,
         title: `Turned off ${name}`,
-        everyday: domain !== 'valve',
+        everyday: domain !== 'valve' && domain !== 'siren',
       };
     }
     case 'set_brightness': {

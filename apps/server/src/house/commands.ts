@@ -50,6 +50,12 @@ import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import {
+  HOUSE_ALARM_COMMANDS,
+  houseAlarmPersistDeadlines,
+  houseAlarmPersistState,
+  houseAlarmSet,
+} from './alarm-commands';
+import {
   HOUSE_ACTION_COMMANDS,
   HOUSE_ACTION_RETENTION_MS,
   houseAct,
@@ -76,7 +82,11 @@ import { houseServiceFor } from './service';
 
 export {
   HOUSE_ACTION_RETENTION_MS,
+  HOUSE_ALARM_COMMANDS,
   houseAct,
+  houseAlarmPersistDeadlines,
+  houseAlarmPersistState,
+  houseAlarmSet,
   houseDoor,
   housePruneActions,
   houseRecoverActions,
@@ -294,6 +304,43 @@ export const houseSetup = defineCommand({
   },
 });
 
+/**
+ * Switches off once each siren on the sources about to go (`sourceIds` null: the whole house) when one may be
+ * sounding, and records every attempt with the removal; the removal goes on whatever the outcome.
+ */
+async function silenceSirensBeforeRemoval(
+  ctx: ApplyContext,
+  houseId: string,
+  sourceIds: readonly string[] | null,
+): Promise<void> {
+  const attempts = await houseServiceFor(ctx.services).alarm.silenceSirensBeforeRemoval(
+    ctx.burrow.id,
+    sourceIds,
+  );
+  if (attempts.length === 0) return;
+  const allOff = attempts.every((a) => a.outcome === 'done');
+  const removing = sourceIds === null ? 'the house' : 'their source';
+  await ctx.emit({
+    type: 'house.alarm_sirens_silenced',
+    kind: 'System',
+    text: allOff
+      ? `Switched the sirens off before removing ${removing}`
+      : `Couldn’t switch every siren off before removing ${removing}`,
+    where: 'House',
+    payload: {
+      houseId,
+      removed: sourceIds === null ? 'house' : 'sources',
+      sirens: attempts.map((a) => ({
+        deviceId: a.deviceId,
+        capabilityId: a.capabilityId,
+        name: a.name,
+        outcome: a.outcome,
+        errorCode: a.errorCode,
+      })),
+    },
+  });
+}
+
 /** Removes the house (confirmed by its name; refused while native devices exist). */
 export const houseRemove = defineCommand({
   name: 'house.remove',
@@ -327,6 +374,9 @@ export const houseRemove = defineCommand({
       .from(houseSources)
       .where(eq(houseSources.houseId, house.id));
 
+    // Nothing would be left to switch a sounding siren off once the house is gone.
+    await silenceSirensBeforeRemoval(ctx, house.id, null);
+
     await tx.delete(houses).where(eq(houses.id, house.id));
 
     await ctx.emit({
@@ -343,6 +393,7 @@ export const houseRemove = defineCommand({
     const nextRev = house.revision + 1;
     ctx.after(async () => {
       const svc = houseServiceFor(services);
+      svc.alarm.stopBurrow(burrowId);
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
@@ -379,6 +430,11 @@ export const houseRoomsSet = defineCommand({
       throw new ApiError('conflict', 'The rooms changed meanwhile. Reload and try again.', {
         details: { code: 'stale', revision: house.revision },
       });
+    }
+
+    // A siren on a source being removed would be out of reach afterwards: switch it off first.
+    if (input.removeSourceIds && input.removeSourceIds.length > 0) {
+      await silenceSirensBeforeRemoval(ctx, house.id, input.removeSourceIds);
     }
 
     const nextRevision = house.revision + 1;
@@ -1030,4 +1086,5 @@ export const HOUSE_COMMANDS = [
   houseSetExcludedEntities,
   houseDetachNativeSource,
   ...HOUSE_ACTION_COMMANDS,
+  ...HOUSE_ALARM_COMMANDS,
 ];

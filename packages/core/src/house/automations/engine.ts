@@ -4,6 +4,7 @@
  */
 import type {
   HouseActionCommand,
+  HouseActionOutcome,
   HouseCapabilityState,
   HouseClimateLimits,
   HouseTempUnit,
@@ -17,6 +18,7 @@ import {
 import { DeadlineController } from './engine-deadlines.js';
 import { type ActiveRun, executeAutomationStep, type RunFrame } from './engine-executor.js';
 import { recoverInterruptedAction, restorePersistedHelpers } from './engine-recovery.js';
+import { executeSoundAlarmSiren, type SoundAlarmSirenRequest } from './engine-siren.js';
 import {
   ActionContextRegistry,
   capKey,
@@ -363,6 +365,55 @@ export class HouseAutomationEngine {
     const prev = this.currentAlarmStatus();
     this.explicitAlarmStatus = status;
     this.handleAlarmTransition(prev, this.clock.now(), this.started);
+  }
+
+  /**
+   * Sounds a configured siren for the house alarm mode through this engine's crash-surviving deadline
+   * tracker (strictly capped at `SIREN_MAX_RUN_SECONDS` = 5 minutes per alarm firing).
+   */
+  soundAlarmSiren(req: SoundAlarmSirenRequest): Promise<HouseActionOutcome> {
+    return executeSoundAlarmSiren(
+      {
+        clock: this.clock,
+        deadlines: this.deadlines,
+        capabilities: this.capabilities,
+        soundedSirens: this.soundedSirens,
+        currentAlarmStatus: () => this.currentAlarmStatus(),
+        getAlarmFiringStartedAt: () => this.alarmFiringStartedAt,
+        nextId: (prefix) => this.nextId(prefix),
+        registerContext: (automationId, sequenceId) => this.registerContext(automationId, sequenceId),
+        registerExternalContext: (contextId) =>
+          this.contexts.register(contextId, null, null, this.clock.now()),
+        safeExecuteCapability: (execReq) => this.safeExecuteCapability(execReq),
+      },
+      req,
+    );
+  }
+
+  /** Immediately switches off every siren capability and clears active siren deadlines. */
+  async silenceAlarmSirens(reason: 'alarm_disarmed' | 'alarm_stopped' = 'alarm_disarmed'): Promise<void> {
+    this.soundedSirens.clear();
+    await this.deadlines.shutOffAllSirens(reason, this.capabilities);
+  }
+
+  /**
+   * A new cause while the alarm already sounds (a fire during a break-in alarm) is a firing of its own: the sirens'
+   * five minutes start again from it, also for a siren still sounding from the first one.
+   */
+  restartAlarmFiring(firingStartedAt: number): void {
+    if (!this.currentAlarmStatus().firing) return;
+    this.alarmFiringStartedAt = Math.min(firingStartedAt, this.clock.now());
+    if (this.started) {
+      this.trackSafeCall(() => this.host.onAlarmFiringChanged?.(this.alarmFiringStartedAt));
+    }
+  }
+
+  /** Drops the deadlines of sirens that left the house with their source; nothing can switch them any more. */
+  async forgetSirenDeadlines(sirens: readonly { deviceId: string; capabilityId: string }[]): Promise<void> {
+    for (const s of sirens) {
+      this.soundedSirens.delete(capKey(s.deviceId, s.capabilityId));
+      await this.deadlines.clearIfActive(s.deviceId, s.capabilityId, 'removed');
+    }
   }
 
   setServerConnected(connected: boolean): void {
