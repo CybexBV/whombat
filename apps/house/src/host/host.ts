@@ -1,8 +1,11 @@
 // HouseHost: owns integration definitions, runs enabled instances, tracks cached/live devices, state,
-// health, discovery, setup sessions, actions, stills, restore/quarantine pausing, and backup export.
+// health, discovery, setup sessions, actions, stills, restore/quarantine pausing, the hold after a backup file's
+// copy came back, and backup export.
+import { rmSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import {
   HOUSE_SERVICE_ACT_MS,
+  HOUSE_SERVICE_AUTH_MAX_LINE_BYTES,
   type HouseActionCommand,
   type HouseCapabilityKind,
   type HouseCapabilityState,
@@ -10,6 +13,11 @@ import {
   type HouseIntegrationId,
   type HouseNativeFound,
   HouseServiceActResult,
+  type HouseServiceCopy,
+  type HouseServiceCopyData,
+  type HouseServiceCopyExportResult,
+  type HouseServiceCopyImportResult,
+  type HouseServiceCopyReadResult,
   type HouseServiceDeviceRemoveResult,
   type HouseServiceDevicesResult,
   type HouseServiceExportResult,
@@ -38,6 +46,20 @@ import {
   type SerialBridgeHooks,
 } from '../net/serial.js';
 import { HOUSE_SSDP_LOCAL_PORT, SsdpSearcher } from '../net/ssdp.js';
+import {
+  applyCopy,
+  checkCopyData,
+  clearCopies,
+  copyDataPath,
+  ensureCopiesDir,
+  makeCopyDocument,
+  newCopyId,
+  planCopy,
+  readPiece,
+  unpackCopyData,
+  writeCopyData,
+  writePiece,
+} from '../store/copy.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
 import { type AppleHomeHost, type AppleHomeTestOptions, appleHomeHostIn } from './apple-home.js';
 import {
@@ -200,7 +222,15 @@ export class HouseHost {
   readonly #automations: HouseServiceAutomations;
 
   #localAddress: string | null;
+  /** Paused: the server's quarantine or a restore, or held after a backup file's copy came back. */
   #paused: boolean;
+  /** What the server last asked for (quarantine or restore); a hold outlasts its `false`. */
+  #quarantined: boolean;
+  /** Since when a copy taken back from a backup file waits for its owner to start it; only the owner ends it. */
+  #heldSince: number | null;
+  /** The copy being read out (`copy.export` … `copy.read`), and the one being received (`copy.write`). */
+  #copyOut: string | null = null;
+  #copyIn: string | null = null;
   #ready = false;
   #started = false;
   #closed = false;
@@ -232,7 +262,16 @@ export class HouseHost {
     this.#actLateMs = options.actLateMs ?? ACT_LATE_MS;
     this.#stillTimeoutMs = options.stillTimeoutMs ?? STILL_TIMEOUT_MS;
     this.#serialOptions = options.serial;
-    this.#paused = Boolean(options.initialPaused) || this.store.isPaused();
+    this.#quarantined = Boolean(options.initialPaused) || this.store.isPaused();
+    this.#heldSince = this.store.heldSince();
+    this.#paused = this.#quarantined || this.#heldSince !== null;
+    // Copies left waiting by a service that stopped halfway are of no use any more, and the data folders' files in
+    // them don't belong anywhere else.
+    try {
+      clearCopies(this.store);
+    } catch {
+      // A copy left behind is removed at the next start.
+    }
 
     for (const def of options.integrations) {
       this.#integrations.set(def.id, def);
@@ -309,6 +348,10 @@ export class HouseHost {
 
   get paused(): boolean {
     return this.#paused;
+  }
+
+  get heldSince(): number | null {
+    return this.#heldSince;
   }
 
   get ready(): boolean {
@@ -469,13 +512,22 @@ export class HouseHost {
 
   /**
    * Updates the quarantine/restore pause flag. The flag changes at once (actions are refused from this moment); the
-   * returned promise settles when the instances have stopped or started, which the socket never waits for.
+   * returned promise settles when the instances have stopped or started, which the socket never waits for. A hold
+   * after a backup file's copy came back keeps the service paused whatever the server asks.
    */
   async setPaused(paused: boolean): Promise<boolean> {
     if (this.#closed) return this.#paused;
+    this.#quarantined = paused;
+    this.store.setPaused(paused, 'quarantine');
+    return this.#applyPaused();
+  }
+
+  /** Brings the instances, automations and the bridge in line with quarantine-or-hold. */
+  async #applyPaused(): Promise<boolean> {
+    if (this.#closed) return this.#paused;
+    const paused = this.#quarantined || this.#heldSince !== null;
     const prev = this.#paused;
     this.#paused = paused;
-    this.store.setPaused(paused, 'quarantine');
     await this.appleHome.setPaused(paused);
 
     if (paused && !prev) {
@@ -951,6 +1003,7 @@ export class HouseHost {
     return {
       ready: this.#ready,
       paused: this.#paused,
+      heldSince: this.#heldSince,
       storeVersion: this.store.storeVersion,
       storeFloor: this.store.storeFloor,
       integrations: this.integrationsInfo(),
@@ -1331,6 +1384,159 @@ export class HouseHost {
         err instanceof Error ? err.message.slice(0, 300) : 'Backup export failed.',
       );
     }
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // The copy for a backup file, and taking one back on another box
+  // -------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Makes the copy for a backup file: the instances with their config and keys opened, the devices they last reported
+   * and the service's own parts, answered at once; the data folders wait as a file read out with `readCopy`.
+   */
+  exportCopy(): HouseServiceCopyExportResult {
+    for (const rt of this.#runtimes.values()) this.#flushPendingConfig(rt);
+    try {
+      ensureCopiesDir(this.store);
+      if (this.#copyOut) rmSync(copyDataPath(this.store, 'out', this.#copyOut), { force: true });
+      const copyId = newCopyId();
+      this.#copyOut = null;
+      const copy = makeCopyDocument(this.store, this.#now());
+      // The answer travels as one line: a copy past the line limit fails here, plainly, rather than end the connection.
+      if (Buffer.byteLength(JSON.stringify(copy)) > HOUSE_SERVICE_AUTH_MAX_LINE_BYTES - 64 * 1024) {
+        throw new Error('The integrations’ settings are too large for a copy.');
+      }
+      const data = writeCopyData(
+        this.store,
+        copyDataPath(this.store, 'out', copyId),
+        copy.instances.map((i) => i.id),
+      );
+      if (data) this.#copyOut = copyId;
+      return { copyId, copy, data };
+    } catch (err) {
+      throw new HouseHostError(
+        'export_failed',
+        err instanceof Error ? err.message.slice(0, 300) : 'The copy could not be made.',
+      );
+    }
+  }
+
+  /** One piece of the copy's data folders; the last one removes the copy. */
+  readCopy(params: { copyId: string; offset: number }): HouseServiceCopyReadResult {
+    if (params.copyId !== this.#copyOut) throw new HouseHostError('not_found', 'No such copy.');
+    const path = copyDataPath(this.store, 'out', params.copyId);
+    try {
+      const { bytes, end } = readPiece(path, params.offset);
+      if (end) {
+        rmSync(path, { force: true });
+        this.#copyOut = null;
+      }
+      return { data: bytes.toString('base64'), end };
+    } catch (err) {
+      throw new HouseHostError(
+        'export_failed',
+        err instanceof Error ? err.message.slice(0, 300) : 'The copy could not be read.',
+      );
+    }
+  }
+
+  /** Receives one piece of a copy's data folders, in order (a piece sent again is taken once). */
+  writeCopy(params: { copyId: string; offset: number; data: string }): { received: number } {
+    try {
+      ensureCopiesDir(this.store);
+      if (this.#copyIn !== params.copyId) {
+        if (this.#copyIn) rmSync(copyDataPath(this.store, 'in', this.#copyIn), { force: true });
+        rmSync(copyDataPath(this.store, 'in', params.copyId), { force: true });
+        this.#copyIn = params.copyId;
+      }
+      const bytes = Buffer.from(params.data, 'base64');
+      return { received: writePiece(copyDataPath(this.store, 'in', params.copyId), params.offset, bytes) };
+    } catch (err) {
+      throw new HouseHostError(
+        'bad_request',
+        err instanceof Error ? err.message.slice(0, 300) : 'Bad piece.',
+      );
+    }
+  }
+
+  /**
+   * Takes back a backup file's copy. Before anything is added the service is held (paused, and it stays paused after
+   * a restart and whatever the server asks), so a restored house never acts on devices its old box may still run;
+   * the owner ends the hold with `releaseHold`. Instances this service has, or whose device it has, are left alone.
+   */
+  async importCopy(params: {
+    copyId: string;
+    copy: HouseServiceCopy;
+    data: HouseServiceCopyData;
+  }): Promise<HouseServiceCopyImportResult> {
+    if (this.#closed) throw new HouseHostError('busy', 'The house service is stopping.');
+    const dataPath = params.data ? copyDataPath(this.store, 'in', params.copyId) : null;
+    try {
+      if (dataPath && params.data) {
+        try {
+          checkCopyData(dataPath, params.data);
+        } catch (err) {
+          throw new HouseHostError(
+            'bad_request',
+            err instanceof Error ? err.message.slice(0, 300) : 'The copy arrived damaged.',
+          );
+        }
+      }
+      const plan = planCopy(this.store, params.copy, (id) => {
+        const def = this.#integrations.get(id as HouseIntegrationId);
+        return def
+          ? { known: true, single: this.#isSingleIntegration(def), configVersion: def.configVersion }
+          : { known: false, single: false, configVersion: 0 };
+      });
+      if (plan.add.length === 0 && plan.scopes.size === 0) {
+        return { instances: plan.outcomes, serviceScopes: [], heldSince: this.#heldSince };
+      }
+
+      // The hold is written before anything else, so a service stopped halfway comes back held too.
+      if (this.#heldSince === null) {
+        const at = this.#now();
+        this.store.setHeldSince(at);
+        this.#heldSince = at;
+      }
+      const pausing = this.#applyPaused();
+
+      const ids = new Set(plan.add.map((i) => i.id));
+      try {
+        if (dataPath) unpackCopyData(this.store, dataPath, ids);
+        const added = applyCopy(this.store, plan);
+        for (const stored of added) this.#hydrateRuntime(stored);
+      } catch (err) {
+        for (const id of ids) {
+          if (!this.store.getInstance(id)) this.store.removeInstanceDataDir(id);
+        }
+        throw new HouseHostError(
+          'internal',
+          err instanceof Error ? err.message.slice(0, 300) : 'The copy could not be taken back.',
+        );
+      }
+      await pausing;
+      this.#log.info('house service took back a copy and waits for its owner', {
+        added: plan.add.length,
+        scopes: [...plan.scopes.keys()],
+      });
+      return { instances: plan.outcomes, serviceScopes: [...plan.scopes.keys()], heldSince: this.#heldSince };
+    } finally {
+      if (dataPath) rmSync(dataPath, { force: true });
+      if (this.#copyIn === params.copyId) this.#copyIn = null;
+    }
+  }
+
+  /** Ends the hold after a copy came back: the instances start unless the server holds the service in quarantine. */
+  releaseHold(): { paused: boolean } {
+    if (this.#heldSince !== null) {
+      this.store.setHeldSince(null);
+      this.#heldSince = null;
+      this.#log.info('house service hold released by its owner');
+      void this.#applyPaused().catch((err) =>
+        this.#log.warn('resuming after the hold failed', { err: String(err) }),
+      );
+    }
+    return { paused: this.#quarantined };
   }
 
   async stop(): Promise<void> {

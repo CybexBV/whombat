@@ -56,6 +56,8 @@ export interface HouseStoreOptions {
 }
 
 const META_SERVICE_TOKEN_HASH = 'service_token_hash';
+/** Since when (ms) a copy taken back from a backup file waits for its owner to start it; absent: not held. */
+const META_HELD_SINCE = 'held_since';
 /** A valve or siren that didn't go off at its time, as the house service tells Whombat. */
 export interface HouseFailedDeadline {
   deadlineId: HouseAutomationDeadline['id'];
@@ -229,6 +231,20 @@ export class HouseStore {
     this.#durably(() => {
       if (paused) this.#setMeta(META_PAUSED, reason);
       else this.#deleteMeta(META_PAUSED);
+    });
+  }
+
+  /** Since when (ms) a copy taken back from a backup file waits for its owner, or null. */
+  heldSince(): number | null {
+    const val = this.#getMeta(META_HELD_SINCE);
+    const at = val === null ? Number.NaN : Number(val);
+    return Number.isSafeInteger(at) && at >= 0 ? at : null;
+  }
+
+  setHeldSince(at: number | null): void {
+    this.#durably(() => {
+      if (at === null) this.#deleteMeta(META_HELD_SINCE);
+      else this.#setMeta(META_HELD_SINCE, String(Math.max(0, Math.floor(at))));
     });
   }
 
@@ -588,6 +604,101 @@ export class HouseStore {
           }
         });
       },
+    };
+  }
+
+  /** Every key an instance keeps, opened (for the house service's copy in a backup file). */
+  openInstanceKeys(instanceId: string): { key: string; value: string }[] {
+    const rows = this.#db
+      .prepare('SELECT key, sealed_value FROM instance_kv WHERE instance_id = ? ORDER BY key ASC')
+      .all(instanceId) as { key: string; sealed_value: string }[];
+    const out: { key: string; value: string }[] = [];
+    for (const r of rows) {
+      const value = unsealJson(this.#sealingKey, instanceKvAad(instanceId, r.key), r.sealed_value);
+      if (typeof value === 'string') out.push({ key: r.key, value });
+    }
+    return out;
+  }
+
+  /** Every key of the service's own parts, opened (for the house service's copy in a backup file). */
+  openServiceKeys(): { scope: string; key: string; value: string }[] {
+    const rows = this.#db
+      .prepare('SELECT scope, key, sealed_value FROM service_kv ORDER BY scope ASC, key ASC')
+      .all() as { scope: string; key: string; sealed_value: string }[];
+    const out: { scope: string; key: string; value: string }[] = [];
+    for (const r of rows) {
+      const value = unsealJson(this.#sealingKey, serviceKvAad(r.scope, r.key), r.sealed_value);
+      if (typeof value === 'string') out.push({ scope: r.scope, key: r.key, value });
+    }
+    return out;
+  }
+
+  /**
+   * Takes back an instance from a backup file's copy in one transaction: its config and keys sealed under this store's
+   * key (bound to the same id), and the devices it last reported. Throws when its id or device is here already.
+   */
+  takeInstance(input: {
+    id: string;
+    integration: HouseIntegrationId;
+    configVersion: number;
+    config: unknown;
+    title: string;
+    uniqueKey: string;
+    enabled: boolean;
+    keys: readonly { key: string; value: string }[];
+    devices: readonly HouseServiceNativeDevice[];
+  }): StoredInstance {
+    const now = this.#now();
+    const sealed = sealJson(this.#sealingKey, instanceAad(input.id, input.integration), input.config);
+    this.#durably(() => {
+      this.#db.exec('BEGIN IMMEDIATE');
+      try {
+        this.#db
+          .prepare(
+            `INSERT INTO instances (id, integration, config_version, sealed_config, title, unique_key, enabled, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          )
+          .run(
+            input.id,
+            input.integration,
+            input.configVersion,
+            sealed,
+            input.title,
+            input.uniqueKey,
+            input.enabled ? 1 : 0,
+            now,
+            now,
+          );
+        const putKey = this.#db.prepare(
+          'INSERT INTO instance_kv (instance_id, key, sealed_value, updated_at) VALUES (?, ?, ?, ?)',
+        );
+        for (const k of input.keys) {
+          putKey.run(
+            input.id,
+            k.key,
+            sealJson(this.#sealingKey, instanceKvAad(input.id, k.key), k.value),
+            now,
+          );
+        }
+        const putDevice = this.#db.prepare(
+          'INSERT INTO cached_devices (instance_id, device_key, device_json, updated_at) VALUES (?, ?, ?, ?)',
+        );
+        for (const d of input.devices) putDevice.run(input.id, d.key, JSON.stringify(d), now);
+        this.#db.exec('COMMIT');
+      } catch (err) {
+        this.#db.exec('ROLLBACK');
+        throw err;
+      }
+    });
+    return {
+      id: input.id,
+      integration: input.integration,
+      configVersion: input.configVersion,
+      title: input.title,
+      uniqueKey: input.uniqueKey,
+      enabled: input.enabled,
+      createdAt: now,
+      updatedAt: now,
     };
   }
 
