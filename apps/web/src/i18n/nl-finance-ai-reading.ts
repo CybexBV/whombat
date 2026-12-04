@@ -52,6 +52,7 @@ export const NL_FINANCE_AI_READING = {
     'Gelezen door AI ({model}). Controleer het bij Bonnetje invullen voordat Whombat een boeking maakt.',
   'fin.ai.totalsOff': 'De bedragen tellen niet op — controleer ze voordat je bevestigt.',
   'fin.ai.coverage': 'AI zag de eerste {pages} van {of} pagina’s: controleer de rest zelf.',
+  'fin.ai.coverageUnknown': 'AI heeft misschien niet elke pagina gezien: controleer ze zelf.',
   'fin.ai.confirmFields': 'Velden bevestigen',
   'fin.ai.confirmSave': 'Bevestigen en opslaan',
   'fin.ai.confirmReceipt': 'Bevestigen en bonnetje opslaan',

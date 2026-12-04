@@ -45,6 +45,7 @@ import { aiReadRefusal, type FinanceAiReadRow } from './consent';
 import { cloudWhere, currentAiRoute, gatewayWhere, localWhere } from './models';
 import { readScan, SCAN_BUDGETS } from './scan-read';
 import { heldScan, keptScan, type ReadScan } from './scan-cache';
+import type { ScanResult } from './scan-worker';
 
 export type { FinanceAiReadRow };
 
@@ -117,35 +118,89 @@ const MODEL_IMAGE_TYPES: ReadonlySet<string> = new Set([
 /* One scan per read -------------------------------------------------------------------------------------------------- */
 
 /**
- * The pictures of a read's PDF, found once for the read however often the runner fetches them (kept while the read runs,
- * `scan-cache.ts`). `pdfFits`: whether the PDF itself is small enough to give a model (`ATTACHMENT_LIMITS.documentBytes`);
- * one too big goes as its pictures only.
+ * What a read's model is given of a PDF, and how much of it that shows (pure: `scan` is what the worker found, null when
+ * the PDF couldn't be opened). The pictures go when there are any; the PDF itself too whenever it fits and a page looked
+ * at has no picture or the PDF has text, so a logo or a text page never hides the rest. How much the model sees counts
+ * what it receives: the whole PDF on a route that reads PDFs' pages itself (`pdfShowsPages`); else the first pages each
+ * shown by a picture drawn on it, or by its text when it has no page-sized picture left out. When even that can't be
+ * told (the PDF or its page tree couldn't be read, and not every page the PDF reader counted has text), the read says
+ * so.
  */
-function scanOf(
-  readId: string,
-  bytes: () => Promise<Buffer | null>,
-  hasText: boolean,
-  pdfFits: boolean,
+export function planScan(
+  scan: ScanResult | null,
+  facts: { textPages: ReadonlySet<number>; pageCount: number | null; pdfFits: boolean; pdfShowsPages: boolean },
+): ReadScan {
+  const { textPages, pageCount, pdfFits, pdfShowsPages } = facts;
+  if (!scan?.ok || scan.pages === 0) {
+    const images = scan?.ok ? scan.images : [];
+    const allText = pageCount !== null && pageCount > 0 && textPages.size >= pageCount;
+    return { images, sendPdf: pdfFits, coverage: null, coverageUnknown: !((pdfFits && pdfShowsPages) || allText) };
+  }
+  const looked = Math.min(scan.pages, SCAN_PAGES_LOOKED);
+  const wantsPdf = textPages.size > 0 || scan.images.length === 0 || scan.shown.length < looked;
+  const sendPdf = wantsPdf && pdfFits;
+  if (sendPdf && pdfShowsPages) return { images: scan.images, sendPdf, coverage: null, coverageUnknown: false };
+  const shown = new Set(scan.shown);
+  const unshown = new Set(scan.unshown);
+  const seen = (page: number) => shown.has(page) || (textPages.has(page) && !unshown.has(page));
+  let first = 0;
+  while (first < scan.pages && seen(first + 1)) first++;
+  const coverage = first < scan.pages ? { pages: first, of: scan.pages } : null;
+  return { images: scan.images, sendPdf, coverage, coverageUnknown: false };
+}
+
+/** The pages of a document with text the PDF reader found. */
+async function pagesWithText(db: Db, documentId: string): Promise<Set<number>> {
+  const rows = await db
+    .select({ page: financeDocumentPages.page, text: financeDocumentPages.text })
+    .from(financeDocumentPages)
+    .where(eq(financeDocumentPages.documentId, documentId));
+  return new Set(rows.filter((r) => r.text.trim() !== '').map((r) => r.page));
+}
+
+/**
+ * A read's scan of its PDF, found once for the read however often the runner fetches its pictures (kept while the read
+ * runs, `scan-cache.ts`), and found again the same way when it isn't kept any more (after a restart).
+ */
+function readScanOf(
+  services: Services,
+  db: Db,
+  read: Pick<FinanceAiReadRow, 'id' | 'provider'>,
+  doc: { id: string; path: string; size: number; pageCount: number | null },
 ): Promise<ReadScan> {
-  return heldScan(readId, async (): Promise<ReadScan> => {
-    const pdf = await bytes();
+  return heldScan(read.id, async () => {
+    const [pdf, textPages] = await Promise.all([
+      readArchivedBytes(services, doc.path),
+      pagesWithText(db, doc.id),
+    ]);
     const found = pdf ? await readScan(pdf) : null;
-    if (!found?.ok) return { images: [], sendPdf: pdfFits, coverage: null, coverageUnknown: false };
-    const looked = Math.min(found.pages, SCAN_PAGES_LOOKED);
-    // Every page looked at has its picture: the pictures go alone; else (and for a PDF with text) the PDF too.
-    const wantsPdf = hasText || found.images.length === 0 || found.covered < looked || found.pages === 0;
-    const sendPdf = wantsPdf && pdfFits;
-    const coverage =
-      !sendPdf && found.pages > found.covered ? { pages: found.covered, of: Math.max(1, found.pages) } : null;
-    return { images: found.images, sendPdf, coverage, coverageUnknown: false };
+    return planScan(found, {
+      textPages,
+      pageCount: doc.pageCount,
+      pdfFits: doc.size <= ATTACHMENT_LIMITS.documentBytes,
+      // Claude reads a PDF's pages as pictures; other routes get its text only.
+      pdfShowsPages: read.provider === 'claude',
+    });
   });
 }
 
 const SCAN_PAGES_LOOKED = SCAN_BUDGETS.maxPages;
 
-/** How much of its document a read's model was shown, when that was only part of it (null: all, or not known). */
-export function readCoverage(readId: string): { pages: number; of: number } | null {
-  return keptScan(readId)?.coverage ?? null;
+/**
+ * How much of its document a read's model was shown, for its report: the first pages of how many, when that was only
+ * part of it, or that it isn't known. Kept on the dossier with the read's suggestions.
+ */
+export async function readCoverageOf(
+  services: Services,
+  read: Pick<FinanceAiReadRow, 'id' | 'provider' | 'documentId' | 'burrowId'>,
+): Promise<{ coverage: { pages: number; of: number } | null; coverageUnknown: boolean }> {
+  const [doc] = await services.db
+    .select()
+    .from(financeDocuments)
+    .where(and(eq(financeDocuments.id, read.documentId), eq(financeDocuments.burrowId, read.burrowId)));
+  if (doc?.mediaType.toLowerCase() !== 'application/pdf') return { coverage: null, coverageUnknown: false };
+  const scan = keptScan(read.id) ?? (await readScanOf(services, services.db, read, doc));
+  return { coverage: scan.coverage, coverageUnknown: scan.coverageUnknown };
 }
 
 /* Context and files -------------------------------------------------------------------------------------------------- */
@@ -264,6 +319,7 @@ export async function financeReadContextOf(
   const messageId = row.threadRootId ?? newId('message');
   const conversationId = row.conversationId;
   let coverage: { pages: number; of: number } | null = null;
+  let coverageUnknown = false;
   const original = (kind: 'image' | 'document'): AttachmentRef => ({
     id: financeReadOriginalAttId(readRow.id),
     messageId,
@@ -300,12 +356,7 @@ export async function financeReadContextOf(
         sha256: createHash('sha256').update(bytes).digest('hex'),
       });
     }
-    const scan = await scanOf(
-      readRow.id,
-      () => readArchivedBytes(services, doc.path),
-      text !== null,
-      doc.size <= ATTACHMENT_LIMITS.documentBytes,
-    );
+    const scan = await readScanOf(services, db, readRow, doc);
     if (scan.images.length === 0 && !scan.sendPdf) throw new FinanceReadRefused('unsupported_file');
     for (const [i, img] of scan.images.entries()) {
       attachments.push({
@@ -323,6 +374,7 @@ export async function financeReadContextOf(
     }
     if (scan.sendPdf) attachments.push(original('document'));
     coverage = scan.coverage;
+    coverageUnknown = scan.coverageUnknown;
   } else {
     throw new FinanceReadRefused('unsupported_file');
   }
@@ -339,6 +391,7 @@ export async function financeReadContextOf(
       baseCurrency: admin.baseCurrency,
       ...(binding.endpoint ? { endpoint: binding.endpoint } : {}),
       ...(coverage ? { coverage } : {}),
+      ...(coverageUnknown ? { coverageUnknown } : {}),
     },
     attachments,
   };
@@ -380,12 +433,7 @@ export async function financeReadAttachment(
   if (attachmentId.startsWith(prefix) && doc.mediaType.toLowerCase() === 'application/pdf') {
     const idx = Number(attachmentId.slice(prefix.length));
     if (!Number.isSafeInteger(idx) || idx < 1) return null;
-    const scan = await scanOf(
-      readRow.id,
-      () => readArchivedBytes(services, doc.path),
-      false,
-      doc.size <= ATTACHMENT_LIMITS.documentBytes,
-    );
+    const scan = await readScanOf(services, services.db, readRow, doc);
     const img = scan.images[idx - 1];
     if (!img) return null;
     return {

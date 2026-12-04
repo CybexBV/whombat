@@ -53,7 +53,7 @@ import { receiptTyping } from '../receipts/typing';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
 import { FINANCE_AI_READ_MAX_MS } from './limits';
-import { scansKept } from './scan-cache';
+import { disposeReadScan, scansKept } from './scan-cache';
 import { FinanceReadRefused, financeReadAttachment } from './turn';
 import { resumeWaitingAiReads, tidyFinanceAiReads } from './watch';
 
@@ -121,25 +121,36 @@ function uniqueJpeg(tag: string): Buffer {
   ]);
 }
 
-/** A valid scanned PDF (proper xref + trailer) with zero text layer and one page picture per page. */
-function scannedPdf(tag: string, pages = 1): Buffer {
+/**
+ * A valid scanned PDF (proper xref + trailer) with zero text layer and one page picture per page, each page's content
+ * drawing it; `undrawn` pages name their picture but never draw it, the way a page of shared resources does.
+ */
+function scannedPdf(tag: string, pages = 1, undrawn: number[] = []): Buffer {
   const objects: Buffer[] = [];
-  const pageRefs = Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ');
+  const pageRefs = Array.from({ length: pages }, (_, i) => `${3 + i * 3} 0 R`).join(' ');
   objects.push(Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'));
   objects.push(Buffer.from(`2 0 obj\n<< /Type /Pages /Kids [${pageRefs}] /Count ${pages} >>\nendobj\n`));
   for (let i = 0; i < pages; i++) {
     const img = uniqueJpeg(`${tag}-page-${i + 1}`);
+    const draws = Buffer.from(undrawn.includes(i + 1) ? 'q Q' : 'q 612 0 0 792 0 0 cm /Im0 Do Q');
     objects.push(
       Buffer.from(
-        `${3 + i * 2} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 ${4 + i * 2} 0 R >> >> >>\nendobj\n`,
+        `${3 + i * 3} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 ${4 + i * 3} 0 R >> >> /Contents ${5 + i * 3} 0 R >>\nendobj\n`,
       ),
     );
     objects.push(
       Buffer.concat([
         Buffer.from(
-          `${4 + i * 2} 0 obj\n<< /Type /XObject /Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.byteLength} >>\nstream\n`,
+          `${4 + i * 3} 0 obj\n<< /Type /XObject /Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.byteLength} >>\nstream\n`,
         ),
         img,
+        Buffer.from('\nendstream\nendobj\n'),
+      ]),
+    );
+    objects.push(
+      Buffer.concat([
+        Buffer.from(`${5 + i * 3} 0 obj\n<< /Length ${draws.byteLength} >>\nstream\n`),
+        draws,
         Buffer.from('\nendstream\nendobj\n'),
       ]),
     );
@@ -844,6 +855,32 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const serialized = JSON.stringify(aiEvents.map((e) => e.payload));
     for (const secret of ['Tankstation', 'Drukkerij', '6050', '13000', misread])
       expect(serialized).not.toContain(secret);
+  });
+
+  it('says how much of a scan a model on a route without PDF pages saw, and keeps that after a restart', async () => {
+    // Page 2 names its picture in its resources but never draws it: only page 1 is shown to the local model.
+    const docId = await uploadFile({
+      name: 'half-drawn.pdf',
+      bytes: scannedPdf('half-drawn', 2, [2]),
+      purpose: 'dossier',
+      administrationId: adminAId,
+    });
+    const dossier = await dossierForDocument(docId);
+    const { read, dispatch } = await readOf(dossier.id);
+    const ctx = await buildDispatchContext(t.services, dispatch);
+    expect(ctx.attachments.filter((a) => a.kind === 'image')).toHaveLength(1);
+    expect(ctx.financeRead?.coverage).toEqual({ pages: 1, of: 2 });
+
+    // The box restarts before the model reports: the scan is found again, and its coverage stays on the dossier.
+    disposeReadScan(read.id);
+    const res = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'HALF-1', currency: 'EUR' },
+    });
+    expect(res).toMatchObject({ isError: false, body: { stored: true } });
+    const view = await getDossier(dossier.id);
+    expect(view.aiRead?.coverage).toEqual({ pages: 1, of: 2 });
+    expect(view.aiRead?.coverageUnknown).toBeUndefined();
   });
 
   it('sends a PDF’s text as its own file, under the same consent check as the file itself', async () => {

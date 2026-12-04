@@ -46,6 +46,7 @@ export const EN_FINANCE_AI_READING = {
     'Read by AI ({model}). Check it in Type receipt before Whombat drafts a booking.',
   'fin.ai.totalsOff': 'The figures don’t add up — check the amounts before confirming.',
   'fin.ai.coverage': 'AI saw the first {pages} of {of} pages: check the rest yourself.',
+  'fin.ai.coverageUnknown': 'AI may not have seen every page: check them yourself.',
   'fin.ai.confirmFields': 'Confirm fields',
   'fin.ai.confirmSave': 'Confirm and save',
   'fin.ai.confirmReceipt': 'Confirm and save receipt',

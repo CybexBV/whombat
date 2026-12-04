@@ -2,10 +2,13 @@
  * The page pictures of a scanned PDF for Finance's AI reading, and the worker thread that finds them (`scan-read.ts`
  * starts one per read). A scan is a PDF whose pages are pictures: a model that reads images reads them in the order of
  * the pages, so the pictures are found the way a PDF reader finds them: from the document's catalog through its page
- * tree, each page's resources (and the forms they draw) naming the images it shows. Object streams, a `/Length` held in
- * another object and nested dictionaries are followed. JPEG pictures go as they are; deflated ones (with or without PNG
- * predictors) become PNG files; any other kind is left out, and so is a picture too small to be a page (a logo, a
- * stamp). The caller sends the PDF itself as well whenever a page has no picture, so nothing on it is lost.
+ * tree, each page's resources (and the forms they draw) naming the images it shows, and its content drawing them
+ * (`Do`): a picture a page's resources name but its content never draws is another page's (resources shared between
+ * pages). Object streams, a `/Length` held in another object and nested dictionaries are followed. JPEG pictures go as
+ * they are; deflated ones (with or without PNG predictors) become PNG files; any other kind is left out, and so is a
+ * picture too small to be a page (a logo, a stamp). A page counts as shown only when a picture it is proven to draw
+ * goes; one whose page-sized picture is left out (another encoding, over budget) is told apart, so the caller can say
+ * how much of the document a model sees.
  *
  * Bounded: at most `maxPages` pages and `maxImages` pictures, each within `maxPixels` and `maxImageBytes`, all within
  * `maxTotalBytes`; the worker has its own heap limit and the caller a time limit.
@@ -54,8 +57,10 @@ export type ScanResult =
       pages: number;
       /** The page pictures, in page order. */
       images: ScanImage[];
-      /** How many of the first `maxPages` pages have a picture among `images`. */
-      covered: number;
+      /** The pages (from 1, of the first `maxPages`) a picture among `images` is proven to be drawn on. */
+      shown: number[];
+      /** The pages that draw a page-sized picture left out of `images` (another encoding, over budget). */
+      unshown: number[];
     }
   | { ok: false; why: 'broken' | 'too_big' | 'too_slow' };
 
@@ -639,28 +644,69 @@ function pictureOf(doc: PdfDocument, obj: PdfObject, budgets: ScanBudgets): Omit
   return { mediaType: 'image/png', ext: 'png', bytes: png, width, height };
 }
 
-/** The image objects a page's resources name, and those of the forms it draws, in the order they are named. */
+/** The XObject names a content stream (or the streams of a page's `/Contents`) draws with `Do`; null: not known. */
+function drawnBy(doc: PdfDocument, contents: PdfValue | undefined): Set<string> | null {
+  if (contents === undefined || contents === null) return null;
+  const parts = isRef(contents) && doc.object(contents.r)?.stream ? [contents] : asList(doc.resolve(contents));
+  if (parts.length === 0) return null;
+  const names = new Set<string>();
+  for (const part of parts) {
+    const obj = isRef(part) ? doc.object(part.r) : undefined;
+    const data = obj ? decodeStream(doc, obj) : null;
+    if (!data) return null;
+    const text = Buffer.from(data.buffer, data.byteOffset, data.byteLength).toString('latin1');
+    for (const m of text.matchAll(DRAWS))
+      names.add(
+        (m[1] as string).replace(/#([0-9a-fA-F]{2})/g, (_, h: string) =>
+          String.fromCharCode(Number.parseInt(h, 16)),
+        ),
+      );
+  }
+  return names;
+}
+
+/** `/Name Do`: a content stream drawing the XObject a page's resources call `Name`. */
+const DRAWS = /\/([^\s/[\]()<>{}%]+)\s+Do(?![^\s/[\]()<>{}%])/g;
+
+/**
+ * The image objects a page's resources name, and those of the forms it draws, in the order they are named: only those
+ * its content draws when that is known (`drawn`), each said to be proven drawn or not (`proven`).
+ */
 function imagesOn(
   doc: PdfDocument,
   resources: PdfValue | undefined,
+  drawn: Set<string> | null,
   depth = 0,
   seen = new Set<number>(),
-): number[] {
+): { num: number; proven: boolean }[] {
   if (depth > 3) return [];
   const xobjects = doc.dict(doc.dict(resources)?.XObject);
   if (!xobjects) return [];
-  const out: number[] = [];
-  for (const ref of Object.values(xobjects)) {
+  const out: { num: number; proven: boolean }[] = [];
+  for (const [name, ref] of Object.entries(xobjects)) {
     if (!isRef(ref) || seen.has(ref.r)) continue;
+    // A name the content doesn't draw is another page's, in resources the pages share.
+    if (drawn && !drawn.has(name)) continue;
     seen.add(ref.r);
     const obj = doc.object(ref.r);
     if (!obj || !isDict(obj.value)) continue;
     const subtype = doc.resolve(obj.value.d.Subtype);
-    if (isName(subtype) && subtype.n === 'Image') out.push(ref.r);
-    else if (isName(subtype) && subtype.n === 'Form')
-      out.push(...imagesOn(doc, obj.value.d.Resources, depth + 1, seen));
+    if (isName(subtype) && subtype.n === 'Image') out.push({ num: ref.r, proven: drawn !== null });
+    else if (isName(subtype) && subtype.n === 'Form') {
+      const inner = drawnBy(doc, ref);
+      const within = imagesOn(doc, obj.value.d.Resources, inner, depth + 1, seen);
+      out.push(...within.map((w) => ({ num: w.num, proven: w.proven && drawn !== null })));
+    }
   }
   return out;
+}
+
+/** Whether an image is the size of a page (a logo or a stamp is smaller). */
+function pageSized(doc: PdfDocument, obj: PdfObject, budgets: ScanBudgets): boolean {
+  if (!isDict(obj.value)) return false;
+  const width = doc.resolve(obj.value.d.Width ?? obj.value.d.W);
+  const height = doc.resolve(obj.value.d.Height ?? obj.value.d.H);
+  return typeof width === 'number' && typeof height === 'number' && Math.min(width, height) >= budgets.minEdge;
 }
 
 /** The page pictures of a scanned PDF, in page order, within the budgets. */
@@ -669,22 +715,28 @@ export function scanPdf(bytes: Uint8Array, budgets: ScanBudgets): ScanResult {
   const doc = new PdfDocument(bytes, Math.max(budgets.maxPixels * 4, 16 * 1024 * 1024));
   const { count, pages } = doc.pages(budgets.maxPages);
   const images: ScanImage[] = [];
+  const shown: number[] = [];
+  const unshown: number[] = [];
   let total = 0;
-  let covered = 0;
   for (const [i, page] of pages.entries()) {
-    let found = false;
-    for (const num of imagesOn(doc, page.Resources)) {
-      if (images.length >= budgets.maxImages) break;
+    let proven = false;
+    let missed = false;
+    for (const { num, proven: drawn } of imagesOn(doc, page.Resources, drawnBy(doc, page.Contents))) {
       const obj = doc.object(num);
-      const pic = obj ? pictureOf(doc, obj, budgets) : null;
-      if (!pic || total + pic.bytes.length > budgets.maxTotalBytes) continue;
+      if (!obj) continue;
+      const pic = images.length < budgets.maxImages ? pictureOf(doc, obj, budgets) : null;
+      if (!pic || total + pic.bytes.length > budgets.maxTotalBytes) {
+        if (drawn && pageSized(doc, obj, budgets)) missed = true;
+        continue;
+      }
       total += pic.bytes.length;
       images.push({ ...pic, page: i + 1 });
-      found = true;
+      if (drawn) proven = true;
     }
-    if (found) covered++;
+    if (proven) shown.push(i + 1);
+    if (missed) unshown.push(i + 1);
   }
-  return { ok: true, pages: count, images, covered };
+  return { ok: true, pages: count, images, shown, unshown };
 }
 
 // As a worker: one job, one answer.

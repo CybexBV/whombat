@@ -63,7 +63,7 @@ import { outsidersFileIds } from '../files/access';
 import { ATTACHMENT_TOOL_HANDLERS } from '../files/tools';
 import { financeApplyAiRead } from '../finance/ai-reading/commands';
 import { currentAiRoute } from '../finance/ai-reading/models';
-import { aiReadOfTurn, readCoverage } from '../finance/ai-reading/turn';
+import { aiReadOfTurn, readCoverageOf } from '../finance/ai-reading/turn';
 import { FINANCE_TOOL_HANDLERS } from '../finance/assistant/tools';
 import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
@@ -890,11 +890,17 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     // Where the read's model takes a document now, and how much of the document it was shown, before the commit.
     const read = await aiReadOfTurn(ctx.services.db, ctx.burrowId, ctx.dispatch.id);
     const route = read ? await currentAiRoute(ctx.services, ctx.burrowId, read.provider) : null;
-    const coverage = read ? readCoverage(read.id) : null;
+    const seen = read ? await readCoverageOf(ctx.services, read) : null;
     return run(
       ctx,
       financeApplyAiRead,
-      { dispatchId: ctx.dispatch.id, report: input, route, coverage },
+      {
+        dispatchId: ctx.dispatch.id,
+        report: input,
+        route,
+        coverage: seen?.coverage ?? null,
+        ...(seen?.coverageUnknown ? { coverageUnknown: true } : {}),
+      },
       (r) => ({ stored: r.stored }),
     );
   },

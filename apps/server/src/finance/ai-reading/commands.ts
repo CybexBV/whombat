@@ -389,6 +389,8 @@ export const financeApplyAiRead = defineCommand({
       .object({ pages: z.number().int().min(0), of: z.number().int().min(1) })
       .nullable()
       .optional(),
+    /** Whether Whombat can't tell how much of the document the model was shown. */
+    coverageUnknown: z.boolean().optional(),
   }),
   async apply(tx, ctx, input): Promise<{ stored: boolean }> {
     if (ctx.actor.kind !== 'agent') throw forbidden(NOT_A_FINANCE_READ);
@@ -436,6 +438,7 @@ export const financeApplyAiRead = defineCommand({
       suggested: applied.suggested,
       suggestedVat: applied.suggestedVat,
       coverage: input.coverage ?? null,
+      ...(input.coverageUnknown ? { coverageUnknown: true } : {}),
     };
     await tx
       .update(financeDossiers)

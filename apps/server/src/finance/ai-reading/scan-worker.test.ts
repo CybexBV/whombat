@@ -41,25 +41,35 @@ const jpegImage = (w: number, h: number, fill: number, length?: string) =>
 
 const BUDGETS: ScanBudgets = { ...SCAN_BUDGETS, minEdge: 300 };
 
+/** A page's content drawing these XObjects at page size, deflated as most PDFs keep it. */
+const draws = (...names: string[]) =>
+  stream(
+    '/Filter /FlateDecode',
+    deflateSync(Buffer.from(names.map((n) => `q 595 0 0 842 0 0 cm /${n} Do Q`).join('\n'))),
+  );
+
 describe('scanPdf', () => {
   it('finds the pages’ pictures in page order, following the page tree and its inherited resources', () => {
     // Objects: 1 catalog, 2 pages (kids in reverse object order), 3 page A (shows image 7), 4 page B (inherits image 6),
-    // 5 resources of B's parent, 6 and 7 the pictures. Stream order is 6 then 7; page order is 7 then 6.
+    // 5 resources of B's parent, 6 and 7 the pictures, 9 and 10 the pages' content. Stream order is 6 then 7; page
+    // order is 7 then 6.
     const doc = pdf([
       '<< /Type /Catalog /Pages 2 0 R >>',
       '<< /Type /Pages /Kids [3 0 R 8 0 R] /Count 2 >>',
-      '<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Im1 7 0 R >> >> >>',
-      '<< /Type /Page /Parent 8 0 R >>',
+      '<< /Type /Page /Parent 2 0 R /Resources << /XObject << /Im1 7 0 R >> >> /Contents 9 0 R >>',
+      '<< /Type /Page /Parent 8 0 R /Contents [10 0 R] >>',
       '<< /XObject << /Im2 6 0 R >> >>',
       jpegImage(1200, 1600, 0x22),
       jpegImage(1200, 1600, 0x11),
       '<< /Type /Pages /Parent 2 0 R /Kids [4 0 R] /Resources 5 0 R /Count 1 >>',
+      draws('Im1'),
+      draws('Im2'),
     ]);
     const found = scanPdf(doc, BUDGETS);
     expect(found.ok).toBe(true);
     if (!found.ok) return;
     expect(found.pages).toBe(2);
-    expect(found.covered).toBe(2);
+    expect(found.shown).toEqual([1, 2]);
     expect(found.images.map((i) => [i.page, i.bytes[6]])).toEqual([
       [1, 0x11],
       [2, 0x22],
@@ -123,20 +133,23 @@ describe('scanPdf', () => {
       '<< /Type /Catalog /Pages 2 0 R >>',
       '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>',
       // Page 1: a logo and the page's scan. Page 2: text only. Page 3: a picture far over the pixel budget.
-      '<< /Type /Page /Resources << /XObject << /Logo 6 0 R /Scan 7 0 R >> >> /Contents 9 0 R >>',
+      '<< /Type /Page /Resources << /XObject << /Logo 6 0 R /Scan 7 0 R >> >> /Contents 11 0 R >>',
       '<< /Type /Page /Resources << /Font << /F1 10 0 R >> >> /Contents 9 0 R >>',
-      '<< /Type /Page /Resources << /XObject << /Huge 8 0 R >> >> >>',
+      '<< /Type /Page /Resources << /XObject << /Huge 8 0 R >> >> /Contents 12 0 R >>',
       jpegImage(120, 60, 0x01),
       big(0x07),
       jpegImage(20_000, 20_000, 0x08),
       stream('', Buffer.from('BT /F1 12 Tf (Total 12.10) Tj ET')),
       '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+      draws('Logo', 'Scan'),
+      draws('Huge'),
     ]);
     const found = scanPdf(doc, BUDGETS);
     expect(found.ok).toBe(true);
     if (!found.ok) return;
     expect(found.images.map((i) => [i.page, i.bytes[6]])).toEqual([[1, 0x07]]);
-    expect([found.covered, found.pages]).toEqual([1, 3]);
+    // Page 3 draws a page-sized picture that can't go: told apart from a page without one.
+    expect([found.shown, found.unshown, found.pages]).toEqual([[1], [3], 3]);
 
     // At most `maxPages` pages and `maxImages` pictures.
     const many = pdf([
@@ -144,16 +157,55 @@ describe('scanPdf', () => {
       `<< /Type /Pages /Kids [${Array.from({ length: 20 }, (_, i) => `${i + 3} 0 R`).join(' ')}] /Count 20 >>`,
       ...Array.from(
         { length: 20 },
-        (_, i) => `<< /Type /Page /Resources << /XObject << /Im ${i + 23} 0 R >> >> >>`,
+        (_, i) => `<< /Type /Page /Resources << /XObject << /Im ${i + 23} 0 R >> >> /Contents 43 0 R >>`,
       ),
       ...Array.from({ length: 20 }, (_, i) => big(i)),
+      draws('Im'),
     ]);
     const capped = scanPdf(many, { ...BUDGETS, maxPages: 5, maxImages: 3 });
-    expect(capped.ok && [capped.pages, capped.covered, capped.images.map((i) => i.page)]).toEqual([
-      20,
-      3,
-      [1, 2, 3],
+    expect(
+      capped.ok && [capped.pages, capped.shown, capped.unshown, capped.images.map((i) => i.page)],
+    ).toEqual([20, [1, 2, 3], [4, 5], [1, 2, 3]]);
+  });
+
+  it('counts a page only for a picture its content draws, in resources pages share or through a form', () => {
+    // Both pages share one resource dictionary naming a JPEG and a JBIG2 scan: page 1 draws the JPEG, page 2 the
+    // JBIG2 scan, which can't go. Page 3 draws a form that draws the JPEG's twin. Page 4 names a scan it never draws.
+    const jbig2 = stream(
+      '/Type /XObject /Subtype /Image /Width 1240 /Height 1754 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode',
+      Buffer.from('not decoded here'),
+    );
+    const doc = pdf([
+      '<< /Type /Catalog /Pages 2 0 R >>',
+      '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 6 0 R] /Count 4 >>',
+      '<< /Type /Page /Resources 7 0 R /Contents 10 0 R >>',
+      '<< /Type /Page /Resources 7 0 R /Contents 11 0 R >>',
+      '<< /Type /Page /Resources << /XObject << /Fm 12 0 R >> >> /Contents 13 0 R >>',
+      '<< /Type /Page /Resources << /XObject << /Unused 15 0 R >> >> /Contents 16 0 R >>',
+      '<< /XObject << /Photo 8 0 R /Scan 9 0 R >> >>',
+      jpegImage(1240, 1754, 0x41),
+      jbig2,
+      draws('Photo'),
+      draws('Scan'),
+      Buffer.concat([
+        stream(
+          '/Type /XObject /Subtype /Form /BBox [0 0 595 842] /Resources << /XObject << /Inner 14 0 R >> >> /Filter /FlateDecode',
+          deflateSync(Buffer.from('q 595 0 0 842 0 0 cm /Inner Do Q')),
+        ),
+      ]),
+      draws('Fm'),
+      jpegImage(1240, 1754, 0x42),
+      jpegImage(1240, 1754, 0x43),
+      stream('', Buffer.from('BT /F1 12 Tf (Only text) Tj ET')),
     ]);
+    const found = scanPdf(doc, BUDGETS);
+    expect(found.ok).toBe(true);
+    if (!found.ok) return;
+    expect(found.images.map((i) => [i.page, i.bytes[6]])).toEqual([
+      [1, 0x41],
+      [3, 0x42],
+    ]);
+    expect([found.shown, found.unshown]).toEqual([[1, 3], [2]]);
   });
 
   it('finds nothing in a PDF it can’t read, without throwing', () => {
@@ -161,7 +213,8 @@ describe('scanPdf', () => {
       ok: true,
       pages: 0,
       images: [],
-      covered: 0,
+      shown: [],
+      unshown: [],
     });
     expect(scanPdf(Buffer.from('short'), BUDGETS)).toEqual({ ok: false, why: 'broken' });
   });

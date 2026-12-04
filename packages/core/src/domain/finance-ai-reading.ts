@@ -215,6 +215,8 @@ export const FinanceAiReadState = z.object({
     .object({ pages: z.number().int().min(0), of: z.number().int().min(1) })
     .nullable()
     .optional(),
+  /** Whombat can't tell how much of the document the model saw (a PDF it couldn't open, on a route without its pages). */
+  coverageUnknown: z.boolean().optional(),
 });
 export type FinanceAiReadState = z.infer<typeof FinanceAiReadState>;
 
@@ -245,6 +247,8 @@ export const FinanceReadDispatchContext = z.object({
     .object({ pages: z.number().int().min(0), of: z.number().int().min(1) })
     .nullable()
     .optional(),
+  /** Whombat can't tell how much of the document the model is shown. */
+  coverageUnknown: z.boolean().optional(),
 });
 export type FinanceReadDispatchContext = z.infer<typeof FinanceReadDispatchContext>;
 

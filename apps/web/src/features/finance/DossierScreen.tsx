@@ -314,7 +314,9 @@ export function DossierScreen({
               {aiRead?.totalsCheck && aiRead.totalsCheck !== 'ok' ? ` ${t('fin.ai.totalsOff')}` : ''}
               {aiRead?.coverage
                 ? ` ${t('fin.ai.coverage', { pages: String(aiRead.coverage.pages), of: String(aiRead.coverage.of) })}`
-                : ''}
+                : aiRead?.coverageUnknown
+                  ? ` ${t('fin.ai.coverageUnknown')}`
+                  : ''}
             </span>
           </Notice>
         ) : null}
