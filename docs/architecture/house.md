@@ -428,10 +428,11 @@ are in [house-automations.md](../decisions/house-automations.md) and
   (`HouseSequenceDefinition`) has steps. Steps act on a device, a scene or a helper, notify, wait a fixed time, call a
   named sequence, or run a server step (`foreign`), and they nest: `if` (`then`, `else`), `choose` (up to ten options
   and a `default`), `repeat` (a count up to 100, or `while`/`until` a check holds), `wait_for` (until a trigger fires
-  or a device check holds, for at most a day, going on or ending the steps when the time runs out) and `condition`
-  (ends the steps quietly when it doesn't hold). The schema is built level by level for at most five nested branch
-  or loop steps; `validateHouseAutomationStructure` checks step ids, check depth, cycles, the shared depth of branches
-  and sequence calls, and the 500 expanded steps (a counted loop counts as often as it repeats). `nestedStepLists`
+  or a device check holds, for at most a day, going on, ending the steps or ending the whole run when the time runs
+  out) and `condition` (ends the steps quietly when it doesn't hold). The schema is built level by level for at most
+  five nested branch or loop steps; `validateHouseAutomationStructure` checks step ids, check depth, cycles, the
+  shared depth of branches and sequence calls, the 500 expanded steps (a counted loop counts as often as it repeats)
+  and that no `wait_timed_out` check sits among the automation's own checks. `nestedStepLists`
   and `stepOwnConditions` let every checker walk inside a step.
 - **Safety and placement (`allowlist.ts`, `placement.ts`)**: the allowlist judges every step inside every branch and
   loop as it judges a top-level one, at save time and again right before each device action; placement reads every
@@ -440,10 +441,12 @@ are in [house-automations.md](../decisions/house-automations.md) and
   own steps, a named sequence, the path a branch took, a loop's round) that `driveHouseRun` works through; every
   device, scene, helper or notify step goes through `executeAutomationStep`, so deadlines, siren and watering rules
   apply wherever it sits. A failed `condition`, or a `wait_for` that runs out without going on, ends the named sequence
-  it is in or else the run (`run_completed` with `endedBy`). A `wait_for` on triggers is matched by a stand-in entry
-  next to the automations, so held triggers work the same there; a loop that doesn't let go stops the run after 100
-  rounds (`repeat_limit_reached`), and every run has a 500-step budget. Waits end when the engine stops and nothing
-  resumes them at the next start.
+  it is in or else the run (`run_completed` with `endedBy`); a `wait_for` with `onTimeout: 'end_run'` ends the whole
+  run. A `wait_for` on triggers is matched by a stand-in entry next to the automations, so held triggers work the same
+  there; a stand-in entry only ever ends its run's wait and never starts a run. A loop round that sent a device command
+  without waiting pauses 250 ms (`REPEAT_ROUND_PAUSE_MS`) before the next, and reads its checks after the pause; a
+  loop that doesn't let go stops the run after 100 rounds (`repeat_limit_reached`), and every run has a 500-step
+  budget. Waits end when the engine stops and nothing resumes them at the next start.
 
 ## Home Assistant automations
 
@@ -464,9 +467,11 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   Home Assistant too. Branches, loops and waits come over as their own steps (`translate-steps.ts`): `if`/`else`,
   `choose` with its default, `repeat` with a count, `while` or `until`, `wait_for_trigger` with its timeout, and a
   `wait_template` that is a plain device check; a check between steps becomes a `condition` step at the top of an
-  automation or script and an `if` around the rest of any other block, since Home Assistant ends only that block.
-  Templates (also on what a wait caught), `for_each`, waits on the clock, waits side by side and branches nested too
-  deep stay in Home Assistant with their reasons. Translated steps stop at a failure unless the original had
+  automation or script and an `if` around the rest of any other block, since Home Assistant ends only that block. A
+  wait without a timeout ends the whole run after a day, and every automation that runs that script names the change.
+  Templates (also on what a wait caught), `for_each`, waits on the clock, waits side by side (also in a script a
+  `parallel` runs), empty or unreadable `choose` options and branches nested too deep stay in Home Assistant with their
+  reasons. Translated steps stop at a failure unless the original had
   `continue_on_error: true`, and skip an unavailable target (`skipUnavailable`) the way Home Assistant does; a
   `script.turn_on` runs in line, refused when steps follow it (after its branch too, and a loop's next rounds) and the
   script waits or has a step that can stop the run. Light settings go through `light-values.ts`: brightness
