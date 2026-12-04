@@ -10,7 +10,9 @@ import type {
   FormKind,
   SamePurchaseReason,
   VatFiling,
+  VatSchemePeriod,
 } from '@whombat/core';
+import type { PurchaseBookingMode } from '@whombat/core/finance';
 import type { OwnTransferSnapshot } from '../bank/own-transfers';
 import type { ProposalRow } from '../views';
 import type { AnswerChartAccount } from './answers';
@@ -38,7 +40,10 @@ export type LookDraft = Pick<
   | 'origin'
   | 'edited'
   | 'linesBy'
->;
+> &
+  // The ECB rate's day, on a document's draft that took one, and where its rate came from; older callers leave them out.
+  // The scheme its VAT was set under: a full-amount draft set for a KOR or exempt day waits on a standard day.
+  Partial<Pick<ProposalRow, 'fxDate' | 'fxFrom' | 'vatSetUnder'>>;
 
 export interface LookBankLine {
   id: string;
@@ -110,6 +115,12 @@ export interface LookDossier {
   hasOpenQuestion: boolean;
   /** Pre-computed `creditItem` result for credit notes (linked or unlinked). */
   creditItem: CreditItem | null;
+  /** How a purchase credit note's credited invoice was booked (`gross`, `standard`, `reverse_charge_no_input`, …). */
+  creditedBooking?: PurchaseBookingMode | null | undefined;
+  /** Whether that invoice booked reverse-charge VAT due, also beside input VAT. */
+  creditedReverseChargeDue?: boolean | undefined;
+  /** The VAT the dossier's document shows (0 when none), so a gross draft on a standard day waits for a look. */
+  documentVat?: number | undefined;
   /** A non-accepted live twin of this dossier that is already booked (triggers `draft_outdated`). */
   bookedTwinId?: string | null | undefined;
   /** A non-accepted live twin of this dossier that is still pending (triggers `pending_twin` note). */
@@ -135,8 +146,10 @@ export interface LookAdminVatFacts {
   formKind: FormKind | null;
   vatFiling: VatFiling | null;
   vatCashScheme: boolean;
-  /** Latest effectiveFrom of a change out of `kor`/`exempt` into `returns`/`mixed`/`unity`, if any. */
-  returnedFromNoReturnsOn: string | null;
+  /** Dated VAT scheme periods ordered by `startsOn` (reconstructed from `vat_filing` history when unstored). */
+  vatSchemes?: readonly VatSchemePeriod[] | undefined;
+  /** The books' first day: days before it belong to no return of these books. */
+  startDate?: string | undefined;
 }
 
 /**
@@ -173,6 +186,8 @@ export interface LookSnapshot {
   /** All known counterparties on the box, loaded when any draft has origin `pays_item` (for counterparty-name checks). */
   allCounterparties?: readonly LookCounterparty[] | undefined;
   dossiers: ReadonlyMap<string, LookDossier>;
+  /** A credit note's draft's link as approval checks it (its own euros and rate), by draft id; else its dossier's. */
+  draftCreditItems?: ReadonlyMap<string, CreditItem> | undefined;
   links: LookLinkFacts;
   /** Pending document drafts that open items bank drafts pay before the journal has them (`look-receipts.ts`). */
   itemOpeners?: ReadonlyMap<string, string> | undefined;

@@ -21,9 +21,9 @@ import (
 	"github.com/CybexBV/whombat/appliance/backup/pkg/pgtool"
 )
 
-// applyOnFreshBox adopts old's destination on a fresh, empty box (with or without the hosts service) and
-// restores one checkpoint there in quarantine (BK-24, BK-34).
-func applyOnFreshBox(t *testing.T, old *World, checkpointID string, withHosts bool) (*state.Config, *quarantine.Marker) {
+// applyOnFreshBox adopts old's destination on a fresh, empty box (with or without the hosts service, and with what
+// setup adds) and restores one checkpoint there in quarantine (BK-24, BK-34).
+func applyOnFreshBox(t *testing.T, old *World, checkpointID string, withHosts bool, setup ...func(*state.Config)) (*state.Config, *quarantine.Marker) {
 	t.Helper()
 	ctx := context.Background()
 	mat, err := dest.Material(old.Cfg)
@@ -36,6 +36,9 @@ func applyOnFreshBox(t *testing.T, old *World, checkpointID string, withHosts bo
 	cfg.Defaults()
 	if withHosts {
 		EnableHosts(cfg, filepath.Join(t.TempDir(), "unused.sock"))
+	}
+	for _, f := range setup {
+		f(cfg)
 	}
 	d, err := dest.Configure(ctx, cfg, dest.Request{Repository: mat.Repository, RESTUser: mat.RESTUser, RESTPassword: mat.RESTPassword,
 		AdoptPassword: mat.RepositoryPassword, AdoptManifestKey: mat.ManifestKey})

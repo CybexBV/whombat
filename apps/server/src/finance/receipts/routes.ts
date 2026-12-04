@@ -1,6 +1,6 @@
 /**
  * The routes of receipts with their payment and own money: typing a receipt (`finance.receiptType`) and answering how
- * an open receipt or invoice was paid (`finance.itemAnswer`). Both are the owner's, from session minor 45.
+ * an open receipt or invoice was paid (`finance.itemAnswer`). Both are the owner's, from session minor 62.
  */
 import { api } from '@whombat/core';
 import { commitAs } from '../../routes/burrows';

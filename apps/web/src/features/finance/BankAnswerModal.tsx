@@ -6,6 +6,7 @@
  */
 import { financeRefusal } from '@whombat/client/finance';
 import { useFinanceBankAnswers, useFinanceChange } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import type {
   BankAnswerChoice,
   FinanceBankAnswerBody,
@@ -15,6 +16,7 @@ import type {
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { formatFiscalYearLabel } from '@whombat/core/finance';
+import { FINANCE_EENMANSZAAK_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import css from './BankAnswerModal.module.css';
@@ -39,6 +41,7 @@ export function BankAnswerModal({
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
   const wordFmt = lookWordFormat(fmt);
+  const eenmanszaakOn = protocolAtLeast(useSessionProtocol(), FINANCE_EENMANSZAAK_MINOR);
   const read = useFinanceBankAnswers({ params: { burrow, bankLineId: bankLine.id } });
   const answer = useFinanceChange(burrow, api.finance.bankAnswer);
   const data = read.data;
@@ -111,17 +114,13 @@ export function BankAnswerModal({
 
     if (
       choice.answer === 'own_transfer' ||
+      choice.answer === 'money_to_you' ||
+      choice.answer === 'money_from_you' ||
       choice.answer === 'for_accountant' ||
       choice.answer === 'decide_later'
     ) {
       const roleHint = missingRoleHint(choice);
-      const hint =
-        roleHint ??
-        (choice.answer === 'own_transfer'
-          ? t('fin.ans.own_transfer.hint')
-          : choice.answer === 'for_accountant'
-            ? t('fin.ans.for_accountant.hint')
-            : t('fin.ans.decide_later.hint'));
+      const hint = roleHint ?? tr(`fin.ans.${choice.answer}.hint`);
       const accountLabel =
         choice.available && choice.accountCode && choice.accountName
           ? `${choice.accountCode} ${choice.accountName}`
@@ -338,11 +337,14 @@ export function BankAnswerModal({
               <b>{t('fin.ans.payroll')}</b>
               {hasMatched ? <span className={css.badge}>{t('fin.ans.payroll.matchesRoom')}</span> : null}
             </span>
-            {summarySub ? (
-              <span className={css.warn}>{summarySub}</span>
-            ) : (
+            {eenmanszaakOn && data?.formKind === 'eenmanszaak' ? (
+              <span className={css.sub} data-payroll-eenmanszaak-note="">
+                {t('fin.ans.payroll.eenmanszaakNote')}
+              </span>
+            ) : !summarySub ? (
               <span className={css.sub}>{t('fin.ans.payroll.part')}</span>
-            )}
+            ) : null}
+            {summarySub ? <span className={css.warn}>{summarySub}</span> : null}
           </button>
           {isExpanded ? (
             <div className={css.panel} data-answer-panel="payroll">

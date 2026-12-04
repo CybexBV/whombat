@@ -10,12 +10,23 @@
  * With two pages (the iPhone Duo open) iOS would float its sheet as a card in the middle of the window, across the
  * fold: there the app draws its own, at the bottom of the page it was opened from, that page's width at most.
  */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
+  type ScrollViewProps,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -30,6 +41,9 @@ import { usePageFrame, useScreenShape } from './screenShape';
 
 /** The widest a sheet's panel gets. */
 export const SHEET_MAX_WIDTH = 560;
+
+/** Inside a sheet, which makes room for the keyboard itself. */
+const InSheet = createContext(false);
 
 export function Sheet({
   visible,
@@ -69,7 +83,7 @@ export function Sheet({
   const page = usePageFrame();
   const pageWidth = page.right - page.left;
   const panelWidth = Math.min(SHEET_MAX_WIDTH, pageWidth);
-  // What the system covers of the native sheet's sides (the closed Duo's bar under the clock).
+  // What doesn't show of the native sheet's sides: under the closed Duo's bar under the clock, or past the sheet's edges.
   const [sides, setSides] = useState({ left: 0, right: 0 });
   const heading = title ? (
     <Text
@@ -99,13 +113,17 @@ export function Sheet({
         <SheetPanel
           color={color}
           dark={theme.dark}
-          width={SHEET_MAX_WIDTH}
+          cardWidth={SHEET_MAX_WIDTH}
           accessibilityViewIsModal
           accessibilityLabel={label}
           onSides={(e) => setSides(e.nativeEvent)}
           style={{
-            paddingLeft: sides.left,
-            paddingRight: sides.right,
+            // Out of the modal's flow: the modal is only as tall as the sheet is now, and a panel in its flow could
+            // never grow past that when what it holds grows (a device's readings arriving after “Loading”).
+            position: 'absolute',
+            top: 0,
+            left: sides.left,
+            right: sides.right,
             // Of the window, not of the sheet, which is as tall as the panel.
             maxHeight: (screen.height * Number.parseFloat(maxHeight)) / 100,
             // The grabber's room on top, where the drawn handle was; the system keeps the home indicator's under it.
@@ -114,8 +132,10 @@ export function Sheet({
             backgroundColor: color,
           }}
         >
-          {heading}
-          {children}
+          <InSheet.Provider value>
+            {heading}
+            {children}
+          </InSheet.Provider>
         </SheetPanel>
       </Modal>
     );
@@ -163,11 +183,33 @@ export function Sheet({
               }}
             />
           </View>
-          {heading}
-          {children}
+          <InSheet.Provider value>
+            {heading}
+            {children}
+          </InSheet.Provider>
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+/**
+ * A sheet's scrolling body, for any sheet with a field in it. A tap on a button while the keyboard is up does what the
+ * button says, and doesn't only put the keyboard away (`keyboardShouldPersistTaps`). The sheet itself keeps the fields
+ * and the buttons under them reachable above the keyboard: iOS's sheet rises with it and the native panel makes room
+ * for what it still covers, the drawn sheet rises in its `KeyboardAvoidingView`. React Native's own keyboard room
+ * (`automaticallyAdjustKeyboardInsets`) is measured before the sheet rises and would count it twice, so it is only for
+ * a body used outside a sheet.
+ */
+export function SheetScrollView({ ref, ...props }: ScrollViewProps & { ref?: Ref<ScrollView> }) {
+  const inSheet = useContext(InSheet);
+  return (
+    <ScrollView
+      ref={ref}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets={!inSheet}
+      {...props}
+    />
   );
 }
 

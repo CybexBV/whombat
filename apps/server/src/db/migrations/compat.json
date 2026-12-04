@@ -484,13 +484,121 @@
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_bank_lines.waiting_since (never backfilled; older runtimes leave it null and the 14-day waiting reminder falls back to created_at floored at C1's day) and finance_milestones table recording C1's migration day ('c1_answers'). The release before it reads and writes past waiting_since and never touches finance_milestones. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0083_finance_receipts": {
+    "0079_finance_address_match": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_administrations.match_by_address, not null with default false (an invoice sent to one of a business's addresses is its own without naming it, once the owner turns it on). The release before it never reads it and its inserts take the default. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0080_house": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House (docs/decisions/house.md): new tables for the household (houses, house_sources, house_groups, house_rooms, house_devices, house_capabilities, house_for_you, house_people_map, house_permissions, house_actions). Live device state never enters these tables. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0081_finance_year_end": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_year_ends holding the owner's year-end checklist per business and fiscal year (answers, when it was handed to the accountant, a version). The release before it never reads or writes this table, so a rollback keeps every checklist for the update after. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0082_finance_ecb_rates": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_fx_rates and finance_fx_currencies, the box's copy of the ECB's euro reference rates for the currencies its documents are in, and finance_proposals.fx_date (date, nullable), the day of the ECB rate a draft's lines were converted at, and finance_proposals.fx_from (text, nullable: ecb, invoice or person), where that rate came from. The release before it never reads or writes the tables; its inserts leave fx_date and fx_from null and its saves leave them as they were, so this release shows the ECB date only while a line still carries the source ecb, and reads a draft without fx_from by who made it, as before. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0083_house_inventory": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House inventory (docs/decisions/house-inventory.md): house_inventories (last read snapshot and sealed short-lived Home Assistant admin token) and house_inventory_decisions (owner decisions per inventory part). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0084_house_scenes": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House scenes (docs/decisions/house-scenes.md): new house_scenes table and nullable house_actions.scene_id column. The release before it reads and writes past scene_id and never touches house_scenes. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0085_house_presence_alerts": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House presence and alerts (docs/decisions/house-presence-alerts.md): nullable houses.spot (house geofence circle, no person coordinates), nullable house_capabilities.cold_watch (freezer/fridge limit), and new tables house_presence (sharing and Home/Away state only, no coordinates) and house_alert_events (alert episode and push deduplication). The release before it reads and writes past the new columns and never touches the new tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0086_house_room_screens": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House room screens (docs/decisions/house-room-screens.md): nullable principals.revoked_at for immediate revocation of dedicated room-screen principals and new table house_room_screens binding a display endpoint and principal to one room. On rollback, an older release sees an enrolled_via='display' endpoint with no screens row and fails closed. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0087_finance_deadlines": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_deadlines, finance_deadline_filers and finance_opening_item_dates tables for owner-entered tax, KVK and accountant-handover dates, done marks, per-obligation filers, and opening-import receivable due dates (keyed by the import they came from and the item, so each import keeps its own until it finishes), and a nullable finance_imports.opening_dates_revision column. The release before it never reads or writes any of these tables or the column; an opening import it runs leaves the column empty and becomes the opening in force, so the dates of an earlier import are no longer read. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0088_house_service": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House native service (docs/decisions/house-service.md): nullable appliance_state.house_service_token_enc (sealed house socket token) and nullable house_sources.native_instance_id and native_integration with a partial unique index. It also marks the first release that carries the house service: native setup waits until the release a box would go back to recorded at least this schema in runtime_releases. The release before it reads and writes past these columns. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0089_finance_difference_explained_figures": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_differences.explained_ours and explained_theirs recording the exact figures the owner saved an explanation for (filled for existing explained rows whose amounts still differ, so Compare refreshing through agreement can never rewrite them), and the trigger finance_difference_explained_figures that fills them from the row's figures whenever an explanation is written, so an explanation the release before it writes after a rollback carries its own figures too. That release never names the columns: its inserts and updates work as before. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0090_house_alarm": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House alarm mode (docs/decisions/house-alarm.md): new house_alarms table storing one alarm mode per house (owner configuration, persisted alarm state and deadlines, and crash-surviving siren deadlines). The release before it never reads or writes this table. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0091_house_ha_automations": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House Home Assistant automation migration (docs/decisions/house-ha-automations.md): house_ha_automation_snapshots (last read raw automation, script, scene and helper configs) and house_ha_automation_imports (brought-over Whombat house automations, sequences, helpers and scenes with HA provenance and both-on tracking). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0092_house_moving": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House device moving (docs/decisions/house-moving.md): defaulted/nullable HA identifier and origin columns on house_devices and house_capabilities, plus three new tables (house_moves, house_bridge_hidden, house_ha_automation_handoffs) for the four-step move record, bridge entity suppression, and Home Assistant automation handoff. Older releases read and write past these columns and never touch the new tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0093_house_apple_home": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat's Apple Home bridge (docs/decisions/house-homekit-bridge.md): nullable houses.apple_home holding whether the owner turned Apple Home on and what it shows. The release before it never reads or writes it and its inserts leave it null. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0094_house_history": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House history, energy, and Home Assistant statistics import (docs/decisions/house-history.md): new tables house_history_hourly (permanent hourly statistics), house_history_short (5-minute statistics kept 10 days), house_history_imports (resumable HA long-term statistics import jobs) and house_history_forget (capabilities whose history housekeeping deletes in batches, filled by an AFTER DELETE trigger on house_capabilities, so removing a house never deletes a year of history inside its commit); a nullable house_sources.energy_prefs. The release before it never reads or writes them; the trigger only adds rows to the new table. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0095_house_automations": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House automations wiring (docs/decisions/house-automations.md): six new tables (house_automations, house_helpers, house_sequences, house_automation_deadlines, house_automation_state, house_automation_alerts) cascading with burrows, houses, and automations. Marks the first release that runs house automations: making, turning on, and running them waits until the release a box would go back to recorded at least this schema in runtime_releases. Earlier releases never read or write these tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0096_finance_vat_schemes": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Nullable finance_proposals.vat_set_under records the scheme and day a document draft's VAT was set under; the migration fills it on pending purchase drafts of a business whose VAT filing is kor or exempt, which the release before it drafted under that answer for every day. The release before it never reads it and leaves it null on drafts it makes; live look takes such a document draft as set under KOR when the business has a KOR or exempt period. Nullable finance_administrations.vat_schemes_caught_up_at marks a business whose older drafts were made again for the dated schemes; the release before it never reads it, and a business it makes is caught up once on the next start. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0097_finance_receipts": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_dossiers.receipt (jsonb, a typed receipt's facts) and a new table finance_item_waits (own-money questions put off). The release before it never reads or writes them: its inserts leave receipt null and its saves leave it as it was, and it never touches the table. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0089_finance_purchase_pairs": {
+    "0098_finance_purchase_pairs": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",

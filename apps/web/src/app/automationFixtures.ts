@@ -41,7 +41,16 @@
  * the agent about a customer's request and then put it to her on a card — report #21 (7 of 10, both drafts, Approve and
  * build) waits, report #19 she declined. `tracker.decide` answers as the server does (a request that no longer waits is a
  * conflict, in its words).
+ *
+ * House automations (Whombat House): the hall lights at sunset run in the house itself, and the garden watering at
+ * sunrise is moving there from Whombat. Their runs are ordinary runs (#60…#62), and What Whombat watches for house
+ * automations answers with its three switches (`house.automations.watch`, `house.automations.setWatch`).
  */
+
+import {
+  fixtureHouseAutomationSettled,
+  fixtureHouseAutomationSwitched,
+} from '@whombat/client/house/fixtures';
 import {
   type Approval,
   AUTOMATION_PLAN_DECIDED_TEXT,
@@ -49,6 +58,7 @@ import {
   type AutomationAssessmentInput,
   type AutomationDefinition,
   type AutomationDetail,
+  type AutomationHouseState,
   type AutomationRecipe,
   type AutomationRecipeInput,
   type AutomationRun,
@@ -88,7 +98,13 @@ import {
   triggerSummary,
   validateDefinition,
 } from '@whombat/core';
-import type { AutomationSample, MessagePage, ThreadView } from '@whombat/core/contracts';
+import type {
+  AutomationSample,
+  HouseAutomationsSetWatchBody,
+  HouseAutomationWatchCheckView,
+  MessagePage,
+  ThreadView,
+} from '@whombat/core/contracts';
 import { API_ENDPOINTS, matchPath, TrackerUpdateBody } from '@whombat/core/contracts';
 import { at, BURROW_ID, burrow, deployApproval, mara, REPOS, seedKeys } from '@whombat/fixtures';
 import { ASSISTANT_NAME, DEFAULT_CHAT_ID, WHOMBAT_ID } from './oneFixtures';
@@ -769,6 +785,81 @@ const PORCH_LIGHT: AutomationDefinition = (() => {
   return parsed.definition;
 })();
 
+/**
+ * House automations (Whombat House): their triggers and steps live in the house program, so where they run is decided by
+ * the program alone. The hall lights run in the house; the garden watering moves there from Whombat.
+ */
+function houseDefinition(house: NonNullable<AutomationDefinition['house']>): AutomationDefinition {
+  const parsed = validateDefinition({ version: 1, conversationId: CHAT, triggers: [], steps: [], house });
+  if (!parsed.ok) throw new Error(`fixture definition: ${parsed.problems.join('; ')}`);
+  return parsed.definition;
+}
+
+const HALL_LIGHTS_NAME = 'Hall lights at sunset';
+const HALL_LIGHTS = houseDefinition({
+  revision: 2,
+  triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: -15 }],
+  conditions: [],
+  steps: [
+    {
+      kind: 'capability',
+      id: 'lights',
+      deviceId: 'hdv_hall-lights',
+      capabilityId: 'hcp_hall-lights-power',
+      command: { kind: 'turn_on', brightness: 70 },
+      onError: 'continue',
+    },
+  ],
+  mode: 'restart',
+  maxRunsPerHour: 4,
+});
+const HALL_LIGHTS_HOUSE: AutomationHouseState = {
+  owner: 'house',
+  targetRunner: 'house',
+  placementReasons: ['all_native'],
+  state: 'running_in_house',
+  revision: 2,
+  houseAckRevision: 2,
+  pendingSince: null,
+};
+
+const GARDEN_NAME = 'Water the garden at sunrise';
+const GARDEN = houseDefinition({
+  revision: 5,
+  triggers: [{ kind: 'sun', event: 'sunrise', offsetMinutes: 0 }],
+  conditions: [],
+  steps: [
+    {
+      kind: 'capability',
+      id: 'valve',
+      deviceId: 'hdv_garden-valve',
+      capabilityId: 'hcp_garden-valve-open',
+      command: { kind: 'turn_on' },
+      durationSeconds: 900,
+      onError: 'stop',
+    },
+  ],
+  mode: 'restart',
+  maxRunsPerHour: 1,
+});
+/** It used a Home Assistant valve; the valve is the house's own now, so it moves from Whombat to the house. */
+const GARDEN_HOUSE: AutomationHouseState = {
+  owner: 'server',
+  targetRunner: 'house',
+  placementReasons: ['all_native'],
+  state: 'moving_to_house',
+  revision: 5,
+  houseAckRevision: 4,
+  pendingSince: at('11:20'),
+};
+
+/** What Whombat watches for house automations, as the server words its three checks. */
+const HOUSE_WATCH_TITLES: Record<HouseAutomationWatchCheckView['id'], string> = {
+  'house.automation_failed': 'House automation failed',
+  'house.automation_refused': 'House automation action refused',
+  'house.automation_deadline_failed': 'Watering valve or siren didn’t switch off',
+};
+
 function makeAutomation(
   id: string,
   name: string,
@@ -927,6 +1018,27 @@ export function createAutomationFixtures(
   } = {},
 ): AutomationFixtures {
   const entries = new Map<string, Entry>();
+  // House automations switched on or off, and when: the demo world's house answers a few seconds later.
+  const houseChangedAt = new Map<string, number>();
+  const settleHouse = () => {
+    for (const [id, changedAt] of houseChangedAt) {
+      const e = entries.get(id);
+      const house = e?.automation.house;
+      if (!e || !house) continue;
+      const next = fixtureHouseAutomationSettled(house, changedAt, Date.now());
+      if (next !== house) {
+        e.automation = { ...e.automation, house: next };
+        houseChangedAt.delete(id);
+      }
+    }
+  };
+  // What Whombat watches for house automations: the switches change in memory.
+  let houseWatch: HouseAutomationWatchCheckView[] = (
+    ['house.automation_failed', 'house.automation_refused', 'house.automation_deadline_failed'] as const
+  ).map((id) => {
+    const startsOn = id !== 'house.automation_refused';
+    return { id, title: HOUSE_WATCH_TITLES[id], on: startsOn, startsOn };
+  });
   const add = (automation: Automation) =>
     entries.set(automation.id, {
       automation,
@@ -986,6 +1098,23 @@ export function createAutomationFixtures(
         { ...runSummary(51, 'succeeded', at('11:05')), finishedAt: at('11:05') },
         { ...runSummary(50, 'succeeded', at('10:52')), finishedAt: at('10:52') },
       ],
+    }),
+  );
+  add(
+    makeAutomation('aut_hall-lights', HALL_LIGHTS_NAME, HALL_LIGHTS, {
+      house: HALL_LIGHTS_HOUSE,
+      lastRun: { ...runSummary(61, 'succeeded', at('19:12', -1)), finishedAt: at('19:12', -1) },
+      recentRuns: [
+        { ...runSummary(61, 'succeeded', at('19:12', -1)), finishedAt: at('19:12', -1) },
+        { ...runSummary(60, 'succeeded', at('19:14', -2)), finishedAt: at('19:14', -2) },
+      ],
+    }),
+  );
+  add(
+    makeAutomation('aut_garden', GARDEN_NAME, GARDEN, {
+      house: GARDEN_HOUSE,
+      lastRun: { ...runSummary(62, 'succeeded', at('07:25')), finishedAt: at('07:40') },
+      recentRuns: [{ ...runSummary(62, 'succeeded', at('07:25')), finishedAt: at('07:40') }],
     }),
   );
   add(
@@ -1828,9 +1957,43 @@ export function createAutomationFixtures(
       ],
     });
   };
+  /** A house automation's run: started in the house (or by Whombat for it), one house step. */
+  const houseRun = (
+    number: number,
+    a: { id: string; name: string },
+    start: string,
+    end: string,
+    step1: { stepId: string; name: string; inputSummary: string },
+  ) =>
+    run({
+      number,
+      automationId: a.id,
+      automationName: a.name,
+      trigger: {
+        kind: 'house',
+        summary: a.id === 'aut_garden' ? 'At sunrise' : '15 min before sunset',
+        actorId: null,
+        eventId: null,
+        messageId: null,
+        scheduledFor: start,
+      },
+      startedAt: start,
+      createdAt: start,
+      finishedAt: end,
+      steps: [step({ ...step1, kind: 'house', startedAt: start, finishedAt: end })],
+    });
+  const hallLights = { id: 'aut_hall-lights', name: HALL_LIGHTS_NAME };
+  const hallStep = { stepId: 'lights', name: 'Turn on a house device', inputSummary: 'Hall lights to 70%' };
   const runs: AutomationRun[] = [
     porchRun(51, '11:05', { kind: 'noop', already: 'on' }),
     porchRun(50, '10:52', { kind: 'done', result: null }),
+    houseRun(62, { id: 'aut_garden', name: GARDEN_NAME }, at('07:25'), at('07:40'), {
+      stepId: 'valve',
+      name: 'Turn on a house device',
+      inputSummary: 'Garden valve for 15 minutes',
+    }),
+    houseRun(61, hallLights, at('19:12', -1), at('19:12', -1), hallStep),
+    houseRun(60, hallLights, at('19:14', -2), at('19:14', -2), hallStep),
     ...suggestionRuns,
     ...trackerRuns,
     ...fixRuns,
@@ -2431,6 +2594,7 @@ export function createAutomationFixtures(
       if (
         ep.method !== req.method ||
         (!ep.id.startsWith('automations.') &&
+          !ep.id.startsWith('house.automations.') &&
           !ep.id.startsWith('tracker.') &&
           ep.id !== 'connections.list' &&
           ep.id !== 'repos.list' &&
@@ -2483,6 +2647,7 @@ export function createAutomationFixtures(
     async handle(req) {
       const ep = endpointOf(req);
       if (!ep) return null;
+      settleHouse();
       const id = String(ep.params.id ?? '');
       const e = entries.get(id);
       const missing = () => refuse('No such automation.', 404, 'not_found');
@@ -2528,6 +2693,13 @@ export function createAutomationFixtures(
           return decideFeature(String(ep.params.requestId), req);
         case 'automations.list':
           return json({ automations: [...entries.values()].map((x) => x.automation) });
+        case 'house.automations.watch':
+          return json({ checks: houseWatch });
+        case 'house.automations.setWatch': {
+          const b = await body<HouseAutomationsSetWatchBody>();
+          houseWatch = houseWatch.map((c) => (c.id === b.checkId ? { ...c, on: b.on } : c));
+          return json({ checkId: b.checkId, on: b.on });
+        }
         case 'github.avatar': {
           // The fixtures' repos are all whombat's (AP-1081); any other owner has no picture here.
           const owner = String(ep.params.owner);
@@ -2538,7 +2710,14 @@ export function createAutomationFixtures(
         case 'automations.setEnabled': {
           if (!e) return missing();
           const b = await body<{ enabled: boolean }>();
-          return json(update(e, { status: b.enabled ? 'published' : 'disabled' }));
+          const house = e.automation.house;
+          if (house) houseChangedAt.set(e.automation.id, Date.now());
+          return json(
+            update(e, {
+              status: b.enabled ? 'published' : 'disabled',
+              ...(house ? { house: fixtureHouseAutomationSwitched(house, b.enabled, new Date()) } : {}),
+            }),
+          );
         }
         case 'automations.delete': {
           if (!e) return missing();

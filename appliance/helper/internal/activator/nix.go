@@ -3,6 +3,7 @@ package activator
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -133,6 +134,10 @@ type NixConfig struct {
 	CableRevertUnit string
 	WiredMatch      []string
 	SysDir          string
+	// The house service (house.nix): its unit (default whombat-house.service), run from the runtime profile's house/,
+	// and where the running one's command line is read (default /proc). Neither is in the helper's configuration file.
+	HouseUnit string
+	ProcDir   string
 }
 
 // Nix is the real activator.
@@ -169,6 +174,12 @@ func NewNix(c NixConfig, r Runner) *Nix {
 	}
 	if c.CurrentSystemLink == "" {
 		c.CurrentSystemLink = "/run/current-system"
+	}
+	if c.HouseUnit == "" {
+		c.HouseUnit = "whombat-house.service"
+	}
+	if c.ProcDir == "" {
+		c.ProcDir = "/proc"
 	}
 	if r == nil {
 		r = ExecRunner{}
@@ -299,8 +310,111 @@ func (n *Nix) RestartRuntime(ctx context.Context) error {
 	if len(n.C.RuntimeUnits) == 0 {
 		return errors.New("no runtime units configured")
 	}
+	// The house service first, without waiting for it: the runtime's readiness check waits for it by itself.
+	n.followHouse(ctx)
 	_, err := n.R.Run(ctx, nil, append([]string{n.C.Systemctl, "restart", "--"}, n.C.RuntimeUnits...)...)
 	return err
+}
+
+// followHouse puts the house service on the house/ of the runtime profile as it is now. It isn't part of the runtime's
+// target, because a restart cuts its connections to the devices in the house: a release whose house service is the
+// same program (the same bundle on the same Node, whatever its store path) leaves it running. A release (or a
+// rollback) with another restarts it, one that has none stops it, and a house that isn't running is started (its own
+// unit decides whether it may run: its program, the owner's choice, no restore waiting). Best effort: the house
+// service never holds up the runtime.
+func (n *Nix) followHouse(ctx context.Context) {
+	loaded, pid := n.houseUnit(ctx)
+	if !loaded {
+		return
+	}
+	want, err := filepath.EvalSymlinks(filepath.Join(n.profile(n.C.RuntimeProfileName), "house"))
+	if err != nil {
+		if pid != 0 {
+			_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "stop", "--no-block", "--", n.C.HouseUnit)
+		}
+		return
+	}
+	switch {
+	case pid == 0:
+		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "start", "--no-block", "--", n.C.HouseUnit)
+	case !n.runsSame(pid, want):
+		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "restart", "--no-block", "--", n.C.HouseUnit)
+	}
+}
+
+// houseUnit says whether the box has the house unit at all and the main process it runs now (0: none).
+func (n *Nix) houseUnit(ctx context.Context) (loaded bool, pid int) {
+	out, err := n.R.Run(ctx, nil, n.C.Systemctl, "show", "-p", "LoadState", "-p", "MainPID", "--", n.C.HouseUnit)
+	if err != nil {
+		return false, 0
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch k {
+		case "LoadState":
+			loaded = v == "loaded"
+		case "MainPID":
+			pid, _ = strconv.Atoi(v)
+		}
+	}
+	return loaded, pid
+}
+
+// runsSame says whether process pid runs the house service that dir holds. The house unit's main process is Node with
+// the bundle's main.js as its argument; the copy it comes from and dir each describe themselves in
+// share/whombat-house/house.json (the bundle's sha256 and Node's path, written when the package is built). A runtime
+// release moves house/ to a new store path whenever the workspace's manifests change, though the program is the same.
+// What can't be read counts as another program, so the house is restarted rather than left on an old one.
+func (n *Nix) runsSame(pid int, dir string) bool {
+	b, err := os.ReadFile(filepath.Join(n.C.ProcDir, strconv.Itoa(pid), "cmdline"))
+	if err != nil {
+		return false
+	}
+	running := ""
+	for _, arg := range strings.Split(string(b), "\x00") {
+		if filepath.IsAbs(arg) && filepath.Base(arg) == "main.js" {
+			running = filepath.Dir(arg)
+			break
+		}
+	}
+	if running == "" {
+		return false
+	}
+	if running == dir {
+		return true
+	}
+	have, err := readHouseStamp(running)
+	if err != nil {
+		return false
+	}
+	want, err := readHouseStamp(dir)
+	return err == nil && have == want
+}
+
+// houseStamp is what the helper compares of two copies of the house service.
+type houseStamp struct {
+	Node   string `json:"node"`
+	Bundle string `json:"bundleSha256"`
+}
+
+func readHouseStamp(dir string) (houseStamp, error) {
+	f, err := os.Open(filepath.Join(dir, "share", "whombat-house", "house.json"))
+	if err != nil {
+		return houseStamp{}, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
+	if err != nil {
+		return houseStamp{}, err
+	}
+	var s houseStamp
+	if err := json.Unmarshal(b, &s); err != nil {
+		return houseStamp{}, err
+	}
+	if s.Node == "" || len(s.Bundle) != 64 {
+		return houseStamp{}, errors.New("house.json names no bundle or Node")
+	}
+	return s, nil
 }
 
 // StartBackupRestore starts the root restore unit for a checkpoint and returns at once.
@@ -312,10 +426,14 @@ func (n *Nix) StartBackupRestore(ctx context.Context, checkpoint string) error {
 	return err
 }
 
-// RestartAfterRestore restarts the hosts service (when the box has one) and the runtime.
+// RestartAfterRestore restarts the hosts service and the house service (when the box has them) and the runtime. The
+// house service always restarts: it reads the house's restored state only when it starts.
 func (n *Nix) RestartAfterRestore(ctx context.Context) error {
 	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "try-restart", "--", "whombat-hosts.service")
 	_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "start", "--no-block", "--", "whombat-hosts.service")
+	if loaded, _ := n.houseUnit(ctx); loaded {
+		_, _ = n.R.Run(ctx, nil, n.C.Systemctl, "restart", "--no-block", "--", n.C.HouseUnit)
+	}
 	return n.RestartRuntime(ctx)
 }
 

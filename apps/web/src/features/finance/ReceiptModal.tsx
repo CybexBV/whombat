@@ -266,6 +266,7 @@ function LineReceipt({
       <ReceiptFields
         initial={receiptFormFrom({ bankLine })}
         vatFiling={admin?.vatFiling}
+        vatSchemes={admin?.vatSchemes}
         baseCurrency={admin?.baseCurrency}
         busy={busy}
         error={error}
@@ -322,6 +323,7 @@ function DossierReceipt({
       <ReceiptFields
         initial={receiptFormFrom({ dossier })}
         vatFiling={chosen?.vatFiling}
+        vatSchemes={chosen?.vatSchemes}
         baseCurrency={chosen?.baseCurrency}
         busy={type.isPending}
         error={type.error}
@@ -352,6 +354,7 @@ type Typed = Extract<ReturnType<typeof readReceiptForm>, { ok: true }>['receipt'
 function ReceiptFields({
   initial,
   vatFiling,
+  vatSchemes,
   baseCurrency,
   busy,
   error,
@@ -361,6 +364,8 @@ function ReceiptFields({
 }: {
   initial: ReceiptForm;
   vatFiling: FinanceAdministration['vatFiling'] | undefined;
+  /** The business's dated VAT schemes: the receipt's day decides whether its VAT is deducted. */
+  vatSchemes: FinanceAdministration['vatSchemes'] | undefined;
   /** The books' currency, when the business is known. */
   baseCurrency: string | undefined;
   busy: boolean;
@@ -380,7 +385,7 @@ function ReceiptFields({
   const asks = receiptQuestions(form);
   // A receipt in another currency is typed in it, as printed, and booked at the rate its page asks for.
   const foreign = form.currency && baseCurrency && form.currency !== baseCurrency ? form.currency : null;
-  const outcome = receiptOutcomeKey(form, vatFiling, foreign !== null);
+  const outcome = receiptOutcomeKey(form, vatFiling, foreign !== null, vatSchemes);
   // The currency as typed or read first, then the books' own, then every one Whombat knows; none is picked for the owner.
   const currencies = [
     ...new Set([initial.currency, baseCurrency ?? 'EUR', ...Object.keys(CURRENCY_EXPONENTS).sort()]),

@@ -88,6 +88,7 @@ import {
   setChannelUnread,
 } from './channels';
 import { invalidateFinance } from './finance';
+import { houseAppliers } from './house';
 import { markInboxReadAt } from './inboxRead';
 import { type AgentNowEntry, parseKey, QUERY_ROOT, queryKeys, type TypingEntry } from './keys';
 import {
@@ -870,6 +871,7 @@ const handlers: Handlers = {
     invalidateFinance(ctx.qc);
     return true;
   },
+  ...houseAppliers(fresh),
   // A channel's thread settled or opened again for everyone (topic `conv`), as `chat.settled` does for Chat.
   'channel.settled': (ctx, e) => {
     if (e.rootId === null) {

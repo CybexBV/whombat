@@ -5,7 +5,12 @@
  * receipt's facts and its payment of the receipt follows the receipt's draft (`follow.ts`), as the owner's *Pays an
  * invoice* (docs/decisions/finance.md, receipts with their payment).
  */
-import { type FieldEvidence, type FinanceReceiptFacts, FinanceReceiptTypeBody } from '@whombat/core';
+import {
+  type FieldEvidence,
+  type FinanceReceiptFacts,
+  FinanceReceiptTypeBody,
+  type VatFiling,
+} from '@whombat/core';
 import {
   emptyInvoiceFields,
   normalizeInvoiceNumber,
@@ -15,6 +20,7 @@ import {
   receiptFields,
   receiptParts,
   receiptShopCountry,
+  receiptVatFiling,
   receiptVatGroups,
   shopAbroadByEvidence,
 } from '@whombat/core/finance';
@@ -34,6 +40,7 @@ import { documentFormat } from '../documents/read';
 import { newDossierRow, saveDossier } from '../documents/save';
 import type { DossierRow } from '../documents/views';
 import { financeCommand, publishFinanceChanged } from '../module';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import type { ProposalRow } from '../views';
 import { ensureReceiptAccount } from './accounts';
 import { followReceiptPayment, paymentWaitsOn } from './follow';
@@ -154,7 +161,13 @@ export const financeReceiptType = financeCommand({
     // A shop the receipt itself places abroad (its VAT id or address) charged no Dutch VAT, whatever was ticked; the
     // owner corrects what was read on the receipt's page when that is wrong.
     const abroad = currency !== base || shopAbroadByEvidence(receiptShopCountry(row.fields));
-    const decision = receiptDecision(typed, chart.administration.vatFiling ?? null, abroad);
+    // Its VAT follows the business's VAT scheme on the receipt's own day: none is deducted on a KOR or exempt day.
+    const filing = receiptVatFiling(
+      await loadAdminVatSchemes(tx, chart.administration),
+      typed.date,
+      (chart.administration.vatFiling as VatFiling | null) ?? null,
+    );
+    const decision = receiptDecision(typed, filing, abroad);
     const fields = receiptFields(
       row.fields,
       typed,

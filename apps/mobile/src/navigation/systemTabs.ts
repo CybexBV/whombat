@@ -37,6 +37,7 @@ export interface TabBadge {
 export const TAB_SYMBOLS: Record<Tab, string> = {
   ChatRoom: 'message.fill',
   NeedsYou: 'tray.fill',
+  House: 'house.fill',
   Automations: 'bolt.fill',
   Settings: 'gearshape.fill',
 };

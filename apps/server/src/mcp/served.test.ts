@@ -614,6 +614,9 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     'internet_exposure',
     'what_changed',
     'whats_protected',
+    'house_overview',
+    'house_room',
+    'house_device',
   ];
   const REVIEWED_REPLY = ['reply_in_thread'];
   const REVIEWED_KEYED = [
@@ -621,6 +624,9 @@ describe('a turn a member who may only ask started (members-channels.md)', () =>
     'perform_action',
     'connection_call',
     'settings_change',
+    'house_act',
+    'house_scene_run',
+    'house_door',
     'mail_draft',
     'mail_send',
     'mail_organize',
@@ -718,6 +724,7 @@ describe('whether a called tool is served', () => {
                     automationStep: extra === 1,
                     council: extra !== 1,
                     finance: extra !== 0,
+                    house: extra === 0 ? undefined : { see: true, use: extra !== 1, doors: extra === 2 },
                   });
     return out;
   }

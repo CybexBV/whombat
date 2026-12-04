@@ -52,6 +52,73 @@ export const FINANCE = splitPairs({
     { one: '1 payment is waiting for you', other: '{count} payments are waiting for you' },
     { one: 'Er wacht 1 betaling op je', other: 'Er wachten {count} betalingen op je' },
   ],
+  'finance.inbox.overdue_sales': [
+    {
+      one: '1 sales invoice is past its due date',
+      other: '{count} sales invoices are past their due date',
+    },
+    {
+      one: '1 verkoopfactuur is over de betaaltermijn',
+      other: '{count} verkoopfacturen zijn over de betaaltermijn',
+    },
+  ],
+  'finance.inbox.deadline.many': [
+    {
+      one: '1 tax or filing date needs attention (due {date})',
+      other: '{count} tax or filing dates need attention (first {date})',
+    },
+    {
+      one: '1 belasting- of deponeringsdatum vraagt aandacht (uiterlijk {date})',
+      other: '{count} belasting- of deponeringsdatums vragen aandacht (eerste {date})',
+    },
+  ],
+  'finance.inbox.deadline.manyWeekend': [
+    {
+      one: '1 tax or filing date needs attention (due {date}) — pay VAT before the weekend (by {payBy})',
+      other:
+        '{count} tax or filing dates need attention (first {date}) — pay VAT before the weekend (by {payBy})',
+    },
+    {
+      one: '1 belasting- of deponeringsdatum vraagt aandacht (uiterlijk {date}) — betaal de btw vóór het weekend (uiterlijk {payBy})',
+      other:
+        '{count} belasting- of deponeringsdatums vragen aandacht (eerste {date}) — betaal de btw vóór het weekend (uiterlijk {payBy})',
+    },
+  ],
+  'finance.inbox.deadline.vat': ['VAT return due {date}', 'Btw-aangifte uiterlijk {date}'],
+  'finance.inbox.deadline.vatWeekend': [
+    'VAT return due {date} — pay before the weekend (by {payBy})',
+    'Btw-aangifte uiterlijk {date} — betaal vóór het weekend (uiterlijk {payBy})',
+  ],
+  'finance.inbox.deadline.handover': [
+    'Handover to your accountant due {date}',
+    'Aanleveren bij je accountant uiterlijk {date}',
+  ],
+  'finance.inbox.deadline.ib': ['Income tax due {date}', 'Inkomstenbelasting uiterlijk {date}'],
+  'finance.inbox.deadline.vpb': ['Corporate tax due {date}', 'Vennootschapsbelasting uiterlijk {date}'],
+  'finance.inbox.deadline.kvk': [
+    'KVK annual accounts due {date}',
+    'Jaarrekening deponeren bij KVK uiterlijk {date}',
+  ],
+  'finance.inbox.deadline.vatOverdue': [
+    'VAT return was due {date}',
+    'Btw-aangifte moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.handoverOverdue': [
+    'Handover to your accountant was due {date}',
+    'Aanleveren bij je accountant moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.ibOverdue': [
+    'Income tax was due {date}',
+    'Inkomstenbelasting moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.vpbOverdue': [
+    'Corporate tax was due {date}',
+    'Vennootschapsbelasting moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.kvkOverdue': [
+    'KVK annual accounts were due {date}',
+    'Jaarrekening bij KVK moest uiterlijk {date} binnen zijn',
+  ],
   'finance.inbox.forBusiness': ['For {business}.', 'Voor {business}.'],
   'finance.inbox.whichBusiness': [
     'Whombat can’t tell which business they’re for.',
@@ -220,6 +287,34 @@ export const FINANCE = splitPairs({
     'This is more than {period} still owes.',
     'Dit is meer dan er voor {period} nog openstaat.',
   ],
+  'finance.card.look.vat_sale_in_no_returns': [
+    'This sale carries VAT in a KOR or exempt period: check it before booking.',
+    'Deze verkoop bevat btw in een KOR- of vrijgestelde periode: bekijk hem voor je boekt.',
+  ],
+  'finance.card.look.vat_eu_goods_threshold': [
+    'EU goods in a KOR or exempt period: an incidental return applies above €10,000 a year, or always if you chose to be taxed on them, and always for new means of transport or excise goods.',
+    'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven € 10.000 per jaar, of altijd als je ervoor koos er btw over te betalen, en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
+  ],
+  'finance.card.look.vat_gross_in_returns': [
+    'This draft puts the VAT in the cost as for a KOR or exempt day, but its day now has VAT returns: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
+    'Dit concept zet de btw in de kosten zoals op een dag met KOR of vrijstelling, maar die dag valt nu onder btw-aangifte: splits de btw alleen af als dit bedrijf hem mag aftrekken, of verbeter de data in Instellingen.',
+  ],
+  'finance.card.look.vat_credit_note_booked_with_vat': [
+    'This credit note credits an invoice that was booked with VAT: check how its VAT should be booked.',
+    'Deze creditnota hoort bij een factuur die met btw is geboekt: check hoe de btw geboekt moet worden.',
+  ],
+  'finance.card.look.vat_credit_note_vat_due': [
+    'This credit note’s reverse-charge VAT doesn’t match how the invoice it credits was booked: book it the same way.',
+    'De verlegde btw op deze creditnota past niet bij hoe de factuur is geboekt: boek hem op dezelfde manier.',
+  ],
+  'finance.card.look.vat_credit_note_booked_without_vat': [
+    'This credit note takes VAT back for an invoice that was booked without input VAT: book it without input VAT too.',
+    'Deze creditnota haalt btw terug bij een factuur die zonder voorbelasting is geboekt: boek hem ook zonder voorbelasting.',
+  ],
+  'finance.card.look.vat_credit_note_unknown': [
+    'Whombat can’t tell how the credited invoice was booked: check whether this credit note should be gross or with VAT.',
+    'Whombat kan niet zien hoe de gecrediteerde factuur is geboekt: check of deze creditnota bruto of met btw moet.',
+  ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
     'Een conceptboeking voor {business} afwijzen',
@@ -379,7 +474,11 @@ export const FINANCE = splitPairs({
   'finance.card.add.chartNamed': ['It starts with the {template}.', 'Het begint met het {template}.'],
   'finance.card.template.nl_small_business': [
     'Dutch small-business chart',
-    'Nederlands kleinbedrijf-rekeningschema',
+    'Nederlandse kleinbedrijf-rekeningschema',
+  ],
+  'finance.card.template.nl_eenmanszaak': [
+    'Dutch eenmanszaak chart',
+    'Nederlandse eenmanszaak-rekeningschema',
   ],
   'finance.card.add.empty': ['It starts without accounts.', 'Het begint zonder rekeningen.'],
   'finance.card.update.title': ['Change the details of {business}', 'De gegevens van {business} wijzigen'],
@@ -405,6 +504,10 @@ export const FINANCE = splitPairs({
   'finance.card.field.legalForm': ['Legal form', 'Rechtsvorm'],
   'finance.card.field.formKind': ['Business form', 'Ondernemingsvorm'],
   'finance.card.field.vatFiling': ['VAT filing', 'Btw-aangifte'],
+  'finance.card.field.vatSchemes': ['VAT scheme periods', 'Btw-regeling per periode'],
+  'finance.card.vatScheme.standard': ['Standard VAT', 'Normale btw'],
+  'finance.card.vatScheme.kor': ['KOR', 'KOR'],
+  'finance.card.vatScheme.exempt': ['Wholly exempt', 'Volledig vrijgesteld'],
   'finance.card.field.vatCashScheme': ['Cash scheme (kasstelsel)', 'Kasstelsel'],
   'finance.card.formKind.bv': ['BV', 'BV'],
   'finance.card.formKind.eenmanszaak': ['Eenmanszaak', 'Eenmanszaak'],
@@ -479,6 +582,8 @@ export const FINANCE = splitPairs({
   'finance.card.role.transit': ['Own transfers in transit', 'Kruisposten'],
   'finance.card.role.vat_settlement': ['VAT settlement', 'Afdracht btw'],
   'finance.card.role.vpb_payable': ['Corporate tax to pay', 'Te betalen vennootschapsbelasting'],
+  'finance.card.role.private_withdrawals': ['Private withdrawals', 'Privé-opnamen'],
+  'finance.card.role.private_deposits': ['Private deposits', 'Privé-stortingen'],
   'finance.card.bankField.name': ['Name', 'Naam'],
   'finance.card.bankField.iban': ['IBAN', 'IBAN'],
   'finance.card.bankField.currency': ['Currency', 'Valuta'],
@@ -507,5 +612,33 @@ export const FINANCE = splitPairs({
   'finance.look.pending_twin': [
     'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
     'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
+  ],
+  'finance.package.omitted.missing_file': [
+    'The original isn’t in the archive on disk.',
+    'Het origineel staat niet in het archief op schijf.',
+  ],
+  'finance.package.omitted.unreadable': [
+    'The original couldn’t be read from the archive.',
+    'Het origineel kon niet uit het archief worden gelezen.',
+  ],
+  'finance.package.omitted.photo_metadata': [
+    'Whombat couldn’t make a clean copy of this photo; it stays in Files.',
+    'Whombat kon geen schone kopie van deze foto maken; hij blijft in Bestanden.',
+  ],
+  'finance.package.omitted.vat_not_eur': [
+    'The VAT return is in euros, and this business keeps its books in another currency.',
+    'De btw-aangifte is in euro’s, en dit bedrijf houdt zijn boeken bij in een andere valuta.',
+  ],
+  'finance.package.omitted.no_retained_earnings': [
+    'Last year’s result has no account to go to yet, so these balances can’t be made.',
+    'Het resultaat van vorig jaar heeft nog geen rekening, dus deze saldi kunnen niet gemaakt worden.',
+  ],
+  'finance.package.omitted.too_large': [
+    'These balances add up to more than Whombat can count exactly.',
+    'Deze saldi lopen op tot meer dan Whombat precies kan tellen.',
+  ],
+  'finance.package.section.vat_filing': [
+    'Room for the VAT returns as filed and paid, in a later version.',
+    'Ruimte voor de btw-aangiften zoals ingediend en betaald, in een latere versie.',
   ],
 });

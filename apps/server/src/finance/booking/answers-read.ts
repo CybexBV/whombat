@@ -33,8 +33,10 @@ import {
   normalizeIban,
   orderBankAnswers,
   periodRange,
+  rangeFilesRegularReturn,
   suspenseAnswerFor,
   vatAnswerPeriodChoices,
+  vatSchemeForRange,
   vpbFiscalYearChoices,
 } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, ne, notInArray, sql } from 'drizzle-orm';
@@ -62,7 +64,8 @@ import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
 import { maskAccountRole } from '../roles';
-import { type ProposalRow, readsFinanceCostAnswers } from '../views';
+import { loadAdminVatSchemes } from '../vat-schemes';
+import { type ProposalRow, readsFinanceCostAnswers, readsFinanceEenmanszaak } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
 import { costAnswerChoice, readCostAnswerSetup } from './answers-cost';
 import {
@@ -526,6 +529,10 @@ export async function readBankLineAnswers(
     const lastEndedVat = lastEndedVatPeriod(line.bookingDate, vatCadence);
     const vatPeriods = vatAnswerPeriodChoices(refDay, vatCadence, admin.startDate);
     if (!vatPeriods.includes(lastEndedVat)) vatPeriods.unshift(lastEndedVat);
+    const schemes = await loadAdminVatSchemes(snap, admin);
+    const lastSpan = periodRange(lastEndedVat);
+    const lastScheme = vatSchemeForRange(schemes, lastSpan.from, lastSpan.to, vatFiling, admin.startDate);
+    const lastFilesReturns = vatFiling !== 'unity' && rangeFilesRegularReturn(lastScheme);
 
     // Run independent reads for VAT 5g match, payroll eligibility/rooms, and current-account balance in parallel.
     const offersCosts =
@@ -538,11 +545,10 @@ export async function readBankLineAnswers(
     const [vatMatchInfo, payrollActive, payrollOptions, currentAccountPreview, costSetup] = await Promise.all(
       [
         !isOwnAccount &&
-        (vatFiling === 'returns' || vatFiling === 'mixed') &&
-        !admin.vatCashScheme &&
+        lastFilesReturns &&
         admin.baseCurrency.toUpperCase() === 'EUR' &&
-        periodRange(lastEndedVat).from >= admin.startDate
-          ? checkLastEndedVat5gMatch(snap, burrowId, admin, lastEndedVat, line)
+        lastSpan.from >= admin.startDate
+          ? checkLastEndedVat5gMatch(snap, burrowId, admin, lastEndedVat, line, lastScheme === 'changed')
           : Promise.resolve({ matched: false, amount: null as number | null }),
         !isOwnAccount && line.amount < 0
           ? hasRecentPayroll(snap, admin.id, refDay, chart)
@@ -638,6 +644,16 @@ export async function readBankLineAnswers(
             });
           }
           break;
+        case 'money_to_you':
+          if (readsFinanceEenmanszaak(protocolMinor)) {
+            choices.push({ answer: 'money_to_you', ...roleChoice('private_withdrawals') });
+          }
+          break;
+        case 'money_from_you':
+          if (readsFinanceEenmanszaak(protocolMinor)) {
+            choices.push({ answer: 'money_from_you', ...roleChoice('private_deposits') });
+          }
+          break;
         case 'current_account': {
           const base = roleChoice('current_account');
           choices.push({
@@ -689,9 +705,11 @@ export async function readBankLineAnswers(
 async function checkLastEndedVat5gMatch(
   db: Reader,
   burrowId: string,
-  admin: { id: string; baseCurrency: string },
+  admin: { id: string; baseCurrency: string; vatCashScheme: boolean | null },
   period: PeriodKey,
   line: { id: string; amount: number },
+  /** The period's scheme changed: its 5g adds figures of different returns, so only the accountant's 5g matches. */
+  combined = false,
 ): Promise<{ matched: boolean; amount: number | null }> {
   // Check whether any posted (non-reversed) or pending VAT answer for `period` already exists.
   const [existingPending, existingPosted, refRow] = await Promise.all([
@@ -738,10 +756,11 @@ async function checkLastEndedVat5gMatch(
     return { matched: false, amount: null };
   }
 
+  // Use the accountant's 5g when present; otherwise Whombat's own complete 5g unless the business uses the cash scheme.
   let expected5g: number | null = null;
   if (refRow[0]?.vat !== undefined && refRow[0]?.vat !== null) {
     expected5g = refRow[0].vat;
-  } else {
+  } else if (!combined && !admin.vatCashScheme) {
     const rep = await vatReport(db, { id: admin.id, baseCurrency: admin.baseCurrency }, period);
     const fiveG = rep.rubrics.find((r) => r.rubric === '5g');
     if ((rep.toReviewCount ?? rep.toReview.length) === 0 && fiveG && fiveG.vatWhole !== null) {

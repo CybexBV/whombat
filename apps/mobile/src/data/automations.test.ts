@@ -1,21 +1,31 @@
-import { ApiError, automationOverview, decisionWaiting } from '@whombat/client';
+import {
+  ApiError,
+  type AutomationState,
+  automationListRows,
+  automationOverview,
+  decisionWaiting,
+} from '@whombat/client';
 import {
   type AgentScheduleView,
   type Automation,
   type AutomationAssessment,
+  type AutomationHouseState,
   type AutomationRun,
   type AutomationRunStatus,
   type AutomationRunStep,
   assessmentLine,
   assessmentMarkdown,
+  houseAutomationWhere,
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   automationDeleteText,
   automationGone,
   automationListText,
+  automationStateCardLines,
   canDeleteAutomation,
   conditionStory,
+  houseRows,
   onlyTellsYouRows,
   runActive,
   runSteps,
@@ -774,5 +784,80 @@ describe('Delete, and the agent’s schedules (AP-980…AP-983; automation-chat-
     expect(automationOverview(automations, { pending: false, failed: false, count: 2 }).schedules).toBe(
       'rows',
     );
+  });
+});
+
+describe('house automations on the list', () => {
+  const house = (over: Partial<AutomationHouseState>): AutomationHouseState => ({
+    owner: 'house',
+    targetRunner: 'house',
+    placementReasons: ['all_native'],
+    state: 'running_in_house',
+    revision: 1,
+    houseAckRevision: 1,
+    pendingSince: null,
+    ...over,
+  });
+
+  it('say where they run after On, and what is under way; an off one reads like any off row', () => {
+    const all = [
+      _automation({ id: 'aut_hall', house: house({}) }),
+      _automation({ id: 'aut_garden', house: house({ owner: 'server', state: 'moving_to_house' }) }),
+      _automation({ id: 'aut_off', status: 'disabled', house: house({ owner: null, state: 'off' }) }),
+      _automation({ id: 'aut_plain' }),
+    ];
+    const names = { agent: 'Neo', conversationTitle: () => undefined };
+    const rows = houseRows(
+      automationListRows(all, new Date('2026-09-24T09:00:00.000Z'), 'Europe/Amsterdam', names),
+      all,
+      undefined,
+      'Neo',
+    );
+    expect(rows.map((r) => r.house ?? null)).toEqual([
+      ['In the house'],
+      ['In Whombat', 'Moving to the house…'],
+      [],
+      null,
+    ]);
+  });
+});
+
+describe('the lines beside a house automation’s switch', () => {
+  const house = (over: Partial<AutomationHouseState>): AutomationHouseState => ({
+    owner: 'house',
+    targetRunner: 'house',
+    placementReasons: ['all_native'],
+    state: 'running_in_house',
+    revision: 2,
+    houseAckRevision: 2,
+    pendingSince: null,
+    ...over,
+  });
+  const on: AutomationState = {
+    tone: 'on',
+    runs: 'on',
+    label: 'On',
+    line: 'Last run worked',
+    last: 'Last run worked',
+    next: null,
+    planWaits: null,
+    waitingRun: null,
+  };
+  const off: AutomationState = { ...on, tone: 'off', runs: 'off', label: 'Off' };
+  const lines = (state: AutomationState, h: AutomationHouseState, locale = 'en') =>
+    automationStateCardLines(state, false, houseAutomationWhere(h, locale, 'Neo').state);
+
+  it('says first what the house still has to do, where the owner just switched it', () => {
+    expect(lines(off, house({ state: 'turning_off', revision: 3 }))).toEqual([
+      'Turning off…',
+      'Last run worked',
+    ]);
+    expect(lines(on, house({ houseAckRevision: 1 }))).toEqual(['Waiting for the house…', 'Last run worked']);
+    expect(lines(on, house({ houseAckRevision: 1 }), 'nl')[0]).not.toBe('Waiting for the house…');
+  });
+
+  it('says only the usual lines once the house has taken it', () => {
+    expect(lines(on, house({}))).toEqual(['Last run worked']);
+    expect(automationStateCardLines(on, false, null)).toEqual(['Last run worked']);
   });
 });

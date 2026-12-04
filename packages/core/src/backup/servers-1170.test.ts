@@ -74,8 +74,9 @@ function ok<T>(r: { ok: true; record: T } | { ok: false; problem: string }): T {
 
 describe('the servers category (CT-900, CT-901)', () => {
   it('sits after messages, holds sign-ins, and is on by default where offered', () => {
-    expect(BACKUP_CATEGORY_IDS).toHaveLength(11);
+    expect(BACKUP_CATEGORY_IDS).toHaveLength(12);
     expect(BACKUP_CATEGORY_IDS.indexOf('servers')).toBe(BACKUP_CATEGORY_IDS.indexOf('messages') + 1);
+    expect(BACKUP_CATEGORY_IDS.indexOf('house')).toBe(BACKUP_CATEGORY_IDS.indexOf('servers') + 1);
     expect(BACKUP_CATEGORY_LABELS.servers).toBe('Servers');
     expect(BACKUP_SECRET_CATEGORIES).toContain('servers');
     expect(BACKUP_DEFAULT_CATEGORIES).toContain('messages');
@@ -117,7 +118,7 @@ describe('the servers category (CT-900, CT-901)', () => {
         backupDefaults: [...BACKUP_CATEGORY_IDS],
       }),
     );
-    expect(settings.type === 'settings' && settings.backupDefaults).toHaveLength(11);
+    expect(settings.type === 'settings' && settings.backupDefaults).toHaveLength(12);
   });
 });
 

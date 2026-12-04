@@ -6,12 +6,27 @@
 import { type AutomationDefinition, type AutomationTrigger, isHelpdeskProduct } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { Tx } from '../db/client';
-import { catalogConnections } from '../db/schema/index';
+import { catalogConnections, houseCapabilities, houses } from '../db/schema/index';
 import { findMyBackgroundFor } from '../hosts/findmy-background';
 import { findMyConnectionRow } from '../hosts/findmy-connection';
 import { mailConnectionRow } from '../mail-triggers/index';
 import type { Services } from '../services';
 import { trackerConnectionRow } from '../trackers/connection';
+
+async function houseCapabilityIn(tx: Tx, burrowId: string, deviceId: string, capabilityId: string) {
+  const [row] = await tx
+    .select({ id: houseCapabilities.id })
+    .from(houseCapabilities)
+    .innerJoin(houses, eq(houses.id, houseCapabilities.houseId))
+    .where(
+      and(
+        eq(houses.burrowId, burrowId),
+        eq(houseCapabilities.deviceId, deviceId),
+        eq(houseCapabilities.id, capabilityId),
+      ),
+    );
+  return !!row;
+}
 
 async function catalogIdOf(tx: Tx, burrowId: string, connectionId: string): Promise<string | null> {
   const [row] = await tx
@@ -41,6 +56,13 @@ export async function triggerConnectionProblems(
       if ((await catalogIdOf(tx, burrowId, t.connectionId)) !== catalogId)
         problems.push(`There is no ${name} connection ${t.connectionId} on this Whombat.`);
     }
+    if (
+      t.kind === 'house' &&
+      !(await houseCapabilityIn(tx, burrowId, t.trigger.deviceId, t.trigger.capabilityId))
+    )
+      problems.push(
+        `There is no device ${t.trigger.deviceId} with ${t.trigger.capabilityId} in House on this Whombat.`,
+      );
     // Only Freshservice tickets have a type.
     if (t.kind === 'helpdesk') {
       const catalogId = await catalogIdOf(tx, burrowId, t.connectionId);
@@ -94,4 +116,8 @@ export function followTriggers(services: Services, triggers: readonly Automation
   if (has('findmy')) findMyBackgroundFor(services).nudge();
   if (has('home_state', 'protect'))
     void import('./home-triggers').then((m) => m.smartHomeTriggersFor(services).tick()).catch(() => {});
+  if (has('house'))
+    void import('../house/house-triggers')
+      .then((m) => m.houseTriggersFor(services).refresh())
+      .catch(() => {});
 }

@@ -86,6 +86,11 @@ export interface NotificationDraft {
    * screen on one of their devices gets no push for it.
    */
   view?: { conversationId: string; threadRootId: string | null };
+  /**
+   * True for urgent household safety alerts (such as a fired house alarm) that must break through quiet hours,
+   * Do not disturb, and active-client push holds.
+   */
+  breakThrough?: boolean;
 }
 
 /** Whether a recipient's push waits now (Do not disturb or quiet hours, in their zone, else the burrow's). */
@@ -283,11 +288,11 @@ async function preparePush(services: Services, drafts: readonly NotificationDraf
     const { burrowSlug } = draft;
     if (!burrowSlug) return null;
     // Do not disturb and quiet hours hold push back; the row above is in the inbox already (EP-14). So does reading it
-    // on the desk screen (DK-T13).
-    if (draft.pushHeld || quiet(row.principalId)) return null;
+    // on the desk screen (DK-T13). Safety breakthrough alerts (such as a fired house alarm) bypass quiet hours.
+    if (draft.pushHeld || (!draft.breakThrough && quiet(row.principalId))) return null;
     // Someone reading it right now sees it there, and so does someone who opened an older app in the last minute (NT-17);
-    // what needs them always buzzes.
-    if (row.kind !== 'needs_you') {
+    // what needs them (and breakthrough safety alerts) always buzzes.
+    if (row.kind !== 'needs_you' && !draft.breakThrough) {
       if (presence.activeWithin(row.principalId, PUSH_HOLD_ACTIVE_MS)) return null;
       const { view } = draft;
       if (view && presence.isViewing(row.principalId, view.conversationId, view.threadRootId)) return null;
@@ -313,6 +318,7 @@ async function preparePush(services: Services, drafts: readonly NotificationDraf
       path: linkPath(burrowSlug, row.link),
       // Says “no preview” outright, so a client never has to recognise the generic words in some language.
       ...(preview ? {} : { preview: false }),
+      ...(draft.breakThrough ? { urgent: true } : {}),
     };
     return {
       principalId: row.principalId,

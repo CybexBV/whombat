@@ -4,7 +4,7 @@
  * - BV current-account excessive-borrowing limit table and interest-note threshold;
  * - Payment reference (betalingskenmerk) extraction and privacy-preserving masking;
  * - Document-to-bank-line fit rule (shared by unbooked/booked draft look checks and the accountant's list);
- * - Declarative quick-answer table (one place to extend with eenmanszaak private answers later) and ordering;
+ * - Declarative quick-answer table (BV, eenmanszaak and form-neutral answers) and ordering;
  * - Period helpers for VAT, VPB fiscal years (including broken/long years) and payroll months.
  *
  * Pure: zero I/O, shared by server, web and client.
@@ -72,14 +72,25 @@ export function isTaxOfficeIban(iban: string | null | undefined): boolean {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Standard excessive-borrowing limit per calendar year in euro cents (Wet excessief lenen bij eigen vennootschap).
- * Years not yet listed read the latest year in the table. Check yearly alongside the tax office IBANs.
+ * Standard excessive-borrowing limit per calendar year in euro cents (Wet excessief lenen bij eigen vennootschap),
+ * measured on 31 December. Years not yet listed read the latest year in the table. Check yearly alongside the tax
+ * office IBANs. Read on belastingdienst.nl on 2026-12-03 (prive/werk_en_inkomen/bijzondere_situaties/
+ * geld_lenen_van_uw_bv/excessief-lenen-van-bv-beperkt: “De drempel voor een lening van uw bv is € 500.000 (2023:
+ * € 700.000)”; fisin2026 “Aanmerkelijk belang” for 2026).
  */
 export const CURRENT_ACCOUNT_LIMIT_CENTS: Readonly<Record<number, number>> = {
+  2023: 70_000_000, // €700,000
+  2024: 50_000_000, // €500,000
+  2025: 50_000_000, // €500,000
   2026: 50_000_000, // €500,000
 };
 
-/** Above €17,500 either way on a BV's current account, the tax office expects interest for the whole year. */
+/**
+ * Above €17,500 either way on a BV's current account, the tax office expects interest for the whole year. Read on
+ * belastingdienst.nl on 2026-12-03 (…/geld_lenen_van_uw_bv/voorwaarden_bij_de_rekening_courant: “Bij bedragen tot
+ * € 17.500 hoeft geen rente te worden berekend … Er mag het hele jaar nooit meer dan € 17.500 op de rekening-courant
+ * staan”, either way, and not for a loan).
+ */
 export const CURRENT_ACCOUNT_INTEREST_NOTE_CENTS = 1_750_000;
 
 /** The standard excessive-borrowing limit (in euro cents) for `year`, falling back to the latest year in the table. */
@@ -262,9 +273,7 @@ export function documentFitsBankLine(
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Specification for every built quick answer. Keeping the form, direction and role rules in this one table lets
- * eenmanszaak's private answers (`money_to_you` / `money_from_you`) be added in one place when an eenmanszaak pilot
- * is named.
+ * Specification for every quick answer, keeping form, direction and role rules in one table.
  */
 export interface BankAnswerSpec {
   answer: DraftAnswer;
@@ -285,7 +294,20 @@ export const BANK_ANSWER_SPECS: readonly BankAnswerSpec[] = [
   { answer: 'vat', direction: 'both', forms: 'all', role: 'vat_settlement', enabled: true },
   { answer: 'vpb', direction: 'both', forms: ['bv'], role: 'vpb_payable', enabled: true },
   { answer: 'payroll', direction: 'out', forms: 'all', role: null, enabled: true },
-  // Eenmanszaak private answers live here once a pilot is named (`money_to_you` / `money_from_you`, enabled: false).
+  {
+    answer: 'money_to_you',
+    direction: 'out',
+    forms: ['eenmanszaak'],
+    role: 'private_withdrawals',
+    enabled: true,
+  },
+  {
+    answer: 'money_from_you',
+    direction: 'in',
+    forms: ['eenmanszaak'],
+    role: 'private_deposits',
+    enabled: true,
+  },
   { answer: 'current_account', direction: 'both', forms: ['bv'], role: 'current_account', enabled: true },
   // A payment booked as a cost without a receipt (from release C2's answers): on the account the owner picks.
   { answer: 'receipt_lost', direction: 'out', forms: 'all', role: null, enabled: true },
@@ -320,11 +342,13 @@ export interface OrderBankAnswersInput {
  * Returns the quick answers offered for a bank line, in the exact display order specified by the plan:
  * - Own-account transfer: *Own transfer*, then *For my accountant* / *Decide later* (*Not to book* is placed beside
  *   them by the screen, first when already booked).
- * - Other lines: form-neutral answers always; BV adds *Corporate tax (VPB)* and *Current account with you*; *Payroll*
- *   only for money out when the business has a posted payroll liability credit in the last 13 months; *Own transfer*
- *   excluded when naming another business on the box.
- * - Order boosts: exact 5g match puts *VAT* first; payroll-room match puts *Payroll* first; tax-office IBAN puts tax
- *   answers first (with *Current account with you* right beside them in a BV).
+ * - Other lines: form-neutral answers always; BV adds *Corporate tax (VPB)* and *Current account with you*;
+ *   eenmanszaak adds *Money to you* (out) and *Money from you* (in); *Payroll* only for money out when the business
+ *   has a posted payroll liability credit in the last 13 months; *Own transfer* excluded when naming another business
+ *   on the box.
+ * - Order boosts: exact 5g match puts *VAT* first; payroll-room match puts *Payroll* first; tax-office IBAN puts
+ *   *Money to you* / *Money from you* first for an eenmanszaak (then the tax answers), and tax answers first (with
+ *   *Current account with you* beside them) for a BV.
  * - *Receipt lost* and *No receipt for this kind* (money out, with `costAnswers`, never to the tax office or another
  *   business on the box) come right before *For my accountant* / *Decide later*.
  */
@@ -362,6 +386,10 @@ export function orderBankAnswers(input: OrderBankAnswersInput): DraftAnswer[] {
   if (input.payrollRoomMatched) push('payroll');
 
   if (input.isTaxOffice) {
+    if (input.formKind === 'eenmanszaak') {
+      push('money_to_you');
+      push('money_from_you');
+    }
     push('vat');
     push('vpb');
     push('payroll');
@@ -373,6 +401,8 @@ export function orderBankAnswers(input: OrderBankAnswersInput): DraftAnswer[] {
     push('vat');
     push('vpb');
     push('payroll');
+    push('money_to_you');
+    push('money_from_you');
     push('current_account');
     push('receipt_lost');
     push('no_receipt_kind');

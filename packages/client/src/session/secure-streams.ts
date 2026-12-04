@@ -297,7 +297,10 @@ export function createStreams(core: StreamsCore) {
     // arrives and the box hashes the file once it is all there, so the file isn't read twice here.
     // Every box of session major 5 takes a backup file without its sha256 up front (it was minor 7 of major 4).
     // A finance document goes the same way (session minor 30): the box works out its sha256 as it stores it.
-    const unhashed = target.type === 'backup-file' || target.type === 'finance-document';
+    const unhashed =
+      target.type === 'backup-file' ||
+      target.type === 'finance-document' ||
+      target.type === 'house-setup-file';
     let whole: string | null = null;
     if (!unhashed) {
       // Pass 1: the whole-file hash, one chunk in memory at a time.
@@ -401,7 +404,14 @@ export function createStreams(core: StreamsCore) {
                 ? { type: 'dictation', burrow: target.burrow }
                 : target.type === 'finance-document'
                   ? { type: 'finance-document', burrow: target.burrow, uploadId: target.uploadId }
-                  : { type: 'attachment', burrow: target.burrow, attachmentId: target.attachmentId },
+                  : target.type === 'house-setup-file'
+                    ? {
+                        type: 'house-setup-file',
+                        burrow: target.burrow,
+                        setupId: target.setupId,
+                        name: target.name,
+                      }
+                    : { type: 'attachment', burrow: target.burrow, attachmentId: target.attachmentId },
           size: source.size,
           ...(whole ? { sha256: whole } : {}),
           chunkSize,

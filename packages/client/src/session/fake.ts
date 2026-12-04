@@ -152,6 +152,8 @@ export interface FakeApplianceOptions {
   direct?: DirectAddresses | null;
   /** What `welcome.edition` says (CT-1300); absent says none, as a 1.0 box (read as `commercial`). */
   edition?: Edition;
+  /** Optional per-topic authorization check for subscribe tests (returns denial reason, or null to grant). */
+  denyTopic?: (topic: string) => 'not_found' | 'forbidden' | null;
   /**
    * A runtime newer than these contracts (skew tests, AP-255): a message its schemas refuse (an error code or enum
    * member only a newer runtime has) goes out as it is instead of throwing.
@@ -950,7 +952,13 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
 
     subscribe(m: Extract<ClientMessage, { t: 'subscribe' }>) {
       subscribes.push({ sub: m.sub, topics: [...m.topics], after: m.after ?? null, at: Date.now() });
-      const topics = new Set(m.topics);
+      const topics = new Set<string>();
+      const denied: { topic: string; reason: 'not_found' | 'forbidden' }[] = [];
+      for (const topic of m.topics) {
+        const reason = options.denyTopic?.(topic) ?? null;
+        if (reason) denied.push({ topic, reason });
+        else topics.add(topic);
+      }
       // Subscribing again replaces it; until it is answered `subscribed`, nothing is subscribed.
       this.subs.delete(m.sub);
       if (repeatSnapshots > 0) {
@@ -967,7 +975,7 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
           if (e.cursor > after.n && topics.has(e.topic) && !this.sendEvent(m.sub, e)) return;
       }
       this.subs.set(m.sub, topics);
-      this.send({ t: 'subscribed', sub: m.sub, cursor: cursorOf(cursor), denied: [] });
+      this.send({ t: 'subscribed', sub: m.sub, cursor: cursorOf(cursor), denied });
     }
 
     /** `snapshot_required` at cursor `at`; the subscription is dropped, as the runtime does (nothing is subscribed meanwhile). */
@@ -1078,10 +1086,15 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
         });
         if (r.status >= 200 && r.status < 300) {
           const ep = API_ENDPOINTS.get(spec.op);
-          const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null);
+          const bytes =
+            r.body instanceof Uint8Array
+              ? r.body
+              : new TextEncoder().encode(
+                  typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null),
+                );
           found = {
             contentType: ep?.contentType ?? 'application/json',
-            bytes: new TextEncoder().encode(text),
+            bytes,
           };
         } else {
           // Refused as the runtime refuses it (CT-21): `stream_refused` with the op's words, its reason's code in
@@ -1148,7 +1161,9 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
             ? `dictation:${++dictations}`
             : spec.target.type === 'finance-document'
               ? spec.target.uploadId
-              : spec.target.attachmentId;
+              : spec.target.type === 'house-setup-file'
+                ? `hsetup_${spec.target.setupId}`
+                : spec.target.attachmentId;
       const target = spec.target;
       if (completed.has(attachmentId)) return this.refuse(stream, 'forbidden');
       // A recording over five minutes is refused before its bytes come.

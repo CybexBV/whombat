@@ -34,8 +34,9 @@ const FiscalYearSpan = z
 
 /**
  * Quick answers on a bank line (from FINANCE_FORMS_MINOR for `own_transfer`; extended at FINANCE_ANSWERS_MINOR with
- * `vat`, `vpb`, `payroll`, `current_account`, `for_accountant` and `decide_later`, and at FINANCE_COST_ANSWERS_MINOR
- * with `receipt_lost` and `no_receipt_kind`). Owner only; no assistant form.
+ * `vat`, `vpb`, `payroll`, `current_account`, `for_accountant` and `decide_later`, at FINANCE_EENMANSZAAK_MINOR with
+ * `money_to_you` and `money_from_you`, and at FINANCE_COST_ANSWERS_MINOR with `receipt_lost` and `no_receipt_kind`).
+ * Owner only; no assistant form.
  */
 export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
   z.strictObject({
@@ -56,6 +57,14 @@ export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
     answer: z.literal('payroll'),
     part: PayrollPart,
     period: PayrollPeriod,
+    expectedDraft: ExpectedDraft,
+  }),
+  z.strictObject({
+    answer: z.literal('money_to_you'),
+    expectedDraft: ExpectedDraft,
+  }),
+  z.strictObject({
+    answer: z.literal('money_from_you'),
     expectedDraft: ExpectedDraft,
   }),
   z.strictObject({

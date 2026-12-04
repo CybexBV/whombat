@@ -22,6 +22,7 @@
  */
 import type { ThingTone } from '@whombat/core';
 import type { CatalogConnectionRow } from '../../../connections/types';
+import { tryHaControlViaHouse } from '../../../desk/widgets/house-ha';
 import { badRequest, conflict } from '../../../lib/errors';
 import type { Services } from '../../../services';
 import { imageRef, thingImage } from '../../images';
@@ -31,6 +32,7 @@ import { type HaCommands, openHomeAssistant } from '../ha-socket';
 import { cachedRead, KIND_DEADLINE_MS, type Latest, liveRead, problemOf, withDeadline } from '../read';
 import type { KindAction } from '../registry';
 import type { KindCtx } from '../types';
+import { type HaServiceCall, planControlButtonCall } from './ha-plan';
 import {
   type ButtonCtx,
   button,
@@ -698,7 +700,7 @@ export function controlsPanel(read: HaControlsRead, ctx: ControlsCtx): ThingCont
     place: 'top',
     title: 'Controls',
     meta: read.pinned ? 'Your favourites in Home Assistant' : 'Lights that are on, scenes and scripts',
-    ...(read.pinned ? {} : { hint: HINT }),
+    ...(read.pinned ? { pinned: true } : { hint: HINT }),
     groups: ordered.slice(0, 16),
     empty: read.pinned
       ? 'None of the favourites answer just now.'
@@ -745,14 +747,7 @@ export async function haControlsPart(
 /* Buttons ------------------------------------------------------------------------------------------------------------ */
 
 /** A service call a button makes, and what it says. */
-export interface HaCall {
-  domain: string;
-  service: string;
-  data: Record<string, unknown>;
-  message: string;
-  title: string;
-  everyday: boolean;
-}
+export type HaCall = HaServiceCall;
 
 const STATE_OF = (read: HaControlsRead, id: string): HaState | null =>
   read.ids.includes(id) ? (read.states[id] ?? null) : null;
@@ -765,110 +760,14 @@ export function planCall(read: HaControlsRead, action: string, target: unknown, 
   if (typeof target !== 'string' || !target) throw badRequest('Say which control.');
   const state = STATE_OF(read, target);
   if (!state) throw badRequest('That isn’t one of the controls here any more. Read the page again.');
-  const domain = domainOf(target);
-  const name = str(state.a.friendly_name) ?? target;
-  const data = { entity_id: target };
-  if (state.s === 'unavailable') throw conflict(`${name} isn’t answering Home Assistant just now.`);
-  switch (action) {
-    case 'ha-switch': {
-      if (!SWITCHES.has(domain)) break;
-      const on = typeof value === 'boolean' ? value : state.s !== 'on';
-      return {
-        domain,
-        service: on ? 'turn_on' : 'turn_off',
-        data,
-        message: `Turned ${on ? 'on' : 'off'} ${name}.`,
-        title: `Turned ${on ? 'on' : 'off'} ${name}`,
-        everyday: true,
-      };
-    }
-    case 'ha-press': {
-      const press = PRESSES[domain];
-      if (!press) break;
-      return {
-        domain,
-        service: press.service,
-        data,
-        message: `${press.done} ${name}.`,
-        title: `${press.done} ${name}`,
-        everyday: true,
-      };
-    }
-    case 'ha-temp': {
-      if (domain !== 'climate') break;
-      const t = typeof value === 'number' ? value : Number(value);
-      const min = num(state.a.min_temp) ?? 7;
-      const max = num(state.a.max_temp) ?? 35;
-      if (!Number.isFinite(t) || t < min || t > max)
-        throw badRequest(`Choose a temperature from ${reading(min)} to ${reading(max)}.`);
-      if (num(state.a.temperature) === null) throw conflict(`${name} keeps a range, not one temperature.`);
-      const rounded = Math.round(t * 2) / 2;
-      return {
-        domain,
-        service: 'set_temperature',
-        data: { ...data, temperature: rounded },
-        message: `Set ${name} to ${reading(rounded)}°.`,
-        title: `Set ${name} to ${reading(rounded)}°`,
-        everyday: true,
-      };
-    }
-    case 'ha-cover': {
-      if (domain !== 'cover') break;
-      const verb = {
-        open: ['open_cover', 'Opening', 'Opened'],
-        close: ['close_cover', 'Closing', 'Closed'],
-        stop: ['stop_cover', 'Stopped', 'Stopped'],
-      }[String(value)];
-      const bit = { open: 1, close: 2, stop: 8 }[String(value)];
-      if (!verb || !bit || !((num(state.a.supported_features) ?? 0) & bit))
-        throw badRequest(`${name} can’t do that.`);
-      return {
-        domain,
-        service: verb[0] as string,
-        data,
-        message: `${verb[1]} ${name}.`,
-        title: `${verb[2]} ${name}`,
-        everyday: false,
-      };
-    }
-    case 'ha-lock': {
-      if (domain !== 'lock' || (value !== 'lock' && value !== 'unlock')) break;
-      return {
-        domain,
-        service: value,
-        data,
-        message: `${value === 'lock' ? 'Locking' : 'Unlocking'} ${name}.`,
-        title: `${value === 'lock' ? 'Locked' : 'Unlocked'} ${name}`,
-        everyday: false,
-      };
-    }
-    case 'ha-alarm': {
-      if (domain !== 'alarm_control_panel') break;
-      if (str(state.a.code_format))
-        throw conflict(`${name} needs its code: arm or disarm it in Home Assistant.`);
-      const plan = {
-        arm_home: ['alarm_arm_home', 'Arming', 'Armed', 1, ' at home'],
-        arm_away: ['alarm_arm_away', 'Arming', 'Armed', 2, ' (away)'],
-        disarm: ['alarm_disarm', 'Disarming', 'Disarmed', 0, ''],
-      }[String(value)] as [string, string, string, number, string] | undefined;
-      if (!plan || (plan[3] && !((num(state.a.supported_features) ?? 0) & plan[3])))
-        throw badRequest(`${name} can’t do that.`);
-      return {
-        domain,
-        service: plan[0],
-        data,
-        message: `${plan[1]} ${name}${plan[4]}.`,
-        title: `${plan[2]} ${name}${plan[4]}`,
-        everyday: false,
-      };
-    }
-  }
-  throw badRequest(`${name} has no such control.`);
+  return planControlButtonCall(target, state, action, value);
 }
 
-/** A control's button: checks it against the controls shown now, then calls the service as the connection. */
+/** A control's button: routes through House when this connection is an enabled House source, else calls HA directly. */
 function haControl(action: string): KindAction {
-  return async ({ services, row, now }, { target, value }) => {
+  return async ({ services, row, now, viewer }, { target, value }) => {
+    const viaHouse = await tryHaControlViaHouse(services, viewer, row, action, target, value);
+    if (viaHouse) return viaHouse;
     let read: HaControlsRead;
     try {
       read = await haControlsNow(services, row, now);

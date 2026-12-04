@@ -30,6 +30,7 @@ import {
   isCostAnswer,
   maskPaymentReference,
   purchasePairOf,
+  rangeIncludesKor,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -55,6 +56,7 @@ import { openItems } from '../booking/facts';
 import { type IbanHolders, ibanHoldersOf, pairDocumentOf, pairLineFacts } from '../booking/pairs';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import { type AdministrationRow, readsFinanceReceipts, readsFinanceRematch } from '../views';
 import {
   checkAccountantBalances,
@@ -125,7 +127,16 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, receiptItems, pairItems] =
+  const [
+    suspense,
+    bankLineItems,
+    balanceItems,
+    transitItems,
+    docAnomalyGapItems,
+    receiptItems,
+    pairItems,
+    vatSchemes,
+  ] =
     await Promise.all([
       loadSuspenseClearing(db, admin.id),
       classifyBankLineEntries(db, admin, chart, from, to, protocolMinor),
@@ -134,6 +145,7 @@ async function readAccountantReport(
       checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
       readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
       readsFinanceRematch(protocolMinor) ? purchasePairItems(db, admin.id, from, to) : [],
+      loadAdminVatSchemes(db, admin),
     ]);
 
   const items: AccountantReportItem[] = [];
@@ -233,7 +245,13 @@ async function readAccountantReport(
     officialFiler: admin.officialFiler as OfficialFiler,
     suspenseZeroHint,
     suspensePairedByAmount,
-    korTurnoverNote: admin.vatFiling === 'kor',
+    korTurnoverNote: rangeIncludesKor(
+      vatSchemes,
+      from,
+      to,
+      (admin.vatFiling as VatFiling | null) ?? null,
+      admin.startDate,
+    ),
     items,
   };
 }
@@ -256,8 +274,9 @@ async function classifyBankLineEntries(
   to: FinanceDate,
   protocolMinor?: number,
 ): Promise<AccountantReportItem[]> {
-  // Find every active (non-reversed, non-reversal, non-opening) entry in `[from, to]` linked to a bank line.
-  const entryIdsRows = await db
+  // Every active (non-reversed, non-reversal, non-opening) entry in `[from, to]` linked to a bank line, kept in SQL: a
+  // busy year has more of them than one query can carry as parameters.
+  const bankEntries = db
     .selectDistinct({ entryId: financeLines.entryId })
     .from(financeLines)
     .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
@@ -272,51 +291,50 @@ async function classifyBankLineEntries(
         NOT_IMPORTED_OPENING_SQL,
       ),
     );
-  if (entryIdsRows.length === 0) return [];
-
-  const entryIds = entryIdsRows.map((r) => r.entryId);
-  const [rows, ownAccountsMap, allOpenItems] = await Promise.all([
-    db
-      .select({
-        entryId: financeEntries.id,
-        entryNumber: financeEntries.number,
-        entryDate: financeEntries.entryDate,
-        entryDescription: financeEntries.description,
-        lineId: financeLines.id,
-        lineNo: financeLines.lineNo,
-        accountId: financeLines.accountId,
-        accountCode: financeAccounts.code,
-        accountName: financeAccounts.name,
-        accountRole: financeAccounts.role,
-        debit: financeLines.debit,
-        credit: financeLines.credit,
-        bankLineId: financeLines.bankLineId,
-        postingVersion: financePostings.proposalVersion,
-        proposalOrigin: financeProposals.origin,
-        proposalEdited: financeProposals.edited,
-        blId: financeBankLines.id,
-        blBankAccountId: financeBankLines.bankAccountId,
-        blBookingDate: financeBankLines.bookingDate,
-        blAmount: financeBankLines.amount,
-        blCurrency: financeBankLines.currency,
-        blCounterpartyName: financeBankLines.counterpartyName,
-        blCounterpartyIban: financeBankLines.counterpartyIban,
-        blDescription: financeBankLines.description,
-        blEndToEndId: financeBankLines.endToEndId,
-      })
-      .from(financeLines)
-      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
-      .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-      .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-      .leftJoin(financeBankLines, eq(financeBankLines.id, financeLines.bankLineId))
-      .where(inArray(financeLines.entryId, entryIds))
-      .orderBy(asc(financeEntries.entryDate), asc(financeEntries.number), asc(financeLines.lineNo)),
+  const rows = await db
+    .select({
+      entryId: financeEntries.id,
+      entryNumber: financeEntries.number,
+      entryDate: financeEntries.entryDate,
+      entryDescription: financeEntries.description,
+      lineId: financeLines.id,
+      lineNo: financeLines.lineNo,
+      accountId: financeLines.accountId,
+      accountCode: financeAccounts.code,
+      accountName: financeAccounts.name,
+      accountRole: financeAccounts.role,
+      debit: financeLines.debit,
+      credit: financeLines.credit,
+      bankLineId: financeLines.bankLineId,
+      postingVersion: financePostings.proposalVersion,
+      proposalOrigin: financeProposals.origin,
+      proposalEdited: financeProposals.edited,
+      blId: financeBankLines.id,
+      blBankAccountId: financeBankLines.bankAccountId,
+      blBookingDate: financeBankLines.bookingDate,
+      blAmount: financeBankLines.amount,
+      blCurrency: financeBankLines.currency,
+      blCounterpartyName: financeBankLines.counterpartyName,
+      blCounterpartyIban: financeBankLines.counterpartyIban,
+      blDescription: financeBankLines.description,
+      blEndToEndId: financeBankLines.endToEndId,
+    })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .leftJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+    .leftJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+    .leftJoin(financeBankLines, eq(financeBankLines.id, financeLines.bankLineId))
+    .where(inArray(financeLines.entryId, bankEntries))
+    .orderBy(asc(financeEntries.entryDate), asc(financeEntries.number), asc(financeLines.lineNo));
+  if (rows.length === 0) return [];
+  const [ownAccountsMap, allOpenItems] = await Promise.all([
     ownBankAccounts(db, [admin.id]),
     openItems(db, [admin.id]),
   ]);
 
-  // Preload live booked dossiers that still have an open item (for the posted-answer-fits-document check).
+  // Preload live booked dossiers that still have an open item (for the posted-answer-fits-document check), as one array
+  // rather than a parameter each: a busy business has more open invoices than one query can carry as parameters.
   const openByDossier = new Map<string, (typeof allOpenItems)[number]>();
   for (const oi of allOpenItems) {
     if (oi.open !== 0 && oi.dossierId && !openByDossier.has(oi.dossierId)) {
@@ -344,7 +362,10 @@ async function classifyBankLineEntries(
           .from(financeDossiers)
           .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
           .where(
-            and(inArray(financeDossiers.id, [...openByDossier.keys()]), eq(financeDossiers.status, 'booked')),
+            and(
+              sql`${financeDossiers.id} = any(${sql.param([...openByDossier.keys()])}::text[])`,
+              eq(financeDossiers.status, 'booked'),
+            ),
           );
 
   const ownIbans = new Map((ownAccountsMap.get(admin.id) ?? []).map((a) => [a.id, a.iban]));
@@ -532,9 +553,28 @@ async function classifyBankLineEntries(
             maskedReference: maskedRef,
             description: first.entryDescription,
           });
+        } else if (cl.accountRole === 'private_withdrawals' || cl.accountRole === 'private_deposits') {
+          const dir: 'to_you' | 'from_you' = cl.debit > cl.credit ? 'to_you' : 'from_you';
+          checkDocFitAnswer = dir === 'to_you' ? 'money_to_you' : 'money_from_you';
+          items.push({
+            kind: 'private_movement',
+            entryId,
+            entryNumber: first.entryNumber,
+            entryDate: first.entryDate,
+            bankLineId: bankRow.bankLineId,
+            accountCode: cl.accountCode,
+            accountName: cl.accountName,
+            direction: dir,
+            debit: cl.debit,
+            credit: cl.credit,
+            description: first.entryDescription,
+          });
         } else if (
           cl.accountRole === 'current_account' ||
-          (admin.formKind === 'eenmanszaak' && cl.accountCode === '0700')
+          (admin.formKind === 'eenmanszaak' &&
+            admin.chartTemplate === 'nl_small_business' &&
+            cl.accountCode === '0700' &&
+            cl.accountRole === null)
         ) {
           checkDocFitAnswer = 'current_account';
           items.push({
@@ -548,22 +588,6 @@ async function classifyBankLineEntries(
             debit: cl.debit,
             credit: cl.credit,
             counterpartyName: bankRow.blCounterpartyName,
-            description: first.entryDescription,
-          });
-        } else if (cl.accountRole === 'private_withdrawals' || cl.accountRole === 'private_deposits') {
-          const dir = cl.accountRole === 'private_withdrawals' ? 'to_you' : 'from_you';
-          checkDocFitAnswer = dir === 'to_you' ? 'money_to_you' : 'money_from_you';
-          items.push({
-            kind: 'private_movement',
-            entryId,
-            entryNumber: first.entryNumber,
-            entryDate: first.entryDate,
-            bankLineId: bankRow.bankLineId,
-            accountCode: cl.accountCode,
-            accountName: cl.accountName,
-            direction: dir,
-            debit: cl.debit,
-            credit: cl.credit,
             description: first.entryDescription,
           });
         } else if (payrollPartByAccountId.has(cl.accountId)) {

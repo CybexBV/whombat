@@ -28,6 +28,7 @@ import {
   minorToDecimal,
   roleFitsAccountType,
   rolesFor,
+  templateForForm,
 } from '@whombat/core/finance';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -42,7 +43,7 @@ import {
   financeEntries,
   financeProposals,
 } from '../../db/schema/index';
-import { type ServerMessageKey, tServer } from '../../i18n/catalog';
+import { isEnglish, type ServerMessageKey, tServer } from '../../i18n/catalog';
 import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import {
   LEFT_BEHIND_BALANCE_ROLES,
@@ -52,7 +53,7 @@ import {
 import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
 import { toFinanceDossierSummary } from '../documents/views';
-import { checkDraftFits } from '../ledger/approve';
+import { checkDraftFits, checkVatHold } from '../ledger/approve';
 import { inSnapshot } from '../ledger/snapshot';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
@@ -311,6 +312,30 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
       return [t(`finance.card.look.payroll_period_paid.${reason.part}`)];
     case 'payroll_period_exceeds':
       return [t('finance.card.look.payroll_period_exceeds', { period: reason.period })];
+    case 'vat_sale_in_no_returns':
+      return [t('finance.card.look.vat_sale_in_no_returns')];
+    case 'vat_eu_goods_threshold':
+      return [t('finance.card.look.vat_eu_goods_threshold')];
+    case 'vat_gross_in_returns':
+      return [t('finance.card.look.vat_gross_in_returns')];
+    case 'vat_credit_note_scheme':
+      return [
+        t(
+          reason.why === 'booked_with_vat'
+            ? 'finance.card.look.vat_credit_note_booked_with_vat'
+            : 'finance.card.look.vat_credit_note_unknown',
+        ),
+      ];
+    case 'vat_credit_note_booking':
+      return [
+        t(
+          reason.why === 'booked_with_vat'
+            ? 'finance.card.look.vat_credit_note_booked_with_vat'
+            : reason.why === 'vat_due'
+              ? 'finance.card.look.vat_credit_note_vat_due'
+              : 'finance.card.look.vat_credit_note_booked_without_vat',
+        ),
+      ];
     default:
       return [];
   }
@@ -332,8 +357,10 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
         problems: view.problems,
       });
     const currency = admin?.currency ?? 'EUR';
-    // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
+    // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first. Nor
+    // one its VAT holds.
     await checkDraftFits(snap, row, currency);
+    await checkVatHold(snap, row);
     const business = admin?.name ?? null;
     const lookReasons = view.lookReasons ?? [];
     const lookLines = lookReasons.flatMap((r) => lookCardLine(r, t));
@@ -684,6 +711,7 @@ const FIELD_LABELS = [
   'legalForm',
   'formKind',
   'vatFiling',
+  'vatSchemes',
   'vatCashScheme',
   'country',
   'registrationId',
@@ -702,12 +730,42 @@ const FIELD_LABELS = [
 
 const blank = (v: unknown) => v === null || v === '' || (Array.isArray(v) && v.length === 0);
 
-function fieldValue(field: (typeof FIELD_LABELS)[number], value: unknown, t: Words): string {
+/** A day of the books as the owner reads it (“1 April 2026”, “1 april 2026”). */
+function cardDay(day: string, locale: string | null | undefined): string {
+  const at = new Date(`${day}T00:00:00Z`);
+  if (Number.isNaN(at.getTime())) return day;
+  return at.toLocaleDateString(isEnglish(locale) ? 'en-GB' : 'nl-NL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+function fieldValue(
+  field: (typeof FIELD_LABELS)[number],
+  value: unknown,
+  t: Words,
+  locale: string | null | undefined,
+): string {
   if (field === 'formKind' && typeof value === 'string') {
     return t(`finance.card.formKind.${value}` as ServerMessageKey);
   }
   if (field === 'vatFiling' && typeof value === 'string') {
     return t(`finance.card.vatFiling.${value}` as ServerMessageKey);
+  }
+  if (field === 'vatSchemes' && Array.isArray(value)) {
+    const formatted = value
+      .filter(
+        (v): v is { startsOn: string; endsOn: string | null; scheme: string } =>
+          typeof v === 'object' && v !== null && typeof (v as { startsOn?: unknown }).startsOn === 'string',
+      )
+      .map((p) => {
+        const name = t(`finance.card.vatScheme.${p.scheme}` as ServerMessageKey);
+        const from = cardDay(p.startsOn, locale);
+        return p.endsOn ? `${name} (${from} – ${cardDay(p.endsOn, locale)})` : `${name} (${from} →)`;
+      });
+    return formatted.length > 0 ? formatted.join(', ') : t('finance.card.field.empty');
   }
   if (field === 'vatCashScheme' && typeof value === 'boolean') {
     return t(value ? 'finance.card.yes' : 'finance.card.no');
@@ -719,13 +777,18 @@ function fieldValue(field: (typeof FIELD_LABELS)[number], value: unknown, t: Wor
  * A business's details as `Label: value` lines, in the order the settings screen shows them. A new business lists only
  * what it is given (`skipBlank`); a change also says what it empties.
  */
-function fieldLines(values: Record<string, unknown>, t: Words, skipBlank = false): string[] {
+function fieldLines(
+  values: Record<string, unknown>,
+  t: Words,
+  locale: string | null | undefined,
+  skipBlank = false,
+): string[] {
   return FIELD_LABELS.filter(
     (f) => f in values && values[f] !== undefined && !(skipBlank && blank(values[f])),
   ).map((f) =>
     t('finance.card.field', {
       label: t(`finance.card.field.${f}` as ServerMessageKey),
-      value: fieldValue(f, values[f], t),
+      value: fieldValue(f, values[f], t, locale),
     }),
   );
 }
@@ -751,22 +814,29 @@ const settingsCard = (
 
 /** Adding a business. */
 export const askAddAdministration: FinanceAsk<
-  Record<string, unknown> & { name: string; chart?: string }
+  Record<string, unknown> & { name: string; chart?: string; formKind?: FormKind | null }
 > = async (input, ask) => {
   const t = wordsFor(ask);
+  const resolvedChart = input.chart === 'empty' ? 'empty' : templateForForm(input.formKind ?? null);
   const chartLine =
-    input.chart === 'empty'
+    resolvedChart === 'empty'
       ? t('finance.card.add.empty')
-      : input.chart === 'nl_small_business'
+      : resolvedChart === 'nl_small_business'
         ? t('finance.card.add.chartNamed', { template: t('finance.card.template.nl_small_business') })
-        : t('finance.card.add.chart');
+        : resolvedChart === 'nl_eenmanszaak'
+          ? t('finance.card.add.chartNamed', { template: t('finance.card.template.nl_eenmanszaak') })
+          : t('finance.card.add.chart');
   return settingsCard(ask, t, {
     act: 'add_administration',
     business: input.name,
     title: t('finance.card.add.title', { business: input.name }),
     question: 'finance.card.add.question',
-    whatHappens: [...fieldLines(input, t, true), chartLine],
-    facts: { input },
+    whatHappens: [...fieldLines(input, t, ask.locale, true), chartLine],
+    // When `chart` is omitted ("the template for its form"), hash with the previous runtime's Zod default
+    // (`nl_small_business`) so a pending card passes `cardStillTrue` cleanly after a rollback.
+    facts: {
+      input: input.chart === undefined ? { ...input, chart: 'nl_small_business' } : input,
+    },
   });
 };
 
@@ -795,8 +865,10 @@ export const askUpdateAdministration: FinanceAsk<{
     title: t('finance.card.update.title', { business: admin.name }),
     question: 'finance.card.update.question',
     whatHappens: [
-      ...fieldLines(input.changes, t),
-      ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
+      ...fieldLines(input.changes, t, ask.locale),
+      ...(input.effectiveFrom
+        ? [t('finance.card.update.from', { date: cardDay(input.effectiveFrom, ask.locale) })]
+        : []),
       ...(freedAnswerDrafts > 0 ? [t('finance.card.freedAnswers', { count: freedAnswerDrafts })] : []),
     ],
     facts: {
@@ -998,7 +1070,9 @@ export const askAccounts: FinanceAsk<{
         }),
       ),
       ...(freedAnswerDrafts > 0 ? [t('finance.card.freedAnswers', { count: freedAnswerDrafts })] : []),
-      ...(input.effectiveFrom ? [t('finance.card.update.from', { date: input.effectiveFrom })] : []),
+      ...(input.effectiveFrom
+        ? [t('finance.card.update.from', { date: cardDay(input.effectiveFrom, ask.locale) })]
+        : []),
     ],
     facts: {
       administrationId: admin.id,

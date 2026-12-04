@@ -25,6 +25,8 @@ import { DOMAIN_MESSAGES } from './messages/domain.js';
 import { GATEWAY } from './messages/gateway.js';
 import { GRANTS_MESSAGES } from './messages/grants.js';
 import { HOST_WATCH } from './messages/host-watch.js';
+import { HOUSE_MESSAGES } from './messages/house.js';
+import { HOUSE_AUTOMATION_VIEWS } from './messages/house-automation-views.js';
 import { KEYS } from './messages/keys.js';
 import { LABELS_MESSAGES } from './messages/labels.js';
 import { LIVE_MESSAGES } from './messages/live.js';
@@ -52,6 +54,7 @@ export const EN = {
   ...BACKUP_FILES.en,
   ...RECIPES.en,
   ...AUTOMATION_VIEWS.en,
+  ...HOUSE_AUTOMATION_VIEWS.en,
   ...SCHEDULE.en,
   ...SPEND.en,
   ...VAULT.en,
@@ -60,6 +63,7 @@ export const EN = {
   ...APPROVALS.en,
   ...KEYS.en,
   ...HOST_WATCH.en,
+  ...HOUSE_MESSAGES.en,
   ...PROTECTED_MESSAGES.en,
   ...CONNECTION_MESSAGES.en,
   ...DOMAIN_MESSAGES.en,
@@ -86,6 +90,7 @@ export const NL: { [K in CoreMessageKey]: MessageValue } = {
   ...BACKUP_FILES.nl,
   ...RECIPES.nl,
   ...AUTOMATION_VIEWS.nl,
+  ...HOUSE_AUTOMATION_VIEWS.nl,
   ...SCHEDULE.nl,
   ...SPEND.nl,
   ...VAULT.nl,
@@ -94,6 +99,7 @@ export const NL: { [K in CoreMessageKey]: MessageValue } = {
   ...APPROVALS.nl,
   ...KEYS.nl,
   ...HOST_WATCH.nl,
+  ...HOUSE_MESSAGES.nl,
   ...PROTECTED_MESSAGES.nl,
   ...CONNECTION_MESSAGES.nl,
   ...DOMAIN_MESSAGES.nl,

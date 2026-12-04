@@ -13,6 +13,7 @@ import {
   receiptDecision,
   receiptFields,
   receiptParts,
+  receiptVatFiling,
   receiptVatGroups,
   statementsCover,
 } from './receipts.js';
@@ -235,6 +236,32 @@ describe('receiptDecision', () => {
     expect(receiptDecision(stay, 'kor').checks).not.toContain('staff_stay');
     expect(receiptDecision(stay, 'exempt').checks).not.toContain('staff_stay');
     expect(receiptDecision({ ...stay, abroad: true }, 'returns').checks).not.toContain('staff_stay');
+  });
+});
+
+describe('receiptVatFiling', () => {
+  const korSpring = [
+    { startsOn: '2027-01-01', endsOn: '2027-03-31', scheme: 'kor' as const },
+    { startsOn: '2027-04-01', endsOn: null, scheme: 'standard' as const },
+  ];
+
+  it('takes the scheme of the receipt’s own day, keeping a mixed filing on standard days', () => {
+    expect(receiptVatFiling(korSpring, '2027-03-04', 'mixed')).toBe('kor');
+    expect(receiptVatFiling(korSpring, '2027-04-02', 'mixed')).toBe('mixed');
+    expect(receiptVatFiling(korSpring, '2027-04-02', 'returns')).toBe('returns');
+    // Today on the KOR, a day before it began still deducts.
+    expect(
+      receiptVatFiling([{ startsOn: '2027-03-01', endsOn: null, scheme: 'kor' }], '2027-02-10', 'kor'),
+    ).toBe('returns');
+    expect(receiptDecision(typed(), receiptVatFiling(korSpring, typed().date, 'returns')).why).toBe(
+      'no_returns',
+    );
+  });
+
+  it('falls back on the filing without dated schemes, and stays unconfirmed without one', () => {
+    expect(receiptVatFiling([], '2027-03-04', 'exempt')).toBe('exempt');
+    expect(receiptVatFiling(undefined, '2027-03-04', 'unity')).toBe('unity');
+    expect(receiptVatFiling([], '2027-03-04', null)).toBeNull();
   });
 });
 

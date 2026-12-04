@@ -9,11 +9,10 @@ import { financeAdminChanges, financeAdministrations } from '../../db/schema/ind
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { addressFinderFor } from '../address';
+import { financeClosePeriod, financeReopenPeriod } from '../commands/periods';
 import {
   financeApplyTemplate,
-  financeClosePeriod,
   financeCreateAdministration,
-  financeReopenPeriod,
   financeSetEnabled,
   financeUpdateAdministration,
   financeUpsertAccounts,
@@ -25,8 +24,10 @@ import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '.
 import { inSnapshot } from '../reports/balances';
 import { maskAccount, roleVisibleTo } from '../roles';
 import { financeStatus } from '../status';
+import { loadAdminVatSchemes, loadVatSchemes } from '../vat-schemes';
 import {
   readsFinanceForms,
+  readsFinanceVatScheme,
   toFinanceAccount,
   toFinanceAdministration,
   toFinanceBankAccount,
@@ -55,7 +56,12 @@ export const financeSettingsRoutes: RouteDef[] = [
       .from(financeAdministrations)
       .where(eq(financeAdministrations.burrowId, access.burrow.id))
       .orderBy(asc(financeAdministrations.name));
-    return { administrations: rows.map((row) => toFinanceAdministration(row, protocolMinor)) };
+    const schemes = await loadVatSchemes(services.db, rows);
+    return {
+      administrations: rows.map((row) =>
+        toFinanceAdministration(row, protocolMinor, schemes.get(row.id) ?? []),
+      ),
+    };
   }),
 
   // Only the postcode and number leave the box, for the business form's address (`../address`).
@@ -65,30 +71,41 @@ export const financeSettingsRoutes: RouteDef[] = [
 
   financeRoute(F.administrationsGet, async ({ access, services, params, protocolMinor }) => {
     const row = await administrationOf(services.db, access.burrow.id, params.administrationId);
-    const changes = await services.db
-      .select()
-      .from(financeAdminChanges)
-      .where(eq(financeAdminChanges.adminId, row.id))
-      .orderBy(desc(financeAdminChanges.version), desc(financeAdminChanges.at))
-      .limit(FINANCE_LIST_MAX);
+    const [changes, schemes] = await Promise.all([
+      services.db
+        .select()
+        .from(financeAdminChanges)
+        .where(eq(financeAdminChanges.adminId, row.id))
+        .orderBy(desc(financeAdminChanges.version), desc(financeAdminChanges.at))
+        .limit(FINANCE_LIST_MAX),
+      loadAdminVatSchemes(services.db, row),
+    ]);
+    // An app before dated schemes knows no `vatSchemes` field: its history leaves them out.
+    const knowsSchemes = readsFinanceVatScheme(protocolMinor);
     return {
-      administration: toFinanceAdministration(row, protocolMinor),
-      changes: changes.map(
-        (c): FinanceAdministrationChange => ({
-          id: c.id,
-          administrationId: c.adminId,
-          version: c.version,
-          effectiveFrom: c.effectiveFrom,
-          changed: c.changed as Record<string, { from: JsonValue; to: JsonValue }>,
-          at: c.at.toISOString(),
-        }),
-      ),
+      administration: toFinanceAdministration(row, protocolMinor, schemes),
+      changes: changes.flatMap((c): FinanceAdministrationChange[] => {
+        const changed = { ...(c.changed as Record<string, { from: JsonValue; to: JsonValue }>) };
+        if (!knowsSchemes) delete changed.vatSchemes;
+        if (Object.keys(changed).length === 0) return [];
+        return [
+          {
+            id: c.id,
+            administrationId: c.adminId,
+            version: c.version,
+            effectiveFrom: c.effectiveFrom,
+            changed,
+            at: c.at.toISOString(),
+          },
+        ];
+      }),
     };
   }),
 
   financeRoute(F.administrationsCreate, async (ctx) => {
     const row = await commitAs(ctx, financeCreateAdministration, ctx.body);
-    return { administration: toFinanceAdministration(row, ctx.protocolMinor) };
+    const schemes = await loadAdminVatSchemes(ctx.services.db, row);
+    return { administration: toFinanceAdministration(row, ctx.protocolMinor, schemes) };
   }),
 
   financeRoute(F.administrationsUpdate, async (ctx) => {
@@ -98,7 +115,7 @@ export const financeSettingsRoutes: RouteDef[] = [
       ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
     });
     return {
-      administration: toFinanceAdministration(out.administration, ctx.protocolMinor),
+      administration: toFinanceAdministration(out.administration, ctx.protocolMinor, out.vatSchemes),
       ...(readsFinanceForms(ctx.protocolMinor) ? { freedAnswerDrafts: out.freedAnswerDrafts } : {}),
     };
   }),
@@ -140,6 +157,7 @@ export const financeSettingsRoutes: RouteDef[] = [
     const out = await commitAs(ctx, financeApplyTemplate, {
       administrationId: ctx.params.administrationId,
       ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
     });
     return {
       administrationVersion: out.administration.version,

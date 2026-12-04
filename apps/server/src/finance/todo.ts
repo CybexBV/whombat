@@ -12,8 +12,10 @@ import type {
   DossierStatus,
   FieldCheck,
   FinanceBankLine,
+  FinanceDeadlineReminder,
   FinanceDossierSummary,
   FinanceItemAsk,
+  FinanceOverdueInvoice,
   FinanceProposal,
   FinanceRouting,
   FinanceTodoItem,
@@ -24,7 +26,10 @@ import type {
 } from '@whombat/core';
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import {
+  activeDeadlineReminders,
   compareTodo,
+  deadlineTodoKey,
+  overdueInvoiceTodoKey,
   placeTodo,
   relatedInvoice,
   relatedPayment,
@@ -61,19 +66,25 @@ import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
 import { dayIn } from './dates';
+import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { loadItemAsks } from './receipts/asks';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
+import { yearEndTodo } from './reports/year-end';
 import { roleVisibleTo } from './roles';
+import { hasPostedPurchaseDocument } from './vat-schemes';
 import {
   readsFinanceAnswers,
+  readsFinanceDeadlines,
   readsFinanceForms,
   readsFinanceGuards,
   readsFinancePaysItem,
   readsFinanceReceipts,
+  readsFinanceVatScheme,
+  readsFinanceYearEnd,
 } from './views';
 
 type Reader = Db | Tx;
@@ -93,7 +104,7 @@ interface TodoQuery {
   staging?: boolean | undefined;
   group?: TodoGroup | undefined;
   reason?: QuestionReason | undefined;
-  only?: 'bank' | undefined;
+  only?: 'bank' | 'overdue' | 'deadlines' | undefined;
   cursor?: string | undefined;
   limit: number;
 }
@@ -461,7 +472,9 @@ async function buildTodoStrips(
     return a ? [a.id] : [];
   });
 
-  const [vatLineAccounts, balance0700Rows] = await Promise.all([
+  // A first KOR or exempt answer asks from which day it counts only once a purchase is booked (minor 61).
+  const asksSchemeStart = readsFinanceVatScheme(protocolMinor);
+  const [vatLineAccounts, balance0700Rows, purchasePosted] = await Promise.all([
     neededAssetIds.length === 0
       ? []
       : db
@@ -487,6 +500,13 @@ async function buildTodoStrips(
           .from(financeLines)
           .where(inArray(financeLines.accountId, code0700Ids))
           .groupBy(financeLines.accountId),
+    Promise.all(
+      needed.map(async (n) =>
+        asksSchemeStart && n.needsForm && n.admin.vatFiling === null
+          ? [n.admin.id, await hasPostedPurchaseDocument(db, n.admin.id)]
+          : [n.admin.id, null],
+      ),
+    ).then((pairs) => new Map(pairs as [string, boolean | null][])),
   ]);
 
   const vatBlockedIds = new Set(vatLineAccounts.map((r) => r.accountId));
@@ -523,6 +543,9 @@ async function buildTodoStrips(
       vatBlockedCodes,
       bankMappedCodes,
       ...(bal0700 !== 0 ? { balance0700: bal0700 } : {}),
+      ...(typeof purchasePosted.get(admin.id) === 'boolean'
+        ? { purchasePosted: purchasePosted.get(admin.id) as boolean }
+        : {}),
     };
   });
 }
@@ -546,23 +569,50 @@ export async function financeTodo(
   query: TodoQuery,
   protocolMinor?: number,
   rolesReady = true,
+  /**
+   * The box's today: overdue invoices and deadlines are read against it (the clock's day without it), and with it (from
+   * the year-end minor) To do also names the year-end checklists still open.
+   */
   today?: string,
 ): Promise<FinanceTodoList> {
   return inSnapshot(db, async (snapshot) => {
     const guards = readsFinanceGuards(protocolMinor);
     const forms = readsFinanceForms(protocolMinor);
-    const gathered = await gather(snapshot, burrowId, query);
+    const deadlinesOn = readsFinanceDeadlines(protocolMinor);
+    const todayDay = today ?? new Date().toISOString().slice(0, 10);
+    const [gathered, loadedDeadlines] = await Promise.all([
+      gather(snapshot, burrowId, query),
+      deadlinesOn && !query.staging
+        ? loadBusinessDeadlines(snapshot, burrowId, todayDay, query.administrationId, { allowMissing: true })
+        : null,
+    ]);
     const toBookRows = gathered.lineRows.filter((l) => l.status === 'new' && !l.proposalId);
     const toBookAdminIds = [...new Set(toBookRows.map((l) => l.adminId))];
     const draftAdminIds = [...new Set(gathered.draftRows.map((d) => d.adminId))];
     const allAdminIds = [...new Set([...toBookAdminIds, ...draftAdminIds])];
+    const deadlineAdminIds = loadedDeadlines ? loadedDeadlines.admins.map((a) => a.id) : [];
 
-    const [ownAccounts, boundsByAdmin, allOpenItems, ownTransfers] = await Promise.all([
+    const [ownAccounts, boundsByAdmin, allOpenItems, ownTransfers, overdueInvoices] = await Promise.all([
       allAdminIds.length > 0 ? ownBankAccounts(snapshot, allAdminIds) : new Map(),
       allAdminIds.length > 0 ? postingBounds(snapshot, allAdminIds) : new Map(),
       allAdminIds.length > 0 ? openItems(snapshot, allAdminIds) : [],
       allAdminIds.length > 0 ? loadOwnTransferSnapshot(snapshot, burrowId, allAdminIds) : undefined,
+      deadlinesOn && deadlineAdminIds.length > 0
+        ? loadOverdueSales(snapshot, burrowId, deadlineAdminIds, todayDay)
+        : [],
     ]);
+    const deadlineReminders = loadedDeadlines
+      ? [...loadedDeadlines.byAdmin.values()].flatMap((b) => activeDeadlineReminders(b.deadlines))
+      : [];
+    const overdueByKey = new Map(
+      overdueInvoices.map((inv) => [
+        overdueInvoiceTodoKey(inv.administrationId, inv.itemRef, inv.dossierId),
+        inv,
+      ]),
+    );
+    const deadlineByKey = new Map(
+      deadlineReminders.map((dl) => [deadlineTodoKey(dl.administrationId, dl.kind, dl.period), dl]),
+    );
     const ownIbansByAdmin = new Map(
       [...ownAccounts.keys()].map((adminId) => [adminId, ownAccountIbansMap(ownAccounts, adminId)]),
     );
@@ -617,6 +667,12 @@ export async function financeTodo(
       drafts: draftFacts,
       bankLines: lineViews,
       differences: gathered.differences.map(toFinanceDifference),
+      ...(deadlinesOn
+        ? {
+            overdueInvoices,
+            deadlines: deadlineReminders,
+          }
+        : {}),
       relatedDossierOf,
       blockedBankLineIds,
     });
@@ -641,10 +697,13 @@ export async function financeTodo(
       (i) =>
         (!query.group || i.group === query.group) &&
         (!query.reason || (i.questionId !== null && reasonOf.get(i.questionId) === query.reason)) &&
-        (!query.only || (query.only === 'bank' && i.bankLineId !== null && i.questionId === null)),
+        (!query.only ||
+          (query.only === 'bank' && i.bankLineId !== null && i.questionId === null) ||
+          (query.only === 'overdue' && i.kind === 'overdue_invoice') ||
+          (query.only === 'deadlines' && i.kind === 'deadline')),
     );
     const page = todoPage(shown, query.cursor, query.limit);
-    const [items, strips] = await Promise.all([
+    const [items, strips, yearEnd] = await Promise.all([
       fill(snapshot, burrowId, page.items, {
         gathered,
         drafts,
@@ -659,10 +718,16 @@ export async function financeTodo(
         lookSnap,
         protocolMinor,
         guards,
+        deadlinesOn,
+        overdueByKey,
+        deadlineByKey,
         itemAsks,
       }),
       forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
+        : undefined,
+      readsFinanceYearEnd(protocolMinor) && today && !query.staging
+        ? yearEndTodo(snapshot, burrowId, query.administrationId, today)
         : undefined,
     ]);
     return {
@@ -670,6 +735,7 @@ export async function financeTodo(
       nextCursor: page.nextCursor,
       counts: todoCounts(scoped, reading),
       ...(strips !== undefined ? { strips } : {}),
+      ...(yearEnd !== undefined ? { yearEnd } : {}),
     };
   });
 }
@@ -693,6 +759,9 @@ async function fill(
     lookSnap: Awaited<ReturnType<typeof loadLookSnapshot>> | undefined;
     protocolMinor: number | undefined;
     guards: boolean;
+    deadlinesOn: boolean;
+    overdueByKey: ReadonlyMap<string, FinanceOverdueInvoice>;
+    deadlineByKey: ReadonlyMap<string, FinanceDeadlineReminder>;
     itemAsks: ReadonlyMap<string, FinanceItemAsk>;
   },
 ): Promise<FinanceTodoItem[]> {
@@ -855,6 +924,12 @@ async function fill(
               ? pickDraftAccount(proposal, accountsByAdmin.get(proposal.administrationId))
               : null,
           }
+        : {}),
+      ...(ctx.deadlinesOn && place.kind === 'overdue_invoice'
+        ? { overdueInvoice: ctx.overdueByKey.get(place.key) ?? null }
+        : {}),
+      ...(ctx.deadlinesOn && place.kind === 'deadline'
+        ? { deadline: ctx.deadlineByKey.get(place.key) ?? null }
         : {}),
       ...(place.kind === 'item' && ctx.itemAsks.has(place.key)
         ? { itemAsk: ctx.itemAsks.get(place.key) as FinanceItemAsk }

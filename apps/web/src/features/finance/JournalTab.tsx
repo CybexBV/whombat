@@ -146,6 +146,7 @@ export function JournalTab({
       {draftList.length ? (
         <Drafts
           burrow={burrow}
+          admin={admin}
           drafts={draftList}
           count={draftCount}
           accounts={accounts.data?.accounts ?? []}
@@ -426,6 +427,7 @@ function TrailFile({ burrow, documentId, fmt }: { burrow: string; documentId: st
 
 function Drafts({
   burrow,
+  admin,
   drafts,
   count,
   accounts,
@@ -435,6 +437,7 @@ function Drafts({
   more,
 }: {
   burrow: string;
+  admin: FinanceAdministration;
   drafts: FinanceProposal[];
   count: number | null;
   accounts: FinanceAccount[];
@@ -537,6 +540,7 @@ function Drafts({
           // The draft as the owner opened it: a change made elsewhere since is refused as stale, not overwritten.
           proposal={editing}
           currency={currency}
+          admin={admin}
           onClose={() => setEditing(null)}
         />
       ) : null}

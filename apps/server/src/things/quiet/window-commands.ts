@@ -8,7 +8,7 @@
  * the hosts service is made before the commit and removed after it (`window-service.ts`); here only its id is kept, and
  * one a window no longer names goes on the list to give back in the same transaction.
  */
-import { thingHref } from '@whombat/core';
+import { HOUSE_HREF, thingHref } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -183,7 +183,7 @@ export const keepQuiet = defineCommand({
       title: `Kept ${thing.name} quiet ${words}`.slice(0, 200),
       ...(note ? { detail: note } : {}),
       subject: { kind: thing.kind, id: thing.ref, name: thing.name },
-      link: thingHref(thing.kind, thing.ref),
+      link: thing.kind === 'house' ? HOUSE_HREF : thingHref(thing.kind, thing.ref),
       undo: { kind: KEEP_QUIET_CHANGE_KIND, payload: undo, until },
       at: ctx.now,
     });
@@ -313,7 +313,7 @@ export const endQuiet = defineCommand({
       kind: input.agentId ? 'things.endQuiet' : `${EVERYDAY_CHANGE_PREFIX}quiet.end`,
       title: `Watching ${thing.name} again`.slice(0, 200),
       subject: { kind: thing.kind, id: thing.ref, name: thing.name },
-      link: thingHref(thing.kind, thing.ref),
+      link: thing.kind === 'house' ? HOUSE_HREF : thingHref(thing.kind, thing.ref),
       at: ctx.now,
     });
     return { ended: ended.map((w) => ({ id: w.id, maintenanceId: w.maintenanceId })), changeId };

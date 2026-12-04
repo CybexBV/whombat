@@ -313,23 +313,18 @@ export async function buildDispatchContext(
 
   // An automation's request reads one line in the conversation; the agent gets its step's instructions (CNR-08) —
   // wherever it sees that message: the request, and the thread or window the request may point to (PE-08).
-  if (trigger && row.trigger === 'automation' && trigger.id === row.messageId) {
-    const instructions = await dispatchInstructions(db, row.id);
-    if (instructions) {
-      const full = `@${agent.name} ${instructions}`;
-      const id = trigger.id;
-      const withFull = <M extends { id: string; text: string }>(m: M): M =>
-        m.id === id ? { ...m, text: full } : m;
-      trigger = withFull(trigger);
-      window = window.map(withFull);
-      if (thread) thread = { ...thread, root: withFull(thread.root), replies: thread.replies.map(withFull) };
-    }
-  } else if (trigger && trigger.id === row.messageId) {
+  if (trigger && trigger.id === row.messageId) {
+    const instructions = row.trigger === 'automation' ? await dispatchInstructions(db, row.id) : null;
     // A message Whombat posted to wake the agent reads as one plain line in the chat; the details are the agent's
-    // (docs/decisions/concise-replies.md), wherever its turn sees that message.
-    const brief = await agentBriefOf(db, row.burrowId, trigger.id, agent.id);
-    if (brief) {
-      const full = withBrief(trigger.text, brief);
+    // (docs/decisions/concise-replies.md), wherever its turn sees that message. A house automation's step, which has
+    // no run step yet, brings its instructions this way too.
+    const brief = instructions ? null : await agentBriefOf(db, row.burrowId, trigger.id, agent.id);
+    const full = instructions
+      ? `@${agent.name} ${instructions}`
+      : brief
+        ? withBrief(trigger.text, brief)
+        : null;
+    if (full) {
       const id = trigger.id;
       const withFull = <M extends { id: string; text: string }>(m: M): M =>
         m.id === id ? { ...m, text: full } : m;

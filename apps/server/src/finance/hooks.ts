@@ -13,6 +13,8 @@ export interface FinanceHookEvents {
   dossiersReady: { burrowId: string; dossierIds: string[] };
   /** Bank lines an import stored (new ones only). Booking matches them with open items and makes drafts. */
   bankLinesStored: { burrowId: string; bankLineIds: string[] };
+  /** Booking found ready documents in other currencies it has no rate for. The ECB rates are asked for soon. */
+  ratesWanted: { burrowId: string; currencies: string[] };
   /**
    * Items an approved document (`dossierId`) booked in one business. Booking drafts the payments that arrived before
    * them, first those the owner said are the same purchase as that document.
@@ -29,6 +31,7 @@ export type FinanceHookHandler<K extends FinanceHookName> = (
 const handlers: { [K in FinanceHookName]: Set<FinanceHookHandler<K>> } = {
   dossiersReady: new Set(),
   bankLinesStored: new Set(),
+  ratesWanted: new Set(),
   itemsBooked: new Set(),
 };
 

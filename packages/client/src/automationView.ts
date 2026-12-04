@@ -23,6 +23,7 @@ import {
   planPrompts,
   planSections,
   planTryIt,
+  startedByHouse,
   thingWhenText,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
@@ -165,6 +166,7 @@ export function automationSourceLabels(locale?: string | null): Record<Automatio
     mail: s.mail,
     findmy: s.findmy,
     thing: s.thing,
+    house: s.house,
     schedule: s.schedule,
     message: s.message,
     reaction: s.reaction,
@@ -251,6 +253,8 @@ const SOURCE_OF: Record<AutomationTrigger['kind'], AutomationSource> = {
   // Home Assistant and UniFi Protect show as the things they are.
   home_state: 'thing',
   protect: 'thing',
+  // A device in House (moved off Home Assistant) is the same thing it was.
+  house: 'thing',
   // A help desk is a ticket system: its tile is a tracker's, called by its connection.
   helpdesk: 'tracker',
   schedule: 'schedule',
@@ -298,7 +302,7 @@ function definitionOf(a: Automation) {
 /** What starts it, in the plan card's words (“A new report in Acme Desk dev”). */
 export function automationStartWords(a: Automation, names: PlanNames, locale?: string | null): string {
   const d = definitionOf(a);
-  const first = d ? automationFlow(d, a.grants, names)[0] : null;
+  const first = d ? automationFlow(d, a.grants, names, locale)[0] : null;
   return first?.kind === 'when'
     ? first.text
     : (a.glance?.trigger ?? (a.triggerSummary || automationPageText(locale).unknownWhen));
@@ -646,11 +650,15 @@ export function automationPage(
   const { locale } = options;
   const AUTOMATION_ACTION_TEXT = automationActionText(locale);
   const d = definitionOf(a);
-  const sections = d ? planSections(d, a.grants, options.names) : [];
+  // The server says whether a sequence it runs turns an alarm off; the screens don't hold the house's sequences.
+  const names = a.house?.canDisarm ? { ...options.names, houseCanDisarm: true } : options.names;
+  const sections = d ? planSections(d, a.grants, names, locale) : [];
   const lines = (id: string) => sections.find((s) => s.id === id)?.lines ?? [];
   const startsByHand = a.status === 'published' && !!a.definition?.triggers.some((t) => t.kind === 'manual');
-  // Try it runs what waits for a yes, else the live version.
+  // Try it runs what waits for a yes, else the live version. A house automation has no run by hand or test run: it
+  // would switch real devices. So has one a house device starts (an older automation whose device moved to House).
   const tried = a.draft ?? a.definition;
+  const house = [a.definition, a.draft].some((v) => !!v && (!!v.house || startedByHouse(v)));
   return {
     id: a.id,
     name: a.name,
@@ -658,23 +666,25 @@ export function automationPage(
     description: a.description.trim() || null,
     state: automationState(a, options.now, options.timeZone, locale),
     switch: a.currentVersion === null ? null : { on: a.status === 'published' },
-    run: startsByHand
-      ? {
-          kind: 'run',
-          label: AUTOMATION_ACTION_TEXT.run,
-          hint: AUTOMATION_ACTION_TEXT.runHint(a.name),
-          tryIt: 'now',
-        }
-      : tried
+    run: house
+      ? null
+      : startsByHand
         ? {
-            kind: 'try',
-            label: AUTOMATION_ACTION_TEXT.try,
-            hint: AUTOMATION_ACTION_TEXT.tryHint(a.name),
-            tryIt: planTryIt(tried),
+            kind: 'run',
+            label: AUTOMATION_ACTION_TEXT.run,
+            hint: AUTOMATION_ACTION_TEXT.runHint(a.name),
+            tryIt: 'now',
           }
-        : null,
+        : tried
+          ? {
+              kind: 'try',
+              label: AUTOMATION_ACTION_TEXT.try,
+              hint: AUTOMATION_ACTION_TEXT.tryHint(a.name),
+              tryIt: planTryIt(tried),
+            }
+          : null,
     talkHint: a.talk ? AUTOMATION_ACTION_TEXT.talkHint(a.name) : AUTOMATION_ACTION_TEXT.talkNewHint(a.name),
-    flow: d ? automationFlow(d, a.grants, options.names) : null,
+    flow: d ? automationFlow(d, a.grants, names, locale) : null,
     summary: a.summary || a.triggerSummary || automationPageText(locale).unknownWhen,
     asks: lines('asks'),
     limits: lines('limits'),

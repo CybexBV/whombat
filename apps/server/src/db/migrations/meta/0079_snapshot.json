@@ -1,5 +1,5 @@
 {
-  "id": "63d561ac-0322-4213-8ed7-7b5667215b02",
+  "id": "67590f13-4a26-4a06-803c-fdfa3560d69a",
   "prevId": "6a8f87cd-da5d-40c2-8054-81f1c5169520",
   "version": "7",
   "dialect": "postgresql",
@@ -13902,6 +13902,13 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "match_by_address": {
+          "name": "match_by_address",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "former_names": {
           "name": "former_names",
           "type": "jsonb",
@@ -15539,12 +15546,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "receipt": {
-          "name": "receipt",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16081,103 +16082,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_item_waits": {
-      "name": "finance_item_waits",
-      "schema": "",
-      "columns": {
-        "admin_id": {
-          "name": "admin_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_ref": {
-          "name": "item_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "until": {
-          "name": "until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_item_waits_admin_id_finance_administrations_id_fk": {
-          "name": "finance_item_waits_admin_id_finance_administrations_id_fk",
-          "tableFrom": "finance_item_waits",
-          "tableTo": "finance_administrations",
-          "columnsFrom": [
-            "admin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_item_waits_burrow_id_burrows_id_fk": {
-          "name": "finance_item_waits_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_item_waits",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_item_waits_created_by_principals_id_fk": {
-          "name": "finance_item_waits_created_by_principals_id_fk",
-          "tableFrom": "finance_item_waits",
-          "tableTo": "principals",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_item_waits_pk": {
-          "name": "finance_item_waits_pk",
-          "columns": [
-            "admin_id",
-            "item_ref"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

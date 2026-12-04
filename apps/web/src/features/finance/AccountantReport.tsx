@@ -146,7 +146,9 @@ export function AccountantReport({
         return {
           key: `priv:${item.entryId}:${item.accountCode}`,
           date: item.entryDate,
-          what: t('fin.acct.kind.private_movement'),
+          what: `${t('fin.acct.kind.private_movement')} · ${t(
+            item.direction === 'to_you' ? 'fin.ans.money_to_you' : 'fin.ans.money_from_you',
+          )}`,
           detail: [
             item.description,
             t('fin.acct.note.account', { code: item.accountCode, name: item.accountName }),

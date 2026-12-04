@@ -1,8 +1,9 @@
 /**
- * Quick-answer command implementation (`financeBankAnswer`, docs/architecture/finance.md, release C1):
+ * Quick-answer command implementation (`financeBankAnswer`, docs/architecture/finance.md, release C1 + eenmanszaak):
  * handles `own_transfer`, `vat`, `vpb`, `payroll` (with optional €1 rounding on `payroll_tax`),
- * `current_account`, `for_accountant`, `decide_later` and the cost answers (`receipt_lost`, `no_receipt_kind`, money out
- * only, on an account `answers-cost.ts` allows, once the release gate does) inside the bank line's write lock.
+ * `money_to_you`, `money_from_you`, `current_account`, `for_accountant`, `decide_later` and the cost answers
+ * (`receipt_lost`, `no_receipt_kind`, money out only, on an account `answers-cost.ts` allows, once the release gate
+ * does) inside the bank line's write lock.
  *
  * - Supersedes unedited `fallback` (or pre-A1 2-line fallback placeholder) in the same transaction;
  * - Allows `for_accountant` / `decide_later` on a bank line with an open `paid_by_other` question (leaving the
@@ -37,7 +38,7 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { badRequest, conflict, notFound } from '../../lib/errors';
-import { isOwnAccountLine, ownBankAccounts } from '../bank/own-accounts';
+import { isOwnAccountLine, otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { endLineHold } from '../receipts/holds';
@@ -310,6 +311,54 @@ export async function applyBankLineAnswer(
       break;
     }
 
+    case 'money_to_you': {
+      if (admin.formKind !== 'eenmanszaak') {
+        throw conflict('Money to you is only offered for an eenmanszaak.');
+      }
+      if (line.amount >= 0) {
+        throw badRequest('Money to you is only for outgoing payments.');
+      }
+      await assertNotOwnAccountLine(tx, line);
+      const privAcc = uniqueOpenRoleAccount(chart, 'private_withdrawals', line.bookingDate);
+      if (!privAcc) {
+        throw missingRoleError(
+          'private_withdrawals',
+          'Set the private withdrawals role on one open account first.',
+        );
+      }
+      // Always use a fixed description so a BSN, RSIN or tax payment reference never reaches the journal or CSV,
+      // even when the bank line carries no counterparty IBAN.
+      description = isTaxOfficeIban(line.counterpartyIban) ? 'Money to you · personal tax' : 'Money to you';
+      lines = twoLines(bankAccount.accountCode, privAcc.code, line, description);
+      origin = { kind: 'answer', answer: 'money_to_you' };
+      break;
+    }
+
+    case 'money_from_you': {
+      if (admin.formKind !== 'eenmanszaak') {
+        throw conflict('Money from you is only offered for an eenmanszaak.');
+      }
+      if (line.amount <= 0) {
+        throw badRequest('Money from you is only for incoming payments.');
+      }
+      await assertNotOwnAccountLine(tx, line);
+      const privAcc = uniqueOpenRoleAccount(chart, 'private_deposits', line.bookingDate);
+      if (!privAcc) {
+        throw missingRoleError(
+          'private_deposits',
+          'Set the private deposits role on one open account first.',
+        );
+      }
+      // Always use a fixed description so a BSN, RSIN or tax payment reference never reaches the journal or CSV,
+      // even when the bank line carries no counterparty IBAN.
+      description = isTaxOfficeIban(line.counterpartyIban)
+        ? 'Money from you · personal tax'
+        : 'Money from you';
+      lines = twoLines(bankAccount.accountCode, privAcc.code, line, description);
+      origin = { kind: 'answer', answer: 'money_from_you' };
+      break;
+    }
+
     case 'current_account': {
       if (admin.formKind !== 'bv') {
         throw conflict('Current account with you is only offered for a BV.');
@@ -318,10 +367,11 @@ export async function applyBankLineAnswer(
       if (!caAcc) {
         throw missingRoleError('current_account', 'Set the current account role on one open account first.');
       }
-      // Keep tax office payment references (which embed a BSN/RSIN) out of journal descriptions.
+      // Always use a fixed description so a BSN, RSIN or tax payment reference never reaches the journal or CSV,
+      // even when the bank line carries no counterparty IBAN.
       description = isTaxOfficeIban(line.counterpartyIban)
         ? 'Current account · personal tax'
-        : description || 'Current account';
+        : 'Current account';
       lines = twoLines(bankAccount.accountCode, caAcc.code, line, description);
       origin = { kind: 'answer', answer: 'current_account' };
       break;
@@ -458,6 +508,28 @@ function twoLines(
       vatCode: 'none',
     }),
   ];
+}
+
+async function assertNotOwnAccountLine(
+  tx: Tx,
+  line: { id: string; adminId: string; bankAccountId: string; counterpartyIban: string | null },
+): Promise<void> {
+  if (!line.counterpartyIban) return;
+  const ownAccounts = await ownBankAccounts(tx, [line.adminId]);
+  const own = otherOwnAccount(line, ownAccounts);
+  if (own) {
+    throw financeError(
+      'in_use',
+      `This payment is between this business’s own accounts (${own.name}): choose Own transfer or Not to book.`,
+      {
+        reason: 'own_account_line',
+        bankLineId: line.id,
+        bankAccountId: own.id,
+        bankAccountName: own.name,
+        hasStatements: own.hasStatements,
+      },
+    );
+  }
 }
 
 function missingRoleError(role: AccountRole, message: string) {

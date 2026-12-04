@@ -17,15 +17,17 @@ export interface LookWordFormat {
   money?: (cents: number, currency?: string | null) => string;
   period?: (key: string) => string;
   day?: (date: string) => string;
+  rate?: (rate: string) => string;
 }
 
-/** The formatters a screen's `useFinanceFormat` gives, as the look words take them: money, periods and days. */
+/** The formatters a screen's `useFinanceFormat` gives, as the look words take them: money, periods, days and rates. */
 export function lookWordFormat(fmt: {
   money: (cents: number, currency?: string | null) => string;
   period: (key: string) => string;
   dayShort: (date: string) => string;
+  rate?: (rate: string) => string;
 }): LookWordFormat {
-  return { money: fmt.money, period: fmt.period, day: fmt.dayShort };
+  return { money: fmt.money, period: fmt.period, day: fmt.dayShort, ...(fmt.rate ? { rate: fmt.rate } : {}) };
 }
 
 function fallbackMoney(cents: number, currency?: string | null): string {
@@ -62,6 +64,8 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.draft_outdated');
     case 'dossier_not_ready':
       return t('fin.look.dossier_not_ready');
+    case 'invoice_not_booked':
+      return t('fin.look.invoice_not_booked');
     case 'own_account_line':
       return t(reason.hasStatements ? 'fin.look.own_account_line' : 'fin.look.own_account_line.fixIban', {
         account: reason.bankAccountName,
@@ -84,6 +88,16 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.vat_unconfirmed');
     case 'vat_no_returns':
       return t('fin.look.vat_no_returns');
+    case 'vat_sale_in_no_returns':
+      return t(`fin.look.vat_sale_in_no_returns.${reason.vatScheme}`);
+    case 'vat_eu_goods_threshold':
+      return t('fin.look.vat_eu_goods_threshold');
+    case 'vat_gross_in_returns':
+      return t('fin.look.vat_gross_in_returns');
+    case 'vat_credit_note_scheme':
+      return t(`fin.look.vat_credit_note_scheme.${reason.why}`);
+    case 'vat_credit_note_booking':
+      return t(`fin.look.vat_credit_note_booking.${reason.why}`);
     case 'vat_before_returns':
       return t('fin.look.vat_before_returns');
     case 'vat_unity':
@@ -171,6 +185,15 @@ export function readyNoteText(note: DraftReadyNote, t: FinanceTranslate, fmt?: L
     }
     case 'incoming_not_counted_vat':
       return t('fin.readyNote.incoming_not_counted_vat');
+    case 'ecb_rate':
+      // The ECB's rates are euros per unit: only books in euros take them.
+      return t('fin.readyNote.ecb_rate', {
+        currency: note.currency,
+        rate: fmt?.rate ? fmt.rate(note.rate) : note.rate,
+        date: fmt?.day ? fmt.day(note.date) : note.date,
+      });
+    case 'incidental_vat_return':
+      return t('fin.readyNote.incidental_vat_return');
   }
 }
 
@@ -300,6 +323,11 @@ export function draftOriginSubtitle(
             return wrap(withRef(label));
           }
           break;
+        case 'money_to_you':
+        case 'money_from_you': {
+          const label = [t(`fin.ans.${origin.answer}`), accountName].filter(Boolean).join(' · ');
+          return wrap(withRef(label));
+        }
         case 'current_account': {
           const label = [t('fin.ans.current_account'), accountName].filter(Boolean).join(' · ');
           return wrap(label);

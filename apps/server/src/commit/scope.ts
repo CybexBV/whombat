@@ -36,6 +36,8 @@ export interface CommandScope {
   readonly accepted: boolean;
   /** The session op this command runs for (`externalEffect` observers). */
   readonly op?: string;
+  /** The session request's own id, when invoked over a session (used to key commit-then-act intents). */
+  readonly requestId?: string;
   /** Before commit, inside the transaction: throws to roll back (cancelled / deadline), else marks the receipt. */
   beforeCommit(tx: Tx): Promise<void>;
   /** After a transaction of this command committed. */

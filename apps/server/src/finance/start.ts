@@ -6,7 +6,10 @@
  * - the mail intake, which reads the folders the owner picked;
  * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts,
  *   drafts the ready dossiers a restart left without one, matches the bank lines a restart or a failed hand-off
- *   left unmatched (at the start and every hour), and drafts the payments that arrived before the invoice they name;
+ *   left unmatched (at the start and every hour), drafts the payments that arrived before the invoice they name, and
+ *   once makes again the purchase drafts an older release made before dated VAT schemes;
+ * - the ECB's reference rates for invoices in another currency, every hour when one is due and soon after booking
+ *   found a document waiting for one;
  * - imports that were running when the server stopped, which go on from their next chunk.
  * Each part checks the switch itself, so a box with Finance off reads and drafts nothing. Returns what stops the
  * listeners and rounds, for tests.
@@ -17,9 +20,11 @@ import { closeOwnAccountQuestions } from './bank/own-accounts';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
 import { listenForBookedItems } from './booking/items-booked';
+import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
+import { listenForRatesWanted, refreshAllFxRates } from './fx/refresh';
 import { resumeFinanceImports } from './imports/runner';
 import { createWaitingReminderRefresher, registerFinanceInboxSource } from './inbox';
 import { loggedError } from './log';
@@ -49,8 +54,12 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     services.housekeeping.add('finance waiting payments reminder', FINANCE_ROUND_MS, () =>
       refreshWaiting(services),
     ),
+    services.housekeeping.add('finance exchange rates', FINANCE_ROUND_MS, () => refreshAllFxRates(services), {
+      first: 'tick',
+    }),
     listenForReadyDossiers(),
     listenForBankLines(),
+    listenForRatesWanted(),
     listenForBookedItems(),
   ];
   void draftStrandedDossiers(services)
@@ -62,6 +71,11 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
   void closeOwnAccountQuestions(services)
     .then((n) => n && services.log.info({ boxes: n }, 'finance closes own-account paid_by_other questions'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance own-account questions not closed'));
+  void redraftForVatSchemesOnce(services)
+    .then((n) => n && services.log.info({ businesses: n }, 'finance drafts follow the dated VAT schemes'))
+    .catch((err) =>
+      services.log.warn({ err: loggedError(err) }, 'finance drafts not made again for VAT schemes'),
+    );
   void resumeFinanceImports(services)
     .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))
     .catch((err) => services.log.warn({ err: loggedError(err) }, 'finance imports did not go on'));

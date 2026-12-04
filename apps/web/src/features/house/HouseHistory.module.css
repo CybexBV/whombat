@@ -1,0 +1,315 @@
+/*
+ * House capability history chart and Technical Energy section styles.
+ * Uses @whombat/tokens CSS variables exclusively (no hex literals) and follows the House screen style.
+ */
+
+.card {
+  background: var(--sf);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.sub {
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pick {
+  display: inline-flex;
+  margin: 0;
+  border: 0;
+  min-inline-size: 0;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--sf2);
+  gap: 2px;
+}
+
+.pickBtn {
+  border: 0;
+  background: transparent;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--mut);
+  cursor: pointer;
+}
+
+.pickBtn:hover {
+  color: var(--ink);
+}
+
+.pickBtn[aria-pressed="true"] {
+  background: var(--sf);
+  color: var(--ink);
+  font-weight: 600;
+  box-shadow: 0 1px 2px var(--line2);
+}
+
+.pickBtn:focus-visible,
+.navBtn:focus-visible,
+.actionBtn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.navGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.navBtn {
+  height: 32px;
+  min-width: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--ink2);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.navBtn:hover {
+  background: var(--sel);
+}
+
+.periodLabel {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  color: var(--ink2);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+}
+
+.statItem {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.statItem dt {
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.statItem dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.plotWrap {
+  width: 100%;
+  min-height: 120px;
+}
+
+.empty,
+.error {
+  margin: 12px 0;
+  font-size: 13.5px;
+  color: var(--mut);
+}
+
+.error {
+  color: var(--bad);
+}
+
+.flowGrid {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+}
+
+.flowTile {
+  background: var(--sf2);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.flowHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.flowValue {
+  font-family: var(--font-mono);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.flowMeta {
+  font-size: 12px;
+  color: var(--mut);
+}
+
+.devicesSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.deviceList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.deviceRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.deviceTop {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.deviceName {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.deviceRoom {
+  font-size: 12.5px;
+  color: var(--mut);
+  margin-left: 6px;
+}
+
+.deviceValue {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink2);
+  white-space: nowrap;
+}
+
+.meterTrack {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--sf2);
+  overflow: hidden;
+}
+
+.meterFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--chart1);
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.actionBtn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--line2);
+  background: transparent;
+  color: var(--ink2);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.actionBtn:hover:not(:disabled) {
+  background: var(--sel);
+}
+
+.actionBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.importNote {
+  font-size: 12.5px;
+  color: var(--ok-text);
+}

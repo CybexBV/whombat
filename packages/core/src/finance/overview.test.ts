@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TrialBalanceRow } from '../domain/finance.js';
+import type { TrialBalanceRow } from '../domain/finance-ledger.js';
 import { profitAndLoss, vatDueDate } from './overview.js';
 
 const row = (
