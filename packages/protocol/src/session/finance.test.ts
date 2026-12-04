@@ -19,6 +19,7 @@ import {
   FINANCE_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -51,6 +52,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_ECB_RATES_MINOR).toBe(45);
     expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
+    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     // The year-end checklist came after the quick answers.
@@ -59,6 +61,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_EENMANSZAAK_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_ECB_RATES_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_DEADLINES_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
+    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });
 
   it('keeps every change out of receipts and never resends one by itself', () => {
