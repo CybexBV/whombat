@@ -57,6 +57,7 @@ import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
 import { addPersonalAgent } from '../../test/personal';
+import { minimalPdfPages } from '../../test/pdf';
 import { waitFor } from '../../test/runner';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
@@ -64,6 +65,7 @@ import { askDossierAct } from '../assistant/cards';
 import { draftFromDossier } from '../booking/dossiers';
 import { normalizeCounterpartyName } from '../counterparties';
 import { readWaitingDocuments } from '../documents/process';
+import { readStoredAgain } from '../documents/read-again';
 import { dossierForMinor } from '../documents/views';
 import { financeCommand } from '../module';
 import { receiptTyping } from '../receipts/typing';
@@ -1900,5 +1902,76 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const after = await getDossier(dossier.id);
     expect(after.kind).toBe('purchase_invoice');
     expect(after.aiRead?.receipt ?? null).toBeNull();
+  });
+
+  it('starts AI reading on missing invoice number and after read-again changes a dossier that still misses required fields', async () => {
+    const missingNumberPdf = minimalPdfPages([
+      [
+        'Factuur',
+        'Voorbeeld Studio B.V.',
+        'Factuurdatum: 2026-04-03',
+        'Totaal: EUR 121,00',
+      ],
+    ]);
+
+    // Upload into adminAId (AI reading ON): missing invoice number triggers AI reading automatically.
+    const docOn = await uploadFile({
+      name: 'missing-number-on.pdf',
+      bytes: missingNumberPdf,
+      purpose: 'dossier',
+      administrationId: adminAId,
+    });
+    const dossierOn = await dossierForDocument(docOn);
+    expect(dossierOn.fields.invoiceNumber).toBeNull();
+    expect(dossierOn.aiRead?.status).toBe('reading');
+
+    // Upload into adminBId (AI reading OFF): consent rule keeps AI reading off.
+    const docOff = await uploadFile({
+      name: 'missing-number-off.pdf',
+      bytes: minimalPdfPages([
+        [
+          'Factuur',
+          'Voorbeeld Studio B.V.',
+          'Factuurdatum: 2026-04-04',
+          'Totaal: EUR 242,00',
+        ],
+      ]),
+      purpose: 'dossier',
+      administrationId: adminBId,
+    });
+    const dossierOff = await dossierForDocument(docOff);
+    expect(dossierOff.aiRead ?? null).toBeNull();
+
+    // Simulate an older PDF reader dossier in adminAId that read-again updates while it still misses invoiceNumber.
+    await db()
+      .update(financeDossiers)
+      .set({
+        extractorVersion: 'pdf-text-1',
+        aiRead: null,
+        fields: { ...dossierOn.fields, totalGross: null, amountDue: null },
+      })
+      .where(eq(financeDossiers.id, dossierOn.id));
+    await db().delete(financeAiReads).where(eq(financeAiReads.dossierId, dossierOn.id));
+    await db()
+      .update(financeDossiers)
+      .set({
+        extractorVersion: 'pdf-text-1',
+        fields: { ...dossierOff.fields, totalGross: null, amountDue: null },
+      })
+      .where(eq(financeDossiers.id, dossierOff.id));
+
+    const rerun = await readStoredAgain(t.services);
+    expect(rerun.changed).toBeGreaterThanOrEqual(2);
+    await t.services.background.settle();
+
+    // After read-again changes both dossiers, AI reading starts only for adminAId (where AI reading is on).
+    const afterOn = await getDossier(dossierOn.id);
+    expect(afterOn.fields.totalGross).toBe(12100);
+    expect(afterOn.fields.invoiceNumber).toBeNull();
+    expect(afterOn.aiRead?.status).toBe('reading');
+
+    const afterOff = await getDossier(dossierOff.id);
+    expect(afterOff.fields.totalGross).toBe(24200);
+    expect(afterOff.aiRead ?? null).toBeNull();
   });
 });

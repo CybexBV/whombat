@@ -21,8 +21,10 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import type { Services } from '../../services';
+import { dossierNeedsAutoAiRead } from '../ai-reading/consent';
 import { dayIn } from '../dates';
 import type { KnownBusiness } from '../formats/pdf-parties';
+import { emitFinanceHook } from '../hooks';
 import { loggedError } from '../log';
 import { financeCommand } from '../module';
 import { financePrincipal } from '../principal';
@@ -151,6 +153,8 @@ export const financeReadAgain = financeCommand({
     const moved = saved.row.adminId !== row.adminId;
     if (moved && saved.row.adminId) await routed(ctx, saved.row);
     await linkWaitingCreditNotes(tx, ctx, saved.row);
+    if (dossierNeedsAutoAiRead(saved.row))
+      emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
     return { outcome: 'changed', moved };
   },
 });
