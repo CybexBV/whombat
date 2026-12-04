@@ -446,7 +446,7 @@ export function HouseHaAutomationPage({
 
       {rec ? (
         <>
-          <h3>{w.whombatCopy}</h3>
+          <h3>{w.broughtOver}</h3>
           <Row
             title={w.whombatCopy}
             line={rec.enabled ? w.onInWhombat : w.startsOff}

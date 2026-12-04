@@ -440,7 +440,7 @@ export function HouseHaAutomationPage({
       {item.haEnabled === false && !rec ? <Note>{w.haOff}</Note> : null}
 
       {rec ? (
-        <Section label={w.whombatCopy}>
+        <Section label={w.broughtOver}>
           <View
             style={{
               flexDirection: 'row',

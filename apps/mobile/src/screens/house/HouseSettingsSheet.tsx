@@ -422,13 +422,20 @@ export function HouseSettingsSheet({
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        // With Move to Whombat beside the connection, the buttons go under the name.
+                        flexWrap: src.engine === 'homeassistant' && moveMatches.isSuccess ? 'wrap' : 'nowrap',
                         gap: 12,
                         paddingVertical: 10,
                         borderTopWidth: idx === 0 ? 0 : 1,
                         borderTopColor: theme.colors.line,
                       }}
                     >
-                      <View style={{ flex: 1, minWidth: 0 }}>
+                      <View
+                        style={{
+                          flex: 1,
+                          minWidth: src.engine === 'homeassistant' && moveMatches.isSuccess ? 180 : 0,
+                        }}
+                      >
                         <Text size={15} weight={600}>
                           {src.name}
                         </Text>
@@ -443,29 +450,33 @@ export function HouseSettingsSheet({
                           onPress={() => openInstance(src.nativeInstanceId as string)}
                         />
                       ) : null}
-                      {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
-                        <Button
-                          label={movingWords.source.title}
-                          variant="secondary"
-                          onPress={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
-                        />
-                      ) : null}
-                      {src.connectionId ? (
-                        <Button
-                          label={t('house.settings.sourceOpenConnection')}
-                          variant="secondary"
-                          onPress={() => {
-                            const connId = src.connectionId;
-                            onClose();
-                            if (connId) {
-                              navigation.navigate('Thing', {
-                                thingId: `connection:${connId}`,
-                                title: src.name,
-                                back: t('house.place'),
-                              });
-                            }
-                          }}
-                        />
+                      {src.connectionId || (src.engine === 'homeassistant' && moveMatches.isSuccess) ? (
+                        <View style={{ flexDirection: 'row', gap: 8, marginLeft: 'auto' }}>
+                          {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
+                            <Button
+                              label={movingWords.source.title}
+                              variant="secondary"
+                              onPress={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
+                            />
+                          ) : null}
+                          {src.connectionId ? (
+                            <Button
+                              label={t('house.settings.sourceOpenConnection')}
+                              variant="secondary"
+                              onPress={() => {
+                                const connId = src.connectionId;
+                                onClose();
+                                if (connId) {
+                                  navigation.navigate('Thing', {
+                                    thingId: `connection:${connId}`,
+                                    title: src.name,
+                                    back: t('house.place'),
+                                  });
+                                }
+                              }}
+                            />
+                          ) : null}
+                        </View>
                       ) : null}
                     </View>
                   );

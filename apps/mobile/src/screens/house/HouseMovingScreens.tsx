@@ -627,11 +627,7 @@ export function HouseMovePreviewPage({
       {rewritten.length > 0 ? (
         <Section label={w.preview.rewritten}>
           <Note>{interpolate(w.preview.rewrittenLine, { integration })}</Note>
-          <View>
-            {rewritten.map((a, idx) => (
-              <Row key={a.automationId} first={idx === 0} title={a.name} />
-            ))}
-          </View>
+          <Chips names={rewritten.map((a) => a.name)} />
         </Section>
       ) : null}
 
@@ -640,10 +636,13 @@ export function HouseMovePreviewPage({
           {network ? interpolate(w.preview.haKeepsNetwork, { integration }) : w.preview.haKeepsShared}
         </Note>
         {dep.haAutomations.length > 0 ? (
-          <>
-            <Row first title={w.preview.haAutomations} line={w.preview.haAutomationsLine} />
+          <View style={{ gap: 6, marginTop: 6 }}>
+            <Text size={15} weight={600}>
+              {w.preview.haAutomations}
+            </Text>
+            <Note>{w.preview.haAutomationsLine}</Note>
             <Chips names={dep.haAutomations.map((a) => a.name)} />
-          </>
+          </View>
         ) : null}
         {alsoUses.length > 0 ? (
           <Note>{interpolate(w.preview.alsoUses, { names: alsoUses.join(', ') })}</Note>

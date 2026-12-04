@@ -1211,4 +1211,16 @@
 
 .moveAsks .sh {
   margin-bottom: 2px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+/* The Home Assistant source with Move to Whombat beside Connection: its buttons go under its name when it is narrow. */
+.moveSourceRow {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.moveSourceRow .ctlTx {
+  min-width: 180px;
 }

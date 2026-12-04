@@ -376,7 +376,13 @@ export function HouseSettingsSheet({
                           })
                         : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
                 return (
-                  <div key={src.id} className={styles.ctl}>
+                  <div
+                    key={src.id}
+                    className={cx(
+                      styles.ctl,
+                      src.engine === 'homeassistant' && moveMatches.isSuccess && styles.moveSourceRow,
+                    )}
+                  >
                     <div className={styles.ctlTx}>
                       <b>{src.name}</b>
                       <small>{line}</small>

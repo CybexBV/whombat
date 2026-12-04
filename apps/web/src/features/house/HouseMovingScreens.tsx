@@ -590,9 +590,7 @@ export function HouseMovePreviewPage({
         <>
           <h3>{w.preview.rewritten}</h3>
           <p className={styles.hint}>{interpolate(w.preview.rewrittenLine, { integration })}</p>
-          {rewritten.map((a) => (
-            <Row key={a.automationId} title={a.name} />
-          ))}
+          <Chips names={rewritten.map((a) => a.name)} />
         </>
       ) : null}
 
@@ -602,7 +600,8 @@ export function HouseMovePreviewPage({
       </p>
       {dep.haAutomations.length > 0 ? (
         <>
-          <Row title={w.preview.haAutomations} line={w.preview.haAutomationsLine} />
+          <h3>{w.preview.haAutomations}</h3>
+          <p className={styles.hint}>{w.preview.haAutomationsLine}</p>
           <Chips names={dep.haAutomations.map((a) => a.name)} />
         </>
       ) : null}
