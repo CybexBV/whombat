@@ -970,11 +970,24 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   (`broughtOverStillDependingOn`) and no adopted automation that is on still starts on, checks or acts on a device of it
   that never moved (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while anything brought over
   remains (`has_house_automations`).
+- **The originals, followed live (`ha-automations-originals.ts`, `ha-automations-originals-watch.ts`)**: the Home
+  Assistant bridge follows the `automation.*` entity of every brought-over automation on a `subscribe_entities` of its
+  own (`followOriginals`), set at each house refresh and after an import or removal; its changes go to the follower,
+  not into House's live frames. The follower keeps the record as a fresh read would (`recordAfterSeen`,
+  `house.haAutomations.original_seen`). When Home Assistant turns an original on while Whombat's copy is on and the
+  record had it off, it decides with `originalStep`: on by itself (a fresh look after a (re)connect, which is how a
+  restart shows, or a change whose context names no user) it switches the original off again with the button's call
+  (`switchOffOriginalInHa`); a person's turn-on, one that is back within 10 minutes of Whombat's own switch-off, or one
+  Home Assistant won't switch off stays on and the record says both run. Either way the automation says so in its room
+  (`house.haAutomations.original_back_on`): switched off again in Chat only, running twice naming the owner, each at
+  most once a day (the message's client id carries the kind and the box's date). After a restart, one whose
+  translation named `ha_turns_it_back_on` adds that removing `initial_state: true` stops it.
 - **Hooks (`ha-automations-hook.ts`)**: the server's house automation service registers with
   `setHouseHaAutomationRuntime` and settles the engines after every change to brought-over items; turning one on is
   refused (`house_automations_unavailable`) while nothing is registered or the release gate is closed. Listeners registered with `registerHouseHaReplacementListener` hear each
   turn-on and turn-off after its signed `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to
-  offer switching the original off.
+  offer switching the original off. Binding the house service registers the originals' follower
+  (`setHouseHaOriginalsFollower`): the bridge hands it what it sees, and an import or removal follows the new set.
 - **Apps (`@whombat/client/house-ha-automations`)**: availability, refusal codes, cache invalidation and every code
   phrased in English and Dutch (`houseHaAutomationsText`, including `describeSummary`), with React hooks in
   `@whombat/client/house-ha-automations/react`. The inventory marks brought-over helpers, scripts and scenes `moved`,
