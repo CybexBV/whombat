@@ -482,6 +482,8 @@ export const HouseCapabilityMeta = z.object({
    * `…-switch:0`), so it tells two channels of one device apart when the device moves. Never sent to the apps.
    */
   haUniqueId: z.string().max(255).nullable().optional(),
+  /** The Home Assistant integration that made a bridged entity (its registry `platform`, such as `knx`). Never sent to the apps. */
+  haPlatform: z.string().max(64).nullable().optional(),
   /** Key for a reading Whombat named itself (such as Victron flow and GX readings). */
   nameKey: HouseNameKey.nullable().optional(),
   /** Optional number beside `nameKey` (such as AC input 1 or 2). */

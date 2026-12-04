@@ -11,6 +11,7 @@ import {
   HOUSE_MOVE_BLOCK_CODES,
   type HouseMoveMatchItem,
   type HouseMoveRecord,
+  type HouseMoveStayingEntity,
 } from '@whombat/core';
 import { HOUSE_MOVING_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
@@ -32,6 +33,7 @@ import {
   houseMoveRefusalText,
   houseMoveRewriteText,
   houseMoveSourceView,
+  houseMoveStayingGroups,
   houseMoveSteps,
   houseMovingAvailable,
   houseMovingWords,
@@ -134,6 +136,32 @@ describe('house moving helpers', () => {
       next: null,
       moveBack: false,
     });
+  });
+});
+
+describe('parts that stay with Home Assistant', () => {
+  const part = (name: string, reason: HouseMoveStayingEntity['reason']): HouseMoveStayingEntity => ({
+    deviceId: `hdv_${name}`,
+    capabilityId: `hcp_${name}`,
+    name,
+    entityId: `light.example_${name}`,
+    kind: 'light',
+    reason,
+  });
+
+  it('groups them by why, in a fixed order, each group by name', () => {
+    const groups = houseMoveStayingGroups({
+      staying: [
+        part('porch', 'not_in_project'),
+        part('hall', 'made_in_ha_ui'),
+        part('attic', 'not_in_project'),
+      ],
+    });
+    expect(groups.map((g) => [g.reason, g.entities.map((e) => e.name)])).toEqual([
+      ['made_in_ha_ui', ['hall']],
+      ['not_in_project', ['attic', 'porch']],
+    ]);
+    expect(houseMoveStayingGroups({ staying: [] })).toEqual([]);
   });
 });
 

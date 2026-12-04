@@ -535,6 +535,9 @@ export function mapHaRegistries(input: {
     });
     const uniqueId = str(raw.unique_id);
     if (uniqueId) meta.haUniqueId = uniqueId.slice(0, 255);
+    // Which integration made the entity: a KNX entity without a device moves by its unique id, and only a KNX one.
+    const platform = str(raw.platform);
+    if (platform) meta.haPlatform = platform.toLowerCase().slice(0, 64);
 
     const isReading = kind === 'sensor' || kind === 'binary' || kind === 'energy' || kind === 'camera';
 

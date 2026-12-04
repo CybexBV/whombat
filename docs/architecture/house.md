@@ -993,17 +993,42 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   reports, by registry identifiers, connections and serial number only (`ha_identifiers`, `ha_connections` and
   `ha_serial_number` on `house_devices`, kept by the Home Assistant sync). `house.move.preview` gives the plan for one
   device (`scope: 'device'`) or a whole take-over integration (`scope: 'integration'`, blocked while a device of that
-  integration in Home Assistant has no match), and the blocks that stop it. Capabilities pair in
+  integration in Home Assistant has no match; KNX moves entity by entity, below), and the blocks that stop it. Capabilities pair in
   `matchDeviceCapabilities`: readings by kind, class and unit; controls of one kind only when one fits on each side or
   on proof, Home Assistant's unique id (`haUniqueId` in the capability meta, never sent to the apps) against the
   `haUniqueIds` or `channel` the native integration gives; several controls of a kind left without proof block the
   move, a reading left over doesn't. The switch drops what has no native partner, except that leftover controls and
   used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
   (`move_unmatched_control`, named), and any part a For you door tile (`unmatched_capability_in_use`) or a Whombat
-  automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and Apple Home bridges from the inventory; Whombat
+  automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and
+  Apple Home bridges, from `search/related` for all moving devices over one socket, eight at a time, within 15 seconds
+  (`readHaRelatedMany`; a preview asks afresh, the prepare that follows reuses its answers for two minutes), and from
+  the stored inventory for whatever it didn't answer (`haFromStoredList`); Whombat
   automations (those that can't be rewritten, including ones made on the native integration's own copy of the device),
   For you pins and screens. Whombat scenes aren't part of House yet, so the preview lists none. Device detail carries a
   `moveOffer` for the owner when one clear match exists.
+- **KNX, entity by entity** (`move-entities.ts`, `matchHaEntitiesByUniqueId` in `@whombat/core`): most of Home
+  Assistant's KNX entities have no device there, and its KNX devices are groupings, not hardware. Every Home Assistant
+  House device of the KNX platform (`haPlatform` in the capability meta, kept by the Home Assistant sync and never sent
+  to the apps; else the inventory) pairs capability by capability: its `haUniqueId` against the native capabilities'
+  `haUniqueIds`, whole and of the same kind, with `integration_uid` (`knx:<unique id>`) as the proof. Two entities
+  naming one native capability, or one naming several, block (`ambiguous_capability_match`, each named); a House
+  device whose entities pair with several native devices is `ambiguous`. An entity without a partner stays in Home
+  Assistant, and so does every entity of a House device of which only some pair (the device stays whole; the paired
+  ones `with_its_device`): the preview's `entities` counts all of the integration's entities, how many move, and names
+  each that stays with why (`made_in_ha_ui`, `own_unique_id`, `not_in_project`, `read_differently`, `ha_connection`,
+  `with_its_device`, for a thermostat `setpoint_shift` when Home Assistant sets it through a setpoint shift, which
+  Whombat doesn't do yet, else `setpoint_differs`, and `unclear` for what the blocks above name, so the counts add up);
+  only a door, lock, gate, alarm or climate control among them blocks (`move_unmatched_control`),
+  so `integration_device_unmatched` doesn't apply to KNX. The move screens show the count under What moves and fold
+  what stays, grouped by why. Several House devices may pair with parts of one native device (`nativeDeviceRoles`): one with
+  a control (the thermostat, not its reading) takes the native key and the native capabilities nobody pairs with; each
+  other one is a *part*, a native row whose `externalId` is the native id of the first capability it holds and whose
+  `deviceExternalId` is the native key (`isNativePart`). Removing the device under the native key removes its parts in
+  the same commit; a part goes alone only once that device isn't a moved one (`device_is_part`, naming it). A native
+  device that a moved row or part holds already, a gone one too (`movedNativeHolders`), blocks a later move onto it
+  (`device_already_moved`, in the preview and again at the switch), and the switch's clean-up of stray native rows and
+  capabilities leaves every moved row and part alone.
 - **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
   `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
   that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
@@ -1020,7 +1045,12 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   | Shelly BLU (BTHome) | `{AA:BB:CC:DD:EE:FF}-{key}[_{N}]` | `A4:C1:38:12:34:56-window` | `haUniqueIds` |
   | HomeWizard | `{productType}_{serial}_{key}` (external P1: `homewizard_{type}_{id}`) | `HWE-P1_5c2faf123456_total_power_import_kwh` | `haUniqueIds` (`battery_count` omitted: no HA entity) |
   | ESPHome | `{MAC}/{deviceId}/{type}/{name}` and legacy `{MAC}-{type}-{objectId}[@{deviceId}]` (`text` → `text_info`) | `11:22:33:44:55:AA/0/sensor/Shed Temp` | `haUniqueIds` |
-  | KNX | UI: `knx_es_<ULID>`; YAML: group addresses | — | none (UI entities get random ULIDs; YAML entities' ids come from group addresses and usually have no HA device to pair with) |
+  | KNX, a light or switch (YAML) | `{address}` | `1/2/3` | `haUniqueIds` |
+  | KNX, a cover (YAML) | `{move_long_address}_{position_address}` | `2/1/1_2/1/3`, `None_2/1/3` | `haUniqueIds` |
+  | KNX, a climate (YAML) | `{temperature}_{target_state}_{target}_{setpoint_shift}` | `3/1/1_3/1/3_3/1/2_None` | `haUniqueIds` (never with a shift) |
+  | KNX, a reading (YAML) | `{state_address}` | `4/0/1` | `haUniqueIds` |
+  | KNX, a scene or button (YAML) | `{address}_{scene number or payload}` | `5/0/1_1` | `haUniqueIds` |
+  | KNX, made in Home Assistant's screens | `knx_es_{ULID}` | | none: it stays |
   | Nibe (`nibe_heatpump`) | `{config_entry.entry_id}-{coilAddress}` | — | none (random HA config entry id) |
   | Sonos | `{rinconUuid}` | `RINCON_A8032AB1234501400` | `haUniqueIds` |
   | Motion Blinds (`motion_blinds`) | `{mac}`, `{mac}-Top`/`-Bottom`, `{mac}[-Top\|-Bottom]-battery`, `{mac}-RSSI` | `a8032ab123450001-Top` | `haUniqueIds` |
@@ -1028,6 +1058,14 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   | Matter | `{fabricId:016X}-{nodeId:016X}-{postfix}-{ep}-{key}-{cluster}-{attr}` | — | none (uses HA's own fabric and node ids) |
   | Zigbee (`zha`) | `{ieee}-{ep}` or `{ieee}-{ep}-{clusterId}[-{suffix}]` | `00:15:8d:00:01:02:03:04-1-6` | `haUniqueIds` (standard ZCL; quirks/actions omitted) |
   | Z-Wave (`zwave_js`) | `{homeId}.{nodeId}-{cc}-{ep}-{prop}[-{propKey}][.{stateKey}]` | `3245146787.5-37-1-currentValue` | `haUniqueIds` |
+
+  Home Assistant writes each group address as `main/middle/sub` and a missing one as `None`. The native KNX integration
+  builds these ids from the addresses of the ETS project (`apps/house/src/integrations/knx/ha-ids.ts`). A climate's
+  state address is its setpoint address when the project has only one, its target `None` when Whombat can only read
+  the setpoint, and its shift always `None`: Home Assistant sets a thermostat with a shift through the shift, Whombat
+  through the absolute setpoint, so that one stays. Each native KNX device gives its group addresses as identifiers (`groupAddresses`, up to 1024, tokens
+  `integration_uid:knx:<address>`). An id an owner set in YAML
+  (`unique_id:`) or a light built from separate colour addresses has nothing to pair with.
 - **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
   `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
   `house.move.switch` reads the native integration fresh (never its cache; `native_source_not_answering` when it
@@ -1038,11 +1076,14 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   text keeps Home Assistant's (`{{trigger.to}}` becomes `{{trigger.haTo}}`), and a number on an energy capability,
   whose House state is its direction, is refused. It takes the
   rollback snapshot (devices, capabilities, absorbed native rows, automation versions), moves the device row and its
-  matched capabilities onto the native source in place with the Home Assistant ids on the `origin_ha_*` columns, and
+  matched capabilities onto the native source in place with the Home Assistant ids on the `origin_ha_*` columns (a
+  part under its own native id, after the device that takes the native key, which absorbs the native integration's
+  own row first; only that device takes new native capabilities), and
   writes `house_bridge_hidden` rows for the moved entities (entity id and registry id) and for the device's Home
   Assistant grouping. A matched capability keeps House's strictness in its meta (`doorKind`, `needsClass`), and the
-  native source's later syncs keep it (`keepMovedStrictness`); the device's class stays the owner's only when they set
-  it. `house.move.check` asks the native device for its states; `house.move.confirm` needs a check taken after the
+  native source's later syncs keep it (`keepMovedStrictness`), and split a native device whole again into its moved
+  parts before comparing (`splitNativeParts`), so each part keeps what it holds; the device's class stays the owner's
+  only when they set it. `house.move.check` asks the native device for its states; `house.move.confirm` needs a check taken after the
   switch that found every device and every moved capability answering, makes the hidden rows permanent and drops the
   snapshot; `house.move.rollback` puts the rows back from the snapshot (keeping a name or class the owner changed since
   the switch) and adds the pre-move definitions as new versions of automations nobody changed since. A take-over move

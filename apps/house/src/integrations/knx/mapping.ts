@@ -1,9 +1,15 @@
 // Grouping ETS group addresses into logical KNX devices and mapping datapoint types to Whombat's house model.
-import { type HouseCapabilityMeta, HouseNameKey, matchesDoorWords } from '@whombat/core';
+import {
+  type HouseCapabilityMeta,
+  HouseNameKey,
+  KNX_DEVICE_GROUP_ADDRESSES_MAX,
+  matchesDoorWords,
+} from '@whombat/core';
 import { z } from 'zod';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import { dptMainType, isSupportedDpt, normalizeDpt } from './dpt.js';
 import type { EtsFunction, EtsGroupAddress, EtsProject } from './ets.js';
+import { knxGroupAddressesOf, knxHaUniqueIds } from './ha-ids.js';
 
 export {
   type AppliedTelegram,
@@ -1095,14 +1101,12 @@ export function toNativeDevices(devices: readonly KnxDeviceConfig[]): NativeDevi
     manufacturer: 'KNX',
     model: null,
     suggestedRoom: dev.suggestedRoom,
+    // The group addresses are what identifies a KNX device to Home Assistant's YAML entities, which mostly have none.
+    identifiers: { groupAddresses: knxGroupAddressesOf(dev).slice(0, KNX_DEVICE_GROUP_ADDRESSES_MAX) },
     capabilities: dev.capabilities.map(toNativeCapability),
   }));
 }
 
-// Home Assistant 2026.12.0 (`homeassistant/components/knx/storage/config_store.py`, `knx/entity.py`):
-// UI-configured KNX entities get a random HA ULID (`knx_es_<ULID>`) and YAML entities allow custom unique_ids or
-// combine YAML-only address tuples (with `None` for omitted addresses). Leaving `haUniqueIds` and `channel` unset
-// avoids blocking 1-to-1 matching against UI entities.
 function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
   const meta: Partial<HouseCapabilityMeta> = {
     deviceClass: cap.deviceClass,
@@ -1133,12 +1137,14 @@ function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
     meta.hvacModes = [...cap.hvacModes];
   }
 
+  const haUniqueIds = knxHaUniqueIds(cap);
   return {
     key: cap.key,
     kind: cap.kind,
     name: cap.name,
     readOnly: cap.readOnly,
     meta,
+    ...(haUniqueIds.length > 0 ? { haUniqueIds } : {}),
   };
 }
 

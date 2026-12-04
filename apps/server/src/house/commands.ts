@@ -103,7 +103,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
-import { HOUSE_MOVING_COMMANDS, moveHoldOnRemoval, moveHoldOnSources } from './commands-moving';
+import { HOUSE_MOVING_COMMANDS } from './commands-moving';
 import {
   HOUSE_SCENE_COMMANDS,
   houseSceneRemove,
@@ -123,6 +123,7 @@ import {
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
 import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
+import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
@@ -919,18 +920,20 @@ export const houseDevicesSet = defineCommand({
         : null;
       const snapshotItem = buildSettingsDeviceItem(dev, caps, roomName, src?.readOnly ?? false);
       await hold.dropHidden(tx);
-      await tx.delete(houseDevices).where(eq(houseDevices.id, dev.id));
+      const removedIds = [dev.id, ...hold.alsoRemove];
+      await tx.delete(houseDevices).where(inArray(houseDevices.id, removedIds));
       await tx
         .update(houses)
         .set({ revision: nextRevision, updatedAt: ctx.now })
         .where(eq(houses.id, house.id));
-      await ctx.emit({
-        type: 'house.device_removed',
-        kind: 'System',
-        text: null,
-        where: 'House',
-        payload: { houseId: house.id, deviceId: dev.id },
-      });
+      for (const deviceId of removedIds)
+        await ctx.emit({
+          type: 'house.device_removed',
+          kind: 'System',
+          text: null,
+          where: 'House',
+          payload: { houseId: house.id, deviceId },
+        });
       const services = ctx.services;
       const burrowId = ctx.burrow.id;
       const houseId = house.id;

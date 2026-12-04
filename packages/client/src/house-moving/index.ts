@@ -9,16 +9,20 @@
 import type { QueryClient } from '@tanstack/query-core';
 import {
   HOUSE_ERROR_CODES,
+  HOUSE_MOVE_STAYING_REASONS,
   type HouseErrorCode,
   type HouseHaAutomationHandoff,
   type HouseIntegrationId,
   type HouseIntegrationSharing,
   type HouseMoveAutomationRefusalCode,
   type HouseMoveBlock,
+  type HouseMoveEntities,
   type HouseMoveMatchItem,
   type HouseMoveMatchProof,
   type HouseMoveRecord,
   type HouseMoveState,
+  type HouseMoveStayingEntity,
+  type HouseMoveStayingReason,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { HOUSE_MOVING_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
@@ -52,6 +56,21 @@ export function houseMoveRefusal(err: unknown): HouseErrorCode | null {
   const code = directDetails?.code ?? bodyDetails?.code;
   if (typeof code !== 'string') return null;
   return (HOUSE_ERROR_CODES as readonly string[]).includes(code) ? (code as HouseErrorCode) : null;
+}
+
+/**
+ * The parts that stay with Home Assistant when an integration's parts move one by one (KNX), grouped by why, in a fixed
+ * order, each group by name: the sheet says each reason once (`houseMoving.entities.why.<reason>`) and lists its parts.
+ */
+export function houseMoveStayingGroups(
+  entities: Pick<HouseMoveEntities, 'staying'>,
+): { reason: HouseMoveStayingReason; entities: HouseMoveStayingEntity[] }[] {
+  return HOUSE_MOVE_STAYING_REASONS.map((reason) => ({
+    reason,
+    entities: entities.staying
+      .filter((e) => e.reason === reason)
+      .sort((a, b) => a.name.localeCompare(b.name) || a.capabilityId.localeCompare(b.capabilityId)),
+  })).filter((g) => g.entities.length > 0);
 }
 
 /** A step of a move on the sheet: prepare, switch, check, confirm. */

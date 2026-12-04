@@ -23,16 +23,17 @@ import {
   type HouseMoveRecord,
   HouseMoveScope,
   HouseSourceId,
+  nativeDeviceRoles,
   newId,
   Timestamp,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { publishAutomation } from '../automations/store';
 import { followTriggers } from '../automations/trigger-checks';
 import { type ApplyContext, defineCommand } from '../commit/types';
-import type { Db, Tx } from '../db/client';
+import type { Tx } from '../db/client';
 import {
   automations,
   automationVersions,
@@ -52,6 +53,7 @@ import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
 import { houseAutomationsAfterCommit } from './automations-notify';
 import { runningReplacementOf } from './ha-automations-follow';
+import { movedNativeBlocks, movedNativeHolders } from './move-entities';
 import {
   droppedCapabilitiesOf,
   leftoverBlocks,
@@ -62,6 +64,12 @@ import {
   planStaleReason,
 } from './move-plan';
 import { houseServiceFor } from './service';
+
+/**
+ * The most devices one move takes: a KNX take-over moves each of Home Assistant's KNX entities as a device of its own,
+ * and a large house has well over a thousand.
+ */
+export const MOVE_MAX_DEVICES = 2000;
 
 /** States in which a move still holds its devices: no second move may start on them. */
 export const ACTIVE_MOVE_STATES = ['prepared', 'switched', 'checked'] as const;
@@ -114,108 +122,6 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     checkedAt: iso(row.checkedAt),
     confirmedAt: iso(row.confirmedAt),
     rolledBackAt: iso(row.rolledBackAt),
-  };
-}
-
-/**
- * Removing a device from House, as the moves allow it. Never while an unfinished move holds it or moves onto it: Move
- * back would need it. After a confirmed move it may go, and the bridge's hidden rows for it go with it in the same
- * commit (`dropHidden` in the removing transaction), so Home Assistant's copy shows in House again.
- */
-export async function moveHoldOnRemoval(
-  db: Db | Tx,
-  houseId: string,
-  dev: Pick<DeviceRow, 'id' | 'sourceId' | 'externalId' | 'originHaEntityIds' | 'originHaExternalId'>,
-): Promise<{ dropHidden: (tx: Tx) => Promise<void> }> {
-  const moves = await db
-    .select({
-      id: houseMoves.id,
-      state: houseMoves.state,
-      deviceIds: houseMoves.deviceIds,
-      nativeSourceId: houseMoves.nativeSourceId,
-      plan: houseMoves.plan,
-    })
-    .from(houseMoves)
-    .where(
-      and(eq(houseMoves.houseId, houseId), inArray(houseMoves.state, [...ACTIVE_MOVE_STATES, 'confirmed'])),
-    );
-  const holds = (m: (typeof moves)[number]) =>
-    m.deviceIds.includes(dev.id) ||
-    (m.nativeSourceId === dev.sourceId && m.plan.some((p) => p.nativeDeviceKey === dev.externalId));
-  const unfinished = moves.find((m) => m.state !== 'confirmed' && holds(m));
-  if (unfinished)
-    throw moveError(
-      'conflict',
-      'move_in_progress',
-      'This device is being moved: finish or move back first.',
-      {
-        moveId: unfinished.id,
-      },
-    );
-  const confirmed = moves
-    .filter((m) => m.state === 'confirmed' && m.deviceIds.includes(dev.id))
-    .map((m) => m.id);
-  const entityIds = (dev.originHaEntityIds ?? []).map((e) => e.toLowerCase());
-  return {
-    dropHidden: async (tx) => {
-      if (confirmed.length === 0) return;
-      const mine = [
-        ...(entityIds.length ? [inArray(houseBridgeHidden.haEntityId, entityIds)] : []),
-        ...(dev.originHaExternalId
-          ? [
-              and(
-                isNull(houseBridgeHidden.haEntityId),
-                eq(houseBridgeHidden.haExternalId, dev.originHaExternalId),
-              ),
-            ]
-          : []),
-      ];
-      if (mine.length === 0) return;
-      await tx
-        .delete(houseBridgeHidden)
-        .where(and(inArray(houseBridgeHidden.moveId, confirmed), or(...mine)));
-    },
-  };
-}
-
-/**
- * Removing a whole native integration, as the moves allow it: never while an unfinished move moves onto it (its devices
- * would go with it, and Move back would need them). The hidden rows of confirmed moves onto it go in the same commit
- * (`dropHidden` in the removing transaction), so Home Assistant's copies show in House again.
- */
-export async function moveHoldOnSources(
-  db: Db | Tx,
-  houseId: string,
-  sourceIds: readonly string[],
-): Promise<{ dropHidden: (tx: Tx) => Promise<void> }> {
-  const moves = sourceIds.length
-    ? await db
-        .select({ id: houseMoves.id, state: houseMoves.state })
-        .from(houseMoves)
-        .where(
-          and(
-            eq(houseMoves.houseId, houseId),
-            inArray(houseMoves.nativeSourceId, [...sourceIds]),
-            inArray(houseMoves.state, [...ACTIVE_MOVE_STATES, 'confirmed']),
-          ),
-        )
-    : [];
-  const unfinished = moves.find((m) => m.state !== 'confirmed');
-  if (unfinished)
-    throw moveError(
-      'conflict',
-      'move_in_progress',
-      'A device is being moved onto this: finish or move back first.',
-      {
-        moveId: unfinished.id,
-      },
-    );
-  const confirmed = moves.map((m) => m.id);
-  return {
-    dropHidden: async (tx) => {
-      if (confirmed.length)
-        await tx.delete(houseBridgeHidden).where(inArray(houseBridgeHidden.moveId, confirmed));
-    },
   };
 }
 
@@ -339,7 +245,7 @@ export const houseMovePrepare = defineCommand({
     nativeSourceId: HouseSourceId,
     nativeIntegration: HouseIntegrationId,
     sharing: HouseIntegrationSharing,
-    devices: z.array(HouseMoveDevicePlan).min(1).max(500),
+    devices: z.array(HouseMoveDevicePlan).min(1).max(MOVE_MAX_DEVICES),
     dependants: HouseMoveDependants,
   }),
   async apply(tx, ctx, input) {
@@ -487,7 +393,7 @@ export const houseMoveSwitch = defineCommand({
   name: 'house.move.switch',
   schema: z.object({
     moveId: HouseMoveId,
-    nativeDevices: z.array(HouseMoveNativeDeviceNow).max(500),
+    nativeDevices: z.array(HouseMoveNativeDeviceNow).max(MOVE_MAX_DEVICES),
   }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
@@ -548,6 +454,12 @@ export const houseMoveSwitch = defineCommand({
     const devById = new Map(devRows.map((d) => [d.id, d]));
     const capsByDevice = byDevice(capRows);
     const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
+    // Several Home Assistant devices may move onto parts of one native device (a KNX thermostat and its reading): one
+    // takes the native device's key, the others are its parts.
+    const roles = nativeDeviceRoles(move.plan);
+    const planById = new Map(move.plan.map((p) => [p.deviceId, p]));
+    const groupOf = (plan: HouseMoveDevicePlan) =>
+      (roles.get(plan.deviceId)?.group ?? [plan.deviceId]).flatMap((id) => planById.get(id) ?? []);
     for (const plan of move.plan) {
       const dev = devById.get(plan.deviceId);
       if (!dev || dev.goneAt !== null || dev.sourceId !== move.haSourceId || dev.engine !== 'homeassistant')
@@ -565,6 +477,7 @@ export const houseMoveSwitch = defineCommand({
         plan,
         capsByDevice.get(dev.id) ?? [],
         nativeByKey.get(plan.nativeDeviceKey)?.capabilities ?? [],
+        groupOf(plan),
       );
       if (stale)
         throw moveError('conflict', 'move_plan_stale', 'The plan is out of date: prepare the move again.', {
@@ -595,6 +508,15 @@ export const houseMoveSwitch = defineCommand({
           );
       }
     }
+
+    // A native device an earlier move took over stays that move's: absorbing its row would undo it.
+    const holders = await movedNativeHolders(tx, move.nativeSourceId);
+    const [held] = movedNativeBlocks(move.plan, holders);
+    if (held)
+      throw moveError('conflict', 'device_already_moved', 'An earlier move took this device over already.', {
+        deviceId: held.deviceId,
+        deviceName: held.deviceName,
+      });
 
     // Rows the native integration already made for the moving devices are absorbed by the switch: an automation made
     // on one would point at nothing afterwards, so it stops the move like one that can't be rewritten.
@@ -675,10 +597,16 @@ export const houseMoveSwitch = defineCommand({
     const snapshot: HouseMoveRollbackSnapshot = { devices: [], absorbed: [], automations: [] };
     const hidden: (typeof houseBridgeHidden.$inferInsert)[] = [];
 
-    for (const plan of move.plan) {
+    // The device that keeps the native key goes first: it absorbs the native integration's own copy whole, before a part
+    // takes one of that copy's capability ids.
+    const ordered = [...move.plan].sort(
+      (a, b) => Number(roles.get(b.deviceId)?.main ?? true) - Number(roles.get(a.deviceId)?.main ?? true),
+    );
+    for (const plan of ordered) {
       const dev = devById.get(plan.deviceId) as DeviceRow;
       const caps = capsByDevice.get(dev.id) ?? [];
       const native = nativeByKey.get(plan.nativeDeviceKey) as HouseMoveNativeDeviceNow;
+      const role = roles.get(plan.deviceId) ?? { main: true, externalId: native.key, group: [plan.deviceId] };
       const addedCapabilityIds: string[] = [];
       snapshot.devices.push({
         deviceId: dev.id,
@@ -712,7 +640,8 @@ export const houseMoveSwitch = defineCommand({
         .where(
           and(
             eq(houseDevices.sourceId, move.nativeSourceId),
-            eq(houseDevices.externalId, plan.nativeDeviceKey),
+            eq(houseDevices.externalId, role.externalId),
+            isNull(houseDevices.originHaSourceId),
           ),
         );
       for (const dup of dups) {
@@ -754,6 +683,7 @@ export const houseMoveSwitch = defineCommand({
         });
         await tx.delete(houseDevices).where(eq(houseDevices.id, dup.id));
       }
+      // Stray native rows for these capabilities go; what a device of this or an earlier move took over stays.
       const nativeCapIds = native.capabilities.map((c) => encodeNativeCapabilityId(native.key, c.key));
       if (nativeCapIds.length)
         await tx
@@ -762,6 +692,7 @@ export const houseMoveSwitch = defineCommand({
             and(
               eq(houseCapabilities.sourceId, move.nativeSourceId),
               inArray(houseCapabilities.externalId, nativeCapIds),
+              notInArray(houseCapabilities.deviceId, [...move.deviceIds, ...holders.ids]),
             ),
           );
 
@@ -780,7 +711,7 @@ export const houseMoveSwitch = defineCommand({
         .set({
           sourceId: move.nativeSourceId,
           engine: 'native',
-          externalId: native.key,
+          externalId: role.externalId,
           deviceExternalId: native.key,
           entityId: null,
           ownerSetName: true,
@@ -839,13 +770,16 @@ export const houseMoveSwitch = defineCommand({
       // new capabilities join the same device.
       const leaving = caps.filter((c) => !matched.has(c.id)).map((c) => c.id);
       if (leaving.length) await tx.delete(houseCapabilities).where(inArray(houseCapabilities.id, leaving));
+      // Only the device under the native key takes the native capabilities no device of its group pairs with.
       const taken = new Set(
-        plan.matchedCapabilities
-          .filter((m) => matched.has(m.haCapabilityId))
-          .map((m) => m.nativeCapabilityKey),
+        groupOf(plan).flatMap((p) =>
+          p.matchedCapabilities
+            .filter((m) => p.deviceId !== plan.deviceId || matched.has(m.haCapabilityId))
+            .map((m) => m.nativeCapabilityKey),
+        ),
       );
       for (const now of native.capabilities) {
-        if (taken.has(now.key)) continue;
+        if (!role.main || taken.has(now.key)) continue;
         const id = newId('houseCapability');
         addedCapabilityIds.push(id);
         await tx.insert(houseCapabilities).values({
@@ -1104,7 +1038,7 @@ export const houseMoveRollback = defineCommand({
   schema: z.object({
     moveId: HouseMoveId,
     /** The moved devices Home Assistant answers for now, as the server read it: a take-over move needs them all. */
-    haAnsweringDeviceIds: z.array(HouseDeviceId).max(500).optional(),
+    haAnsweringDeviceIds: z.array(HouseDeviceId).max(MOVE_MAX_DEVICES).optional(),
   }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);

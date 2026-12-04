@@ -520,9 +520,15 @@ export function houseErrorWords(code: string | null | undefined, locale?: string
 export function formatHouseError(
   code: HouseErrorCode | HouseActionErrorCode | string | null | undefined,
   locale?: string | null,
-  opts?: { reason?: HouseClimateRangeReason | null; automationName?: string | null },
+  opts?: {
+    reason?: HouseClimateRangeReason | null;
+    automationName?: string | null;
+    deviceName?: string | null;
+  },
 ): string {
   const w = clientTree(locale, HOUSE_WORDS);
+  if (code === 'device_is_part' && opts?.deviceName)
+    return interpolate(w.error.device_is_part_named, { device: opts.deviceName });
   if (code === 'out_of_range') {
     if (opts?.reason === 'device_range') return w.error.out_of_range_device;
     if (opts?.reason === 'member_limits') return w.error.out_of_range_member;

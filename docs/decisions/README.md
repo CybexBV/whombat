@@ -253,7 +253,7 @@ them. How the split was made: `docs.md`.
 - `house-automation-model-2.md` — branches, waits and loops in House automations: the steps, how the engine runs them,
   and how Home Assistant's come over.
 - `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
-  rewritten automations, moving back, and Home Assistant's automations.
+  rewritten automations, moving back, Home Assistant's automations, and KNX entities moved one by one.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
 - `house-history.md` — the history of House's readings and its energy figures: the tables, the recorder, reads, and
   Home Assistant's statistics brought along.
