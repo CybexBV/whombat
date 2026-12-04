@@ -690,6 +690,15 @@ export function translateHaHelper(
     // Home Assistant allows an input_text to hold an empty or shorter starting value than `min`;
     // lower the imported minLength to fit rather than inventing characters or dropping the helper.
     const effectiveMinLength = Math.min(minLength, current.length);
+    if (effectiveMinLength < minLength) {
+      changes.push({
+        code: 'helper_min_length_lowered',
+        entityId: haEntityId,
+        targetName: name,
+        from: String(minLength),
+        to: String(effectiveMinLength),
+      });
+    }
     const validated = parseHelperOrStay(
       { kind: 'text', id, name, minLength: effectiveMinLength, maxLength, initial: current },
       { kind: 'text', value: current, changedAt: ctx.nowMs },

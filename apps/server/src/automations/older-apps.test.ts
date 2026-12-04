@@ -1032,12 +1032,15 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
           },
           {
             kind: 'notify' as const,
-            message: 'pressed',
+            message: 'in pressed',
             parts: [
               { kind: 'trigger_device' as const, field: 'name' as const },
+              { kind: 'text' as const, text: ' in ' },
+              { kind: 'trigger_device' as const, field: 'room' as const },
               { kind: 'text' as const, text: ' pressed' },
             ],
           },
+          { kind: 'notify' as const, message: 'Door opened' },
           { kind: 'wait' as const, seconds: 10 },
         ],
       },
@@ -1045,7 +1048,7 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
       imported: null,
       configReadable: true,
       sourceMode: 'single',
-      changes: [],
+      changes: [{ code: 'helper_min_length_lowered' as const, from: '5', to: '2' }],
       reasons: [],
       program: leftoverDef.house ?? null,
       sequence: null,
@@ -1058,9 +1061,10 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
     expect(downgraded.summary.conditions).toEqual([{ kind: 'logic', operator: 'any', count: 2 }]);
     expect(downgraded.summary.triggers).toEqual([{ kind: 'event', targetName: 'House mode' }]);
     expect(downgraded.summary.steps).toEqual([
-      { kind: 'notify', message: 'pressed' },
+      { kind: 'notify', message: 'Door opened' },
       { kind: 'wait', seconds: 10 },
     ]);
+    expect(downgraded.changes).toEqual([{ code: 'helper_current_value_clamped', from: '5', to: '2' }]);
 
     expect(downgradeHaProposalDetailForMinor(detail, HOUSE_IMPORT_LEFTOVERS_MINOR)).toEqual(detail);
   });

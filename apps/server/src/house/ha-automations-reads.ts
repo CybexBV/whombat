@@ -198,6 +198,7 @@ function downgradeLeftoversStep(step: HouseHaSummaryStep): HouseHaSummaryStep | 
       return step;
     }
     case 'notify':
+      if (step.parts?.some((p) => p.kind === 'trigger_device')) return null;
       if (step.parts !== undefined) {
         const { parts: _p, ...rest } = step;
         return rest;
@@ -389,7 +390,9 @@ export function downgradeHaProposalDetailForMinor(
     ...downgradeHaProposalItemForMinor(item, protocolMinor),
     configReadable: item.configReadable,
     sourceMode: item.sourceMode,
-    changes: item.changes,
+    changes: item.changes.map((ch) =>
+      ch.code === 'helper_min_length_lowered' ? { ...ch, code: 'helper_current_value_clamped' as const } : ch,
+    ),
     reasons: belowExtended
       ? item.reasons.map((r) => ({ ...r, code: downgradeReasonCode(r.code) }))
       : item.reasons,

@@ -151,6 +151,7 @@ export const HOUSE_HA_CHANGE_CODES = [
   'unavailable_guard_built_in',
   'comparison_boundary_strict',
   'helper_current_value_clamped',
+  'helper_min_length_lowered',
   'timer_idle_mapped_to_finished',
   'scene_attribute_omitted',
   'ha_turns_it_back_on',

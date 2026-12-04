@@ -35,7 +35,10 @@ function ownText(node: ReactTestInstance): string {
  */
 export async function renderOnPhone(
   element: ReactNode = null,
-  options: { reply?: (url: string, answer: Response) => Response | Promise<Response> } = {},
+  options: {
+    reply?: (url: string, answer: Response) => Response | Promise<Response>;
+    onRequest?: (url: string, init?: RequestInit) => void;
+  } = {},
 ) {
   const server = createFixtureServer({
     inner: async () => new Response(null, { status: 404 }),
@@ -44,6 +47,7 @@ export async function renderOnPhone(
     replyDelayMs: 0,
   });
   const fetch = async (url: string, init?: RequestInit) => {
+    options.onRequest?.(url, init);
     const answer = await server.fetch(url, init);
     return options.reply ? options.reply(url, answer) : answer;
   };

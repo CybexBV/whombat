@@ -6515,6 +6515,7 @@
   "client:houseHaAutomations.changes.ha_turns_it_back_on": "088dce28a232d67b",
   "client:houseHaAutomations.changes.helper_copied": "ef631956b411125b",
   "client:houseHaAutomations.changes.helper_current_value_clamped": "a9caf7bde11b427e",
+  "client:houseHaAutomations.changes.helper_min_length_lowered": "3e663d62d57111d2",
   "client:houseHaAutomations.changes.input_select_to_mode": "3a226c768e36cdf2",
   "client:houseHaAutomations.changes.label_target_expanded": "bc5db0caea2398ba",
   "client:houseHaAutomations.changes.light_transition_omitted": "8e83d4ec18240d8f",

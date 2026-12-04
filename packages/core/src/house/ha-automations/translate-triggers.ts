@@ -642,6 +642,20 @@ const BUTTON_EVENT_TYPES = new Set([
   'esphome.button_pressed',
 ]);
 
+/** `event_data` keys that button event translation reads, plus pure device-identity fields. */
+const SUPPORTED_BUTTON_EVENT_DATA_KEYS = new Set([
+  'device_id',
+  'unique_id',
+  'subtype',
+  'channel',
+  'type',
+  'click_type',
+  'id',
+  'device',
+  'device_ieee',
+  'generation',
+]);
+
 /** Device trigger domains that name one of the device's entities (the rest are device-level events). */
 const ENTITY_DEVICE_DOMAINS = new Set([
   'binary_sensor',
@@ -1151,6 +1165,16 @@ function translateSingleTriggerBody(
     }
 
     if (BUTTON_EVENT_TYPES.has(eventType)) {
+      const rawData = raw.event_data;
+      const validDataObj = rawData === undefined || rawData === null || asRecord(rawData) !== null;
+      const hasUnsupportedKey = Object.keys(data).some((k) => !SUPPORTED_BUTTON_EVENT_DATA_KEYS.has(k));
+      const invalidKindFilter =
+        ('type' in data && data.type !== undefined && typeof data.type !== 'string') ||
+        ('click_type' in data && data.click_type !== undefined && typeof data.click_type !== 'string');
+      if (!validDataObj || hasUnsupportedKey || invalidKindFilter) {
+        c.reasons.push({ code: 'button_press_not_brought_over', platform: eventType });
+        return [];
+      }
       const devId = typeof data.device_id === 'string' ? data.device_id.trim() : undefined;
       const domain = eventType === 'shelly.click' ? 'shelly' : eventType === 'hue_event' ? 'hue' : '';
       const uniqueId =

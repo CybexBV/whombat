@@ -225,6 +225,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       unavailable_guard_built_in: 'Whombat skips devices that aren’t answering by itself.',
       comparison_boundary_strict: 'A limit compares slightly differently.',
       helper_current_value_clamped: 'Its current value was brought within its limits.',
+      helper_min_length_lowered: 'Its minimum length was lowered to fit its current value.',
       timer_idle_mapped_to_finished: 'A stopped timer counts as finished.',
       scene_attribute_omitted: 'A detail of the scene is left out.',
       ha_turns_it_back_on:
@@ -711,6 +712,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       unavailable_guard_built_in: 'Whombat slaat apparaten die geen antwoord geven zelf over.',
       comparison_boundary_strict: 'Een grens vergelijkt net iets anders.',
       helper_current_value_clamped: 'De huidige waarde is binnen de grenzen gebracht.',
+      helper_min_length_lowered: 'De minimale lengte is verlaagd zodat de huidige waarde past.',
       timer_idle_mapped_to_finished: 'Een gestopte timer telt als afgelopen.',
       scene_attribute_omitted: 'Een detail van de scène valt weg.',
       ha_turns_it_back_on:

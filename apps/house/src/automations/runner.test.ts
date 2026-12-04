@@ -499,4 +499,139 @@ describe('HouseServiceAutomations', () => {
     await runner2.stop();
     store2.close();
   });
+
+  it('uses synced timeZone without a spot for schedule helpers, keeps it across restart, and updates on automations.spot', async () => {
+    const dir = makeStateDir();
+    const key = randomBytes(32);
+    // Winter Monday 2026-12-14 05:55 UTC = 06:55 Europe/Amsterdam (UTC+1).
+    const timers1 = new FakeTimers(Date.parse('2026-12-14T05:55:00.000Z'));
+    const store1 = new HouseStore({ stateDir: dir, sealingKey: key, now: () => timers1.now() });
+    const acted1: string[] = [];
+    const lamp = capMapping('lamp-1', 'on', capInfo());
+    const schedHelper: HouseHelperDefinition = {
+      kind: 'schedule',
+      id: 'hhp_morning',
+      name: 'Morning schedule',
+      blocks: [{ day: 1, from: '07:00', to: '07:30' }],
+    };
+    const entry: HouseAutomationEntry = {
+      id: 'aut_sched',
+      enabled: true,
+      program: {
+        revision: 1,
+        triggers: [{ kind: 'helper', helperId: 'hhp_morning', change: 'schedule', to: true }],
+        conditions: [],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_light',
+            command: { kind: 'turn_on' },
+            onError: 'continue',
+          },
+        ],
+        mode: 'restart',
+        maxRunsPerHour: 60,
+      },
+    };
+
+    const runner1 = new HouseServiceAutomations({
+      store: store1,
+      act: async (req) => {
+        acted1.push(`${req.deviceKey}:${req.action.kind}`);
+        return { outcome: 'done', errorCode: null, detail: null };
+      },
+      getNativeState: () => null,
+      emitPush: () => undefined,
+      now: () => timers1.now(),
+      timers: timers1,
+    });
+    await runner1.start();
+    const synced = await runner1.sync({
+      automations: [entry],
+      removedIds: [],
+      sequences: [],
+      scenes: [],
+      capabilities: [lamp],
+      helpers: [
+        {
+          definition: schedHelper,
+          state: { kind: 'schedule', on: false, changedAt: timers1.now() },
+        },
+      ],
+      spot: null,
+      timeZone: 'Europe/Amsterdam',
+      presence: {},
+      climateLimits: null,
+    });
+    expect(synced.helpers.hhp_morning).toMatchObject({ kind: 'schedule', on: false });
+    expect(store1.getAutomationSpot()).toBeNull();
+    expect(store1.getAutomationTimeZone()).toBe('Europe/Amsterdam');
+
+    // Advance 5 min to 06:00 UTC (07:00 Europe/Amsterdam) -> schedule flips ON and fires automation.
+    timers1.advance(5 * 60_000);
+    await runner1.flush();
+    expect(acted1).toEqual(['lamp-1:turn_on']);
+    expect(store1.listHelpers().find((h) => h.definition.id === 'hhp_morning')?.state).toMatchObject({
+      kind: 'schedule',
+      on: true,
+    });
+
+    // Advance 30 min to 06:30 UTC (07:30 Europe/Amsterdam) -> schedule flips OFF.
+    timers1.advance(30 * 60_000);
+    await runner1.flush();
+    expect(store1.listHelpers().find((h) => h.definition.id === 'hhp_morning')?.state).toMatchObject({
+      kind: 'schedule',
+      on: false,
+    });
+    await runner1.stop();
+    store1.close();
+
+    // Restart from SQLite on the next Monday at 05:55 UTC (06:55 Europe/Amsterdam) without syncing again.
+    const timers2 = new FakeTimers(Date.parse('2026-12-21T05:55:00.000Z'));
+    const store2 = new HouseStore({ stateDir: dir, sealingKey: key, now: () => timers2.now() });
+    expect(store2.getAutomationSpot()).toBeNull();
+    expect(store2.getAutomationTimeZone()).toBe('Europe/Amsterdam');
+    const acted2: string[] = [];
+    const runner2 = new HouseServiceAutomations({
+      store: store2,
+      act: async (req) => {
+        acted2.push(`${req.deviceKey}:${req.action.kind}`);
+        return { outcome: 'done', errorCode: null, detail: null };
+      },
+      getNativeState: () => null,
+      emitPush: () => undefined,
+      now: () => timers2.now(),
+      timers: timers2,
+    });
+    await runner2.start();
+    // Run autonomously while the server is away (releases the startup sync hold without a sync).
+    runner2.onServerDisconnected();
+    await runner2.flush();
+    expect(acted2).toEqual([]);
+
+    // Advance to 06:00 UTC (07:00 Europe/Amsterdam) -> kept zone fires the automation.
+    timers2.advance(5 * 60_000);
+    await runner2.flush();
+    expect(acted2).toEqual(['lamp-1:turn_on']);
+
+    // Advance to 06:30 UTC (07:30 Europe/Amsterdam) -> schedule returns to OFF.
+    timers2.advance(30 * 60_000);
+    await runner2.flush();
+
+    // Update time zone via automations.spot to UTC -> 07:00 boundary now moves to 07:00 UTC.
+    await runner2.updateSpot({ spot: null, timeZone: 'UTC' });
+    expect(store2.getAutomationTimeZone()).toBe('UTC');
+
+    timers2.advance(25 * 60_000); // 06:55 UTC
+    await runner2.flush();
+    expect(acted2).toEqual(['lamp-1:turn_on']);
+
+    timers2.advance(5 * 60_000); // 07:00 UTC
+    await runner2.flush();
+    expect(acted2).toEqual(['lamp-1:turn_on', 'lamp-1:turn_on']);
+
+    await runner2.stop();
+    store2.close();
+  });
 });

@@ -572,6 +572,14 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
     expect(tooMany?.reasons.map((r) => r.code)).toEqual(['invalid_helper_bounds']);
 
     const shortText = bundle.helperByEntityId.get('input_text.short_start');
+    expect(shortText?.status).toBe('can_move_with_changes');
+    expect(shortText?.changes).toContainEqual(
+      expect.objectContaining({
+        code: 'helper_min_length_lowered',
+        from: '5',
+        to: '2',
+      }),
+    );
     expect(shortText?.definition).toMatchObject({
       kind: 'text',
       minLength: 2,
@@ -583,6 +591,93 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
       kind: 'mode',
       initial: true,
     });
+  });
+
+  it('refuses button event triggers with unsupported event_data filters (Z-Wave property_key/value, ZHA command/args)', () => {
+    const zwScene = makeCap('zw_scene', 'event.hall_switch_scene_001', {
+      deviceId: 'hdv_zw_switch',
+      capabilityId: 'hcp_zw_scene_1',
+      deviceName: 'Hall switch',
+      capabilityName: 'Scene 001',
+      roomName: 'Kitchen',
+      kind: 'button',
+      readOnly: true,
+      actedWith: 'none',
+      meta: meta({
+        haDomain: 'event',
+        eventTypes: ['KeyPressed', 'KeyPressed2x', 'KeyHeldDown', 'KeyReleased'],
+      }),
+    });
+    const ctx: HouseHaTranslationContext = {
+      ...baseCtx(),
+      capabilities: [...baseCtx().capabilities, zwScene],
+      devices: [
+        ...(baseCtx().devices ?? []),
+        {
+          deviceId: 'hdv_zw_switch',
+          roomId: 'hrm_kitchen',
+          deviceExternalId: 'ha_dev_zw_switch',
+          entityId: null,
+        },
+      ],
+    };
+    const snapshot = makeSnapshot([
+      makeAuto('zw_double_tap', 'Z-Wave double tap', {
+        triggers: [
+          {
+            trigger: 'event',
+            event_type: 'zwave_js_value_notification',
+            event_data: { device_id: 'ha_dev_zw_switch', property_key: '001', value: 'KeyPressed2x' },
+          },
+        ],
+        actions: [{ action: 'light.turn_off', target: { entity_id: 'light.kitchen_lamp' } }],
+      }),
+      makeAuto('zha_command_args', 'ZHA command and args', {
+        triggers: [
+          {
+            trigger: 'event',
+            event_type: 'zha_event',
+            event_data: { device_id: 'ha_dev_zw_switch', command: 'off', args: [0, 1] },
+          },
+        ],
+        actions: [{ action: 'light.turn_off', target: { entity_id: 'light.kitchen_lamp' } }],
+      }),
+      makeAuto('shelly_with_identity', 'Shelly with identity fields', {
+        triggers: [
+          {
+            trigger: 'event',
+            event_type: 'shelly.click',
+            event_data: {
+              device_id: 'ha_dev_shelly_wall',
+              device: 'shellyplusi4-abc',
+              generation: 2,
+              channel: 1,
+              click_type: 'single',
+            },
+          },
+        ],
+        actions: [{ action: 'light.turn_off', target: { entity_id: 'light.kitchen_lamp' } }],
+      }),
+    ]);
+
+    const bundle = translateHaMigrationSnapshot(snapshot, ctx);
+    expect(bundle.automationByEntityId.get('automation.zw_double_tap')?.status).toBe('stays_in_ha');
+    expect(bundle.automationByEntityId.get('automation.zw_double_tap')?.reasons.map((r) => r.code)).toEqual([
+      'button_press_not_brought_over',
+    ]);
+    expect(bundle.automationByEntityId.get('automation.zha_command_args')?.status).toBe('stays_in_ha');
+    expect(
+      bundle.automationByEntityId.get('automation.zha_command_args')?.reasons.map((r) => r.code),
+    ).toEqual(['button_press_not_brought_over']);
+    expect(bundle.automationByEntityId.get('automation.shelly_with_identity')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.shelly_with_identity')?.program?.triggers).toEqual([
+      {
+        kind: 'event',
+        deviceId: 'hdv_shelly_wall',
+        capabilityId: 'hcp_shelly_in_0',
+        eventKind: 'single_push',
+      },
+    ]);
   });
 
   it('translates event.* state trigger with attribute event_type and keeps ambiguous multi-button triggers in HA', () => {

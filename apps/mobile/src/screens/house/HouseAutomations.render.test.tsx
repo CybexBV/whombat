@@ -66,10 +66,18 @@ describe('House helpers and sequences screens on the phone', () => {
 
   it('lists every helper kind and operates switches, choices, and counters', async () => {
     const onToast = vi.fn();
+    const sent: Array<{ url: string; body: unknown }> = [];
     const screen = await renderOnPhone(
       <OpenSession>
         <HouseHelpersPage burrow={BURROW} onToast={onToast} />
       </OpenSession>,
+      {
+        onRequest: (url, init) => {
+          if (init?.method === 'POST' && typeof init.body === 'string') {
+            sent.push({ url, body: JSON.parse(init.body) });
+          }
+        },
+      },
     );
     unmount = screen.unmount;
 
@@ -101,12 +109,20 @@ describe('House helpers and sequences screens on the phone', () => {
     await waitForScreen(screen, () => onToast.mock.calls.length >= 2);
     expect(onToast).toHaveBeenCalledWith('Updated House mode.');
 
-    // Reset the counter helper back to its initial value.
+    // Reset the counter helper back to its initial value via number_set (so boxes before minor 82 accept it).
     const resetBtn = screen.buttons().find((b) => b.label === 'Reset');
     expect(resetBtn).toBeDefined();
     await resetBtn?.press();
     await waitForScreen(screen, () => onToast.mock.calls.length >= 3);
     expect(onToast).toHaveBeenCalledWith('Updated Front door opens today.');
+    expect(
+      sent.some(
+        (req) =>
+          req.url.endsWith('/house/automations/helpers') &&
+          (req.body as { operation?: { op?: string; value?: number } })?.operation?.op === 'number_set' &&
+          (req.body as { operation?: { op?: string; value?: number } })?.operation?.value === 0,
+      ),
+    ).toBe(true);
   });
 
   it('lists sequences and renders indented plain-words steps on the detail screen', async () => {
