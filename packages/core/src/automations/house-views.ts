@@ -3,7 +3,7 @@
  * Whombat restarts, or in Whombat when it needs something only Whombat has. The Automations list's row and the
  * automation's page on web and phone read these. Pure: words only, in the locale given (English without one).
  */
-import type { AutomationHouseState, HouseAutomationRunnerKind } from '../domain/automation.js';
+import type { AutomationHouseState, HouseAutomationRunnerKind } from '../domain/automation-house.js';
 import type { HousePlacementReasonCode } from '../house/automations/placement.js';
 import { type CoreMessageKey, coreTranslator } from '../i18n/catalog.js';
 

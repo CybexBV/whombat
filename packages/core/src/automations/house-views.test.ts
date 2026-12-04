@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AutomationHouseState } from '../domain/automation.js';
+import type { AutomationHouseState } from '../domain/automation-house.js';
 import { HOUSE_PLACEMENT_REASONS } from '../house/automations/placement.js';
 import { houseAutomationWhere, houseAutomationWords } from './house-views.js';
 

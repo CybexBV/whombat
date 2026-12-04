@@ -223,13 +223,19 @@ export function houseProgramPostsToChat(program: HouseAutomationProgram): boolea
   );
 }
 
+/** The program of a definition the caller already knows is a house automation. */
+function programOf(definition: AutomationDefinition): HouseAutomationProgram {
+  if (!definition.house) throw new Error('Not a house automation.');
+  return definition.house;
+}
+
 /** Glance summary for a house automation row on the unified Automations list. */
 export function houseAutomationGlance(
   definition: AutomationDefinition,
   names: GlanceNames,
   tr: CoreTranslator,
 ): AutomationGlance {
-  const program = definition.house!;
+  const program = programOf(definition);
   const [first, ...others] = program.triggers;
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
   const firstText = first ? houseTriggerText(first, tag) : tr.t('glance.manual');
@@ -299,7 +305,7 @@ export function housePlanSections(
   names: PlanNames,
   tr: CoreTranslator,
 ): AutomationPlanSection[] {
-  const program = definition.house!;
+  const program = programOf(definition);
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
   const whenLines = program.triggers.map((t) => line(houseTriggerText(t, tag)));
   const doesLines: AutomationPlanLine[] = [];
@@ -341,7 +347,7 @@ export function houseAutomationFlow(
   names: PlanNames,
   tr: CoreTranslator,
 ): AutomationFlowItem[] {
-  const program = definition.house!;
+  const program = programOf(definition);
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
   const [first, ...others] = program.triggers.map((t) => houseTriggerText(t, tag));
   const room = names.conversationTitle(definition.conversationId) ?? tr.t('plan.chat');

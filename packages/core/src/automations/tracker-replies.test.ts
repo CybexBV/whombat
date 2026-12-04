@@ -217,7 +217,8 @@ describe('the reply step and the key (TA-25, TA-27)', () => {
     expect(
       AutomationRunStep.shape.kind
         .unwrap()
-        .options.filter((k) => k !== 'unknown')
+        // A house run's steps come from its house program, which has step kinds of its own.
+        .options.filter((k) => k !== 'unknown' && k !== 'house')
         .sort(),
     ).toEqual(kinds.slice().sort());
   });

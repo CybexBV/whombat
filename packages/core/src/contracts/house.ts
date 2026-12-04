@@ -760,7 +760,7 @@ export const houseEndpoints = {
     id: 'house.automations.presenceSet',
     method: 'POST',
     path: '/burrows/:burrow/house/automations/presence',
-    summary: 'Update a person’s Home/Away/Unknown presence for house automations (owner only)',
+    summary: 'Set whether a person is home, away or unknown for house automations (owner only)',
     params: z.object({ burrow: BurrowParam }),
     body: HouseAutomationsPresenceSetBody,
     response: HouseAutomationsPresenceSetResponse,
