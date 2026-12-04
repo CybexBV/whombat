@@ -8,7 +8,8 @@
  * same card without buttons, with “Hide card”.
  */
 
-import { useApiMutation } from '@whombat/client/react';
+import { automationRunsInHouse } from '@whombat/client';
+import { useApiMutation, useAutomation } from '@whombat/client/react';
 import { api } from '@whombat/core';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -54,6 +55,13 @@ export function AutomationPlanCardView({
     asks && view.tryIt === 'sample' ? { params: { burrow: slug, id: view.automationId } } : null,
     { staleTime: SAMPLES_STALE_MS, retry: false },
   );
+  // A house plan never offers Try: a test run would switch real devices. The plan can't say so itself, so the card
+  // reads its automation, and shows Try once it knows (or when that read fails, as before).
+  const automation = useAutomation(asks ? { params: { burrow: slug, id: view.automationId } } : null, {
+    retry: false,
+  });
+  const offersTry =
+    automation.isError || (automation.data ? !automationRunsInHouse(automation.data.automation) : false);
   const [busy, setBusy] = useState<Busy>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [askedOpen, setAskedOpen] = useState(false);
@@ -296,15 +304,17 @@ export function AutomationPlanCardView({
             accessibilityHint={automationPlanTextHere.acceptHint[kind](view.name)}
           />
           <View style={{ flexDirection: 'row', gap: 8 }}>
-            <Button
-              label={tryLabel}
-              variant="secondary"
-              onPress={tryIt}
-              busy={busy === 'try'}
-              disabled={busy !== null && busy !== 'try'}
-              accessibilityHint={automationPlanTextHere.tryHint}
-              style={{ flex: 1 }}
-            />
+            {offersTry ? (
+              <Button
+                label={tryLabel}
+                variant="secondary"
+                onPress={tryIt}
+                busy={busy === 'try'}
+                disabled={busy !== null && busy !== 'try'}
+                accessibilityHint={automationPlanTextHere.tryHint}
+                style={{ flex: 1 }}
+              />
+            ) : null}
             <Button
               label={view.decline}
               variant="secondary"
