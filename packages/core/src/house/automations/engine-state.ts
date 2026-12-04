@@ -206,7 +206,8 @@ export function deriveAlarmStatus(
     const s = st.alarmState.toLowerCase();
     if (s === 'triggered') {
       liveArmed = true;
-      liveFiring = true;
+      // A trial alarm fires without sirens: the alarm beside it has them.
+      if (!info.meta.alarmTrial) liveFiring = true;
     } else if (s.startsWith('armed')) {
       liveArmed = true;
     }

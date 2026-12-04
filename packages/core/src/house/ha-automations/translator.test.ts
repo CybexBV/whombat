@@ -2237,3 +2237,66 @@ describe('branches, waits and loops run as in Home Assistant', () => {
     expect(came.calls).toEqual(['living_lamp:turn_on', 'living_lamp:turn_off']);
   });
 });
+
+describe('Home Assistant’s alarm panel read as Whombat’s alarm', () => {
+  // What the server gives the translator once the owner says the panel is Whombat's alarm: Whombat's own alarm under
+  // the panel's entity id, and the panel itself gone.
+  const ownAlarm = cap('own_alarm', 'alarm_control_panel.home_alarm', {
+    engine: 'native',
+    placement: 'room',
+    kind: 'alarm',
+    seenWith: 'doors',
+    actedWith: 'doors',
+    meta: meta({ doorKind: 'alarm', isWhombatAlarm: true }),
+  });
+  const mapped = ctx({
+    capabilities: [...CAPS.filter((c) => c.entityId !== 'alarm_control_panel.home_alarm'), ownAlarm],
+  });
+
+  it('arms and disarms Whombat’s alarm where Home Assistant’s panel was armed', () => {
+    const arm = one(
+      {
+        trigger: MOTION_TRIGGER,
+        action: {
+          service: 'alarm_control_panel.alarm_arm_away',
+          entity_id: 'alarm_control_panel.home_alarm',
+        },
+      },
+      mapped,
+    ).tr;
+    expect(arm.status).toBe('can_move');
+    expect(arm.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_own_alarm',
+      capabilityId: 'hcp_own_alarm',
+      command: { kind: 'door', command: 'arm_away' },
+    });
+
+    const disarm = one(
+      {
+        trigger: MOTION_TRIGGER,
+        action: { service: 'alarm_control_panel.alarm_disarm', entity_id: 'alarm_control_panel.home_alarm' },
+      },
+      mapped,
+    ).tr;
+    expect(disarm.program?.steps[0]).toMatchObject({
+      capabilityId: 'hcp_own_alarm',
+      command: { kind: 'door', command: 'disarm' },
+    });
+  });
+
+  it('watches Whombat’s alarm where Home Assistant’s panel fired or was armed', () => {
+    const tr = one(
+      {
+        trigger: { platform: 'state', entity_id: 'alarm_control_panel.home_alarm', to: 'triggered' },
+        condition: [{ condition: 'state', entity_id: 'alarm_control_panel.home_alarm', state: 'triggered' }],
+        action: LAMP_ON,
+      },
+      mapped,
+    ).tr;
+    expect(tr.status).toBe('can_move');
+    const program = JSON.stringify(tr.program);
+    expect(program).toContain('hcp_own_alarm');
+    expect(program).not.toContain('hcp_home_alarm');
+  });
+});

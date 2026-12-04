@@ -84,6 +84,7 @@ export const HOUSE_SETTINGS = {
   'house.haAutomations.setEnabled': NONE,
   'house.haAutomations.switchOffHa': NONE,
   'house.haAutomations.remove': NONE,
+  'house.haAutomations.alarmPanel': NONE,
   'house.appleHome': NONE,
   'house.appleHome.set': NONE,
   'house.appleHome.devices': NONE,
