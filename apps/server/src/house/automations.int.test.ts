@@ -30,8 +30,8 @@ import { loadAutomationRow, toAutomation } from '../automations/store';
 import {
   automationRunSteps,
   automationRuns,
-  automationVersions,
   automations,
+  automationVersions,
   events,
   houseAutomationDeadlines,
   houseAutomations,
@@ -343,7 +343,9 @@ describe('house automations', () => {
   it('refuses Run now and a test run of a house automation and of one a house device starts', async () => {
     const refused = async (automationId: string) => {
       for (const test of [true, false]) {
-        const err = await w.commit(IDS.mara, runAutomationNow, { automationId, test }).catch((e: unknown) => e);
+        const err = await w
+          .commit(IDS.mara, runAutomationNow, { automationId, test })
+          .catch((e: unknown) => e);
         expect(err).toMatchObject({ code: 'conflict' });
       }
       const runs = await w.services.db

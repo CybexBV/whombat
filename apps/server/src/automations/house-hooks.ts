@@ -42,5 +42,7 @@ export async function houseDropped(ctx: ApplyContext, automationId: string): Pro
 export function refuseHouseRunNow(def: AutomationDefinition): void {
   if (def.house) throw conflict('A house automation starts on its own when its trigger happens.');
   if (startedByHouse(def))
-    throw conflict('This automation starts when a device in House changes, so it can’t be run or tried by hand.');
+    throw conflict(
+      'This automation starts when a device in House changes, so it can’t be run or tried by hand.',
+    );
 }
