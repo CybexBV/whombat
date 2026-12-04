@@ -148,7 +148,8 @@ while :; do
     ts=${line%% *}
     ts=${ts%.*}
     case $ts in "" | *[!0-9]*) ;; *) since=$ts ;; esac
-    if hung "$device" "$drv" "$line"; then fail "the graphics chip hung (${line#* })"; fi
+    # The kernel's own words, without the journal's time, host and "kernel:".
+    if hung "$device" "$drv" "$line"; then fail "the graphics chip hung (${line#*: })"; fi
   elif [ $? -le 128 ]; then
     # journalctl ended: open it again from the last line it gave.
     exec {klog}<&-
