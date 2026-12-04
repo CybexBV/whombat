@@ -12,7 +12,6 @@ import {
   DEFAULT_JOIN_WAIT_MS,
   DEFAULT_PAIRING_WINDOW_MS,
   DEFAULT_SHUTDOWN_STOP_TIMEOUT_MS,
-  FOREIGN_DEVICE_RESET_TITLE,
   InstancePairingCoordinator,
   JOINED_WITHOUT_SECURITY_DETAIL,
   ZWAVE_INCLUSION_STATE,
@@ -639,6 +638,150 @@ describe('zwave inclusion in zwave-js event order', () => {
     }
   });
 
+  it('a late S2 answer still hears that the device joined without security (PIN and classes questions)', async () => {
+    // The owner looks for the lock's PIN under the battery cover and types it 80 s after the question.
+    {
+      const { ctx, zwave, coord } = setUp();
+      const ac = new AbortController();
+      const windowState = await openWindow(coord, 'include', ac.signal);
+      const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+      const joined = zwave.deviceJoins({
+        nodeId: 12,
+        title: 'Front door lock',
+        s2: { classes: [2], dsk: DSK_TAIL },
+      });
+      const pinStep = await coord.continueSetup(
+        stepState(await turn),
+        { kind: 'choose', keys: ['s2_access_control'] },
+        ac.signal,
+        true,
+      );
+      ctx.advance(DEFAULT_PAIRING_WINDOW_MS); // zwave-js gets "no" and adds the lock without security
+      expect(await joined).toEqual({ grant: { securityClasses: [2], clientSideAuth: false }, pin: false });
+      ctx.advance(20_000); // the session's short wait for it is long over
+      const late = await coord.continueSetup(
+        stepState(pinStep),
+        { kind: 'pin', pin: '54321' },
+        ac.signal,
+        true,
+      );
+      expect(late).toMatchObject({
+        kind: 'error',
+        errorCode: 'timed_out',
+        detail: JOINED_WITHOUT_SECURITY_DETAIL,
+        step: { stepKey: 'zwave.step.joined_without_security' },
+      });
+      // The answer was given once; the stick wasn't asked to stop anything.
+      expect(
+        await coord.continueSetup(stepState(pinStep), { kind: 'pin', pin: '54321' }, ac.signal, true),
+      ).toMatchObject({
+        kind: 'error',
+        errorCode: 'timed_out',
+        detail: 'This Z-Wave pairing session is no longer active',
+      });
+      expect(zwave.calls).toEqual(['beginInclusion']);
+    }
+    // The classes question, answered 80 s later.
+    {
+      const { ctx, zwave, coord } = setUp();
+      const ac = new AbortController();
+      const windowState = await openWindow(coord, 'include', ac.signal);
+      const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+      const joined = zwave.deviceJoins({
+        nodeId: 13,
+        title: 'Garage door',
+        s2: { classes: [2], dsk: DSK_TAIL },
+      });
+      const grantStep = await turn;
+      ctx.advance(DEFAULT_PAIRING_WINDOW_MS);
+      expect(await joined).toEqual({ grant: false });
+      ctx.advance(20_000);
+      const late = await coord.continueSetup(
+        stepState(grantStep),
+        { kind: 'choose', keys: ['s2_access_control'] },
+        ac.signal,
+        true,
+      );
+      expect(late).toMatchObject({
+        kind: 'error',
+        errorCode: 'timed_out',
+        detail: JOINED_WITHOUT_SECURITY_DETAIL,
+      });
+    }
+  });
+
+  it('a late answer waits for "node added" when it hasn’t come yet, and a new session drops the old result', async () => {
+    const run = async () => {
+      const ctx = fakeContext();
+      const zwave = createZwaveJsStandIn();
+      const coord = new InstancePairingCoordinator(ctx, recordEvents(), () => zwave.controller);
+      const ac = new AbortController();
+      const windowState = await openWindow(coord, 'include', ac.signal);
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Including);
+      const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
+      await tick();
+      coord.onControllerEvent('inclusion_stopped');
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Busy);
+      coord.onControllerEvent('node_found');
+      const grant = coord.userCallbacks.grantSecurityClasses({ securityClasses: [2], clientSideAuth: false });
+      const grantStep = await turn;
+      // The owner's time runs out, zwave-js is told "no", and the session's short wait passes too.
+      ctx.advance(DEFAULT_PAIRING_WINDOW_MS);
+      expect(await grant).toBe(false);
+      ctx.advance(DEFAULT_JOIN_WAIT_MS);
+      return { ctx, coord, grantStep, signal: ac.signal };
+    };
+
+    // zwave-js is still busy with the device when the owner answers: the turn waits for it.
+    {
+      const { coord, grantStep, signal } = await run();
+      const late = coord.continueSetup(
+        stepState(grantStep),
+        { kind: 'choose', keys: ['s2_access_control'] },
+        signal,
+        true,
+      );
+      await tick();
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Idle);
+      coord.onControllerEvent('node_added', {
+        nodeId: 14,
+        title: 'Back door lock',
+        lowSecurity: true,
+        lowSecurityReason: SecurityBootstrapFailure.UserCanceled,
+      });
+      expect(await late).toMatchObject({
+        kind: 'error',
+        errorCode: 'timed_out',
+        detail: JOINED_WITHOUT_SECURITY_DETAIL,
+      });
+    }
+    // The owner started something new instead: the old session's answer is gone.
+    {
+      const { coord, grantStep, signal } = await run();
+      coord.onInclusionStateChanged(ZWAVE_INCLUSION_STATE.Idle);
+      coord.onControllerEvent('node_added', {
+        nodeId: 15,
+        title: 'Side door lock',
+        lowSecurity: true,
+        lowSecurityReason: 0,
+      });
+      const choose = await coord.beginSetup({ found: null, host: null }, signal, true);
+      await coord.continueSetup(
+        stepState(choose),
+        { kind: 'form', values: { action: 'exclude' } },
+        signal,
+        true,
+      );
+      const late = await coord.continueSetup(
+        stepState(grantStep),
+        { kind: 'choose', keys: [] },
+        signal,
+        true,
+      );
+      expect(late).toMatchObject({ detail: 'This Z-Wave pairing session is no longer active' });
+    }
+  });
+
   it('replays the review’s S2 failures and an S2 cancel at the PIN step', async () => {
     const run = async (
       script: (c: InstancePairingCoordinator, turn: Promise<InstanceSetupResult>) => Promise<void>,
@@ -774,7 +917,16 @@ describe('zwave exclusion and removeDevice in zwave-js event order', () => {
       const windowState = await openWindow(coord, 'exclude', ac.signal);
       const turn = coord.continueSetup(windowState, { kind: 'pairing_open' }, ac.signal, true);
       await zwave.foreignDeviceResets();
-      expect(await turn).toEqual({ kind: 'done', config: null, title: FOREIGN_DEVICE_RESET_TITLE });
+      // zwave-js doesn't say which device it was: the answer names none and offers to add it now.
+      const reset = await turn;
+      expect(reset).toMatchObject({
+        kind: 'step',
+        step: { kind: 'form', stepKey: 'zwave.step.device_reset' },
+        state: { phase: 'choose_action' },
+      });
+      if (reset.kind === 'step' && reset.step.kind === 'form') {
+        expect(reset.step.fields[0]).toMatchObject({ key: 'action', value: 'include' });
+      }
       expect(zwave.calls).toEqual(['beginExclusion']);
     }
     {
@@ -785,7 +937,7 @@ describe('zwave exclusion and removeDevice in zwave-js event order', () => {
       await zwave.foreignDeviceResets();
       const res = await removing;
       expect(res.outcome).toBe('refused');
-      if (res.outcome === 'refused') expect(res.detail).toMatch(/another Z-Wave network/);
+      if (res.outcome === 'refused') expect(res.detail).toMatch(/didn’t leave/);
     }
   });
 

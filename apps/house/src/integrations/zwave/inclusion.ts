@@ -43,9 +43,6 @@ export const DEFAULT_JOIN_WAIT_MS = 10_000;
 /** Kept with an error when a device joined without security; the owner can remove it from here. */
 export const JOINED_WITHOUT_SECURITY_DETAIL = 'Joined without security; remove it and add it again';
 
-/** The title of a finished removal that reset a device from another Z-Wave network. */
-export const FOREIGN_DEVICE_RESET_TITLE = 'Device from another network, now reset';
-
 /** zwave-js `InclusionState` values, as its "inclusion state changed" event reports them. */
 export const ZWAVE_INCLUSION_STATE = {
   Idle: 0,
@@ -146,6 +143,18 @@ interface PendingPin {
   resolve: (pin: string | false) => void;
 }
 
+/**
+ * How a session that ended on its own deadline after its device was found turned out, kept for that session's
+ * next turn: the owner may answer an S2 question long after zwave-js was told "no" and added the device.
+ */
+interface ParkedSession {
+  sessionId: number;
+  securityGivenUp: 'refused' | 'timed_out' | null;
+  /** The answer once zwave-js added the device (or gave up on it); null while it hasn't yet. */
+  result: InstanceSetupResult | null;
+  waiter: ((result: InstanceSetupResult | null) => void) | null;
+}
+
 interface ActiveSession {
   id: number;
   mode: 'include' | 'exclude';
@@ -232,6 +241,16 @@ function joinedWithoutSecurityStep(): HouseSetupStep {
   };
 }
 
+/**
+ * After an exclusion reset a device that wasn't on this network: the add-or-remove choice, set to add, under
+ * a line that says it can be added now. zwave-js doesn't say which device it was, so nothing names it.
+ */
+function deviceResetStep(): HouseSetupStep {
+  const step = chooseActionStep();
+  if (step.kind !== 'form') return step;
+  return { ...step, stepKey: 'zwave.step.device_reset' };
+}
+
 function setupError(
   errorCode: Extract<InstanceSetupResult, { kind: 'error' }>['errorCode'],
   detail: string | null,
@@ -246,6 +265,8 @@ function setupError(
 export class InstancePairingCoordinator {
   private nextSessionId = 1;
   private active: ActiveSession | null = null;
+  /** One slot: the last session that ended on its deadline while its device was being added. */
+  private parked: ParkedSession | null = null;
   private readonly cancelling = new Map<number, Promise<void>>();
   private pairingOpen = false;
   private lastChanged: string | null = null;
@@ -326,18 +347,24 @@ export class InstancePairingCoordinator {
         this.setPairingOpen(false, true);
         if (session?.mode === 'include') this.markBootstrapping(session);
         return;
-      case 'node_added':
+      case 'node_added': {
         if (!node) return;
         this.setPairingOpen(false, true);
-        if (session?.mode === 'include') session.nodeAdded = true;
-        this.pushEvent({
+        const ev: PairingEvent = {
           kind: 'node_added',
           nodeId: node.nodeId,
           title: node.title,
           lowSecurity: node.lowSecurity === true,
           lowSecurityReason: node.lowSecurity === true ? (node.lowSecurityReason ?? null) : null,
-        });
+        };
+        if (!session && this.parked && !this.parked.result) {
+          this.settleParked(this.parked, addedResult(this.parked.securityGivenUp, ev));
+          return;
+        }
+        if (session?.mode === 'include') session.nodeAdded = true;
+        this.pushEvent(ev);
         return;
+      }
       case 'node_removed':
         if (!node) return;
         this.setPairingOpen(false, true);
@@ -347,6 +374,10 @@ export class InstancePairingCoordinator {
       case 'inclusion_failed':
       case 'exclusion_failed':
         this.setPairingOpen(false, true);
+        if (kind === 'inclusion_failed' && !session && this.parked && !this.parked.result) {
+          this.settleParked(this.parked, inclusionStoppedError());
+          return;
+        }
         this.pushEvent({ kind });
         return;
     }
@@ -446,6 +477,7 @@ export class InstancePairingCoordinator {
 
     const session = this.active;
     if (!session || session.id !== state.sessionId) {
+      if (this.parked?.sessionId === state.sessionId) return this.takeParked(this.parked, signal);
       return setupError('timed_out', 'This Z-Wave pairing session is no longer active');
     }
 
@@ -561,7 +593,7 @@ export class InstancePairingCoordinator {
         this.clearSession(session.id);
         return {
           outcome: 'refused',
-          detail: 'A device from another Z-Wave network was reset; this one is still paired',
+          detail: 'This device didn’t leave the network; the exclusion ended without it',
         };
       }
       if (ev.kind === 'ended_without_device' || ev.kind === 'exclusion_failed') {
@@ -585,6 +617,7 @@ export class InstancePairingCoordinator {
    * Pending S2 questions are answered "no" so zwave-js doesn't wait for them.
    */
   async shutdown(timeoutMs = this.stopTimeoutMs): Promise<void> {
+    this.dropParked();
     const stopping = [...this.cancelling.values()];
     const session = this.active;
     if (session) stopping.push(this.cancelSession(session.id));
@@ -827,9 +860,14 @@ export class InstancePairingCoordinator {
         return { kind: 'done', config: null, title: ev.title };
       }
       if (ev.kind === 'foreign_device_reset') {
-        // Resetting a device that still belonged to another network is what the owner wanted: it can join now.
+        // A device left without being one of ours (it belonged to another network): resetting it is what the
+        // owner wanted, and it can be added now. The same step offers to add it.
         this.clearSession(session.id);
-        return { kind: 'done', config: null, title: FOREIGN_DEVICE_RESET_TITLE };
+        return {
+          kind: 'step',
+          step: deviceResetStep(),
+          state: { phase: 'choose_action' } satisfies InstanceSetupState,
+        };
       }
       if (ev.kind === 'ended_without_device' || ev.kind === 'exclusion_failed') {
         this.clearSession(session.id);
@@ -886,12 +924,11 @@ export class InstancePairingCoordinator {
       }
       if (ev.kind === 'node_added') {
         this.clearSession(session.id);
-        if (ev.lowSecurity) return joinedWithoutSecurity(session.securityGivenUp, ev.lowSecurityReason);
-        return { kind: 'done', config: null, title: ev.title };
+        return addedResult(session.securityGivenUp, ev);
       }
       if (ev.kind === 'inclusion_failed' || ev.kind === 'ended_without_device') {
         this.clearSession(session.id);
-        return setupError('failed', 'Z-Wave inclusion stopped before a device joined');
+        return inclusionStoppedError();
       }
     }
 
@@ -964,6 +1001,8 @@ export class InstancePairingCoordinator {
   }
 
   private createSession(mode: 'include' | 'exclude', targetRemoveNodeId?: number): ActiveSession {
+    // A new session means the owner moved on: an earlier session's late result is no longer wanted.
+    this.dropParked();
     const session: ActiveSession = {
       id: this.nextSessionId++,
       mode,
@@ -1006,11 +1045,75 @@ export class InstancePairingCoordinator {
       }
       if (session.waiter) {
         this.pushEvent({ kind: 'window_expired' });
+      } else if (session.bootstrapping) {
+        this.parkSession(session);
       } else {
         // Nobody is waiting on this window any more: close it on the stick.
         void this.cancelSession(session.id);
       }
     }, ms);
+  }
+
+  /**
+   * Ends a session whose device was found while no turn is waiting (the owner is still looking for a PIN),
+   * keeping how it turned out for that session's next turn. The stick stopped including when the device was
+   * found, so there is nothing to stop; zwave-js adds the device whatever happens.
+   */
+  private parkSession(session: ActiveSession): void {
+    let result: InstanceSetupResult | null = null;
+    for (const ev of session.eventQueue) {
+      if (ev.kind === 'node_added') {
+        result = addedResult(session.securityGivenUp, ev);
+        break;
+      }
+      if (ev.kind === 'inclusion_failed' || ev.kind === 'ended_without_device') {
+        result = inclusionStoppedError();
+        break;
+      }
+    }
+    this.dropParked();
+    this.parked = { sessionId: session.id, securityGivenUp: session.securityGivenUp, result, waiter: null };
+    this.clearSession(session.id);
+  }
+
+  /** Answers a late turn of a parked session, waiting a short while when zwave-js hasn't added the device yet. */
+  private async takeParked(parked: ParkedSession, signal: AbortSignal): Promise<InstanceSetupResult> {
+    let result = parked.result;
+    if (!result) {
+      result = await new Promise<InstanceSetupResult | null>((resolve) => {
+        let settled = false;
+        const finish = (r: InstanceSetupResult | null) => {
+          if (settled) return;
+          settled = true;
+          timer.cancel();
+          signal.removeEventListener('abort', onAbort);
+          if (parked.waiter === finish) parked.waiter = null;
+          resolve(r);
+        };
+        const timer = this.ctx.setTimeout(() => finish(null), this.joinWaitMs);
+        const onAbort = () => finish(null);
+        signal.addEventListener('abort', onAbort, { once: true });
+        parked.waiter = finish;
+      });
+    }
+    if (this.parked === parked) this.parked = null;
+    if (result) return result;
+    if (signal.aborted) return setupError('timed_out', 'Inclusion cancelled');
+    return setupError(
+      parked.securityGivenUp ?? 'timed_out',
+      'Secure pairing was cancelled or timed out; the device may have joined without security',
+    );
+  }
+
+  private settleParked(parked: ParkedSession, result: InstanceSetupResult): void {
+    parked.result = result;
+    parked.waiter?.(result);
+  }
+
+  private dropParked(): void {
+    const parked = this.parked;
+    this.parked = null;
+    parked?.waiter?.(null);
   }
 
   private bindAbortSignal(session: ActiveSession, signal: AbortSignal): void {
@@ -1191,6 +1294,19 @@ function joinedWithoutSecurity(
     step: joinedWithoutSecurityStep(),
     state: { phase: 'choose_action' } satisfies InstanceSetupState,
   };
+}
+
+/** The answer to "node added": done, or why the device joined without security. */
+function addedResult(
+  securityGivenUp: 'refused' | 'timed_out' | null,
+  ev: Extract<PairingEvent, { kind: 'node_added' }>,
+): InstanceSetupResult {
+  if (ev.lowSecurity) return joinedWithoutSecurity(securityGivenUp, ev.lowSecurityReason);
+  return { kind: 'done', config: null, title: ev.title };
+}
+
+function inclusionStoppedError(): InstanceSetupResult {
+  return setupError('failed', 'Z-Wave inclusion stopped before a device joined');
 }
 
 /** True when zwave-js refused to forget a device because it answered (so it isn't failed). */
