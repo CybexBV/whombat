@@ -77,7 +77,7 @@ export const financeKorEnd = financeCommand({
         next.why === 'not_kor'
           ? 'KOR doesn’t apply on that day, so there is nothing to end.'
           : 'A later VAT period follows that day: change the VAT settings in Settings instead.',
-        { why: next.why },
+        { reason: next.why },
       );
     }
 
@@ -93,7 +93,7 @@ export const financeKorEnd = financeCommand({
       throw financeError(
         'kor_end_refused',
         'The sale that takes turnover past €20,000 changed. Look at it again.',
-        { why: 'crossing_changed', crossingDay: crossing?.entryDate ?? null },
+        { reason: 'crossing_changed', crossingDay: crossing?.entryDate ?? null },
       );
     }
 

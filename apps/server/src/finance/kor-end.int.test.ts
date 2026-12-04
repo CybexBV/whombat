@@ -180,7 +180,7 @@ describe('a sale that takes KOR turnover past €20,000', () => {
       body: { expectedVersion: first.version, reason: 'Wrong customer' },
     });
     await expect(endKor(adminId, '2026-04-01')).rejects.toMatchObject({
-      extra: { details: { code: 'kor_end_refused', why: 'crossing_changed', crossingDay: '2026-05-01' } },
+      extra: { details: { code: 'kor_end_refused', reason: 'crossing_changed', crossingDay: '2026-05-01' } },
     });
     expect((await lookOf(second.id))[0]).toMatchObject({ crossing: 'this', effectiveFrom: '2026-05-01' });
     await endKor(adminId, '2026-05-01');
@@ -204,7 +204,7 @@ describe('a sale that takes KOR turnover past €20,000', () => {
     ]);
     // Ending it again is refused: KOR no longer applies that day.
     await expect(endKor(mirrored, '2026-03-02')).rejects.toMatchObject({
-      extra: { details: { code: 'kor_end_refused', why: 'not_kor' } },
+      extra: { details: { code: 'kor_end_refused', reason: 'not_kor' } },
     });
 
     // A later exempt period is the owner's to change.
@@ -218,7 +218,7 @@ describe('a sale that takes KOR turnover past €20,000', () => {
     await postSale(exempt, '2026-02-01', untaxedSale(1_990_000));
     await postSale(exempt, '2026-03-02', taxedSale(20_000));
     await expect(endKor(exempt, '2026-03-02')).rejects.toMatchObject({
-      extra: { details: { code: 'kor_end_refused', why: 'later_period' } },
+      extra: { details: { code: 'kor_end_refused', reason: 'later_period' } },
     });
 
     // A closed month from the crossing day on.

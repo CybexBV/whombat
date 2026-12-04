@@ -265,8 +265,8 @@ export const FINANCE = splitPairs({
     'Met deze verkoop komt je omzet voor de KOR met boeking {entry} op {date} boven {limit}. Kijk de btw op die verkoop na.',
   ],
   'finance.card.look.kor_ended_no_vat': [
-    'KOR ended on {date}, so this sale needs VAT. Add the VAT first.',
-    'De KOR stopte op {date}, dus op deze verkoop hoort btw. Zet eerst de btw erop.',
+    'KOR no longer applies from {date}, so this sale needs VAT. Add the VAT first.',
+    'Vanaf {date} geldt de KOR niet meer, dus op deze verkoop hoort btw. Zet eerst de btw erop.',
   ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
