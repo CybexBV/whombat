@@ -10,7 +10,16 @@
  * With two pages (the iPhone Duo open) iOS would float its sheet as a card in the middle of the window, across the
  * fold: there the app draws its own, at the bottom of the page it was opened from, that page's width at most.
  */
-import { createContext, type ReactNode, type Ref, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  type Ref,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
