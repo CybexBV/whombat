@@ -29,7 +29,18 @@ import { useTestServer } from '../test/harness';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
-const { db, key, apiCall: rawApiCall, adminBody, versionOf, ownerTurn, seedParty, seedDossier } = kit;
+const {
+  db,
+  key,
+  apiCall: rawApiCall,
+  adminBody,
+  versionOf,
+  ownerTurn,
+  seedParty,
+  seedDossier,
+  draftForDossier,
+  pendingDraftOf,
+} = kit;
 const { draftSale, postSale, revenueAccount } = salesKit(t, key);
 const apiCall: typeof rawApiCall = (id, input, minor = FINANCE_ICP_MINOR) => rawApiCall(id, input, minor);
 
@@ -253,6 +264,29 @@ describe('sales to private customers abroad', () => {
     const report = await thresholdsOf(adminId);
     expect(report.kor).toMatchObject({ previousYear: 1_900_000, previousYearExceeded: false });
     expect(report.distanceSales.previousYear).toBe(200_000);
+  });
+});
+
+describe('ending KOR', () => {
+  it('makes untouched purchase drafts again with the VAT that can be claimed back', async () => {
+    const adminId = await korBusiness('KorEndPurchaseBiz');
+    await postSale(adminId, '2026-02-01', untaxedSale(1_990_000));
+    await draftSale(adminId, '2026-05-01', taxedSale(50_000));
+    const purchase = await seedDossier({
+      adminId,
+      issueDate: '2026-06-10',
+      invoiceNumber: 'IN-2026-061',
+      net: 10_000,
+      vat: 2_100,
+      vatRate: '21',
+    });
+    // 1520 is the VAT to claim back: under KOR the purchase is booked with its VAT in the cost.
+    const claimsVat = (lines: readonly { accountCode: string }[] | undefined) =>
+      (lines ?? []).some((l) => l.accountCode === '1520');
+    expect(claimsVat((await draftForDossier(purchase)).lines)).toBe(false);
+    const ended = await endKor(adminId, '2026-05-01');
+    expect(ended.redraftedDrafts).toBe(1);
+    expect(claimsVat((await pendingDraftOf(purchase))?.lines)).toBe(true);
   });
 });
 

@@ -122,10 +122,10 @@ describe('EU-KOR over the year', () => {
     const adminId = await business('EuKorCreditBiz', { euKor: true, euKorCountries: ['BE', 'DE'] });
     const be = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
     const de = await seedParty(adminId, 'Anna Beispiel', { vatId: null, country: 'DE' });
-    const invoice = (kind: 'sales_invoice' | 'sales_credit_note', issueDate: string, net: number) =>
+    const invoice = (issueDate: string, net: number, credits: string | null = null) =>
       seedDossier({
         adminId,
-        kind,
+        kind: credits ? 'sales_credit_note' : 'sales_invoice',
         counterpartyId: be,
         issueDate,
         invoiceNumber: `V-${issueDate}`,
@@ -133,15 +133,15 @@ describe('EU-KOR over the year', () => {
         vat: Math.round(net * 0.21),
         vatRate: '21',
         buyerName: 'Jan Voorbeeld',
-        relatedDossierId: kind === 'sales_credit_note' ? february : null,
+        relatedDossierId: credits,
       });
     // February's Belgian shipment stays Dutch (before €10,000); May's passes it and is German.
-    const february = await invoice('sales_invoice', '2026-02-01', 600_000);
+    const february = await invoice('2026-02-01', 600_000);
     await postSale(adminId, '2026-02-01', taxedSale(600_000, be), be, february);
     await postSale(adminId, '2026-05-01', taxedSale(600_000, de), de);
-    // A €1,000 credit in August for February's shipment.
-    // Linked to its credit note once booked: the report reads the link, not how the draft was made.
-    const credit = await invoice('sales_credit_note', '2026-08-01', 100_000);
+    // A €1,000 credit in August for February's shipment, linked to its credit note once booked: the report reads the
+    // link, not how the draft was made.
+    const credit = await invoice('2026-08-01', 100_000, february);
     const booked = await postSale(adminId, '2026-08-01', taxedSale(-100_000, be), be);
     await db().execute(sql`update finance_proposals set dossier_id = ${credit} where id = (select p.proposal_id
       from finance_postings p join finance_entries e on e.posting_id = p.id where e.id = ${booked.entryId})`);
