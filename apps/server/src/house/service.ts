@@ -134,6 +134,8 @@ export class HouseService {
       nativeSocketPath?: string | null;
       nativeReconnectFirstMs?: number;
       nativeReconnectMaxMs?: number;
+      /** How long the owner's first Add a source waits for a house service that is starting (20 s). */
+      nativeStartWaitMs?: number;
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -165,6 +167,7 @@ export class HouseService {
       socketPath: options.nativeSocketPath,
       reconnectFirstMs: options.nativeReconnectFirstMs,
       reconnectMaxMs: options.nativeReconnectMaxMs,
+      startWaitMs: options.nativeStartWaitMs,
       onStateChanged: (sourceId) => {
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },

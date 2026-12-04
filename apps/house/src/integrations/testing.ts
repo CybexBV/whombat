@@ -76,6 +76,10 @@ export interface FakeNetwork {
   serialBridge?: IntegrationContext['serialBridge'];
   /** Optional `ctx.dataDir` path in tests. */
   dataDir?: string;
+  /** Optional `ctx.listenerPorts` assigned to the integration in tests. */
+  listenerPorts?: readonly number[];
+  /** Optional `ctx.localAddress` (plain home-network IPv4 or null) in tests. */
+  localAddress?: string | null;
 }
 
 export function fakeContext(
@@ -124,6 +128,10 @@ export function fakeContext(
       : {}),
     ...(network.serialBridge !== undefined ? { serialBridge: network.serialBridge } : {}),
     ...(network.dataDir !== undefined ? { dataDir: network.dataDir } : {}),
+    ...(network.listenerPorts !== undefined
+      ? { listenerPorts: Object.freeze([...network.listenerPorts]) }
+      : {}),
+    ...(network.localAddress !== undefined ? { localAddress: network.localAddress } : {}),
     store: network.store ?? createMemoryStore(),
     advance(ms) {
       const until = now + ms;

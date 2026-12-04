@@ -156,6 +156,7 @@ export async function validateHouseActionTarget(
     haDomain: cap.meta.haDomain,
     name: cap.name,
     entityId: cap.entityId,
+    deviceName: dev.engine === 'native' ? dev.name : null,
     roomName,
     readOnly: cap.readOnly || src.readOnly,
     needsCode: cap.meta.needsCode,

@@ -1066,6 +1066,9 @@ const TABLE = {
   'house.move.confirm': DESTRUCTIVE_NEVER,
   'house.move.rollback': DESTRUCTIVE_NEVER,
   'house.move.haAutomationTurnOff': DESTRUCTIVE_NEVER,
+
+  // Removing one native device may unpair it from its hub or controller: destructive, never resent.
+  'house.native.deviceRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

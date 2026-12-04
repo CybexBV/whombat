@@ -169,6 +169,8 @@ export interface ClassifyCapabilityInput {
   haDomain?: string | null;
   name?: string | null;
   entityId?: string | null;
+  /** Device name when the capability has no entity id (native integrations), counted in door-word checks. */
+  deviceName?: string | null;
   roomName?: string | null;
   readOnly?: boolean;
   needsCode?: boolean;
@@ -228,11 +230,11 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
   const baseReadOnly = Boolean(input.readOnly) || engineReadOnly || isReading;
   const ownerDomain = isOwnerOnlyHaDomain(haDomain);
 
-  // Door contacts check the room name for door words just like switches, buttons and covers.
+  // Door contacts check the device and room names for door words just like switches, buttons and covers.
   const isDoorContact =
     input.kind === 'binary' &&
     (Boolean(dc && DOOR_CONTACT_CLASSES.has(dc)) ||
-      (dc === 'opening' && matchesDoorWords(input.name, input.entityId, input.roomName)));
+      (dc === 'opening' && matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName)));
 
   // Step 1: Intrinsic capability classification (before explicit owner device class and placement).
   let seen: SeenGates = { seenWith: 'see', alsoSeenWith: [] };
@@ -273,7 +275,7 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
   } else if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
     const explicitDoorKind = input.doorKind ?? null;
     const doorByClass = Boolean(dc && DOOR_COVER_CLASSES.has(dc));
-    const doorByWords = matchesDoorWords(input.name, input.entityId, input.roomName);
+    const doorByWords = matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
     if (explicitDoorKind !== null || doorByClass || doorByWords) {
       const resolvedDoorKind = explicitDoorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
       const cantAct =

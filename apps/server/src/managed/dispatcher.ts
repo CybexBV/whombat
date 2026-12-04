@@ -446,6 +446,7 @@ export async function runApiHandler(
   account: RequestAuth['account'],
   input: { params: unknown; query?: unknown; body?: unknown },
   protocolMinor?: number,
+  sessionKey?: string,
 ): Promise<{ body: unknown; raw: Raw | null }> {
   const ep = def.endpoint;
   if (ep.auth === 'runner') throw new Error(`${ep.id} requires the runner's HTTP listener`);
@@ -466,6 +467,7 @@ export async function runApiHandler(
     access,
     services,
     protocolMinor,
+    sessionKey,
   });
   if (result instanceof Raw) return { body: result.body, raw: result };
   if (services.config.NODE_ENV !== 'production') {
@@ -1110,7 +1112,15 @@ export class SessionDispatcher {
       (ep.id === 'things.cancelWatch' && !readsThingAutomations(minor))
     )
       throw new SessionOpError('unavailable', 'Update the Whombat app, then try again.');
-    const out = await runApiHandler(this.services, def, spec.op, principal.account, input, minor);
+    const out = await runApiHandler(
+      this.services,
+      def,
+      spec.op,
+      principal.account,
+      input,
+      minor,
+      principal.sessionKey,
+    );
     if (out.raw) return out;
     const hostAnswer = hostAnswerFor(ep.id, out.body, minor);
     const financeAnswer = await financeAnswerFor(this.services, ep.id, hostAnswer, minor);
