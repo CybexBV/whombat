@@ -131,6 +131,9 @@ describe('house trigger', () => {
     expect(houseStateWords('21.5', 'nl')).toBe('21,5');
     expect(houseNumberWords(21.5, 'en')).toBe('21.5');
     expect(houseNumberWords(1250, 'nl')).toBe('1250');
+    const turned = trigger({ from: 'locked', to: 'unlocked' }, 'Voordeur');
+    expect(houseWhenText(turned, 'nl')).toContain(houseStateWords('locked', 'nl'));
+    expect(houseWhenText(turned, 'nl')).toContain(houseStateWords('unlocked', 'nl'));
   });
 });
 

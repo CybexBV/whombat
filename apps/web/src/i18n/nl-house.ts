@@ -161,7 +161,7 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.setup.whatButton': 'Knop',
   'house.setup.whatCover': 'Zonwering',
   'house.setup.whatNamedDoor': '{what} · klinkt als een {word}',
-  'house.setup.doorWord.garage': 'garage',
+  'house.setup.doorWord.garage': 'garagedeur',
   'house.setup.doorWord.gate': 'poort',
   'house.setup.doorWord.lock': 'slot',
   'house.setup.doorWord.door': 'deur',

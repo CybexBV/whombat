@@ -407,7 +407,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'houseWhen.to': ['When {device} is {state}', 'Als {device} {state} is'],
   'houseWhen.fromTo': [
     'When {device} goes from {from} to {state}',
-    'Als {device} van {from} naar {state} gaat',
+    'Als {device} eerst {from} was en nu {state} is',
   ],
   'houseWhen.toFor': [
     'When {device} has been {state} for {duration}',
@@ -424,8 +424,8 @@ export const AUTOMATION_VIEWS = splitPairs({
   'houseWhen.state.closing': ['closing', 'aan het dichtgaan'],
   'houseWhen.state.locked': ['locked', 'op slot'],
   'houseWhen.state.unlocked': ['unlocked', 'van het slot'],
-  'houseWhen.state.locking': ['locking', 'aan het afsluiten'],
-  'houseWhen.state.unlocking': ['unlocking', 'aan het openmaken'],
+  'houseWhen.state.locking': ['locking', 'aan het vergrendelen'],
+  'houseWhen.state.unlocking': ['unlocking', 'aan het ontgrendelen'],
   'houseWhen.state.jammed': ['jammed', 'vast'],
   'houseWhen.state.home': ['home', 'thuis'],
   'houseWhen.state.not_home': ['away', 'weg'],
@@ -434,7 +434,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'houseWhen.state.idle': ['idle', 'inactief'],
   'houseWhen.state.unavailable': ['unavailable', 'niet bereikbaar'],
   'houseWhen.state.armed_home': ['armed for home', 'ingeschakeld voor thuis'],
-  'houseWhen.state.armed_away': ['armed for away', 'ingeschakeld voor weg'],
+  'houseWhen.state.armed_away': ['armed for away', 'ingeschakeld voor afwezig'],
   'houseWhen.state.armed_night': ['armed for the night', 'ingeschakeld voor de nacht'],
   'houseWhen.state.armed_vacation': ['armed for a holiday', 'ingeschakeld voor vakantie'],
   'houseWhen.state.disarmed': ['disarmed', 'uitgeschakeld'],

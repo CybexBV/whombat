@@ -159,7 +159,7 @@ export const EN_HOUSE = {
   'house.setup.whatButton': 'Button',
   'house.setup.whatCover': 'Cover',
   'house.setup.whatNamedDoor': '{what} · named like a {word}',
-  'house.setup.doorWord.garage': 'garage',
+  'house.setup.doorWord.garage': 'garage door',
   'house.setup.doorWord.gate': 'gate',
   'house.setup.doorWord.lock': 'lock',
   'house.setup.doorWord.door': 'door',
