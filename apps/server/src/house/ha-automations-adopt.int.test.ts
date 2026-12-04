@@ -873,6 +873,33 @@ describe('a move prepared after brought-over automations were turned on', () => 
     expect((await importRow(byWhombat))?.haSwitchedOffAt).not.toBeNull();
   });
 
+  it('refuses switching an original off while Home Assistant is paused, and asks it nothing', async () => {
+    const pool = haLivePoolFor(w.services);
+    const sends = (['withReadSocket', 'call', 'callService', 'probeEntityWithinLimit'] as const).map((name) =>
+      vi.spyOn(pool, name),
+    );
+    await db()
+      .update(houseSources)
+      .set({ pausedAt: w.now(), enabled: false })
+      .where(eq(houseSources.id, haSourceId));
+    try {
+      const refused = await switchOffHouseHaAutomationInHa(w.services, await ownerAccess(), {
+        whombatId: stillOn,
+        confirmManual: false,
+      }).catch((err) => err);
+      expect(codeOf(refused)).toBe('source_paused');
+      expect(sends.reduce((n, spy) => n + spy.mock.calls.length, 0)).toBe(0);
+      expect((await importRow(stillOn))?.haSwitchedOffAt).toBeNull();
+      expect(await handoff(stillOn)).toMatchObject({ status: 'offer_turn_off' });
+    } finally {
+      await db()
+        .update(houseSources)
+        .set({ pausedAt: null, enabled: true })
+        .where(eq(houseSources.id, haSourceId));
+      for (const spy of sends) spy.mockRestore();
+    }
+  });
+
   it('tells the move when a copy that is on is deleted', async () => {
     // Turned off and on again, the move follows: Home Assistant's original is offered for switching off while it runs.
     await turn(deleted, false);
