@@ -210,7 +210,8 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   decided again for its day first, `receiptForSchemeChange`, its bank line's payment following the new draft), each through
   `replaceUntouchedDraft` (`booking/drafts.ts`), which supersedes only the exact draft it read (still pending,
   rule-made, unedited, at the version read, its dossier still `proposed`) in one statement and stores nothing when that
-  draft changed meanwhile; other drafts stay and live `look` holds the ones that no longer fit. Once after the update
+  draft changed meanwhile; a sales draft keeps the VAT its invoice shows, other drafts stay, and live `look` holds the
+  ones that no longer fit. Once after the update
   that brought dated schemes, `finance_redraft_for_vat_schemes` (`booking/vat-update-redraft.ts`, run through
   Finance's signer at start and when Finance is switched on for a box, one box's businesses at a time on its Finance
   lane) does the same for each business with a confirmed answer not caught up yet, as if it had no scheme before, makes
@@ -2281,7 +2282,8 @@ today comes from its clock in the burrow's time zone.
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
   fiscal year and its reversal, `laterYearEntries`, and less what a later return took in, `included_corrections`);
-  each period not filed yet by its own VAT on the VAT accounts plus what the settlements standing today moved for it
+  each period not filed yet by its own VAT on the VAT accounts (from the day the owner ended KOR, not the KOR days
+  before it, `korDaysBeforeEnd`) plus what the settlements standing today moved for it
   (the days a return marked filed holds go to that return first, whatever the cadence now; a settlement and its
   reversal stay with the period it settled; one dated after today doesn't count yet; under the cash scheme a sales
   invoice's VAT and its credit notes' count in the period of each payment by the share it paid, and nowhere while
@@ -2464,8 +2466,8 @@ with the difference as it is now. `finance.referenceSetVat` replaces the account
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, profit and loss (each revenue and expense
 account, then the totals and the result), open items, the VAT return (including a `vat filing` row with its note when
 `vatFiling` is set or `vatCashScheme` is on, keeping the 7-column header; in a KOR or exempt period that deducts input
-VAT the note says so, as `finance_report` (`vat`) does), the comparison, and the list for your
-accountant (`accountant`, with masked tax references, followed, for an app from `FINANCE_YEAR_END_MINOR` on, by a
+VAT the note says so, as `finance_report` (`vat`) does), the ICP listing (`icp`), the quarterly EU-KOR turnover report
+(`eu_kor`), the comparison, and the list for your accountant (`accountant`, with masked tax references, followed, for an app from `FINANCE_YEAR_END_MINOR` on, by a
 `year end` row per answer, figure and note of each checklist the report shows for the period, its fiscal year in the
 period column, and the day it went to the accountant in the burrow's time zone).
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
@@ -2527,6 +2529,15 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   and groups pass only when they hold nothing but ids. Any photo, unlisted ISO-BMFF `ftyp`, TIFF-based raw, corrupt
   WebP or HEIF holding an image of another format, an unknown property or text beside its ids that Whombat can't make
   a clean copy of is left out (`photo_metadata`). The archive's original stays byte for byte;
+- `icp/` (from `FINANCE_ICP_MINOR`, `icpPackageSection` in `reports/icp-package.ts`): the Opgaaf ICP files of the
+  filings the package's quarters go in, chosen per quarter the same way in a quarter and a year package (a quarter that
+  is one filing is its own file, a quarter inside a yearly filing goes in the year's file, a quarter filed per month or
+  split as goods pass €50,000 gives one file per month, each naming its filing), each report read once and only periods
+  with supplies written (`icp/icp.csv` when the one file is the package's own period, else `icp/icp-<period>.csv`); and
+  the EU-KOR quarterly report of every calendar quarter the package touches in which EU-KOR applied, each quarter in
+  full with its own dates in the manifest when a broken fiscal year cuts it (`icp/eu-kor.csv`, or
+  `icp/eu-kor-<quarter>.csv` for more than one). Books not kept in euros record a `vat_not_eur` omission; euro books
+  without EU supplies get a section note;
 - `manifest.json`, written last: every file's size, SHA-256, dates and source (and a photo's `originalSha256` and
   `exifStripped`), what was left out and why (in the box's language, EN or NL, like the sections' notes), and the
   `vat_filing` section (`PeriodPackageSection`, `vat-filing/package.ts`): each return inside the package's dates marked
@@ -2549,7 +2560,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   period that starts on or after its day; the gate, the settlements, the arrival rule, *Keep aside* and the choices all
   read it), on or after the books'
   first day, in books kept in euros, under the standard scheme on every day of the period (a switch to or from KOR
-  inside it leaves it out) and outside a fiscal unity, sharing no day with a return marked filed for another period,
+  inside it leaves it out, and so does End KOR's kept day, `kor_ended_on`, also when no KOR day was left before it)
+  and outside a fiscal unity, sharing no day with a return marked filed for another period,
   nor with a settlement standing in the books for another period (`settled_undone`, `facts.ts`'s `settledPeriods`:
   the posted draft of a return marked not filed after all, or a settlement by hand stored with its period, filed or
   not: reverse that settlement first). Under the cash scheme (`vatCashScheme`) there is none: a return made on payments can't be settled from
@@ -2663,6 +2675,109 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
 
 The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
 version a change is sent with is the one those accounts were read at.
+
+**Opgaaf ICP** (`finance.reportsIcp`, `@whombat/core/finance/icp.ts`, `vat-id-format.ts`, `reports/icp.ts`,
+`IcpReport.tsx`; the tax office's rules read on belastingdienst.nl on 2026-12-04): for euro books, the box 3b lines
+(`eu_goods`, `eu_services`) per customer VAT id, goods and services apart. Each line counts in the period of its ICP day
+(`icpSupplyDay`): goods on the invoice date, at the latest the 15th of the month after the supply; services on the day
+they were supplied (the sales document's `supplyDate`, from UBL's delivery date or the end of its invoice period, shown
+and set by the owner on a sales invoice's dossier before it is booked), else on the invoice date, counted in `servicesDatedByInvoice` to check. Lines whose ICP day falls in another period than
+their booking are listed (`listedHere`, `listedElsewhere`). A credit nets within its own filing; a credit for a supply in
+an earlier filing is a correction of that filing's period (`corrections`, with `correctsFrom` and `correctsTo`). The
+report reads lines from four quarters back, and older originals of credits, so the €50,000 history and the corrections
+are whole. VAT ids are checked per prefix (`EL` for Greece, `XI` for goods only); a missing, malformed or non-EU id is an
+issue with an *Open* link. A row's VAT id is the booked invoice's buyer VAT id, the customer record's only when the
+invoice has none, so a later edit of the customer doesn't change a filed row. Box 3b is compared over the same period:
+`differenceCents = icpTotalBase + icpCorrectionsBase − box3bBase`, explained by the corrections, `unassignedBase` (the
+issues) and `timingBase`.
+
+The cadence (`evaluateIcpCadence`) reads the settings of each quarter on its first day (`icpSettingsFor` in
+`dated-settings.ts`, from `finance_admin_changes`), so a change counts from the first quarter that starts on or after
+its date: quarterly by default, monthly when chosen or when goods passed €50,000 in the quarter or one of the four
+before it (quarterly again after four quarters at or below it). For that €50,000 a correction counts on the day of the
+supply it corrects (`icpGoodsCadenceDay`), in the report and the Overview alike. In the quarter goods pass €50,000 a
+quarterly filer follows the crossing schedule (in month 1: three months; in month 2: months 1 and 2 together, then month
+3; in month 3: the quarter), and a monthly filer keeps its monthly dates. A yearly filing needs the permit and books that
+meet its conditions (yearly VAT returns, turnover at most €200,000 without income that isn't a sale, EU supplies at most
+€15,000 counted in the year the listing puts them in, read from the months after the year too), and the permit, the
+yearly choice and yearly VAT returns holding on every day of the year (`yearlyThroughout`, `vatYearlyThroughout`),
+decided once for the year so every period of it reads the same answer; otherwise every quarter of it is filed, and with
+the permit the business is told to tell the tax office. The yearly due date is the one entered from the permit, also
+when it was entered after the year ended, `null` and asked for while it is empty; a date cleared while the permit stays
+on is forgotten, and ending the permit (which clears its date in the same change) keeps it for the years it covered.
+`cadence.filings` lists the filings the period's figures go in with their due dates; a period that is exactly one filing
+has `periodIsFiling` and `due`, and a month inside a combined filing points to it. The CSV starts with the same filings,
+then the rows, corrections, issues, timing lines and the box 3b comparison. An empty period has no date to file by, in
+the report and its CSV, unless it is a month inside a larger filing. Without a chosen period the Reports tab opens the
+ICP list on the newest filing that is over, by the cadence the box reports for this quarter (else the one before). The
+period package's ICP notes are in the box's language (`tServer`).
+
+**VAT limits** (`finance.reportsThresholds`, `@whombat/core/finance/vat-thresholds.ts`, `kor-crossing.ts`,
+`threshold-notes.ts`, `reports/thresholds.ts`, `booking/look-kor.ts`, `VatThresholds.tsx`): for euro books, per
+calendar year, this year and last (each year's placement reading the year before it), with the dated settings and VAT
+schemes of each day. Each revenue line carries what its account holds (`revenueAccountKind` in
+`@whombat/core/finance/revenue-accounts.ts`): the owner's choice (`finance_accounts.revenue_kind`, set in Settings →
+Accounts or by the assistant: goods, services, digital services, rent, financial or insurance services, not a sale)
+first, else the RGS code an import set, else the template's 8100 as made (not a sale) and 8900 as made (can't tell);
+any other account holds sales of a kind the books can't tell. An app below `FINANCE_ICP_MINOR` gets no `revenueKind`
+and its save keeps the saved one (`savedRevenueKind`). Each revenue line has its own customer: the line's, then the
+entry's (a pending draft's alike). A credit or reversal linked to its sale (`creditsEntryId`) is placed where that sale
+was.
+
+- **KOR (€20,000):** turnover as the tax office counts it: Dutch sales, 0%, reverse charge, exports, EU goods, and exempt
+  rent, financial and insurance services (`exemptCounted`). Other exempt sales, and exempt sales whose kind the books
+  can't tell, are listed to check (`exemptToCheck`) and not counted; so is income without VAT on an account that can't
+  tell whether it holds sales (`incomeToCheck`, the `sale_check` treatment). Each list names its accounts so the owner
+  can say what they hold. Sales taxed in another EU country or outside the EU, private use, income that isn't
+  a sale, and sales without VAT on days outside KOR are left out (`noneOnStandardExcluded` holds the last two).
+  `korCountedTimeline` orders booked sales and pending sales drafts by date, each placed by the €10,000 rule as it will
+  be once booked; pending credits, reversals and drafts whose document is a duplicate or not an invoice are left out, so
+  they never make room. The crossing sale is the one that takes the year past €20,000. Live look forecasts with the
+  other pending drafts and marks a KOR-day draft of that year that credits a sales account, of any kind (a sales
+  invoice, a memorial cash sale, a bank booking), `kor_threshold_crossed` (`crossing`: `this`, `after`, or `later` when
+  an earlier-dated draft makes a booked sale the crossing; `taxed` when every sales line has its VAT treatment: a rate,
+  reverse charge, 0% or an exemption; a line with no VAT code counts, and a sale the €10,000 places abroad is left out),
+  and such a draft with a line without one dated on a standard day after KOR ended (`kor_ended_on`, kept by End KOR even
+  when the crossing was on KOR's first day) `kor_ended_no_vat`, unless the €10,000 places that goods or digital sale in
+  the customer's country (booked entries plus the draft). An untaxed `this` or `after` and `kor_ended_no_vat` are
+  refusals in live look and are never booked. A VAT settlement (lines coded `none` moving VAT off the VAT accounts,
+  touching no bank account: the one a filed return drafts, or one by hand, `settlesVat`) is no sale, booked or pending,
+  whatever account its rounding is on. A sale is held when either of two counts holds it: booked entries plus the
+  one draft, placed by its own place of supply, or booked entries plus the pending drafts dated before it. Book, Book
+  all and the assistant's card check again under the write lock (`korReasonsHoldingBook`) and refuse with `needs_look`;
+  apps below `FINANCE_ICP_MINOR` see `draft_outdated`, and a taxed crossing reaches them as `vat_sale_in_no_returns`
+  only when the draft charges Dutch VAT. A taxed crossing waits in Book all and offers End KOR in the dossier and the
+  panel. *End KOR from {date}* (`finance.korEnd`, `commands/kor-end.ts`) checks the crossing again as it stands, ends
+  the dated `kor` period the day before and starts standard VAT on that day whatever `vatFiling` says, makes unedited
+  rule-made purchase and receipt drafts again with the VAT that can now be claimed back when their invoice day or the
+  day they book on moved out of KOR (`redraftForSchemeChange`, `redraftedDrafts`; a late purchase books on the day it
+  arrived), and refuses with
+  `kor_end_refused` (`reason`: `not_kor`, `later_period`, `crossing_changed`) or `closed_period`.
+- **EU-KOR (€100,000):** from the day it applies (never before 1 January 2025 or the books' first day), turnover across
+  the EU, the 15-day notice above €100,000, and the quarterly turnover report for each quarter it applied in on any day
+  (`appliedQuarters`): the Netherlands and every EU-KOR country, even at €0, each sale in the country where it is taxed
+  (sales to private customers abroad stay Dutch until the sale that passes €10,000, or go abroad from the start when
+  the business charges the customer's country's VAT); a sale whose place the books can't tell is on the unknown-country
+  line. After EU-KOR ends, the quarters it applied in keep their reports, CSVs and package files. The panel picks the
+  report's quarter on its own (a yearly filer starts on the latest finished quarter) and the CSV follows it.
+- **€10,000 for sales to private customers in other EU countries:** a sale counts by its customer (in another EU country
+  without a valid VAT id of it, whatever its VAT code, booked or pending alike) and by what its account holds: only
+  goods and digital services count; other services stay Dutch. The sale that passes €10,000 and those after it stay
+  abroad when a later credit brings the year back under it (`firstThresholdCrossing`); the counter shows the year's net.
+  A sale coded `eu_goods` or `eu_services` without that id and an uncoded one are listed to check (`toCheck`), and one
+  on an account that doesn't say what it holds is listed with the account's name and stays Dutch turnover for KOR.
+  `distanceSalesForeignVat` (the business charges the customer's country's VAT) and `distanceSalesOptedForeign` (it
+  chose that below €10,000, for at least two years) are separate settings: choosing sets the first, and clearing the
+  first clears the choice. Sales taxed abroad stay out of the KOR count.
+
+Overview (`overviewThresholdsForAdmins`: one query for the lines and one for the settings history of all businesses)
+shows a calm note near (80%) or past a limit that opens today's period; KOR notes stop once KOR has ended, a note set
+off by last year says so, and an ICP goods note says when an earlier quarter set it off. The Inbox item `finance:<adminId>:vat_threshold` is a count without
+amounts (FIN-04), dated when the threshold was passed, gone once addressed, and left out for apps below
+`FINANCE_ICP_MINOR`, also when it is their only Finance item. Apps below that minor get the reports and the ICP and
+EU-KOR CSVs refused (`unavailable`, `update_app`) and the new fields left out; a dossier reaches them without
+`fields.supplyDate` and its evidence (`dossierAnswerFor`), also from the dossier routes and a stale edit's `current`,
+and their edits keep the saved date. Whombat files nothing (FIN-05).
 
 ## The assistant
 
@@ -3579,4 +3694,11 @@ goes back past a later checklist.
 `periodPackage.test.tsx` covers Reports' period package: the period it follows and the days it names (a July fiscal
 year too), the minor it needs, saving to disk,
 OPFS or memory (with its limit), the OPFS copy removed, nothing saved without the stream's summary, cancel, one
-download at a time, and Dutch copy.
+download at a time, and Dutch copy. `icp-kor.int.test.ts`, `icp-dated.int.test.ts`, `kor-end.int.test.ts`,
+`kor-lines.int.test.ts`, `icp.test.ts`, `vat-thresholds.test.ts`, `kor-crossing.test.ts`, `icp-kor-decode.test.ts` and
+`icpKor.test.tsx` cover migration `0102` settings, Opgaaf ICP goods/services/box 3b/€50k crossing quarter/yearly
+permit, settings changed partway through a year, KOR €20k turnover per sales line and owner-confirmed KOR end, EU-KOR
+€100k quarterly turnover report, €10k EU distance sales, credits placed with their sale, `icpPackageSection` parity,
+Overview notes, count-only Inbox alerts, assistant tools, older apps, and minor-72 tolerant decoding. Ending KOR gives an
+untouched receipt draft from that day its VAT back (`receipts.int.test.ts`), and a line the bank link brings in that is
+booked straight to revenue after KOR ended is held like any bank booking (`bank-link-owner.int.test.ts`).

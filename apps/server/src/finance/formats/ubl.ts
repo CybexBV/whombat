@@ -109,6 +109,9 @@ export function parseUbl(
   fields.issueDate = readDate('issueDate', kid(root, 'IssueDate'), note);
   const due = kid(root, 'DueDate') ?? kidsAt(root, 'PaymentMeans', 'PaymentDueDate')[0] ?? null;
   fields.dueDate = readDate('dueDate', due, note);
+  // When the goods were delivered, else the end of the period the services cover: the ICP listing dates a supply by it.
+  const supplied = kid(root, 'Delivery', 'ActualDeliveryDate') ?? kid(root, 'InvoicePeriod', 'EndDate');
+  if (supplied) fields.supplyDate = readDate('supplyDate', supplied, note);
   const currencyElement = kid(root, 'DocumentCurrencyCode');
   const currency = (
     textOf(currencyElement) ?? attr(kid(root, 'LegalMonetaryTotal', 'PayableAmount'), 'currencyID')

@@ -4,6 +4,7 @@ import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
+import { NL_FINANCE_ICP_KOR } from './nl-finance-icp-kor';
 import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
@@ -1267,7 +1268,7 @@ export const NL_FINANCE = {
   'fin.fig.vatNoReturns':
     'Je hebt aangegeven dat dit bedrijf geen btw-aangifte doet, dus het resultaat kan nog veranderen en een aangifte van vóór de KOR of vrijstelling kan nog openstaan: zie de toelichting bij Rapporten.',
   'fin.fig.vatKorLimit':
-    'De KOR stopt zodra de omzet dit jaar, zoals de Belastingdienst die telt, boven €20.000 komt. Whombat telt dat nog niet: houd het zelf in de gaten en geef het door aan je accountant.',
+    'De KOR stopt zodra de omzet dit jaar, zoals de Belastingdienst die telt, boven €20.000 komt. Bekijk de KOR-teller bij het btw-rapport en bevestig het einde van de KOR vanaf de overschrijdende verkoop.',
   'fin.fig.vatUnity': 'De fiscale eenheid doet btw-aangifte voor dit bedrijf.',
   'fin.fig.vatCashNote': 'Geteld op factuurdatum',
   'fin.fig.toPayNoDue': 'Tot nu toe te betalen',
@@ -1321,6 +1322,7 @@ export const NL_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
   ...NL_FINANCE_ANSWERS,
+  ...NL_FINANCE_ICP_KOR,
   ...NL_FINANCE_PACKAGE,
   ...NL_FINANCE_DEADLINES,
   ...NL_FINANCE_YEAR_END,

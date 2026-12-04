@@ -953,6 +953,7 @@ const TABLE = {
   'finance.administrationsGet': READ,
   'finance.administrationsCreate': NEVER,
   'finance.administrationsUpdate': NEVER,
+  'finance.korEnd': NEVER,
   // Looking up a Dutch address asks the address register, nothing more (session minor 31).
   'finance.addressFind': READ,
   'finance.accountsList': READ,
@@ -1019,6 +1020,8 @@ const TABLE = {
   // The year-end checklist (session minor 44): reading it is safe; saving is the owner's own words, never resent.
   'finance.yearEnd': READ,
   'finance.yearEndSave': NEVER,
+  'finance.reportsIcp': READ,
+  'finance.reportsThresholds': READ,
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,

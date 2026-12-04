@@ -30,6 +30,7 @@ import type {
   LedgerOfRecord,
   PostalAddress,
   ProposalLine,
+  RevenueKind,
   VatCode,
   VatManualFigure,
   VatRubricRow,
@@ -132,6 +133,25 @@ export const financeAdministrations = pgTable(
     vatSchemesCaughtUpAt: ts('vat_schemes_caught_up_at'),
     /** Per-business opt-in AI reading for receipt photos and unreadable PDFs; null means off. */
     aiReading: jsonb('ai_reading').$type<FinanceAiReadingSetting>(),
+    /** ICP filing cadence (`month`, `quarter`, `year`); null uses quarterly until changed or €50,000 goods forces monthly. */
+    icpPeriod: text('icp_period').$type<'month' | 'quarter' | 'year'>(),
+    /** Whether the Belastingdienst granted a written permit for yearly Opgaaf ICP; null treated as false. */
+    icpYearlyPermit: boolean('icp_yearly_permit'),
+    /** The filing date named on the yearly ICP permit (`YYYY-MM-DD`); null until entered. */
+    icpYearlyPermitDue: day('icp_yearly_permit_due'),
+    /** Whether this business takes part in the EU-wide small-business VAT scheme (EU-KOR, since 1 Jan 2025); null treated as false. */
+    euKor: boolean('eu_kor'),
+    /** Other EU member states in which this business applies EU-KOR (ISO codes, excluding `NL`); null treated as []. */
+    euKorCountries: jsonb('eu_kor_countries').$type<string[]>(),
+    /** Whether this business charges the customer's country's VAT on goods sent to private customers elsewhere in the EU. */
+    distanceSalesForeignVat: boolean('distance_sales_foreign_vat'),
+    /** Whether it chose that below €10,000 (a choice that lasts at least two years). */
+    distanceSalesOptedForeign: boolean('distance_sales_opted_foreign'),
+    /**
+     * The day KOR ended from the sale that passed €20,000 (End KOR), kept even when no KOR day is left before it: sales
+     * without VAT from it on, in its year and the next, need VAT. Null when KOR never ended that way.
+     */
+    korEndedOn: day('kor_ended_on'),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
@@ -176,6 +196,8 @@ export const financeAccounts = pgTable(
     name: text('name').notNull(),
     type: text('type').$type<'asset' | 'liability' | 'equity' | 'revenue' | 'expense'>().notNull(),
     rgsCode: text('rgs_code'),
+    /** What a revenue account holds, as the owner said (goods, services, rent, …); null when not said. */
+    revenueKind: text('revenue_kind').$type<RevenueKind>(),
     defaultVatCode: text('default_vat_code').$type<VatCode>(),
     role: text('role'),
     activeFrom: day('active_from'),

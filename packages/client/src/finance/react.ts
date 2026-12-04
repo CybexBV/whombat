@@ -144,6 +144,8 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
   });
 }
 export const useFinanceVat = read(f.reportsVat);
+export const useFinanceIcpReport = read(f.reportsIcp);
+export const useFinanceThresholdsReport = read(f.reportsThresholds);
 export const useFinanceAccountantReport = read(f.reportsAccountant);
 /** A business's year-end checklists (a box at `FINANCE_YEAR_END_MINOR` or later). */
 export const useFinanceYearEnd = read(f.yearEnd);
@@ -341,7 +343,7 @@ export function putFinanceCurrent(
     qc.setQueryData(endpointKey(f.proposalsGet, { params: { burrow, proposalId: obj.id } }), {
       proposal: current as FinanceProposal,
     });
-  } else if (endpointId === 'finance.administrationsUpdate') {
+  } else if (endpointId === 'finance.administrationsUpdate' || endpointId === 'finance.korEnd') {
     qc.setQueryData(
       endpointKey(f.administrationsGet, { params: { burrow, administrationId: obj.id } }),
       (old: ResponseData<typeof f.administrationsGet> | undefined) =>

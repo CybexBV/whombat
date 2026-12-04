@@ -18,6 +18,7 @@ import type { ProposalRow } from '../views';
 import type { AnswerChartAccount } from './answers';
 import type { CreditItem } from './facts';
 import type { AnswerLookSnapshot } from './look-answers';
+import type { KorLookSnapshot } from './look-kor';
 import type { ItemSide, ReservationResult } from './reservations';
 import type { SettledItemFacts } from './settled';
 
@@ -150,6 +151,8 @@ export interface LookAdminVatFacts {
   vatSchemes?: readonly VatSchemePeriod[] | undefined;
   /** The books' first day: days before it belong to no return of these books. */
   startDate?: string | undefined;
+  /** The day KOR ended from the sale that passed €20,000 (End KOR), kept when no KOR day is left before it. */
+  korEndedOn?: string | null | undefined;
 }
 
 /**
@@ -169,6 +172,8 @@ export interface LookSnapshot {
   ownTransfers?: OwnTransferSnapshot | undefined;
   /** Quick-answer and document-rule live `look` snapshot (release C1). */
   answerLook?: AnswerLookSnapshot | undefined;
+  /** Calendar-year KOR turnover before candidate KOR-day sales drafts (item 16 part 2). */
+  korLook?: KorLookSnapshot | undefined;
   bankLines: ReadonlyMap<string, LookBankLine>;
   bankAccounts: ReadonlyMap<string, LookBankAccount>;
   /** Normalized IBAN -> own bank account, per `adminId`. */

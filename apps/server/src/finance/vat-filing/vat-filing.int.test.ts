@@ -237,6 +237,7 @@ describe('a VAT return marked filed', () => {
       today: '2026-01-15',
       timeZone: 'Europe/Amsterdam',
       exp: 2,
+      locale: 'en',
     } as const;
     const section = vatFilingPackageSection('en');
     const snapshot = await section.readSnapshot(db(), ctx);

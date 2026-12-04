@@ -27,6 +27,7 @@ import {
 } from '@whombat/core/finance';
 import {
   FINANCE_DEADLINES_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
@@ -41,6 +42,7 @@ import { vatCoverage, vatLines } from './model';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
 import { EmptyCard, fin, Notice, Refusal, TabLink, useRefusalWords } from './parts';
 import { VatFiling } from './VatFiling';
+import { VatThresholds } from './VatThresholds';
 
 /** A VAT return refused because the books aren't kept in euros: its own words say why, not “couldn't load”. */
 export function notEuro(error: Parameters<typeof financeRefusal>[0]): boolean {
@@ -64,6 +66,7 @@ export function VatReturn({
   // Answering a line from here is a newer box's (`finance.entriesSetVat`).
   const protocol = useSessionProtocol();
   const answers = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
+  const thresholdsOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
   // Marking the return filed is a newer box's (`finance.vatFiling`).
   const filing = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
@@ -317,6 +320,7 @@ export function VatReturn({
           <span>{t('fin.rep.partial', { boxes: coverage.partial.join(', ') })}</span>
         </p>
       ) : null}
+      {thresholdsOn ? <VatThresholds burrow={burrow} admin={admin} period={report.period} fmt={fmt} /> : null}
     </>
   );
 }

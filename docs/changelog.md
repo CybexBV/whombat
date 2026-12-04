@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance makes your Opgaaf ICP: each supply in the period it was supplied, with its filing dates, corrections of
+  earlier filings apart, a check against your VAT return, and a CSV for your accountant’s period package.
+- Finance follows the KOR, EU-KOR and €10,000 limits as the tax office counts them, never books a sale without VAT once
+  you pass €20,000, and lets you end KOR from that sale in one step. In Settings → Accounts you can say what each
+  revenue account holds, so it counts the right sales.
 - Finance puts an invoice in your business when it names the business without “BV”, unless it was sent to another of
   your businesses’ addresses.
 - Finance's VAT return can be marked filed once you or your accountant filed it: Whombat then drafts the settlement for
