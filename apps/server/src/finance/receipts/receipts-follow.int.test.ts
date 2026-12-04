@@ -1071,6 +1071,60 @@ describe('an app before minor 45', () => {
     expect(JSON.stringify(refused)).not.toMatch(NEWER);
   });
 
+  it('leaves out whether a receipt is typed first and which receipt holds a line from an earlier app’s refusals', async () => {
+    // A stale save of a receipt the owner added and hasn't typed: the dossier as it is now, without `typeFirst`.
+    const own = await readReceipt({
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Papierhandel Voorbeeld' },
+      issueDate: '2026-03-29',
+      totalGross: 968,
+      currency: 'EUR',
+    });
+    const now = (await latest('finance.dossiersGet', { params: { dossierId: own } })).dossier;
+    const stale = {
+      params: { dossierId: own },
+      body: { expectedVersion: now.version + 5, fields: now.fields },
+    };
+    const fresh = await refusedAs('finance.dossiersUpdateFields', stale, FINANCE_RECEIPTS_MINOR);
+    expect(fresh).toMatchObject({ code: 'stale', current: { id: own, typeFirst: true } });
+    const earlier = await refusedAs('finance.dossiersUpdateFields', stale, OLD);
+    expect(earlier).toMatchObject({ code: 'stale', current: { id: own } });
+    expect(earlier.current).not.toHaveProperty('typeFirst');
+    expect(JSON.stringify(earlier)).not.toMatch(NEWER);
+
+    // *Pays an invoice* on a line a receipt holds: refused, without naming the receipt to an app that can't open it.
+    const lineId = await seedBankLine(-4200, '2026-03-29');
+    const held = await typeReceipt(
+      typed({
+        shop: 'Shop Example Ltd',
+        date: '2026-03-28',
+        total: 4200,
+        currency: 'GBP',
+        abroad: true,
+        vat: { kind: 'none' },
+      }),
+      { bankLineId: lineId, expectedDraft: null },
+    );
+    expect(held.payment).toBeNull();
+    const tap = {
+      params: { bankLineId: lineId },
+      body: {
+        itemRef: 'inv:held-elsewhere',
+        side: 'payable',
+        dossierId: null,
+        applied: 4200,
+        open: 4200,
+        replacesDraft: null,
+      },
+    };
+    const named = await refusedAs('finance.bankPayItem', tap, FINANCE_RECEIPTS_MINOR);
+    expect(named).toMatchObject({ reason: 'line_has_receipt', holder: { dossierId: held.dossier.id } });
+    const plain = await refusedAs('finance.bankPayItem', tap, OLD);
+    expect(plain).toEqual({ reason: 'line_has_receipt' });
+    const list = { params: { bankLineId: lineId }, query: { receipts: true, itemRef: 'inv:held-elsewhere' } };
+    const listed = await refusedAs('finance.bankPayItems', list, OLD);
+    expect(listed).toEqual({ reason: 'line_has_receipt' });
+  });
+
   it('shows an own-money draft, its stale approval, its booking and the cash box only to an app that knows them', async () => {
     const own = await book({ shop: 'Kantoor Voorbeeld', date: '2026-03-27', total: 2541 });
     const cash = await book({ shop: 'Koffie Voorbeeld', date: '2026-03-28', total: 1331 });

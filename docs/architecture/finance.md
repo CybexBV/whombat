@@ -1264,7 +1264,8 @@ share this one module.
 From session minor 45 (`FINANCE_RECEIPTS_MINOR`) the owner adds till receipts, types what they print, pairs them with
 their payment and says how an open receipt or invoice was paid (`apps/server/src/finance/receipts/`, the pure rules in
 core's `finance/receipts.ts`). Every new field on the wire is optional and left out below 45, in refusal and stale
-details too (`minor-details.ts`).
+details too (`minor-details.ts`): a stale dossier comes without `typeFirst`, and *Pays an invoice* refuses a held line
+without naming the receipt that holds it (`holder`).
 
 **Adding.** An upload with purpose `receipt` becomes a dossier of kind `receipt` in the business the upload names, else
 in staging, placed by the owner (routing `person`) whatever its text says (`receipts/intake.ts`). A PDF's text is read
@@ -2285,7 +2286,7 @@ money, fuel of a closed month), and `receipts-follow.int.test.ts` one receipt wi
 for its receipt, a re-uploaded file, the payment following edits, rejects and a receipt drafted later and the link
 ending; a held line set aside, booked and reversed, paired elsewhere by *Make a booking* or the matcher, freed by its receipt marked not an invoice or a duplicate, picked from a list or pointed to, with the holder named), *Book all* with `bookAfter`, a receipt PDF never drafted from its reading, the currency asked and kept in its
 decimals, a hotel bill (its food required, one rate), a shop placed abroad by its own receipt, by a later edit and by a PDF typed before it was read, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
-minor's schemas. Core's `finance/receipts.test.ts` covers the VAT rules and each account's days, `client`'s
+minor's schemas and refusals. Core's `finance/receipts.test.ts` covers the VAT rules and each account's days, `client`'s
 `finance/photo.test.ts` the metadata a photo loses and the pictures drawn again or refused, the phone's
 `financeFiles.test.ts` a chosen file told by its bytes, and the web's `receiptModel.test.ts` the form (a hotel bill
 through `changeReceiptForm`, the printed rates, the currency and its decimals), the own-money row, an invoice's
