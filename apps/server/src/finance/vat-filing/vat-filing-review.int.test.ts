@@ -242,6 +242,38 @@ describe('which return a filing is for', () => {
     expect(cash.filing).toMatchObject({ fiveG: 21_000 });
   });
 
+  it('starts a switch to months saved on 15 November after the quarter, as Reports and the deadlines do', async () => {
+    const { admin } = await covered('Mid Quarter BV');
+    await sale(admin, '2025-10-20', 21_000);
+    await kit.at('2025-11-15T10:00:00Z', () => kit.update(admin, { vatPeriod: 'month' }, '2025-11-15'));
+    // A November invoice mailed in December came in within the quarter: it keeps its own date.
+    const november = await purchaseDossier(
+      admin,
+      '2025-11-20',
+      new Date('2025-12-05T10:00:00Z'),
+      'ready',
+      new Date('2025-12-05T09:00:00Z'),
+    );
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: november });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    expect(drafted.result.entryDate).toBe('2025-11-20');
+    await placeLines(drafted.result.id);
+    await approve(drafted.result.id);
+
+    await kit.at('2026-01-20T10:00:00Z', async () => {
+      const reports = await apiCall('finance.deadlinesList', { query: { administrationId: admin } });
+      expect(reports.businesses[0].reportPeriods).toEqual(expect.arrayContaining(['2026-01', '2025-Q4']));
+      expect(reports.businesses[0].reportPeriods).not.toContain('2025-12');
+      expect((await view(admin, '2025-12')).unavailable).toBe('not_vat_period');
+      const q4 = await view(admin, '2025-Q4');
+      expect(q4.unavailable).toBeNull();
+      expect(q4.periods).toEqual(expect.arrayContaining(['2026-01', '2025-Q4']));
+      expect(q4.periods).not.toContain('2025-12');
+      const filed = await file(admin, '2025-Q4', q4.fiveGWhole, q4.figuresKey, { filedOn: '2026-01-20' });
+      expect(filed.status).toBe('ok');
+    });
+  });
+
   it('keeps a quarter filed before a switch to months in reach, and reads a payment reference to it', async () => {
     const { admin, bank, statementId } = await covered('Switch BV');
     await sale(admin, '2025-01-20', 21_000);

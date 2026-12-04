@@ -1,58 +1,37 @@
 /**
- * The VAT cadence a business had on each day (docs/architecture/finance.md, “VAT return: filed, settled, paid”), from
- * its settings' recorded changes in the order they were saved (core's `vatCadenceOn`), and the periods it gives. Reads
- * only.
+ * The VAT cadence a business had on each day (docs/architecture/finance.md, “VAT return: filed, settled, paid”), read
+ * as the deadlines and Reports read it (core's `vatCadenceOnDay`): a change counts from the next period that starts on
+ * or after its day, so a switch saved mid-quarter leaves that quarter whole. And the periods it gives. Reads only.
  */
 import type { FinanceDate, PeriodKey, VatPeriod } from '@whombat/core';
-import {
-  addDays,
-  periodRange,
-  type VatCadenceChange,
-  vatCadenceOn,
-  vatPeriodOf,
-} from '@whombat/core/finance';
-import { and, eq, sql } from 'drizzle-orm';
+import { addDays, periodRange, vatCadenceOnDay, vatPeriodOf } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
-import { financeAdminChanges } from '../../db/schema/index';
+import { loadVatHistories } from '../deadlines';
 
 type Reader = Db | Tx;
-
-const VAT_PERIODS: ReadonlySet<string> = new Set(['month', 'quarter', 'year']);
 
 /** The VAT cadence a business had on each day, from its settings' recorded changes. */
 export type CadenceOn = (day: FinanceDate) => VatPeriod;
 
-export async function vatCadence(db: Reader, admin: { id: string; vatPeriod: string }): Promise<CadenceOn> {
-  const rows = await db
-    .select({
-      effectiveFrom: financeAdminChanges.effectiveFrom,
-      at: financeAdminChanges.at,
-      version: financeAdminChanges.version,
-      change: sql<{ from?: unknown; to?: unknown } | null>`${financeAdminChanges.changed} -> 'vatPeriod'`,
-    })
-    .from(financeAdminChanges)
-    .where(
-      and(
-        eq(financeAdminChanges.adminId, admin.id),
-        sql`${financeAdminChanges.changed} -> 'vatPeriod' is not null`,
-      ),
-    );
-  const changes: VatCadenceChange[] = rows.flatMap((r) => {
-    const from = r.change?.from;
-    const to = r.change?.to;
-    if (typeof from !== 'string' || typeof to !== 'string' || !VAT_PERIODS.has(from) || !VAT_PERIODS.has(to))
-      return [];
-    return [
-      {
-        effectiveFrom: r.effectiveFrom ?? r.at.toISOString().slice(0, 10),
-        version: r.version,
-        from: from as VatPeriod,
-        to: to as VatPeriod,
-      },
-    ];
-  });
-  const current = admin.vatPeriod as VatPeriod;
-  return (day) => vatCadenceOn(day, current, changes);
+export async function vatCadence(
+  db: Reader,
+  admin: { id: string; vatPeriod: string; startDate: string },
+): Promise<CadenceOn> {
+  const history = (await loadVatHistories(db, [admin.id])).get(admin.id);
+  const facts = {
+    vatPeriod: admin.vatPeriod as VatPeriod,
+    startDate: admin.startDate,
+    vatPeriodChanges: history?.vatPeriodChanges ?? [],
+  };
+  const known = new Map<FinanceDate, VatPeriod>();
+  return (day) => {
+    let cadence = known.get(day);
+    if (cadence === undefined) {
+      cadence = vatCadenceOnDay(facts, day);
+      known.set(day, cadence);
+    }
+    return cadence;
+  };
 }
 
 /** The VAT period a day fell in, under the cadence of that day. */

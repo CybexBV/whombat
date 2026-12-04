@@ -3,7 +3,7 @@
  * rules beside the server's reads. Whombat files nothing; *Filed* records that someone did, freezes the figures and
  * drafts the settlement the owner approves. Here: reading the tax office's payment reference (betalingskenmerk), the
  * settlement's lines, the correction rule for a return that changed after it was filed, the day a settlement or a late
- * purchase invoice is booked on, the day a purchase document arrived and the VAT cadence a day had.
+ * purchase invoice is booked on and the day a purchase document arrived.
  *
  * Facts from the tax office, read on 2026-12-03 and again on 2026-12-04:
  * - The payment reference's layout and its check digit: the Belastingdienst's own “Betalingskenmerk bepaling” v1.5
@@ -447,36 +447,6 @@ export function lateInvoiceDay(arrivedOn: FinanceDate, closedMonths: ReadonlySet
   let month = addMonths(monthOf(arrivedOn), 1);
   while (closedMonths.has(month)) month = addMonths(month, 1);
   return `${month}-01`;
-}
-
-/** A change of a business's VAT cadence as its settings recorded it. */
-export interface VatCadenceChange {
-  /** The day it counts from. */
-  effectiveFrom: FinanceDate;
-  /** The settings' version it made: the order the changes were saved in. */
-  version: number;
-  from: VatPeriod;
-  to: VatPeriod;
-}
-
-/**
- * The VAT cadence a business had on `day`, from its recorded changes in the order they were saved: each counts from
- * its own day, and when one was dated back before a change saved earlier, the change saved last wins from its day on.
- * Before the first day of any of them it had the cadence its first saved change started from; with none, today's. So a
- * period keeps the cadence it was filed under after the business changes it, and a change made and undone on one day
- * changes nothing before it.
- */
-export function vatCadenceOn(
-  day: FinanceDate,
-  current: VatPeriod,
-  changes: readonly VatCadenceChange[],
-): VatPeriod {
-  const saved = [...changes].sort((a, b) => a.version - b.version);
-  const first = saved[0];
-  if (!first) return current;
-  let cadence = first.from;
-  for (const change of saved) if (change.effectiveFrom <= day) cadence = change.to;
-  return cadence;
 }
 
 /** Whether `period` is a whole VAT period of `cadence` (the key's own kind). */

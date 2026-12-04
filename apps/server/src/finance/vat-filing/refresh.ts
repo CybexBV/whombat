@@ -260,7 +260,11 @@ export async function checkVatSettlementFits(
       { reason: 'vat_filing_undone' },
     );
   const [admin] = await db
-    .select({ id: financeAdministrations.id, vatPeriod: financeAdministrations.vatPeriod })
+    .select({
+      id: financeAdministrations.id,
+      vatPeriod: financeAdministrations.vatPeriod,
+      startDate: financeAdministrations.startDate,
+    })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, row.adminId));
   if (!admin) throw financeError('draft_outdated', 'This VAT settlement’s business is gone.');
