@@ -131,6 +131,39 @@ describe('Reports → Opgaaf ICP', () => {
     expect(document.querySelector('[data-icp-due]')?.getAttribute('data-icp-due')).toBe('');
     expect(document.querySelector('[data-icp-filings]')).toBeNull();
   });
+
+  const emptyWith = (period: string, filings: object[]) =>
+    open(`/finance/reports?admin=${TRADE}&report=icp&period=${period}`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/reports/icp')) {
+          const data = (await res.clone().json()) as { hasSupplies: boolean; cadence: object };
+          return jsonAnswer({
+            ...data,
+            hasSupplies: false,
+            cadence: { ...data.cadence, periodIsFiling: false, due: null, filings },
+          });
+        }
+        return res;
+      },
+    });
+
+  it('lists no filings for an empty quarter filed per month', async () => {
+    emptyWith('2026-Q2', [
+      { kind: 'month', from: '2026-04-01', to: '2026-04-30', due: '2026-05-31' },
+      { kind: 'month', from: '2026-05-01', to: '2026-05-31', due: '2026-06-30' },
+      { kind: 'month', from: '2026-06-01', to: '2026-06-30', due: '2026-07-31' },
+    ]);
+    await waitFor(() => expect(document.querySelector('[data-icp-hero]')).toBeTruthy());
+    expect(document.querySelector('[data-icp-filings]')).toBeNull();
+  });
+
+  it('keeps the filing an empty month lies inside', async () => {
+    emptyWith('2026-05', [{ kind: 'quarter', from: '2026-04-01', to: '2026-06-30', due: '2026-07-31' }]);
+    await waitFor(() => expect(document.querySelector('[data-icp-filings="1"]')).toBeTruthy());
+    expect(document.querySelector('[data-icp-filing-due]')?.getAttribute('data-icp-filing-due')).toBe(
+      '2026-07-31',
+    );
+  });
 });
 
 describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {

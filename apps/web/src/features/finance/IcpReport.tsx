@@ -178,9 +178,10 @@ export function IcpReport({
             </div>
           </div>
         ) : null}
-        {/* An empty period that is its own filing has nothing to file by; a month inside a larger filing still says
-            where the other months go. */}
-        {cadence.filings.length > 0 && (report.hasSupplies || !cadence.periodIsFiling) ? (
+        {/* An empty period files nothing in the filings inside it; a month inside a larger filing still says where the
+            other months go. */}
+        {cadence.filings.length > 0 &&
+        (report.hasSupplies || cadence.filings.some((f) => f.from < report.from || f.to > report.to)) ? (
           <div className={fin.row} data-icp-filings={cadence.filings.length}>
             <div className={fin.tx}>
               <b>{fmt.tp('fin.icp.filings.title', cadence.filings.length)}</b>

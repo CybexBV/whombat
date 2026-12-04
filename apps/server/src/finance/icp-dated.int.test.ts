@@ -296,6 +296,23 @@ describe('an ICP row and an empty period', () => {
     );
     expect(csv.csv).not.toContain(empty.cadence.due);
   });
+
+  it('gives an empty quarter of a monthly filer no dates, and keeps them for a month inside a filing with supplies', async () => {
+    const adminId = await business('IcpEmptyMonthlyBiz', { icpPeriod: 'month' });
+    const empty = await icpOf(adminId, '2026-Q2');
+    expect(empty.hasSupplies).toBe(false);
+    expect(empty.cadence.filings).toHaveLength(3);
+    expect(empty.cadence.filings.map((f: { due: string | null }) => f.due)).toEqual([null, null, null]);
+    expect(empty.cadence.due).toBeNull();
+
+    // A quarterly filer's empty May lies inside the second quarter's filing, which has April's supply.
+    const quarterly = await business('IcpMonthInsideBiz', { icpPeriod: 'quarter' });
+    const party = await seedParty(quarterly, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    await postSale(quarterly, '2026-04-10', goods(100_000, party), party);
+    const may = await icpOf(quarterly, '2026-05');
+    expect(may.hasSupplies).toBe(false);
+    expect(may.cadence.filings).toEqual([expect.objectContaining({ kind: 'quarter', due: '2026-07-31' })]);
+  });
 });
 
 describe('an older app and a sales invoice’s supply date', () => {

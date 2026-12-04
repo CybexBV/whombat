@@ -198,6 +198,18 @@ export async function readIcpReport(
     listing.corrections.length > 0 ||
     listing.issues.length > 0 ||
     box3bBase !== 0;
+  // An empty period files nothing in the filings that lie inside it, so it carries no date to file them by; a period
+  // inside a larger filing keeps that filing's date, which other periods' supplies may need.
+  const insideLarger = cadence.filings.some((f) => f.from < from || f.to > to);
+  const shownCadence =
+    hasSupplies || insideLarger
+      ? cadence
+      : {
+          ...cadence,
+          due: null,
+          dueSource: null,
+          filings: cadence.filings.map((f) => ({ ...f, due: null })),
+        };
 
   return {
     administrationId: admin.id,
@@ -208,7 +220,7 @@ export async function readIcpReport(
     hasSupplies,
     vatFiling: filing,
     vatScheme: vatSchemeForRange(schemes, from, to, filing, admin.startDate),
-    cadence,
+    cadence: shownCadence,
     goods: listing.goods,
     services: listing.services,
     corrections: listing.corrections,
