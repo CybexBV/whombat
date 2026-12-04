@@ -7,7 +7,7 @@ import {
 } from '@whombat/client/house';
 import { useHousePreview, useHouseSetup } from '@whombat/client/house/react';
 import { useHomeOverview, useSessionProtocol } from '@whombat/client/react';
-import type { HouseDeviceClass } from '@whombat/core';
+import { type HouseDeviceClass, houseDoorWord } from '@whombat/core';
 import { useMemo, useState } from 'react';
 import { Platform, ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
@@ -138,8 +138,7 @@ export function HouseSetupScreen() {
           ? t('house.setup.whatCover')
           : t('house.setup.whatSwitch');
     if (item.suggestedClass === 'door') {
-      const lower = item.name.toLowerCase();
-      const word = lower.includes('garage') ? 'garage' : lower.includes('poort') ? 'gate' : 'door';
+      const word = t(`house.setup.doorWord.${houseDoorWord(item.name)}`);
       return t('house.setup.whatNamedDoor', { what: base, word });
     }
     return base;
