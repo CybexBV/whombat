@@ -123,7 +123,6 @@ export async function loadHouseSnapshot(
         connectionId: src.connectionId,
         name: src.name,
         since: (h?.downSince ?? services.clock()).toISOString(),
-        ...(!connInactive && h?.reason ? { reason: h.reason } : {}),
       });
     } else if (h && !h.answering) {
       if (h.downSince === null) {
@@ -136,6 +135,8 @@ export async function loadHouseSnapshot(
           connectionId: src.connectionId,
           name: src.name,
           since: h.downSince.toISOString(),
+          // Why it stopped, when the source says (a native integration whose sign-in was taken back).
+          ...(h.reason ? { reason: h.reason } : {}),
         });
       }
     }
