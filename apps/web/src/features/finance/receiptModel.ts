@@ -215,13 +215,14 @@ export type ReceiptFormProblem = 'missing' | 'currency' | 'amount' | 'rate' | 'f
 /**
  * An amount as typed in the form, in the currency's minor units. One separator before three digits is read as the
  * thousands it usually is (`1.250` euros), except in a currency with three decimals, where it is the decimals the form
- * writes (`1.250` dinar).
+ * writes (`1.250` dinar), also pasted with its currency code (`KWD 1.250`): the number alone decides.
  */
 function formAmount(text: string, exponent: number): number | null {
   const typed = text.trim();
   if (!typed) return null;
-  const decimals = exponent === 3 && /^\d{1,3}[.,]\d{3}$/.test(typed);
-  return parseAmount(typed, { exponent, notation: decimals ? (typed.includes('.') ? 'en' : 'nl') : 'auto' });
+  const number = typed.replace(/[^\d.,]/g, '');
+  const decimals = exponent === 3 && /^\d{1,3}[.,]\d{3}$/.test(number);
+  return parseAmount(typed, { exponent, notation: decimals ? (number.includes('.') ? 'en' : 'nl') : 'auto' });
 }
 
 /** What the form sends, or what is missing or doesn't read. `seconds` is how long it was open. */

@@ -132,6 +132,13 @@ describe('the receipt form', () => {
     expect(read.ok && read.receipt).toMatchObject({ currency: 'JPY', total: 5500 });
     const dinar = readReceiptForm(form({ currency: 'KWD', total: '1.250', vatKind: 'none' }), 1);
     expect(dinar.ok && dinar.receipt).toMatchObject({ currency: 'KWD', total: 1250 });
+    // Pasted with its currency code, it is the same amount; what can't be read one way is refused.
+    for (const total of ['KWD 1.250', '1,250 KWD', 'KWD1.250']) {
+      const pasted = readReceiptForm(form({ currency: 'KWD', total, vatKind: 'none' }), 1);
+      expect(pasted.ok && pasted.receipt.total, total).toBe(1250);
+    }
+    const unread = readReceiptForm(form({ currency: 'KWD', total: 'KD 1.250', vatKind: 'none' }), 1);
+    expect(unread).toEqual({ ok: false, problem: 'amount' });
   });
 
   it('sends what was typed, with the seconds it took and only the chosen kind’s questions', () => {
