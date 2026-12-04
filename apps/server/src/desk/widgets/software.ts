@@ -959,7 +959,6 @@ export function codeParts(
   council: DeskFlowCouncil | null;
   leads: Set<string>;
   shares: Share[];
-  helping: Record<DeskFlowMakerId, number>;
 } {
   const top = code.threads.filter((t) => !t.parent && atWork(t.status));
   const helpers = new Map<string, number>();
@@ -1050,6 +1049,9 @@ export function codeParts(
   });
   // Who takes each maker's coding tokens: each thread at work that doesn't wait for the person, each helper of one
   // (for its own maker, into its thread's card) that isn't a council's reviewer, and each thinking seat of the council.
+  // A thread or helper T3 Code calls waiting is held by a command or a helper of its own: it asks its maker for
+  // nothing until that ends, however lately it moved (its helpers still take theirs).
+  const asking = (t: Listed) => t.status !== 'waiting';
   const byId = new Map(code.threads.map((t) => [t.id, t]));
   const shown = new Map(chosen.map((t) => [t.id, flowKey(code.connectionId, t.id)]));
   const moved = (id: string) => code.movedAt.get(id) ?? 0;
@@ -1059,26 +1061,24 @@ export function codeParts(
     return at && !at.parent ? at : null;
   };
   const shares: Share[] = [];
-  const helping = { claude: 0, openai: 0, gemini: 0 };
   for (const t of top) {
     const who = whoOf(t.model, t.program);
-    if (who !== 'other' && !waits(t))
+    if (who !== 'other' && !waits(t) && asking(t))
       shares.push({ to: shown.get(t.id) ?? HIDDEN, who, movedAt: moved(t.id) });
   }
   for (const h of code.threads) {
-    if (!h.parent || !atWork(h.status) || reviewing.has(h.id)) continue;
+    if (!h.parent || !atWork(h.status) || !asking(h) || reviewing.has(h.id)) continue;
     const root = rootOf(h);
     const who = whoOf(h.model, h.program);
     if (!root || !atWork(root.status) || who === 'other') continue;
     shares.push({ to: shown.get(root.id) ?? HIDDEN, who, movedAt: moved(h.id) });
-    if (who !== whoOf(root.model, root.program)) helping[who] += 1;
   }
   council?.seats.forEach((seat, i) => {
     const thread = seatThreads[i];
     if (seat.who !== 'other' && seat.pose === 'thinking')
       shares.push({ to: COUNCIL, who: seat.who, movedAt: thread ? moved(thread) : 0 });
   });
-  return { threads, more: Math.max(0, top.length - threads.length), council, leads, shares, helping };
+  return { threads, more: Math.max(0, top.length - threads.length), council, leads, shares };
 }
 
 /* Where the tokens go now ---------------------------------------------------------------------------------------- */
@@ -1110,7 +1110,11 @@ export function attribute(
   shares: readonly Share[],
   models: Pick<ModelsRead, 'split' | 'lagged'> | null,
   now: number,
-): { inflow: Map<string, DeskFlowInflow[]>; sinks: DeskFlowSinks } {
+): {
+  inflow: Map<string, DeskFlowInflow[]>;
+  sinks: DeskFlowSinks;
+  answering: Record<DeskFlowMakerId, number>;
+} {
   const into = new Map<string, Map<DeskFlowMakerId, number | undefined>>();
   const add = (to: string, who: DeskFlowMakerId, rate: number | undefined) => {
     const row = into.get(to) ?? new Map<DeskFlowMakerId, number | undefined>();
@@ -1119,11 +1123,13 @@ export function attribute(
     into.set(to, row);
   };
   const sinks: DeskFlowSinks = { whombat: [], elsewhere: [] };
+  const answering = { claude: 0, openai: 0, gemini: 0 };
   for (const who of MAKERS) {
     const window = ACTIVE_MS + (models?.lagged[who] ? COLLECTED_LAG_MS : 0);
     const active = shares.filter((s) => s.who === who && now - s.movedAt <= window);
     if (!models) {
       for (const s of active) add(s.to, who, undefined);
+      answering[who] = active.length;
       continue;
     }
     const split = models.split[who];
@@ -1131,6 +1137,7 @@ export function attribute(
     if (split.code >= FLOWING) {
       if (active.length) for (const s of active) add(s.to, who, split.code / active.length);
       else elsewhere += split.code;
+      answering[who] = active.length;
     }
     if (split.whombat >= FLOWING) sinks.whombat.push({ from: who, rate: round1(split.whombat) });
     if (elsewhere >= FLOWING) sinks.elsewhere.push({ from: who, rate: round1(elsewhere) });
@@ -1152,7 +1159,7 @@ export function attribute(
       ),
     );
   }
-  return { inflow, sinks };
+  return { inflow, sinks, answering };
 }
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -1176,10 +1183,8 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
     const inflow = flow.inflow.get(t.id);
     return inflow?.length ? { ...t, inflow } : t;
   });
-  const busy = (maker: DeskFlowMakerId) =>
-    threads.filter((t) => t.who === maker && t.state !== 'waiting' && t.state !== 'starting').length +
-    (council?.seats.filter((s) => s.who === maker && s.pose === 'thinking').length ?? 0) +
-    (code?.helping[maker] ?? 0);
+  // “Answering” counts the work its tokens flow into now, as the ribbons show it.
+  const busy = (maker: DeskFlowMakerId) => flow.answering[maker];
   const inUse = (maker: DeskFlowMakerId) => {
     const names = [
       ...threads.filter((t) => t.who === maker).map((t) => t.model),
