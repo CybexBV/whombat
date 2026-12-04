@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance reads PDF invoices more accurately: a supplier's full name (never its bank's), the right total on invoices
+  in two currencies or already paid, and more invoice numbers and dates.
 - The Software page's lines are thin and gently curved, they move on your Whombat's own screen too, and the cards at
   the bottom of the page are no longer cut off.
 - The Software page is redrawn: a line says what is going on and what just happened, each AI model has its own lane
