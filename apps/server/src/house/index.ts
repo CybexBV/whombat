@@ -15,7 +15,11 @@ import {
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
 import { closeHistoryImportWorkers, resumePendingHistoryImports } from './history-import';
-import { HISTORY_PRUNE_INTERVAL_MS, houseHistoryRecorderFor } from './history-recorder';
+import {
+  HISTORY_FORGET_INTERVAL_MS,
+  HISTORY_PRUNE_INTERVAL_MS,
+  houseHistoryRecorderFor,
+} from './history-recorder';
 import { pruneExpiredInventoryTokens } from './inventory-reads';
 import { syncHouseNativeMarker } from './native-marker';
 import { houseServiceFor } from './service';
@@ -354,6 +358,7 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+    await houseHistoryRecorderFor(services).recoverUnwrittenHours();
     await resumePendingHistoryImports(services);
   })().catch((err) => {
     services.log.warn(
@@ -375,6 +380,10 @@ export function startHouseService(services: Services): void {
 
   services.housekeeping.add('house prune history', HISTORY_PRUNE_INTERVAL_MS, async () => {
     await houseHistoryRecorderFor(services).pruneShortHistory();
+  });
+
+  services.housekeeping.add('house forget removed history', HISTORY_FORGET_INTERVAL_MS, async () => {
+    await houseHistoryRecorderFor(services).forgetRemovedHistory();
   });
 
   services.housekeeping.add('house prune inventory tokens', INVENTORY_TOKEN_PRUNE_MS, async () => {

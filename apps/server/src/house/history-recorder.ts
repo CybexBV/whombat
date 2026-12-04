@@ -1,19 +1,25 @@
 /**
  * The house's history recorder: live readings with a number and a unit, from every engine (the Home Assistant bridge,
  * Victron, the native house service, and any later engine through `HouseService.notifyEngineStateChanged`), rolled up
- * in memory into 5-minute and hourly buckets (`HouseHistoryAccumulator`) and written in bounded batches.
+ * in memory into 5-minute buckets (`HouseHistoryAccumulator`) and written in bounded batches.
  *
+ * - Only the readings that keep history (`capabilityKeepsHistory`): from Home Assistant what it keeps statistics for
+ *   itself, never a diagnostic one. Nothing is recorded in read-only mode.
  * - A reading costs no database query: the capabilities of a source are cached, and total counters are hydrated from
  *   the stored history once, so a restart doesn't lose a meter's delta.
  * - Once a minute a heartbeat reads every recorded capability again, so a value that never changes still covers its
  *   buckets, a missed change is caught, and a reading that went unavailable or stale stops counting (a gap, not a
  *   carried value). Steady values are written once per 5-minute bucket; a busy sensor once per flush.
  * - Flushes run every minute, when the buffer fills, and on close, through `pipeline.transactAccount` (the pipeline's
- *   write barrier, no events), never in read-only mode; a failed flush keeps its buckets, bounded.
- * - 5-minute rows are pruned after ten days; hourly rows are kept for good.
+ *   write barrier, no events); a failed flush keeps its buckets, bounded, and the next try waits for the next minute.
+ * - An hourly row is written once its hour is over, made from that hour's stored 5-minute rows; at start the hours a
+ *   stop left unwritten are made too. Until then reads make the hour from its 5-minute rows.
+ * - 5-minute rows are pruned after ten days, in batches; hourly rows are kept for good. The history of a removed
+ *   capability is deleted by housekeeping in batches, outside the removal's commit.
  */
 import {
   bucketStartMs,
+  capabilityKeepsHistory,
   classifyCapabilityStatKind,
   type DrainedHistoryBatch,
   extractNumericCapabilityReading,
@@ -30,22 +36,33 @@ import {
   type PendingHistoryBucket,
   pendingBucketMean,
 } from '@whombat/core';
-import { and, desc, eq, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { outsideCommandScope } from '../commit/scope';
 import {
   houseCapabilities,
   houseDevices,
+  houseHistoryForget,
   houseHistoryHourly,
   houseHistoryShort,
   houseSources,
 } from '../db/schema/index';
+import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import type { HouseEngine } from './engine';
+import { rollUpHoursStatement, tsParam } from './history-sql';
 
 export const HISTORY_FLUSH_INTERVAL_MS = 60_000;
 export const HISTORY_FLUSH_THRESHOLD = 2_000;
 export const HISTORY_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+export const HISTORY_FORGET_INTERVAL_MS = 60 * 60 * 1000;
 const UPSERT_CHUNK_SIZE = 500;
+/** Rows one housekeeping delete takes: short enough never to hold up the box's other writes. */
+export const HISTORY_DELETE_BATCH = 5_000;
+/** Batches one housekeeping run takes at most; the rest waits for the next run. */
+const HISTORY_DELETE_MAX_BATCHES = 400;
+/** How long a forgotten capability's mark stays after its history is gone, for a write that raced its removal. */
+const FORGET_GRACE = sql.raw(`interval '1 hour'`);
+const HOUR_MS = HOUSE_HISTORY_HOURLY_BUCKET_MS;
 
 interface CachedCap {
   capabilityId: string;
@@ -83,6 +100,10 @@ export class HouseHistoryRecorder {
   readonly #flushIntervalMs: number;
   readonly #flushThreshold: number;
   #closed = false;
+  /** After a flush the database refused, no flush runs before this (the next minute's). */
+  #flushBlockedUntilMs = 0;
+  /** Hours with 5-minute rows written whose hourly row is made once they are over. */
+  readonly #hoursToRollUp = new Set<number>();
 
   constructor(
     private readonly services: Services,
@@ -92,9 +113,14 @@ export class HouseHistoryRecorder {
     this.#flushThreshold = options.flushThreshold ?? HISTORY_FLUSH_THRESHOLD;
   }
 
-  /** Number of dirty 5-minute + 1-hour buckets currently buffered in memory. */
+  /** Number of dirty 5-minute buckets currently buffered in memory. */
   get pendingCount(): number {
     return this.#acc.pendingCount;
+  }
+
+  /** Whether this box writes: nothing is recorded in read-only mode, where nothing could ever be written. */
+  get #recording(): boolean {
+    return !this.#closed && this.services.schemaAccess !== 'read-only';
   }
 
   /** Starts the minute's heartbeat and flush. */
@@ -121,7 +147,7 @@ export class HouseHistoryRecorder {
       this.#flushTimer = null;
     }
     try {
-      await this.flush();
+      await this.flush({ force: true });
     } catch {
       // Shutdown flush is best-effort; the database may already be closing.
     }
@@ -147,7 +173,7 @@ export class HouseHistoryRecorder {
 
   /** Records one canonical reading directly (an engine that hands readings over itself, and tests). */
   recordSample(sample: HistorySampleInput): void {
-    if (this.#closed) return;
+    if (!this.#recording) return;
     this.#acc.observe(sample);
     this.#flushIfFull();
   }
@@ -157,7 +183,7 @@ export class HouseHistoryRecorder {
    * entity ids) and records the ones with a number and a unit.
    */
   recordSourceStates(sourceId: string, engine: HouseEngine | null, changedIds?: readonly string[]): void {
-    if (this.#closed || !engine) return;
+    if (!this.#recording || !engine) return;
     this.#engines.set(sourceId, engine);
     const cached = this.#sources.get(sourceId);
     if (cached === undefined) {
@@ -177,7 +203,7 @@ export class HouseHistoryRecorder {
    * bucket and flushes.
    */
   async tick(): Promise<number> {
-    if (this.#closed) return 0;
+    if (!this.#recording) return 0;
     const nowMs = this.services.clock().getTime();
     for (const [sourceId, engine] of this.#engines) {
       let cached = this.#sources.get(sourceId);
@@ -191,8 +217,13 @@ export class HouseHistoryRecorder {
       if (cached) this.#sample(cached, engine, undefined, true);
     }
     this.#acc.advance(bucketStartMs(nowMs, HOUSE_HISTORY_SHORT_BUCKET_MS));
-    if (this.#acc.pendingCount === 0) return 0;
+    if (this.#acc.pendingCount === 0 && !this.#hourDue(nowMs)) return 0;
     return this.flush();
+  }
+
+  #hourDue(nowMs: number): boolean {
+    for (const h of this.#hoursToRollUp) if (h + HOUR_MS <= nowMs) return true;
+    return false;
   }
 
   async #loadSourceCache(sourceId: string): Promise<CachedSource | null> {
@@ -215,6 +246,7 @@ export class HouseHistoryRecorder {
         return null;
       }
 
+      const engine = src.engine;
       const [devRows, capRows] = await Promise.all([
         this.services.db
           .select({ id: houseDevices.id, hidden: houseDevices.hidden })
@@ -242,6 +274,7 @@ export class HouseHistoryRecorder {
 
       for (const c of capRows) {
         if (!activeDeviceIds.has(c.deviceId)) continue;
+        if (!capabilityKeepsHistory({ kind: c.kind, meta: c.meta, engine })) continue;
         const classified = classifyCapabilityStatKind({
           kind: c.kind,
           meta: c.meta,
@@ -313,7 +346,10 @@ export class HouseHistoryRecorder {
             sum: houseHistoryHourly.sum,
           })
           .from(houseHistoryHourly)
-          .where(inArray(houseHistoryHourly.capabilityId, chunk))
+          // An imported hour's state is Home Assistant's counter, not the one this device counts on.
+          .where(
+            and(inArray(houseHistoryHourly.capabilityId, chunk), eq(houseHistoryHourly.origin, 'whombat')),
+          )
           .orderBy(houseHistoryHourly.capabilityId, desc(houseHistoryHourly.bucketStart)),
       ]);
 
@@ -400,9 +436,15 @@ export class HouseHistoryRecorder {
     }
   }
 
-  /** Writes every dirty bucket in one `transactAccount` batch; one flush at a time, so merges never race. */
-  flush(): Promise<number> {
+  /**
+   * Writes every dirty bucket in one `transactAccount` batch, and the hourly rows of the hours that are over; one flush
+   * at a time, so merges never race. After the database refused one, flushes wait for the next minute (`force` on
+   * close doesn't).
+   */
+  flush(options: { force?: boolean } = {}): Promise<number> {
     if (this.services.schemaAccess === 'read-only') return Promise.resolve(0);
+    if (!options.force && this.services.clock().getTime() < this.#flushBlockedUntilMs)
+      return Promise.resolve(0);
     if (this.#flushing) {
       this.#flushAgain = true;
       return this.#flushing;
@@ -412,11 +454,13 @@ export class HouseHistoryRecorder {
       do {
         this.#flushAgain = false;
         const batch = this.#acc.drain();
-        if (batch.short.length === 0 && batch.hourly.length === 0) break;
+        const nowMs = this.services.clock().getTime();
+        if (batch.short.length === 0 && !this.#hourDue(nowMs)) break;
         try {
-          totalWritten += await this.#writeBatch(batch);
+          totalWritten += await this.#writeBatch(batch, nowMs);
         } catch (err) {
           this.#acc.requeue(batch, HOUSE_HISTORY_MAX_PENDING_BUCKETS);
+          this.#flushBlockedUntilMs = nowMs + this.#flushIntervalMs;
           throw err;
         }
       } while (this.#flushAgain && !this.#closed);
@@ -428,14 +472,14 @@ export class HouseHistoryRecorder {
     return run;
   }
 
-  async #writeBatch(batch: DrainedHistoryBatch): Promise<number> {
-    const now = this.services.clock();
-    const allCapIds = [
-      ...new Set([...batch.short.map((b) => b.capabilityId), ...batch.hourly.map((b) => b.capabilityId)]),
-    ];
-    if (allCapIds.length === 0) return 0;
+  async #writeBatch(batch: DrainedHistoryBatch, nowMs: number): Promise<number> {
+    const now = new Date(nowMs);
+    const allCapIds = [...new Set(batch.short.map((b) => b.capabilityId))];
+    const touched = new Set(batch.short.map((b) => bucketStartMs(b.bucketStartMs, HOUR_MS)));
+    for (const h of this.#hoursToRollUp) touched.add(h);
+    const due = [...touched].filter((h) => h + HOUR_MS <= nowMs).sort((a, b) => a - b);
 
-    return outsideCommandScope(() =>
+    const written = await outsideCommandScope(() =>
       this.services.pipeline.transactAccount(async (tx) => {
         // A capability removed meanwhile is skipped, so one deleted device never fails the batch.
         const existingCapIds = new Set<string>();
@@ -448,7 +492,6 @@ export class HouseHistoryRecorder {
         }
 
         const shortRows = batch.short.filter((b) => existingCapIds.has(b.capabilityId));
-        const hourlyRows = batch.hourly.filter((b) => existingCapIds.has(b.capabilityId));
 
         for (const chunk of chunkArray(shortRows, UPSERT_CHUNK_SIZE)) {
           await tx
@@ -456,46 +499,115 @@ export class HouseHistoryRecorder {
             .values(chunk.map((b) => toRow(b, now)))
             .onConflictDoUpdate({
               target: [houseHistoryShort.capabilityId, houseHistoryShort.bucketStart],
-              set: mergeSet(houseHistoryShort, HOUSE_HISTORY_SHORT_BUCKET_MS, sql`true`),
+              set: mergeSet(houseHistoryShort, HOUSE_HISTORY_SHORT_BUCKET_MS),
             });
         }
 
-        for (const chunk of chunkArray(hourlyRows, UPSERT_CHUNK_SIZE)) {
-          await tx
-            .insert(houseHistoryHourly)
-            .values(chunk.map((b) => ({ ...toRow(b, now), origin: 'whombat' as const })))
-            .onConflictDoUpdate({
-              target: [houseHistoryHourly.capabilityId, houseHistoryHourly.bucketStart],
-              // Whombat's own hour replaces an imported one: overlap keeps Whombat's.
-              set: {
-                ...mergeSet(
-                  houseHistoryHourly,
-                  HOUSE_HISTORY_HOURLY_BUCKET_MS,
-                  sql`${houseHistoryHourly.origin} = 'whombat'`,
-                ),
-                origin: sql`'whombat'`,
-              },
-            });
+        // An hour that is over gets its row from its 5-minute rows; Whombat's own hour replaces an imported one.
+        let hours = 0;
+        for (const h of due) {
+          const res = await tx.execute(rollUpHoursStatement(h, h + HOUR_MS, now, false));
+          hours += res.count ?? 0;
         }
 
-        return shortRows.length + hourlyRows.length;
+        return shortRows.length + hours;
       }),
     );
+    for (const h of touched) this.#hoursToRollUp.add(h);
+    for (const h of due) this.#hoursToRollUp.delete(h);
+    return written;
   }
 
-  /** Deletes 5-minute rows older than ten days; hourly rows are kept for good. */
+  /**
+   * At start: the hours a stop left without their hourly row (the hour it stopped in, and the one before it in case
+   * that one wasn't written yet) are made from their 5-minute rows. An hour that has one already keeps it.
+   */
+  async recoverUnwrittenHours(): Promise<number> {
+    if (this.services.schemaAccess === 'read-only') return 0;
+    const [newest] = await this.services.db
+      .select({ at: sql<Date | string | null>`max(${houseHistoryShort.bucketStart})` })
+      .from(houseHistoryShort);
+    if (!newest?.at) return 0;
+    const nowMs = this.services.clock().getTime();
+    const fromMs = bucketStartMs(new Date(newest.at).getTime(), HOUR_MS) - HOUR_MS;
+    const toMs = bucketStartMs(nowMs, HOUR_MS);
+    if (toMs <= fromMs) return 0;
+    const res = await outsideCommandScope(() =>
+      this.services.pipeline.transactAccount((tx) =>
+        tx.execute(rollUpHoursStatement(fromMs, toMs, new Date(nowMs), true)),
+      ),
+    );
+    return res.count ?? 0;
+  }
+
+  /**
+   * Deletes 5-minute rows older than ten days, a batch at a time outside the pipeline's lock (each batch still waits
+   * for a backup's hold); hourly rows are kept for good.
+   */
   async pruneShortHistory(now: Date = this.services.clock()): Promise<number> {
     if (this.services.schemaAccess === 'read-only') return 0;
     const cutoff = new Date(now.getTime() - HOUSE_HISTORY_SHORT_RETENTION_MS);
-    return outsideCommandScope(() =>
-      this.services.pipeline.transactAccount(async (tx) => {
-        const deleted = await tx
-          .delete(houseHistoryShort)
-          .where(lt(houseHistoryShort.bucketStart, cutoff))
-          .returning({ cap: houseHistoryShort.capabilityId });
-        return deleted.length;
-      }),
+    const { rows } = await this.#deleteInBatches(
+      sql`DELETE FROM house_history_short WHERE ctid = ANY(ARRAY(
+        SELECT ctid FROM house_history_short WHERE bucket_start < ${tsParam(cutoff)} LIMIT ${HISTORY_DELETE_BATCH}))`,
     );
+    return rows;
+  }
+
+  /**
+   * Housekeeping for removed houses, sources, devices and capabilities: their capabilities were marked in
+   * `house_history_forget` by the removal's commit, and their history goes here, in batches. A mark is cleared an
+   * hour after its history is gone, so a flush that raced the removal leaves nothing behind.
+   */
+  async forgetRemovedHistory(): Promise<number> {
+    if (this.services.schemaAccess === 'read-only') return 0;
+    const marks = await this.services.db
+      .select({ capabilityId: houseHistoryForget.capabilityId })
+      .from(houseHistoryForget)
+      .orderBy(houseHistoryForget.markedAt)
+      .limit(1000);
+    let deleted = 0;
+    let batches = 0;
+    for (const { capabilityId } of marks) {
+      this.#acc.forgetCapability(capabilityId);
+      for (const table of ['house_history_hourly', 'house_history_short'] as const) {
+        const t = sql.raw(table);
+        const n = await this.#deleteInBatches(
+          sql`DELETE FROM ${t} WHERE ctid = ANY(ARRAY(
+            SELECT ctid FROM ${t} WHERE capability_id = ${capabilityId} LIMIT ${HISTORY_DELETE_BATCH}))`,
+          HISTORY_DELETE_MAX_BATCHES - batches,
+        );
+        deleted += n.rows;
+        batches += n.batches;
+      }
+      if (batches >= HISTORY_DELETE_MAX_BATCHES) break;
+      await dbWrite(this.services.db, (w) =>
+        w.execute(sql`DELETE FROM house_history_forget
+          WHERE capability_id = ${capabilityId} AND marked_at < now() - ${FORGET_GRACE}
+            AND NOT EXISTS (SELECT 1 FROM house_history_hourly WHERE capability_id = ${capabilityId})
+            AND NOT EXISTS (SELECT 1 FROM house_history_short WHERE capability_id = ${capabilityId})`),
+      );
+    }
+    return deleted;
+  }
+
+  /** Runs a statement that deletes one batch until it deletes less than a batch, at most `maxBatches` times. */
+  async #deleteInBatches(
+    statement: ReturnType<typeof sql>,
+    maxBatches = HISTORY_DELETE_MAX_BATCHES,
+  ): Promise<{ rows: number; batches: number }> {
+    let rows = 0;
+    let batches = 0;
+    while (batches < maxBatches) {
+      const res = await dbWrite(this.services.db, (w) => w.execute(statement));
+      batches += 1;
+      const n = res.count ?? 0;
+      rows += n;
+      if (n < HISTORY_DELETE_BATCH) break;
+      // Let the box's other work in between batches.
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    return { rows, batches };
   }
 }
 
@@ -522,14 +634,10 @@ function toRow(b: PendingHistoryBucket, now: Date) {
 /**
  * How a flushed bucket merges into the stored one: the time-weighted mean over both parts' covered time (or their
  * readings when neither covers any time yet), the wider min and max, the added change and covered time, the newer
- * state. A row of another kind or unit, or one that `mergeable` rejects, is replaced whole.
+ * state. A row of another kind or unit is replaced whole.
  */
-function mergeSet(
-  table: typeof houseHistoryShort | typeof houseHistoryHourly,
-  bucketMs: number,
-  mergeable: ReturnType<typeof sql>,
-) {
-  const same = sql`(${mergeable} AND ${table.statKind} = excluded.stat_kind AND ${table.unit} = excluded.unit)`;
+function mergeSet(table: typeof houseHistoryShort, bucketMs: number) {
+  const same = sql`(${table.statKind} = excluded.stat_kind AND ${table.unit} = excluded.unit)`;
   return {
     statKind: sql`excluded.stat_kind`,
     unit: sql`excluded.unit`,

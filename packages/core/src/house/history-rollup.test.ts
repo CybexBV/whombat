@@ -15,6 +15,7 @@ import {
   parseHaStatisticIdMeta,
   parseHaStatTimestampMs,
   pendingBucketMean,
+  rollUpBuckets,
   trimHistoryPointsToByteBudget,
 } from './history-rollup.js';
 
@@ -39,8 +40,11 @@ const meter = (value: number, atMs: number) => ({
   atMs,
 });
 
-function hourOf(batch: { hourly: PendingHistoryBucket[] }, capabilityId: string, startMs: number) {
-  return batch.hourly.find((b) => b.capabilityId === capabilityId && b.bucketStartMs === startMs);
+/** The hour as the server rolls it up from the stored 5-minute rows. */
+function hourOf(batch: { short: PendingHistoryBucket[] }, capabilityId: string, startMs: number) {
+  return rollUpBuckets(batch.short).find(
+    (b) => b.capabilityId === capabilityId && b.bucketStartMs === startMs,
+  );
 }
 
 describe('house history roll-up from a stream of states', () => {
@@ -60,13 +64,13 @@ describe('house history roll-up from a stream of states', () => {
     expect(hour.samples).toBe(601);
   });
 
-  it('stays bounded: a reading every second for an hour leaves 12 five-minute buckets and one hour', () => {
+  it('stays bounded: a reading every second for an hour leaves 12 five-minute buckets, one hour rolled up', () => {
     const acc = new HouseHistoryAccumulator();
     for (let s = 0; s < 3600; s++) acc.observe(power(100 + (s % 7), T0 + s * 1000));
-    expect(acc.pendingCount).toBe(13);
+    expect(acc.pendingCount).toBe(12);
     const batch = acc.drain();
     expect(batch.short).toHaveLength(12);
-    expect(batch.hourly).toHaveLength(1);
+    expect(rollUpBuckets(batch.short)).toHaveLength(1);
     expect(acc.pendingCount).toBe(0);
   });
 
@@ -89,7 +93,7 @@ describe('house history roll-up from a stream of states', () => {
     const acc = new HouseHistoryAccumulator();
     acc.observe(power(5, T0));
     acc.advance(T0 + 5 * HOUR);
-    const covered = acc.drain().hourly.reduce((n, b) => n + b.coveredMs, 0);
+    const covered = acc.drain().short.reduce((n, b) => n + b.coveredMs, 0);
     expect(covered).toBe(HOUR);
   });
 
@@ -104,6 +108,19 @@ describe('house history roll-up from a stream of states', () => {
     expect(hour?.change).toBeCloseTo(1.5 + 0.5 + 0.25, 9);
     expect(hour?.state).toBe(0.25);
     expect(hour?.sum).toBeCloseTo(2.25, 9);
+  });
+
+  it('stores a counter’s high mark, so a downward blip is never where it counts on from', () => {
+    const acc = new HouseHistoryAccumulator();
+    acc.observe(meter(100, T0));
+    acc.observe(meter(99.5, T0 + 10 * MIN)); // a blip, not a reset
+    const stored = hourOf(acc.drain(), 'hcp_meter', T0);
+    expect(stored?.state).toBe(100);
+    // After a restart the counter carries on from what was stored: 100.2 adds 0.2, not 0.7.
+    const restarted = new HouseHistoryAccumulator();
+    restarted.hydrateTotal('hcp_meter', stored?.state ?? 0, stored?.sum ?? 0);
+    restarted.observe(meter(100.2, T0 + 30 * MIN));
+    expect(hourOf(restarted.drain(), 'hcp_meter', T0)?.change).toBeCloseTo(0.2, 9);
   });
 
   it('continues a meter from its stored baseline after a restart', () => {
@@ -135,8 +152,8 @@ describe('house history roll-up from a stream of states', () => {
     const batch = acc.drain();
     acc.requeue(batch, 10);
     const kept = acc.drain();
-    expect(kept.short).toHaveLength(5);
-    expect(Math.min(...kept.short.map((b) => b.bucketStartMs))).toBe(T0 + 25 * HOUSE_HISTORY_SHORT_BUCKET_MS);
+    expect(kept.short).toHaveLength(10);
+    expect(Math.min(...kept.short.map((b) => b.bucketStartMs))).toBe(T0 + 20 * HOUSE_HISTORY_SHORT_BUCKET_MS);
   });
 
   it('counts a counter as a reset only on a deep drop', () => {

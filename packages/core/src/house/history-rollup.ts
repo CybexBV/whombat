@@ -83,7 +83,6 @@ export interface HistorySampleInput {
 
 export interface DrainedHistoryBatch {
   short: PendingHistoryBucket[];
-  hourly: PendingHistoryBucket[];
 }
 
 function mergeBucket(target: Map<string, PendingHistoryBucket>, incoming: PendingHistoryBucket): void {
@@ -154,6 +153,21 @@ export function advanceTotalCounter(
   };
 }
 
+/**
+ * Rolls stored 5-minute buckets up into buckets of `widthMs` (an hour), the way the server's SQL does it when an hour is
+ * over: the mean weighted by covered time, the widest min and max, the added change, samples and covered time, and the
+ * newest state and sum.
+ */
+export function rollUpBuckets(
+  buckets: readonly PendingHistoryBucket[],
+  widthMs: number = HOUSE_HISTORY_HOURLY_BUCKET_MS,
+): PendingHistoryBucket[] {
+  const out = new Map<string, PendingHistoryBucket>();
+  const sorted = [...buckets].sort((a, b) => a.bucketStartMs - b.bucketStartMs);
+  for (const b of sorted) mergeBucket(out, { ...b, bucketStartMs: bucketStartMs(b.bucketStartMs, widthMs) });
+  return [...out.values()];
+}
+
 interface HeldMeasurement {
   houseId: string;
   unit: string;
@@ -162,7 +176,8 @@ interface HeldMeasurement {
 }
 
 /**
- * Bounded in-memory roll-up of live readings into 5-minute and 1-hour buckets, drained in batches for writing.
+ * Bounded in-memory roll-up of live readings into 5-minute buckets, drained in batches for writing. The hourly rows are
+ * made from the stored 5-minute rows once an hour is over (`rollUpBuckets` says how), so they survive a crash.
  *
  * Measurements are time-weighted, the way Home Assistant's statistics are: a reading counts for as long as it holds,
  * so a power sensor that reports every second while busy and never while idle still gets an honest mean, and a value
@@ -171,7 +186,6 @@ interface HeldMeasurement {
  */
 export class HouseHistoryAccumulator {
   readonly #short = new Map<string, PendingHistoryBucket>();
-  readonly #hourly = new Map<string, PendingHistoryBucket>();
   readonly #totals = new Map<string, TotalTrackerState>();
   readonly #held = new Map<string, HeldMeasurement>();
 
@@ -198,23 +212,26 @@ export class HouseHistoryAccumulator {
     this.#held.delete(capabilityId);
   }
 
-  /** Total number of dirty 5-minute + 1-hour buckets awaiting flush. */
+  /** Number of dirty 5-minute buckets awaiting flush. */
   get pendingCount(): number {
-    return this.#short.size + this.#hourly.size;
+    return this.#short.size;
   }
 
-  /** Records one live canonical reading into both its 5-minute and 1-hour buckets. */
+  /** Records one live canonical reading into its 5-minute bucket. */
   observe(sample: HistorySampleInput): void {
     if (!Number.isFinite(sample.value) || !Number.isFinite(sample.atMs)) return;
 
     let delta = 0;
     let runningSum: number | null = null;
+    // A counter's stored state is the reading it counts on from, so a downward blip is never a restart's baseline.
+    let state = sample.value;
     if (sample.statKind === 'total') {
       this.#held.delete(sample.capabilityId);
       const advanced = advanceTotalCounter(this.#totals.get(sample.capabilityId), sample.value);
       this.#totals.set(sample.capabilityId, advanced.next);
       delta = advanced.delta;
       runningSum = advanced.next.runningSum;
+      state = advanced.next.lastState;
     } else {
       this.#totals.delete(sample.capabilityId);
       const held = this.#held.get(sample.capabilityId);
@@ -239,7 +256,7 @@ export class HouseHistoryAccumulator {
       min: isMeasurement ? sample.value : null,
       max: isMeasurement ? sample.value : null,
       sum: runningSum,
-      state: sample.value,
+      state,
       stateAtMs: sample.atMs,
       change: delta,
       samples: 1,
@@ -247,10 +264,6 @@ export class HouseHistoryAccumulator {
     mergeBucket(this.#short, {
       ...base,
       bucketStartMs: bucketStartMs(sample.atMs, HOUSE_HISTORY_SHORT_BUCKET_MS),
-    });
-    mergeBucket(this.#hourly, {
-      ...base,
-      bucketStartMs: bucketStartMs(sample.atMs, HOUSE_HISTORY_HOURLY_BUCKET_MS),
     });
   }
 
@@ -267,7 +280,7 @@ export class HouseHistoryAccumulator {
     this.#held.delete(capabilityId);
   }
 
-  /** Adds the held value's time between `held.sinceMs` and `untilMs` to each 5-minute and hourly bucket it spans. */
+  /** Adds the held value's time between `held.sinceMs` and `untilMs` to each 5-minute bucket it spans. */
   #integrate(capabilityId: string, held: HeldMeasurement, untilMs: number): void {
     if (!Number.isFinite(untilMs) || untilMs <= held.sinceMs) return;
     // A value isn't carried across a stall longer than an hour: nothing proves it held.
@@ -294,27 +307,22 @@ export class HouseHistoryAccumulator {
         samples: 0,
       };
       mergeBucket(this.#short, { ...part, bucketStartMs: shortStart });
-      mergeBucket(this.#hourly, { ...part, bucketStartMs: bucketStartMs(t, HOUSE_HISTORY_HOURLY_BUCKET_MS) });
       t = segEnd;
     }
     held.sinceMs = untilMs;
   }
 
-  /** Atomically extracts all dirty buckets for persistence and resets pending maps. */
+  /** Atomically extracts all dirty buckets for persistence and resets the pending map. */
   drain(): DrainedHistoryBatch {
     const short = [...this.#short.values()];
-    const hourly = [...this.#hourly.values()];
     this.#short.clear();
-    this.#hourly.clear();
-    return { short, hourly };
+    return { short };
   }
 
   /** Re-queues a failed flush batch, evicting oldest buckets if the memory cap is exceeded. */
   requeue(batch: DrainedHistoryBatch, maxBuckets = HOUSE_HISTORY_MAX_PENDING_BUCKETS): void {
     for (const b of batch.short) mergeBucket(this.#short, b);
-    for (const b of batch.hourly) mergeBucket(this.#hourly, b);
-    this.#trimMap(this.#short, Math.floor(maxBuckets / 2));
-    this.#trimMap(this.#hourly, Math.ceil(maxBuckets / 2));
+    this.#trimMap(this.#short, maxBuckets);
   }
 
   #trimMap(map: Map<string, PendingHistoryBucket>, max: number): void {

@@ -9,6 +9,7 @@ import type {
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseCapabilityState,
+  HouseEngineKind,
   HouseNameKey,
   HouseTempUnit,
 } from '../domain/house.js';
@@ -273,12 +274,28 @@ const TOTAL_NAME_KEYS: ReadonlySet<HouseNameKey> = new Set([
 ]);
 
 /**
+ * Whether House keeps a capability's history at all. From Home Assistant only what Home Assistant keeps long-term
+ * statistics for itself (a reading with a state class) and a thermostat's temperature; from any engine never a reading
+ * marked diagnostic or configuration (battery level, signal strength, link quality). Hundreds of such readings would
+ * fill a small box's disk with history nobody opens.
+ */
+export function capabilityKeepsHistory(input: {
+  kind: HouseCapabilityKind;
+  meta: Pick<HouseCapabilityMeta, 'stateClass' | 'diagnostic'>;
+  engine: HouseEngineKind;
+}): boolean {
+  if (input.meta.diagnostic) return false;
+  if (input.engine === 'homeassistant' && input.kind !== 'climate') return Boolean(input.meta.stateClass);
+  return true;
+}
+
+/**
  * Determines whether a capability records history as `measurement` (mean/min/max), `total` (sum/state/change),
- * or `null` (not a numeric reading with a unit).
+ * or `null` (not a numeric reading with a unit). Home Assistant's own state class decides when the reading has one.
  */
 export function classifyCapabilityStatKind(input: {
   kind: HouseCapabilityKind;
-  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'nameKey'>;
+  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'nameKey' | 'stateClass'>;
   unitOverride?: string | null;
   stateClass?: string | null;
   sourceTempUnit?: HouseTempUnit;
@@ -300,7 +317,7 @@ export function classifyCapabilityStatKind(input: {
   const described = describeUnit(rawUnit);
   if (!described) return null;
 
-  const sc = input.stateClass?.toLowerCase();
+  const sc = (input.stateClass ?? input.meta.stateClass)?.toLowerCase();
   if (sc === 'total' || sc === 'total_increasing') {
     return { statKind: 'total', canonicalUnit: described.canonicalUnit, family: described.family };
   }
@@ -339,7 +356,7 @@ export interface ExtractedNumericReading {
  */
 export function extractNumericCapabilityReading(input: {
   kind: HouseCapabilityKind;
-  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'nameKey'>;
+  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'nameKey' | 'stateClass'>;
   state: HouseCapabilityState;
   sourceTempUnit?: HouseTempUnit;
 }): ExtractedNumericReading | null {

@@ -13,6 +13,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import {
+  capabilityKeepsHistory,
   classifyCapabilityStatKind,
   type HouseOverview,
   type HouseSnapshot,
@@ -120,6 +121,11 @@ export class HouseService {
   readonly #sourceBurrows = new Map<string, string>();
   /** Sources whose connection is currently missing or inactive so re-enabling/re-attaching triggers a sync. */
   readonly #disconnectedSources = new Set<string>();
+  /**
+   * sourceId → the Home Assistant entities followed only to keep their history (a meter nobody has open): a change
+   * of only those is recorded and sends nobody a live update.
+   */
+  readonly #historyOnlyEntities = new Map<string, Set<string>>();
   readonly #frameThrottleMs: number;
 
   #syncHandler: ((sourceId: string) => Promise<void>) | null = null;
@@ -149,6 +155,8 @@ export class HouseService {
       exclusionRetryMs: options.exclusionRetryMs,
       onStateChanged: (sourceId, entityIds) => {
         houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.ha, entityIds);
+        const historyOnly = this.#historyOnlyEntities.get(sourceId);
+        if (historyOnly && entityIds.length > 0 && entityIds.every((id) => historyOnly.has(id))) return;
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -375,6 +383,8 @@ export class HouseService {
         // Compute base subscription entities: lights, room summary temps/humidity, doors + contacts,
         // Technical entities, inside sensors, For you device entities, and HA weather fallback.
         const baseEntities: string[] = [];
+        const historyOnly = new Set<string>();
+        const liveEntities = new Set<string>();
         const roomEntityMap = new Map<string, string[]>();
         const weatherEid = this.ha.weatherEntityIdOf(src.id) ?? src.weatherEntityId;
         if (weatherEid) baseEntities.push(weatherEid);
@@ -384,7 +394,7 @@ export class HouseService {
           const dev = deviceById.get(cap.deviceId);
           if (!dev || dev.hidden || dev.goneAt) continue;
 
-          const isBase =
+          const shownLive =
             cap.kind === 'light' ||
             cap.kind === 'lock' ||
             cap.kind === 'alarm' ||
@@ -394,20 +404,25 @@ export class HouseService {
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
             cap.kind === 'climate' ||
-            cap.kind === 'energy' ||
             (cap.kind === 'sensor' &&
-              (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity')) ||
-            // Every reading with a number and a unit keeps its history, also when nobody has its room open.
-            (cap.kind === 'sensor' &&
-              classifyCapabilityStatKind({
-                kind: cap.kind,
-                meta: cap.meta,
-                sourceTempUnit: src.temperatureUnit,
-              }) !== null);
+              (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'));
+          // A reading that keeps history is followed also when nobody has its room open.
+          const keepsHistory =
+            (cap.kind === 'sensor' || cap.kind === 'energy') &&
+            capabilityKeepsHistory({ kind: cap.kind, meta: cap.meta, engine: 'homeassistant' }) &&
+            classifyCapabilityStatKind({
+              kind: cap.kind,
+              meta: cap.meta,
+              sourceTempUnit: src.temperatureUnit,
+            }) !== null;
+          const inWatchedRoom =
+            dev.placement === 'room' && dev.roomId != null && watchedRoomIds.has(dev.roomId);
 
-          if (isBase) baseEntities.push(cap.entityId);
+          if (shownLive || keepsHistory) baseEntities.push(cap.entityId);
+          if (shownLive || inWatchedRoom) liveEntities.add(cap.entityId);
+          else if (keepsHistory) historyOnly.add(cap.entityId);
 
-          if (dev.placement === 'room' && dev.roomId && watchedRoomIds.has(dev.roomId)) {
+          if (inWatchedRoom && dev.roomId) {
             const list = roomEntityMap.get(dev.roomId) ?? [];
             list.push(cap.entityId);
             roomEntityMap.set(dev.roomId, list);
@@ -415,6 +430,9 @@ export class HouseService {
         }
 
         this.ha.setBaseEntities(src.id, conn, baseEntities);
+        // An entity two capabilities share is history-only only when neither is shown.
+        for (const eid of liveEntities) historyOnly.delete(eid);
+        this.#historyOnlyEntities.set(src.id, historyOnly);
 
         // Sync watched room subscriptions independently.
         for (const roomId of watchedRoomIds) {

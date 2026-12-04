@@ -48,22 +48,36 @@ CREATE TABLE "house_history_imports" (
 	"attempts" integer DEFAULT 0 NOT NULL,
 	"error_code" text,
 	"error_detail" text,
+	"move_at" timestamp with time zone,
+	"not_before" timestamp with time zone,
 	"started_at" timestamp with time zone,
 	"completed_at" timestamp with time zone,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
-ALTER TABLE "house_history_hourly" ADD CONSTRAINT "house_history_hourly_house_id_houses_id_fk" FOREIGN KEY ("house_id") REFERENCES "public"."houses"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "house_history_hourly" ADD CONSTRAINT "house_history_hourly_capability_id_house_capabilities_id_fk" FOREIGN KEY ("capability_id") REFERENCES "public"."house_capabilities"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "house_history_short" ADD CONSTRAINT "house_history_short_house_id_houses_id_fk" FOREIGN KEY ("house_id") REFERENCES "public"."houses"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "house_history_short" ADD CONSTRAINT "house_history_short_capability_id_house_capabilities_id_fk" FOREIGN KEY ("capability_id") REFERENCES "public"."house_capabilities"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE TABLE "house_history_forget" (
+	"capability_id" text PRIMARY KEY NOT NULL,
+	"marked_at" timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
+ALTER TABLE "house_sources" ADD COLUMN "energy_prefs" jsonb;
+--> statement-breakpoint
 ALTER TABLE "house_history_imports" ADD CONSTRAINT "house_history_imports_house_id_houses_id_fk" FOREIGN KEY ("house_id") REFERENCES "public"."houses"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "house_history_imports" ADD CONSTRAINT "house_history_imports_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "house_history_imports" ADD CONSTRAINT "house_history_imports_source_id_house_sources_id_fk" FOREIGN KEY ("source_id") REFERENCES "public"."house_sources"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "house_history_imports" ADD CONSTRAINT "house_history_imports_device_id_house_devices_id_fk" FOREIGN KEY ("device_id") REFERENCES "public"."house_devices"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "house_history_hourly_house_bucket_idx" ON "house_history_hourly" USING btree ("house_id","stat_kind","bucket_start");--> statement-breakpoint
 CREATE INDEX "house_history_short_bucket_idx" ON "house_history_short" USING btree ("bucket_start");--> statement-breakpoint
-CREATE INDEX "house_history_short_house_bucket_idx" ON "house_history_short" USING btree ("house_id","stat_kind","bucket_start");--> statement-breakpoint
 CREATE INDEX "house_history_imports_source_state_idx" ON "house_history_imports" USING btree ("source_id","state","created_at");--> statement-breakpoint
-CREATE INDEX "house_history_imports_house_device_idx" ON "house_history_imports" USING btree ("house_id","device_id","created_at");
+CREATE INDEX "house_history_imports_house_device_idx" ON "house_history_imports" USING btree ("house_id","device_id","created_at");--> statement-breakpoint
+CREATE FUNCTION public.house_history_forget_capability() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+  INSERT INTO public.house_history_forget (capability_id, marked_at) VALUES (OLD.id, now())
+  ON CONFLICT (capability_id) DO UPDATE SET marked_at = excluded.marked_at;
+  RETURN NULL;
+END;
+$$;
+--> statement-breakpoint
+CREATE TRIGGER house_capabilities_forget_history AFTER DELETE ON public.house_capabilities FOR EACH ROW EXECUTE FUNCTION public.house_history_forget_capability();

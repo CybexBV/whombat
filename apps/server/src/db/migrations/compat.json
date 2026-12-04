@@ -512,7 +512,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat House history, energy, and Home Assistant statistics import (docs/decisions/house-history.md): three new tables house_history_hourly (permanent hourly statistics), house_history_short (5-minute statistics kept 10 days), and house_history_imports (resumable HA long-term statistics import jobs), all cascading with houses and capabilities. The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat House history, energy, and Home Assistant statistics import (docs/decisions/house-history.md): new tables house_history_hourly (permanent hourly statistics), house_history_short (5-minute statistics kept 10 days), house_history_imports (resumable HA long-term statistics import jobs) and house_history_forget (capabilities whose history housekeeping deletes in batches, filled by an AFTER DELETE trigger on house_capabilities, so removing a house never deletes a year of history inside its commit); a nullable house_sources.energy_prefs. The release before it never reads or writes them; the trigger only adds rows to the new table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

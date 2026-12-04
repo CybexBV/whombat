@@ -5,6 +5,8 @@
  * - `house_history_short`: 5-minute short-term statistics pruned past 10 days.
  * - `house_history_imports`: resumable per-source Home Assistant long-term statistics import jobs.
  *
+ * - `house_history_forget`: capabilities whose history housekeeping deletes, in batches.
+ *
  * Written by the commit pipeline (starting an import) or in bounded batches through `transactAccount` (the recorder's
  * flushes and the import's pages). Live device state stays in each engine; only rolled-up buckets are stored.
  */
@@ -17,18 +19,16 @@ import type {
 } from '@whombat/core';
 import { doublePrecision, index, integer, jsonb, pgTable, primaryKey, text } from 'drizzle-orm/pg-core';
 import { ts } from './common';
-import { houseCapabilities, houseDevices, houseSources, houses } from './house';
+import { houseDevices, houseSources, houses } from './house';
 import { burrows } from './tenancy';
 
 export const houseHistoryHourly = pgTable(
   'house_history_hourly',
   {
-    houseId: text('house_id')
-      .notNull()
-      .references(() => houses.id, { onDelete: 'cascade' }),
-    capabilityId: text('capability_id')
-      .notNull()
-      .references(() => houseCapabilities.id, { onDelete: 'cascade' }),
+    // No foreign keys: removing a house or a device marks its capabilities in `house_history_forget`, and
+    // housekeeping deletes their history in batches, never inside the removal's commit.
+    houseId: text('house_id').notNull(),
+    capabilityId: text('capability_id').notNull(),
     bucketStart: ts('bucket_start').notNull(),
     statKind: text('stat_kind').$type<HouseHistoryStatKind>().notNull(),
     unit: text('unit').notNull(),
@@ -44,21 +44,16 @@ export const houseHistoryHourly = pgTable(
     origin: text('origin').$type<HouseHistoryStoredOrigin>().notNull().default('whombat'),
     updatedAt: ts('updated_at').notNull(),
   },
-  (t) => [
-    primaryKey({ name: 'house_history_hourly_pk', columns: [t.capabilityId, t.bucketStart] }),
-    index('house_history_hourly_house_bucket_idx').on(t.houseId, t.statKind, t.bucketStart),
-  ],
+  (t) => [primaryKey({ name: 'house_history_hourly_pk', columns: [t.capabilityId, t.bucketStart] })],
 );
 
 export const houseHistoryShort = pgTable(
   'house_history_short',
   {
-    houseId: text('house_id')
-      .notNull()
-      .references(() => houses.id, { onDelete: 'cascade' }),
-    capabilityId: text('capability_id')
-      .notNull()
-      .references(() => houseCapabilities.id, { onDelete: 'cascade' }),
+    // No foreign keys: removing a house or a device marks its capabilities in `house_history_forget`, and
+    // housekeeping deletes their history in batches, never inside the removal's commit.
+    houseId: text('house_id').notNull(),
+    capabilityId: text('capability_id').notNull(),
     bucketStart: ts('bucket_start').notNull(),
     statKind: text('stat_kind').$type<HouseHistoryStatKind>().notNull(),
     unit: text('unit').notNull(),
@@ -76,7 +71,6 @@ export const houseHistoryShort = pgTable(
   (t) => [
     primaryKey({ name: 'house_history_short_pk', columns: [t.capabilityId, t.bucketStart] }),
     index('house_history_short_bucket_idx').on(t.bucketStart),
-    index('house_history_short_house_bucket_idx').on(t.houseId, t.statKind, t.bucketStart),
   ],
 );
 
@@ -104,6 +98,10 @@ export const houseHistoryImports = pgTable(
     attempts: integer('attempts').notNull().default(0),
     errorCode: text('error_code').$type<HouseHistoryImportError>(),
     errorDetail: text('error_detail'),
+    /** For a device that moved off Home Assistant: when it moved (the part of that hour before it comes over too). */
+    moveAt: ts('move_at'),
+    /** A job that waits for Home Assistant to finish an hour runs no earlier than this. */
+    notBefore: ts('not_before'),
     startedAt: ts('started_at'),
     completedAt: ts('completed_at'),
     createdAt: ts('created_at').notNull(),
@@ -114,3 +112,12 @@ export const houseHistoryImports = pgTable(
     index('house_history_imports_house_device_idx').on(t.houseId, t.deviceId, t.createdAt),
   ],
 );
+
+/**
+ * Capabilities whose history is to be deleted: an AFTER DELETE trigger on `house_capabilities` adds a row inside the
+ * removal's commit, and housekeeping deletes the history in batches later and then the row.
+ */
+export const houseHistoryForget = pgTable('house_history_forget', {
+  capabilityId: text('capability_id').primaryKey(),
+  markedAt: ts('marked_at').notNull(),
+});

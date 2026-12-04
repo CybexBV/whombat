@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { HouseCapabilityMeta } from '../domain/house.js';
 import {
   canonicalizeReading,
+  capabilityKeepsHistory,
   classifyCapabilityStatKind,
   convertUnitDelta,
   convertUnitValue,
@@ -109,5 +110,22 @@ describe('house history units', () => {
       state: { available: false, stale: false, lastChanged: null, value: 4 },
     });
     expect(gone).toBeNull();
+  });
+
+  it('keeps the history Home Assistant keeps, and never of a diagnostic reading', () => {
+    const ha = (meta: Partial<HouseCapabilityMeta>, kind: 'sensor' | 'energy' | 'climate' = 'sensor') =>
+      capabilityKeepsHistory({ kind, meta, engine: 'homeassistant' });
+    expect(ha({ stateClass: 'measurement' })).toBe(true);
+    expect(ha({ stateClass: 'total_increasing' }, 'energy')).toBe(true);
+    // No state class: Home Assistant keeps no statistics of it either (a firmware version, a forecast).
+    expect(ha({ stateClass: null })).toBe(false);
+    // Battery level, signal strength, link quality: diagnostics.
+    expect(ha({ stateClass: 'measurement', diagnostic: true })).toBe(false);
+    // A thermostat's room temperature has no state class but is the reading people look back at.
+    expect(ha({}, 'climate')).toBe(true);
+    expect(capabilityKeepsHistory({ kind: 'sensor', meta: {}, engine: 'native' })).toBe(true);
+    expect(capabilityKeepsHistory({ kind: 'sensor', meta: { diagnostic: true }, engine: 'native' })).toBe(
+      false,
+    );
   });
 });
