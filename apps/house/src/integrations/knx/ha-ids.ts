@@ -32,17 +32,20 @@ export function knxHaUniqueIds(cap: Pick<KnxCapabilityConfig, 'kind' | 'addresse
     case 'cover':
       return a.moveGa || a.positionGa ? [join(a.moveGa?.ga, a.positionGa?.ga)] : [];
     // `climate`: `temperature_address`, `target_temperature_state_address`, `target_temperature_address` and
-    // `setpoint_shift_address` (which Whombat doesn't use). With one setpoint address, Home Assistant reads its state
-    // there too, written to it or not.
+    // `setpoint_shift_address`. Home Assistant needs the state address; with one setpoint address it reads there too.
+    // Both set the absolute setpoint when they have its address, so the shift doesn't change who writes where: the id
+    // with it and the one without both pair. Without a setpoint address Whombat only reads, so it pairs only with a
+    // Home Assistant thermostat that only reads too (no shift either).
     case 'climate': {
       const temp = a.temperatureGa?.ga;
       if (!temp) return [];
       const write = a.setpointGa?.ga;
-      const state = a.setpointStatusGa?.ga;
-      const shift = undefined;
-      if (state) return [join(temp, state, write, shift)];
-      if (write) return [join(temp, write, write, shift), join(temp, write, undefined, shift)];
-      return [];
+      const state = a.setpointStatusGa?.ga ?? write;
+      if (!state) return [];
+      if (!write) return [join(temp, state, undefined, undefined)];
+      const shift = a.setpointShiftGa?.ga;
+      const plain = join(temp, state, write, undefined);
+      return shift ? [plain, join(temp, state, write, shift)] : [plain];
     }
     // `binary_sensor` and `sensor`: their `state_address`.
     case 'binary':

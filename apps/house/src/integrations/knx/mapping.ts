@@ -44,6 +44,11 @@ export const KnxCapabilityAddressesSchema = z.object({
   temperatureGa: KnxAddressRefSchema.optional(),
   setpointGa: KnxAddressRefSchema.optional(),
   setpointStatusGa: KnxAddressRefSchema.optional(),
+  /**
+   * The thermostat's setpoint shift (DPT 6.010 or 9.002). Whombat sets the absolute setpoint and never writes here; it
+   * is kept because Home Assistant's id for the same thermostat names it.
+   */
+  setpointShiftGa: KnxAddressRefSchema.optional(),
   modeGa: KnxAddressRefSchema.optional(),
   modeStatusGa: KnxAddressRefSchema.optional(),
   valueGa: KnxAddressRefSchema.optional(),
@@ -142,6 +147,7 @@ const GATE_WORD_RE = new RegExp(
 const WINDOW_WORD_RE = /(?<![\p{L}])(window|raam|venster|fenster|fen[êe]tre)(?![\p{L}])/iu;
 
 const SETPOINT_WORD_RE = /\b(setpoint|target|soll|sollwert|doel|doeltemperatuur|gewenst|streef)\b/i;
+const SHIFT_WORD_RE = /(shift|verschiebung|verschuiving|verschuif|offset|correctie|korrektur)/i;
 const STOP_WORD_RE = /\b(stop|stopp|step|halt|step\/stop|stop\/step)\b/i;
 const TILT_WORD_RE = /\b(tilt|slat|slats|lamel|lamellen|lamelle|kantel|kantelen|angle|hoek)\b/i;
 const MOTION_WORD_RE = /\b(motion|movement|beweging|bewegung|pir|presence|aanwezig|aanwezigheid|präsenz)\b/i;
@@ -214,6 +220,9 @@ const TRAILING_ROLE_RE = new RegExp(
       'slat',
       'lamellen?',
       'kantelen',
+      'setpoint\\s+shift',
+      'setpoint\\s*verschuiving',
+      '(?:basis)?sollwert\\s*verschiebung',
       'setpoint',
       'soll(?:wert)?',
       'doel(?:temperatuur)?',
@@ -264,6 +273,15 @@ const TRAILING_ROLE_RE = new RegExp(
     '))+$',
   'i',
 );
+
+/**
+ * A thermostat's setpoint shift (DPT 6.010 counts steps, 9.002 a difference in kelvin). Whombat doesn't read or write it,
+ * but keeps its address on the thermostat: Home Assistant's id for the thermostat names it.
+ */
+function isSetpointShift(ga: EtsGroupAddress, dpt: string, role: string | null): boolean {
+  if (dpt !== '6.010' && dpt !== '9.002') return false;
+  return SHIFT_WORD_RE.test(ga.name) || (role !== null && /shift/i.test(role));
+}
 
 /** Strips trailing KNX role suffixes (switch, status, brightness, position, setpoint, ...) while keeping a non-empty name. */
 export function extractBaseName(name: string): string {
@@ -364,7 +382,7 @@ export function groupEtsProject(project: EtsProject): KnxDeviceConfig[] {
       const ga = byAddress.get(ref.address);
       if (!ga) continue;
       const dpt = normalizeDpt(ga.dpt);
-      if (!dpt || !isSupportedDpt(dpt)) continue;
+      if (!dpt || !(isSupportedDpt(dpt) || isSetpointShift(ga, dpt, ref.role))) continue;
       members.push({
         ga,
         dpt,
@@ -392,7 +410,7 @@ export function groupEtsProject(project: EtsProject): KnxDeviceConfig[] {
   for (const ga of project.groupAddresses) {
     if (consumedAddresses.has(ga.address)) continue;
     const dpt = normalizeDpt(ga.dpt);
-    if (!dpt || !isSupportedDpt(dpt)) continue;
+    if (!dpt || !(isSupportedDpt(dpt) || isSetpointShift(ga, dpt, null))) continue;
 
     const baseName = extractBaseName(ga.name);
     const scope = scopeKeyForGroupPath(ga.groupPath);
@@ -493,8 +511,9 @@ function buildCapabilitiesForGroup(
   const hasSetpoint = tempMembers.some(
     (m) => SETPOINT_WORD_RE.test(m.ga.name) || (m.role && /setpoint/i.test(m.role)),
   );
+  const shiftMembers = members.filter((m) => !used.has(m.ga.address) && isSetpointShift(m.ga, m.dpt, m.role));
   if (hvacModeMembers.length > 0 || hasSetpoint) {
-    const cap = buildClimateCapability(deviceName, tempMembers, hvacModeMembers, used);
+    const cap = buildClimateCapability(deviceName, tempMembers, hvacModeMembers, shiftMembers, used);
     if (cap) caps.push(cap);
   }
 
@@ -613,6 +632,7 @@ function buildClimateCapability(
   deviceName: string,
   tempMembers: readonly GaWithRole[],
   modeMembers: readonly GaWithRole[],
+  shiftMembers: readonly GaWithRole[],
   used: Set<string>,
 ): KnxCapabilityConfig | null {
   const addresses: KnxCapabilityAddresses = {};
@@ -632,6 +652,12 @@ function buildClimateCapability(
       addresses.temperatureGa = { ga: m.ga.address, dpt: m.dpt };
       used.add(m.ga.address);
     }
+  }
+  // The shift the thermostat is told to move by, not its status feedback.
+  const shift = shiftMembers.find((m) => !m.isStatus);
+  if (shift) {
+    addresses.setpointShiftGa = { ga: shift.ga.address, dpt: shift.dpt };
+    for (const m of shiftMembers) used.add(m.ga.address);
   }
 
   // Prefer DPT 20.105 (HVAC controller mode) when present; otherwise use DPT 20.102 (operating mode).
@@ -1082,10 +1108,6 @@ export function toNativeDevices(devices: readonly KnxDeviceConfig[]): NativeDevi
   }));
 }
 
-// Home Assistant 2026.12.0 (`homeassistant/components/knx/storage/config_store.py`, `knx/entity.py`):
-// UI-configured KNX entities get a random HA ULID (`knx_es_<ULID>`) and YAML entities allow custom unique_ids or
-// combine YAML-only address tuples (with `None` for omitted addresses). Leaving `haUniqueIds` and `channel` unset
-// avoids blocking 1-to-1 matching against UI entities.
 function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
   const meta: Partial<HouseCapabilityMeta> = {
     deviceClass: cap.deviceClass,
