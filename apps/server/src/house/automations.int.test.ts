@@ -895,10 +895,19 @@ describe('house automations', () => {
       }
       origBind(h);
     };
+    // Start with an already-existing HA button press at engine start: it must be seeded, not replayed.
+    bridge.states.set(HA_BTN.ext, {
+      available: true,
+      stale: false,
+      lastChanged: new Date(nowMs - 5000).toISOString(),
+      lastPressedAt: new Date(nowMs - 5000).toISOString(),
+      lastEventKind: 'double_press',
+    });
     svc.close();
     svc = startService();
     await svc.settle(w.burrowId);
     await svc.idle();
+    expect(bridge.acts.length).toBe(actsBefore);
 
     // HA short_press does NOT fire double_press
     bridge.states.set(HA_BTN.ext, {
@@ -914,11 +923,35 @@ describe('house automations', () => {
     expect(bridge.acts.length).toBe(actsBefore);
 
     // HA double_press DOES fire double_press and names "Hall dimmer in Hall"
+    const doublePressTs = new Date(nowMs + 2000).toISOString();
     bridge.states.set(HA_BTN.ext, {
       available: true,
       stale: false,
-      lastChanged: new Date(nowMs + 2000).toISOString(),
-      lastPressedAt: new Date(nowMs + 2000).toISOString(),
+      lastChanged: doublePressTs,
+      lastPressedAt: doublePressTs,
+      lastEventKind: 'double_press',
+    });
+    capturedHooks.onStateChanged?.(HA_SRC);
+    await must(svc.serverEngineOf(w.burrowId)).flush();
+    await svc.idle();
+    expect(bridge.acts.length).toBe(actsBefore + 1);
+
+    // HA entity goes unavailable (clearing lastPressedAt) and comes back with the SAME old timestamp -> must NOT fire again
+    bridge.states.set(HA_BTN.ext, {
+      available: false,
+      stale: false,
+      lastChanged: new Date(nowMs + 2500).toISOString(),
+      lastPressedAt: null,
+      lastEventKind: null,
+    });
+    capturedHooks.onStateChanged?.(HA_SRC);
+    await must(svc.serverEngineOf(w.burrowId)).flush();
+    await svc.idle();
+    bridge.states.set(HA_BTN.ext, {
+      available: true,
+      stale: false,
+      lastChanged: doublePressTs,
+      lastPressedAt: doublePressTs,
       lastEventKind: 'double_press',
     });
     capturedHooks.onStateChanged?.(HA_SRC);

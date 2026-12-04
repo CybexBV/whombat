@@ -96,6 +96,12 @@ export async function houseSpotOf(db: Db | Tx, burrowId: string): Promise<HouseA
   return place ? { lat: place.lat, lon: place.lon, timeZone: b.timeZone } : null;
 }
 
+/** The burrow's IANA time zone (always available even before a geographic place is set). */
+export async function houseTimeZoneOf(db: Db | Tx, burrowId: string): Promise<string> {
+  const [b] = await db.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, burrowId));
+  return b?.timeZone || 'UTC';
+}
+
 /** The key of a capability in `HouseAutomationCatalog.capabilities`. */
 export function capKey(deviceId: string, capabilityId: string): string {
   return `${deviceId}\0${capabilityId}`;

@@ -325,6 +325,8 @@ export function evaluateTimeCondition(
 export interface HouseConditionEvalContext {
   nowMs: number;
   spot: HouseAutomationSpot | null;
+  /** Fallback IANA time zone when the house has no geographic place set. */
+  timeZone?: string | null;
   presence: ReadonlyMap<string, HousePresenceState>;
   getCapabilityState(
     deviceId: string,
@@ -400,15 +402,21 @@ export function evaluateHouseCondition(
       return false;
     }
     case 'time':
-      return evaluateTimeCondition(cond, ctx.nowMs, ctx.spot?.timeZone ?? null, ctx.getHelperState);
+      return evaluateTimeCondition(
+        cond,
+        ctx.nowMs,
+        ctx.spot?.timeZone ?? ctx.timeZone ?? null,
+        ctx.getHelperState,
+      );
     case 'sun':
       return evaluateSunCondition(cond, ctx.nowMs, ctx.spot);
     case 'helper': {
       const hs = ctx.getHelperState(cond.helperId);
       const def = ctx.getHelperDefinition?.(cond.helperId);
+      const tz = ctx.spot?.timeZone ?? ctx.timeZone ?? null;
       if (cond.check === 'schedule') {
-        if (def?.kind === 'schedule' && ctx.spot?.timeZone) {
-          return evaluateScheduleHelper(def, ctx.nowMs, ctx.spot.timeZone) === cond.is;
+        if (def?.kind === 'schedule' && tz) {
+          return evaluateScheduleHelper(def, ctx.nowMs, tz) === cond.is;
         }
         return hs?.kind === 'schedule' && hs.on === cond.is;
       }
@@ -453,7 +461,7 @@ export function evaluateHouseCondition(
         if (cond.is !== undefined && !helperDatetimeEquals(hs.value, cond.is)) return false;
         if (cond.isNot !== undefined && helperDatetimeEquals(hs.value, cond.isNot)) return false;
         if (cond.relation !== undefined) {
-          if (!hs.value || !ctx.spot?.timeZone) return false;
+          if (!hs.value || !tz) return false;
           const mode =
             def?.kind === 'datetime'
               ? def.mode
@@ -462,7 +470,7 @@ export function evaluateHouseCondition(
                 : /^\d{4}-\d{2}-\d{2}[ T]/.test(hs.value)
                   ? 'datetime'
                   : 'time';
-          const cmp = compareNowToDatetimeHelper(mode, hs.value, ctx.nowMs, ctx.spot.timeZone);
+          const cmp = compareNowToDatetimeHelper(mode, hs.value, ctx.nowMs, tz);
           if (cmp === null) return false;
           return cond.relation === 'after' ? cmp >= 0 : cmp < 0;
         }

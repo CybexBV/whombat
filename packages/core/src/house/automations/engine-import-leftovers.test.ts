@@ -18,6 +18,7 @@ import {
   type HouseHelperDefinition,
   type HouseHelperState,
 } from './model.js';
+import { renderNotifyMessage } from './notify-format.js';
 
 function makeCap(
   overrides: Partial<HouseAutomationCapabilityInfo> & {
@@ -248,7 +249,8 @@ describe('trigger_device notify parts and button event kinds', () => {
     // Manual run falls back cleanly without crashing
     h.engine.triggerAutomation('aut_doors');
     await h.engine.flush();
-    expect(h.notices.at(-1)?.message).toBe('unknown in unknown (unknown) left open');
+    expect(h.notices.at(-1)?.message).toBe('in () left open');
+    expect(h.notices.at(-1)?.message).not.toContain('unknown');
   });
 });
 
@@ -467,5 +469,81 @@ describe('select, counter, text, datetime, and schedule helpers in the engine', 
       },
     );
     expect(schedAction.allowed).toBe(false);
+  });
+
+  it('omits trigger_device parts at runtime when no trigger device or room is known', () => {
+    const noDevice = renderNotifyMessage(
+      {
+        kind: 'notify',
+        severity: 'info',
+        message: 'Fallback',
+        parts: [
+          { kind: 'trigger_device', field: 'name' },
+          { kind: 'text', text: ' opened' },
+        ],
+      },
+      {
+        getCapabilityState: () => undefined,
+        getHelperState: () => undefined,
+        triggerDevice: null,
+      },
+    );
+    expect(noDevice).toBe('opened');
+    expect(noDevice).not.toContain('unknown');
+
+    const noRoom = renderNotifyMessage(
+      {
+        kind: 'notify',
+        severity: 'info',
+        message: 'Fallback',
+        parts: [
+          { kind: 'text', text: 'Alert in ' },
+          { kind: 'trigger_device', field: 'room' },
+          { kind: 'text', text: ' now' },
+        ],
+      },
+      {
+        getCapabilityState: () => undefined,
+        getHelperState: () => undefined,
+        triggerDevice: { deviceName: 'Front door', roomName: null },
+      },
+    );
+    expect(noRoom).toBe('Alert in now');
+    expect(noRoom).not.toContain('unknown');
+  });
+
+  it('runs schedule helpers and datetime_at triggers using setTimeZone when no place (spot) is set', async () => {
+    // Start Monday 2026-12-14 06:55 UTC, with NO spot set, only burrow time zone
+    const h = createHarness(Date.parse('2026-12-14T06:55:00.000Z'));
+    const lamp = makeCap({ deviceId: 'hdv_lamp', capabilityId: 'hcp_lamp', kind: 'light' });
+    h.engine.syncCapabilities([{ info: lamp, state: makeState({ on: false }) }]);
+    h.engine.setTimeZone('UTC');
+
+    const helpers: HouseHelperDefinition[] = [
+      { id: 'hhp_wake', kind: 'datetime', name: 'Wake time', mode: 'time', initial: '07:00' },
+      {
+        id: 'hhp_sched',
+        kind: 'schedule',
+        name: 'Morning warmth',
+        blocks: [{ day: 1, from: '07:00', to: '07:30' }],
+      },
+    ];
+    h.engine.syncHelpers(helpers);
+    const wakeProg = HouseAutomationProgram.parse({
+      revision: 1,
+      mode: 'restart',
+      triggers: [{ kind: 'helper', helperId: 'hhp_wake', change: 'datetime_at', days: [1] }],
+      conditions: [{ kind: 'helper', helperId: 'hhp_sched', check: 'schedule', is: true }],
+      steps: [
+        { kind: 'capability', deviceId: 'hdv_lamp', capabilityId: 'hcp_lamp', command: { kind: 'turn_on' } },
+      ],
+    });
+    h.engine.syncAutomations([{ id: 'aut_wake_no_spot', enabled: true, program: wakeProg }]);
+    await h.engine.start();
+
+    expect(h.engine.snapshotHelperStates().hhp_sched).toMatchObject({ kind: 'schedule', on: false });
+    await h.advanceTimers(5 * 60_000); // 07:00 UTC
+    expect(h.engine.snapshotHelperStates().hhp_sched).toMatchObject({ kind: 'schedule', on: true });
+    expect(h.actions.map((a) => a.command.kind)).toEqual(['turn_on']);
   });
 });

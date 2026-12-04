@@ -45,6 +45,7 @@ import {
 export interface EngineTickDeps {
   now: number;
   spot: HouseAutomationSpot | null;
+  timeZone?: string | null;
   missedScheduleGraceMs: number;
   host: HouseAutomationHost;
   contexts: ActionContextRegistry;
@@ -92,6 +93,7 @@ export interface EngineTickDeps {
 export function computeNextEngineWake(input: {
   now: number;
   spot: HouseAutomationSpot | null;
+  timeZone?: string | null;
   deadlines: DeadlineController;
   helperDefs: ReadonlyMap<HouseHelperId, HouseHelperDefinition>;
   helperStates: ReadonlyMap<HouseHelperId, HouseHelperState>;
@@ -106,10 +108,11 @@ export function computeNextEngineWake(input: {
   for (const hs of input.helperStates.values()) {
     if (hs.kind === 'timer' && hs.status === 'running' && hs.endsAt !== null) consider(hs.endsAt);
   }
-  if (input.spot?.timeZone) {
+  const tz = input.spot?.timeZone ?? input.timeZone ?? null;
+  if (tz) {
     for (const def of input.helperDefs.values()) {
       if (def.kind === 'schedule') {
-        const boundary = nextScheduleHelperBoundary(def, input.now, input.spot.timeZone);
+        const boundary = nextScheduleHelperBoundary(def, input.now, tz);
         if (boundary) consider(boundary.atMs);
       }
     }
@@ -127,6 +130,7 @@ export function syncEngineScheduleHelpers(
   deps: Pick<
     EngineTickDeps,
     | 'spot'
+    | 'timeZone'
     | 'host'
     | 'helperDefs'
     | 'helperStates'
@@ -138,8 +142,8 @@ export function syncEngineScheduleHelpers(
   now: number,
   emitTransitions: boolean,
 ): void {
-  if (!deps.spot?.timeZone) return;
-  const tz = deps.spot.timeZone;
+  const tz = deps.spot?.timeZone ?? deps.timeZone ?? null;
+  if (!tz) return;
   for (const def of deps.helperDefs.values()) {
     if (def.kind !== 'schedule') continue;
     const on = evaluateScheduleHelper(def, now, tz);
@@ -168,12 +172,14 @@ export function syncEngineHelpers(
   deps: {
     now: number;
     spot: HouseAutomationSpot | null;
+    timeZone?: string | null;
     helperDefs: Map<HouseHelperId, HouseHelperDefinition>;
     helperStates: Map<HouseHelperId, HouseHelperState>;
   },
   defs: readonly HouseHelperDefinition[],
   states?: Readonly<Record<string, HouseHelperState>>,
 ): void {
+  const tz = deps.spot?.timeZone ?? deps.timeZone ?? null;
   const keep = new Set<HouseHelperId>();
   for (const def of defs) {
     keep.add(def.id);
@@ -186,10 +192,10 @@ export function syncEngineHelpers(
       }
     } else if (!existing) {
       const initial = initialHelperState(def, 0);
-      if (def.kind === 'schedule' && initial.kind === 'schedule' && deps.spot?.timeZone) {
+      if (def.kind === 'schedule' && initial.kind === 'schedule' && tz) {
         deps.helperStates.set(def.id, {
           kind: 'schedule',
-          on: evaluateScheduleHelper(def, deps.now, deps.spot.timeZone),
+          on: evaluateScheduleHelper(def, deps.now, tz),
           changedAt: 0,
         });
       } else {
@@ -404,6 +410,7 @@ export function runEngineTick(deps: EngineTickDeps): void {
       sched.anchor,
       deps.spot,
       deps.helperScheduleLookup(),
+      deps.timeZone,
     );
     if (now - dueAt > deps.missedScheduleGraceMs) {
       deps.emitEvent({

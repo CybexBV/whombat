@@ -8,6 +8,7 @@
  * token on its first `hello` and verifies subsequent connections against that hash.
  */
 import { z } from 'zod';
+import { isTimeZone } from '../automations/schedule.js';
 import { AutomationId } from '../domain/automation-common.js';
 import { Timestamp } from '../domain/common.js';
 import {
@@ -581,6 +582,12 @@ export const HouseServiceAutomationsSyncParams = z.object({
   capabilities: z.array(HouseServiceCapabilityMapping).default([]),
   helpers: z.array(HouseServiceHelperEntry).default([]),
   spot: HouseAutomationSpot.nullable().optional(),
+  timeZone: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' })
+    .optional(),
   presence: z.record(z.string().min(1).max(80), HousePresenceState).optional(),
   /** When the server last changed `presence`: an older one never replaces a newer `automations.presence`. */
   presenceVersion: z.number().int().nonnegative().optional(),
@@ -644,6 +651,12 @@ export type HouseServiceAutomationsPresenceResult = z.infer<typeof HouseServiceA
 
 export const HouseServiceAutomationsSpotParams = z.object({
   spot: HouseAutomationSpot.nullable(),
+  timeZone: z
+    .string()
+    .min(1)
+    .max(64)
+    .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' })
+    .optional(),
 });
 export type HouseServiceAutomationsSpotParams = z.infer<typeof HouseServiceAutomationsSpotParams>;
 

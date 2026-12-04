@@ -43,16 +43,18 @@ export function computeNextClockTrigger(
   savedAnchor: number,
   spot: HouseAutomationSpot | null,
   helpers?: HelperScheduleLookup,
+  timeZone?: string | null,
 ): number | null {
   if (trigger.kind === 'schedule' || trigger.kind === 'sun') {
-    return computeNextTimeTrigger(trigger, afterMs, savedAnchor, spot);
+    return computeNextTimeTrigger(trigger, afterMs, savedAnchor, spot, timeZone);
   }
   if (trigger.kind === 'helper' && trigger.change === 'datetime_at') {
-    if (!spot?.timeZone || !helpers) return null;
+    const tz = spot?.timeZone ?? timeZone;
+    if (!tz || !helpers) return null;
     const def = helpers.getHelperDef(trigger.helperId);
     if (def?.kind !== 'datetime') return null;
     const state = helpers.getHelperState(trigger.helperId);
-    return computeNextDatetimeHelperTrigger(def, state, trigger.days, afterMs, spot.timeZone);
+    return computeNextDatetimeHelperTrigger(def, state, trigger.days, afterMs, tz);
   }
   return null;
 }
@@ -65,9 +67,17 @@ export function firstMissedClockTrigger(
   spot: HouseAutomationSpot | null,
   savedAnchor?: number,
   helpers?: HelperScheduleLookup,
+  timeZone?: string | null,
 ): number | null {
   if (!isClockTrigger(trigger)) return null;
-  const due = computeNextClockTrigger(trigger, lastActiveAt, savedAnchor ?? lastActiveAt, spot, helpers);
+  const due = computeNextClockTrigger(
+    trigger,
+    lastActiveAt,
+    savedAnchor ?? lastActiveAt,
+    spot,
+    helpers,
+    timeZone,
+  );
   return due !== null && due <= now ? due : null;
 }
 
@@ -97,6 +107,7 @@ export function planSchedules(
   spot: HouseAutomationSpot | null,
   onAnchorSet: (key: string, anchor: number) => void,
   helpers?: HelperScheduleLookup,
+  timeZone?: string | null,
 ): void {
   clearSchedules(schedules, entry.id);
   entry.program.triggers.forEach((trigger, triggerIndex) => {
@@ -116,7 +127,7 @@ export function planSchedules(
       automationId: entry.id,
       automationRevision: entry.program.revision,
       triggerIndex,
-      nextFireAt: computeNextClockTrigger(trigger, now, anchor, spot, helpers),
+      nextFireAt: computeNextClockTrigger(trigger, now, anchor, spot, helpers, timeZone),
       anchor,
     });
   });

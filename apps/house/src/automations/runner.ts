@@ -265,6 +265,8 @@ export class HouseServiceAutomations {
     for (const h of storedHelpers) helperStates[h.definition.id] = h.state;
     this.#engine.syncHelpers(helperDefs);
 
+    const timeZone = this.#store.getAutomationTimeZone();
+    if (timeZone) this.#engine.setTimeZone(timeZone);
     const spot = this.#store.getAutomationSpot();
     this.#engine.setSpot(spot);
 
@@ -442,6 +444,10 @@ export class HouseServiceAutomations {
     this.#store.replaceSequences(params.sequences);
     this.#engine.syncSequences(params.sequences);
 
+    if (params.timeZone !== undefined) {
+      this.#store.setAutomationTimeZone(params.timeZone);
+      this.#engine.setTimeZone(params.timeZone);
+    }
     if (params.spot !== undefined) {
       this.#store.setAutomationSpot(params.spot);
       this.#engine.setSpot(params.spot);
@@ -627,6 +633,10 @@ export class HouseServiceAutomations {
 
   updateSpot(params: HouseServiceAutomationsSpotParams): Promise<{ applied: boolean }> {
     return this.#serially(() => {
+      if (params.timeZone !== undefined) {
+        this.#store.setAutomationTimeZone(params.timeZone);
+        this.#engine.setTimeZone(params.timeZone);
+      }
       this.#store.setAutomationSpot(params.spot);
       this.#engine.setSpot(params.spot);
       return { applied: true };

@@ -179,14 +179,12 @@ function downgradeLeftoversCondition(c: HouseHaSummaryCondition): HouseHaSummary
   return c;
 }
 
-function downgradeLeftoversStep(step: HouseHaSummaryStep): HouseHaSummaryStep {
+function downgradeLeftoversStep(step: HouseHaSummaryStep): HouseHaSummaryStep | null {
   switch (step.kind) {
     case 'helper': {
       const op = step.operation.op;
-      if (op === 'number_reset') {
-        return { ...step, operation: { op: 'number_set', value: 0 } };
-      }
       if (
+        op === 'number_reset' ||
         op === 'select_option' ||
         op === 'select_next' ||
         op === 'select_previous' ||
@@ -195,14 +193,16 @@ function downgradeLeftoversStep(step: HouseHaSummaryStep): HouseHaSummaryStep {
         op === 'text_set' ||
         op === 'datetime_set'
       ) {
-        return {
-          kind: 'notify',
-          ...(step.depth !== undefined ? { depth: step.depth } : {}),
-          message: step.helperName,
-        };
+        return null;
       }
       return step;
     }
+    case 'notify':
+      if (step.parts !== undefined) {
+        const { parts: _p, ...rest } = step;
+        return rest;
+      }
+      return step;
     case 'condition':
       return { ...step, conditions: step.conditions.map(downgradeLeftoversCondition) };
     case 'branch':
@@ -242,7 +242,10 @@ function downgradeLeftoversSummary(summary: HouseHaPlainSummary): HouseHaPlainSu
     ...summary,
     triggers: summary.triggers.map(downgradeLeftoversTrigger),
     conditions: summary.conditions.map(downgradeLeftoversCondition),
-    steps: summary.steps.map(downgradeLeftoversStep),
+    steps: summary.steps.flatMap((step) => {
+      const downgraded = downgradeLeftoversStep(step);
+      return downgraded ? [downgraded] : [];
+    }),
     ...(summary.helperKind !== undefined ? { helperKind } : {}),
     ...(summary.helperCurrent !== undefined
       ? { helperCurrent: downgradeLeftoversHelperCurrent(summary.helperCurrent) }

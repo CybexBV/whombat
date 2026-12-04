@@ -1025,6 +1025,20 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
         ],
         steps: [
           { kind: 'helper' as const, helperName: 'Door opens', operation: { op: 'number_reset' as const } },
+          {
+            kind: 'helper' as const,
+            helperName: 'House mode',
+            operation: { op: 'select_option' as const, option: 'Night' },
+          },
+          {
+            kind: 'notify' as const,
+            message: 'pressed',
+            parts: [
+              { kind: 'trigger_device' as const, field: 'name' as const },
+              { kind: 'text' as const, text: ' pressed' },
+            ],
+          },
+          { kind: 'wait' as const, seconds: 10 },
         ],
       },
       dependencies: [],
@@ -1044,7 +1058,8 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
     expect(downgraded.summary.conditions).toEqual([{ kind: 'logic', operator: 'any', count: 2 }]);
     expect(downgraded.summary.triggers).toEqual([{ kind: 'event', targetName: 'House mode' }]);
     expect(downgraded.summary.steps).toEqual([
-      { kind: 'helper', helperName: 'Door opens', operation: { op: 'number_set', value: 0 } },
+      { kind: 'notify', message: 'pressed' },
+      { kind: 'wait', seconds: 10 },
     ]);
 
     expect(downgradeHaProposalDetailForMinor(detail, HOUSE_IMPORT_LEFTOVERS_MINOR)).toEqual(detail);

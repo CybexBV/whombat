@@ -128,6 +128,7 @@ export class HouseAutomationEngine {
   private wakeAt: number | null = null;
 
   private spot: HouseAutomationSpot | null = null;
+  private timeZone: string | null = null;
   private houseClimateLimits: HouseClimateLimits | null = null;
   private houseTempUnit: HouseTempUnit = 'C';
   private explicitAlarmStatus: HouseAlarmStatus | null = null;
@@ -320,6 +321,7 @@ export class HouseAutomationEngine {
               this.spot,
               this.scheduleAnchors.get(key),
               this.helperScheduleLookup(),
+              this.effectiveTimeZone(),
             );
             if (dueAt !== null) {
               report.missedSchedules.push({ automationId: entry.id, triggerIndex: idx, dueAt });
@@ -394,6 +396,21 @@ export class HouseAutomationEngine {
       if (entry.enabled) this.rebuildSchedulesForAutomation(entry);
     }
     this.rescheduleWakeup();
+  }
+
+  /** Sets the fallback IANA time zone used when the house has no geographic place (`spot`) set. */
+  setTimeZone(timeZone: string | null): void {
+    this.timeZone = timeZone;
+    if (!this.started) return;
+    this.syncScheduleHelperStates(this.clock.now(), false);
+    for (const entry of this.automations.values()) {
+      if (entry.enabled) this.rebuildSchedulesForAutomation(entry);
+    }
+    this.rescheduleWakeup();
+  }
+
+  private effectiveTimeZone(): string | null {
+    return this.spot?.timeZone ?? this.timeZone;
   }
 
   setHouseClimateLimits(
@@ -545,6 +562,7 @@ export class HouseAutomationEngine {
       {
         now: this.clock.now(),
         spot: this.spot,
+        timeZone: this.effectiveTimeZone(),
         helperDefs: this.helperDefs,
         helperStates: this.helperStates,
       },
@@ -802,6 +820,7 @@ export class HouseAutomationEngine {
     return computeNextEngineWake({
       now: this.clock.now(),
       spot: this.spot,
+      timeZone: this.effectiveTimeZone(),
       deadlines: this.deadlines,
       helperDefs: this.helperDefs,
       helperStates: this.helperStates,
@@ -818,6 +837,7 @@ export class HouseAutomationEngine {
       runEngineTick({
         now,
         spot: this.spot,
+        timeZone: this.effectiveTimeZone(),
         missedScheduleGraceMs: this.missedScheduleGraceMs,
         host: this.host,
         contexts: this.contexts,
@@ -1037,6 +1057,7 @@ export class HouseAutomationEngine {
     return {
       nowMs: this.clock.now(),
       spot: this.spot,
+      timeZone: this.effectiveTimeZone(),
       presence: this.presence,
       getCapabilityState: (d, c) => this.readCapForEval(d, c),
       getHelperState: (helperId) => this.helperStates.get(helperId),
@@ -1082,6 +1103,7 @@ export class HouseAutomationEngine {
           this.trackSafeCall(() => this.host.onScheduleAnchorSet?.(key, anchor));
       },
       this.helperScheduleLookup(),
+      this.effectiveTimeZone(),
     );
   }
 
@@ -1102,6 +1124,7 @@ export class HouseAutomationEngine {
     syncEngineScheduleHelpers(
       {
         spot: this.spot,
+        timeZone: this.effectiveTimeZone(),
         host: this.host,
         helperDefs: this.helperDefs,
         helperStates: this.helperStates,
