@@ -854,13 +854,19 @@ describe('Whombat House Milestone 3 Part B: presence, alerts & pushes, camera st
         code: 'not_found',
       });
 
-      // Protect skips `mountType === 'leak'` sensors until Protect's leak flag is read,
-      // and reports `lastChanged: null` for polled sensor readings.
+      // Protect exposes `mountType === 'leak'` sensors as moisture readings (ignoring `opened: true`)
+      // and reports `lastChanged: null` for polled sensor readings without change timestamps.
       const capsAll = await m.t.services.db
         .select()
         .from(houseCapabilities)
         .where(eq(houseCapabilities.houseId, houseId));
-      expect(capsAll.some((c) => c.externalId.includes('sens_leak_skip'))).toBe(false);
+      const leakCap = capsAll.find((c) => c.externalId === 'protect:sensor:sens_leak_skip:state');
+      expect(leakCap?.meta.deviceClass).toBe('moisture');
+      const leakLive = houseSvc.protect.stateOf(leakCap?.sourceId as string, {
+        externalId: 'protect:sensor:sens_leak_skip:state',
+      });
+      expect(leakLive?.state.on).toBe(false);
+      expect(leakLive?.state.contactOpen).toBeUndefined();
       const sideDoorContact = capsAll.find((c) => c.externalId === 'protect:sensor:sens_side_door:state');
       expect(sideDoorContact).toBeDefined();
       const protectLive = houseSvc.protect.stateOf(sideDoorContact?.sourceId as string, {

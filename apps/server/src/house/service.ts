@@ -35,12 +35,13 @@ import {
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
-import { protocolKnowsHousePresenceAlerts } from './access';
+import { onProtectStreamConnected, onProtectStreamEvent } from '../things/kinds/home/protect-events';
+import { protocolKnowsHousePresenceAlerts, snapshotForProtocol } from './access';
 import { type HouseAlarmChange, HouseAlarmManager } from './alarm-runtime';
 import { registerHouseAlertPushResolver } from './alerts';
 import { AppleHomeFeeder } from './apple-home-feeder';
 import { haSubscriptionsForSource, loadHouseSubscriptionContext } from './base-capabilities';
-import type { EngineHealth, HouseEngine } from './engine';
+import type { EngineHealth, HouseEngine, HouseEngineEvent } from './engine';
 import { haOriginalEntityIds } from './ha-automations-context';
 import { houseHaOriginalsSeen } from './ha-automations-hook';
 import { type ExcludedEntityRecord, type HaCameraStillFetcher, HomeAssistantBridgeEngine } from './ha-bridge';
@@ -126,11 +127,12 @@ export function onHouseMemberReset(services: Services, listener: MemberResetList
   };
 }
 
-/** What the house automations listen to: the house service connected, what it says about them, a source's states. */
+/** What the house automations listen to: the house service connected, what it says about them, a source's states and events. */
 export interface HouseAutomationHooks {
   onConnected(): void;
   onPush(push: HouseServiceAutomationPush): void;
   onStateChanged(sourceId: string): void;
+  onEvent?(sourceId: string, event: HouseEngineEvent): void;
   /** Whombat's own alarm changed state: the state it changed to, and the automation that changed it, if one did. */
   onAlarmChanged?(burrowId: string, change: HouseAlarmChange): void;
 }
@@ -196,6 +198,8 @@ export class HouseService {
   readonly #stateListeners = new Set<(burrowId: string) => void>();
   #stopConnLifecycle: (() => void) | null = null;
   #stopAlertResolver: (() => void) | null = null;
+  #stopProtectEvents: (() => void) | null = null;
+  #stopProtectConnected: (() => void) | null = null;
   #automations: HouseAutomationHooks | null = null;
   #closed = false;
 
@@ -287,7 +291,30 @@ export class HouseService {
         this.#automations?.onAlarmChanged?.(burrowId, change);
       },
     });
-    this.protect = new ProtectHouseEngine(services, options.protectReader, options.protectStillFetcher);
+    this.protect = new ProtectHouseEngine(services, options.protectReader, options.protectStillFetcher, {
+      onStateChanged: (sourceId, capabilityIds) => {
+        this.notifyEngineStateChanged(sourceId, this.protect, capabilityIds);
+      },
+      onEvent: (sourceId, event) => {
+        this.notifyEngineEvent(sourceId, event);
+      },
+      onHealthChanged: (sourceId) => {
+        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      },
+    });
+    this.#stopProtectEvents = onProtectStreamEvent(services, (connectionId, event) => {
+      if (this.#closed) return;
+      this.protect.handleStreamEvent(connectionId, event);
+    });
+    this.#stopProtectConnected = onProtectStreamConnected(services, (connectionId) => {
+      if (this.#closed) return;
+      void this.protect.handleStreamConnected(connectionId).catch((err) => {
+        this.services.log.warn(
+          { connectionId, err: err instanceof Error ? err.message : String(err) },
+          'house protect reconnect refresh failed',
+        );
+      });
+    });
     this.#stopAlertResolver = registerHouseAlertPushResolver(services);
     this.appleHome = new AppleHomeFeeder(services, this.native, {
       loadSnapshot: (burrowId, deviceIds) =>
@@ -366,6 +393,12 @@ export class HouseService {
   notifyEngineStateChanged(sourceId: string, engine: HouseEngine, changedIds?: readonly string[]): void {
     houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, engine, changedIds);
     void this.#onSourceStateChanged(sourceId, changedIds).catch(() => undefined);
+  }
+
+  /** Delivers a discrete engine event (e.g. Protect doorbell ring or smart detection) to House automations. */
+  notifyEngineEvent(sourceId: string, event: HouseEngineEvent): void {
+    if (this.#closed) return;
+    this.#automations?.onEvent?.(sourceId, event);
   }
 
   /** Convenience entry point for importing Home Assistant long-term hourly statistics for a device. */
@@ -551,7 +584,8 @@ export class HouseService {
           continue;
         }
         const wasDisconnected = this.#disconnectedSources.delete(src.id);
-        void this.protect.refresh(src.id, src.connectionId);
+        this.protect.attachSource(src.id, src.connectionId, src.name);
+        void this.protect.refresh(src.id, src.connectionId, { force: wasDisconnected });
         if (wasDisconnected) this.#triggerSync(src.id);
       }
     }
@@ -1087,8 +1121,9 @@ export class HouseService {
 
     const watchedRoomId = this.watchedRoomFor(sessionKey, burrowId);
     const watchChange = sessionKey ? (this.#watchChanges.get(sessionKey) ?? 0) : 0;
-    const snapshot = await this.#loadSharedSnapshot(burrowId, watchedRoomId, triggerEvent);
-    if (!snapshot || this.#closed) return null;
+    const rawSnapshot = await this.#loadSharedSnapshot(burrowId, watchedRoomId, triggerEvent);
+    if (!rawSnapshot || this.#closed) return null;
+    const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
     const overview: HouseOverview | null = projectOverview(snapshot, viewer, [], { roomScreen });
     if (!overview) return null;
@@ -1268,6 +1303,7 @@ export class HouseService {
     const { burrowId, roomId } = screen;
     const sessionKey = typeof target === 'string' ? target : target?.sessionKey;
     const subKey = typeof target === 'string' ? target : target?.subKey;
+    const protocolMinor = typeof target === 'string' ? undefined : target?.protocolMinor;
     if (subKey && sessionKey) this.trackSubscription(subKey, sessionKey);
 
     const startedAt = this.services.clock().getTime();
@@ -1281,8 +1317,9 @@ export class HouseService {
       }
     }
 
-    const snapshot = await this.#loadSharedSnapshot(burrowId, null, triggerEvent);
-    if (!snapshot || this.#closed) return null;
+    const rawSnapshot = await this.#loadSharedSnapshot(burrowId, null, triggerEvent);
+    if (!rawSnapshot || this.#closed) return null;
+    const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
     const extraSources = screen.cameraSourceId ? [screen.cameraSourceId] : [];
     const section = projectRoomScreenLiveSection(snapshot, roomId, extraSources);
@@ -1451,6 +1488,10 @@ export class HouseService {
     this.#stopConnLifecycle = null;
     this.#stopAlertResolver?.();
     this.#stopAlertResolver = null;
+    this.#stopProtectEvents?.();
+    this.#stopProtectEvents = null;
+    this.#stopProtectConnected?.();
+    this.#stopProtectConnected = null;
     for (const st of this.#emitState.values()) {
       if (st.timer) clearTimeout(st.timer);
     }

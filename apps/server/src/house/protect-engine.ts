@@ -457,13 +457,15 @@ export function mapProtectMoveDevices(snapshot: ProtectSnapshot): HouseServiceNa
   const discovered = mapProtectSnapshot(snapshot);
   const byExt = new Map(discovered.map((d) => [d.externalId, d]));
   const out: HouseServiceNativeDevice[] = [];
-  const pushDevice = (ext: string, rawId: string, mac: string | null | undefined, state: string): void => {
+  const pushDevice = (ext: string, rawId: string, mac: string | null | undefined): void => {
     const dev = byExt.get(ext);
     if (!dev) return;
     out.push({
       key: dev.externalId,
       name: dev.name,
-      available: state === 'CONNECTED',
+      manufacturer: 'Ubiquiti',
+      model: null,
+      suggestedRoom: null,
       identifiers: protectIdentifiersFor(rawId, mac, snapshot.nvrId),
       capabilities: dev.capabilities.map((cap) => ({
         key: cap.externalId,
@@ -476,13 +478,13 @@ export function mapProtectMoveDevices(snapshot: ProtectSnapshot): HouseServiceNa
   };
 
   for (const cam of snapshot.cameras) {
-    pushDevice(`${PROTECT_CAMERA_PREFIX}${cam.id}`, cam.id, cam.mac, cam.state);
+    pushDevice(`${PROTECT_CAMERA_PREFIX}${cam.id}`, cam.id, cam.mac);
   }
   for (const sensor of snapshot.sensors ?? []) {
-    pushDevice(`${PROTECT_SENSOR_PREFIX}${sensor.id}`, sensor.id, sensor.mac, sensor.state);
+    pushDevice(`${PROTECT_SENSOR_PREFIX}${sensor.id}`, sensor.id, sensor.mac);
   }
   for (const light of snapshot.lights ?? []) {
-    pushDevice(`${PROTECT_LIGHT_PREFIX}${light.id}`, light.id, light.mac, light.state);
+    pushDevice(`${PROTECT_LIGHT_PREFIX}${light.id}`, light.id, light.mac);
   }
   return out;
 }
@@ -577,7 +579,6 @@ function readingsFromSnapshot(snapshot: ProtectSnapshot, stale: boolean): Map<st
         available: connected,
         stale,
         lastChanged: null,
-        humidity: sensor.humidityPct,
         value: sensor.humidityPct,
         unit: '%',
       });

@@ -12,6 +12,7 @@ import {
   type HouseCapabilityGate,
   type HouseCapabilityKind,
   type HouseCapabilityMeta,
+  type HouseEngineKind,
   type HouseMoveAutomationPlan,
   type HouseMoveBlock,
   type HouseMoveDevicePlan,
@@ -116,12 +117,14 @@ export function movedCapability(input: {
   roomName: string | null;
   haSourceReadOnly: boolean;
   nativeSourceReadOnly: boolean;
+  targetEngine?: HouseEngineKind;
 }): MovedCapability {
   const { dev, cap, native, roomName } = input;
+  const targetEngine: HouseEngineKind = input.targetEngine ?? 'native';
   const classify = (meta: HouseCapabilityMeta, side: 'before' | 'after') =>
     classifyCapability({
       kind: input.match.kind,
-      engine: side === 'before' ? dev.engine : 'native',
+      engine: side === 'before' ? dev.engine : targetEngine,
       placement: dev.placement,
       deviceClass: dev.deviceClass,
       ownerSetClass: dev.ownerSetClass,
@@ -209,8 +212,10 @@ export function moveRewriteTargets(input: {
   nativeTempUnit: HouseTempUnit;
   haSourceReadOnly: boolean;
   nativeSourceReadOnly: boolean;
+  targetEngine?: HouseEngineKind;
   nativeNow: (deviceKey: string, capabilityKey: string) => NativeCapabilityNow | null;
 }): Map<string, MovingEntityRewriteTarget> {
+  const targetEngine: HouseEngineKind = input.targetEngine ?? 'native';
   const out = new Map<string, MovingEntityRewriteTarget>();
   for (const plan of input.plans) {
     const dev = input.devices.get(plan.deviceId);
@@ -233,6 +238,7 @@ export function moveRewriteTargets(input: {
         roomName,
         haSourceReadOnly: input.haSourceReadOnly,
         nativeSourceReadOnly: input.nativeSourceReadOnly,
+        targetEngine,
       });
       const info: HouseAutomationCapabilityInfo = {
         deviceId: dev.id,
@@ -242,7 +248,7 @@ export function moveRewriteTargets(input: {
         roomName,
         entityId: null,
         kind: m.kind,
-        engine: 'native',
+        engine: targetEngine,
         placement: dev.placement,
         deviceClass: dev.deviceClass,
         ownerSetClass: dev.ownerSetClass,

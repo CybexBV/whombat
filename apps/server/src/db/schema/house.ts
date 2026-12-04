@@ -38,6 +38,7 @@ import type {
   HouseMoveCheckResult,
   HouseMoveDependants,
   HouseMoveDevicePlan,
+  HouseMoveIntegrationId,
   HouseMoveScope,
   HouseMoveState,
   HouseNameKey,
@@ -616,7 +617,7 @@ export const houseMoves = pgTable(
     nativeSourceId: text('native_source_id')
       .notNull()
       .references(() => houseSources.id, { onDelete: 'cascade' }),
-    nativeIntegration: text('native_integration').$type<HouseIntegrationId>().notNull(),
+    nativeIntegration: text('native_integration').$type<HouseMoveIntegrationId>().notNull(),
     sharing: text('sharing').$type<HouseIntegrationSharing>().notNull(),
     deviceIds: jsonb('device_ids').$type<string[]>().notNull().default([]),
     plan: jsonb('plan').$type<HouseMoveDevicePlan[]>().notNull().default([]),

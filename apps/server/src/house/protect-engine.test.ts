@@ -108,7 +108,7 @@ describe('parseProtect & parseProtectStreamEvent', () => {
 
     expect(snap.nvrId).toBe(PROTECT_nvr.id);
     expect(snap.cameras[0]).toMatchObject({
-      id: PROTECT_cameras[0].id,
+      id: PROTECT_cameras[0]?.id,
       doorbell: true,
       mac: '24A43C3DFEB9',
       motionDetected: true,
@@ -135,7 +135,7 @@ describe('parseProtect & parseProtectStreamEvent', () => {
     });
 
     expect(snap.lights?.[0]).toMatchObject({
-      id: PROTECT_lights[0].id,
+      id: PROTECT_lights[0]?.id,
       on: true,
       motionDetected: false,
     });
@@ -347,8 +347,10 @@ describe('ProtectHouseEngine live events, dedupe, and reconnect reconciliation',
       profiles: 0,
     };
 
-    let releaseSlowPoll: (() => void) | null = null;
-    let notifyPollEntered: (() => void) | null = null;
+    const slowPoll: { release: (() => void) | null; onEnter: (() => void) | null } = {
+      release: null,
+      onEnter: null,
+    };
     let holdNextPoll = false;
     const engine = new ProtectHouseEngine(
       fakeServices(fakeConn(), nowRef),
@@ -357,9 +359,9 @@ describe('ProtectHouseEngine live events, dedupe, and reconnect reconciliation',
         if (holdNextPoll) {
           holdNextPoll = false;
           const wait = new Promise<void>((resolve) => {
-            releaseSlowPoll = resolve;
+            slowPoll.release = resolve;
           });
-          notifyPollEntered?.();
+          slowPoll.onEnter?.();
           await wait;
         }
         return snapAtStart;
@@ -475,7 +477,7 @@ describe('ProtectHouseEngine live events, dedupe, and reconnect reconciliation',
     // Poll-vs-push race: an older in-flight poll with door closed must not roll back a live sensorOpened event.
     holdNextPoll = true;
     const pollEntered = new Promise<void>((resolve) => {
-      notifyPollEntered = resolve;
+      slowPoll.onEnter = resolve;
     });
     const inFlightPoll = engine.refresh(SOURCE_ID, CONN_ID, { force: true });
     await pollEntered;
@@ -495,7 +497,7 @@ describe('ProtectHouseEngine live events, dedupe, and reconnect reconciliation',
       }),
     );
     expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_door:state' })?.state.on).toBe(true);
-    releaseSlowPoll?.();
+    slowPoll.release?.();
     await inFlightPoll;
     expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_door:state' })?.state.on).toBe(true);
 

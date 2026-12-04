@@ -251,6 +251,18 @@ export async function syncAllNativeSources(services: Services): Promise<void> {
   }
 }
 
+/** Syncs every enabled UniFi Protect source across all houses. */
+export async function syncAllProtectSources(services: Services): Promise<void> {
+  if (services.schemaAccess === 'read-only') return;
+  const protectSources = await services.db
+    .select({ id: houseSources.id })
+    .from(houseSources)
+    .where(and(eq(houseSources.engine, 'protect'), eq(houseSources.enabled, true)));
+  for (const s of protectSources) {
+    await syncHouseSource(services, s.id);
+  }
+}
+
 /** Start-up sweep: turns open `pending` actions created before `before` into `not_confirmed` without resending. */
 export async function recoverPendingHouseActions(
   services: Services,
@@ -405,6 +417,7 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+    await syncAllProtectSources(services);
     await houseHistoryRecorderFor(services).recoverUnwrittenHours();
     await resumePendingHistoryImports(services);
   })().catch((err) => {
@@ -419,6 +432,7 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+    await syncAllProtectSources(services);
   });
 
   // Native setups the person left (15 minutes without a turn, 2 minutes after their session ended): cancelled in the
@@ -461,8 +475,6 @@ export function startHouseService(services: Services): void {
         svc.scheduleUpdate(s.burrowId);
       } else if (s.engine === 'protect') {
         await svc.protect.refresh(s.id, s.connectionId);
-        svc.appleHome.sourceChanged(s.id);
-        svc.scheduleUpdate(s.burrowId);
       }
     }
   });

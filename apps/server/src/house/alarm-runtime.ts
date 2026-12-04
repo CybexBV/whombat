@@ -379,7 +379,8 @@ export class HouseAlarmManager {
 
     for (const row of slot.sensorsByKey.values()) {
       if (row.sourceId !== sourceId || !row.reachable) continue;
-      if (filter && row.entityId && !filter.has(row.entityId)) continue;
+      const key = row.entityId ?? row.externalId;
+      if (filter && !filter.has(key)) continue;
       const engine = this.deps.engineFor(row.engine);
       const live = engine?.stateOf(row.sourceId, {
         externalId: row.externalId,
@@ -393,7 +394,8 @@ export class HouseAlarmManager {
 
     for (const siren of slot.sirensByKey.values()) {
       if (siren.sourceId !== sourceId) continue;
-      if (filter && siren.entityId && !filter.has(siren.entityId)) continue;
+      const key = siren.entityId ?? siren.externalId;
+      if (filter && !filter.has(key)) continue;
       const engine = this.deps.engineFor(siren.engine);
       const live = engine?.stateOf(siren.sourceId, {
         externalId: siren.externalId,

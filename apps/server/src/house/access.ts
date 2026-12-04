@@ -11,6 +11,7 @@
 import {
   EMPTY_HOUSE_PERMISSIONS,
   type HouseMemberPermissions,
+  type HouseSnapshot,
   type HouseViewer,
   normalizeHousePermissions,
 } from '@whombat/core';
@@ -27,6 +28,7 @@ import {
   HOUSE_MOVING_MINOR,
   HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
+  HOUSE_PROTECT_MINOR,
   HOUSE_SCENES_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
 } from '@whombat/protocol/session';
@@ -142,6 +144,38 @@ export function protocolKnowsHouseHaAutomations(protocolMinor?: number): boolean
 /** True when the asking app knows moving devices off Home Assistant (`HOUSE_MOVING_MINOR`). */
 export function protocolKnowsHouseMoving(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_MOVING_MINOR;
+}
+
+/** True when the asking app knows UniFi Protect moving and capabilities (`HOUSE_PROTECT_MINOR`). */
+export function protocolKnowsHouseProtect(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_PROTECT_MINOR;
+}
+
+/**
+ * Strips capability/device `nameKey` values added at `HOUSE_PROTECT_MINOR` (`smart_detection`)
+ * when serving an older app session so its Zod schema never fails decoding.
+ */
+export function snapshotForProtocol(snapshot: HouseSnapshot, protocolMinor?: number): HouseSnapshot {
+  if (protocolKnowsHouseProtect(protocolMinor)) return snapshot;
+  let changed = false;
+  const devices = snapshot.devices.map((dev) => {
+    let devChanged = false;
+    const capabilities = dev.capabilities.map((cap) => {
+      if (cap.meta.nameKey !== 'smart_detection') return cap;
+      devChanged = true;
+      changed = true;
+      const { nameKey: _drop, ...metaRest } = cap.meta;
+      return { ...cap, meta: metaRest };
+    });
+    if (dev.nameKey === 'smart_detection') {
+      devChanged = true;
+      changed = true;
+      const { nameKey: _drop, ...devRest } = dev;
+      return { ...devRest, capabilities };
+    }
+    return devChanged ? { ...dev, capabilities } : dev;
+  });
+  return changed ? { ...snapshot, devices } : snapshot;
 }
 
 /** True when the asking app knows Whombat's Apple Home bridge (`HOUSE_APPLE_HOME_MINOR`). */
