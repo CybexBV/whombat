@@ -482,6 +482,34 @@ describe('Whombat House on the web', () => {
     expect(within(sheet).getByText('Keuken')).toBeTruthy();
   });
 
+  it('says to wait ten minutes after five wrong letters, and leaves the room out when the screen is named after it', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+
+    await user.click(await within(sheet).findByRole('button', { name: 'Add a room screen' }));
+    await user.type(within(sheet).getByRole('textbox', { name: 'Name' }), 'Hall tablet');
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Room' }), 'Buiten');
+    const letters = within(sheet).getByRole('textbox', { name: 'The six letters' });
+    for (let i = 0; i < 5; i++) {
+      await user.clear(letters);
+      await user.type(letters, 'wrngxx');
+      await user.click(within(sheet).getByRole('button', { name: 'Add screen' }));
+      await within(sheet).findByRole('alert');
+    }
+    await waitFor(() => expect(within(sheet).getByRole('alert').textContent).toMatch(/ten minutes/));
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+
+    // The Keuken screen shows Keuken: its remove question doesn't say the room twice.
+    await user.click(await within(sheet).findByRole('button', { name: 'Change Keuken' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Remove' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Remove Keuken?' });
+    expect(ask.textContent).toContain('its room');
+    expect(ask.textContent).not.toContain('showing Keuken');
+  });
+
   it('draws a pinned blind and thermostat as what they are, and sends a blind’s Close once', async () => {
     const user = userEvent.setup();
     let release!: () => void;

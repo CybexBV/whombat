@@ -12,11 +12,12 @@ import {
   roomScreenLettersInput,
   roomScreenLettersProblem,
   roomScreenName,
+  roomScreenRemoveBody,
 } from '@whombat/client/house-room-screens';
 import { useHouseRoomScreenActions, useHouseRoomScreens } from '@whombat/client/house-room-screens/react';
 import type { HouseRoomScreen } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -151,7 +152,22 @@ export function HouseRoomScreenPage({
   const list = useHouseRoomScreens(burrow);
   const actions = useHouseRoomScreenActions(burrow);
   const screen = page.kind === 'change' ? list.data?.screens.find((s) => s.id === page.screenId) : undefined;
+  // A screen removed elsewhere meanwhile: back to the list, which no longer has it.
+  const gone = page.kind === 'change' && Boolean(list.data) && !screen;
+  useEffect(() => {
+    if (gone) onDone();
+  }, [gone, onDone]);
   if (page.kind === 'change' && !screen) {
+    if (list.isError) {
+      return (
+        <View style={{ gap: 10, alignItems: 'flex-start' }}>
+          <Text size={14} color={theme.colors.mut} accessibilityLiveRegion="polite">
+            {words.loadFailed}
+          </Text>
+          <Button label={words.tryAgain} variant="secondary" onPress={() => void list.refetch()} />
+        </View>
+      );
+    }
     return (
       <Text size={14} color={theme.colors.mut}>
         {words.screen.loading}
@@ -268,7 +284,7 @@ function RoomScreenForm({
     }
   };
 
-  const roomName = rooms.find((r) => r.id === screen?.roomId)?.name ?? screen?.roomName ?? all.noRoom;
+  const roomName = rooms.find((r) => r.id === screen?.roomId)?.name ?? screen?.roomName ?? null;
   const label = (text: string) => (
     <Text size={13} weight={600} color={theme.colors.mut}>
       {text}
@@ -403,7 +419,7 @@ function RoomScreenForm({
                 {interpolate(w.removeAsk, { name: screen.name })}
               </Text>
               <Text size={13} color={theme.colors.mut}>
-                {interpolate(w.removeBody, { name: screen.name, room: roomName })}
+                {roomScreenRemoveBody(screen.name, roomName, locale)}
               </Text>
               <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
                 <Button label={w.cancel} variant="secondary" onPress={() => setAsking(false)} />

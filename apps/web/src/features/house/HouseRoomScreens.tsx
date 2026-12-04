@@ -12,6 +12,7 @@ import {
   roomScreenLettersInput,
   roomScreenLettersProblem,
   roomScreenName,
+  roomScreenRemoveBody,
 } from '@whombat/client/house-room-screens';
 import { useHouseRoomScreenActions, useHouseRoomScreens } from '@whombat/client/house-room-screens/react';
 import type { HouseRoomScreen } from '@whombat/core';
@@ -111,8 +112,32 @@ export function HouseRoomScreenPage({
   const list = useHouseRoomScreens(burrow);
   const actions = useHouseRoomScreenActions(burrow);
   const screen = page.kind === 'change' ? list.data?.screens.find((s) => s.id === page.screenId) : undefined;
+  // A screen removed elsewhere meanwhile: back to the list, which no longer has it.
+  const gone = page.kind === 'change' && Boolean(list.data) && !screen;
+  useEffect(() => {
+    if (gone) onDone();
+  }, [gone, onDone]);
   if (page.kind === 'change' && !screen) {
-    return <p className={styles.hint}>{houseRoomScreensWords(locale).screen.loading}</p>;
+    const all = houseRoomScreensWords(locale);
+    if (list.isError) {
+      return (
+        <div className={styles.ctl}>
+          <div className={styles.ctlTx}>
+            <small role="alert">{all.loadFailed}</small>
+          </div>
+          <div className={styles.ctlEnd}>
+            <button
+              type="button"
+              className={cx(styles.btn, styles.btnSm)}
+              onClick={() => void list.refetch()}
+            >
+              {all.tryAgain}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return <p className={styles.hint}>{all.screen.loading}</p>;
   }
   return (
     <RoomScreenForm
@@ -237,7 +262,7 @@ function RoomScreenForm({
     }
   };
 
-  const roomName = rooms.find((r) => r.id === screen?.roomId)?.name ?? screen?.roomName ?? all.noRoom;
+  const roomName = rooms.find((r) => r.id === screen?.roomId)?.name ?? screen?.roomName ?? null;
 
   return (
     <>
@@ -364,7 +389,7 @@ function RoomScreenForm({
             aria-label={interpolate(w.removeAsk, { name: screen.name })}
           >
             <h2>{interpolate(w.removeAsk, { name: screen.name })}</h2>
-            <p>{interpolate(w.removeBody, { name: screen.name, room: roomName })}</p>
+            <p>{roomScreenRemoveBody(screen.name, roomName, locale)}</p>
             <div className={cx(styles.rowEnd, styles.fieldRow)}>
               <button type="button" className={styles.btn} onClick={() => setConfirmRemove(false)}>
                 {w.cancel}

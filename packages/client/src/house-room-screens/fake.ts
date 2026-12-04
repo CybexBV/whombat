@@ -45,6 +45,8 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
   const keuken = options.rooms().find((r) => r.name === 'Keuken');
   const driveway = options.cameras[0] ?? null;
   let seq = 1;
+  // Five wrong letters in a row lock adding for a while, as the box does.
+  let wrongTries = 0;
   const screens: HouseRoomScreen[] =
     options.seeded && keuken
       ? [
@@ -97,9 +99,14 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
           cameras: options.cameras,
         });
       case 'house.roomScreens.add': {
-        if (body.code === FAKE_ROOM_SCREEN_WRONG_LETTERS) {
-          return refuse(400, 'wrong_code', 'Those letters are wrong.', { triesLeft: 4 });
+        if (wrongTries >= 5) {
+          return refuse(429, 'wrong_code', 'Too many wrong letters. Try again in 10 min.', { triesLeft: 0 });
         }
+        if (body.code === FAKE_ROOM_SCREEN_WRONG_LETTERS) {
+          wrongTries += 1;
+          return refuse(400, 'wrong_code', 'Those letters are wrong.', { triesLeft: 5 - wrongTries });
+        }
+        wrongTries = 0;
         if (!roomOk(body.roomId)) return refuse(400, 'invalid_target', 'Pick a room.');
         if (!cameraOk(body.cameraDeviceId)) return refuse(400, 'camera_invalid', 'Pick another camera.');
         if (screens.length >= 16) return refuse(409, 'room_screens_full', 'Room screens are full.');

@@ -13,6 +13,8 @@ import {
   roomScreenLettersInput,
   roomScreenLettersProblem,
   roomScreenName,
+  roomScreenRemoveBody,
+  roomScreenTriesLeft,
 } from './index';
 
 const keuken = {
@@ -72,6 +74,29 @@ describe('adding a room screen', () => {
     expect(roomScreenLettersProblem(full)).toBe(false);
     expect(roomScreenErrorText(full, 'en')).toContain('Remove one first');
     expect(roomScreenErrorText(new Error('network'), 'nl')).toBe('Dat lukte niet. Probeer het zo nog eens.');
+  });
+
+  it('says to wait ten minutes once the letters have no tries left', () => {
+    const locked = new OperationError('house.roomScreens.add', 429, 'rate_limited', 'Too many.', {
+      code: 'wrong_code',
+      triesLeft: 0,
+    });
+    expect(roomScreenTriesLeft(locked)).toBe(0);
+    expect(roomScreenLettersProblem(locked)).toBe(true);
+    expect(roomScreenErrorText(locked, 'en')).toMatch(/ten minutes/);
+    expect(roomScreenErrorText(locked, 'nl')).toMatch(/tien minuten/);
+    const wrong = new OperationError('house.roomScreens.add', 400, 'bad_request', 'Wrong.', {
+      code: 'wrong_code',
+      triesLeft: 2,
+    });
+    expect(roomScreenErrorText(wrong, 'en')).not.toMatch(/ten minutes/);
+  });
+
+  it('leaves the room out of the remove question when the screen is named after it', () => {
+    expect(roomScreenRemoveBody('Keuken', 'Keuken', 'en')).not.toContain('Keuken stops showing Keuken');
+    expect(roomScreenRemoveBody('Keuken', 'Keuken', 'en')).toContain('its room');
+    expect(roomScreenRemoveBody('Hall tablet', 'Buiten', 'en')).toContain('Buiten');
+    expect(roomScreenRemoveBody('Hall tablet', null, 'nl')).toContain('de kamer');
   });
 });
 

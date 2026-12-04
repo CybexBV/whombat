@@ -104,9 +104,31 @@ export function roomScreenLettersProblem(error: unknown): boolean {
   return code !== null && LETTER_CODES.has(code);
 }
 
-/** A refused room-screen op in words: the letters' own words (tries left), then House's, then a plain try again. */
+/** How many tries the letters have left, when the box said (0: locked out for a while). */
+export function roomScreenTriesLeft(error: unknown): number | null {
+  if (!(error instanceof OperationError)) return null;
+  const left = (error.details as { triesLeft?: unknown } | undefined)?.triesLeft;
+  return typeof left === 'number' && Number.isInteger(left) && left >= 0 ? left : null;
+}
+
+/**
+ * A refused room-screen op in words: the letters' own words (wait ten minutes when no tries are left), then House's,
+ * then a plain try again.
+ */
 export function roomScreenErrorText(error: unknown, locale?: string | null): string {
   const code = roomScreenErrorCode(error);
+  if (code === 'wrong_code' && roomScreenTriesLeft(error) === 0) {
+    return houseRoomScreensWords(locale).edit.lockedOut;
+  }
   if (code && LETTER_CODES.has(code)) return screensErrorText(error, undefined, locale);
   return houseErrorWords(code, locale) ?? houseRoomScreensWords(locale).screen.didntWork;
+}
+
+/** The remove question's line: which room the screen stops showing, left out when the screen is named after it. */
+export function roomScreenRemoveBody(name: string, roomName: string | null, locale?: string | null): string {
+  const w = houseRoomScreensWords(locale).edit;
+  const own = !roomName || roomName.trim().toLocaleLowerCase() === name.trim().toLocaleLowerCase();
+  return own
+    ? interpolate(w.removeBodyOwnRoom, { name })
+    : interpolate(w.removeBody, { name, room: roomName });
 }

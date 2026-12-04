@@ -19,6 +19,7 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
     lastSeen: 'Last seen {when}',
     notSeen: 'Not connected yet',
     loadFailed: 'Whombat couldn’t list the room screens. Try again in a moment.',
+    tryAgain: 'Try again',
     edit: {
       addTitle: 'Add a room screen',
       addSteps:
@@ -47,8 +48,10 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
       remove: 'Remove',
       removeAsk: 'Remove {name}?',
       removeBody: '{name} stops showing {room} at once.',
+      removeBodyOwnRoom: '{name} stops showing its room at once.',
       removed: '{name} is removed.',
       needLetters: 'Type the six letters the screen shows.',
+      lockedOut: 'Too many wrong letters. Wait ten minutes, then try again.',
       needName: 'Give the screen a name.',
       needRoom: 'Pick a room for the screen.',
     },
@@ -86,6 +89,7 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
     lastSeen: 'Laatst gezien {when}',
     notSeen: 'Nog niet verbonden',
     loadFailed: 'Whombat kon de kamerschermen niet laten zien. Probeer het zo nog eens.',
+    tryAgain: 'Opnieuw proberen',
     edit: {
       addTitle: 'Kamerscherm toevoegen',
       addSteps:
@@ -114,8 +118,10 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
       remove: 'Verwijderen',
       removeAsk: '{name} verwijderen?',
       removeBody: '{name} laat {room} meteen niet meer zien.',
+      removeBodyOwnRoom: '{name} laat de kamer meteen niet meer zien.',
       removed: '{name} is verwijderd.',
       needLetters: 'Typ de zes letters die het scherm laat zien.',
+      lockedOut: 'Te vaak verkeerde letters. Wacht tien minuten en probeer het dan opnieuw.',
       needName: 'Geef het scherm een naam.',
       needRoom: 'Kies een kamer voor het scherm.',
     },
