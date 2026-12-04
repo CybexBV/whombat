@@ -996,7 +996,7 @@ const TABLE = {
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
   'finance.receiptType': NEVER,
-  // *Not a receipt* reverses the receipt's entry (session minor 45).
+  // *Not a receipt* reverses the receipt's entry (session minor 55).
   'finance.itemAnswer': DESTRUCTIVE_NEVER,
   'finance.importsList': READ,
   'finance.importsGet': READ,

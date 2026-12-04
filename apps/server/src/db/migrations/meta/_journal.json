@@ -631,6 +631,13 @@
       "when": 1796353426804,
       "tag": "0089_finance_difference_explained_figures",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796355915549,
+      "tag": "0090_finance_receipts",
+      "breakpoints": true
     }
   ]
 }

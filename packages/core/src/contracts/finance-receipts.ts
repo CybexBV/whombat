@@ -1,5 +1,5 @@
 /**
- * Finance's receipts with their payment and own money (session minor 45, stage 1c): typing a receipt
+ * Finance's receipts with their payment and own money (session minor 55, stage 1c): typing a receipt
  * (`finance.receiptType`, which can also draft a bank line's payment of it) and answering how an open receipt or invoice
  * was paid when the bank shows no payment (`finance.itemAnswer`). Owner only; no assistant form. Part of
  * `financeEndpoints`, kept in a file of its own so the Finance contract stays under the file-size cap.
@@ -79,7 +79,7 @@ export const financeReceiptEndpoints = {
     method: 'POST',
     path: `${P}/receipts`,
     summary:
-      'Type a receipt: its fields, VAT and what was bought, drafted as the owner’s, optionally with a bank line’s payment of it (owner only, session minor 45).',
+      'Type a receipt: its fields, VAT and what was bought, drafted as the owner’s, optionally with a bank line’s payment of it (owner only, session minor 55).',
     params: B,
     body: FinanceReceiptTypeBody,
     response: FinanceReceiptTypeAnswer,
@@ -89,7 +89,7 @@ export const financeReceiptEndpoints = {
     method: 'POST',
     path: `${P}/items/answer`,
     summary:
-      'Say how an open receipt or invoice was paid when the bank shows no payment: own money, the business’s cash, not a receipt, or later (owner only, session minor 45).',
+      'Say how an open receipt or invoice was paid when the bank shows no payment: own money, the business’s cash, not a receipt, or later (owner only, session minor 55).',
     params: B,
     body: FinanceItemAnswerBody,
     response: FinanceItemAnswerAnswer,

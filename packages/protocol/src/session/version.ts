@@ -156,9 +156,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `overdueSalesCount`);
  * minor 53 is Whombat House's native house service setup (`house.native.*` ops and the `house-setup-file` upload
  * target for large setup file imports; owner only); minor 54 is the streamed period package for the accountant
- * (`finance.exportsPackage`).
+ * (`finance.exportsPackage`); minor 55 is receipts with their payment and own money (`FINANCE_RECEIPTS_MINOR`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 55 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -356,7 +356,7 @@ export const FINANCE_PERIOD_PACKAGE_MINOR = 54;
  * `item_answer` draft origin and the accountant's `receipt_check` item. Below it each is left out and the apps send
  * none of them.
  */
-export const FINANCE_RECEIPTS_MINOR = 45;
+export const FINANCE_RECEIPTS_MINOR = 55;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

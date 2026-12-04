@@ -4,7 +4,7 @@
  * chart lacks), typing it from a money-out bank line drafts the line's payment too, which waits for the receipt and books
  * right after it; a booked receipt or invoice nobody paid from the bank asks how it was paid once statements cover it,
  * and each answer (own money, the cash box, not a receipt, later) does what it says, fuel's VAT step going with an edit
- * that pays it another way; the accountant's list names the receipts to check, and an app before session minor 45 sees
+ * that pays it another way; the accountant's list names the receipts to check, and an app before session minor 55 sees
  * none of it. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
  * and To do read together under the commit pipeline.
  */
@@ -204,7 +204,7 @@ describe('how a receipt was paid', () => {
     wrongOpen = await book({ shop: 'Drogist Voorbeeld', date: '2026-03-27', total: 726 });
   });
 
-  it('asks once statements cover the receipt, and not an app before minor 45', async () => {
+  it('asks once statements cover the receipt, and not an app before minor 55', async () => {
     const asks = (await todo()).items.filter((i) => i.kind === 'item');
     for (const id of [ownMoney, cash, cashAgain, notReceipt, later, fuel])
       expect(askFor(asks, id)).toBeTruthy();

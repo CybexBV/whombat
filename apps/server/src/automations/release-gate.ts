@@ -102,7 +102,7 @@ export const HOUSE_SERVICE_SCHEMA = '0088_house_service';
  * payment): the release before it reads an account with that role as a purchase account, so the role is written only
  * while the release the box would go back to recorded this migration or a later one.
  */
-export const FINANCE_RECEIPTS_SCHEMA = '0083_finance_receipts';
+export const FINANCE_RECEIPTS_SCHEMA = '0090_finance_receipts';
 
 type Json = unknown;
 
