@@ -19,7 +19,7 @@ import type {
   FinanceImport,
   FinanceMailSource,
   FinanceProposal,
-  FinanceSameSupplierAnswer,
+  FinanceSameSupplierBody,
   InvoiceFields,
   OpenItem,
   VatCode,
@@ -545,17 +545,17 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (b.expectedVersion !== d.version) return stale(d);
         const waited = fixtureWaitsForBusiness(d);
         routeTo(d, b.administrationId);
-        return json({ dossier: d, ...(waited ? fixtureSameSupplier(world.dossiers, d) : {}) });
+        const given = { to: 'business' as const, administrationId: b.administrationId };
+        return json({ dossier: d, ...(waited ? fixtureSameSupplier(world.dossiers, d, given) : {}) });
       }
       case f.dossiersSameSupplier.id: {
         const d = dossierOf(params.dossierId);
         if (!d) return notFound();
-        const b = await body<{ answer: FinanceSameSupplierAnswer }>(req);
-        return json(
-          fixtureAnswerSameSupplier(world.dossiers, d, b.answer, (one, answer) =>
-            answer.to === 'business' ? routeTo(one, answer.administrationId) : putPrivate(one),
-          ),
+        const b = await body<FinanceSameSupplierBody>(req);
+        const done = fixtureAnswerSameSupplier(world.dossiers, d, b, (one, answer) =>
+          answer.to === 'business' ? routeTo(one, answer.administrationId) : putPrivate(one),
         );
+        return done ? json(done) : refuse(409, 'conflict', 'not_ready', { reason: 'same_supplier_changed' });
       }
       case f.dossiersAct.id: {
         const d = dossierOf(params.dossierId);
@@ -568,7 +568,10 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           // For none of the businesses: put aside as private.
           const waited = fixtureWaitsForBusiness(d);
           putPrivate(d);
-          return json({ dossier: d, ...(waited ? fixtureSameSupplier(world.dossiers, d) : {}) });
+          return json({
+            dossier: d,
+            ...(waited ? fixtureSameSupplier(world.dossiers, d, { to: 'private' }) : {}),
+          });
         }
         if (b.action === 'not_invoice') d.status = 'not_invoice';
         else if (b.action === 'duplicate') {

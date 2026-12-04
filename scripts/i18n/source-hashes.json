@@ -19588,6 +19588,7 @@
   "web:fin.err.role_taken": "aab8cd5d26c8986f",
   "web:fin.err.roles_not_ready": "fa915a7186ef7f0c",
   "web:fin.err.same_purchase": "78de84c1a8320b7e",
+  "web:fin.err.same_supplier_changed": "f92256c3b38d2ddc",
   "web:fin.err.stale": "b7a6e81477a27025",
   "web:fin.err.still_reading": "11531dbe6da80b92",
   "web:fin.err.too_large": "43f361fe9054a687",

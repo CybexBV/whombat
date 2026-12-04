@@ -1,14 +1,15 @@
 /**
  * After the owner answers “Which business?” for one invoice (Whombat finance.md): when the box says other invoices from
  * that supplier still wait for the same question, it asks “Do the same for the other 11 invoices from Voorbeeld B.V.?”
- * with *Yes, all 11* and *No*. *Yes* answers them alike in one change (`finance.dossiersSameSupplier`); more than one
- * yes answers asks again for the rest. *No* only closes it: nothing is remembered. To do shows it as a row where the
- * answered one was, the document's page as a card where its business question was.
+ * with *Yes, all 11* and *No*. *Yes* sends the box's offer back as it was shown (`finance.dossiersSameSupplier`), so it
+ * answers only the invoices that offer counted; past the bound the box's next offer asks again for the rest. *No* only
+ * closes it: nothing is remembered. To do shows it as a row where the answered one was, the document's page as a card
+ * where its business question was.
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { invalidateFinance } from '@whombat/client/query';
 import { useSessionProtocol, useWhombat } from '@whombat/client/react';
-import type { FinanceDossierAnswer, FinanceSameSupplier, FinanceSameSupplierAnswer } from '@whombat/core';
+import type { FinanceDossierAnswer, FinanceSameSupplier } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { FINANCE_SAME_SUPPLIER_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
@@ -19,11 +20,10 @@ import { fin, useRefusalWords } from './parts';
 
 const f = api.finance;
 
-/** The offer after one answer: whose invoices, how many wait, and the answer the owner gave. */
+/** The offer after one answer: the invoice the owner answered, and the box's offer for the others. */
 export interface SameSupplierAsk {
   /** The invoice the owner answered. */
   dossierId: string;
-  answer: FinanceSameSupplierAnswer;
   offer: FinanceSameSupplier;
 }
 
@@ -34,11 +34,16 @@ export interface SameSupplierAsk {
 export function sameSupplierAsk(
   reply: Pick<FinanceDossierAnswer, 'sameSupplier'> | undefined,
   dossierId: string,
-  answer: FinanceSameSupplierAnswer,
   knows: boolean,
 ): SameSupplierAsk | null {
   const offer = reply?.sameSupplier;
-  return knows && offer && offer.waiting > 0 ? { dossierId, answer, offer } : null;
+  return knows && offer && offer.dossierIds.length > 0 ? { dossierId, offer } : null;
+}
+
+/** The yes to an offer: everything it named, so the box answers exactly what it showed. */
+export function sameSupplierYes(offer: FinanceSameSupplier) {
+  const { counterpartyId, side, answer, dossierIds } = offer;
+  return { counterpartyId, side, answer, dossierIds };
 }
 
 /** A list with the offer at `index`, where the answered row was (at the end once the list is shorter). */
@@ -72,11 +77,11 @@ export function SameSupplierOffer({
   const qc = useQueryClient();
   const toast = useToast();
   const words = useRefusalWords();
-  const [waiting, setWaiting] = useState(ask.offer.waiting);
+  const [offer, setOffer] = useState(ask.offer);
   const [done, setDone] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const name = ask.offer.name;
+  const { name, waiting } = offer;
   const question = name ? tp('fin.same.ask', waiting, { name }) : tp('fin.same.askNoName', waiting);
 
   const yes = async () => {
@@ -85,15 +90,15 @@ export function SameSupplierOffer({
     try {
       const result = await client.request(f.dossiersSameSupplier, {
         params: { burrow, dossierId: ask.dossierId },
-        body: { answer: ask.answer },
+        body: sameSupplierYes(offer),
       });
       if (result.status !== 'ok') throw new Error('That needs an approval first.');
-      const { done: now, left } = result.data;
+      const { done: now, next } = result.data;
       const total = (done ?? 0) + now;
-      if (left > 0) {
-        // More than one yes answers: say how far it got and ask again for the rest.
+      if (next) {
+        // Some still wait (past the bound, or arrived since): say how far it got and ask again with the box's new offer.
         setDone(total);
-        setWaiting(left);
+        setOffer(next);
       } else {
         toast.show(total > 0 ? tp('fin.same.done', total) : t('fin.same.none'));
         onClose();
@@ -139,7 +144,7 @@ export function SameSupplierOffer({
     return (
       <div
         className={cx(fin.todoRow, error ? fin.todoRowWrap : undefined)}
-        data-same-supplier={ask.offer.counterpartyId}
+        data-same-supplier={offer.counterpartyId}
       >
         <div className={fin.todoMain}>
           <b className={fin.todoTitle}>{question}</b>
@@ -156,7 +161,7 @@ export function SameSupplierOffer({
   return (
     <section
       className={cx(fin.card, fin.qcard)}
-      data-same-supplier={ask.offer.counterpartyId}
+      data-same-supplier={offer.counterpartyId}
       aria-label={question}
     >
       <div className={fin.ch}>

@@ -500,9 +500,9 @@ export const FinanceDossierAnswer = z.object({
    */
   rateRefused: z.enum(['fx_too_small', 'fx_too_large']).nullable().optional(),
   /**
-   * After the owner's answer to “Which business?” (a business, or private): the other invoices from the same supplier
-   * that still wait for it, for *Do the same?* (`finance.dossiersSameSupplier`). Absent when none wait, on other
-   * changes and reads, and below `FINANCE_SAME_SUPPLIER_MINOR`.
+   * After the owner's answer to “Which business?” (a business, or private): the box's offer for the other invoices from
+   * the same supplier that still wait for it, for *Do the same?* (`finance.dossiersSameSupplier` sends it back). Absent
+   * when none wait, on other changes and reads, and below `FINANCE_SAME_SUPPLIER_MINOR`.
    */
   sameSupplier: FinanceSameSupplier.optional(),
 });

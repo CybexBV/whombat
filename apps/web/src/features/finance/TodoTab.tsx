@@ -684,14 +684,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
             body: { expectedVersion: await version(a.dossierId), administrationId: a.administrationId },
           }),
         );
-        onSame(
-          sameSupplierAsk(
-            reply,
-            a.dossierId,
-            { to: 'business', administrationId: a.administrationId },
-            sameOn,
-          ),
-        );
+        onSame(sameSupplierAsk(reply, a.dossierId, sameOn));
         return;
       }
       case 'duplicate':
@@ -707,7 +700,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
         const reply = ok(
           await client.request(f.dossiersAct, { params: { burrow, dossierId: a.dossierId }, body }),
         );
-        if (a.kind === 'private') onSame(sameSupplierAsk(reply, a.dossierId, { to: 'private' }, sameOn));
+        if (a.kind === 'private') onSame(sameSupplierAsk(reply, a.dossierId, sameOn));
         return;
       }
       case 'propose':

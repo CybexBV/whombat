@@ -1,13 +1,20 @@
 /**
  * The same answer for a supplier's other invoices (docs/architecture/finance.md): after the owner answers “Which
- * business?” for one invoice, the answer counts the other invoices from that supplier still waiting for it, and the
+ * business?” for one invoice, the answer lists the other invoices from that supplier still waiting for it, and the
  * owner's yes gives exactly those the same answer, as if each was answered alone. Another supplier's, a sale to that
- * supplier, and ones set aside, private, copies, in a business already, answered before or filled in by the assistant
- * stay as they are; one placed since the offer is left alone; past the bound the answer says how many are left; an
- * older app hears of none. Needs Postgres: what waits is dossiers and questions read together under the write lock,
- * and each answer goes through the commit pipeline.
+ * supplier, and ones set aside, private, copies, in a business already, answered before, filled in by the assistant or
+ * naming another business stay as they are; one placed since the offer is left alone and one arrived since waits for
+ * its own yes; a yes to an invoice whose answer or supplier changed since is refused; past the bound the answer says how
+ * many are left; an older app hears of none. Needs Postgres: what waits is dossiers and questions read together under
+ * the write lock, and each answer goes through the commit pipeline.
  */
-import { type FinanceSameSupplierDone, type InvoiceFields, newId } from '@whombat/core';
+import {
+  type FinanceRouting,
+  type FinanceSameSupplier,
+  type FinanceSameSupplierDone,
+  type InvoiceFields,
+  newId,
+} from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
@@ -16,7 +23,7 @@ import { financeCounterparties, financeDossiers, financeQuestions } from '../../
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { financeVatKit } from '../../test/finance-vat';
 import { useTestServer } from '../../test/harness';
-import { financeSameSupplier } from './same-supplier';
+import { financeSameSupplier, sameSupplierOffer } from './same-supplier';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -133,11 +140,23 @@ const route = (dossierId: string, administrationId: string, minor = MINOR) =>
     ),
   );
 
-const yes = (dossierId: string, answer: object) =>
-  apiCall<FinanceSameSupplierDone>('finance.dossiersSameSupplier', {
+/** The yes to `offer`, sent as the web sends it: everything the offer named. */
+const yes = (dossierId: string, offer: FinanceSameSupplier | null | undefined, over: object = {}) => {
+  if (!offer) throw new Error('no offer');
+  const { counterpartyId, side, answer, dossierIds } = offer;
+  return apiCall<FinanceSameSupplierDone>('finance.dossiersSameSupplier', {
     params: { dossierId },
-    body: { answer },
+    body: { counterpartyId, side, answer, dossierIds, ...over },
   });
+};
+
+const asking = (reason: FinanceRouting['reason'], candidates: string[]): FinanceRouting => ({
+  decision: 'ask',
+  rule: null,
+  evidence: [],
+  candidates,
+  reason,
+});
 
 describe('the same answer for a supplier’s other invoices', () => {
   it('moves exactly the same supplier’s waiting invoices, and leaves one placed since the offer alone', async () => {
@@ -188,12 +207,19 @@ describe('the same answer for a supplier’s other invoices', () => {
     // The owner answers one: the answer names the supplier and counts the three others that wait.
     const answered = await route(first, trading);
     expect(answered.dossier.administrationId).toBe(trading);
-    expect(answered.sameSupplier).toEqual({ counterpartyId: supplier.id, name: supplier.name, waiting: 3 });
+    expect(answered.sameSupplier).toEqual({
+      counterpartyId: supplier.id,
+      name: supplier.name,
+      side: 'bought',
+      answer: { to: 'business', administrationId: trading },
+      dossierIds: [second, third, fourth],
+      waiting: 3,
+    });
 
     // Meanwhile one of them is placed by hand: the yes leaves it where the owner put it.
     const byHand = await route(second, holding);
     expect(byHand.sameSupplier?.waiting).toBe(2);
-    const done = await yes(first, { to: 'business', administrationId: trading });
+    const done = await yes(first, answered.sameSupplier);
     expect(done).toEqual({ done: 2, left: 0 });
     await t.services.background.settle();
 
@@ -207,7 +233,7 @@ describe('the same answer for a supplier’s other invoices', () => {
     for (const [id, version] of before) expect((await dossier(id)).version, id).toBe(version);
 
     // Nothing waits any more: a second yes does nothing.
-    expect(await yes(first, { to: 'business', administrationId: trading })).toEqual({ done: 0, left: 0 });
+    expect(await yes(first, answered.sameSupplier)).toEqual({ done: 0, left: 0 });
   });
 
   it('calls the others private as the single answer does: the supplier marked, each put aside', async () => {
@@ -220,14 +246,19 @@ describe('the same answer for a supplier’s other invoices', () => {
       body: { action: 'private', expectedVersion: row.version },
     });
     expect(answered.dossier).toMatchObject({ status: 'not_invoice', setAside: true, private: true });
-    expect(answered.sameSupplier).toMatchObject({ counterpartyId: supplier.id, waiting: 1 });
+    expect(answered.sameSupplier).toMatchObject({
+      counterpartyId: supplier.id,
+      answer: { to: 'private' },
+      dossierIds: [second],
+      waiting: 1,
+    });
     const [marked] = await db()
       .select({ privateAt: financeCounterparties.privateAt })
       .from(financeCounterparties)
       .where(eq(financeCounterparties.id, supplier.id));
     expect(marked?.privateAt).not.toBeNull();
 
-    expect(await yes(first, { to: 'private' })).toEqual({ done: 1, left: 0 });
+    expect(await yes(first, answered.sameSupplier)).toEqual({ done: 1, left: 0 });
     const after = await dossier(second);
     expect(after).toMatchObject({ status: 'not_invoice', adminId: null });
     expect(after.setAsideAt).not.toBeNull();
@@ -239,15 +270,127 @@ describe('the same answer for a supplier’s other invoices', () => {
     const supplier = await party('Voorbeeld Telecom B.V.');
     const first = await seed(supplier);
     const rest = [await seed(supplier), await seed(supplier), await seed(supplier)];
-    expect((await route(first, holding)).sameSupplier?.waiting).toBe(3);
     const answer = { to: 'business' as const, administrationId: holding };
-    const once = await t.commit(IDS.mara, financeSameSupplier, { dossierId: first, answer, max: 2 });
-    expect(once).toMatchObject({ status: 'ok', result: { done: 2, left: 1 } });
+    expect((await route(first, holding)).sameSupplier?.waiting).toBe(3);
+    // An offer bounded at two lists the oldest two and counts all three.
+    const offer = await sameSupplierOffer(db(), TEST_BURROW_ID, first, answer, 2);
+    expect(offer).toMatchObject({ dossierIds: rest.slice(0, 2), waiting: 3 });
+    const yesTo = (o: FinanceSameSupplier) =>
+      t.commit(IDS.mara, financeSameSupplier, {
+        dossierId: first,
+        counterpartyId: o.counterpartyId,
+        side: o.side,
+        answer: o.answer,
+        dossierIds: o.dossierIds,
+        max: 2,
+      });
+    const once = await yesTo(offer as FinanceSameSupplier);
+    expect(once).toMatchObject({
+      status: 'ok',
+      result: { done: 2, left: 1, next: { dossierIds: [rest[2]], waiting: 1 } },
+    });
     // Oldest first: the newest still waits.
     expect((await dossier(rest[2] ?? '')).adminId).toBeNull();
-    const again = await t.commit(IDS.mara, financeSameSupplier, { dossierId: first, answer, max: 2 });
+    const next = (once as { result: FinanceSameSupplierDone }).result.next as FinanceSameSupplier;
+    const again = await yesTo(next);
     expect(again).toMatchObject({ status: 'ok', result: { done: 1, left: 0 } });
+    expect((again as { result: FinanceSameSupplierDone }).result).not.toHaveProperty('next');
     for (const id of rest) expect((await dossier(id)).adminId).toBe(holding);
+  });
+
+  it('answers only what the offer listed: one that arrived since waits for its own yes', async () => {
+    const supplier = await party('Voorbeeld Koeriers B.V.');
+    const first = await seed(supplier);
+    const listed = [await seed(supplier), await seed(supplier)];
+    const offer = (await route(first, trading)).sameSupplier;
+    expect(offer?.dossierIds).toEqual(listed);
+    const late = await seed(supplier);
+    const done = await yes(first, offer);
+    // The two shown are answered; the new one is offered on its own.
+    expect(done).toMatchObject({ done: 2, left: 1, next: { dossierIds: [late], waiting: 1 } });
+    for (const id of listed) expect((await dossier(id)).adminId).toBe(trading);
+    expect((await dossier(late)).adminId).toBeNull();
+  });
+
+  it('refuses a yes when the answered invoice’s answer or supplier changed since the offer', async () => {
+    const supplier = await party('Voorbeeld Drukwerk B.V.');
+    const other = await party('Voorbeeld Papier B.V.');
+    const first = await seed(supplier);
+    const waiting = await seed(supplier);
+    const otherWaiting = await seed(other);
+    const offer = (await route(first, trading)).sameSupplier;
+    expect(offer?.dossierIds).toEqual([waiting]);
+    const refused = { extra: { details: { code: 'not_ready', reason: 'same_supplier_changed' } } };
+
+    // Another tab moves it to another business: the offer on screen no longer holds.
+    await route(first, holding);
+    await expect(yes(first, offer)).rejects.toMatchObject(refused);
+    // Back where it was, but another tab corrects its supplier: the offer's supplier is no longer its own.
+    await route(first, trading);
+    await db().update(financeDossiers).set({ counterpartyId: other.id }).where(eq(financeDossiers.id, first));
+    await expect(yes(first, offer)).rejects.toMatchObject(refused);
+    // Neither supplier's waiting invoice got the answer.
+    expect((await dossier(waiting)).adminId).toBeNull();
+    expect((await dossier(otherWaiting)).adminId).toBeNull();
+  });
+
+  it('never places an invoice whose own evidence names another business', async () => {
+    const supplier = await party('Voorbeeld Advies B.V.');
+    const first = await seed(supplier, { routing: asking('weak_only', [holding]) });
+    const fits = await seed(supplier, { routing: asking('no_evidence', [holding, trading]) });
+    const several = await seed(supplier, { routing: asking('several', [holding, trading]) });
+    const namesOther = await seed(supplier, { routing: asking('conflict', [holding]) });
+    const offer = (await route(first, trading)).sameSupplier;
+    expect(offer?.dossierIds).toEqual([fits, several]);
+    // Even listed by hand, the one that names only another business stays where it is.
+    expect(await yes(first, offer, { dossierIds: [fits, several, namesOther] })).toEqual({
+      done: 2,
+      left: 0,
+    });
+    expect((await dossier(fits)).adminId).toBe(trading);
+    expect((await dossier(several)).adminId).toBe(trading);
+    expect((await dossier(namesOther)).adminId).toBeNull();
+  });
+
+  it('calls private only those that name no business at all', async () => {
+    const supplier = await party('Voorbeeld Webwinkel B.V.');
+    const first = await seed(supplier);
+    const plain = await seed(supplier, { routing: asking('not_ours', [holding, trading]) });
+    const weak = await seed(supplier, { routing: asking('weak_only', [holding]) });
+    const answered = await apiCall('finance.dossiersAct', {
+      params: { dossierId: first },
+      body: { action: 'private', expectedVersion: (await dossier(first)).version },
+    });
+    expect(answered.sameSupplier?.dossierIds).toEqual([plain]);
+    expect(await yes(first, answered.sameSupplier, { dossierIds: [plain, weak] })).toEqual({
+      done: 1,
+      left: 0,
+    });
+    expect((await dossier(plain)).privateAt).not.toBeNull();
+    const kept = await dossier(weak);
+    expect(kept.privateAt).toBeNull();
+    expect(kept.setAsideAt).toBeNull();
+  });
+
+  it('never counts or moves a receipt held as a copy of its invoice from the same mail', async () => {
+    const supplier = await party('Voorbeeld Hosting B.V.');
+    const first = await seed(supplier);
+    const invoices = [await seed(supplier), await seed(supplier)];
+    const receipts = [];
+    for (const invoice of [first, ...invoices])
+      receipts.push(await seed(supplier, { kind: 'receipt', status: 'duplicate', duplicateOf: invoice }));
+    const before = new Map(
+      await Promise.all(receipts.map(async (id) => [id, (await dossier(id)).version] as const)),
+    );
+    const offer = (await route(first, holding)).sameSupplier;
+    expect(offer).toMatchObject({ dossierIds: invoices, waiting: 2 });
+    expect(await yes(first, offer, { dossierIds: [...invoices, ...receipts] })).toEqual({ done: 2, left: 0 });
+    for (const id of invoices) expect((await dossier(id)).adminId).toBe(holding);
+    for (const [id, version] of before) {
+      const row = await dossier(id);
+      expect(row.version, id).toBe(version);
+      expect(row).toMatchObject({ status: 'duplicate', adminId: null });
+    }
   });
 
   it('offers nothing to an older app, nor after an answer to another question, and only the owner says yes', async () => {
@@ -266,7 +409,10 @@ describe('the same answer for a supplier’s other invoices', () => {
     await expect(
       t.commit(IDS.dusty, financeSameSupplier, {
         dossierId: first,
+        counterpartyId: supplier.id,
+        side: 'bought',
         answer: { to: 'business', administrationId: trading },
+        dossierIds: [waiting],
       }),
     ).rejects.toMatchObject({ extra: { details: { code: 'owner_only' } } });
     expect((await dossier(waiting)).adminId).toBeNull();

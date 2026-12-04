@@ -1,7 +1,8 @@
 /**
  * The offer after one “Which business?” answer (Whombat finance.md): To do shows it where the answered row was and the
  * document's page where its question was, only when the box says others wait and knows the op, with the box's count;
- * *Yes* sends the same answer once, asks again for what is left past the bound, and *No* only closes it. Facts (which
+ * *Yes* sends the box's offer back once (supplier, side, answer, the invoices it listed), asks again with the box's next
+ * offer for what is left, keeps the offer with the box's reason when refused, and *No* only closes it. Facts (which
  * call, which count, which answer), not sentences.
  */
 import { screen, waitFor, within } from '@testing-library/react';
@@ -17,11 +18,31 @@ import { withSame } from './SameSupplierOffer';
 pinMockDate();
 
 const FIN = `/burrows/${burrow.slug}/finance`;
-const OFFER = { counterpartyId: 'fcp_fxprint', name: 'Example Print B.V.', waiting: 11 };
+const ids = (n: number, from = 0) =>
+  Array.from({ length: n }, (_, i) => `fds_fxsame${String(from + i).padStart(3, '0')}`);
+/** The box's offer, but for the answer: each reply names the answer that was given. */
+const OFFER = {
+  counterpartyId: 'fcp_fxprint',
+  name: 'Example Print B.V.',
+  side: 'bought',
+  dossierIds: ids(11),
+  waiting: 11,
+};
+type Offer = typeof OFFER;
+type Done = { done: number; left: number; next?: Offer };
+type Refused = { refused: string };
+
+/** The answer a request to answer one gave: its business, or private. */
+function answerOf(call: RecordedCall) {
+  const body = call.body as { administrationId?: string };
+  return call.path.endsWith('/route')
+    ? { to: 'business', administrationId: body.administrationId }
+    : { to: 'private' };
+}
 
 /**
  * The fixture world, with the box's offer added to an answer to “Which business?” (`offer: null` adds none) and the
- * yes answered as `done` says.
+ * yes answered as `done` says (a `next` offer carries the answer the first did).
  */
 function open(
   url: string,
@@ -29,19 +50,35 @@ function open(
     minor,
     offer = OFFER,
     done = [{ done: 11, left: 0 }],
-  }: { minor?: number; offer?: typeof OFFER | null; done?: { done: number; left: number }[] } = {},
+  }: { minor?: number; offer?: Offer | null; done?: (Done | Refused)[] } = {},
 ) {
   const answers = [...done];
+  let given: object | null = null;
   const { fetch, calls } = recordingWorld(
     { finance: 'seeded' },
     async (call: RecordedCall, res: Response) => {
       if (call.method !== 'POST') return res;
-      if (call.path.endsWith('/same-supplier')) return jsonAnswer(answers.shift() ?? { done: 0, left: 0 });
+      if (call.path.endsWith('/same-supplier')) {
+        const next = answers.shift() ?? { done: 0, left: 0 };
+        if ('refused' in next)
+          return jsonAnswer(
+            {
+              error: {
+                code: 'conflict',
+                message: 'Changed.',
+                details: { code: 'not_ready', reason: next.refused },
+              },
+            },
+            409,
+          );
+        return jsonAnswer(next.next ? { ...next, next: { ...next.next, answer: given } } : next);
+      }
       const answered =
         call.path.endsWith('/route') ||
         (call.path.endsWith('/act') && (call.body as { action?: string })?.action === 'private');
       if (!answered || !offer) return res;
-      return jsonAnswer({ ...(await res.json()), sameSupplier: offer });
+      given = answerOf(call);
+      return jsonAnswer({ ...(await res.json()), sameSupplier: { ...offer, answer: given } });
     },
   );
   renderApp(url, mockedServices(fetch, minor === undefined ? {} : { protocolMinor: minor }));
@@ -91,7 +128,13 @@ describe('To do’s offer after a “Which business?” answer', () => {
     expect(yeses()).toHaveLength(1);
     const [sent] = yeses();
     expect(sent?.path).toBe(`${FIN}/dossiers/${route?.path.split('/').at(-2)}/same-supplier`);
-    expect(sent?.body).toEqual({ answer: { to: 'business', administrationId: business } });
+    // The offer as the box made it: the supplier, the side, the answer and exactly the invoices it counted.
+    expect(sent?.body).toEqual({
+      counterpartyId: OFFER.counterpartyId,
+      side: 'bought',
+      answer: { to: 'business', administrationId: business },
+      dossierIds: OFFER.dossierIds,
+    });
   });
 
   it('No only closes it', async () => {
@@ -122,10 +165,11 @@ describe('To do’s offer after a “Which business?” answer', () => {
   });
 
   it('asks again for the rest when one yes answers fewer than wait', async () => {
+    const rest = { ...OFFER, dossierIds: ids(5, 200), waiting: 5 };
     const { yeses } = open('/finance/todo', {
-      offer: { ...OFFER, waiting: 205 },
+      offer: { ...OFFER, dossierIds: ids(200), waiting: 205 },
       done: [
-        { done: 200, left: 5 },
+        { done: 200, left: 5, next: rest },
         { done: 5, left: 0 },
       ],
     });
@@ -143,7 +187,24 @@ describe('To do’s offer after a “Which business?” answer', () => {
     });
     await user.click(within(again).getByRole('button', { name: /5/ }));
     await waitFor(() => expect(offerEl()).toBeNull());
-    expect(yeses()).toHaveLength(2);
+    // The second yes answers only what the box's next offer listed.
+    const lists = yeses().map((c) => (c.body as { dossierIds: string[] }).dossierIds);
+    expect(lists.map((l) => l.length)).toEqual([200, 5]);
+    expect(lists[1]).toEqual(rest.dossierIds);
+  });
+
+  it('says so and stays when the box refuses a yes to an invoice that changed since', async () => {
+    const { yeses } = open('/finance/todo', { done: [{ refused: 'same_supplier_changed' }] });
+    const { user } = await answerRow();
+    const offer = await waitFor(() => {
+      const el = offerEl();
+      if (!el) throw new Error('no offer yet');
+      return el;
+    });
+    await user.click(within(offer).getByRole('button', { name: /11/ }));
+    await waitFor(() => expect(offer.querySelector('[data-same-error]')).not.toBeNull());
+    expect(yeses()).toHaveLength(1);
+    expect(offerEl()).not.toBeNull();
   });
 });
 
@@ -165,7 +226,14 @@ describe('the document page’s offer', () => {
     });
     await user.click(within(offer).getByRole('button', { name: /11/ }));
     await waitFor(() => expect(offerEl()).toBeNull());
-    expect(yeses().map((c) => c.body)).toEqual([{ answer: { to: 'private' } }]);
+    expect(yeses().map((c) => c.body)).toEqual([
+      {
+        counterpartyId: OFFER.counterpartyId,
+        side: 'bought',
+        answer: { to: 'private' },
+        dossierIds: OFFER.dossierIds,
+      },
+    ]);
   });
 });
 

@@ -19,4 +19,6 @@ export const NL_FINANCE_SAME_SUPPLIER = {
   'fin.same.no': 'Nee',
   'fin.same.done': { one: 'Gedaan voor 1 factuur.', other: 'Gedaan voor {n} facturen.' },
   'fin.same.none': 'Niets meer te doen: ze waren al beantwoord.',
+  'fin.err.same_supplier_changed':
+    'Deze factuur is na je antwoord veranderd, dus er is niets gedaan. Beantwoord hem opnieuw om hetzelfde te doen voor de andere.',
 } as const satisfies Record<keyof typeof EN_FINANCE_SAME_SUPPLIER, MessageEntry>;

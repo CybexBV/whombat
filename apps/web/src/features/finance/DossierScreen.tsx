@@ -238,8 +238,7 @@ export function DossierScreen({
         route.mutate(
           { params: { dossierId }, body: { expectedVersion: dossier.version, administrationId } },
           {
-            onSuccess: (reply) =>
-              setSame(sameSupplierAsk(reply, dossierId, { to: 'business', administrationId }, sameOn)),
+            onSuccess: (reply) => setSame(sameSupplierAsk(reply, dossierId, sameOn)),
           },
         )
       }
@@ -249,7 +248,7 @@ export function DossierScreen({
               act.mutate(
                 { params: { dossierId }, body: { action: 'private', expectedVersion: dossier.version } },
                 {
-                  onSuccess: (reply) => setSame(sameSupplierAsk(reply, dossierId, { to: 'private' }, sameOn)),
+                  onSuccess: (reply) => setSame(sameSupplierAsk(reply, dossierId, sameOn)),
                 },
               )
           : null
