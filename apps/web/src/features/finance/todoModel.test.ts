@@ -200,7 +200,50 @@ describe('a To do row', () => {
     expect(ask({ issueDate: '2027-04-09' })).toContain('fin.todo.dupLineOtherDay');
     expect(ask({ issueDate: '2027-04-07' })).toContain('fin.todo.dupLine ');
     expect(ask({ totalGross: null })).toContain('fin.todo.dupLineNumber');
-    expect(ask({}, { invoiceNumber: null })).toContain('fin.todo.dupLineNoNumber');
+    expect(ask({ issueDate: '2027-04-07' }, { invoiceNumber: null })).toContain('fin.todo.dupLineNoNumber');
+    // Without a number on one, the amount and day are what matched: once they differ, nothing more is said.
+    expect(ask({}, { invoiceNumber: null })).toContain('fin.todo.dupLineMaybe');
+  });
+
+  it('says only that it may be a copy, and offers No, keep both, once the number or supplier differs', () => {
+    const ask = (copy: Partial<typeof dossier>, original: Partial<typeof dossier> = {}) =>
+      todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier: { ...dossier, ...copy },
+          duplicateOf: { ...dossier, id: 'fds_0', ...original },
+        }),
+        ctx,
+      );
+    // The original's number was corrected after the copy was held.
+    const renumbered = ask({}, { invoiceNumber: '2027-0413' });
+    expect(renumbered.line).toContain('fin.todo.dupLineMaybe');
+    expect(renumbered.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    // Its supplier was corrected: by name, whitespace and case aside.
+    const otherSupplier = ask({}, { counterpartyName: 'Example Tools B.V.' });
+    expect(otherSupplier.line).toContain('fin.todo.dupLineMaybe');
+    expect(otherSupplier.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    const sameSupplier = ask({ counterpartyName: '  acme supplies  b.v.' });
+    expect(sameSupplier.line).toContain('fin.todo.dupLine ');
+    expect(sameSupplier.actions.map((a) => a.kind)).toEqual(['duplicate', 'open']);
+  });
+
+  it('offers No, keep both for one kind and number only when the two are in different businesses', () => {
+    const ask = (copy: string | null, original: string | null) =>
+      todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier: { ...dossier, administrationId: copy },
+          duplicateOf: { ...dossier, id: 'fds_0', administrationId: original },
+        }),
+        ctx,
+      ).actions.map((a) => a.kind);
+    expect(ask('fad_hold', 'fad_trade')).toEqual(['duplicate', 'not_duplicate']);
+    expect(ask('fad_hold', 'fad_hold')).toEqual(['duplicate', 'open']);
+    expect(ask(null, 'fad_hold')).toEqual(['duplicate', 'open']);
+    expect(ask('fad_hold', null)).toEqual(['duplicate', 'open']);
   });
 
   it('offers a bank line without a match a booking or not, and one whose invoice waits only that invoice', () => {

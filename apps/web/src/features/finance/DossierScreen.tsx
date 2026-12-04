@@ -46,7 +46,7 @@ import {
   receiptAiWaits,
   withAiShown,
 } from './aiReadingModel';
-import { copyFactsOf, copyQuestion } from './copyModel';
+import { copyFactsOf, copyQuestion, offersKeepBoth } from './copyModel';
 import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import { EndKorDialog } from './EndKor';
@@ -202,6 +202,8 @@ export function DossierScreen({
     original && original.id === dossier.duplicateOf
       ? copyQuestion(copyFactsOf(dossier), copyFactsOf(original), fmt)
       : null;
+  // The other document couldn't be loaded: *Not a duplicate* and *Reopen* show, and the box decides.
+  const keepBoth = offersKeepBoth(copy, !!dossier.duplicateOf && originalQuery.isError);
   const asksCopy = dossier.questions.some((q) => q.status === 'open' && q.reason === 'possible_duplicate');
   const doc = shownDocument(dossier.documents);
   // What AI read shows in the fields that are still empty, marked AI's: Confirm fields confirms exactly these.
@@ -304,7 +306,7 @@ export function DossierScreen({
                 open={more}
                 onOpenChange={setMore}
                 dossier={dossier}
-                keepBoth={copy?.keepBoth ?? false}
+                keepBoth={keepBoth}
                 proposal={proposal}
                 onAct={doAct}
                 onReject={() => setRejecting(true)}
