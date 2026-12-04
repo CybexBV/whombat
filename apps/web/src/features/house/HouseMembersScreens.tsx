@@ -27,6 +27,7 @@ import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 
 const KIND_WORD = {
   room: 'house.kindRoom',
@@ -102,6 +103,9 @@ export function HouseMemberSubView({
   const devices = useHouseDevicesPages(burrow, 'all', query, { enabled: adding });
   const [permissions, setPermissions] = useState(member.permissions);
   const [picked, setPicked] = useState<HouseTileRef[]>(() => [...member.defaultForYou]);
+  useUnsavedChanges(
+    !sameDraft({ permissions, picked }, { permissions: member.permissions, picked: member.defaultForYou }),
+  );
 
   const technicalWord = t('house.technical');
   const technicalName = (overview && formatHouseTechnicalName(overview, locale)) ?? technicalWord;

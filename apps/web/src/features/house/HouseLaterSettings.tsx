@@ -77,6 +77,7 @@ import styles from './House.module.css';
 import { CloseGlyph } from './HouseIcons';
 import later from './HouseLater.module.css';
 import { useDialogFocus } from './useDialogFocus';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 
 /** The House settings pages this file draws. */
 export type HouseLaterSub = 'alarm' | 'scenes' | 'sceneEdit' | 'spot' | 'alerts' | 'cold';
@@ -359,6 +360,9 @@ function SceneEditor({
   const room = useHouseRoomPages(burrow, pickRoomId || null);
   const candidates = houseSceneCandidates(room.devices, draft, locale, unit);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The scene as the editor opened it: Back asks before it drops changes to it.
+  const [opened] = useState(draft);
+  useUnsavedChanges(!sameDraft(draft, opened));
   const full = draft.actions.length >= 60;
 
   const submit = async () => {
@@ -712,7 +716,9 @@ function AlarmEditor({
   const w = houseAlarmWords(locale);
   const save = useHouseAlarmSave(burrow);
   // Picks that left the lists (a person without Alerts, a siren that went read-only) would stop every Save.
-  const [config, setConfig] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [initial] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [config, setConfig] = useState<HouseAlarmConfig>(initial);
+  useUnsavedChanges(!sameDraft(config, initial));
   const intruders = data.sensorOptions.filter((o) => o.safetyKind === null);
   const safetyRows = alarmSafetySensorRows(data.sensorOptions, config);
   const sensorModes = (capabilityId: string) => config.sensors.find((s) => s.capabilityId === capabilityId);
@@ -1015,6 +1021,17 @@ function SpotEditor({
   const [radius, setRadius] = useState(spot?.radiusM ?? 150);
   const [locating, setLocating] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  useUnsavedChanges(
+    !sameDraft(
+      { lat, lon, label, radius },
+      {
+        lat: spot ? String(spot.lat) : '',
+        lon: spot ? String(spot.lon) : '',
+        label: spot?.label ?? '',
+        radius: spot?.radiusM ?? 150,
+      },
+    ),
+  );
 
   const useHere = () => {
     setNote(null);

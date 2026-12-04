@@ -21,6 +21,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import styles from './House.module.css';
 import { useDialogFocus } from './useDialogFocus';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 
 /** Which room screen page is open: a new one, or the screen with this id. */
 export type RoomScreenPage = { kind: 'add' } | { kind: 'change'; screenId: string };
@@ -208,6 +209,17 @@ function RoomScreenForm({
   const [lettersProblem, setLettersProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  useUnsavedChanges(
+    !sameDraft(
+      { letters, name, roomId, cameraId },
+      {
+        letters: '',
+        name: screen?.name ?? '',
+        roomId: screen?.roomId ?? '',
+        cameraId: screen?.cameraDeviceId ?? '',
+      },
+    ),
+  );
   const removeRef = useRef<HTMLDivElement>(null);
   useDialogFocus(confirmRemove, removeRef);
 

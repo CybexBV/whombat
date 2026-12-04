@@ -41,6 +41,7 @@ import { QrCode } from '../../components/QrCode';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 import { useDialogFocus } from './useDialogFocus';
+import { useUnsavedChanges } from './settingsGuard';
 
 /** What the settings sheet's Back and Escape ask Apple Home first: true when it closed its own question. */
 export type AppleHomeBack = MutableRefObject<(() => boolean) | null>;
@@ -117,6 +118,7 @@ export function HouseAppleHomeSubView({
     },
     [backRef],
   );
+  useUnsavedChanges(Boolean(page && draft !== null && !sameAppleHomePicks(draft, page.picks)));
 
   if (pageQuery.isLoading) return <p className={styles.hint}>{t('common.loading')}</p>;
   if (!page) {
