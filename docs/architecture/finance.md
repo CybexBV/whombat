@@ -462,17 +462,29 @@ upload meant for an import.
 - The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers, names and
   addresses). One of their addresses under a person's name or under none is the buyer's address, never on the owner's
   own sale or in an issuer's footer. Their identifiers and their names with a legal form are the buyer's wherever they
-  stand, once someone else is plainly the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK
-  footer they stay the supplier's. One of their names on a line of its own with a street and a postcode line under it is
+  stand, once someone else is plainly the other party or the buyer's identifiers are the owner's, or the name heads an
+  address on an invoice none of the owner's numbers say they issued; next to an IBAN or KvK footer they stay the
+  supplier's, unless that line holds only someone else's numbers (the supplier's KvK right above the owner's name). One
+  of their names on a line of its own with a street and a postcode line under it is
   the addressee also without its legal form (`Voorbeeld Holding`, which routing then only suggests). The buyer's address
   is the street and postcode line right under that name, its city ending at another column's label (`BTW nummer:`). Then
   the one other VAT id and KvK number are the supplier's, named by the nearest company name that isn't the owner's
-  (`legalNamesIn` in core finds the names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both).
+  (`legalNamesIn` in core finds the names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both, a trade
+  before the form as in `Voorbeeld Wevers notarissen B.V.`, without a label before it such as `ADRES`).
+- Whoever the buyer is, a supplier still without a name gets the company name nearest its VAT id or KvK number (else
+  the ones nobody else's), six lines above them to three below, never the owner's, the buyer's or one in the buyer's
+  block; without one there, its name without a legal form on a line of its own above its street and postcode with the
+  numbers right under them (`Voorbeeld.nl`). Two names as near and as frequent leave it empty.
 - The totals are the amount without VAT, the VAT and the total that add up at a rate of VAT that exists
-  (`formats/pdf-totals.ts`), from the lines that sum the invoice up; what is still owed is read apart. A credit note
-  says so in a title, an annex (`Factuurbijlage`) is no invoice, a document that writes the word inside another
-  (`verzamelfactuur`, `factuurDatum`, never a pro forma) or labels an invoice number is an invoice, and an invoice
-  number in two parts keeps both. The reader's version is kept on the dossier (`extractor_version`, now `pdf-text-5`).
+  (`formats/pdf-totals.ts`), from the lines that sum the invoice up (`Factuurtotaal` and `Factuureindbedrag` among
+  them); what is still owed is read apart. With one rate that charges VAT, the VAT may be that rate of the base its own
+  line names (`BTW 21% over 10.783,70`): the rest of the amount without VAT is a group at 0% (a fee, leges). A credit
+  note says so in a title, and an invoice whose total is below zero and adds up turned round is one too (an energy bill
+  that pays out), its amounts positive. An annex (`Factuurbijlage`) is no invoice, a document that writes the word
+  inside another (`verzamelfactuur`, `factuurDatum`, never a pro forma) or labels an invoice number (`Factuur-nr.`,
+  `Declaratienummer`) is an invoice, an invoice number in two parts keeps both, and without a date label the date
+  beside the invoice number is its date. The reader's version is kept on the dossier (`extractor_version`, now
+  `pdf-text-6`).
 - An invoice that says the VAT is shifted to the buyer (“btw verlegd”, “omzetbelasting verlegd”, “reverse charge”;
   “verlegd” only beside “btw” or “omzetbelasting”) and charges no VAT keeps that line as evidence on its VAT groups.
   Between a Dutch supplier and a Dutch buyer (VAT id, else address country, else IBAN prefix) the groups get
@@ -577,12 +589,15 @@ already wait.
 
 **Read again** (`documents/read-again.ts`). A dossier an older PDF reader made (`extractor_version` another
 `pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and at most 100 a
-round, when nobody touched it: `new` or `needs_review`, one document and that a PDF, no field a person or the assistant
-set, not placed by a person, no question answered, no draft, not set aside, private or a typed receipt. The reading
+round, when nobody touched it: not booked or set apart as no invoice, one document and that a PDF, no field a person,
+the assistant or AI reading set, not read by AI, not placed by a person, no question answered, no draft but those
+booking's rules made, not set aside, private or a typed receipt. The reading
 happens outside any transaction with the businesses the owner has today; one `finance_read_again` command, signed by
 Finance's signer, checks all that again under the dossier's lock and saves its fields, kind, supplier or customer and
 business as the intake would for a new one (its mail folder's businesses as they are today). A dossier that reads the
-same, or can't be read now, keeps what it has and only gets today's reader version, so it isn't read again.
+same, or can't be read now, keeps what it has and only gets today's reader version, so it isn't read again. One that
+reads otherwise loses its rule-made draft in the same command (`letDraftGo`), and booking drafts it again once it is
+ready; a possible copy stays one with its question as it is.
 
 **Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
 document questions as the dossier changes. The owner's own action answers them. Booking's own questions

@@ -2,9 +2,11 @@
  * Invoices read again when the PDF reader improves (docs/architecture/finance.md). A dossier made from one PDF by an
  * older reader (`extractorVersion`), that nobody touched yet, is read again from its archived file in the hourly round,
  * a batch at a time, and saved by one short command signed by Finance's own signer: its fields, its kind, its
- * supplier or customer and its business, as if it came in now. One a person or the assistant filled in, placed, set
- * aside, called private, answered a question about or that booking drafted already stays as it is; so does one with
- * a UBL copy, whose fields don't come from the PDF's text.
+ * supplier or customer and its business, as if it came in now. That includes one waiting as a possible copy and one
+ * booking drafted by its own rules: when it reads otherwise now, that draft goes and booking drafts it again. One a
+ * person, the assistant or AI reading filled in, placed, set aside, called private or answered a question about stays
+ * as it is; so does one with a draft a person made, approved or rejected, one that is booked, and one with a UBL copy,
+ * whose fields don't come from the PDF's text.
  */
 import { canonicalJson, FinanceDocumentId, FinanceDossierId } from '@whombat/core';
 import { and, asc, eq, inArray, isNull, like, ne, notExists, sql } from 'drizzle-orm';
@@ -25,7 +27,7 @@ import { loggedError } from '../log';
 import { financeCommand } from '../module';
 import { financePrincipal } from '../principal';
 import { routingAdministrations } from '../routing/facts';
-import { lockDossier, routed } from './commands';
+import { letDraftGo, lockDossier, routed } from './commands';
 import { ExtractionInput, invoiceFacts, withoutNul } from './intake';
 import { creditedInvoice, linkWaitingCreditNotes } from './plan';
 import { EXTRACTORS, knownBusinesses, type ReadDeps, readFinanceDocument } from './read';
@@ -36,8 +38,8 @@ import type { DossierRow } from './views';
 /** How many dossiers one round reads again, oldest first. */
 export const READ_AGAIN_BATCH = 100;
 
-/** Statuses read again: not yet handed to booking, not set apart as no invoice or a copy. */
-const OPEN = ['new', 'needs_review'];
+/** Statuses read again: all but booked and set apart as no invoice. */
+const OPEN = ['new', 'needs_review', 'ready', 'proposed', 'duplicate'];
 
 type Reader = Pick<Db | Tx, 'select'>;
 
@@ -50,8 +52,9 @@ function readsAgain(db: Reader) {
     isNull(financeDossiers.setAsideAt),
     isNull(financeDossiers.privateAt),
     isNull(financeDossiers.receipt),
+    isNull(financeDossiers.aiRead),
     sql`coalesce(${financeDossiers.routing}->>'rule', '') not in ('person', 'assistant')`,
-    sql`not exists (select 1 from jsonb_each(${financeDossiers.evidence}) e where e.value->>'source' in ('person', 'assistant'))`,
+    sql`not exists (select 1 from jsonb_each(${financeDossiers.evidence}) e where e.value->>'source' in ('person', 'assistant', 'ai'))`,
     notExists(
       db
         .select({ one: sql`1` })
@@ -60,11 +63,18 @@ function readsAgain(db: Reader) {
           and(eq(financeQuestions.dossierId, financeDossiers.id), eq(financeQuestions.status, 'answered')),
         ),
     ),
+    // Drafts booking's rules made are made again; any other draft, or one approved, posted or rejected, is someone's.
     notExists(
       db
         .select({ one: sql`1` })
         .from(financeProposals)
-        .where(eq(financeProposals.dossierId, financeDossiers.id)),
+        .where(
+          and(
+            eq(financeProposals.dossierId, financeDossiers.id),
+            ne(financeProposals.status, 'superseded'),
+            sql`not (${financeProposals.status} = 'draft' and ${financeProposals.madeBy} = 'rule')`,
+          ),
+        ),
     ),
     sql`(select count(*) from ${financeDossierDocuments} dd where dd.dossier_id = ${financeDossiers.id}) = 1`,
   );
@@ -116,6 +126,8 @@ export const financeReadAgain = financeCommand({
       facts.invoiceNumberNorm === row.invoiceNumberNorm;
     if (same) return markRead();
 
+    // A draft booking's rules made goes with what it was made from; booking drafts again once the dossier is ready.
+    await letDraftGo(tx, ctx, row, ownerId);
     let next: DossierRow = {
       ...row,
       kind: facts.kind,

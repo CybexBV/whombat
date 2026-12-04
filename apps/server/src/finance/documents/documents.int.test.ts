@@ -35,6 +35,7 @@ import { useTestServer } from '../../test/harness';
 import { minimalPdfPages } from '../../test/pdf';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
+import { draftStrandedDossiers } from '../booking/dossiers';
 import { financeStoreUpload } from '../commands/documents';
 import { normalizeCounterpartyName } from '../counterparties';
 import { onFinanceHook } from '../hooks';
@@ -935,6 +936,32 @@ describe('an invoice an older reader read', () => {
     const kept = await dossierOf(placedId);
     expect(kept).toMatchObject({ administrationId: trading, routing: { rule: 'person' } });
     expect(kept.fields.buyer.name).toBe('u geleverd:');
+  });
+
+  it('reads one booking drafted by its own rules again: that draft goes, and booking drafts it again', async () => {
+    const documentId = await upload('drafted.pdf', invoicePdf({ number: 'HM-1006', buyer: TO_HOLDING }));
+    const drafted = await dossierOf(documentId);
+    expect(drafted).toMatchObject({ administrationId: holding, status: 'proposed' });
+    const [first] = await liveProposals(drafted.id);
+    expect(first?.madeBy).toBe('rule');
+    stop();
+    // As an older reader read it: the number without its last digit.
+    await t.services.db
+      .update(financeDossiers)
+      .set({ extractorVersion: 'pdf-text-4', fields: { ...drafted.fields, invoiceNumber: 'HM-100' } })
+      .where(eq(financeDossiers.id, drafted.id));
+
+    expect(await readStoredAgain(t.services)).toMatchObject({ failed: 0 });
+    expect(await dossierOf(documentId)).toMatchObject({ status: 'ready' });
+    expect(await liveProposals(drafted.id)).toEqual([]);
+    // Booking drafts it again: here as after a restart, since Finance is stopped while the test reads.
+    expect(await draftStrandedDossiers(t.services, TEST_BURROW_ID)).toBeGreaterThanOrEqual(1);
+    await t.services.background.settle();
+    const after = await dossierOf(documentId);
+    expect(after).toMatchObject({ status: 'proposed', fields: { invoiceNumber: 'HM-1006' } });
+    const again = await liveProposals(after.id);
+    expect(again).toHaveLength(1);
+    expect(again[0]?.id).not.toBe(first?.id);
   });
 
   it('is routed again by the hourly round when routing now places it, never on the assistant’s word', async () => {

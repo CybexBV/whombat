@@ -209,6 +209,10 @@ const LEGAL_FORMS: ReadonlySet<string> = new Set([
   'ab',
   'oy',
   'aps',
+  'pbc',
+  'se',
+  'ug',
+  'pty',
   'eenmanszaak',
   'stichting',
   'vereniging',
@@ -260,6 +264,22 @@ export function hasLegalForm(value: string | null | undefined): boolean {
 
 /** Forms that come before a name (`Stichting Voorbeeld`), never after it: they don't end a name inside a line. */
 const LEADING_FORMS: ReadonlySet<string> = new Set(['eenmanszaak', 'stichting', 'vereniging', 'cooperatie']);
+/** Labels an invoice may print right before a name, on the same line. */
+const NAME_LABELS: ReadonlySet<string> = new Set([
+  'adres',
+  'afleveradres',
+  'factuuradres',
+  'leveradres',
+  'postadres',
+  'bezoekadres',
+  'naam',
+  'bedrijfsnaam',
+  'klantnaam',
+  'debiteur',
+  'address',
+  'company',
+  'customer',
+]);
 /** Small words a company's name may hold in lower case (`Bakkerij van den Berg B.V.`). */
 const NAME_PARTICLES: ReadonlySet<string> = new Set([
   'van',
@@ -288,12 +308,16 @@ const NAME_WORDS_MAX = 5;
  * The company names a line of text carries, each ending in its legal form, as written: `KvK: 00099995 Acme Energie
  * B.V.` gives `Acme Energie B.V.`, `Voorbeeld Holding BV Acme Hosting BV` gives both, `Cloudvoorbeeld, Inc. @cloudvoorbeeld Bill
  * to` gives `Cloudvoorbeeld, Inc.`. A name is at most five words before its form; a number, a label (`Datum:`), an address
- * (`@`, `://`), another form or a word in lower case that isn't a particle (`van`, `de`, `and`) ends it.
+ * (`@`, `://`), another form or a word in lower case that isn't a particle (`van`, `de`, `and`) ends it, except a trade
+ * right before the form (`Voorbeeld Wevers notarissen B.V.`); a label before it (`ADRES`) is left out.
  */
 export function legalNamesIn(text: string): string[] {
   const tokens = text.split(/\s+/).filter(Boolean);
   const form = (token: string | undefined) =>
     token !== undefined && LEGAL_FORMS.has(token.toLowerCase().replace(/[.,;:()]/g, ''));
+  // A trade in lower case right before the form, after a name (`Voorbeeld Wevers notarissen B.V.`).
+  const trade = (j: number) =>
+    j - 1 > used && /^\p{Lu}/u.test(tokens[j - 1] ?? '') && /^[a-z]{4,}$/.test(tokens[j] ?? '');
   const names: string[] = [];
   let used = -1;
   for (let i = 0; i < tokens.length; i++) {
@@ -316,13 +340,19 @@ export function legalNamesIn(text: string): string[] {
         /[@]|:\/\/|^www\./i.test(word) ||
         !/[A-Za-z]/.test(bare) ||
         /^\d/.test(bare) ||
-        (/^[a-z]/.test(bare) && !NAME_PARTICLES.has(bare))
+        (/^[a-z]/.test(bare) && !NAME_PARTICLES.has(bare) && !(j === i - 1 && trade(j)))
       )
         break;
       words.unshift(word);
     }
     while (words.length > 0 && NAME_PARTICLES.has((words[0] as string).toLowerCase())) words.shift();
-    if (words.length > 0) names.push([...words, ...tokens.slice(i, end + 1)].join(' ').replace(/[,;:]$/, ''));
+    // A label before the name (`ADRES Voorbeeld BV`, `Afleveradres Voorbeeld BV`) is no part of it.
+    while (words.length > 1 && NAME_LABELS.has((words[0] as string).toLowerCase())) words.shift();
+    if (words.length > 0) {
+      const name = [...words, ...tokens.slice(i, end + 1)].join(' ').replace(/[,;:]$/, '');
+      // A name in brackets (`(Voorbeeld B.V.)`) is the name without them.
+      names.push(/^\(.*\)$/.test(name) ? name.slice(1, -1) : name);
+    }
     used = end;
     i = end;
   }
