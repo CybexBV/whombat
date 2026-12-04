@@ -292,32 +292,43 @@ commit pipeline in commit-then-act form:
 - **Running in the house service (`apps/house/src/host/apple-home.ts`)**: `AppleHomeHost` holds one bridge per box and
   follows what the server says over the socket. `homekit.configure { enabled, houseId, picks, snapshot }` turns it on
   or off and replaces the picks and the house; `homekit.update` carries a new house or only changed states. When on,
-  it imports `apps/house/src/homekit/` (kept a lazily loaded chunk in the esbuild bundle), takes its port from the
-  listener block under the port owner `service:apple_home` (kept across restarts, the first free port after SSDP's,
-  `21001` by default), binds mDNS to the box's home-network address, and keeps every HAP key in the sealed
-  `service_kv` scope `apple_home`. The bridge's identity belongs to one house id: a different house wipes the scope
-  first, so pairings never carry over to another house. Each step runs one at a time; a busy port, a missing home
+  it imports `apps/house/src/homekit/`: the esbuild bundle is one file, and its `hap-nodejs` part is evaluated on
+  that first import only. It takes its port from the listener block under the port owner `service:apple_home` (kept
+  across restarts, the first free port after SSDP's, `21001` by default), binds mDNS to the box's home-network
+  address, and keeps every HAP key in the sealed `service_kv` scope `apple_home`. The scope also records the house id
+  it belongs to: before a bridge starts for a house the scope doesn't name (another house, or keys kept without a
+  house), the scope is wiped, so pairings never carry over to another house; a reset while off keeps only that house
+  id. Each step runs one at a time; a busy port, a missing home
   network, a failed import or a failed start becomes `failed` with a `problem` and a retry with backoff, never a
   crash. A paused (restored) house service stops the bridge until it is released. Status changes go to the server as
   `homekit_status` pushes; `homekit.status { withPairing }` reads the status, with the setup code and QR payload only
   when asked. Every HAP write becomes a `homekit_act` push (`requestId`, `houseId`, `deviceId`, `capabilityId`,
-  `action`, `notAfter` 10 s ahead) and resolves when the server sends `homekit.answer`; without a connected server it
-  fails at once, and past its deadline it reports not confirmed. When the server has been gone 30 s, every bridged
+  `action`, `notAfter` 8 s ahead) and resolves when the server sends `homekit.answer`. Without a connected server it
+  fails at once; with no answer after 8.5 s it reports not confirmed, before the Home app gives up on the write at
+  9 s. When the server has been gone 30 s, every bridged
   device shows as unavailable until it is back.
 - **Feeding and acting from the server (`apps/server/src/house/apple-home*.ts`)**: the owner's settings are
   `houses.apple_home` (`{ enabled, picks }`, `HouseAppleHomeSettings` in `@whombat/core`), written only by
-  `house.appleHome.set` through the commit pipeline. One house per box may have Apple Home on. `AppleHomeFeeder`
+  `house.appleHome.set` through the commit pipeline, which refuses more than 149 distinct picked devices
+  (`too_many_devices`, worded in the owner's language). One house per box may have Apple Home on. `AppleHomeFeeder`
   (owned by `HouseService`, listening to `NativeHouseEngine`) sends `homekit.configure` with the picked devices of
-  that house's snapshot (every source, Home Assistant included, and every room for names) whenever the socket
-  connects or the settings change, also sending `enabled: false` on connect so a bridge left on by an earlier setting
-  stops. House changes (`scheduleUpdate`, `emitReset`) reach it throttled: a structural change sends the whole house,
-  otherwise only changed states. A `homekit_act` push runs as the burrow's system principal “Apple Home”
-  (`system = 'apple_home'`) through `house.act` or `house.door` with its `notAfter`, after the server checks again,
-  against fresh settings and snapshot, that the device is picked and that the door rules (`checkAppleHomeWrite`) let
-  the command through; the answer goes back with `homekit.answer`. That principal acts as a member whose
-  permissions follow the picks (`see` and `use`, `doors` only when a picked door can act), so the owner's climate
-  limits, `modeActedWith`, read-only rules and action records apply. `house.act` and `house.door` refuse an action
-  past its `notAfter` (`not_reached`) at commit and again before sending. Having Apple Home on keeps the house
+  that house (every source, Home Assistant included, in pick order, each with only the capabilities Apple Home shows,
+  and every room for names) whenever the socket connects or the settings change, also sending `enabled: false` on
+  connect so a bridge left on by an earlier setting stops. While the house service is connected but refuses, it tries
+  again with backoff (2 s doubling to 60 s), and at once when a `homekit_status` push arrives. It reads the house with
+  `loadHouseSnapshot`'s `deviceIds`, loading only the picked devices (no outside weather). Only changes that touch a
+  picked device reach it: state changes of a picked device's entity or native capability (the engines name them),
+  health changes of its source, and structural changes (`emitReset`); a change during set-up is fed right after it.
+  They go out throttled: a structural change, or more changed states than one `homekit.update` carries (4000), sends
+  the whole house, otherwise only changed states. A `homekit_act` push runs as the burrow's system principal “Apple
+  Home” (`system = 'apple_home'`) through `house.act` or `house.door` with its `notAfter`, after the server checks
+  again, against fresh settings and the one device read, that the device is picked and that the door rules
+  (`checkAppleHomeWrite`) let the command through; the answer goes back with `homekit.answer`. That principal acts as
+  a member whose permissions follow the picks (`see` and `use`, `doors` only when a picked door can act), so the
+  owner's climate limits, `modeActedWith`, read-only rules and action records apply. Inside the commit, and again
+  before sending, `validateHouseActionTarget` reads the picks as they are then and lets an Apple Home action through
+  only for an everyday pick or a picked door whose policy allows the command (`appleHomeActionAllowed`). `house.act`
+  and `house.door` refuse an action past its `notAfter` (`not_reached`) at commit and again before sending. Having Apple Home on keeps the house
   service's manager marker on, and the release gate that guards native setup guards turning it on.
 - **Owner-only ops (session minor `56`)**: `house.appleHome` (on/off, picks, bridge status with the setup code, QR
   payload and paired controllers; a secret op), `house.appleHome.set` (on/off and picks, receipt),
