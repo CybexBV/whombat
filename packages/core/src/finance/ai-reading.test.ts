@@ -7,6 +7,7 @@ import {
   hasUnconfirmedAiFields,
   knownVatRate,
   rateOf,
+  receiptSuggestionKept,
   sumVatRowsByRate,
 } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
@@ -260,6 +261,91 @@ describe('Finance AI reading pure rules', () => {
       report: { fields: { supplier: { name: 'Winkel' } } },
     });
     expect(out.suggestedVat).toEqual([]);
+  });
+
+  it('checks a receipt’s figures as the model reported them, and each VAT amount against its rate', () => {
+    const receipt = (report: Parameters<typeof applyFinanceAiReport>[0]['report']) =>
+      applyFinanceAiReport({
+        existingFields: { ...emptyInvoiceFields(), documentType: 'receipt' },
+        existingEvidence: {},
+        isReceipt: true,
+        baseCurrency: 'EUR',
+        report,
+      });
+    // €100 net and €21 VAT printed as €130: off by €9, though the form alone would take the €9 as untaxed.
+    const off = receipt({
+      fields: {
+        supplier: { name: 'Winkel' },
+        totalNet: 10000,
+        totalVat: 2100,
+        totalGross: 13000,
+        vat: [{ rate: '21', base: 10000, vat: 2100 }],
+      },
+    });
+    expect(off.totalsCheck).toBe('sums_mismatch');
+    expect(off.receipt?.vat).toEqual({ kind: 'amounts', parts: [{ rate: '21', vat: 2100 }] });
+
+    // €1 VAT at 21% on €60.50 is no rate's VAT…
+    const amounts = { kind: 'amounts' as const, parts: [{ rate: '21' as const, vat: 100 }] };
+    expect(receipt({ receipt: { shop: 'Winkel', total: 6050, vat: amounts } }).totalsCheck).toBe(
+      'sums_mismatch',
+    );
+    // …unless the receipt prints the rest without VAT (a gift card).
+    const printed = receipt({
+      receipt: { shop: 'Winkel', total: 6050, vat: amounts },
+      fields: {
+        vat: [
+          { rate: '21', base: 476, vat: 100 },
+          { rate: '0', base: 5474, vat: 0 },
+        ],
+      },
+    });
+    expect(printed.totalsCheck).toBe('ok');
+
+    // VAT at a rate the form doesn't have isn't suggested in part.
+    const abroad = receipt({
+      fields: {
+        supplier: { name: 'Laden' },
+        totalGross: 11900,
+        vat: [{ rate: '19', base: 10000, vat: 1900 }],
+      },
+    });
+    expect(abroad.receipt?.vat).toBeNull();
+    expect(abroad.receipt?.fields).not.toContain('vat');
+  });
+
+  it('keeps what the PDF reader read on a receipt, and suggests only the rest', () => {
+    const pdf = (path: string) =>
+      ({ source: 'pdf_text', documentId: DOC, page: 1, path, text: null }) satisfies FieldEvidence;
+    const out = applyFinanceAiReport({
+      existingFields: {
+        ...emptyInvoiceFields(),
+        documentType: 'receipt',
+        issueDate: '2027-03-18',
+        totalGross: 6050,
+      },
+      existingEvidence: { issueDate: pdf('issueDate'), totalGross: pdf('totalGross') },
+      isReceipt: true,
+      baseCurrency: 'EUR',
+      report: {
+        receipt: {
+          shop: 'Tankstation Voorbeeld',
+          date: '2027-03-19',
+          total: 6500,
+          vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+        },
+      },
+    });
+    expect(out.receipt).toMatchObject({ shop: 'Tankstation Voorbeeld', date: null, total: null });
+    expect(out.receipt?.fields.sort()).toEqual(['shop', 'vat']);
+    // The model's own figures don't add up: €10.50 is 21% VAT on €60.50, not on €65.
+    expect(out.totalsCheck).toBe('sums_mismatch');
+    const known = receiptSuggestionKept(
+      { ...(out.receipt as NonNullable<typeof out.receipt>), fields: ['date'] },
+      { ...emptyInvoiceFields(), issueDate: '2027-03-18' },
+      {},
+    );
+    expect(known).toBeNull();
   });
 
   it('checks receipts with hotel food over total', () => {

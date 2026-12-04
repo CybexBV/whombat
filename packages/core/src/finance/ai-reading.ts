@@ -21,10 +21,10 @@ import type {
   ReceiptVat,
 } from '../domain/finance.js';
 import { AI_SUGGESTED_PATHS, CurrencyCode, FinanceDate, Iban, VatRate } from '../domain/finance.js';
-import { normalizeIban, normalizeVatId } from './fields.js';
+import { emptyInvoiceFields, normalizeIban, normalizeVatId } from './fields.js';
 import { isKnownCurrency, percentOf, sumMinor } from './money.js';
 import { isCalendarDate } from './periods.js';
-import { receiptParts } from './receipts.js';
+import { receiptParts, receiptShopCountry } from './receipts.js';
 
 /** Rates of VAT invoices in Europe use, in percent (shared with the PDF reader's totals check). */
 export const EUROPEAN_VAT_RATES: readonly number[] = [
@@ -208,13 +208,16 @@ export function sumVatRowsByRate(rows: readonly FinanceAiVatSuggestion[]): Finan
   return out;
 }
 
-/** A receipt's VAT amounts per Dutch rate, each rate once (two rows of 21% are one part). */
+/**
+ * A receipt's VAT amounts per Dutch rate, each rate once (two rows of 21% are one part); none when a row with VAT has
+ * another rate or none, since the form would show only part of the VAT.
+ */
 function receiptVatOf(rows: readonly FinanceAiVatSuggestion[]): ReceiptVat | null {
   const parts: { rate: ReceiptRate; vat: number }[] = [];
   for (const row of rows) {
-    if (row.vat < 0 || row.rate === null) continue;
-    const rate = Number(row.rate) === 21 ? '21' : Number(row.rate) === 9 ? '9' : null;
-    if (!rate) continue;
+    if (row.vat === 0) continue;
+    const rate = row.vat > 0 && row.rate !== null ? receiptRateOf(row.rate) : null;
+    if (!rate) return null;
     const same = parts.find((p) => p.rate === rate);
     if (same) same.vat += row.vat;
     else parts.push({ rate, vat: row.vat });
@@ -222,7 +225,35 @@ function receiptVatOf(rows: readonly FinanceAiVatSuggestion[]): ReceiptVat | nul
   return parts.length > 0 ? { kind: 'amounts', parts: parts.slice(0, 2) } : null;
 }
 
-/** Checks whether reported invoice or receipt totals add up at valid European VAT rates, as the PDF reader checks. */
+/** The receipt form's rate for a rate as written (`21`, `9.0`); null for any other. */
+function receiptRateOf(rate: string): ReceiptRate | null {
+  return Number(rate) === 21 ? '21' : Number(rate) === 9 ? '9' : null;
+}
+
+/**
+ * Whether the VAT rows a receipt prints account for the part of its total without VAT (a deposit, a gift card): as a
+ * row without VAT, or by bases that leave it out. Without printed bases a rest is a misread total or VAT.
+ */
+function restPrinted(
+  rows: readonly InvoiceFields['vat'][number][],
+  total: number,
+  vat: number,
+  rest: number,
+): boolean {
+  const taxed = rows.filter((r) => r.vat > 0);
+  if (taxed.length === 0 || Math.abs(sumMinor(taxed.map((r) => r.vat)) - vat) > 1) return false;
+  // A base worked out from its VAT is only known to the half cent of VAT, times 100 over its rate.
+  const slack =
+    vatSlack(total) + sumMinor(taxed.map((r) => (r.rate ? Math.ceil(100 / Math.max(1, Number(r.rate))) : 0)));
+  const untaxed = sumMinor(rows.filter((r) => r.vat === 0).map((r) => r.base));
+  const outside = total - sumMinor(taxed.map((r) => r.base + r.vat));
+  return Math.abs(untaxed - rest) <= slack || Math.abs(outside - rest) <= slack;
+}
+
+/**
+ * Checks whether reported invoice or receipt totals add up at valid European VAT rates, as the PDF reader checks. For a
+ * receipt `fields` are the figures as the model reported them: a part without VAT counts only when they print it.
+ */
 export function checkAiTotals(input: {
   fields: InvoiceFields;
   receipt: FinanceAiReceiptSuggestion | null;
@@ -241,6 +272,14 @@ export function checkAiTotals(input: {
     // the owner still types is no mismatch.
     const parts = receiptParts(synth);
     if (!parts.ok && parts.reason !== 'food_needed') return parts.reason;
+    // Each VAT amount against its rate: what the amounts leave of the total, beyond rounding, is a part without VAT
+    // only when the receipt prints it so.
+    if (parts.ok && receipt.vat.kind === 'amounts') {
+      const food = receipt.bought === 'hotel' ? (receipt.hotelFood ?? 0) : 0;
+      const rest = sumMinor(parts.parts.filter((p) => p.rate === null).map((p) => p.base)) - food;
+      const vat = sumMinor(receipt.vat.parts.map((p) => p.vat));
+      if (rest > 0 && !restPrinted(fields.vat, receipt.total - food, vat, rest)) return 'sums_mismatch';
+    }
   }
 
   // Invoice totals: net + vat === gross, lines sum to net, VAT rows sum to net and VAT at known rates.
@@ -301,6 +340,60 @@ export interface ApplyAiReportResult {
   /** The suggested paths (`vat.N.*` for VAT rows). */
   unconfirmedFields: string[];
   changedCount: number;
+}
+
+/** The figures a report gives, as fields, for checking them as reported (a receipt's included). */
+function reportedFigures(report: FinanceDocumentReportInput): InvoiceFields {
+  const rf = report.fields;
+  const whole = (n: number | null | undefined) => (Number.isSafeInteger(n) ? (n as number) : null);
+  return {
+    ...emptyInvoiceFields(),
+    totalNet: whole(rf?.totalNet),
+    totalVat: whole(rf?.totalVat),
+    totalGross: whole(rf?.totalGross) ?? whole(report.receipt?.total),
+    vat: (rf?.vat ?? [])
+      .filter((v) => Number.isSafeInteger(v.base) && Number.isSafeInteger(v.vat))
+      .map((v) => ({ vatCode: null, rate: cleanVatRate(v.rate), base: v.base, vat: v.vat })),
+  };
+}
+
+/** The first of some checks that isn't `ok`. */
+function worstOf(...checks: FinanceAiTotalsCheck[]): FinanceAiTotalsCheck {
+  return checks.find((c) => c !== 'ok') ?? 'ok';
+}
+
+/**
+ * A receipt suggestion without what the dossier has read already (the PDF reader's, the owner's, an e-invoice's): those
+ * stay the form's values. Null when nothing is left.
+ */
+export function receiptSuggestionKept(
+  suggestion: FinanceAiReceiptSuggestion,
+  fields: InvoiceFields,
+  evidence: Readonly<Record<string, FieldEvidence>>,
+): FinanceAiReceiptSuggestion | null {
+  const has = (value: string | number | null, ...paths: string[]) =>
+    !isEmpty(value) || paths.some((p) => isProtectedSource(evidence[p]));
+  const known: Record<string, boolean> = {
+    shop: has(fields.supplier.name, 'supplier.name'),
+    date: has(fields.issueDate, 'issueDate'),
+    total: has(fields.totalGross, 'totalGross'),
+    vat:
+      fields.vat.length > 0 ||
+      has(fields.totalVat, 'totalVat') ||
+      Object.keys(evidence).some((k) => k.startsWith('vat.') && isProtectedSource(evidence[k])),
+    abroad: receiptShopCountry(fields) !== null,
+  };
+  const keys = suggestion.fields.filter((k) => !known[k]);
+  if (keys.length === 0) return null;
+  return {
+    ...suggestion,
+    shop: known.shop ? null : suggestion.shop,
+    date: known.date ? null : suggestion.date,
+    total: known.total ? null : suggestion.total,
+    vat: known.vat ? null : suggestion.vat,
+    abroad: known.abroad ? null : suggestion.abroad,
+    fields: keys,
+  };
 }
 
 /** The receipt form's suggestion from a report. */
@@ -374,14 +467,25 @@ export function applyFinanceAiReport(input: ApplyAiReportInput): ApplyAiReportRe
   if (report.unreadable) return none;
 
   if (isReceipt) {
-    const receipt = receiptSuggestionOf(report);
-    if (!receipt) return none;
+    const read = receiptSuggestionOf(report);
+    const receipt = read ? receiptSuggestionKept(read, existingFields, existingEvidence) : null;
+    if (!read || !receipt) return none;
+    // The figures as the model reported them, then as the form will show them: what the dossier read, the rest AI's.
+    const reported = reportedFigures(report);
+    const rr = report.receipt;
+    const twoTotals =
+      rr?.total != null && report.fields?.totalGross != null && rr.total !== report.fields.totalGross;
+    const shown = { ...receipt, total: receipt.total ?? existingFields.totalGross, vat: receipt.vat ?? null };
     return {
       unreadable: false,
       suggested: [],
       suggestedVat: [],
       receipt,
-      totalsCheck: checkAiTotals({ fields: existingFields, receipt }),
+      totalsCheck: worstOf(
+        twoTotals ? 'sums_mismatch' : 'ok',
+        checkAiTotals({ fields: reported, receipt: read }),
+        checkAiTotals({ fields: reported, receipt: shown }),
+      ),
       unconfirmedFields: [],
       changedCount: receipt.fields.length,
     };
