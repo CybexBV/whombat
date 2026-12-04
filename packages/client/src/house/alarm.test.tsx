@@ -23,6 +23,7 @@ import {
   HOUSE_ALARM_DELAY_STEPS,
   houseAlarmArmNotice,
   houseAlarmCardView,
+  houseAlarmConfigForOptions,
   houseAlarmDelayLength,
   houseAlarmDuration,
   houseAlarmErrorWord,
@@ -341,6 +342,49 @@ describe('changing the alarm settings', () => {
     const extra = withAlarmExtraSafetySensor(config, SENSOR_CAP_ID);
     expect(extra.safetySensors.extraSensorIds).toEqual([SENSOR_CAP_ID]);
     expect(withAlarmExtraSafetySensor(extra, SENSOR_CAP_ID).safetySensors.extraSensorIds).toEqual([]);
+  });
+
+  it('drops picks that left the lists when the editor opens, so Save goes through', () => {
+    const data = sampleSettings();
+    const gone = newId('houseCapability');
+    const sirenId = newId('houseCapability');
+    const anna = newId('principal');
+    const tijn = newId('principal');
+    const stale = {
+      ...data,
+      config: {
+        ...data.config,
+        sensors: [
+          ...data.config.sensors,
+          {
+            deviceId: newId('houseDevice'),
+            capabilityId: gone,
+            modes: ['armed_away' as const],
+            instant: false,
+          },
+        ],
+        sirens: [{ deviceId: newId('houseDevice'), capabilityId: sirenId }],
+        notifyPrincipalIds: [anna, tijn],
+        safetySensors: {
+          ...data.config.safetySensors,
+          extraSensorIds: [gone],
+          excludedSensorIds: [gone, SENSOR_CAP_ID],
+        },
+      },
+      recipientOptions: [
+        { principalId: anna, name: 'Anna', role: 'member' as const, hasAlerts: true },
+        { principalId: tijn, name: 'Tijn', role: 'member' as const, hasAlerts: false },
+      ],
+    } as HouseAlarmSettingsResponse;
+    const loaded = houseAlarmConfigForOptions(stale);
+    expect(loaded.sensors.map((s) => s.capabilityId)).toEqual([SENSOR_CAP_ID]);
+    expect(loaded.sirens).toEqual([]);
+    expect(loaded.notifyPrincipalIds).toEqual([anna]);
+    expect(loaded.safetySensors.extraSensorIds).toEqual([]);
+    expect(loaded.safetySensors.excludedSensorIds).toEqual([SENSOR_CAP_ID]);
+    // Nothing else changes, and “everyone with Alerts” stays everyone.
+    expect(loaded.exitDelaySeconds).toEqual(data.config.exitDelaySeconds);
+    expect(houseAlarmConfigForOptions(data)).toEqual(data.config);
   });
 
   it('steps delays within the list and names sensors and errors in both languages', () => {

@@ -12,6 +12,7 @@ import {
   HOUSE_ALARM_MODES,
   HOUSE_ALARM_TRIGGER_STEPS,
   type HouseSceneDraft,
+  houseAlarmConfigForOptions,
   houseAlarmDuration,
   houseAlarmErrorWord,
   houseAlarmSensorLine,
@@ -844,7 +845,8 @@ function AlarmEditor({
   const locale = rawLocale ?? 'en';
   const w = houseAlarmWords(locale);
   const save = useHouseAlarmSave(burrow);
-  const [config, setConfig] = useState<HouseAlarmConfig>(data.config);
+  // Picks that left the lists (a person without Alerts, a siren that went read-only) would stop every Save.
+  const [config, setConfig] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
   const intruders = data.sensorOptions.filter((o) => o.safetyKind === null);
   const safetyRows = alarmSafetySensorRows(data.sensorOptions, config);
   const sensorModes = (capabilityId: string) => config.sensors.find((s) => s.capabilityId === capabilityId);

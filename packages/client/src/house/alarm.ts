@@ -277,6 +277,33 @@ export function withAlarmRecipient(config: HouseAlarmConfig, principalId: string
   return { ...config, notifyPrincipalIds: next };
 }
 
+/**
+ * The saved settings with only what can still be picked: sensors still offered, sirens that can still sound, people
+ * who still have Alerts. A pick that left the lists can't be unticked in the editor, so it would stop every Save.
+ */
+export function houseAlarmConfigForOptions(
+  data: Pick<HouseAlarmSettingsResponse, 'config' | 'sensorOptions' | 'sirenOptions' | 'recipientOptions'>,
+): HouseAlarmConfig {
+  const sensorIds = new Set<string>(data.sensorOptions.map((o) => o.capabilityId));
+  const sirenIds = new Set<string>(data.sirenOptions.map((o) => o.capabilityId));
+  const alertIds = new Set<string>(
+    data.recipientOptions.filter((r) => r.hasAlerts).map((r) => r.principalId),
+  );
+  const { config } = data;
+  return {
+    ...config,
+    sensors: config.sensors.filter((s) => sensorIds.has(s.capabilityId)),
+    sirens: config.sirens.filter((s) => sirenIds.has(s.capabilityId)),
+    notifyPrincipalIds:
+      config.notifyPrincipalIds === null ? null : config.notifyPrincipalIds.filter((id) => alertIds.has(id)),
+    safetySensors: {
+      ...config.safetySensors,
+      extraSensorIds: config.safetySensors.extraSensorIds.filter((id) => sensorIds.has(id)),
+      excludedSensorIds: config.safetySensors.excludedSensorIds.filter((id) => sensorIds.has(id)),
+    },
+  };
+}
+
 /** The settings with a door, window or motion sensor also watched while the alarm is off, or not. */
 export function withAlarmExtraSafetySensor(config: HouseAlarmConfig, capabilityId: string): HouseAlarmConfig {
   const extra = config.safetySensors.extraSensorIds;
