@@ -1067,20 +1067,23 @@ successful fetch is five days after it (Brussels days; `schedule.ts`, `settledTh
 (`settle.ts`):
 
 - the feed opens after the last statement in the books, a file's or the link's, once its import finished
-  (`opening.ts`); while it is still being imported, or its import stopped, the account is behind (`unfinished`). A
-  statement's last day is whole only when its file's end is at 23:59:59 or later in Brussels time, or at midnight of
-  the next day (`wholeLastDay`); an end without a zone is read in Brussels time (`to_at_local`), and an end stored
-  before that was kept counts as whole only when both readings agree. After a statement that ends partway through
-  its last day the rest of the day would belong to nobody, so the link doesn't join, and once the link would settle
-  that day the account is behind (`partial`). While every statement ends before the day the link started from, the
-  feed keeps that start, so an older month imported later doesn't move the link's first day back;
+  (`opening.ts`); while it is still being imported, or its import stopped, the account is behind (`unfinished`). Where
+  a statement ends is read from its file's end the same way everywhere (`statementEnd`: the reader, the store under its
+  lock, closing a month and the stall check): its last day is whole only from 23:59:59 in Brussels time; an end at
+  00:00:00 that starts its last named day covers the day before whole, so the link takes the named day; an end without
+  a zone is read in Brussels time (`to_at_local`); and an end stored before that was kept is whole as a clock reading,
+  or as an instant in the day's last second in Brussels (a bank's `23:59:59+01:00`), and a repeat export that gives the
+  same end fills the flag. After a statement that ends partway through its last day the rest of the day would belong
+  to nobody, so the link doesn't join, and once the link would settle that day the account is behind (`partial`).
+  While every statement ends before the day the link started from, the feed keeps that start, so an older month
+  imported later doesn't move the link's first day back;
 - without a statement the link invents no opening: the bank's balance proves the closing of the last settled day, so
   that day is where the feed starts (kept on the account as its start), nothing is stored for it, and the days after it
   come in at later reads. The days before come from a statement file; the apps name the first day (`from`) until a
   statement holds the day it started from;
 - after a statement file, a line on the feed's first day that may be one the file holds on its last day (the same
-  amount and nothing to tell them apart, `bank/mixed-sources.ts`) makes the account behind (`overlap`). It is weighed
-  before the balance, so a line held twice is named as such;
+  amount and nothing to tell them apart, `bank/mixed-sources.ts`; for a file that ends at midnight, also on the day it
+  names) makes the account behind (`overlap`). It is weighed before the balance, so a line held twice is named as such;
 - the balance and the lines are weighed only when they are one snapshot: the balance's time is Ponto's
   `currentBalanceReferenceDate` (without it the account waits, `balance_time`), the booked lines must be fetched at
   or after it and within the hour (`lines_time` without a fetch time, `cutoff` otherwise, with the minutes between),
@@ -1088,7 +1091,7 @@ successful fetch is five days after it (Brussels days; `schedule.ts`, `settledTh
 - a day goes in only when the opening plus the day's lines reach the bank's booked balance at the last settled day's
   end: its current balance less every line booked after that day. Lines not booked yet need no execution date and are
   only ever summed: a bank in `PENDING_IN_BALANCE` counts them in its balance, so their sum is taken off; one in
-  `PENDING_OUT_OF_BALANCE` leaves them out; every other bank is unknown, and while it holds any nothing is proved and the account waits (`pending`). When the
+  `PENDING_OUT_OF_BALANCE` leaves them out; every other bank is unknown, and while it holds any, two that cancel out included, nothing is proved and the account waits (`pending`). When the
   sum counts, the pending list must be read whole (`pending_unread`) and come from the same fetch as the booked lines
   (`pending_time`). Both lists are empty until a month beside statement files shows a bank. A balance that doesn't add up stores nothing and the account is behind (`balance`);
 - a wait stores nothing and counts no day as checked; one that goes on makes the account stalled (below). The
@@ -1100,11 +1103,15 @@ successful fetch is five days after it (Brussels days; `schedule.ts`, `settledTh
   known yet (`PONTO_REFERENCE_IS_BANKS` in `days.ts`);
 - a line in another currency, or with more decimals than the currency has, makes the account behind (`unreadable`);
 - one pass stores at most a chunk's worth of whole days; the reader passes again, at most 20 times a read, and the
-  furthest day it reached counts.
+  furthest day it reached counts. The account's last settled day (`through`) moves on only as far as statements whose
+  lines are all in and the link's own checks hold every day since the last it proved (the walk of Closing a month,
+  `close.ts`): when a newer file becomes the opening, or days are stored after it, a gap before it keeps that day
+  where it was.
 
 The statements then take the import's way without an import row of their own: the preview's guards
 (`previewStatements` in `bank/camt.ts`) and the chunk's under the lock (`applyBankChunk`), which reads the opening
-again and stores nothing when it moved. `finance_imports` holds only the owner's files, so the Imports list reads it as
+again and stores nothing when it moved: another statement, or the same one ending elsewhere (its last day, whether
+whole, its stored end time), as when a repeat import gave it an end time while the reader weighed it. `finance_imports` holds only the owner's files, so the Imports list reads it as
 it is. Each store archives Ponto's answers as they came as the statements' original (`envelope.ts`,
 `whombat-bank-link/1`, with whether `referenceIsBanks` held): a JSON file read again only by the link's own reader
 (`readStored` in `bank/camt.ts`), never by the CAMT reader, which gives the same statements line for line.
@@ -1131,7 +1138,8 @@ gone. Once ended the box asks Ponto for none of its
 lines and writes nothing for it; the account is behind (`consent`) until the owner renews it on Ponto's site, and the
 apps say it ended without a date when the bank ended it before the expected one. Ponto's last fetch older than two
 days, or a failed one, makes the account behind (`stale`) once what is settled is in. An account in the books whose
-last day (the link's last settled day, its start, or its last statement) hasn't moved two days past when a working feed
+last day (the link's last settled day, its start, or the last whole day of a statement whose lines are all in, never
+a file still being imported) hasn't moved two days past when a working feed
 would have moved on from it (the start of the sixth day after it), and never sooner than two days after the later of the
 link first seeing it and the business adding it, is behind (`stalled`) whatever the reason, one waiting for its first
 read in the books too: `views.ts` works it out from what is stored, so it holds while the
@@ -1156,7 +1164,8 @@ day on included: *Read now* and a new link publish it even when nothing changed,
 to a day before the month's end (`close.ts`, `bank_link_behind_month`, with that day), read under the write lock.
 Proved runs from the link's last settled day or the day it started from, on through the statements whose lines are
 all in (one the link stored, or a file whose import finished), each from its first day to its last whole day, up to
-the first day none holds; a half-imported file never counts. Settings asks, and closes it anyway with `evenIfLinkBehind`; the app sends a body only with that
+the first day none holds; days between two statements count when the later one opens at the earlier one's closing (a
+quiet weekend the bank wrote no file for). A half-imported file never counts. Settings asks, and closes it anyway with `evenIfLinkBehind`; the app sends a body only with that
 confirmation, so a box at minor 52 takes the close as before. The assistant's close-month card says when the link is
 behind and to which day (in its facts, so a yes after the link moved on is asked again), and the owner's yes to it is
 the confirmation. Lines the link brings in later are kept, but can't be booked in a closed month.
