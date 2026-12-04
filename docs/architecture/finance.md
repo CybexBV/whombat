@@ -1354,7 +1354,8 @@ share this one module.
 From session minor 45 (`FINANCE_RECEIPTS_MINOR`) the owner adds till receipts, types what they print, pairs them with
 their payment and says how an open receipt or invoice was paid (`apps/server/src/finance/receipts/`, the pure rules in
 core's `finance/receipts.ts`). Every new field on the wire is optional and left out below 45, in refusal and stale
-details too (`minor-details.ts`).
+details too (`minor-details.ts`): a stale dossier comes without `typeFirst`, and *Pays an invoice* refuses a held line
+without naming the receipt that holds it (`holder`).
 
 **Adding.** An upload with purpose `receipt` becomes a dossier of kind `receipt` in the business the upload names, else
 in staging, placed by the owner (routing `person`) whatever its text says (`receipts/intake.ts`). A PDF's text is read
@@ -1376,10 +1377,12 @@ archive.
 date, the currency the receipt is printed in (confirmed or picked; left out, the one reading found; neither is refused
 `currency_needed`), the total including VAT in that currency's own decimals, the VAT (an amount per printed rate, at most two and each once; only the printed rate; or
 *No deductible VAT*), what was bought with the questions that choice asks (food and drink in horeca or elsewhere, a
-gift for a relation or staff, a hotel's food or that there is none (a hotel bill with neither is refused `food_needed`),
-and whose stay), whether the receipt shows the
+gift for a relation or staff, a hotel's food or that there is none (a hotel bill with neither is refused `food_needed`,
+and one with a second VAT rate `hotel_one_rate`: the room has one), and whose stay), whether the receipt shows the
 shop's address and whether the shop is abroad. It works on a receipt dossier (`expectedVersion`, refused with words for
-another kind) or on a document just uploaded, making its dossier when intake hasn't yet. The same file uploaded again
+another kind) or on a document just uploaded, making its dossier when intake hasn't yet. A PDF is read before the
+command (`receipts/routes.ts`, `readIntoDossier`), so what it says of its shop decides its VAT; one still unread then
+is refused `still_reading`. The same file uploaded again
 reuses its dossier only while that is an untyped, unbooked receipt with no payment drafted for it, else it is refused.
 Every refusal of receipts names a `details.reason` the web has words for (`receipts/refusals.ts`). The fields become the owner's (evidence `person`), the counterparty is found or made by the shop's name,
 the facts are kept on the dossier (`finance_dossiers.receipt`), and the dossier is planned and drafted in the same
@@ -1395,14 +1398,16 @@ food; food and drink elsewhere and gifts only when the owner says so). Otherwise
 deducted. A receipt whose month is closed is drafted on the first open day after it (`receipts/draft.ts`). Typing is
 refused on a booked dossier and while the owner's or the assistant's draft is on it (`has_draft`); Finance's own draft
 is superseded. The facts count only while the dossier is a receipt: an edit of its day or shop moves them, an edit of
-its amounts is refused with words that point to *Type receipt*, and changing its kind clears them
-(`documents/commands.ts`). The web sends how many seconds the form was open; the root socket's `/finance/receipt-typing`
+its VAT number or address that places the shop in another country decides its VAT again as typing does
+(`receipts/decide.ts`), an edit of its amounts is refused with words that point to *Type receipt*, and changing its kind
+clears them (`documents/commands.ts`). The web sends how many seconds the form was open; the root socket's `/finance/receipt-typing`
 gives only counts of them, per business and month of the receipts' dates (`receipts/typing.ts`).
 
 **The web's form** (`ReceiptModal.tsx`, its state in `receiptModel.ts`) changes through `changeReceiptForm`: a hotel
 room's rate follows the bill's day (`hotelRoomRate`) until the owner picks one, a second rate is always the other one,
-and a food amount and *no food or drink* exclude each other. Turning a receipt into a hotel bill clears the whole
-bill's VAT reading filled in (`vatWholeBill`), unless reading gave the room's VAT apart. `readReceiptForm` doesn't send a hotel bill without one of
+and a food amount and *no food or drink* exclude each other. Turning a receipt into a hotel bill clears every VAT
+amount filled in while it was treated as a whole bill, read or typed (`vatWholeBill`), and a hotel bill keeps one rate
+(no second rate, and no *Add a second rate*). `readReceiptForm` doesn't send a hotel bill without one of
 them, nor a receipt without a currency or a rate. The currency is preselected only from the receipt itself (typed
 before, or read), never from the bank line, and amounts are read in its decimals (a lone separator before three digits
 is the decimals in a three-decimal currency, also with the currency code pasted around it). A shop the receipt places
@@ -1425,7 +1430,8 @@ by the owner), replacing the earlier one, Finance's own draft on the line, or th
 (`expectedDraft`, `stale` on a mismatch). When the receipt's draft is let go because the dossier changed
 (`booking/proposals.ts`), the payment that waited for it goes too and the line waits for the next draft. The link ends
 when the receipt's draft is rejected (`receiptDraftRejected`), when the line is booked, set aside or paired with
-something else (`endLineHold`, under the line's lock, telling the apps), when the owner edits, approves or rejects that
+something else (a booking written by hand, *Make a booking*, an answer or the matcher: `endLineHold`, under the line's
+lock, telling the apps), when the owner edits, approves or rejects that
 payment, when the receipt is set aside or marked a duplicate, or when the dossier stops being a receipt; a second line can't take a receipt added to another line or whose payment is
 drafted (`paymentWaitsOn`). When the receipt isn't drafted yet, the answer carries no payment and the web says it follows. The
 payment's item isn't in the journal until the receipt posts, so its draft stays in `look` with `item_not_in_books`;
@@ -1434,8 +1440,8 @@ from minor 45 that reason names the pending document draft that opens the item (
 each right after its draft, counts them in its number, shows only for two or more, and names a payment it couldn't
 book, or that got a reason to look once its receipt posted, while it goes on with the rest.
 
-**How an open item was paid** (`receipts/asks.ts`). A payable item opened by a receipt or purchase invoice in the
-books' currency that is still open after pending drafts asks once statements cover its receipt day plus three days, or
+**How an open item was paid** (`receipts/asks.ts`). A payable item opened by a receipt or purchase invoice (in the
+books' currency as booked, whatever the document is printed in) that is still open after pending drafts asks once statements cover its receipt day plus three days, or
 its invoice's due date (its date plus 30 days without one). Core's `statementsCover` decides that: every bank account
 of the business with statements that was open on the document's day must have them without a gap from that day, each
 from its own first day (its ledger account's start, else the start of a first statement that opens at zero and whose
@@ -1475,9 +1481,9 @@ past today counts from today (the end of the month after it plus three days, or 
 
 A drafted answer is dated the document's day, moved to the books' start and then to the first open day after a closed
 month (`memorialDay`; the accounts are looked up on that day), has `origin: item_answer` with the answer, made by the
-owner and lines by Finance, and goes to *Book all*; To do names it by its answer and its account. Edited onto other
-terms, it says what it is now (`originAfterEdit`): the cash box or own money by the account it comes from, else the
-owner's own booking (`manual`). Approval and the live
+owner and lines by Finance, and goes to *Book all*; To do names it by its answer and the account it is paid from (its
+line that settles no item). Edited onto other terms, it says what it is now (`originAfterEdit`): the cash box or own
+money by the account it comes from, else it keeps its answer, so it stays a payment of its item. Approval and the live
 `look` refuse it once the item is no longer open for its amount, and an unedited one is superseded like other
 chart-bound answers when the legal form or the role moves (`booking/answers.ts`). *For your accountant* lists posted
 receipts whose facts carry a check as `receipt_check`, their shop and date read from the dossier's own fields and their
@@ -2390,14 +2396,14 @@ hold refused), pays one from a bank line and books the payment once the receipt 
 question each way (own money, the cash box given its role, not a receipt, later, fuel's VAT taken out only on approval
 and left in when the draft is edited to the cash box, a stale amount refused, nothing below minor 45).
 `receipts-paid.int.test.ts` covers when the question asks (a bank line of the amount that can pay, an invoice paid
-after its due day, gaps and closed accounts, a second account opened later and one that had money before its first
+after its due day, a receipt in pounds paid privately in the euros booked, gaps and closed accounts, a second account opened later and one that had money before its first
 statement, *Later* pressed late with every account closed and To do on the business's own day, a stale
 tab, the `cash` gate and history, `Kas` with a closed month or VAT on it as Settings decides, an eenmanszaak's own
 money, fuel of a closed month), and `receipts-follow.int.test.ts` one receipt with one payment (double use, a line kept
 for its receipt, a re-uploaded file, the payment following edits, rejects and a receipt drafted later and the link
-ending; a held line set aside, booked and reversed, picked from a list or pointed to, with the holder named), *Book all* with `bookAfter`, a receipt PDF never drafted from its reading, the currency asked and kept in its
-decimals, a hotel bill (its food required), a shop placed abroad by its own receipt, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
-minor's schemas. Core's `finance/receipts.test.ts` covers the VAT rules and each account's days, `client`'s
+ending; a held line set aside, booked and reversed, paired elsewhere by *Make a booking* or the matcher, freed by its receipt marked not an invoice or a duplicate, picked from a list or pointed to, with the holder named), *Book all* with `bookAfter`, a receipt PDF never drafted from its reading, the currency asked and kept in its
+decimals, a hotel bill (its food required, one rate), a shop placed abroad by its own receipt, by a later edit and by a PDF typed before it was read, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
+minor's schemas and refusals. Core's `finance/receipts.test.ts` covers the VAT rules and each account's days, `client`'s
 `finance/photo.test.ts` the metadata a photo loses and the pictures drawn again or refused, the phone's
 `financeFiles.test.ts` a chosen file told by its bytes, and the web's `receiptModel.test.ts` the form (a hotel bill
 through `changeReceiptForm`, the printed rates, the currency and its decimals), the own-money row, an invoice's

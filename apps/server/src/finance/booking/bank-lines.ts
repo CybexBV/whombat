@@ -49,6 +49,7 @@ import { closeQuestions } from '../documents/questions';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
+import { endLineHold } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
 import {
@@ -427,6 +428,8 @@ export const financeMatchBankLines = financeCommand({
             .update(financeBankLines)
             .set({ status: 'proposed', proposalId: out.proposal.id, updatedAt: ctx.now })
             .where(eq(financeBankLines.id, line.id));
+          // Paired with what it surely pays: a receipt added to the line lets it go.
+          await endLineHold(tx, ctx, line.id, ownerId, line.adminId);
           proposalIds.push(out.proposal.id);
           touched.add(line.adminId);
         } else if (out.kind === 'question' && out.questionId) {

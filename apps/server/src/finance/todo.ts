@@ -305,9 +305,6 @@ function leansTo(routing: FinanceRouting | null): string | null {
 
 type AccountSummary = { code: string; name: string; type: string; role: string | null };
 
-/** Picks the main account of a draft so To do names it without the web loading charts. */
-const PAID_FROM: ReadonlySet<string> = new Set(['current_account', 'private_deposits', 'cash']);
-
 /**
  * The payments that wait only for a ready document draft to be booked (their one reason to look): *Book all* books each
  * right after it, wherever the payment is listed.
@@ -329,6 +326,7 @@ function paymentsAfter(
   return after;
 }
 
+/** Picks the main account of a draft so To do names it without the web loading charts. */
 function pickDraftAccount(
   proposal: FinanceProposal,
   chart: ReadonlyMap<string, AccountSummary> | undefined,
@@ -349,9 +347,15 @@ function pickDraftAccount(
   const all = proposal.lines
     .map((l) => resolve(l.accountCode))
     .filter((a): a is AccountSummary => a !== null);
-  // A receipt's payment from own money or the cash box is named by where the money came from.
+  // A receipt's payment is named by where the money came from: its line that settles no item (own money, the cash box,
+  // or the account the owner edited it onto).
   const paidFrom =
-    proposal.origin?.kind === 'item_answer' ? all.find((a) => PAID_FROM.has(a.role ?? '')) : undefined;
+    proposal.origin?.kind === 'item_answer'
+      ? proposal.lines
+          .filter((l) => l.itemRef === null)
+          .map((l) => resolve(l.accountCode))
+          .find((a): a is AccountSummary => a !== null)
+      : undefined;
   const chosen =
     paidFrom ??
     all.find((a) => a.type === 'expense' || a.type === 'revenue') ??

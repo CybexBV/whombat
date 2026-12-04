@@ -73,7 +73,8 @@ export interface ReceiptForm {
   rateChosen: boolean;
   /**
    * The VAT amounts are the whole bill's: read on the document (reading never tells a room's VAT from its meals'), or
-   * typed before for something other than a hotel. Switching to *Hotel* clears them, so the owner types the room's.
+   * typed while the bill was something other than a hotel. Switching to *Hotel* clears them, so the owner types the
+   * room's.
    */
   vatWholeBill: boolean;
 }
@@ -143,7 +144,11 @@ export function receiptFormFrom(input: {
     vatKind: typed?.vat.kind ?? 'amounts',
     rate: parts?.[0]?.rate ?? (typed?.vat.kind === 'rate' ? typed.vat.rate : null),
     vat,
-    second: parts?.[1] ? { rate: parts[1].rate, vat: asText(parts[1].vat, exponent) } : null,
+    // A hotel bill has one rate, the room's.
+    second:
+      parts?.[1] && typed?.bought !== 'hotel'
+        ? { rate: parts[1].rate, vat: asText(parts[1].vat, exponent) }
+        : null,
     horeca: typed?.horeca ?? false,
     deduct: typed?.deduct ?? false,
     giftFor: typed?.giftFor ?? 'relation',
@@ -166,17 +171,19 @@ const otherRate = (rate: ReceiptRate | null): ReceiptRate => RECEIPT_RATES.find(
 /**
  * The form after the owner changed `patch`: each rate stays once (the second follows the first), a hotel room's rate
  * follows the receipt's day until the owner picks one, a food amount and *no food* exclude each other, and switching to
- * *Hotel* clears the whole bill's VAT (its meals' VAT is never the room's).
+ * *Hotel* clears the VAT filled in for the whole bill, read or typed (its meals' VAT is never the room's). A hotel bill
+ * has one rate, the room's: its meals go in food and drink.
  */
 export function changeReceiptForm(form: ReceiptForm, patch: Partial<ReceiptForm>): ReceiptForm {
   const next = { ...form, ...patch };
-  if (patch.vat !== undefined || patch.second !== undefined) next.vatWholeBill = false;
-  if (patch.bought === 'hotel' && form.bought !== 'hotel' && form.vatWholeBill) {
+  // VAT typed on a hotel bill is the room's; typed on anything else, the whole bill's.
+  if (patch.vat !== undefined || patch.second !== undefined) next.vatWholeBill = next.bought !== 'hotel';
+  if (patch.bought === 'hotel' && form.bought !== 'hotel' && next.vatWholeBill) {
     next.vat = '';
-    next.second = null;
     next.rateChosen = false;
     next.vatWholeBill = false;
   }
+  if (next.bought === 'hotel') next.second = null;
   if (patch.rate !== undefined) next.rateChosen = true;
   if (patch.second?.rate !== undefined && patch.second.rate === next.rate) {
     next.rate = otherRate(patch.second.rate);
