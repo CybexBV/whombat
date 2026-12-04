@@ -282,9 +282,9 @@ export type SettlementDraftProblem = 'outdated' | 'codes' | 'amounts' | 'day';
 /**
  * Whether a settlement draft still settles what its filed return needs (`plan`, on `settlementDay`). One Whombat drafted
  * and nobody changed must be exactly the plan. One the owner (or the assistant) edited keeps to the settlement's own
- * rules: every line coded `none`, so no return counts it again; each part the plan books (the VAT accounts,
- * `vat_settlement`, the rounding and the difference) on its own account at its amount, and no other line; dated in the
- * period or after it, in an open month. A new day or new words are theirs.
+ * rules: every line coded `none`, so no return counts it again; the plan's own lines (the VAT accounts,
+ * `vat_settlement`, the rounding and the difference), each on its account with its debit and credit, in any order, and
+ * no other line; dated in the period or after it, in an open month. A new day or new words are theirs.
  */
 export function settlementDraftProblem(
   draft: { entryDate: string; lines: readonly ProposalLine[]; edited: boolean },
@@ -295,16 +295,9 @@ export function settlementDraftProblem(
   if (!draft.edited)
     return sameSettlement(draft, { entryDate: ctx.settlementDay, lines: plan.lines }) ? null : 'outdated';
   if (draft.lines.some((l) => l.vatCode !== 'none')) return 'codes';
-  const planned = new Set(plan.lines.map((l) => l.accountCode));
-  if (draft.lines.some((l) => !planned.has(l.accountCode))) return 'amounts';
-  const net = (lines: readonly { accountCode: string; debit: number; credit: number }[]) => {
-    const out = new Map<string, number>();
-    for (const l of lines) out.set(l.accountCode, (out.get(l.accountCode) ?? 0) + l.debit - l.credit);
-    return out;
-  };
-  const want = net(plan.lines);
-  const got = net(draft.lines);
-  for (const code of planned) if ((want.get(code) ?? 0) !== (got.get(code) ?? 0)) return 'amounts';
+  // Line by line, not net per account: two lines that cancel out on a planned account would book what nobody filed.
+  // The day is checked on its own below.
+  if (!sameSettlement(draft, { entryDate: draft.entryDate, lines: plan.lines })) return 'amounts';
   if (draft.entryDate < periodRange(ctx.period).from || ctx.closed.has(monthOf(draft.entryDate)))
     return 'day';
   return null;

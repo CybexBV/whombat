@@ -6,6 +6,7 @@
  * files, reverses and approves through the commit pipeline and reads the journal back.
  */
 
+import type { ProposalLine } from '@whombat/core';
 import { betalingskenmerkCheckDigit } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -297,6 +298,23 @@ describe('an edited settlement draft', () => {
       lines: draft.lines.map((l) => (l === suspense ? { ...l, accountCode: '4200' } : l)),
     });
     expect(updated.status).toBe('ok');
+    await expect(approve(draftId)).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'not_ready', reason: 'vat_settlement_amounts' }) },
+    });
+    expect(await balance(admin, '1500')).toBe(-21_000);
+
+    // Back on suspense, but as €1,010 debit and €1,000 credit: the same net, with €1,000 nobody filed.
+    const edited = await proposal(draftId);
+    const offset = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: draftId,
+      expectedVersion: edited.version,
+      lines: [
+        ...draft.lines.filter((l) => l !== suspense),
+        { ...(suspense as ProposalLine), debit: 101_000, credit: 0 },
+        { ...(suspense as ProposalLine), debit: 0, credit: 100_000 },
+      ],
+    });
+    expect(offset.status).toBe('ok');
     await expect(approve(draftId)).rejects.toMatchObject({
       extra: { details: expect.objectContaining({ code: 'not_ready', reason: 'vat_settlement_amounts' }) },
     });
