@@ -1,4 +1,4 @@
-# Whombat House: setting up the house's own integrations in the apps (HOU-460…HOU-479)
+# Whombat House: setting up the house's own integrations in the apps (HOU-460…HOU-479, HOU-900…HOU-903)
 
 Decisions for the screens on web and phone where the owner adds, sets up, repairs and removes the house service's
 native integrations (House settings → Add a source, and each integration's page), and for the shared client code behind
@@ -49,3 +49,12 @@ them (`packages/client/src/houseNative/`). The house service, the engine and the
 |---|---|---|
 | HOU-478 | **A Matter QR code is typed or pasted (the `MT:` text), not scanned with the camera, for now.** | Scanning needs camera permission and a scanner on both apps; the typed code works for every Matter device. |
 | HOU-479 | **The made-up integrations world in the fixtures is off unless asked for** (`whombat:fixture-house-native` or `VITE_FIXTURE_HOUSE_NATIVE` on web, `EXPO_PUBLIC_WHOMBAT_HOUSE_NATIVE` on the phone). | House's visual baselines keep matching house.html while the setup screens have no mock of their own. |
+
+## Native-first House setup and guided Home Assistant take-over
+
+| # | Decision | Why |
+|---|---|---|
+| HOU-900 | **From session minor `HOUSE_SETUP_FIRST_MINOR` (83), `house.preview` lists running native integrations (`nativeSources`) and their rooms first and marks catalog connections (Home Assistant, Victron, Protect) as optional imports (`selected: false`).** | New houses start with Whombat's own integrations instead of defaulting to Home Assistant as a proxy; older apps keep the catalog-only preview (`selected: true`, no `nativeSources`). |
+| HOU-901 | **House setup on web and phone leads with running native integrations, hubs found on the network (`house.native.found`), and an expandable list to run `HouseSetupFlow` inline (`addToHouse: false`) before a house exists, deduplicating room chips across sources and sending `nativeInstanceIds` alongside optional `connectionIds`.** | An owner with only native hubs can set up a house with no Home Assistant; deduplicating rooms per floor matches server room merging when multiple bridges share room names. |
+| HOU-902 | **On a house with a Home Assistant source, a calm owner-only “Let Whombat take over” card appears only when Home Assistant holds unmoved devices of a shared integration Whombat can run side by side (`hue`, `shelly`, `homewizard`, `esphome`, `sonos`, `motionblinds`, `doorbird`) and a matching hub is found on the network or already running.** | Keeps the House page calm and queries network discovery only after `house.move.matches` confirms shared Home Assistant devices exist, leaving existing layouts and visual baselines untouched when unused. |
+| HOU-903 | **Opening a take-over card runs a two-step guided flow inside House settings: set up or attach the native integration if needed (skipping setup when already ready), then hand straight into the `scope: 'matched'` move preview (“Move all matched”) with Home Assistant left running side by side.** | Reuses the move preview, safety checks, and rollback path so the owner sees what moves, what stays and why, and nothing moves without their explicit yes. |

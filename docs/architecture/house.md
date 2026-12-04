@@ -56,7 +56,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
-  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`):
+  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`;
+  native-first setup preview from 83, `HOUSE_SETUP_FIRST_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
@@ -604,9 +605,13 @@ form:
   house doesn't fit one page); `page.ts` names the Technical tile as the house does (“Technical” when it has no single name) and words the Technical row and tile from the house's own Technical devices,
   says what a pinned device tile looks like and does by its capability, and which door buttons show (kept, switched
   off, while a source is down); `useHouseTapState().runOnce` sends a door's or a blind's command once until the box
-  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every
-  eligible source) and filters rooms in the app as sources are toggled; it asks about no switch, button or cover (the
-  preview's `needsWord` is always empty, and the apps show its section only when an older box fills it). Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
+  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`; from
+  `HOUSE_SETUP_FIRST_MINOR` listing running native integrations in `nativeSources` and their rooms first and marking
+  catalog connections optional with `selected: false`), pairs it with `house.native.found` and inline `HouseSetupFlow`
+  setup (`addToHouse: false`) so the owner can add native hubs before a house exists, deduplicates room chips per floor
+  as sources are toggled, and submits `nativeInstanceIds` alongside optional `connectionIds`; it asks about no switch,
+  button or cover (the preview's `needsWord` is always empty, and the apps show its section only when an older box fills
+  it). Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
 - House settings' Doors and gates and Technical (owner only; `docs/decisions/house-settings.md`) list devices from
@@ -637,6 +642,13 @@ form:
   it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
   the turn's own English `words`, then a plain line; never a raw key. A box below `HOUSE_NATIVE_MINOR` keeps the connections list.
   `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
+  On a house with a Home Assistant source, a calm owner-only “Let Whombat take over” card (`HouseTakeoverCard` and
+  `HouseTakeoverFlow` in `HouseTakeoverScreens.tsx`, offers selected by `houseTakeoverOffers` in
+  `@whombat/client/house-moving`) appears when Home Assistant holds unmoved devices of a shared integration Whombat can
+  run side by side (`hue`, `shelly`, `homewizard`, `esphome`, `sonos`, `motionblinds`, `doorbird`) and a matching hub is
+  found on the network or already running; opening it stacks into House settings, sets up or attaches the native
+  integration if needed, and hands straight into the `scope: 'matched'` move preview so nothing moves without the
+  owner's yes and Home Assistant stays running side by side.
 - A member sees House in their own app once `house.status` says the owner shares it (remembered per box): a sidebar
   row after Chat on the web (`BurrowShell`), a tab after Chat on the phone (`MEMBER_HOUSE_TABS` in `memberApp.ts`).
   The page is the owner's page as the box projects it for them, with their own row heading For you, no House
