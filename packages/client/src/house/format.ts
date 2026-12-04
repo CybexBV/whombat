@@ -250,15 +250,20 @@ export function formatHouseStatus(
           return w.status.alarmArmedNight;
         case 'armed_vacation':
           return w.status.alarmArmedVacation;
+        case 'armed_custom_bypass':
+          return w.status.alarmArmedCustom;
         case 'disarmed':
           return w.status.alarmDisarmed;
+        case 'disarming':
+          return w.status.alarmDisarming;
         case 'arming':
         case 'pending':
           return w.status.alarmPending;
         case 'triggered':
           return w.status.alarmTriggered;
         default:
-          return status.state;
+          // Never a raw source word, and never “Disarmed” for a state nobody reported.
+          return w.status.unknown;
       }
     case 'alert':
       return status.active ? w.status.active : w.status.normal;
@@ -410,7 +415,7 @@ export function formatHouseDoorState(
   const w = clientTree(locale, HOUSE_WORDS);
   if (!door.available) return w.status.unavailable;
   if (door.doorKind === 'alarm') {
-    return formatHouseStatus({ kind: 'alarm', state: door.alarmState ?? 'disarmed' }, locale);
+    return formatHouseStatus({ kind: 'alarm', state: door.alarmState ?? '' }, locale);
   }
   if (door.doorKind === 'lock') {
     if (door.needsCode) {

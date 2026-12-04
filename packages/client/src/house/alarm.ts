@@ -280,8 +280,19 @@ export function houseAlarmErrorWord(err: unknown, locale?: string | null): strin
 }
 
 /** How the alarm's card on the House page looks and what it offers at this moment. */
+/**
+ * What the card shows: Whombat's own states, the other armed kinds and the disarming a bridged alarm reports, and
+ * `unknown` for anything else (no state yet, unavailable, or a word the apps don't know).
+ */
+export type HouseAlarmCardState =
+  | HouseAlarmState
+  | 'armed_vacation'
+  | 'armed_custom_bypass'
+  | 'disarming'
+  | 'unknown';
+
 export interface HouseAlarmCardView {
-  state: HouseAlarmState;
+  state: HouseAlarmCardState;
   /** Calm while disarmed or armed, warn while a delay runs, bad while it goes off. */
   tone: 'calm' | 'warn' | 'bad';
   /** The state line (“Armed away”, “Entry delay · 12 s to disarm”). */
@@ -290,21 +301,36 @@ export interface HouseAlarmCardView {
   notes: string[];
   /** Seconds left on the running delay, for the live countdown; null when nothing runs. */
   secondsLeft: number | null;
-  /** The buttons it shows now: arm while disarmed, Disarm otherwise. */
+  /** The buttons it shows now: arm while disarmed, Disarm while armed or on its way, none while unknown. */
   actions: Array<{ kind: HouseAlarmDoorCommand; label: string; asksFirst: boolean }>;
   /** True while its source can't be reached: the buttons stay, switched off. */
   disabled: boolean;
 }
 
-const ALARM_STATES: ReadonlySet<string> = new Set([
+const ALARM_CARD_STATES: ReadonlySet<string> = new Set<HouseAlarmCardState>([
   'disarmed',
   'arming',
   'armed_home',
   'armed_away',
   'armed_night',
+  'armed_vacation',
+  'armed_custom_bypass',
   'pending',
   'triggered',
+  'disarming',
 ]);
+
+/** A state the card knows, or `unknown`: never “Disarmed” for a state nobody reported. */
+export function houseAlarmCardState(raw: string | null | undefined): HouseAlarmCardState {
+  return raw && ALARM_CARD_STATES.has(raw) ? (raw as HouseAlarmCardState) : 'unknown';
+}
+
+/** The buttons for a state: arm only while disarmed, nothing while unknown or already disarming. */
+function alarmCardCommands(state: HouseAlarmCardState): HouseAlarmDoorCommand[] {
+  if (state === 'disarmed') return ['arm_away', 'arm_home', 'arm_night'];
+  if (state === 'unknown' || state === 'disarming') return [];
+  return ['disarm'];
+}
 
 function fill(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
@@ -331,7 +357,7 @@ export function houseAlarmCardView(
   locale?: string | null,
 ): HouseAlarmCardView {
   const w = houseAlarmWords(locale);
-  const state = (ALARM_STATES.has(door.alarmState ?? '') ? door.alarmState : 'disarmed') as HouseAlarmState;
+  const state = houseAlarmCardState(door.alarmState);
   const secondsLeft =
     state === 'arming' || state === 'pending' ? alarmRemainingSeconds(door.alarmDeadlineAt, nowMs) : null;
   let line: string = w.states[state];
@@ -346,17 +372,16 @@ export function houseAlarmCardView(
     );
   }
   const leftOut = door.alarmBypassedNames ?? [];
-  if (state !== 'disarmed' && leftOut.length > 0)
-    notes.push(fill(w.card.leftOut, { names: leftOut.join(', ') }));
+  const watching = state !== 'disarmed' && state !== 'disarming' && state !== 'unknown';
+  if (watching && leftOut.length > 0) notes.push(fill(w.card.leftOut, { names: leftOut.join(', ') }));
   const offered = new Map(door.actions.map((a) => [a.kind, a]));
-  const kinds: HouseAlarmDoorCommand[] =
-    state === 'disarmed' ? ['arm_away', 'arm_home', 'arm_night'] : ['disarm'];
-  const actions = kinds
+  const actions = alarmCardCommands(state)
     .filter((kind) => offered.has(kind))
     .map((kind) => ({ kind, label: w.actions[kind], asksFirst: isAlarmDisarmCommand(kind) }));
+  const onItsWay = state === 'pending' || state === 'arming' || state === 'disarming';
   return {
     state,
-    tone: state === 'triggered' ? 'bad' : state === 'pending' || state === 'arming' ? 'warn' : 'calm',
+    tone: state === 'triggered' ? 'bad' : onItsWay ? 'warn' : 'calm',
     line,
     notes,
     secondsLeft,

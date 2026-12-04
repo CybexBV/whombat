@@ -19,6 +19,7 @@ import {
   alarmSkippedNames,
   alarmStateKey,
   findAlarmDoor,
+  formatHouseDoorState,
   HOUSE_ALARM_DELAY_STEPS,
   houseAlarmArmNotice,
   houseAlarmCardView,
@@ -481,7 +482,7 @@ describe('house alarm React hooks', () => {
 
 describe('houseAlarmCardView', () => {
   const door = {
-    alarmState: 'disarmed' as const,
+    alarmState: 'disarmed' as string | null,
     alarmDeadlineAt: null,
     alarmBypassedNames: [] as string[],
     alarmTriggerSensor: null,
@@ -529,6 +530,69 @@ describe('houseAlarmCardView', () => {
     expect(pending.notes.join(' ')).toContain('Achterdeur');
     expect(houseAlarmCardView({ ...door, alarmState: 'triggered' }, now, 'en').tone).toBe('bad');
     expect(houseAlarmCardView({ ...door, stale: true }, now, 'en').disabled).toBe(true);
+  });
+
+  it('never says Disarmed for a state nobody reported, and offers nothing then', () => {
+    for (const alarmState of [null, '', 'unknown', 'unavailable', 'something_new']) {
+      const view = houseAlarmCardView({ ...door, alarmState }, 0, 'en');
+      expect(view.state, String(alarmState)).toBe('unknown');
+      expect(view.line).toBe('Not known right now');
+      expect(view.actions).toEqual([]);
+      expect(
+        formatHouseDoorState(
+          { ...door, doorKind: 'alarm', alarmState, open: null, locked: null, needsCode: false },
+          'en',
+        ),
+      ).toBe('Unknown');
+    }
+    expect(houseAlarmCardView({ ...door, alarmState: null }, 0, 'nl').line).toBe('Nu niet bekend');
+  });
+
+  it('shows a bridged alarm’s other armed kinds as armed, with only Disarm', () => {
+    // A Home Assistant panel reports these; Whombat's own alarm never does.
+    const bridged = { ...door, actions: door.actions.filter((a) => a.kind !== 'arm_night') };
+    for (const [alarmState, line] of [
+      ['armed_vacation', 'Armed vacation'],
+      ['armed_custom_bypass', 'Armed custom'],
+    ] as const) {
+      const view = houseAlarmCardView({ ...bridged, alarmState, alarmBypassedNames: ['Raam'] }, 0, 'en');
+      expect(view.state).toBe(alarmState);
+      expect(view.line).toBe(line);
+      expect(view.tone).toBe('calm');
+      expect(view.actions.map((a) => a.kind)).toEqual(['disarm']);
+      expect(view.notes.join(' ')).toContain('Raam');
+    }
+    expect(
+      formatHouseDoorState(
+        {
+          ...door,
+          doorKind: 'alarm',
+          alarmState: 'armed_custom_bypass',
+          open: null,
+          locked: null,
+          needsCode: false,
+        },
+        'en',
+      ),
+    ).toBe('Armed custom');
+  });
+
+  it('shows arming and disarming as on their way', () => {
+    const arming = houseAlarmCardView({ ...door, alarmState: 'arming', alarmDeadlineAt: null }, 0, 'en');
+    expect(arming.tone).toBe('warn');
+    expect(arming.line).toBe('Arming');
+    expect(arming.secondsLeft).toBeNull();
+    expect(arming.actions.map((a) => a.kind)).toEqual(['disarm']);
+    const disarming = houseAlarmCardView(
+      { ...door, alarmState: 'disarming', alarmBypassedNames: ['Raam'] },
+      0,
+      'en',
+    );
+    expect(disarming.tone).toBe('warn');
+    expect(disarming.line).toBe('Disarming');
+    expect(disarming.actions).toEqual([]);
+    expect(disarming.notes).toEqual([]);
+    expect(houseAlarmCardView({ ...door, alarmState: 'disarming' }, 0, 'nl').line).toBe('Uitschakelen');
   });
 
   it('names what arming left out and what is not reporting', () => {
