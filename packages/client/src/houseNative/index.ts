@@ -5,7 +5,10 @@
  */
 import type { BrandMarkName } from '@whombat/brand';
 import {
+  capSetupStepWait,
   HOUSE_INTEGRATIONS,
+  HOUSE_SERVER_REMOVE_WAIT_MS,
+  HOUSE_SERVER_SETUP_BEGIN_WAIT_MS,
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
   type HouseDeviceRemoveOutcome,
   type HouseIntegrationId,
@@ -19,10 +22,12 @@ import {
   type HouseSetupTurn,
   HouseSetupTurn as HouseSetupTurnSchema,
   type HouseSetupWords,
+  houseServerSetupTurnWaitMs,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
+import { SESSION_MAX_DEADLINE_MS } from '@whombat/protocol';
 import { HOUSE_NATIVE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { houseRefusal } from '../house/index';
 import type { WhombatClient } from '../http/client';
@@ -343,10 +348,54 @@ export function toBase64(bytes: Uint8Array): string {
   return out;
 }
 
+/** How long the server waits for a house service that is starting before it answers “starting”. */
+const HOUSE_SERVICE_START_WAIT_MS = 20_000;
+/** The server's own wait for one quick answer of the house service (its status, what discovery found). */
+const HOUSE_SERVICE_QUICK_WAIT_MS = 15_000;
+/** Time for the answer to travel back on top of the server's own wait. */
+const NATIVE_CALL_MARGIN_MS = 5_000;
+
+/**
+ * How long an app waits for a native House call: the server's own wait for the house service, the start it may wait
+ * for first, and a margin. The box sends no “accepted” for these, so without it the session's usual 30 s would cut off
+ * a person still pressing a button or opening a pairing window. Never more than one session request may take.
+ */
+export function houseNativeDeadlineMs(
+  call:
+    | { op: 'found' }
+    | { op: 'begin' }
+    | { op: 'continue'; step: HouseSetupStep | null }
+    | { op: 'deviceRemove' }
+    | { op: 'instanceRemove' },
+): number {
+  const server =
+    call.op === 'found'
+      ? HOUSE_SERVICE_START_WAIT_MS + HOUSE_SERVICE_QUICK_WAIT_MS
+      : call.op === 'begin'
+        ? HOUSE_SERVICE_START_WAIT_MS + HOUSE_SERVER_SETUP_BEGIN_WAIT_MS
+        : call.op === 'continue'
+          ? houseServerSetupTurnWaitMs(capSetupStepWait(call.step))
+          : call.op === 'deviceRemove'
+            ? HOUSE_SERVER_REMOVE_WAIT_MS
+            : // The removal, then the house service's list of what it still runs.
+              HOUSE_SERVER_REMOVE_WAIT_MS + HOUSE_SERVICE_QUICK_WAIT_MS;
+  return Math.min(SESSION_MAX_DEADLINE_MS, server + NATIVE_CALL_MARGIN_MS);
+}
+
+/**
+ * Whether a setup file fits inside its answer. The box judges by the base64's length, which counts a file up to two
+ * bytes larger than it is, so it judges the same way here; a larger file goes through the upload stream.
+ */
+export function setupFileGoesInline(size: number): boolean {
+  return Math.ceil(size / 3) * 3 <= HOUSE_SETUP_INLINE_FILE_MAX_BYTES;
+}
+
 export interface SendSetupFileInput {
   client: WhombatClient;
   burrow: string;
   setupId: string;
+  /** The file step being answered, for how long its turn may take. */
+  step: HouseSetupStep | null;
   file: ChunkSource;
   onProgress?: (fraction: number) => void;
   signal?: AbortSignal;
@@ -357,9 +406,9 @@ export interface SendSetupFileInput {
  * `house-setup-file` upload stream (the server forwards it to the integration and answers with the next turn).
  */
 export async function sendSetupFile(input: SendSetupFileInput): Promise<HouseSetupTurn> {
-  const { client, burrow, setupId, file, onProgress, signal } = input;
+  const { client, burrow, setupId, step, file, onProgress, signal } = input;
   // Without a session (the web's fixture mode) only the inline answer exists.
-  if (file.size > HOUSE_SETUP_INLINE_FILE_MAX_BYTES && client.session) {
+  if (!setupFileGoesInline(file.size) && client.session) {
     const done = await client.session.upload(
       { type: 'house-setup-file', burrow, setupId, name: file.name },
       file,
@@ -376,6 +425,7 @@ export async function sendSetupFile(input: SendSetupFileInput): Promise<HouseSet
   const res = await client.request(api.house['native.setupContinue'], {
     params: { burrow },
     body: { setupId, answer: { kind: 'file', name: file.name, contentBase64: toBase64(bytes) } },
+    deadlineMs: houseNativeDeadlineMs({ op: 'continue', step }),
     ...(signal ? { signal } : {}),
   });
   if (res.status !== 'ok') throw new Error(res.status === 'blocked' ? res.message : 'setup_continue_failed');
@@ -431,14 +481,17 @@ export function secondsLeft(since: number, seconds: number, now: number): number
   return Math.max(0, seconds - Math.floor((now - since) / 1000));
 }
 
-/** The setup to start when the owner sets an integration up again: the thing found with the same key, if any. */
+/**
+ * The setup to start when the owner sets an integration up again: the thing found with the same key, if any, and the
+ * instance it is for (a setup that ends on another one made a new integration).
+ */
 export function againSetup(
-  instance: Pick<HouseNativeInstanceSummary, 'integration' | 'uniqueKey'>,
+  instance: Pick<HouseNativeInstanceSummary, 'id' | 'integration' | 'uniqueKey'>,
   found: readonly HouseNativeFound[] | null | undefined,
-): { integration: HouseIntegrationId; found: HouseNativeFound | null } {
+): { integration: HouseIntegrationId; found: HouseNativeFound | null; instanceId: string } {
   const match =
     found?.find((f) => f.integration === instance.integration && f.key === instance.uniqueKey) ?? null;
-  return { integration: instance.integration, found: match };
+  return { integration: instance.integration, found: match, instanceId: instance.id };
 }
 
 /** A refused request in the person's words (the box's own message is English and for the logs). */

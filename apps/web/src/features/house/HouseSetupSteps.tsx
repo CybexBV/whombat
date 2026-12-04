@@ -106,7 +106,7 @@ export function HouseSetupFlow({
       ) : view.phase === 'done' ? (
         (() => {
           const inHouse = view.inHouse || inHouseNow;
-          const text = setupDoneText({ title: view.title, inHouse }, begin.purpose, locale);
+          const text = setupDoneText({ title: view.title, inHouse }, view.purpose, locale);
           return (
             <div className={styles.nativeDone} role="status">
               <b>{text.title}</b>

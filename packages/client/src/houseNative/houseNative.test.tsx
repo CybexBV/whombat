@@ -25,6 +25,7 @@ import {
   formatCountdown,
   formProblems,
   foundInOrder,
+  houseNativeDeadlineMs,
   houseNativeFailureText,
   houseServiceStarting,
   houseSetupText,
@@ -36,6 +37,7 @@ import {
   secondsLeft,
   setupDoneText,
   setupErrorText,
+  setupFileGoesInline,
   setupProblemLines,
   stepText,
 } from './index';
@@ -270,12 +272,13 @@ describe('lists', () => {
       },
     ] as const;
     expect(foundInOrder([...found]).map((f) => f.key)).toEqual(['k2', 'k1']);
-    const inst = { integration: 'shelly', uniqueKey: 'k1' } as Pick<
+    const inst = { id: 'hin_1', integration: 'shelly', uniqueKey: 'k1' } as Pick<
       HouseNativeInstanceSummary,
-      'integration' | 'uniqueKey'
+      'id' | 'integration' | 'uniqueKey'
     >;
     expect(againSetup(inst, [...found]).found?.key).toBe('k1');
     expect(againSetup(inst, []).found).toBeNull();
+    expect(againSetup(inst, []).instanceId).toBe('hin_1');
   });
 });
 
@@ -321,9 +324,15 @@ interface Recorded {
   body: Record<string, unknown> | null;
 }
 
-function nativeWorld(kind: HouseNativeFixtureKind, options: { startingAnswers?: number } = {}) {
+function nativeWorld(
+  kind: HouseNativeFixtureKind,
+  options: { startingAnswers?: number; waitMs?: number; deadlineMs?: number } = {},
+) {
+  const { deadlineMs, ...worldOptions } = options;
   const house = createHouseFixtureWorld({ kind: 'seeded' });
-  const world = createHouseNativeFixtureWorld({ kind, waitMs: 0, ...options }, (req) => house.handle(req));
+  const world = createHouseNativeFixtureWorld({ kind, waitMs: 0, ...worldOptions }, (req) =>
+    house.handle(req),
+  );
   const calls: Recorded[] = [];
   const fetch = async (url: string, init: RequestInit) => {
     const req = new Request(new URL(url, 'http://box.example.com'), init);
@@ -338,7 +347,8 @@ function nativeWorld(kind: HouseNativeFixtureKind, options: { startingAnswers?: 
       new Response(JSON.stringify({ error: { code: 'not_found', message: 'none' } }), { status: 404 })
     );
   };
-  const client = fakeClient(fetch);
+  // `deadlineMs` stands in for the session's usual 30 s: a call that sets no deadline of its own gets it.
+  const client = fakeClient(fetch, deadlineMs ? { fake: { session: { deadlineMs } } } : {});
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WhombatClientProvider client={client} queryClient={qc}>
@@ -445,14 +455,84 @@ describe('a setup, turn by turn', () => {
   });
 
   it('waits calmly while the house service starts, then lists what it found', async () => {
-    const { wrapper, client } = nativeWorld('starting', { startingAnswers: 1 });
+    const { wrapper, client } = nativeWorld('starting', { startingAnswers: 3 });
     // The screens ask only a box whose protocol they know: open the session first.
     client.session.connect();
     await waitFor(() => expect(client.session.state().status).toBe('open'));
-    const { result } = renderHook(() => useHouseNativeFound('thuis'), { wrapper });
+    const { result } = renderHook(() => useHouseNativeFound('thuis', { retryMs: 100 }), { wrapper });
     await waitFor(() => expect(result.current.starting).toBe(true));
     expect(result.current.isError).toBe(false);
-    await waitFor(() => expect(result.current.data?.found.length).toBeGreaterThan(0), { timeout: 6_000 });
+    await waitFor(() => expect(result.current.data?.found.length).toBeGreaterThan(0));
     expect(houseServiceStarting(new Error('x'))).toBe(false);
-  }, 15_000);
+  });
+
+  it('waits for a button press as long as its step lets the person take, past the session’s usual deadline', async () => {
+    // The press takes 300 ms against a usual deadline of 150 ms: as a 40 s press against the usual 30 s.
+    const { wrapper } = nativeWorld('seeded', { waitMs: 300, deadlineMs: 150 });
+    const { result } = renderHook(() => useHouseNativeSetup('thuis'), { wrapper });
+    await act(async () => {
+      await result.current.begin({ integration: 'hue', purpose: 'new' });
+    });
+    await act(async () => {
+      await result.current.answer({ kind: 'form', values: { host: '192.0.2.21' } });
+    });
+    expect(result.current.view.phase === 'step' && result.current.view.step.kind).toBe('press_button');
+    await act(async () => {
+      await result.current.answer({ kind: 'pressed' });
+    });
+    await waitFor(() => expect(result.current.view.phase).toBe('done'));
+  });
+
+  it('calls a setup again that ends on another hub a new integration, and puts it into House', async () => {
+    const { calls, wrapper } = nativeWorld('seeded');
+    const { result } = renderHook(() => useHouseNativeSetup('thuis'), { wrapper });
+    await act(async () => {
+      await result.current.begin({ integration: 'shelly', purpose: 'again', instanceId: 'hin_fx_shelly' });
+    });
+    await act(async () => {
+      await result.current.answer({ kind: 'form', values: { host: '192.0.2.77' } });
+    });
+    await act(async () => {
+      await result.current.answer({ kind: 'form', values: { password: 'new-password' } });
+    });
+    await waitFor(() => expect(result.current.view.phase).toBe('done'));
+    const done = result.current.view;
+    if (done.phase !== 'done') throw new Error('not done');
+    expect(done.instanceId).not.toBe('hin_fx_shelly');
+    expect(done.purpose).toBe('new');
+    expect(done.inHouse).toBe(true);
+    const roomsSet = calls.find((c) => c.path.endsWith('/house/rooms') && c.method === 'PUT');
+    expect(roomsSet?.body?.addNativeInstanceIds).toEqual([done.instanceId]);
+    expect(setupDoneText(done, done.purpose, 'en').title).not.toMatch(/again/);
+  });
+});
+
+describe('how long the apps wait', () => {
+  it('gives every native call the server’s own wait and a margin, never more than a session request may take', () => {
+    const press = { kind: 'press_button', stepKey: 'hue.press_link', seconds: 30 } as const;
+    const longest = { kind: 'pairing_window', stepKey: 'zigbee.pairing_window', seconds: 270 } as const;
+    // Each is longer than the session's usual 30 s.
+    expect(houseNativeDeadlineMs({ op: 'continue', step: press })).toBeGreaterThan(65_000);
+    expect(houseNativeDeadlineMs({ op: 'continue', step: null })).toBeGreaterThan(60_000);
+    expect(houseNativeDeadlineMs({ op: 'begin' })).toBeGreaterThan(55_000);
+    expect(houseNativeDeadlineMs({ op: 'found' })).toBeGreaterThan(35_000);
+    expect(houseNativeDeadlineMs({ op: 'deviceRemove' })).toBeGreaterThan(35_000);
+    expect(houseNativeDeadlineMs({ op: 'instanceRemove' })).toBeGreaterThan(
+      houseNativeDeadlineMs({ op: 'deviceRemove' }),
+    );
+    expect(houseNativeDeadlineMs({ op: 'continue', step: longest })).toBeGreaterThan(290_000);
+    expect(houseNativeDeadlineMs({ op: 'continue', step: { ...longest, seconds: 600 } })).toBeLessThanOrEqual(
+      300_000,
+    );
+  });
+
+  it('sends a file inline only when the box, judging by its base64, takes it inline', () => {
+    // The box reckons a file's size from its base64: floor(length * 3 / 4).
+    const boxSize = (bytes: number) => Math.floor((Math.ceil(bytes / 3) * 4 * 3) / 4);
+    for (const bytes of [1, 32_765, 32_766, 32_767, 32_768, 40_000]) {
+      expect(setupFileGoesInline(bytes), String(bytes)).toBe(boxSize(bytes) <= 32 * 1024);
+    }
+    expect(setupFileGoesInline(32_766)).toBe(true);
+    expect(setupFileGoesInline(32_767)).toBe(false);
+  });
 });

@@ -23,7 +23,13 @@ import { HOUSE_READS, invalidateHouseQueries } from '../query/house';
 import { endpointKey, QUERY_ROOT, queryKeys } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
 import type { ChunkSource } from '../session/types';
-import { houseNativeAvailable, houseServiceStarting, sendSetupFile, setupGone } from './index';
+import {
+  houseNativeAvailable,
+  houseNativeDeadlineMs,
+  houseServiceStarting,
+  sendSetupFile,
+  setupGone,
+} from './index';
 
 const h = api.house;
 /** An integration's whole device list, gathered from `house.devices` pages (its own key: no single endpoint's shape). */
@@ -38,9 +44,10 @@ function okOrThrow<T>(result: CommitResult<T>): T {
   throw new Error(result.status === 'blocked' ? result.message : 'That needs an approval first.');
 }
 
-/** Asks again while the house service starts; anything else is a real answer. */
-function startRetry(failures: number, err: unknown): boolean {
-  return houseServiceStarting(err) && failures < HOUSE_SERVICE_START_WAIT_MS / START_RETRY_MS;
+/** Asks again while the house service starts (every `retryMs`); anything else is a real answer. */
+function startRetry(retryMs: number) {
+  return (failures: number, err: unknown) =>
+    houseServiceStarting(err) && failures < HOUSE_SERVICE_START_WAIT_MS / retryMs;
 }
 
 /** Refreshes every read the house's own integrations change: House's reads and the native lists. */
@@ -53,18 +60,29 @@ export function invalidateHouseNative(qc: ReturnType<typeof useQueryClient>): vo
  * What the house service found on the network and every integration it can set up (`house.native.found`). While the
  * service starts, the query keeps loading (`starting` true) and asks again every 2 s.
  */
-export function useHouseNativeFound(burrow: string | null | undefined, options: { enabled?: boolean } = {}) {
+export function useHouseNativeFound(
+  burrow: string | null | undefined,
+  options: { enabled?: boolean; retryMs?: number } = {},
+) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
   const supported = !client.session || houseNativeAvailable(protocol);
   const enabled = Boolean(burrow) && supported && (options.enabled ?? true);
+  const retryMs = options.retryMs ?? START_RETRY_MS;
   const query = useQuery({
     queryKey: endpointKey(h['native.found'], { params: { burrow: burrow ?? '' } }),
     queryFn: async ({ signal }) =>
-      okOrThrow(await client.request(h['native.found'], { params: { burrow: burrow ?? '' }, signal })),
+      okOrThrow(
+        await client.request(h['native.found'], {
+          params: { burrow: burrow ?? '' },
+          signal,
+          // The first one starts the house service and waits for it.
+          deadlineMs: houseNativeDeadlineMs({ op: 'found' }),
+        }),
+      ),
     enabled,
-    retry: startRetry,
-    retryDelay: START_RETRY_MS,
+    retry: startRetry(retryMs),
+    retryDelay: retryMs,
     staleTime: 15_000,
   });
   return { ...query, supported, starting: query.isPending && houseServiceStarting(query.failureReason) };
@@ -73,19 +91,20 @@ export function useHouseNativeFound(burrow: string | null | undefined, options: 
 /** The integrations set up on this box, with their health (`house.native.instances`). */
 export function useHouseNativeInstances(
   burrow: string | null | undefined,
-  options: { enabled?: boolean } = {},
+  options: { enabled?: boolean; retryMs?: number } = {},
 ) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
   const supported = !client.session || houseNativeAvailable(protocol);
   const enabled = Boolean(burrow) && supported && (options.enabled ?? true);
+  const retryMs = options.retryMs ?? START_RETRY_MS;
   const query = useQuery({
     queryKey: endpointKey(h['native.instances'], { params: { burrow: burrow ?? '' } }),
     queryFn: async ({ signal }) =>
       okOrThrow(await client.request(h['native.instances'], { params: { burrow: burrow ?? '' }, signal })),
     enabled,
-    retry: startRetry,
-    retryDelay: START_RETRY_MS,
+    retry: startRetry(retryMs),
+    retryDelay: retryMs,
     staleTime: 15_000,
   });
   return { ...query, supported, starting: query.isPending && houseServiceStarting(query.failureReason) };
@@ -138,7 +157,14 @@ export function useHouseNativeDeviceRemove(burrow: string) {
   const qc = useQueryClient();
   return useMutation<HouseNativeDeviceRemoveResponse, Error, { deviceId: string }>({
     mutationFn: async ({ deviceId }) =>
-      okOrThrow(await client.request(h['native.deviceRemove'], { params: { burrow }, body: { deviceId } })),
+      okOrThrow(
+        await client.request(h['native.deviceRemove'], {
+          params: { burrow },
+          body: { deviceId },
+          // The integration may wait on the device itself (a Z-Wave device's button).
+          deadlineMs: houseNativeDeadlineMs({ op: 'deviceRemove' }),
+        }),
+      ),
     onSettled: () => invalidateHouseNative(qc),
   });
 }
@@ -150,7 +176,11 @@ export function useHouseNativeInstanceRemove(burrow: string) {
   return useMutation<{ removed: boolean }, Error, { instanceId: string }>({
     mutationFn: async ({ instanceId }) =>
       okOrThrow(
-        await client.request(h['native.instanceRemove'], { params: { burrow }, body: { instanceId } }),
+        await client.request(h['native.instanceRemove'], {
+          params: { burrow },
+          body: { instanceId },
+          deadlineMs: houseNativeDeadlineMs({ op: 'instanceRemove' }),
+        }),
       ),
     onSettled: () => invalidateHouseNative(qc),
   });
@@ -225,7 +255,8 @@ export type HouseSetupView =
       /** An answer is on its way; `since` (ms) starts a press-button or pairing countdown. */
       busy: { since: number; progress: number | null } | null;
     }
-  | { phase: 'done'; instanceId: string; title: string; inHouse: boolean }
+  /** `purpose`: what the setup came to, which may differ from what it began as (another hub than the one set up again). */
+  | { phase: 'done'; instanceId: string; title: string; inHouse: boolean; purpose: HouseSetupPurpose }
   | {
       phase: 'failed';
       why: 'refused' | 'expired' | 'request' | 'gate';
@@ -239,6 +270,17 @@ export interface BeginHouseSetup {
   purpose: HouseSetupPurpose;
   found?: HouseNativeFound | null;
   host?: string | null;
+  /** For `again`: the integration being set up again. */
+  instanceId?: string;
+}
+
+/**
+ * What a finished setup came to. Setting a hub up again can end on another hub (the person typed another address):
+ * that is a new integration, put into House and named as one.
+ */
+export function finishedPurpose(setup: BeginHouseSetup, doneInstanceId: string): HouseSetupPurpose {
+  if (setup.purpose === 'again' && setup.instanceId && setup.instanceId !== doneInstanceId) return 'new';
+  return setup.purpose;
 }
 
 /**
@@ -246,15 +288,18 @@ export interface BeginHouseSetup {
  * server (`house.native.setupCancel`), which aborts the integration's own wait: a pairing window closes, a button
  * wait stops. A new integration goes into House when it is done.
  */
-export function useHouseNativeSetup(burrow: string, options: { now?: () => number } = {}) {
+export function useHouseNativeSetup(burrow: string, options: { now?: () => number; retryMs?: number } = {}) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   const now = options.now ?? Date.now;
+  const retryMs = options.retryMs ?? START_RETRY_MS;
   const [view, setView] = useState<HouseSetupView>({ phase: 'idle' });
   const [setup, setSetup] = useState<BeginHouseSetup | null>(null);
   const live = useRef({
     mounted: true,
     setupId: null as string | null,
+    /** The step on screen: the next turn may take as long as it lets the person take. */
+    step: null as HouseSetupStep | null,
     abort: null as AbortController | null,
   });
 
@@ -282,7 +327,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
   }, [cancelOnServer]);
 
   const settle = useCallback(
-    async (turn: HouseSetupTurn, purpose: HouseSetupPurpose) => {
+    async (turn: HouseSetupTurn, started: BeginHouseSetup) => {
       const state = live.current;
       if (!state.mounted) {
         // The person left while the answer travelled: close what the turn opened.
@@ -291,6 +336,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
       }
       if (turn.kind === 'step') {
         state.setupId = turn.setupId;
+        state.step = turn.step;
         setView({
           phase: 'step',
           setupId: turn.setupId,
@@ -305,6 +351,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
         const problem = { code: turn.errorCode, hintKey: turn.hintKey ?? null, detail: turn.detail };
         if (turn.step) {
           state.setupId = turn.setupId;
+          state.step = turn.step;
           setView({
             phase: 'step',
             setupId: turn.setupId,
@@ -320,6 +367,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
         return;
       }
       state.setupId = null;
+      const purpose = finishedPurpose(started, turn.instanceId);
       let inHouse = purpose !== 'new';
       if (purpose === 'new') {
         try {
@@ -330,7 +378,9 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
         }
       }
       invalidateHouseNative(qc);
-      if (state.mounted) setView({ phase: 'done', instanceId: turn.instanceId, title: turn.title, inHouse });
+      if (state.mounted) {
+        setView({ phase: 'done', instanceId: turn.instanceId, title: turn.title, inHouse, purpose });
+      }
     },
     [burrow, cancelOnServer, client, qc],
   );
@@ -369,6 +419,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
       state.abort?.abort();
       cancelOnServer(state.setupId);
       state.setupId = null;
+      state.step = null;
       const ctrl = new AbortController();
       state.abort = ctrl;
       setSetup(input);
@@ -384,19 +435,20 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
               ...(input.host !== undefined ? { host: input.host } : {}),
             },
             // Not cut off when the person leaves: only its answer names the setup to cancel.
+            deadlineMs: houseNativeDeadlineMs({ op: 'begin' }),
           });
           if (ctrl.signal.aborted) {
             if (res.status === 'ok' && res.data.kind !== 'done') cancelOnServer(res.data.setupId);
             return;
           }
-          await settle(okOrThrow(res), input.purpose);
+          await settle(okOrThrow(res), input);
           return;
         } catch (err) {
           if (ctrl.signal.aborted) return;
           // The service is still starting: the request never reached an integration, so asking again is safe.
           if (houseServiceStarting(err) && now() - started < HOUSE_SERVICE_START_WAIT_MS) {
             if (state.mounted) setView({ phase: 'starting', startingService: true });
-            await new Promise((r) => setTimeout(r, START_RETRY_MS));
+            await new Promise((r) => setTimeout(r, retryMs));
             if (ctrl.signal.aborted) return;
             continue;
           }
@@ -405,7 +457,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
         }
       }
     },
-    [burrow, cancelOnServer, client, failRequest, now, settle],
+    [burrow, cancelOnServer, client, failRequest, now, retryMs, settle],
   );
 
   const answer = useCallback(
@@ -424,6 +476,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
           params: { burrow },
           body: { setupId, answer: value },
           signal: ctrl.signal,
+          deadlineMs: houseNativeDeadlineMs({ op: 'continue', step: state.step }),
         });
         if (ctrl.signal.aborted) return;
         const turn = okOrThrow(res);
@@ -433,7 +486,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
           if (state.mounted) setView({ phase: 'idle' });
           return;
         }
-        await settle(turn, setup.purpose);
+        await settle(turn, setup);
       } catch (err) {
         if (!ctrl.signal.aborted) failRequest(err);
       }
@@ -455,6 +508,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
           client,
           burrow,
           setupId,
+          step: state.step,
           file,
           signal: ctrl.signal,
           onProgress: (fraction) => {
@@ -466,7 +520,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
           },
         });
         if (ctrl.signal.aborted) return;
-        await settle(turn, setup.purpose);
+        await settle(turn, setup);
       } catch (err) {
         if (!ctrl.signal.aborted) failRequest(err);
       }
@@ -481,6 +535,7 @@ export function useHouseNativeSetup(burrow: string, options: { now?: () => numbe
     state.abort = null;
     const open = state.setupId;
     state.setupId = null;
+    state.step = null;
     cancelOnServer(open);
     setView({ phase: 'idle' });
     setSetup(null);
