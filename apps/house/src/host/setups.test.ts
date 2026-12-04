@@ -151,6 +151,36 @@ describe('setup turns', () => {
     await expect(turn).rejects.toMatchObject({ code: 'setup_not_found' });
     expect(store.listInstances()).toHaveLength(0);
   });
+
+  it('passes an integration’s advice key and its own English on to the apps', async () => {
+    const words = { 'knx.project_file': 'Pick your ETS export.' };
+    const { host } = setupHost({
+      begin: async () => ({ kind: 'step', step: FILE_STEP, state: {}, words }),
+      continue: async () => ({
+        kind: 'error',
+        errorCode: 'bad_file',
+        hintKey: 'knx.project_file.hint',
+        detail: null,
+        step: FILE_STEP,
+        state: {},
+        words,
+      }),
+    });
+    await host.start();
+    const first = await begin(host);
+    expect(first).toMatchObject({ kind: 'step', words });
+    const refused = await host.continueSetup({
+      setupId: first.setupId,
+      answer: { kind: 'file', name: 'x.csv', contentBase64: 'eA==' },
+    });
+    expect(refused).toMatchObject({ kind: 'error', hintKey: 'knx.project_file.hint', words });
+
+    // A plain turn carries neither.
+    const plain = setupHost({});
+    await plain.host.start();
+    const turn = await begin(plain.host);
+    expect(turn).not.toHaveProperty('words');
+  });
 });
 
 describe('setup files in pieces', () => {

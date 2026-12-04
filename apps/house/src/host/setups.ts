@@ -300,7 +300,7 @@ export class HouseSetups {
     if (result.kind === 'step') {
       active.state = result.state;
       active.step = result.step;
-      return { kind: 'step', setupId, step: result.step };
+      return { kind: 'step', setupId, step: result.step, ...(result.words ? { words: result.words } : {}) };
     }
     if (result.kind === 'error') {
       if (result.step !== null) {
@@ -313,6 +313,8 @@ export class HouseSetups {
         kind: 'error',
         setupId,
         errorCode: result.errorCode,
+        ...(result.hintKey ? { hintKey: result.hintKey } : {}),
+        ...(result.words ? { words: result.words } : {}),
         detail: result.detail ? result.detail.slice(0, 300) : null,
         step: result.step,
       };
