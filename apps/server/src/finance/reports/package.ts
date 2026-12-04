@@ -94,7 +94,10 @@ import { alreadyCompressed, mayNeedZip64, streamZip, utf8Source, type ZipStreamE
 /** How many journal lines are read per query page when streaming `reports/journal.csv`. */
 const DEFAULT_JOURNAL_PAGE_ROWS = 1_000;
 
-/** Context handed to the package's extra sections (the filed VAT returns, `vat-filing/package.ts`). */
+/**
+ * Context handed to the package's extra sections (the filed VAT returns, `vat-filing/package.ts`, and the ICP listing,
+ * `reports/icp-package.ts`).
+ */
 export interface PeriodPackageSectionContext {
   administration: AdministrationRow;
   period: PackagePeriodKey;
@@ -105,15 +108,18 @@ export interface PeriodPackageSectionContext {
   /** The box's, for the day a document arrived. */
   timeZone: string;
   exp: number;
+  /** The box's language, for the words a section writes in the manifest. */
+  locale: string;
 }
 
 /**
- * A section another part of Finance adds to the period package (the filed VAT returns, `vat-filing/package.ts`): its
- * files and manifest records, without rewriting the streaming ZIP pipeline.
+ * A section another part of Finance adds to the period package (the filed VAT returns, `vat-filing/package.ts`, and the
+ * ICP listing, `reports/icp-package.ts`): its files and manifest records, without rewriting the streaming ZIP pipeline.
  */
 export interface PeriodPackageSection {
   id: FinancePackageSectionId;
   note?: string;
+  sectionNote?(snapshotData: unknown, ctx: PeriodPackageSectionContext): string | undefined;
   readSnapshot(tx: Db | Tx, ctx: PeriodPackageSectionContext): Promise<unknown>;
   entries(
     snapshotData: unknown,
@@ -131,7 +137,7 @@ export interface PeriodPackageOptions {
   /** The size of the pieces the ZIP is sent in (see `streamZip`). */
   pieceBytes?: number;
   journalPageRows?: number;
-  /** Additional package sections to include (the download passes the filed VAT returns' `vat_filing`). */
+  /** Additional package sections to include (the download passes the filed VAT returns' `vat_filing` and the `icp`). */
   extraSections?: readonly PeriodPackageSection[];
 }
 
@@ -678,6 +684,7 @@ export async function* streamPeriodPackage(
     today,
     timeZone,
     exp,
+    locale,
   };
   const stop = () => {
     if (options.signal?.aborted) throw new Error('Period package stream aborted');
@@ -999,7 +1006,7 @@ export async function* streamPeriodPackage(
       to: bounds.to,
     });
 
-    // 8. Extra sections (the filed VAT returns' `vat_filing` records).
+    // 8. Extra sections (the filed VAT returns' `vat_filing` records, the ICP listings).
     for (const sec of extraSections) {
       yield* sec.entries(snapshot.extraData.get(sec.id), sectionCtx, recordFile, recordOmission);
     }
@@ -1020,12 +1027,10 @@ export async function* streamPeriodPackage(
     };
     for (const sec of extraSections) {
       const n = countSection(sec.id);
-      // A section's note says why it is empty.
-      sections[sec.id] = {
-        included: n > 0,
-        fileCount: n,
-        ...(sec.note && n === 0 ? { note: sec.note } : {}),
-      };
+      // A section's note says why it is empty; a section may word it from what it read.
+      const note =
+        sec.sectionNote?.(snapshot.extraData.get(sec.id), sectionCtx) ?? (n === 0 ? sec.note : undefined);
+      sections[sec.id] = { included: n > 0, fileCount: n, ...(note ? { note } : {}) };
     }
 
     const manifest: FinancePackageManifest = {

@@ -40,6 +40,7 @@ import {
   FINANCE_DEADLINES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
@@ -51,6 +52,7 @@ import { Toggle } from '../../components/Toggle';
 import { BusinessDeadlines } from './BusinessDeadlines';
 import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
+import { IcpKorFields } from './IcpKorFields';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
 import { VatSchemesField } from './VatSchemesField';
@@ -87,8 +89,23 @@ export function formKindOf(legalForm: string | null | undefined): FormKind | nul
 const VAT_FILINGS: readonly VatFiling[] = ['returns', 'mixed', 'unity', 'kor', 'exempt'];
 const VAT_PERIODS: readonly VatPeriod[] = ['month', 'quarter', 'year'];
 const FILERS: readonly OfficialFiler[] = ['accountant', 'whombat', 'other'];
-/** The settings a VAT return is built from: a change to one counts from a day. */
-const VAT_FIELDS: readonly (keyof Draft)[] = ['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling'];
+/**
+ * The settings a VAT return, the Opgaaf ICP and the EU limits are built from: a change to one counts from a day, so an
+ * earlier period is still read with the settings it had.
+ */
+const VAT_FIELDS: readonly (keyof Draft)[] = [
+  'vatPeriod',
+  'vatId',
+  'vatTaxNumber',
+  'vatFiling',
+  'icpPeriod',
+  'icpYearlyPermit',
+  'icpYearlyPermitDue',
+  'euKor',
+  'euKorCountries',
+  'distanceSalesForeignVat',
+  'distanceSalesOptedForeign',
+];
 /** The most addresses a business has (the contract's limit). */
 const ADDRESSES_MAX = 5;
 
@@ -237,6 +254,7 @@ function Form({
   // An older box doesn't know a business by its address: no switch, no other addresses, and the field never sent.
   const matchOn = protocolAtLeast(protocol, FINANCE_ADDRESS_MATCH_MINOR);
   const vatSchemeOnBox = protocolAtLeast(protocol, FINANCE_VAT_SCHEME_MINOR);
+  const icpOnBox = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
       ? // A business whose kind was never confirmed takes it from the legal form it shows, saved with the next Save.
@@ -372,6 +390,15 @@ function Form({
       if (!matchOn) delete payload.matchByAddress;
       if (!vatSchemeOnBox || !payload.vatSchemes?.length) {
         delete payload.vatSchemes;
+      }
+      if (!icpOnBox) {
+        delete payload.icpPeriod;
+        delete payload.icpYearlyPermit;
+        delete payload.icpYearlyPermitDue;
+        delete payload.euKor;
+        delete payload.euKorCountries;
+        delete payload.distanceSalesForeignVat;
+        delete payload.distanceSalesOptedForeign;
       }
       create.mutate({ body: { ...payload, chart } }, { onSuccess: back });
       return;
@@ -592,6 +619,17 @@ function Form({
             bounds={{ today: today(), startDate: draft.startDate || null }}
             fmt={fmt}
             onChange={setVatSchemes}
+          />
+        ) : null}
+        {icpOnBox ? (
+          <IcpKorFields
+            values={draft}
+            fmt={fmt}
+            onChange={(patch) => {
+              setSaved(false);
+              setFreedCount(0);
+              setDraft((d) => ({ ...d, ...patch }));
+            }}
           />
         ) : null}
         {leavingNoReturns ? (
@@ -1217,6 +1255,13 @@ const FIELD_WORDS: Record<string, string> = {
   vatFiling: 'fin.biz.vatFiling',
   vatSchemes: 'fin.biz.vatSchemes',
   vatCashScheme: 'fin.biz.vatCashScheme',
+  icpPeriod: 'fin.biz.icpPeriod',
+  icpYearlyPermit: 'fin.biz.icpYearlyPermit',
+  icpYearlyPermitDue: 'fin.biz.icpYearlyPermitDue',
+  euKor: 'fin.biz.euKor',
+  euKorCountries: 'fin.biz.euKorCountries',
+  distanceSalesForeignVat: 'fin.biz.distanceSalesForeignVat',
+  distanceSalesOptedForeign: 'fin.biz.distanceSalesOptedForeign',
   skippedRoles: 'fin.biz.skippedRoles',
   addresses: 'fin.biz.address',
   matchByAddress: 'fin.biz.matchByAddress',

@@ -125,12 +125,7 @@ describe('routing a purchase by its buyer', () => {
     expect(routing.evidence.map((e) => e.field)).toEqual(['buyer.name', 'buyer.address']);
   });
 
-  it('asks when there is only a name without its legal form, a trade name, or an address', () => {
-    expect(route({ name: 'Voorbeeld Holding' })).toMatchObject({
-      decision: 'ask',
-      reason: 'weak_only',
-      candidates: [HOLDING.id],
-    });
+  it('asks when there is only a trade name, or an address', () => {
     expect(route({ name: 'Voorbeeld Studio', address: HOLDING_ADDRESS })).toMatchObject({
       decision: 'ask',
       reason: 'weak_only',
@@ -170,15 +165,42 @@ describe('routing a purchase by its buyer', () => {
       rule: 'buyer_legal_name',
       candidates: [HOLDING.id],
     });
-    for (const name of ['Voorbeeld Holding C.V.', 'Voorbeeld Holding', 'Stichting Voorbeeld Holding'])
+    for (const name of ['Voorbeeld Holding C.V.', 'Stichting Voorbeeld Holding'])
       expect(route({ name }, { administrations })).toMatchObject({ decision: 'ask', reason: 'weak_only' });
-    // A business whose legal form isn't known is never found by its name alone.
+    // A business whose legal form isn't known is never found by its name alone, with a form or without.
+    for (const name of ['Voorbeeld Holding BV', 'Voorbeeld Holding'])
+      expect(route({ name }, { administrations: [{ ...holding, legalForm: null }, TRADING] })).toMatchObject({
+        decision: 'ask',
+        reason: 'weak_only',
+      });
+  });
+
+  it('assigns by a company’s name without any form, unless the address is another business’s', () => {
+    const home = { street: 'Thuisweg 3', postcode: '9999 ZZ', city: 'Ergens', country: 'NL' };
+    const routing = route({ name: 'VOORBEELD HOLDING', address: home });
+    expect(routing).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [HOLDING.id],
+    });
+    expect(routing.evidence.map((e) => e.field)).toEqual(['buyer.name']);
+    expect(route({ name: 'Voorbeeld Holding' }, { administrations: [HOLDING] })).toMatchObject({
+      rule: 'buyer_legal_name',
+    });
+    // At another business's address the name alone isn't enough.
+    expect(route({ name: 'Voorbeeld Holding', address: TRADING.addresses[0] })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+      candidates: [HOLDING.id, TRADING.id],
+    });
+    // A sole trader's name is a person's: their personal bills carry it too.
+    const soleTrader = { ...HOLDING, legalName: 'J. Jansen', legalForm: 'Eenmanszaak' };
     expect(
-      route(
-        { name: 'Voorbeeld Holding BV' },
-        { administrations: [{ ...holding, legalForm: null }, TRADING] },
-      ),
-    ).toMatchObject({ decision: 'ask', reason: 'weak_only' });
+      route({ name: 'J. Jansen', address: home }, { administrations: [soleTrader, TRADING] }),
+    ).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+    });
   });
 
   it('goes by the full name when the address is another business’s, asks when an id is nobody’s', () => {
@@ -284,7 +306,7 @@ describe('routing a purchase by its buyer', () => {
       reason: 'no_evidence',
       candidates: [HOLDING.id],
     });
-    expect(route({ name: 'Voorbeeld Holding' }, { administrations: [HOLDING] })).toMatchObject({
+    expect(route({ name: 'Voorbeeld Studio' }, { administrations: [HOLDING] })).toMatchObject({
       decision: 'ask',
       reason: 'weak_only',
     });

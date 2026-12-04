@@ -110,7 +110,8 @@ async function redraft(
 /**
  * After the dated schemes (or `vatFiling`) of a business changed: makes again every untouched purchase draft whose
  * document's day, or the day it books on (a late purchase books on the day it arrived), changed between a standard day
- * and a KOR or exempt day. Returns how many were made again.
+ * and a KOR or exempt day. Returns how many were made again. A sales draft is made from its invoice, which says what VAT
+ * it carries whatever the scheme: one without VAT after KOR ended is held by live `look` until it has its VAT.
  */
 export async function redraftForSchemeChange(
   tx: Tx,

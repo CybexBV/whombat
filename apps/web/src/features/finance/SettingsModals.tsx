@@ -21,8 +21,9 @@ import type {
   FinanceBankAccount,
   FinanceMailSource,
   FinancePeriod,
+  RevenueKind,
 } from '@whombat/core';
-import { AccountRole as Roles, AccountType as Types } from '@whombat/core';
+import { RevenueKind as RevenueKinds, AccountRole as Roles, AccountType as Types } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
   CURRENCY_EXPONENTS,
@@ -35,6 +36,7 @@ import {
 import {
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_RECEIPTS_MINOR,
   protocolAtLeast,
@@ -81,10 +83,19 @@ interface AccountDraft {
   name: string;
   type: AccountType;
   role: AccountRole | '';
+  /** What a revenue account holds, for the VAT limits; empty when not said. */
+  revenueKind: RevenueKind | '';
   activeUntil: string;
 }
 
-const blankAccount: AccountDraft = { code: '', name: '', type: 'expense', role: '', activeUntil: '' };
+const blankAccount: AccountDraft = {
+  code: '',
+  name: '',
+  type: 'expense',
+  role: '',
+  revenueKind: '',
+  activeUntil: '',
+};
 
 /**
  * A chart change refused because a bank account is booked on the account: nothing need be booked there yet, so the
@@ -140,6 +151,7 @@ export function AccountsModal({
   const protocol = useSessionProtocol();
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
+  const revenueKindOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
   const applyTemplateId = eenmanszaakOn ? templateForForm(admin.formKind ?? null) : 'nl_small_business';
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const list = useFinanceChart(burrow, admin.id);
@@ -171,6 +183,7 @@ export function AccountsModal({
       name: a.name,
       type: a.type,
       role: a.role ?? '',
+      revenueKind: a.revenueKind ?? '',
       activeUntil: a.activeUntil ?? '',
     });
   };
@@ -201,6 +214,10 @@ export function AccountsModal({
               rgsCode: existing?.rgsCode ?? null,
               defaultVatCode: existing?.defaultVatCode ?? null,
               role: draft.role || null,
+              // Only a box that knows the choice is sent it; any other account says nothing.
+              ...(revenueKindOn
+                ? { revenueKind: draft.type === 'revenue' ? draft.revenueKind || null : null }
+                : {}),
               activeFrom: existing?.activeFrom ?? null,
               activeUntil: draft.activeUntil || null,
             },
@@ -316,6 +333,24 @@ export function AccountsModal({
                 ))}
               </select>
             </div>
+            {revenueKindOn && draft.type === 'revenue' ? (
+              <div className={fin.fld}>
+                <label htmlFor="fin-acc-holds">{t('fin.acc.revenueKind')}</label>
+                <select
+                  id="fin-acc-holds"
+                  className={fin.inp}
+                  value={draft.revenueKind}
+                  onChange={(e) => edit((d) => ({ ...d, revenueKind: e.target.value as RevenueKind | '' }))}
+                >
+                  <option value="">{t('fin.acc.revenueKind.none')}</option>
+                  {RevenueKinds.options.map((x) => (
+                    <option key={x} value={x}>
+                      {t(`fin.acc.revenueKind.${x}`)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div className={fin.fld}>
               <label htmlFor="fin-acc-until">{t('fin.acc.closedFrom')}</label>
               <input

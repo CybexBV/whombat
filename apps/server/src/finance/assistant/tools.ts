@@ -71,6 +71,8 @@ import {
   toFinanceDifference,
 } from '../reports/comparison';
 import { vatFilingReportNote } from '../reports/csv';
+import { icpReport } from '../reports/icp';
+import { vatThresholdsReport } from '../reports/thresholds';
 import { vatReport } from '../reports/vat';
 import { financeStatus } from '../status';
 import { loadAdminVatSchemes } from '../vat-schemes';
@@ -379,6 +381,23 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
         accountant: await accountantReport(db, ctx.burrowId, admin, span.from, span.to, day),
       };
     }
+    case 'icp': {
+      if (!input.period) throw badRequest('An ICP listing needs period.');
+      return {
+        report: 'icp',
+        icp: await icpReport(db, admin, input.period),
+      };
+    }
+    case 'thresholds': {
+      return {
+        report: 'thresholds',
+        thresholds: await vatThresholdsReport(db, admin, {
+          ...(input.year !== undefined ? { year: input.year } : {}),
+          ...(input.quarter !== undefined ? { quarter: input.quarter } : {}),
+          today: day,
+        }),
+      };
+    }
   }
 }
 
@@ -610,6 +629,17 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           vatFiling: a.vatFiling ?? null,
           ...(a.vatSchemes !== undefined ? { vatSchemes: a.vatSchemes } : {}),
           vatCashScheme: a.vatCashScheme ?? false,
+          ...(a.icpPeriod !== undefined ? { icpPeriod: a.icpPeriod } : {}),
+          ...(a.icpYearlyPermit !== undefined ? { icpYearlyPermit: a.icpYearlyPermit } : {}),
+          ...(a.icpYearlyPermitDue !== undefined ? { icpYearlyPermitDue: a.icpYearlyPermitDue } : {}),
+          ...(a.euKor !== undefined ? { euKor: a.euKor } : {}),
+          ...(a.euKorCountries !== undefined ? { euKorCountries: a.euKorCountries } : {}),
+          ...(a.distanceSalesForeignVat !== undefined
+            ? { distanceSalesForeignVat: a.distanceSalesForeignVat }
+            : {}),
+          ...(a.distanceSalesOptedForeign !== undefined
+            ? { distanceSalesOptedForeign: a.distanceSalesOptedForeign }
+            : {}),
           officialFiler: a.officialFiler ?? 'accountant',
           officialFilerNote: null,
           // Leave `chart` unset ("the template for its form") so the current runtime applies `nl_eenmanszaak` while
@@ -658,6 +688,7 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
               rgsCode: old?.rgsCode ?? null,
               defaultVatCode:
                 a.defaultVatCode !== undefined ? a.defaultVatCode : (old?.defaultVatCode ?? null),
+              revenueKind: a.revenueKind !== undefined ? a.revenueKind : (old?.revenueKind ?? null),
               role: AccountRole.nullable()
                 .catch(null)
                 .parse(old?.role ?? null),

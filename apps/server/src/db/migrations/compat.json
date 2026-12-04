@@ -621,6 +621,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): new tables finance_vat_filings (a VAT return marked filed: its frozen figures, the journal's cut-off, the settlement draft it made, the bank accounts confirmed quiet, the day a later change was found and the earlier returns' corrections it took in) and finance_tax_assessments (provisional assessments the owner entered for Set aside), a nullable finance_dossiers.arrived_on (the day the owner says a purchase document arrived), finance_vat_settled_periods (the VAT period each settlement booked by hand was counted for, stored the first time) and a nullable finance_proposals.rule_day (the day the rules dated a draft, kept when someone first changes it). The release before it never reads or writes them: its dossier inserts leave arrived_on null, a settlement by hand it posts is weighed from the books as before until a later booking on its day stores it, and a draft whose day it changes no longer matches rule_day, so the day is the owner's; a settlement draft it finds is an ordinary memorial draft. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0102_finance_icp_kor": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): eight nullable columns on finance_administrations for Dutch ICP cadence and yearly permit (icp_period, icp_yearly_permit, icp_yearly_permit_due), EU-KOR participation and countries (eu_kor, eu_kor_countries), charging the customer's country's VAT on goods sent to private customers elsewhere in the EU (distance_sales_foreign_vat), choosing that below €10,000 (distance_sales_opted_foreign) and the day KOR ended from the sale that passed €20,000 (kor_ended_on), and nullable finance_accounts.revenue_kind for what a revenue account holds as the owner said. The release before it reads and writes past them, leaving them null (an account it saves keeps its revenue_kind, as it updates only the fields it knows), which this release reads as quarterly ICP without a yearly permit, EU-KOR off, Dutch VAT on those sales, KOR ended only where the dated schemes say so and an account that doesn't say what it holds. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -21,6 +21,7 @@ import {
   formatEuro,
   type JsonValue,
   type ProposalLine,
+  type RevenueKind,
 } from '@whombat/core';
 import {
   currencyExponent,
@@ -52,6 +53,7 @@ import {
   leftBehindAccountBalances,
   unfittingAnswerDrafts,
 } from '../booking/answers';
+import { korReasonsHoldingBook } from '../booking/look-kor';
 import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
 import { monthRange } from '../dates';
@@ -60,7 +62,7 @@ import { checkDraftFits, checkVatHold } from '../ledger/approve';
 import { inSnapshot } from '../ledger/snapshot';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
-import { KNOWN_ACCOUNT_ROLES, NEW_RELEASE_B_ROLES, resolveAccountSave } from '../roles';
+import { KNOWN_ACCOUNT_ROLES, NEW_RELEASE_B_ROLES, resolveAccountSave, savedRevenueKind } from '../roles';
 
 type Reader = Db | Tx;
 
@@ -246,7 +248,7 @@ async function dossierAt(db: Db, burrowId: string, dossierId: string, expectedVe
 /* Booking ---------------------------------------------------------------------------------------------------------- */
 
 /** One plain line on a posting card for a live `look` reason (non-refusal reasons; refusals fail in `checkDraftFits`). */
-function lookCardLine(reason: DraftLookReason, t: Words): string[] {
+function lookCardLine(reason: DraftLookReason, t: Words, locale: string | null | undefined): string[] {
   switch (reason.code) {
     case 'another_draft_first':
       return [t('finance.card.look.another_draft_first')];
@@ -329,6 +331,34 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
             : 'finance.card.look.vat_credit_note_unknown',
         ),
       ];
+    case 'kor_threshold_crossed': {
+      const vars = {
+        limit: cardMoney(reason.limit, 'EUR'),
+        date: cardDay(reason.effectiveFrom, locale),
+        entry: reason.crossingEntryNumber ?? '',
+      };
+      if (reason.crossing === 'later') return [t('finance.card.look.kor_threshold_crossed.later', vars)];
+      if (reason.crossing === 'after') {
+        return [
+          t(
+            reason.taxed
+              ? 'finance.card.look.kor_threshold_crossed.after_taxed'
+              : 'finance.card.look.kor_threshold_crossed.after_untaxed',
+            vars,
+          ),
+        ];
+      }
+      return [
+        t(
+          reason.taxed
+            ? 'finance.card.look.kor_threshold_crossed.taxed'
+            : 'finance.card.look.kor_threshold_crossed.untaxed',
+          vars,
+        ),
+      ];
+    }
+    case 'kor_ended_no_vat':
+      return [t('finance.card.look.kor_ended_no_vat', { date: cardDay(reason.endedOn, locale) })];
     case 'vat_credit_note_booking':
       return [
         t(
@@ -351,9 +381,10 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
     const row = await draftAt(snap, ask.burrowId, input.proposalId, input.expectedVersion);
     // A draft that can't be posted gets no card: the owner's yes would only fail. The assistant hears what is wrong,
     // as posting would say it, and fixes the draft first.
-    const [view, admin] = await Promise.all([
+    const [view, admin, books] = await Promise.all([
       proposalView(snap, row),
       businessOf(snap, ask.burrowId, row.adminId),
+      requireBusiness(snap, ask.burrowId, row.adminId),
     ]);
     if (view.problems.length)
       throw financeError('proposal_problems', 'This booking can’t be posted yet.', {
@@ -366,7 +397,15 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
     await checkVatHold(snap, row);
     const business = admin?.name ?? null;
     const lookReasons = view.lookReasons ?? [];
-    const lookLines = lookReasons.flatMap((r) => lookCardLine(r, t));
+    // Nor one held for VAT from the KOR crossing on or after KOR ended, on approval's basis (*Book* refuses it too):
+    // the assistant adds the VAT first.
+    const held = await korReasonsHoldingBook(snap, row, books);
+    if (held.length > 0) {
+      throw financeError('needs_look', 'This sale needs VAT before it can be booked.', {
+        reasons: held as unknown as JsonValue,
+      });
+    }
+    const lookLines = lookReasons.flatMap((r) => lookCardLine(r, t, ask.locale));
     const booked = await bookingLines(snap, row.adminId, row.lines, currency, t);
     return card(ask, t, {
       attempt: 'post a booking in Finance',
@@ -730,6 +769,13 @@ const FIELD_LABELS = [
   'fiscalYearStartMonth',
   'startDate',
   'vatPeriod',
+  'icpPeriod',
+  'icpYearlyPermit',
+  'icpYearlyPermitDue',
+  'euKor',
+  'euKorCountries',
+  'distanceSalesForeignVat',
+  'distanceSalesOptedForeign',
   'officialFiler',
   'officialFilerNote',
 ] as const;
@@ -773,8 +819,24 @@ function fieldValue(
       });
     return formatted.length > 0 ? formatted.join(', ') : t('finance.card.field.empty');
   }
-  if (field === 'vatCashScheme' && typeof value === 'boolean') {
+  if (
+    (field === 'vatCashScheme' ||
+      field === 'icpYearlyPermit' ||
+      field === 'euKor' ||
+      field === 'distanceSalesForeignVat' ||
+      field === 'distanceSalesOptedForeign') &&
+    typeof value === 'boolean'
+  ) {
     return t(value ? 'finance.card.yes' : 'finance.card.no');
+  }
+  if (field === 'icpPeriod' && typeof value === 'string') {
+    return t(`finance.card.period.${value}` as ServerMessageKey);
+  }
+  if (field === 'icpYearlyPermitDue' && typeof value === 'string') {
+    return cardDay(value, locale);
+  }
+  if (field === 'euKorCountries' && Array.isArray(value)) {
+    return value.length > 0 ? value.join(', ') : t('finance.card.field.empty');
   }
   return plain(value, t);
 }
@@ -893,6 +955,7 @@ const ACCOUNT_FIELDS = [
   'name',
   'type',
   'role',
+  'revenueKind',
   'defaultVatCode',
   'rgsCode',
   'activeFrom',
@@ -906,6 +969,7 @@ type AccountValues = { code: string; name: string; type: string } & Partial<
 /** One field of an account as the owner reads it: its kind and role in words, nothing as “empty”. */
 export function accountValue(field: AccountField, value: string | null | undefined, t: Words): string {
   if (field === 'type' && value) return t(`finance.card.kind.${value}` as ServerMessageKey);
+  if (field === 'revenueKind') return t(`finance.card.revenueKind.${value ?? 'none'}` as ServerMessageKey);
   if (field === 'role') {
     if (!value) return t('finance.card.role.none');
     return t(
@@ -990,7 +1054,12 @@ export const askAccounts: FinanceAsk<{
   const byCode = new Map(allAccounts.map((a) => [a.code, a]));
   const resolved = input.accounts.map((a) => {
     const now = byCode.get(a.code);
-    return { now, ...resolveAccountSave(a, now, input.protocolMinor) };
+    const revenueKind = savedRevenueKind(
+      a.revenueKind as RevenueKind | null | undefined,
+      now,
+      input.protocolMinor,
+    );
+    return { now, ...resolveAccountSave({ ...a, revenueKind }, now, input.protocolMinor) };
   });
   const adminFormKind = (admin.formKind as FormKind | null) ?? null;
   const allowedForForm = new Set(rolesFor(adminFormKind));

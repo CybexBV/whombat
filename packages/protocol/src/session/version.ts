@@ -181,9 +181,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * 71 is opt-in per-business AI reading for receipt photos and unreadable PDFs (`FINANCE_AI_READING_MINOR`); minor 72 is a VAT return
  * marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`, `finance.vatFile`,
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
- * `finance.dossierArrivalSet`).
+ * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
+ * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 72 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -499,6 +501,14 @@ export const FINANCE_AI_READING_MINOR = 71;
  * and the arrival question.
  */
 export const FINANCE_VAT_FILED_MINOR = 72;
+
+/**
+ * Session protocol minor (major 5) for Finance's ICP listing and VAT threshold counters (`finance.reportsIcp`,
+ * `finance.reportsThresholds`, CSV `'icp'` / `'eu_kor'`, `icp` period-package section, Overview `thresholds`,
+ * administration ICP/EU-KOR/distance-sales settings, and `kor_threshold_crossed` live `look` reason). Below it new
+ * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
+ */
+export const FINANCE_ICP_MINOR = 73;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

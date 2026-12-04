@@ -61,6 +61,7 @@ import {
   FINANCE_FILES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_MINOR,
   FINANCE_NAME_MATCH_MINOR,
@@ -137,7 +138,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_VAT_FILED_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ICP_MINOR });
+    expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);
     expect(FINANCE_AI_READING_MINOR).toBe(71);
     expect(SOFTWARE_PAGE_MINOR).toBe(70);

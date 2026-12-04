@@ -66,10 +66,11 @@ type Reader = Db | Tx;
 /**
  * Why `period` can't be marked *Filed* in Whombat, or null when it can: the books in euros, no fiscal unity, not the
  * cash scheme, no other return marked filed holding some of its days and no settlement in the books counted for another
- * period over them, a whole period of the cadence the business had then, standard VAT for all of it, and ended.
+ * period over them, a whole period of the cadence the business had then, standard VAT for all of it (KOR not ended
+ * inside it), and ended.
  */
 export function filingUnavailable(
-  admin: Pick<AdministrationRow, 'baseCurrency' | 'vatFiling' | 'vatCashScheme' | 'startDate'>,
+  admin: Pick<AdministrationRow, 'baseCurrency' | 'vatFiling' | 'vatCashScheme' | 'startDate' | 'korEndedOn'>,
   period: PeriodKey,
   today: string,
   schemes: readonly VatSchemePeriod[],
@@ -101,8 +102,11 @@ export function filingUnavailable(
     (admin.vatFiling as VatFiling | null) ?? null,
     admin.startDate,
   );
-  // Standard VAT for the whole period: a period that moves into or out of KOR is the accountant's.
+  // Standard VAT for the whole period: a period that moves into or out of KOR is the accountant's. So is the one in which
+  // the owner ended KOR from the sale that passed €20,000, also when no KOR day was left before that sale.
   if (scheme !== 'standard') return 'no_regular_return';
+  if (admin.korEndedOn !== null && admin.korEndedOn >= from && admin.korEndedOn <= to)
+    return 'no_regular_return';
   if (today <= to) return 'not_ended';
   return null;
 }

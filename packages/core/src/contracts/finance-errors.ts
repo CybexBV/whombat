@@ -72,5 +72,9 @@ export const FINANCE_ERROR_CODES = [
   // A yes from somewhere that doesn't show what AI read (To do): the owner checks it on the document's page first
   // (from FINANCE_AI_READING_MINOR).
   'ai_unconfirmed',
+  // Ending KOR from the crossing day can’t apply as asked (`details.reason`): KOR doesn't apply that day (`not_kor`), a
+  // later VAT period follows it (`later_period`), or the sale that passes €20,000 changed (`crossing_changed`, with
+  // `details.crossingDay`).
+  'kor_end_refused',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];

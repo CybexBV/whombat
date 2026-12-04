@@ -272,7 +272,12 @@ export const financeUpdateDossierFields = financeCommand({
     refuseBooked(row);
     const sources = input.sources ?? {};
     const kind = input.kind ?? (row.kind as DossierKind);
-    const { changed, gone } = changedPaths(row.fields, input.fields);
+    // An app from before the supply date sends the fields without it: the date read from the document stays.
+    const given =
+      input.fields.supplyDate === undefined && row.fields.supplyDate !== undefined
+        ? { ...input.fields, supplyDate: row.fields.supplyDate }
+        : input.fields;
+    const { changed, gone } = changedPaths(row.fields, given);
     const kindChanged = kind !== row.kind;
     const source = madeBy(ctx);
     // The owner saved the fields with what AI suggested in view: the suggestions are settled, as they took them or
@@ -285,19 +290,19 @@ export const financeUpdateDossierFields = financeCommand({
       return toFinanceDossier(tx, row);
     // Amounts are in the currency's decimals: another currency with other decimals and the same amounts would read
     // each of them anew. Whoever corrects the currency gives every amount with it, moved or given anew.
-    if (keptInOldDecimals(row.fields, input.fields))
+    if (keptInOldDecimals(row.fields, given))
       throw badRequest(
         'The amounts are in the old currency’s decimals: give them again with the new currency.',
       );
     // Each value the assistant sets says where it read it, and the words must be there.
-    const leaves = fieldLeaves(input.fields);
+    const leaves = fieldLeaves(given);
     await checkFieldSources(
       tx,
       row.id,
       sources,
       source === 'assistant' ? changed.filter((path) => leaves.get(path) !== 'null') : [],
     );
-    const { receipt, fields } = await receiptAfterEdit(tx, row, kind, input.fields, [...changed, ...gone]);
+    const { receipt, fields } = await receiptAfterEdit(tx, row, kind, given, [...changed, ...gone]);
     await letDraftGo(tx, ctx, row, ownerId);
 
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };

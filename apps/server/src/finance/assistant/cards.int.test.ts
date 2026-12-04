@@ -234,6 +234,35 @@ describe('a settings card', () => {
     expect(changed).toContain('→ Loans');
   });
 
+  it('says what a revenue account holds, and keeps it when a later change leaves it out', async () => {
+    const ask = async (account: Record<string, unknown>) =>
+      cardOf(
+        await call(await turn(), 'finance_settings', {
+          setting: {
+            change: 'upsert_accounts',
+            administrationId: holding,
+            expectedVersion: await version(),
+            accounts: [{ code: '8400', type: 'revenue', ...account }],
+          },
+        }),
+      );
+    const kindOf = async () =>
+      (
+        await db()
+          .select({ revenueKind: financeAccounts.revenueKind })
+          .from(financeAccounts)
+          .where(and(eq(financeAccounts.adminId, holding), eq(financeAccounts.code, '8400')))
+      )[0]?.revenueKind;
+    const added = await ask({ name: 'Huurontvangsten', revenueKind: 'rent' });
+    expect(added.whatHappens.join('\n')).toContain('Rent of property');
+    expect((await yes(added))?.state).toBe('succeeded');
+    expect(await kindOf()).toBe('rent');
+    const renamed = await ask({ name: 'Huur kantoorruimte' });
+    expect(renamed.whatHappens.join('\n')).not.toContain('Rent of property');
+    expect((await yes(renamed))?.state).toBe('succeeded');
+    expect(await kindOf()).toBe('rent');
+  });
+
   it('shows each changed field of an account on its own line however long its names, and holds the yes to all of them', async () => {
     const long = (word: string) =>
       `${word} ${'kantoorkosten en benodigdheden '.repeat(6)}`.trim().slice(0, 150);
