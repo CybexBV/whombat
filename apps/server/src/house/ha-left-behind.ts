@@ -1,8 +1,8 @@
 /**
  * Home Assistant readings a move left behind: when a device moves to a native integration, its capabilities the native
- * device has no place for are removed from House, while Home Assistant still has their entities. The move's saved
- * “before” rows say which they were. Until the owner drops them they still count as needing Home Assistant, and the
- * inventory doesn't call their device moved.
+ * device has no place for are removed from House, while Home Assistant still has their entities. The move's plan names
+ * them (`unmatchedHaCapabilities`), and keeps them after the move is confirmed. Until the owner drops them they still
+ * count as needing Home Assistant, and the inventory doesn't call their device moved.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -32,7 +32,7 @@ export async function haEntitiesLeftBehind(
   sourceId: string,
 ): Promise<HaEntityLeftBehind[]> {
   const moves = await db
-    .select({ rollbackSnapshot: houseMoves.rollbackSnapshot })
+    .select({ plan: houseMoves.plan })
     .from(houseMoves)
     .where(
       and(
@@ -42,15 +42,19 @@ export async function haEntitiesLeftBehind(
       ),
     );
   const candidates: (HaEntityLeftBehind & { capabilityId: string })[] = [];
+  const seen = new Set<string>();
   for (const move of moves) {
-    for (const d of move.rollbackSnapshot?.devices ?? []) {
-      for (const c of d.capabilities) {
-        if (!c.entityId || c.sourceId !== sourceId) continue;
+    for (const d of move.plan ?? []) {
+      for (const c of d.unmatchedHaCapabilities) {
+        if (!c.entityId) continue;
+        const eid = c.entityId.toLowerCase();
+        if (seen.has(eid)) continue;
+        seen.add(eid);
         candidates.push({
-          capabilityId: c.id,
+          capabilityId: c.capabilityId,
           entityId: c.entityId,
-          key: haInventoryKey(c.deviceExternalId ?? d.deviceExternalId, c.entityId),
-          name: d.name,
+          key: haInventoryKey(d.haDeviceId, c.entityId),
+          name: d.deviceName,
           deviceId: d.deviceId,
           roomId: null,
         });
@@ -59,6 +63,7 @@ export async function haEntitiesLeftBehind(
   }
   if (candidates.length === 0) return [];
   const [stillThere, devices] = await Promise.all([
+    // A capability still in House still serves its entity (one the switch kept after all).
     db
       .select({ id: houseCapabilities.id })
       .from(houseCapabilities)
@@ -99,15 +104,9 @@ export async function haEntitiesLeftBehind(
 }
 
 /**
- * Inventory device keys whose move left readings behind that the owner hasn't dropped: the inventory doesn't call them
- * moved, whatever else of them moved.
+ * Inventory device keys whose move left readings behind: the inventory doesn't call them moved until the owner drops
+ * the device or its integration (it weighs that decision as it weighs every other).
  */
-export function partlyMovedKeys(
-  leftBehind: readonly HaEntityLeftBehind[],
-  decisions: readonly { itemKind: string; itemKey: string; decision: string }[],
-): Set<string> {
-  const dropped = new Set(
-    decisions.filter((d) => d.itemKind === 'device' && d.decision === 'drop').map((d) => d.itemKey),
-  );
-  return new Set(leftBehind.map((e) => e.key).filter((k) => !dropped.has(k)));
+export function partlyMovedKeys(leftBehind: readonly HaEntityLeftBehind[]): Set<string> {
+  return new Set(leftBehind.map((e) => e.key));
 }

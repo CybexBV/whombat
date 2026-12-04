@@ -319,10 +319,7 @@ async function loadMovedContext(
   }
 
   const partly = sourceId
-    ? partlyMovedKeys(
-        await haEntitiesLeftBehind(services.db, houseId, sourceId),
-        await loadDecisions(services, houseId, sourceId),
-      )
+    ? partlyMovedKeys(await haEntitiesLeftBehind(services.db, houseId, sourceId))
     : undefined;
 
   return {

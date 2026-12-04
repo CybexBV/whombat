@@ -14,7 +14,6 @@ import {
   computeHouseHaNeeds,
   decodeHaNeedsCursor,
   type HaNeeds,
-  type HaNeedsEntity,
   type HaNeedsImport,
   HOUSE_HA_NEEDS_MAX_LIMIT,
   type HouseHaNeedItem,
@@ -27,6 +26,7 @@ import {
   type HouseInventoryDecisionRecord,
   HouseSourceId,
   type HouseTileRef,
+  haNeedsEntitiesOf,
   houseHaBlockers,
   newId,
   pageHouseHaNeeds,
@@ -68,7 +68,7 @@ import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { protocolKnowsHouseSwitchOff, requireHouseOwner } from './access';
 import { adoptedImportIds } from './ha-automations-adopt';
-import { haEntitiesLeftBehind, haInventoryKey } from './ha-left-behind';
+import { haEntitiesLeftBehind } from './ha-left-behind';
 import { refreshHouseInventory } from './inventory-reads';
 import { houseServiceFor } from './service';
 
@@ -468,6 +468,7 @@ export async function computeHaNeedsFor(
         name: houseDevices.name,
         roomId: houseDevices.roomId,
         goneAt: houseDevices.goneAt,
+        deviceExternalId: houseDevices.deviceExternalId,
         originHaSourceId: houseDevices.originHaSourceId,
         originHaDeviceId: houseDevices.originHaDeviceId,
       })
@@ -502,46 +503,20 @@ export async function computeHaNeedsFor(
   const haDevices = new Map<string, string>();
   for (const d of devRows) if (d.sourceId === source.id && d.goneAt === null) haDevices.set(d.id, d.name);
   const haCapabilities = new Map<string, { deviceId: string; entityId: string | null }>();
-
-  // Entities, one by one: still served by Home Assistant, taken over by another engine, or left behind by a move.
-  const entities: HaNeedsEntity[] = [];
   for (const c of capRows) {
     const dev = devById.get(c.deviceId);
-    if (!dev) continue;
-    if (c.sourceId === source.id) {
-      if (dev.goneAt !== null) continue;
+    if (c.sourceId === source.id && dev && dev.goneAt === null) {
       haCapabilities.set(c.id, { deviceId: c.deviceId, entityId: c.entityId });
-      if (!c.entityId) continue;
-      entities.push({
-        entityId: c.entityId,
-        key: haInventoryKey(c.deviceExternalId, c.entityId),
-        name: dev.name,
-        state: 'on_ha',
-        deviceId: dev.id,
-        roomName: dev.roomId ? (roomName.get(dev.roomId) ?? null) : null,
-      });
-    } else if (c.originHaEntityId && dev.originHaSourceId === source.id) {
-      entities.push({
-        entityId: c.originHaEntityId,
-        key: haInventoryKey(dev.originHaDeviceId, c.originHaEntityId),
-        name: dev.name,
-        state: 'replaced',
-        deviceId: dev.id,
-        roomName: dev.roomId ? (roomName.get(dev.roomId) ?? null) : null,
-      });
     }
   }
-  // What a move found no place for on the native device: its capability went, its entity stays in Home Assistant.
-  for (const e of leftBehind) {
-    entities.push({
-      entityId: e.entityId,
-      key: e.key,
-      name: e.name,
-      state: 'dropped_in_move',
-      deviceId: e.deviceId,
-      roomName: e.roomId ? (roomName.get(e.roomId) ?? null) : null,
-    });
-  }
+  // Entities, one by one: still served by Home Assistant, taken over by another engine, or left behind by a move.
+  const entities = haNeedsEntitiesOf({
+    sourceId: source.id,
+    devices: devRows,
+    capabilities: capRows,
+    roomNames: roomName,
+    leftBehind,
+  });
 
   // What Whombat made of Home Assistant's automations, scripts, scenes and helpers.
   const adopted = await adoptedImportIds(
@@ -617,19 +592,39 @@ export async function assertHaNotNeeded(tx: Tx, burrowId: string, source: Source
 /**
  * Removes a Home Assistant source whose check passed. Its devices that never moved (the owner dropped them, or they
  * are gone) are kept, hidden from rooms, on a kept source of their own with their capabilities and history, so the
- * history reader still opens them; the owner removes that later. Returns the kept source's id, or null.
+ * history reader still opens them; the owner removes that later. A moved device's history imports go with the device
+ * to its new source, so removing the source deletes nothing that belongs to a moved device. Returns the kept source's
+ * id, or null when nothing stayed behind.
  */
 export async function retireHaSource(
   ctx: ApplyContext,
   source: SourceRow,
 ): Promise<{ keptSourceId: string | null; retiredDevices: number }> {
   const tx = ctx.tx;
-  const devices = await tx
-    .select({ id: houseDevices.id })
-    .from(houseDevices)
-    .where(eq(houseDevices.sourceId, source.id));
+  const [devices, capabilities, imports] = await Promise.all([
+    tx.select({ id: houseDevices.id }).from(houseDevices).where(eq(houseDevices.sourceId, source.id)),
+    tx
+      .select({ id: houseCapabilities.id })
+      .from(houseCapabilities)
+      .where(eq(houseCapabilities.sourceId, source.id)),
+    tx
+      .select({ id: houseHistoryImports.id, deviceSourceId: houseDevices.sourceId })
+      .from(houseHistoryImports)
+      .innerJoin(houseDevices, eq(houseDevices.id, houseHistoryImports.deviceId))
+      .where(eq(houseHistoryImports.sourceId, source.id)),
+  ]);
+
+  // Imports of devices that moved away follow their device (none is still copying: the check waits for those).
+  for (const imp of imports) {
+    if (imp.deviceSourceId === source.id) continue;
+    await tx
+      .update(houseHistoryImports)
+      .set({ sourceId: imp.deviceSourceId, updatedAt: ctx.now })
+      .where(eq(houseHistoryImports.id, imp.id));
+  }
+
   let keptSourceId: string | null = null;
-  if (devices.length > 0) {
+  if (devices.length > 0 || capabilities.length > 0) {
     keptSourceId = newId('houseSource');
     await tx.insert(houseSources).values({
       id: keptSourceId,
