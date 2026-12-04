@@ -470,6 +470,15 @@ describe('a mailbox’s test run', () => {
       addresses: was.addresses,
     });
     expect(back.body).toMatchObject({ matchByAddress: false, addresses: was.addresses });
+
+    // The KvK number the owner told support, as the business form saves it.
+    const kvk = await root<Business>('POST', `/finance/businesses/${holding}`, {
+      registrationId: '00009999',
+    });
+    expect(kvk.status, JSON.stringify(kvk.body)).toBe(200);
+    expect((await call('GET', `/administrations/${holding}`)).json().administration.registrationId).toBe(
+      '00009999',
+    );
   });
 
   it('lets root on the box add a mail folder for Finance as the owner would, and switch it off', async () => {
