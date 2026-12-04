@@ -36,7 +36,7 @@ implies no endorsement.
 | `deepin.svg` | deepin | Simple Icons `deepin` (<https://commons.wikimedia.org/wiki/File:Deepin_logo.svg>) | CC0-1.0 |
 | `devin.svg` | Devin | LobeHub Icons `devin` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `docker.svg` | Docker | Simple Icons `docker` (<https://www.docker.com/company/newsroom/media-resources>) | CC0-1.0 |
-| `doorbird.svg` | DoorBird | DoorBird's WebAdmin icon (`webadmin.doorbird.com/favicon.svg`): the two-tone origami bird emblem | DoorBird brand |
+| `doorbird.svg` | DoorBird | DoorBird's WebAdmin icon (`webadmin.doorbird.com/favicon.svg`): the two-tone origami bird emblem, its dark slate wing in the text colour so it shows on dark tiles | DoorBird brand |
 | `dropbox.svg` | Dropbox | Simple Icons `dropbox` (<https://www.dropbox.com/branding>) | CC0-1.0 |
 | `elementary.svg` | elementary | Simple Icons `elementary` (<https://elementary.io/brand>) | CC0-1.0 |
 | `endeavouros.svg` | EndeavourOS | Simple Icons `endeavouros` (<https://github.com/endeavouros-team/endeavouros-theming/blob/135f642c980ed8d8fc212783eb478f96226f6c72/endeavouros-logo-text.svg>) | CC0-1.0 |
@@ -62,7 +62,7 @@ implies no endorsement.
 | `homeassistant.svg` | Home Assistant | Simple Icons `homeassistant` (<https://github.com/home-assistant/assets/blob/0f69676da79c3881e7dfca6d6c0a5739f88273d8/logo/home-assistant-logo.zip>) | CC0-1.0 |
 | `homewizard.svg` | HomeWizard | HomeWizard's lightning bolt mark on homewizard.com (`blackhwlogo.svg`), its gradient drawn as its blue `#00B9FF` | HomeWizard brand |
 | `hubspot.svg` | HubSpot | Simple Icons `hubspot` (<https://www.hubspot.com/style-guide>) | CC0-1.0 |
-| `hue.svg` | Philips Hue | Simple Icons `philipshue` (<https://www.philips-hue.com>) | CC0-1.0 |
+| `hue.svg` | Philips Hue | Simple Icons `philipshue` (<https://www.philips-hue.com>), in the text colour as Philips shows the wordmark in black or white | CC0-1.0 |
 | `imap.svg` | Email | Lucide `mail` | ISC |
 | `immich.svg` | Immich | Simple Icons `immich` (<https://github.com/immich-app/immich/blob/25c9b779e4d19bc34551f8b137266a459e0d70e1/design/immich-logo.svg>) | CC0-1.0 |
 | `jellyfin.svg` | Jellyfin | Simple Icons `jellyfin` (<https://jellyfin.org/docs/general/contributing/branding.html>) | CC0-1.0 |

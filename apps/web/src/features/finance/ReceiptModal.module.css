@@ -1,0 +1,74 @@
+/* The receipt form (ReceiptModal.tsx): the Finance forms' fields in a modal's width, two columns where they fit. */
+.form {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 12px;
+}
+
+.full {
+  grid-column: 1 / -1;
+}
+
+.section {
+  margin: 4px 0 10px;
+  font: 600 14px / 1.35 var(--font-sans);
+  color: var(--ink);
+}
+
+/* The total with the currency it is printed in beside it. */
+.money {
+  display: grid;
+  grid-template-columns: 1fr 104px;
+  gap: 8px;
+}
+
+.vatRow {
+  display: grid;
+  grid-template-columns: 120px 1fr;
+  gap: 10px;
+  align-items: end;
+}
+
+.seg {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.outcome {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: var(--radius-small);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 13.5px;
+  line-height: 1.4;
+}
+
+.file {
+  display: block;
+  width: 100%;
+  font: 400 14px var(--font-sans);
+  color: var(--ink2);
+}
+
+.file::file-selector-button {
+  height: 34px;
+  margin-right: 10px;
+  padding: 0 12px;
+  border: 1px solid var(--line2);
+  border-radius: var(--radius-small);
+  background: var(--sf);
+  color: var(--ink);
+  font: 500 13.5px var(--font-sans);
+  cursor: pointer;
+}
+
+.existing {
+  margin-bottom: 16px;
+}
+
+@media (max-width: 560px) {
+  .form {
+    grid-template-columns: 1fr;
+  }
+}

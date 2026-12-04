@@ -102,6 +102,9 @@ export function mapRoomSpeakerToDevice(
           step: 1,
           matter: true,
         },
+        // Home Assistant 2026.12.0 (`homeassistant/components/sonos/media_player.py`, `SonosEntity.__init__`)
+        // uses `self.soco.uid` (the speaker's `RINCON_...` UUID) as `_attr_unique_id`.
+        ...(member.uuid ? { haUniqueIds: [member.uuid] } : {}),
       },
     ],
   };

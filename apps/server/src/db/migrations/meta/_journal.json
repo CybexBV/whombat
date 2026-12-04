@@ -684,8 +684,15 @@
     {
       "idx": 97,
       "version": "7",
-      "when": 1796359208020,
-      "tag": "0097_finance_bank_link",
+      "when": 1796359155507,
+      "tag": "0097_finance_receipts",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796364302868,
+      "tag": "0098_finance_bank_link",
       "breakpoints": true
     }
   ]

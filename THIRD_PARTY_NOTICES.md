@@ -213,7 +213,7 @@ CC0 1.0 Universal. The others:
 | API | Lucide `braces` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Debian | Simple Icons `debian` (<https://www.debian.org/logos>) | the Debian Open Use Logo, Copyright (c) 1999 Software in the Public Interest, Inc., and others: LGPL-3.0-or-later or, at your option, CC BY-SA 3.0 (<https://www.debian.org/logos/>) |
 | Devin | LobeHub Icons `devin` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
-| DoorBird | DoorBird's WebAdmin icon (`webadmin.doorbird.com/favicon.svg`): the two-tone origami bird emblem | DoorBird’s brand, drawn as published |
+| DoorBird | DoorBird's WebAdmin icon (`webadmin.doorbird.com/favicon.svg`): the two-tone origami bird emblem, its dark slate wing in the text colour so it shows on dark tiles | DoorBird’s brand, drawn as published |
 | Website feedback | Lucide `message-square-text` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Fedora | Simple Icons `fedora` (<https://docs.fedoraproject.org/en-US/project/brand/>) | its owner’s brand terms |
 | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | Cybex BV’s own |

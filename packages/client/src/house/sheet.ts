@@ -14,7 +14,14 @@ import type {
 } from '@whombat/core';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_WORDS } from '../i18n/messages/house';
-import { formatHousePower, formatHouseStatus, formatHouseTemp, formatHouseTime } from './format';
+import {
+  formatHouseEnergy,
+  formatHouseNumber,
+  formatHousePower,
+  formatHouseStatus,
+  formatHouseTemp,
+  formatHouseTime,
+} from './format';
 
 function fmt(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
@@ -101,8 +108,10 @@ export function formatHouseReadingRow(
         ? fmt(w.reading.startedAt, { when: formatHouseTime(s.lastChanged, { locale }) })
         : since;
     const soFar =
-      typeof s.energyKwh === 'number' ? fmt(w.reading.kwhSoFar, { kwh: s.energyKwh.toFixed(1) }) : null;
-    return { value: formatHousePower(s.powerW), line: lineOf([started, soFar]) };
+      typeof s.energyKwh === 'number'
+        ? fmt(w.reading.kwhSoFar, { kwh: formatHouseNumber(s.energyKwh, 1, locale) })
+        : null;
+    return { value: formatHousePower(s.powerW, { locale }), line: lineOf([started, soFar]) };
   }
   const temp =
     typeof s.temperature === 'number'
@@ -111,7 +120,7 @@ export function formatHouseReadingRow(
         ? s.value
         : null;
   if (temp !== null) {
-    return { value: formatHouseTemp(temp, cap.meta.unit === '°F' ? 'F' : 'C'), line: null };
+    return { value: formatHouseTemp(temp, cap.meta.unit === '°F' ? 'F' : 'C', { locale }), line: null };
   }
   if (typeof s.on === 'boolean' || cap.kind === 'valve') {
     const detail = typeof s.value === 'string' && s.value.trim() ? s.value.trim() : null;
@@ -128,7 +137,7 @@ export function formatHouseReadingRow(
     };
   }
   if (typeof s.value === 'string' && s.value.trim()) return { value: s.value.trim(), line: since };
-  if (typeof s.energyKwh === 'number') return { value: `${s.energyKwh.toFixed(1)} kWh`, line: null };
+  if (typeof s.energyKwh === 'number') return { value: formatHouseEnergy(s.energyKwh, locale), line: null };
   return { value: w.status.unknown, line: null };
 }
 

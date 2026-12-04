@@ -115,6 +115,12 @@
   outline-offset: 2px;
 }
 
+/* A value shown but not changed here (a typed receipt's amounts): muted, as the shared Input draws it. */
+.inp:disabled {
+  color: var(--mut);
+  cursor: not-allowed;
+}
+
 select.inp {
   appearance: none;
   padding-right: 36px;

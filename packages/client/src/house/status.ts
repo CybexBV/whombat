@@ -7,7 +7,7 @@ import { useEffect } from 'react';
 import { useSessionProtocol } from '../react/context';
 import { useMyRole } from '../react/members';
 import { queryHook } from '../react/queries';
-import { houseAvailable, houseShown } from './index';
+import { houseAvailable, houseReadable, houseShown } from './index';
 
 const useStatusQuery = queryHook(api.house.status);
 
@@ -62,22 +62,24 @@ export function clearRememberedHouseStatus(burrow?: string): void {
 }
 
 /**
- * Whether a house exists on this Whombat for the owner: asks `house.status` only when the session's
- * protocol knows House (`HOUSE_MINOR`) and the viewer is the owner, keeping the last known answer while
- * reloading so the sidebar and phone tabs never jump.
+ * Whether a house exists on this Whombat for the viewer: asks `house.status` only when the session's protocol knows
+ * House for them (`HOUSE_MINOR` for the owner, `HOUSE_MEMBERS_MINOR` for a member, who sees it once the owner shares
+ * it), keeping the last known answer while reloading so the sidebar and phone tabs never jump. `available` stays the
+ * owner's: whether House can be set up here.
  */
 export function useHouseStatus(burrow: string | null | undefined) {
   const protocol = useSessionProtocol();
   const role = useMyRole(burrow);
   const owner = role.known && role.role === 'owner';
   const available = houseAvailable({ protocol, owner });
+  const readable = role.known && houseReadable({ protocol, owner });
   // On a cold start before the session handshake reports the box's protocol minor (`protocol == null`),
-  // reuse the persisted/remembered status for the owner so tabs and sidebar never jump.
-  const canUseRemembered = owner && (available || protocol == null);
+  // reuse the persisted/remembered status so tabs and sidebar never jump.
+  const canUseRemembered = role.known && (readable || protocol == null);
   const initial = canUseRemembered ? readRememberedHouseStatus(burrow) : undefined;
 
   const query = useStatusQuery(burrow ? { params: { burrow } } : null, {
-    enabled: available && Boolean(burrow),
+    enabled: readable && Boolean(burrow),
     retry: false,
     staleTime: 60_000,
     ...(initial ? { placeholderData: initial } : {}),
@@ -92,8 +94,8 @@ export function useHouseStatus(burrow: string | null | undefined) {
   const houseStatus = canUseRemembered ? (query.data ?? initial) : undefined;
   const shown =
     protocol == null
-      ? owner && houseStatus?.exists === true
-      : houseShown({ protocol, owner, exists: houseStatus?.exists });
+      ? role.known && houseStatus?.exists === true
+      : role.known && houseShown({ protocol, owner, exists: houseStatus?.exists });
   return {
     ...query,
     available,

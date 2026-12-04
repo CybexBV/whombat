@@ -631,4 +631,33 @@ describe('buildBankPayItemChoices', () => {
     expect(capped.items.length).toBe(PAYS_ITEM_PICKER_LIMIT);
     expect(capped.total).toBe(25);
   });
+
+  it('lists the item the owner came for first when it ranks past the cap', () => {
+    // Twenty-one items ranked by due date: the one To do named comes last.
+    const items = Array.from({ length: 21 }, (_, i) =>
+      openItem({
+        itemRef: `${CP_1}:RANK-${i}`,
+        invoiceNumber: `RANK-${i}`,
+        open: 15_000,
+        dueDate: `2026-04-${String(i + 1).padStart(2, '0')}`,
+      }),
+    );
+    const input = {
+      line: lineFacts({ amount: -10_000 }),
+      currency: 'EUR',
+      openItems: items,
+      reservations: emptyRes,
+      holdersByIban,
+      allCounterparties: allCps,
+    };
+    const wanted = `${CP_1}:RANK-20`;
+    expect(buildBankPayItemChoices(input).items.map((i) => i.itemRef)).not.toContain(wanted);
+    const out = buildBankPayItemChoices({ ...input, itemRef: wanted });
+    expect(out.items).toHaveLength(PAYS_ITEM_PICKER_LIMIT);
+    expect(out.items[0]?.itemRef).toBe(wanted);
+    expect(out.total).toBe(21);
+    // One that doesn't fit the line isn't brought in.
+    const away = buildBankPayItemChoices({ ...input, itemRef: `${CP_1}:NOT-OPEN` });
+    expect(away.items.map((i) => i.itemRef)).not.toContain(`${CP_1}:NOT-OPEN`);
+  });
 });

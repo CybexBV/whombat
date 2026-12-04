@@ -59,6 +59,11 @@ export interface PlanNames {
   connectionLabel?: (id: string) => string | undefined;
   /** The viewer's locale tag (`en-GB`, `nl-NL`); null or absent is English. The stored definition stays English. */
   locale?: string | null;
+  /**
+   * For a house automation: whether it can turn an alarm off through a sequence it runs (`Automation.house.canDisarm`,
+   * worked out by the server, which has the house's sequences). A step of its own that does is seen without it.
+   */
+  houseCanDisarm?: boolean;
 }
 
 const LINE_MAX = 300;

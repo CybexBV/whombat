@@ -11,6 +11,7 @@ import {
   type HouseCapabilityKind,
   type HouseTileRef,
   type HouseViewer,
+  projectSceneById,
   viewerCanPass,
   viewerCanSeeCapability,
 } from '@whombat/core';
@@ -18,6 +19,8 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { houseCapabilities, houseDevices, houseRooms, houseSources } from '../db/schema/index';
 import { notFound } from '../lib/errors';
+import type { Services } from '../services';
+import { loadHouseSnapshot } from './snapshot';
 
 type DeviceRow = typeof houseDevices.$inferSelect;
 type CapabilityRow = typeof houseCapabilities.$inferSelect;
@@ -145,6 +148,21 @@ export async function loadDeviceVisibility(
 }
 
 /**
+ * Which scenes a member may pin to For you: those their scene list shows them, the ones they may run. The house is
+ * only read when the tiles pin a scene.
+ */
+export async function memberPinnableScenes(
+  services: Services,
+  burrowId: string,
+  viewer: HouseViewer,
+  tiles: readonly HouseTileRef[],
+): Promise<(sceneId: string) => boolean> {
+  if (!tiles.some((t) => t.kind === 'scene')) return () => false;
+  const snapshot = await loadHouseSnapshot(services, burrowId);
+  return (sceneId) => snapshot !== null && projectSceneById(snapshot, sceneId, viewer) !== null;
+}
+
+/**
  * Verifies every tile ref a member tries to save in `house.forYou.set` is visible to them; anything
  * missing or hidden by their permissions answers `not_found`.
  */
@@ -153,6 +171,8 @@ export async function assertTilesVisibleToViewer(
   houseId: string,
   viewer: HouseViewer,
   tiles: readonly HouseTileRef[],
+  /** Whether the member may run a scene, as their scene list decides; without it no scene can be pinned. */
+  sceneVisible: (sceneId: string) => boolean = () => false,
 ): Promise<void> {
   if (tiles.length === 0) return;
 
@@ -189,7 +209,7 @@ export async function assertTilesVisibleToViewer(
     } else if (tile.kind === 'technical') {
       if (!viewerCanPass(viewer, 'technical')) throw notFound('House');
     } else if (tile.kind === 'scene') {
-      throw notFound('Scene');
+      if (!sceneVisible(tile.sceneId)) throw notFound('Scene');
     }
   }
 }

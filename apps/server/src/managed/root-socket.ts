@@ -25,6 +25,8 @@
  *                                               `{connectionId, folderId, administrationIds, activeFrom, enabled?}`,
  *                                               checked with the provider and saved through the commit pipeline as the
  *                                               owner; the intake starts reading it right away
+ *   GET  /finance/receipt-typing                receipts typed per business and month, and the seconds it took
+ *                                               (counts only)
  *   GET  /finance/bank-links                    the bank link: each link's state, its accounts' status, settled day,
  *                                               consent and why it last waited (`wait`: reason, minutes apart for
  *                                               `cutoff`, when), what its last read stored (counts), and per month the link's
@@ -55,6 +57,7 @@ import { financeUpdateAdministration } from '../finance/commands/settings';
 import { saveMailSource } from '../finance/mail/save-source';
 import { listMailSources } from '../finance/mail/sources';
 import { financeMailTrialsFor } from '../finance/mail/trial';
+import { receiptTyping } from '../finance/receipts/typing';
 import { ApiError, conflict } from '../lib/errors';
 import type { Services } from '../services';
 
@@ -140,6 +143,10 @@ export async function rootAnswer(
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
     return mailSourceAnswer(services, method, parts, body);
+  if (parts[0] === 'finance' && parts[1] === 'receipt-typing' && parts.length === 2)
+    return method === 'GET'
+      ? ok({ typing: await receiptTyping(services.db) })
+      : problem(405, 'method_not_allowed', 'GET.');
   const trials = financeMailTrialsFor(services);
   if (parts[0] === 'finance' && parts[1] === 'bank-links') {
     const named = searchParams.get('burrowId');

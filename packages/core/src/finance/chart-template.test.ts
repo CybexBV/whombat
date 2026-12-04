@@ -7,6 +7,7 @@ import {
   MULTI_ROLES,
   missingRoles,
   nextFreeCodeAfter,
+  ROLES_ON_FIRST_USE,
   roleFitsAccountType,
   rolesFor,
   stripRolesFor,
@@ -24,7 +25,8 @@ describe('the Dutch chart templates (BV and eenmanszaak)', () => {
     expect(new Set(codes).size).toBe(codes.length);
     expect([...codes].sort()).toEqual(codes);
     for (const code of codes) expect(AccountCode.safeParse(code).success, code).toBe(true);
-    for (const role of rolesFor('bv')) expect(chart.filter((a) => a.role === role).length, role).toBe(1);
+    for (const role of rolesFor('bv'))
+      expect(chart.filter((a) => a.role === role).length, role).toBe(ROLES_ON_FIRST_USE.has(role) ? 0 : 1);
     expect(chart.find((a) => a.code === '1190')?.role).toBe('transit');
     expect(chart.find((a) => a.code === '1540')?.role).toBe('vat_settlement');
     expect(chart.find((a) => a.code === '1800')?.role).toBe('vpb_payable');
@@ -76,7 +78,7 @@ describe('the Dutch chart templates (BV and eenmanszaak)', () => {
     expect(ezChart.find((a) => a.code === '4010')?.role).toBe('employer_charges');
     expect(ezChart.find((a) => a.code === '4020')?.role).toBe('pension_costs');
     for (const role of rolesFor('eenmanszaak')) {
-      expect(ezChart.filter((a) => a.role === role).length, role).toBe(1);
+      expect(ezChart.filter((a) => a.role === role).length, role).toBe(ROLES_ON_FIRST_USE.has(role) ? 0 : 1);
     }
     expect(missingRoles(ezChart, 'eenmanszaak')).toEqual([]);
     expect(missingRoles(ezChart, null)).toEqual([]);

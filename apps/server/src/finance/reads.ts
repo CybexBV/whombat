@@ -59,6 +59,7 @@ import { openItems, toOpenItem } from './booking/facts';
 import { fiscalYearMonths, fiscalYearOf } from './dates';
 import { SALES_KINDS, toFinanceDossierSummary, toFinanceQuestion } from './documents/views';
 import { afterPage, encodePage } from './imports/paging';
+import { untypedReceiptUploads } from './receipts/untyped';
 import { generalLedger, inSnapshot } from './reports/balances';
 import { maskAccount } from './roles';
 import { type AdministrationRow, toFinanceAccount, toFinanceBankAccount, toFinancePeriod } from './views';
@@ -179,6 +180,7 @@ const summaryOf = (
   r: { dossier: typeof financeDossiers.$inferSelect; counterparty: string | null },
   open: Map<string, { n: number; reason: string | null }>,
   aside: Map<string, AsideDetails> = new Map(),
+  typeFirst: ReadonlySet<string> = new Set(),
 ) => {
   const o = open.get(r.dossier.id);
   return toFinanceDossierSummary(
@@ -187,6 +189,7 @@ const summaryOf = (
     o?.n ?? 0,
     o?.reason ?? null,
     aside.get(r.dossier.id),
+    typeFirst.has(r.dossier.id),
   );
 };
 
@@ -382,11 +385,15 @@ export async function dossierCounts(
   return out;
 }
 
-/** Dossiers by id, as a list shows them (with what each still asks). */
+/**
+ * Dossiers by id, as a list shows them (with what each still asks). `receipts`: the caller reads receipts (from their
+ * minor), so each says whether it is typed first.
+ */
 export async function dossierSummaries(
   db: Db | Tx,
   burrowId: string,
   ids: string[],
+  options: { receipts?: boolean } = {},
 ): Promise<FinanceDossierSummary[]> {
   if (ids.length === 0) return [];
   const rows = await db
@@ -394,11 +401,19 @@ export async function dossierSummaries(
     .from(financeDossiers)
     .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
     .where(and(eq(financeDossiers.burrowId, burrowId), inArray(financeDossiers.id, ids)));
-  const open = await openCounts(
-    db,
-    rows.map((r) => r.dossier.id),
-  );
-  return rows.map((r) => summaryOf(r, open));
+  const [open, typeFirst] = await Promise.all([
+    openCounts(
+      db,
+      rows.map((r) => r.dossier.id),
+    ),
+    options.receipts
+      ? untypedReceiptUploads(
+          db,
+          rows.map((r) => r.dossier),
+        )
+      : new Set<string>(),
+  ]);
+  return rows.map((r) => summaryOf(r, open, undefined, typeFirst));
 }
 
 /* Questions -------------------------------------------------------------------------------------------------------- */

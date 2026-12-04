@@ -4,6 +4,8 @@
  * When either changes after the draft was made (the owner corrects the scheme's dates, the credited invoice is booked,
  * or reversed and booked again), the drafts nobody edited are made again, as answer drafts are when the legal form
  * changes. A draft the owner or the assistant made or changed stays theirs: live `look` holds one that no longer fits.
+ * A typed receipt's VAT is decided again for its day first (`receiptForSchemeChange`), so its draft comes out as typing
+ * it now would make it, and the payment of the bank line it was added to follows that draft.
  */
 import type { FinanceDate, ProposalLine, VatFiling, VatSchemePeriod } from '@whombat/core';
 import { isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
@@ -12,6 +14,8 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeProposals } from '../../db/schema/index';
 import { publishFinanceChanged } from '../module';
+import { receiptForSchemeChange } from '../receipts/decide';
+import { followingReceipts, followReceiptPayment } from '../receipts/follow';
 import type { ProposalRow } from '../views';
 import { buildDossierDraft, type DossierRow } from './dossiers';
 import { replaceUntouchedDraft, sameProposalLines } from './drafts';
@@ -109,7 +113,7 @@ async function redraft(
  */
 export async function redraftForSchemeChange(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'publish'>,
+  ctx: ApplyContext,
   ownerId: string,
   adminId: string,
   before: { schemes: readonly VatSchemePeriod[]; vatFiling: VatFiling | null },
@@ -118,12 +122,27 @@ export async function redraftForSchemeChange(
   const noReturnsOn = (side: typeof before, day: FinanceDate) =>
     isNoVatScheme(vatSchemeOn(side.schemes, day, side.vatFiling));
   let made = 0;
+  const receipts: string[] = [];
+  const redrafted: string[] = [];
   for (const item of await untouchedDocumentDrafts(tx, adminId, PURCHASE_KINDS)) {
     const day = item.dossier.fields.issueDate;
     if (!day || noReturnsOn(before, day) === noReturnsOn(after, day)) continue;
-    if (await redraft(tx, ctx, item)) made++;
+    const dossier = await receiptForSchemeChange(tx, ctx, item.dossier, after);
+    if (dossier !== item.dossier) receipts.push(dossier.id);
+    if (await redraft(tx, ctx, { ...item, dossier })) {
+      made++;
+      redrafted.push(dossier.id);
+    }
   }
-  if (made > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
+  // A receipt added to a bank line: the line's payment follows its new draft.
+  const following = await followingReceipts(tx, redrafted);
+  for (const id of following) await followReceiptPayment(tx, ctx, id, ownerId);
+  if (made > 0 || receipts.length > 0)
+    publishFinanceChanged(ctx, ownerId, adminId, [
+      'proposals',
+      ...(receipts.length > 0 ? (['dossiers'] as const) : []),
+      ...(following.length > 0 ? (['bank'] as const) : []),
+    ]);
   return made;
 }
 

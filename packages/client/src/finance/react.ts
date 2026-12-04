@@ -254,7 +254,7 @@ export function useFinanceArchiveFolder(
   );
 }
 export const useFinanceMailSources = read(f.mailSourcesList);
-/** The owner's bank links and where each account stands (session minor 62); changes go through `useFinanceChange`. */
+/** The owner's bank links and where each account stands (session minor 65); changes go through `useFinanceChange`. */
 export const useFinanceBankLinks = read(f.bankLinks);
 export const useFinanceMailFolders = read(f.mailSourcesFolders);
 

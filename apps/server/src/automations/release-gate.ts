@@ -111,6 +111,13 @@ export const HOUSE_MOVING_SCHEMA = '0092_house_moving';
  */
 export const HOUSE_AUTOMATIONS_SCHEMA = '0095_house_automations';
 
+/**
+ * The first schema of the release whose VAT gates and role masking know Finance's `cash` role (receipts with their
+ * payment): the release before it reads an account with that role as a purchase account, so the role is written only
+ * while the release the box would go back to recorded this migration or a later one.
+ */
+export const FINANCE_RECEIPTS_SCHEMA = '0097_finance_receipts';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -300,6 +307,10 @@ export const schemaKnowsHelpdesk = (schema: string | null): boolean =>
 export const schemaKnowsCareSteps = (schema: string | null): boolean =>
   schema !== null && schema >= CARE_STEPS_SCHEMA;
 
+/** Whether a recorded schema is `FINANCE_RECEIPTS_SCHEMA` or later. */
+export const schemaKnowsFinanceReceipts = (schema: string | null): boolean =>
+  schema !== null && schema >= FINANCE_RECEIPTS_SCHEMA;
+
 /** Whether a recorded schema is `FINANCE_ROLES_SCHEMA` or later. */
 export const schemaKnowsFinanceRoles = (schema: string | null): boolean =>
   schema !== null && schema >= FINANCE_ROLES_SCHEMA;
@@ -347,6 +358,8 @@ export class NewerAutomationsGate {
 
   /** Releases found there with a schema that runs house automations. */
   readonly #knowsHouseAutomations = new Set<string>();
+
+  readonly #knowsFinanceReceipts = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -461,6 +474,14 @@ export class NewerAutomationsGate {
   /** Whether house automations may be created, turned on, and run. */
   async houseAutomationsReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsHouseAutomations, this.#knowsHouseAutomations);
+  }
+
+  /**
+   * Whether the `cash` role may be written: only while the release the box would go back to recorded
+   * `FINANCE_RECEIPTS_SCHEMA` or later, as `financeRolesReady` for release B's roles.
+   */
+  async financeReceiptsReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsFinanceReceipts, this.#knowsFinanceReceipts);
   }
 
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {

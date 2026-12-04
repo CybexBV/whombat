@@ -365,18 +365,30 @@ const FILES: Record<string, number> = {
   'src/screens/connect/ConnectionChanges.tsx': 0,
   // Whombat House on the phone: gear (44dp), For you tiles (112dp), edit-mode remove button (32dp padded),
   // Add tile (112dp), room rows (56dp), sheet back buttons (44dp), technical detail rows (52dp), and climate
-  // −/+ steppers (44dp); the rest is Button and Switch.
+  // −/+ steppers (44dp), and a device's reading rows that open its history (44dp); the rest is Button and Switch.
   'src/screens/house/HouseScreen.tsx': 7,
-  'src/screens/house/HouseRoomSheet.tsx': 3,
+  'src/screens/house/HouseRoomSheet.tsx': 4,
   'src/screens/house/HouseTechnicalSheet.tsx': 1,
   'src/screens/house/HousePickSheet.tsx': 0,
+  // The alarm card's settings gear (44dp); scenes, alerts and People use Button.
+  'src/screens/house/HouseLater.tsx': 1,
+  // House settings' later pages: an alarm mode's toggle, a room choice, a stepper's − and +, a scene line's remove,
+  // each 44dp.
+  'src/screens/house/HouseLaterSettings.tsx': 5,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
+  // House settings' own pages for the house: only Button and Switch.
+  'src/screens/house/HouseSettingsPages.tsx': 0,
   'src/screens/house/HouseSetupScreen.tsx': 0,
   'src/screens/house/HouseConnectionCard.tsx': 0,
   // The house's own integrations: a setup's choice rows (48dp each); Add a source and an integration's page use only
   // Button.
   'src/screens/house/HouseNativeSetup.tsx': 1,
   'src/screens/house/HouseNativeScreens.tsx': 0,
+  // House settings → People's members and What Home Assistant has: only Button and Switch.
+  'src/screens/house/HouseMembersScreens.tsx': 0,
+  'src/screens/house/HouseInventoryScreens.tsx': 0,
+  // House settings → Apple Home: only Button and Switch.
+  'src/screens/house/HouseAppleHomeScreens.tsx': 0,
 };
 
 interface Site {
@@ -411,10 +423,18 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/thing/WhatWhombatWatches.tsx': 1,
   // Whombat House: light/control switches, inside-temp sensor toggle, and setup source switches.
   'src/screens/house/HouseRoomSheet.tsx': 2,
-  'src/screens/house/HouseSettingsSheet.tsx': 1,
+  // House settings' inside temperature: one switch per sensor.
+  'src/screens/house/HouseSettingsPages.tsx': 1,
+  // House settings' later pages' on/off rows. Your sharing has no switch until a phone can report Home or Away.
+  'src/screens/house/HouseLater.tsx': 0,
+  'src/screens/house/HouseLaterSettings.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 1,
   // A setup step's on/off field.
   'src/screens/house/HouseNativeSetup.tsx': 1,
+  // What a member may do in House, one switch per permission.
+  'src/screens/house/HouseMembersScreens.tsx': 1,
+  // Apple Home on or off, a device shown as everyday or as a door, and a door's own “may also open”.
+  'src/screens/house/HouseAppleHomeScreens.tsx': 4,
 };
 
 /** Finds every `<Touchable ...>` / `<Pressable ...>` (or `tags`) opening tag and its prop text (brace-depth aware). */

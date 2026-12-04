@@ -7,6 +7,7 @@
  */
 import type { QueryClient } from '@tanstack/query-core';
 import {
+  classifyCapabilityStatKind,
   HOUSE_ERROR_CODES,
   type HouseCapabilityHistoryResponse,
   type HouseEnergyPeriod,
@@ -15,8 +16,10 @@ import {
   type HouseHistoryImportError,
   type HouseHistoryImportJobView,
   type HouseHistoryRange,
+  type ProjectedHouseCapability,
 } from '@whombat/core';
 import { HOUSE_HISTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { formatHouseTime } from '../house/format';
 import { ApiError } from '../http/errors';
 import { queryKeys } from '../query/keys';
 
@@ -39,6 +42,34 @@ export function houseHistoryAvailable(protocol: ProtocolVersion | null | undefin
   return protocolAtLeast(protocol, HOUSE_HISTORY_MINOR);
 }
 
+/**
+ * Whether a reading can have a history page: a number with a unit House keeps history for (a temperature, power,
+ * energy, humidity…), as the box decides. The box may still have nothing recorded for it; the card says so then.
+ */
+export function houseReadingHasHistory(cap: ProjectedHouseCapability): boolean {
+  const st = cap.state;
+  const numeric =
+    typeof st.value === 'number' || typeof st.temperature === 'number' || typeof st.powerW === 'number';
+  if (!numeric) return false;
+  const unit = cap.meta.unit ?? st.unit ?? (typeof st.powerW === 'number' ? 'W' : null);
+  return (
+    classifyCapabilityStatKind({
+      kind: cap.kind,
+      meta: {
+        deviceClass: cap.meta.deviceClass ?? null,
+        unit,
+        nameKey: cap.nameKey ?? null,
+        stateClass: null,
+      },
+    }) !== null
+  );
+}
+
+/** Whether the owner may bring a device's history over from Home Assistant: one of its readings comes from there. */
+export function houseDeviceFromHomeAssistant(caps: readonly ProjectedHouseCapability[]): boolean {
+  return caps.some((c) => Boolean(c.meta.haDomain));
+}
+
 /** Extracts the declared `HouseErrorCode` from an `ApiError` thrown by a House history/energy op, or null. */
 export function houseHistoryRefusal(err: unknown): HouseErrorCode | null {
   if (!(err instanceof ApiError)) return null;
@@ -57,12 +88,16 @@ export type HouseHistoryImportStatus =
   | { kind: 'idle' }
   | { kind: 'running' }
   | { kind: 'done'; importedHours: number }
+  /** Hours came over, but some sensors brought nothing (Home Assistant had no statistic for them, or not one of theirs). */
+  | { kind: 'partial'; importedHours: number; missedSensors: number }
+  /** No new hour: Whombat already had every hour Home Assistant offered. */
+  | { kind: 'upToDate' }
   | { kind: 'failed'; reason: HouseHistoryImportStopReason | null };
 
 /**
  * What a device's Home Assistant import shows: its newest job (`null`: none yet), or the refusal of the request that
- * would have started one. A job that ended with no hours because Home Assistant had none of its sensors is "nothing
- * to import", not an import of zero hours.
+ * would have started one. A job that ended with no hours found nothing to import, whatever its sensors said; one that
+ * brought hours while some sensors brought nothing says so.
  */
 export function houseHistoryImportStatus(
   job: HouseHistoryImportJobView | null | undefined,
@@ -78,10 +113,91 @@ export function houseHistoryImportStatus(
   if (!job) return { kind: 'idle' };
   if (job.state === 'pending' || job.state === 'running') return { kind: 'running' };
   if (job.state === 'failed') return { kind: 'failed', reason: job.errorCode };
-  if (job.importedHours === 0 && job.sensorErrors.length >= job.sensorCount) {
-    return { kind: 'failed', reason: 'nothing_to_import' };
+  if (job.importedHours === 0) {
+    return job.skippedOverlapHours > 0
+      ? { kind: 'upToDate' }
+      : { kind: 'failed', reason: 'nothing_to_import' };
+  }
+  if (job.sensorErrors.length > 0) {
+    return { kind: 'partial', importedHours: job.importedHours, missedSensors: job.sensorErrors.length };
   }
   return { kind: 'done', importedHours: job.importedHours };
+}
+
+/** What a Home Assistant source's imports add up to, for its row under Sources in House settings. */
+export type HouseHistoryImportsSummary =
+  | { kind: 'running'; sensorsDone: number; sensorCount: number }
+  | { kind: 'done'; importedHours: number; at: string | null }
+  | { kind: 'partial'; importedHours: number; at: string | null; missedSensors: number }
+  /** Every import ended without an hour: Home Assistant had nothing to bring over. */
+  | { kind: 'nothing'; at: string | null }
+  /** Every import ended without a new hour, since Whombat already had them all. */
+  | { kind: 'upToDate'; at: string | null }
+  | { kind: 'failed'; reason: HouseHistoryImportError | null };
+
+/**
+ * A source's imports in one line: the ones still running (how far), else the newest's refusal when it stopped, else
+ * every hour brought over and when the newest finished, with the sensors that brought nothing on each device's
+ * newest import. Null when the source has none.
+ */
+export function houseHistoryImportsSummary(
+  jobs: readonly HouseHistoryImportJobView[],
+  sourceId: string,
+): HouseHistoryImportsSummary | null {
+  const own = jobs.filter((j) => j.sourceId === sourceId);
+  const active = own.filter((j) => j.state === 'pending' || j.state === 'running');
+  if (active.length > 0) {
+    return {
+      kind: 'running',
+      sensorsDone: active.reduce((a, j) => a + j.sensorsDone, 0),
+      sensorCount: active.reduce((a, j) => a + j.sensorCount, 0),
+    };
+  }
+  const newest = own[0];
+  if (!newest) return null;
+  if (newest.state === 'failed') return { kind: 'failed', reason: newest.errorCode };
+  const at = newest.completedAt ?? newest.updatedAt;
+  const done = own.filter((j) => j.state === 'done');
+  const importedHours = done.reduce((a, j) => a + j.importedHours, 0);
+  if (importedHours === 0) {
+    return done.some((j) => j.skippedOverlapHours > 0) ? { kind: 'upToDate', at } : { kind: 'nothing', at };
+  }
+  // Newest first: each device's first done job is its latest import, which says what is still missing.
+  const seen = new Set<string>();
+  let missedSensors = 0;
+  for (const j of done) {
+    if (seen.has(j.deviceId)) continue;
+    seen.add(j.deviceId);
+    missedSensors += j.sensorErrors.length;
+  }
+  return missedSensors > 0
+    ? { kind: 'partial', importedHours, at, missedSensors }
+    : { kind: 'done', importedHours, at };
+}
+
+function intlLocale(locale: string | null | undefined): string {
+  return locale?.startsWith('nl') ? 'nl-NL' : 'en-GB';
+}
+
+/** A count with its thousands marked, as House writes them (`52,560`, `52.560`). */
+export function formatHistoryCount(value: number, locale?: string | null): string {
+  return new Intl.NumberFormat(intlLocale(locale)).format(value);
+}
+
+/** When an import finished: today's clock time, else the day (`3 Dec`), since an import can be months old. */
+export function formatImportedAt(
+  iso: string,
+  locale?: string | null,
+  opts: { timeZone?: string; now?: number } = {},
+): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  const zone = opts.timeZone ? { timeZone: opts.timeZone } : {};
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { ...zone }).format(d);
+  if (day(at) === day(new Date(opts.now ?? Date.now()))) {
+    return formatHouseTime(iso, { locale: locale ?? null, ...zone });
+  }
+  return new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', ...zone }).format(at);
 }
 
 /** Invalidates cached House capability history, energy, and HA statistics import queries. */
@@ -110,8 +226,11 @@ export function formatHistoryValue(
     formatted = value.toFixed(maxFrac);
   }
   if (!unit) return formatted;
-  return unit === '%' ? `${formatted}%` : `${formatted} ${unit}`;
+  // As House writes readings: degrees and percentages against the number (“34.2°C”), other units after a space.
+  return TIGHT_HISTORY_UNITS.has(unit) ? `${formatted}${unit}` : `${formatted} ${unit}`;
 }
+
+const TIGHT_HISTORY_UNITS: ReadonlySet<string> = new Set(['%', '°', '°C', '°F']);
 
 /** Compact Y-axis tick label without trailing zeros (unit shown once in header or tooltip). */
 export function formatHistoryTick(value: number, unit: string | null | undefined, locale = 'en-GB'): string {
@@ -238,82 +357,235 @@ function pickEvenIndices(count: number, maxTicks = 5): number[] {
 
 export interface CapabilityChartModel {
   isTotal: boolean;
+  /** One value per time slot across the whole range (`null`: nothing recorded then, drawn as a gap). */
   values: (number | null)[];
   min: number;
   max: number;
   ticks: number[];
+  /** Time labels on even times (whole hours, local midnights, month starts) in the house's time zone. */
   timeTicks: { index: number; label: string }[];
   pointLabels: string[];
+  /** The last slot with a value, or -1. */
+  lastIndex: number;
 }
 
-/** Builds shared axis, value, and time-tick arrays for one capability's history chart (web & phone). */
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const SLOT_MS: Record<HouseCapabilityHistoryResponse['resolution'], number> = {
+  '5m': 5 * 60_000,
+  '1h': HOUR_MS,
+  '1d': DAY_MS,
+};
+/** More slots than this (a custom range at a fine resolution) falls back to one slot per point. */
+const MAX_SLOTS = 4_000;
+const MAX_TIME_TICKS = 5;
+
+interface LocalTime {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
+
+function localTimeReader(timeZone: string): (ms: number) => LocalTime {
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23',
+    });
+  } catch {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23',
+    });
+  }
+  return (ms) => {
+    const parts = fmt.formatToParts(new Date(ms));
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return {
+      year: get('year'),
+      month: get('month'),
+      day: get('day'),
+      hour: get('hour') % 24,
+      minute: get('minute'),
+    };
+  };
+}
+
+const dayKey = (t: LocalTime) => `${t.year}-${t.month}-${t.day}`;
+
+/**
+ * The range cut into equal time slots: every 5 minutes, hour, or local day from `rangeStart` to `rangeEnd`. Each
+ * point goes in its own slot, so a stretch with nothing recorded stays empty and a sensor recorded for a few hours
+ * fills only those hours of a month.
+ */
+function historySlots(
+  data: HouseCapabilityHistoryResponse,
+  local: (ms: number) => LocalTime,
+): { slots: number[]; slotOf: (startIso: string) => number } | null {
+  const startMs = Date.parse(data.rangeStart);
+  const endMs = Date.parse(data.rangeEnd);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+  if (data.resolution === '1d') {
+    // Local days: the server's daily points start at the house's midnights, which DST moves by an hour.
+    const keys = new Map<string, number>();
+    for (let t = startMs; t < endMs; t += DAY_MS / 4) {
+      const key = dayKey(local(t));
+      if (!keys.has(key)) keys.set(key, t);
+      if (keys.size > MAX_SLOTS) return null;
+    }
+    const last = dayKey(local(endMs - 1));
+    if (!keys.has(last)) keys.set(last, endMs - 1);
+    const order = [...keys.keys()];
+    const at = new Map(order.map((k, i) => [k, i] as const));
+    return {
+      slots: [...keys.values()],
+      slotOf: (iso) => at.get(dayKey(local(Date.parse(iso)))) ?? -1,
+    };
+  }
+  const step = SLOT_MS[data.resolution];
+  const first = Math.floor(startMs / step) * step;
+  const count = Math.ceil((endMs - first) / step);
+  if (count > MAX_SLOTS) return null;
+  return {
+    slots: Array.from({ length: count }, (_, i) => first + i * step),
+    slotOf: (iso) => Math.round((Date.parse(iso) - first) / step),
+  };
+}
+
+/**
+ * Time labels on even times: whole hours a few apart for a day, local midnights a day or a week apart for a week or a
+ * month, month starts a few apart for a year. A slot is a candidate when it is the first of its hour, day or month.
+ */
+function evenTimeTicks(
+  slots: readonly number[],
+  spanMs: number,
+  local: (ms: number) => LocalTime,
+  locale: string,
+  timeZone: string,
+): { index: number; label: string }[] {
+  const times = slots.map(local);
+  const fmt = (opts: Intl.DateTimeFormatOptions) => {
+    try {
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone });
+    } catch {
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' });
+    }
+  };
+  const pick = (choices: readonly number[], amount: number) =>
+    choices.find((k) => amount / k <= MAX_TIME_TICKS) ?? (choices[choices.length - 1] as number);
+  const startsA = (
+    i: number,
+    same: (a: LocalTime, b: LocalTime) => boolean,
+    onBoundary: (t: LocalTime) => boolean,
+  ) => {
+    const t = times[i] as LocalTime;
+    return i === 0 ? onBoundary(t) : !same(times[i - 1] as LocalTime, t);
+  };
+  const out: { index: number; label: string }[] = [];
+  if (spanMs <= 2 * DAY_MS + HOUR_MS) {
+    const k = pick([1, 2, 3, 4, 6, 12], spanMs / HOUR_MS);
+    times.forEach((t, i) => {
+      const first = startsA(
+        i,
+        (a, b) => dayKey(a) === dayKey(b) && a.hour === b.hour,
+        (x) => x.minute === 0,
+      );
+      if (first && t.hour % k === 0) out.push({ index: i, label: `${String(t.hour).padStart(2, '0')}:00` });
+    });
+    return out;
+  }
+  if (spanMs <= 62 * DAY_MS) {
+    const k = pick([1, 2, 3, 7, 14], spanMs / DAY_MS);
+    const label = fmt({ day: 'numeric', month: 'short' });
+    times.forEach((t, i) => {
+      const first = startsA(
+        i,
+        (a, b) => dayKey(a) === dayKey(b),
+        (x) => x.hour === 0 && x.minute === 0,
+      );
+      const epochDay = Math.round(Date.UTC(t.year, t.month - 1, t.day) / DAY_MS);
+      if (first && epochDay % k === 0)
+        out.push({ index: i, label: label.format(new Date(slots[i] as number)) });
+    });
+    return out;
+  }
+  const k = pick([1, 2, 3, 6, 12], spanMs / (30 * DAY_MS));
+  const month = fmt({ month: 'short' });
+  const monthYear = fmt({ month: 'short', year: 'numeric' });
+  times.forEach((t, i) => {
+    const first = startsA(
+      i,
+      (a, b) => a.year === b.year && a.month === b.month,
+      (x) => x.day === 1 && x.hour === 0 && x.minute === 0,
+    );
+    if (first && (t.month - 1) % k === 0) {
+      const when = new Date(slots[i] as number);
+      out.push({ index: i, label: t.month === 1 ? monthYear.format(when) : month.format(when) });
+    }
+  });
+  return out;
+}
+
+/**
+ * Builds one capability's history chart for web and phone: a value per time slot across the chosen range (so a gap
+ * shows as a gap and a short stretch fills only its part), even time labels and every slot's own label, all in the
+ * house's time zone.
+ */
 export function buildCapabilityChartModel(
   data: HouseCapabilityHistoryResponse,
   locale = 'en-GB',
   timeZone = 'UTC',
 ): CapabilityChartModel {
   const isTotal = data.statKind === 'total';
-  const values = data.points.map((p) => (isTotal ? p.change : (p.mean ?? p.state)));
+  const pointValue = (p: HouseCapabilityHistoryResponse['points'][number]) =>
+    isTotal ? p.change : (p.mean ?? p.state);
+  const local = localTimeReader(timeZone);
+  const grid = historySlots(data, local);
+  const slots = grid ? grid.slots : data.points.map((p) => Date.parse(p.start));
+  const values: (number | null)[] = grid ? slots.map(() => null) : data.points.map(pointValue);
+  if (grid) {
+    for (const p of data.points) {
+      const i = grid.slotOf(p.start);
+      if (i >= 0 && i < values.length) values[i] = pointValue(p);
+    }
+  }
   const axis = niceHistoryAxis(values, { zeroBaseline: isTotal });
+  const spanMs = Date.parse(data.rangeEnd) - Date.parse(data.rangeStart);
 
-  const fmtTick = (iso: string): string => {
-    const d = new Date(iso);
+  const pointFmt = (() => {
+    const opts: Intl.DateTimeFormatOptions =
+      data.resolution === '1d'
+        ? { day: 'numeric', month: 'short', year: 'numeric' }
+        : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
     try {
-      if (data.resolution === '5m') {
-        return new Intl.DateTimeFormat(locale, {
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-          timeZone,
-        }).format(d);
-      }
-      if (data.resolution === '1h') {
-        const spanMs = Date.parse(data.rangeEnd) - Date.parse(data.rangeStart);
-        if (spanMs <= 48 * 3_600_000) {
-          return new Intl.DateTimeFormat(locale, {
-            hour: '2-digit',
-            minute: '2-digit',
-            hourCycle: 'h23',
-            timeZone,
-          }).format(d);
-        }
-        return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone }).format(d);
-      }
-      return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone }).format(d);
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone });
     } catch {
-      return iso.slice(11, 16);
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' });
     }
-  };
-
-  const fmtPoint = (iso: string): string => {
-    const d = new Date(iso);
-    try {
-      if (data.resolution === '1d') {
-        return new Intl.DateTimeFormat(locale, {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-          timeZone,
-        }).format(d);
-      }
-      return new Intl.DateTimeFormat(locale, {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-        timeZone,
-      }).format(d);
-    } catch {
-      return iso;
+  })();
+  const pointLabels = slots.map((ms) => (Number.isFinite(ms) ? pointFmt.format(new Date(ms)) : ''));
+  const timeTicks = Number.isFinite(spanMs) ? evenTimeTicks(slots, spanMs, local, locale, timeZone) : [];
+  let lastIndex = -1;
+  for (let i = values.length - 1; i >= 0; i--) {
+    if (values[i] !== null && values[i] !== undefined) {
+      lastIndex = i;
+      break;
     }
-  };
-
-  const timeTicks = pickEvenIndices(data.points.length, 5).map((index) => ({
-    index,
-    label: fmtTick(data.points[index]?.start ?? data.rangeStart),
-  }));
-  const pointLabels = data.points.map((p) => fmtPoint(p.start));
+  }
 
   return {
     isTotal,
@@ -323,6 +595,7 @@ export function buildCapabilityChartModel(
     ticks: axis.ticks,
     timeTicks,
     pointLabels,
+    lastIndex,
   };
 }
 

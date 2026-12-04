@@ -1,5 +1,5 @@
 /**
- * Finance's bank link (session minor 62, stage 1b; Whombat finance.md): the owner makes a read-only integration on
+ * Finance's bank link (session minor 65, stage 1b; Whombat finance.md): the owner makes a read-only integration on
  * Ponto's own site and gives the box its client ID and secret, and the box reads each account's booked lines by itself
  * after Ponto's own fetches from the bank. Owner only; the assistant has no form of these. Part of `financeEndpoints`,
  * kept in a file of its own so the Finance contract stays readable.
@@ -54,7 +54,7 @@ export const financeBankLinkEndpoints = {
     method: 'GET',
     path: `${P}/bank-links`,
     summary:
-      'The owner’s bank links: each account the provider gives, where it stands in the books, its consent, whether the storage of their credentials is encrypted, and whether the box is in the pilot (session minor 62).',
+      'The owner’s bank links: each account the provider gives, where it stands in the books, its consent, whether the storage of their credentials is encrypted, and whether the box is in the pilot (session minor 65).',
     params: B,
     response: FinanceBankLinks,
   }),
@@ -63,7 +63,7 @@ export const financeBankLinkEndpoints = {
     method: 'PUT',
     path: `${P}/bank-links`,
     summary:
-      'Link the bank through the owner’s own read-only integration, or give a link new credentials; a new link only in the pilot and once per client ID; refused when the provider refuses them or the token isn’t proven to only read (session minor 62).',
+      'Link the bank through the owner’s own read-only integration, or give a link new credentials; a new link only in the pilot and once per client ID; refused when the provider refuses them or the token isn’t proven to only read (session minor 65).',
     params: B,
     body: FinanceBankLinkSaveBody,
     response: FinanceBankLink,
@@ -72,7 +72,7 @@ export const financeBankLinkEndpoints = {
     id: 'finance.bankLinkRead',
     method: 'POST',
     path: `${P}/bank-links/:linkId/read`,
-    summary: 'Read again now what the provider holds; never asks the bank for new lines (session minor 62).',
+    summary: 'Read again now what the provider holds; never asks the bank for new lines (session minor 65).',
     params: LINK,
     response: FinanceBankLink,
   }),
@@ -80,7 +80,7 @@ export const financeBankLinkEndpoints = {
     id: 'finance.bankLinkRemove',
     method: 'DELETE',
     path: `${P}/bank-links/:linkId`,
-    summary: 'Forget a bank link and its sealed credentials; what it brought in stays (session minor 62).',
+    summary: 'Forget a bank link and its sealed credentials; what it brought in stays (session minor 65).',
     params: LINK,
     response: OkResponse,
   }),
@@ -89,7 +89,7 @@ export const financeBankLinkEndpoints = {
     method: 'DELETE',
     path: `${P}/bank-links/:linkId/accounts/:bankAccountId`,
     summary:
-      'Take an account the provider no longer gives off a link, so nothing waits for it any more; what the link brought in for it stays (session minor 62).',
+      'Take an account the provider no longer gives off a link, so nothing waits for it any more; what the link brought in for it stays (session minor 65).',
     params: LINK.extend({ bankAccountId: FinanceBankAccountId }),
     response: FinanceBankLink,
   }),

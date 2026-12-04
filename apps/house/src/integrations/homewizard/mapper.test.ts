@@ -243,6 +243,7 @@ describe('HomeWizard mapping and helpers', () => {
         name: 'Gas',
         readOnly: true,
         meta: { deviceClass: 'gas', unit: 'm³', matter: true, nameKey: 'gas' },
+        haUniqueIds: ['homewizard_gas_meter_GAS01'],
       },
     ]);
     expect(snap.states.get('gas01')?.get('gas')).toMatchObject({ value: 2569.646, unit: 'm³' });

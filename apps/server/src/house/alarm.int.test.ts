@@ -17,7 +17,9 @@ import {
   type HouseAlarmSettingsResponse,
   HouseAutomationEngine,
   type HouseCapabilityState,
+  type HouseDevicesPageResponse,
   type HouseOverview,
+  type HouseSettingsResponse,
   type HouseViewer,
   newId,
   type PushPayload,
@@ -51,6 +53,7 @@ import { agentTokenFor } from '../test/tokens';
 import { houseAlarmSet } from './alarm-commands';
 import { type HouseAlarmStillFollowUp, sendAlarmFiredNotifications } from './alarm-notify';
 import { HouseAlarmManager } from './alarm-runtime';
+import { appleHomePrincipal } from './apple-home-principal';
 import { houseDevicesSet, houseRemove, houseRoomsSet } from './commands';
 import { houseAct, houseDoor } from './commands-actions';
 import type { HouseEngine } from './engine';
@@ -622,6 +625,19 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       { kind: 'disarm', asksFirst: true },
     ]);
 
+    // House settings lists and counts it under Doors and gates, always shown.
+    const settingsDoors = await okResult<HouseDevicesPageResponse>(owner, 'house.devices', {
+      params: B,
+      query: { filter: 'doors', limit: 60 },
+    });
+    expect(settingsDoors.devices.find((d) => d.id === alarmDeviceId)).toMatchObject({
+      door: true,
+      doorChoice: false,
+      primaryKinds: ['alarm'],
+    });
+    const settingsCounts = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
+    expect(settingsCounts.counts.doors).toBe(settingsDoors.total);
+
     const snapshot = await loadHouseSnapshot(m.t.services, TEST_BURROW_ID);
     expect(snapshot).not.toBeNull();
     if (snapshot) {
@@ -635,6 +651,20 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       };
       expect(projectOverview(snapshot, doorsViewer, [])?.doors?.some((d) => d.isWhombatAlarm)).toBe(true);
       expect(projectOverview(snapshot, noDoorsViewer, [])?.doors).toBeNull();
+    }
+
+    // With their source switched off, the sensors and siren the alarm uses stay in the lists as not reporting, so the
+    // editor keeps them; a sensor it doesn't use isn't offered.
+    await m.t.services.db.update(houseSources).set({ enabled: false }).where(eq(houseSources.id, sourceId));
+    try {
+      const off = await okResult<HouseAlarmSettingsResponse>(owner, 'house.alarm.get', { params: B });
+      const offered = new Map(off.sensorOptions.map((o) => [o.capabilityId, o.available]));
+      expect(offered.get(frontDoorCapId)).toBe(false);
+      expect(offered.get(windowCapId)).toBe(false);
+      expect(offered.has(smokeCapId)).toBe(false);
+      expect(off.sirenOptions.find((o) => o.capabilityId === sirenCapId)?.available).toBe(false);
+    } finally {
+      await m.t.services.db.update(houseSources).set({ enabled: true }).where(eq(houseSources.id, sourceId));
     }
 
     owner.close();
@@ -1070,9 +1100,10 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
     return { devId, capId };
   }
 
-  it('lets a server automation arm the alarm and never disarm it', async () => {
+  it('lets automation signers only arm it through house.door, and Apple Home neither arm nor disarm it', async () => {
     const svc = houseServiceFor(m.t.services);
     const smartHomeId = await smartHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
+    const appleHomeId = await appleHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
     const automationId = newId('principal');
     const keys = m.t.services.custody.newPrincipalKeys(automationId);
     await m.t.services.db.insert(principals).values({
@@ -1087,24 +1118,30 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
       secretKeyEnc: keys.secretKeyEnc,
       createdAt: m.t.services.clock(),
     });
+    const as = (actorId: string) => ({ burrowId: TEST_BURROW_ID, actorId });
+    const refused = { code: 'forbidden', extra: { details: { code: 'not_allowed' } } };
 
+    // A house automation turns it off only through the server's engine, never through this op.
     for (const actorId of [smartHomeId, automationId]) {
-      const armed = await m.t.services.pipeline.commit(houseDoor, doorAction('arm_night'), {
-        burrowId: TEST_BURROW_ID,
-        actorId,
-      });
+      const armed = await m.t.services.pipeline.commit(houseDoor, doorAction('arm_night'), as(actorId));
       expect(armed.status).toBe('ok');
       if (armed.status === 'ok') expect(armed.result.outcome).toBe('done');
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.changedBy?.kind).toBe('automation');
-
       await expect(
-        m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), { burrowId: TEST_BURROW_ID, actorId }),
-      ).rejects.toMatchObject({ code: 'forbidden', extra: { details: { code: 'not_allowed' } } });
+        m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), as(actorId)),
+      ).rejects.toMatchObject(refused);
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
-
       await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
     }
+
+    // Apple Home never works Whombat's own alarm, either way.
+    for (const command of ['arm_away', 'disarm'] as const) {
+      await expect(
+        m.t.services.pipeline.commit(houseDoor, doorAction(command), as(appleHomeId)),
+      ).rejects.toMatchObject(refused);
+    }
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
   });
 
   it('refuses turning the alarm off in settings until it is disarmed', async () => {

@@ -6,22 +6,25 @@
  * React hooks live in `@whombat/client/house-ha-automations/react`.
  */
 import type { QueryClient } from '@tanstack/query-core';
-import type {
-  HouseAllowlistRefusalCode,
-  HouseErrorCode,
-  HouseHaChange,
-  HouseHaHelperCurrent,
-  HouseHaPlainSummary,
-  HouseHaProposalStatus,
-  HouseHaReason,
-  HouseHaSummaryCondition,
-  HouseHaSummaryStep,
-  HouseHaSummaryTrigger,
-  HouseHaSwitchOffOutcome,
+import {
+  cronWords,
+  type HouseAllowlistRefusalCode,
+  type HouseErrorCode,
+  type HouseHaChange,
+  type HouseHaHelperCurrent,
+  type HouseHaPlainSummary,
+  type HouseHaProposalStatus,
+  type HouseHaReason,
+  type HouseHaSummaryCondition,
+  type HouseHaSummaryStep,
+  type HouseHaSummaryTrigger,
+  type HouseHaSwitchOffOutcome,
 } from '@whombat/core';
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { houseErrorWords } from '../house/format';
 import { houseInventoryRefusal } from '../house-inventory/index';
+import { ApiError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from '../i18n/messages/houseHaAutomations';
 import { queryKeys } from '../query/keys';
@@ -41,6 +44,14 @@ export function houseHaAutomationsAvailable(input: HouseHaAutomationsAvailableIn
 /** The declared `HouseErrorCode` of a refused `house.haAutomations.*` op, or null. */
 export function houseHaAutomationsRefusal(err: unknown): HouseErrorCode | null {
   return houseInventoryRefusal(err);
+}
+
+/** What a refusal names (a device, a scene), so its words can say which one. */
+function refusalDetails(err: unknown): Record<string, unknown> {
+  if (!(err instanceof ApiError)) return {};
+  const direct = err.details as Record<string, unknown> | undefined;
+  const body = (err.body as { error?: { details?: Record<string, unknown> } } | undefined)?.error?.details;
+  return direct ?? body ?? {};
 }
 
 /** Re-reads the proposal and item pages, and the inventory (which shows what moved). */
@@ -106,7 +117,7 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
     case 'schedule':
       return t.scheduleKind === 'interval' && t.everyMinutes
         ? s.every(t.everyMinutes)
-        : interpolate(s.cron, { expr: t.expr ?? '' });
+        : (cronWords(t.expr ?? '', lang) ?? s.cron);
     case 'event':
       return t.eventKind
         ? interpolate(s.eventKind, { target: t.targetName, event: t.eventKind })
@@ -384,7 +395,22 @@ export function houseHaAutomationsText(locale?: string | null) {
     /** A refused op in words (`failed` when the server sent no known code). */
     refusalText: (err: unknown) => {
       const code = houseHaAutomationsRefusal(err);
-      return code && code in w.errors ? w.errors[code as keyof typeof w.errors] : w.errors.failed;
+      const details = refusalDetails(err);
+      const named = (key: string) =>
+        typeof details[key] === 'string' && details[key] ? (details[key] as string) : null;
+      if (code === 'device_not_writable') {
+        const device = named('deviceName');
+        const why = details.why;
+        if (why === 'gone') return device ? interpolate(w.refusals.gone, { device }) : w.refusals.goneUnnamed;
+        if (device && (why === 'look_only' || why === 'read_only'))
+          return interpolate(w.refusals[why], { device });
+      }
+      if (code === 'uses_scene') {
+        const scene = named('sceneName');
+        if (scene) return interpolate(w.refusals.uses_scene, { scene });
+      }
+      if (code && code in w.errors) return w.errors[code as keyof typeof w.errors];
+      return houseErrorWords(code, lang) ?? w.errors.failed;
     },
     describeSummary: (summary: HouseHaPlainSummary): HouseHaSummaryText => {
       const stepLines = summary.steps.map((s) => ({ text: stepText(w, lang, s), depth: s.depth ?? 0 }));
@@ -397,4 +423,30 @@ export function houseHaAutomationsText(locale?: string | null) {
       };
     },
   };
+}
+
+/** The proposal's groups in the order the list shows them. */
+export const HOUSE_HA_GROUP_ORDER: readonly HouseHaProposalStatus[] = [
+  'can_move',
+  'can_move_with_changes',
+  'stays_in_ha',
+];
+
+/**
+ * What the owner can do right where a reason shows, when an automation stays only because of how a device is set up:
+ * mark an unmarked switch or cover (`mark`), or place an unplaced device or mark one that is only for the owner
+ * (`place_or_mark`). Null for every other reason, and for a reason that doesn't name its House device.
+ */
+export function houseHaFix(
+  reason: Pick<HouseHaReason, 'code' | 'allowlistCode' | 'deviceId' | 'targetName'>,
+): { deviceId: string; name: string; kind: 'mark' | 'place_or_mark' } | null {
+  if (reason.code !== 'allowlist_refused' || !reason.deviceId) return null;
+  const name = reason.targetName ?? '';
+  if (reason.allowlistCode === 'switch_unmarked' || reason.allowlistCode === 'cover_unmarked') {
+    return { deviceId: reason.deviceId, name, kind: 'mark' };
+  }
+  if (reason.allowlistCode === 'owner_only_capability') {
+    return { deviceId: reason.deviceId, name, kind: 'place_or_mark' };
+  }
+  return null;
 }

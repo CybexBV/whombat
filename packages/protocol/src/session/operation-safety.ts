@@ -995,6 +995,9 @@ const TABLE = {
   'finance.bankPayItem': NEVER,
   'finance.bankAnswers': READ,
   'finance.bankAnswer': NEVER,
+  'finance.receiptType': NEVER,
+  // *Not a receipt* reverses the receipt's entry (session minor 62).
+  'finance.itemAnswer': DESTRUCTIVE_NEVER,
   'finance.importsList': READ,
   'finance.importsGet': READ,
   'finance.importsPreview': NEVER,
@@ -1024,7 +1027,7 @@ const TABLE = {
   'finance.deadlinesList': READ,
   'finance.deadlinesSet': NEVER,
   'finance.deadlineFilerSet': NEVER,
-  // The bank link (session minor 62): reading the provider again changes nothing it holds.
+  // The bank link (session minor 65): reading the provider again changes nothing it holds.
   'finance.bankLinks': READ,
   'finance.bankLinkSave': NEVER,
   'finance.bankLinkRead': NEVER,

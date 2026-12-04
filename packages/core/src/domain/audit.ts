@@ -310,6 +310,8 @@ export const EVENT_TYPES = {
   'finance.reference_set': 'System',
   // Drafts Whombat made by itself from ready dossiers or new bank lines, one per run: counts and ids only.
   'finance.drafts_made': 'System',
+  // How an open receipt or invoice was paid, when the bank showed no payment: the answer and ids only.
+  'finance.item_answered': 'System',
   'finance.bank_line_changed': 'System',
   // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
   'finance.year_end_saved': 'System',

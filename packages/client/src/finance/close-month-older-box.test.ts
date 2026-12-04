@@ -1,8 +1,8 @@
 /**
- * Closing a month from an app on session minor 62 on a box of the minor before (the bank link added an optional body to
+ * Closing a month from an app on session minor 65 on a box of the minor before (the bank link added an optional body to
  * `finance.periodsClose`, which took none before): without the owner's confirmation the app sends no body at all, so
  * the older box's input check, which refuses any body there, takes the call as it did before. With the confirmation the
- * body goes along, as only a box at minor 62 asks for it.
+ * body goes along, as only a box at minor 65 asks for it.
  */
 import { api, NoBody } from '@whombat/core/contracts';
 import { apiOperationInput } from '@whombat/protocol/session';

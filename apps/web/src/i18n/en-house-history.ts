@@ -30,6 +30,21 @@ export const EN_HOUSE_HISTORY = {
   'houseHistory.importUnavailable': 'Home Assistant didn’t answer. Try again later.',
   'houseHistory.importDenied': 'Home Assistant didn’t share its history.',
   'houseHistory.importNothing': 'Home Assistant has no history for this device.',
+  'houseHistory.sourceRow': 'History from Home Assistant',
+  'houseHistory.sourceRunning': {
+    one: '{done} of {count} sensor brought over so far',
+    other: '{done} of {count} sensors brought over so far',
+  },
+  'houseHistory.sourceDone': {
+    one: '{count} hour brought over · {when}',
+    other: '{count} hours brought over · {when}',
+  },
+  'houseHistory.importMissed': {
+    one: '{count} sensor couldn’t come over',
+    other: '{count} sensors couldn’t come over',
+  },
+  'houseHistory.importUpToDate': 'Whombat already had this history.',
+  'houseHistory.sourceNothing': 'Home Assistant had no history to bring over.',
 
   'houseEnergy.title': 'Energy',
   'houseEnergy.period.label': 'Energy period',

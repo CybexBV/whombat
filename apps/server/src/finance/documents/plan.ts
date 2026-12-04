@@ -25,6 +25,7 @@ import type { Tx } from '../../db/client';
 import { financeDossiers, financeQuestions } from '../../db/schema/index';
 import { creditedInvoiceCandidates, creditedKindsOf, creditItem } from '../booking/facts';
 import { findCounterparty, findOrCreateCounterparty } from '../counterparties';
+import { untypedReceiptUpload } from '../receipts/untyped';
 import { DOCUMENT_REASONS, type DocumentReason, openQuestionsOf } from './questions';
 import { type LiveTwinInput, liveTwin, liveTwins, NOT_LIVE_DOSSIER_STATUSES } from './twins';
 import type { DossierRow } from './views';
@@ -195,6 +196,8 @@ export interface PlanOptions {
   duplicates: DuplicateRule;
   /** The rate the owner gives in this same change, books' currency per unit: a credit note's link is measured at it. */
   fxRate?: string | undefined;
+  /** A receipt the owner added, planned before its document is attached (intake): it waits to be typed. */
+  receiptUpload?: boolean;
 }
 
 /** Where the dossier stands: what to write on its row, and the questions it needs. */
@@ -245,6 +248,12 @@ export async function planDossier(tx: Tx, next: DossierRow, options: PlanOptions
   // owner gives with this change, when they give one.
   const atRate = options.fxRate ? { atRate: options.fxRate } : {};
   if (next.adminId && (await creditItem(tx, next, atRate)).link === 'ask') wanted.add('credit_link');
+  // A receipt the owner added waits to be typed: what reading found never books it alone, even when confirmed.
+  const untyped =
+    options.receiptUpload === true
+      ? next.kind === 'receipt' && next.receipt === null
+      : await untypedReceiptUpload(tx, next);
+  if (untyped) wanted.add('check_fields');
 
   // Booking's own questions (paid by another business, which VAT) hold the dossier too, until booking settles them.
   const others = open.filter((q) => !(DOCUMENT_REASONS as readonly string[]).includes(q.reason));

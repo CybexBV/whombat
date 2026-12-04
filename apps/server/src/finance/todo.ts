@@ -14,6 +14,7 @@ import type {
   FinanceBankLine,
   FinanceDeadlineReminder,
   FinanceDossierSummary,
+  FinanceItemAsk,
   FinanceOverdueInvoice,
   FinanceProposal,
   FinanceRouting,
@@ -26,6 +27,7 @@ import type {
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import {
   activeDeadlineReminders,
+  compareTodo,
   deadlineTodoKey,
   overdueInvoiceTodoKey,
   placeTodo,
@@ -42,6 +44,7 @@ import {
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
+  burrows,
   financeAccounts,
   financeAdministrations,
   financeBankAccounts,
@@ -63,10 +66,12 @@ import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
+import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
+import { loadItemAsks } from './receipts/asks';
 import { exactCents } from './reports/balances';
 import { toFinanceDifference } from './reports/comparison';
 import { yearEndTodo } from './reports/year-end';
@@ -78,6 +83,7 @@ import {
   readsFinanceForms,
   readsFinanceGuards,
   readsFinancePaysItem,
+  readsFinanceReceipts,
   readsFinanceVatScheme,
   readsFinanceYearEnd,
 } from './views';
@@ -311,6 +317,27 @@ function leansTo(routing: FinanceRouting | null): string | null {
 
 type AccountSummary = { code: string; name: string; type: string; role: string | null };
 
+/**
+ * The payments that wait only for a ready document draft to be booked (their one reason to look): *Book all* books each
+ * right after it, wherever the payment is listed.
+ */
+function paymentsAfter(
+  drafts: readonly FinanceProposal[],
+): ReadonlyMap<string, { id: string; version: number; description: string }[]> {
+  const after = new Map<string, { id: string; version: number; description: string }[]>();
+  for (const d of drafts) {
+    const reasons = d.lookReasons ?? [];
+    const [reason] = reasons;
+    if (d.status !== 'draft' || d.problems.length > 0 || reasons.length !== 1) continue;
+    if (reason?.code !== 'item_not_in_books' || !reason.waitsFor) continue;
+    const list = after.get(reason.waitsFor) ?? [];
+    if (list.length < 20)
+      list.push({ id: d.id, version: d.version, description: d.description.slice(0, 200) });
+    after.set(reason.waitsFor, list);
+  }
+  return after;
+}
+
 /** Picks the main account of a draft so To do names it without the web loading charts. */
 function pickDraftAccount(
   proposal: FinanceProposal,
@@ -332,7 +359,17 @@ function pickDraftAccount(
   const all = proposal.lines
     .map((l) => resolve(l.accountCode))
     .filter((a): a is AccountSummary => a !== null);
+  // A receipt's payment is named by where the money came from: its line that settles no item (own money, the cash box,
+  // or the account the owner edited it onto).
+  const paidFrom =
+    proposal.origin?.kind === 'item_answer'
+      ? proposal.lines
+          .filter((l) => l.itemRef === null)
+          .map((l) => resolve(l.accountCode))
+          .find((a): a is AccountSummary => a !== null)
+      : undefined;
   const chosen =
+    paidFrom ??
     all.find((a) => a.type === 'expense' || a.type === 'revenue') ??
     all.find((a) => a.role === null) ??
     all[0];
@@ -514,6 +551,19 @@ async function buildTodoStrips(
   });
 }
 
+/** Today in the box's own time zone. */
+async function burrowToday(db: Db | Tx, burrowId: string): Promise<string> {
+  const [burrow] = await db
+    .select({ timeZone: burrows.timeZone })
+    .from(burrows)
+    .where(eq(burrows.id, burrowId));
+  return dayIn(new Date(), burrow?.timeZone ?? 'UTC');
+}
+
+/**
+ * To do of the box. `today` is the business's day (the route gives it from the box's clock); without it, today in the
+ * box's own time zone.
+ */
 export async function financeTodo(
   db: Db,
   burrowId: string,
@@ -631,7 +681,15 @@ export async function financeTodo(
     });
     const inScope = (adminId: string | null) =>
       query.staging ? adminId === null : query.administrationId ? adminId === query.administrationId : true;
-    const scoped = placed.items.filter((i) => inScope(i.administrationId));
+    // Open receipts and invoices the bank shows no payment of ask how they were paid (from the receipts minor).
+    const asks =
+      readsFinanceReceipts(protocolMinor) && !query.staging
+        ? await loadItemAsks(snapshot, burrowId, { today: today ?? (await burrowToday(snapshot, burrowId)) })
+        : [];
+    const itemAsks = new Map(asks.map((a) => [a.place.key, a.ask]));
+    const allPlaced =
+      asks.length > 0 ? [...placed.items, ...asks.map((a) => a.place)].sort(compareTodo) : placed.items;
+    const scoped = allPlaced.filter((i) => inScope(i.administrationId));
     // Documents still being read aren't To do yet; the overview says how many there are.
     const asked = new Set(gathered.questions.map((q) => q.dossierId));
     const reading = gathered.dossiers.filter(
@@ -666,6 +724,7 @@ export async function financeTodo(
         deadlinesOn,
         overdueByKey,
         deadlineByKey,
+        itemAsks,
       }),
       forms && !query.staging
         ? buildTodoStrips(snapshot, burrowId, scoped, draftFacts, rolesReady, protocolMinor)
@@ -713,6 +772,7 @@ async function fill(
     deadlinesOn: boolean;
     overdueByKey: ReadonlyMap<string, FinanceOverdueInvoice>;
     deadlineByKey: ReadonlyMap<string, FinanceDeadlineReminder>;
+    itemAsks: ReadonlyMap<string, FinanceItemAsk>;
   },
 ): Promise<FinanceTodoItem[]> {
   const { gathered, drafts, toBookViews, ownIbansByAdmin, protocolMinor, guards } = ctx;
@@ -774,7 +834,7 @@ async function fill(
   const paysItem = readsFinancePaysItem(protocolMinor);
   const answersOn = readsFinanceAnswers(protocolMinor);
   const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows] = await Promise.all([
-    dossierSummaries(db, burrowId, [...dossierIds]),
+    dossierSummaries(db, burrowId, [...dossierIds], { receipts: readsFinanceReceipts(protocolMinor) }),
     guards && pageLineRows.length > 0
       ? computeBankLineNotes(db, burrowId, pageLineRows, {
           ownAccounts: ctx.ownAccounts,
@@ -837,6 +897,7 @@ async function fill(
     id ? (summaries.get(id) ?? null) : null;
   const bankLine = (id: string | null): FinanceBankLine | null => (id ? (lineOf.get(id) ?? null) : null);
 
+  const after = readsFinanceReceipts(protocolMinor) ? paymentsAfter(drafts) : new Map();
   return places.map((place): FinanceTodoItem => {
     const question = place.questionId ? questionOf.get(place.questionId) : undefined;
     const dossier = place.dossierId ? dossierOf.get(place.dossierId) : undefined;
@@ -879,6 +940,12 @@ async function fill(
         : {}),
       ...(ctx.deadlinesOn && place.kind === 'deadline'
         ? { deadline: ctx.deadlineByKey.get(place.key) ?? null }
+        : {}),
+      ...(place.kind === 'item' && ctx.itemAsks.has(place.key)
+        ? { itemAsk: ctx.itemAsks.get(place.key) as FinanceItemAsk }
+        : {}),
+      ...(place.group === 'ready' && proposal && after.has(proposal.id)
+        ? { bookAfter: after.get(proposal.id) }
         : {}),
     };
   });

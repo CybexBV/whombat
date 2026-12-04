@@ -6,6 +6,7 @@ import {
   definitionGrants,
   recipeDefinition,
 } from '@whombat/core';
+import { coreTranslator } from '@whombat/core/i18n';
 import { describe, expect, it } from 'vitest';
 import {
   automationListRow,
@@ -344,6 +345,73 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
       names,
     });
     expect(draft.run).toBeNull();
+  });
+
+  it('says a house automation can turn the alarm off when the server says a sequence it runs does', () => {
+    const program = {
+      revision: 1,
+      triggers: [],
+      conditions: [],
+      steps: [{ kind: 'sequence', sequenceId: 'hsq_leave_home' }],
+      mode: 'restart',
+      maxRunsPerHour: 60,
+    };
+    const house = { ...tracker, house: program } as unknown as AutomationDefinition;
+    const said = coreTranslator('en').t('houseAuto.canDisarm');
+    const pageOf = (canDisarm: boolean) =>
+      automationPage(
+        automation({ definition: house, house: { canDisarm } as unknown as Automation['house'] }),
+        { now, timeZone: zone, names },
+      );
+    const details = (canDisarm: boolean) => {
+      const first = pageOf(canDisarm).flow?.[0];
+      return first && 'details' in first ? first.details : [];
+    };
+    expect(details(false)).not.toContain(said);
+    expect(details(true)).toContain(said);
+  });
+
+  it('offers no Try it when a house device starts it: a try would switch real devices too', () => {
+    const doorOpens = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_chat',
+      triggers: [
+        {
+          kind: 'house',
+          deviceName: 'Voordeur',
+          trigger: { kind: 'state', deviceId: 'hdv_door', capabilityId: 'hcp_door-lock', to: 'unlocked' },
+        },
+      ],
+      steps: [
+        {
+          id: 'hall',
+          kind: 'house',
+          deviceName: 'Hal lamp',
+          step: {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall-power',
+            command: { kind: 'turn_on' },
+          },
+        },
+      ],
+    });
+    const page = automationPage(automation({ definition: doorOpens, grants: [] }), {
+      now,
+      timeZone: zone,
+      names,
+      viewer: you,
+    });
+    expect(page.run).toBeNull();
+  });
+
+  it('says its plan in the person’s language', () => {
+    const page = automationPage(automation(), { now, timeZone: zone, names, locale: 'nl-NL' });
+    const english = automationPage(automation(), { now, timeZone: zone, names });
+    const when = (items: typeof page.flow) => items?.find((item) => item.kind === 'when')?.text;
+    expect(when(page.flow)).toBeTruthy();
+    expect(when(page.flow)).not.toBe(when(english.flow));
+    expect(page.limits.map((l) => l.text)).not.toEqual(english.limits.map((l) => l.text));
   });
 
   it('says the summary when there is no definition to read', () => {

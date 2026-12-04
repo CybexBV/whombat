@@ -26,7 +26,9 @@ import {
   assertTilesVisibleToViewer,
   houseViewerFor,
   loadDeviceVisibility,
+  memberPinnableScenes,
   protocolKnowsHouseMembers,
+  protocolKnowsHouseScenesFor,
 } from '../house/index';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
@@ -142,7 +144,7 @@ class Guard {
    * Resolves the member's House viewer when their app knows House for members and the owner granted them `see`;
    * anything else answers plain “not found”.
    */
-  async house(burrowParam?: unknown): Promise<{ houseId: string; viewer: HouseViewer }> {
+  async house(burrowParam?: unknown): Promise<{ houseId: string; burrowId: string; viewer: HouseViewer }> {
     const burrowId = burrowParam !== undefined ? await this.houseBurrow(burrowParam) : this.member.burrowId;
     if (!protocolKnowsHouseMembers(this.protocolMinor)) throw notFound('House');
     const principal = await loadPrincipalRow(this.services.db, this.member.principalId);
@@ -158,7 +160,14 @@ class Guard {
       .from(houses)
       .where(eq(houses.burrowId, burrowId));
     if (!house) throw notFound('House');
-    return { houseId: house.id, viewer };
+    return { houseId: house.id, burrowId, viewer };
+  }
+
+  /** A member's app learns scenes later than the owner's; an older one gets plain “not found”. */
+  houseScenes(): void {
+    if (!protocolKnowsHouseScenesFor({ memberAccess: this.member.access }, this.protocolMinor)) {
+      throw notFound('House');
+    }
   }
 
   /** Confirms a room id belongs to `houseId`; else “not found”. */
@@ -323,10 +332,13 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
     await g.houseDevice(houseId, viewer, b.deviceId, b.capabilityId);
   },
   'house.forYou.set': async (g, i) => {
-    const { houseId, viewer } = await g.house(params(i).burrow);
+    const { houseId, burrowId, viewer } = await g.house(params(i).burrow);
     const parsed = HouseTileRef.array().safeParse(body(i).tiles);
     if (!parsed.success) throw notFound('House');
-    await assertTilesVisibleToViewer(g.services.db, houseId, viewer, parsed.data);
+    // Scenes only from an app that runs them for members, and only the ones they may run.
+    if (parsed.data.some((t) => t.kind === 'scene')) g.houseScenes();
+    const scenes = await memberPinnableScenes(g.services, burrowId, viewer, parsed.data);
+    await assertTilesVisibleToViewer(g.services.db, houseId, viewer, parsed.data, scenes);
   },
   // Presence reads and writes only the member's own Home/Away (the command takes no one else's); People shows only
   // what their permissions allow.
@@ -353,6 +365,18 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
     if (!(await canMemberSeeHouseHistory(g.services, g.member))) {
       throw notFound('House');
     }
+  },
+  // Scenes: the handlers list and run only scenes whose every action the member may see and use, the same way a room
+  // projects them; changing or removing one stays the owner's.
+  'house.scenes': async (g, i) => {
+    g.houseScenes();
+    const { houseId } = await g.house(params(i).burrow);
+    const roomId = fields(i.query).roomId;
+    if (roomId !== undefined && roomId !== null) await g.houseRoom(houseId, roomId);
+  },
+  'house.scene.run': async (g, i) => {
+    g.houseScenes();
+    await g.house(params(i).burrow);
   },
 };
 

@@ -5,7 +5,7 @@
  * keeps per Whombat in this browser (that it's in screen mode, and its screen once added).
  */
 import { displayEnrolApi, screenApi } from '@whombat/client/desk';
-import type { ApplianceSession } from '@whombat/client/session';
+import { type ApplianceSession, RoomScreenController } from '@whombat/client/session';
 import { useEffect, useMemo, useState } from 'react';
 import { Button } from '../components/Button';
 import { screenDeviceLabel } from '../features/screens/screenMode/model';
@@ -99,6 +99,22 @@ export function ScreenModeRoot({
       screen() {
         const s = open('screen');
         return { api: screenApi(s), close: () => s.close() };
+      },
+      roomScreen() {
+        const s = open('screen');
+        const controller = new RoomScreenController(s, {
+          size: {
+            width: Math.max(200, Math.round(window.innerWidth)),
+            height: Math.max(200, Math.round(window.innerHeight)),
+          },
+        });
+        return {
+          controller,
+          close: () => {
+            controller.close();
+            s.close();
+          },
+        };
       },
       load: () => read(whombat)?.screen ?? null,
       save: (screen) => write(whombat, { on: true, screen }),

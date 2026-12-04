@@ -7,6 +7,7 @@ import {
   Blinds,
   Car,
   ChefHat,
+  ChevronRight,
   DoorClosed,
   Droplet,
   Fan,
@@ -87,6 +88,7 @@ export function DoorGlyph({ doorKind, size = 20 }: { doorKind: string; size?: nu
 export {
   AlertTriangle as WarnGlyph,
   ArrowLeft as BackGlyph,
+  ChevronRight as RowArrowGlyph,
   Flame as TechGlyph,
   Home as HomeGlyph,
   Lightbulb as BulbGlyph,

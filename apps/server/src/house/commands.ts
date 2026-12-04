@@ -12,6 +12,7 @@
  */
 import {
   HOUSE_FOR_YOU_MAX,
+  HOUSE_POSITION_MAX,
   HOUSE_TECHNICAL_GROUP_NAME,
   HouseCapabilityId,
   HouseClimateLimits,
@@ -120,13 +121,14 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
-import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer } from './visibility';
+import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer, memberPinnableScenes } from './visibility';
 
 export {
   HOUSE_ACTION_RETENTION_MS,
@@ -741,22 +743,29 @@ export const houseRoomsSet = defineCommand({
         .from(houseSources)
         .where(and(eq(houseSources.houseId, house.id), inArray(houseSources.id, input.removeSourceIds)));
       if (toRemove.length > 0) {
-        // Automations brought over from Home Assistant would vanish with their source, turned-on ones too, while
-        // the originals may already be off there. The source stays until none are left.
-        const imported = await tx
-          .select({ id: houseHaAutomationImports.id })
-          .from(houseHaAutomationImports)
-          .where(
-            inArray(
-              houseHaAutomationImports.sourceId,
-              toRemove.map((s) => s.id),
-            ),
-          )
-          .limit(1);
-        if (imported.length > 0) {
+        // What was brought over from Home Assistant and never turned on would vanish with its source. Once on, the
+        // Automations list holds it and the source may go; until then the source stays.
+        const stillDepending = await broughtOverStillDependingOn(
+          tx,
+          toRemove.map((s) => s.id),
+        );
+        if (stillDepending) {
           throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
             details: { code: 'has_house_automations' },
           });
+        }
+        // One that is on and still uses devices that never left this source would stay on and never start or do
+        // nothing.
+        const acting = await adoptedActingOnSources(
+          tx,
+          toRemove.map((s) => s.id),
+        );
+        if (acting) {
+          throw new ApiError(
+            'conflict',
+            `“${acting.name}” still uses devices from this source. Move them to Whombat or turn it off first.`,
+            { details: { code: 'automation_acts_on_source', ...acting } },
+          );
         }
       }
       for (const s of toRemove) detachedSources.push({ id: s.id, engine: s.engine });
@@ -956,6 +965,16 @@ export const houseDevicesSet = defineCommand({
       roomName = room.name;
     }
 
+    // A device put in Technical without a place of its own goes last there, after the ones the owner ordered.
+    let nextPosition = input.position ?? dev.position;
+    if (input.position === undefined && nextPlacement === 'technical' && dev.placement !== 'technical') {
+      const [last] = await tx
+        .select({ top: sql<number | null>`max(${houseDevices.position})` })
+        .from(houseDevices)
+        .where(and(eq(houseDevices.houseId, house.id), eq(houseDevices.placement, 'technical')));
+      nextPosition = Math.min((last?.top ?? -1) + 1, HOUSE_POSITION_MAX);
+    }
+
     const nextDeviceClass = input.deviceClass ?? dev.deviceClass;
     const nextOwnerSetClass = input.deviceClass !== undefined ? true : dev.ownerSetClass;
     // Placing an ambiguous device resolves ambiguity.
@@ -975,7 +994,7 @@ export const houseDevicesSet = defineCommand({
         ownerSetName: nextOwnerSetName,
         placement: nextPlacement,
         roomId: nextRoomId,
-        position: input.position ?? dev.position,
+        position: nextPosition,
         deviceClass: nextDeviceClass,
         ownerSetClass: nextOwnerSetClass,
         climateLimits: input.climateLimits !== undefined ? input.climateLimits : dev.climateLimits,
@@ -1085,7 +1104,8 @@ export const houseForYouSet = defineCommand({
     if (!house) throw notFound('House');
 
     if (viewer.role === 'member') {
-      await assertTilesVisibleToViewer(tx, house.id, viewer, input.tiles);
+      const scenes = await memberPinnableScenes(ctx.services, ctx.burrow.id, viewer, input.tiles);
+      await assertTilesVisibleToViewer(tx, house.id, viewer, input.tiles, scenes);
     }
 
     await tx

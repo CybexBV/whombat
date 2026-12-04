@@ -68,6 +68,7 @@ export function WhatGetsBooked({
   assistant,
   pending,
   onLooksRight,
+  onTypeReceipt = null,
 }: {
   burrow: string;
   dossier: FinanceDossier;
@@ -88,6 +89,8 @@ export function WhatGetsBooked({
   pending: boolean;
   /** The fields are right: Whombat makes the draft, at the owner's rate when they give one. */
   onLooksRight: (fxRate?: string) => void;
+  /** Opens *Type receipt*: what a receipt nobody typed yet offers instead of *Looks right* (its VAT follows the form). */
+  onTypeReceipt?: (() => void) | null;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -223,7 +226,19 @@ export function WhatGetsBooked({
           <h3>{t('fin.dos.gets')}</h3>
           {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
-        {waits ? (
+        {waits && onTypeReceipt && dossier.typeFirst ? (
+          <div className={pg.waits}>
+            <p>{t('fin.rc.typeFirst')}</p>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              data-type-receipt-first=""
+              onClick={onTypeReceipt}
+            >
+              {t('fin.rc.type')}
+            </button>
+          </div>
+        ) : waits ? (
           <>
             {rateAsked && currency ? (
               <div className={fin.form} data-fx-rate="asked">

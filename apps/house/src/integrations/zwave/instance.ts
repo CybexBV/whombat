@@ -211,10 +211,15 @@ export async function startZwaveInstance(
     }
   };
 
+  const parsedConfigHomeId = config.homeId ? Number.parseInt(config.homeId, 16) >>> 0 : null;
+
   const rebuildNodeMapping = (node: ZWaveNode, forceEmitDevices = false) => {
     const existing = trackedNodes.get(node.id);
     const prevStates = existing?.mapped.states;
-    const snapshot = snapshotFromZwaveNode(node);
+    const liveHomeId = activeDriver?.controller.homeId;
+    const homeId =
+      typeof liveHomeId === 'number' && Number.isFinite(liveHomeId) ? liveHomeId >>> 0 : parsedConfigHomeId;
+    const snapshot = snapshotFromZwaveNode(node, homeId);
     const valueIndex = new Map<string, ZwaveValueEntry>();
     for (const v of snapshot.values) {
       valueIndex.set(valueLookupKey(v), v);

@@ -9,11 +9,13 @@ import {
   fromImageAsset,
   oneAtATime,
   PHOTO_JPEG_QUALITY,
+  PHOTO_MAX_EDGE,
   type PickedFile,
   photoResize,
   scaledPhoto,
   scalesDown,
 } from './attachments';
+import { financeJpeg } from './financeFiles';
 
 type PickerAsset = Parameters<typeof fromImageAsset>[0] & { width?: number; height?: number };
 
@@ -43,6 +45,56 @@ export async function preparePhoto(
   } finally {
     for (const ref of held.reverse()) ref.release();
   }
+}
+
+/**
+ * A photo for Finance: always converted to JPEG (scaled to 2048px on its longest side when larger, at 0.8), so no
+ * EXIF reaches the box, small photos included. Null when the phone can't convert it: it is then not sent at all.
+ */
+export async function prepareFinancePhoto(
+  asset: PickerAsset,
+  index: number,
+  now: Date,
+  locale?: string,
+): Promise<PickedFile | null> {
+  const file = fromImageAsset(asset, index, now, locale);
+  if (!file) return null;
+  const held: { release(): void }[] = [];
+  const hold = <T extends { release(): void }>(ref: T): T => {
+    held.push(ref);
+    return ref;
+  };
+  try {
+    const image = await hold(ImageManipulator.manipulate(file.uri)).renderAsync();
+    hold(image);
+    const scaled =
+      Math.max(image.width, image.height) > PHOTO_MAX_EDGE
+        ? hold(
+            await hold(
+              ImageManipulator.manipulate(image).resize(photoResize(image.width, image.height)),
+            ).renderAsync(),
+          )
+        : image;
+    const saved = await scaled.saveAsync({ format: SaveFormat.JPEG, compress: PHOTO_JPEG_QUALITY });
+    return financeJpeg(file, { uri: saved.uri, size: new File(saved.uri).size });
+  } catch {
+    return null;
+  } finally {
+    for (const ref of held.reverse()) ref.release();
+  }
+}
+
+/** A pick's photos for Finance, converted one at a time; the names of those that couldn't be converted apart. */
+export async function prepareFinancePhotos(
+  assets: readonly PickerAsset[],
+  now: Date,
+  locale?: string,
+): Promise<{ files: PickedFile[]; failed: string[] }> {
+  const files = await oneAtATime(assets, (asset, index) => prepareFinancePhoto(asset, index, now, locale));
+  const failed = assets.flatMap((asset, i) =>
+    files[i] ? [] : [fromImageAsset(asset, i, now, locale)?.name ?? asset.fileName ?? 'photo'],
+  );
+  return { files: files.filter((f): f is PickedFile => f !== null), failed };
 }
 
 /** A pick's photos as they go up, in the pick's order; one is prepared at a time (`oneAtATime`). */

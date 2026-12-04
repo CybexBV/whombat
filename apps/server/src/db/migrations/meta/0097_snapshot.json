@@ -1,5 +1,5 @@
 {
-  "id": "7e817f84-822b-4a05-b98b-cf0ab3cf5ac1",
+  "id": "da9e899e-c999-4136-8882-81273c6c5534",
   "prevId": "fdf6fe3e-6d00-4867-9cb7-1f188d9cfc03",
   "version": "7",
   "dialect": "postgresql",
@@ -14329,18 +14329,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "provider_tx_id": {
-          "name": "provider_tx_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "provider_ref": {
-          "name": "provider_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -14464,281 +14452,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.finance_bank_link_accounts": {
-      "name": "finance_bank_link_accounts",
-      "schema": "",
-      "columns": {
-        "link_id": {
-          "name": "link_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider_account_id": {
-          "name": "provider_account_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "iban": {
-          "name": "iban",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "''"
-        },
-        "subtype": {
-          "name": "subtype",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consent_ends_at": {
-          "name": "consent_ends_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "consent_invalid": {
-          "name": "consent_invalid",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "behind": {
-          "name": "behind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "behind_since": {
-          "name": "behind_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "through": {
-          "name": "through",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fetched_at": {
-          "name": "fetched_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "start_day": {
-          "name": "start_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "start_closing": {
-          "name": "start_closing",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_wait": {
-          "name": "last_wait",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_read_at": {
-          "name": "last_read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_bank_link_accounts_link_id_finance_bank_links_id_fk": {
-          "name": "finance_bank_link_accounts_link_id_finance_bank_links_id_fk",
-          "tableFrom": "finance_bank_link_accounts",
-          "tableTo": "finance_bank_links",
-          "columnsFrom": [
-            "link_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_bank_link_accounts_burrow_id_burrows_id_fk": {
-          "name": "finance_bank_link_accounts_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_bank_link_accounts",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_bank_link_accounts_pk": {
-          "name": "finance_bank_link_accounts_pk",
-          "columns": [
-            "link_id",
-            "provider_account_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_bank_links": {
-      "name": "finance_bank_links",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "provider": {
-          "name": "provider",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id_enc": {
-          "name": "client_id_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_secret_enc": {
-          "name": "client_secret_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "client_id_end": {
-          "name": "client_id_end",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "problem": {
-          "name": "problem",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "problem_since": {
-          "name": "problem_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_read_at": {
-          "name": "last_read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "next_read_at": {
-          "name": "next_read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "last_stored": {
-          "name": "last_stored",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_bank_links_burrow_id_burrows_id_fk": {
-          "name": "finance_bank_links_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_bank_links",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.finance_bank_statements": {
       "name": "finance_bank_statements",
       "schema": "",
@@ -14800,12 +14513,6 @@
         "to_at": {
           "name": "to_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "to_at_local": {
-          "name": "to_at_local",
-          "type": "boolean",
           "primaryKey": false,
           "notNull": false
         },
@@ -16084,6 +15791,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "receipt": {
+          "name": "receipt",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16626,6 +16339,103 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_item_waits": {
+      "name": "finance_item_waits",
+      "schema": "",
+      "columns": {
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_ref": {
+          "name": "item_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "until": {
+          "name": "until",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_item_waits_admin_id_finance_administrations_id_fk": {
+          "name": "finance_item_waits_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_item_waits",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_item_waits_burrow_id_burrows_id_fk": {
+          "name": "finance_item_waits_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_item_waits",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_item_waits_created_by_principals_id_fk": {
+          "name": "finance_item_waits_created_by_principals_id_fk",
+          "tableFrom": "finance_item_waits",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_item_waits_pk": {
+          "name": "finance_item_waits_pk",
+          "columns": [
+            "admin_id",
+            "item_ref"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -17210,13 +17020,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "bank_link_pilot": {
-          "name": "bank_link_pilot",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {},

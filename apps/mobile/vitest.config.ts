@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { defineProject, type Plugin } from 'vitest/config';
 import { withModuleCache } from '../../scripts/vitest-project.js';
 
@@ -31,10 +32,28 @@ const runtimeUrls: Plugin = {
   },
 };
 
-// Logic only (view models, the avatar pictures, session helpers): nothing here imports React Native.
+const standIn = (file: string) => fileURLToPath(new URL(`./src/test/native/${file}`, import.meta.url));
+
+/**
+ * Mostly logic (view models, the avatar pictures, session helpers). The render tests (`*.render.test.tsx`) draw a
+ * screen's parts with `react-test-renderer`; React Native and the native modules are stand-ins that draw plain
+ * elements (`src/test/native/`), so a test reads the words, labels and buttons a screen shows.
+ */
 export default defineProject(
   withModuleCache({
     plugins: [pictures, runtimeUrls],
+    resolve: {
+      alias: [
+        { find: /^react-native$/, replacement: standIn('react-native.ts') },
+        {
+          find: /^(expo|expo-image|expo-system-ui|expo-file-system|react-native-safe-area-context)$/,
+          replacement: standIn('expo.ts'),
+        },
+        { find: /^lucide-react-native\/icons\/.+$/, replacement: standIn('expo.ts') },
+      ],
+      // As Metro does: the shared client's hooks use the app's React and query cache, never a second copy.
+      dedupe: ['react', '@tanstack/react-query', '@tanstack/query-core'],
+    },
     test: {
       globalSetup: ['../../scripts/vitest-temp-root.ts'],
       name: '@whombat/mobile',

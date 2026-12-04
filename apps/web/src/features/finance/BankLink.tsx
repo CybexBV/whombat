@@ -1,5 +1,5 @@
 /**
- * The bank link on the web (Whombat finance.md, “The bank link”; from session minor 62): its group in Settings → Finance
+ * The bank link on the web (Whombat finance.md, “The bank link”; from session minor 65): its group in Settings → Finance
  * with each link and the accounts it gives, the dialog that links a bank (Ponto's own steps first, the client ID and
  * secret after them), one link's dialog (read now, a new secret, remove), To do's rows for a link that needs the owner
  * and the Bank tab's line on an account the link brings in. Owner only, like all of Finance. A new link is offered only
