@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Restarting Whombat no longer makes its screen stop using the graphics chip.
 - When Whombat's graphics chip hangs or Chromium stops using it, the screen restarts by itself and, if it happens again, draws without the chip.
 - Whombat's own screen draws with your computer's graphics chip, from AMD, Intel or NVIDIA, so it moves smoothly and
   uses less power; where the chip doesn't work, it draws without it as before.
