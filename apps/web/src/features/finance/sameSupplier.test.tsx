@@ -179,7 +179,7 @@ describe('To do’s offer after a “Which business?” answer', () => {
       if (!el) throw new Error('no offer yet');
       return el;
     });
-    await user.click(within(first).getByRole('button', { name: /205/ }));
+    await user.click(within(first).getByRole('button', { name: /200/ }));
     const again = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-same-done="200"]');
       if (!el) throw new Error('not asked again yet');

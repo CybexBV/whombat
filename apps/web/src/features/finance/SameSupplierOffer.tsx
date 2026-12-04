@@ -81,7 +81,10 @@ export function SameSupplierOffer({
   const [done, setDone] = useState<number | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const { name, waiting } = offer;
+  const { name } = offer;
+  // The yes answers the invoices the offer lists (at most the box's bound); past it the next offer asks for the rest,
+  // so the question and the button name the number this yes does.
+  const waiting = offer.dossierIds.length;
   const question = name ? tp('fin.same.ask', waiting, { name }) : tp('fin.same.askNoName', waiting);
 
   const yes = async () => {
