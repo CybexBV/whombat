@@ -100,6 +100,7 @@ export * from './files.js';
 export * from './finance.js';
 export * from './finance-answers.js';
 export * from './finance-deadlines.js';
+export * from './finance-errors.js';
 export * from './finance-fx.js';
 export * from './finance-mail.js';
 export * from './finance-package.js';

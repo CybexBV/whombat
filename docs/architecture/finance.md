@@ -22,7 +22,7 @@ the web app.
   shapes in `finance-deadlines.ts`) and `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per
   operation, To do's and the overview's in `finance-todo.ts`, quick answers and the accountant's list in
   `finance-answers.ts`, the year-end checklist in `finance-year-end.ts`, tax and filing deadlines in
-  `finance-deadlines.ts`, and `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the
+  `finance-deadlines.ts`, and `FINANCE_ERROR_CODES` in `finance-errors.ts`). Pure helpers are in `packages/core/src/finance/`, including the
   chart template `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and
   current-account thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and
   conversion `fx.ts`, and Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
