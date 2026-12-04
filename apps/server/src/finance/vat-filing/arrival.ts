@@ -31,6 +31,7 @@ import {
   financeEntries,
   financeProposals,
 } from '../../db/schema/index';
+import { type RuleDating, ruleDated } from '../booking/drafts';
 import { dayIn } from '../dates';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import { closedMonths, REVERSED_SQL } from './facts';
@@ -190,16 +191,13 @@ export function bookingDayOf(
 export type ArrivalWait = 'ask' | 'stale';
 
 /**
- * Whether a draft the rule made for a purchase waits on the day it arrived: `ask` while the owner is still asked (it is
- * drafted on the day the rule gives for the day it was stored), `stale` when it arrived late and the draft's day isn't
- * the one the rule gives now (a draft made before this rule). Null when it books as drafted; a draft the owner or the
- * assistant made or changed is theirs.
+ * Whether a draft dated by the rule for a purchase waits on the day it arrived: `ask` while the owner is still asked (it
+ * is drafted on the day the rule gives for the day it was stored), `stale` when it arrived late and the draft's day
+ * isn't the one the rule gives now (a draft made before this rule, or before its month was closed). Null when it books
+ * as drafted. New words or lines leave the rule's day in charge; a day the owner or the assistant picked is theirs.
  */
-export function arrivalWait(
-  draft: { entryDate: FinanceDate; madeBy: string; edited: boolean },
-  day: BookingDay,
-): ArrivalWait | null {
-  if (draft.madeBy !== 'rule' || draft.edited || day === null) return null;
+export function arrivalWait(draft: RuleDating, day: BookingDay): ArrivalWait | null {
+  if (day === null || !ruleDated(draft)) return null;
   if (day.kind === 'ask') return draft.entryDate === day.draftDay ? 'ask' : 'stale';
   return day.arrival?.kind !== 'on_time' && day.arrival !== null && draft.entryDate !== day.day
     ? 'stale'
@@ -261,6 +259,7 @@ export async function dossierArrivalOf(
         entryDate: financeProposals.entryDate,
         madeBy: financeProposals.madeBy,
         edited: financeProposals.edited,
+        ruleDay: financeProposals.ruleDay,
         postedOn: financeEntries.entryDate,
         // A posting reversed since books it no more.
         reversed: sql<boolean>`coalesce(${REVERSED_SQL}, false)`,

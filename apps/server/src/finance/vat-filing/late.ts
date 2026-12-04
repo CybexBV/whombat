@@ -9,6 +9,7 @@
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { burrows, financeAdministrations, financeDossiers } from '../../db/schema/index';
+import { type RuleDating, ruleDated } from '../booking/drafts';
 import {
   type ArrivalWait,
   arrivalFacts,
@@ -37,13 +38,10 @@ export async function lateInvoiceEntryDate(
 }
 
 /** A draft as `arrivalWaits` reads it. */
-export interface DatedDraft {
+export interface DatedDraft extends RuleDating {
   id: string;
   adminId: string;
   dossierId: string | null;
-  entryDate: string;
-  madeBy: string;
-  edited: boolean;
 }
 
 const DATING_ADMIN = {
@@ -65,7 +63,7 @@ export async function arrivalWaits(
   timeZone?: string,
 ): Promise<Map<string, ArrivalWait>> {
   const out = new Map<string, ArrivalWait>();
-  const candidates = drafts.filter((d) => d.dossierId !== null && d.madeBy === 'rule' && !d.edited);
+  const candidates = drafts.filter((d) => d.dossierId !== null && ruleDated(d));
   if (candidates.length === 0) return out;
   const dossiers = await db
     .select({

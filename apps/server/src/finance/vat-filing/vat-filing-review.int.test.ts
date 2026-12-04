@@ -34,7 +34,7 @@ import {
   vatFilingKit,
 } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
-import { financeApproveProposal, financeReverseEntry } from '../commands/booking';
+import { financeApproveProposal, financeReverseEntry, financeUpdateProposal } from '../commands/booking';
 import { financeClosePeriod } from '../commands/periods';
 import { financeTaxAssessmentSet } from './commands';
 import { vatFilingPackageSection } from './package';
@@ -543,6 +543,53 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
     expect(await todoRow(admin, live.id)).toMatchObject({ group: 'ready' });
     expect((await approveAt(live.id, MINOR)).status).toBe('ok');
     expect(await balance(admin, '1520')).toBe(21_000);
+  });
+
+  it('keeps holding a draft from before through new words, until the arrival or a day the owner picks', async () => {
+    const { admin } = await covered('Words BV');
+    /** A purchase uploaded on 5 April, drafted by the runtime before this one on its invoice date. */
+    async function fromBefore(issueDate: string) {
+      const uploaded = await purchaseDossier(admin, issueDate, new Date('2025-04-05T09:00:00Z'));
+      const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: uploaded });
+      if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+      await db()
+        .update(financeProposals)
+        .set({ entryDate: issueDate })
+        .where(eq(financeProposals.id, drafted.result.id));
+      await placeLines(drafted.result.id);
+      const [row] = await db()
+        .select()
+        .from(financeProposals)
+        .where(eq(financeProposals.id, drafted.result.id));
+      if (!row) throw new Error('missing draft');
+      return { uploaded, row };
+    }
+
+    // New words for the booking and a line, its day left alone: it still waits for the day it arrived.
+    const { uploaded, row } = await fromBefore('2025-03-28');
+    const reworded = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: row.id,
+      expectedVersion: row.version,
+      description: 'Office chairs',
+      lines: row.lines.map((l, i) => (i === 0 ? { ...l, description: 'Chairs' } : l)),
+    });
+    expect(reworded.status).toBe('ok');
+    await expect(approveAt(row.id, MINOR)).rejects.toMatchObject(arrivalRefused('arrival_day'));
+    // The owner says it came on 3 April: the draft keeps their words, moves to that day and books.
+    await apiCall('finance.dossierArrivalSet', { body: { dossierId: uploaded, arrivedOn: '2025-04-03' } });
+    const [moved] = await db().select().from(financeProposals).where(eq(financeProposals.id, row.id));
+    expect(moved).toMatchObject({ status: 'draft', entryDate: '2025-04-03', description: 'Office chairs' });
+    expect((await approveAt(row.id, MINOR)).status).toBe('ok');
+
+    // A day the owner picks is theirs.
+    const { row: picked } = await fromBefore('2025-03-27');
+    const dated = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: picked.id,
+      expectedVersion: picked.version,
+      entryDate: '2025-03-31',
+    });
+    expect(dated.status).toBe('ok');
+    expect((await approveAt(picked.id, MINOR)).status).toBe('ok');
   });
 
   it('asks only an app that can, and only where the day moves VAT between returns', async () => {

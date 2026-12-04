@@ -25,6 +25,7 @@ import {
 } from '../../db/schema/index';
 import { badRequest, conflict, notFound } from '../../lib/errors';
 import { draftFromDossier } from '../booking/dossiers';
+import { ruleDated } from '../booking/drafts';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { loadAdminVatSchemes } from '../vat-schemes';
@@ -32,6 +33,7 @@ import type { AdministrationRow } from '../views';
 import { dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
 import { lastCoveredDay, statementGaps } from './coverage';
 import { bankStatementSpans, lastEntryNumber, liveFilings, undoneSettledPeriods } from './facts';
+import { lateInvoiceEntryDate } from './late';
 import { vatCadence } from './movement';
 import { settlementPlanOf } from './plan';
 import { draftVatSettlement } from './refresh';
@@ -269,15 +271,41 @@ export const financeDossierArrivalSet = financeCommand({
       })
       .where(eq(financeDossiers.id, dossier.id));
     const updated = { ...dossier, arrivedOn: input.arrivedOn, version: dossier.version + 1 };
-    // A draft the rule made follows the new day; one the owner or the assistant made stays theirs.
+    // A draft the rule made follows the new day: made again while it is the rule's own, moved to that day when the owner
+    // or the assistant changed only its words or lines. One dated by them stays theirs.
     const [live] = await tx
-      .select({ id: financeProposals.id, madeBy: financeProposals.madeBy, edited: financeProposals.edited })
+      .select({
+        id: financeProposals.id,
+        entryDate: financeProposals.entryDate,
+        madeBy: financeProposals.madeBy,
+        edited: financeProposals.edited,
+        ruleDay: financeProposals.ruleDay,
+      })
       .from(financeProposals)
       .where(and(eq(financeProposals.dossierId, dossier.id), inArray(financeProposals.status, ['draft'])));
     const redraft =
       (dossier.status === 'ready' && !live) ||
       (dossier.status === 'proposed' && live?.madeBy === 'rule' && !live.edited);
     if (redraft) await draftFromDossier(tx, ctx, updated, 'rule');
+    else if (dossier.status === 'proposed' && live && ruleDated(live)) {
+      const [admin] = await tx
+        .select()
+        .from(financeAdministrations)
+        .where(eq(financeAdministrations.id, dossier.adminId));
+      const day = admin
+        ? await lateInvoiceEntryDate(tx, ctx.burrow.timeZone, admin, updated, issueDate)
+        : live.entryDate;
+      if (day !== live.entryDate)
+        await tx
+          .update(financeProposals)
+          .set({
+            entryDate: day,
+            ruleDay: day,
+            version: sql`${financeProposals.version} + 1`,
+            updatedAt: ctx.now,
+          })
+          .where(eq(financeProposals.id, live.id));
+    }
     await ctx.emit({
       type: 'finance.dossier_arrival_set',
       kind: 'System',

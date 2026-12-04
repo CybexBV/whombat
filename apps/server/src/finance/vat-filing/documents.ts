@@ -3,7 +3,7 @@
  * filed, settled, paid”), each by the day it is booked on (`arrival.ts`): a document not booked yet blocks *Filed* for
  * the period its booking day falls in, the same rule its draft follows, so the panel's note is true. Reads only.
  */
-import type { FinanceDate, PeriodKey } from '@whombat/core';
+import type { PeriodKey } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -13,6 +13,7 @@ import {
   financeEntries,
   financeProposals,
 } from '../../db/schema/index';
+import type { RuleDating } from '../booking/drafts';
 import {
   arrivalFacts,
   arrivalWait,
@@ -31,11 +32,7 @@ export interface DatingContext {
   rules: DatingRules;
 }
 
-interface DraftDay {
-  entryDate: FinanceDate;
-  madeBy: string;
-  edited: boolean;
-}
+type DraftDay = RuleDating;
 
 /** Each dossier's live draft: its day and who made it, by dossier id. */
 async function draftDays(db: Reader, dossierIds: readonly string[]): Promise<Map<string, DraftDay>> {
@@ -46,6 +43,7 @@ async function draftDays(db: Reader, dossierIds: readonly string[]): Promise<Map
       entryDate: financeProposals.entryDate,
       madeBy: financeProposals.madeBy,
       edited: financeProposals.edited,
+      ruleDay: financeProposals.ruleDay,
     })
     .from(financeProposals)
     .where(

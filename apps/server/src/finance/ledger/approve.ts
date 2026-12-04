@@ -25,7 +25,7 @@ import { ApiError, conflict, notFound } from '../../lib/errors';
 import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { answerDraftStillFits, isChartBoundAnswerDraft } from '../booking/answers';
 import { checkPayrollBoundForApproval } from '../booking/answers-payroll';
-import { isManualHandWork } from '../booking/drafts';
+import { isManualHandWork, ruleDated } from '../booking/drafts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
 import { liveTwins } from '../documents/twins';
 import { draftCreditItem } from '../fx/credit-check';
@@ -373,13 +373,13 @@ async function checkDossier(db: Reader, row: ProposalRow, lock: boolean): Promis
 }
 
 /**
- * A draft the rule made for a purchase books on the day its document arrived says (`vat-filing/arrival.ts`). One dated
- * on a day the rule no longer gives (made before the rule, or before the day was known) is refused until the owner says
- * when it arrived, which drafts it again, or dates it themselves. One drafted while the owner is still asked waits for
+ * A draft dated by the rule for a purchase books on the day its document arrived says (`vat-filing/arrival.ts`), also
+ * after new words or lines. One dated on a day the rule no longer gives (made before the rule, or before the day was
+ * known) is refused until the owner says when it arrived, which dates it again, or dates it themselves. One drafted while the owner is still asked waits for
  * the answer, except from an app that can't ask it: there it books on the day the rule gives for the day it was stored.
  */
 async function checkArrival(db: Reader, row: ProposalRow, protocolMinor: number | undefined): Promise<void> {
-  if (!row.dossierId || row.madeBy !== 'rule' || row.edited) return;
+  if (!row.dossierId || !ruleDated(row)) return;
   const wait = (await arrivalWaits(db, [row])).get(row.id);
   if (wait === 'stale')
     throw financeError(

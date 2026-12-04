@@ -59,7 +59,13 @@ import {
 } from '../vat-schemes';
 import { type ProposalRow, readsFinanceGuards, readsFinanceVatScheme, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
-import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal, vatOfLinesChanged } from './drafts';
+import {
+  dropNonItemRefs,
+  nextDraftAuthorship,
+  ruleDayOf,
+  storeDraftProposal,
+  vatOfLinesChanged,
+} from './drafts';
 import { keptFxDate, keptFxFrom, linesAtOwnersRate } from './fx-change';
 import { FX_CHANGE_WORDS } from './fx-refusal';
 import {
@@ -548,6 +554,8 @@ export async function updateProposal(
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,
+      // The day the rules gave it stays known, so their dating checks hold until someone picks another day.
+      ruleDay: ruleDayOf(row),
       ...(vatSetUnder ? { vatSetUnder } : {}),
       version: row.version + 1,
       updatedAt: ctx.now,
