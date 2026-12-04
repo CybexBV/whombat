@@ -27,15 +27,26 @@ export interface HousePickSheetProps {
   burrow: string;
   visible: boolean;
   overview: HouseOverview;
+  /** A member can't list the house's devices: they pin rooms, doors and Technical. */
+  member?: boolean;
   onPin: (ref: HouseTileRef) => void;
   onClose: () => void;
 }
 
-export function HousePickSheet({ burrow, visible, overview, onPin, onClose }: HousePickSheetProps) {
+export function HousePickSheet({
+  burrow,
+  visible,
+  overview,
+  member = false,
+  onPin,
+  onClose,
+}: HousePickSheetProps) {
   const { t } = useMobileT();
   return (
     <Sheet visible={visible} onClose={onClose} label={t('house.pick.title')} maxHeight="88%">
-      {visible ? <HousePickSheetBody burrow={burrow} overview={overview} onPin={onPin} /> : null}
+      {visible ? (
+        <HousePickSheetBody burrow={burrow} overview={overview} member={member} onPin={onPin} />
+      ) : null}
     </Sheet>
   );
 }
@@ -43,10 +54,12 @@ export function HousePickSheet({ burrow, visible, overview, onPin, onClose }: Ho
 function HousePickSheetBody({
   burrow,
   overview,
+  member,
   onPin,
 }: {
   burrow: string;
   overview: HouseOverview;
+  member: boolean;
   onPin: (ref: HouseTileRef) => void;
 }) {
   const { rawLocale } = useI18n();
@@ -54,7 +67,7 @@ function HousePickSheetBody({
   const theme = useTheme();
   const [query, setQuery] = useState('');
   // The box pages its devices and searches them itself, so a house of hundreds can still pin any light.
-  const devices = useHouseDevicesPages(burrow, 'all', query);
+  const devices = useHouseDevicesPages(burrow, 'all', query, { enabled: !member });
   // A house that fits on one page lists everything at once, as the reference does; a larger one gets a search.
   const searchable = devices.hasMore || query.trim() !== '';
   const full = overview.forYou.length >= HOUSE_FOR_YOU_MAX;

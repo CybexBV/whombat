@@ -20,6 +20,8 @@ export interface HouseTechnicalSheetProps {
   line: string;
   assistantName: string;
   agent?: Principal | undefined;
+  /** A member's sheet: no “ask the assistant” note, which is the owner's. */
+  member?: boolean;
   onClose: () => void;
 }
 
@@ -30,6 +32,7 @@ export function HouseTechnicalSheet({
   line,
   assistantName,
   agent,
+  member = false,
   onClose,
 }: HouseTechnicalSheetProps) {
   const { t, tag: locale } = useWebI18n();
@@ -116,10 +119,12 @@ export function HouseTechnicalSheet({
                   </div>
                 );
               })}
-              <AppLink href="/chat" className={styles.asknote}>
-                {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
-                <span>{t('house.technicalAsk', { name: assistantName })}</span>
-              </AppLink>
+              {member ? null : (
+                <AppLink href="/chat" className={styles.asknote}>
+                  {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+                  <span>{t('house.technicalAsk', { name: assistantName })}</span>
+                </AppLink>
+              )}
             </div>
           </>
         )}

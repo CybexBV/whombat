@@ -17,6 +17,10 @@ import {
   houseDeviceTileLit,
   houseDeviceTileQuick,
   houseDoorButtons,
+  houseMemberForYouHint,
+  houseMemberNotShared,
+  houseMembersWords,
+  houseOwnerName,
   houseRefusal,
   houseTechnicalLineParts,
   houseTileRefKey,
@@ -30,14 +34,22 @@ import {
   useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
-import { useBootstrap, useMyRole, useSubscription, useTheAgent } from '@whombat/client/react';
+import {
+  useBootstrap,
+  useChannelPeople,
+  useMyRole,
+  useSubscription,
+  useTheAgent,
+} from '@whombat/client/react';
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
   type HouseTile,
   type HouseTileRef,
+  shortNameOf,
   topics,
 } from '@whombat/core';
+import { interpolate } from '@whombat/core/i18n';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
@@ -88,7 +100,11 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const navigate = useNavigateHref();
   const myRole = useMyRole(burrow);
   const isMember = myRole.known && myRole.role !== 'owner';
-  const overviewQuery = useHouseOverview(isMember ? null : { params: { burrow } });
+  // A member's page is the owner's as the box projects it for them (what Sam lets them do), without House settings.
+  const overviewQuery = useHouseOverview({ params: { burrow } });
+  const people = useChannelPeople(isMember ? burrow : null).data?.people;
+  const ownerName = isMember ? houseOwnerName(people) : null;
+  const mw = houseMembersWords(locale);
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   // Subscribe to the burrow's live House frames only while a House screen is open.
   useSubscription(bootstrap?.burrow.id && overviewQuery.data ? topics.house(bootstrap.burrow.id) : null);
@@ -126,17 +142,6 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
     return () => window.removeEventListener('keydown', onKey);
   }, [confirmDoor]);
 
-  if (isMember) {
-    return (
-      <div className={styles.screen} data-screen="house">
-        <div className={styles.emptyState}>
-          <h2>{t('house.place')}</h2>
-          <p>{t('house.memberNotReady')}</p>
-        </div>
-      </div>
-    );
-  }
-
   if (overviewQuery.isLoading && !overviewQuery.data) {
     return (
       <div className={styles.screen} data-screen="house">
@@ -149,6 +154,16 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
 
   if (overviewQuery.error || !overviewQuery.data) {
     const status = (overviewQuery.error as { status?: number } | null)?.status;
+    if (isMember && (status === 404 || status === 403)) {
+      return (
+        <div className={styles.screen} data-screen="house">
+          <div className={styles.emptyState}>
+            <h2>{t('house.place')}</h2>
+            <p>{houseMemberNotShared(ownerName, locale)}</p>
+          </div>
+        </div>
+      );
+    }
     const forbidden = status === 403;
     return (
       <div className={styles.screen} data-screen="house">
@@ -264,18 +279,23 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           ) : null}
         </div>
         <div className={styles.hacts}>
-          <AppLink href="/chat" className={styles.ask}>
-            {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
-            <span>{t('house.askField', { name: assistantName })}</span>
-          </AppLink>
-          <button
-            type="button"
-            className={cx(styles.btn, styles.btnSq)}
-            aria-label={t('house.settingsButton')}
-            onClick={() => setSheet({ kind: 'settings' })}
-          >
-            <GearGlyph size={18} strokeWidth={1.8} />
-          </button>
+          {/* Asking the assistant about the house is the owner's, as the reference shows it. */}
+          {isMember ? null : (
+            <AppLink href="/chat" className={styles.ask}>
+              {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+              <span>{t('house.askField', { name: assistantName })}</span>
+            </AppLink>
+          )}
+          {isMember ? null : (
+            <button
+              type="button"
+              className={cx(styles.btn, styles.btnSq)}
+              aria-label={t('house.settingsButton')}
+              onClick={() => setSheet({ kind: 'settings' })}
+            >
+              <GearGlyph size={18} strokeWidth={1.8} />
+            </button>
+          )}
         </div>
       </header>
 
@@ -286,13 +306,15 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
               <b>{downWords.title}</b>
               <p>{downWords.subtitle}</p>
             </div>
-            <button
-              type="button"
-              className={cx(styles.btn, styles.btnSm, styles.alertEnd)}
-              onClick={() => setSheet({ kind: 'settings' })}
-            >
-              {downWords.settingsButton}
-            </button>
+            {isMember ? null : (
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnSm, styles.alertEnd)}
+                onClick={() => setSheet({ kind: 'settings' })}
+              >
+                {downWords.settingsButton}
+              </button>
+            )}
           </div>
         ) : null}
 
@@ -307,7 +329,13 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         <section aria-labelledby="house-foryou-heading">
           <div className={styles.sh}>
             <h2 id="house-foryou-heading">{t('house.forYou')}</h2>
-            <span>{t('house.forYouOwnRow')}</span>
+            <span>
+              {isMember && bootstrap?.me.name
+                ? interpolate(mw.page.ownRow, {
+                    name: shortNameOf({ name: bootstrap.me.name, kind: 'person' }),
+                  })
+                : t('house.forYouOwnRow')}
+            </span>
             <button type="button" className={styles.shLink} onClick={() => setEditing((v) => !v)}>
               {editing ? t('house.forYouDone') : t('house.forYouChange')}
             </button>
@@ -565,7 +593,15 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   </button>
                 ) : null}
               </div>
-              <p className={styles.hint}>{editing ? t('house.forYouEditHint') : t('house.forYouHint')}</p>
+              <p className={styles.hint}>
+                {editing
+                  ? isMember
+                    ? mw.page.editHint
+                    : t('house.forYouEditHint')
+                  : isMember
+                    ? houseMemberForYouHint(ownerName, locale)
+                    : t('house.forYouHint')}
+              </p>
             </>
           )}
         </section>
@@ -574,9 +610,11 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           <div className={styles.sh}>
             <h2 id="house-rooms-heading">{t('house.rooms')}</h2>
             <span>
-              {t('house.roomsOwnGroups', {
-                count: overview.groups.reduce((sum, g) => sum + g.rooms.length, 0),
-              })}
+              {isMember
+                ? mw.page.rooms(overview.groups.reduce((sum, g) => sum + g.rooms.length, 0))
+                : t('house.roomsOwnGroups', {
+                    count: overview.groups.reduce((sum, g) => sum + g.rooms.length, 0),
+                  })}
             </span>
           </div>
           {overview.groups.map((group) => (
@@ -705,6 +743,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           agent={agent}
           meName={bootstrap?.me.name}
           reporter={reporter}
+          member={isMember}
           onClose={() => setSheet(null)}
           onToast={showToast}
         />
@@ -718,6 +757,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           line={techParts[0] ?? ''}
           assistantName={assistantName}
           agent={agent}
+          member={isMember}
           onClose={() => setSheet(null)}
         />
       ) : null}
@@ -725,13 +765,14 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
       {sheet?.kind === 'pick' ? (
         <HousePickSheet
           burrow={burrow}
+          member={isMember}
           overview={overview}
           onPin={(ref) => void pinForYouTile(ref)}
           onClose={() => setSheet(null)}
         />
       ) : null}
 
-      {sheet?.kind === 'settings' ? (
+      {sheet?.kind === 'settings' && !isMember ? (
         <HouseSettingsSheet
           burrow={burrow}
           onClose={() => setSheet(null)}

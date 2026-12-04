@@ -14,10 +14,11 @@ import { pickedFileKeeper } from './pickedFile';
 import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
 describe('Whombat House on the phone', () => {
-  it('adds the House tab after Inbox for the owner once a house exists and leaves tabs untouched without one', () => {
+  it('adds the House tab after Inbox for the owner once a house exists, and after Chat for a member it is shared with', () => {
     expect(tabsFor('owner', false)).toEqual(BASE_TABS);
     expect(tabsFor('owner', true)).toEqual(['ChatRoom', 'NeedsYou', 'House', 'Automations', 'Settings']);
-    expect(tabsFor('member', true)).toEqual(['ChatRoom', 'Settings']);
+    expect(tabsFor('member', true)).toEqual(['ChatRoom', 'House', 'Settings']);
+    expect(tabsFor('member', false)).toEqual(['ChatRoom', 'Settings']);
     expect(tabFor('owner', 'House', false)).toBe('ChatRoom');
     expect(tabFor('owner', 'House', true)).toBe('House');
     expect(TABS.map((t) => tabWords('en')[t])).toEqual(['Chat', 'Inbox', 'House', 'Automations', 'Settings']);

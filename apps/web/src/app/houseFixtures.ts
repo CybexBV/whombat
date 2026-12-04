@@ -8,6 +8,7 @@ import {
   HOUSE_FIXTURE_KEY,
   type HouseFixtureKind,
 } from '@whombat/client/house/fixtures';
+import { createHouseHouseholdFixtureWorld } from '@whombat/client/house/fixtures-household';
 import {
   createHouseMovingFixtureWorld,
   HOUSE_MOVING_FIXTURE_KEY,
@@ -100,15 +101,19 @@ export function createHouseFixtures(
     native?: HouseNativeFixtureKind | undefined;
     nativeWaitMs?: number | undefined;
     moving?: HouseMovingFixtureKind | undefined;
+    /** Who looks at House: the owner (Sam) or, in the members' world, a member (Anna). */
+    viewer?: 'owner' | 'member' | undefined;
   } = {},
 ) {
   const house = createHouseFixtureWorld({ kind: houseFixtureKind(options.kind) });
+  // The household's members and the Home Assistant inventory, over Sam's house.
+  const household = createHouseHouseholdFixtureWorld({ viewer: options.viewer }, (req) => house.handle(req));
   const native = createHouseNativeFixtureWorld(
     {
       kind: houseNativeFixtureKind(options.native),
       ...(options.nativeWaitMs !== undefined ? { waitMs: options.nativeWaitMs } : {}),
     },
-    (req) => house.handle(req),
+    (req) => household.handle(req),
   );
   return createHouseMovingFixtureWorld({ kind: houseMovingFixtureKind(options.moving) }, (req) =>
     native.handle(req),

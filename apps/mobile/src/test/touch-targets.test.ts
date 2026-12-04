@@ -377,6 +377,11 @@ const FILES: Record<string, number> = {
   // Button.
   'src/screens/house/HouseNativeSetup.tsx': 1,
   'src/screens/house/HouseNativeScreens.tsx': 0,
+  // House settings → People's members and What Home Assistant has: only Button and Switch.
+  'src/screens/house/HouseMembersScreens.tsx': 0,
+  'src/screens/house/HouseInventoryScreens.tsx': 0,
+  // House settings → Apple Home: only Button and Switch.
+  'src/screens/house/HouseAppleHomeScreens.tsx': 0,
 };
 
 interface Site {
@@ -415,6 +420,10 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/house/HouseSetupScreen.tsx': 1,
   // A setup step's on/off field.
   'src/screens/house/HouseNativeSetup.tsx': 1,
+  // What a member may do in House, one switch per permission.
+  'src/screens/house/HouseMembersScreens.tsx': 1,
+  // Apple Home on or off, a device shown as everyday or as a door, and a door's own “may also open”.
+  'src/screens/house/HouseAppleHomeScreens.tsx': 4,
 };
 
 /** Finds every `<Touchable ...>` / `<Pressable ...>` (or `tags`) opening tag and its prop text (brace-depth aware). */

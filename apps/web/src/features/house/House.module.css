@@ -580,6 +580,11 @@
   padding: 10px 14px;
 }
 
+/* A choice that belongs to the row above it: indented, its control still on the right edge. */
+.ctlSub {
+  padding-left: 14px;
+}
+
 .ctlTx {
   min-width: 0;
   flex: 1;
@@ -623,6 +628,12 @@
   gap: 6px;
   align-items: center;
   flex: none;
+}
+
+/* The word beside one of two switches on one row. */
+.swLabel {
+  font-size: 12.5px;
+  color: var(--mut);
 }
 
 .sw {

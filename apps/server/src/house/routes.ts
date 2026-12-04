@@ -609,8 +609,8 @@ export const houseRoutes: RouteDef[] = [
     return rollbackHouseMove(services, access, params.moveId, protocolMinor);
   }),
 
-  route(api.house.appleHome, async ({ services, access, protocolMinor }) => {
-    return readHouseAppleHome(services, access, protocolMinor);
+  route(api.house.appleHome, async ({ services, access, query, protocolMinor }) => {
+    return readHouseAppleHome(services, access, protocolMinor, query.code === true);
   }),
 
   route(api.house['appleHome.set'], async ({ services, access, body, protocolMinor }) => {

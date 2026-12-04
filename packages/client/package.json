@@ -47,6 +47,7 @@
     "./house/react": "./src/house/react.ts",
     "./house/status": "./src/house/status.ts",
     "./house/fixtures": "./src/house/fixtures.ts",
+    "./house/fixtures-household": "./src/house/fixturesHousehold.ts",
     "./house-history": "./src/house-history/index.ts",
     "./house-history/react": "./src/house-history/react.ts",
     "./house-inventory": "./src/house-inventory/index.ts",

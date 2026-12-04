@@ -18,7 +18,10 @@ import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
 import { HOUSE_WORDS } from './house';
 import { HOUSE_ALARM_WORDS } from './houseAlarm';
+import { HOUSE_APPLE_HOME_WORDS } from './houseAppleHome';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from './houseHaAutomations';
+import { HOUSE_INVENTORY_WORDS } from './houseInventory';
+import { HOUSE_MEMBERS_WORDS } from './houseMembers';
 import { HOUSE_MOVING_WORDS } from './houseMoving';
 import { HOUSE_NATIVE_WORDS } from './houseNative';
 import { HOUSE_SETUP_WORDS } from './houseSetup';
@@ -63,6 +66,9 @@ const AREAS = [
   HOUSE_MOVING_WORDS,
   VAULT_ROW_WORDS,
   HOUSE_HA_AUTOMATIONS_WORDS,
+  HOUSE_MEMBERS_WORDS,
+  HOUSE_INVENTORY_WORDS,
+  HOUSE_APPLE_HOME_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,

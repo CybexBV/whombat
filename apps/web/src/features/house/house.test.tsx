@@ -177,7 +177,9 @@ describe('Whombat House on the web', () => {
       return res;
     };
     const { location } = renderApp('/house', mockedServices(memberFetch));
-    await waitFor(() => expect(location()).toBe('/channels'));
+    // A member may open House; without a house shared with them it says so, and never offers to set one up.
+    await screen.findByText(/shared House with you|House isn’t shared with you/);
+    expect(location()).toBe('/house');
     expect(screen.queryByRole('link', { name: 'Set up House' })).toBeNull();
   });
 

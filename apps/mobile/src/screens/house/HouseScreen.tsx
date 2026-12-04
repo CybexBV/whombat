@@ -15,6 +15,10 @@ import {
   formatHouseTemp,
   houseDeviceTileLit,
   houseDoorButtons,
+  houseMemberForYouHint,
+  houseMemberNotShared,
+  houseMembersWords,
+  houseOwnerName,
   houseRefusal,
   houseTechnicalLineParts,
   houseTileRefKey,
@@ -27,7 +31,7 @@ import {
   useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
-import { useBootstrap, useSubscription } from '@whombat/client/react';
+import { useBootstrap, useChannelPeople, useMyRole, useSubscription } from '@whombat/client/react';
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
@@ -111,6 +115,11 @@ export function HouseScreen() {
   const navigation = useAppNavigation();
   const assistantName = useAgentWords().Name;
 
+  const myRole = useMyRole(slug);
+  // A member's page is the owner's as the box projects it for them (what the owner lets them do), without settings.
+  const isMember = myRole.known && myRole.role !== 'owner';
+  const ownerName = houseOwnerName(useChannelPeople(isMember ? slug : null).data?.people);
+  const mw = houseMembersWords(locale);
   const overviewQuery = useHouseOverview({ params: { burrow: slug } });
   // Only the owner moves devices off Home Assistant, so only the owner is asked about it.
   const owner = useIsOwner();
@@ -168,6 +177,18 @@ export function HouseScreen() {
 
   if (overviewQuery.isError && !overviewQuery.data) {
     const ref = houseRefusal(overviewQuery.error);
+    if (isMember && (ref?.status === 404 || ref?.status === 403)) {
+      return (
+        <Screen>
+          <TabTop title={t('house.place')} />
+          <View style={{ padding: 20, gap: 12 }}>
+            <Text size={14.5} color={theme.colors.mut}>
+              {houseMemberNotShared(ownerName, locale)}
+            </Text>
+          </View>
+        </Screen>
+      );
+    }
     if (ref?.status === 404) {
       return (
         <Screen>
@@ -300,25 +321,27 @@ export function HouseScreen() {
               </Text>
             ) : null}
           </View>
-          <Touchable
-            onPress={() => setSheet({ kind: 'settings' })}
-            feedback="wash"
-            ringRadius={10}
-            accessibilityRole="button"
-            accessibilityLabel={t('house.settingsButton')}
-            style={{
-              minWidth: 44,
-              minHeight: 44,
-              borderRadius: 10,
-              borderWidth: 1,
-              borderColor: theme.colors.line2,
-              backgroundColor: theme.colors.sf,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Settings size={20} color={theme.colors.ink2} strokeWidth={1.8} />
-          </Touchable>
+          {isMember ? null : (
+            <Touchable
+              onPress={() => setSheet({ kind: 'settings' })}
+              feedback="wash"
+              ringRadius={10}
+              accessibilityRole="button"
+              accessibilityLabel={t('house.settingsButton')}
+              style={{
+                minWidth: 44,
+                minHeight: 44,
+                borderRadius: 10,
+                borderWidth: 1,
+                borderColor: theme.colors.line2,
+                backgroundColor: theme.colors.sf,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Settings size={20} color={theme.colors.ink2} strokeWidth={1.8} />
+            </Touchable>
+          )}
         </View>
 
         {/* Source-not-answering banner (plain alert with muted left bar) */}
@@ -346,11 +369,13 @@ export function HouseScreen() {
                 {downWords.subtitle}
               </Text>
             </View>
-            <Button
-              label={downWords.settingsButton}
-              variant="secondary"
-              onPress={() => setSheet({ kind: 'settings' })}
-            />
+            {isMember ? null : (
+              <Button
+                label={downWords.settingsButton}
+                variant="secondary"
+                onPress={() => setSheet({ kind: 'settings' })}
+              />
+            )}
           </View>
         ) : null}
 
@@ -811,7 +836,11 @@ export function HouseScreen() {
 
           {editing ? (
             <Text size={13} color={theme.colors.mut}>
-              {t('house.forYouEditHint')}
+              {isMember ? mw.page.editHint : t('house.forYouEditHint')}
+            </Text>
+          ) : isMember ? (
+            <Text size={13} color={theme.colors.mut}>
+              {houseMemberForYouHint(ownerName, locale)}
             </Text>
           ) : null}
         </View>
@@ -1035,6 +1064,7 @@ export function HouseScreen() {
         agent={agent}
         meName={bootstrap?.me.name}
         reporter={reporter}
+        member={isMember}
         onClose={() => setSheet(null)}
         onToast={toast}
       />
@@ -1047,11 +1077,13 @@ export function HouseScreen() {
         line={techParts[0] ?? ''}
         assistantName={assistantName}
         agent={agent}
+        member={isMember}
         onClose={() => setSheet(null)}
       />
 
       <HousePickSheet
         burrow={slug}
+        member={isMember}
         visible={sheet?.kind === 'pick'}
         overview={overview}
         onPin={(ref) => void pinForYouTile(ref)}
@@ -1060,7 +1092,7 @@ export function HouseScreen() {
 
       <HouseSettingsSheet
         burrow={slug}
-        visible={sheet?.kind === 'settings'}
+        visible={sheet?.kind === 'settings' && !isMember}
         initialPage={sheet?.kind === 'settings' ? (sheet.page ?? null) : null}
         onClose={() => setSheet(null)}
         onRemoved={() => {

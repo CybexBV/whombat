@@ -3,6 +3,8 @@ import {
   formatHouseName,
   formatHouseTemp,
   formatHouseTime,
+  houseAppleHomeAvailable,
+  houseAppleHomeWords,
   houseRefusal,
   isHouseStaleRefusal,
 } from '@whombat/client/house';
@@ -15,6 +17,7 @@ import {
   useHouseSettings,
 } from '@whombat/client/house/react';
 import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
+import { houseInventoryAvailable, houseInventoryWords } from '@whombat/client/house-inventory';
 import { houseMovingWords } from '@whombat/client/house-moving';
 import {
   type HouseMovePreviewQuery,
@@ -23,11 +26,12 @@ import {
 } from '@whombat/client/house-moving/react';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
-import { useBootstrap } from '@whombat/client/react';
+import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { useTheAgentHere } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
@@ -36,8 +40,11 @@ import { ChevronLeft } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomePage } from './HouseAppleHomeScreens';
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { HouseSectionLabel } from './HouseIcons';
+import { HouseInventoryPage, type InventoryBack, InventorySourceRow } from './HouseInventoryScreens';
+import { HouseMemberPage, HouseMemberRows } from './HouseMembersScreens';
 import {
   HouseMoveFromHaSection,
   HouseMovePage,
@@ -75,6 +82,9 @@ type SettingsSubView =
   | 'insideTemp'
   | 'limits'
   | 'people'
+  | 'member'
+  | 'inventory'
+  | 'appleHome'
   | 'remove';
 
 export interface HouseSettingsSheetProps {
@@ -109,6 +119,14 @@ export function HouseSettingsSheet({
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
   const [sub, setSub] = useState<SettingsSubView>('main');
+  const [memberId, setMemberId] = useState<string | null>(null);
+  const [inventorySource, setInventorySource] = useState<string | null>(null);
+  const inventoryBack: InventoryBack = useRef(null);
+  const protocol = useSessionProtocol();
+  const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
+  const appleHomeBack: AppleHomeBack = useRef(null);
+  const assistantName = useTheAgentHere()?.name ?? '';
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [native, setNative] = useState<readonly NativeView[]>([]);
@@ -140,12 +158,19 @@ export function HouseSettingsSheet({
   const hasHa = Boolean(settingsQuery.data?.sources.some((s) => s.engine === 'homeassistant'));
   // Moving shows only where the box answers it, so a box without it looks as it did.
   const moveMatches = useHouseMoveMatches(visible && movingOk && hasHa ? burrow : null);
+  const scrollRef = useRef<ScrollView>(null);
+  const toTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), []);
+  // A page opened from far down the list starts at its top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the page changes
+  useEffect(toTop, [sub, native.length, memberId, toTop]);
 
   useEffect(() => {
     if (!visible) {
       // Closing the sheet leaves a setup too: its view unmounts and cancels it.
       setNative([]);
       setSub('main');
+      setMemberId(null);
+      setInventorySource(null);
       setRemoveTyped('');
       setErrorMsg(null);
     } else if (initialPage) {
@@ -245,6 +270,9 @@ export function HouseSettingsSheet({
       <Touchable
         onPress={() => {
           setErrorMsg(null);
+          // The inventory goes back a page of its own first.
+          if (!nativeTop && sub === 'inventory' && inventoryBack.current?.()) return;
+          if (!nativeTop && sub === 'appleHome' && appleHomeBack.current?.()) return;
           if (nativeTop) popNative();
           else setSub('main');
         }}
@@ -273,7 +301,10 @@ export function HouseSettingsSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} label={t('house.settings.title')} maxHeight="90%">
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}>
+      <ScrollView
+        ref={scrollRef}
+        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}
+      >
         {nativeTop ? (
           backHeader(t('house.settings.title'))
         ) : sub === 'main' ? (
@@ -301,6 +332,12 @@ export function HouseSettingsSheet({
           backHeader(t('house.settings.tempLimits'))
         ) : sub === 'people' ? (
           backHeader(t('house.settings.haUsers'))
+        ) : sub === 'member' ? (
+          backHeader(t('house.settings.people'))
+        ) : sub === 'inventory' ? (
+          backHeader(houseInventoryWords(locale).title)
+        ) : sub === 'appleHome' ? (
+          backHeader(houseAppleHomeWords(locale).title)
         ) : (
           backHeader(t('house.settings.removeHouse'))
         )}
@@ -416,69 +453,82 @@ export function HouseSettingsSheet({
                             })
                           : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
                   return (
-                    <View
-                      key={src.id}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        // With Move to Whombat beside the connection, the buttons go under the name.
-                        flexWrap: src.engine === 'homeassistant' && moveMatches.isSuccess ? 'wrap' : 'nowrap',
-                        gap: 12,
-                        paddingVertical: 10,
-                        borderTopWidth: idx === 0 ? 0 : 1,
-                        borderTopColor: theme.colors.line,
-                      }}
-                    >
+                    <Fragment key={src.id}>
                       <View
                         style={{
-                          flex: 1,
-                          minWidth: src.engine === 'homeassistant' && moveMatches.isSuccess ? 180 : 0,
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          // With Move to Whombat beside the connection, the buttons go under the name.
+                          flexWrap:
+                            src.engine === 'homeassistant' && moveMatches.isSuccess ? 'wrap' : 'nowrap',
+                          gap: 12,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
                         }}
                       >
-                        <Text size={15} weight={600}>
-                          {src.name}
-                        </Text>
-                        <Text size={12.5} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
-                          {line}
-                        </Text>
+                        <View
+                          style={{
+                            flex: 1,
+                            minWidth: src.engine === 'homeassistant' && moveMatches.isSuccess ? 180 : 0,
+                          }}
+                        >
+                          <Text size={15} weight={600}>
+                            {src.name}
+                          </Text>
+                          <Text size={12.5} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
+                            {line}
+                          </Text>
+                        </View>
+                        {src.nativeInstanceId && !src.connectionId ? (
+                          <Button
+                            label={nw.addSource.open}
+                            variant="secondary"
+                            onPress={() => openInstance(src.nativeInstanceId as string)}
+                          />
+                        ) : null}
+                        {src.connectionId || (src.engine === 'homeassistant' && moveMatches.isSuccess) ? (
+                          <View style={{ flexDirection: 'row', gap: 8, marginLeft: 'auto' }}>
+                            {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
+                              <Button
+                                label={movingWords.source.title}
+                                variant="secondary"
+                                onPress={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
+                              />
+                            ) : null}
+                            {src.connectionId ? (
+                              <Button
+                                label={t('house.settings.sourceOpenConnection')}
+                                variant="secondary"
+                                onPress={() => {
+                                  const connId = src.connectionId;
+                                  onClose();
+                                  if (connId) {
+                                    navigation.navigate('Thing', {
+                                      thingId: `connection:${connId}`,
+                                      title: src.name,
+                                      back: t('house.place'),
+                                    });
+                                  }
+                                }}
+                              />
+                            ) : null}
+                          </View>
+                        ) : null}
                       </View>
-                      {src.nativeInstanceId && !src.connectionId ? (
-                        <Button
-                          label={nw.addSource.open}
-                          variant="secondary"
-                          onPress={() => openInstance(src.nativeInstanceId as string)}
+                      {inventory && src.engine === 'homeassistant' ? (
+                        <InventorySourceRow
+                          burrow={burrow}
+                          sourceId={src.id}
+                          onOpen={() => {
+                            setErrorMsg(null);
+                            setInventorySource(src.id);
+                            setSub('inventory');
+                          }}
                         />
                       ) : null}
-                      {src.connectionId || (src.engine === 'homeassistant' && moveMatches.isSuccess) ? (
-                        <View style={{ flexDirection: 'row', gap: 8, marginLeft: 'auto' }}>
-                          {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
-                            <Button
-                              label={movingWords.source.title}
-                              variant="secondary"
-                              onPress={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
-                            />
-                          ) : null}
-                          {src.connectionId ? (
-                            <Button
-                              label={t('house.settings.sourceOpenConnection')}
-                              variant="secondary"
-                              onPress={() => {
-                                const connId = src.connectionId;
-                                onClose();
-                                if (connId) {
-                                  navigation.navigate('Thing', {
-                                    thingId: `connection:${connId}`,
-                                    title: src.name,
-                                    back: t('house.place'),
-                                  });
-                                }
-                              }}
-                            />
-                          ) : null}
-                        </View>
-                      ) : null}
-                    </View>
+                    </Fragment>
                   );
                 })}
                 {(nativeInstances.data?.instances ?? [])
@@ -590,8 +640,27 @@ export function HouseSettingsSheet({
                   first
                   onPress={() => setSub('people')}
                 />
+                <HouseMemberRows
+                  members={settings.members ?? []}
+                  assistantName={assistantName}
+                  onOpen={(principalId) => {
+                    setErrorMsg(null);
+                    setMemberId(principalId);
+                    setSub('member');
+                  }}
+                />
               </View>
             </View>
+
+            {appleHome ? (
+              <AppleHomeSettingsRow
+                burrow={burrow}
+                onOpen={() => {
+                  setErrorMsg(null);
+                  setSub('appleHome');
+                }}
+              />
+            ) : null}
 
             <View style={{ gap: 6 }}>
               <HouseSectionLabel>{t('house.settings.thisHouse')}</HouseSectionLabel>
@@ -754,6 +823,49 @@ export function HouseSettingsSheet({
                 handleSaveError(err);
               }
             }}
+          />
+        ) : null}
+
+        {settings && !nativeTop && sub === 'member'
+          ? (() => {
+              const member = (settings.members ?? []).find((m) => m.principalId === memberId);
+              return member ? (
+                <HouseMemberPage
+                  key={member.principalId}
+                  burrow={burrow}
+                  member={member}
+                  assistantName={assistantName}
+                  onSaved={(message) => {
+                    onToast(message);
+                    setSub('main');
+                  }}
+                  onError={setErrorMsg}
+                  onPeople={() => {
+                    onClose();
+                    navigation.navigate('SettingsPeople');
+                  }}
+                />
+              ) : null;
+            })()
+          : null}
+
+        {settings && !nativeTop && sub === 'appleHome' ? (
+          <HouseAppleHomePage
+            burrow={burrow}
+            rooms={settings.rooms}
+            backRef={appleHomeBack}
+            onToast={onToast}
+          />
+        ) : null}
+
+        {settings && !nativeTop && sub === 'inventory' && inventorySource ? (
+          <HouseInventoryPage
+            key={inventorySource}
+            burrow={burrow}
+            sourceId={inventorySource}
+            backRef={inventoryBack}
+            onToast={onToast}
+            onPage={toTop}
           />
         ) : null}
 

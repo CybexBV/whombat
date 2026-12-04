@@ -154,9 +154,9 @@ decision gets a row in the section it belongs to.
 | HOU-19…HOU-27, HOU-54, HOU-58…HOU-72 | The server's database owns the household and each engine its devices' state; live House frames are short-lived, sequenced, version-merged, structured, and projected per viewer. (`house.md`) |
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
-| HOU-73…HOU-87 | The owner's House screens on web and phone follow the reference, set up from one preview read, and appear once a house exists; members wait for screens of their own. (`house.md`) |
-| HOU-100…HOU-109 | Members reach only the House parts the owner granted them, from session minor 46; House settings and members' permissions travel in backup files. (`house-members.md`) |
-| HOU-120…HOU-130 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, and every part moved, decided or blocking. (`house-inventory.md`) |
+| HOU-73…HOU-87 | The owner's House screens on web and phone follow the reference, set up from one preview read, and appear once a house exists. (`house.md`) |
+| HOU-100…HOU-111 | Members reach only the House parts the owner granted them, from minor 46, on House screens of their own; permissions travel in backup files. (`house-members.md`) |
+| HOU-120…HOU-131 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, each part moved, decided or blocking, asked first. (`house-inventory.md`) |
 | HOU-140…HOU-169 | The house service keeps sealed configs in its own SQLite store, runs each integration instance apart, and answers the server on its socket; native setup is owner-only. (`house-service.md`) |
 | HOU-640…HOU-642 | Integrations send nothing after an action's deadline or signal; one serialport stand-in for install and bundle; a setup turn follows its step's wait, at most 270 s. (`house-service.md`) |
 | HOU-170…HOU-189 | The box runs the house service as its own unit and user, opens only its integrations' ports, serves USB sticks on loopback, and backs it up with the box. (`house-appliance.md`) |
@@ -174,7 +174,7 @@ decision gets a row in the section it belongs to.
 | HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |
-| HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, and acts as its own principal. (`house-homekit-bridge.md`) |
+| HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, acts as its own principal; apps never keep its code. (`house-homekit-bridge.md`) |
 | HOU-440…HOU-459 | Whombat's own alarm is a pure state machine in core, one per house: people with doors arm and disarm, automations and Dusty only arm, sirens stop at a deadline. (`house-alarm.md`) |
 | HOU-460…HOU-479 | The owner sets up the house's own integrations in House settings on web and phone, with words kept once in the client and no session minor of their own. (`house-setup-screens.md`) |
 | HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |

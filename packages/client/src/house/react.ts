@@ -30,6 +30,7 @@ import { HOUSE_PENDING_DELAY_MS, houseSetupPreviewAvailable } from './index';
 import { rememberHouseStatus } from './status';
 
 export * from './alarm-react';
+export * from './appleHomeReact';
 
 const h = api.house;
 const FRESH_MS = 30_000;
@@ -445,6 +446,23 @@ export function useHousePeopleSet(burrow: string) {
       okOrThrow(await client.request(h['people.set'], { params: { burrow }, body })),
     onSettled: () => {
       invalidateHouseQueries(qc, ['house.settings', 'house.room']);
+    },
+  });
+}
+
+/** Sets one member's House permissions and the tiles their For you starts with (`house.permissions.set`, owner only). */
+export function useHousePermissionsSet(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<
+    ResponseData<(typeof h)['permissions.set']>,
+    Error,
+    CallInput<(typeof h)['permissions.set']>['body']
+  >({
+    mutationFn: async (body) =>
+      okOrThrow(await client.request(h['permissions.set'], { params: { burrow }, body })),
+    onSettled: () => {
+      invalidateHouseQueries(qc, ['house.settings']);
     },
   });
 }
