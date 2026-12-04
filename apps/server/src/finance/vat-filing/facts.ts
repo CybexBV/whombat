@@ -11,6 +11,7 @@ import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeBankAccounts,
+  financeBankLinkAccounts,
   financeBankStatements,
   financeEntries,
   financeLines,
@@ -21,6 +22,7 @@ import {
   financeVatSettledPeriods,
 } from '../../db/schema/index';
 import { type Bounds, rowBounds } from '../bank/order';
+import { linkSpans } from './coverage';
 
 type Reader = Db | Tx;
 
@@ -189,7 +191,13 @@ export async function bankStatementSpans(
 > {
   const [accounts, statements] = await Promise.all([
     db
-      .select({ id: financeBankAccounts.id, name: financeBankAccounts.name })
+      .select({
+        id: financeBankAccounts.id,
+        name: financeBankAccounts.name,
+        burrowId: financeBankAccounts.burrowId,
+        iban: financeBankAccounts.iban,
+        currency: financeBankAccounts.currency,
+      })
       .from(financeBankAccounts)
       .where(eq(financeBankAccounts.adminId, adminId)),
     db
@@ -205,10 +213,35 @@ export async function bankStatementSpans(
       .from(financeBankStatements)
       .where(eq(financeBankStatements.adminId, adminId)),
   ]);
-  return accounts.map((a) => ({
-    ...a,
-    statements: statements.filter((s) => s.bankAccountId === a.id).map(rowBounds),
-  }));
+  // The bank link's proved days count as an imported statement's (`linkSpans`).
+  const proofs =
+    accounts.length === 0
+      ? []
+      : await db
+          .select({
+            burrowId: financeBankLinkAccounts.burrowId,
+            iban: financeBankLinkAccounts.iban,
+            currency: financeBankLinkAccounts.currency,
+            through: financeBankLinkAccounts.through,
+            startDay: financeBankLinkAccounts.startDay,
+            startClosing: financeBankLinkAccounts.startClosing,
+          })
+          .from(financeBankLinkAccounts)
+          .where(
+            inArray(
+              financeBankLinkAccounts.iban,
+              accounts.map((a) => a.iban),
+            ),
+          );
+  return accounts.map((a) => {
+    const own = statements.filter((s) => s.bankAccountId === a.id).map(rowBounds);
+    const linked = proofs
+      .filter((p) => p.burrowId === a.burrowId && p.iban === a.iban && p.currency === a.currency)
+      .flatMap((p) =>
+        linkSpans(own, p).map((span) => ({ ...span, row: { fromDate: span.fromDate, toDate: span.toDate } })),
+      );
+    return { id: a.id, name: a.name, statements: [...own, ...linked] };
+  });
 }
 
 /**

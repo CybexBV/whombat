@@ -22,8 +22,8 @@ import {
   type BookingDay,
   bookingDayOf,
   booksIn,
+  DATED_BY_ARRIVAL_SQL,
   type DatingRules,
-  LATE_DOSSIER_KINDS,
 } from './arrival';
 import { type FilingRow, REVERSED_SQL } from './facts';
 
@@ -158,7 +158,7 @@ export async function lateDocuments(
     .where(
       and(
         eq(financeDossiers.adminId, adminId),
-        inArray(financeDossiers.kind, [...LATE_DOSSIER_KINDS]),
+        DATED_BY_ARRIVAL_SQL,
         notInArray(financeDossiers.status, ['duplicate', 'not_invoice']),
         isNull(financeDossiers.privateAt),
         sql`${financeDossiers.fields}->>'issueDate' is not null`,
@@ -250,7 +250,7 @@ export async function laterYearEntries(
     .where(
       and(
         eq(financeDossiers.adminId, adminId),
-        inArray(financeDossiers.kind, [...LATE_DOSSIER_KINDS]),
+        DATED_BY_ARRIVAL_SQL,
         eq(financeProposals.status, 'posted'),
         gt(financeEntries.number, filing.cutoffEntryNumber),
         between(financeEntries.entryDate, from, to),

@@ -10,9 +10,11 @@
  * account opened then). After the last one they stay unknown until a later statement shows what happened, unless the
  * account was left at zero before the period began; a balance counts as zero only when the statements of that day
  * agree on it. For those days, and for an account without any statement, the owner can import one or confirm the
- * account had no movement (`confirmable`), which is kept with the filing.
+ * account had no movement (`confirmable`), which is kept with the filing. The bank link's days count as a statement's
+ * do (`linkSpans`).
  */
 import type { FinanceDate } from '@whombat/core';
+import { addDays } from '@whombat/core/finance';
 import { type Bounds, endsBefore, firstOf, lastOf } from '../bank/order';
 import { compare } from './cadence';
 
@@ -112,4 +114,47 @@ export function lastCoveredDay(
     null,
   );
   return last !== null && cap !== undefined && last > cap ? cap : last;
+}
+
+/** What the bank link proved for one account (`finance_bank_link_accounts`). */
+export interface LinkProof {
+  /** Its last settled day: every line up to it is in the books. */
+  through: FinanceDate | null;
+  /** The day it started from without a statement before it, at the balance the bank proved at its end. */
+  startDay: FinanceDate | null;
+  startClosing: number | null;
+}
+
+const quietSpan = (fromDate: FinanceDate, toDate: FinanceDate, balance: number | null): Bounds => ({
+  fromDate,
+  toDate,
+  fromAt: null,
+  toAt: null,
+  opening: balance,
+  closing: balance,
+});
+
+/**
+ * The days the bank link proved for an account, as statements of days without movement. The link stores a statement
+ * only for a day with lines; the bank's balance proves the days between and after them up to its last settled day, as
+ * an imported statement holds its days without lines. They run from the day after the day it started from when no
+ * statement ends by then (at the balance proved there), and from the last statement up to that settled day (at that
+ * statement's closing).
+ */
+export function linkSpans(statements: readonly Bounds[], proof: LinkProof): Bounds[] {
+  const { through, startDay } = proof;
+  if (through === null) return [];
+  const spans: Bounds[] = [];
+  if (startDay !== null && startDay < through && !statements.some((s) => s.toDate <= startDay)) {
+    const next = statements
+      .filter((s) => s.fromDate > startDay)
+      .reduce<FinanceDate | null>((d, s) => (d === null || s.fromDate < d ? s.fromDate : d), null);
+    spans.push(
+      quietSpan(addDays(startDay, 1), next !== null && next < through ? next : through, proof.startClosing),
+    );
+  }
+  const last = lastOf([...statements, ...spans].filter((s) => s.toDate <= through));
+  if (last.item && last.known && last.item.toDate < through)
+    spans.push(quietSpan(last.item.toDate, through, last.item.closing));
+  return spans;
 }

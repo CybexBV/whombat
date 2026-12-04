@@ -256,7 +256,8 @@ export async function buildDossierDraft(
   }
   // A purchase that arrived after its period counts in the period it was received in; asked, its draft waits for the
   // day (`arrivalWait`). It is drafted by the VAT scheme of that day: arriving under KOR or an exemption, its VAT is a
-  // cost, as every draft of that day has it.
+  // cost, as every draft of that day has it. A receipt drafted in the next open month because its own is closed keeps
+  // its own day's scheme; one typed after its return was filed is a late purchase.
   const entryDate = await lateInvoiceEntryDate(
     tx,
     ctx.burrow.timeZone,
@@ -267,7 +268,7 @@ export async function buildDossierDraft(
   const filing = (draft.administration.vatFiling as VatFiling | null) ?? null;
   if (
     draft.vatSetUnder !== null &&
-    entryDate !== draft.vatSetUnder.day &&
+    entryDate !== draft.built.entryDate &&
     vatSchemeOn(await loadAdminVatSchemes(tx, draft.administration), entryDate, filing) !==
       draft.vatSetUnder.scheme
   ) {

@@ -2320,7 +2320,12 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   first's closing balance; days before the first are known when it opens at zero, after the last when the account was
   left at zero before the period. An account with no statement up to the period's end, none at all, or none from the
   period's start is `confirmable` (the words say so): the owner imports one or confirms it had no movement, which the
-  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day.
+  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day. The bank
+  link's days count as an imported statement's (`linkSpans`, read by `facts.ts`'s `bankStatementSpans`): its stored
+  statements hold the days with lines, and the days its account's last settled day (`through`) proves, from the day
+  after the day it started from or from its last statement, count as days without movement; the days after it stay
+  open. A VAT payment the link brings in is a bank line like any other: its reference is read and it is answered and
+  paid the same way.
 - What it shows beside that: every box Whombat counts only in part (`checkYourself`, also when the books have nothing
   in it), how many items For your accountant holds for the period, each VAT account's balance from before the first
   period filed (an imported opening, whatever its date, or lines dated before it, less a settlement by hand counted
@@ -2398,8 +2403,14 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   a day the owner or the assistant picked is theirs. Once the document is booked nothing asks: a day nobody gave stays
   `unknown` and the late list leaves it out. Nothing asks where the day
   can't move VAT between returns (`datingRules`' `noVatOn`: a day under KOR or exemption, books not in euros; or a
-  period ending with the fiscal year). A till receipt keeps its date, a document without an invoice date is dated by
-  its arrival, and a reversed posting books it no more. The panel and the accountant's list show the invoice date,
+  period ending with the fiscal year). A till receipt is received on its own day (the next open month's first day
+  when its month is closed, as it is drafted): its input VAT counts in the return of that day and, not booked yet, it
+  holds up *Filed* for it. One typed only after that return was marked filed reached the books that day: typing keeps
+  the day (`arrived_on`, `late.ts`'s `receiptArrival`) and it is booked as a late purchase, drafted by that day's
+  scheme and listed with the late purchases, so the filed return stays as filed. A receipt drafted in the next open
+  month only because its own is closed keeps its own day's scheme, and a change of scheme drafts an untouched receipt
+  again by either day, as a late invoice. A document without an invoice date is dated by its arrival, and a reversed
+  posting books it no more. The panel and the accountant's list show the invoice date,
   the arrival and the booking day (or that it is asked). One that arrived in time and is booked after filing keeps
   its invoice date and shows as a correction.
 

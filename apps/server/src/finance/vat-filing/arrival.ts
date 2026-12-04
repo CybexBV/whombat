@@ -5,7 +5,9 @@
  * the document's page, the mailbox's own date for a mail (backfilled mail too), and otherwise the day Whombat stored it,
  * which the business may have had earlier: an upload or photo stored only after its period ended asks the owner. Until
  * they say, it is drafted on the day it was stored, and that draft waits for the answer (`arrivalWait`). A till receipt
- * is received at the till, on its own date. One that arrived in a later fiscal year keeps its invoice date, so its cost
+ * is received at the till, on its own date (or the next open month's first day, as it is drafted); one typed only after
+ * the return of that day was marked filed reached the books the day it was typed (`arrived_on`, `receiptArrival`), and
+ * is booked as a late purchase. One that arrived in a later fiscal year keeps its invoice date, so its cost
  * stays in its year, and is listed for the accountant to place its VAT; on a day the business reclaims no VAT (KOR,
  * exemption, books in another currency) the day it arrived changes nothing. Core's `documentArrival` holds the rule;
  * this reads its facts.
@@ -21,13 +23,14 @@ import {
   periodRange,
   vatSchemeOn,
 } from '@whombat/core/finance';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAdministrations,
   financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
+  financeDossiers,
   financeEntries,
   financeProposals,
 } from '../../db/schema/index';
@@ -41,6 +44,19 @@ type Reader = Db | Tx;
 
 /** Purchase documents whose input VAT follows the day they arrived. */
 export const LATE_DOSSIER_KINDS: readonly string[] = ['purchase_invoice', 'purchase_credit_note'];
+
+/**
+ * Whether a document is dated by the day it arrived: a purchase invoice or credit note, and a till receipt that has an
+ * arrival day, which it gets when it is typed only after the VAT return of its day was marked filed.
+ */
+export const datedByArrival = (dossier: { kind: string; arrivedOn: FinanceDate | null }): boolean =>
+  LATE_DOSSIER_KINDS.includes(dossier.kind) || (dossier.kind === 'receipt' && dossier.arrivedOn !== null);
+
+/** `datedByArrival` as a filter on dossiers. */
+export const DATED_BY_ARRIVAL_SQL = or(
+  inArray(financeDossiers.kind, [...LATE_DOSSIER_KINDS]),
+  and(eq(financeDossiers.kind, 'receipt'), isNotNull(financeDossiers.arrivedOn)),
+);
 
 export interface ArrivalFacts {
   ownerDay: FinanceDate | null;
@@ -155,17 +171,28 @@ export function bookingDayOf(
   rules: DatingRules,
 ): BookingDay {
   const known = facts ?? { ownerDay: null, mailDays: [], storedDays: [] };
-  const issue = dossier.issueDate;
-  if (issue === null) {
+  const receipt = dossier.kind === 'receipt';
+  if (dossier.issueDate === null) {
     // Without an invoice date a document is dated by its arrival, as Finance does elsewhere.
     const arrival = documentArrival({ ...known, periodEnd: null });
     return arrival && arrival.kind !== 'ask' ? { kind: 'day', day: arrival.day, arrival } : null;
   }
-  // Without VAT to reclaim on its day, the day it arrived moves nothing between returns.
-  if (!LATE_DOSSIER_KINDS.includes(dossier.kind) || rules.noVatOn(issue))
+  // A till receipt's own day is the one it is drafted on: its date, or the next open month's first day.
+  const issue = receipt ? lateInvoiceDay(dossier.issueDate, rules.closed) : dossier.issueDate;
+  // Without VAT to reclaim on its day, the day it arrived moves nothing between returns; a till receipt arrived on its
+  // own day unless it was typed only after that day's return was marked filed.
+  if (
+    (!receipt && !LATE_DOSSIER_KINDS.includes(dossier.kind)) ||
+    (receipt && known.ownerDay === null) ||
+    rules.noVatOn(issue)
+  )
     return { kind: 'day', day: issue, arrival: null };
   const periodEnd = periodEndOn(issue, rules.cadenceOn);
-  const arrival = documentArrival({ ...known, periodEnd });
+  // A receipt's arrival is only the day it was typed: the day it was stored says nothing of the till.
+  const arrival = documentArrival({
+    ...(receipt ? { ownerDay: known.ownerDay, mailDays: [], storedDays: [] } : known),
+    periodEnd,
+  });
   if (arrival === null || arrival.kind === 'on_time') return { kind: 'day', day: issue, arrival };
   // Arrived in a later fiscal year, its cost stays in its own: booked on its invoice date, its VAT placed by the
   // accountant.

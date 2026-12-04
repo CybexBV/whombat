@@ -4,8 +4,11 @@
  * after the VAT period of its invoice date ended is drafted on the day it arrived (the first open day after, when that
  * month is closed), whether or not the earlier return is marked filed yet; one that arrived in a later fiscal year keeps
  * its invoice date. When only the day Whombat stored it says when it came in, it is drafted on the day the rule gives
- * for that day, and the draft waits until the owner gives the day on the document's page (`arrival.ts`).
+ * for that day, and the draft waits until the owner gives the day on the document's page (`arrival.ts`). A till receipt
+ * typed only after the return of its day was marked filed is booked the same way, on the day it was typed.
  */
+import type { FinanceDate } from '@whombat/core';
+import { periodRange } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { burrows, financeAdministrations, financeDossiers } from '../../db/schema/index';
@@ -16,9 +19,11 @@ import {
   arrivalWait,
   bookingDayOf,
   type DatingAdmin,
+  datedByArrival,
   datingRules,
   LATE_DOSSIER_KINDS,
 } from './arrival';
+import { liveFilings } from './facts';
 
 type Reader = Db | Tx;
 
@@ -30,11 +35,30 @@ export async function lateInvoiceEntryDate(
   dossier: { id: string; kind: string; arrivedOn: string | null },
   entryDate: string,
 ): Promise<string> {
-  if (!LATE_DOSSIER_KINDS.includes(dossier.kind)) return entryDate;
+  if (!datedByArrival(dossier)) return entryDate;
   const [rules, facts] = await Promise.all([datingRules(tx, admin), arrivalFacts(tx, [dossier], timeZone)]);
   const day = bookingDayOf({ kind: dossier.kind, issueDate: entryDate }, facts.get(dossier.id), rules);
   if (day === null) return entryDate;
   return day.kind === 'ask' ? day.draftDay : day.day;
+}
+
+/**
+ * The day a till receipt typed `today` reached the books: `today` (or the day an earlier typing kept) when the VAT return
+ * of the day it books on is marked filed already, so it is booked as a late purchase and leaves that return as filed;
+ * else null, and it books on its own day.
+ */
+export async function receiptArrival(
+  db: Reader,
+  adminId: string,
+  bookingDay: FinanceDate,
+  today: FinanceDate,
+  kept: FinanceDate | null,
+): Promise<FinanceDate | null> {
+  for (const period of (await liveFilings(db, adminId)).keys()) {
+    const { from, to } = periodRange(period);
+    if (bookingDay >= from && bookingDay <= to) return kept ?? today;
+  }
+  return null;
 }
 
 /** A draft as `arrivalWaits` reads it. */
