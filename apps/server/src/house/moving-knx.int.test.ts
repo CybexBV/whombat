@@ -645,6 +645,48 @@ describe('taking KNX over entity by entity', () => {
     await gone(ids.humidity ?? '', null);
     await db().delete(houseDevices).where(eq(houseDevices.id, windowId));
   });
+
+  it('removes a moved device with its parts, after which it can be taken over again', async () => {
+    const hiddenOf = async (entityId: string) =>
+      db().select().from(houseBridgeHidden).where(eq(houseBridgeHidden.haEntityId, entityId));
+    expect(await hiddenOf('sensor.example_humidity')).not.toHaveLength(0);
+
+    await w.ok(IDS.mara, houseDevicesSet, { deviceId: ids.climate ?? '', remove: true });
+    expect((await device(ids.climate ?? '')).row).toBeUndefined();
+    expect((await device(ids.humidity ?? '')).row).toBeUndefined();
+    expect(await hiddenOf('sensor.example_humidity')).toHaveLength(0);
+
+    // The native integration still has the thermostat: it comes back as its own device, whole.
+    await syncNative(NATIVE);
+    const [back] = await db().select().from(houseDevices).where(eq(houseDevices.externalId, THERMOSTAT));
+    expect(back).toMatchObject({ sourceId: knxSourceId, originHaSourceId: null });
+    expect((await device(back?.id ?? '')).caps.map((c) => c.kind).sort()).toEqual([
+      'binary',
+      'climate',
+      'sensor',
+    ]);
+
+    // Home Assistant's entities show again, and the thermostat can be taken over once more.
+    await entity('climate', 'climate', '3/1/1_3/1/3_3/1/2_None', 'Example thermostat');
+    await entity('humidity', 'sensor', '3/1/9', 'Example humidity');
+    const p = await previewWith(NATIVE);
+    expect(p.blocks.filter((b) => b.code === 'device_already_moved')).toEqual([]);
+    const { move } = await w.ok(IDS.mara, houseMovePrepare, {
+      scope: 'integration',
+      haSourceId,
+      nativeSourceId: knxSourceId,
+      nativeIntegration: 'knx',
+      sharing: 'takeover',
+      devices: p.devices.filter((d) => d.deviceId === ids.climate || d.deviceId === ids.humidity),
+      dependants: p.dependants,
+    });
+    await w.ok(IDS.mara, houseMoveSwitch, { moveId: move.id, nativeDevices: NOW });
+    expect((await device(ids.climate ?? '')).row).toMatchObject({ externalId: THERMOSTAT });
+    await w.ok(IDS.mara, houseMoveRollback, {
+      moveId: move.id,
+      haAnsweringDeviceIds: [ids.climate ?? '', ids.humidity ?? ''],
+    });
+  });
 });
 
 describe('what stops a KNX take-over', () => {
