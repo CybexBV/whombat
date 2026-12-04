@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance files an invoice billed to one of your businesses by its full legal name even when it carries a VAT or KvK
+  number Finance doesn't know yet.
 - On your Whombat’s own screen the Software page’s token ribbons move too, and a thread waiting on a command or a
   helper gets no ribbon.
 - The Software page shows Gemini's tokens too, and draws each model's tokens as flowing ribbons into the threads and
