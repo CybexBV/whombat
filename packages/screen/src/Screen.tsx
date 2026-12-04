@@ -22,7 +22,16 @@ import { edgeTone, MODAL_CLOSED, type ModalState, modalView, pill } from './atte
 import { bigSize, PAGE_NAMES_MIN, type PagesAt, pagesAt, SPOTLIGHT_S, spotAt } from './forms';
 import { BAR, cellRect, GAP, type Grid, PAD, type Placed, pageOn, screenGrid } from './grid';
 import { screenFormatLocale } from './i18n/catalog';
-import { type Pager, pagerGo, pagerProgress, pagerStart, pagerTick, pagerTouch } from './pager';
+import {
+  keepPager,
+  keptPager,
+  type Pager,
+  pagerGo,
+  pagerProgress,
+  pagerStart,
+  pagerTick,
+  pagerTouch,
+} from './pager';
 import { cx, EnvProvider, type ScreenEnv, useScreenWords } from './parts';
 import st from './screen.module.css';
 import { sizeOf } from './specs';
@@ -62,6 +71,11 @@ export interface ScreenProps extends AttentionActions {
   /** The page shown, when the host decides it (the editor); else the screen turns its own pages. */
   page?: number | undefined;
   onPage?: ((page: number) => void) | undefined;
+  /**
+   * The screen's own name with its host (`box`, a monitor's), so the page it shows outlives this drawing: drawn anew, it
+   * comes back on the same page.
+   */
+  keep?: string | undefined;
   /** Keys put away with *Not now*, when the host keeps them; else the screen keeps them while it's drawn. */
   away?: readonly string[] | undefined;
   onAway?: ((keys: string[]) => void) | undefined;
@@ -231,7 +245,8 @@ export function Screen(props: ScreenProps) {
     () => (controlled || editing ? everyPage(pages.length) : rotationNow(pages, now, timeZone)),
     [controlled, editing, pages, now, timeZone],
   );
-  const [pager, setPager] = useState<Pager>(() => pagerStart(now, rotation));
+  const [pager, setPager] = useState<Pager>(() => keptPager(props.keep) ?? pagerStart(now, rotation));
+  useEffect(() => keepPager(props.keep, pager), [props.keep, pager]);
   const page = Math.min(controlled ? (props.page ?? 0) : pager.page, pages.length - 1);
   useEffect(() => {
     if (controlled || editing) return;

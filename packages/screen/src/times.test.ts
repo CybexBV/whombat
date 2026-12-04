@@ -71,14 +71,15 @@ describe('turning pages by time of day', () => {
     expect(p.page).toBe(0);
     p = pagerTick(p, tue('07:00'), rotationNow(pages, tue('07:00'), ZONE), 'touch');
     expect(p.page).toBe(1);
-    // Someone turns to Media; the morning window stays open, so it doesn't pull the screen back at once.
+    // Someone turns to Media; the morning window stays open, so it doesn't pull the screen back.
     p = pagerGo(2, 4, tue('07:10'), p);
     p = pagerTick(p, tue('07:11'), rotationNow(pages, tue('07:11'), ZONE), 'touch');
     expect(p.page).toBe(2);
-    // Untouched, it goes home: the morning page while its window is open.
-    p = pagerTick(p, tue('07:13'), rotationNow(pages, tue('07:13'), ZONE), 'touch');
-    expect(p.page).toBe(1);
-    // The window closes: home again.
+    // Untouched, it stays where it was put.
+    p = pagerTick(p, tue('07:30'), rotationNow(pages, tue('07:30'), ZONE), 'touch');
+    expect(p.page).toBe(2);
+    // Back on the morning page, its window closing takes the screen home.
+    p = pagerGo(1, 4, tue('08:00'), p);
     p = pagerTick(p, tue('09:00'), rotationNow(pages, tue('09:00'), ZONE), 'touch');
     expect(p.page).toBe(0);
   });

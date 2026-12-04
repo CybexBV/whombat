@@ -709,7 +709,8 @@ DK-111, DK-118…DK-122 stay. Ids: DK-126…DK-159 here (DK-150 after DK-148), D
 - **DK-133 Pages.** Up to 6 pages per screen, each with a name. The top bar shows their names in the middle (dots on a
   narrow screen); swipe, or touch a name. Pages turn *When touched* (the default) or *Every 30 seconds* / *Every
   minute*, which waits while someone touches the screen. A screen that turns when touched goes back to its first page
-  after 2 minutes untouched. *Why:* John: “pages would be nice”; a glance needs a known first page.
+  after 2 minutes untouched (superseded by DK-215). *Why:* John: “pages would be nice”; a glance needs a known first
+  page.
 - **DK-134 The top bar is fixed.** Left the Whombat's name and, while something needs the person, the pill (DK-136);
   the middle the pages; right the box's chips as DK-110 (a screen elsewhere shows *Online* and the lock). Not part of
   the layout. *Why:* John: the whole dashboard configurable, not the top bar.
@@ -1039,3 +1040,8 @@ to see when the usage resets.” DK-211 and DK-214 say it as it is now.
   the week's reset, how it is (“Working”, “Used up until Fri 09:00”, “Off in Fusebox”) with when it was last used; the
   header says how many work (“4 of 6 working”). *Limits now* draws each pool's week and 5 hours the same way with the
   tool's mark. *Why:* as Fusebox's dashboard lists them.
+- **DK-215 *When touched* stays where it was put.** A screen that turns when touched shows the page someone chose until
+  someone turns it again; it never goes back to its first page by itself. A window opening still takes the screen to its
+  page. The screen keeps its page while it is drawn anew (a card, a server's screen, *Welcome back*, a state without its
+  grid for a moment), on the box and on a monitor. *Why:* John, 2026-12-04: “when I select a screen it automatically
+  reverts back to the first screen, even though I have ‘Pages turn’ on ‘when touched’”.

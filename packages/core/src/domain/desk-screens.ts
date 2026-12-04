@@ -226,7 +226,7 @@ export const DeskTurn = z.enum(DESK_TURNS);
 export type DeskTurn = z.infer<typeof DeskTurn>;
 /** The seconds between pages turning by themselves. */
 export const DESK_TURN_S: Readonly<Record<DeskTurn, number | null>> = { touch: null, '30s': 30, '60s': 60 };
-/** A screen that turns when touched goes back to its first page after this long untouched (DK-133). */
+/** How long a touch counts as recent: a screen in a browser asks more often and locks again after it (DK-138). */
 export const DESK_FIRST_PAGE_AFTER_S = 120;
 
 /** Size (DK-130): how big everything is drawn, so how many cells fit. */
@@ -522,16 +522,30 @@ export type DeskFlowState = z.infer<typeof DeskFlowState>;
 export const DESK_FLOW_THREADS_MAX = 6;
 export const DESK_FLOW_MINUTES = 60;
 
+/** Where a maker's output goes: the coding agents (the threads and the council), Whombat itself, another program. */
+export const DESK_FLOW_TO = ['code', 'whombat', 'other'] as const;
+export const DeskFlowTo = z.enum(DESK_FLOW_TO);
+export type DeskFlowTo = z.infer<typeof DeskFlowTo>;
+/** One place a maker's output went over the last minute, in tokens a second; another program by its name. */
+export const DeskFlowOutlet = z.object({
+  to: DeskFlowTo,
+  name: line(24).optional(),
+  rate: z.number().min(0).max(1_000_000),
+});
+export type DeskFlowOutlet = z.infer<typeof DeskFlowOutlet>;
+
 /**
  * An AI maker: the models of it in use, its output now (tokens a second over the last minute) and a minute at a time
- * over the last hour, what is answering now (`busy`: threads and council seats) and its subscriptions' use this week.
- * `rate` and `minutes` are absent where nothing measures them (no gateway connected).
+ * over the last hour, where that output went (`to`, the most first), what is answering now (`busy`: threads and council
+ * seats) and its subscriptions' use this week. `rate`, `minutes` and `to` are absent where nothing measures them (no
+ * gateway connected, or one that doesn't say who asked).
  */
 export const DeskFlowMaker = z.object({
   id: DeskFlowMakerId,
   name: line(24),
   models: line(80).optional(),
   rate: z.number().min(0).max(1_000_000).optional(),
+  to: z.array(DeskFlowOutlet).max(4).optional(),
   busy: Count,
   minutes: z.array(z.number().min(0).max(100_000_000)).max(DESK_FLOW_MINUTES).optional(),
   limits: z
