@@ -333,6 +333,76 @@ describe('house automations against the server', () => {
     h.store.close();
   });
 
+  it('keeps a switch-off time taken over after a sync arrived that doesn’t list it yet', async () => {
+    let open = () => {};
+    const lampWaits = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const h = harness({
+      act: async (req) => {
+        if (req.deviceKey === 'lamp') await lampWaits;
+        return { outcome: 'done', errorCode: null, detail: null };
+      },
+    });
+    await h.runner.start();
+    const lamp = entry('aut_lamp', { steps: [lampOn] });
+    await h.runner.sync(syncOf({ automations: [lamp] }));
+    // A slow lamp keeps the server's next requests waiting, so the sync waits in line.
+    await h.runner.runNow({ automationId: 'aut_lamp' as HouseAutomationEntry['id'] });
+    await vi.waitFor(() => expect(h.acts).toHaveLength(1));
+    const upserting = h.runner.upsert({ entry: lamp });
+    const syncing = h.runner.sync(syncOf({ automations: [lamp], serverDeadlineIds: [] }));
+    await h.runner.adoptDeadline(
+      {
+        id: 'hdl_fresh' as HouseAutomationDeadline['id'],
+        kind: 'watering',
+        deviceId: 'hdv_valve',
+        capabilityId: 'hcp_valve',
+        automationId: 'aut_server',
+        runId: 'hrun_server',
+        startedAt: h.timers.now(),
+        deadlineAt: h.timers.now() + 60_000,
+        shutoffCommand: { kind: 'turn_off' },
+      },
+      true,
+    );
+    open();
+    await upserting;
+    await syncing;
+    expect(h.store.listDeadlines().map((d) => d.id)).toEqual(['hdl_fresh']);
+    h.runner.onServerDisconnected();
+    await h.timers.advance(61_000, h.settle);
+    expect(h.acts.map((a) => [a.deviceKey, a.action.kind])).toEqual([
+      ['lamp', 'turn_on'],
+      ['valve', 'turn_off'],
+    ]);
+    await h.runner.stop();
+    h.store.close();
+  });
+
+  it('keeps and sends a notice from a run that a sync’s newer helper value started', async () => {
+    const h = harness();
+    await h.runner.start();
+    const guests = { kind: 'mode' as const, id: 'hhp_guests', name: 'Guests', initial: false };
+    const auto = entry('aut_guests', {
+      triggers: [{ kind: 'helper', helperId: 'hhp_guests', change: 'mode', to: true } as never],
+      steps: [lampOn, { kind: 'notify', message: 'Guests are here.', severity: 'info' } as never],
+    });
+    const helper = (on: boolean, changedAt: number) => [
+      { definition: guests as never, state: { kind: 'mode' as const, on, changedAt } },
+    ];
+    await h.runner.sync(syncOf({ automations: [auto], helpers: helper(false, START) }));
+    // The server's newer value starts the automation inside the next sync.
+    await h.runner.sync(syncOf({ automations: [auto], helpers: helper(true, START + 1) }));
+    await h.settle();
+    expect(h.acts).toHaveLength(1);
+    const sent = h.pushes.filter((p) => p.event === 'automation_notice');
+    expect(sent).toHaveLength(1);
+    expect(h.store.listPendingNotices().map((n) => n.automationId)).toEqual(['aut_guests']);
+    await h.runner.stop();
+    h.store.close();
+  });
+
   it('tells the server once that a siren won’t go off, and that it is off after a restart', async () => {
     const siren: HouseAutomationDeadline = {
       id: 'hdl_siren' as HouseAutomationDeadline['id'],

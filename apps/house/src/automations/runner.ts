@@ -58,6 +58,13 @@ function houseCapKey(deviceId: string, capabilityId: string): string {
   return `${deviceId}\0${capabilityId}`;
 }
 
+/** One notice, whatever key it was kept under. */
+function noticeKeyOf(
+  n: Pick<HouseServiceAutomationNoticeRecord, 'automationId' | 'sequenceId' | 'runId' | 'occurredAt'>,
+) {
+  return `${n.automationId}\0${n.sequenceId}\0${n.runId}\0${n.occurredAt}`;
+}
+
 function ownerKeyFor(automationId: string | null, sequenceId: string | null): string {
   if (automationId) return `auto:${automationId}`;
   if (sequenceId) return `seq:${sequenceId}`;
@@ -129,7 +136,11 @@ export class HouseServiceAutomations {
   #awaitingSync = false;
   /** A server said hello and will send `automations.sync`. */
   #helloPending = false;
-  #suppressNoticePushDuringSync = false;
+  /**
+   * While a sync connects the engine: the notices its answer already carries (not pushed again) and new ones from runs
+   * the sync started (kept, and pushed once it is done).
+   */
+  #syncNotices: { returned: Set<string>; held: HouseServiceAutomationNoticeRecord[] } | null = null;
   #syncGateTimer: NodeJS.Timeout | null = null;
   /** The server's requests, one after another: a sync is never undone by a change answered while it waits. */
   #requests: Promise<unknown> = Promise.resolve();
@@ -397,11 +408,13 @@ export class HouseServiceAutomations {
   // -------------------------------------------------------------------------------------------------------------
 
   sync(params: HouseServiceAutomationsSyncParams): Promise<HouseServiceAutomationsSyncResult> {
+    // Switch-off times taken over before the sync arrived: one taken over later may be missing from its list.
+    const adoptedBefore = new Set(this.#adoptedDeadlines);
     return this.#serially(async () => {
       // Held until it is done, whatever happens on the way.
       this.#clearSyncGate();
       try {
-        return await this.#sync(params);
+        return await this.#sync(params, adoptedBefore);
       } finally {
         this.#helloPending = false;
         this.#release();
@@ -409,7 +422,10 @@ export class HouseServiceAutomations {
     });
   }
 
-  async #sync(params: HouseServiceAutomationsSyncParams): Promise<HouseServiceAutomationsSyncResult> {
+  async #sync(
+    params: HouseServiceAutomationsSyncParams,
+    adoptedBefore: ReadonlySet<string>,
+  ): Promise<HouseServiceAutomationsSyncResult> {
     // 1. Update capability mappings and seed current native states before applying definitions.
     this.#loadCapabilityMaps(params.capabilities);
     this.#store.replaceCapabilityMappings(params.capabilities);
@@ -451,7 +467,8 @@ export class HouseServiceAutomations {
     if (params.serverDeadlineIds) {
       const kept = new Set<string>(params.serverDeadlineIds);
       for (const id of [...this.#adoptedDeadlines])
-        if (!kept.has(id)) await this.#engine.dropDeadline(id as HouseAutomationDeadline['id']);
+        if (adoptedBefore.has(id) && !kept.has(id))
+          await this.#engine.dropDeadline(id as HouseAutomationDeadline['id']);
     }
 
     // 3. Remove any deleted/moved-away automations and apply the newest revisions first.
@@ -519,16 +536,22 @@ export class HouseServiceAutomations {
     const unsyncedRuns = this.#store.listUnsyncedAutomationRuns();
     const pendingNotices = this.#store.listPendingNotices().map((n) => ({ ...n, delayed: true }));
 
-    // 6. Mark the server connected (suppressing a second push of the notices just returned); `sync` then releases
-    //    the held triggers and replays the native state/event triggers received meanwhile.
+    // 6. Mark the server connected. The notices kept while it was away are in this answer, so the engine handing them
+    //    over again isn't pushed; a new one from a run the sync started is kept and pushed once this is done. `sync`
+    //    then releases the held triggers and replays the native state/event triggers received meanwhile.
     this.#serverConnected = true;
-    this.#suppressNoticePushDuringSync = true;
+    const notices = {
+      returned: new Set(pendingNotices.map(noticeKeyOf)),
+      held: [] as HouseServiceAutomationNoticeRecord[],
+    };
+    this.#syncNotices = notices;
     try {
       this.#engine.setServerConnected(true);
       await this.#engine.flush();
     } finally {
-      this.#suppressNoticePushDuringSync = false;
+      this.#syncNotices = null;
     }
+    for (const notice of notices.held) this.#emitPush({ kind: 'push', event: 'automation_notice', notice });
     this.#pushFailedDeadlines();
     this.#touchLastActive(false);
 
@@ -894,7 +917,6 @@ export class HouseServiceAutomations {
   }
 
   #handleEmitNotice(notice: HouseAutomationNotice): void {
-    if (this.#suppressNoticePushDuringSync) return;
     const ownerKey = ownerKeyFor(notice.automationId, notice.sequenceId);
     const rec: HouseServiceAutomationNoticeRecord = {
       ownerKey,
@@ -908,7 +930,13 @@ export class HouseServiceAutomations {
       severity: notice.severity,
       delayed: false,
     };
+    const syncing = this.#syncNotices;
+    if (syncing?.returned.has(noticeKeyOf(rec))) return;
     this.#store.savePendingNotice(ownerKey, rec);
+    if (syncing) {
+      syncing.held.push(rec);
+      return;
+    }
     if (this.#serverConnected) {
       this.#emitPush({ kind: 'push', event: 'automation_notice', notice: rec });
     }

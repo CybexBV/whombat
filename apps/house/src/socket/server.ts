@@ -340,9 +340,19 @@ export class HouseSocketServer {
         return this.#host.devices(req.params.instanceId);
       case 'act': {
         const res = await this.#host.act(req.params);
-        // A valve or siren the server's engine turned on: its switch-off time is kept here too.
-        if (req.params.deadline && res.outcome !== 'failed')
-          await this.#host.automations.adoptDeadline(req.params.deadline, res.outcome === 'done');
+        // A valve or siren the server's engine turned on: its switch-off time is kept here too. The device did what
+        // the answer says even when keeping the time fails: the server keeps its own, and the engine here keeps it
+        // in memory.
+        if (req.params.deadline && res.outcome !== 'failed') {
+          try {
+            await this.#host.automations.adoptDeadline(req.params.deadline, res.outcome === 'done');
+          } catch (err) {
+            this.#log?.error('house service could not keep a switch-off time', {
+              deadlineId: req.params.deadline.id,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
         return res;
       }
       case 'still':

@@ -480,6 +480,29 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(dropped).toMatchObject({ ok: true, result: { dropped: true } });
     expect(store.listDeadlines()).toEqual([]);
 
+    // Keeping the time fails here: the lamp did go on, so the answer still says so, and the time is kept in memory.
+    const full = vi.spyOn(store, 'saveDeadline').mockImplementationOnce(() => {
+      throw new Error('disk full');
+    });
+    const unsaved = await client.call(
+      'act',
+      {
+        instanceId,
+        deviceKey: 'lamp-1',
+        capabilityKey: 'light',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+        notAfter: Date.now() + 20_000,
+        deadline: { ...handed, id: 'hdl_server_unsaved' },
+      },
+      1,
+    );
+    full.mockRestore();
+    expect(unsaved).toMatchObject({ ok: true, result: { outcome: 'done' } });
+    expect(
+      await client.call('automations.dropDeadline', { deadlineId: 'hdl_server_unsaved' }, 1),
+    ).toMatchObject({ ok: true, result: { dropped: true } });
+
     // Event push & health push propagate over the socket.
     fake.emitters[0]?.event?.('lamp-1', 'light', { kind: 'pressed', at: 1_700_000_000_000 });
     const evPush = await client.waitForPush((p) => p.event === 'event' && p.instanceId === instanceId);
