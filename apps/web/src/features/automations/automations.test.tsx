@@ -295,6 +295,11 @@ describe('house automations', () => {
     // Where it runs keeps the place; what is under way is said once, beside the switch.
     const where = screen.getByRole('region', { name: 'WHERE IT RUNS' });
     expect(within(where).queryByText(/Waiting for the house/)).toBeNull();
+    // The list says it too, after where it runs.
+    await user.click(screen.getByRole('link', { name: 'AUTOMATIONS' }));
+    await waitFor(() =>
+      expect(row('aut_hall-lights').textContent).toContain('In the house · Waiting for the house…'),
+    );
   });
 
   it('hides What Whombat watches from anyone the read is refused to', async () => {
