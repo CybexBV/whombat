@@ -478,6 +478,16 @@ export function formatHouseSourceNotAnswering(
   };
 }
 
+/**
+ * The words of a House error code that has its own (every `HouseErrorCode` does), or null for a code the apps don't
+ * know (a newer box's) and for plain `failed`, so a screen can put its own fallback first.
+ */
+export function houseErrorWords(code: string | null | undefined, locale?: string | null): string | null {
+  if (!code || code === 'failed') return null;
+  const w = clientTree(locale, HOUSE_WORDS).error as Record<string, string>;
+  return Object.hasOwn(w, code) ? (w[code] ?? null) : null;
+}
+
 /** Phrases any `HouseErrorCode` or `HouseActionErrorCode` (with optional `reason` for `out_of_range`). */
 export function formatHouseError(
   code: HouseErrorCode | HouseActionErrorCode | string | null | undefined,
@@ -489,8 +499,5 @@ export function formatHouseError(
     if (opts?.reason === 'device_range') return w.error.out_of_range_device;
     if (opts?.reason === 'member_limits') return w.error.out_of_range_member;
   }
-  if (code && Object.hasOwn(w.error, code)) {
-    return (w.error as Record<string, string>)[code] ?? w.error.failed;
-  }
-  return w.error.failed;
+  return houseErrorWords(code, locale) ?? w.error.failed;
 }
