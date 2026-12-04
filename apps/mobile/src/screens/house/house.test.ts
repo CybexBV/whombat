@@ -207,6 +207,10 @@ describe('Whombat House on the phone', () => {
     expect(houseTileWidth(343)).toBe(166);
     expect(2 * (houseTileWidth(343) as number) + HOUSE_TILE_GAP).toBeLessThanOrEqual(343);
     expect(houseTileWidth(0)).toBe('48%');
+    // A size or two larger still fits; larger text than that puts one tile to a row, so no word breaks inside.
+    expect(houseTileWidth(343, 1.12)).toBe(166);
+    expect(houseTileWidth(343, 1.35)).toBe(343);
+    expect(houseTileWidth(0, 1.35)).toBe('100%');
     const src = readFileSync(new URL('./HouseScreen.tsx', import.meta.url), 'utf8');
     expect(src).not.toMatch(/flexGrow: 1/);
     expect(src.match(/width: tileWidth/g)?.length).toBe(5);

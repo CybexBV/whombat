@@ -36,7 +36,7 @@ import {
   topics,
 } from '@whombat/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { showToast } from '../../data/toast';
 import { useAgentWords } from '../../data/useAgent';
@@ -129,7 +129,8 @@ export function HouseScreen() {
   const forYouSet = useHouseForYouSet(slug);
   const taps = useHouseTapState();
   const [tileRowWidth, setTileRowWidth] = useState(0);
-  const tileWidth = houseTileWidth(tileRowWidth);
+  const { fontScale } = useWindowDimensions();
+  const tileWidth = houseTileWidth(tileRowWidth, fontScale);
 
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -973,11 +974,11 @@ export function HouseScreen() {
             <Text size={16.5} weight={700} accessibilityRole="header">
               {t('house.technical')}
             </Text>
+            {/* More detail under the words, not beside them: on a phone the names of five devices beside a button
+                take a line each, and with large text break inside their words. */}
             <View
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
+                gap: 10,
                 paddingHorizontal: 14,
                 paddingVertical: 12,
                 backgroundColor: theme.colors.sf,
@@ -986,31 +987,35 @@ export function HouseScreen() {
                 borderColor: theme.colors.line,
               }}
             >
-              <View
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  backgroundColor: theme.colors.sf2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Flame size={18} color={theme.colors.ink2} strokeWidth={1.8} />
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    backgroundColor: theme.colors.sf2,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Flame size={18} color={theme.colors.ink2} strokeWidth={1.8} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text size={15} weight={600}>
+                    {techNames}
+                  </Text>
+                  <Text size={13} color={theme.colors.mut}>
+                    {techLine}
+                  </Text>
+                </View>
               </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={15} weight={600}>
-                  {techNames}
-                </Text>
-                <Text size={13} color={theme.colors.mut}>
-                  {techLine}
-                </Text>
+              <View style={{ alignSelf: 'flex-start', marginLeft: 46 }}>
+                <Button
+                  label={t('house.moreDetail')}
+                  variant="secondary"
+                  onPress={() => setSheet({ kind: 'tech' })}
+                />
               </View>
-              <Button
-                label={t('house.moreDetail')}
-                variant="secondary"
-                onPress={() => setSheet({ kind: 'tech' })}
-              />
             </View>
           </View>
         ) : null}
