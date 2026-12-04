@@ -206,11 +206,14 @@ never enters Postgres.
   of valves and sirens it couldn't switch off), switches overdue valves and sirens off first after a restart, closes
   runs a restart cut short as stopped, and talks socket protocol v2, answering the server one request at a time. After
   a start or a reconnect it holds every trigger until the server's `automations.sync` (the copies to run, helpers,
-  presence with its version, spot, climate limits, the switch-off times the server still keeps) or the hold's end, so
-  only the newest revisions run; it gets back what happened while it was away, finished runs 200 at a time through
-  `automations.ackRuns`. `automations.upsert`, `automations.remove` (answering whether a run was still going),
+  presence with its version, spot, climate limits, the switch-off times the server still keeps, saved or not yet) or
+  the hold's end, so only the newest revisions run: a held trigger starts its automation only when the sync left it at
+  the same revision, and the sync drops only handed-over switch-off times it took before the sync arrived. It gets back
+  what happened while it was away, finished runs 200 at a time through `automations.ackRuns`; a notice made during the
+  sync is kept and pushed once the sync is done. `automations.upsert`, `automations.remove` (answering whether a run was still going),
   `automations.helper`, `automations.presence` (newer versions only) and `automations.spot` follow changes;
-  `automations.dropDeadline` clears a switch-off time the server handed over with an `act`, and
+  `automations.dropDeadline` clears a switch-off time the server handed over with an `act` (kept in memory and still
+  answered when saving it fails), and
   `automations.ackDeadlines` tells it an alert is recorded. The house pushes `automation_run`, `automation_notice`,
   `automation_helper` and `automation_deadline_failed` (once when it opens, and its settling, again after a restart
   until acknowledged).
@@ -219,15 +222,20 @@ never enters Postgres.
   anchors, alarm firing start and last-active time live in `house_automation_deadlines` and `house_automation_state`;
   pending actions aren't replayed after a restart. A native valve or siren it turns on takes its switch-off time along
   in the `act`, so the house service switches it off on time while the server is down; the server drops it there once
-  it cleared. Foreign steps commit `house.automation_foreign_step`, which checks the step again and never acts on a
+  it cleared. In both engines a device already on keeps its switch-off time until the new turn-on went through, and
+  gets it back when that failed. Foreign steps commit `house.automation_foreign_step`, which checks the step again and never acts on a
   house device: `post_message` posts, `dispatch_agent` posts one plain line and briefs the assistant in a turn with
   trigger `automation` for the person, `request_approval` makes an approval card the step waits on until the answer
-  comes or its run is cancelled. While `NewerAutomationsGate.houseAutomationsReady()` says not yet, neither engine
+  comes or its run is cancelled; a card nobody waits on any more closes as declined by the automation
+  (`house.automation_question_withdrawn`). While `NewerAutomationsGate.houseAutomationsReady()` says not yet, neither engine
   runs house automations: the server engine runs none and the house gets none in its sync. A housekeeping job every
-  30 s visits every burrow with house automations or a kept switch-off time, sends a changed spot, sends the sync
-  again when the device facts, limits or the gate changed, decides placement again, switches off an automation whose
-  device may no longer be used (`house.automation_not_allowed`, which says so in its room), and tells the owner once
-  when an automation has been Turning off… for two minutes while the house service can't be reached.
+  30 s visits every burrow with house automations or a kept switch-off time, reading its house once, sends a changed
+  spot, sends the sync again when the device facts, limits or the gate changed (writing only what its answers change),
+  decides placement again, switches off an automation whose device may no longer be used when two visits in a row see
+  it (`house.automation_not_allowed`, which says so in its room and keeps why in `house_automations.off_reason`),
+  switches one it switched off that way back on once that is allowed (`house.automation_allowed_again`; any change by
+  its person clears the reason), and tells the owner once when an automation has been Turning off… for two minutes
+  while the house service can't be reached.
 - **Runs, notices and helpers.** A run is recorded once, when it ends (`automation_runs` with trigger kind `house`,
   steps of kind `house`, kept once per `house:<runId>`), with `house.automation.ran` or `house.automation.refused` in
   the audit log. Notices are posted by the automation's principal in its room or the owner's chat; one made while the
