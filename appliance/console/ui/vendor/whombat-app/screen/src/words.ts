@@ -146,7 +146,12 @@ function screenCatalog(word: Word) {
         answered: word('flows.pose.answered'),
         agrees: word('flows.pose.agrees'),
         doubts: word('flows.pose.doubts'),
+        resting: word('flows.pose.resting'),
       },
+      /** Where the makers' output goes besides the threads and the council. */
+      elsewhere: word('flows.elsewhere'),
+      otherPrograms: word('flows.otherPrograms'),
+      running: word('flows.running'),
       ship: word('flows.ship'),
       shipLine: word('flows.shipLine'),
       tests: word('flows.tests'),
