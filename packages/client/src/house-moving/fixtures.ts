@@ -75,6 +75,8 @@ interface FixtureDevice {
   status: HouseMoveMatchItem['status'];
   proofs: HouseMoveMatchItem['proofs'];
   requiresOwnerConfirm?: boolean;
+  needsAttention?: boolean;
+  haTokens?: string[];
   sampleCoils?: number[];
   parts: FixturePart[];
   leftOut: FixturePart[];
@@ -663,6 +665,8 @@ export function createHouseMovingFixtureWorld(
       candidateKeys: d.status === 'ambiguous' ? ['matter-front-lock-a', 'matter-front-lock-b'] : [],
       activeMoveId: d.moveId,
       ...(d.requiresOwnerConfirm ? { requiresOwnerConfirm: true } : {}),
+      ...(d.needsAttention ? { needsAttention: true } : {}),
+      ...(d.haTokens && d.haTokens.length > 0 ? { haTokens: d.haTokens } : {}),
     };
   };
 

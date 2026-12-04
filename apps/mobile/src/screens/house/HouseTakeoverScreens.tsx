@@ -1,10 +1,13 @@
 /**
  * Calm "Let Whombat take over" card on the phone's House screen (owner only) and its 2-step guided flow inside
- * House settings: connect the found hub (when needed) and hand straight into "Move all matched" (`scope: 'matched'`)
- * while leaving Home Assistant running side by side. Built strictly from audited Button and MarkTile primitives.
+ * House settings: connect the found hub or device (when needed) and hand straight into "Move all matched"
+ * (`scope: 'matched'`) while leaving Home Assistant running side by side. Built strictly from audited Button and
+ * MarkTile primitives.
  */
 import { formatHouseError, houseRefusal } from '@whombat/client/house';
+import { useHouseSettings } from '@whombat/client/house/react';
 import {
+  groupTakeoverOffers,
   type HouseTakeoverOffer,
   hasSharedHaDevices,
   houseMovingWords,
@@ -13,6 +16,7 @@ import {
 import {
   useHouseHeatingMovesSupported,
   useHouseMoveMatches,
+  useHouseMovePreview,
   useHouseMovingSupported,
 } from '@whombat/client/house-moving/react';
 import { houseNativeAvailable, integrationMark } from '@whombat/client/house-native';
@@ -32,12 +36,15 @@ import { Button } from '../../ui/primitives';
 import { HouseMovePreviewPage } from './HouseMovingScreens';
 import { HouseSetupFlow, MarkTile } from './HouseNativeSetup';
 
+/** Take-over reads avoid hammering native sources on app foreground or repeated visits. */
+const TAKEOVER_STALE_MS = 5 * 60_000;
+
 /** Calm House card listing shared Home Assistant integrations Whombat can take over (owner only). */
 export function HouseTakeoverCard({
   burrow,
   onTakeOver,
 }: {
-  /** Null for members: members never see take-over offers or call owner-only move/native ops. */
+  /** Null for members or while role is loading: only the owner calls move/native/settings ops. */
   burrow: string | null;
   onTakeOver: (offer: HouseTakeoverOffer) => void;
 }) {
@@ -51,94 +58,122 @@ export function HouseTakeoverCard({
   const nativeOk = !client.session || houseNativeAvailable(protocol);
   const active = Boolean(burrow) && movingOk && heatingMovesOk && nativeOk;
 
-  const matches = useHouseMoveMatches(active ? burrow : null);
+  // Only read `house.move.matches` when the house actually has a Home Assistant source.
+  const settingsQuery = useHouseSettings(active && burrow ? { params: { burrow } } : null, {
+    staleTime: TAKEOVER_STALE_MS,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
+  const hasHa = Boolean(settingsQuery.data?.sources.some((s) => s.engine === 'homeassistant'));
+
+  const matches = useHouseMoveMatches(
+    active && hasHa ? burrow : null,
+    {},
+    {
+      staleTime: TAKEOVER_STALE_MS,
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    },
+  );
   const hasShared = useMemo(
-    () => (matches.isSuccess ? hasSharedHaDevices(matches.data.matches) : false),
-    [matches.isSuccess, matches.data],
+    () => (hasHa && matches.isSuccess ? hasSharedHaDevices(matches.data.matches) : false),
+    [hasHa, matches.isSuccess, matches.data],
   );
-  const found = useHouseNativeFound(active && hasShared ? burrow : null, {
-    enabled: active && hasShared,
-    staleTime: 60_000,
+  const found = useHouseNativeFound(active && hasHa && hasShared ? burrow : null, {
+    enabled: active && hasHa && hasShared,
+    staleTime: TAKEOVER_STALE_MS,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
-  const instances = useHouseNativeInstances(active && hasShared ? burrow : null, {
-    enabled: active && hasShared,
+  const instances = useHouseNativeInstances(active && hasHa && hasShared ? burrow : null, {
+    enabled: active && hasHa && hasShared,
+    staleTime: TAKEOVER_STALE_MS,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
-  const offers = useMemo(
-    () =>
-      hasShared
-        ? houseTakeoverOffers({
-            matches: matches.data?.matches ?? [],
-            found: found.data?.found ?? [],
-            instances: instances.data?.instances ?? [],
-          })
-        : [],
-    [hasShared, matches.data?.matches, found.data?.found, instances.data?.instances],
-  );
+  const groups = useMemo(() => {
+    if (!hasShared) return [];
+    const offers = houseTakeoverOffers({
+      matches: matches.data?.matches ?? [],
+      found: found.data?.found ?? [],
+      instances: instances.data?.instances ?? [],
+    });
+    return groupTakeoverOffers(offers);
+  }, [hasShared, matches.data?.matches, found.data?.found, instances.data?.instances]);
 
-  if (!active || offers.length === 0) return null;
+  if (!active || groups.length === 0) return null;
 
   const w = houseMovingWords(locale).takeover;
 
   return (
-    <View style={{ gap: 8 }}>
-      <Text size={16.5} weight={700} accessibilityRole="header">
-        {w.title}
-      </Text>
-      <Text size={13.5} color={theme.colors.mut}>
-        {w.lead}
-      </Text>
-      <View
-        style={{
-          backgroundColor: theme.colors.sf,
-          borderRadius: 14,
-          borderWidth: 1,
-          borderColor: theme.colors.line,
-          overflow: 'hidden',
-        }}
-      >
-        {offers.map((offer, idx) => {
-          const line =
-            offer.mode === 'move_matched'
-              ? w.readyToMove(offer.matchedDeviceCount)
-              : offer.mode === 'attach_and_move'
-                ? w.readyToConnect(offer.haDeviceCount)
-                : offer.host
-                  ? w.foundWithHost(offer.haDeviceCount, { host: offer.host })
-                  : w.foundOnNetwork(offer.haDeviceCount);
-          const actionLabel = offer.mode === 'move_matched' ? w.moveMatched : w.setupAndMove;
-          return (
-            <View
-              key={offer.key}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                paddingHorizontal: 14,
-                paddingVertical: 12,
-                borderTopWidth: idx === 0 ? 0 : 1,
-                borderTopColor: theme.colors.line,
-              }}
-            >
-              <MarkTile mark={integrationMark(offer.integration)} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={15} weight={600}>
-                  {offer.title}
-                </Text>
-                <Text size={13} color={theme.colors.mut}>
-                  {line}
-                </Text>
-              </View>
-              <Button
-                label={actionLabel}
-                accessibilityLabel={`${actionLabel}: ${offer.title}`}
-                variant="secondary"
-                onPress={() => onTakeOver(offer)}
-              />
-            </View>
-          );
-        })}
+    <View style={{ gap: 10 }}>
+      <View style={{ gap: 4 }}>
+        <Text size={16.5} weight={700} accessibilityRole="header">
+          {w.title}
+        </Text>
+        <Text size={13.5} color={theme.colors.mut}>
+          {w.lead}
+        </Text>
       </View>
+      {groups.map((group) => (
+        <View key={group.integration} style={{ gap: 6 }}>
+          <Text size={11.5} weight={600} color={theme.colors.mut} style={{ letterSpacing: 0.6 }}>
+            {group.label.toUpperCase()}
+          </Text>
+          <View
+            style={{
+              backgroundColor: theme.colors.sf,
+              borderRadius: 14,
+              borderWidth: 1,
+              borderColor: theme.colors.line,
+              overflow: 'hidden',
+            }}
+          >
+            {group.offers.map((offer, idx) => {
+              const line =
+                offer.mode === 'move_matched'
+                  ? w.readyToMove(offer.matchedDeviceCount)
+                  : offer.mode === 'attach_and_move'
+                    ? w.readyToConnect(offer.haDeviceCount)
+                    : offer.host
+                      ? w.foundWithHost(offer.haDeviceCount, { host: offer.host })
+                      : w.foundOnNetwork(offer.haDeviceCount);
+              const actionLabel = offer.mode === 'move_matched' ? w.moveMatched : w.setupAndMove;
+              return (
+                <View
+                  key={offer.key}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 12,
+                    borderTopWidth: idx === 0 ? 0 : 1,
+                    borderTopColor: theme.colors.line,
+                  }}
+                >
+                  <MarkTile mark={integrationMark(offer.integration)} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text size={15} weight={600}>
+                      {offer.title}
+                    </Text>
+                    <Text size={13} color={theme.colors.mut}>
+                      {line}
+                    </Text>
+                  </View>
+                  <Button
+                    label={actionLabel}
+                    accessibilityLabel={`${actionLabel}: ${offer.title}`}
+                    variant="secondary"
+                    onPress={() => onTakeOver(offer)}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      ))}
     </View>
   );
 }
@@ -148,7 +183,7 @@ type TakeoverStage =
   | { kind: 'attaching'; instanceId: string; error: string | null }
   | { kind: 'preview'; nativeSourceId: string; fromStepOne: boolean };
 
-/** 2-step guided flow inside mobile House settings: connect hub (when needed) -> Move all matched preview. */
+/** 2-step guided flow inside mobile House settings: connect hub/device (when needed) -> Move all matched preview. */
 export function HouseTakeoverFlow({
   burrow,
   offer,
@@ -185,6 +220,17 @@ export function HouseTakeoverFlow({
       found: offer.found,
     }),
     [offer.integration, offer.found],
+  );
+
+  const stepTwoPreview = useHouseMovePreview(
+    stage.kind === 'preview' && stage.fromStepOne ? burrow : null,
+    stage.kind === 'preview' && stage.fromStepOne
+      ? {
+          scope: 'matched',
+          nativeSourceId: stage.nativeSourceId,
+          haSourceId: offer.haSourceId,
+        }
+      : null,
   );
 
   const runAttach = useCallback(
@@ -293,6 +339,39 @@ export function HouseTakeoverFlow({
             {interpolate(w.connecting, { name: offer.title })}
           </Text>
         )}
+      </View>
+    );
+  }
+
+  const previewData = stage.fromStepOne ? stepTwoPreview.data : undefined;
+  const nothingMatchedAfterStepOne = Boolean(
+    previewData &&
+      previewData.devices.length === 0 &&
+      (previewData.stayingDevices ?? []).every(
+        (d) => d.reason === 'unmatched' || d.reason === 'other_source',
+      ) &&
+      previewData.blocks.every((b) => b.code === 'no_devices_to_move'),
+  );
+
+  if (nothingMatchedAfterStepOne) {
+    return (
+      <View
+        style={{
+          backgroundColor: theme.colors.sf,
+          borderRadius: 14,
+          borderWidth: 1,
+          borderColor: theme.colors.line,
+          padding: 14,
+          gap: 10,
+        }}
+      >
+        <Text size={15} weight={600}>
+          {w.noMatchesTitle}
+        </Text>
+        <Text size={14} color={theme.colors.mut}>
+          {interpolate(w.noMatchesBody, { name: offer.title })}
+        </Text>
+        <Button label={w.close} variant="primary" onPress={onClose} />
       </View>
     );
   }

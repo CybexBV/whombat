@@ -199,10 +199,10 @@ export const EN_HOUSE = {
   'house.setup.readyToast': 'House is ready',
   'house.setup.nativeSubtitle': 'Start with your hubs and devices directly on Whombat',
   'house.setup.directTitle': 'Directly on Whombat',
-  'house.setup.directHint': 'Whombat talks straight to these hubs and devices, no bridge needed.',
+  'house.setup.directHint': 'Whombat runs these itself, without Home Assistant.',
   'house.setup.foundTitle': 'Found on your network',
   'house.setup.foundLooking': 'Looking on your home network…',
-  'house.setup.foundStarting': 'Starting smart home service…',
+  'house.setup.foundStarting': 'Getting ready…',
   'house.setup.foundNone': 'Nothing found on the network yet. You can still set up any integration below.',
   'house.setup.setUpButton': 'Set up',
   'house.setup.moreIntegrations': 'Set up another integration',
@@ -220,7 +220,6 @@ export const EN_HOUSE = {
   'house.setup.importFrom': 'Import from {name}',
   'house.setup.nativeEmpty': 'Set up a hub above, turn on an optional import below, or start an empty house.',
   'house.setup.sheetTitle': 'Set up {name}',
-  'house.setup.sheetDone': 'Done',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Controls, rooms and Home now live in House',
   'house.conn.inHouseBody':

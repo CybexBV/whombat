@@ -196,7 +196,7 @@ export function HouseSetupScreen() {
     for (const room of activeRooms) {
       const floorKey = room.externalFloorId;
       const seen = seenByFloor.get(floorKey) ?? new Set<string>();
-      const norm = room.name.trim().toLowerCase();
+      const norm = room.name.trim().replace(/\s+/g, ' ').toLowerCase();
       if (seen.has(norm)) continue;
       seen.add(norm);
       seenByFloor.set(floorKey, seen);

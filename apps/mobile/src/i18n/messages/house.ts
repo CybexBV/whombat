@@ -207,10 +207,10 @@ export const HOUSE_EN = {
   'house.setup.readyToast': 'House is ready',
   'house.setup.nativeSubtitle': 'Start with your hubs and devices directly on Whombat',
   'house.setup.directTitle': 'Directly on Whombat',
-  'house.setup.directHint': 'Whombat talks straight to these hubs and devices, no bridge needed.',
+  'house.setup.directHint': 'Whombat runs these itself, without Home Assistant.',
   'house.setup.foundTitle': 'Found on your network',
   'house.setup.foundLooking': 'Looking on your home network…',
-  'house.setup.foundStarting': 'Starting smart home service…',
+  'house.setup.foundStarting': 'Getting ready…',
   'house.setup.foundNone': 'Nothing found on the network yet. You can still set up any integration below.',
   'house.setup.setUpButton': 'Set up',
   'house.setup.moreIntegrations': 'Set up another integration',
@@ -228,7 +228,6 @@ export const HOUSE_EN = {
   'house.setup.importFrom': 'Import from {name}',
   'house.setup.nativeEmpty': 'Set up a hub above, turn on an optional import below, or start an empty house.',
   'house.setup.sheetTitle': 'Set up {name}',
-  'house.setup.sheetDone': 'Done',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Controls, rooms and Home now live in House',
   'house.conn.inHouseBody':
@@ -458,10 +457,10 @@ export const HOUSE_NL = {
   'house.setup.readyToast': 'Huis is klaar',
   'house.setup.nativeSubtitle': 'Begin met je hubs en apparaten direct op Whombat',
   'house.setup.directTitle': 'Direct op Whombat',
-  'house.setup.directHint': 'Whombat praat rechtstreeks met deze hubs en apparaten, zonder tussenlaag.',
+  'house.setup.directHint': 'Whombat regelt deze zelf, zonder Home Assistant.',
   'house.setup.foundTitle': 'Gevonden op je netwerk',
   'house.setup.foundLooking': 'Zoeken op je thuisnetwerk…',
-  'house.setup.foundStarting': 'Smart home-dienst starten…',
+  'house.setup.foundStarting': 'Even klaarzetten…',
   'house.setup.foundNone':
     'Nog niets gevonden op je netwerk. Je kunt hieronder wel zelf een integratie instellen.',
   'house.setup.setUpButton': 'Instellen',
@@ -481,7 +480,6 @@ export const HOUSE_NL = {
   'house.setup.nativeEmpty':
     'Stel hierboven een hub in, zet hieronder een optionele import aan, of start met een leeg huis.',
   'house.setup.sheetTitle': '{name} instellen',
-  'house.setup.sheetDone': 'Klaar',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Bediening, kamers en Nu thuis zitten nu in Huis',
   'house.conn.inHouseBody':

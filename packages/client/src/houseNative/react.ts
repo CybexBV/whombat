@@ -65,7 +65,13 @@ export function invalidateHouseNative(qc: ReturnType<typeof useQueryClient>): vo
  */
 export function useHouseNativeFound(
   burrow: string | null | undefined,
-  options: { enabled?: boolean; retryMs?: number; staleTime?: number } = {},
+  options: {
+    enabled?: boolean;
+    retryMs?: number;
+    staleTime?: number;
+    refetchOnWindowFocus?: boolean;
+    refetchOnReconnect?: boolean;
+  } = {},
 ) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
@@ -87,6 +93,10 @@ export function useHouseNativeFound(
     retry: startRetry(retryMs),
     retryDelay: retryMs,
     staleTime: options.staleTime ?? 15_000,
+    ...(options.refetchOnWindowFocus !== undefined
+      ? { refetchOnWindowFocus: options.refetchOnWindowFocus }
+      : {}),
+    ...(options.refetchOnReconnect !== undefined ? { refetchOnReconnect: options.refetchOnReconnect } : {}),
   });
   return { ...query, supported, starting: query.isPending && houseServiceStarting(query.failureReason) };
 }
@@ -94,7 +104,13 @@ export function useHouseNativeFound(
 /** The integrations set up on this box, with their health (`house.native.instances`). */
 export function useHouseNativeInstances(
   burrow: string | null | undefined,
-  options: { enabled?: boolean; retryMs?: number } = {},
+  options: {
+    enabled?: boolean;
+    retryMs?: number;
+    staleTime?: number;
+    refetchOnWindowFocus?: boolean;
+    refetchOnReconnect?: boolean;
+  } = {},
 ) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();
@@ -108,7 +124,11 @@ export function useHouseNativeInstances(
     enabled,
     retry: startRetry(retryMs),
     retryDelay: retryMs,
-    staleTime: 15_000,
+    staleTime: options.staleTime ?? 15_000,
+    ...(options.refetchOnWindowFocus !== undefined
+      ? { refetchOnWindowFocus: options.refetchOnWindowFocus }
+      : {}),
+    ...(options.refetchOnReconnect !== undefined ? { refetchOnReconnect: options.refetchOnReconnect } : {}),
   });
   return { ...query, supported, starting: query.isPending && houseServiceStarting(query.failureReason) };
 }

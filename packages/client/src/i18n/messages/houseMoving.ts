@@ -399,7 +399,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
     },
     takeover: {
       title: 'Let Whombat take over',
-      lead: 'Whombat found hubs on your network that you use through Home Assistant. Move what matches over — Home Assistant stays running side by side.',
+      lead: 'Whombat can run these itself, without Home Assistant. Move what matches over — Home Assistant stays running side by side.',
       setupAndMove: 'Take over',
       moveMatched: 'Review and move',
       foundOnNetwork: {
@@ -836,7 +836,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
     },
     takeover: {
       title: 'Laat Whombat het overnemen',
-      lead: 'Whombat vond hubs op je netwerk die je via Home Assistant gebruikt. Verhuis wat overeenkomt — Home Assistant blijft ernaast draaien.',
+      lead: 'Whombat kan deze zelf regelen, zonder Home Assistant. Verhuis wat overeenkomt — Home Assistant blijft ernaast draaien.',
       setupAndMove: 'Overnemen',
       moveMatched: 'Bekijken en verhuizen',
       foundOnNetwork: {

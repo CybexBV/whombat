@@ -1,9 +1,10 @@
 /**
  * Guided "Let Whombat take over" offers for a house that uses Home Assistant: identifies Home Assistant
- * integrations Whombat can run directly (side by side with Home Assistant) and pairs them with hubs found on
- * the network or already running on Whombat, so the owner can connect and move all matched devices in one flow.
+ * integrations Whombat can run directly (side by side with Home Assistant) and pairs them with hubs or devices
+ * found on the network or already running on Whombat, so the owner can connect and move all matched devices in one flow.
  */
 import {
+  extractFoundKeyTokens,
   type HouseIntegrationId,
   type HouseMoveMatchItem,
   type HouseNativeFound,
@@ -12,6 +13,7 @@ import {
   mapHaDomainToNative,
 } from '@whombat/core';
 import { integrationName } from '../houseNative/index';
+import { houseMoveSourceView } from './index';
 
 export type HouseTakeoverMode = 'move_matched' | 'attach_and_move' | 'setup_and_move';
 
@@ -19,9 +21,9 @@ export interface HouseTakeoverOffer {
   /** Stable key for React lists and selection. */
   key: string;
   /**
-   * - `move_matched`: native hub is already set up, answering and in House with matched HA devices ready to move.
-   * - `attach_and_move`: native hub is set up and answering in the house service, needs joining to House, then move.
-   * - `setup_and_move`: hub was found on the network, needs native setup + joining to House, then move all matched.
+   * - `move_matched`: native hub/device is already set up, answering and in House with movable matched HA devices.
+   * - `attach_and_move`: native hub/device is set up and answering in the house service, needs joining to House, then move.
+   * - `setup_and_move`: hub/device was found on the network, needs native setup + joining to House, then move all matched.
    */
   mode: HouseTakeoverMode;
   integration: HouseIntegrationId;
@@ -35,15 +37,29 @@ export interface HouseTakeoverOffer {
   nativeSourceId: string | null;
   /** Home Assistant source holding the devices to move. */
   haSourceId: string;
-  /** Unmoved HA devices for this integration that can be considered for this offer. */
+  /** Unmoved HA devices for this offer that can be considered. */
   haDeviceCount: number;
-  /** Devices already strictly matched on `nativeSourceId` (non-zero for `move_matched`). */
+  /** Movable devices strictly matched on `nativeSourceId` (non-zero for `move_matched`). */
   matchedDeviceCount: number;
 }
+
+export interface HouseTakeoverGroup {
+  integration: HouseIntegrationId;
+  label: string;
+  offers: HouseTakeoverOffer[];
+}
+
+/** Hub integrations whose child devices live behind one bridge (so a second hub isn't offered once one runs). */
+const HUB_TAKEOVER_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set(['hue', 'motionblinds']);
 
 /** True for integrations that run side by side with Home Assistant (never take-over networks like Zigbee/Z-Wave/NibeGW). */
 export function isSharedTakeoverIntegration(integration: HouseIntegrationId): boolean {
   return integrationMoveScope({ integration }).sharing === 'shared';
+}
+
+/** True for hub integrations (`hue`, `motionblinds`); false for per-device integrations (`shelly`, `esphome`, etc.). */
+export function isHubTakeoverIntegration(integration: HouseIntegrationId): boolean {
+  return HUB_TAKEOVER_INTEGRATIONS.has(integration);
 }
 
 function mappedIntegrationOf(item: HouseMoveMatchItem): HouseIntegrationId | null {
@@ -53,12 +69,14 @@ function mappedIntegrationOf(item: HouseMoveMatchItem): HouseIntegrationId | nul
 }
 
 /**
- * True when Home Assistant holds at least one unmoved device belonging to a shared integration Whombat can
- * run itself. Used to decide whether to ask the house service what hubs are on the network.
+ * True when Home Assistant holds at least one unmoved, actionable device belonging to a shared integration Whombat can
+ * run itself (excluding matched devices that already need attention on their own). Used to decide whether to ask the
+ * house service what hubs/devices are on the network.
  */
 export function hasSharedHaDevices(matches: readonly HouseMoveMatchItem[]): boolean {
   for (const item of matches) {
     if (item.activeMoveId) continue;
+    if (item.status === 'matched' && item.needsAttention) continue;
     const integration = mappedIntegrationOf(item);
     if (integration && isSharedTakeoverIntegration(integration)) return true;
   }
@@ -71,13 +89,29 @@ const MODE_ORDER: Record<HouseTakeoverMode, number> = {
   setup_and_move: 2,
 };
 
+function matchingUnmatchedForKey(
+  integration: HouseIntegrationId,
+  key: string,
+  unmatched: readonly HouseMoveMatchItem[],
+): HouseMoveMatchItem[] {
+  const keyTokens = extractFoundKeyTokens(integration, key);
+  if (keyTokens.length === 0) return [];
+  const tokenSet = new Set(keyTokens);
+  return unmatched.filter((item) => {
+    const haTokens = item.haTokens;
+    if (!haTokens || haTokens.length === 0) return false;
+    return haTokens.some((tok) => tokenSet.has(tok));
+  });
+}
+
 /**
  * Computes calm, owner-only take-over offers from Home Assistant device matches, network discovery, and running
  * native instances:
  * - Only shared integrations that leave Home Assistant running side by side.
- * - Never offers take-over protocols (Zigbee, Z-Wave, Matter, KNX, Nibe) or integrations absent from HA.
- * - Skips down or disabled native instances.
- * - Offers `setup_and_move` / `attach_and_move` only while unmoved HA devices of that integration remain unmatched.
+ * - `move_matched` counts only devices that can actually move (matching `houseMoveSourceView`, excluding `needsAttention`).
+ * - Hub integrations (`hue`, `motionblinds`) never offer another hub once one of that integration already runs.
+ * - Device integrations (`shelly`, `esphome`, `sonos`, `homewizard`, `doorbird`) offer a found/unattached device only
+ *   when its normalized MAC/serial/key matches an unmoved Home Assistant device's identifiers or connections.
  */
 export function houseTakeoverOffers(input: {
   matches: readonly HouseMoveMatchItem[];
@@ -87,11 +121,20 @@ export function houseTakeoverOffers(input: {
   const { matches, found, instances } = input;
   if (matches.length === 0) return [];
 
-  // Group unmoved HA devices belonging to shared integrations.
-  const allByIntegration = new Map<HouseIntegrationId, HouseMoveMatchItem[]>();
-  const matchedBySource = new Map<string, HouseMoveMatchItem[]>();
-  const unmatchedByIntegration = new Map<HouseIntegrationId, HouseMoveMatchItem[]>();
+  // Movable matched groups follow `houseMoveSourceView`, further excluding per-device `needsAttention` items so the
+  // card goes quiet once everything movable has moved.
+  const sourceView = houseMoveSourceView(matches);
+  const movableByNativeSource = new Map<string, HouseMoveMatchItem[]>();
+  for (const group of sourceView.groups) {
+    if (!isSharedTakeoverIntegration(group.integration)) continue;
+    const movable = group.devices.filter((d) => !d.needsAttention);
+    if (movable.length > 0) movableByNativeSource.set(group.nativeSourceId, movable);
+  }
 
+  // Group unmoved HA devices belonging to shared integrations. Matched devices (including `needsAttention`) are
+  // never treated as unmatched, so they never trigger phantom found-hub offers.
+  const allByIntegration = new Map<HouseIntegrationId, HouseMoveMatchItem[]>();
+  const unmatchedByIntegration = new Map<HouseIntegrationId, HouseMoveMatchItem[]>();
   for (const item of matches) {
     if (item.activeMoveId) continue;
     const integration = mappedIntegrationOf(item);
@@ -101,11 +144,7 @@ export function houseTakeoverOffers(input: {
     all.push(item);
     allByIntegration.set(integration, all);
 
-    if (item.status === 'matched' && item.nativeSourceId) {
-      const bySrc = matchedBySource.get(item.nativeSourceId) ?? [];
-      bySrc.push(item);
-      matchedBySource.set(item.nativeSourceId, bySrc);
-    } else {
+    if (item.status !== 'matched') {
       const unm = unmatchedByIntegration.get(integration) ?? [];
       unm.push(item);
       unmatchedByIntegration.set(integration, unm);
@@ -117,16 +156,24 @@ export function houseTakeoverOffers(input: {
   const foundByKey = new Map<string, HouseNativeFound>();
   for (const f of found) foundByKey.set(`${f.integration}:${f.key}`, f);
 
+  const runningHubIntegrations = new Set<HouseIntegrationId>();
+  const attachedHubIntegrations = new Set<HouseIntegrationId>();
+  for (const inst of instances) {
+    if (!inst.enabled || !isHubTakeoverIntegration(inst.integration)) continue;
+    runningHubIntegrations.add(inst.integration);
+    if (inst.sourceId) attachedHubIntegrations.add(inst.integration);
+  }
+
   const offers: HouseTakeoverOffer[] = [];
   const seenFoundKeys = new Set<string>();
 
-  // 1. Running, answering native instances already attached to House with matched HA devices.
+  // 1. Running, answering native instances already attached to House with movable matched HA devices.
   for (const inst of instances) {
     if (!inst.enabled || !inst.answering || !isSharedTakeoverIntegration(inst.integration)) continue;
     if (inst.sourceId) {
-      const matched = matchedBySource.get(inst.sourceId) ?? [];
-      if (matched.length === 0) continue;
-      const first = matched[0];
+      const movable = movableByNativeSource.get(inst.sourceId) ?? [];
+      if (movable.length === 0) continue;
+      const first = movable[0];
       if (!first) continue;
       const matchedFound = foundByKey.get(`${inst.integration}:${inst.uniqueKey}`);
       offers.push({
@@ -139,55 +186,100 @@ export function houseTakeoverOffers(input: {
         instanceId: inst.id,
         nativeSourceId: inst.sourceId,
         haSourceId: first.haSourceId,
-        haDeviceCount: (allByIntegration.get(inst.integration) ?? matched).length,
-        matchedDeviceCount: matched.length,
+        haDeviceCount: (allByIntegration.get(inst.integration) ?? movable).length,
+        matchedDeviceCount: movable.length,
       });
     } else {
-      // 2. Answering native instance not yet joined to House, while unmatched HA devices exist for its integration.
+      // 2. Answering native instance not yet joined to House.
       const unmatched = unmatchedByIntegration.get(inst.integration) ?? [];
       if (unmatched.length === 0) continue;
+      if (isHubTakeoverIntegration(inst.integration)) {
+        if (attachedHubIntegrations.has(inst.integration)) continue;
+        const first = unmatched[0];
+        if (!first) continue;
+        const matchedFound = foundByKey.get(`${inst.integration}:${inst.uniqueKey}`);
+        offers.push({
+          key: `instance:${inst.id}`,
+          mode: 'attach_and_move',
+          integration: inst.integration,
+          title: inst.title || integrationName(inst.integration),
+          host: matchedFound?.host ?? null,
+          found: null,
+          instanceId: inst.id,
+          nativeSourceId: null,
+          haSourceId: first.haSourceId,
+          haDeviceCount: unmatched.length,
+          matchedDeviceCount: 0,
+        });
+      } else {
+        const matchedHa = matchingUnmatchedForKey(inst.integration, inst.uniqueKey, unmatched);
+        const first = matchedHa[0];
+        if (!first) continue;
+        const matchedFound = foundByKey.get(`${inst.integration}:${inst.uniqueKey}`);
+        offers.push({
+          key: `instance:${inst.id}`,
+          mode: 'attach_and_move',
+          integration: inst.integration,
+          title: inst.title || integrationName(inst.integration),
+          host: matchedFound?.host ?? null,
+          found: null,
+          instanceId: inst.id,
+          nativeSourceId: null,
+          haSourceId: first.haSourceId,
+          haDeviceCount: matchedHa.length,
+          matchedDeviceCount: 0,
+        });
+      }
+    }
+  }
+
+  // 3. Hubs or devices found on the network that are not set up yet.
+  for (const f of found) {
+    if (f.alreadySetUp || !isSharedTakeoverIntegration(f.integration)) continue;
+    const unmatched = unmatchedByIntegration.get(f.integration) ?? [];
+    if (unmatched.length === 0) continue;
+    const dedupeKey = `${f.integration}:${f.key}`;
+    if (seenFoundKeys.has(dedupeKey)) continue;
+
+    if (isHubTakeoverIntegration(f.integration)) {
+      // Never offer a second hub once one of that hub integration already runs.
+      if (runningHubIntegrations.has(f.integration)) continue;
       const first = unmatched[0];
       if (!first) continue;
-      const matchedFound = foundByKey.get(`${inst.integration}:${inst.uniqueKey}`);
+      seenFoundKeys.add(dedupeKey);
       offers.push({
-        key: `instance:${inst.id}`,
-        mode: 'attach_and_move',
-        integration: inst.integration,
-        title: inst.title || integrationName(inst.integration),
-        host: matchedFound?.host ?? null,
-        found: null,
-        instanceId: inst.id,
+        key: `found:${dedupeKey}`,
+        mode: 'setup_and_move',
+        integration: f.integration,
+        title: f.name || integrationName(f.integration),
+        host: f.host ?? null,
+        found: f,
+        instanceId: null,
         nativeSourceId: null,
         haSourceId: first.haSourceId,
         haDeviceCount: unmatched.length,
         matchedDeviceCount: 0,
       });
+    } else {
+      // Device integrations match strictly by normalized MAC / serial / integration key against HA's devices.
+      const matchedHa = matchingUnmatchedForKey(f.integration, f.key, unmatched);
+      const first = matchedHa[0];
+      if (!first) continue;
+      seenFoundKeys.add(dedupeKey);
+      offers.push({
+        key: `found:${dedupeKey}`,
+        mode: 'setup_and_move',
+        integration: f.integration,
+        title: f.name || first.deviceName || integrationName(f.integration),
+        host: f.host ?? null,
+        found: f,
+        instanceId: null,
+        nativeSourceId: null,
+        haSourceId: first.haSourceId,
+        haDeviceCount: matchedHa.length,
+        matchedDeviceCount: 0,
+      });
     }
-  }
-
-  // 3. Hubs found on the network that are not set up yet, for shared integrations with unmatched HA devices.
-  for (const f of found) {
-    if (f.alreadySetUp || !isSharedTakeoverIntegration(f.integration)) continue;
-    const unmatched = unmatchedByIntegration.get(f.integration) ?? [];
-    if (unmatched.length === 0) continue;
-    const first = unmatched[0];
-    if (!first) continue;
-    const dedupeKey = `${f.integration}:${f.key}`;
-    if (seenFoundKeys.has(dedupeKey)) continue;
-    seenFoundKeys.add(dedupeKey);
-    offers.push({
-      key: `found:${dedupeKey}`,
-      mode: 'setup_and_move',
-      integration: f.integration,
-      title: f.name || integrationName(f.integration),
-      host: f.host ?? null,
-      found: f,
-      instanceId: null,
-      nativeSourceId: null,
-      haSourceId: first.haSourceId,
-      haDeviceCount: unmatched.length,
-      matchedDeviceCount: 0,
-    });
   }
 
   offers.sort(
@@ -197,4 +289,27 @@ export function houseTakeoverOffers(input: {
       a.title.localeCompare(b.title),
   );
   return offers;
+}
+
+/** Groups take-over offers by integration so multiple devices of one integration sit together under its name. */
+export function groupTakeoverOffers(offers: readonly HouseTakeoverOffer[]): HouseTakeoverGroup[] {
+  const byInteg = new Map<HouseIntegrationId, HouseTakeoverOffer[]>();
+  for (const offer of offers) {
+    const list = byInteg.get(offer.integration) ?? [];
+    list.push(offer);
+    byInteg.set(offer.integration, list);
+  }
+  return [...byInteg.entries()]
+    .map(([integration, list]) => ({
+      integration,
+      label: integrationName(integration),
+      offers: [...list].sort(
+        (a, b) => MODE_ORDER[a.mode] - MODE_ORDER[b.mode] || a.title.localeCompare(b.title),
+      ),
+    }))
+    .sort((a, b) => {
+      const minA = Math.min(...a.offers.map((o) => MODE_ORDER[o.mode]));
+      const minB = Math.min(...b.offers.map((o) => MODE_ORDER[o.mode]));
+      return minA - minB || a.label.localeCompare(b.label);
+    });
 }

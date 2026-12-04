@@ -200,10 +200,10 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.setup.readyToast': 'Huis is klaar',
   'house.setup.nativeSubtitle': 'Begin met je hubs en apparaten direct op Whombat',
   'house.setup.directTitle': 'Direct op Whombat',
-  'house.setup.directHint': 'Whombat praat rechtstreeks met deze hubs en apparaten, zonder tussenlaag.',
+  'house.setup.directHint': 'Whombat regelt deze zelf, zonder Home Assistant.',
   'house.setup.foundTitle': 'Gevonden op je netwerk',
   'house.setup.foundLooking': 'Zoeken op je thuisnetwerk…',
-  'house.setup.foundStarting': 'Smart home-dienst starten…',
+  'house.setup.foundStarting': 'Even klaarzetten…',
   'house.setup.foundNone':
     'Nog niets gevonden op je netwerk. Je kunt hieronder wel zelf een integratie instellen.',
   'house.setup.setUpButton': 'Instellen',
@@ -223,7 +223,6 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.setup.nativeEmpty':
     'Stel hierboven een hub in, zet hieronder een optionele import aan, of start met een leeg huis.',
   'house.setup.sheetTitle': '{name} instellen',
-  'house.setup.sheetDone': 'Klaar',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Bediening, kamers en Nu thuis zitten nu in Huis',
   'house.conn.inHouseBody':

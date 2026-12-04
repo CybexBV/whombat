@@ -717,7 +717,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         />
 
         <HouseTakeoverCard
-          burrow={isMember ? null : burrow}
+          burrow={isOwner ? burrow : null}
           onTakeOver={(offer) => setSheet({ kind: 'settings', page: { kind: 'takeover', offer } })}
         />
 
