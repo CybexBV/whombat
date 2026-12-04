@@ -496,12 +496,17 @@ describe('DossierScreen AI reading & confirmation', () => {
   });
 
   it('sends a receipt’s AI suggestion to Type receipt instead of a yes', async () => {
+    const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
     withAiReceipt(services);
     renderApp('/finance/documents/fds_fxenergy', services);
     await waitFor(() => expect(document.querySelector('[data-ai-type-receipt]')).not.toBeNull());
     expect(document.querySelector('[data-looks-right]')).toBeNull();
+    // Nor does the … menu offer *The fields are right*, which the box would refuse.
+    await user.click(await screen.findByRole('button', { name: 'More choices' }));
+    expect(document.querySelector('[data-choice="same_as"]')).not.toBeNull();
+    expect(document.querySelector('[data-choice="ready"]')).toBeNull();
   });
 });
 
