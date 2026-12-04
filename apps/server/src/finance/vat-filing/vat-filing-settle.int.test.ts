@@ -12,6 +12,7 @@ import { IDS } from '../../seed/test-world';
 import { line, net, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
 import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
+import { financeClosePeriod } from '../commands/settings';
 import { financeTaxAssessmentSet, financeVatFilingUndo } from './commands';
 
 const t = useTestServer({ seed: true });
@@ -263,9 +264,15 @@ describe('keep aside', () => {
   });
 
   it('doesn’t count a settlement dated after today yet', async () => {
+    // Q1 filed; March and April closed, so its settlement is booked on 1 May. On 20 April it isn't in the books yet.
     const { admin } = await covered('Later BV');
     await sale(admin, '2025-02-01', 100_000);
-    await handSettlement(admin, '2025-05-01', 100_000);
+    await fileAsComputed(admin, '2025-Q1');
+    for (const period of ['2025-03', '2025-04'])
+      expect((await t.commit(IDS.mara, financeClosePeriod, { administrationId: admin, period })).status).toBe('ok');
+    const moved = await kit.settlementOf(admin, '2025-Q1');
+    expect(moved?.entryDate).toBe('2025-05-01');
+    await approve(moved?.id as string);
     const aside = await kit.at('2025-04-20T09:00:00Z', () => setAside(admin));
     expect(aside).toMatchObject({ vat: 100_000, vatRefund: 0 });
   });
