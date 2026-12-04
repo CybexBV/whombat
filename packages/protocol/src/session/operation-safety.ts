@@ -1044,6 +1044,14 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  // Whombat House's Apple Home bridge (session minor `HOUSE_APPLE_HOME_MINOR`): reads are safe; saving the picks uses
+  // receipts; unpairing and a new bridge cut Apple devices off, so they are never resent.
+  'house.appleHome': READ,
+  'house.appleHome.set': RECEIPT,
+  'house.appleHome.devices': READ,
+  'house.appleHome.fromHa': READ,
+  'house.appleHome.unpair': DESTRUCTIVE_NEVER,
+  'house.appleHome.reset': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

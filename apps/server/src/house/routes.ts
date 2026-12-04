@@ -1,5 +1,6 @@
 /**
- * Route handlers for all `api.house.*` endpoints (session minor 42 for House, `HOUSE_NATIVE_MINOR` for native setup).
+ * Route handlers for all `api.house.*` endpoints (session minor 42 for House, `HOUSE_NATIVE_MINOR` for native setup,
+ * `HOUSE_APPLE_HOME_MINOR` for Apple Home).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
@@ -11,6 +12,14 @@ import { houseCapabilities, houseDevices, houseRooms, houseSources, houses } fro
 import { ApiError, notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
 import { protocolKnowsHouse, protocolKnowsHouseNative, requireHouseOwner } from './access';
+import {
+  readHouseAppleHome,
+  readHouseAppleHomeDevices,
+  readHouseAppleHomeFromHa,
+  resetHouseAppleHome,
+  setHouseAppleHome,
+  unpairHouseAppleHome,
+} from './apple-home';
 import {
   discoverConnectionsForHouse,
   discoverNativeInstancesForHouse,
@@ -326,5 +335,29 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['native.instanceRemove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseNativeInstance(services, access, body.instanceId, protocolMinor);
+  }),
+
+  route(api.house.appleHome, async ({ services, access, protocolMinor }) => {
+    return readHouseAppleHome(services, access, protocolMinor);
+  }),
+
+  route(api.house['appleHome.set'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseAppleHome(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['appleHome.devices'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseAppleHomeDevices(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['appleHome.fromHa'], async ({ services, access, protocolMinor }) => {
+    return readHouseAppleHomeFromHa(services, access, protocolMinor);
+  }),
+
+  route(api.house['appleHome.unpair'], async ({ services, access, body, protocolMinor }) => {
+    return unpairHouseAppleHome(services, access, body.controllerId, protocolMinor);
+  }),
+
+  route(api.house['appleHome.reset'], async ({ services, access, protocolMinor }) => {
+    return resetHouseAppleHome(services, access, protocolMinor);
   }),
 ];

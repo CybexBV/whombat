@@ -141,9 +141,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
  * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Whombat House's native
  * house service setup (`house.native.*` ops and the `house-setup-file` upload target for large setup file imports; owner
- * only).
+ * only); minor 56 is Whombat House's Apple Home bridge (`house.appleHome*` ops; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 44 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 56 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -265,6 +265,13 @@ export const FINANCE_EENMANSZAAK_MINOR = 43;
  * `house.native.instances`, `house.native.instanceRemove`, and the `house-setup-file` upload target).
  */
 export const HOUSE_NATIVE_MINOR = 44;
+
+/**
+ * Session protocol minor (major 5) with Whombat House's Apple Home bridge (`house.appleHome`, `house.appleHome.set`,
+ * `house.appleHome.devices`, `house.appleHome.fromHa`, `house.appleHome.unpair`, `house.appleHome.reset`; owner only).
+ * Apps below it get `not_found` from these ops.
+ */
+export const HOUSE_APPLE_HOME_MINOR = 56;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -9,6 +9,7 @@ import type {
   HouseActionCommand,
   HouseActionErrorCode,
   HouseActionState,
+  HouseAppleHomeSettings,
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseClimateLimits,
@@ -41,6 +42,8 @@ export const houses = pgTable('houses', {
   temperatureUnit: text('temperature_unit').$type<HouseTempUnit>().notNull().default('C'),
   insideSensorIds: jsonb('inside_sensor_ids').$type<string[]>().notNull().default([]),
   climateLimits: jsonb('climate_limits').$type<HouseClimateLimits | null>(),
+  /** Whether the owner turned Whombat's Apple Home bridge on, and what it shows; null: never set (off). */
+  appleHome: jsonb('apple_home').$type<HouseAppleHomeSettings | null>(),
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });

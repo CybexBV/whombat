@@ -52,6 +52,7 @@ import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
+import { appleHomeViewerFor } from './apple-home-principal';
 import { houseServiceFor } from './service';
 
 function normalizeLimits(
@@ -112,7 +113,11 @@ export async function validateHouseActionTarget(
     action: HouseActionCommand;
   },
 ) {
-  const viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
+  const viewer =
+    params.viewer ??
+    (await viewerForActor(db, params.burrowId, params.actorId)) ??
+    // Apple Home's signer acts only on the devices the owner showed there, and only while Apple Home is on.
+    (await appleHomeViewerFor(db, params.burrowId, params.actorId));
   if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
 
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, params.burrowId));
@@ -285,8 +290,13 @@ async function prepareAndRunHouseAction(
   tx: Tx,
   ctx: ApplyContext,
   op: 'house.act' | 'house.door',
-  input: { deviceId: string; capabilityId: string; action: HouseActionCommand },
+  input: { deviceId: string; capabilityId: string; action: HouseActionCommand; notAfter?: string },
 ): Promise<HouseActionResult> {
+  // A write with a deadline (Apple Home's) that comes too late is never sent: a door must not move long after a tap.
+  const notAfter = input.notAfter ? Date.parse(input.notAfter) : null;
+  if (notAfter !== null && ctx.now.getTime() > notAfter) {
+    throw taggedError('conflict', 'not_reached', 'That came too late to send.');
+  }
   const checked = await validateHouseActionTarget(tx, {
     burrowId: ctx.burrow.id,
     actorId: ctx.actor.id,
@@ -399,6 +409,9 @@ async function prepareAndRunHouseAction(
       if (rechecked.src.id !== sourceId || rechecked.src.engine !== engineKind) {
         outcome = 'failed';
         errorCode = 'source_changed';
+      } else if (notAfter !== null && services.clock().getTime() > notAfter) {
+        outcome = 'failed';
+        errorCode = 'not_reached';
       } else {
         const runtimeSvc = houseServiceFor(services);
         const freshHealth = runtimeSvc.sourceHealthFor(rechecked.src.id, rechecked.src.engine);
@@ -477,6 +490,8 @@ export const houseAct = defineCommand({
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     action: HouseEverydayAction,
+    /** Past this moment the action is not sent (writes from Apple Home carry one). */
+    notAfter: Timestamp.optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.act', input);
@@ -489,6 +504,8 @@ export const houseDoor = defineCommand({
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     action: HouseDoorCommand,
+    /** Past this moment the action is not sent (writes from Apple Home carry one). */
+    notAfter: Timestamp.optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.door', input);

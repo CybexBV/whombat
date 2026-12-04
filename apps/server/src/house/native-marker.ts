@@ -1,10 +1,10 @@
 /**
  * Synchronizes the appliance's native House marker (`/var/lib/whombat/house-native`) through the
  * manager (`POST /v1/house/native { enabled }`): set when at least one enabled native house source
- * exists, cleared when the last native source is removed.
+ * exists or Apple Home is on (its bridge runs in the house service), cleared when neither is left.
  */
-import { and, eq } from 'drizzle-orm';
-import { houseSources } from '../db/schema/index';
+import { and, eq, sql } from 'drizzle-orm';
+import { houseSources, houses } from '../db/schema/index';
 import { ManagerCallError, type ManagerPort } from '../managed/ports';
 import type { Services } from '../services';
 
@@ -20,12 +20,19 @@ export async function syncHouseNativeMarker(services: Services): Promise<boolean
   const manager = houseManagers.get(services);
   if (!manager?.houseNative) return false;
 
-  const rows = await services.db
-    .select({ id: houseSources.id })
-    .from(houseSources)
-    .where(and(eq(houseSources.engine, 'native'), eq(houseSources.enabled, true)))
-    .limit(1);
-  const enabled = rows.length > 0;
+  const [native, appleHome] = await Promise.all([
+    services.db
+      .select({ id: houseSources.id })
+      .from(houseSources)
+      .where(and(eq(houseSources.engine, 'native'), eq(houseSources.enabled, true)))
+      .limit(1),
+    services.db
+      .select({ id: houses.id })
+      .from(houses)
+      .where(sql`${houses.appleHome} ->> 'enabled' = 'true'`)
+      .limit(1),
+  ]);
+  const enabled = native.length > 0 || appleHome.length > 0;
 
   try {
     await manager.houseNative(enabled);

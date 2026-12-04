@@ -31,6 +31,7 @@ import { FIND_MY_COMMANDS } from '../hosts/findmy-places';
 import { FIND_MY_TIMELINE_COMMANDS } from '../hosts/findmy-timeline';
 import { FIND_MY_WATCH_COMMANDS } from '../hosts/findmy-watch';
 import { FOLLOWED_TASK_COMMANDS } from '../hosts/followed';
+import { HOUSE_APPLE_HOME_COMMANDS } from '../house/apple-home';
 import { HOUSE_COMMANDS } from '../house/commands';
 import { INCIDENT_COMMANDS } from '../incidents/store';
 import { THING_WATCH_COMMANDS } from '../incidents/thing-watch';
@@ -253,6 +254,7 @@ export const COMMANDS: CommandDef[] = [
   ...FINANCE_COMMANDS,
   // Whombat House (docs/decisions/house.md).
   ...HOUSE_COMMANDS,
+  ...HOUSE_APPLE_HOME_COMMANDS,
   // The agent's T3 Code thread launches (idempotent launch record and unanswered notice).
   ...T3_LAUNCH_COMMANDS,
 ] as CommandDef[];

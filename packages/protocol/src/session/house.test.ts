@@ -4,7 +4,7 @@ import { HouseWatchInput, HouseWatchOutput } from './house.js';
 import { UploadTarget } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import { API_OPERATIONS, createOperationAllowlist, SESSION_OPERATIONS } from './operations.js';
-import { HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
+import { HOUSE_APPLE_HOME_MINOR, HOUSE_MINOR, HOUSE_NATIVE_MINOR, SESSION_PROTOCOL } from './version.js';
 
 const HOUSE_API_OPS = [
   'house.status',
@@ -30,6 +30,15 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.setupCancel',
   'house.native.instances',
   'house.native.instanceRemove',
+] as const;
+
+const HOUSE_APPLE_HOME_API_OPS = [
+  'house.appleHome',
+  'house.appleHome.set',
+  'house.appleHome.devices',
+  'house.appleHome.fromHa',
+  'house.appleHome.unpair',
+  'house.appleHome.reset',
 ] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
@@ -68,7 +77,12 @@ describe('Whombat House protocol surface (minor 42)', () => {
 
   it('excludes all House ops from the assistant settings tools and from member allowlist in step 1a', () => {
     const allowlist = createOperationAllowlist();
-    for (const op of [...HOUSE_API_OPS, ...HOUSE_NATIVE_API_OPS, 'house.watch']) {
+    for (const op of [
+      ...HOUSE_API_OPS,
+      ...HOUSE_NATIVE_API_OPS,
+      ...HOUSE_APPLE_HOME_API_OPS,
+      'house.watch',
+    ]) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
       // Members do not receive House ops yet in step 1a.
       expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
@@ -110,5 +124,24 @@ describe('Whombat House protocol surface (minor 42)', () => {
         name: 'home.knxproj',
       }).success,
     ).toBe(false);
+  });
+
+  it('registers the Apple Home ops (HOUSE_APPLE_HOME_MINOR) with their safety and the setup code as a secret', () => {
+    expect(HOUSE_APPLE_HOME_MINOR).toBe(56);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_APPLE_HOME_MINOR);
+    for (const op of HOUSE_APPLE_HOME_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+    }
+    expect(OPERATION_SAFETY['house.appleHome']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.appleHome.devices']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.appleHome.fromHa']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.appleHome.set']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.appleHome.unpair']).toEqual({ destructive: true, retry: 'never' });
+    expect(OPERATION_SAFETY['house.appleHome.reset']).toEqual({ destructive: true, retry: 'never' });
+    expect(resendAfterNotFound('house.appleHome.reset')).toBe(false);
+    // The setup code lets an Apple device pair with the house: it travels only in secret ops.
+    expect(API_OPERATIONS.get('house.appleHome')?.secret).toBe(true);
+    expect(API_OPERATIONS.get('house.appleHome.reset')?.secret).toBe(true);
+    expect(API_OPERATIONS.get('house.appleHome.set')?.secret).toBe(false);
   });
 });

@@ -35,6 +35,8 @@ import {
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import { AppleHomeFeeder } from './apple-home-feeder';
+import { parseAppleHomeSettings } from './apple-home-principal';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, HomeAssistantBridgeEngine } from './ha-bridge';
 import { NativeHouseEngine } from './native-engine';
@@ -84,6 +86,8 @@ export class HouseService {
   readonly ha: HomeAssistantBridgeEngine;
   readonly victron: VictronHouseEngine;
   readonly native: NativeHouseEngine;
+  /** Whombat's Apple Home bridge, as the server feeds it and runs its writes. */
+  readonly appleHome: AppleHomeFeeder;
 
   /** sessionKey → currently watched room. */
   readonly #watches = new Map<string, WatchEntry>();
@@ -137,6 +141,7 @@ export class HouseService {
       nativeSocketPath?: string | null;
       nativeReconnectFirstMs?: number;
       nativeReconnectMaxMs?: number;
+      appleHomeThrottleMs?: number;
     } = {},
   ) {
     this.#frameThrottleMs = options.frameThrottleMs ?? HOUSE_FRAME_THROTTLE_MS;
@@ -178,6 +183,12 @@ export class HouseService {
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
     });
+    this.appleHome = new AppleHomeFeeder(services, this.native, {
+      loadSnapshot: (burrowId) =>
+        this.#snapshotLoader ? this.#snapshotLoader(services, burrowId, {}) : Promise.resolve(null),
+      throttleMs: options.appleHomeThrottleMs,
+    });
+    this.native.setAppleHomeListener(this.appleHome);
 
     this.#stopConnLifecycle = onConnectionLifecycle(services, (event) => {
       if (event.type === 'tiers' || this.#closed) return;
@@ -309,6 +320,13 @@ export class HouseService {
     }
     const insideSensorSet = new Set(house.insideSensorIds);
     const deviceById = new Map(devices.map((d) => [d.id, d]));
+    // Apple Home shows its picks live, so their states must keep coming from Home Assistant too.
+    const appleHome = parseAppleHomeSettings(house.appleHome);
+    const appleHomeDeviceIds = new Set(
+      appleHome.enabled
+        ? [...appleHome.picks.exposedDeviceIds, ...appleHome.picks.doors.exposedDeviceIds]
+        : [],
+    );
 
     // Watched rooms for this burrow.
     const watchedRoomIds = new Set<string>();
@@ -363,6 +381,7 @@ export class HouseService {
             dev.placement === 'technical' ||
             insideSensorSet.has(cap.id) ||
             forYouDeviceIds.has(dev.id) ||
+            appleHomeDeviceIds.has(dev.id) ||
             cap.kind === 'climate' ||
             (cap.kind === 'sensor' &&
               (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'));
@@ -729,6 +748,7 @@ export class HouseService {
   /** Emits an ephemeral `house.reset` frame on the `house:<burrowId>` topic when house structure changes. */
   emitReset(burrowId: string, revision: number, houseId: string): void {
     if (this.#closed) return;
+    this.appleHome.houseChanged(burrowId);
     // Bump live version past any pre-reset frame and clear compact diff baselines / throttle windows for this burrow.
     this.nextLiveVersion(burrowId);
     for (const [subKey, state] of this.#subFrameState) {
@@ -754,6 +774,7 @@ export class HouseService {
    */
   scheduleUpdate(burrowId: string, opts?: { immediate?: boolean }): void {
     if (this.#closed) return;
+    this.appleHome.houseChanged(burrowId);
     const now = this.services.clock().getTime();
     let st = this.#emitState.get(burrowId);
     if (!st) {
@@ -1067,6 +1088,7 @@ export class HouseService {
     this.#disconnectedSources.clear();
     this.ha.close();
     this.victron.close();
+    this.appleHome.close();
     this.native.close();
   }
 }

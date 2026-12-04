@@ -349,6 +349,8 @@ export const houseRemove = defineCommand({
         else if (s.engine === 'native') svc.native.detachSource(s.id);
       }
       svc.emitReset(burrowId, nextRev, removedHouseId);
+      // A removed house leaves Apple Home before the house service may stop.
+      await svc.appleHome.resync();
       await syncHouseNativeMarker(services);
     });
 
