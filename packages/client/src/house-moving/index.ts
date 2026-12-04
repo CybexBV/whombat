@@ -416,6 +416,21 @@ export function houseMoveAskText(ask: HouseMoveAsk, locale?: string | null): str
   return interpolate(template, { name: ask.name });
 }
 
+/**
+ * A checked device's line: whether it answers, and when only some of what it does works, how much (`Partly answers · 1
+ * of 2 controls`). A device that answers with nothing working doesn't answer.
+ */
+export function houseMoveAnswersLine(
+  device: { available: boolean; liveCapabilities: number; totalCapabilities: number },
+  locale?: string | null,
+): { text: string; answers: boolean } {
+  const w = houseMovingWords(locale).move;
+  const { liveCapabilities: live, totalCapabilities: total } = device;
+  if (!device.available || (live === 0 && total > 0)) return { text: w.silent, answers: false };
+  if (live >= total) return { text: w.answers, answers: true };
+  return { text: interpolate(w.answersPartly, { live, total }), answers: true };
+}
+
 /** The moving screens' words in a locale, with the counts and names filled in by the screens. */
 export function houseMovingWords(locale?: string | null) {
   return movingWords(locale);

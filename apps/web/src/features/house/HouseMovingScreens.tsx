@@ -15,6 +15,7 @@ import {
 } from '@whombat/client/house-ha-automations/react';
 import {
   houseMoveActive,
+  houseMoveAnswersLine,
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
@@ -823,24 +824,23 @@ export function HouseMovePage({
           {!check.nativeAnswering ? (
             <p className={styles.errorNote}>{interpolate(w.move.notAnswering, { integration })}</p>
           ) : null}
-          {check.devices.map((d) => (
-            <Row
-              key={d.deviceId}
-              title={
-                <span
-                  className={styles.nativeHealth}
-                  data-health={d.available ? 'answering' : 'not_answering'}
-                >
-                  {d.name}
-                </span>
-              }
-              line={
-                d.available
-                  ? interpolate(w.move.answers, { live: d.liveCapabilities, total: d.totalCapabilities })
-                  : w.move.silent
-              }
-            />
-          ))}
+          {check.devices.map((d) => {
+            const said = houseMoveAnswersLine(d, locale);
+            return (
+              <Row
+                key={d.deviceId}
+                title={
+                  <span
+                    className={styles.nativeHealth}
+                    data-health={said.answers ? 'answering' : 'not_answering'}
+                  >
+                    {d.name}
+                  </span>
+                }
+                line={said.text}
+              />
+            );
+          })}
           <p className={styles.hint}>
             {interpolate(w.move.checkedAt, { time: formatHouseTime(check.checkedAt, { locale }) })}
             {move.state === 'checked' || move.state === 'switched'

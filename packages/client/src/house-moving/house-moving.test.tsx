@@ -30,6 +30,7 @@ import {
   houseMoveProofText,
   houseMoveRefusal,
   houseMoveRefusalText,
+  houseMoveAnswersLine,
   houseMoveRewriteText,
   houseMoveSourceView,
   houseMoveStateWord,
@@ -141,6 +142,19 @@ describe('house moving helpers', () => {
       next: null,
       moveBack: false,
     });
+  });
+
+  it('says a checked device answers, and how much only when part of it does', () => {
+    const w = houseMovingWords('en').move;
+    const line = (available: boolean, live: number, total: number) =>
+      houseMoveAnswersLine({ available, liveCapabilities: live, totalCapabilities: total }, 'en');
+    expect(line(true, 1, 1)).toEqual({ text: w.answers, answers: true });
+    const partly = line(true, 1, 2);
+    expect(partly.answers).toBe(true);
+    expect(partly.text).toContain('1');
+    expect(partly.text).toContain('2');
+    expect(line(true, 0, 2)).toEqual({ text: w.silent, answers: false });
+    expect(line(false, 1, 1)).toEqual({ text: w.silent, answers: false });
   });
 });
 

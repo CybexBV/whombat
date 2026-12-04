@@ -14,6 +14,7 @@ import {
 } from '@whombat/client/house-ha-automations/react';
 import {
   houseMoveActive,
+  houseMoveAnswersLine,
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
@@ -830,19 +831,18 @@ export function HouseMovePage({
             <Note tone="bad">{interpolate(w.move.notAnswering, { integration })}</Note>
           ) : null}
           <View>
-            {check.devices.map((d, idx) => (
-              <Row
-                key={d.deviceId}
-                first={idx === 0}
-                title={d.name}
-                line={
-                  d.available
-                    ? interpolate(w.move.answers, { live: d.liveCapabilities, total: d.totalCapabilities })
-                    : w.move.silent
-                }
-                lineColor={d.available ? theme.colors.mut : theme.colors.bad}
-              />
-            ))}
+            {check.devices.map((d, idx) => {
+              const said = houseMoveAnswersLine(d, locale);
+              return (
+                <Row
+                  key={d.deviceId}
+                  first={idx === 0}
+                  title={d.name}
+                  line={said.text}
+                  lineColor={said.answers ? theme.colors.mut : theme.colors.bad}
+                />
+              );
+            })}
           </View>
           <Note>
             {interpolate(w.move.checkedAt, { time: formatHouseTime(check.checkedAt, { locale }) })}

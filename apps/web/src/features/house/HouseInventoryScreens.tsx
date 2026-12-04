@@ -646,7 +646,7 @@ function InventoryDevice({
         <div className={styles.ctlTx}>
           <b>{formatInventoryStatus(d, locale)}</b>
           <small>
-            {[d.manufacturer, d.model, d.areaName, w.entities(d.entityCount)].filter(Boolean).join(' · ')}
+            {[d.manufacturer, d.model, d.areaName].filter(Boolean).join(' · ')}
           </small>
         </div>
         <div className={styles.ctlEnd}>

@@ -13,7 +13,7 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     rowLine: '{integrations} · {devices}',
     integrations: { one: '{count} integration', other: '{count} integrations' },
     devices: { one: '{count} device', other: '{count} devices' },
-    entities: { one: '{count} entity', other: '{count} entities' },
+    entities: { one: '{count} reading or control', other: '{count} readings and controls' },
     read: {
       at: 'Read at {when}',
       version: 'Home Assistant {version}',
@@ -39,7 +39,7 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     },
     parts: {
       devices: 'devices',
-      entities: 'entities',
+      entities: 'readings and controls',
       areas: 'areas',
       config_entries: 'integrations',
       manifests: 'integration details',
@@ -148,7 +148,7 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     rowLine: '{integrations} · {devices}',
     integrations: { one: '{count} integratie', other: '{count} integraties' },
     devices: { one: '{count} apparaat', other: '{count} apparaten' },
-    entities: { one: '{count} entiteit', other: '{count} entiteiten' },
+    entities: { one: '{count} meting of bediening', other: '{count} metingen en bedieningen' },
     read: {
       at: 'Gelezen om {when}',
       version: 'Home Assistant {version}',
@@ -174,7 +174,7 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     },
     parts: {
       devices: 'apparaten',
-      entities: 'entiteiten',
+      entities: 'metingen en bedieningen',
       areas: 'ruimtes',
       config_entries: 'integraties',
       manifests: 'details van integraties',

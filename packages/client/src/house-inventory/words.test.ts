@@ -86,7 +86,7 @@ describe('House inventory words', () => {
         ...over,
       });
     expect(line({})).toBe('2 devices');
-    expect(line({ deviceCount: 0 })).toBe('5 entities');
+    expect(line({ deviceCount: 0 })).toBe('5 readings and controls');
     expect(line({ custom: true, state: 'setup_retry' }).split(' · ')).toHaveLength(3);
     expect(line({ disabled: true, state: 'not_loaded' }).split(' · ')).toHaveLength(2);
   });

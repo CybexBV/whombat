@@ -640,7 +640,7 @@ function InventoryDevice({
         <HouseSectionLabel>{d.name}</HouseSectionLabel>
         <HouseRow
           title={formatInventoryStatus(d, locale)}
-          sub={[d.manufacturer, d.model, d.areaName, w.entities(d.entityCount)].filter(Boolean).join(' · ')}
+          sub={[d.manufacturer, d.model, d.areaName].filter(Boolean).join(' · ')}
           first
         >
           <DecideButton
