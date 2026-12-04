@@ -145,6 +145,7 @@ export const HOUSE_HA_CHANGE_CODES = [
   'timer_idle_mapped_to_finished',
   'scene_attribute_omitted',
   'ha_turns_it_back_on',
+  'ha_starts_it_off',
   'helper_copied',
   'script_started_in_line',
   'brightness_rounded',

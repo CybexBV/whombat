@@ -191,6 +191,7 @@ export async function loadHouseSnapshot(
         roomName,
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,
+        entityCategory: cap.meta.entityCategory,
       });
 
       const meta = {

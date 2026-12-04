@@ -1092,24 +1092,36 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
       seenDeviceInPlatform.add(dev.id);
     }
 
+    // Entities with a config entry but no device (KNX's YAML entities, template entities made in the UI) belong to
+    // that entry's integration, which their platform names here.
+    const standaloneByPlatform = new Map<string, RawHaInventoryEntity[]>();
+    const addStandalone = (plat: string, ent: RawHaInventoryEntity) => {
+      let list = standaloneByPlatform.get(plat);
+      if (!list) {
+        list = [];
+        standaloneByPlatform.set(plat, list);
+      }
+      list.push(ent);
+    };
+    for (const [plat, list] of standaloneEntitiesByPlatform) for (const ent of list) addStandalone(plat, ent);
+    for (const list of standaloneEntitiesByEntryId.values()) {
+      for (const ent of list) {
+        const plat = ent.platform?.trim().toLowerCase();
+        if (plat) addStandalone(plat, ent);
+      }
+    }
+
+    // Zones and people are Home Assistant's own records, not integrations that bring devices.
+    const notIntegrations = new Set(['homekit', 'automation', 'script', 'scene', 'zone', 'person']);
     const allPlatforms = new Set<string>([
       ...devicesByPlatform.keys(),
-      ...[...standaloneEntitiesByPlatform.keys()].filter(
-        (p) =>
-          !HA_HELPER_DOMAINS.has(p) &&
-          p !== 'homekit' &&
-          p !== 'automation' &&
-          p !== 'script' &&
-          p !== 'scene',
-      ),
+      ...[...standaloneByPlatform.keys()].filter((p) => !HA_HELPER_DOMAINS.has(p) && !notIntegrations.has(p)),
     ]);
 
     for (const plat of allPlatforms) {
       const rawDevs = devicesByPlatform.get(plat) ?? [];
-      const standalone = (standaloneEntitiesByPlatform.get(plat) ?? []).filter(
-        (e) =>
-          !HA_HELPER_DOMAINS.has(domainOf(e.entity_id)) &&
-          !['automation', 'script', 'scene'].includes(domainOf(e.entity_id)),
+      const standalone = (standaloneByPlatform.get(plat) ?? []).filter(
+        (e) => !HA_HELPER_DOMAINS.has(domainOf(e.entity_id)) && !notIntegrations.has(domainOf(e.entity_id)),
       );
       if (rawDevs.length === 0 && standalone.length === 0) continue;
 

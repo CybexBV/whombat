@@ -1,1 +1,3 @@
 - House shows a Home Assistant light at its dimmest as on, and dimming a light very low no longer switches it off.
+- House no longer takes a camera’s settings, or a switch named for an alarm, for a door control.
+- More Home Assistant automations can move to House: Telegram messages, the sun above or below the horizon, arming the alarm for the night, and lights in several rooms when one has none.

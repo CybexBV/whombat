@@ -1518,3 +1518,131 @@ describe('what would behave differently in Whombat is refused or named', () => {
     expect(timer.program?.steps[0]).not.toHaveProperty('operation.durationSeconds');
   });
 });
+
+describe('what a dry run on a real Home Assistant found', () => {
+  const MOTION_ON = { trigger: 'state', entity_id: 'binary_sensor.hall_motion', to: 'on' };
+  const LAMP = { action: 'light.turn_on', target: { entity_id: 'light.living_lamp' } };
+
+  it('brings a plain Telegram message over as a house alert, and keeps the rest of Telegram there', () => {
+    const telegram = (data: Record<string, unknown>) =>
+      one({ triggers: [MOTION_ON], actions: [{ action: 'telegram_bot.send_message', data }] }).tr;
+    const leak = telegram({ title: 'Leak', message: 'Leak under the sink' });
+    expect(leak.status).toBe('can_move_with_changes');
+    expect(leak.program?.steps).toEqual([
+      { kind: 'notify', title: 'Leak', message: 'Leak under the sink', severity: 'alert' },
+    ]);
+    expect(leak.changes).toContainEqual(
+      expect.objectContaining({ code: 'notify_routed_to_house_alerts', from: 'telegram_bot.send_message' }),
+    );
+    for (const extra of [
+      { target: [123456789] },
+      { parse_mode: 'html' },
+      { inline_keyboard: ['Open:/open'] },
+      { disable_notification: true },
+    ]) {
+      expect(telegram({ message: 'Leak', ...extra }).reasons, JSON.stringify(extra)).toContainEqual(
+        expect.objectContaining({ code: 'unsupported_service_option', detail: Object.keys(extra)[0] }),
+      );
+    }
+    expect(
+      reasonCodes({ triggers: [MOTION_ON], actions: [{ action: 'telegram_bot.send_photo', data: {} }] }),
+    ).toEqual(['unsupported_service']);
+  });
+
+  it('reads the sun being below or above the horizon as night and day', () => {
+    const night = one({
+      triggers: [MOTION_ON],
+      conditions: [{ condition: 'state', entity_id: 'sun.sun', state: 'below_horizon' }],
+      actions: [LAMP],
+    }).tr;
+    expect(night.reasons).toEqual([]);
+    expect(night.program?.conditions).toEqual([
+      { kind: 'sun', is: 'night', sunriseOffsetMinutes: 0, sunsetOffsetMinutes: 0 },
+    ]);
+    const sunrise = one({
+      triggers: [{ trigger: 'state', entity_id: 'sun.sun', to: 'above_horizon' }],
+      actions: [LAMP],
+    }).tr;
+    expect(sunrise.program?.triggers).toEqual([{ kind: 'sun', event: 'sunrise', offsetMinutes: 0 }]);
+    // A hold on the sun's state means something else: it stays as it was.
+    expect(
+      reasonCodes({
+        triggers: [{ trigger: 'state', entity_id: 'sun.sun', to: 'below_horizon', for: { minutes: 10 } }],
+        actions: [LAMP],
+      }),
+    ).toEqual(['unmapped_entity']);
+  });
+
+  it('skips an area Home Assistant has nothing of that kind in, and refuses only when nothing is left', () => {
+    const lightsOff = (areas: string[], snap: Partial<HouseHaMigrationSnapshot> = {}) => {
+      const base = snapshot([
+        automation('under_test', {
+          triggers: [MOTION_ON],
+          actions: [{ action: 'light.turn_off', target: { area_id: areas } }],
+        }),
+      ]);
+      return translateHaMigrationSnapshot({ ...base, ...snap }, ctx()).automations[0];
+    };
+    // The bedroom exists but has no lights, in Home Assistant either.
+    const both = lightsOff(['living_room', 'bedroom']);
+    expect(both?.reasons).toEqual([]);
+    expect(both?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_living_lamp', command: { kind: 'turn_off' } }),
+    ]);
+    expect(both?.changes).toContainEqual(
+      expect.objectContaining({ code: 'area_target_expanded', entityId: 'living_room' }),
+    );
+    expect(lightsOff(['bedroom'])?.reasons.map((r) => r.code)).toEqual(['unmapped_area']);
+    // A light Home Assistant has there that Whombat doesn't know would be missed.
+    expect(
+      lightsOff(['living_room', 'bedroom'], {
+        entityAreaIds: { 'light.example_bedside': 'bedroom' },
+      })?.reasons.map((r) => r.code),
+    ).toEqual(['unmapped_area']);
+    // Without the entity registry the read can't tell.
+    expect(
+      lightsOff(['living_room', 'bedroom'], { missingParts: ['entities'] })?.reasons.map((r) => r.code),
+    ).toEqual(['unmapped_area']);
+  });
+
+  it('names that Home Assistant starts an automation off at every restart', () => {
+    const { tr } = one({
+      initial_state: false,
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [LAMP],
+    });
+    expect(tr.status).toBe('can_move_with_changes');
+    expect(tr.changes).toContainEqual(expect.objectContaining({ code: 'ha_starts_it_off' }));
+  });
+
+  it('calls a state trigger on a button’s event entity a button press', () => {
+    const triggers = [{ trigger: 'state', entity_id: 'event.example_wall_button_1' }];
+    expect(reasonCodes({ triggers, actions: [LAMP] })).toEqual(['button_press_not_brought_over']);
+    expect(
+      reasonCodes({ triggers: [{ trigger: 'state', entity_id: 'event.kitchen_remote' }], actions: [LAMP] }),
+    ).toEqual(['button_press_not_brought_over']);
+  });
+
+  it('arms the alarm for the night', () => {
+    const { tr } = one({
+      triggers: [{ trigger: 'time', at: '23:30' }],
+      actions: [
+        {
+          action: 'alarm_control_panel.alarm_arm_night',
+          target: { entity_id: 'alarm_control_panel.home_alarm' },
+        },
+      ],
+    });
+    expect(tr.reasons).toEqual([]);
+    expect(tr.program?.steps[0]).toMatchObject({
+      deviceId: 'hdv_home_alarm',
+      command: { kind: 'door', command: 'arm_night' },
+    });
+  });
+
+  it('keeps an automation with a Home Assistant start trigger there', () => {
+    expect(
+      reasonCodes({ triggers: [MOTION_ON, { trigger: 'homeassistant', event: 'start' }], actions: [LAMP] }),
+    ).toContain('unsupported_trigger');
+  });
+});

@@ -44,6 +44,27 @@ export {
 // Triggers
 // ---------------------------------------------------------------------------------------------------------------
 
+/**
+ * The sunrise or sunset a `sun.sun` state trigger waits for: Home Assistant's sun is below the horizon from sunset to
+ * sunrise. Only a plain `to` (with at most the other side as `from`) is that; a hold, an attribute or several states
+ * mean something else.
+ */
+function sunStateEvent(
+  toParsed: { values: string[] } | null,
+  fromParsed: { values: string[] } | null,
+  attribute: unknown,
+  forSeconds: number | undefined,
+): 'sunrise' | 'sunset' | null {
+  if (forSeconds || (attribute !== undefined && attribute !== null) || toParsed?.values.length !== 1)
+    return null;
+  const to = toParsed.values[0]?.toLowerCase();
+  const event = to === 'below_horizon' ? 'sunset' : to === 'above_horizon' ? 'sunrise' : null;
+  if (!event) return null;
+  const from = fromParsed?.values.map((v) => v.toLowerCase()) ?? [];
+  const other = to === 'below_horizon' ? 'above_horizon' : 'below_horizon';
+  return from.every((f) => f === other) ? event : null;
+}
+
 function translateStateTriggerForEntity(
   eid: string,
   raw: Record<string, unknown>,
@@ -77,6 +98,18 @@ function translateStateTriggerForEntity(
       return [];
     }
     c.changes.push({ code: 'unavailable_guard_built_in', entityId: eid });
+  }
+
+  // A remote's or wall switch's `event.*` entity changes state on every press: it is a button press.
+  if (eid.startsWith('event.')) {
+    c.reasons.push({ code: 'button_press_not_brought_over', platform: 'state', entityId: eid });
+    return [];
+  }
+
+  // The sun going below or above the horizon is sunset or sunrise.
+  if (eid === 'sun.sun') {
+    const event = sunStateEvent(toParsed, fromParsed, raw.attribute, forSeconds);
+    if (event) return [{ kind: 'sun', event, offsetMinutes: 0 }];
   }
 
   // 1. Presence via `person.*`

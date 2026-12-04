@@ -15,7 +15,7 @@ import {
   type HouseClimateLimits,
   type HouseDoorKind,
   type HouseTempUnit,
-  matchesDoorWords,
+  namesADoor,
   resolveClimateTarget,
 } from '@whombat/core';
 import { ConnectionChangedError, keepTarget } from '../../../connections/call-target';
@@ -258,6 +258,8 @@ export interface PlanHouseCallInput {
   isOwner?: boolean;
   /** Unit of `action.temperature` when different from `temperatureUnit` (defaults to `temperatureUnit`). */
   targetTemperatureUnit?: HouseTempUnit;
+  /** Home Assistant's entity category: a setting (`config`, `diagnostic`) is never a door control. */
+  entityCategory?: string | null;
   /** Source temperature unit (`C` or `F`) used by the entity and for thermostat defaults when HA omits them. */
   temperatureUnit?: HouseTempUnit;
 }
@@ -389,7 +391,8 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     domain === 'lock' ||
     domain === 'alarm_control_panel' ||
     (domain === 'cover' && DOOR_COVER_CLASSES.has(entityDeviceClass)) ||
-    (DOOR_WORD_GUARD_DOMAINS.has(domain) && matchesDoorWords(entityId, name, str(attrs.friendly_name)))
+    (DOOR_WORD_GUARD_DOMAINS.has(domain) &&
+      namesADoor({ entityCategory: input.entityCategory, names: [entityId, name, str(attrs.friendly_name)] }))
   ) {
     throw houseBadRequest('not_allowed', 'Door, lock and gate controls must use house.door.');
   }

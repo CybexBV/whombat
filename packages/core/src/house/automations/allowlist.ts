@@ -14,7 +14,7 @@ import {
   DOOR_COVER_CLASSES,
   EVERYDAY_COVER_CLASSES,
   isOwnerOnlyHaDomain,
-  matchesDoorWords,
+  namesADoor,
   READ_ONLY_ENGINES,
   resolveClimateTarget,
 } from '../classify.js';
@@ -160,7 +160,10 @@ export function isDoorControlCapability(
   if (
     (cap.kind === 'switch' || cap.kind === 'cover' || cap.kind === 'button') &&
     !(cap.ownerSetClass && cap.deviceClass === 'everyday') &&
-    matchesDoorWords(cap.deviceName, cap.capabilityName, cap.roomName, cap.entityId)
+    namesADoor({
+      entityCategory: cap.meta.entityCategory,
+      names: [cap.deviceName, cap.capabilityName, cap.roomName, cap.entityId],
+    })
   ) {
     return true;
   }

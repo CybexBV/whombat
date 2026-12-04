@@ -190,6 +190,7 @@ export function deviceNeedsClass(
         roomName,
         readOnly: c.readOnly || sourceReadOnly,
         needsCode: c.meta.needsCode,
+        entityCategory: c.meta.entityCategory,
       }).needsClass,
   );
 }

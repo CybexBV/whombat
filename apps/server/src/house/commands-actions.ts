@@ -261,6 +261,7 @@ export async function validateHouseActionTarget(
     roomName,
     readOnly: cap.readOnly || src.readOnly,
     needsCode: cap.meta.needsCode,
+    entityCategory: cap.meta.entityCategory,
   });
 
   if (params.op === 'house.act' && classification.doorKind !== null) {
@@ -568,6 +569,7 @@ async function prepareAndRunHouseAction(
       isOwner: viewer.role === 'owner',
       targetTemperatureUnit: house.temperatureUnit,
       temperatureUnit: capabilityUnit,
+      entityCategory: cap.meta.entityCategory,
     });
     doorAuditTitle = preview.title;
   }
