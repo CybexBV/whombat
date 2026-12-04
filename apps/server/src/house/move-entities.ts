@@ -36,7 +36,8 @@ type SourceRow = typeof houseSources.$inferSelect;
 /**
  * The integration each Home Assistant House device's entities come from, for a device whose own Home Assistant device
  * doesn't say (an entity without a device): the platform the Home Assistant sync recorded on its capabilities, else the
- * integration the stored inventory lists the entity under.
+ * integration the stored inventory lists the entity under. Only integrations whose entities move one by one: for the
+ * others an entity without a device takes no part in a move, as before.
  */
 export function entityIntegrations(
   devices: readonly DeviceRow[],
@@ -47,23 +48,33 @@ export function entityIntegrations(
   for (const snap of snapshots)
     for (const integ of snap?.integrations ?? []) {
       const native = integ.nativeIntegration ?? mapHaDomainToNative(integ.domain);
-      if (!native) continue;
+      if (!native || !ENTITY_MATCHED_INTEGRATIONS.has(native)) continue;
       for (const dev of integ.devices)
         if (!dev.haDeviceId && dev.primaryEntityId) byEntity.set(dev.primaryEntityId.toLowerCase(), native);
     }
   const out = new Map<string, HouseIntegrationId>();
-  const capsByDevice = new Map<string, CapabilityRow[]>();
-  for (const c of capabilities) capsByDevice.set(c.deviceId, [...(capsByDevice.get(c.deviceId) ?? []), c]);
+  const capsByDevice = groupByDevice(capabilities);
   for (const d of devices) {
     for (const c of capsByDevice.get(d.id) ?? []) {
+      const platform = c.meta.haPlatform ? mapHaDomainToNative(c.meta.haPlatform) : null;
       const found =
-        (c.meta.haPlatform ? mapHaDomainToNative(c.meta.haPlatform) : null) ??
+        (platform && ENTITY_MATCHED_INTEGRATIONS.has(platform) ? platform : null) ??
         (c.entityId ? byEntity.get(c.entityId.toLowerCase()) : undefined);
       if (found) {
         out.set(d.id, found);
         break;
       }
     }
+  }
+  return out;
+}
+
+function groupByDevice(capabilities: readonly CapabilityRow[]): Map<string, CapabilityRow[]> {
+  const out = new Map<string, CapabilityRow[]>();
+  for (const c of capabilities) {
+    const list = out.get(c.deviceId);
+    if (list) list.push(c);
+    else out.set(c.deviceId, [c]);
   }
   return out;
 }
@@ -101,9 +112,7 @@ export function matchEntitiesForHouse(input: {
     staying: [],
     unclear: [],
   };
-  const capsByDevice = new Map<string, CapabilityRow[]>();
-  for (const c of input.haCapabilities)
-    capsByDevice.set(c.deviceId, [...(capsByDevice.get(c.deviceId) ?? []), c]);
+  const capsByDevice = groupByDevice(input.haCapabilities);
 
   for (const integration of ENTITY_MATCHED_INTEGRATIONS) {
     const sources = input.nativeSources.filter((s) => s.nativeIntegration === integration);
