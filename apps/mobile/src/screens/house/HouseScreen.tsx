@@ -616,7 +616,16 @@ export function HouseScreen() {
                 }
 
                 if (tile.kind === 'technical') {
-                  const lines = formatHouseTechnicalTileLines(tile, locale, { gridAnswering: !haDown });
+                  // About as many characters as the tile's line holds at this text size (13pt, 12pt padding each side).
+                  const lineChars =
+                    typeof tileWidth === 'number'
+                      ? Math.floor((tileWidth - 26) / (7.2 * fontScale))
+                      : undefined;
+                  const lines = formatHouseTechnicalTileLines(tile, locale, {
+                    gridAnswering: !haDown,
+                    lineChars,
+                    maxLines: 3,
+                  });
                   const sub = lines.join(', ');
                   const inner = (
                     <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
