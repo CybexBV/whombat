@@ -17,6 +17,7 @@ import {
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
+  houseMoveHandoffRefusalText,
   houseMoveNames,
   houseMoveNext,
   houseMoveOutcomeUnknown,
@@ -43,7 +44,7 @@ import {
 import { integrationName } from '@whombat/client/house-native';
 import type { HouseHaAutomationHandoff, HouseIntegrationId, HouseSourceSummary } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
@@ -592,7 +593,7 @@ export function HouseMovePreviewPage({
       {p.blocks.length > 0 ? (
         <Section label={w.preview.blocked}>
           {p.blocks.map((b, i) => {
-            const t = houseMoveBlockText(b, locale);
+            const t = houseMoveBlockText(b, locale, { integration });
             // biome-ignore lint/suspicious/noArrayIndexKey: a block has no id of its own
             return <ProblemBox key={`${b.code}-${i}`} text={t.text} lines={[t.reason, t.fix]} />;
           })}
@@ -699,6 +700,8 @@ export function HouseMovePage({
   const w = houseMovingWords(locale);
   const ha = houseHaAutomationsText(locale);
   const q = useHouseMove(burrow, moveId);
+  // One step at a time: a second tap while one is on its way never sends it again.
+  const inFlight = useRef(false);
   const switchStep = useSwitchHouseMove(burrow);
   const checkStep = useCheckHouseMove(burrow);
   const confirmStep = useConfirmHouseMove(burrow);
@@ -725,15 +728,23 @@ export function HouseMovePage({
 
   const integration = integrationName(move.nativeIntegration);
   const title = houseMoveTitle(move, locale);
-  const backTitle = interpolate(w.move.moveBackTitle, { name: houseMoveNames(move, locale) || integration });
+  // Before the switch nothing has changed, so Move back only cancels the plan.
+  const prepared = move.state === 'prepared';
+  const backName = houseMoveNames(move, locale) || integration;
+  const backTitle = interpolate(prepared ? w.move.cancelTitle : w.move.moveBackTitle, { name: backName });
+  const backLabel = prepared ? w.move.cancel : w.move.moveBack;
   const steps = houseMoveSteps(move);
   const { next, moveBack: canMoveBack } = houseMoveNext(move);
   const network = move.sharing === 'takeover';
+  // Home Assistant has to answer for a whole network again before it can take it back.
+  const networkBack = network && (move.state === 'switched' || move.state === 'checked');
   const check = move.checkResult;
   const allAnswer = Boolean(check?.nativeAnswering && check.devices.every((d) => d.available));
 
   // Switch, confirm and Move back are never sent twice: a lost answer reads the move again instead.
   const run = async (step: typeof switchStep) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setNote(null);
     setSaid(null);
     try {
@@ -745,18 +756,28 @@ export function HouseMovePage({
           : { text: houseMoveRefusalText(err, locale), unsure: false },
       );
       void q.refetch();
+    } finally {
+      inFlight.current = false;
     }
   };
 
   const offHa = async (h: HouseHaAutomationHandoff, confirmManual: boolean) => {
-    if (!h.replacementAutomationId) return;
+    if (!h.replacementAutomationId || inFlight.current) return;
+    inFlight.current = true;
     setNote(null);
     setSaid(null);
     try {
       const res = await switchOff.mutateAsync({ whombatId: h.replacementAutomationId, confirmManual });
       setSaid(ha.switchOutcomeText(res.outcome));
     } catch (err) {
-      setNote({ text: ha.refusalText(err), unsure: false });
+      setNote(
+        houseMoveOutcomeUnknown(err)
+          ? { text: w.move.notSure, unsure: true }
+          : { text: houseMoveHandoffRefusalText(err, locale), unsure: false },
+      );
+      void q.refetch();
+    } finally {
+      inFlight.current = false;
     }
   };
 
@@ -848,7 +869,11 @@ export function HouseMovePage({
           }}
         >
           <Text size={15} weight={600}>
-            {move.state === 'confirmed' ? w.move.confirmed : w.move.rolledBack}
+            {move.state === 'confirmed'
+              ? w.move.confirmed
+              : move.switchedAt
+                ? w.move.rolledBack
+                : w.move.cancelled}
           </Text>
           {move.state === 'confirmed' ? <Note>{w.move.noMoveBack}</Note> : null}
         </View>
@@ -868,11 +893,13 @@ export function HouseMovePage({
         <AskBox
           title={backTitle}
           body={
-            network
-              ? `${w.move.moveBackBody} ${interpolate(w.move.moveBackNetwork, { integration })}`
-              : w.move.moveBackBody
+            prepared
+              ? w.move.cancelBody
+              : networkBack
+                ? `${w.move.moveBackBody} ${interpolate(w.move.moveBackNetwork, { integration })}`
+                : w.move.moveBackBody
           }
-          confirm={moveBack.isPending ? w.move.movingBack : w.move.moveBack}
+          confirm={moveBack.isPending ? (prepared ? w.move.cancelling : w.move.movingBack) : backLabel}
           cancel={w.move.keep}
           busy={moveBack.isPending}
           onCancel={() => setAskBack(false)}
@@ -901,7 +928,7 @@ export function HouseMovePage({
           ) : null}
           {canMoveBack ? (
             <Button
-              label={w.move.moveBack}
+              label={backLabel}
               variant="secondary"
               disabled={running}
               onPress={() => setAskBack(true)}
@@ -933,7 +960,11 @@ export function HouseMovePage({
                   variant="secondary"
                   accessibilityLabel={`${w.handoff.bringOver}: ${h.haAutomationName}`}
                   onPress={() =>
-                    onOpenHaAutomation({ kind: 'automation', haEntityId: h.haAutomationEntityId })
+                    onOpenHaAutomation({
+                      sourceId: h.haSourceId,
+                      kind: 'automation',
+                      haEntityId: h.haAutomationEntityId,
+                    })
                   }
                 />
               ) : h.status === 'offer_turn_off' ? (
@@ -951,6 +982,23 @@ export function HouseMovePage({
                   accessibilityLabel={`${w.handoff.switchedByHand}: ${h.haAutomationName}`}
                   onPress={() => void offHa(h, true)}
                 />
+              ) : h.status === 'turning_off' ? (
+                // Home Assistant never said whether it went off: try again, or say it's off there.
+                <>
+                  <Button
+                    label={w.handoff.switchOff}
+                    disabled={running}
+                    accessibilityLabel={`${w.handoff.switchOff}: ${h.haAutomationName}`}
+                    onPress={() => void offHa(h, false)}
+                  />
+                  <Button
+                    label={w.handoff.switchedByHand}
+                    variant="secondary"
+                    disabled={running}
+                    accessibilityLabel={`${w.handoff.switchedByHand}: ${h.haAutomationName}`}
+                    onPress={() => void offHa(h, true)}
+                  />
+                </>
               ) : null}
             </View>
           ))}
