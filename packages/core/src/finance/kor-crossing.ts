@@ -161,8 +161,19 @@ export function findThresholdCrossing<T extends ThresholdTimelineItem>(
   items: readonly T[],
   limit: number,
 ): { item: T; before: number } | null {
+  if (sumMinor(items.map((i) => i.amount)) <= limit) return null;
+  return firstThresholdCrossing(items, limit);
+}
+
+/**
+ * The first sale, in date order, that takes the running total over `limit`, kept when a later credit brings the year
+ * back under it: where a sale is taxed is settled when it is made.
+ */
+export function firstThresholdCrossing<T extends ThresholdTimelineItem>(
+  items: readonly T[],
+  limit: number,
+): { item: T; before: number } | null {
   const ordered = [...items].sort(compareTimeline);
-  if (sumMinor(ordered.map((i) => i.amount)) <= limit) return null;
   let running = 0;
   for (const item of ordered) {
     const next = addMinor(running, item.amount);

@@ -39,6 +39,7 @@ import type {
 import { checkIcpCustomerVatId, isOtherEuVatId, roundIcpWholeEuros } from './icp.js';
 import {
   findThresholdCrossing,
+  firstThresholdCrossing,
   korCounts,
   korEndedBefore,
   korLineHasTreatment,
@@ -198,7 +199,7 @@ export function distanceSalesExceeded(lines: readonly RevenueThresholdLine[]): b
 
 /**
  * Places each qualifying sale of one year: in the Netherlands before the sale that passes €10,000, in the customer's
- * country from it on; all year when last year passed €10,000; from its start day when the owner charges the
+ * country from it on (also when a later credit brings the year back under it); all year when last year passed €10,000; from its start day when the owner charges the
  * customer's country's VAT (by choice or after passing the limit). A reversal or credit note linked to its sale is
  * placed where that sale was, this year or (through `originalAbroad`) last year.
  */
@@ -221,11 +222,10 @@ export function placeDistanceSales(
     .map(([country, amounts]) => ({ country, amount: sumMinor(amounts), lineCount: amounts.length }))
     .filter((r) => r.amount !== 0)
     .sort((a, b) => a.country.localeCompare(b.country));
-  const crossing = findThresholdCrossing(
-    timelineFromLines(qualifying.map((l) => ({ ...l, taxed: taxedLine(l) }))),
-    EU_DISTANCE_SALES_LIMIT_CENTS,
-  );
-  const c = crossing?.item;
+  const timeline = timelineFromLines(qualifying.map((l) => ({ ...l, taxed: taxedLine(l) })));
+  // The sale that passed €10,000 stays abroad, and the sales after it, when a later credit brings the year back under
+  // it (the credit follows the sale it credits); the counter shows the year's net.
+  const c = firstThresholdCrossing(timeline, EU_DISTANCE_SALES_LIMIT_CENTS)?.item;
   const byOwnDay = (line: RevenueThresholdLine) =>
     options.previousYearExceeded ||
     options.chosenAbroadOn(line.entryDate) ||
@@ -241,7 +241,7 @@ export function placeDistanceSales(
   return {
     total: sumMinor(qualifying.map((l) => l.amount)),
     byCountry,
-    crossingSale: crossingSaleOf(c),
+    crossingSale: crossingSaleOf(findThresholdCrossing(timeline, EU_DISTANCE_SALES_LIMIT_CENTS)?.item),
     toCheck: thresholdBookings(lines.filter(listedToCheck), (l) => distanceSaleClass(l) === 'account_check'),
     isAbroad: (line) => {
       if (distanceSaleClass(line) !== 'qualifying') return false;

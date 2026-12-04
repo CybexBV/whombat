@@ -397,6 +397,23 @@ describe('the €10,000 for goods sent to private customers elsewhere in the EU'
     expect(q3.kor.thisYear).toBe(550_000);
   });
 
+  it('keeps a sale that passed €10,000 abroad when a later credit brings the year under it', () => {
+    const lines = [
+      consumer(1, '2026-02-10', 600_000),
+      consumer(2, '2026-05-10', 500_000, 'DE'),
+      { ...consumer(3, '2026-07-10', -200_000), creditsEntryId: eid(1) },
+    ];
+    const euKor = { euKorToday: true, euKorInQuarter: true, euKorCountriesInQuarter: ['BE', 'DE'] };
+    const q2 = thresholds(lines, { quarter: '2026-Q2', settings: euKor });
+    expect(q2.euKor.quarterReport.rows.find((r) => r.country === 'DE')?.amount).toBe(500_000);
+    // The counter shows the year's net, under €10,000.
+    expect(q2.distanceSales).toMatchObject({
+      thisYear: 900_000,
+      thisYearExceeded: false,
+      crossingSale: null,
+    });
+  });
+
   it('places every sale abroad when last year passed €10,000, and from its start day for a choice', () => {
     const prev = [consumer(1, '2025-06-01', 1_100_000)];
     const lines = [consumer(2, '2026-02-01', 100_000), consumer(3, '2026-08-01', 100_000, 'DE')];

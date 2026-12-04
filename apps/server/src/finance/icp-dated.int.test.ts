@@ -1,8 +1,9 @@
 /**
  * The Opgaaf ICP and EU-KOR over time, against real Postgres: settings changed partway through a year (EU-KOR left in
  * May, a monthly cadence from 1 March, a yearly permit dropped in April, a permit date entered in January), corrections
- * booked later (a reversal of December's goods, a credit of an earlier shipment abroad), a customer edited after
- * posting, an empty period, and an older app reading and editing a sales invoice (also when its edit is stale).
+ * booked later (a reversal of December's goods, a credit of an earlier shipment abroad, a credit that brings the year
+ * under €10,000 after a sale passed it), a customer edited after posting, an empty period, and an older app reading and
+ * editing a sales invoice (also when its edit is stale).
  *
  * Needs Postgres: the reports read booked entries, reversals and documents through their snapshots, the settings
  * history from `finance_admin_changes`, and the period package is streamed from them.
@@ -166,6 +167,53 @@ describe('EU-KOR over the year', () => {
       ['BE', 0],
       ['DE', 0],
     ]);
+  });
+
+  it('keeps a sale where it was when it passed €10,000, after a later credit brings the year under it', async () => {
+    const adminId = await business('EuKorDatedCrossingBiz', { euKor: true, euKorCountries: ['BE', 'DE'] });
+    await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
+    const be = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
+    const de = await seedParty(adminId, 'Anna Beispiel', { vatId: null, country: 'DE' });
+    const document = (issueDate: string, net: number, credits: string | null = null) =>
+      seedDossier({
+        adminId,
+        kind: credits ? 'sales_credit_note' : 'sales_invoice',
+        counterpartyId: be,
+        issueDate,
+        invoiceNumber: `V-${issueDate}`,
+        net,
+        vat: Math.round(net * 0.21),
+        vatRate: '21',
+        buyerName: 'Jan Voorbeeld',
+        relatedDossierId: credits,
+      });
+    // €6,000 to Belgium in February stays Dutch; €5,000 to Germany in May passes €10,000 and is German.
+    const february = await document('2026-02-01', 600_000);
+    await postSale(adminId, '2026-02-01', taxedSale(600_000, be), be, february);
+    await postSale(adminId, '2026-05-01', taxedSale(500_000, de), de);
+    const countryLines = (csv: string) => csv.split(/\r?\n/).filter((l) => /^([^,]*,){4}[A-Z]{2},/.test(l));
+    const q2 = async () => ({
+      rows: rowsOf((await thresholdsOf(adminId, '2026-Q2')).euKor.quarterReport.rows),
+      csv: countryLines(
+        (
+          await financeCsv(
+            db(),
+            await adminRowOf(adminId),
+            { report: 'eu_kor', period: '2026-Q2' },
+            '2026-08-01',
+          )
+        ).csv,
+      ),
+    });
+    const before = await q2();
+    expect(before.rows).toContainEqual(['DE', 500_000]);
+    expect(before.csv.length).toBeGreaterThan(0);
+    // In July €2,000 of February's shipment comes back: the year is at €9,000.
+    const credit = await document('2026-07-01', 200_000, february);
+    const booked = await postSale(adminId, '2026-07-01', taxedSale(-200_000, be), be);
+    await db().execute(sql`update finance_proposals set dossier_id = ${credit} where id = (select p.proposal_id
+      from finance_postings p join finance_entries e on e.posting_id = p.id where e.id = ${booked.entryId})`);
+    expect(await q2()).toEqual(before);
   });
 });
 
