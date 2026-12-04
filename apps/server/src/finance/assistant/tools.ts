@@ -348,7 +348,8 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
       ]);
       const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing, admin.startDate);
       const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing, admin.startDate);
-      const note = vatFilingReportNote(filing, admin.vatCashScheme, periodScheme, hasKor);
+      const deducts = (vat.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0;
+      const note = vatFilingReportNote(filing, admin.vatCashScheme, periodScheme, hasKor, deducts);
       return {
         report: 'vat',
         vat,

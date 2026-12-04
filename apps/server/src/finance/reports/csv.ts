@@ -89,6 +89,8 @@ export function vatFilingReportNote(
   vatCashScheme: boolean | null | undefined,
   periodScheme?: VatPeriodScheme | null,
   includesKor?: boolean,
+  /** Whether the period's bookings deduct input VAT (5b isn't 0). */
+  deductsVat?: boolean,
 ): string | null {
   const parts: string[] = [];
   const effectiveScheme =
@@ -98,8 +100,12 @@ export function vatFilingReportNote(
         ? vatFiling
         : null;
   if (effectiveScheme === 'kor' || effectiveScheme === 'exempt') {
+    // Bookings that deduct input VAT all the same (made before the dates were corrected) are said, not denied.
     parts.push(
-      'Purchases in this period are booked gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
+      deductsVat
+        ? 'Purchases in this period are drafted gross with no input VAT, but some bookings deduct VAT although the business didn’t file returns then: check them with your accountant.'
+        : 'Purchases in this period are booked gross with no input VAT.',
+      'Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
     );
     // Any KOR day in the period brings the turnover limit, also in a quarter that goes on wholly exempt.
     if (effectiveScheme === 'kor' || includesKor) {
@@ -395,7 +401,14 @@ async function csvOf(
       const filing = (administration.vatFiling as VatFiling | null) ?? null;
       const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing, administration.startDate);
       const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing, administration.startDate);
-      const filingNote = vatFilingReportNote(filing, administration.vatCashScheme, periodScheme, hasKor);
+      const deducts = (vat.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0;
+      const filingNote = vatFilingReportNote(
+        filing,
+        administration.vatCashScheme,
+        periodScheme,
+        hasKor,
+        deducts,
+      );
       const label =
         periodScheme === 'kor' || periodScheme === 'exempt' || periodScheme === 'changed'
           ? periodScheme

@@ -5,12 +5,15 @@
  *   and reversed; approving such a draft never teaches the supplier “no VAT”;
  * - the way of filing changes without touching the periods, a cleared confirmation clears them, and no scheme changes
  *   after today except a business's own first day; today's `vatFiling` follows the periods;
- * - a quarter without standard days has no regular return, one that combines returns waits for the accountant's 5g,
- *   and a fiscal unity's KOR quarter is no unity payment;
- * - what a change leaves behind: only a draft made before the last change is held for its full amount, a credit note
+ * - a quarter without standard days has no regular return, one that combines returns shows the regular return's figure
+ *   apart from what its KOR days owe and waits for the accountant's 5g, and a fiscal unity's KOR quarter is no unity
+ *   payment;
+ * - what a change leaves behind: a full-amount draft set for a KOR day is held once its day is standard (a moved date and
+ *   new words don't clear it, nor does a change of other days hold the owner's own), a credit note
  *   follows how its invoice is booked now (also after *No VAT on it*), a cleared answer holds full-amount drafts, a
- *   reversal never moves a rebuilt KOR start, an older release's drafts are made again once, a redraft never replaces a
- *   draft changed after it read it, and a business set up ahead reads by its first day.
+ *   reversal never moves a rebuilt KOR start, an older release's drafts and credit notes are made again once (also
+ *   when Finance is switched on later or a Settings save came first), a redraft never replaces a draft changed after it
+ *   read it, a business set up ahead reads by its first day, and a KOR quarter that deducts VAT says so everywhere.
  * Needs Postgres: administrations, dated schemes, dossiers, drafts, entries and bank answers work together here.
  */
 import {
@@ -32,6 +35,7 @@ import {
   financeProposals,
   financeVatSchemes,
 } from '../db/schema/index';
+import { callTool } from '../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
@@ -45,6 +49,7 @@ import {
 } from './commands/booking';
 import { financeSetEnabled } from './commands/settings';
 import { financeOverview } from './overview';
+import { financeCsv } from './reports/csv';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -1149,5 +1154,24 @@ describe('what a scheme change leaves behind', () => {
       FINANCE_VAT_SCHEME_MINOR - 1,
     );
     expect(older.businesses[0].vat?.inputVat).toBeUndefined();
+
+    // The accountant's file and the assistant say those bookings too, instead of “no input VAT”.
+    const period = vatPeriodOf(today as Parameters<typeof vatPeriodOf>[0], 'quarter');
+    const [row] = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, adminId));
+    if (!row) throw new Error('business gone');
+    const { csv } = await financeCsv(db(), row, { report: 'vat', period }, today);
+    const report = await callTool(t.services, await kit.ownerTurn(), 'finance_report', {
+      administrationId: adminId,
+      report: 'vat',
+      period,
+    });
+    const note = (report.structuredContent as { note?: string }).note ?? '';
+    for (const said of [csv, note]) {
+      expect(said).toContain('deduct VAT');
+      expect(said).not.toContain('booked gross');
+    }
   });
 });
