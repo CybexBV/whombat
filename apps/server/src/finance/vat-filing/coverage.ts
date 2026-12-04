@@ -2,15 +2,18 @@
  * Whether a bank account's statements cover every day of a VAT period, as the Bank tab orders them (`bank/order.ts`):
  * statements that overlap or sit inside another (an extract within a month's statement, two exports of one day) cover
  * their days together and never leave a gap; which one ends last or starts first is told by the bank's times, then by
- * the balances, never by the order they were imported in. A bank sends a statement only for days with movements, so
- * days between two statements are quiet when the second opens at the first's closing balance; a missing statement shows
- * as the balances not meeting. Before the first statement the days are unknown unless it opens at zero (the account
- * opened then). After the last one they stay unknown until a later statement shows what happened, unless the account
- * was left at zero before the period began; for those days, and for an account without any statement, the owner can
- * import one or confirm the account had no movement (`confirmable`), which is kept with the filing.
+ * the balances, never by the order they were imported in. Two statements of one day whose times show one ending before
+ * the other starts (a morning's and an afternoon's export) follow each other rather than overlap, so the second must
+ * open at the first's closing balance, as the Bank tab checks. A bank sends a statement only for days with movements,
+ * so days between two statements are quiet when the second opens at the first's closing balance; a missing statement
+ * shows as the balances not meeting. Before the first statement the days are unknown unless it opens at zero (the
+ * account opened then). After the last one they stay unknown until a later statement shows what happened, unless the
+ * account was left at zero before the period began; a balance counts as zero only when the statements of that day
+ * agree on it. For those days, and for an account without any statement, the owner can import one or confirm the
+ * account had no movement (`confirmable`), which is kept with the filing.
  */
 import type { FinanceDate } from '@whombat/core';
-import { type Bounds, firstOf, lastOf } from '../bank/order';
+import { type Bounds, endsBefore, firstOf, lastOf } from '../bank/order';
 
 export type StatementGap =
   | { kind: 'no_statements'; confirmable: true }
@@ -27,13 +30,22 @@ interface Run<T> {
 
 function runsOf<T extends Bounds>(statements: readonly T[]): Run<T>[] {
   const sorted = [...statements].sort((a, b) =>
-    a.fromDate < b.fromDate ? -1 : a.fromDate > b.fromDate ? 1 : 0,
+    a.fromDate !== b.fromDate
+      ? a.fromDate < b.fromDate
+        ? -1
+        : 1
+      : (a.fromAt ?? Number.NEGATIVE_INFINITY) - (b.fromAt ?? Number.NEGATIVE_INFINITY),
   );
   const runs: Run<T>[] = [];
   for (const s of sorted) {
     const last = runs[runs.length - 1];
-    // Overlapping (sharing a day) joins the run; a statement starting the next day starts a new one, joined by balance.
-    if (last && s.fromDate <= last.toDate) {
+    // Sharing a day joins the run, unless the bank's times show the run's statements of that day ending before this
+    // one starts: then it follows the run and is joined by balance, as one starting the next day is.
+    const follows =
+      last !== undefined &&
+      s.fromDate === last.toDate &&
+      last.items.filter((i) => i.toDate === last.toDate).every((i) => endsBefore(i, s));
+    if (last && s.fromDate <= last.toDate && !follows) {
       last.items.push(s);
       if (s.toDate > last.toDate) last.toDate = s.toDate;
     } else runs.push({ fromDate: s.fromDate, toDate: s.toDate, items: [s] });
@@ -64,8 +76,8 @@ export function statementGaps<T extends Bounds>(
   const runs = runsOf(statements);
   const gaps: StatementGap[] = [];
   const firstRun = runs[0] as Run<T>;
-  const first = firstOf(firstRun.items.filter((i) => i.fromDate === firstRun.fromDate)).item;
-  if (firstRun.fromDate > from && first?.opening !== 0)
+  const first = firstOf(firstRun.items.filter((i) => i.fromDate === firstRun.fromDate));
+  if (firstRun.fromDate > from && !(first.known && first.item?.opening === 0))
     gaps.push({ kind: 'before', firstDay: firstRun.fromDate, confirmable: firstRun.fromDate > to });
   for (let i = 1; i < runs.length; i++) {
     const prev = runs[i - 1] as Run<T>;
@@ -76,15 +88,25 @@ export function statementGaps<T extends Bounds>(
     gaps.push({ kind: 'between', after: prev.toDate, before: next.fromDate, confirmable: false });
   }
   const lastRun = runs[runs.length - 1] as Run<T>;
-  const last = lastOf(lastRun.items.filter((i) => i.toDate === lastRun.toDate)).item;
+  const last = lastOf(lastRun.items.filter((i) => i.toDate === lastRun.toDate));
   // An account left at zero before the period began is taken as closed: nothing is missing from it.
-  const closedBefore = last?.closing === 0 && lastRun.toDate < from;
+  const closedBefore = last.known && last.item?.closing === 0 && lastRun.toDate < from;
   if (lastRun.toDate < to && !closedBefore)
     gaps.push({ kind: 'after', lastDay: lastRun.toDate, confirmable: true });
   return gaps;
 }
 
-/** The last day the statements cover, or null without any. */
-export function lastCoveredDay(statements: readonly Pick<Bounds, 'toDate'>[]): FinanceDate | null {
-  return statements.reduce<FinanceDate | null>((d, s) => (d === null || s.toDate > d ? s.toDate : d), null);
+/**
+ * The last day the statements cover, at most `cap` (a period's last day: an account whose statements start only after
+ * the period is confirmed quiet up to that day), or null without any.
+ */
+export function lastCoveredDay(
+  statements: readonly Pick<Bounds, 'toDate'>[],
+  cap?: FinanceDate,
+): FinanceDate | null {
+  const last = statements.reduce<FinanceDate | null>(
+    (d, s) => (d === null || s.toDate > d ? s.toDate : d),
+    null,
+  );
+  return last !== null && cap !== undefined && last > cap ? cap : last;
 }

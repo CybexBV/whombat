@@ -31,7 +31,7 @@ import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
 import { lastCoveredDay, statementGaps } from './coverage';
-import { bankStatementSpans, lastEntryNumber, liveFilings } from './facts';
+import { bankStatementSpans, lastEntryNumber, liveFilings, undoneSettledPeriods } from './facts';
 import { vatCadence } from './movement';
 import { settlementPlanOf } from './plan';
 import { draftVatSettlement } from './refresh';
@@ -56,6 +56,8 @@ const UNAVAILABLE: Record<VatFilingUnavailable, string> = {
   before_start: 'That period ends before the books start.',
   not_ended: 'That period hasn’t ended yet.',
   overlaps: 'A return marked filed already holds some of these days.',
+  settled_undone:
+    'A return marked not filed after all still has its settlement in the books for some of these days. Reverse that settlement first.',
 };
 
 export const financeVatFile = financeCommand({
@@ -64,14 +66,15 @@ export const financeVatFile = financeCommand({
   async apply(tx, ctx, input, { ownerId }): Promise<FinanceVatFileResult> {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
     const today = dayIn(ctx.now, ctx.burrow.timeZone);
-    const [schemes, filings, cadenceOn] = await Promise.all([
+    const [schemes, filings, cadenceOn, undone] = await Promise.all([
       loadAdminVatSchemes(tx, admin),
       liveFilings(tx, admin.id),
       vatCadence(tx, admin),
+      undoneSettledPeriods(tx, admin.id),
     ]);
     if (filings.has(input.period))
       throw financeError('not_ready', 'This return is marked filed already.', { reason: 'filed' });
-    const unavailable = filingUnavailable(admin, input.period, today, schemes, cadenceOn, filings);
+    const unavailable = filingUnavailable(admin, input.period, today, schemes, cadenceOn, filings, undone);
     if (unavailable === 'not_eur') throw financeError('vat_not_eur', UNAVAILABLE.not_eur);
     if (unavailable) throw financeError('not_ready', UNAVAILABLE[unavailable], { reason: unavailable });
     const { from, to } = periodRange(input.period);
@@ -91,14 +94,15 @@ export const financeVatFile = financeCommand({
       throw financeError('not_ready', 'The settlement needs an account for this role first.', {
         role: plan.role,
       });
-    // The accounts the owner confirmed had no movement, kept with the filing as they stood.
+    // The accounts the owner confirmed had no movement, kept with the filing as they stood: the last day a statement
+    // covered, or the period's own last day when they start only after it.
     const quietAccounts = (await bankStatementSpans(tx, admin.id)).flatMap((account) =>
       quiet.has(account.id) && statementGaps(account.statements, from, to).some((g) => g.confirmable)
         ? [
             {
               bankAccountId: account.id,
               bankAccountName: account.name.slice(0, 80),
-              lastDay: lastCoveredDay(account.statements),
+              lastDay: lastCoveredDay(account.statements, to),
             },
           ]
         : [],

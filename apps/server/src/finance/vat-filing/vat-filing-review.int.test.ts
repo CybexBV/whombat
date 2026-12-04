@@ -17,10 +17,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { financeBankStatements, financeProposals, financeVatFilings } from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
 import {
+  baseOf,
   draftDay,
   draftDossier,
   line,
   MINOR,
+  net,
   postWith,
   vat,
   vatFilingKit,
@@ -50,37 +52,7 @@ const {
 
 beforeAll(() => kit.init());
 
-let ibans = 0;
-/** A made-up Dutch IBAN with a valid check: one per bank account the tests add. */
-function iban(): string {
-  ibans += 1;
-  const account = `01234${String(56000 + ibans).padStart(5, '0')}`;
-  const numeric = `${[...'EXMP'].map((c) => c.charCodeAt(0) - 55).join('')}${account}232100`;
-  const check = 98 - Number(BigInt(numeric) % 97n);
-  return `NL${String(check).padStart(2, '0')}EXMP${account}`;
-}
-
-const baseOf = (vatCents: number) => Math.round(vatCents / 0.21);
-
-/** A sale with VAT at 21%, on account. */
-function sale(admin: string, day: string, vatCents: number) {
-  const base = baseOf(vatCents);
-  return post(admin, day, [
-    line('1300', base + vatCents, 0),
-    line('8000', 0, base, vat('nl_high', base)),
-    line('1500', 0, vatCents, vat('nl_high', base)),
-  ]);
-}
-
-/** A purchase with VAT at 21%, on account. */
-function purchase(admin: string, day: string, vatCents: number) {
-  const base = baseOf(vatCents);
-  return post(admin, day, [
-    line('4200', base, 0, vat('nl_high', base)),
-    line('1520', vatCents, 0, vat('nl_high', base)),
-    line('1600', 0, base + vatCents),
-  ]);
-}
+const { iban, sale, purchase, handSettlement, covered, fileAsComputed, setAside } = kit;
 
 /** An entry as Whombat reads it from an imported file, whose links are the file's own. */
 async function postImported(admin: string, day: string, lines: ProposalLine[]) {
@@ -95,33 +67,6 @@ async function postImported(admin: string, day: string, lines: ProposalLine[]) {
   if (r.status !== 'ok') throw new Error(JSON.stringify(r));
   return r.result;
 }
-
-/** A settlement booked by hand: VAT owed moved to `vat_settlement`, coded `none`. */
-const handSettlement = (admin: string, day: string, vatCents: number) =>
-  post(admin, day, [line('1500', vatCents, 0, vat('none', 0)), line('1540', 0, vatCents, vat('none', 0))]);
-
-/** A business with a bank account whose statement covers every day the tests use. */
-async function covered(name: string, over: Record<string, unknown> = {}) {
-  const admin = await createBv(name, over);
-  const bank = await addBank(admin, iban());
-  const statementId = await statement(admin, bank, '2025-01-01', '2026-06-30');
-  return { admin, bank, statementId };
-}
-
-/** Marks the period filed at the 5g the books give, and says the settlement draft it made (or null). */
-async function fileAsComputed(admin: string, period: string): Promise<string | null> {
-  const v = await view(admin, period);
-  const filed = await file(admin, period, v.fiveGWhole, v.figuresKey);
-  if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
-  return filed.result.settlementProposalId as string | null;
-}
-
-/** What a preview or settlement moves on one account, debit positive. */
-const net = (lines: { accountCode: string; debit: number; credit: number }[], code: string) =>
-  lines.filter((l) => l.accountCode === code).reduce((s, l) => s + l.debit - l.credit, 0);
-
-const setAside = async (admin: string) =>
-  (await apiCall('finance.overview', { query: { administrationId: admin } })).businesses[0].setAside;
 
 describe('the settlement of a filed return', () => {
   it('posts once: a settlement by hand withdraws the waiting draft, and approving it is checked again', async () => {
@@ -288,6 +233,31 @@ describe('which return a filing is for', () => {
     const cash = await view(admin, '2025-Q1');
     expect(cash.unavailable).toBe('cash_scheme');
     expect(cash.filing).toMatchObject({ fiveG: 21_000 });
+  });
+
+  it('keeps a quarter filed before a switch to months in reach, and reads a payment reference to it', async () => {
+    const { admin, bank, statementId } = await covered('Switch BV');
+    await sale(admin, '2025-01-20', 21_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    await kit.update(admin, { vatPeriod: 'month' }, '2025-04-01');
+
+    const may = await view(admin, '2025-05');
+    expect(may.periods).toEqual(expect.arrayContaining(['2025-05', '2025-04', '2025-Q1']));
+    expect(may.periods).not.toContain('2025-03');
+    const body = '123456781500210';
+    const lineId = await kit.bankLine(
+      admin,
+      bank,
+      statementId,
+      '2025-04-20',
+      -21_000,
+      `Betalingskenmerk ${betalingskenmerkCheckDigit(body)}${body}`,
+    );
+    const answers = await apiCall('finance.bankAnswers', { params: { bankLineId: lineId } });
+    const choice = answers.choices.find((c: { answer: string }) => c.answer === 'vat');
+    expect(choice.defaultPeriod).toBe('2025-Q1');
+    expect(choice.periods).toEqual(expect.arrayContaining(['2025-04', '2025-Q1']));
+    expect(choice.periods).not.toContain('2025-03');
   });
 
   it('offers Filed only for a whole period of standard VAT, and lists every partial box to check', async () => {
@@ -465,6 +435,47 @@ describe('bank statements for every day', () => {
     });
     await statement(admin, bank, '2025-02-11', '2025-03-31', { opening: 20_000, closing: 20_000 });
     expect((await view(admin, '2025-Q1')).blocks).toEqual([]);
+  });
+
+  it('finds €30 missing between a morning’s and an afternoon’s statement', async () => {
+    const admin = await createBv('Same Day Gap BV');
+    const bank = await addBank(admin, iban());
+    await statement(admin, bank, '2025-01-01', '2025-02-09', { opening: 0, closing: 10_000 });
+    await statement(admin, bank, '2025-02-10', '2025-02-10', {
+      opening: 10_000,
+      closing: 15_000,
+      fromAt: new Date('2025-02-10T07:00:00Z'),
+      toAt: new Date('2025-02-10T11:00:00Z'),
+    });
+    await statement(admin, bank, '2025-02-10', '2025-02-10', {
+      opening: 18_000,
+      closing: 23_000,
+      fromAt: new Date('2025-02-10T12:00:00Z'),
+      toAt: new Date('2025-02-10T17:00:00Z'),
+    });
+    await statement(admin, bank, '2025-02-11', '2025-03-31', { opening: 23_000, closing: 23_000 });
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.blocks).toMatchObject([
+      { kind: 'statements', bankAccountId: bank, gap: 'between', confirmable: false },
+    ]);
+    await refused(file(admin, '2025-Q1', 0, q1.figuresKey), 'not_ready');
+  });
+
+  it('keeps the period’s own last day for an account confirmed quiet whose statements start after it', async () => {
+    const admin = await createBv('Later Savings BV');
+    const bank = await addBank(admin, iban());
+    const savings = await addBank(admin, iban());
+    await statement(admin, bank, '2025-01-01', '2025-06-30');
+    await statement(admin, savings, '2025-05-01', '2025-05-31', { opening: 50_000, closing: 50_000 });
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.blocks).toMatchObject([
+      { kind: 'statements', bankAccountId: savings, gap: 'before', before: '2025-05-01', confirmable: true },
+    ]);
+    const filed = await file(admin, '2025-Q1', 0, q1.figuresKey, { quietAccounts: [savings] });
+    expect(filed.status).toBe('ok');
+    expect((await view(admin, '2025-Q1')).filing.quietAccounts).toMatchObject([
+      { bankAccountId: savings, lastDay: '2025-03-31' },
+    ]);
   });
 
   it('lets the owner confirm a quiet savings account, keeps that with the filing, and never a missing statement', async () => {

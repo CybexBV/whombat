@@ -60,6 +60,11 @@ export const VatFilingUnavailable = z.enum([
   'not_ended',
   /** A return marked filed for a period of another cadence already holds some of its days. */
   'overlaps',
+  /**
+   * A return of another period that holds some of its days was marked not filed after all while its settlement stays
+   * in the books: that settlement is reversed first, so the same days are never settled twice.
+   */
+  'settled_undone',
 ]);
 export type VatFilingUnavailable = z.infer<typeof VatFilingUnavailable>;
 
@@ -77,8 +82,9 @@ export const VatFilingBlock = z.discriminatedUnion('kind', [
     after: FinanceDate.nullable(),
     before: FinanceDate.nullable(),
     /**
-     * No statement runs to the period's end (or none at all): the owner can import one or confirm the account had no
-     * movement, which is kept with the filing.
+     * No statement runs to the period's end (none at all, or they start only after it): the owner can import one or
+     * confirm the account had no movement, which is kept with the filing up to the last day a statement covered in the
+     * period, or the period's own last day.
      */
     confirmable: z.boolean(),
   }),
@@ -160,9 +166,12 @@ export const VatFilingRecord = z.object({
   /** The journal's cut-off: the last entry number the frozen figures include. */
   cutoffEntryNumber: z.number().int().min(0),
   recordedAt: z.string(),
-  /** The settlement drafted when filed: `none` when nothing was needed. */
+  /**
+   * The settlement drafted when filed: `none` when nothing was needed, `rejected` when the owner rejected the draft,
+   * `reversed` when it was posted and reversed since.
+   */
   settlement: z.object({
-    state: z.enum(['none', 'draft', 'posted', 'rejected']),
+    state: z.enum(['none', 'draft', 'posted', 'rejected', 'reversed']),
     proposalId: FinanceProposalId.nullable(),
     entryId: FinanceEntryId.nullable(),
     entryDate: FinanceDate.nullable(),
@@ -242,6 +251,11 @@ export const FinanceVatFilingView = z.object({
   lateDocuments: z.array(VatLateDocument).max(200),
   /** The live filing, or null. */
   filing: VatFilingRecord.nullable(),
+  /**
+   * The business's VAT periods, newest first: each by the cadence its days had (so a quarter stays one after a switch
+   * to months) and every period with a return marked filed, for the period pickers.
+   */
+  periods: z.array(PeriodKey).max(240),
   /** For a filed return whose 5g changed since. */
   correction: VatFilingCorrection.nullable(),
 });

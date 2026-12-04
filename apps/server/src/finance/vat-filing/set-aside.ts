@@ -86,18 +86,24 @@ async function vpbPaid(db: Reader, adminId: string): Promise<Map<string, number>
   return out;
 }
 
-/** The owner's provisional assessments with what was paid on each. */
+/**
+ * The owner's provisional assessments of the kind the business's legal form has now, with what was paid on each. One
+ * entered under another form (income tax before the business became a BV) stops counting and isn't shown; it is kept,
+ * and counts again if the form goes back.
+ */
 export async function taxAssessmentsOf(
   db: Reader,
   admin: AdministrationRow,
   today: string,
 ): Promise<FinanceTaxAssessments> {
   const kind = assessmentKindOf(admin);
-  const rows = await db
-    .select()
-    .from(financeTaxAssessments)
-    .where(eq(financeTaxAssessments.adminId, admin.id))
-    .orderBy(financeTaxAssessments.periodFrom);
+  const rows = kind
+    ? await db
+        .select()
+        .from(financeTaxAssessments)
+        .where(and(eq(financeTaxAssessments.adminId, admin.id), eq(financeTaxAssessments.kind, kind)))
+        .orderBy(financeTaxAssessments.periodFrom)
+    : [];
   const paidVpb = rows.some((r) => r.kind === 'vpb')
     ? await vpbPaid(db, admin.id)
     : new Map<string, number>();
@@ -115,14 +121,7 @@ export async function taxAssessmentsOf(
   return {
     administrationId: admin.id,
     kind,
-    years: kind
-      ? assessmentYears(
-          admin,
-          kind,
-          today,
-          items.filter((i) => i.kind === kind),
-        )
-      : [],
+    years: kind ? assessmentYears(admin, kind, today, items) : [],
     items,
   };
 }

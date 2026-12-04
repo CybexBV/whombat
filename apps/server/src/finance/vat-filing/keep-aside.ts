@@ -1,52 +1,40 @@
 /**
  * The VAT part of *Keep aside* (docs/architecture/finance.md, “Set aside”): each part counted on its own, and what is
- * to get back named apart, never taken off what is owed. The parts:
- * - each return marked filed: its filed 5g less what was paid on it;
- * - each period not filed yet (the open one among them): its own VAT on the VAT accounts, a settlement booked by hand
- *   counted for the period it settled; under the cash scheme the VAT of sales invoices not paid yet doesn't count, as
- *   it is owed only once the money is in;
- * - what `vat_settlement` holds beyond the filed returns (settlements and payments booked by hand for periods not
- *   marked filed);
- * - opening balances an import brought.
- * Reads only.
+ * to get back named apart, never taken off what is owed. The parts, as they stand today:
+ * - each return marked filed: its filed 5g less what was paid for it, and apart from it what was booked in its period
+ *   after it was filed (a correction);
+ * - each period not filed yet (the open one among them): its own VAT on the VAT accounts, with what the settlements
+ *   counted for it moved (`attribution.ts`: a settlement and its reversal stay with the period it settled) and what was
+ *   paid for it; under the cash scheme the VAT of sales invoices not paid yet doesn't count, as it is owed only once
+ *   the money is in;
+ * - the balance from before the books: imported opening balances, the settlements counted for them and what was paid
+ *   for a period before the books began.
+ * A payment counts for a period when the *VAT* bank answer named it. Whatever else sits on `vat_settlement` (a payment
+ * or refund booked by hand, without a period) pays what is owed, or takes off what is to get back, in total. Reads only.
  */
 import type { FinanceDate, PeriodKey } from '@whombat/core';
-import { periodRange, vatDueDate } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { periodRange } from '@whombat/core/finance';
+import { and, eq, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeEntries, financeLines, financeProposals } from '../../db/schema/index';
+import { financeEntries, financeLines, financePostings, financeProposals } from '../../db/schema/index';
 import { openItems } from '../booking/facts';
 import { exactCents } from '../reports/balances';
 import type { AdministrationRow } from '../views';
+import { BEFORE_BOOKS, type SettlementEntry, standsOn, vatSettlements } from './attribution';
 import {
-  closedMonths,
   type FilingAccount,
   filingChart,
   liveFilings,
   OPENING_IMPORT_SQL,
-  paidOnPeriod,
   REVERSED_SQL,
-  settlementEntries,
-  TOUCHES_BANK_SQL,
   VAT_ACCOUNT_ROLES,
 } from './facts';
-import { type CadenceOn, periodBefore, periodOn, settlesPeriod, vatCadence } from './movement';
-import { filedSettlementPlan } from './plan';
+import { type CadenceOn, periodOn, vatCadence } from './movement';
 
 type Reader = Db | Tx;
 
 const add = (map: Map<string, number>, key: string, value: number) =>
   map.set(key, (map.get(key) ?? 0) + value);
-
-/** The map kept under `key`, made when there is none. */
-const inner = (map: Map<string, Map<string, number>>, key: string): Map<string, number> => {
-  let found = map.get(key);
-  if (!found) {
-    found = new Map();
-    map.set(key, found);
-  }
-  return found;
-};
 
 /** VAT owed and VAT to get back today, each part counted on its own (see the header). Credit positive amounts. */
 export async function vatToKeepAside(
@@ -54,201 +42,208 @@ export async function vatToKeepAside(
   admin: AdministrationRow,
   today: FinanceDate,
 ): Promise<{ owed: number; refund: number }> {
-  const [chart, cadenceOn, filings, ownSettlements] = await Promise.all([
+  const [chart, cadenceOn, filings] = await Promise.all([
     filingChart(db, admin.id),
     vatCadence(db, admin),
     liveFilings(db, admin.id),
-    settlementEntries(db, admin.id),
   ]);
   const vatIds = chart.filter((a) => a.role !== null && VAT_ACCOUNT_ROLES.has(a.role)).map((a) => a.id);
   const settlementIds = chart.filter((a) => a.role === 'vat_settlement').map((a) => a.id);
-  const parts: number[] = [];
-  const buckets = await periodBuckets(db, admin.id, vatIds, today, cadenceOn, ownSettlements);
+  const all = await vatSettlements(db, admin.id, chart, cadenceOn);
+  const settlements = all.filter((s) => standsOn(s, today));
+  // Returns marked filed with a 5g: the 5g as filed stands for what their period held when they were filed.
+  const filed = new Map(
+    [...filings.values()]
+      .filter((f) => f.fiveG !== null && periodRange(f.periodKey).to <= today)
+      .map((f) => [f.periodKey, f]),
+  );
+  /** The part a period's amounts count in: a period before the books counts with the balance from before them. */
+  const partOf = (bucket: string) =>
+    bucket !== BEFORE_BOOKS && periodRange(bucket).to < admin.startDate ? BEFORE_BOOKS : bucket;
 
-  // Returns marked filed with a 5g: what the filed 5g leaves to pay or to get back, and what their settlements moved.
-  const filed = [...filings.values()].filter((f) => f.fiveG !== null && periodRange(f.periodKey).to <= today);
-  let onSettlement = 0;
-  if (filed.length > 0) {
-    const [paid, states, closed] = await Promise.all([
-      paidOnPeriod(
-        db,
-        admin.id,
-        chart,
-        filed.map((f) => f.periodKey),
-      ),
-      settlementStates(
-        db,
-        filed.flatMap((f) => (f.settlementProposalId ? [f.settlementProposalId] : [])),
-      ),
-      closedMonths(db, admin.id),
-    ]);
-    for (const f of filed) {
-      const due = f.fiveG as number;
-      const paidOn = paid.get(f.periodKey) ?? 0;
-      parts.push(due - paidOn);
-      const inForce = f.settlementProposalId === null || states.get(f.settlementProposalId) === 'in_force';
-      if (inForce) {
-        onSettlement += due - paidOn;
-        continue;
-      }
-      // Not settled yet (a draft waiting, or one rejected or reversed): its VAT still sits on the VAT accounts, and
-      // the filed 5g counted above stands for it.
-      const { plan } = await filedSettlementPlan(db, admin.id, f, chart, cadenceOn, closed);
-      if (plan.kind !== 'lines') {
-        onSettlement += due - paidOn;
-        continue;
-      }
-      const onVat = plan.lines.filter((l) => l.part === 'vat').reduce((s, l) => s + l.debit - l.credit, 0);
-      const toSettle = plan.lines
-        .filter((l) => l.part === 'settlement')
-        .reduce((s, l) => s + l.credit - l.debit, 0);
-      add(buckets, f.periodKey, -onVat);
-      onSettlement += due - toSettle - paidOn;
-    }
+  const parts = new Map<string, number>();
+  const [booked, onSettlement, paid] = await Promise.all([
+    vatByPeriod(db, admin.id, vatIds, all, filed, today, cadenceOn),
+    settlementAccount(db, admin.id, settlementIds, today),
+    taggedPayments(db, admin.id, settlementIds, today),
+  ]);
+  for (const [bucket, value] of booked.byPeriod) {
+    const part = partOf(bucket);
+    // A filed period's lines up to its cut-off are what the 5g as filed stands for; later ones are its correction.
+    if (!filed.has(part)) add(parts, part, value);
   }
+  for (const [period, value] of booked.corrections) add(parts, `${period}:correction`, value);
+  for (const [period, f] of filed) add(parts, period, f.fiveG as number);
 
-  // What `vat_settlement` holds beyond the filed returns: settlements and payments booked by hand.
-  if (settlementIds.length > 0) {
-    const [row] = await db
-      .select({ sum: sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}), 0)::text` })
-      .from(financeLines)
-      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-      .where(
-        and(
-          eq(financeLines.adminId, admin.id),
-          inArray(financeLines.accountId, settlementIds),
-          lte(financeEntries.entryDate, today),
-        ),
-      );
-    parts.push(exactCents(row?.sum ?? '0') - onSettlement);
+  // What the settlements moved, credit positive: on a filed period the 5g as filed stands for them.
+  let settled = 0;
+  for (const s of settlements) {
+    settled -= s.settlement;
+    const part = partOf(s.bucket);
+    if (filed.has(part)) continue;
+    for (const v of s.vat.values()) add(parts, part, -v);
+    add(parts, part, -s.settlement);
   }
+  let tagged = 0;
+  for (const [period, value] of paid) {
+    tagged += value;
+    add(parts, partOf(period), value);
+  }
+  add(parts, BEFORE_BOOKS, onSettlement.opening);
 
   // Under the cash scheme the VAT of a sales invoice is owed once it is paid.
   if (admin.vatCashScheme) {
     for (const [period, vat] of await unpaidSalesVat(db, admin.id, chart, today, cadenceOn))
-      add(buckets, period, -vat);
+      if (!filed.has(partOf(period))) add(parts, partOf(period), -vat);
   }
-  parts.push(...buckets.values());
-  return {
-    owed: parts.reduce((s, p) => s + Math.max(0, p), 0),
-    refund: parts.reduce((s, p) => s + Math.max(0, -p), 0),
-  };
-}
 
-/** Whether each settlement draft is in the books and still in force, by proposal id. */
-async function settlementStates(
-  db: Reader,
-  proposalIds: readonly string[],
-): Promise<Map<string, 'in_force' | 'not'>> {
-  if (proposalIds.length === 0) return new Map();
-  const rows = await db
-    .select({
-      id: financeProposals.id,
-      status: financeProposals.status,
-      reversed: sql<boolean>`exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
-    })
-    .from(financeProposals)
-    .where(inArray(financeProposals.id, [...proposalIds]));
-  return new Map(rows.map((r) => [r.id, r.status === 'posted' && !r.reversed ? 'in_force' : 'not']));
+  let owed = 0;
+  let refund = 0;
+  for (const p of parts.values()) {
+    if (p > 0) owed += p;
+    else refund -= p;
+  }
+  // The rest of `vat_settlement`, booked without a period: a payment pays what is owed, a refund takes off what is to
+  // get back, and only what goes beyond counts the other way.
+  const rest = onSettlement.total - onSettlement.opening - settled - tagged;
+  if (rest < 0) {
+    const pays = Math.min(owed, -rest);
+    owed -= pays;
+    refund += -rest - pays;
+  } else if (rest > 0) {
+    const takes = Math.min(refund, rest);
+    refund -= takes;
+    owed += rest - takes;
+  }
+  return { owed, refund };
 }
 
 /**
- * The VAT accounts' balance today by the period each line belongs to, credit positive: lines by the period they are
- * dated in, a filing's settlement by its filing's period, a settlement booked by hand by the period it settled, and
- * imported opening balances apart.
+ * The VAT accounts today by the period each line is dated in, credit positive, imported opening balances under
+ * `BEFORE_BOOKS`, leaving out the settlements (counted by `attribution.ts`) and their reversals; and per filed period
+ * apart, what was booked in it after its cut-off.
  */
-async function periodBuckets(
+async function vatByPeriod(
   db: Reader,
   adminId: string,
   vatIds: readonly string[],
+  settlements: readonly SettlementEntry[],
+  filed: ReadonlyMap<PeriodKey, { cutoffEntryNumber: number }>,
   today: FinanceDate,
   cadenceOn: CadenceOn,
-  ownSettlements: ReadonlyMap<string, PeriodKey>,
-): Promise<Map<string, number>> {
-  const buckets = new Map<string, number>();
-  if (vatIds.length === 0) return buckets;
-  const signed = sql`${financeLines.debit} - ${financeLines.credit}`;
-  const settling = sql<boolean>`${financeLines.vatCode} = 'none' and not ${TOUCHES_BANK_SQL} and not ${REVERSED_SQL}
-    and ${financeEntries.reversesEntryId} is null and not ${OPENING_IMPORT_SQL}`;
-  const [months, settlements] = await Promise.all([
+): Promise<{ byPeriod: Map<string, number>; corrections: Map<PeriodKey, number> }> {
+  const byPeriod = new Map<string, number>();
+  const corrections = new Map<PeriodKey, number>();
+  if (vatIds.length === 0) return { byPeriod, corrections };
+  const ids = settlements.map((s) => s.entryId);
+  const where = and(
+    eq(financeLines.adminId, adminId),
+    inArray(financeLines.accountId, [...vatIds]),
+    lte(financeEntries.entryDate, today),
+    ...(ids.length > 0
+      ? [
+          notInArray(financeEntries.id, ids),
+          notInArray(sql`coalesce(${financeEntries.reversesEntryId}, '')`, ids),
+        ]
+      : []),
+  );
+  const credit = sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}), 0)::text`;
+  const ranges = [...filed].map(([period, f]) => {
+    const { from, to } = periodRange(period);
+    return sql`(${period}, ${from}::date, ${to}::date, ${f.cutoffEntryNumber}::int)`;
+  });
+  const [months, after] = await Promise.all([
     db
       .select({
-        accountId: financeLines.accountId,
         month: sql<string>`to_char(${financeEntries.entryDate}, 'YYYY-MM')`,
         opening: OPENING_IMPORT_SQL,
-        counted: sql<boolean>`(${financeLines.vatCode} is distinct from 'none' and not ${OPENING_IMPORT_SQL})`,
-        sum: sql<string>`coalesce(sum(${signed}) filter (where not (${settling})), 0)::text`,
+        sum: credit,
       })
       .from(financeLines)
       .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-      .where(
-        and(
-          eq(financeLines.adminId, adminId),
-          inArray(financeLines.accountId, [...vatIds]),
-          lte(financeEntries.entryDate, today),
-        ),
-      )
-      .groupBy(financeLines.accountId, sql`2`, sql`3`, sql`4`),
-    db
-      .select({
-        entryId: financeEntries.id,
-        entryDate: financeEntries.entryDate,
-        accountId: financeLines.accountId,
-        signed: sql<number>`(${signed})::bigint`.mapWith(Number),
-      })
-      .from(financeLines)
-      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-      .where(
-        and(
-          eq(financeLines.adminId, adminId),
-          inArray(financeLines.accountId, [...vatIds]),
-          lte(financeEntries.entryDate, today),
-          isNull(financeEntries.reversesEntryId),
-          settling,
-        ),
-      ),
+      .where(where)
+      .groupBy(sql`1`, sql`2`),
+    ranges.length === 0
+      ? Promise.resolve([])
+      : db
+          .select({ period: sql<string>`r.key`, sum: credit })
+          .from(financeLines)
+          .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+          .innerJoin(
+            sql`(values ${sql.join(ranges, sql`, `)}) as r(key, f, t, cutoff)`,
+            sql`${financeEntries.entryDate} between r.f and r.t and ${financeEntries.number} > r.cutoff
+              and not ${OPENING_IMPORT_SQL}`,
+          )
+          .where(where)
+          .groupBy(sql`1`),
   ]);
-  // Per period: the movement the return counts and every line, per account (debit positive), and the months it holds.
-  const movement = new Map<string, Map<string, number>>();
-  const perMonth = new Map<string, Map<string, number>>();
-  for (const r of months) {
-    const value = exactCents(r.sum);
-    if (r.opening) {
-      add(buckets, 'opening', -value);
-      continue;
-    }
-    const period = periodOn(`${r.month}-01`, cadenceOn);
-    add(buckets, period, -value);
-    if (r.counted) add(inner(movement, period), r.accountId, value);
-    add(inner(perMonth, r.month), r.accountId, value);
-  }
-  const balanceAt = (day: FinanceDate) => {
-    const out = new Map<string, number>();
-    for (const [month, byAccount] of perMonth) {
-      if (`${month}-01` > day) continue;
-      for (const [id, v] of byAccount) add(out, id, v);
-    }
-    return out;
-  };
-  const byEntry = new Map<string, { entryDate: string; vat: Map<string, number> }>();
-  for (const r of settlements) {
-    const entry = byEntry.get(r.entryId) ?? { entryDate: r.entryDate, vat: new Map<string, number>() };
-    add(entry.vat, r.accountId, r.signed);
-    byEntry.set(r.entryId, entry);
-  }
-  for (const [entryId, entry] of byEntry) {
-    let period = ownSettlements.get(entryId) ?? periodOn(entry.entryDate, cadenceOn);
-    if (!ownSettlements.has(entryId)) {
-      const before = periodBefore(period, cadenceOn);
-      if (
-        entry.entryDate <= vatDueDate(before) &&
-        settlesPeriod(entry.vat, movement.get(before) ?? new Map(), balanceAt(periodRange(before).to))
-      )
-        period = before;
-    }
-    for (const v of entry.vat.values()) add(buckets, period, -v);
-  }
-  return buckets;
+  for (const r of months)
+    add(byPeriod, r.opening ? BEFORE_BOOKS : periodOn(`${r.month}-01`, cadenceOn), exactCents(r.sum));
+  for (const r of after) add(corrections, r.period, exactCents(r.sum));
+  return { byPeriod, corrections };
+}
+
+/** What `vat_settlement` holds today, credit positive, and how much of it imported opening balances put there. */
+async function settlementAccount(
+  db: Reader,
+  adminId: string,
+  settlementIds: readonly string[],
+  today: FinanceDate,
+): Promise<{ total: number; opening: number }> {
+  if (settlementIds.length === 0) return { total: 0, opening: 0 };
+  const [row] = await db
+    .select({
+      total: sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}), 0)::text`,
+      opening: sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}) filter (where ${OPENING_IMPORT_SQL}), 0)::text`,
+    })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(financeLines.accountId, [...settlementIds]),
+        lte(financeEntries.entryDate, today),
+      ),
+    );
+  return { total: exactCents(row?.total ?? '0'), opening: exactCents(row?.opening ?? '0') };
+}
+
+/**
+ * What the *VAT* bank answers moved on `vat_settlement` up to today, by the period they named, credit positive: posted
+ * entries neither reversed nor a reversal.
+ */
+async function taggedPayments(
+  db: Reader,
+  adminId: string,
+  settlementIds: readonly string[],
+  today: FinanceDate,
+): Promise<Map<PeriodKey, number>> {
+  const out = new Map<PeriodKey, number>();
+  if (settlementIds.length === 0) return out;
+  const period = sql<string>`${financeProposals.origin}->>'vatPeriod'`;
+  const rows = await db
+    .select({
+      period,
+      sum: sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}), 0)::text`,
+    })
+    .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+    .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+    .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+    .where(
+      and(
+        eq(financeLines.adminId, adminId),
+        inArray(financeLines.accountId, [...settlementIds]),
+        lte(financeEntries.entryDate, today),
+        isNull(financeEntries.reversesEntryId),
+        sql`not ${REVERSED_SQL}`,
+        sql`${financeProposals.origin}->>'kind' = 'answer' and ${financeProposals.origin}->>'answer' = 'vat'`,
+        sql`${period} is not null`,
+      ),
+    )
+    .groupBy(sql`1`);
+  for (const r of rows) add(out, r.period, exactCents(r.sum));
+  return out;
 }
 
 /** The VAT of sales invoices not paid yet today, in the share still open, by the period of the invoice. */

@@ -1,0 +1,325 @@
+/**
+ * Settling a VAT return never twice and never lost (docs/architecture/finance.md, “VAT return: filed, settled, paid”): a
+ * settlement by hand keeps the period it settled whatever is booked later, an undone filing's posted settlement holds its
+ * days, an edited settlement draft posts only as a settlement, a correction's day clears when the figures are whole
+ * again, and *Keep aside* and the accountant's list follow the entries in force. Needs Postgres: each case books,
+ * files, reverses and approves through the commit pipeline and reads the journal back.
+ */
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { financeProposals, financeVatFilings } from '../../db/schema/index';
+import { IDS } from '../../seed/test-world';
+import { line, net, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
+import { useTestServer } from '../../test/harness';
+import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
+import { financeTaxAssessmentSet, financeVatFilingUndo } from './commands';
+
+const t = useTestServer({ seed: true });
+const kit = vatFilingKit(t);
+const { db, apiCall, post, view, file, refused, balance, approve, sale, purchase, handSettlement, covered } =
+  kit;
+const { fileAsComputed, setAside } = kit;
+
+beforeAll(() => kit.init());
+
+const proposal = async (id: string) => {
+  const [p] = await db().select().from(financeProposals).where(eq(financeProposals.id, id));
+  if (!p) throw new Error('missing proposal');
+  return p;
+};
+
+const entryOf = async (proposalId: string) => (await proposal(proposalId)).entryId as string;
+
+const undo = (admin: string, period: string) =>
+  t.commit(IDS.mara, financeVatFilingUndo, { administrationId: admin, period });
+
+/** Pays VAT through a bank line the owner answers with *VAT* for the period. */
+async function payVat(
+  where: { admin: string; bank: string; statementId: string },
+  day: string,
+  amount: number,
+  period: string,
+) {
+  const lineId = await kit.bankLine(
+    where.admin,
+    where.bank,
+    where.statementId,
+    day,
+    -amount,
+    'Omzetbelasting',
+  );
+  const answered = await apiCall('finance.bankAnswer', {
+    params: { bankLineId: lineId },
+    body: { answer: 'vat', vatPeriod: period, expectedDraft: null },
+  });
+  await approve(answered.proposal.id);
+  return answered.proposal.id as string;
+}
+
+const accountantItems = async (admin: string, from: string, to: string) =>
+  (await apiCall('finance.reportsAccountant', { query: { administrationId: admin, from, to } })).items.map(
+    (i: { kind: string; entryId?: string | null }) => ({ kind: i.kind, entryId: i.entryId ?? null }),
+  );
+
+describe('a settlement by hand keeps the period it settled', () => {
+  it('stays the filed quarter’s after a correction, so no second settlement is drafted or posted', async () => {
+    const { admin } = await covered('Kept BV');
+    await sale(admin, '2025-02-10', 21_000);
+    const draft = (await fileAsComputed(admin, '2025-Q1')) as string;
+    // 30 April: the accountant settles the quarter by hand; the waiting draft goes.
+    await handSettlement(admin, '2025-04-30', 21_000);
+    expect((await proposal(draft)).status).toBe('superseded');
+
+    // July: a forgotten Q1 sale with €1,300 VAT.
+    await kit.at('2025-07-10T09:00:00Z', () => sale(admin, '2025-03-20', 130_000));
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.handSettlements.map((h: { entryDate: string }) => h.entryDate)).toEqual(['2025-04-30']);
+    expect(q1.filing.settlement.proposalId).toBeNull();
+    expect(q1.correction).toMatchObject({ difference: 130_000 });
+    expect((await view(admin, '2025-Q2')).handSettlements).toEqual([]);
+
+    // The old draft, made to wait again, is refused: the books hold one settlement.
+    await db().update(financeProposals).set({ status: 'draft' }).where(eq(financeProposals.id, draft));
+    await db()
+      .update(financeVatFilings)
+      .set({ settlementProposalId: draft })
+      .where(eq(financeVatFilings.adminId, admin));
+    await refused(approve(draft), 'draft_outdated');
+    expect(await balance(admin, '1540')).toBe(-21_000);
+  });
+
+  it('leaves each month its own settlement when the same VAT comes two months running', async () => {
+    const where = await covered('Monthly BV', { vatPeriod: 'month' });
+    const { admin } = where;
+    await sale(admin, '2025-01-15', 105_000);
+    await sale(admin, '2025-02-15', 105_000);
+    // January filed, settled and paid; February settled by hand on its last day.
+    await approve((await fileAsComputed(admin, '2025-01')) as string);
+    await payVat(where, '2025-02-20', 105_000, '2025-01');
+    await handSettlement(admin, '2025-02-28', 105_000);
+
+    const february = await view(admin, '2025-02');
+    expect(february.handSettlements.map((h: { entryDate: string }) => h.entryDate)).toEqual(['2025-02-28']);
+    expect(february.preview.kind).toBe('nothing');
+    const january = await view(admin, '2025-01');
+    expect(january.handSettlements).toEqual([]);
+    expect(january.filing).toMatchObject({ payment: 'paid', settled: true });
+    expect(await setAside(admin)).toMatchObject({ vat: 105_000, vatRefund: 0 });
+  });
+
+  it('counts an opening balance settled by hand in January as settled before the books', async () => {
+    const { admin, bank, statementId } = await covered('Before BV');
+    // The import's opening balance holds last year's Q4 VAT; the accountant settles it on 31 January.
+    const opened = await t.commit(IDS.mara, postWith, {
+      adminId: admin,
+      entryDate: '2025-01-01',
+      kind: 'opening',
+      lines: [line('1300', 300_000, 0), line('1500', 0, 300_000)],
+      origin: null,
+      imported: true,
+    });
+    expect(opened.status).toBe('ok');
+    await handSettlement(admin, '2025-01-31', 300_000);
+    await sale(admin, '2025-02-10', 100_000);
+
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.handSettlements).toEqual([]);
+    expect(q1.openingBalance).toBeNull();
+    expect(net(q1.preview.lines, '1500')).toBe(100_000);
+    expect(net(q1.preview.lines, '1540')).toBe(-100_000);
+    // Q4 unpaid and Q1: €4,000 to keep aside, nothing to get back.
+    expect(await setAside(admin)).toMatchObject({ vat: 400_000, vatRefund: 0 });
+
+    // One €1,000 settlement for Q1; then Q4's €3,000 paid by a booking without a period.
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    expect(await balance(admin, '1500')).toBe(0);
+    expect(await balance(admin, '1540')).toBe(-400_000);
+    const lineId = await kit.bankLine(admin, bank, statementId, '2025-04-10', -300_000);
+    expect(lineId).toBeTruthy();
+    await post(admin, '2025-04-10', [line('1540', 300_000, 0), line('1100', 0, 300_000)]);
+    expect(await setAside(admin)).toMatchObject({ vat: 100_000, vatRefund: 0 });
+  });
+});
+
+describe('undo and the days it settled', () => {
+  it('refuses a filing over the days of an undone return whose settlement still stands, until it is reversed', async () => {
+    const { admin } = await covered('Undone BV');
+    await sale(admin, '2025-01-20', 21_000);
+    const draft = (await fileAsComputed(admin, '2025-Q1')) as string;
+    await approve(draft);
+    expect((await undo(admin, '2025-Q1')).status).toBe('ok');
+    await kit.update(admin, { vatPeriod: 'month' }, '2025-01-01');
+
+    const january = await view(admin, '2025-01');
+    expect(january.unavailable).toBe('settled_undone');
+    await refused(file(admin, '2025-01', january.fiveGWhole, january.figuresKey), 'not_ready');
+
+    await kit.reverse(await entryOf(draft), '2025-05-01');
+    const free = await view(admin, '2025-01');
+    expect(free.unavailable).toBeNull();
+    expect((await file(admin, '2025-01', free.fiveGWhole, free.figuresKey)).status).toBe('ok');
+  });
+});
+
+describe('an edited settlement draft', () => {
+  it('is refused when an edit codes a line, and approved when an edit only moves its day', async () => {
+    // A quarter with €210 to get back.
+    const { admin } = await covered('Coded BV');
+    await purchase(admin, '2025-02-10', 21_000);
+    const draftId = (await fileAsComputed(admin, '2025-Q1')) as string;
+    const draft = await proposal(draftId);
+    const updated = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: draftId,
+      expectedVersion: draft.version,
+      lines: draft.lines.map((l) => (l.accountCode === '1520' ? { ...l, vatCode: null } : l)),
+    });
+    expect(updated.status).toBe('ok');
+    await expect(approve(draftId)).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'not_ready', reason: 'vat_settlement_codes' }) },
+    });
+    expect(await balance(admin, '1520')).toBe(21_000);
+
+    const { admin: dated } = await covered('Dated BV');
+    await purchase(dated, '2025-02-10', 21_000);
+    const datedId = (await fileAsComputed(dated, '2025-Q1')) as string;
+    const before = await proposal(datedId);
+    const moved = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: datedId,
+      expectedVersion: before.version,
+      entryDate: '2025-04-15',
+    });
+    expect(moved.status).toBe('ok');
+    const approved = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: datedId,
+      expectedVersion: before.version + 1,
+      idempotencyKey: `approve-${datedId}`,
+    });
+    expect(approved.status).toBe('ok');
+    expect(await balance(dated, '1520')).toBe(0);
+    expect((await view(dated, '2025-Q1')).filing.settlement).toMatchObject({
+      state: 'posted',
+      entryDate: '2025-04-15',
+    });
+  });
+});
+
+describe('a correction’s day', () => {
+  it('clears when a mistake is reversed, so a later correction dates its own deadline', async () => {
+    const { admin } = await covered('Whole BV');
+    await sale(admin, '2025-02-01', 21_000);
+    await kit.at('2025-04-20T09:00:00Z', async () => {
+      const v = await view(admin, '2025-Q1');
+      const filed = await file(admin, '2025-Q1', v.fiveGWhole, v.figuresKey, { filedOn: '2025-04-20' });
+      if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+      await approve(filed.result.settlementProposalId as string);
+    });
+    // 1 May: a duplicate with €10 VAT, reversed into the quarter on 2 May.
+    const mistake = await kit.at('2025-05-01T09:00:00Z', () => sale(admin, '2025-03-15', 1_000));
+    await kit.at('2025-05-02T09:00:00Z', () => kit.reverse(mistake, '2025-03-15'));
+    const [row] = await db().select().from(financeVatFilings).where(eq(financeVatFilings.adminId, admin));
+    expect(row?.changeFoundOn).toBeNull();
+    // 10 July: the real error.
+    await kit.at('2025-07-10T09:00:00Z', () => sale(admin, '2025-03-20', 130_000));
+    expect((await view(admin, '2025-Q1')).correction).toMatchObject({
+      foundOn: '2025-07-10',
+      deadline: '2025-09-04',
+    });
+  });
+
+  it('counts a change in any box, not only the VAT to pay', async () => {
+    const { admin } = await covered('Box BV');
+    await sale(admin, '2025-02-01', 21_000);
+    await kit.at('2025-04-20T09:00:00Z', async () => {
+      const v = await view(admin, '2025-Q1');
+      await file(admin, '2025-Q1', v.fiveGWhole, v.figuresKey, { filedOn: '2025-04-20' });
+    });
+    // A sale at 0% changes a box and leaves the VAT alone.
+    await kit.at('2025-05-01T09:00:00Z', () =>
+      post(admin, '2025-03-01', [line('1300', 50_000, 0), line('8000', 0, 50_000, vat('nl_zero', 50_000))]),
+    );
+    const [row] = await db().select().from(financeVatFilings).where(eq(financeVatFilings.adminId, admin));
+    expect(row?.changeFoundOn).toBe('2025-05-01');
+  });
+});
+
+describe('keep aside', () => {
+  it('counts a payment the VAT answer named for its own period, before the return is filed', async () => {
+    const where = await covered('Paid BV');
+    await sale(where.admin, '2025-02-01', 21_000);
+    await payVat(where, '2025-04-28', 21_000, '2025-Q1');
+    expect(await setAside(where.admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+
+  it('keeps a settlement and its reversal in a later quarter with the period they settled', async () => {
+    const where = await covered('Reversal BV');
+    const { admin } = where;
+    await sale(admin, '2025-02-01', 100_000);
+    const hand = await handSettlement(admin, '2025-03-31', 100_000);
+    await payVat(where, '2025-04-28', 100_000, '2025-Q1');
+    // March is closed, so the reversal is dated in Q2; Q1 is then filed and settled again.
+    await kit.reverse(hand, '2025-05-15');
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+
+  it('doesn’t count a settlement dated after today yet', async () => {
+    const { admin } = await covered('Later BV');
+    await sale(admin, '2025-02-01', 100_000);
+    await handSettlement(admin, '2025-05-01', 100_000);
+    const aside = await kit.at('2025-04-20T09:00:00Z', () => setAside(admin));
+    expect(aside).toMatchObject({ vat: 100_000, vatRefund: 0 });
+  });
+});
+
+describe('the accountant’s suspense list', () => {
+  /** Q1 filed at €220 against €210 in the books, its settlement posted with €10 on suspense. */
+  async function settledWithDifference(name: string) {
+    const { admin } = await covered(name);
+    await sale(admin, '2025-02-01', 21_000);
+    const v = await view(admin, '2025-Q1');
+    const filed = await file(admin, '2025-Q1', 22_000, v.figuresKey);
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    const draft = filed.result.settlementProposalId as string;
+    await approve(draft);
+    return { admin, entryId: await entryOf(draft) };
+  }
+
+  it('keeps a posted settlement’s difference after the return is marked not filed', async () => {
+    const { admin, entryId } = await settledWithDifference('Kept Difference BV');
+    expect((await undo(admin, '2025-Q1')).status).toBe('ok');
+    expect(await accountantItems(admin, '2025-01-01', '2025-12-31')).toContainEqual({
+      kind: 'vat_settlement_difference',
+      entryId,
+    });
+  });
+
+  it('drops a reversed settlement’s difference', async () => {
+    const { admin, entryId } = await settledWithDifference('Reversed Difference BV');
+    await kit.reverse(entryId, '2025-12-21');
+    const kinds = (await accountantItems(admin, '2025-01-01', '2025-12-31')).map(
+      (i: { kind: string }) => i.kind,
+    );
+    expect(kinds).not.toContain('vat_settlement_difference');
+    expect(kinds).not.toContain('suspense_unpaired_memorial');
+  });
+});
+
+describe('assessments after a change of legal form', () => {
+  it('stop counting once the business has the other form', async () => {
+    const admin = await kit.createBv('Form BV');
+    const set = await t.commit(IDS.mara, financeTaxAssessmentSet, {
+      administrationId: admin,
+      kind: 'vpb',
+      from: '2025-01-01',
+      to: '2025-12-31',
+      amount: 500_000,
+    });
+    expect(set.status).toBe('ok');
+    expect((await setAside(admin)).assessments).toHaveLength(1);
+    await kit.update(admin, { formKind: 'eenmanszaak', legalForm: 'Eenmanszaak' });
+    const aside = await setAside(admin);
+    expect(aside?.assessments ?? []).toEqual([]);
+    const list = await apiCall('finance.taxAssessments', { query: { administrationId: admin } });
+    expect(list.items).toEqual([]);
+  });
+});

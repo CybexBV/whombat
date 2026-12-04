@@ -20,6 +20,7 @@ import type {
   VatPeriod,
 } from '@whombat/core';
 import {
+  addDays,
   CURRENT_ACCOUNT_INTEREST_NOTE_CENTS,
   canHoldBankAccount,
   currentAccountLimitForYear,
@@ -29,14 +30,12 @@ import {
   fiscalYearOf,
   fiscalYearRange,
   isTaxOfficeIban,
-  lastEndedVatPeriod,
   normalizeIban,
   orderBankAnswers,
   periodRange,
   rangeFilesRegularReturn,
   suspenseAnswerFor,
   taxReferencePick,
-  vatAnswerPeriodChoices,
   vatSchemeForRange,
   vpbFiscalYearChoices,
 } from '@whombat/core/finance';
@@ -65,7 +64,8 @@ import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
 import { maskAccountRole } from '../roles';
-import { filedFiveGs } from '../vat-filing/facts';
+import { isOwnPeriod, periodBefore, periodOn, vatCadence, vatPeriodsBack } from '../vat-filing/cadence';
+import { filedFiveGs, liveFilings } from '../vat-filing/facts';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import { type ProposalRow, readsFinanceVatFiled } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
@@ -87,6 +87,9 @@ import {
 import { isUnedited } from './drafts';
 import { dayBlockedReason, type PostingBounds, postingBounds } from './facts';
 import { draftDateCanPost, PENDING_PROPOSAL_STATUSES } from './reservations';
+
+/** How many VAT periods the *VAT* answer offers back from today, by today's cadence: about three years. */
+const VAT_ANSWER_PERIODS: Record<VatPeriod, number> = { month: 36, quarter: 16, year: 6 };
 
 type Reader = Db | Tx;
 
@@ -532,10 +535,19 @@ export async function readBankLineAnswers(
     }
 
     const refDay = line.bookingDate > today ? line.bookingDate : today;
-    const vatCadence = admin.vatPeriod as VatPeriod;
-    const lastEndedVat = lastEndedVatPeriod(line.bookingDate, vatCadence);
-    const vatPeriods = vatAnswerPeriodChoices(refDay, vatCadence, admin.startDate);
+    // Each day's VAT period by the cadence it had then (a switch to months keeps the quarters before it), with the
+    // periods marked filed among the choices, and a payment reference read against them.
+    const [cadenceOn, filings] = await Promise.all([vatCadence(snap, admin), liveFilings(snap, admin.id)]);
+    const lastEndedVat = periodBefore(periodOn(line.bookingDate, cadenceOn), cadenceOn);
+    const vatPeriods = vatPeriodsBack(
+      refDay,
+      addDays(admin.startDate < today ? admin.startDate : today, -730),
+      cadenceOn,
+      filings.keys(),
+      VAT_ANSWER_PERIODS[admin.vatPeriod as VatPeriod],
+    );
     if (!vatPeriods.includes(lastEndedVat)) vatPeriods.unshift(lastEndedVat);
+    const isVatPeriod = (period: string) => filings.has(period) || isOwnPeriod(period, cadenceOn);
     const schemes = await loadAdminVatSchemes(snap, admin);
     const lastSpan = periodRange(lastEndedVat);
     const lastScheme = vatSchemeForRange(schemes, lastSpan.from, lastSpan.to, vatFiling, admin.startDate);
@@ -566,7 +578,7 @@ export async function readBankLineAnswers(
 
     // The tax office's payment reference names the tax and its period: that answer comes first, picked already.
     const pick = isTaxOffice
-      ? taxReferencePick(paymentReference, line.bookingDate, vatCadence, formKind)
+      ? taxReferencePick(paymentReference, line.bookingDate, isVatPeriod, formKind)
       : null;
     const vatPick = referenceVatPeriod(pick, lastEndedVat, vatPeriods);
     const ordered = orderBankAnswers({

@@ -5,7 +5,7 @@
  * tax answers that paid them. Reads only; the rules are core's (`vat-filing.ts`).
  */
 import type { AccountType, PeriodKey } from '@whombat/core';
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -86,6 +86,39 @@ export async function liveFilings(db: Reader, adminId: string): Promise<Map<stri
     .from(financeVatFilings)
     .where(and(eq(financeVatFilings.adminId, adminId), isNull(financeVatFilings.withdrawnAt)));
   return new Map(rows.map((r) => [r.periodKey, r]));
+}
+
+/**
+ * The periods whose return was marked not filed after all while the settlement it posted stays in force, and no live
+ * filing of the same period took it over: their days are settled already.
+ */
+export async function undoneSettledPeriods(db: Reader, adminId: string): Promise<Set<PeriodKey>> {
+  const rows = await db
+    .select({ periodKey: financeVatFilings.periodKey, proposalId: financeVatFilings.settlementProposalId })
+    .from(financeVatFilings)
+    .where(
+      and(
+        eq(financeVatFilings.adminId, adminId),
+        isNotNull(financeVatFilings.withdrawnAt),
+        isNotNull(financeVatFilings.settlementProposalId),
+      ),
+    );
+  if (rows.length === 0) return new Set();
+  const posted = await db
+    .select({ id: financeProposals.id })
+    .from(financeProposals)
+    .where(
+      and(
+        inArray(
+          financeProposals.id,
+          rows.map((r) => r.proposalId as string),
+        ),
+        eq(financeProposals.status, 'posted'),
+        sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
+      ),
+    );
+  const inForce = new Set(posted.map((p) => p.id));
+  return new Set(rows.filter((r) => r.proposalId && inForce.has(r.proposalId)).map((r) => r.periodKey));
 }
 
 /** Every filing's settlement draft, live or withdrawn, with its period, by proposal id. */

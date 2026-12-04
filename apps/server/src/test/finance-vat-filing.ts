@@ -45,6 +45,13 @@ const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
 
 export const vat = (code: ProposalLine['vatCode'], base: number) => ({ vatCode: code, vatBase: base });
 
+/** The base that gives this VAT at 21%. */
+export const baseOf = (vatCents: number) => Math.round(vatCents / 0.21);
+
+/** What a preview or settlement moves on one account, debit positive. */
+export const net = (lines: readonly { accountCode: string; debit: number; credit: number }[], code: string) =>
+  lines.filter((l) => l.accountCode === code).reduce((s, l) => s + l.debit - l.credit, 0);
+
 export function line(
   accountCode: string,
   debit: number,
@@ -480,10 +487,71 @@ export function vatFilingKit(t: TestServer) {
     }
   }
 
+  let ibans = 0;
+  /** A made-up Dutch IBAN with a valid check: one per bank account the tests add. */
+  function iban(): string {
+    ibans += 1;
+    const account = `01234${String(56000 + ibans).padStart(5, '0')}`;
+    const numeric = `${[...'EXMP'].map((c) => c.charCodeAt(0) - 55).join('')}${account}232100`;
+    const check = 98 - Number(BigInt(numeric) % 97n);
+    return `NL${String(check).padStart(2, '0')}EXMP${account}`;
+  }
+
+  /** A sale with VAT at 21%, on account. */
+  function sale(admin: string, day: string, vatCents: number) {
+    const base = baseOf(vatCents);
+    return post(admin, day, [
+      line('1300', base + vatCents, 0),
+      line('8000', 0, base, vat('nl_high', base)),
+      line('1500', 0, vatCents, vat('nl_high', base)),
+    ]);
+  }
+
+  /** A purchase with VAT at 21%, on account. */
+  function purchase(admin: string, day: string, vatCents: number) {
+    const base = baseOf(vatCents);
+    return post(admin, day, [
+      line('4200', base, 0, vat('nl_high', base)),
+      line('1520', vatCents, 0, vat('nl_high', base)),
+      line('1600', 0, base + vatCents),
+    ]);
+  }
+
+  /** A settlement booked by hand: VAT owed moved to `vat_settlement`, coded `none`. */
+  const handSettlement = (admin: string, day: string, vatCents: number) =>
+    post(admin, day, [line('1500', vatCents, 0, vat('none', 0)), line('1540', 0, vatCents, vat('none', 0))]);
+
+  /** A business with a bank account whose statement covers every day the tests use. */
+  async function covered(name: string, over: Record<string, unknown> = {}) {
+    const admin = await createBv(name, over);
+    const bank = await addBank(admin, iban());
+    const statementId = await statement(admin, bank, '2025-01-01', '2026-06-30');
+    return { admin, bank, statementId };
+  }
+
+  /** Marks the period filed at the 5g the books give, and says the settlement draft it made (or null). */
+  async function fileAsComputed(admin: string, period: string): Promise<string | null> {
+    const v = await view(admin, period);
+    const filed = await file(admin, period, v.fiveGWhole, v.figuresKey);
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    return filed.result.settlementProposalId as string | null;
+  }
+
+  /** *Keep aside* as the Overview shows it for the business. */
+  const setAside = async (admin: string) =>
+    (await apiCall('finance.overview', { query: { administrationId: admin } })).businesses[0].setAside;
+
   return {
     db,
     init,
     apiCall,
+    iban,
+    sale,
+    purchase,
+    handSettlement,
+    covered,
+    fileAsComputed,
+    setAside,
     post,
     createBv,
     addBank,

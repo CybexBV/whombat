@@ -1,18 +1,27 @@
 /**
  * The VAT items of the list for the accountant (docs/architecture/finance.md, “For your accountant”): a balance on the
- * VAT accounts from before the first period filed, what a filed return's settlement put on suspense, a filed return
- * that changed since (with the correction rule), and purchase documents that arrived after their period. The
- * accountant places them; Whombat corrects and files nothing.
+ * VAT accounts from before the first period filed, what a return's settlement put on suspense (as the posted entry holds
+ * it, or as the draft of a return still marked filed says), a filed return that changed since (with the correction
+ * rule), and purchase documents that arrived after their period. The accountant places them; Whombat corrects and files
+ * nothing.
  */
 import type { AccountantReportItem, FinanceDate } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
-import { eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { burrows, financeEntries, financeProposals } from '../../db/schema/index';
+import {
+  burrows,
+  financeAccounts,
+  financeEntries,
+  financeLines,
+  financeProposals,
+  financeVatFilings,
+} from '../../db/schema/index';
+import { exactCents } from '../reports/balances';
 import { vatReturnWhole } from '../reports/vat';
 import type { AdministrationRow } from '../views';
 import { lateDocuments } from './documents';
-import { closedMonths, filingChart, liveFilings } from './facts';
+import { closedMonths, filingChart, liveFilings, REVERSED_SQL } from './facts';
 import { periodOn, periodVatMovement, vatCadence, vatOpeningBalance } from './movement';
 import { filingCorrection, settlementPart, toLateDocument } from './status';
 
@@ -55,7 +64,7 @@ export async function vatAccountantItems(
     const start = periodRange(first.periodKey).from;
     if (start >= from && start <= to) {
       const movement = await periodVatMovement(db, admin.id, first.periodKey, chart, { cadenceOn });
-      const opening = await vatOpeningBalance(db, admin.id, chart, first.periodKey, movement);
+      const opening = await vatOpeningBalance(db, admin.id, chart, first.periodKey, movement.settlements);
       // Listed whenever any VAT account holds something, each on its own: they can cancel out in the total.
       if (opening.accounts.length > 0)
         items.push({
@@ -68,42 +77,10 @@ export async function vatAccountantItems(
     }
   }
 
-  // 2. What each filed return's settlement put on suspense, on the day it is booked.
-  const proposalIds = ordered.flatMap((f) => (f.settlementProposalId ? [f.settlementProposalId] : []));
-  const proposals =
-    proposalIds.length > 0
-      ? await db
-          .select({
-            id: financeProposals.id,
-            status: financeProposals.status,
-            entryDate: financeProposals.entryDate,
-            entryId: financeProposals.entryId,
-            lines: financeProposals.lines,
-            entryNumber: financeEntries.number,
-          })
-          .from(financeProposals)
-          .leftJoin(financeEntries, eq(financeEntries.id, financeProposals.entryId))
-          .where(inArray(financeProposals.id, proposalIds))
-      : [];
-  const proposalOf = new Map(proposals.map((p) => [p.id, p]));
-  for (const filing of ordered) {
-    const p = filing.settlementProposalId ? proposalOf.get(filing.settlementProposalId) : undefined;
-    if (!p || p.status === 'rejected' || p.status === 'superseded') continue;
-    if (p.entryDate < from || p.entryDate > to) continue;
-    for (const line of p.lines) {
-      if (settlementPart(chart, line.accountCode) !== 'difference') continue;
-      items.push({
-        kind: 'vat_settlement_difference',
-        period: filing.periodKey,
-        filedOn: filing.filedOn,
-        entryId: p.status === 'posted' ? p.entryId : null,
-        entryNumber: p.status === 'posted' ? (p.entryNumber ?? null) : null,
-        entryDate: p.entryDate,
-        accountCode: line.accountCode,
-        difference: line.debit - line.credit,
-      });
-    }
-  }
+  // 2. What each return's settlement put on suspense, on the day it is booked. A posted one is listed as its entry holds
+  // it while that entry stands, also after its return was marked not filed after all; a reversed one is gone. A draft
+  // is listed only while its return is marked filed and the draft is still open.
+  items.push(...(await settlementDifferences(db, admin.id, chart, filings, from, to)));
 
   // 3. A filed return that changed since: the correction rule, with the period or where the change was found. Only a
   // return a booking changed since it was filed is read again; the others keep the figures frozen with them.
@@ -132,4 +109,112 @@ export async function vatAccountantItems(
     });
 
   return { items };
+}
+
+/** The differences the settlements put on suspense, dated in `[from, to]`. */
+async function settlementDifferences(
+  db: Reader,
+  adminId: string,
+  chart: Awaited<ReturnType<typeof filingChart>>,
+  live: Map<string, { id: string }>,
+  from: FinanceDate,
+  to: FinanceDate,
+): Promise<AccountantReportItem[]> {
+  const filings = await db
+    .select({
+      id: financeVatFilings.id,
+      periodKey: financeVatFilings.periodKey,
+      filedOn: financeVatFilings.filedOn,
+      proposalId: financeVatFilings.settlementProposalId,
+    })
+    .from(financeVatFilings)
+    .where(and(eq(financeVatFilings.adminId, adminId), isNotNull(financeVatFilings.settlementProposalId)));
+  if (filings.length === 0) return [];
+  const proposals = await db
+    .select({
+      id: financeProposals.id,
+      status: financeProposals.status,
+      entryDate: financeProposals.entryDate,
+      entryId: financeProposals.entryId,
+      lines: financeProposals.lines,
+    })
+    .from(financeProposals)
+    .where(
+      inArray(
+        financeProposals.id,
+        filings.map((f) => f.proposalId as string),
+      ),
+    );
+  const proposalOf = new Map(proposals.map((p) => [p.id, p]));
+  const entryIds = proposals.flatMap((p) => (p.status === 'posted' && p.entryId ? [p.entryId] : []));
+  const differenceIds = chart.filter((a) => settlementPart(chart, a.code) === 'difference').map((a) => a.id);
+  const posted =
+    entryIds.length > 0 && differenceIds.length > 0
+      ? await db
+          .select({
+            entryId: financeEntries.id,
+            entryNumber: financeEntries.number,
+            entryDate: financeEntries.entryDate,
+            accountCode: financeAccounts.code,
+            signed: sql<string>`sum(${financeLines.debit} - ${financeLines.credit})::text`,
+          })
+          .from(financeLines)
+          .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+          .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+          .where(
+            and(
+              inArray(financeLines.entryId, entryIds),
+              inArray(financeLines.accountId, differenceIds),
+              sql`not ${REVERSED_SQL}`,
+            ),
+          )
+          .groupBy(financeEntries.id, financeEntries.number, financeEntries.entryDate, financeAccounts.code)
+      : [];
+  const postedOf = new Map<string, typeof posted>();
+  for (const r of posted) postedOf.set(r.entryId, [...(postedOf.get(r.entryId) ?? []), r]);
+
+  const items: AccountantReportItem[] = [];
+  const listed = new Set<string>();
+  const ordered = [...filings].sort((a, b) =>
+    periodRange(a.periodKey).from < periodRange(b.periodKey).from ? -1 : 1,
+  );
+  for (const filing of ordered) {
+    const p = proposalOf.get(filing.proposalId as string);
+    if (!p || listed.has(p.id)) continue;
+    listed.add(p.id);
+    if (p.status === 'posted') {
+      for (const r of p.entryId ? (postedOf.get(p.entryId) ?? []) : []) {
+        const difference = exactCents(r.signed);
+        if (difference === 0 || r.entryDate < from || r.entryDate > to) continue;
+        items.push({
+          kind: 'vat_settlement_difference',
+          period: filing.periodKey,
+          filedOn: filing.filedOn,
+          entryId: r.entryId,
+          entryNumber: r.entryNumber,
+          entryDate: r.entryDate,
+          accountCode: r.accountCode,
+          difference,
+        });
+      }
+      continue;
+    }
+    if (p.status !== 'draft' && p.status !== 'approved') continue;
+    if (live.get(filing.periodKey)?.id !== filing.id) continue;
+    if (p.entryDate < from || p.entryDate > to) continue;
+    for (const line of p.lines) {
+      if (settlementPart(chart, line.accountCode) !== 'difference') continue;
+      items.push({
+        kind: 'vat_settlement_difference',
+        period: filing.periodKey,
+        filedOn: filing.filedOn,
+        entryId: null,
+        entryNumber: null,
+        entryDate: p.entryDate,
+        accountCode: line.accountCode,
+        difference: line.debit - line.credit,
+      });
+    }
+  }
+  return items;
 }

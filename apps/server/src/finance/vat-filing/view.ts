@@ -39,7 +39,7 @@ import {
   filingChart,
   liveFilings,
   paidOnPeriod,
-  settlementEntries,
+  undoneSettledPeriods,
 } from './facts';
 import {
   type CadenceOn,
@@ -47,6 +47,7 @@ import {
   periodVatMovement,
   vatCadence,
   vatOpeningBalance,
+  vatPeriodsBack,
 } from './movement';
 import { filedSettlementPlan, settlementPlanOf } from './plan';
 import { filingCorrection, previewLines, toLateDocument } from './status';
@@ -65,18 +66,21 @@ export function filingUnavailable(
   schemes: readonly VatSchemePeriod[],
   cadenceOn: CadenceOn,
   filings: ReadonlyMap<PeriodKey, unknown>,
+  undone: ReadonlySet<PeriodKey> = new Set(),
 ): VatFilingUnavailable | null {
   if (admin.baseCurrency !== 'EUR') return 'not_eur';
   if (admin.vatFiling === 'unity') return 'unity';
   // The cash scheme's return counts payments; the VAT accounts hold invoices, so no settlement can be drafted from them.
   if (admin.vatCashScheme) return 'cash_scheme';
   const { from, to } = periodRange(period);
-  // One stretch of days is filed once: a return of another cadence that holds some of them settled their VAT already.
-  for (const other of filings.keys()) {
-    if (other === period) continue;
+  const overlaps = (other: PeriodKey) => {
     const span = periodRange(other);
-    if (span.from <= to && span.to >= from) return 'overlaps';
-  }
+    return other !== period && span.from <= to && span.to >= from;
+  };
+  // One stretch of days is filed once: a return of another cadence that holds some of them settled their VAT already.
+  for (const other of filings.keys()) if (overlaps(other)) return 'overlaps';
+  // So is a return marked not filed after all whose settlement stays in the books: that settlement goes first.
+  for (const other of undone) if (!filings.has(other) && overlaps(other)) return 'settled_undone';
   const kind = periodKind(period);
   if (kind !== cadenceOn(from) || kind !== cadenceOn(to)) return 'not_vat_period';
   if (to < admin.startDate) return 'before_start';
@@ -245,7 +249,7 @@ export async function filingRecord(
           .select({ id: financeEntries.id })
           .from(financeEntries)
           .where(eq(financeEntries.reversesEntryId, p.entryId));
-        if (rev) state = 'rejected';
+        if (rev) state = 'reversed';
       }
       settlement = {
         state,
@@ -317,13 +321,14 @@ async function readFilingView(
   period: PeriodKey,
 ): Promise<FinanceVatFilingView> {
   const { from, to } = periodRange(period);
-  const [schemes, filings, cadenceOn] = await Promise.all([
+  const [schemes, filings, cadenceOn, undone] = await Promise.all([
     loadAdminVatSchemes(db, admin),
     liveFilings(db, admin.id),
     vatCadence(db, admin),
+    undoneSettledPeriods(db, admin.id),
   ]);
   const filing = filings.get(period) ?? null;
-  const unavailable = filingUnavailable(admin, period, ctx.today, schemes, cadenceOn, filings);
+  const unavailable = filingUnavailable(admin, period, ctx.today, schemes, cadenceOn, filings, undone);
   const base: FinanceVatFilingView = {
     administrationId: admin.id,
     period,
@@ -344,13 +349,15 @@ async function readFilingView(
     lateDocuments: [],
     filing: null,
     correction: null,
+    periods: vatPeriodsBack(ctx.today, admin.startDate, cadenceOn, filings.keys()),
   };
   // Nothing to read in a return Whombat can't give (another currency) unless a filing was kept from before.
   if (admin.baseCurrency !== 'EUR') return base;
   if (unavailable !== null && unavailable !== 'not_ended' && !filing) return base;
-  const settlementIds = await settlementEntries(db, admin.id);
   const facts = await filingFacts(db, admin, period, cadenceOn);
-  const ownSettlement = new Set([...settlementIds].filter(([, p]) => p === period).map(([id]) => id));
+  const ownSettlement = new Set(
+    facts.movement.settlements.filter((s) => s.own === period).map((s) => s.entryId),
+  );
   const dating: DatingContext = { timeZone: ctx.timeZone, cadenceOn, closed: facts.closed };
   const [ref, late, accountant] = await Promise.all([
     reference5g(db, admin.id, period),
@@ -363,7 +370,7 @@ async function readFilingView(
   )[0];
   const showOpening = firstFiled === undefined || periodRange(firstFiled).from >= from;
   const opening = showOpening
-    ? await vatOpeningBalance(db, admin.id, facts.chart, period, facts.movement)
+    ? await vatOpeningBalance(db, admin.id, facts.chart, period, facts.movement.settlements)
     : null;
   const view: FinanceVatFilingView = {
     ...base,
