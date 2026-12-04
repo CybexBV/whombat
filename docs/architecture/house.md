@@ -133,16 +133,18 @@ never enters Postgres.
     (`UDP 5353`, `224.0.0.251`) and SSDP M-SEARCH (the listener block's first port, `239.255.255.250`) discovery
     joined on every home-network IPv4 interface; runs config migrations (`migrateConfig`), per-instance restart
     backoff, actions, camera stills and live pushes (`devices_changed`, `state_changed`, `health_changed`, `event`).
-    An instance's timer that throws restarts only that instance; devices, readings and found things that don't fit
-    the contract are cut or left out one by one; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
-    action gets `notAfter` and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
+    An instance's timer that throws restarts only that instance (a `stop()` that throws doesn't keep it down, and a
+    removed instance never starts again); devices, readings and found things that don't fit the contract are cut or
+    left out one by one, and readings of devices the instance doesn't list are dropped; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
+    action gets `notAfter` (at most 20 s ahead) and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
     1 s later, if it throws or if its answer doesn't fit (only the integration answers `failed`, when it knows nothing
     was sent). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
     `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
   - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
     go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
-    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause and
-    by themselves an hour after their last turn or file piece (the server ends them sooner), setup files arrive in pieces (one file held at a time, sha256 checked), and a
+    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
+    and by themselves an hour after their last turn or file piece (the server ends them sooner); staging an earlier run
+    left is cleared at start; setup files arrive in pieces (one file held at a time, sha256 checked), and a
     setup that finishes with an existing instance's `uniqueKey` asks to set it up again (repair: new config, same id,
     devices, data folder and stored keys).
   - `socket/server.ts`: answers signed-in requests side by side and never waits for an instance to start; stops
@@ -196,7 +198,8 @@ never enters Postgres.
     an idempotent `export` per `requestId`, reporting a `backup` blocker (`house-export`) while in flight and writing
     a new folder `<exportId>/` in `WHOMBAT_HOUSE_BACKUP` (`house.db` from `VACUUM INTO` with `paused = 'restore'` on the
     copy only, `house.key`, `data.tar` when instances keep files), then swaps `manifest.json` in to name it (with its
-    sums, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older folders. Restored
+    sums, read in 1 MiB pieces, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older
+    folders. Restored
     house services start paused and control nothing (and begin no setup) until the server's
     `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
 
