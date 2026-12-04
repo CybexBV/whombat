@@ -19,6 +19,14 @@ export const ProtocolVersion = z.object({
 export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
 
 /**
+ * Session protocol minor (major 5) for Home or Away from a phone that may be locked: `house.presence.reporter.set`
+ * registers a presence-only key for this device and house, and a session opened with that key (welcome channel
+ * `presence`) may only send `house.presence.set`, which then answers with the house's circle too. Older boxes have
+ * no such op: the phone reports with its own key while it is unlocked.
+ */
+export const HOUSE_PHONE_PRESENCE_MINOR = 81;
+
+/**
  * This package's session protocol version: major 5 since contracts 4.0 (Whombat report-trackers.md): one tracker's
  * operations, kinds and tools became every report tracker's (`tracker.item`, `tracker.update`, `tracker.decide`, the
  * `tracker` trigger and steps, `tracker_item` and `tracker_read`), and the feedback's connected-system source went
@@ -183,9 +191,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
- * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * minor 81 is Home or Away from a locked phone: `house.presence.reporter.set` registers a presence-only key, whose
+ * sessions (the welcome's `presence` channel) may only report Home or Away (`HOUSE_PHONE_PRESENCE_MINOR`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_PHONE_PRESENCE_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

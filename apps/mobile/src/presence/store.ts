@@ -53,6 +53,7 @@ export function filePresenceStore(file: TextFile): PresenceStore {
           ...t,
           community: t.community === true,
           backgroundTold: typeof t.backgroundTold === 'boolean' ? t.backgroundTold : null,
+          reporter: typeof t.reporter === 'string' ? t.reporter : null,
         }));
       } catch {
         return [];

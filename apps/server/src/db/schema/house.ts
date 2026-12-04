@@ -423,6 +423,37 @@ export const housePresence = pgTable(
 );
 
 /**
+ * A phone's presence-only keys: one per device and house, with which a locked phone reports Home or Away and nothing
+ * else. Never a device: a table of its own (not `appliance_endpoints`), so an older release after a rollback can't take
+ * one for a full device, and never in a backup (a restored box has the phone register its key again). Deleted with
+ * the device that registered it, when the person stops sharing or loses House, and with the house.
+ */
+export const housePresenceKeys = pgTable(
+  'house_presence_keys',
+  {
+    /** The key's libp2p peer id, which a session presents. */
+    peerId: text('peer_id').primaryKey(),
+    /** Its raw Ed25519 public key, hex: the session must have proved this exact key. */
+    publicKey: text('public_key').notNull(),
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    principalId: text('principal_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    /** The person's own device that registered it while unlocked. */
+    parentEndpointId: text('parent_endpoint_id')
+      .notNull()
+      .references(() => applianceEndpoints.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('house_presence_keys_endpoint_house_uidx').on(t.parentEndpointId, t.houseId),
+    index('house_presence_keys_house_principal_idx').on(t.houseId, t.principalId),
+  ],
+);
+
+/**
  * Active and recently resolved house alert episodes, used to deduplicate pushes, withdraw cleared
  * notifications, and verify current permission when a push is tapped (`push.resolve`).
  */

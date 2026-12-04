@@ -139,6 +139,7 @@ const target = (): PresenceTarget => ({
   seen: null,
   sent: null,
   backgroundTold: true,
+  reporter: null,
 });
 
 describe('a report from the phone reaching its box', () => {
@@ -158,10 +159,11 @@ describe('a report from the phone reaching its box', () => {
         access: async () => 'always',
         fix: async () => fix,
         watch: async () => {},
+        watching: async () => true,
         renewals: async () => {},
       },
     });
-    const { seen: _s, sent: _t, backgroundTold: _b, ...house } = target();
+    const { seen: _s, sent: _t, backgroundTold: _b, reporter: _r, ...house } = target();
     await engine.start(house, { backgroundTold: true });
     const meHome = box.presence().people.find((p) => p.principalId === ME);
     expect(meHome?.status).toBe('home');
@@ -201,10 +203,95 @@ describe('a report from the phone reaching its box', () => {
       open: opener(box, counts),
       live: () => ({ open: () => true, client: link.client }),
     });
+    const refreshed: string[] = [];
     const result = await sender.send(target(), { state: 'away', seenAt: new Date().toISOString() });
     expect(result).toEqual({ outcome: 'sent' });
     expect(counts.opens).toBe(0);
     expect(box.presence().me.status).toBe('away');
+
+    // The open screen reads the person's state again after a report over its connection.
+    const told = createPresenceSender({
+      open: opener(box, counts),
+      live: () => ({ open: () => true, client: link.client, sent: (burrow) => refreshed.push(burrow) }),
+    });
+    expect(await told.send(target(), { state: 'home', seenAt: new Date().toISOString() })).toEqual({
+      outcome: 'sent',
+    });
+    expect(refreshed).toEqual(['thuis']);
+  });
+
+  it('gives the box a presence-only key once, over the phone’s own session, where the phone needs one', async () => {
+    const box = fakeBox();
+    const link = await opener(box)();
+    const given: { burrow: string; publicKey: string }[] = [];
+    const register = async (input: { burrow: string; publicKey: string }) => {
+      given.push(input);
+      return { peerId: 'peer_key_1' };
+    };
+    const keys = { ensure: async () => ({ publicKey: 'ab'.repeat(32), peerId: 'peer_key_1' }) };
+    const body = () => ({ state: 'home' as const, seenAt: new Date().toISOString() });
+
+    const sender = createPresenceSender({
+      open: async () => ({ ...link, kind: 'device', register, close: () => {} }),
+      live: () => undefined,
+      keys,
+    });
+    expect(await sender.send(target(), body())).toMatchObject({ outcome: 'sent', reporter: 'peer_key_1' });
+    expect(given).toEqual([{ burrow: 'thuis', publicKey: 'ab'.repeat(32) }]);
+    // The box has it: not given again.
+    expect(await sender.send({ ...target(), reporter: 'peer_key_1' }, body())).not.toHaveProperty('reporter');
+    expect(given).toHaveLength(1);
+
+    // Over the open app's connection too; a phone that reads its own key while locked gives none.
+    const viaLive = createPresenceSender({
+      open: async () => null,
+      live: () => ({ open: () => true, client: link.client, register }),
+      keys,
+    });
+    expect(await viaLive.send(target(), body())).toEqual({ outcome: 'sent', reporter: 'peer_key_1' });
+    const android = createPresenceSender({
+      open: async () => null,
+      live: () => ({ open: () => true, client: link.client, register }),
+    });
+    expect(await android.send(target(), body())).toEqual({ outcome: 'sent' });
+    expect(given).toHaveLength(2);
+  });
+
+  it('reports through the presence-only key while locked, and waits when the box no longer has it', async () => {
+    const box = fakeBox();
+    const link = await opener(box)();
+    const reporter = (client = link.client) =>
+      createPresenceSender({
+        open: async () => ({ client, kind: 'reporter', close: () => {} }),
+        live: () => undefined,
+      });
+    const keyed = { ...target(), reporter: 'peer_key_1' };
+    const body = { state: 'away' as const, seenAt: new Date().toISOString() };
+
+    // The box answers with the person's state and the circle: the engine learns sharing and the circle from them.
+    const withSpot = {
+      request: async () => ({ status: 'ok', data: { me: box.presence().me, spot: SPOT }, eventIds: [] }),
+    } as unknown as PresenceLink['client'];
+    expect(await reporter(withSpot).send(keyed, body)).toEqual({
+      outcome: 'sent',
+      box: { sharing: true, spot: SPOT, houseId: 'hse_1' },
+    });
+    // Nothing but Home or Away goes this way.
+    expect(await reporter().send(keyed, { backgroundAllowed: false })).toEqual({ outcome: 'later' });
+
+    // The key went (sharing off, the device removed): the report waits, and the key is given up.
+    const gone = {
+      request: async () => {
+        throw Object.assign(new Error('gone'), {
+          code: 'forbidden',
+          status: 403,
+          details: { code: 'presence_key_gone' },
+        });
+      },
+    } as unknown as PresenceLink['client'];
+    expect(await reporter(gone).send(keyed, body)).toEqual({ outcome: 'later', reporterLost: true });
+    const lost = createPresenceSender({ open: async () => 'reporter_lost', live: () => undefined });
+    expect(await lost.send(keyed, body)).toEqual({ outcome: 'later', reporterLost: true });
   });
 
   it('reads the box’s refusals: sharing off elsewhere stops, a bad clock drops the report', async () => {

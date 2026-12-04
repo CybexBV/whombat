@@ -126,7 +126,8 @@ import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automa
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { syncHouseNativeMarker } from './native-marker';
-import { housePresenceSet } from './presence';
+import { dropPresenceKeys, housePresenceSet } from './presence';
+import { HOUSE_PRESENCE_KEY_COMMANDS } from './presence-keys';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
@@ -1182,6 +1183,8 @@ export const housePermissionsSet = defineCommand({
     const permissions = normalizeHousePermissions(input.permissions);
     const prevSee = existing ? normalizeHousePermissions(existing.permissions).see : false;
     const seeChanged = prevSee !== permissions.see;
+    // Without House, the member's phones can't report Home or Away here while locked either.
+    if (!permissions.see) await dropPresenceKeys(tx, house.id, target.id);
     if (input.defaultForYou !== undefined) {
       await assertOwnerDefaultTilesExist(tx, house.id, input.defaultForYou);
     }
@@ -1467,6 +1470,7 @@ export const HOUSE_COMMANDS = [
   housePeopleSet,
   housePermissionsSet,
   housePresenceSet,
+  ...HOUSE_PRESENCE_KEY_COMMANDS,
   houseSyncAlerts,
   houseSyncSource,
   houseSetExcludedEntities,

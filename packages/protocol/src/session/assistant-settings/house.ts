@@ -4,6 +4,7 @@ import { NONE } from './types.js';
 
 type HouseSessionOpName =
   | 'house.watch'
+  | 'house.presence.reporter.set'
   | 'house.roomScreens.list'
   | 'house.roomScreens.add'
   | 'house.roomScreens.update'
@@ -44,6 +45,8 @@ export const HOUSE_SETTINGS = {
   'house.inventory.related': NONE,
   'house.presence': NONE,
   'house.presence.set': NONE,
+  // A device's own key for its locked phone: the person's phone registers it, never the assistant.
+  'house.presence.reporter.set': NONE,
   'house.image': NONE,
   'house.roomScreens.list': NONE,
   'house.roomScreens.add': NONE,

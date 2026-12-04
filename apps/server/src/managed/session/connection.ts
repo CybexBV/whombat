@@ -22,6 +22,7 @@ import {
   type ClientMessage,
   decodeClientMessage,
   encodeSessionMessage,
+  HOUSE_PHONE_PRESENCE_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   MEMBERS_MINOR,
   negotiateCapabilities,
@@ -54,7 +55,13 @@ import {
   type StreamContext,
 } from '../resources';
 import type { ManagedRuntime } from '../runtime';
-import { isMemberSession, isRoomScreenSession, isScreenSession, type SessionPrincipal } from '../trust';
+import {
+  isMemberSession,
+  isPresenceSession,
+  isRoomScreenSession,
+  isScreenSession,
+  type SessionPrincipal,
+} from '../trust';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
 import { CONNECTION_SEND_BUDGET, SendBudget, SessionStream } from './streams';
@@ -368,6 +375,7 @@ export class SessionConnection {
       await this.close('endpoint_revoked');
       return false;
     }
+    if (isPresenceSession(identity)) return this.openPresence(identity, msg, version);
     if (await this.refuseOlderMember(identity, version.minor)) return false;
     // Capacity per class (MR-28): unenrolled keys never take the enrolled endpoints' places, those that came directly
     // never take the relay's (DC-06), and those at the box's own address never take the local network's.
@@ -440,6 +448,60 @@ export class SessionConnection {
       ...(isScreenSession(identity) && identity.screenKind && version.minor >= HOUSE_ROOM_SCREENS_MINOR
         ? { screenKind: identity.screenKind }
         : {}),
+    });
+    return true;
+  }
+
+  /**
+   * A phone's presence-only key: one report of its person's Home or Away while the phone is locked, nothing else. Only
+   * directly (the local network, Tailscale, the box's own address), where nobody in between sees which phone reports
+   * when; only from an app that knows such a session; in a small class of its own, and for a minute at most.
+   */
+  private async openPresence(
+    identity: SessionPrincipal & { presenceReporter: NonNullable<SessionPrincipal['presenceReporter']> },
+    msg: Extract<ClientMessage, { t: 'hello' }>,
+    version: { major: number; minor: number },
+  ): Promise<boolean> {
+    const refuse = async (code: 'forbidden' | 'too_many', message: string, reason: CloseReason) => {
+      await this.send(this.errorMessage(undefined, { code, message, details: { code: 'presence_key' } }));
+      await this.close(reason);
+      return false;
+    };
+    if (this.scope.transport?.via !== 'direct')
+      return refuse('forbidden', 'This key reports only on a direct connection.', 'protocol_error');
+    if (version.minor < HOUSE_PHONE_PRESENCE_MINOR)
+      return refuse('forbidden', 'Update the Whombat app to use this key.', 'protocol_error');
+    if (!this.runtime.sessions.attachPresence(this, identity.peerId))
+      return refuse('too_many', 'The appliance is busy. Try again in a moment.', 'overload');
+    this.minor = version.minor;
+    this.principal = { ...identity, protocolMinor: version.minor, sessionKey: this.scope.presenceKey };
+    this.runtime.counters.bump('sessionsOpened');
+    this.lifeTimer = setTimeout(
+      () => this.runTask(this.close('idle')),
+      this.runtime.sessions.limits.presenceMaxMs,
+    );
+    this.lifeTimer.unref?.();
+    await this.send({
+      t: 'welcome',
+      version,
+      capabilities: negotiateCapabilities(ALL_CAPABILITIES, msg.capabilities),
+      appliance: this.runtime.trust.appliancePeerId,
+      channel: 'presence',
+      principal: null,
+      endpointId: null,
+      authzGeneration: 0,
+      clearCache: false,
+      limits: {
+        maxControlBytes: SESSION_MAX_CONTROL_BYTES,
+        maxDataBytes: SESSION_MAX_DATA_BYTES,
+        maxOpenStreams: SESSION_MAX_OPEN_STREAMS,
+        maxInflightRequests: SESSION_MAX_INFLIGHT_REQUESTS,
+        initialStreamCredit: SESSION_INITIAL_STREAM_CREDIT,
+        connectionSendBudget: CONNECTION_SEND_BUDGET,
+      },
+      serverTime: this.runtime.services.clock().toISOString(),
+      direct: null,
+      edition: this.runtime.edition,
     });
     return true;
   }
@@ -633,6 +695,15 @@ export class SessionConnection {
   /** Re-checks the principal before a request: enrollment picked up, revocation and authz changes close. */
   private async refreshPrincipal(): Promise<SessionPrincipal | null> {
     const current = this.principal as SessionPrincipal;
+    if (isPresenceSession(current)) {
+      // Its key may have gone since the hello (the device removed, sharing stopped): it ends with it.
+      const check = await this.runtime.trust.recheck(current);
+      if (!check.ok) {
+        await this.close('endpoint_revoked', 0);
+        return null;
+      }
+      return this.principal;
+    }
     if (!current.endpoint) {
       const again = await this.runtime.trust.identify(current.peerId, current.publicKey);
       if (again.revoked) {
@@ -788,6 +859,18 @@ export class SessionConnection {
     };
     const principal = await this.refreshPrincipal();
     if (!principal || !current()) return;
+    if (isPresenceSession(principal)) {
+      // A presence-only key reports and hears nothing back but its own answer.
+      forget();
+      await this.send(
+        this.errorMessage(undefined, {
+          code: 'forbidden',
+          message: 'This key follows nothing.',
+          details: { sub: msg.sub },
+        }),
+      );
+      return;
+    }
     if (isScreenSession(principal)) {
       if (!isRoomScreenSession(principal) || this.minor < HOUSE_ROOM_SCREENS_MINOR || !principal.endpoint) {
         // A desk screen asks for its own state (`screen.state`); the person's topics are not for it.

@@ -718,6 +718,11 @@ export type HousePresenceSetBody = z.infer<typeof HousePresenceSetBody>;
 
 export const HousePresenceSetResponse = z.object({
   me: HouseMyPresence,
+  /**
+   * The house's circle as it is now (session minor 81): only to a phone's presence-only key, which can read nothing
+   * else, so it learns that the owner moved or cleared the circle.
+   */
+  spot: HouseSpot.nullable().optional(),
 });
 export type HousePresenceSetResponse = z.infer<typeof HousePresenceSetResponse>;
 

@@ -22,7 +22,7 @@ import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import { defineCommand } from '../commit/types';
 import type { Db, Tx } from '../db/client';
-import { housePermissions, housePresence, houses, principals } from '../db/schema/index';
+import { housePermissions, housePresence, housePresenceKeys, houses, principals } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
@@ -133,6 +133,16 @@ export async function readHousePresence(
 }
 
 /**
+ * Deletes the presence-only keys of a person's phones for this house (sharing stopped, House taken away, removed): a
+ * locked phone can't report there any more.
+ */
+export async function dropPresenceKeys(tx: Tx, houseId: string, principalId: string): Promise<void> {
+  await tx
+    .delete(housePresenceKeys)
+    .where(and(eq(housePresenceKeys.houseId, houseId), eq(housePresenceKeys.principalId, principalId)));
+}
+
+/**
  * `house.presence.set`: updates ONLY the calling person's own presence sharing, background location
  * permission flag, or Home/Away state. Strict schema refuses any coordinate fields.
  */
@@ -180,6 +190,7 @@ export const housePresenceSet = defineCommand({
 
     // A person whose `see` permission was revoked can always turn sharing off and clear their row.
     if (!hasSee && turningOffOnly) {
+      await dropPresenceKeys(tx, house.id, ctx.actor.id);
       if (existing) {
         await tx
           .delete(housePresence)
@@ -219,6 +230,8 @@ export const housePresenceSet = defineCommand({
       nextState = null;
       nextReportedAt = null;
       nextStateChangedAt = null;
+      // Sharing off: the phones' presence-only keys for this house go with it.
+      await dropPresenceKeys(tx, house.id, ctx.actor.id);
     } else if (input.state !== undefined) {
       const seenDate = input.seenAt ? new Date(input.seenAt) : null;
       if (!seenDate || Number.isNaN(seenDate.getTime())) {

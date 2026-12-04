@@ -348,6 +348,10 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'house.presence.set': async (g, i) => {
     await g.house(params(i).burrow);
   },
+  // A presence-only key for the member's own phone, in a house they see; the handler checks sharing.
+  'house.presence.reporter.set': async (g, i) => {
+    await g.house(fields(i).burrow);
+  },
   // A still needs a camera the member may see: the handler checks the `cameras` permission and the camera's device
   // the same way a room projects it, and answers “not found” for anything hidden.
   'house.image': async (g, i) => {

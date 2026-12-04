@@ -59,6 +59,11 @@ export interface PresenceTarget {
   sent: PresenceSeen | null;
   /** What the box was last told about the phone's background location (null before it was told). */
   backgroundTold: boolean | null;
+  /**
+   * The peer id of this house's presence-only key once the box took it (null before): with it a report reaches the box
+   * while the phone is locked.
+   */
+  reporter: string | null;
 }
 
 export function presenceTargetKey(orgId: string, device: string): string {

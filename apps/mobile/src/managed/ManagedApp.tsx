@@ -1409,6 +1409,8 @@ function SignedIn({
         forgetEnrollments(registry);
         for (const a of registry.list()) await forgetAppliance(pushStore, a.device).catch(() => {});
         await WhombatLive.clearStatusWidget().catch(() => {});
+        // Home or Away and its keys went with the old key: sharing is turned on again where wanted.
+        await forgetPresence().catch(() => {});
         registry.setLastUsed(active.device);
         pendingRoute.set(then === 'recover' ? { name: 'recover', device: active.device } : null);
         await rekey();

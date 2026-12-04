@@ -7,8 +7,8 @@
 import * as BackgroundTask from 'expo-background-task';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
-import { Linking, Platform } from 'react-native';
-import type { PresenceOs } from './engine';
+import { Linking } from 'react-native';
+import type { PresenceFixMode, PresenceOs } from './engine';
 import { PRESENCE_FIX_MAX_AGE_MS, type PresenceAccess, type PresenceRegion } from './model';
 
 export const PRESENCE_GEOFENCE_TASK = 'whombat.presence.geofence';
@@ -27,7 +27,8 @@ export async function presenceAccess(): Promise<PresenceAccess> {
     if (!(await Location.hasServicesEnabledAsync())) return 'services_off';
     const fg = await Location.getForegroundPermissionsAsync();
     if (fg.status !== 'granted') return fg.canAskAgain ? 'ask' : 'denied';
-    if (Platform.OS === 'android' && fg.android?.accuracy === 'coarse') return 'approximate';
+    // Approximate only (Android's coarse, iPhone's Precise Location off): too rough for a house's circle.
+    if (fg.android?.accuracy === 'coarse' || fg.ios?.accuracy === 'reduced') return 'approximate';
     const bg = await Location.getBackgroundPermissionsAsync();
     return bg.status === 'granted' ? 'always' : 'while_using';
   } catch {
@@ -73,15 +74,26 @@ function timeout<T>(work: Promise<T>, ms: number): Promise<T | null> {
   });
 }
 
-async function presenceFix() {
-  const recent = await Location.getLastKnownPositionAsync({
-    maxAge: PRESENCE_FIX_MAX_AGE_MS,
-    requiredAccuracy: FIX_GOOD_ENOUGH_M,
-  }).catch(() => null);
+/**
+ * One fix. `recent` (a renewal) may take the phone's last known one when it is new and close enough; a crossing or
+ * turning on (`fresh`) always looks again, because the last known fix may be from before the phone moved. Android
+ * never shows its location settings dialog for it: a background look has nobody to answer it.
+ */
+async function presenceFix(mode: PresenceFixMode) {
+  const recent =
+    mode === 'recent'
+      ? await Location.getLastKnownPositionAsync({
+          maxAge: PRESENCE_FIX_MAX_AGE_MS,
+          requiredAccuracy: FIX_GOOD_ENOUGH_M,
+        }).catch(() => null)
+      : null;
   const position =
     recent ??
     (await timeout(
-      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+      Location.getCurrentPositionAsync({
+        accuracy: Location.Accuracy.Balanced,
+        mayShowUserSettingsDialog: false,
+      }),
       FIX_TIMEOUT_MS,
     ));
   if (!position) return null;
@@ -115,6 +127,7 @@ export const phonePresenceOs: PresenceOs = {
   access: presenceAccess,
   fix: presenceFix,
   watch: watchRegions,
+  watching: () => Location.hasStartedGeofencingAsync(PRESENCE_GEOFENCE_TASK),
   renewals,
 };
 

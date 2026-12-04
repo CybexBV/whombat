@@ -50,7 +50,14 @@ import type { MemberAccess } from '@whombat/core/domain';
 import { claimSecretHash, type DirectRoute, normalizeClaimSecret } from '@whombat/protocol/session';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
-import { accounts, applianceEndpoints, houseRoomScreens, principals, screens } from '../db/schema/index';
+import {
+  accounts,
+  applianceEndpoints,
+  housePresenceKeys,
+  houseRoomScreens,
+  principals,
+  screens,
+} from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
@@ -97,6 +104,28 @@ export interface SessionPrincipal {
    * open is cancelled when it closes. Absent outside a session.
    */
   sessionKey?: string;
+  /**
+   * A phone's presence-only key for one house (`house_presence_keys`): the session acts for nobody (`endpoint` and
+   * `account` are null, so every way in that reads them refuses it) and may only report its person's Home or Away in
+   * that house. Absent for every other session.
+   */
+  presenceReporter?: PresenceReporter;
+}
+
+/** What a presence-only key is bound to: one person in one house, through the device that registered it. */
+export interface PresenceReporter {
+  houseId: string;
+  burrowId: string;
+  principalId: string;
+  /** The device whose session registered the key: revoking it takes the key with it. */
+  parentEndpointId: string;
+}
+
+/** A session of a phone's presence-only key. */
+export function isPresenceSession(
+  p: Pick<SessionPrincipal, 'presenceReporter'>,
+): p is { presenceReporter: PresenceReporter } {
+  return p.presenceReporter !== undefined;
 }
 
 /**
@@ -235,6 +264,8 @@ export async function revokeEndpointIn(
     .where(eq(applianceEndpoints.id, row.id))
     .returning();
   await tx.delete(screens).where(eq(screens.endpointId, row.id));
+  // The presence-only keys the device registered go with it.
+  await tx.delete(housePresenceKeys).where(eq(housePresenceKeys.parentEndpointId, row.id));
   const [roomScreen] = await tx
     .select({ id: houseRoomScreens.id, principalId: houseRoomScreens.principalId })
     .from(houseRoomScreens)

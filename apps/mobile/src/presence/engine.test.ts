@@ -31,8 +31,14 @@ function world(opts: { access?: PresenceAccess; fix?: PresenceFix | null } = {})
     /** What the next sends answer (`later` while the iPhone is locked, say). */
     answer: (): PresenceSendResult => ({ outcome: 'sent' }),
     watched: [] as PresenceRegion[],
+    /** Like the phone: circles are watched only while location is allowed “Always”. */
+    watchingNow: false,
     renewals: false,
     fixes: 0,
+    /** `fresh` or `recent`, per fix asked for. */
+    fixModes: [] as string[],
+    /** Presence-only keys deleted, per house. */
+    keysRemoved: [] as string[],
   };
   const engine = createPresenceEngine({
     now: () => clock,
@@ -51,15 +57,23 @@ function world(opts: { access?: PresenceAccess; fix?: PresenceFix | null } = {})
     },
     os: {
       access: async () => state.access,
-      fix: async () => {
+      fix: async (mode) => {
         state.fixes += 1;
+        state.fixModes.push(mode);
         return state.fix;
       },
       watch: async (regions) => {
         state.watched = regions;
+        state.watchingNow = regions.length > 0 && state.access === 'always';
       },
+      watching: async () => state.watchingNow,
       renewals: async (on) => {
         state.renewals = on;
+      },
+    },
+    keys: {
+      remove: async (key) => {
+        state.keysRemoved.push(key);
       },
     },
   });
@@ -218,5 +232,72 @@ describe('Home or Away from this phone', () => {
     await w.engine.flush();
     expect(w.sent).toEqual([]);
     expect(w.stored()[0]?.seen).toBeNull();
+  });
+
+  it('looks again for a crossing and when turning on, and lets a renewal use a fix taken moments ago', async () => {
+    const w = world();
+    await w.engine.start(house(HOME, 'thuis'), { backgroundTold: true });
+    w.advance(10 * MIN);
+    w.state.fix = north(2000);
+    await w.engine.regionEvent({ identifier: outer(HOME), event: 'exit' });
+    expect(w.state.fixModes).toEqual(['fresh', 'fresh']);
+    w.advance(PRESENCE_RENEW_AFTER_MS);
+    await w.engine.renew();
+    expect(w.state.fixModes.at(-1)).toBe('recent');
+  });
+
+  it('watches the circles once “Always” is allowed later in Settings, and tells the box', async () => {
+    const w = world({ access: 'while_using' });
+    await w.engine.start(house(HOME, 'thuis'), { backgroundTold: false });
+    expect(w.state.watchingNow).toBe(false);
+    // Back from Settings with “Always”.
+    w.state.access = 'always';
+    await w.engine.flush();
+    expect(w.sent.at(-1)?.body).toEqual({ backgroundAllowed: true });
+    expect(w.state.watchingNow).toBe(true);
+    // The phone dropped the circles some other way: the next look arms them again.
+    w.state.watchingNow = false;
+    await w.engine.flush();
+    expect(w.state.watchingNow).toBe(true);
+  });
+
+  it('stops watching and sending when the owner clears the house’s circle', async () => {
+    const w = world();
+    await w.engine.start(house(HOME, 'thuis'), { backgroundTold: true });
+    w.state.answer = () => ({ outcome: 'sent', box: { sharing: true, spot: null, houseId: 'hse_thuis' } });
+    w.advance(10 * MIN);
+    w.state.fix = north(2000);
+    await w.engine.regionEvent({ identifier: outer(HOME), event: 'exit' });
+    expect(w.stored()).toEqual([]);
+    expect(w.state.watched).toEqual([]);
+    expect(w.state.keysRemoved).toEqual([HOME.key]);
+  });
+
+  it('keeps the presence-only key the box took, and deletes it with the house’s watch', async () => {
+    const w = world();
+    w.state.answer = () => ({ outcome: 'sent', reporter: 'peer_reporter' });
+    await w.engine.start(house(HOME, 'thuis'), { backgroundTold: true });
+    await w.engine.start(house(WORK, 'werk'), { backgroundTold: true });
+    expect(w.stored().map((t) => t.reporter)).toEqual(['peer_reporter', 'peer_reporter']);
+    await w.engine.stop(HOME.key);
+    expect(w.state.keysRemoved).toEqual([HOME.key]);
+    await w.engine.stopAll();
+    expect(w.state.keysRemoved).toEqual([HOME.key, WORK.key]);
+  });
+
+  it('gives up a presence-only key the box no longer has, and keeps the report for the unlocked phone', async () => {
+    const w = world();
+    w.state.answer = () => ({ outcome: 'sent', reporter: 'peer_reporter' });
+    await w.engine.start(house(HOME, 'thuis'), { backgroundTold: true });
+    w.state.answer = () => ({ outcome: 'later', reporterLost: true });
+    w.advance(10 * MIN);
+    w.state.fix = north(2000);
+    await w.engine.regionEvent({ identifier: outer(HOME), event: 'exit' });
+    const [kept] = w.stored();
+    expect(kept?.reporter).toBeNull();
+    expect(kept?.seen?.state).toBe('away');
+    expect(w.state.keysRemoved).toEqual([HOME.key]);
+    // Still watched: only the key went.
+    expect(w.state.watched).not.toEqual([]);
   });
 });

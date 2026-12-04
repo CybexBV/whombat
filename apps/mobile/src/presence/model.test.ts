@@ -39,6 +39,7 @@ const target = (over: Partial<PresenceTarget> = {}): PresenceTarget => ({
   seen: null,
   sent: null,
   backgroundTold: true,
+  reporter: null,
   ...over,
 });
 

@@ -38,26 +38,37 @@ export interface PresenceFromBox {
 }
 
 export type PresenceSendResult =
-  /** The box took it (and, when it was asked, said what it has now). */
-  | { outcome: 'sent'; box?: PresenceFromBox | null }
+  /**
+   * The box took it (and, when it was asked, said what it has now); `reporter`: the peer id of the presence-only key
+   * the box took for this house on the way.
+   */
+  | { outcome: 'sent'; box?: PresenceFromBox | null; reporter?: string }
   /** The box says this person doesn't share here any more, or has no house here: stop watching it. */
   | { outcome: 'stopped' }
   /** The box refused this report (the phone's clock is off): it isn't sent again. */
   | { outcome: 'refused' }
-  /** The box wasn't reached: the report waits. */
-  | { outcome: 'later' };
+  /**
+   * The box wasn't reached: the report waits. `reporterLost`: the box no longer has the house's presence-only key, so
+   * it is dropped here too and the box is given a new one the next time the phone reaches it unlocked.
+   */
+  | { outcome: 'later'; reporterLost?: boolean };
 
 export interface PresenceSender {
   send(target: PresenceTarget, body: HousePresenceSetBody): Promise<PresenceSendResult>;
 }
 
+/** A crossing or turning on looks again (`fresh`); a renewal may use a fix the phone took moments ago (`recent`). */
+export type PresenceFixMode = 'fresh' | 'recent';
+
 /** The phone's own location and geofencing. */
 export interface PresenceOs {
   access(): Promise<PresenceAccess>;
-  /** A fresh enough fix, or null when the phone can't give one now. */
-  fix(): Promise<PresenceFix | null>;
+  /** One fix (`fresh`: looked for now; `recent`: the last known one may do), or null when the phone can't give one. */
+  fix(mode: PresenceFixMode): Promise<PresenceFix | null>;
   /** Watches exactly these circles (none: stops watching). */
   watch(regions: PresenceRegion[]): Promise<void>;
+  /** Whether the phone watches circles now (it refuses to while location isn't allowed “Always”). */
+  watching(): Promise<boolean>;
   /** Wakes the app now and then to renew, while any house is watched. */
   renewals(on: boolean): Promise<void>;
 }
@@ -69,7 +80,7 @@ export interface PresenceEngine {
   subscribe(listener: () => void): () => void;
   /** The person turned sharing on here: watch the house, look where the phone is, tell the box. */
   start(
-    target: Omit<PresenceTarget, 'seen' | 'sent' | 'backgroundTold'>,
+    target: Omit<PresenceTarget, 'seen' | 'sent' | 'backgroundTold' | 'reporter'>,
     opts: { backgroundTold: boolean | null },
   ): Promise<void>;
   /** The person turned sharing off here (or the box said it is off). */
@@ -88,10 +99,16 @@ export interface PresenceEngine {
   rearm(): Promise<void>;
 }
 
+/** The presence-only keys on this phone, one per house: a house no longer watched has its key deleted. */
+export interface PresenceReporterKeys {
+  remove(key: string): Promise<void>;
+}
+
 export function createPresenceEngine(deps: {
   store: PresenceStore;
   sender: PresenceSender;
   os: PresenceOs;
+  keys?: PresenceReporterKeys;
   now?: () => number;
 }): PresenceEngine {
   const now = deps.now ?? Date.now;
@@ -106,8 +123,12 @@ export function createPresenceEngine(deps: {
     for (const l of listeners) l();
   };
   const save = async (targets: PresenceTarget[]) => {
+    const before = await deps.store.read().catch((): PresenceTarget[] => []);
     await deps.store.write(targets);
     changed();
+    // A house no longer watched takes its presence-only key with it.
+    const kept = new Set(targets.map((t) => t.key));
+    for (const gone of before) if (!kept.has(gone.key)) await deps.keys?.remove(gone.key).catch(() => {});
   };
   const arm = async (targets: PresenceTarget[]) => {
     await deps.os.watch(presenceRegions(targets)).catch(() => {});
@@ -137,7 +158,10 @@ export function createPresenceEngine(deps: {
         continue;
       }
       if (result.outcome === 'later') {
-        out.push(target);
+        if (result.reporterLost && target.reporter) {
+          await deps.keys?.remove(target.key).catch(() => {});
+          out.push({ ...target, reporter: null });
+        } else out.push(target);
         continue;
       }
       if (result.outcome === 'refused') {
@@ -146,8 +170,12 @@ export function createPresenceEngine(deps: {
         continue;
       }
       let next = withSent(target, plan.body);
+      if (result.reporter) next = { ...next, reporter: result.reporter };
+      // “Always” was just allowed (in Settings, after sharing was turned on): the circles can be watched now.
+      if (plan.body.backgroundAllowed === true && target.backgroundTold !== true) rearm = true;
       const box = result.box;
-      if (box && !box.sharing) {
+      // Sharing turned off elsewhere, or the owner cleared the house's circle: nothing to watch here any more.
+      if (box && (!box.sharing || !box.spot)) {
         rearm = true;
         continue;
       }
@@ -187,8 +215,18 @@ export function createPresenceEngine(deps: {
     if (before.length === 0) return;
     const at = now();
     const due = (t: PresenceTarget) => presenceRenewalDue(t, at);
-    const fix = before.some(due) ? await deps.os.fix().catch(() => null) : null;
-    await settle(before, await deliver(lookWith(before, fix, due), background(await access())));
+    const fix = before.some(due) ? await deps.os.fix('recent').catch(() => null) : null;
+    const a = await access();
+    const after = await deliver(lookWith(before, fix, due), background(a));
+    // “Always” allowed since the circles were last armed (the phone refused them then): arm them now.
+    if (
+      !after.rearm &&
+      a === 'always' &&
+      after.targets.length > 0 &&
+      !(await deps.os.watching().catch(() => true))
+    )
+      after.rearm = true;
+    await settle(before, after);
   }
 
   return {
@@ -205,12 +243,13 @@ export function createPresenceEngine(deps: {
           seen: null,
           sent: null,
           backgroundTold: opts.backgroundTold,
+          reporter: null,
         };
         const all = [...rest, fresh];
         await save(all);
         await arm(all);
         const a = await access();
-        const fix = await deps.os.fix().catch(() => null);
+        const fix = await deps.os.fix('fresh').catch(() => null);
         const looked = lookWith(all, fix, (t) => t.key === target.key);
         await settle(all, await deliver(looked, background(a)));
       }),
@@ -257,7 +296,7 @@ export function createPresenceEngine(deps: {
         const before = await deps.store.read();
         const target = before.find((t) => t.key === ring.key);
         if (!target) return;
-        const fix = await deps.os.fix().catch(() => null);
+        const fix = await deps.os.fix('fresh').catch(() => null);
         const state = decideFromRegionEvent({
           ring: ring.ring,
           event: event.event,

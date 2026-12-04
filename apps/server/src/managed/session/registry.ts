@@ -23,6 +23,10 @@
  * A screen elsewhere's key (desk-display.md DK-146) holds at most `MAX_SESSIONS_PER_SCREEN` sessions: a newer one closes
  * its oldest, so a page that reconnects isn't locked out by its dead sessions, and a tablet in someone's kitchen can't
  * take the places of the person's devices.
+ *
+ * A phone's presence-only key (its Home or Away while the phone is locked) has a small class of its own: at most
+ * `MAX_SESSIONS_PER_PRESENCE_KEY` per key (a newer one closes the oldest) and `MAX_PRESENCE_SESSIONS` in all, so such
+ * sessions never take anyone's place. They close when the device whose key registered them is removed.
  */
 import type { Services } from '../../services';
 import type { CloseReason, SessionConnection } from './connection';
@@ -44,6 +48,12 @@ export const UNENROLLED_DOOR_PER_PEER = 4;
 export const MAX_UNENROLLED_CLAIM_LINK_SESSIONS = 4;
 /** A page with the claim link counts as open this long after its last session closed: it reconnects in that time. */
 export const CLAIM_PAGE_GRACE_MS = 10_000;
+/** Sessions one presence-only key holds at once. */
+export const MAX_SESSIONS_PER_PRESENCE_KEY = 2;
+/** Presence-only sessions at once, every key together. */
+export const MAX_PRESENCE_SESSIONS = 16;
+/** A presence-only session is long enough for one report and closes after this long in any case. */
+export const PRESENCE_SESSION_MAX_MS = 60_000;
 /** An unenrolled session closes after this long without an `enroll`-channel request. */
 export const UNENROLLED_IDLE_MS = 60_000;
 /** …and after this long in any case (a pairing code lives 10 minutes). */
@@ -58,6 +68,8 @@ export interface SessionLimits {
   maxUnenrolledClaimLink: number;
   unenrolledIdleMs: number;
   unenrolledMaxMs: number;
+  maxPresence: number;
+  presenceMaxMs: number;
 }
 
 /**
@@ -77,6 +89,8 @@ export class SessionRegistry {
   /** Through the own address, by the visitor's address. */
   private readonly unenrolledDoor = new Map<SessionConnection, string>();
   private readonly unenrolledClaimLink = new Set<SessionConnection>();
+  /** Presence-only sessions, by their key's peer id. */
+  private readonly presence = new Map<SessionConnection, string>();
   private readonly off: () => void;
   readonly limits: SessionLimits;
   /** Told when a page with the claim link opens, and when it is gone after the grace: the screen follows it. */
@@ -94,6 +108,8 @@ export class SessionRegistry {
       maxUnenrolledClaimLink: MAX_UNENROLLED_CLAIM_LINK_SESSIONS,
       unenrolledIdleMs: UNENROLLED_IDLE_MS,
       unenrolledMaxMs: UNENROLLED_MAX_MS,
+      maxPresence: MAX_PRESENCE_SESSIONS,
+      presenceMaxMs: PRESENCE_SESSION_MAX_MS,
       ...limits,
     };
     this.off = services.bus.onControl((c) => {
@@ -101,6 +117,10 @@ export class SessionRegistry {
         for (const s of this.enrolled)
           if (s.principal?.endpoint?.id === c.endpointId)
             void s.close('endpoint_revoked', c.generation ?? s.principal.authzGeneration);
+        // The presence-only keys that device registered went with it.
+        for (const s of this.presence.keys())
+          if (s.principal?.presenceReporter?.parentEndpointId === c.endpointId)
+            void s.close('endpoint_revoked');
       } else if (c.type === 'authz.changed') {
         for (const s of this.enrolled)
           if (s.principal?.account?.id === c.accountId && s.principal.authzGeneration !== c.generation)
@@ -115,8 +135,14 @@ export class SessionRegistry {
       this.unenrolled.size +
       this.unenrolledDirect.size +
       this.unenrolledDoor.size +
-      this.unenrolledClaimLink.size
+      this.unenrolledClaimLink.size +
+      this.presence.size
     );
+  }
+
+  /** Presence-only sessions open now. */
+  get presenceSize(): number {
+    return this.presence.size;
   }
 
   /** Unenrolled sessions through the relay. */
@@ -237,6 +263,21 @@ export class SessionRegistry {
     return true;
   }
 
+  /**
+   * Attaches a presence-only key's session; false when the class is full. A key's oldest sessions beyond
+   * `MAX_SESSIONS_PER_PRESENCE_KEY` close, so a phone that reconnects isn't locked out by its dead ones.
+   */
+  attachPresence(s: SessionConnection, peerId: string): boolean {
+    const same = [...this.presence].filter(([, key]) => key === peerId).map(([o]) => o);
+    for (const old of same.slice(0, Math.max(0, same.length - MAX_SESSIONS_PER_PRESENCE_KEY + 1))) {
+      this.presence.delete(old);
+      void old.close('overload');
+    }
+    if (this.presence.size >= this.limits.maxPresence) return false;
+    this.presence.set(s, peerId);
+    return true;
+  }
+
   /** An unenrolled session enrolled (claim, invite, recovery, pairing): it now counts as enrolled. */
   promote(s: SessionConnection): void {
     // Each is asked, so a session leaves whichever class held it.
@@ -255,6 +296,7 @@ export class SessionRegistry {
     this.unenrolled.delete(s);
     this.unenrolledDirect.delete(s);
     this.unenrolledDoor.delete(s);
+    this.presence.delete(s);
     if (this.unenrolledClaimLink.delete(s)) this.claimLinkMoved();
   }
 
@@ -278,6 +320,7 @@ export class SessionRegistry {
       ...this.unenrolledDirect,
       ...this.unenrolledDoor.keys(),
       ...this.unenrolledClaimLink,
+      ...this.presence.keys(),
     ];
   }
 

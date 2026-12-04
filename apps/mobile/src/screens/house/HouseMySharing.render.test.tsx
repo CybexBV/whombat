@@ -34,7 +34,7 @@ function fakePhone(opts: { access: PresenceAccess; asked?: PresenceAccess; watch
       };
     },
     start: vi.fn<PresencePhone['engine']['start']>(async (target, { backgroundTold }) => {
-      targets = [{ ...target, seen: null, sent: null, backgroundTold }];
+      targets = [{ ...target, seen: null, sent: null, backgroundTold, reporter: null }];
       told();
     }),
     stop: vi.fn(async (key: string) => {
@@ -53,6 +53,7 @@ function fakePhone(opts: { access: PresenceAccess; asked?: PresenceAccess; watch
         seen: null,
         sent: null,
         backgroundTold: true,
+        reporter: null,
       },
     ];
   }

@@ -35,7 +35,7 @@ import {
   readReach,
 } from '@whombat/client/managed';
 import { useOnePasskeySetup } from '@whombat/client/managed/react';
-import { refetchOwedReads } from '@whombat/client/query';
+import { queryKeys, refetchOwedReads } from '@whombat/client/query';
 import { useMe, useWhombat, WhombatClientProvider } from '@whombat/client/react';
 import {
   type ApplianceSession,
@@ -87,8 +87,13 @@ import { RootNavigator } from '../navigation/RootNavigator';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
 import { PresencePhoneContext } from '../presence/context';
 import { presenceTargetKey } from '../presence/model';
-import { managedPresencePhone, presenceEngine, startPresenceUpkeep } from '../presence/runtime';
-import { offerLivePresenceLink } from '../presence/send';
+import {
+  forgetPresence,
+  managedPresencePhone,
+  presenceEngine,
+  startPresenceUpkeep,
+} from '../presence/runtime';
+import { offerLivePresenceLink, presenceRegister } from '../presence/send';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { AccountThemeProvider } from '../settings/accountTheme';
 import { Text } from '../theme/Text';
@@ -496,7 +501,11 @@ export function ApplianceRoot(props: ApplianceRootProps) {
   useEffect(() => {
     if (state.status !== 'closed') return;
     if (state.reason === 'not_enrolled') callbacks.current.onNotEnrolled();
-    if (state.reason === 'revoked') void forgetAppliance(pushStore, device).catch(() => {});
+    if (state.reason === 'revoked') {
+      void forgetAppliance(pushStore, device).catch(() => {});
+      // A removed device reports nothing there any more: its watch and presence-only key go too.
+      void forgetPresence(device).catch(() => {});
+    }
     // Retired, or not this organization's any more (AP-696): back to the list, which says so.
     const gone = goneOf(state);
     if (gone) callbacks.current.onGone(gone);
@@ -553,10 +562,29 @@ export function ApplianceRoot(props: ApplianceRootProps) {
   );
   useEffect(() => {
     if (!setup || !presenceRegistry) return;
-    return offerLivePresenceLink(presenceTargetKey(orgId, device), {
+    const offLink = offerLivePresenceLink(presenceTargetKey(orgId, device), {
       open: () => setup.raw.state().status === 'open',
       client: setup.client,
+      register: presenceRegister(setup.raw),
+      // A report that went over this connection shows in “Your sharing” at once.
+      sent: (burrow) =>
+        void setup.queryClient.invalidateQueries({ queryKey: queryKeys.scope('house.presence', { burrow }) }),
     });
+    // What waits goes once this connection is open (each time it opens again), not before it can carry it.
+    let wasOpen = false;
+    const offOpen = setup.raw.onState((next) => {
+      const open = next.status === 'open';
+      if (open && !wasOpen) void presenceEngine().flush();
+      wasOpen = open;
+    });
+    if (setup.raw.state().status === 'open') {
+      wasOpen = true;
+      void presenceEngine().flush();
+    }
+    return () => {
+      offOpen();
+      offLink();
+    };
   }, [setup, presenceRegistry, orgId, device]);
 
   if (!setup && state.status === 'closed')
