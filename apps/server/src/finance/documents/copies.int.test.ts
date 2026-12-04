@@ -1609,11 +1609,11 @@ describe('a copy that goes live by No, keep both', () => {
 
 describe('a guess that goes free in the business it followed its invoice into', () => {
   it('goes back to its own before looking for twins: another invoice there with its number doesn’t hold it', async () => {
-    const other = await arrives('<m-3301x@example.com>', { number: 'FREE-3302', day: '2026-08-26' });
-    const original = await arrives('<m-3301a@example.com>', { number: 'FREE-3301', day: '2026-08-26' });
+    const other = await arrives('<m-3301x@example.com>', { number: 'FREE-3302', day: '2026-09-02' });
+    const original = await arrives('<m-3301a@example.com>', { number: 'FREE-3301', day: '2026-09-02' });
     const guess = await arrives('<m-3301b@example.com>', {
       number: 'FREE-3301',
-      day: '2026-08-26',
+      day: '2026-09-02',
       extra: '\nSent again',
     });
     expect(await row(guess)).toMatchObject({ status: 'duplicate', duplicateOf: original, adminId: holding });
