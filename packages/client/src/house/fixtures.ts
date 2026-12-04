@@ -914,7 +914,7 @@ function inFixtureList(item: HouseSettingsDeviceItem, filter: string): boolean {
     case 'technical':
       return shown && item.placement === 'technical';
     case 'technical_choices':
-      return shown && item.placement !== 'technical';
+      return shown && item.placement !== 'technical' && item.door !== true;
     default:
       return true;
   }
