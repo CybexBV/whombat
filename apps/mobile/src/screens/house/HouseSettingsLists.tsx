@@ -15,7 +15,7 @@ import type {
   HouseSettingsResponse,
 } from '@whombat/core/contracts';
 import { type ReactNode, useState } from 'react';
-import { Switch, TextInput, View } from 'react-native';
+import { Platform, Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -211,16 +211,19 @@ export function MobileDoorsEditor({ burrow, settings, busy, onUpdate }: EditorPr
   const [asking, setAsking] = useState<{ id: string; name: string } | null>(null);
   // Marked everyday it leaves Doors and gates; marked a door it joins them. “Only you” would keep a door a door.
   const doorSwitch = (dev: HouseSettingsDeviceItem, name: string, on: boolean) => (
-    <Switch
-      style={{ minHeight: 44 }}
-      value={on}
-      disabled={busy}
-      accessibilityLabel={t('house.settings.doorSwitch', { name })}
-      onValueChange={() =>
-        on ? setAsking({ id: dev.id, name }) : void onUpdate({ deviceId: dev.id, deviceClass: 'door' })
-      }
-      {...switchColors(theme, on)}
-    />
+    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Switch
+        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+        value={on}
+        disabled={busy}
+        accessibilityLabel={t('house.settings.doorSwitch', { name })}
+        onValueChange={() =>
+          on ? setAsking({ id: dev.id, name }) : void onUpdate({ deviceId: dev.id, deviceClass: 'door' })
+        }
+        {...switchColors(theme, on)}
+      />
+    </View>
   );
   if (asking) {
     const question = takeOutDoorQuestion(asking.name, t);

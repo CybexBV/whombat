@@ -70,7 +70,7 @@ import type {
   HouseSpot,
 } from '@whombat/core';
 import { type ReactNode, useState } from 'react';
-import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Switch, TextInput, View } from 'react-native';
 import { useViewContext } from '../../data/BurrowProvider';
 import { quietNote } from '../../data/quiet';
 import { showToast } from '../../data/toast';
@@ -176,13 +176,16 @@ function Row({
 function OnOff({ on, label, onChange }: { on: boolean; label: string; onChange: () => void }) {
   const theme = useTheme();
   return (
-    <Switch
-      style={{ minHeight: 44 }}
-      value={on}
-      accessibilityLabel={label}
-      onValueChange={onChange}
-      {...switchColors(theme, on)}
-    />
+    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Switch
+        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+        value={on}
+        accessibilityLabel={label}
+        onValueChange={onChange}
+        {...switchColors(theme, on)}
+      />
+    </View>
   );
 }
 
