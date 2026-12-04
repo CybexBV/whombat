@@ -71,6 +71,7 @@ import {
 import { reopenBankLinesForMatching } from '../booking/bank-lines';
 import { draftStrandedDossiers } from '../booking/dossiers';
 import { redraftForSchemeChange } from '../booking/vat-redraft';
+import { redraftForVatSchemesOnce } from '../booking/vat-update-redraft';
 import { normalizeIban } from '../counterparties';
 import { dayIn, monthRange } from '../dates';
 import { resumeImportsWhenOn } from '../imports/runner';
@@ -360,6 +361,10 @@ export const financeSetEnabled = financeCommand({
         },
         `finance-hook:${burrowId}`,
       );
+      // The startup's catch-up of an older release's drafts passed this box over while Finance was off.
+      ctx.background('finance drafts after dated VAT schemes', async () => {
+        await redraftForVatSchemesOnce(services, burrowId);
+      });
     }
     return { enabled: input.enabled };
   },
@@ -416,6 +421,8 @@ export const financeCreateAdministration = financeCommand({
         vatFiling: resolvedSchemes.vatFiling,
         vatCashScheme: facts.vatCashScheme ?? false,
         skippedRoles: facts.skippedRoles ?? [],
+        // Its drafts are all made by this release: there is no older release's draft to catch up.
+        vatSchemesCaughtUpAt: ctx.now,
         ledgerOfRecord: { kind: 'whombat' },
         chartTemplate: chart === 'empty' ? null : chart,
         status: 'active',

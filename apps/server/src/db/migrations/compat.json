@@ -488,7 +488,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Nullable finance_proposals.vat_set_under (never backfilled) records the scheme and day a document draft's VAT was set under; the release before it never reads it and leaves it null on drafts it makes, which then wait for nothing. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Nullable finance_proposals.vat_set_under (never backfilled) records the scheme and day a document draft's VAT was set under; the release before it never reads it and leaves it null on drafts it makes, which then wait for nothing. Nullable finance_administrations.vat_schemes_caught_up_at marks a business whose older drafts were made again for the dated schemes; the release before it never reads it, and a business it makes is caught up once on the next start. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

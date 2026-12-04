@@ -43,6 +43,7 @@ import {
   financeReverseEntry,
   financeUpdateProposal,
 } from './commands/booking';
+import { financeSetEnabled } from './commands/settings';
 import { financeOverview } from './overview';
 
 const t = useTestServer({ seed: true });
@@ -630,6 +631,27 @@ const bookAllRefusal = async (draft: { id: string; version: number }) => {
 };
 const standardOnly: VatSchemePeriod[] = [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }];
 
+/** What an older release left: KOR from the books' first day, no dated periods, and its drafts not caught up. */
+async function asOlderRelease(adminId: string) {
+  await db().delete(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
+  await db().delete(financeAdminChanges).where(eq(financeAdminChanges.adminId, adminId));
+  await db()
+    .update(financeAdministrations)
+    .set({ vatFiling: 'kor', vatSchemesCaughtUpAt: null })
+    .where(eq(financeAdministrations.id, adminId));
+  await db()
+    .insert(financeAdminChanges)
+    .values({
+      id: newId('financeAdminChange'),
+      burrowId: TEST_BURROW_ID,
+      adminId,
+      version: await versionOf(adminId),
+      effectiveFrom: '2026-01-01',
+      changed: { vatFiling: { from: null, to: 'kor' } },
+      at: new Date(),
+    });
+}
+
 describe('what a scheme change leaves behind', () => {
   it('keeps ready a standard business’s purchase the owner booked at the full amount', async () => {
     const adminId = await korBusiness('HotelAbroad', { vatFiling: 'returns', vatSchemes: standardOnly });
@@ -955,24 +977,7 @@ describe('what a scheme change leaves behind', () => {
     const supplier = await party(adminId, 'Voorbeeld Papier B.V.');
     const dossier = await invoiceOf(adminId, supplier, 'ok-1', '2026-04-10');
     expect(splits((await draftForDossier(dossier)).lines)).toBe(true);
-    // What an older release left: KOR from the books' first day, no dated periods, and its split draft.
-    await db().delete(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
-    await db().delete(financeAdminChanges).where(eq(financeAdminChanges.adminId, adminId));
-    await db()
-      .update(financeAdministrations)
-      .set({ vatFiling: 'kor' })
-      .where(eq(financeAdministrations.id, adminId));
-    await db()
-      .insert(financeAdminChanges)
-      .values({
-        id: newId('financeAdminChange'),
-        burrowId: TEST_BURROW_ID,
-        adminId,
-        version: await versionOf(adminId),
-        effectiveFrom: '2026-01-01',
-        changed: { vatFiling: { from: null, to: 'kor' } },
-        at: new Date(),
-      });
+    await asOlderRelease(adminId);
 
     await redraftForVatSchemesOnce(t.services);
     await t.services.background.settle();
@@ -983,10 +988,88 @@ describe('what a scheme change leaves behind', () => {
     const stored = await db().select().from(financeVatSchemes).where(eq(financeVatSchemes.adminId, adminId));
     expect(stored.map((r) => r.scheme)).toEqual(['kor']);
 
-    // Done once: its stored periods mark it, so another start makes nothing again.
+    // Done once: the business is marked, so another start makes nothing again.
     const second = await t.commit(IDS.mara, financeRedraftForVatSchemes, { administrationId: adminId });
     expect(second.status === 'ok' && second.result.made).toBe(0);
     expect((await pendingDraftOf(dossier))?.id).toBe(again.id);
+  });
+
+  it('catches up a business whose Finance was off at the update once Finance is switched on', async () => {
+    const adminId = await korBusiness('OlderOff', { vatFiling: 'returns', vatSchemes: standardOnly });
+    const supplier = await party(adminId, 'Voorbeeld Inkt B.V.');
+    const dossier = await invoiceOf(adminId, supplier, 'oo-1', '2026-04-10');
+    const split = await draftForDossier(dossier);
+    expect(splits(split.lines)).toBe(true);
+    await asOlderRelease(adminId);
+
+    await t.commit(IDS.mara, financeSetEnabled, { enabled: false });
+    try {
+      await redraftForVatSchemesOnce(t.services);
+      await t.services.background.settle();
+    } finally {
+      await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
+    }
+    // The start passed it over; switching Finance on catches it up.
+    await t.services.background.settle();
+    const again = await pendingDraftOf(dossier);
+    if (!again) throw new Error('draft gone');
+    expect(again.id).not.toBe(split.id);
+    expect(books(again.lines, 'none')).toBe(true);
+  });
+
+  it('catches up an older release’s draft after a Settings save that keeps its day under KOR', async () => {
+    const adminId = await korBusiness('OlderSaved', { vatFiling: 'returns', vatSchemes: standardOnly });
+    const supplier = await party(adminId, 'Voorbeeld Nietjes B.V.');
+    const dossier = await invoiceOf(adminId, supplier, 'os-1', '2026-04-10');
+    expect(splits((await draftForDossier(dossier)).lines)).toBe(true);
+    await asOlderRelease(adminId);
+    // Before the catch-up ran, the owner says KOR ended on 30 June: the draft's day stays a KOR day.
+    const periods: VatSchemePeriod[] = [
+      { startsOn: '2026-01-01', endsOn: '2026-06-30', scheme: 'kor' },
+      { startsOn: '2026-07-01', endsOn: null, scheme: 'standard' },
+    ];
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: { expectedVersion: await versionOf(adminId), changes: { vatSchemes: periods } },
+    });
+    expect(splits((await pendingDraftOf(dossier))?.lines ?? [])).toBe(true);
+
+    await redraftForVatSchemesOnce(t.services);
+    await t.services.background.settle();
+    const again = await pendingDraftOf(dossier);
+    if (!again) throw new Error('draft gone');
+    expect(books(again.lines, 'none')).toBe(true);
+    const read = await apiCall('finance.administrationsGet', { params: { administrationId: adminId } });
+    expect(read.administration.vatSchemes).toEqual(periods);
+  });
+
+  it('makes an older release’s split credit note again by how its invoice is booked, after the update', async () => {
+    const adminId = await korBusiness('OlderCredit');
+    const supplier = await party(adminId, 'Voorbeeld Mappen B.V.');
+    const invoice = await invoiceOf(adminId, supplier, 'oc-1', '2026-04-10');
+    const credit = await creditOf(adminId, supplier, invoice, 'oc-1-c', '2026-05-15');
+    const invoiceDraft = await draftForDossier(invoice);
+    expect(books(invoiceDraft.lines, 'none')).toBe(true);
+    // While its invoice isn't booked, a credit note splits its VAT, as the older release always did.
+    const splitCredit = await draftForDossier(credit);
+    expect(splits(splitCredit.lines)).toBe(true);
+    expect((await approve(invoiceDraft)).status).toBe('ok');
+    const followed = await pendingDraftOf(credit);
+    if (!followed) throw new Error('credit note draft gone');
+    // What the older release left: the split credit note beside its invoice booked at the full amount.
+    await db()
+      .update(financeProposals)
+      .set({ lines: splitCredit.lines })
+      .where(eq(financeProposals.id, followed.id));
+    await asOlderRelease(adminId);
+
+    await redraftForVatSchemesOnce(t.services);
+    await t.services.background.settle();
+    const again = await pendingDraftOf(credit);
+    if (!again) throw new Error('credit note draft gone');
+    expect(again.id).not.toBe(followed.id);
+    expect(splits(again.lines)).toBe(false);
+    expect(books(again.lines, 'none')).toBe(true);
   });
 
   it('never replaces a draft that was edited or booked after it was read', async () => {

@@ -129,3 +129,20 @@ export async function redraftCreditNotesOf(
   if (made > 0) publishFinanceChanged(ctx, ownerId, invoice.adminId, ['proposals']);
   return made;
 }
+
+/**
+ * Makes again every untouched purchase credit note draft of a business, each following how the invoice it credits is
+ * booked now. Returns how many were made again.
+ */
+export async function redraftAllCreditNotes(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'publish'>,
+  ownerId: string,
+  adminId: string,
+): Promise<number> {
+  let made = 0;
+  for (const item of await untouchedDocumentDrafts(tx, adminId, ['purchase_credit_note']))
+    if (await redraft(tx, ctx, item)) made++;
+  if (made > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
+  return made;
+}

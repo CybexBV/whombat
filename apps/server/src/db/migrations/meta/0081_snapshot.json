@@ -13984,6 +13984,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "vat_schemes_caught_up_at": {
+          "name": "vat_schemes_caught_up_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",

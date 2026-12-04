@@ -108,6 +108,11 @@ export const financeAdministrations = pgTable(
     vatCashScheme: boolean('vat_cash_scheme'),
     /** Roles the owner skipped on the chart setup strip; null until set. */
     skippedRoles: jsonb('skipped_roles').$type<string[]>(),
+    /**
+     * When the purchase drafts an older release left were made again for the dated VAT schemes, once; null until then.
+     * Kept apart from the stored periods, which a Settings save can write before that ran.
+     */
+    vatSchemesCaughtUpAt: ts('vat_schemes_caught_up_at'),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
