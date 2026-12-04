@@ -366,7 +366,7 @@ describe('evaluateIcpCadence: the yearly permit', () => {
     expect(failed.filings.map((f) => f.kind)).toEqual(['quarter', 'quarter', 'quarter', 'quarter']);
   });
 
-  it('covers the periods from the permit’s start: earlier quarters are filed per quarter', () => {
+  it('covers a whole year or nothing: a permit from July leaves every quarter of that year filed', () => {
     const res = evaluateIcpCadence({
       period: '2026',
       settingsFor: settings(
@@ -384,9 +384,10 @@ describe('evaluateIcpCadence: the yearly permit', () => {
     expect(res.filings).toEqual([
       { kind: 'quarter', from: '2026-01-01', to: '2026-03-31', due: '2026-04-30' },
       { kind: 'quarter', from: '2026-04-01', to: '2026-06-30', due: '2026-07-31' },
-      { kind: 'year', from: '2026-07-01', to: '2026-12-31', due: '2027-03-01' },
+      { kind: 'quarter', from: '2026-07-01', to: '2026-09-30', due: '2026-10-31' },
+      { kind: 'quarter', from: '2026-10-01', to: '2026-12-31', due: '2027-01-31' },
     ]);
-    expect(res.yearlyPermit.from).toBe('2026-07-01');
+    expect(res.filings.some((f) => f.kind === 'year')).toBe(false);
   });
 });
 
