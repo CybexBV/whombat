@@ -1079,7 +1079,7 @@ export const MCP_TOOLS = {
   ...ONE_MCP_TOOLS,
   // A change made outside connection_call, for Done recently (0.91, CT-402; Whombat home-redesign.md HR-03): every agent.
   ...CHANGE_MCP_TOOLS,
-  // Whombat House alarm mode (session minor 54): status and arming only (never disarming).
+  // Whombat House alarm mode (session minor 55): status and arming only (never disarming).
   ...HOUSE_ALARM_MCP_TOOLS,
 } as const;
 

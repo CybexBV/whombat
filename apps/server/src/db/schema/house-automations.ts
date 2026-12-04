@@ -1,5 +1,5 @@
 /**
- * Whombat House automations tables (migration 0094_house_automations):
+ * Whombat House automations tables (migration 0095_house_automations):
  * - `house_automations`: runner ownership (`house` | `server`), placement reasons, lifecycle transition
  *   state (`running_in_house`, `running_in_server`, `turning_off`, `moving_to_house`, `moving_to_server`,
  *   `off`, `draft`), revision acks, pending turn-off/move timestamps, and why Whombat switched it off itself.

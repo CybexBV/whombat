@@ -25,8 +25,8 @@ house service (`apps/house`) and the server's direct-automation path. Accepted h
 ## Wired into Whombat (HOU-550…HOU-569)
 
 House automations as rows of the Automations list, run by the house service or the server engine, one at a time
-(`apps/server/src/house/automations-*.ts`, `apps/house/src/automations/`). Session minor 59
-(`HOUSE_AUTOMATIONS_MINOR`), migration `0094_house_automations`.
+(`apps/server/src/house/automations-*.ts`, `apps/house/src/automations/`). Session minor 60
+(`HOUSE_AUTOMATIONS_MINOR`), migration `0095_house_automations`.
 
 | # | Decision | Why |
 |---|---|---|
@@ -45,8 +45,8 @@ House automations as rows of the Automations list, run by the house service or t
 | HOU-562 | **The house's spot is the box's place and time zone, sent again when it changes.** There is no op of its own. | The person sets the place once, and sunsets match the rest of Whombat. |
 | HOU-563 | **The server engine keeps deadlines, schedule anchors, the alarm's firing start and its last-active time in Postgres; a native valve or siren it turns on takes its switch-off time along to the house service, which enforces it until the server clears it there.** Its pending actions aren't replayed after a restart, and a house with only a kept deadline is visited too. A device already on keeps its switch-off time until a new turn-on went through, and gets it back when that didn't. The house service answers the action and keeps a handed-over time in memory when it can't save it; a sync lists the server engine's times not saved yet, and drops only times the house took over before it arrived. | A valve or siren goes off on time while the server is down, and first after a restart, even when its automation was deleted; one that is on is never left without a switch-off time. |
 | HOU-564 | **A failed run and a refused run are watch checks that start off; a siren or valve not switched off at its deadline starts on.** That alert is logged once, when it opens, and settles however the device went off; the house service keeps its own in SQLite until the server took the settlement. | Only something wrong now that the owner can act on interrupts them by default, once, and the alert never stays open after the valve is off. |
-| HOU-565 | **House automations wait for the release gate (`0094_house_automations`): while it says not yet, neither engine runs them.** Apps below minor 59 get them without the program, as automations they know. | A rollback never leaves an automation running that the older release can't stop. |
+| HOU-565 | **House automations wait for the release gate (`0095_house_automations`): while it says not yet, neither engine runs them.** Apps below minor 60 get them without the program, as automations they know. | A rollback never leaves an automation running that the older release can't stop. |
 | HOU-566 | **A house automation has no Run now, test run or Try it yet.** Both engines can start one (`automations.runNow`, `triggerAutomation`), but no op asks them to, and the list doesn't offer Try it. | A test run would switch real devices, and automations that start on their own aren't run by hand; it needs its own design. |
 | HOU-567 | **One house per box: the engine serves the burrow whose house has native sources.** | The house service serves one house, so the wired house is the one it runs for. |
 | HOU-568 | **Dusty reads the house in `automation_read` (devices with ids, helpers, sequences, spot, people) once the gate is open.** It drafts with `draft_automation` and the same checks. | Dusty never guesses ids, and a refused device comes back as a problem before any card. |
-| HOU-569 | **The helper, sequence, presence and watch ops are owner-only, need minor 59, and stay out of Dusty's settings tools.** | They change what runs in the house, so they stay on the owner's own screens. |
+| HOU-569 | **The helper, sequence, presence and watch ops are owner-only, need minor 60, and stay out of Dusty's settings tools.** | They change what runs in the house, so they stay on the owner's own screens. |

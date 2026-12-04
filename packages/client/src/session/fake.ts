@@ -1086,10 +1086,15 @@ export function createFakeAppliance(options: FakeApplianceOptions): FakeApplianc
         });
         if (r.status >= 200 && r.status < 300) {
           const ep = API_ENDPOINTS.get(spec.op);
-          const text = typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null);
+          const bytes =
+            r.body instanceof Uint8Array
+              ? r.body
+              : new TextEncoder().encode(
+                  typeof r.body === 'string' ? r.body : JSON.stringify(r.body ?? null),
+                );
           found = {
             contentType: ep?.contentType ?? 'application/json',
-            bytes: new TextEncoder().encode(text),
+            bytes,
           };
         } else {
           // Refused as the runtime refuses it (CT-21): `stream_refused` with the op's words, its reason's code in

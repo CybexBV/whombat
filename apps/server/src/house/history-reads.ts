@@ -1,5 +1,5 @@
 /**
- * Reads of House history and energy (session minor 58):
+ * Reads of House history and energy (session minor 59):
  * - `house.history`: one capability's history over a range, in 5-minute, hourly or daily points (daily ones are rolled
  *   up from the hourly rows in the house's time zone by Postgres), paged by the start of the last point and kept under
  *   48 KiB.

@@ -25,10 +25,16 @@ export const ECB_DATA_URL = 'https://data-api.ecb.europa.eu/service/data/EXR';
 export const ECB_FIRST_DAY = '1999-01-04';
 
 /**
- * The most days times currencies one request asks for: about 5,700 rows, some 320 KB, a third of what an open-data
- * answer may be. One currency's whole history is two pages; thirty currencies together a page per 266 days.
+ * The most days times currencies one request asks for: about 2,100 rows, some 120 KB. The ECB takes longer the more
+ * years a request spans: asked from a Whombat on 4 December 2026, two weeks took 6 s before the first byte, six years
+ * 13 s and the whole history 40 s. One currency's whole history is four pages; thirty currencies together a page per
+ * 100 days.
  */
-export const ECB_PAGE_CELLS = 8000;
+export const ECB_PAGE_CELLS = 3000;
+
+/** How long a request waits for the ECB: a minute without a byte, 90 seconds in all. */
+export const ECB_TIMEOUT_MS = 60_000;
+export const ECB_DEADLINE_MS = 90_000;
 
 /** One row of an answer: a day's quote of a currency. */
 export interface EcbRow {
@@ -95,9 +101,12 @@ export async function askEcb(
   endPeriod?: string | null,
 ): Promise<EcbAnswer> {
   try {
-    const res = await openDataGet(services, ecbRatesUrl(currencies, startPeriod, endPeriod), {
-      accept: 'text/csv',
-    });
+    const res = await openDataGet(
+      services,
+      ecbRatesUrl(currencies, startPeriod, endPeriod),
+      { accept: 'text/csv' },
+      { timeoutMs: ECB_TIMEOUT_MS, deadlineMs: ECB_DEADLINE_MS },
+    );
     if (res.status === 404) return { kind: 'none', status: 404 };
     if (res.status !== 200) return { kind: 'failed', why: `status ${res.status}` };
     if (res.truncated) return { kind: 'failed', why: 'answer too large' };

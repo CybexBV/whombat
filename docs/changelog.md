@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance gets the ECB’s exchange rates also when the ECB answers slowly, so invoices in another currency are booked
+  at its rate.
+- Finance's Reports can download one package for your accountant per quarter or year, with the reports, your
+  explanations and the original documents.
 - House knows more doors and gates by their name, also in Dutch, German and French (“Garagentor”, “Toegangshek”,
   “Portail”), and treats them as doors.
 - Finance now reminds you in your Inbox and To do when a sales invoice goes past its payment term, and tracks each

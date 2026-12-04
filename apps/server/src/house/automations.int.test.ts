@@ -3,7 +3,7 @@
  * version, “Turning off…” while the house service is away (and the owner told after two minutes), moving between
  * engines, a refused server step, helpers both ways, a restart with an overdue siren, and who may do what.
  *
- * Needs Postgres: migration `0094_house_automations`, the commit pipeline (ownership, run records, notices, helpers,
+ * Needs Postgres: migration `0095_house_automations`, the commit pipeline (ownership, run records, notices, helpers,
  * watch) and the automations commands that publish, switch and delete. The house service and the house's engines are
  * stand-ins that answer like the real ones, so no device is ever touched.
  */

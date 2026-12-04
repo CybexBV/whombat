@@ -1,6 +1,6 @@
 {
-  "id": "257268ab-58ea-4b7e-92ee-efca9ab1b778",
-  "prevId": "0dcc2fd9-4d8c-4e20-91d2-b9500b31c02d",
+  "id": "0dcc2fd9-4d8c-4e20-91d2-b9500b31c02d",
+  "prevId": "389c2994-38ba-44c9-b024-8f90f16b8278",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15118,6 +15118,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "explained_ours": {
+          "name": "explained_ours",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "explained_theirs": {
+          "name": "explained_theirs",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "explained_at": {
           "name": "explained_at",
           "type": "timestamp with time zone",
@@ -24768,12 +24780,6 @@
         },
         "spot": {
           "name": "spot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "apple_home": {
-          "name": "apple_home",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

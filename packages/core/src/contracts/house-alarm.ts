@@ -1,5 +1,5 @@
 /**
- * Whombat’s house alarm mode (`api.house.alarm.*`, session minor 54, owner only).
+ * Whombat’s house alarm mode (`api.house.alarm.*`, session minor 55, owner only).
  */
 import { z } from 'zod';
 import { HouseEngineKind } from '../domain/house.js';

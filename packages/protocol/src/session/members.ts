@@ -208,7 +208,7 @@ export const MEMBER_SESSION_OPS = [
   'house.presence',
   'house.presence.set',
   'house.image',
-  // Whombat House history and energy reads (session minor 58): guarded per capability and permission.
+  // Whombat House history and energy reads (session minor 59): guarded per capability and permission.
   'house.history',
   'house.energy',
 ] as const satisfies readonly OperationName[];

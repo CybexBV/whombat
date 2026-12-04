@@ -1,8 +1,8 @@
 /**
  * Postgres integration tests for Whombat House alarm mode (milestone 7).
  *
- * Needs Postgres: exercises migration `0089_house_alarm`, `house_alarms` persistence and optimistic
- * revision checks through the commit pipeline, session protocol minor 54 gating (`house.alarm.get`,
+ * Needs Postgres: exercises migration `0090_house_alarm`, `house_alarms` persistence and optimistic
+ * revision checks through the commit pipeline, session protocol minor 55 gating (`house.alarm.get`,
  * `house.alarm.set`), `house_permissions` viewer visibility and `doors` / `alerts` enforcement,
  * `house.door` commit-then-act arming & disarming with open-sensor bypasses, signed audit log
  * entries (`events`), crash-surviving siren deadlines & restart recovery in every state, 24-hour

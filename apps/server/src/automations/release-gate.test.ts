@@ -507,10 +507,10 @@ describe('automations on a device moved into House', () => {
   });
 
   it('wait until the release a box would go back to recorded HOUSE_MOVING_SCHEMA', async () => {
-    expect(HOUSE_MOVING_SCHEMA).toBe('0091_house_moving');
+    expect(HOUSE_MOVING_SCHEMA).toBe('0092_house_moving');
     expect(schemaKnowsHouseMoving(HOUSE_SERVICE_SCHEMA)).toBe(false);
     expect(schemaKnowsHouseMoving(null)).toBe(false);
-    expect(schemaKnowsHouseMoving('0091_later')).toBe(true);
+    expect(schemaKnowsHouseMoving('0092_later')).toBe(true);
     // A release that knows automations acting without AI, but not House ones, holds them.
     const before = gate(HOUSE_SERVICE_SCHEMA);
     expect(await before.directReady()).toBe(true);

@@ -103,13 +103,13 @@ export const HOUSE_SERVICE_SCHEMA = '0088_house_service';
  * The first schema of a release that runs automations on a device in House (`house` triggers and steps, written when a
  * device moves off Home Assistant): the release before it can't read their definitions, yet would go on with a run.
  */
-export const HOUSE_MOVING_SCHEMA = '0091_house_moving';
+export const HOUSE_MOVING_SCHEMA = '0092_house_moving';
 
 /**
  * The first schema of a release that runs house automations (`AutomationDefinition.house`): earlier releases
  * cannot read their definitions or coordinate house-service ownership.
  */
-export const HOUSE_AUTOMATIONS_SCHEMA = '0094_house_automations';
+export const HOUSE_AUTOMATIONS_SCHEMA = '0095_house_automations';
 
 type Json = unknown;
 

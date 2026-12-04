@@ -1,5 +1,5 @@
 /**
- * Moving a device off Home Assistant in the apps (`house.move.*`, minor 56; shared by web and phone,
+ * Moving a device off Home Assistant in the apps (`house.move.*`, minor 57; shared by web and phone,
  * DOM-free): whether the owner's app offers it, the typed refusal a move op answered with, the steps of a move with
  * their state for the move sheet, and cache invalidation.
  *

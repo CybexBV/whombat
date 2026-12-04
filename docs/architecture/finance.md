@@ -1415,7 +1415,8 @@ asked again since, a late answer only fills days the box doesn't have and leaves
 **When the box asks** (`fx/refresh.ts`). Only a box with Finance on, and only for the currencies of documents that
 take the ECB's rate and are still on their way to the books (`new`, `needs_review`, `ready`, `proposed`)
 (`fxCurrenciesInUse`): with none, nothing is asked. A currency it hasn't asked for yet gets its whole history, from the
-ECB's first day (4 January 1999) to the day out, in pages of at most 8,000 currency-days. Then each known currency
+ECB's first day (4 January 1999) to the day out, in pages of at most 3,000 currency-days, about eight years of one
+currency, because the ECB takes longer the more years one request spans. Then each known currency
 while a day is due: a day is out from 17:00 in Frankfurt (the ECB publishes around 16:00 CET on its working days), and
 the day due is the last working day out (`dueDay`), so a weekend or a TARGET holiday (New Year's Day, Good Friday,
 Easter Monday, 1 May, 25 and 26 December; core's `ecbPublishes`) never makes the box ask. A currency is complete
@@ -1443,7 +1444,10 @@ names its currencies joined by `+`: `https://data-api.ecb.europa.eu/service/data
 and `OBS_VALUE` among its columns, one row a working day. `404` means it has no such series (the currency is
 `missing`); `200` with an empty body means no quotes in that period; anything else that isn't `200`, and a `200` that
 can't be read (no such columns, a row with a bad currency, day or value, or no row of the currencies asked), is a
-failure: it stores nothing, is logged with the reason, and the next round asks again. The ECB's own pages and these
+failure: it stores nothing, is logged with the reason, and the next round asks again. The ECB is slow to answer:
+asked from a Whombat on 4 December 2026, two weeks took 6 seconds before the first byte, six years 13 and the whole
+history 40. So its requests wait up to a minute without a byte and 90 seconds in all, not the open-data fetch's 10 and
+15 (`ECB_TIMEOUT_MS`, `ECB_DEADLINE_MS`). The ECB's own pages and these
 answers were read on 3 December 2026 (`data-api.ecb.europa.eu/help/`, the euro foreign exchange reference rates page).
 
 **Which rate a document takes** (core's `pickEcbRate`, `fx/rates.ts` `ecbRateFor`, `fx/dossier-rate.ts`). An invoice and
@@ -1748,6 +1752,69 @@ Column names are English, amounts are decimals with a point, dates are `YYYY-MM-
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
 review with more than 250,000 lines is refused (`too_large`) rather than cut off.
+
+**Period package** (`finance.exportsPackage`, `reports/package.ts`, `package-originals.ts`, `zip-stream.ts`,
+`exif-strip.ts`, `heif-strip.ts`): one ZIP per quarter (`YYYY-Q[1-4]`) or fiscal year (`YYYY`) for the accountant. It is
+the owner's only (`financeOwner` in `financeRoute`), with no accountant login and no assistant tool (`finance_report`
+stays lists only), and the route refuses a session below `FINANCE_PERIOD_PACKAGE_MINOR` (`unavailable`, `update_app`).
+It streams through `RawStream` as a session export stream without holding the archive in memory: Finance switched off
+cuts it mid-stream with `STREAM_RESET.forbidden`, and the app's cancel (the stream's reset) aborts both photo passes
+and destroys the ZIP deflater so no further original is opened. One short repeatable-read snapshot reads the business,
+the chart, the reports' figures, the last entry number, Compare's differences and the list of originals; the
+transaction closes before the first byte goes out.
+
+Every file covers the package's dates (`packagePeriodBounds`). VAT runs by calendar, so a fiscal year that doesn't
+start in January gets the VAT returns and comparisons of its own quarters (its months when the business files monthly
+or the year doesn't start on a quarter), each named after its period (`reports/vat-2027-Q3.csv`); a quarter or a
+January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
+
+- `reports/`: `profit-loss.csv`, `trial-balance.csv` (in two spans when a quarter crosses the fiscal year's start),
+  `journal.csv` streamed in pages of 1,000 lines up to the snapshot's last entry number, `open-items.csv`, and for euro
+  books the VAT returns and comparisons (otherwise left out as `vat_not_eur`). The ledger CSVs aren't in it: the
+  journal holds every line with its account;
+- `accountant/`: `for-your-accountant.csv` (its bank-linked entries found inside the query, never as a list of ids,
+  and its open items' documents looked up as one array, like `reports/open-items.csv`'s items) and `differences.csv`,
+  the differences inside the package as Compare shows them now (`comparisonView`, read without writing): reference
+  balances and waiting imports trigger a comparison only at Compare's cadence (for an annual filer, the periods its
+  fiscal year's package uses, so a quarter lists no balance the year wouldn't), stored differences and VAT figures count
+  for every covered period, and account or waiting rows appear at most once per closing date (`waitingPeriods` in the
+  manifest). An account's difference is matched by its closing day and account, whatever period Compare stored it under:
+  the explanation whose own saved figures are today's wins, and the balance reads explained in both CSVs even when
+  Compare reopened it while the figures were away; an earlier one keeps its own. So a cadence change, a quarter and the
+  year's `reports/comparison.csv` agree with `differences.csv`. When an explanation is written, a trigger on
+  `finance_differences` copies the row's figures into `explained_ours` and `explained_theirs` (whichever release writes
+  it; Compare's refreshes leave them), so an explanation given before the figures moved reports the figures it was given
+  for;
+- `originals/`: the business's originals for the period in Files' folders (`purchases`, `sales`, `receipts`, `other`,
+  `imports`, placed by `shelf.ts`, without a duplicate's copy or mail put aside), every document the period's journal
+  cites, and the statements and imports of the period, plus `originals/evidence.csv` linking each file to its dossiers,
+  entries, imports and statements (capping long list cells at 200 items / 16,000 characters and pointing to
+  `manifest.json` for the rest). The queries are bounded by the business and the dates, never by a list of ids.
+  The same bytes stored for two businesses are one archive document; the package selects undated dossiers and fills
+  names, receipt times and sources only from this business's own sources, falling back to a neutral name, null
+  `firstSource`/`receivedAt` and this business's own link date where only its dossier or booking links the file. Each
+  original is checked against its archived length on disk and opened before its entry starts, and its raw byte count is
+  verified before the entry completes: one missing on disk (`missing_file`) or truncated/unreadable (`unreadable`) is
+  left out with a localized reason (EN/NL), and a short read after an entry starts cuts the stream. Each read listens
+  for the cancel only while it waits, so no part of an original stays in memory once it is written. A file's name is
+  cut on whole characters so each path segment, with its date, collision suffix and extension, fits in 255 UTF-8
+  bytes. A photo's copy (JPEG, PNG, WebP, HEIC, AVIF, recognised by its first bytes) keeps only allow-listed boxes,
+  chunks, items, item properties and versions, losing EXIF, XMP, comments, a JPEG's JFXX thumbnail and other metadata
+  without re-encoding while keeping its colour profile and its EXIF Orientation. A HEIF keeps every byte in place, with
+  zeros over its Exif and XMP items, the contents of its padding and vendor boxes, every image byte no kept image
+  reads, and its items' and handler's names (same length; an XMP item keeps its content type); its item references
+  and groups pass only when they hold nothing but ids. Any photo, unlisted ISO-BMFF `ftyp`, TIFF-based raw, corrupt
+  WebP or HEIF holding an image of another format, an unknown property or text beside its ids that Whombat can't make
+  a clean copy of is left out (`photo_metadata`). The archive's original stays byte for byte;
+- `manifest.json`, written last: every file's size, SHA-256, dates and source (and a photo's `originalSha256` and
+  `exifStripped`), what was left out and why (in the box's language, EN or NL, like the sections' notes), and a
+  reserved `vat_filing` section (`PeriodPackageSection`).
+
+Every entry is DEFLATE with a data descriptor (level 0 for files already compressed, never STORE with a descriptor, so
+streaming readers such as Java's `ZipInputStream` read it), an entry that may reach 4 GiB carries the ZIP64 extra in
+its local header, the central directory switches to ZIP64 when it needs it, the times are the box's time zone, aborting
+destroys the deflater and throws before writing any descriptor or central directory, and the output leaves in pieces
+the size of one session data frame.
 
 The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
 version a change is sent with is the one those accounts were read at.
@@ -2284,7 +2351,16 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   lines to review counted and *Show more* for
   those past the first 500, and a note on the rubrics Whombat counts only in part or not,
   and the comparison with the accountant's figures (turnover and VAT on rows of their own, whole euros unless the
-  figures differ by cents), with Explain, the explanation given, and a CSV of each. Its header counts the differences
+  figures differ by cents), with Explain, the explanation given, and a CSV of each. From `FINANCE_PERIOD_PACKAGE_MINOR`,
+  Reports' `⋯` export menu also offers *Period package* beside *Export as CSV*, named by its first and last day (a
+  fiscal year starting in July reads `1 Jul 2026 – 30 Jun 2027`) and following the period picker (day-range
+  tabs offer both quarters and fiscal years for every filing cadence, including annual filers; a month becomes its
+  quarter, and tabs without dates default to the last completed quarter), one download at a time with a bar to cancel
+  it (`useFinancePeriodPackage`, `periodPackage.ts`). It streams to a file the person picks (File System Access API),
+  else to a private OPFS file, else into memory up to 256 MiB (`MEMORY_PACKAGE_MAX_BYTES`, past which it says to try
+  Chrome, Edge or a quarter), saves only once the stream's summary matches its bytes, and aborts the sink without
+  starting the download if Reports unmounts while it is opening. The OPFS copy is removed a minute after it is saved,
+  when the download fails, and, left by a closed tab, when Reports next opens after an hour. Its header counts the differences
   left to explain and those explained, names the file or two files the period's figures came from when every side
   compared has one (`comparisonSources`), names the accountant's figures that weren't supplied and each figure they
   leave out on a side they did supply (`1a · Turnover`), and shows the VAT return's lines to review beside a VAT
@@ -2422,7 +2498,20 @@ listed in its own and its reversal is listed in the later one, while the year's 
 lines were each rounded, reversed in the next quarter, is listed in neither. `booking/line-links.int.test.ts` checks a line's
 counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
-the CSV files, and the refusals for books kept in another currency.
+the CSV files, and the refusals for books kept in another currency. `reports/zip-stream.test.ts`,
+`reports/exif-strip.test.ts` and `reports/package.test.ts` check the ZIP against a strict reader and the independent
+ones installed (Python's `zipfile`, `unzip`, Java's `jar`), ZIP64, photo cleaning with orientation kept (metadata in
+a JPEG's thumbnail, a HEIF's padding, properties, names, references and embedded images too, a real encoder's AVIF
+with a private name and an iPhone's HEIC layout), a 50 MiB
+original streamed with one chunk held at a time, the period tiling, file names within 255 bytes and the reasons in
+English and Dutch. `reports/package.int.test.ts` downloads a quarter's and a year's package and checks the owner-only
+refusal, a switch-off cut mid-stream, books in another currency (with a Dutch manifest), a file missing on disk, the `extraSections` hook, and that a package of many originals streams with
+bounded memory. `reports/package-periods.int.test.ts` checks a fiscal year starting in July, differences as Compare
+shows them now (and waiting while an import is under way), an explanation the release before writes, an explained
+balance after a cadence change (also when its figures come back after Compare reopened it) and in an annual filer's
+quarter, a year of more entries, bank-linked entries and open invoices than a query takes parameters,
+names traced only through the package's own business, originals left out with their reason, and an older app refused
+the package while its CSV exports still work.
 
 `fx/ecb-rates.int.test.ts` keeps the ECB's rates against recorded answers of its data service, never the network:
 nothing asked while Finance is off or only a receipt is in another currency, a currency's history once in pages and a
@@ -2566,3 +2655,7 @@ that day has passed (and when the books start after it) and sent in minor units,
 sends, which edits another legal form leaves out, how a newer checklist (also by currency or year) keeps the owner's
 edits and an older one is never taken, and how a save's answer keeps what was typed while it was on its way and never
 goes back past a later checklist.
+`periodPackage.test.tsx` covers Reports' period package: the period it follows and the days it names (a July fiscal
+year too), the minor it needs, saving to disk,
+OPFS or memory (with its limit), the OPFS copy removed, nothing saved without the stream's summary, cancel, one
+download at a time, and Dutch copy.

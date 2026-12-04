@@ -1,6 +1,6 @@
 /**
  * Request orchestrators for bringing Home Assistant's automations, scripts, scenes and helpers into Whombat (owner
- * only, session minor 55). Reads translate the stored config snapshot against the house as it is now, so
+ * only, session minor 56). Reads translate the stored config snapshot against the house as it is now, so
  * the proposal follows devices moved, rooms renamed and people mapped since the last read. Home Assistant is only
  * talked to by `refresh` (one bounded read) and `switchOffHa` (one `automation.turn_off`), always outside the write
  * lock; every write goes through the commit pipeline.

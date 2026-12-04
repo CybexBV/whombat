@@ -748,7 +748,7 @@ export const HouseNativeInstanceRemoveBody = z.object({
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
 // ---------------------------------------------------------------------------------------------------------------
-// House automations supporting state: helpers, sequences, presence, watch checks (session minor 59, `HOUSE_AUTOMATIONS_MINOR`)
+// House automations supporting state: helpers, sequences, presence, watch checks (session minor 60, `HOUSE_AUTOMATIONS_MINOR`)
 // ---------------------------------------------------------------------------------------------------------------
 
 export const HOUSE_AUTOMATION_WATCH_CHECK_IDS = [

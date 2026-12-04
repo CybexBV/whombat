@@ -1,7 +1,7 @@
 /**
  * React Query hooks for Whombat House alarm mode (`@whombat/client/house/react`).
  *
- * - `useHouseAlarmSettings`: reads owner alarm configuration and picker options (gated on minor 54 + owner).
+ * - `useHouseAlarmSettings`: reads owner alarm configuration and picker options (gated on minor 55 + owner).
  * - `useHouseAlarmSave`: saves owner alarm configuration via `house.alarm.set` and refreshes house reads.
  * - `useHouseAlarmCommand`: sends an arm/disarm command via `house.door` with `retry: false` (never resent).
  */
