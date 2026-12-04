@@ -2,15 +2,19 @@
  * The due dates an opening import's file gives its receivables (`finance_opening_item_dates`), which To do and the
  * Inbox read for an imported invoice that has no document of its own.
  *
- * - Each import keeps its own dates (`import_id`), and a read takes only those of the opening in force: the business's
- *   latest finished opening import with open items. A release that kept no dates may have run a correction after
- *   them; its import is then the one in force and the older dates are never read, so they can't remind.
+ * - Each import keeps its own dates (`import_id`), and a read takes only those of the opening in force, the business's
+ *   latest finished opening import with open items, once this release finished it (its `openingDatesRevision` is
+ *   set). A release that kept no dates may have run or finished a correction after them; its import is then the one
+ *   in force and no dates are read, neither the older ones nor the part of its own this release staged: a partial set
+ *   would leave a real reminder out.
  * - A chunk writes the file's dates for its range under its own import, so while an import runs, and after it stopped
  *   or failed, the finished opening's dates are the ones read: an unfinished correction never hides a real reminder.
+ *   A runner going on with an import stages the ranges written before again (`financeStageOpeningDates`): a release
+ *   that kept no dates may have written them, and the set is read only whole.
  * - When an import holding open items finishes, it is the opening in force: in that transaction its dates become the
  *   ones read and the other finished imports' dates go. When they differ from the dates in force before, the import's
  *   `openingDatesRevision` moves on, so another file's preview made before it is stale (`dependsChanged`), as a journal
- *   entry would make it; running the same dates again changes nothing.
+ *   entry would make it; running the same dates again takes the revision there is.
  */
 import { and, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -34,18 +38,28 @@ const latestOpeningWithItems = (admin: SQL | string, except: SQL) => sql`(
     limit 1
   )`;
 
+/** Whether this release finished an import and so made its due dates a whole set (`openingDatesRevision`). */
+const published = (importId: SQL | string) => sql`exists (
+    select 1 from finance_imports pub where pub.id = ${importId} and pub.opening_dates_revision is not null
+  )`;
+
 /**
  * The opening import in force for the business of a date row: its latest finished opening import into the books that
- * held open items. A condition on `finance_opening_item_dates`.
+ * held open items, when this release finished it. A condition on `finance_opening_item_dates`.
  */
 export function openingDatesInForce(): SQL {
-  return sql`${financeOpeningItemDates.importId} = ${latestOpeningWithItems(sql`${financeOpeningItemDates.adminId}`, sql``)}`;
+  return sql`(${financeOpeningItemDates.importId} = ${latestOpeningWithItems(sql`${financeOpeningItemDates.adminId}`, sql``)}
+    and ${published(sql`${financeOpeningItemDates.importId}`)})`;
 }
 
-/** The business's opening import in force (whose dates are read), leaving out `importId`; null when there is none. */
+/**
+ * The business's opening import in force whose dates are read, leaving out `importId`; null when there is none, or
+ * when a release that kept no dates finished it.
+ */
 async function openingInForce(db: Reader, adminId: string, importId: string): Promise<string | null> {
   const rows = await db.execute<{ id: string | null }>(
-    sql`select ${latestOpeningWithItems(adminId, sql`and fi.id <> ${importId}`)} as id`,
+    sql`select inforce.id from (select ${latestOpeningWithItems(adminId, sql`and fi.id <> ${importId}`)} as id) inforce
+      where ${published(sql`inforce.id`)}`,
   );
   return rows[0]?.id ?? null;
 }
@@ -124,8 +138,8 @@ export async function stageOpeningItemDates(
  * Makes a finishing opening import's dates the ones read, in its finish transaction: call it before the import is
  * marked done (to find the opening in force until now) and act on the answer once it is, holding open items. Returns
  * `apply`, which drops the other finished imports' dates (an import that still runs keeps its own: it goes on from
- * them) and, when the dates read change, moves the import's `openingDatesRevision` past every other. `apply` returns
- * whether they changed.
+ * them) and sets the import's `openingDatesRevision`, which makes its set the one read: past every other when the
+ * dates read change, else the highest there is. `apply` returns whether they changed.
  */
 export async function switchOpeningItemDates(
   tx: Tx,
@@ -160,15 +174,13 @@ export async function switchOpeningItemDates(
           )`,
         ),
       );
-      if (changed) {
-        await tx
-          .update(financeImports)
-          .set({
-            openingDatesRevision: sql`(select coalesce(max(other.opening_dates_revision), 0) + 1
-              from finance_imports other where other.admin_id = ${adminId})`,
-          })
-          .where(eq(financeImports.id, importId));
-      }
+      await tx
+        .update(financeImports)
+        .set({
+          openingDatesRevision: sql`(select coalesce(max(other.opening_dates_revision), 0) + ${changed ? 1 : 0}
+            from finance_imports other where other.admin_id = ${adminId})`,
+        })
+        .where(eq(financeImports.id, importId));
       return changed;
     },
   };

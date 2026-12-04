@@ -9,8 +9,11 @@
  * - two imported invoices with long numbers keep their own To do row, amount and page; a partial credit note leaves
  *   the imported invoice overdue;
  * - opening due dates follow the opening import in force (a correction by a release that kept no dates included),
- *   switch when a correction finishes (never while it runs, stops or fails), go with a receivable a definitive file
- *   drops (its chunk tells the Inbox), and a date-only correction makes another file's preview stale.
+ *   switch when a correction finishes (never while it runs, stops or fails), are read only as a whole set when an
+ *   import runs across an update, go with a receivable a definitive file drops (its chunk tells the Inbox, also from
+ *   an empty open-items range), and a date-only correction makes another file's preview stale;
+ * - a first KOR answer after a posted purchase leaves the returns before it, and a notice date for the last return
+ *   before KOR reminds.
  *
  * Needs Postgres: the dated settings history, the journal's open items, opening imports run through the runner and
  * their previews' staleness checks, Inbox items and bus events.
@@ -488,9 +491,11 @@ describe('opening due dates follow the opening in force', () => {
           .where(eq(financeOpeningItemDates.adminId, biz.id))
       ).map((r) => r.dueDate);
 
-    // Two corrections prepared from the same opening, run in the wrong order: the older preview is refused.
+    // Two corrections prepared from the same opening, run in the wrong order: the older preview is refused. Each run
+    // finishes later than the one before, so the latest finished opening is one.
     const december = await kit.previewOpeningCsv(biz.id, 'race-december.csv', [late('2026-12-31')]);
     const november = await kit.previewOpeningCsv(biz.id, 'race-november.csv', [late('2026-11-30')]);
+    currentNow = new Date('2026-09-23T10:10:00Z');
     expect(await kit.runPreviewed(november)).toBe('done');
     expect(await dueOf()).toEqual(['2026-11-30']);
     expect(await kit.runPreviewed(december)).not.toBe('done');
@@ -499,8 +504,122 @@ describe('opening due dates follow the opening in force', () => {
     // A file that gives the same dates changes nothing, so a preview made beside it still runs.
     const same = await kit.previewOpeningCsv(biz.id, 'race-same.csv', [late('2026-11-30', '2026-08-12')]);
     const october = await kit.previewOpeningCsv(biz.id, 'race-october.csv', [late('2026-10-15')]);
+    currentNow = new Date('2026-09-23T10:20:00Z');
     expect(await kit.runPreviewed(same)).toBe('done');
+    currentNow = new Date('2026-09-23T10:30:00Z');
     expect(await kit.runPreviewed(october)).toBe('done');
     expect(await dueOf()).toEqual(['2026-10-15']);
+  });
+
+  it('reads an import’s due dates only as a whole set when it runs across an update, either way', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Opening Across Update BV', { startDate: '2026-09-01' });
+    const item = (no: string, due: string) =>
+      `Example Opening Customer B.V.;${no};2026-08-11;${due};121,00;debiteur`;
+    const datesOf = async (importId: string) =>
+      (
+        await t.services.db
+          .select({ itemRef: financeOpeningItemDates.itemRef, dueDate: financeOpeningItemDates.dueDate })
+          .from(financeOpeningItemDates)
+          .where(eq(financeOpeningItemDates.importId, importId))
+      )
+        .map((r) => `${r.itemRef.slice(-2)} ${r.dueDate}`)
+        .sort();
+    const startOneByOne = async (importId: string) => {
+      const started = await t.commit(IDS.mara, financeRunImport, { importId, chunkRows: 1, start: false });
+      expect(started.status).toBe('ok');
+      // The counterparties' chunk, then the first receivable's.
+      expect(await runImport(t.services, TEST_BURROW_ID, importId, { maxChunks: 2 })).toBe('stopped');
+      expect(await datesOf(importId)).toEqual([expect.stringMatching(/^01 /)]);
+    };
+
+    // Started by a release that keeps no dates (its first receivable written without one), finished by this one.
+    const resumed = await kit.previewOpeningCsv(biz.id, 'update-a.csv', [
+      item('OPEN-2026-01', '2026-09-10'),
+      item('OPEN-2026-02', '2026-09-12'),
+    ]);
+    await startOneByOne(resumed);
+    await t.services.db.delete(financeOpeningItemDates).where(eq(financeOpeningItemDates.importId, resumed));
+    currentNow = new Date('2026-09-23T10:10:00Z');
+    expect(await runImport(t.services, TEST_BURROW_ID, resumed)).toBe('done');
+    expect(await datesOf(resumed)).toEqual(['01 2026-09-10', '02 2026-09-12']);
+    expect(await overdueCount(biz.id)).toBe(2);
+
+    // The reverse: this release stages the first date of a correction, and one that keeps none goes on and finishes
+    // it. Its part of a set isn't read, nor the dates it corrected.
+    currentNow = new Date('2026-09-23T10:20:00Z');
+    const correction = await kit.previewOpeningCsv(biz.id, 'update-b.csv', [
+      item('OPEN-2026-01', '2026-09-20'),
+      item('OPEN-2026-02', '2026-09-21'),
+    ]);
+    await startOneByOne(correction);
+    const [running] = await t.services.db
+      .select()
+      .from(financeImports)
+      .where(eq(financeImports.id, correction));
+    if (!running) throw new Error('missing import');
+    await t.services.db
+      .update(financeImports)
+      .set({
+        status: 'done',
+        summary: { ...running.summary, openItems: 2 },
+        finishedAt: currentNow,
+        updatedAt: currentNow,
+      })
+      .where(eq(financeImports.id, correction));
+    expect(await overdueCount(biz.id)).toBe(0);
+    expect(await inboxIds()).not.toContain(`${biz.id}:overdue_sales`);
+  });
+
+  it('tells the Inbox from an opening chunk whose open-items range is empty', async () => {
+    currentNow = new Date('2026-09-23T10:00:00Z');
+    const biz = await createAdmin('Opening Empty Range BV', { startDate: '2026-09-01' });
+    // An audit file with the receivable, then the same balances with a subledger listing no open item: the second
+    // file's items range is empty and posts the receivable's removal.
+    const auditFile = (subledger: string) =>
+      Buffer.from(
+        `<?xml version="1.0" encoding="UTF-8"?>
+<auditfile xmlns="http://www.auditfiles.nl/XAF/3.2">
+  <header><fiscalYear>2026</fiscalYear><startDate>2026-09-01</startDate><endDate>2026-12-31</endDate><curCode>EUR</curCode></header>
+  <company>
+    <companyName>Opening Empty Range BV</companyName>
+    <generalLedger>
+      <ledgerAccount><accID>1300</accID><accDesc>Debiteuren</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>0500</accID><accDesc>Eigen vermogen</accDesc><accTp>B</accTp></ledgerAccount>
+    </generalLedger>
+    <customersSuppliers>
+      <customerSupplier><custSupID>C1</custSupID><custSupName>Example Opening Customer B.V.</custSupName><custSupTp>C</custSupTp></customerSupplier>
+    </customersSuppliers>
+    <openingBalance>
+      <opBalDate>2026-09-01</opBalDate>
+      <obLine><nr>1</nr><accID>1300</accID><amnt>121.00</amnt><amntTp>D</amntTp></obLine>
+      <obLine><nr>2</nr><accID>0500</accID><amnt>121.00</amnt><amntTp>C</amntTp></obLine>
+      <obSubledgers><obSubledger>${subledger}</obSubledger></obSubledgers>
+    </openingBalance>
+  </company>
+</auditfile>`,
+        'utf8',
+      );
+    const receivable = `<sbLine><nr>1</nr><obLineNr>1</obLineNr><custSupID>C1</custSupID><invRef>OPEN-2026-01</invRef>
+      <invDt>2026-08-11</invDt><invDueDt>2026-09-10</invDueDt><invPurSalTp>S</invPurSalTp><amnt>121.00</amnt>
+      <amntTp>D</amntTp></sbLine>`;
+    expect(
+      await kit.runPreviewed(
+        await kit.previewOpeningFile(biz.id, 'empty-a.xaf', auditFile(receivable), 'xaf'),
+      ),
+    ).toBe('done');
+    expect(await overdueCount(biz.id)).toBe(1);
+
+    currentNow = new Date('2026-09-23T10:10:00Z');
+    const settled = await kit.previewOpeningFile(biz.id, 'empty-b.xaf', auditFile(''), 'xaf');
+    const started = await t.commit(IDS.mara, financeRunImport, { importId: settled, start: false });
+    expect(started.status).toBe('ok');
+    const seen = await watchBus(async () => {
+      expect(await runImport(t.services, TEST_BURROW_ID, settled, { holdFinish: true })).toBe('stopped');
+    });
+    const [held] = await t.services.db.select().from(financeImports).where(eq(financeImports.id, settled));
+    expect(held?.progress.next).toMatchObject({ counts: { openItems: 0 } });
+    expect(seen.home).toBeGreaterThan(0);
+    expect(await overdueCount(biz.id)).toBe(0);
   });
 });

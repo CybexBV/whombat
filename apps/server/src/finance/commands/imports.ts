@@ -40,7 +40,7 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { notFound } from '../../lib/errors';
-import { applyChunk } from '../imports/apply';
+import { applyChunk, restageOpeningDates } from '../imports/apply';
 import { dependsChanged } from '../imports/depends';
 import { switchOpeningItemDates } from '../imports/opening-dates';
 import { otherOpeningImports } from '../imports/posted';
@@ -516,10 +516,32 @@ export const financeFailImport = financeCommand({
   },
 });
 
+/**
+ * Stages the due dates of an opening range an import wrote already, as a runner goes on with it: a release that kept
+ * no dates may have written it, and the import's dates are read only as a whole set. Skipped once the import ended or
+ * for a range it hasn't written.
+ */
+export const financeStageOpeningDates = financeCommand({
+  name: 'finance_stage_opening_dates',
+  schema: z.object({ importId: FinanceImportId, chunk: z.number().int().min(0), work: ChunkWork }),
+  async apply(tx, ctx, input) {
+    const row = await lockImport(tx, ctx.burrow.id, input.importId);
+    if (
+      row.status !== 'running' ||
+      input.work.type !== 'opening' ||
+      input.chunk >= importNext(row.progress.next).chunk
+    )
+      return { skipped: true };
+    await restageOpeningDates(tx, ctx, row, input.work);
+    return { skipped: false };
+  },
+});
+
 export const FINANCE_IMPORTS_COMMANDS: CommandDef[] = [
   financeStoreImportPreview,
   financeRunImport,
   financeImportChunk,
+  financeStageOpeningDates,
   financeFinishImport,
   financeFailImport,
 ] as CommandDef[];

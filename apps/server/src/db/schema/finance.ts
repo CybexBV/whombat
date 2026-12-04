@@ -766,9 +766,11 @@ export const financeImports = pgTable(
     updatedAt: ts('updated_at').notNull(),
     finishedAt: ts('finished_at'),
     /**
-     * When this import last changed an opening receivable's due date (`finance_opening_item_dates`): one more than the
-     * business's highest so far. Another import's preview keeps the highest of the others', so a date-only correction
-     * in between makes it stale, as a journal entry would. Null: it never changed one.
+     * Set when this release finished the opening import, which makes its receivables' due dates the ones read
+     * (`finance_opening_item_dates`): one more than the business's highest so far when it changed them, else the
+     * highest. Another import's preview keeps the highest of the others', so a date-only correction in between makes
+     * it stale, as a journal entry would. Null: no due dates of it are read (it isn't finished, holds no open items,
+     * or a release that kept no dates finished it).
      */
     openingDatesRevision: integer('opening_dates_revision'),
   },

@@ -231,6 +231,22 @@ async function postOpening(
 }
 
 /**
+ * Stages an opening range's due dates again, as its chunk did (`stageOpeningItemDates`), for a runner going on with an
+ * import whose earlier ranges a release that kept no dates may have written.
+ */
+export async function restageOpeningDates(
+  tx: Tx,
+  ctx: ApplyContext,
+  imp: ImportRow,
+  work: Extract<ChunkWork, { type: 'opening' }>,
+): Promise<void> {
+  if (!work.items) return;
+  const chart = await chartOf(tx, imp.adminId);
+  const posted = await postedItems(tx, imp.adminId, work.date, work.items);
+  await stageOpeningItemDates(tx, ctx, imp.adminId, imp.id, chart.receivables?.code ?? null, work, posted);
+}
+
+/**
  * Which parts of the opening stand half posted after a chunk (`finance_opening_gaps`): once a chunk posted something,
  * every part of the file's opening whose last range is still to come is half this file's, a part not started yet
  * included, so stopping between the balances and the open items leaves the books unfinished, not whole. Only the

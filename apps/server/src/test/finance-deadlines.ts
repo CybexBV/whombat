@@ -1,7 +1,7 @@
 /**
  * Helpers for Finance's deadline and overdue-invoice integration tests (`finance/deadlines*.int.test.ts`): typed
  * finance endpoints called as the owner at a protocol minor, a made-up business, sales and purchase invoices booked
- * with their dossier, payments, and an opening-balance CSV run as the Import tab runs it. Made-up names only.
+ * with their dossier, payments, and an opening file run as the Import tab runs it. Made-up names only.
  */
 import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
@@ -280,33 +280,38 @@ export function financeDeadlinesKit(t: TestServer, now: () => Date) {
     });
   }
 
+  /** Uploads an opening file for a business and previews it into its books, as the Import tab does. */
+  async function previewOpeningFile(
+    adminId: string,
+    name: string,
+    bytes: Buffer,
+    kind: 'opening_csv' | 'xaf',
+  ) {
+    const reserved = await apiCall('finance.documentsUpload', {
+      body: { name, size: bytes.length, purpose: 'import', administrationId: adminId },
+    });
+    const [burrow] = await db().select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
+    const [person] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
+    if (!burrow || !person) throw new Error('missing seed');
+    const target = await financeUploadTarget(t.services, { burrow, principal: person }, reserved.upload.id, {
+      size: bytes.length,
+    });
+    await writeFile(target.path, bytes);
+    const uploaded = await target.complete(undefined);
+    const previewed = await apiCall('finance.importsPreview', {
+      body: { administrationId: adminId, kind, target: 'books', documentId: uploaded.document.id },
+    });
+    expect(previewed.import.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
+    return previewed.import.id as string;
+  }
+
   /** Uploads an opening-balance CSV for a business and previews it, as the Import tab does. */
   async function previewOpeningCsv(adminId: string, name: string, rows: readonly string[]) {
     const csv = Buffer.from(
       ['Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort', ...rows].join('\n'),
       'utf8',
     );
-    const reserved = await apiCall('finance.documentsUpload', {
-      body: { name, size: csv.length, purpose: 'import', administrationId: adminId },
-    });
-    const [burrow] = await db().select().from(burrows).where(eq(burrows.id, TEST_BURROW_ID));
-    const [person] = await db().select().from(principals).where(eq(principals.id, IDS.mara));
-    if (!burrow || !person) throw new Error('missing seed');
-    const target = await financeUploadTarget(t.services, { burrow, principal: person }, reserved.upload.id, {
-      size: csv.length,
-    });
-    await writeFile(target.path, csv);
-    const uploaded = await target.complete(undefined);
-    const previewed = await apiCall('finance.importsPreview', {
-      body: {
-        administrationId: adminId,
-        kind: 'opening_csv',
-        target: 'books',
-        documentId: uploaded.document.id,
-      },
-    });
-    expect(previewed.import.preview.problems.filter((p: { blocking: boolean }) => p.blocking)).toEqual([]);
-    return previewed.import.id as string;
+    return previewOpeningFile(adminId, name, csv, 'opening_csv');
   }
 
   /** Starts a previewed import and runs it to the end: `done`, `failed`, or the refusal to start. */
@@ -326,6 +331,7 @@ export function financeDeadlinesKit(t: TestServer, now: () => Date) {
     post,
     bookInvoice,
     bookCustomerPayment,
+    previewOpeningFile,
     previewOpeningCsv,
     runPreviewed,
   };
