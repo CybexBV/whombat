@@ -50,7 +50,7 @@ import { dispatches, repos, runs } from '../db/schema/index';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
-import { houseAlarmServedIn } from '../house/alarm-tools';
+import { houseAlarmOn } from '../house/alarm-tools';
 import { houseToolsAccessForDispatch } from '../house/tools';
 import { ApiError, zodFields } from '../lib/errors';
 import { looksInTurn, NOT_A_LOOK } from '../looks/research';
@@ -229,6 +229,12 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
     return turnShape(services, agentId, row, agentRow, accountId !== null);
   });
   const tracker = once(() => trackerToolsInTurn(db, agentId, dispatchId));
+  // What the person asking may do in the House, for Dusty's House tools and the alarm's.
+  const houseAccess = once(async () => {
+    const [row, agentRow] = await Promise.all([dispatch(), agent()]);
+    if (!row || !agentRow || row.agentId !== agentId) return undefined;
+    return houseToolsAccessForDispatch(db, agentRow.burrowId, row);
+  });
   const load: SelectionLoaders = {
     turn,
     // The person's connections; none in an outsiders' turn.
@@ -297,20 +303,13 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
         !!row && !!agentRow && row.agentId === agentId && (await financeServedIn(db, agentRow.burrowId, row))
       );
     }),
+    // The alarm's tools go to the person who may open the doors, and only while the alarm is on: the alarm is read
+    // only after the House access, so a box without a House never reads it.
     houseAlarm: once(async () => {
-      const [row, agentRow] = await Promise.all([dispatch(), agent()]);
-      return (
-        !!row &&
-        !!agentRow &&
-        row.agentId === agentId &&
-        (await houseAlarmServedIn(db, agentRow.burrowId, row))
-      );
+      const [access, agentRow] = await Promise.all([houseAccess(), agent()]);
+      return !!access?.doors && !!agentRow && (await houseAlarmOn(db, agentRow.burrowId));
     }),
-    house: once(async () => {
-      const [row, agentRow] = await Promise.all([dispatch(), agent()]);
-      if (!row || !agentRow || row.agentId !== agentId) return undefined;
-      return houseToolsAccessForDispatch(db, agentRow.burrowId, row);
-    }),
+    house: houseAccess,
     unlandedFix: once(async () => {
       const row = await dispatch();
       if (

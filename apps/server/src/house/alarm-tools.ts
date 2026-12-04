@@ -12,7 +12,6 @@ import type { Db } from '../db/client';
 import { houseAlarms } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
-import type { DispatchRow } from '../runtime/context';
 import { houseDoor } from './commands-actions';
 import { houseServiceFor } from './service';
 import { resolveHouseAsker } from './tools-asker';
@@ -23,18 +22,15 @@ function viewerHasDoors(viewer: HouseViewer): boolean {
 }
 
 /**
- * True when this turn may be served Dusty's house alarm tools: the alarm is on and the person asking, found the way
- * every House tool finds them (`resolveHouseAsker`, members rules), has `doors`.
+ * Whether the house's alarm is on. Dusty's alarm tools are served only then, and only to a person who, found the way
+ * every House tool finds them (`resolveHouseAsker`, members rules, never an automation's turn), has `doors`.
  */
-export async function houseAlarmServedIn(db: Db, burrowId: string, dispatch: DispatchRow): Promise<boolean> {
-  if (dispatch.trigger === 'automation') return false;
+export async function houseAlarmOn(db: Db, burrowId: string): Promise<boolean> {
   const [alarm] = await db
     .select({ config: houseAlarms.config })
     .from(houseAlarms)
     .where(eq(houseAlarms.burrowId, burrowId));
-  if (!alarm?.config.enabled) return false;
-  const asker = await resolveHouseAsker(db, burrowId, dispatch);
-  return asker !== null && viewerHasDoors(asker.viewer);
+  return alarm?.config.enabled === true;
 }
 
 async function resolveAskerWithDoors(ctx: ToolContext): Promise<{
