@@ -404,7 +404,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'homeWhen.detail': ['In {connection}', 'In {connection}'],
 
   // A Whombat House trigger or step: an older automation whose device moved off Home Assistant
-  'houseWhen.to': ['When {device} turns {state}', 'Als {device} {state} wordt'],
+  'houseWhen.to': ['When {device} is {state}', 'Als {device} {state} is'],
   'houseWhen.fromTo': [
     'When {device} goes from {from} to {state}',
     'Als {device} van {from} naar {state} gaat',
@@ -415,6 +415,30 @@ export const AUTOMATION_VIEWS = splitPairs({
   ],
   'houseWhen.now': ['{device} is now {state}', '{device} is nu {state}'],
   'houseWhen.aDevice': ['a device in House', 'een apparaat in Huis'],
+  // A house device's state in a trigger's words (“When Voordeur is unlocked”); other states read as they are
+  'houseWhen.state.on': ['on', 'aan'],
+  'houseWhen.state.off': ['off', 'uit'],
+  'houseWhen.state.open': ['open', 'open'],
+  'houseWhen.state.closed': ['closed', 'dicht'],
+  'houseWhen.state.opening': ['opening', 'aan het opengaan'],
+  'houseWhen.state.closing': ['closing', 'aan het dichtgaan'],
+  'houseWhen.state.locked': ['locked', 'op slot'],
+  'houseWhen.state.unlocked': ['unlocked', 'van het slot'],
+  'houseWhen.state.locking': ['locking', 'aan het afsluiten'],
+  'houseWhen.state.unlocking': ['unlocking', 'aan het openmaken'],
+  'houseWhen.state.jammed': ['jammed', 'vast'],
+  'houseWhen.state.home': ['home', 'thuis'],
+  'houseWhen.state.not_home': ['away', 'weg'],
+  'houseWhen.state.playing': ['playing', 'aan het spelen'],
+  'houseWhen.state.paused': ['paused', 'gepauzeerd'],
+  'houseWhen.state.idle': ['idle', 'inactief'],
+  'houseWhen.state.unavailable': ['unavailable', 'niet bereikbaar'],
+  'houseWhen.state.armed_home': ['armed for home', 'ingeschakeld voor thuis'],
+  'houseWhen.state.armed_away': ['armed for away', 'ingeschakeld voor weg'],
+  'houseWhen.state.armed_night': ['armed for the night', 'ingeschakeld voor de nacht'],
+  'houseWhen.state.armed_vacation': ['armed for a holiday', 'ingeschakeld voor vakantie'],
+  'houseWhen.state.disarmed': ['disarmed', 'uitgeschakeld'],
+  'houseWhen.state.triggered': ['going off', 'aan het afgaan'],
   'houseWhen.detail': ['In House', 'In Huis'],
   'houseStep.turnOn': ['Turn on {device}', '{device} aanzetten'],
   'houseStep.turnOff': ['Turn off {device}', '{device} uitzetten'],
@@ -561,7 +585,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'helpdeskWhen.serviceRequests': ['Service requests only', 'Alleen serviceaanvragen'],
 
   // House automations
-  'houseAuto.when.state': ['When a house device turns {state}', 'Als een huisapparaat {state} wordt'],
+  'houseAuto.when.state': ['When a house device is {state}', 'Als een huisapparaat {state} is'],
   'houseAuto.when.stateFor': [
     'When a house device stays {state} for {duration}',
     'Als een huisapparaat {duration} {state} blijft',

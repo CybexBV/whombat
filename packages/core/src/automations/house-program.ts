@@ -20,6 +20,7 @@ import {
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
 import type { GlanceNames } from './glance.js';
 import type { AutomationFlowIcon, AutomationFlowItem, PlanNames } from './plan.js';
+import { houseNumberWords, houseStateWords } from './house.js';
 import { describeSchedule } from './schedule.js';
 
 function clip(text: string, max = 300): string {
@@ -96,18 +97,21 @@ export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: strin
     case 'state':
       return trigger.forSeconds
         ? tr.t('houseAuto.when.stateFor', {
-            state: trigger.to,
+            state: houseStateWords(trigger.to, tr.locale),
             duration: formatDuration(tr, trigger.forSeconds),
           })
-        : tr.t('houseAuto.when.state', { state: trigger.to });
+        : tr.t('houseAuto.when.state', { state: houseStateWords(trigger.to, tr.locale) });
     case 'numeric':
       if (trigger.above !== undefined && trigger.below !== undefined) {
-        return tr.t('houseAuto.when.numericBetween', { above: trigger.above, below: trigger.below });
+        return tr.t('houseAuto.when.numericBetween', {
+          above: houseNumberWords(trigger.above, tr.locale),
+          below: houseNumberWords(trigger.below, tr.locale),
+        });
       }
       if (trigger.above !== undefined) {
-        return tr.t('houseAuto.when.numericAbove', { above: trigger.above });
+        return tr.t('houseAuto.when.numericAbove', { above: houseNumberWords(trigger.above, tr.locale) });
       }
-      return tr.t('houseAuto.when.numericBelow', { below: trigger.below ?? 0 });
+      return tr.t('houseAuto.when.numericBelow', { below: houseNumberWords(trigger.below ?? 0, tr.locale) });
     case 'sun': {
       const base =
         trigger.event === 'sunrise' ? tr.t('houseAuto.when.sunrise') : tr.t('houseAuto.when.sunset');
@@ -169,20 +173,22 @@ export function houseStepSummary(
           return { title: tr.t('houseAuto.step.toggle'), detail: dur, icon: 'act' };
         case 'set_brightness':
           return {
-            title: tr.t('houseAuto.step.brightness', { value: cmd.brightness }),
+            title: tr.t('houseAuto.step.brightness', { value: houseNumberWords(cmd.brightness, tr.locale) }),
             detail: dur,
             icon: 'act',
           };
         case 'set_temperature':
           return {
-            title: tr.t('houseAuto.step.temperature', { value: cmd.temperature }),
+            title: tr.t('houseAuto.step.temperature', {
+              value: houseNumberWords(cmd.temperature, tr.locale),
+            }),
             detail: dur,
             icon: 'act',
           };
         case 'set_cover':
           if (cmd.position !== undefined) {
             return {
-              title: tr.t('houseAuto.step.position', { value: cmd.position }),
+              title: tr.t('houseAuto.step.position', { value: houseNumberWords(cmd.position, tr.locale) }),
               detail: dur,
               icon: 'act',
             };
