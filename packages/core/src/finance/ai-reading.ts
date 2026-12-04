@@ -257,16 +257,27 @@ function printedVat(fields: InvoiceFields): number | null {
 }
 
 /**
- * Whether a receipt suggestion that names only a rate, or no VAT, contradicts the VAT the document prints: *no VAT*
- * where VAT is printed, a VAT row at another rate, or the VAT the rate comes to on the total (as the form books it) or
- * on the printed net being another amount than the printed VAT. A hotel's room rate isn't compared with the whole
- * bill's VAT, which includes its meals'.
+ * Whether a receipt suggestion's VAT contradicts the VAT the document prints: *no VAT* where VAT is printed; VAT
+ * amounts that don't come to the printed VAT, in all or at their rate; a VAT row at another rate than the one named; or the VAT that rate comes to on
+ * the total (as the form books it) or on the printed net being another amount than the printed VAT. A hotel's room VAT
+ * isn't compared with the whole bill's, which includes its meals'.
  */
 function receiptVatContradicts(receipt: FinanceAiReceiptSuggestion, fields: InvoiceFields): boolean {
   const vat = receipt.vat;
   const printed = printedVat(fields);
-  if (!vat || vat.kind === 'amounts') return false;
+  if (!vat) return false;
   if (vat.kind === 'none') return (printed ?? 0) > 0 || fields.vat.some((r) => r.vat > 0);
+  if (vat.kind === 'amounts') {
+    if (receipt.bought === 'hotel') return false;
+    const slack = vatSlack(receipt.total ?? fields.totalGross ?? 0);
+    if (printed !== null && Math.abs(sumMinor(vat.parts.map((p) => p.vat)) - printed) > slack) return true;
+    const rated = fields.vat.filter((r) => r.vat > 0 && r.rate !== null);
+    if (rated.length === 0) return false;
+    return vat.parts.some((part) => {
+      const at = rated.filter((r) => Number(r.rate) === Number(part.rate));
+      return at.length === 0 || Math.abs(sumMinor(at.map((r) => r.vat)) - part.vat) > slack;
+    });
+  }
   const rate = Number(vat.rate);
   if (fields.vat.some((r) => r.vat > 0 && r.rate !== null && Number(r.rate) !== rate)) return true;
   if (printed === null || receipt.bought === 'hotel') return false;
@@ -314,7 +325,7 @@ export function checkAiTotals(input: {
       if (rest > 0 && !restPrinted(fields.vat, receipt.total - food, vat, rest)) return 'sums_mismatch';
     }
   }
-  // A rate, or no VAT, is checked against the VAT the document prints.
+  // The receipt's VAT (amounts, a rate or none) is checked against the VAT the document prints.
   if (receipt && receiptVatContradicts(receipt, fields)) return 'sums_mismatch';
 
   // Invoice totals: net + vat === gross, lines sum to net, VAT rows sum to net and VAT at known rates.

@@ -483,6 +483,43 @@ describe('Finance AI reading pure rules', () => {
     ).toBe('ok');
   });
 
+  it('checks a receipt’s VAT amounts against the VAT it prints, in all and at each rate', () => {
+    const receipt = (report: Parameters<typeof applyFinanceAiReport>[0]['report']) =>
+      applyFinanceAiReport({
+        existingFields: { ...emptyInvoiceFields(), documentType: 'receipt' },
+        existingEvidence: {},
+        isReceipt: true,
+        baseCurrency: 'EUR',
+        report,
+      });
+    const printed = { currency: 'EUR', totalNet: 5000, totalVat: 1050, totalGross: 6050 };
+    const amounts = (rate: '21' | '9', vat: number) => ({ kind: 'amounts' as const, parts: [{ rate, vat }] });
+    // €50 + €10.50 = €60.50: €5.00 at 9% fits the total on its own, not the €10.50 printed.
+    expect(
+      receipt({ fields: printed, receipt: { shop: 'Winkel', total: 6050, vat: amounts('9', 500) } })
+        .totalsCheck,
+    ).toBe('sums_mismatch');
+    // €10.90: €0.90 at 9% against a printed 21% row of €1.89, or against no VAT printed at all.
+    for (const fields of [
+      {
+        currency: 'EUR',
+        totalNet: 901,
+        totalVat: 189,
+        totalGross: 1090,
+        vat: [{ rate: '21', base: 901, vat: 189 }],
+      },
+      { currency: 'EUR', totalNet: 1090, totalVat: 0, totalGross: 1090 },
+    ])
+      expect(
+        receipt({ fields, receipt: { shop: 'Winkel', total: 1090, vat: amounts('9', 90) } }).totalsCheck,
+      ).toBe('sums_mismatch');
+    // The amount printed is fine.
+    expect(
+      receipt({ fields: printed, receipt: { shop: 'Winkel', total: 6050, vat: amounts('21', 1050) } })
+        .totalsCheck,
+    ).toBe('ok');
+  });
+
   it('checks receipts with hotel food over total', () => {
     expect(
       checkAiTotals({
