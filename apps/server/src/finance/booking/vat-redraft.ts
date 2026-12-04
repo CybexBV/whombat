@@ -14,7 +14,7 @@ import { financeDossiers, financeProposals } from '../../db/schema/index';
 import { publishFinanceChanged } from '../module';
 import type { ProposalRow } from '../views';
 import { buildDossierDraft, type DossierRow } from './dossiers';
-import { replaceUntouchedDraft } from './drafts';
+import { replaceUntouchedDraft, sameProposalLines } from './drafts';
 import { creditedInvoiceCandidates } from './facts';
 import { keptFxDate, keptFxFrom } from './fx-change';
 
@@ -87,9 +87,10 @@ async function redraft(
     : null;
   const out = await buildDossierDraft(tx, ctx, item.dossier, 'rule', fx);
   if ('missing' in out) return false;
+  // Field by field: stored lines come back from jsonb with their keys in another order.
   if (
     out.draft.entryDate === item.proposal.entryDate &&
-    JSON.stringify(out.draft.lines) === JSON.stringify(item.proposal.lines)
+    sameProposalLines(out.draft.lines, item.proposal.lines)
   )
     return false;
   // Made again at the rate it holds, the draft keeps where that rate came from (the ECB's of a day, its invoice's, the
