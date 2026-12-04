@@ -8,11 +8,16 @@ import {
   FIXTURE_CALM_WRONG,
   FIXTURE_DOORBELL_GRID,
   FIXTURE_DOORBELL_GRID_LOCKED,
+  FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_DOWN,
+  FIXTURE_FLOWS_VIEW_EMPTY,
+  FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_KINDS_GRID,
   FIXTURE_LIMITS_VIEWS,
   FIXTURE_MONITOR_GRID,
   FIXTURE_PHOTO_BOARD_VIEWS,
   FIXTURE_SERVER_VIEWS,
+  FIXTURE_SOFTWARE_GRID,
   FIXTURE_TABLET_GRID,
   FIXTURE_VIEWS,
 } from './fixtures';
@@ -60,6 +65,21 @@ const both = {
     (x: Mine.DeskStripServer): Core.DeskStripServer => x,
   ],
   headline: [(x: Core.DeskHeadline): Mine.DeskHeadline => x, (x: Mine.DeskHeadline): Core.DeskHeadline => x],
+  flowMaker: [
+    (x: Core.DeskFlowMaker): Mine.DeskFlowMaker => x,
+    (x: Mine.DeskFlowMaker): Core.DeskFlowMaker => x,
+  ],
+  flowThread: [
+    (x: Core.DeskFlowThread): Mine.DeskFlowThread => x,
+    (x: Mine.DeskFlowThread): Core.DeskFlowThread => x,
+  ],
+  flowSeat: [(x: Core.DeskFlowSeat): Mine.DeskFlowSeat => x, (x: Mine.DeskFlowSeat): Core.DeskFlowSeat => x],
+  flowCouncil: [
+    (x: Core.DeskFlowCouncil): Mine.DeskFlowCouncil => x,
+    (x: Mine.DeskFlowCouncil): Core.DeskFlowCouncil => x,
+  ],
+  flowJob: [(x: Core.DeskFlowJob): Mine.DeskFlowJob => x, (x: Mine.DeskFlowJob): Core.DeskFlowJob => x],
+  flowShip: [(x: Core.DeskFlowShip): Mine.DeskFlowShip => x, (x: Mine.DeskFlowShip): Core.DeskFlowShip => x],
   locked: [
     (x: Core.DeskLockedView): Mine.DeskLockedView => x,
     (x: Mine.DeskLockedView): Core.DeskLockedView => x,
@@ -119,6 +139,7 @@ describe('the fixtures', () => {
       FIXTURE_TABLET_GRID,
       FIXTURE_DOORBELL_GRID,
       FIXTURE_DOORBELL_GRID_LOCKED,
+      FIXTURE_SOFTWARE_GRID,
     ]) {
       expect(Core.DeskGrid.safeParse(grid).error?.issues).toBeUndefined();
       expect(Core.deskLayoutProblem(grid.layout)).toBeNull();
@@ -128,6 +149,10 @@ describe('the fixtures', () => {
       ...FIXTURE_SERVER_VIEWS,
       ...FIXTURE_PHOTO_BOARD_VIEWS,
       ...FIXTURE_LIMITS_VIEWS,
+      FIXTURE_FLOWS_VIEW,
+      FIXTURE_FLOWS_VIEW_LOCKED,
+      FIXTURE_FLOWS_VIEW_EMPTY,
+      FIXTURE_FLOWS_VIEW_DOWN,
     ])
       expect(Core.DeskWidgetView.safeParse(v).error?.issues).toBeUndefined();
     expect(Core.DeskAttention.safeParse(FIXTURE_ATTENTION).success).toBe(true);
@@ -140,7 +165,13 @@ describe('the fixtures', () => {
   });
 
   it('place every widget within its sizes', () => {
-    for (const grid of [FIXTURE_BOX_GRID, FIXTURE_MONITOR_GRID, FIXTURE_TABLET_GRID, FIXTURE_KINDS_GRID]) {
+    for (const grid of [
+      FIXTURE_BOX_GRID,
+      FIXTURE_MONITOR_GRID,
+      FIXTURE_TABLET_GRID,
+      FIXTURE_KINDS_GRID,
+      FIXTURE_SOFTWARE_GRID,
+    ]) {
       const kinds = new Map(grid.views.map((v) => [v.id, v.kind]));
       for (const page of grid.layout.pages)
         for (const w of Object.values(page.layouts).flat()) {

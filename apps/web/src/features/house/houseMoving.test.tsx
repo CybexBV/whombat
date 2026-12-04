@@ -2,7 +2,8 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OutcomeUnknownError } from '@whombat/client';
 import { clearRememberedHouseStatus } from '@whombat/client/house/status';
-import type { HouseMoveRecord } from '@whombat/core';
+import { houseMovingWords } from '@whombat/client/house-moving';
+import type { HouseMovePreview, HouseMoveRecord } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -130,6 +131,53 @@ describe('moving devices off Home Assistant in House settings', () => {
     // Back goes to the source's page, not to a preview that would get it ready twice.
     await user.click(within(sheet).getByRole('button', { name: 'Back' }));
     await within(sheet).findByRole('heading', { name: 'Move to Whombat' });
+  });
+
+  it('says how many parts move one by one, folds away the ones that stay and why, and when it used the stored list', async () => {
+    const { services: s } = servicesAnswering({
+      'house.move.preview': async (pass) => {
+        const res = await pass();
+        const body = res.body as HouseMovePreview;
+        const [first] = body.devices;
+        const stay = (name: string, reason: 'made_in_ha_ui' | 'setpoint_shift') => ({
+          deviceId: first?.deviceId ?? 'hdv_x',
+          capabilityId: `hcp_fx_${name.length}`,
+          name,
+          entityId: null,
+          kind: 'sensor' as const,
+          reason,
+        });
+        return {
+          ...res,
+          body: {
+            ...body,
+            dependants: { ...body.dependants, haFromStoredList: true },
+            entities: {
+              total: 5,
+              moving: 3,
+              staying: [
+                stay('Example hall scene', 'made_in_ha_ui'),
+                stay('Example study heating', 'setpoint_shift'),
+              ],
+            },
+          },
+        };
+      },
+    });
+    const user = userEvent.setup();
+    const sheet = await openMoving(user, s);
+    await user.click(await within(sheet).findByRole('button', { name: 'Move: Keuken spots' }));
+    await within(sheet).findByText('3 of 5 parts move to Whombat.');
+    expect(within(sheet).getByText(/took too long to answer/)).toBeTruthy();
+    const fold = within(sheet)
+      .getByText(/^2 stay in Home Assistant/)
+      .closest('details') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    await user.click(within(fold).getByText(/^2 stay in Home Assistant/));
+    expect(fold.open).toBe(true);
+    expect(within(fold).getByText('Example study heating')).toBeTruthy();
+    expect(within(fold).getByText(houseMovingWords('en').entities.why.setpoint_shift)).toBeTruthy();
+    expect(within(fold).getByText(/Made in Home Assistant’s screens/)).toBeTruthy();
   });
 
   it('says what stops a move and keeps “Get it ready” off', async () => {
@@ -319,7 +367,7 @@ describe('moving devices off Home Assistant in House settings', () => {
     const sheet = await openSettings(user);
     const hue = await within(sheet).findByText('Hue Bridge');
     await user.click(
-      within(hue.parentElement?.parentElement as HTMLElement).getByRole('button', { name: 'Open' }),
+      within(hue.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
     );
     await within(sheet).findByText('From Home Assistant');
     await user.click(within(sheet).getByRole('button', { name: 'Move: Eettafel' }));

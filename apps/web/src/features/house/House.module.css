@@ -1244,11 +1244,54 @@
   margin-top: 6px;
 }
 
+.moveStaying {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.moveStaying > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.moveStaying > summary::-webkit-details-marker {
+  display: none;
+}
+
+.moveStaying > summary:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: var(--radius-tag);
+}
+
+.moveStaying > summary svg {
+  flex: none;
+  transition: transform var(--duration-toggle) ease;
+}
+
+.moveStaying[open] > summary svg {
+  transform: rotate(90deg);
+}
+
+.moveStayingGroup .hint {
+  margin-top: 8px;
+}
+
 .moveLines {
   margin: 4px 0 0;
   padding-left: 18px;
   font-size: 14px;
   line-height: 1.5;
+}
+
+/* A step inside a branch or loop: indented under its head, with an open bullet. */
+.moveLineInner {
+  list-style-type: circle;
 }
 
 .moveFilters {
@@ -1294,4 +1337,9 @@
 
 .fieldLabel small.fieldProblem {
   color: var(--bad);
+}
+
+/* A mono figure's decimal comma and lone zero (MonoFigures). */
+.plainMark {
+  font-family: var(--font-sans);
 }

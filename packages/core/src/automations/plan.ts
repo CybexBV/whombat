@@ -736,8 +736,11 @@ export interface AutomationFlowMark {
 }
 
 export type AutomationFlowItem =
-  /** What starts it, then the other triggers (“Or …”) and where its runs show. */
-  | { kind: 'when'; text: string; details: string[] }
+  /**
+   * What starts it, then the other triggers (“Or …”) and where its runs show; `warning`, what the page shows in the
+   * warning colour under them (a house automation that can switch the alarm off).
+   */
+  | { kind: 'when'; text: string; details: string[]; warning?: string }
   | {
       kind: 'step';
       id: string;

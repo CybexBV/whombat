@@ -1,6 +1,13 @@
-import { HOUSE_ALLOWLIST_REFUSAL_CODES, HOUSE_HA_CHANGE_CODES, HOUSE_HA_REASON_CODES } from '@whombat/core';
+import {
+  HA_ALARM_ARMED_STATES,
+  HOUSE_ALLOWLIST_REFUSAL_CODES,
+  HOUSE_HA_CHANGE_CODES,
+  HOUSE_HA_REASON_CODES,
+  houseStateWords,
+} from '@whombat/core';
 import { HOUSE_HA_AUTOMATIONS_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
+import { houseAlarmWords } from '../house/alarm';
 import { ApiError } from '../http/errors';
 import {
   houseHaAutomationsAvailable,
@@ -229,9 +236,155 @@ describe('house Home Assistant automations in the apps', () => {
     expect(nlOdd).not.toContain('*/10');
     expect(nlOdd).not.toBe(odd);
   });
+
+  it('describes trigger ids, months, white colour, media controls, and new refusal reasons in EN and NL', () => {
+    const extendedSummary = {
+      triggers: [{ kind: 'state' as const, targetName: 'Front door', to: 'open', triggerId: 'door_opened' }],
+      conditions: [
+        { kind: 'trigger' as const, ids: ['door_opened'] },
+        { kind: 'trigger' as const, ids: ['night_timer'], negated: true },
+        { kind: 'time' as const, months: [10, 11, 12] },
+        { kind: 'time' as const, months: [6, 7, 8], negated: true },
+      ],
+      steps: [
+        {
+          kind: 'capability' as const,
+          targetName: 'Cove strip',
+          command: { kind: 'turn_on' as const, rgb: [255, 80, 0] as [number, number, number], white: 190 },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Cove strip',
+          command: { kind: 'set_color' as const, rgb: [20, 40, 200] as [number, number, number], white: 80 },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, source: 'TV' },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, volume: 45 },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, command: 'pause' as const },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, command: 'mute' as const },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, command: 'unmute' as const },
+        },
+      ],
+    };
+
+    for (const [locale, month] of [
+      ['en', 'October'],
+      ['nl', 'oktober'],
+    ] as const) {
+      const t = houseHaAutomationsText(locale);
+      const out = t.describeSummary(extendedSummary);
+      // A trigger never shows its id; “started by” says that trigger's own words.
+      expect(out.triggers[0]).toContain('Front door');
+      expect(out.triggers[0]).not.toContain('door_opened');
+      expect(out.conditions[0]).toContain(`“${out.triggers[0]}”`);
+      expect(out.conditions[0]).not.toContain('door_opened');
+      expect(out.conditions[1]).toContain(t.summary.condition.someTrigger);
+      expect(out.conditions[1]).not.toContain('night_timer');
+      expect(out.conditions[1]).not.toBe(out.conditions[0]);
+      expect(out.conditions[2]).toContain(month);
+      expect(out.conditions[3]).not.toBe(out.conditions[2]);
+      expect(out.steps[0]).toContain('Cove strip');
+      expect(out.steps[1]).toContain('Cove strip');
+      expect(out.steps[2]).toContain('Living receiver');
+      expect(out.steps[2]).toContain('“TV”');
+      expect(out.steps[3]).toContain('45%');
+      expect(out.steps[4]).toContain('Living receiver');
+      expect(out.steps[5]).toContain('Living receiver');
+      expect(out.steps[6]).toContain('Living receiver');
+      if (locale === 'nl') {
+        expect(out.steps[6]).toBe('Zet het geluid van Living receiver weer aan');
+      }
+      expect(t.reasonText({ code: 'media_play_media_not_brought_over' })).toBeTruthy();
+      expect(t.reasonText({ code: 'unsupported_media_source' })).toBeTruthy();
+      // A negated non-months-only time check never renders as its positive opposite.
+      const negTime = t.describeSummary({
+        triggers: [],
+        conditions: [{ kind: 'time' as const, after: '22:00', before: '06:00', negated: true }],
+        steps: [],
+      }).conditions[0];
+      expect(negTime).toContain('22:00');
+      expect(negTime).toMatch(locale === 'nl' ? /^Niet:/ : /^Not:/);
+      for (const line of [...out.triggers, ...out.conditions, ...out.steps, negTime ?? '']) {
+        expect(line).not.toMatch(/\{\w+\}/);
+      }
+    }
+  });
 });
 
 describe('placing what an automation needs', () => {
+  it('says alarm modes, on and off, and a “none of these” in words, never as Home Assistant’s keys', () => {
+    const alarm = { kind: 'state' as const, targetName: 'Alarm' };
+    const smoke = (name: string) => ({
+      kind: 'state' as const,
+      targetName: name,
+      values: ['on'],
+      negated: true,
+    });
+    const summary = {
+      triggers: [{ kind: 'state' as const, targetName: 'Driveway motion', to: 'on' }],
+      conditions: [
+        { ...alarm, values: [...HA_ALARM_ARMED_STATES] },
+        { ...alarm, values: ['armed_away', 'armed_night'] },
+        smoke('Smoke hall'),
+        smoke('Smoke attic'),
+        { kind: 'state' as const, targetName: 'Heat pump', values: ['eco'] },
+      ],
+      steps: [
+        {
+          kind: 'condition' as const,
+          conditions: ['A', 'B', 'C', 'D', 'E'].map((n) => smoke(`Smoke ${n}`)),
+        },
+      ],
+    };
+    for (const [locale, anyMode] of [
+      ['en', '(any mode)'],
+      ['nl', '(elke stand)'],
+    ] as const) {
+      const t = houseHaAutomationsText(locale);
+      const out = t.describeSummary(summary);
+      expect(out.triggers[0]).toContain(houseStateWords('on', locale));
+      expect(out.triggers[0]).not.toContain('“on”');
+      const [anyArmed, modes, noneOf, unknown] = out.conditions;
+      expect(out.conditions).toHaveLength(4);
+      expect(anyArmed).toContain('Alarm');
+      expect(anyArmed).toContain(anyMode);
+      // The modes read as the alarm card says them.
+      expect(modes).toContain(houseAlarmWords(locale).states.armed_away.toLowerCase());
+      expect(modes).toContain(houseAlarmWords(locale).states.armed_night.toLowerCase());
+      expect(noneOf).toContain('Smoke hall');
+      expect(noneOf).toContain('Smoke attic');
+      expect(noneOf).toContain(houseStateWords('on', locale));
+      // A state Whombat has no words for stays as Home Assistant has it.
+      expect(unknown).toContain('“eco”');
+      // Long lists fold after three names.
+      const folded = out.steps[0] ?? '';
+      expect(folded).toContain('Smoke C');
+      expect(folded).not.toContain('Smoke D');
+      expect(folded).toContain('2');
+      for (const line of [...out.triggers, ...out.conditions, ...out.steps]) {
+        expect(line).not.toMatch(/armed_|\{\w+\}/);
+      }
+    }
+  });
+
   it('offers marking an unmarked switch, and placing or marking a device only the owner may use', () => {
     const base = { code: 'allowlist_refused' as const, deviceId: 'hdv_pump', targetName: 'Pond pump' };
     expect(houseHaFix({ ...base, allowlistCode: 'switch_unmarked' })).toEqual({

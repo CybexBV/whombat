@@ -175,15 +175,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 67 is re-matching payments after their invoice is booked and the double check on costs
  * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
  * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
- * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 is opt-in per-business AI reading for receipt photos and unreadable
- * PDFs (`FINANCE_AI_READING_MINOR`); minor 70 is a VAT return marked filed, its settlement and payment, and *Set
- * aside* (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `finance.taxAssessments`,
- * `finance.taxAssessmentSet`, `finance.dossierArrival`, `finance.dossierArrivalSet`); minor 71 is the Dutch ICP
- * listing (`finance.reportsIcp`), VAT threshold counters (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 +
- * quarterly turnover report, €10,000 distance sales, €50,000 ICP goods), crossing-sale `look` reason, Overview
- * threshold notes, and the `icp` period-package section.
+ * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 extends house automations with light white levels, trigger ids and
+ * `trigger` conditions, calendar `months` on time checks, live reading `parts` on notify steps, and `source` on
+ * `set_media`; minor 70 is the screens' Software page (the `software` widget and its `flows` view); minor
+ * 71 is opt-in per-business AI reading for receipt photos and unreadable PDFs (`FINANCE_AI_READING_MINOR`); minor 72 is a VAT return
+ * marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`, `finance.vatFile`,
+ * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
+ * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
+ * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 71 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -475,13 +477,20 @@ export const FINANCE_REMATCH_MINOR = 67;
 export const FINANCE_COST_ANSWERS_MINOR = 68;
 
 /**
+ * Session protocol minor (major 5) extending house automations with light `white` levels, trigger ids and `trigger`
+ * conditions, `months` on time checks, live reading `parts` on notify steps, and `source` on `set_media`. Older apps
+ * below this minor do not receive house definitions using these additions.
+ */
+export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 69;
+
+/**
  * Session protocol minor (major 5) for Finance's opt-in per-business AI reading of receipt photos and unreadable PDFs:
  * `finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`, `finance.receiptDropEarly`,
  * `FinanceAdministration.aiReading`, `FinanceDossier.aiRead`, `FieldEvidence.source` `'ai'`, and `confirmAi` on
  * `finance.dossiersUpdateFields`. Below it each new field is omitted (`'ai'` maps to `'assistant'`) and the apps send
  * none of the new ops or fields.
  */
-export const FINANCE_AI_READING_MINOR = 69;
+export const FINANCE_AI_READING_MINOR = 71;
 
 /**
  * Session protocol minor (major 5) for a VAT return marked *Filed* (`finance.vatFiling`, `finance.vatFile`,
@@ -491,7 +500,7 @@ export const FINANCE_AI_READING_MINOR = 69;
  * `finance.dossierArrivalSet`). Below it the new fields and items are left out and the web hides *Filed*, *Set aside*
  * and the arrival question.
  */
-export const FINANCE_VAT_FILED_MINOR = 70;
+export const FINANCE_VAT_FILED_MINOR = 72;
 
 /**
  * Session protocol minor (major 5) for Finance's ICP listing and VAT threshold counters (`finance.reportsIcp`,
@@ -499,7 +508,7 @@ export const FINANCE_VAT_FILED_MINOR = 70;
  * administration ICP/EU-KOR/distance-sales settings, and `kor_threshold_crossed` live `look` reason). Below it new
  * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
  */
-export const FINANCE_ICP_MINOR = 71;
+export const FINANCE_ICP_MINOR = 73;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
@@ -616,6 +625,13 @@ export const SCREEN_TIMES_MINOR = 15;
  * this minor or later, and a box leaves those widgets out of what an older session reads.
  */
 export const WEATHER_NEWS_MINOR = 16;
+
+/**
+ * Session protocol minor (major 5) that has the screens' Software page: the `software` widget and its `flows` view
+ * (Whombat software-page.md). A box leaves both out of what an older session reads and puts a Software widget back where
+ * it was when such an app saves a layout.
+ */
+export const SOFTWARE_PAGE_MINOR = 70;
 
 /** Session protocol minor (major 5) that checks for updates on demand (`appliance.update.check`); an app checks it first. */
 export const UPDATE_CHECK_MINOR = 13;

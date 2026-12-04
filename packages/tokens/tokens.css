@@ -220,6 +220,9 @@
   --lit-dot: #d9a43a;
   --lit-dot-ink: #2b2008;
   --shade: rgba(20, 16, 12, 0.38);
+  --maker-claude: #c2643f;
+  --maker-openai: #0e8c6c;
+  --maker-gemini: #2a73db;
 }
 
 [data-theme="dark"] {
@@ -272,4 +275,7 @@
   --lit-dot: #e8b850;
   --lit-dot-ink: #221a08;
   --shade: rgba(0, 0, 0, 0.55);
+  --maker-claude: #d97757;
+  --maker-openai: #10a37f;
+  --maker-gemini: #3186ff;
 }

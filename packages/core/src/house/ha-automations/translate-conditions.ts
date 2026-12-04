@@ -9,6 +9,7 @@ import {
   HouseStateCondition,
   HouseSunCondition,
   HouseTimeCondition,
+  HouseTriggerCondition,
   MAX_AUTOMATION_CONDITIONS,
   MAX_CONDITION_DEPTH,
   MAX_SUN_OFFSET_MINUTES,
@@ -25,11 +26,11 @@ import {
   lookupHelper,
   mapNumericAttribute,
   mapStateAttribute,
-  numericTemplateMatches,
   parseEntityIdList,
   parseHoldSeconds,
   parseStringOrList,
   resolveDeviceEntity,
+  resolveNumericTemplateBound,
   type TriggerConditionCollector,
 } from './translate-common.js';
 
@@ -328,6 +329,49 @@ function translateSimpleTemplateAsCondition(
     if (nested.length === 1) return nested[0] as HouseAutomationCondition;
     return { kind: expr.kind === 'and' ? 'all' : 'any', conditions: nested };
   }
+  if (expr.kind === 'trigger_id') {
+    const parsed = HouseTriggerCondition.safeParse({ kind: 'trigger', ids: expr.ids });
+    if (!parsed.success) {
+      c.reasons.push({ code: 'validation_failed', platform: 'trigger' });
+      return null;
+    }
+    return expr.negated ? { kind: 'not', condition: parsed.data } : parsed.data;
+  }
+  if (expr.kind === 'month_in') {
+    const parsed = HouseTimeCondition.safeParse({
+      kind: 'time',
+      months: expr.months,
+      timeZone: c.index.ctx.timeZone,
+    });
+    if (!parsed.success) {
+      c.reasons.push({ code: 'unsupported_condition', platform: 'time:months' });
+      return null;
+    }
+    return expr.negated ? { kind: 'not', condition: parsed.data } : parsed.data;
+  }
+  if (expr.kind === 'entity_list_state') {
+    if (expr.expanded) {
+      for (const eid of expr.entityIds) {
+        if (isHelperEntityId(eid)) continue;
+        const cap = c.index.byEntityId.get(eid);
+        if (!cap) continue;
+        const platform = cap.meta.haPlatform?.trim().toLowerCase();
+        // A YAML group without an entity registry entry has no `haPlatform`, yet HA's `expand()` still expands it.
+        if (platform === 'group' || (cap.engine === 'homeassistant' && !platform)) {
+          c.reasons.push({ code: 'unsupported_template', entityId: eid, detail: 'expand:group' });
+          return null;
+        }
+      }
+    }
+    const parts: HouseAutomationCondition[] = [];
+    for (const eid of expr.entityIds) {
+      const sub = translateStateConditionForEntity(eid, { state: expr.value }, undefined, expr.wantNone, c);
+      if (sub) parts.push(sub);
+    }
+    if (parts.length !== expr.entityIds.length) return null;
+    if (parts.length === 1) return parts[0] as HouseAutomationCondition;
+    return { kind: expr.wantNone ? 'all' : 'any', conditions: parts };
+  }
   if (expr.kind === 'state_eq') {
     return translateStateConditionForEntity(
       expr.entityId,
@@ -340,20 +384,12 @@ function translateSimpleTemplateAsCondition(
       c,
     );
   }
-  if (!numericTemplateMatches(expr, c)) return null;
-  const isAbove = expr.op === '>' || expr.op === '>=';
-  if (expr.op === '>=' || expr.op === '<=') {
-    c.changes.push({
-      code: 'comparison_boundary_strict',
-      entityId: expr.entityId,
-      from: expr.op,
-      to: isAbove ? '>' : '<',
-    });
-  }
+  const bound = resolveNumericTemplateBound(expr, c);
+  if (!bound) return null;
   return translateNumericConditionForEntity(
     expr.entityId,
     {
-      ...(isAbove ? { above: expr.threshold } : { below: expr.threshold }),
+      ...(bound.side === 'above' ? { above: bound.threshold } : { below: bound.threshold }),
       ...(expr.attribute ? { attribute: expr.attribute } : {}),
     },
     c,
@@ -624,8 +660,20 @@ export function translateSingleCondition(
   }
 
   if (kind === 'trigger') {
-    c.reasons.push({ code: 'unsupported_condition_trigger_id', platform: 'trigger' });
-    return null;
+    const idsParsed = parseStringOrList(raw.id);
+    if (!idsParsed || idsParsed.templated || idsParsed.values.length === 0) {
+      c.reasons.push({
+        code: idsParsed?.templated ? 'unsupported_template' : 'unsupported_condition',
+        platform: 'trigger',
+      });
+      return null;
+    }
+    const parsed = HouseTriggerCondition.safeParse({ kind: 'trigger', ids: idsParsed.values });
+    if (!parsed.success) {
+      c.reasons.push({ code: 'validation_failed', platform: 'trigger' });
+      return null;
+    }
+    return parsed.data;
   }
 
   if (kind === 'device') {

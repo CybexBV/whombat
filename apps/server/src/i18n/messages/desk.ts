@@ -6,6 +6,13 @@ export const DESK = splitPairs({
   'desk.aDecision': ['A decision', 'Een beslissing'],
   'desk.serversTimeout': ['The servers didn’t answer in time.', 'De servers reageerden niet op tijd.'],
 
+  // The Software page's thread rows (`desk/widgets/software.ts`).
+  'desk.software.asks': ['Asks you something', 'Vraagt je iets'],
+  'desk.software.permission': ['Asks to use {what}', 'Vraagt toestemming voor {what}'],
+  'desk.software.permissionPlain': ['Waits for your permission', 'Wacht op je toestemming'],
+  'desk.software.council': ['Council · round {round}', 'Raad · ronde {round}'],
+  'desk.software.councilPlain': ['Leads a council', 'Leidt een raad'],
+
   // A connection's or device's widget when it can't show what it shows (`desk/widgets/things.ts`).
   'desk.widget.figures': ['Figures', 'Cijfers'],
   'desk.widget.widget': ['Widget', 'Widget'],

@@ -9,6 +9,7 @@ import {
   formatInventoryRowLine,
   formatInventoryStatus,
   inventoryDecisionChoices,
+  inventoryIntegrationMark,
 } from './index';
 
 const counts = (c: Partial<HouseInventorySummary['overall']>) => ({
@@ -85,7 +86,7 @@ describe('House inventory words', () => {
         ...over,
       });
     expect(line({})).toBe('2 devices');
-    expect(line({ deviceCount: 0 })).toBe('5 entities');
+    expect(line({ deviceCount: 0 })).toBe('5 readings and controls');
     expect(line({ custom: true, state: 'setup_retry' }).split(' · ')).toHaveLength(3);
     expect(line({ disabled: true, state: 'not_loaded' }).split(' · ')).toHaveLength(2);
   });
@@ -94,5 +95,29 @@ describe('House inventory words', () => {
     expect(inventoryDecisionChoices(null)).toEqual(['keep_in_ha', 'drop']);
     expect(inventoryDecisionChoices('keep_in_ha')).toEqual(['drop', null]);
     expect(inventoryDecisionChoices('drop')).toEqual(['keep_in_ha', null]);
+  });
+});
+
+describe('an inventory row’s maker mark', () => {
+  const row = (domain: string, more: Partial<Parameters<typeof inventoryIntegrationMark>[0]> = {}) =>
+    inventoryIntegrationMark({
+      domain,
+      nativeIntegration: null,
+      serverKind: null,
+      zigbee2mqtt: false,
+      ...more,
+    });
+
+  it('draws the maker’s mark by what covers the integration or Home Assistant’s name for it', () => {
+    expect(row('hue')).toBe('hue');
+    expect(row('unifiprotect')).toBe('unifi_protect');
+    expect(row('victron', { serverKind: 'victron' })).toBe('victron');
+    expect(row('zwave_js')).toBe('zwave');
+    expect(row('some_bridge', { nativeIntegration: 'shelly' })).toBe('shelly');
+  });
+
+  it('draws none where the brand set has no mark of that maker', () => {
+    expect(row('miele')).toBeNull();
+    expect(row('mqtt', { zigbee2mqtt: true, nativeIntegration: 'zigbee' })).toBeNull();
   });
 });

@@ -853,12 +853,25 @@ const GARDEN_HOUSE: AutomationHouseState = {
   pendingSince: at('11:20'),
 };
 
-/** What Whombat watches for house automations, as the server words its three checks. */
-const HOUSE_WATCH_TITLES: Record<HouseAutomationWatchCheckView['id'], string> = {
-  'house.automation_failed': 'House automation failed',
-  'house.automation_refused': 'House automation action refused',
-  'house.automation_deadline_failed': 'Watering valve or siren didn’t switch off',
+/** What Whombat watches for house automations, as the server words its three checks in the box's language. */
+const HOUSE_WATCH_TITLES: Record<'en' | 'nl', Record<HouseAutomationWatchCheckView['id'], string>> = {
+  en: {
+    'house.automation_failed': 'A house automation didn’t work',
+    'house.automation_refused': 'A house automation was stopped',
+    'house.automation_deadline_failed': 'A watering valve or siren is still on',
+  },
+  nl: {
+    'house.automation_failed': 'Een huisautomatisering werkte niet',
+    'house.automation_refused': 'Een huisautomatisering werd tegengehouden',
+    'house.automation_deadline_failed': 'Een sproeiklep of sirene staat nog aan',
+  },
 };
+
+/** The demo box has no language of its own, so it speaks the page's, as the server speaks the box's. */
+function houseWatchTitles(): Record<HouseAutomationWatchCheckView['id'], string> {
+  const lang = typeof document === 'undefined' ? '' : document.documentElement.lang.toLowerCase();
+  return lang.startsWith('nl') ? HOUSE_WATCH_TITLES.nl : HOUSE_WATCH_TITLES.en;
+}
 
 function makeAutomation(
   id: string,
@@ -1037,7 +1050,7 @@ export function createAutomationFixtures(
     ['house.automation_failed', 'house.automation_refused', 'house.automation_deadline_failed'] as const
   ).map((id) => {
     const startsOn = id !== 'house.automation_refused';
-    return { id, title: HOUSE_WATCH_TITLES[id], on: startsOn, startsOn };
+    return { id, title: HOUSE_WATCH_TITLES.en[id], on: startsOn, startsOn };
   });
   const add = (automation: Automation) =>
     entries.set(automation.id, {
@@ -2693,8 +2706,10 @@ export function createAutomationFixtures(
           return decideFeature(String(ep.params.requestId), req);
         case 'automations.list':
           return json({ automations: [...entries.values()].map((x) => x.automation) });
-        case 'house.automations.watch':
-          return json({ checks: houseWatch });
+        case 'house.automations.watch': {
+          const titles = houseWatchTitles();
+          return json({ checks: houseWatch.map((c) => ({ ...c, title: titles[c.id] })) });
+        }
         case 'house.automations.setWatch': {
           const b = await body<HouseAutomationsSetWatchBody>();
           houseWatch = houseWatch.map((c) => (c.id === b.checkId ? { ...c, on: b.on } : c));

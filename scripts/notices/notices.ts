@@ -229,6 +229,7 @@ const MARK_LICENCES: Record<string, string> = {
   'MIT (LobeHub)': 'MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above)',
   'MIT (T3 Tools Inc.)': `MIT, ${T3_COPYRIGHT} (the licence text under T3 Code above)`,
   'CC-BY-4.0': 'CC BY 4.0',
+  'CC-BY-3.0': 'CC BY 3.0',
   'CC-BY-SA-4.0': 'CC BY-SA 4.0',
   'CC-BY-SA-4.0 (Caesar Schinas)': 'CC BY-SA 4.0, by Caesar Schinas',
   'CC-BY-SA-3.0': 'CC BY-SA 3.0',

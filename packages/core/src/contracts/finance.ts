@@ -1433,7 +1433,7 @@ export const financeEndpoints = {
 
   // The bank link (session minor 65).
   ...financeBankLinkEndpoints,
-  // Reading receipt photos and unreadable PDFs with AI, opt-in per business (session minor 69).
+  // Reading receipt photos and unreadable PDFs with AI, opt-in per business (session minor 71).
   ...financeAiReadingEndpoints,
 } as const;
 

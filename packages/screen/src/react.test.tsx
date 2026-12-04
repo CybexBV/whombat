@@ -9,17 +9,23 @@ import {
   FIXTURE_CALM_WRONG,
   FIXTURE_DOORBELL_GRID,
   FIXTURE_DOORBELL_GRID_LOCKED,
+  FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_DOWN,
+  FIXTURE_FLOWS_VIEW_EMPTY,
+  FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_LIMITS_VIEWS,
   FIXTURE_NOW,
   FIXTURE_OUTAGE,
   FIXTURE_QUESTION,
+  FIXTURE_SOFTWARE_GRID,
   FIXTURE_TABLET_GRID,
   FIXTURE_TIME_ZONE,
   FIXTURE_VIEWS,
   FIXTURE_WEATHER_NEWS_VIEWS,
 } from './fixtures';
 import { AttentionModal, EnvProvider, Screen, type ScreenProps, WidgetPreview, WidgetView } from './react';
-import type { DeskGrid, DeskWidget } from './types';
+import type { DeskFlowsView, DeskGrid, DeskWidget } from './types';
+import { SCREEN_WORDS, screenWords } from './words';
 
 const draw = (grid: DeskGrid, more: Partial<ScreenProps> = {}) =>
   renderToStaticMarkup(
@@ -456,5 +462,137 @@ describe('limits and bars as blocks', () => {
     expect(html).not.toContain('width:78%');
     // Twenty blocks until measured: 78 % lights sixteen of the first bar's.
     expect(lit(html)).toBeGreaterThanOrEqual(16);
+  });
+});
+
+describe('the Software page', () => {
+  const page = (view: DeskFlowsView, env: { locale?: string; pictures?: boolean } = {}) =>
+    renderToStaticMarkup(
+      <EnvProvider
+        value={{
+          assistant: FIXTURE_ASSISTANT,
+          timeZone: FIXTURE_TIME_ZONE,
+          locale: env.locale,
+          editing: false,
+          ...(env.pictures
+            ? {
+                elderPicture: (elder: string, pose: string) => `/art/${elder}-${pose}.webp`,
+                councilRoom: '/art/room.webp',
+              }
+            : {}),
+        }}
+      >
+        <WidgetView
+          widget={{ id: 'w_software', type: 'software', opts: {} }}
+          view={view}
+          w={9}
+          h={6}
+          pw={1400}
+          ph={824}
+        />
+      </EnvProvider>,
+    );
+  const dashes = (html: string, maker: string) =>
+    html.match(new RegExp(`<g data-maker="${maker}">.*?</g>`))?.[0].match(/stroke-dasharray/g)?.length ?? 0;
+
+  it('draws the makers, the threads at work, the council and the builds', () => {
+    const html = page(FIXTURE_FLOWS_VIEW, { pictures: true });
+    for (const words of [
+      'Claude',
+      '1,174',
+      '4 answering',
+      'Used this week',
+      'Finance books receipts from mail',
+      'Working · 18 min',
+      'Waits for you · 12 min',
+      '7 threads at work · 16 done today',
+      '3 more at work',
+      'Dusty started 2 of these',
+      'How to build the dev flows screen',
+      'Round 2 of 4',
+      'Agrees',
+      't3/finance-receipts',
+      '+1 waiting',
+      'whombat-20261027.4',
+      'since 13:58',
+      'moves on your word',
+      '→ TestFlight',
+      'Tokens per minute',
+    ])
+      expect(html).toContain(words);
+    // A page of its own: no card around it, scaled from its stage to the widget's box.
+    expect(html).toContain('data-view="flows"');
+    expect(html).toContain('scale(1)');
+    // The elders sit by their makers' lanes: Gemini's, ChatGPT's, Claude's.
+    const order = ['weaver-thinking', 'scholar-agrees', 'tinker-thinking'].map((p) =>
+      html.indexOf(`/art/${p}.webp`),
+    );
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(html).toContain('/art/room.webp');
+  });
+
+  it('draws only live links: threads at work and elders that think', () => {
+    const html = page(FIXTURE_FLOWS_VIEW);
+    // Claude: three threads and Opus thinking; ChatGPT: one thread (Sol answered); Gemini: Neon thinking.
+    expect(dashes(html, 'claude')).toBe(4);
+    expect(dashes(html, 'openai')).toBe(1);
+    expect(dashes(html, 'gemini')).toBe(1);
+    const still = page({
+      ...FIXTURE_FLOWS_VIEW,
+      threads: FIXTURE_FLOWS_VIEW.threads.map((t) => ({ ...t, state: 'waiting' as const })),
+      council: undefined,
+    });
+    expect(still).not.toContain('stroke-dasharray');
+  });
+
+  it('draws a plain room without the paintings', () => {
+    const html = page(FIXTURE_FLOWS_VIEW);
+    expect(html).not.toContain('<img');
+    expect(html).toContain('Claude Opus 5.5');
+  });
+
+  it('draws what a locked screen leaves: the flows and the states, not what the work is about', () => {
+    const html = page(FIXTURE_FLOWS_VIEW_LOCKED);
+    const hidden = new RegExp(SCREEN_WORDS.locked.hidden, 'g');
+    // Each thread's title and the council's topic, once each.
+    expect(html.match(hidden)).toHaveLength(FIXTURE_FLOWS_VIEW.threads.length + 1);
+    const open = FIXTURE_FLOWS_VIEW;
+    for (const t of open.threads) if (t.step) expect(html).not.toContain(t.step);
+    for (const branch of open.ship?.land.queue ?? []) expect(html).not.toContain(branch);
+    expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
+    expect(html.match(/stroke-dasharray/g)?.length).toBe(page(open).match(/stroke-dasharray/g)?.length);
+  });
+
+  it('says what isn’t connected, and what doesn’t answer just now', () => {
+    const words = SCREEN_WORDS.flows;
+    const empty = page(FIXTURE_FLOWS_VIEW_EMPTY);
+    for (const note of [words.missing.models, words.missing.code, words.missing.builds, words.noCouncil])
+      expect(empty).toContain(note);
+    const down = page(FIXTURE_FLOWS_VIEW_DOWN);
+    expect(down).toContain(words.down.models);
+    expect(down).toContain(words.down.builds);
+    expect(down).not.toContain(words.down.code);
+    // What they said last is still drawn.
+    expect(down).toContain('whombat-20261027.4');
+  });
+
+  it('speaks Dutch', () => {
+    const html = page(FIXTURE_FLOWS_VIEW, { locale: 'nl-NL' });
+    const words = screenWords('nl-NL').flows;
+    for (const text of [
+      words.used,
+      `${words.thread.waiting} · 12 min`,
+      '1.174',
+      'Ronde 2',
+      words.pose.agrees,
+    ])
+      expect(html).toContain(text);
+  });
+
+  it('fills the box’s screen as a page of its own', () => {
+    const html = draw(FIXTURE_SOFTWARE_GRID, { width: 1440, height: 900 });
+    expect(html).toContain('data-widget="w_software"');
+    expect(html).toContain('Finance books receipts from mail');
   });
 });

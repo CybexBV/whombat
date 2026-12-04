@@ -363,6 +363,7 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_bank_link_state',
     'finance_bank_link_store',
     'finance_route_again',
+    'finance_read_again',
     'finance_rematch_items',
     'finance_pair_payments',
     'finance_start_ai_read',

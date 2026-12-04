@@ -40,6 +40,7 @@ import { cx } from '../../components/cx';
 import { QrCode } from '../../components/QrCode';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
+import { useUnsavedChanges } from './settingsGuard';
 import { useDialogFocus } from './useDialogFocus';
 
 /** What the settings sheet's Back and Escape ask Apple Home first: true when it closed its own question. */
@@ -68,7 +69,7 @@ export function AppleHomeSettingsRow({ burrow, onOpen }: { burrow: string; onOpe
           <button
             type="button"
             className={cx(styles.btn, styles.btnSm)}
-            aria-label={`${page?.enabled ? w.row.change : w.row.set} ${w.title}`}
+            aria-label={`${page?.enabled ? w.row.change : w.row.set}: ${w.title}`}
             onClick={onOpen}
           >
             {page?.enabled ? w.row.change : w.row.set}
@@ -117,6 +118,7 @@ export function HouseAppleHomeSubView({
     },
     [backRef],
   );
+  useUnsavedChanges(Boolean(page && draft !== null && !sameAppleHomePicks(draft, page.picks)));
 
   if (pageQuery.isLoading) return <p className={styles.hint}>{t('common.loading')}</p>;
   if (!page) {

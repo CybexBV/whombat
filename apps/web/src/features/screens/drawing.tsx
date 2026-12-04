@@ -4,12 +4,20 @@
  * session's `thing-image` download (its object URL cache), a screen elsewhere through `screen.image` — and nothing
  * needing the person while there's no answer yet.
  */
+import { COUNCIL_ROOM_URL, ELDER_URLS } from '@whombat/avatars/elder-urls';
 import type { DeskAttention, DeskImage, ScreenApi } from '@whombat/client/desk';
 import { thingImageResource } from '@whombat/client/session';
+import type { ScreenProps } from '@whombat/screen/react';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useOptionalAppServices } from '../../app/providers';
 
 export const NO_ATTENTION: DeskAttention = { items: [], more: 0 };
+
+/** The council's painted elders and the burrow's wall, as the council card draws them, for the Software page. */
+export const COUNCIL_ART = {
+  elderPicture: (elder, pose) => ELDER_URLS[elder][pose].x2,
+  councilRoom: COUNCIL_ROOM_URL,
+} satisfies Pick<ScreenProps, 'elderPicture' | 'councilRoom'>;
 
 /** The most a picture may be (the contract's pictures are 480 px on their longest side). */
 const PICTURE_MAX_BYTES = 4_000_000;

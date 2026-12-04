@@ -9,9 +9,10 @@
  * forecast into room after the last point (`slots`) and a fourth colour; figures add a small line with its wash
  * (`SmallLine`) and a meter in a tone. Colours only from the theme (`theme.chart`, `theme.colors`).
  */
+import { monoFigureParts } from '@whombat/client/i18n';
 import { type ReactNode, useState } from 'react';
 import { type AccessibilityActionEvent, type GestureResponderEvent, View } from 'react-native';
-import Svg, { Circle, Line, Path, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Line, Path, Text as SvgText, TSpan } from 'react-native-svg';
 import { fitTicks } from '../data/dashboard';
 import {
   areaPath,
@@ -31,6 +32,23 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 
 const AXIS_FONT = textMetrics({ size: 11, family: 'mono' }).fontFamily;
+const AXIS_PLAIN_FONT = textMetrics({ size: 11, family: 'sans' }).fontFamily;
+
+/** A chart word's decimal commas and lone zeros in the sans font, as the app's mono text draws them (“0,4”, “0”). */
+function axisFigures(word: string): ReactNode {
+  const parts = monoFigureParts(word);
+  if (parts.length === 1 && !parts[0]?.plain) return word;
+  return parts.map((part, i) =>
+    part.plain ? (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the parts of one word, in their order
+      <TSpan key={i} fontFamily={AXIS_PLAIN_FONT}>
+        {part.text}
+      </TSpan>
+    ) : (
+      part.text
+    ),
+  );
+}
 /** An axis letter's width (11 DM Mono, 0.6em). */
 const AXIS_CHAR = 6.6;
 
@@ -55,6 +73,23 @@ export function swatchColor(theme: Theme, swatch: HostSwatch): string {
 function useSwatch(): (swatch: HostSwatch) => string {
   const theme = useTheme();
   return (swatch) => swatchColor(theme, swatch);
+}
+
+/**
+ * Where a word under a chart goes: centred on its point, but never past the chart's sides, where it would be cut
+ * (“06:0”). A word that would stick out sits against that side instead.
+ */
+function wordPlace(
+  at: number,
+  label: string,
+  width: number,
+  anchor: 'start' | 'middle' | 'end',
+): { x: number; anchor: 'start' | 'middle' | 'end' } {
+  const w = label.length * AXIS_CHAR;
+  const from = anchor === 'start' ? at : anchor === 'end' ? at - w : at - w / 2;
+  if (from + w > width) return { x: width, anchor: 'end' };
+  if (from < 0) return { x: 0, anchor: 'start' };
+  return { x: at, anchor };
 }
 
 /** The room left of a chart for its side words: the longest one and a gap, at least `least`. */
@@ -429,22 +464,30 @@ export function LineChart({
                 fontSize={11}
                 fill={theme.colors.mut}
               >
-                {tickLabel(v)}
+                {axisFigures(tickLabel(v))}
               </SvgText>
             ))}
-            {words.map((t) => (
-              <SvgText
-                key={`x${t.index}`}
-                x={x(t.index)}
-                y={height - 5}
-                textAnchor={t.index === 0 ? 'start' : t.index === last ? 'end' : 'middle'}
-                fontFamily={AXIS_FONT}
-                fontSize={11}
-                fill={theme.colors.mut}
-              >
-                {t.label}
-              </SvgText>
-            ))}
+            {words.map((t) => {
+              const place = wordPlace(
+                x(t.index),
+                t.label,
+                width,
+                t.index === 0 ? 'start' : t.index === last ? 'end' : 'middle',
+              );
+              return (
+                <SvgText
+                  key={`x${t.index}`}
+                  x={place.x}
+                  y={height - 5}
+                  textAnchor={place.anchor}
+                  fontFamily={AXIS_FONT}
+                  fontSize={11}
+                  fill={theme.colors.mut}
+                >
+                  {axisFigures(t.label)}
+                </SvgText>
+              );
+            })}
             {inside(mark) ? (
               <>
                 <Line
@@ -464,7 +507,7 @@ export function LineChart({
                     fontSize={10.5}
                     fill={theme.colors.warn}
                   >
-                    {markLabel}
+                    {axisFigures(markLabel)}
                   </SvgText>
                 ) : null}
               </>
@@ -515,7 +558,7 @@ export function LineChart({
                   fontSize={10.5}
                   fill={swatchColor(theme, forecast.swatch)}
                 >
-                  {forecast.label}
+                  {axisFigures(forecast.label)}
                 </SvgText>
               </>
             ) : null}
@@ -646,7 +689,7 @@ export function ColumnChart({
                     fontSize={11}
                     fill={theme.colors.mut}
                   >
-                    {tickLabel?.(v) ?? ''}
+                    {axisFigures(tickLabel?.(v) ?? '')}
                   </SvgText>
                 ))
               : null}
@@ -664,19 +707,27 @@ export function ColumnChart({
               ));
             })}
             {words
-              ? fitTicks(words, (i) => box.left + band * i + band / 2).map((t) => (
-                  <SvgText
-                    key={`w${t.index}`}
-                    x={box.left + band * t.index + band / 2}
-                    y={height - 5}
-                    textAnchor={t.index === 0 ? 'start' : t.index === n - 1 ? 'end' : 'middle'}
-                    fontFamily={AXIS_FONT}
-                    fontSize={11}
-                    fill={theme.colors.mut}
-                  >
-                    {t.label}
-                  </SvgText>
-                ))
+              ? fitTicks(words, (i) => box.left + band * i + band / 2).map((t) => {
+                  const place = wordPlace(
+                    box.left + band * t.index + band / 2,
+                    t.label,
+                    width,
+                    t.index === 0 ? 'start' : t.index === n - 1 ? 'end' : 'middle',
+                  );
+                  return (
+                    <SvgText
+                      key={`w${t.index}`}
+                      x={place.x}
+                      y={height - 5}
+                      textAnchor={place.anchor}
+                      fontFamily={AXIS_FONT}
+                      fontSize={11}
+                      fill={theme.colors.mut}
+                    >
+                      {axisFigures(t.label)}
+                    </SvgText>
+                  );
+                })
               : null}
             {axis
               ? axis.map((word, i) =>
@@ -695,7 +746,7 @@ export function ColumnChart({
                       fontSize={11}
                       fill={i === accent ? theme.colors.ink : theme.colors.mut}
                     >
-                      {word}
+                      {axisFigures(word)}
                     </SvgText>
                   ) : null,
                 )

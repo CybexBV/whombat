@@ -112,6 +112,35 @@ export interface HouseAllowlistCheckContext extends HouseAllowlistLookup {
 
 const WATERING_VALVE_CLASSES: ReadonlySet<string> = new Set(['watering', 'irrigation']);
 
+/**
+ * Home Assistant bridge integrations whose `media_player.select_source` launches Android/Fire TV package ids
+ * directly even when unlisted in `source_list`. (`androidtv_remote` launches apps via `play_media`, not
+ * `select_source`, so it is excluded.)
+ */
+export const HA_BRIDGE_APP_ID_MEDIA_PLATFORMS: ReadonlySet<string> = new Set(['androidtv']);
+
+/** Reverse-domain Android package name (`com.example.app`), two or more identifier segments. */
+const ANDROID_APP_ID_RE = /^[a-z][a-z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
+
+/** True when `source` is a reverse-domain app id that a bridged Home Assistant integration launches via `select_source`. */
+export function isHaBridgeMediaAppId(haPlatform: string | null | undefined, source: string): boolean {
+  if (!haPlatform) return false;
+  if (!HA_BRIDGE_APP_ID_MEDIA_PLATFORMS.has(haPlatform.trim().toLowerCase())) return false;
+  return ANDROID_APP_ID_RE.test(source);
+}
+
+/**
+ * Whether `source` is allowed on a media capability: listed in its `mediaSources`, or (for a player staying on the
+ * Home Assistant bridge whose integration launches app ids) a reverse-domain package name.
+ */
+export function isAllowedMediaSource(
+  cap: Pick<HouseAutomationCapabilityInfo, 'engine' | 'meta'>,
+  source: string,
+): boolean {
+  if (cap.meta.mediaSources?.includes(source)) return true;
+  return cap.engine === 'homeassistant' && isHaBridgeMediaAppId(cap.meta.haPlatform, source);
+}
+
 /** True when a capability represents a siren (explicit flag, Home Assistant siren domain, or siren class). */
 export function isSirenCapability(cap: Pick<HouseAutomationCapabilityInfo, 'isSiren' | 'meta'>): boolean {
   if (cap.isSiren) return true;
@@ -403,9 +432,26 @@ export function checkCapabilityActionAllowed(
     return { allowed: true };
   }
 
-  if (cap.kind === 'fan' || cap.kind === 'media') {
+  if (cap.kind === 'fan') {
     if (command.kind !== 'turn_on' && command.kind !== 'turn_off' && command.kind !== 'toggle') {
       return { allowed: false, code: 'command_not_allowed' };
+    }
+    return { allowed: true };
+  }
+
+  if (cap.kind === 'media') {
+    if (
+      command.kind !== 'turn_on' &&
+      command.kind !== 'turn_off' &&
+      command.kind !== 'toggle' &&
+      command.kind !== 'set_media'
+    ) {
+      return { allowed: false, code: 'command_not_allowed' };
+    }
+    if (command.kind === 'set_media' && command.source !== undefined) {
+      if (!isAllowedMediaSource(cap, command.source)) {
+        return { allowed: false, code: 'command_not_allowed' };
+      }
     }
     return { allowed: true };
   }
@@ -581,8 +627,23 @@ function checkStepMemoised(
       const res = checkHelperOperationAllowed(helper, step.operation);
       return res.allowed ? { ...res, expandedSteps: 1, subDepth: 0 } : res;
     }
+    case 'notify': {
+      if (step.parts) {
+        for (const part of step.parts) {
+          if (part.kind === 'reading') {
+            if (!ctx.getCapability(part.deviceId, part.capabilityId)) {
+              return { allowed: false, code: 'capability_not_found' };
+            }
+          } else if (part.kind === 'reading_helper') {
+            if (!ctx.getHelper?.(part.helperId)) {
+              return { allowed: false, code: 'helper_not_found' };
+            }
+          }
+        }
+      }
+      return { allowed: true, expandedSteps: 1, subDepth: 0 };
+    }
     case 'wait':
-    case 'notify':
     case 'foreign':
     case 'condition':
     case 'wait_for':
@@ -682,7 +743,7 @@ export function isHouseActionIdempotent(
   capabilityKind?: HouseCapabilityKind,
   opts?: { isSiren?: boolean },
 ): boolean {
-  const raw = command as { kind: string; command?: unknown; volume?: unknown };
+  const raw = command as { kind: string; command?: unknown; volume?: unknown; source?: unknown };
   switch (raw.kind) {
     case 'turn_off':
     case 'set_brightness':
@@ -704,7 +765,10 @@ export function isHouseActionIdempotent(
       );
     case 'set_media':
       if (raw.command === undefined) {
-        return typeof raw.volume === 'number' && Number.isFinite(raw.volume);
+        return (
+          (typeof raw.volume === 'number' && Number.isFinite(raw.volume)) ||
+          (typeof raw.source === 'string' && raw.source.length > 0)
+        );
       }
       return (
         raw.command === 'play' ||

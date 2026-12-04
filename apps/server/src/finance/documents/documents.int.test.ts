@@ -4,7 +4,8 @@
  * number at two businesses stay apart while a second copy at one business is flagged, a credit note finds its invoice,
  * and a document Whombat can't place waits in staging under one grouped Inbox item until the owner answers; then it
  * moves on and Finance's next part hears it is ready. A change against an older version is refused with the dossier as
- * it is now; events say ids, counts and versions only; members and admins get nothing. Needs Postgres: documents,
+ * it is now; an invoice an older reader read and nobody touched is read again; events say ids, counts and versions
+ * only; members and admins get nothing. Needs Postgres: documents,
  * dossiers, questions and counterparties are rows, the one-live-invoice rule is a unique index, and every change goes
  * through the commit pipeline.
  */
@@ -13,7 +14,7 @@ import { dirname } from 'node:path';
 import { type JsonObject, type NeedsYouItem, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
-import { and, eq, like } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { addTestMember } from '../../channels/testing';
@@ -22,6 +23,7 @@ import {
   events,
   financeCounterparties,
   financeDossierDocuments,
+  financeDossiers,
   financeProposals,
   financeUploads,
   principals,
@@ -38,12 +40,16 @@ import { normalizeCounterpartyName } from '../counterparties';
 import { onFinanceHook } from '../hooks';
 import { financeAnswerFor, financeNeedsYou } from '../inbox';
 import { financeCommand } from '../module';
+import { financePrincipal } from '../principal';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
 import { financeUpdateDossierFields } from './commands';
+import { financeStoreExtraction } from './intake';
 import { sweepFinanceUploads } from './leftovers';
 import { readWaitingDocuments } from './process';
+import { EXTRACTORS } from './read';
+import { readStoredAgain } from './read-again';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -825,6 +831,100 @@ describe('after a restart and for abandoned uploads', () => {
     }
     const [row] = await t.services.db.select().from(financeUploads).where(eq(financeUploads.id, uploadId));
     expect(row?.status).toBe('uploading');
+  });
+});
+
+describe('an invoice an older reader read', () => {
+  /** Sent to the owner's home: the business's full name above an address that isn't its own, no heading. */
+  const sentHome = (number: string) =>
+    minimalPdfPages([
+      [
+        'Acme Supplies B.V.',
+        'Voorbeeldstraat 1',
+        '1234 AB Utrecht',
+        'Voorbeeld Holding B.V.',
+        'Thuisweg 3',
+        '9999 ZZ Ergens',
+        `Factuurnummer : ${number} FACTUUR Factuurdatum : 01-12-2026`,
+        'Aan u geleverd:',
+        '1,00 Aanhangwagen 1.000,00',
+      ],
+      ['Btw 21% over EUR 1.000,00 EUR 210,00', 'Totaal te betalen EUR 1.210,00'],
+    ]);
+
+  /** Stores `bytes` as an older reader read them: the sentence under the address as whom it is for. */
+  async function readByOlderReader(name: string, bytes: Uint8Array): Promise<string> {
+    stop();
+    const documentId = await upload(name, bytes);
+    const empty = emptyInvoiceFields();
+    const stored = await t.services.pipeline.commit(
+      financeStoreExtraction,
+      {
+        documentId,
+        format: 'pdf',
+        fields: { ...empty, documentType: 'invoice', buyer: { ...empty.buyer, name: 'u geleverd:' } },
+        evidence: {},
+        pages: [],
+        pageCount: 1,
+        problem: null,
+        extractor: 'pdf-text-4',
+      },
+      { burrowId: TEST_BURROW_ID, actorId: await financePrincipal.ensure(t.services, TEST_BURROW_ID) },
+    );
+    expect(stored.status).toBe('ok');
+    stop = startFinance(t.services);
+    return documentId;
+  }
+
+  it('is read again and goes where it would go now, by Finance’s own signer, once', async () => {
+    const documentId = await readByOlderReader('home-1.pdf', sentHome('HM-1001'));
+    const before = await dossierOf(documentId);
+    expect(before).toMatchObject({ administrationId: null, status: 'needs_review' });
+    expect(openReasons(before)).toContain('choose_administration');
+
+    expect(await readStoredAgain(t.services)).toMatchObject({ looked: 1, changed: 1, moved: 1, failed: 0 });
+    await t.services.background.settle();
+    const after = await dossierOf(documentId);
+    expect(after).toMatchObject({ administrationId: holding, routing: { rule: 'buyer_legal_name' } });
+    expect(after.fields.buyer.name).toBe('Voorbeeld Holding B.V.');
+    expect(after.fields.invoiceNumber).toBe('HM-1001');
+    expect(openReasons(after)).not.toContain('choose_administration');
+    const [signed] = await t.services.db
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, 'finance.dossier_routed'), sql`${events.payload}->>'dossierId' = ${after.id}`),
+      );
+    const [signer] = await t.services.db
+      .select()
+      .from(principals)
+      .where(eq(principals.id, signed?.actorId ?? ''));
+    expect(signer?.system).toBe('finance');
+    expect(await readStoredAgain(t.services)).toMatchObject({ looked: 0 });
+  });
+
+  it('leaves one a person placed alone, and only marks one that reads the same', async () => {
+    const placedId = await readByOlderReader('home-2.pdf', sentHome('HM-1002'));
+    const placed = await dossierOf(placedId);
+    const routed = await call('POST', `/dossiers/${placed.id}/route`, {
+      expectedVersion: placed.version,
+      administrationId: trading,
+    });
+    expect(routed.statusCode, routed.body).toBe(200);
+    const sameId = await upload('studio.pdf', invoicePdf({ number: 'HM-1003', buyer: ['Voorbeeld Studio'] }));
+    const same = await dossierOf(sameId);
+    expect(same).toMatchObject({ administrationId: null, status: 'needs_review' });
+    await t.services.db
+      .update(financeDossiers)
+      .set({ extractorVersion: 'pdf-text-4' })
+      .where(eq(financeDossiers.id, same.id));
+
+    expect(await readStoredAgain(t.services)).toMatchObject({ looked: 1, changed: 0, moved: 0 });
+    const [row] = await t.services.db.select().from(financeDossiers).where(eq(financeDossiers.id, same.id));
+    expect(row).toMatchObject({ version: same.version, extractorVersion: EXTRACTORS.pdf });
+    const kept = await dossierOf(placedId);
+    expect(kept).toMatchObject({ administrationId: trading, routing: { rule: 'person' } });
+    expect(kept.fields.buyer.name).toBe('u geleverd:');
   });
 });
 

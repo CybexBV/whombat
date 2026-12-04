@@ -193,7 +193,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     : report === 'vat'
       ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
       : periodsSince(admin.vatPeriod, day, admin.startDate);
-  // The VAT return's picker also offers what the box names (minor 70): the periods filed, and those the cadence of their
+  // The VAT return's picker also offers what the box names (minor 72): the periods filed, and those the cadence of their
   // day gave, so a quarter filed before a switch to months stays in reach. Read with the VAT return panel's own view.
   const vatPeriod = report === 'vat' ? (search.period ?? lastFinishedPeriod(periods, day) ?? null) : null;
   const named = useFinanceVatFiling(

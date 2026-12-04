@@ -14,7 +14,10 @@ import {
   type HouseCapabilityKind,
   type HouseClimateLimits,
   type HouseDoorKind,
+  type HouseRgb,
   type HouseTempUnit,
+  isHaBridgeMediaAppId,
+  mixRgbWhite,
   namesADoor,
   resolveClimateTarget,
 } from '@whombat/core';
@@ -108,6 +111,20 @@ export function entityDomain(entityId: string): string {
 
 function reading(v: number): string {
   return Number.isInteger(v) ? String(v) : (Math.round(v * 10) / 10).toString();
+}
+
+function planHaLightColor(
+  attrs: Readonly<Record<string, unknown>>,
+  rgb: HouseRgb,
+  white: number | undefined,
+): Record<string, unknown> {
+  if (white === undefined) return { rgb_color: rgb };
+  const modes = Array.isArray(attrs.supported_color_modes)
+    ? attrs.supported_color_modes.filter((m): m is string => typeof m === 'string')
+    : [];
+  if (modes.includes('rgbw')) return { rgbw_color: [rgb[0], rgb[1], rgb[2], white] };
+  if (modes.includes('rgbww')) return { rgbww_color: [rgb[0], rgb[1], rgb[2], white, white] };
+  return { rgb_color: mixRgbWhite(rgb, white) };
 }
 
 /**
@@ -260,6 +277,10 @@ export interface PlanHouseCallInput {
   targetTemperatureUnit?: HouseTempUnit;
   /** Home Assistant's entity category: a setting (`config`, `diagnostic`) is never a door control. */
   entityCategory?: string | null;
+  /** Home Assistant's registry platform (integration domain, e.g. `androidtv` or `motion_blinds`), when known. */
+  haPlatform?: string | null;
+  /** Stored media source list fallback when the live state currently omits `source_list` (e.g. standby). */
+  mediaSources?: readonly string[] | null;
   /** Source temperature unit (`C` or `F`) used by the entity and for thermostat defaults when HA omits them. */
   temperatureUnit?: HouseTempUnit;
 }
@@ -451,7 +472,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       if (domain === 'light') {
         if (action.brightness !== undefined) extra.brightness_pct = wholePercent(action.brightness);
         if (action.colorTempK !== undefined) extra.color_temp_kelvin = Math.round(action.colorTempK);
-        if (action.rgb !== undefined) extra.rgb_color = action.rgb;
+        if (action.rgb !== undefined) Object.assign(extra, planHaLightColor(attrs, action.rgb, action.white));
       }
       return {
         domain,
@@ -510,7 +531,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       return {
         domain: 'light',
         service: 'turn_on',
-        data: { ...baseData, rgb_color: action.rgb },
+        data: { ...baseData, ...planHaLightColor(attrs, action.rgb, action.white) },
         message: `Updated ${name}.`,
         title: `Updated ${name}`,
         everyday: true,
@@ -519,9 +540,25 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     case 'set_cover': {
       if (domain !== 'cover') throw houseBadRequest('unsupported', `${name} is not a cover.`);
       const features = num(attrs.supported_features) ?? 0;
+      if (
+        action.position !== undefined &&
+        action.tilt !== undefined &&
+        input.haPlatform?.trim().toLowerCase() === 'motion_blinds'
+      ) {
+        const pos = Math.trunc(Math.min(100, Math.max(0, action.position)));
+        const tilt = Math.trunc(Math.min(100, Math.max(0, action.tilt)));
+        return {
+          domain: 'motion_blinds',
+          service: 'set_absolute_position',
+          data: { ...baseData, absolute_position: pos, tilt_position: tilt },
+          message: `Set ${name} to ${pos}% (tilt ${tilt}%).`,
+          title: `Set ${name} to ${pos}%`,
+          everyday: true,
+        };
+      }
       if (action.position !== undefined) {
         if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set a position.`);
-        const pos = Math.round(Math.min(100, Math.max(0, action.position)));
+        const pos = Math.trunc(Math.min(100, Math.max(0, action.position)));
         return {
           domain: 'cover',
           service: 'set_cover_position',
@@ -533,7 +570,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       }
       if (action.tilt !== undefined) {
         if (!(features & 128)) throw houseBadRequest('unsupported', `${name} can’t set a tilt.`);
-        const tilt = Math.round(Math.min(100, Math.max(0, action.tilt)));
+        const tilt = Math.trunc(Math.min(100, Math.max(0, action.tilt)));
         return {
           domain: 'cover',
           service: 'set_cover_tilt_position',
@@ -687,10 +724,33 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       if (domain !== 'media_player') {
         throw houseBadRequest('unsupported', `${name} is not a media player.`);
       }
-      if ((action.volume !== undefined) === (action.command !== undefined)) {
+      if (
+        Number(action.volume !== undefined) +
+          Number(action.command !== undefined) +
+          Number(action.source !== undefined) !==
+        1
+      ) {
         throw houseBadRequest('unsupported', `Say one thing to do with ${name}.`);
       }
       const features = num(attrs.supported_features) ?? 0;
+      if (action.source !== undefined) {
+        if (!(features & 2048)) throw houseBadRequest('unsupported', `${name} can’t switch input.`);
+        const sourceList = Array.isArray(attrs.source_list)
+          ? attrs.source_list.filter((s): s is string => typeof s === 'string')
+          : (input.mediaSources ?? null);
+        const listed = sourceList?.includes(action.source) ?? false;
+        if (sourceList && !listed && !isHaBridgeMediaAppId(input.haPlatform, action.source)) {
+          throw houseBadRequest('unsupported', `${name} doesn’t have source “${action.source}”.`);
+        }
+        return {
+          domain: 'media_player',
+          service: 'select_source',
+          data: { ...baseData, source: action.source },
+          message: `Switched ${name} to ${action.source}.`,
+          title: `Switched ${name} to ${action.source}`,
+          everyday: true,
+        };
+      }
       if (action.volume !== undefined) {
         if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set volume.`);
         if (!Number.isFinite(action.volume) || action.volume < 0 || action.volume > 100) {

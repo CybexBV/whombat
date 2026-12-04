@@ -588,7 +588,7 @@ export const houseAutomationDeadlineAlert = defineCommand({
 });
 
 /** The automation's room, else the person's own chat with the assistant. */
-async function noticeRoom(tx: Tx, burrowId: string, conversationId: string | null) {
+export async function noticeRoom(tx: Tx, burrowId: string, conversationId: string | null) {
   if (conversationId) {
     const conv = await loadConversationRow(tx, conversationId);
     if (conv && conv.burrowId === burrowId && !conv.chatArchivedAt) return conv;
@@ -608,7 +608,7 @@ async function noticeRoom(tx: Tx, burrowId: string, conversationId: string | nul
   return dm ?? null;
 }
 
-async function liveDefinitionOf(tx: Tx, automationId: string): Promise<AutomationDefinition | null> {
+export async function liveDefinitionOf(tx: Tx, automationId: string): Promise<AutomationDefinition | null> {
   const [auto] = await tx
     .select({ currentVersion: automations.currentVersion })
     .from(automations)

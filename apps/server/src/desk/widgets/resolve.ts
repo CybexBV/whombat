@@ -42,6 +42,7 @@ import { HOME_WIDGET_REFRESH_S, homeWidgetView, type ScreenHomeWidget, screenHom
 import { comingView, doneView, workView } from './own';
 import { SERVER_PARTS_KEEP_MS, serverPartOf, serverPartRange, serverPartView } from './server-parts';
 import { readServerLine, SERVER_HISTORY_KEEP_MS, type ServerLine, serverRange, serverView } from './servers';
+import { lockedFlows, readSoftware, SOFTWARE_REFRESH_S, type SoftwareParts, softwareView } from './software';
 import type { Resolved, ThingWidgets, WidgetCtx } from './types';
 import { NEWS_KEEP_MS, readNews, readWeather, WEATHER_KEEP_MS } from './weather-news';
 
@@ -202,6 +203,10 @@ export function widgetKey(viewer: string, spec: DeskWidgetSpec): string {
   return `thing\n${viewer}\n${spec.type}\n${spec.ref ?? ''}\n${opts}`;
 }
 
+/** The Software page's read: the viewer's, and the build feed its widget names. */
+const softwareKey = (viewer: string, opts: Readonly<Record<string, string>>) =>
+  `software\n${viewer}\n${opts.builds ?? ''}`;
+
 const idOf = (ref: string | undefined) => (ref ? ref.slice(ref.indexOf(':') + 1) : '');
 
 /** The views of a screen's widgets, kept and read again at each widget's pace. */
@@ -221,6 +226,7 @@ export class WidgetResolver {
       accounts?: Partial<AccountReads>;
       weather?: (burrowId: string) => Promise<WeatherRead>;
       news?: (burrowId: string) => Promise<NewsRead>;
+      software?: (ctx: WidgetCtx, opts: Readonly<Record<string, string>>) => Promise<SoftwareParts>;
     } = {},
   ) {
     this.#kept = new Kept(() => services.clock().getTime());
@@ -316,6 +322,19 @@ export class WidgetResolver {
         case 'news':
           keys.push(newsKey);
           break;
+        // The Software page: what the viewer's connections say, one read per build feed for every such widget.
+        case 'software': {
+          const key = softwareKey(viewer, spec.opts);
+          keys.push(key);
+          if (this.#kept.due(key))
+            this.#kept.start([key], async () => {
+              const read = this.reads.software ?? ((c: WidgetCtx, o) => readSoftware(this.services, c, o));
+              return new Map([
+                [key, { value: await read(ctx, spec.opts), keepMs: SOFTWARE_REFRESH_S * 1000 }],
+              ]);
+            });
+          break;
+        }
         case 'figures':
         case 'panel':
           if (isAccountRef(spec.ref)) {
@@ -446,6 +465,14 @@ export class WidgetResolver {
         if (!kept.has) return null;
         return newsDeskView(spec.id, kept.value ?? null, ctx.now, ctx.timeZone);
       }
+      case 'software': {
+        const kept = this.#kept.peek<SoftwareParts>(softwareKey(viewer, spec.opts));
+        if (!kept.value)
+          return kept.failed
+            ? failedView(spec, deskScreenWords(ctx.locale).own.software.name, resolveWords(ctx.locale).failed)
+            : null;
+        return softwareView(spec.id, kept.value);
+      }
       case 'widget': {
         const home = this.#kept.peek<ScreenHomeWidget[]>(`home\n${viewer}`);
         if (!home.has)
@@ -520,11 +547,37 @@ export function trimView(
       return { kind: 'board', ...base, items: [] };
     case 'weather':
       return { kind: 'weather', ...base, unit: v.unit, hours: [], days: [], credit: v.credit };
+    case 'flows':
+      // The flows and the states still show; what the work is about doesn't.
+      return lockedFlows(v, HIDDEN);
   }
 }
 
-/** A screen view's machine fields: what kind it is, its shape and the server it names stay as they are. */
-const DESK_VIEW_KEEP = keepFields('shape', 'state', 'server', 'credit', 'mark', 'locked');
+/**
+ * A screen view's machine fields: what kind it is, its shape and the server it names stay as they are; so do the
+ * Software page's makers, elders and poses, and the names of the work (models, branches, versions, projects).
+ */
+const DESK_VIEW_KEEP = keepFields(
+  'shape',
+  'state',
+  'server',
+  'credit',
+  'mark',
+  'locked',
+  'who',
+  'elder',
+  'pose',
+  'platform',
+  'since',
+  'missing',
+  'down',
+  'what',
+  'version',
+  'model',
+  'models',
+  'project',
+  'queue',
+);
 
 /** A picture as `viewPictures` keeps it: what it belongs to and its signed ref. */
 export function pictureKey(thing: string, ref: string): string {

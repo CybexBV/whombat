@@ -100,7 +100,7 @@ export function holdStillValid(hold: PendingHold, world: TriggerWorldView): bool
 export interface TriggerMatchCallbacks {
   setHold(hold: PendingHold): void;
   deleteHold(key: string): void;
-  startAutomation(entry: HouseAutomationEntry, triggerKind: string): void;
+  startAutomation(entry: HouseAutomationEntry, triggerKind: string, triggerId?: string | null): void;
 }
 
 /**
@@ -152,7 +152,7 @@ export function rebuildHoldsOnStart(input: {
         } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
           firedThisAutomation = true;
           firedOverdueHolds += 1;
-          cb.startAutomation(entry, 'state');
+          cb.startAutomation(entry, 'state', trigger.id ?? null);
         }
       } else if (trigger.kind === 'numeric') {
         if (trigger.forSeconds === undefined) return;
@@ -180,7 +180,7 @@ export function rebuildHoldsOnStart(input: {
         } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
           firedThisAutomation = true;
           firedOverdueHolds += 1;
-          cb.startAutomation(entry, 'numeric');
+          cb.startAutomation(entry, 'numeric', trigger.id ?? null);
         }
       } else if (trigger.kind === 'helper') {
         if (trigger.change === 'timer' || trigger.forSeconds === undefined) return;
@@ -207,7 +207,7 @@ export function rebuildHoldsOnStart(input: {
         } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
           firedThisAutomation = true;
           firedOverdueHolds += 1;
-          cb.startAutomation(entry, 'helper');
+          cb.startAutomation(entry, 'helper', trigger.id ?? null);
         }
       }
     });
@@ -283,7 +283,7 @@ export function processCapabilityStateChange(input: {
           });
         } else if (!started) {
           started = true;
-          cb.startAutomation(entry, 'state');
+          cb.startAutomation(entry, 'state', trigger.id ?? null);
         }
       } else if (trigger.kind === 'numeric') {
         if (trigger.deviceId !== change.deviceId || trigger.capabilityId !== change.capabilityId) return;
@@ -309,7 +309,7 @@ export function processCapabilityStateChange(input: {
           });
         } else if (!started) {
           started = true;
-          cb.startAutomation(entry, 'numeric');
+          cb.startAutomation(entry, 'numeric', trigger.id ?? null);
         }
       }
     });
@@ -323,7 +323,7 @@ export function processCapabilityEvent(input: {
   eventFreshnessMs: number;
   originAutomationId: string | null;
   automations: Iterable<HouseAutomationEntry>;
-  startAutomation(entry: HouseAutomationEntry, triggerKind: string): void;
+  startAutomation(entry: HouseAutomationEntry, triggerKind: string, triggerId?: string | null): void;
 }): void {
   const { event, now, eventFreshnessMs, originAutomationId, automations, startAutomation } = input;
   if (now - event.at > eventFreshnessMs) return;
@@ -340,7 +340,7 @@ export function processCapabilityEvent(input: {
       ) {
         continue;
       }
-      startAutomation(entry, 'event');
+      startAutomation(entry, 'event', trigger.id ?? null);
       break;
     }
   }
@@ -408,7 +408,7 @@ export function processPresenceTransition(input: {
         });
       } else if (!started) {
         started = true;
-        cb.startAutomation(entry, 'presence');
+        cb.startAutomation(entry, 'presence', trigger.id ?? null);
       }
     });
   }
@@ -461,7 +461,7 @@ export function processHelperStateChange(input: {
           });
         } else if (!started) {
           started = true;
-          cb.startAutomation(entry, 'helper');
+          cb.startAutomation(entry, 'helper', trigger.id ?? null);
         }
       } else if (trigger.change === 'numeric' && prev.kind === 'number' && next.kind === 'number') {
         if (
@@ -482,7 +482,7 @@ export function processHelperStateChange(input: {
           });
         } else if (!started) {
           started = true;
-          cb.startAutomation(entry, 'helper');
+          cb.startAutomation(entry, 'helper', trigger.id ?? null);
         }
       }
     });
@@ -495,7 +495,7 @@ export function processHelperTimerEvent(input: {
   event: HouseHelperTimerEvent;
   originAutomationId: string | null;
   automations: Iterable<HouseAutomationEntry>;
-  startAutomation(entry: HouseAutomationEntry, triggerKind: string): void;
+  startAutomation(entry: HouseAutomationEntry, triggerKind: string, triggerId?: string | null): void;
 }): void {
   const { helperId, event, originAutomationId, automations, startAutomation } = input;
   for (const entry of automations) {
@@ -508,7 +508,7 @@ export function processHelperTimerEvent(input: {
         trigger.change === 'timer' &&
         trigger.event === event
       ) {
-        startAutomation(entry, 'helper');
+        startAutomation(entry, 'helper', trigger.id ?? null);
         break;
       }
     }

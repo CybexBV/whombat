@@ -108,6 +108,12 @@ function useInputStyle() {
   } as const;
 }
 
+/** The page's header line: once it is brought over, whether Whombat's copy is on, not whether it can move. */
+function headLine(w: Words, item: HouseHaProposalItemSummary): string {
+  const rec = item.imported;
+  return `${w.kind[item.kind]} · ${rec ? (rec.enabled ? w.broughtOverOn : w.broughtOverOff) : w.status[item.status]}`;
+}
+
 /** One row's second line: its kind, then what the owner most wants to know about it. */
 function itemLine(w: Words, item: HouseHaProposalItemSummary): string {
   const parts: string[] = [w.kind[item.kind]];
@@ -426,8 +432,12 @@ export function HouseHaAutomationPage({
   const rec = item.imported;
   const haWritable = detail.data?.haWritable ?? false;
   const summary = w.describeSummary(item.summary);
-  const lines = [...summary.triggers, ...summary.conditions, ...summary.steps];
-  if (summary.helperNow) lines.push(summary.helperNow);
+  // A branch's or loop's steps sit one step in under its “If:” or “Repeat”, so it shows which step is whose.
+  const lines = [
+    ...[...summary.triggers, ...summary.conditions].map((text) => ({ text, depth: 0 })),
+    ...summary.stepLines,
+    ...(summary.helperNow ? [{ text: summary.helperNow, depth: 0 }] : []),
+  ];
   const neededNow = item.dependencies.filter((d) => !d.imported && d.status !== 'stays_in_ha');
 
   // Nothing runs it when Whombat's copy is off and Home Assistant's is off too.
@@ -477,24 +487,23 @@ export function HouseHaAutomationPage({
     }
   };
 
-  const bullets = (list: readonly string[]) => (
+  const bullets = (list: readonly (string | { text: string; depth: number })[]) => (
     <View style={{ gap: 4 }}>
-      {list.map((line, i) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: two steps may read the same
-        <Text key={`${line}-${i}`} size={14}>
-          {`• ${line}`}
-        </Text>
-      ))}
+      {list.map((item, i) => {
+        const line = typeof item === 'string' ? { text: item, depth: 0 } : item;
+        return (
+          // biome-ignore lint/suspicious/noArrayIndexKey: two steps may read the same
+          <Text key={`${line.text}-${i}`} size={14} style={{ marginLeft: Math.min(line.depth, 4) * 16 }}>
+            {`${line.depth > 0 ? '◦' : '•'} ${line.text}`}
+          </Text>
+        );
+      })}
     </View>
   );
 
   return (
     <View style={{ gap: 16 }}>
-      <MovingHead
-        integration="homeassistant"
-        title={item.name}
-        sub={`${w.kind[item.kind]} · ${w.status[item.status]}`}
-      />
+      <MovingHead integration="homeassistant" title={item.name} sub={headLine(w, item)} />
       {item.haEnabled === false && !rec ? <Note>{w.haOff}</Note> : null}
 
       {rec ? (

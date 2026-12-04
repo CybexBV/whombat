@@ -13,7 +13,7 @@ import {
   type ServerShow,
   serverShow,
 } from '@whombat/screen';
-import { FIXTURE_NEWS, FIXTURE_WEATHER } from '@whombat/screen/fixtures';
+import { FIXTURE_FLOWS_VIEW, FIXTURE_NEWS, FIXTURE_WEATHER } from '@whombat/screen/fixtures';
 import {
   DESK_SCREEN_WORDS,
   type DeskCatalog,
@@ -518,7 +518,18 @@ export function fakeCatalog(world: FakeDeskWorld, thing?: string): DeskCatalog {
         key: 'own',
         label: fill(w.groups.own),
         items: (
-          ['clock', 'status', 'now', 'strip', 'work', 'coming', 'done', 'weather', 'news'] as const
+          [
+            'clock',
+            'status',
+            'now',
+            'strip',
+            'work',
+            'coming',
+            'done',
+            'weather',
+            'news',
+            'software',
+          ] as const
         ).map((type) => ({
           type,
           opts: {},
@@ -529,7 +540,9 @@ export function fakeCatalog(world: FakeDeskWorld, thing?: string): DeskCatalog {
             ? { view: 'weather' as const }
             : type === 'news'
               ? { view: 'list' as const }
-              : {}),
+              : type === 'software'
+                ? { view: 'flows' as const, private: true }
+                : {}),
         })),
       },
       // A group per server, with its overview and its parts (DK-153, DK-154).
@@ -910,6 +923,10 @@ export function fakeViews(
       case 'news':
         // Headlines from the sites turned on in Settings → This Whombat.
         out.push({ ...FIXTURE_NEWS, id: w.id });
+        break;
+      case 'software':
+        // The models, the coding threads, the council and the builds of the mock world.
+        out.push({ ...FIXTURE_FLOWS_VIEW, id: w.id });
         break;
       case 'server': {
         const id = w.ref?.slice('server:'.length) ?? '';

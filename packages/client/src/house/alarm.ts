@@ -81,12 +81,24 @@ export function houseAlarmDelayLength(
   return longest;
 }
 
-/** True while an alarm needs someone now: going off, or counting down to leave or to disarm. */
+/**
+ * True while an alarm needs someone now: going off, or counting down to disarm. It goes first on the page. The exit
+ * delay stays where it is, under the finger that pressed Arm.
+ */
 export function houseAlarmUrgent(door: Pick<HouseDoorSummary, 'doorKind' | 'alarmState'>): boolean {
-  return (
-    door.doorKind === 'alarm' &&
-    (door.alarmState === 'arming' || door.alarmState === 'pending' || door.alarmState === 'triggered')
-  );
+  return door.doorKind === 'alarm' && (door.alarmState === 'pending' || door.alarmState === 'triggered');
+}
+
+/** What the House page's summary line says first while an alarm goes off or waits to be disarmed; null otherwise. */
+export function houseAlarmSummaryLine(
+  doors: readonly Pick<HouseDoorSummary, 'doorKind' | 'alarmState'>[] | null | undefined,
+  locale?: string | null,
+): string | null {
+  const w = houseAlarmWords(locale).summary;
+  const alarms = (doors ?? []).filter((d) => d.doorKind === 'alarm');
+  if (alarms.some((d) => d.alarmState === 'triggered')) return w.sounding;
+  if (alarms.some((d) => d.alarmState === 'pending')) return w.entry;
+  return null;
 }
 
 /** True when an alarm action requires explicit confirmation before firing (`disarm` always asks first). */
@@ -446,9 +458,13 @@ export function houseAlarmCardView(
   const cap = extra?.delaySeconds ?? null;
   const secondsLeft = remaining !== null && cap !== null ? Math.min(remaining, cap) : remaining;
   let line: string = w.states[state];
+  // At 0 the box is about to answer with its next state: until it does, the plain state, never “0 s”.
   if (state === 'arming' && secondsLeft !== null)
-    line = fill(w.card.leaving, { time: houseAlarmDuration(secondsLeft, locale) });
-  if (state === 'pending' && secondsLeft !== null)
+    line =
+      secondsLeft > 0
+        ? fill(w.card.leaving, { time: houseAlarmDuration(secondsLeft, locale) })
+        : w.card.armingNow;
+  if (state === 'pending' && secondsLeft !== null && secondsLeft > 0)
     line = fill(w.card.entry, { time: houseAlarmDuration(secondsLeft, locale) });
   const notes: string[] = [];
   if ((state === 'pending' || state === 'triggered') && door.alarmTriggerSensor) {

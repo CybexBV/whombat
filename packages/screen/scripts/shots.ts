@@ -64,6 +64,13 @@ const SHOTS: Record<string, { width: number; height: number; act?: (page: Page) 
   'f-photo-board': { width: 1900, height: 2600 },
   'f-weather-news': { width: 1900, height: 2700 },
   'f-limits': { width: 1900, height: 1900 },
+  'f-software': { width: 1440, height: 900 },
+  'f-software-light': { width: 1440, height: 900 },
+  'f-software-locked': { width: 1440, height: 900 },
+  'f-software-down': { width: 1440, height: 900 },
+  'f-software-empty': { width: 1440, height: 900 },
+  'f-software-full': { width: 1440, height: 900 },
+  'f-software-small': { width: 1280, height: 800 },
 };
 
 async function bundle(): Promise<void> {
@@ -75,7 +82,13 @@ async function bundle(): Promise<void> {
     outdir: work,
     loader: { '.module.css': 'local-css' },
     jsx: 'automatic',
-    define: { 'process.env.NODE_ENV': '"production"' },
+    // The council's paintings, read from the avatars' folder for the Software page (the screen doesn't depend on it).
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      'process.env.COUNCIL_ART': JSON.stringify(
+        pathToFileURL(join(repo, 'packages/avatars/art/council')).href,
+      ),
+    },
     logLevel: 'warning',
   });
   const href = (p: string) => pathToFileURL(p).href;

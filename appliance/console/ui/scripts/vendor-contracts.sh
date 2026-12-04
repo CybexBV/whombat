@@ -46,6 +46,10 @@ take packages/core/src/domain/look-research.ts look-research.ts
 take packages/core/src/domain/desk-screens.ts desk-screens.ts
 # The weather view's bounds and symbols, which desk-screens.ts imports.
 take packages/core/src/domain/weather.ts weather.ts
+# The words desk.ts, desk-screens.ts and remote-help.ts read from core's catalogs (`desk.*`, `remoteHelp.*`), each
+# key's English first: the page's copies are checked against these.
+take packages/core/src/i18n/messages/desk.ts desk-messages.ts
+take packages/core/src/i18n/messages/domain.ts domain-messages.ts
 take packages/control-contracts/src/local/desk.ts desk-socket.ts
 take packages/control-contracts/src/local/index.ts console-file.ts
 take packages/protocol/src/claim/screen.ts screen-signin.ts

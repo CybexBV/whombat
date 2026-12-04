@@ -136,6 +136,7 @@ decision gets a row in the section it belongs to.
 | DK-126…DK-150 | Every screen is a grid of widgets the person arranges. (`desk-display.md`) |
 | DK-180…DK-189 | Pages can show at set times, the assistant can make a page, and the doorbell takes over a screen. (`desk-display.md`) |
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
+| SWP-01…SWP-11 | A Software page shows models, coding threads, one council and builds as live flows, from Fusebox, T3 Code and a build feed. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -175,6 +176,7 @@ decision gets a row in the section it belongs to.
 | HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |
+| HOU-690…HOU-699, HOU-710…HOU-713 | KNX entities move one by one, paired by Home Assistant's unique id; what doesn't pair stays named in Home Assistant, a half-paired device whole. (`house-moving.md`) |
 | HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, acts as its own principal; apps never keep its code. (`house-homekit-bridge.md`) |
 | HOU-440…HOU-459 | Whombat's own alarm is a pure state machine in core, one per house: people with doors and automations arm and disarm, Dusty and the smart home signer only arm; sirens stop in time. (`house-alarm.md`) |
 | HOU-460…HOU-479 | The owner sets up the house's own integrations in House settings on web and phone, with words kept once in the client and no session minor of their own. (`house-setup-screens.md`) |
@@ -190,6 +192,12 @@ decision gets a row in the section it belongs to.
 | HOU-650…HOU-659 | A brought-over automation turned on becomes the box's own with its helpers and scripts, refused when Whombat can't act on a device it needs. (`house-ha-automations.md`) |
 | HOU-660…HOU-664 | Automations start on, check, arm and disarm Whombat's own alarm on the server, which judges each ask; Apple Home can do neither, and disarming is shown at save and logged by name. (`house-alarm.md`) |
 | HOU-670…HOU-679 | Only a door found by its name or marked by the owner leaves Doors and gates, after a question; real doors stay; marking never widens; Technical keeps the owner's order. (`house-settings.md`) |
+| HOU-700…HOU-706 | Alerts fill in live readings; lights gain white, triggers keep ids, time checks gain months, media sources map (`play_media` stays), gated at minor 69. (`house-ha-automations.md`) |
+| HOU-720…HOU-729 | Whombat switches an original Home Assistant turned back on by itself off again; a person's or an unclear one stays on; one message per check names them. (`house-ha-automations.md`) |
+| HOU-730…HOU-733 | Whole non-negative `int` checks, alarm armed prefix, literal `expand` counts, Motion Blinds tilt and bridged Android TV app ids come over. (`house-ha-automations.md`) |
+| HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
+| HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
+| HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
 
 ## Conversations and behaviour
 

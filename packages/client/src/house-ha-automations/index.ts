@@ -8,6 +8,7 @@
 import type { QueryClient } from '@tanstack/query-core';
 import {
   cronWords,
+  HA_ALARM_ARMED_STATES,
   type HouseAllowlistRefusalCode,
   type HouseErrorCode,
   type HouseHaChange,
@@ -19,6 +20,9 @@ import {
   type HouseHaSummaryStep,
   type HouseHaSummaryTrigger,
   type HouseHaSwitchOffOutcome,
+  houseAlarmStates,
+  houseKnownStateWords,
+  houseStateKey,
 } from '@whombat/core';
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
@@ -86,18 +90,46 @@ function listText(w: Words, items: readonly string[], joiner: 'and' | 'or' = 'an
   return `${items.slice(0, -1).join(', ')} ${w.summary[joiner]} ${items.at(-1)}`;
 }
 
+/** Names in a short list: up to three, then how many more (“A, B, C and 2 more”). */
+function foldedNames(w: Words, names: readonly string[]): string {
+  if (names.length <= 3) return listText(w, names);
+  return interpolate(w.summary.andMore, { names: names.slice(0, 3).join(', '), count: names.length - 3 });
+}
+
+/** A state as words (on, open, armed away, a number); one Whombat doesn't know as Home Assistant has it, in quotes. */
+function stateText(lang: string, state: string): string {
+  return houseKnownStateWords(state, lang) ?? `“${state}”`;
+}
+
+/** Whether the states are exactly every armed mode of an alarm (“on, in any mode”). */
+function anyArmedMode(states: readonly string[]): boolean {
+  const set = new Set(states.map(houseStateKey));
+  return set.size === HA_ALARM_ARMED_STATES.length && HA_ALARM_ARMED_STATES.every((s) => set.has(s));
+}
+
+/** What a check needs beyond itself: each trigger's own words by its id, for “Started by …”. */
+interface CheckContext {
+  triggers: ReadonlyMap<string, string>;
+}
+
 function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
   const s = w.summary.trigger;
   const num = (n: number) => numberText(lang, n);
+  let text: string;
   switch (t.kind) {
     case 'state':
-      return withDuration(
+      text = withDuration(
         w,
         t.from !== undefined
-          ? interpolate(s.stateFrom, { target: t.targetName, from: t.from, to: t.to })
-          : interpolate(s.state, { target: t.targetName, to: t.to }),
+          ? interpolate(s.stateFrom, {
+              target: t.targetName,
+              from: stateText(lang, t.from),
+              to: stateText(lang, t.to),
+            })
+          : interpolate(s.state, { target: t.targetName, to: stateText(lang, t.to) }),
         t.forSeconds,
       );
+      break;
     case 'numeric': {
       const base =
         t.above !== undefined && t.below !== undefined
@@ -105,25 +137,34 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
           : t.above !== undefined
             ? interpolate(s.above, { target: t.targetName, above: num(t.above) })
             : interpolate(s.below, { target: t.targetName, below: num(t.below ?? 0) });
-      return withDuration(w, base, t.forSeconds);
+      text = withDuration(w, base, t.forSeconds);
+      break;
     }
     case 'sun': {
-      if (t.offsetMinutes === 0) return t.event === 'sunrise' ? s.sunrise : s.sunset;
-      return interpolate(t.event === 'sunrise' ? s.sunriseOffset : s.sunsetOffset, {
-        offset: durationText(w, Math.abs(t.offsetMinutes) * 60),
-        direction: t.offsetMinutes < 0 ? s.before : s.after,
-      });
+      text =
+        t.offsetMinutes === 0
+          ? t.event === 'sunrise'
+            ? s.sunrise
+            : s.sunset
+          : interpolate(t.event === 'sunrise' ? s.sunriseOffset : s.sunsetOffset, {
+              offset: durationText(w, Math.abs(t.offsetMinutes) * 60),
+              direction: t.offsetMinutes < 0 ? s.before : s.after,
+            });
+      break;
     }
     case 'schedule':
-      return t.scheduleKind === 'interval' && t.everyMinutes
-        ? s.every(t.everyMinutes)
-        : (cronWords(t.expr ?? '', lang) ?? s.cron);
+      text =
+        t.scheduleKind === 'interval' && t.everyMinutes
+          ? s.every(t.everyMinutes)
+          : (cronWords(t.expr ?? '', lang) ?? s.cron);
+      break;
     case 'event':
-      return t.eventKind
+      text = t.eventKind
         ? interpolate(s.eventKind, { target: t.targetName, event: t.eventKind })
         : interpolate(s.event, { target: t.targetName });
+      break;
     case 'presence': {
-      const text =
+      const base =
         t.event === 'everyone_away'
           ? s.everyoneAway
           : t.event === 'first_home'
@@ -133,31 +174,42 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
               : t.event === 'arrives'
                 ? s.someoneArrives
                 : s.someoneLeaves;
-      return withDuration(w, text, t.forSeconds);
+      text = withDuration(w, base, t.forSeconds);
+      break;
     }
     case 'helper': {
       const helper = t.helperName;
-      if (t.change === 'timer') return interpolate(s.timer[t.event ?? 'finished'], { helper });
-      if (t.change === 'mode') {
-        if (t.to === undefined) return interpolate(s.helperChanges, { helper });
-        return interpolate(t.to ? s.helperOn : s.helperOff, { helper });
-      }
-      if (t.above !== undefined) return interpolate(s.helperAbove, { helper, above: num(t.above) });
-      if (t.below !== undefined) return interpolate(s.helperBelow, { helper, below: num(t.below) });
-      return interpolate(s.helperChanges, { helper });
+      if (t.change === 'timer') text = interpolate(s.timer[t.event ?? 'finished'], { helper });
+      else if (t.change === 'mode') {
+        text =
+          t.to === undefined
+            ? interpolate(s.helperChanges, { helper })
+            : interpolate(t.to ? s.helperOn : s.helperOff, { helper });
+      } else if (t.above !== undefined) text = interpolate(s.helperAbove, { helper, above: num(t.above) });
+      else if (t.below !== undefined) text = interpolate(s.helperBelow, { helper, below: num(t.below) });
+      else text = interpolate(s.helperChanges, { helper });
+      break;
     }
   }
+  // Never its id: the person never named it. “Started by …” says the trigger's own words instead.
+  return text;
 }
 
-function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): string {
+function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition, ctx: CheckContext): string {
   const s = w.summary.condition;
   const num = (n: number) => numberText(lang, n);
   switch (c.kind) {
-    case 'state':
-      return interpolate(c.negated ? s.isNot : s.is, {
-        target: c.targetName,
-        values: c.values.join('” / “'),
-      });
+    case 'state': {
+      if (houseAlarmStates(c.values) && anyArmedMode(c.values)) {
+        return interpolate(c.negated ? s.alarmNotArmed : s.alarmArmed, { target: c.targetName });
+      }
+      const values = listText(
+        w,
+        c.values.map((v) => stateText(lang, v)),
+        'or',
+      );
+      return interpolate(c.negated ? s.isNot : s.is, { target: c.targetName, values });
+    }
     case 'numeric':
       if (c.above !== undefined && c.below !== undefined) {
         return interpolate(c.negated ? s.notBetween : s.between, {
@@ -188,7 +240,26 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
         const names = c.days.map((d) => w.summary.days[String(d) as keyof typeof w.summary.days]);
         parts.push(interpolate(s.onDays, { days: listText(w, names) }));
       }
-      return parts.join(' · ');
+      if (c.months?.length) {
+        const names = c.months.map((m) => w.summary.months[String(m) as keyof typeof w.summary.months]);
+        const months = listText(w, names);
+        if (c.negated && parts.length === 0) {
+          return interpolate(s.notInMonths, { months });
+        }
+        parts.push(interpolate(s.inMonths, { months }));
+      }
+      const joined = parts.join(' · ');
+      return c.negated && joined ? interpolate(s.notTime, { time: joined }) : joined;
+    }
+    case 'trigger': {
+      // The trigger's own words (“Front door becomes open”), never the id the person never named.
+      const named = [...new Set(c.ids.map((id) => ctx.triggers.get(id)))];
+      const ids = listText(
+        w,
+        named.map((t) => (t ? `“${t}”` : s.someTrigger)),
+        'or',
+      );
+      return interpolate(c.negated ? s.notTrigger : s.trigger, { ids });
     }
     case 'sun': {
       if (c.is) return c.is === 'day' ? s.day : s.night;
@@ -217,15 +288,58 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
   }
 }
 
-/** Checks that must all hold, as one phrase. */
-function checksText(w: Words, lang: string, checks: readonly HouseHaSummaryCondition[]): string {
-  return listText(
-    w,
-    checks.map((c) => conditionText(w, lang, c)),
-  );
+/**
+ * Checks that must all hold, each in words. Two or more devices next to each other that must each not be in the same
+ * state read as one “none of these” (“None of these is on: Smoke hall, Smoke attic”).
+ */
+function checkTexts(
+  w: Words,
+  lang: string,
+  checks: readonly HouseHaSummaryCondition[],
+  ctx: CheckContext,
+): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < checks.length; ) {
+    const c = checks[i] as HouseHaSummaryCondition;
+    const key = (x: HouseHaSummaryCondition | undefined) =>
+      x?.kind === 'state' && x.negated && !(houseAlarmStates(x.values) && anyArmedMode(x.values))
+        ? x.values.join('\u0000')
+        : null;
+    const k = key(c);
+    let j = i + 1;
+    while (k !== null && j < checks.length && key(checks[j]) === k) j++;
+    if (k !== null && c.kind === 'state' && j - i >= 2) {
+      const names = checks.slice(i, j).map((x) => (x.kind === 'state' ? x.targetName : ''));
+      out.push(
+        interpolate(w.summary.condition.noneOf, {
+          values: listText(
+            w,
+            c.values.map((v) => stateText(lang, v)),
+            'or',
+          ),
+          names: foldedNames(w, names),
+        }),
+      );
+    } else {
+      out.push(conditionText(w, lang, c, ctx));
+      j = i + 1;
+    }
+    i = j;
+  }
+  return out;
 }
 
-function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
+/** Checks that must all hold, as one phrase. */
+function checksText(
+  w: Words,
+  lang: string,
+  checks: readonly HouseHaSummaryCondition[],
+  ctx: CheckContext,
+): string {
+  return listText(w, checkTexts(w, lang, checks, ctx));
+}
+
+function stepText(w: Words, lang: string, step: HouseHaSummaryStep, ctx: CheckContext): string {
   const s = w.summary.step;
   const num = (n: number) => numberText(lang, n);
   switch (step.kind) {
@@ -236,9 +350,11 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
       switch (cmd.kind) {
         case 'turn_on':
           text =
-            cmd.brightness !== undefined
-              ? interpolate(s.turnOnBrightness, { target, brightness: num(cmd.brightness) })
-              : interpolate(s.turnOn, { target });
+            cmd.rgb !== undefined
+              ? interpolate(cmd.white !== undefined ? s.turnOnColorWhite : s.turnOnColor, { target })
+              : cmd.brightness !== undefined
+                ? interpolate(s.turnOnBrightness, { target, brightness: num(cmd.brightness) })
+                : interpolate(s.turnOn, { target });
           break;
         case 'turn_off':
           text = interpolate(s.turnOff, { target });
@@ -253,7 +369,7 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
           text = interpolate(s.colorTemp, { target, kelvin: String(cmd.colorTempK) });
           break;
         case 'set_color':
-          text = interpolate(s.color, { target });
+          text = interpolate(cmd.white !== undefined ? s.colorWithWhite : s.color, { target });
           break;
         case 'set_cover':
           text =
@@ -270,6 +386,23 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
           break;
         case 'set_climate_mode':
           text = interpolate(s.climateMode, { target, mode: cmd.mode });
+          break;
+        case 'set_media':
+          if (cmd.source !== undefined) {
+            text = interpolate(s.mediaSource, { target, source: cmd.source });
+          } else if (cmd.volume !== undefined) {
+            text = interpolate(s.mediaVolume, { target, volume: num(cmd.volume) });
+          } else {
+            const mediaByCommand = {
+              play: s.mediaPlay,
+              pause: s.mediaPause,
+              next: s.mediaNext,
+              previous: s.mediaPrevious,
+              mute: s.mediaMute,
+              unmute: s.mediaUnmute,
+            } as const;
+            text = interpolate(cmd.command ? mediaByCommand[cmd.command] : s.door, { target });
+          }
           break;
         case 'press':
           text = interpolate(s.press, { target });
@@ -302,10 +435,10 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
     case 'notify':
       return interpolate(s.notify, { message: step.message });
     case 'condition':
-      return interpolate(s.onlyGoOnIf, { checks: checksText(w, lang, step.conditions) });
+      return interpolate(s.onlyGoOnIf, { checks: checksText(w, lang, step.conditions, ctx) });
     case 'wait_for': {
       const what = step.condition
-        ? conditionText(w, lang, step.condition)
+        ? conditionText(w, lang, step.condition, ctx)
         : listText(
             w,
             step.triggers.map((t) => triggerText(w, lang, t)),
@@ -318,13 +451,13 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
     }
     case 'branch':
       return interpolate(step.first ? s.branchFirst : s.branchNext, {
-        checks: checksText(w, lang, step.conditions),
+        checks: checksText(w, lang, step.conditions, ctx),
       });
     case 'otherwise':
       return s.otherwise;
     case 'repeat':
-      if (step.while) return interpolate(s.repeatWhile, { checks: checksText(w, lang, step.while) });
-      if (step.until) return interpolate(s.repeatUntil, { checks: checksText(w, lang, step.until) });
+      if (step.while) return interpolate(s.repeatWhile, { checks: checksText(w, lang, step.while, ctx) });
+      if (step.until) return interpolate(s.repeatUntil, { checks: checksText(w, lang, step.until, ctx) });
       return s.repeatCount(step.count ?? 1);
   }
 }
@@ -413,10 +546,18 @@ export function houseHaAutomationsText(locale?: string | null) {
       return houseErrorWords(code, lang) ?? w.errors.failed;
     },
     describeSummary: (summary: HouseHaPlainSummary): HouseHaSummaryText => {
-      const stepLines = summary.steps.map((s) => ({ text: stepText(w, lang, s), depth: s.depth ?? 0 }));
+      const triggers = summary.triggers.map((t) => triggerText(w, lang, t));
+      const ctx: CheckContext = {
+        triggers: new Map(
+          summary.triggers.flatMap((t, i) =>
+            t.triggerId ? [[t.triggerId, triggers[i] ?? ''] as const] : [],
+          ),
+        ),
+      };
+      const stepLines = summary.steps.map((s) => ({ text: stepText(w, lang, s, ctx), depth: s.depth ?? 0 }));
       return {
-        triggers: summary.triggers.map((t) => triggerText(w, lang, t)),
-        conditions: summary.conditions.map((c) => conditionText(w, lang, c)),
+        triggers,
+        conditions: checkTexts(w, lang, summary.conditions, ctx),
         steps: stepLines.map((l) => l.text),
         stepLines,
         helperNow: summary.helperCurrent ? helperNowText(w, lang, summary.helperCurrent) : null,

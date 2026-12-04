@@ -1,5 +1,5 @@
 /**
- * Overview → a business's card: *Keep aside for tax* (a box at session minor 70). The VAT the books say is owed today
+ * Overview → a business's card: *Keep aside for tax* (a box at session minor 72). The VAT the books say is owed today
  * and the provisional assessments the owner entered, less what was paid on them: money in the bank that isn't the
  * owner's to spend. VAT to get back is named but never counted against it, so the figure never reads as room to
  * spend. The owner enters the assessments behind *Assessments*.

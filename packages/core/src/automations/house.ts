@@ -77,9 +77,30 @@ const STATE_WORDS: Record<string, CoreMessageKey> = {
   armed_away: 'houseWhen.state.armed_away',
   armed_night: 'houseWhen.state.armed_night',
   armed_vacation: 'houseWhen.state.armed_vacation',
+  armed_custom_bypass: 'houseWhen.state.armed_custom_bypass',
+  arming: 'houseWhen.state.arming',
+  pending: 'houseWhen.state.pending',
   disarmed: 'houseWhen.state.disarmed',
   triggered: 'houseWhen.state.triggered',
 };
+
+/** The states an alarm reports, which no other device does. */
+const ALARM_STATES: ReadonlySet<string> = new Set([
+  'armed_home',
+  'armed_away',
+  'armed_night',
+  'armed_vacation',
+  'armed_custom_bypass',
+  'arming',
+  'pending',
+  'disarmed',
+  'triggered',
+]);
+
+/** Whether every state is one only an alarm reports (`armed_away`, `disarmed`, …), so the check is about an alarm. */
+export function houseAlarmStates(states: readonly string[]): boolean {
+  return states.length > 0 && states.every((s) => ALARM_STATES.has(houseStateKey(s)));
+}
 
 /**
  * A house state token as a trigger's words say it, in the viewer's language: `unlocked` is “unlocked” or “van het
@@ -90,13 +111,25 @@ export function houseStateWords(state: string, locale?: string | null): string {
   return stateWords(coreTranslator(locale), state);
 }
 
-function stateWords(tr: CoreTranslator, state: string): string {
+/**
+ * A state token in the viewer's words when Whombat knows it (on, open, armed away, a number), else null: the caller
+ * shows an unknown one as the source named it, in quotes.
+ */
+export function houseKnownStateWords(state: string, locale?: string | null): string | null {
+  return knownStateWords(coreTranslator(locale), state);
+}
+
+function knownStateWords(tr: CoreTranslator, state: string): string | null {
   const key = houseStateKey(state);
   const words = Object.hasOwn(STATE_WORDS, key) ? STATE_WORDS[key] : undefined;
   if (words) return tr.t(words);
   const n = Number(key);
   if (key !== '' && Number.isFinite(n) && /^[-+]?[\d.]/.test(key)) return houseNumberWords(n, tr.locale);
-  return state;
+  return null;
+}
+
+function stateWords(tr: CoreTranslator, state: string): string {
+  return knownStateWords(tr, state) ?? state;
 }
 
 /** A number in a house automation's words, as the viewer's language writes it (`21.5`, `21,5`). */
