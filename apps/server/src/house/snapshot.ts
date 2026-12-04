@@ -1,0 +1,414 @@
+/**
+ * Builds an assembled `HouseSnapshot` from the server's household tables combined with live state from
+ * each engine (never storing device state in Postgres).
+ *
+ * When `resolveCausesForRoomId` is supplied (an open room sheet), resolves "why it's on" for lit lights
+ * in that room from Whombat's action records (exact HA context id match) or cached HA logbook entries.
+ */
+import {
+  classifyCapability,
+  type HouseCapability,
+  type HouseCapabilityState,
+  type HouseClimateLimits,
+  type HouseDevice,
+  type HouseGroup,
+  type HouseRoom,
+  type HouseSnapshot,
+  type HouseSourceNotAnswering,
+  type HouseTempUnit,
+  type PlaceInput,
+} from '@whombat/core';
+import { and, eq, inArray } from 'drizzle-orm';
+import {
+  burrows,
+  catalogConnections,
+  houseActions,
+  houseCapabilities,
+  houseDevices,
+  houseGroups,
+  housePeopleMap,
+  houseRooms,
+  houseSources,
+  houses,
+  principals,
+} from '../db/schema/index';
+import type { Services } from '../services';
+import { houseServiceFor } from './service';
+import { outsideWeatherForHouse } from './weather';
+import { resolveLightCause, type WhombatActionCause } from './why-on';
+
+function normalizeStoredLimits(
+  limits: HouseClimateLimits | null | undefined,
+  fallbackUnit: HouseTempUnit,
+): HouseClimateLimits | null {
+  if (!limits) return null;
+  return limits.unit ? limits : { ...limits, unit: fallbackUnit };
+}
+
+export async function loadHouseSnapshot(
+  services: Services,
+  burrowId: string,
+  options: {
+    resolveCausesForRoomId?: string | null;
+    resolveCausesForRoomIds?: readonly string[];
+  } = {},
+): Promise<HouseSnapshot | null> {
+  const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
+  if (!house) return null;
+
+  const [burrow] = await services.db
+    .select({ place: burrows.place, timeZone: burrows.timeZone })
+    .from(burrows)
+    .where(eq(burrows.id, burrowId));
+
+  const [sources, groupRows, roomRows, deviceRows, capRows] = await Promise.all([
+    services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
+    services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
+    services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
+    services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
+    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+  ]);
+
+  const svc = houseServiceFor(services);
+  const enabledSources = sources.filter((s) => s.enabled);
+  const sourceById = new Map(sources.map((s) => [s.id, s]));
+  const roomById = new Map(roomRows.map((r) => [r.id, r]));
+
+  const connIds = [
+    ...new Set(
+      enabledSources
+        .filter((s) => s.engine === 'homeassistant' || s.engine === 'victron')
+        .map((s) => s.connectionId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const connRows =
+    connIds.length > 0
+      ? await services.db
+          .select({ id: catalogConnections.id, status: catalogConnections.status })
+          .from(catalogConnections)
+          .where(inArray(catalogConnections.id, connIds))
+      : [];
+  const connStatusById = new Map(connRows.map((c) => [c.id, c.status]));
+
+  // Capture the monotonic live version and synchronous engine state (devices, health, grid power) together
+  // before awaiting async light causes or weather, so any later live change gets a strictly higher version.
+  const liveVersion = svc.nextLiveVersion(burrowId);
+  const gridPower = svc.gridPowerFor(enabledSources);
+
+  // Source outage lines (includes removed or switched-off connections for HA and Victron).
+  const sourcesNotAnswering: HouseSourceNotAnswering[] = [];
+  const downSourceIds = new Set<string>();
+  for (const src of enabledSources) {
+    const h = svc.sourceHealthFor(src.id, src.engine);
+    const needsConn = src.engine === 'homeassistant' || src.engine === 'victron';
+    const connInactive =
+      needsConn && (!src.connectionId || connStatusById.get(src.connectionId) !== 'active');
+    if (connInactive || (h && !h.answering)) {
+      downSourceIds.add(src.id);
+      sourcesNotAnswering.push({
+        sourceId: src.id,
+        engine: src.engine,
+        connectionId: src.connectionId,
+        name: src.name,
+        since: (h?.downSince ?? src.updatedAt ?? services.clock()).toISOString(),
+      });
+    }
+  }
+
+  const causeRoomIds = new Set<string>();
+  if (options.resolveCausesForRoomId) causeRoomIds.add(options.resolveCausesForRoomId);
+  if (options.resolveCausesForRoomIds) {
+    for (const rid of options.resolveCausesForRoomIds) causeRoomIds.add(rid);
+  }
+
+  // Group capabilities by deviceId.
+  const capsByDevice = new Map<string, (typeof capRows)[number][]>();
+  for (const cap of capRows) {
+    const list = capsByDevice.get(cap.deviceId) ?? [];
+    list.push(cap);
+    capsByDevice.set(cap.deviceId, list);
+  }
+
+  // Track lit lights in the open room that need "why it's on" resolution.
+  interface PendingLightCause {
+    capability: HouseCapability;
+    sourceId: string;
+    connectionId: string;
+    entityId: string;
+    lastChanged: string;
+    contextId: string | null;
+  }
+  const pendingCauses: PendingLightCause[] = [];
+
+  const assembledDevices: HouseDevice[] = [];
+  for (const dev of deviceRows) {
+    const src = sourceById.get(dev.sourceId);
+    if (!src?.enabled) continue;
+    const engine = svc.engineFor(dev.engine);
+    const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
+    const sourceDown = downSourceIds.has(dev.sourceId);
+    const deviceUnavailable = dev.ambiguous || dev.missingSince !== null || dev.goneAt !== null;
+
+    const rawCaps = (capsByDevice.get(dev.id) ?? []).sort((a, b) => a.position - b.position);
+    const builtCaps: HouseCapability[] = [];
+
+    for (const cap of rawCaps) {
+      const live = engine?.stateOf(dev.sourceId, {
+        externalId: cap.externalId,
+        entityId: cap.entityId,
+        kind: cap.kind,
+        meta: cap.meta,
+      });
+
+      const state: HouseCapabilityState = live?.state ?? {
+        available: false,
+        stale: sourceDown,
+        lastChanged: null,
+      };
+      if (sourceDown) state.stale = true;
+
+      const capAvailable =
+        !deviceUnavailable && !cap.ambiguous && cap.missingSince === null && state.available;
+      state.available = capAvailable;
+
+      const classification = classifyCapability({
+        kind: cap.kind,
+        engine: dev.engine,
+        placement: dev.placement,
+        deviceClass: dev.deviceClass,
+        ownerSetClass: dev.ownerSetClass,
+        entityDeviceClass: cap.meta.deviceClass,
+        haDomain: cap.meta.haDomain,
+        name: cap.name,
+        entityId: cap.entityId,
+        roomName,
+        readOnly: cap.readOnly || src.readOnly,
+        needsCode: cap.meta.needsCode,
+      });
+
+      const meta = {
+        ...cap.meta,
+        doorKind: classification.doorKind,
+        isContact: classification.isContact,
+        needsClass: classification.needsClass,
+        pairedContactId: cap.pairedContactId ?? cap.meta.pairedContactId ?? null,
+      };
+
+      const built: HouseCapability = {
+        id: cap.id,
+        deviceId: dev.id,
+        kind: cap.kind,
+        name: cap.name,
+        available: capAvailable,
+        readOnly: classification.readOnly,
+        seenWith: classification.seenWith,
+        ...(classification.alsoSeenWith?.length ? { alsoSeenWith: classification.alsoSeenWith } : {}),
+        actedWith: classification.actedWith,
+        ...(classification.modeActedWith ? { modeActedWith: classification.modeActedWith } : {}),
+        meta,
+        source: {
+          engine: dev.engine,
+          sourceId: dev.sourceId,
+          externalId: cap.externalId,
+          deviceExternalId: cap.deviceExternalId,
+          entityId: cap.entityId,
+          unregistered: cap.unregistered,
+          ambiguous: cap.ambiguous,
+          temperatureUnit: src.temperatureUnit,
+        },
+        state,
+      };
+
+      if (
+        causeRoomIds.size > 0 &&
+        dev.placement === 'room' &&
+        dev.roomId &&
+        causeRoomIds.has(dev.roomId) &&
+        cap.kind === 'light' &&
+        built.state.on === true &&
+        built.state.lastChanged &&
+        dev.engine === 'homeassistant' &&
+        src.connectionId &&
+        cap.entityId
+      ) {
+        pendingCauses.push({
+          capability: built,
+          sourceId: src.id,
+          connectionId: src.connectionId,
+          entityId: cap.entityId,
+          lastChanged: built.state.lastChanged,
+          contextId: live?.contextId ?? null,
+        });
+      }
+
+      builtCaps.push(built);
+    }
+
+    const anyAvailable = builtCaps.some((c) => c.available);
+    assembledDevices.push({
+      id: dev.id,
+      placement: dev.placement,
+      roomId: dev.roomId,
+      position: dev.position,
+      name: dev.name,
+      ...(dev.ownerSetName
+        ? {}
+        : {
+            ...(dev.nameKey ? { nameKey: dev.nameKey } : {}),
+            ...(dev.nameNumber != null ? { nameNumber: dev.nameNumber } : {}),
+          }),
+      deviceClass: dev.deviceClass,
+      ownerSetClass: dev.ownerSetClass,
+      hidden: dev.hidden,
+      available: !deviceUnavailable && (builtCaps.length === 0 || anyAvailable),
+      stale: sourceDown,
+      ambiguous: dev.ambiguous,
+      missingSince: dev.missingSince?.toISOString() ?? null,
+      gone: dev.goneAt !== null,
+      climateLimits: normalizeStoredLimits(dev.climateLimits, house.temperatureUnit),
+      source: {
+        engine: dev.engine,
+        sourceId: dev.sourceId,
+        externalId: dev.externalId,
+        deviceExternalId: dev.deviceExternalId,
+        entityId: dev.entityId,
+        unregistered: dev.unregistered,
+        ambiguous: dev.ambiguous,
+        temperatureUnit: src.temperatureUnit,
+      },
+      capabilities: builtCaps,
+    });
+  }
+
+  // Resolve "Why it's on" for lit lights in the currently requested open room only.
+  if (pendingCauses.length > 0) {
+    await attachLightCauses(services, house.id, pendingCauses);
+  }
+
+  const outsideWeather = await outsideWeatherForHouse(
+    services,
+    {
+      place: (burrow?.place ?? null) as PlaceInput | null,
+      timeZone: burrow?.timeZone ?? 'UTC',
+    },
+    () => svc.haWeatherFor(enabledSources),
+  );
+
+  const groups: HouseGroup[] = groupRows.map((g) => ({
+    id: g.id,
+    name: g.name,
+    kind: g.kind,
+    position: g.position,
+    externalFloorId: g.externalFloorId,
+  }));
+
+  const rooms: HouseRoom[] = roomRows.map((r) => ({
+    id: r.id,
+    groupId: r.groupId,
+    name: r.name,
+    icon: r.icon,
+    position: r.position,
+    externalAreaId: r.externalAreaId,
+  }));
+
+  return {
+    houseId: house.id,
+    serverStartId: svc.serverStartId,
+    name: house.name,
+    revision: house.revision,
+    liveVersion,
+    temperatureUnit: house.temperatureUnit,
+    timeZone: burrow?.timeZone ?? 'UTC',
+    climateLimits: normalizeStoredLimits(house.climateLimits, house.temperatureUnit),
+    insideSensorIds: house.insideSensorIds,
+    groups,
+    rooms,
+    devices: assembledDevices,
+    scenes: [],
+    outsideWeather,
+    gridPower,
+    needsLookCount: 0,
+    sourcesNotAnswering,
+  };
+}
+
+async function attachLightCauses(
+  services: Services,
+  houseId: string,
+  lights: readonly {
+    capability: HouseCapability;
+    sourceId: string;
+    connectionId: string;
+    entityId: string;
+    lastChanged: string;
+    contextId: string | null;
+  }[],
+): Promise<void> {
+  const svc = houseServiceFor(services);
+  const now = services.clock();
+
+  // Load confirmed HA user → Whombat person mappings once.
+  const confirmedRows = await services.db
+    .select({
+      haUserId: housePeopleMap.haUserId,
+      principalShortName: principals.shortName,
+      principalName: principals.name,
+    })
+    .from(housePeopleMap)
+    .innerJoin(principals, eq(principals.id, housePeopleMap.principalId))
+    .where(and(eq(housePeopleMap.houseId, houseId), eq(housePeopleMap.confirmed, true)));
+
+  const confirmedUsers = new Map<string, string>();
+  for (const r of confirmedRows) confirmedUsers.set(r.haUserId, r.principalShortName ?? r.principalName);
+
+  // Batch lookup matching Whombat action records by HA context id.
+  const ctxIds = [...new Set(lights.map((l) => l.contextId).filter((c): c is string => Boolean(c)))];
+  const actionByCtx = new Map<string, WhombatActionCause>();
+  if (ctxIds.length > 0) {
+    const rows = await services.db
+      .select({
+        actionId: houseActions.id,
+        haContextId: houseActions.haContextId,
+        actorShortName: principals.shortName,
+        actorName: principals.name,
+      })
+      .from(houseActions)
+      .innerJoin(principals, eq(principals.id, houseActions.actorId))
+      .where(and(eq(houseActions.houseId, houseId), inArray(houseActions.haContextId, ctxIds)));
+    for (const r of rows) {
+      if (r.haContextId) {
+        actionByCtx.set(r.haContextId, {
+          actionId: r.actionId,
+          haContextId: r.haContextId,
+          actorName: r.actorShortName ?? r.actorName,
+        });
+      }
+    }
+  }
+
+  await Promise.all(
+    lights.map(async (light) => {
+      const whombatAction = light.contextId ? (actionByCtx.get(light.contextId) ?? null) : null;
+      const logbookEntries =
+        whombatAction || !light.contextId
+          ? []
+          : await svc.ha.fetchLogbook(
+              light.sourceId,
+              light.connectionId,
+              light.entityId,
+              light.lastChanged,
+              light.contextId,
+            );
+      light.capability.state.cause = resolveLightCause({
+        entityId: light.entityId,
+        lastChanged: light.lastChanged,
+        contextId: light.contextId,
+        now,
+        whombatAction,
+        logbookEntries,
+        confirmedUsers,
+      });
+    }),
+  );
+}

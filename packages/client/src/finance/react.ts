@@ -18,6 +18,7 @@ import type {
   FinanceAdministration,
   FinanceDossier,
   FinanceProposal,
+  FinanceYearEnd,
   ImportKind,
   VatCode,
 } from '@whombat/core';
@@ -32,7 +33,7 @@ import {
 import { useMemo, useRef } from 'react';
 import type { CallInput, CommitResult, ResponseData } from '../http/types';
 import { invalidateFinance } from '../query/finance';
-import { endpointKey } from '../query/keys';
+import { endpointKey, parseKey } from '../query/keys';
 import { useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import type { ChunkSource, UploadProgress } from '../session/types';
@@ -143,6 +144,8 @@ export function useFinanceAllOpenItems(burrow: string, administrationId: string 
 }
 export const useFinanceVat = read(f.reportsVat);
 export const useFinanceAccountantReport = read(f.reportsAccountant);
+/** A business's year-end checklists (a box at `FINANCE_YEAR_END_MINOR` or later). */
+export const useFinanceYearEnd = read(f.yearEnd);
 export const useFinanceDeadlines = read(f.deadlinesList);
 
 /** A Finance list shown a page at a time with Show more (`useFinancePages`). */
@@ -336,6 +339,66 @@ export function putFinanceCurrent(
         old ? { ...old, administration: current as FinanceAdministration } : old,
     );
   }
+}
+
+/** The cached year-end lists of one business, whatever Reports' period. */
+const yearEndListsOf =
+  (burrow: string, administrationId: string) =>
+  (q: { queryKey: readonly unknown[] }): boolean => {
+    const key = parseKey(q.queryKey);
+    return (
+      key?.endpointId === f.yearEnd.id &&
+      key.params.burrow === burrow &&
+      key.query.administrationId === administrationId
+    );
+  };
+
+/**
+ * A year-end checklist as the box has it now (a save's answer, a stale refusal's), put in every list of its business
+ * that holds its year: the card shows it at once instead of the list from before while that is read again. Never over
+ * a later version already there: an answer that took long can come after a newer read. A save's answer doesn't replace
+ * a copy of its own version either: that version is the save's, so the copy was read after the save and knows as much
+ * or more (a legal form changed since, a new posting). A refusal's checklist replaces one of its version, as the newer
+ * of the two in all likelihood (the save it answers was sent after that list was read). Gives the checklist the lists
+ * hold for the year after it, the newest when they differ, or this one when no list holds the year.
+ */
+export function putFinanceYearEnd(
+  qc: QueryClient,
+  burrow: string,
+  checklist: FinanceYearEnd,
+  from: 'save' | 'refusal',
+): FinanceYearEnd {
+  let held = checklist;
+  qc.setQueriesData<ResponseData<typeof f.yearEnd>>(
+    { predicate: yearEndListsOf(burrow, checklist.administrationId) },
+    (old) =>
+      old && {
+        ...old,
+        checklists: old.checklists.map((c) => {
+          if (c.administrationId !== checklist.administrationId || c.fiscalYear !== checklist.fiscalYear)
+            return c;
+          const keep = c.version > checklist.version || (from === 'save' && c.version === checklist.version);
+          if (keep && c.version >= held.version) held = c;
+          return keep ? c : checklist;
+        }),
+      },
+  );
+  return held;
+}
+
+/**
+ * Waits until a business's year-end lists on screen are read again after a change: the read the change started when one
+ * is on its way, else one of their own. A handover can take a checklist off a list, and its card with it.
+ */
+export async function rereadFinanceYearEnd(
+  qc: QueryClient,
+  burrow: string,
+  administrationId: string,
+): Promise<void> {
+  await qc.refetchQueries(
+    { predicate: yearEndListsOf(burrow, administrationId), type: 'active' },
+    { cancelRefetch: false },
+  );
 }
 
 /** The changes a screen makes: any Finance endpoint that changes something. */

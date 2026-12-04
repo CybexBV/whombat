@@ -824,8 +824,20 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         const sub = subs.get(m.sub);
         if (!sub) return;
         const resumed = sub.cursor !== null;
+        const reconnected = sub.readyConn !== null && sub.readyConn !== c.gen;
+        const deniedSet = new Set(m.denied.map((d) => d.topic));
+        const prevGranted = sub.readyConn === c.gen ? sub.granted : new Set<string>();
+        const nowGranted = sub.sentTopics.filter((t) => !deniedSet.has(t));
+        const newlyGranted = nowGranted.filter((t) => !prevGranted.has(t));
+        sub.granted = new Set(nowGranted);
+        sub.readyConn = c.gen;
         sub.cursor = m.cursor;
-        tell('subscription', sub.handlers.onReady, { resumed, denied: m.denied });
+        tell('subscription', sub.handlers.onReady, {
+          resumed,
+          denied: m.denied,
+          reconnected,
+          newlyGranted,
+        });
         return;
       }
       case 'event': {
@@ -856,6 +868,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         // The appliance dropped the subscription (nothing is subscribed meanwhile, `SnapshotRequired`): refetch what
         // these topics feed, then subscribe again after its cursor, so live events resume (AP-1097).
         sub.cursor = m.cursor;
+        sub.granted.clear();
         const at = now();
         sub.repeats =
           sub.resubscribedAt !== null && at - sub.resubscribedAt < SNAPSHOT_REPEAT_MS ? sub.repeats + 1 : 0;
@@ -962,6 +975,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
     if (sub.retry) clearTimeout(sub.retry);
     sub.retry = null;
     sub.sent += 1;
+    sub.sentTopics = [...sub.topics];
     send(c, {
       t: 'subscribe',
       sub: sub.id,
@@ -998,6 +1012,9 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
       resubscribedAt: null,
       repeats: 0,
       retry: null,
+      readyConn: null,
+      sentTopics: [],
+      granted: new Set(),
     };
     subs.set(sub.id, sub);
     if (conn) sendSubscribe(conn, sub);

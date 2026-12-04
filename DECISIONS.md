@@ -151,9 +151,10 @@ decision gets a row in the section it belongs to.
 | HOU-01…HOU-03, HOU-34…HOU-38 | Whombat replaces Home Assistant: integrations are rebuilt in TypeScript and shipped in the release; Home Assistant is only a bridge while a house moves. (`house.md`) |
 | HOU-04…HOU-09, HOU-47, HOU-57 | House is a place once the owner sets up a house: rooms in the owner's groups, each person's own For you row, and one way to each thing. (`house.md`) |
 | HOU-10…HOU-18, HOU-45, HOU-46 | The owner sets members' house permissions; a tap is that person acting, committed before it is sent; Dusty follows each member's access as elsewhere. (`house.md`) |
-| HOU-19…HOU-27, HOU-54 | The server's database owns the household and each engine its devices' state; live House frames are short-lived and projected per viewer. (`house.md`) |
+| HOU-19…HOU-27, HOU-54, HOU-58…HOU-72 | The server's database owns the household and each engine its devices' state; live House frames are short-lived, sequenced, version-merged, structured, and projected per viewer. (`house.md`) |
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
+| HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
 
 ## Conversations and behaviour
 

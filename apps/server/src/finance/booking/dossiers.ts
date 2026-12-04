@@ -7,32 +7,48 @@
  * becomes `proposed`; approving the draft makes it `booked`. A credit note linked to its invoice books on that invoice's
  * open item; one whose link can't settle it is handed back to the documents part, which asks the owner.
  *
+ * An invoice in another currency than the books' euros is drafted at the ECB's rate of its invoice date when the box
+ * has one, and a credit note linked to its invoice at the rate the invoice holds (`fx/dossier-rate.ts`), the rate's ECB
+ * day kept on the draft (`fxDate`), and drafted again when that rate moves (`fx/credit-redraft.ts`); without one it
+ * waits for the owner's rate, and booking asks for the rates of its currency (`ratesWanted`).
+ *
  * Running twice drafts nothing new: only a `ready` dossier gets a draft, and the draft makes it `proposed`. A draft the
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
  * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
  */
-import { type BookingMissing, buildInvoiceProposal, type FxChoice } from '@whombat/core/finance';
+import type { ProposalLine } from '@whombat/core';
+import {
+  type BookingMissing,
+  buildInvoiceProposal,
+  convertMinor,
+  currencyExponent,
+  type FxChoice,
+  isFxRate,
+  MoneyRangeError,
+} from '@whombat/core/finance';
 import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
-import type { Tx } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import {
   financeDossierDocuments,
   financeDossiers,
   financeModule,
   financeProposals,
 } from '../../db/schema/index';
-import { badRequest } from '../../lib/errors';
 import type { Services } from '../../services';
 import { dayIn } from '../dates';
 import { saveDossier } from '../documents/save';
 import { dossierUsesDossierKey } from '../documents/twins';
-import { onFinanceHook } from '../hooks';
+import { redraftLinkedCredits } from '../fx/credit-redraft';
+import { draftRate } from '../fx/dossier-rate';
+import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
 import { storeDraftProposal } from './drafts';
 import { bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
+import { fxRefusal } from './fx-refusal';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 
@@ -42,7 +58,7 @@ const CHUNK = 50;
 /** Which of a dossier's documents a booking line points to as its evidence. */
 const EVIDENCE_ORDER = ['original', 'ubl', 'pdf', 'copy', 'attachment'] as const;
 
-async function evidenceDocument(tx: Tx, dossierId: string): Promise<string | null> {
+async function evidenceDocument(tx: Db | Tx, dossierId: string): Promise<string | null> {
   const docs = await tx
     .select({ documentId: financeDossierDocuments.documentId, role: financeDossierDocuments.role })
     .from(financeDossierDocuments)
@@ -51,43 +67,107 @@ async function evidenceDocument(tx: Tx, dossierId: string): Promise<string | nul
   return docs[0]?.documentId ?? null;
 }
 
+/** A dossier's draft as booking would make it now: its lines and the ECB day they hold. Stores nothing. */
+export type DossierDraft =
+  | {
+      ok: true;
+      built: Extract<ReturnType<typeof buildInvoiceProposal>, { ok: true }>;
+      lines: ProposalLine[];
+      fxDate: string | null;
+      /** Where the rate it took by itself came from (`draftRate`); null for a rate given, or none. */
+      fxFrom: 'ecb' | 'invoice' | null;
+    }
+  | {
+      ok: false;
+      missing: BookingMissing[];
+      /** The given rate makes amounts too large to hold, or so small its lines come to nothing. */
+      tooLarge?: true;
+      tooSmall?: true;
+      /** It waits for the ECB's rate (`takesEcbRate`): booking asks for its currency's rates. */
+      wantsEcbRate?: true;
+    };
+
 /**
- * Builds and stores the draft of one dossier with an administration. `missing` says why none could be built (no
- * issue date, no amounts, an account role the chart lacks, a foreign currency without a rate). `fx` is the rate of an
- * invoice in another currency than the books', which only the owner gives.
+ * The draft of one dossier with an administration, as booking would make it now, or why none can be (no issue date, no
+ * amounts, an account role the chart lacks, a foreign currency without a rate, a credit link that asks). `fx` is a rate
+ * given for an invoice in another currency than the books' (the owner's); without it the document takes its own
+ * (`draftRate`): a linked credit note its invoice's, else the ECB's of its date. A credit note at the owner's rate is
+ * measured against what is open at that rate, as approval measures its draft; a rate whose lines would come to nothing
+ * makes no draft, whoever's it is.
  */
-export async function draftFromDossier(
-  tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+export async function dossierDraft(
+  tx: Db | Tx,
+  burrowId: string,
   dossier: DossierRow,
-  madeBy: ProposalRow['madeBy'],
-  fx: FxChoice | null = null,
-): Promise<{ proposal: ProposalRow } | { missing: BookingMissing[] }> {
-  if (!dossier.adminId) return { missing: ['kind'] };
+  fx: (FxChoice & { date?: string | null }) | null = null,
+): Promise<DossierDraft> {
+  if (!dossier.adminId) return { ok: false, missing: ['kind'] };
+  const chart = await bookingChart(tx, burrowId, dossier.adminId);
+  const books = chart.administration.baseCurrency;
+  const currency = dossier.fields.currency ?? books;
+  const foreign = currency !== books;
+  // The document's amount at a rate: what a credit note at that rate takes off its item.
+  const gross = dossier.fields.totalGross ?? dossier.fields.amountDue;
+  const inBooks = (rate: string) =>
+    convertMinor(gross ?? 0, rate, { from: currencyExponent(currency), to: currencyExponent(books) });
+  let atOwnersRate: number | undefined;
+  try {
+    atOwnersRate = fx && foreign && gross !== null ? inBooks(fx.rate) : undefined;
+  } catch (err) {
+    if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
+    throw err;
+  }
   // A credit note's link decides which invoice it reduces; one that can't settle safely is never drafted on the number
   // the credit note names instead.
-  const credited = await creditItem(tx, dossier);
-  if (credited.link === 'ask') return { missing: ['credit_link'] };
-  const chart = await bookingChart(tx, ctx.burrow.id, dossier.adminId);
+  const credited = await creditItem(
+    tx,
+    dossier,
+    atOwnersRate !== undefined ? { heldCredit: atOwnersRate } : {},
+  );
+  if (credited.link === 'ask') return { ok: false, missing: ['credit_link'] };
+  const own = fx ? null : await draftRate(tx, dossier, credited, books);
+  const rate = fx ?? own?.rate ?? null;
+  // A document that comes to nothing at the rate it takes (a few won at the ECB's, say) makes no draft, nor asks again.
+  try {
+    if (rate && foreign && gross && inBooks(rate.rate) === 0)
+      return { ok: false, missing: ['fx_rate'], tooSmall: true };
+  } catch (err) {
+    if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
+    throw err;
+  }
   const counterparty = await bookingCounterparty(tx, chart, dossier.counterpartyId);
   const [useDossierKey, kept] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
     keptTildeKey(tx, dossier),
   ]);
-  const built = buildInvoiceProposal({
-    kind: dossier.kind as Parameters<typeof buildInvoiceProposal>[0]['kind'],
-    fields: dossier.fields,
-    accounts: chart.booking,
-    baseCurrency: chart.administration.baseCurrency,
-    counterparty,
-    documentId: await evidenceDocument(tx, dossier.id),
-    fx,
-    dossierId: dossier.id,
-    useDossierKey,
-    keptTildeKey: kept,
-    ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
-  });
-  if (!built.ok) return { missing: built.missing };
+  let built: ReturnType<typeof buildInvoiceProposal>;
+  try {
+    built = buildInvoiceProposal({
+      kind: dossier.kind as Parameters<typeof buildInvoiceProposal>[0]['kind'],
+      fields: dossier.fields,
+      accounts: chart.booking,
+      baseCurrency: books,
+      counterparty,
+      documentId: await evidenceDocument(tx, dossier.id),
+      fx: rate ? { rate: rate.rate, source: rate.source } : null,
+      dossierId: dossier.id,
+      useDossierKey,
+      keptTildeKey: kept,
+      ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
+    });
+  } catch (err) {
+    // A rate whose amounts pass what a number holds makes no draft: the owner's question stays.
+    if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
+    throw err;
+  }
+  if (!built.ok) {
+    // An ECB rate the box doesn't have yet would draft it; a credit note whose invoice is booked at none waits for the
+    // owner's instead.
+    const waits = built.missing.includes('fx_rate') && !!own?.ecbHelps;
+    return { ok: false, missing: built.missing, ...(waits ? { wantsEcbRate: true as const } : {}) };
+  }
+  // Lines a rate leaves out make a draft of less than a booking: that rate can't be meant.
+  if (rate && foreign && built.lines.length < 2) return { ok: false, missing: ['fx_rate'], tooSmall: true };
   let lines = built.lines;
   if (built.notes.includes('fallback_account')) {
     // On the suspense account the owner still has to choose where it goes, and its VAT with it.
@@ -96,11 +176,37 @@ export async function draftFromDossier(
       l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
     );
   }
+  const fxDate =
+    rate?.source === 'ecb' && lines.some((l) => l.fxSource === 'ecb') ? (rate.date ?? null) : null;
+  const fxFrom = own?.rate && lines.some((l) => l.fxRate) ? own.rate.from : null;
+  return { ok: true, built, lines, fxDate, fxFrom };
+}
+
+/**
+ * Builds and stores the draft of one dossier with an administration (`dossierDraft`), and makes the dossier `proposed`.
+ * `missing` says why none could be built.
+ */
+export async function draftFromDossier(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  dossier: DossierRow,
+  madeBy: ProposalRow['madeBy'],
+  fx: FxChoice | null = null,
+): Promise<
+  | { proposal: ProposalRow }
+  | Pick<Extract<DossierDraft, { ok: false }>, 'missing' | 'tooLarge' | 'tooSmall' | 'wantsEcbRate'>
+> {
+  const draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx);
+  if (!draft.ok) {
+    const { ok: _, ...why } = draft;
+    return why;
+  }
+  const { built, lines } = draft;
   const proposal = await storeDraftProposal(
     tx,
     {
       burrowId: ctx.burrow.id,
-      adminId: dossier.adminId,
+      adminId: dossier.adminId as string,
       kind: built.kind,
       entryDate: built.entryDate,
       description: built.description,
@@ -111,6 +217,9 @@ export async function draftFromDossier(
       dossierId: dossier.id,
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,
+      fxDate: draft.fxDate,
+      // A rate given here is the owner's (or the assistant's on their yes), which a credit note keeps.
+      fxFrom: fx && lines.some((l) => l.fxRate) ? 'person' : draft.fxFrom,
     },
     ctx.now,
   );
@@ -126,16 +235,22 @@ export async function draftFromDossier(
  */
 export async function draftAtOwnersRate(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'emit' | 'publish'>,
+  ctx: ApplyContext,
   dossier: DossierRow,
   rate: string,
   ownerId: string,
   madeBy: 'person' | 'assistant',
 ): Promise<DossierRow> {
   if (!dossier.adminId || dossier.status !== 'ready') return dossier;
-  if (!(Number(rate) > 0)) throw badRequest('The rate must be above zero.');
+  if (!isFxRate(rate)) throw fxRefusal('not_a_rate');
   const out = await draftFromDossier(tx, ctx, dossier, madeBy, { rate, source: 'manual' });
-  if ('missing' in out) return dossier;
+  if ('missing' in out) {
+    if (out.tooLarge) throw fxRefusal('too_large');
+    if (out.tooSmall) throw fxRefusal('too_small');
+    return dossier;
+  }
+  // An invoice drafted at the owner's rate: its credit notes Whombat drafted at its earlier rate are drafted again.
+  await redraftLinkedCredits(tx, ctx, dossier.id, ownerId);
   await ctx.emit({
     type: 'finance.drafts_made',
     kind: 'System',
@@ -187,6 +302,7 @@ export const financeDraftDossiers = financeCommand({
     const ownDraft = new Set(live.filter((p) => p.madeBy !== 'rule').map((p) => p.dossierId));
     const made: { dossierId: string; proposalId: string; adminId: string }[] = [];
     let skipped = 0;
+    const wantRates = new Set<string>();
     for (const dossier of rows) {
       if (dossier.status !== 'ready' || !dossier.adminId || ownDraft.has(dossier.id)) {
         skipped++;
@@ -194,6 +310,8 @@ export const financeDraftDossiers = financeCommand({
       }
       const out = await draftFromDossier(tx, ctx, dossier, 'rule');
       if ('missing' in out) {
+        // Only an invoice that takes the ECB's rate asks for one: a receipt's question is the owner's.
+        if (out.wantsEcbRate && dossier.fields.currency) wantRates.add(dossier.fields.currency);
         // What the invoice it is linked to became since it was ready (paid, moved, set aside) makes the dossier ask,
         // rather than sit ready without a draft.
         if (out.missing.includes('credit_link'))
@@ -212,8 +330,12 @@ export const financeDraftDossiers = financeCommand({
         continue;
       }
       made.push({ dossierId: dossier.id, proposalId: out.proposal.id, adminId: dossier.adminId });
+      // An invoice drafted again (its date corrected, say) may hold another rate: its credit notes follow.
+      if (out.proposal.lines.some((l) => l.fxRate)) await redraftLinkedCredits(tx, ctx, dossier.id, ownerId);
     }
     skipped += input.dossierIds.length - rows.length;
+    if (wantRates.size > 0)
+      emitFinanceHook(ctx, 'ratesWanted', { burrowId: ctx.burrow.id, currencies: [...wantRates].sort() });
     if (made.length > 0) {
       const admins = [...new Set(made.map((m) => m.adminId))];
       await ctx.emit({

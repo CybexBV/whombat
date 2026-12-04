@@ -66,6 +66,17 @@ export const FxRate = z.string().regex(/^\d{1,9}(\.\d{1,10})?$/);
 /** Where an exchange rate came from; a rate is never fetched again later. */
 export const FxSource = z.enum(['document', 'bank', 'manual', 'ecb']);
 
+/**
+ * An ECB reference rate as a draft holds it: euros per unit of `currency` (the ECB's quote inverted), and the day the
+ * ECB published it for (from the ECB rates minor).
+ */
+export const FinanceEcbRate = z.object({ currency: CurrencyCode, rate: FxRate, date: FinanceDate });
+export type FinanceEcbRate = z.infer<typeof FinanceEcbRate>;
+
+/** The rate a credit note linked to its invoice takes from it: books' currency per unit of `currency` (ECB rates minor). */
+export const FinanceInvoiceRate = z.object({ currency: CurrencyCode, rate: FxRate });
+export type FinanceInvoiceRate = z.infer<typeof FinanceInvoiceRate>;
+
 /** A VAT percentage as written (`21`, `9`, `0`, `5.5`). */
 export const VatRate = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/);
 

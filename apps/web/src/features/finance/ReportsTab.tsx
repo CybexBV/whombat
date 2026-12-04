@@ -26,6 +26,7 @@ import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
@@ -53,6 +54,7 @@ import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
 import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
 import { notEuro, VatReturn } from './VatReturn';
+import { YearEndChecklists } from './YearEnd';
 
 type Props = {
   burrow: string;
@@ -283,7 +285,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           inside
         />
       ) : report === 'accountant' ? (
-        <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        <>
+          {/* The year-end checklist sits above the list, from a box that has it. */}
+          {protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) ? (
+            <YearEndChecklists burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+          ) : null}
+          <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        </>
       ) : (
         <Compare burrow={burrow} admin={admin} period={period} fmt={fmt} />
       )}

@@ -159,6 +159,16 @@ export function fileSize(bytes: number, locale: string): string {
   return `${formatLocaleNumber(kb / 1024, locale, { maximumFractionDigits: 1 })} MB`;
 }
 
+/**
+ * An exchange rate (`0.9236168837`, units of the books' currency for one of another) in the page's language, to six
+ * significant digits (`0.923617`, `0,923617` in Dutch): enough to see which rate it is without its last decimals.
+ */
+export function fxRateText(rate: string, locale: string): string {
+  const value = Number(rate);
+  if (!Number.isFinite(value)) return rate;
+  return formatLocaleNumber(value, locale, { maximumSignificantDigits: 6, useGrouping: false });
+}
+
 /** Finance's formatters in the page's language, and its words. */
 export function useFinanceFormat() {
   const i18n = useWebI18n();
@@ -183,6 +193,7 @@ export function useFinanceFormat() {
         return t(parts.unit === 'min' ? 'fin.ago.min' : 'fin.ago.hour', { n: parts.n });
       },
       size: (bytes: number) => fileSize(bytes, locale),
+      rate: (rate: string) => fxRateText(rate, locale),
     }),
     [i18n, locale, t],
   );

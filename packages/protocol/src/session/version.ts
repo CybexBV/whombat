@@ -135,10 +135,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
- * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 47 is overdue
- * sales invoices and tax, KVK and accountant-handover dates (`finance.deadlinesList`, `finance.deadlinesSet`,
- * `finance.deadlineFilerSet`, To do `overdue_invoice` and `deadline` items, `only=overdue|deadlines`, and Overview's
- * `nextDeadline` and `overdueSalesCount`).
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
+ * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
+ * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43
+ * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
+ * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Finance's year-end
+ * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`); minor 45 is the ECB's reference rates
+ * for invoices in another currency; minor 47 is overdue sales invoices and tax, KVK and accountant-handover dates
+ * (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do `overdue_invoice` and `deadline`
+ * items, `only=overdue|deadlines`, and Overview's `nextDeadline` and `overdueSalesCount`).
  */
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 47 };
 
@@ -225,6 +230,13 @@ export const FINANCE_NUMBERLESS_MINOR = 38;
 export const FINANCE_FORMS_MINOR = 39;
 
 /**
+ * Session protocol minor (major 5) whose box books an invoice in another currency than the books' euros at the ECB's
+ * reference rate: a draft's `fxDate`, the `ecb_rate` ready note, `finance.dossiersGet`'s `ecbRate` and
+ * `finance.proposalsUpdate`'s `fxRate`. Below it the new fields and note are left out and the web sends no `fxRate`.
+ */
+export const FINANCE_ECB_RATES_MINOR = 45;
+
+/**
  * Session protocol minor (major 5) for Finance quick answers, the "For your accountant" list and the 14-day waiting
  * reminder: `finance.bankAnswers`, `finance.bankAnswer`'s new answer kinds (`vat`, `vpb`, `payroll`, `current_account`,
  * `for_accountant`, `decide_later`), `finance.reportsAccountant`, CSV `'accountant'`, `finance_report` `'accountant'`,
@@ -233,6 +245,34 @@ export const FINANCE_FORMS_MINOR = 39;
  * notes are left out and Inbox rewrites `<business>:waiting_lines` to the Bank tab (minors 30–39).
  */
 export const FINANCE_ANSWERS_MINOR = 40;
+
+/**
+ * Session protocol minor (major 5) whose box recognises a business by its address: a business's `matchByAddress`, which
+ * an app offers only on a box at minor 41 or later, and the routing rule `buyer_address`. Below it the field is left
+ * out and the rule is sent as none.
+ */
+export const FINANCE_ADDRESS_MATCH_MINOR = 41;
+
+/**
+ * Session protocol minor (major 5) with Whombat House for the owner (`house.*` API ops, `house.watch`, and the
+ * ephemeral `house` realtime topic). Older apps below this minor receive no House and keep the Home Assistant
+ * connection page's Controls.
+ */
+export const HOUSE_MINOR = 42;
+
+/**
+ * Session protocol minor (major 5) for Finance eenmanszaak support: the `nl_eenmanszaak` chart template, the
+ * `private_withdrawals` and `private_deposits` equity account roles (gated by the rollback release gate), and
+ * *Money to you* / *Money from you* (`money_to_you`, `money_from_you`) quick answers on bank lines. Below it the
+ * private roles are masked to none and the private quick-answer choices are omitted from `finance.bankAnswers`.
+ */
+export const FINANCE_EENMANSZAAK_MINOR = 43;
+
+/**
+ * Session protocol minor (major 5) for Finance's year-end checklist: `finance.yearEnd` (read), the owner-only
+ * `finance.yearEndSave` and To do's `yearEnd` rows. Below it To do leaves `yearEnd` out and the web shows no checklist.
+ */
+export const FINANCE_YEAR_END_MINOR = 44;
 
 /**
  * Session protocol minor (major 5) for Finance overdue sales invoices and tax, KVK and accountant-handover dates:

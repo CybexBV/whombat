@@ -28,6 +28,7 @@ import {
   minorToDecimal,
   roleFitsAccountType,
   rolesFor,
+  templateForForm,
 } from '@whombat/core/finance';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -751,22 +752,29 @@ const settingsCard = (
 
 /** Adding a business. */
 export const askAddAdministration: FinanceAsk<
-  Record<string, unknown> & { name: string; chart?: string }
+  Record<string, unknown> & { name: string; chart?: string; formKind?: FormKind | null }
 > = async (input, ask) => {
   const t = wordsFor(ask);
+  const resolvedChart = input.chart === 'empty' ? 'empty' : templateForForm(input.formKind ?? null);
   const chartLine =
-    input.chart === 'empty'
+    resolvedChart === 'empty'
       ? t('finance.card.add.empty')
-      : input.chart === 'nl_small_business'
+      : resolvedChart === 'nl_small_business'
         ? t('finance.card.add.chartNamed', { template: t('finance.card.template.nl_small_business') })
-        : t('finance.card.add.chart');
+        : resolvedChart === 'nl_eenmanszaak'
+          ? t('finance.card.add.chartNamed', { template: t('finance.card.template.nl_eenmanszaak') })
+          : t('finance.card.add.chart');
   return settingsCard(ask, t, {
     act: 'add_administration',
     business: input.name,
     title: t('finance.card.add.title', { business: input.name }),
     question: 'finance.card.add.question',
     whatHappens: [...fieldLines(input, t, true), chartLine],
-    facts: { input },
+    // When `chart` is omitted ("the template for its form"), hash with the previous runtime's Zod default
+    // (`nl_small_business`) so a pending card passes `cardStillTrue` cleanly after a rollback.
+    facts: {
+      input: input.chart === undefined ? { ...input, chart: 'nl_small_business' } : input,
+    },
   });
 };
 

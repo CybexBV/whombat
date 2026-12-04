@@ -19,7 +19,7 @@ import {
   type McpToolOutput,
   type VatFiling,
 } from '@whombat/core';
-import { periodRange, templateForForm } from '@whombat/core/finance';
+import { periodRange } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { CommandDef, CommitOptions, CommitResult } from '../../commit/types';
@@ -602,7 +602,8 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           vatCashScheme: a.vatCashScheme ?? false,
           officialFiler: a.officialFiler ?? 'accountant',
           officialFilerNote: null,
-          chart: templateForForm(a.formKind ?? null),
+          // Leave `chart` unset ("the template for its form") so the current runtime applies `nl_eenmanszaak` while
+          // a rollback to the previous runtime defaults cleanly instead of rejecting an unknown template id.
         }),
         (row) => id(row.id),
       );

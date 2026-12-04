@@ -41,6 +41,7 @@ import {
   trialBalance,
   type World,
 } from './financeFixtureWorld';
+import { fixtureYearEndTodo } from './financeFixtureYearEnd';
 
 function item(group: TodoGroup, key: string, fields: Partial<FinanceTodoItem>): FinanceTodoItem {
   return {
@@ -265,7 +266,7 @@ export function todoItems(
 export function todoAnswer(
   world: World,
   query: URLSearchParams,
-  today = new Date().toISOString().slice(0, 10),
+  today: string,
   deadlines?: FixtureDeadlinesStore,
 ) {
   const only = query.get('administrationId');
@@ -338,6 +339,7 @@ export function todoAnswer(
     nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
     counts,
     strips,
+    yearEnd: fixtureYearEndTodo(world, only, staging, today),
   };
 }
 

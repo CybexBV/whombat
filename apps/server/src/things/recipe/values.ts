@@ -145,9 +145,16 @@ export function words(
   }
 }
 
-/** A value as a number for points and conditions, after its scale. */
-export function scaledNumber(v: Found, shown: Pick<PageItemValue, 'scale'>): number | null {
-  const n = numberOf(v);
+/**
+ * A value as a number for points and conditions, after its scale. A list is the number of its items, as the page shows
+ * it (`count`), so a warning or a week's change on “Open alerts” works on the number the person sees.
+ */
+export function scaledNumber(v: Found, shown: Pick<PageItemValue, 'scale' | 'format'>): number | null {
+  const n = Array.isArray(v)
+    ? v.length
+    : shown.format === 'count' && v !== null && typeof v === 'object'
+      ? Object.keys(v as object).length
+      : numberOf(v);
   return n === null ? null : n * (shown.scale ?? 1);
 }
 
@@ -174,7 +181,7 @@ export function holds(
     not?: string | number | boolean;
     present?: true;
   },
-  scale?: number,
+  shown: Pick<PageItemValue, 'scale' | 'format'> = {},
 ): boolean {
   if (c.present) {
     if (v === MISSING || v === null || v === undefined || v === '' || v === false) return false;
@@ -183,7 +190,7 @@ export function holds(
   }
   if (v === MISSING || v === null || v === undefined) return false;
   if (c.above !== undefined || c.below !== undefined) {
-    const n = scaledNumber(v, { scale });
+    const n = scaledNumber(v, shown);
     if (n === null) return false;
     return c.above !== undefined ? n > c.above : n < (c.below as number);
   }

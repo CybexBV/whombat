@@ -46,10 +46,12 @@ import {
   FinanceDossier,
   FinanceDossierId,
   FinanceDossierSummary,
+  FinanceEcbRate,
   FinanceEntry,
   FinanceEntryId,
   FinanceImport,
   FinanceImportId,
+  FinanceInvoiceRate,
   FinanceLeftBehindBalance,
   FinanceLineId,
   FinancePayrollRun,
@@ -86,6 +88,7 @@ import { financeDeadlineEndpoints } from './finance-deadlines.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
+import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
 
@@ -252,8 +255,8 @@ export type FinanceAdministrationDetail = z.infer<typeof FinanceAdministrationDe
 export const FinanceChartTemplateId = z.enum(CHART_TEMPLATE_IDS);
 
 export const FinanceAdministrationCreateBody = FinanceAdministrationInput.extend({
-  /** The chart to start from; `empty` starts without accounts. */
-  chart: z.union([FinanceChartTemplateId, z.literal('empty')]).default('nl_small_business'),
+  /** The chart to start from; `empty` starts without accounts; absent picks the template for `formKind`. */
+  chart: z.union([FinanceChartTemplateId, z.literal('empty')]).optional(),
 });
 export type FinanceAdministrationCreateBody = z.infer<typeof FinanceAdministrationCreateBody>;
 
@@ -565,6 +568,18 @@ export const FinanceDossierAnswer = z.object({
     .object({ bankLine: FinanceBankLine, proposal: FinanceProposal.nullable() })
     .nullable()
     .optional(),
+  /** The ECB rate an invoice in another currency than the books' euros is booked at, when one is known (ECB minor). */
+  ecbRate: FinanceEcbRate.nullable().optional(),
+  /**
+   * The rate a credit note linked to its invoice takes from it, so Propose needs none typed; `ecbRate` names it too when
+   * it is an ECB rate (ECB minor).
+   */
+  invoiceRate: FinanceInvoiceRate.nullable().optional(),
+  /**
+   * Why the rate the document takes by itself can't book it (it would come to nothing, or be too large to hold), so the
+   * owner gives one; `ecbRate` and `invoiceRate` are then null (ECB minor).
+   */
+  rateRefused: z.enum(['fx_too_small', 'fx_too_large']).nullable().optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 
@@ -665,6 +680,8 @@ export const FinanceProposalUpdateBody = z.strictObject({
   counterpartyId: FinanceCounterpartyId.nullable().optional(),
   invoiceNumber: z.string().max(80).nullable().optional(),
   lines: ProposalLines.optional(),
+  /** Its lines in another currency converted again at this rate, books' currency per unit (ECB rates minor). */
+  fxRate: FxRate.optional(),
 });
 export type FinanceProposalUpdateBody = z.infer<typeof FinanceProposalUpdateBody>;
 
@@ -1332,6 +1349,7 @@ export const financeEndpoints = {
   }),
   ...financePaysItemEndpoints,
   ...financeAnswerEndpoints,
+  ...financeYearEndEndpoints,
   bankAnswer: endpoint({
     id: 'finance.bankAnswer',
     method: 'POST',

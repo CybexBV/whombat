@@ -1,12 +1,13 @@
-import { QueryClient } from '@tanstack/query-core';
+import { QueryClient, QueryObserver } from '@tanstack/query-core';
 import { api } from '@whombat/core/contracts';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NetworkError } from '../http/errors';
 import { connectRealtimeToQueryClient } from '../query/connect';
-import { queryKeys } from '../query/keys';
+import { endpointKey, queryKeys } from '../query/keys';
 import type { ResyncSignal } from '../realtime/realtime';
 import { canCheck, commandStatusText, createCommandTracker, phaseForError } from './commands';
 import { createFakeAppliance, FAKE_PEER_ID } from './fake';
+import { HouseWatchReporter } from './house-watch';
 import { createSessionRealtime } from './realtime';
 import { previewKind, readResource, resourceFromUrl } from './resources';
 import { clearable, createScopeGuard, scopedStorage, scopeKey } from './scope';
@@ -96,6 +97,268 @@ describe('realtime over session subscriptions', () => {
     appliance.faults.bumpAuthz();
     await until(() => resyncs.length === 1);
     expect(resyncs[0]).toEqual({ reason: 'snapshot', topics: ['conv:a', 'conv:b'] });
+  });
+
+  it('house topic: opening a conversation causes no re-read; a resumed reconnect in a quiet house re-watches and ends with fresh data', async () => {
+    const watchedRooms: (string | null)[] = [];
+    let overviewReads = 0;
+    let lightsOnOnServer = 1;
+    let serverLiveVersion = 10;
+
+    const appliance = createFakeAppliance({
+      account: { id: 'acc_mara', name: 'Mara' },
+      handle: async (op, input) => {
+        if (op === 'house.watch') {
+          const roomId = (input as { roomId: string | null }).roomId;
+          watchedRooms.push(roomId);
+          return { status: 200, body: { ok: true, roomId } };
+        }
+        return { status: 200, body: {} };
+      },
+    });
+    const session = createSecureSession({
+      connector: appliance.connector,
+      backoff: { initialMs: 2, maxMs: 5 },
+    });
+    live.push(session);
+
+    const qc = new QueryClient();
+    const realtime = createSessionRealtime(session);
+    const disconnectCache = connectRealtimeToQueryClient(realtime, qc);
+    const watcher = new HouseWatchReporter(session, { queryClient: qc });
+
+    const overviewKey = endpointKey(api.house.overview, { params: { burrow: 'bur_hq' } });
+    const makeOverview = () => ({
+      houseId: 'hse_1',
+      serverStartId: 'srv_1',
+      name: 'Thuis',
+      revision: 1,
+      liveVersion: serverLiveVersion,
+      temperatureUnit: 'C' as const,
+      summary: {
+        lightsOn: lightsOnOnServer,
+        lightsTotal: 2,
+        insideTemp: null,
+        outsideWeather: null,
+        gridPower: null,
+        needsLookCount: 0,
+      },
+      forYou: [],
+      groups: [],
+      doors: [],
+      technical: [],
+      sourcesNotAnswering: [],
+    });
+
+    const obs = new QueryObserver(qc, {
+      queryKey: overviewKey,
+      staleTime: Number.POSITIVE_INFINITY,
+      queryFn: async () => {
+        overviewReads += 1;
+        return makeOverview();
+      },
+    });
+    const unsubObs = obs.subscribe(() => undefined);
+
+    const resyncs: ResyncSignal[] = [];
+    realtime.onResync((s) => resyncs.push(s));
+    const grantedBatches: (readonly string[])[] = [];
+    realtime.onTopicsGranted?.((topics) => grantedBatches.push(topics));
+
+    const releaseBase = realtime.subscribe(['burrow:bur_hq', 'me:prn_mara', 'house:bur_hq']);
+    realtime.connect();
+
+    try {
+      await until(() => realtime.status() === 'open' && overviewReads >= 1);
+      await until(() => grantedBatches.some((b) => b.includes('house:bur_hq')));
+      // Allow initial session-ready House re-read to settle before counting conversation topic-change reads.
+      await new Promise((r) => setTimeout(r, 15));
+
+      // Open a room via HouseWatchReporter.
+      await watcher.set('hrm_keuken');
+      expect(watchedRooms).toEqual(['hrm_keuken']);
+
+      // Receive seq 1 frame on house:bur_hq.
+      appliance.publish('house:bur_hq', {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 1,
+        revision: 1,
+        liveVersion: 11,
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [],
+        watchedRoom: null,
+      });
+      await new Promise((r) => setTimeout(r, 15));
+
+      const readsBeforeConv = overviewReads;
+      const watchesBeforeConv = watchedRooms.length;
+
+      // Opening a conversation (topic change via setTopics keeping house:bur_hq):
+      // causes NO House re-read, NO house.watch resend, and keeps expected seq!
+      const releaseConv = realtime.subscribe('conv:cnv_open');
+      await until(() => grantedBatches.some((b) => b.includes('conv:cnv_open')));
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(resyncs).toEqual([]);
+      expect(overviewReads).toBe(readsBeforeConv);
+      expect(watchedRooms.length).toBe(watchesBeforeConv);
+
+      // Next frame seq: 2 continues seamlessly without triggering a seq-gap re-read!
+      appliance.publish('house:bur_hq', {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 2,
+        revision: 1,
+        liveVersion: 12,
+        summary: {
+          lightsOn: 2,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [],
+        watchedRoom: null,
+      });
+      await until(
+        () => qc.getQueryData<{ summary: { lightsOn: number } }>(overviewKey)?.summary.lightsOn === 2,
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(overviewReads).toBe(readsBeforeConv);
+
+      // Server state changes while disconnected (house goes completely quiet after reconnect!).
+      lightsOnOnServer = 0;
+      serverLiveVersion = 20;
+
+      // Force a resumed reconnect (appliance drops the socket; session resumes with cursor).
+      const opensBefore = grantedBatches.length;
+      appliance.faults.dropAll();
+
+      // Even with ZERO frames arriving after reconnect (quiet house), the client:
+      // 1. re-sends house.watch for the open room;
+      // 2. re-reads House without cancelling and ends with fresh server data (lightsOn === 0);
+      // 3. resets expected seq so a new seq: 1 frame causes no gap re-read!
+      await until(() => watchedRooms.length >= watchesBeforeConv + 1);
+      expect(watchedRooms.at(-1)).toBe('hrm_keuken');
+      await until(
+        () => qc.getQueryData<{ summary: { lightsOn: number } }>(overviewKey)?.summary.lightsOn === 0,
+      );
+      expect(grantedBatches.length).toBeGreaterThan(opensBefore);
+      expect(resyncs.some((s) => s.reason === 'reconnect' && s.topics.includes('house:bur_hq'))).toBe(true);
+
+      const readsAfterReconnect = overviewReads;
+      appliance.publish('house:bur_hq', {
+        type: 'house.update',
+        houseId: 'hse_1',
+        serverStartId: 'srv_1',
+        seq: 1,
+        revision: 1,
+        liveVersion: 21,
+        summary: {
+          lightsOn: 1,
+          lightsTotal: 2,
+          insideTemp: null,
+          outsideWeather: null,
+          gridPower: null,
+          needsLookCount: 0,
+        },
+        rooms: [],
+        watchedRoom: null,
+      });
+      await until(
+        () => qc.getQueryData<{ summary: { lightsOn: number } }>(overviewKey)?.summary.lightsOn === 1,
+      );
+      await new Promise((r) => setTimeout(r, 10));
+      expect(overviewReads).toBe(readsAfterReconnect);
+
+      releaseConv();
+    } finally {
+      releaseBase();
+      unsubObs();
+      watcher.close();
+      disconnectCache();
+      realtime.disconnect();
+    }
+  });
+
+  it('a reconnect in the middle of an in-flight house.watch still watches on the new session', async () => {
+    const watchedCalls: { attempt: number; roomId: string | null }[] = [];
+    let attempt = 0;
+    let releaseFirst!: () => void;
+    const firstStarted = new Promise<void>((resolve) => {
+      // resolved when attempt 1 reaches the handler
+      releaseFirst = resolve;
+    });
+    let releaseFirstReply!: () => void;
+    const firstReplyGate = new Promise<void>((resolve) => {
+      releaseFirstReply = resolve;
+    });
+
+    const appliance = createFakeAppliance({
+      account: { id: 'acc_mara', name: 'Mara' },
+      handle: async (op, input) => {
+        if (op === 'house.watch') {
+          attempt += 1;
+          const cur = attempt;
+          const roomId = (input as { roomId: string | null }).roomId;
+          watchedCalls.push({ attempt: cur, roomId });
+          if (cur === 1) {
+            releaseFirst();
+            await firstReplyGate;
+          }
+          return { status: 200, body: { ok: true, roomId } };
+        }
+        return { status: 200, body: {} };
+      },
+    });
+    const session = createSecureSession({
+      connector: appliance.connector,
+      backoff: { initialMs: 2, maxMs: 5 },
+    });
+    live.push(session);
+
+    const watcher = new HouseWatchReporter(session);
+    session.connect();
+
+    try {
+      await until(() => session.state().status === 'open');
+      let opens = 0;
+      const off = session.onState((s) => {
+        if (s.status === 'open') opens += 1;
+      });
+      try {
+        // Start house.watch and wait until the first call is in flight on the server.
+        const watchPromise = watcher.set('hrm_keuken');
+        await firstStarted;
+
+        // Drop the connection while house.watch is still in flight; wait for the session to reopen.
+        appliance.faults.dropAll();
+        await until(() => opens >= 1 && session.state().status === 'open');
+
+        // Unblock the stale first handler so the first call settles after reconnect.
+        releaseFirstReply();
+        await watchPromise;
+
+        // HouseWatchReporter must send house.watch again on the reopened session!
+        await until(() => watchedCalls.length >= 2);
+        expect(watchedCalls.map((c) => c.roomId)).toEqual(['hrm_keuken', 'hrm_keuken']);
+      } finally {
+        off();
+      }
+    } finally {
+      watcher.close();
+    }
   });
 
   it('after a runtime restart and after falling behind, events keep coming; each is one resync (AP-1097)', async () => {

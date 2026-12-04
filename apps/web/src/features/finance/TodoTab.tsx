@@ -27,6 +27,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PRIVATE_MINOR,
+  FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
@@ -40,6 +41,7 @@ import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { type FinanceSearch, STAGING } from './search';
 import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
+import { YearEndTodo } from './YearEndTodo';
 
 const f = api.finance;
 
@@ -116,6 +118,14 @@ export function TodoTab({
       sections.look.pages[0]?.strips ??
       [])
     : [];
+  // Year-end checklists still open (from the year-end minor); not while an Inbox item's filter is shown.
+  const yearEnd =
+    protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) && !search.reason && !search.only
+      ? (sections.ready.pages[0]?.yearEnd ??
+        sections.choice.pages[0]?.yearEnd ??
+        sections.look.pages[0]?.yearEnd ??
+        [])
+      : [];
   const stripAdminIds = new Set(strips.map((st) => st.administrationId));
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
@@ -134,7 +144,7 @@ export function TodoTab({
         <EmptyCard title={t('fin.loadFailed')} />
       </div>
     );
-  const empty = loaded && GROUPS.every(({ group }) => items(group).length === 0);
+  const empty = loaded && yearEnd.length === 0 && GROUPS.every(({ group }) => items(group).length === 0);
 
   return (
     <div className={fin.body} data-finance-todo="">
@@ -256,6 +266,7 @@ export function TodoTab({
           );
         })
       )}
+      <YearEndTodo rows={yearEnd} admins={admins} fmt={fmt} />
       {counts?.reading ? <p className={fin.quiet}>{fmt.tp('fin.ov.reading', counts.reading)}</p> : null}
     </div>
   );
@@ -316,6 +327,7 @@ function TodoSection({
     dayShort: fmt.dayShort,
     money: fmt.money,
     period: fmt.period,
+    rate: fmt.rate,
     admins,
     assistant: words.name,
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,

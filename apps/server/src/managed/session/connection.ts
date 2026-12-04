@@ -35,6 +35,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { eventFor } from '../../automations/older-apps';
 import { principals } from '../../db/schema/index';
 import { hostsEventFor } from '../../hosts/older-apps';
+import { houseServiceFor } from '../../house/service';
 import { presenceFor } from '../../realtime/presence-tracker';
 import type { SessionScope } from '../claim';
 import type { SessionTransport } from '../direct/transport';
@@ -78,7 +79,8 @@ type EventMessage = Extract<ApplianceMessage, { t: 'event' }>;
  */
 interface SubscriptionSlot {
   generation: number;
-  close: (() => void) | null;
+  close: ((opts?: { replacing?: boolean }) => void) | null;
+  houseTopics: Set<string>;
 }
 
 /** The bytes a CONTROL message takes as JSON (what the codec measures against `SESSION_MAX_CONTROL_BYTES`). */
@@ -204,13 +206,13 @@ export class SessionConnection {
   }
 
   /**
-   * Sends one event of a subscription (BH-03, BH-04). True when it went out, or when an ephemeral one was dropped
-   * because it doesn't encode (warned: typing and presence are live only, the next one replaces it). False when a
-   * lasting event doesn't encode — it was too large for a session message (logged as a warning) or invalid (an error):
-   * nothing was sent and the caller drops the subscription with `snapshot_required` at its cursor, so the client
+   * Sends one event of a subscription (BH-03, BH-04). True when it went out. False when the session is already
+   * closed or the event doesn't encode (oversized or invalid): callers of ephemeral events know nothing was sent,
+   * and callers of lasting events drop the subscription with `snapshot_required` at its cursor so the client
    * refetches that view instead of staying stale.
    */
   private sendEvent(message: EventMessage): boolean {
+    if (this.closed) return false;
     let payload: Uint8Array;
     try {
       payload = encodeSessionMessage(message);
@@ -222,7 +224,7 @@ export class SessionConnection {
       if (message.ephemeral) {
         if (tooLarge) log.warn(about, 'ephemeral session event too large for a session message; dropped');
         else log.error({ ...about, err: String(err) }, 'session message did not encode');
-        return true;
+        return false;
       }
       if (tooLarge)
         log.warn(about, 'session event too large for a session message; the client reloads that view');
@@ -558,7 +560,10 @@ export class SessionConnection {
     this.budget.wakeAll();
     this.runtime.sessions.detach(this);
     this.scope.closed = true;
-    if (this.scope.presenceKey) presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
+    if (this.scope.presenceKey) {
+      presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
+      houseServiceFor(this.runtime.services).clearSession(this.scope.presenceKey);
+    }
     await this.sendChain.catch(() => {});
     await this.channel.close().catch(() => this.channel.abort());
     this.finish(reason);
@@ -758,7 +763,7 @@ export class SessionConnection {
   private async onSubscribe(msg: Extract<ClientMessage, { t: 'subscribe' }>): Promise<void> {
     let slot = this.subscriptions.get(msg.sub);
     if (!slot) {
-      slot = { generation: 0, close: null };
+      slot = { generation: 0, close: null, houseTopics: new Set() };
       this.subscriptions.set(msg.sub, slot);
     }
     const mine = slot;
@@ -803,13 +808,14 @@ export class SessionConnection {
       );
       return;
     }
-    mine.close?.();
+    const prevHouseTopics = new Set(mine.houseTopics);
+    mine.close?.({ replacing: true });
     mine.close = null;
     /**
      * `dropped`: the cursor of a lasting event that didn't fit (BH-03) — nothing more is sent for this registration;
      * `registered`: its close, once the subscribe was answered.
      */
-    const reg: { dropped: string | null; registered: (() => void) | null } = {
+    const reg: { dropped: string | null; registered: ((opts?: { replacing?: boolean }) => void) | null } = {
       dropped: null,
       registered: null,
     };
@@ -819,6 +825,7 @@ export class SessionConnection {
       if (!reg.registered) return;
       reg.registered();
       mine.close = null;
+      mine.houseTopics.clear();
       this.subscriptions.delete(msg.sub);
       void this.send(this.snapshotRequired(msg.sub, 'overflow', cursor));
     };
@@ -827,17 +834,17 @@ export class SessionConnection {
         accountId: principal.account.id,
         generation: principal.authzGeneration,
         protocolMinor: this.minor,
+        sessionKey: this.scope.presenceKey,
         send: (e) => {
-          if (reg.dropped !== null || !current()) return;
+          if (reg.dropped !== null || !current()) return false;
           if (e.ephemeral || e.cursor === null) {
-            this.sendEvent({
+            return this.sendEvent({
               t: 'event',
               ephemeral: true,
               sub: e.subscription,
               topic: e.topic,
               event: hostsEventFor(eventFor(e.event, this.minor), this.minor),
             });
-            return;
           }
           const sent = this.sendEvent({
             t: 'event',
@@ -849,22 +856,36 @@ export class SessionConnection {
             event: hostsEventFor(eventFor(e.event, this.minor), this.minor),
           });
           if (!sent) tooLarge(e.cursor);
+          return sent;
         },
         overflow: (sub, cursor) => {
           if (reg.dropped !== null || !current()) return;
           mine.close = null;
+          mine.houseTopics.clear();
           this.subscriptions.delete(sub);
           void this.send(this.snapshotRequired(sub, 'overflow', cursor));
         },
       },
-      { id: msg.sub, topics: msg.topics, after: msg.after ?? null },
+      {
+        id: msg.sub,
+        topics: msg.topics,
+        after: msg.after ?? null,
+        previousHouseTopics: prevHouseTopics,
+      },
     );
     if (!current()) {
-      result.close();
+      // If a newer subscribe for the same subscription id superseded this one, close with
+      // `replacing: true` so the superseded registration never wipes the newer one's House sequence.
+      const replaced = !this.closed && this.subscriptions.has(msg.sub);
+      result.close({ replacing: replaced });
       return;
     }
     if (result.snapshotRequired || reg.dropped !== null) {
       result.close();
+      if (prevHouseTopics.size > 0) {
+        houseServiceFor(this.runtime.services).clearSubscription(`${this.scope.presenceKey}:${msg.sub}`);
+      }
+      mine.houseTopics.clear();
       this.subscriptions.delete(msg.sub);
       // An expired cursor (rows swept while it replayed) needs the head; an event too large, its own cursor.
       await this.send(
@@ -876,6 +897,7 @@ export class SessionConnection {
     }
     reg.registered = result.close;
     mine.close = result.close;
+    mine.houseTopics = new Set(result.grantedHouseTopics);
     await this.send({ t: 'subscribed', sub: msg.sub, cursor: result.cursor, denied: result.denied });
     await this.followPresence(
       principal.account.id,

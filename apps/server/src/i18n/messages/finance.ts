@@ -446,7 +446,11 @@ export const FINANCE = splitPairs({
   'finance.card.add.chartNamed': ['It starts with the {template}.', 'Het begint met het {template}.'],
   'finance.card.template.nl_small_business': [
     'Dutch small-business chart',
-    'Nederlands kleinbedrijf-rekeningschema',
+    'Nederlandse kleinbedrijf-rekeningschema',
+  ],
+  'finance.card.template.nl_eenmanszaak': [
+    'Dutch eenmanszaak chart',
+    'Nederlandse eenmanszaak-rekeningschema',
   ],
   'finance.card.add.empty': ['It starts without accounts.', 'Het begint zonder rekeningen.'],
   'finance.card.update.title': ['Change the details of {business}', 'De gegevens van {business} wijzigen'],
@@ -546,6 +550,8 @@ export const FINANCE = splitPairs({
   'finance.card.role.transit': ['Own transfers in transit', 'Kruisposten'],
   'finance.card.role.vat_settlement': ['VAT settlement', 'Afdracht btw'],
   'finance.card.role.vpb_payable': ['Corporate tax to pay', 'Te betalen vennootschapsbelasting'],
+  'finance.card.role.private_withdrawals': ['Private withdrawals', 'Privé-opnamen'],
+  'finance.card.role.private_deposits': ['Private deposits', 'Privé-stortingen'],
   'finance.card.bankField.name': ['Name', 'Naam'],
   'finance.card.bankField.iban': ['IBAN', 'IBAN'],
   'finance.card.bankField.currency': ['Currency', 'Valuta'],

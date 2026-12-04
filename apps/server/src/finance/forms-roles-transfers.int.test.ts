@@ -923,7 +923,7 @@ describe('3. Roles, templates, VAT-return guard, amended closed-month rule, answ
     expect(bvChart.find((a) => a.code === '1800')?.role).toBe('vpb_payable');
     expect(bvChart.find((a) => a.code === '0700')?.role).toBe('current_account');
 
-    // New eenmanszaak leaves off vpb_payable and current_account; Apply template does too.
+    // New eenmanszaak resolves nl_eenmanszaak on Apply template, leaving off BV accounts (1800, 0700).
     const ez = await apiCall('finance.administrationsCreate', {
       body: adminBody('RolesEz', { formKind: 'eenmanszaak', vatFiling: 'returns', chart: 'empty' }),
     });
@@ -935,8 +935,8 @@ describe('3. Roles, templates, VAT-return guard, amended closed-month rule, answ
     const ezChart = await accountsOf(ezId);
     expect(ezChart.find((a) => a.code === '1190')?.role).toBe('transit');
     expect(ezChart.find((a) => a.code === '1540')?.role).toBe('vat_settlement');
-    expect(ezChart.find((a) => a.code === '1800')?.role).toBeNull();
-    expect(ezChart.find((a) => a.code === '0700')?.role).toBeNull();
+    expect(ezChart.find((a) => a.code === '1800')).toBeUndefined();
+    expect(ezChart.find((a) => a.code === '0700')).toBeUndefined();
 
     // Unconfirmed form strips form-specific roles and refuses explicit vpb_payable/current_account.
     const unconf = await apiCall('finance.administrationsCreate', {
@@ -1220,6 +1220,24 @@ describe('3. Roles, templates, VAT-return guard, amended closed-month rule, answ
     ]);
 
     // Pre-B eenmanszaak account 0700 keeping stored current_account can be renamed without refusal.
+    await apiCall('finance.accountsUpsert', {
+      params: { administrationId: ezId },
+      body: {
+        expectedVersion: await versionOf(ezId),
+        accounts: [
+          {
+            code: '0700',
+            name: 'Rekening-courant directie',
+            type: 'liability',
+            rgsCode: null,
+            defaultVatCode: null,
+            role: null,
+            activeFrom: null,
+            activeUntil: null,
+          },
+        ],
+      },
+    });
     await db()
       .update(financeAccounts)
       .set({ role: 'current_account' })

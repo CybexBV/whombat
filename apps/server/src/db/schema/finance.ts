@@ -25,6 +25,7 @@ import type {
   PostalAddress,
   ProposalLine,
   VatCode,
+  YearEndAnswers,
 } from '@whombat/core/domain';
 import { sql } from 'drizzle-orm';
 import {
@@ -89,6 +90,8 @@ export const financeAdministrations = pgTable(
     vatTaxNumber: text('vat_tax_number'),
     tradeNames: jsonb('trade_names').$type<string[]>().notNull().default([]),
     addresses: jsonb('addresses').$type<PostalAddress[]>().notNull().default([]),
+    /** Whether an invoice sent to one of its addresses is its own without naming it (the owner turns it on). */
+    matchByAddress: boolean('match_by_address').notNull().default(false),
     formerNames: jsonb('former_names').$type<{ name: string; until: string }[]>().notNull().default([]),
     baseCurrency: text('base_currency').notNull().default('EUR'),
     fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
@@ -478,6 +481,13 @@ export const financeProposals = pgTable(
     edited: boolean('edited').notNull().default(false),
     /** Who last set the draft's lines: Finance's signer for what Finance builds, the maker for a hand-made draft. */
     linesBy: text('lines_by').$type<'person' | 'assistant' | 'rule' | 'import'>(),
+    /** The day of the ECB rate its lines in another currency were converted at, while they keep it. */
+    fxDate: day('fx_date'),
+    /**
+     * Where the rate its lines in another currency hold came from: the ECB's, its invoice's (a credit note linked to
+     * one follows that rate), or one a person gave (Change rate, or Propose a booking at their rate), which stays theirs.
+     */
+    fxFrom: text('fx_from').$type<'ecb' | 'invoice' | 'person'>(),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),
@@ -954,6 +964,30 @@ export const financeMilestones = pgTable('finance_milestones', {
   key: text('key').primaryKey(),
   at: ts('at').notNull().defaultNow(),
 });
+
+/**
+ * The owner's year-end checklist per business and fiscal year (plan item 18; docs/architecture/finance.md): their
+ * answers as stored (only the form's own questions, follow-ups under their answer), when they said the year went to the
+ * accountant, and a version a save is checked against. Owner only; nothing else reads or writes it.
+ */
+export const financeYearEnds = pgTable(
+  'finance_year_ends',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** Named by the calendar year it starts in (`fiscalYearOf`). */
+    fiscalYear: integer('fiscal_year').notNull(),
+    answers: jsonb('answers').$type<YearEndAnswers>().notNull(),
+    handedOverAt: ts('handed_over_at'),
+    version: integer('version').notNull(),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+    updatedBy: text('updated_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ columns: [t.adminId, t.fiscalYear] })],
+);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Tax, KVK and accountant-handover deadlines (item 13)
