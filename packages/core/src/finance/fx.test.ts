@@ -294,6 +294,36 @@ describe('linesAtFxRate', () => {
     });
   });
 
+  it('keeps a dollar purchase under reverse charge on a KOR day without input VAT at a new rate', () => {
+    const before = draft({
+      fields: usdInvoice({ totalVat: 0, totalGross: 10101, vat: [], totalNet: 10101 }),
+    });
+    const index = before.findIndex((l) => l.accountCode === '4500');
+    const chosen = before.map((l, i) => (i === index ? { ...l, vatCode: 'non_eu_services' as const } : l));
+    const kor = withReverseChargeVat(chosen, index, {
+      accounts: ACCOUNTS,
+      rate: '21',
+      baseCurrency: 'EUR',
+      noInputVat: true,
+    });
+    if (!kor.ok) throw new Error(kor.missing.join(','));
+    const allow = { allowNoInputVat: true };
+    expect(reverseChargeMisfits(kor.lines, ACCOUNTS, 'EUR', allow)).toEqual([]);
+
+    const out = at(kor.lines, '0.95', { accounts: ACCOUNTS });
+    if (!out.ok) throw new Error(out.refusal);
+    // The VAT stays cost and VAT due, in dollars at the new rate: no input VAT is added beside it.
+    expect(out.lines.some((l) => l.accountCode === '1520')).toBe(false);
+    const vat = convertMinor(percentOf(10101, '21'), '0.95');
+    expect(out.lines.find((l) => l.accountCode === '4500' && l.vatCode === 'none')).toMatchObject({
+      debit: vat,
+    });
+    expect(out.lines.find((l) => l.accountCode === '1530')).toMatchObject({ credit: vat });
+    expect(reverseChargeMisfits(out.lines, ACCOUNTS, 'EUR', allow)).toEqual([]);
+    expect(fxMisfits(out.lines, 'EUR')).toEqual([]);
+    expect(sum(out.lines)).toBe(0);
+  });
+
   it('makes a reverse-charge pair again that came to nothing at the old rate and is worth a cent at the new one', () => {
     // $0.03 under reverse charge at 0.40: its VAT of $0.01 is 0.4 of a cent, so choosing the VAT made no pair.
     const tiny = draft({

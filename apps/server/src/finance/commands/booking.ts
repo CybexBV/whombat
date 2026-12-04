@@ -47,6 +47,7 @@ import {
   updateProposal,
   withProblems,
 } from '../booking/proposals';
+import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
 import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
@@ -98,6 +99,8 @@ export const financeApproveProposal = financeCommand({
     idempotencyKey: IdempotencyKey,
     decisionRef: z.string().max(80).nullable().optional(),
     bookAll: z.strictObject({ pressId: BookAllPressId }).optional(),
+    /** The approving app's session minor (absent for the assistant or tests). */
+    protocolMinor: z.number().int().min(0).optional(),
   }),
   assistant: askPost,
   async apply(tx, ctx, input, { ownerId }) {
@@ -105,7 +108,7 @@ export const financeApproveProposal = financeCommand({
     const decisionRef = input.decisionRef ?? ctx.approvalId ?? null;
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
     if (!out.replay) {
-      await afterPosting(tx, ctx, out.proposal);
+      await afterPosting(tx, ctx, out.proposal, ownerId);
       // A booked invoice's credit notes Whombat drafted at another rate are drafted again at the booked one.
       await redraftLinkedCredits(tx, ctx, out.proposal.dossierId, ownerId);
       if (out.proposal.bankLineId) {
@@ -139,7 +142,7 @@ export const financeReverseEntry = financeCommand({
     if (!entry) throw notFound('Entry');
     const out = await reverseEntry(tx, ctx, { ...input, administrationId: entry.adminId }, ownerId);
     if (!out.replay) {
-      const freed = await afterReversal(tx, ctx, out.reversedEntryId);
+      const freed = await afterReversal(tx, ctx, out.reversedEntryId, ownerId);
       if (freed.length > 0) publishFinanceChanged(ctx, ownerId, entry.adminId, freed);
       const touchesItems =
         freed.includes('questions') ||
@@ -330,4 +333,5 @@ export const FINANCE_BOOKING_COMMANDS = [
   financeBankAnswer,
   financeDraftDossiers,
   financeMatchBankLines,
+  financeRedraftForVatSchemes,
 ];

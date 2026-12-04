@@ -164,11 +164,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * importing Home Assistant's long-term hourly statistics (`house.history`, `house.energy`, `house.history.import`,
  * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
- * helpers, sequences, presence and house automation watch checks; owner only); minor 61 lets members list and run the
- * scenes they may use (`house.scenes`, `house.scene.run`); minor 62 shows when a house automation can turn an alarm
- * off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may turn one on.
+ * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
+ * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting;
+ * minor 62 lets members list and run the scenes they may use (`house.scenes`, `house.scene.run`); minor 63 shows
+ * when a house automation can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line),
+ * and only apps from it may turn one on.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 62 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 63 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -400,16 +402,25 @@ export const HOUSE_HISTORY_MINOR = 59;
 export const HOUSE_AUTOMATIONS_MINOR = 60;
 
 /**
+ * Session protocol minor (major 5) for Finance dated VAT schemes (`standard`, `kor`, `exempt`), gross drafting for KOR
+ * and exempt purchases, reverse-charged purchases booked without input VAT for incidental returns, dated-scheme VAT
+ * notes on Overview and the VAT report, and dated-scheme live `look` reasons and ready notes. Below it new optional
+ * fields and ready notes are left out, `vat` stays null on Overview for current `kor`/`exempt` businesses, and new
+ * scheme `look` reasons map to `vat_no_returns` (minors 39–60).
+ */
+export const FINANCE_VAT_SCHEME_MINOR = 61;
+
+/**
  * Session protocol minor (major 5) at which members may list and run the scenes they may use (`house.scenes`,
  * `house.scene.run`). Members never change or delete a scene; an older member app gets `not_found` from both.
  */
-export const HOUSE_MEMBER_SCENES_MINOR = 61;
+export const HOUSE_MEMBER_SCENES_MINOR = 62;
 
 /**
  * Session protocol minor (major 5) whose apps say when a house automation can turn an alarm off
  * (`Automation.house.canDisarm`, also through a sequence it runs). Apps below it can't turn one on: they wouldn't say so.
  */
-export const HOUSE_ALARM_AUTOMATIONS_MINOR = 62;
+export const HOUSE_ALARM_AUTOMATIONS_MINOR = 63;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -19,6 +19,7 @@
  * their previews' staleness checks, Inbox items and bus events.
  */
 import { newId } from '@whombat/core';
+import { FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeDeadlines, financeImports, financeOpeningItemDates } from '../db/schema/index';
@@ -259,6 +260,20 @@ describe('each VAT period by the cadence in force for it', () => {
         params: { administrationId: biz.id },
         body: { expectedVersion: biz.version, changes: { formKind: 'eenmanszaak', vatFiling: 'kor' } },
       });
+    // Once a purchase is booked, the app asks from which day the answer counts: here the day it is given.
+    const answerKorFrom = async (biz: { id: string; version: number }, effectiveFrom: string) =>
+      apiCall(
+        'finance.administrationsUpdate',
+        {
+          params: { administrationId: biz.id },
+          body: {
+            expectedVersion: biz.version,
+            changes: { formKind: 'eenmanszaak', vatFiling: 'kor' },
+            effectiveFrom,
+          },
+        },
+        FINANCE_VAT_SCHEME_MINOR,
+      );
     const booked = await createAdmin('KOR After A Purchase', {
       formKind: null,
       vatFiling: null,
@@ -274,7 +289,7 @@ describe('each VAT period by the cadence in force for it', () => {
       gross: 12100,
     });
     currentNow = new Date('2026-12-03T10:05:00Z');
-    await answerKor(booked);
+    await answerKorFrom(booked, '2026-12-03');
     const fresh = await createAdmin('KOR Before Any Purchase', {
       formKind: null,
       vatFiling: null,
@@ -288,6 +303,35 @@ describe('each VAT period by the cadence in force for it', () => {
     expect(await vatTodo(fresh.id)).toEqual([]);
     const list = await apiCall('finance.deadlinesList', { query: { administrationId: fresh.id } });
     expect(list.businesses[0].vatPeriods).toEqual([]);
+  });
+
+  it('follows the dated VAT scheme periods: a quarter all under KOR has no VAT return', async () => {
+    currentNow = new Date('2026-11-10T10:00:00Z');
+    const biz = await createAdmin('KOR For One Quarter', {
+      formKind: 'eenmanszaak',
+      startDate: '2026-01-01',
+    });
+    await apiCall(
+      'finance.administrationsUpdate',
+      {
+        params: { administrationId: biz.id },
+        body: {
+          expectedVersion: biz.version,
+          changes: {
+            vatSchemes: [
+              { startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'standard' },
+              { startsOn: '2026-04-01', endsOn: '2026-06-30', scheme: 'kor' },
+              { startsOn: '2026-07-01', endsOn: null, scheme: 'standard' },
+            ],
+          },
+        },
+      },
+      FINANCE_VAT_SCHEME_MINOR,
+    );
+    const periods = (await apiCall('finance.deadlinesList', { query: { administrationId: biz.id } }))
+      .businesses[0].vatPeriods;
+    expect(periods).toEqual(expect.arrayContaining(['2026-Q1', '2026-Q3']));
+    expect(periods).not.toContain('2026-Q2');
   });
 
   it('takes a notice date for the last return before KOR on 20 April and reminds it', async () => {

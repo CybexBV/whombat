@@ -79,7 +79,7 @@ export function protocolKnowsHouseScenes(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SCENES_MINOR;
 }
 
-/** True when the asking app knows scenes for this principal: an owner's from minor 48, a member's from minor 61. */
+/** True when the asking app knows scenes for this principal: an owner's from minor 48, a member's from minor 62. */
 export function protocolKnowsHouseScenesFor(
   principal: Pick<PrincipalRow, 'memberAccess'>,
   protocolMinor?: number,

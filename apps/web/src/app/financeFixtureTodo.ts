@@ -21,15 +21,17 @@ import {
   deadlineTodoKey,
   fiscalYearOf,
   fiscalYearRange,
-  isNoVatReturns,
+  isNoVatScheme,
   isOverdueSalesInvoice,
   overdueInvoiceTodoKey,
+  periodRange,
   placeTodo,
   profitAndLoss,
   standardVatDueDate,
   stripRolesFor,
   vatPeriodOf,
   vatReturnAppliesForPeriod,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { fixtureCanAnswer } from './financeFixtureAnswers';
 import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
@@ -372,6 +374,9 @@ export function businessFigures(
   const from = year.from < a.startDate ? a.startDate : year.from;
   const result = profitAndLoss(trialBalance(world, a.id, from, today)).result;
   const period = vatPeriodOf(today, a.vatPeriod);
+  const span = periodRange(period);
+  const periodScheme = vatSchemeForRange(a.vatSchemes, span.from, span.to, a.vatFiling);
+  const omitDue = a.vatFiling === 'unity' || isNoVatScheme(periodScheme);
   const resolved = answers.deadlines?.resolvedFor(a.id, today) ?? null;
   const resolvedVat = resolved?.deadlines.find((d) => d.kind === 'vat' && d.period === period);
   // As the box: today's period's resolved row (notice date, else standard date), none when it has no return.
@@ -416,12 +421,13 @@ export function businessFigures(
       beforeCorporateTax: a.formKind === 'bv',
     },
     vat:
-      a.baseCurrency === 'EUR' && !isNoVatReturns(a.vatFiling)
+      a.baseCurrency === 'EUR'
         ? {
             period,
             amount: answers.vat5g,
-            ...(vatDue ? { due: vatDue } : {}),
+            ...(vatDue && !omitDue ? { due: vatDue } : {}),
             toReview: answers.toReview,
+            ...(periodScheme ? { scheme: periodScheme } : {}),
           }
         : null,
     receivable: side('receivable'),

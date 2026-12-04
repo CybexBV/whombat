@@ -14,8 +14,14 @@ import type {
   ProposalLine,
   ProposalProblem,
   VatCode,
+  VatFiling,
 } from '@whombat/core';
-import { isNoVatReturns } from '@whombat/core/finance';
+import {
+  creditNoteTakesNoInputVat,
+  documentVatTotal,
+  isNoVatScheme,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -44,9 +50,16 @@ import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError, publishFinanceChanged, staleError } from '../module';
-import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
+import {
+  creditedInvoiceBooking,
+  creditedInvoiceBookings,
+  loadAdminVatSchemes,
+  loadVatSchemes,
+  vatSetUnderOn,
+} from '../vat-schemes';
+import { type ProposalRow, readsFinanceGuards, readsFinanceVatScheme, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
-import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
+import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal, vatOfLinesChanged } from './drafts';
 import { keptFxDate, keptFxFrom, linesAtOwnersRate } from './fx-change';
 import { FX_CHANGE_WORDS } from './fx-refusal';
 import {
@@ -56,6 +69,7 @@ import {
   loadSingleDraftLookSnapshot,
   proposalItemInfo,
 } from './look';
+import { redraftCreditNotesOf } from './vat-redraft';
 
 type Reader = Db | Tx;
 
@@ -72,7 +86,8 @@ export async function withProblems(
     const drafts = rows.filter((r) => r.status === 'draft');
     const guards = readsFinanceGuards(protocolMinor);
     const adminIds = [...new Set(open.map((r) => r.adminId))];
-    const [admins, accounts, closed, bank, invoiceLines, loadedLook] = await Promise.all([
+    const openDossierIds = [...new Set(open.flatMap((r) => (r.dossierId ? [r.dossierId] : [])))];
+    const [admins, accounts, closed, bank, invoiceLines, openCreditNotes, loadedLook] = await Promise.all([
       adminIds.length === 0
         ? []
         : snap
@@ -80,6 +95,7 @@ export async function withProblems(
               id: financeAdministrations.id,
               startDate: financeAdministrations.startDate,
               baseCurrency: financeAdministrations.baseCurrency,
+              vatFiling: financeAdministrations.vatFiling,
             })
             .from(financeAdministrations)
             .where(inArray(financeAdministrations.id, adminIds)),
@@ -109,12 +125,26 @@ export async function withProblems(
             .where(and(inArray(financePeriods.adminId, adminIds), eq(financePeriods.status, 'closed'))),
       adminIds.length === 0 ? new Set<string>() : bankLedgerAccountIds(snap, adminIds),
       // A sale's VAT may be rounded per line of its invoice.
-      adminIds.length === 0
-        ? new Map<string, InvoiceLines>()
-        : dossierInvoiceLines(
-            snap,
-            open.flatMap((r) => (r.dossierId ? [r.dossierId] : [])),
-          ),
+      adminIds.length === 0 ? new Map<string, InvoiceLines>() : dossierInvoiceLines(snap, openDossierIds),
+      openDossierIds.length === 0
+        ? []
+        : snap
+            .select({
+              id: financeDossiers.id,
+              burrowId: financeDossiers.burrowId,
+              adminId: financeDossiers.adminId,
+              kind: financeDossiers.kind,
+              counterpartyId: financeDossiers.counterpartyId,
+              relatedDossierId: financeDossiers.relatedDossierId,
+              fields: financeDossiers.fields,
+            })
+            .from(financeDossiers)
+            .where(
+              and(
+                inArray(financeDossiers.id, openDossierIds),
+                eq(financeDossiers.kind, 'purchase_credit_note'),
+              ),
+            ),
       !guards || drafts.length === 0 || options.lookSnapshot
         ? null
         : (drafts.length === 1
@@ -126,9 +156,14 @@ export async function withProblems(
             throw error;
           }),
     ]);
+    const [vatSchemesByAdmin, creditedModes] = await Promise.all([
+      loadVatSchemes(snap, admins),
+      creditedInvoiceBookings(snap, openCreditNotes),
+    ]);
     const lookSnap = options.lookSnapshot ?? loadedLook;
     const start = new Map(admins.map((a) => [a.id, a.startDate]));
     const books = new Map(admins.map((a) => [a.id, a.baseCurrency]));
+    const filingByAdmin = new Map(admins.map((a) => [a.id, (a.vatFiling as VatFiling | null) ?? null]));
     const charts = new Map<string, Map<string, ProblemAccount>>();
     for (const a of accounts) {
       const chart = charts.get(a.adminId) ?? new Map<string, ProblemAccount>();
@@ -139,6 +174,17 @@ export async function withProblems(
     return rows.map((row) => {
       if (row.status !== 'draft' && row.status !== 'approved')
         return toFinanceProposal(row, [], protocolMinor);
+      const schemeOnDate = vatSchemeOn(
+        vatSchemesByAdmin.get(row.adminId),
+        row.entryDate,
+        filingByAdmin.get(row.adminId) ?? null,
+      );
+      const creditedBooking = row.dossierId !== null ? creditedModes.get(row.dossierId) : undefined;
+      // Either way of booking reverse charge passes where no input VAT may be due: the day's scheme, or a credit note
+      // of an invoice that deducted none.
+      const noInputVat = isNoVatScheme(schemeOnDate) || creditNoteTakesNoInputVat(creditedBooking);
+      const credited =
+        creditedBooking !== undefined && readsFinanceVatScheme(protocolMinor) ? { creditedBooking } : {};
       const problems: ProposalProblem[] = proposalProblems(
         row.lines,
         {
@@ -150,20 +196,24 @@ export async function withProblems(
           ),
           baseCurrency: books.get(row.adminId) ?? 'EUR',
           invoiceLines: row.dossierId ? invoiceLines.get(row.dossierId) : undefined,
+          noInputVat,
         },
         row,
       );
       if (row.status === 'draft' && guards && lookSnap) {
         const look = evaluateDraftLook(row, lookSnap);
         const items = proposalItemInfo(row, lookSnap);
-        return toFinanceProposal(row, problems, protocolMinor, {
-          reasons: look.reasons,
-          readyNotes: look.readyNotes,
-          refuses: look.refuses,
-          items,
-        });
+        return {
+          ...toFinanceProposal(row, problems, protocolMinor, {
+            reasons: look.reasons,
+            readyNotes: look.readyNotes,
+            refuses: look.refuses,
+            items,
+          }),
+          ...credited,
+        };
       }
-      return toFinanceProposal(row, problems, protocolMinor);
+      return { ...toFinanceProposal(row, problems, protocolMinor), ...credited };
     });
   });
 }
@@ -360,6 +410,7 @@ export async function createProposal(
       bankLineId: line?.id ?? null,
       counterpartyId: input.counterpartyId,
       invoiceNumber: input.invoiceNumber,
+      vatSetUnder: dossier ? await vatSetUnderOn(tx, admin.id, input.entryDate) : null,
     },
     ctx.now,
   );
@@ -473,6 +524,13 @@ export async function updateProposal(
     },
     madeBy,
   );
+  // Only a choice about the lines' VAT sets it for the day: changing it, or keeping it as it is. A document draft moved
+  // to another day, or given other words or another account, keeps the scheme its VAT was set under, and live `look`
+  // compares that with its day's.
+  const vatSetUnder =
+    row.dossierId !== null && (input.keepVat === true || vatOfLinesChanged(row.lines, nextLines))
+      ? await vatSetUnderOn(tx, row.adminId, nextEntryDate)
+      : undefined;
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -490,6 +548,7 @@ export async function updateProposal(
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,
+      ...(vatSetUnder ? { vatSetUnder } : {}),
       version: row.version + 1,
       updatedAt: ctx.now,
     })
@@ -639,16 +698,26 @@ async function giveDossierBack(
 /** After a proposal is posted: its dossier and bank line are booked, and its counterparty learns the owner's choice. */
 export async function afterPosting(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'now'>,
+  ctx: Pick<ApplyContext, 'now' | 'burrow' | 'publish'>,
   proposal: ProposalRow,
+  ownerId: string,
 ): Promise<void> {
   if (proposal.dossierId) {
     const [dossier] = await tx
-      .select({ id: financeDossiers.id, status: financeDossiers.status })
+      .select({
+        id: financeDossiers.id,
+        status: financeDossiers.status,
+        adminId: financeDossiers.adminId,
+        kind: financeDossiers.kind,
+      })
       .from(financeDossiers)
       .where(eq(financeDossiers.id, proposal.dossierId))
       .for('update');
-    if (dossier) await setDossierStatus(tx, dossier, 'booked', ctx.now);
+    if (dossier) {
+      await setDossierStatus(tx, dossier, 'booked', ctx.now);
+      // Its credit notes' drafts follow how it was booked now.
+      await redraftCreditNotesOf(tx, ctx, ownerId, dossier);
+    }
   }
   // Approving checked, under lock, that the line waits on this very draft.
   if (proposal.bankLineId) {
@@ -676,7 +745,15 @@ export async function afterPosting(
 async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: ProposalRow): Promise<void> {
   if (!proposal.counterpartyId || !proposal.dossierId || proposal.bankLineId) return;
   const [dossier] = await tx
-    .select({ kind: financeDossiers.kind, counterpartyId: financeDossiers.counterpartyId })
+    .select({
+      id: financeDossiers.id,
+      burrowId: financeDossiers.burrowId,
+      adminId: financeDossiers.adminId,
+      kind: financeDossiers.kind,
+      counterpartyId: financeDossiers.counterpartyId,
+      relatedDossierId: financeDossiers.relatedDossierId,
+      fields: financeDossiers.fields,
+    })
     .from(financeDossiers)
     .where(eq(financeDossiers.id, proposal.dossierId));
   if (!dossier || dossier.counterpartyId !== proposal.counterpartyId || dossier.kind === 'other') return;
@@ -703,14 +780,27 @@ async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: P
     .for('update');
   if (!party) return;
   const [admin] = await tx
-    .select({ vatFiling: financeAdministrations.vatFiling })
+    .select({
+      id: financeAdministrations.id,
+      startDate: financeAdministrations.startDate,
+      vatFiling: financeAdministrations.vatFiling,
+    })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, proposal.adminId));
-  // On KOR or wholly exempt, `none` is a temporary booking workaround: never save it as the supplier's VAT default so
-  // the next invoice doesn't wait for review once the business leaves KOR/exemption.
+  const schemes = admin ? await loadAdminVatSchemes(tx, admin) : [];
+  const schemeOnEntry = admin
+    ? vatSchemeOn(schemes, proposal.entryDate, (admin.vatFiling as VatFiling | null) ?? null)
+    : null;
+  const grossCredit =
+    dossier.kind === 'purchase_credit_note' && (await creditedInvoiceBooking(tx, dossier)) === 'gross';
+  // On KOR or wholly exempt (and credit notes of gross bookings), `none` is gross drafting: learn the supplier's
+  // account, never store `none` as its VAT default so it drafts at its rate again after a switch back to returns. A
+  // document that shows VAT booked as `none` on a standard day is such a draft too (made before the scheme's dates
+  // changed): its `none` says nothing about the supplier.
   const rawVat: VatCode | null = main.vatCode && main.vatCode !== 'review' ? main.vatCode : null;
   const vat: VatCode | null =
-    rawVat === 'none' && isNoVatReturns((admin?.vatFiling as 'kor' | 'exempt' | null) ?? null)
+    rawVat === 'none' &&
+    (isNoVatScheme(schemeOnEntry) || grossCredit || documentVatTotal(dossier.fields) !== 0)
       ? null
       : rawVat;
   const account = { ...party.defaultAccountCode, [proposal.adminId]: main.accountCode };
@@ -732,6 +822,7 @@ export async function afterReversal(
   tx: Tx,
   ctx: ApplyContext,
   reversedEntryId: string,
+  ownerId: string,
 ): Promise<FreedArea[]> {
   const [source] = await tx
     .select({
@@ -743,7 +834,17 @@ export async function afterReversal(
     .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
     .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
     .where(eq(financeEntries.id, reversedEntryId));
-  return source ? freeSources(tx, ctx, source, 'booked') : [];
+  if (!source) return [];
+  const freed = await freeSources(tx, ctx, source, 'booked');
+  if (source.dossierId) {
+    const [dossier] = await tx
+      .select({ id: financeDossiers.id, adminId: financeDossiers.adminId, kind: financeDossiers.kind })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, source.dossierId));
+    // Its credit notes' drafts no longer follow a booking it doesn't have.
+    if (dossier) await redraftCreditNotesOf(tx, ctx, ownerId, dossier);
+  }
+  return freed;
 }
 
 /** Proposals of a burrow, newest first, `cursor` being the last one's `createdAt|id`. */

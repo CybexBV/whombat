@@ -13,9 +13,17 @@ import {
   useSetEntryVat,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import type { FinanceAccount, FinanceAdministration, VatReport } from '@whombat/core';
+import type { FinanceAccount, FinanceAdministration, VatPeriodScheme, VatReport } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { isNoVatReturns, isWeekendDate, monthOf, standardVatDueDate } from '@whombat/core/finance';
+import {
+  isNoVatReturns,
+  isNoVatScheme,
+  isWeekendDate,
+  monthOf,
+  rangeIncludesKor,
+  standardVatDueDate,
+  vatSchemeForRange,
+} from '@whombat/core/finance';
 import { FINANCE_DEADLINES_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Info, List } from 'lucide-react';
 import { useState } from 'react';
@@ -70,7 +78,15 @@ export function VatReturn({
   if (!report) return null;
   const lines = vatLines(report.rubrics);
   const coverage = vatCoverage(lines);
-  const hero = vatHero(lines);
+  // Where the scheme changed in the period, the regular return's figure is its standard days': what its KOR or exempt
+  // days owe goes on an incidental return, shown apart. The split is in cents, the boxes in whole euros.
+  const split = report.split
+    ? {
+        regular: Math.round(report.split.regular / 100),
+        incidental: Math.round(report.split.incidental / 100),
+      }
+    : null;
+  const hero = { ...vatHero(lines), ...(split ? { toPay: split.regular } : {}) };
   const boxes = shownBoxes(lines);
   const review = pages.flatMap((p) => p.toReview);
   // All of them, also those past this page (an older box gives only the page).
@@ -87,17 +103,53 @@ export function VatReturn({
       : vatFiler === 'other'
         ? 'fin.rep.vatDueOther'
         : 'fin.rep.vatDueWhombat';
+  const vatSchemeAware = report.vatScheme !== undefined || admin.vatSchemes !== undefined;
+  const periodScheme: VatPeriodScheme | null =
+    report.vatScheme ??
+    (admin.vatSchemes
+      ? vatSchemeForRange(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate)
+      : null);
+  const noReturnsPeriod = periodScheme ? isNoVatScheme(periodScheme) : isNoVatReturns(admin.vatFiling);
+  // Any KOR day in the period brings the turnover limit's note, also in a quarter that goes on wholly exempt.
+  const hasKor = periodScheme
+    ? periodScheme === 'kor' ||
+      rangeIncludesKor(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate)
+    : admin.vatFiling === 'kor';
+  // Input VAT deducted in a period without returns, or on the KOR or exempt days of one whose scheme changed, is no
+  // incidental return: bookings to check with the accountant.
+  const deductsWithoutReturns =
+    (vatSchemeAware && noReturnsPeriod && (report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0) ||
+    (report.split?.inputVat ?? 0) !== 0;
   // An older box has no deadlines: the standard date by core's rule for today's cadence and filing, as it always had.
-  const dueDay = deadlinesOn ? (resolvedVat?.dueDate ?? null) : standardVatDueDate(admin, report.period);
+  // A period whose days are all under KOR or exempt has no return, so nothing is due.
+  const dueDay =
+    periodScheme && isNoVatScheme(periodScheme)
+      ? null
+      : deadlinesOn
+        ? (resolvedVat?.dueDate ?? null)
+        : standardVatDueDate(admin, report.period);
   const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
   return (
     <>
-      {isNoVatReturns(admin.vatFiling) ? (
+      {noReturnsPeriod ? (
         <Notice warn>
-          <span data-vat-no-returns-note={admin.vatFiling}>
-            {t('fin.rep.vatNoReturnsNote')}
-            {admin.vatFiling === 'kor' ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          <span data-vat-no-returns-note={periodScheme ?? admin.vatFiling ?? undefined}>
+            {t(vatSchemeAware ? 'fin.rep.vatSchemeNoReturnsNote' : 'fin.rep.vatNoReturnsNote')}
+            {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          </span>
+        </Notice>
+      ) : null}
+      {deductsWithoutReturns ? (
+        <Notice warn>
+          <span data-vat-deducts-without-returns="">{t('fin.rep.vatNoReturnsDeducts')}</span>
+        </Notice>
+      ) : null}
+      {noReturnsPeriod ? null : periodScheme === 'changed' ? (
+        <Notice warn>
+          <span data-vat-scheme-changed-note="">
+            {t('fin.rep.vatSchemeMixedNote')}
+            {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>
         </Notice>
       ) : admin.vatFiling === 'unity' ? (
@@ -123,7 +175,12 @@ export function VatReturn({
               {deadlinesOn && isWeekendDate(dueDay) ? ` · ${t('fin.fig.vatWeekend')}` : ''}
             </div>
           ) : null}
-          {admin.vatCashScheme ? (
+          {split && split.incidental !== 0 ? (
+            <div className={pg.heroSub} data-vat-incidental={split.incidental}>
+              {t('fin.fig.vatIncidentalPart', { amount: fmt.whole(split.incidental) })}
+            </div>
+          ) : null}
+          {admin.vatCashScheme && !noReturnsPeriod ? (
             <div className={pg.heroSub} data-vat-cash-note="">
               {t('fin.fig.vatCashNote')}
             </div>
@@ -139,14 +196,15 @@ export function VatReturn({
           <div className={pg.heroValue}>{fmt.whole(hero.input)}</div>
         </div>
       </section>
-      {report.incomingWaiting && report.incomingWaiting > 0 ? (
+      {/* Sales VAT still waiting on an answer belongs to a regular return, which a KOR or exempt period has not. */}
+      {!noReturnsPeriod && report.incomingWaiting && report.incomingWaiting > 0 ? (
         <Notice warn>
           <span data-vat-incoming-waiting={report.incomingWaiting}>
             {fmt.tp('fin.fig.vatIncomingWaiting', report.incomingWaiting)}
           </span>
         </Notice>
       ) : null}
-      {report.incomingOtherAnswers && report.incomingOtherAnswers > 0 ? (
+      {!noReturnsPeriod && report.incomingOtherAnswers && report.incomingOtherAnswers > 0 ? (
         <Notice>
           <span data-vat-incoming-other={report.incomingOtherAnswers}>
             {fmt.tp('fin.fig.vatIncomingOther', report.incomingOtherAnswers)}

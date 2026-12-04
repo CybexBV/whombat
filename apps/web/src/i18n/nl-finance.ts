@@ -4,6 +4,7 @@ import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
+import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
 
 export const NL_FINANCE = {
@@ -1304,4 +1305,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_PACKAGE,
   ...NL_FINANCE_DEADLINES,
   ...NL_FINANCE_YEAR_END,
+  ...NL_FINANCE_VAT_SCHEME,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

@@ -585,6 +585,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House automations wiring (docs/decisions/house-automations.md): six new tables (house_automations, house_helpers, house_sequences, house_automation_deadlines, house_automation_state, house_automation_alerts) cascading with burrows, houses, and automations. Marks the first release that runs house automations: making, turning on, and running them waits until the release a box would go back to recorded at least this schema in runtime_releases. Earlier releases never read or write these tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0096_finance_vat_schemes": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Nullable finance_proposals.vat_set_under records the scheme and day a document draft's VAT was set under; the migration fills it on pending purchase drafts of a business whose VAT filing is kor or exempt, which the release before it drafted under that answer for every day. The release before it never reads it and leaves it null on drafts it makes; live look takes such a document draft as set under KOR when the business has a KOR or exempt period. Nullable finance_administrations.vat_schemes_caught_up_at marks a business whose older drafts were made again for the dated schemes; the release before it never reads it, and a business it makes is caught up once on the next start. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -50,7 +50,7 @@ state and people's coordinates never enter Postgres.
   `HOUSE_ALARM_MINOR`; Home Assistant automations from 56, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 57,
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
-  from 61, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 62, `HOUSE_ALARM_AUTOMATIONS_MINOR`):
+  from 62, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 63, `HOUSE_ALARM_AUTOMATIONS_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
@@ -377,7 +377,7 @@ state and people's coordinates never enter Postgres.
   switch (Turning off… until the house answers, Waiting for the house… while the house hasn't taken the newest
   revision, Moving to… during a move), Where it runs says the place and why, the list row says the place and then
   what is under way, and neither offers Try it. Its `canDisarm` says whether the automation can turn an alarm off, the
-  sequences it runs included (`alarm-older-apps.ts`), and the page and plan say so from it; an app below minor 62
+  sequences it runs included (`alarm-older-apps.ts`), and the page and plan say so from it; an app below minor 63
   (`HOUSE_ALARM_AUTOMATIONS_MINOR`) can't turn such an automation on or make one switched on at once (`update_app`).
   Dusty's `automation_read` carries the house (`AgentHouseContext`) once
   `NewerAutomationsGate.houseAutomationsReady()` reads `0095_house_automations` from `runtime_releases`; apps below
@@ -492,7 +492,7 @@ form:
 - Scene visibility and execution are computed dynamically from every action in the scene: a member sees and runs a
   stored scene only when they may see and perform every action in it (including current device classes and member
   climate limits). A member's session lists, runs and pins to For you the scenes they may run (`house.scenes`,
-  `house.scene.run`, `house.forYou.set`) from session minor 61; an older app gets no room scenes and no scene tiles, as
+  `house.scene.run`, `house.forYou.set`) from session minor 62; an older app gets no room scenes and no scene tiles, as
   an owner's app below 48 doesn't. Changing or removing a scene stays the owner's. Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
   from scenes and All off. Built-in All off includes only the room's lights, fans, and media that the viewer may switch
   off. Home Assistant scenes and scripts stay owner-only.

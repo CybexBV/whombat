@@ -47,7 +47,7 @@ import {
   periodRange,
   proposalLine,
   type ReverseChargeMissing,
-  reverseChargePair,
+  reverseChargeRelatedLines,
   vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
@@ -511,9 +511,10 @@ export function chooseVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  noInputVat = false,
   baseCurrency: string | null = null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: VatChoiceMissing[] } {
-  const out = chosenVatLines(lines, index, code, accounts, rate, baseCurrency);
+  const out = chosenVatLines(lines, index, code, accounts, rate, noInputVat, baseCurrency);
   if (out.ok && JSON.stringify(out.lines) === JSON.stringify(lines))
     return { ok: false, missing: ['unchanged'] };
   return out;
@@ -525,11 +526,17 @@ function chosenVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  noInputVat: boolean,
   baseCurrency: string | null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
   if (!target || !isReverseCharge(code))
-    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate, baseCurrency });
+    return withReverseChargeVat(chooseVat(lines, index, code), index, {
+      accounts,
+      rate,
+      noInputVat,
+      baseCurrency,
+    });
   const roles = new Map(accounts.map((a) => [a.code, a.role]));
   const onVat = (l: ProposalLine) => VAT_ACCOUNT_ROLES.includes(roles.get(l.accountCode));
   const base = (l: ProposalLine) => (l.vatBase === null ? null : Math.abs(l.vatBase));
@@ -543,7 +550,7 @@ function chosenVatLines(
   const chosen = lines.map((l, i) =>
     i === main ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) } : l,
   );
-  return withReverseChargeVat(chosen, main, { accounts, rate, baseCurrency });
+  return withReverseChargeVat(chosen, main, { accounts, rate, noInputVat, baseCurrency });
 }
 
 /* A draft's lines, changed by the owner --------------------------------------------------------------------------- */
@@ -767,17 +774,16 @@ function vatPairKeys(rows: readonly DraftRow[], key: number, accounts: readonly 
   const index = known.findIndex((r) => r.key === key);
   if (index < 0) return [];
   const lines = known.map((r) => ({ ...r.line, vatCode: r.vatCode || null }));
-  const pair = reverseChargePair(lines, index, accounts);
-  return pair ? [known[pair.input]?.key ?? -1, known[pair.due]?.key ?? -1] : [];
+  return reverseChargeRelatedLines(lines, index, accounts).map((i) => known[i]?.key ?? -1);
 }
 
 /**
- * The rows once the owner gave one a VAT code. Under reverse charge on a purchase, the VAT due and input VAT come in
- * as rows right after it, at the line's rate or else the general 21%, for the owner to see and change; the VAT the
- * supplier charged on it goes to review. The rows of an earlier reverse-charge code go: another such code makes them
- * again from the line as it is now, any other code leaves them out. A row that can't be read yet (a blank one, an
- * amount half typed) takes no part and keeps nothing out. A row still in another currency than the books'
- * (`baseCurrency`) gets its VAT rows in that currency too.
+ * The rows once the owner gave one a VAT code. Under reverse charge on a purchase, the VAT due and input VAT (or
+ * non-deductible VAT cost line under KOR/exempt) come in as rows right after it, at the line's rate or else the
+ * general 21%, for the owner to see and change; the VAT the supplier charged on it goes to review. The rows of an
+ * earlier reverse-charge code go: another such code makes them again from the line as it is now, any other code leaves
+ * them out. A row that can't be read yet (a blank one, an amount half typed) takes no part and keeps nothing out. A row
+ * still in another currency than the books' (`baseCurrency`) gets its VAT rows in that currency too.
  */
 export function rowsWithVat(
   rows: readonly DraftRow[],
@@ -786,6 +792,7 @@ export function rowsWithVat(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  noInputVat = false,
   baseCurrency: string | null = null,
 ): DraftRow[] {
   const pair = vatPairKeys(rows, key, accounts);
@@ -802,7 +809,7 @@ export function rowsWithVat(
   const out = withReverseChargeVat(
     readable.map((x) => x.line),
     index,
-    { accounts, rate: '21', baseCurrency },
+    { accounts, rate: '21', noInputVat, baseCurrency },
   );
   if (!out.ok) return next;
   const added = out.lines.length - readable.length;
@@ -839,6 +846,7 @@ export function rowsWithAmount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  noInputVat = false,
   baseCurrency: string | null = null,
 ): DraftRow[] {
   return rowsWithVatAgain(
@@ -847,6 +855,7 @@ export function rowsWithAmount(
     accounts,
     locale,
     exponent,
+    noInputVat,
     baseCurrency,
   );
 }
@@ -863,6 +872,7 @@ export function rowsWithAccount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  noInputVat = false,
   baseCurrency: string | null = null,
 ): DraftRow[] {
   return rowsWithVatAgain(
@@ -871,6 +881,7 @@ export function rowsWithAccount(
     accounts,
     locale,
     exponent,
+    noInputVat,
     baseCurrency,
   );
 }
@@ -881,11 +892,12 @@ function rowsWithVatAgain(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent: number,
+  noInputVat: boolean,
   baseCurrency: string | null,
 ): DraftRow[] {
   const code = rows.find((r) => r.key === key)?.vatCode;
   return code && isReverseCharge(code)
-    ? rowsWithVat(rows, key, code, accounts, locale, exponent, baseCurrency)
+    ? rowsWithVat(rows, key, code, accounts, locale, exponent, noInputVat, baseCurrency)
     : rows;
 }
 

@@ -71,7 +71,8 @@ import {
   financeCreateProposal,
   financeUpdateProposal,
 } from './commands/booking';
-import { financeClosePeriod, financeSetEnabled, financeUpsertAccounts } from './commands/settings';
+import { financeClosePeriod } from './commands/periods';
+import { financeSetEnabled, financeUpsertAccounts } from './commands/settings';
 import { normalizeCounterpartyName } from './counterparties';
 import { financeCsv } from './reports/csv';
 

@@ -44,6 +44,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
@@ -145,8 +146,9 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_ALARM_AUTOMATIONS_MINOR });
-    expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(62);
-    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(61);
+    expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(63);
+    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(62);
+    expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
     expect(HOUSE_AUTOMATIONS_MINOR).toBe(60);
     expect(HOUSE_HISTORY_MINOR).toBe(59);
     expect(HOUSE_APPLE_HOME_MINOR).toBe(58);

@@ -51,7 +51,8 @@ import {
   financeRejectProposal,
   financeUpdateProposal,
 } from './commands/booking';
-import { financeClosePeriod, financeSetEnabled } from './commands/settings';
+import { financeClosePeriod } from './commands/periods';
+import { financeSetEnabled } from './commands/settings';
 import { normalizeCounterpartyName } from './counterparties';
 import { financeAnswerFor, financeNeedsYou } from './inbox';
 import { financeCsv } from './reports/csv';
