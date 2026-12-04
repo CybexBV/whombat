@@ -160,10 +160,13 @@ describe('a document', () => {
     answer(services, { [f.todo.id]: () => list() });
     const { location } = renderApp('/finance/documents/fds_fxacme?from=todo', services);
     await waitForStepAt(2, 3);
-    list = await todoOf(services, ['fds_fxenergy', 'fds_fxdup']);
+    // A full first page of To do takes the next document in when one leaves: it waits for To do.
+    list = await todoOf(services, ['fds_fxenergy', 'fds_fxdup', 'fds_fxcloud']);
     await user.click(document.querySelector('[data-not-invoice]') as HTMLElement);
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
     expect(location()).toContain('from=todo');
+    await waitForStepAt(3, 3);
+    expect(document.querySelector('[data-step="next"]')?.hasAttribute('disabled')).toBe(true);
   });
 
   it('opens the next document after choosing the business of one in To do’s business filter', async () => {

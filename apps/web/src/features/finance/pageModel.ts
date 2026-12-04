@@ -227,12 +227,12 @@ export interface Step {
 }
 
 /**
- * Where `current` is in `order`, To do's documents as they were when stepping began, with the ones that came in since
- * after them. The arrows and where a decision goes skip what isn't in To do any more (`open`, To do as it is now), so
- * a decision that moves a document in To do or takes it out never makes them skip or repeat one.
+ * Where `current` is in `order`, To do's documents as they were when stepping began. The arrows and where a decision
+ * goes skip what isn't in To do any more (`open`, To do as it is now), so a decision that moves a document in To do or
+ * takes it out never makes them skip or repeat one. A document that came into To do since (a full first page takes
+ * the next one in when one leaves) waits for To do: the order and its count stay as they were.
  */
-export function stepOf(order: readonly string[], open: readonly string[], current: string): Step {
-  const ids = [...order, ...open.filter((id) => !order.includes(id))];
+export function stepOf(ids: readonly string[], open: readonly string[], current: string): Step {
   const stillOpen = (id: string) => id !== current && open.includes(id);
   const i = ids.indexOf(current);
   const first = ids.find(stillOpen) ?? null;

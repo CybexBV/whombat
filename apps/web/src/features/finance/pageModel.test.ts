@@ -171,9 +171,13 @@ describe('To do’s stepper', () => {
       after: 'fds_d',
     });
     expect(stepOf(order, ['fds_a', 'fds_d'], 'fds_d')).toMatchObject({ at: 4, prev: 'fds_a', next: null });
-    // A document that came in since comes after them; with nothing after, approving goes to the first left.
-    expect(stepOf(order, ['fds_a', 'fds_d', 'fds_e'], 'fds_d')).toMatchObject({ total: 5, next: 'fds_e' });
-    expect(stepOf(order, ['fds_a'], 'fds_d')).toMatchObject({ next: null, after: 'fds_a' });
+    // One that came into To do since (a full first page takes the next one in) waits for To do: the count stays.
+    expect(stepOf(order, ['fds_a', 'fds_d', 'fds_e'], 'fds_d')).toMatchObject({
+      total: 4,
+      next: null,
+      after: 'fds_a',
+    });
+    expect(stepOf(order, ['fds_e'], 'fds_d')).toMatchObject({ total: 4, next: null, after: null });
   });
 
   it('keeps To do’s order from the first document opened until To do opens again', () => {
