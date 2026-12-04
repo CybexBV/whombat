@@ -297,6 +297,29 @@ commit pipeline in commit-then-act form:
   watch ends unsent while the session is open and the wanted room differs from what the server was told, and every
   session ready (new or resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
 
+## Alarm mode
+
+Whombat's own alarm, one per house, for houses without an alarm panel or that used Home Assistant's `manual` one.
+Decisions are in [house-alarm.md](../decisions/house-alarm.md).
+
+- **Where it lives**: the state machine is pure in `packages/core/src/house/alarm/` (`machine.ts`, `model.ts`,
+  `ha-manual.ts` for mapping Home Assistant's `manual` panel), with clock, timers and side effects injected. The server
+  runs it: `HouseAlarmManager` (`apps/server/src/house/alarm-runtime.ts`) holds one machine per house inside
+  `HouseService`, reads sensors through the engines (`engineFor`), reloads whenever the house refreshes, and recovers
+  state and deadlines at start-up (`attachHouseAtStartup`). Settings, state, left-out and active sensors and siren
+  deadlines live in `house_alarms` and change only through the commit pipeline (`alarm-commands.ts`).
+- **What people see**: an enabled alarm is a built-in `alarm` capability (`kind: 'alarm'`, `doorKind: 'alarm'`, seen
+  and worked with `doors`, engine `native` with Whombat's own device, capability and source ids and no house source
+  row). It is armed and disarmed only through `house.door` (`arm_home`, `arm_away`, `arm_night`, `disarm`); arming names
+  the sensors it leaves out (open, or not reporting).
+- **Who may do what**: the owner reads and changes its settings with `house.alarm.get` and `house.alarm.set`
+  (`HOUSE_ALARM_MINOR`, owner only, out of Dusty's settings tools). House automations may only arm it. Dusty has
+  `house_alarm_status` and `house_alarm_arm` (`alarm-tools.ts`) for someone who may arm; no tool disarms it.
+- **Sirens and alerts**: sirens sound through the automation engine's siren deadlines (`soundAlarmSiren`,
+  `silenceAlarmSirens`, at most five minutes, switched off after a restart that passed the deadline). Entering
+  `triggered` sends one breakthrough push to the people with `alerts` (`alarm-notify.ts`); a camera in the sensor's room
+  is handed to the still follow-up hook (`setStillFollowUp`).
+
 ## Apple Home bridge (`apps/house/src/homekit/`)
 
 - The house service exposes an opt-in Apple Home bridge built on `hap-nodejs` (Apache-2.0) and `@homebridge/ciao`
