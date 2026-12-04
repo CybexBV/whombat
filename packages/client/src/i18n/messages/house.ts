@@ -144,6 +144,11 @@ export const HOUSE_WORDS = treeCatalogs(
       restarted: 'Whombat restarted before this finished. Check the device first.',
       no_engine: 'This device’s connection isn’t running right now.',
       read_only: 'This connection is set to Look only.',
+      has_house_automations: 'Remove the automations brought over from Home Assistant first.',
+      automation_acts_on_source:
+        '“{automation}” still switches devices that come from this source. Move those devices to Whombat, or turn the automation off first.',
+      automation_acts_on_source_unnamed:
+        'An automation still switches devices that come from this source. Move those devices to Whombat, or turn the automation off first.',
       failed: 'That didn’t work. Try again in a moment.',
       owner_only: 'Only the owner of this Whombat can change that.',
       stale: 'Someone changed House settings meanwhile. Your view has been updated.',
@@ -491,6 +496,11 @@ export const HOUSE_WORDS = treeCatalogs(
       restarted: 'Whombat is opnieuw gestart voor dit klaar was. Controleer het apparaat eerst.',
       no_engine: 'De verbinding van dit apparaat draait nu niet.',
       read_only: 'Deze verbinding staat op Alleen kijken.',
+      has_house_automations: 'Verwijder eerst de automatiseringen die je uit Home Assistant hebt overgezet.',
+      automation_acts_on_source:
+        '“{automation}” bedient nog apparaten die uit deze bron komen. Zet die apparaten over naar Whombat, of zet de automatisering eerst uit.',
+      automation_acts_on_source_unnamed:
+        'Een automatisering bedient nog apparaten die uit deze bron komen. Zet die apparaten over naar Whombat, of zet de automatisering eerst uit.',
       failed: 'Dat lukte niet. Probeer het zo nog eens.',
       owner_only: 'Alleen de eigenaar van deze Whombat mag dat aanpassen.',
       stale: 'Iemand heeft de huisinstellingen intussen aangepast. Je scherm is bijgewerkt.',

@@ -107,7 +107,9 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
     if (isHouseStaleRefusal(err)) {
       void settingsQuery.refetch();
     }
-    setErrorMsg(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
+    setErrorMsg(
+      formatHouseError(ref?.code, locale, { reason: ref?.reason, automationName: ref?.automationName }),
+    );
   };
 
   const roomsDraftBase = (s: HouseSettingsResponse) => ({

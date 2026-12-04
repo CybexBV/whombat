@@ -19,19 +19,20 @@ import {
 } from '@whombat/core';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import {
   automations,
   automationVersions,
-  conversations,
   houseAutomations,
   houseDevices,
   houseHaAutomationImports,
   houseHelpers,
   houseSequences,
+  houseSources,
 } from '../db/schema/index';
-import { personalDmId } from '../domain/personal-dm';
+import { ensurePersonalDm } from '../domain/personal-dm';
 import { ApiError } from '../lib/errors';
+import { loadPrincipalRow } from '../read/principals';
 import { capKey, type HouseAutomationCatalog, loadHouseAutomationCatalog } from './automations-lookup';
 import { houseAutomationsAfterCommit } from './automations-notify';
 import { followAdoptedAutomation } from './ha-automations-follow';
@@ -110,25 +111,12 @@ async function firstUnwritableDevice(
 async function ownersChat(ctx: ApplyContext): Promise<string> {
   const { automationAgent } = await import('../automations/authority');
   const agent = await automationAgent(ctx.tx, ctx.burrow.id);
-  const dm = agent ? await personalDmId(ctx.tx, agent.id, ctx.actor.id) : null;
-  if (dm) return dm;
-  const [any] = await ctx.tx
-    .select({ id: conversations.id })
-    .from(conversations)
-    .where(
-      and(
-        eq(conversations.burrowId, ctx.burrow.id),
-        eq(conversations.kind, 'dm'),
-        isNull(conversations.taskKey),
-        isNull(conversations.chatArchivedAt),
-      ),
-    )
-    .limit(1);
-  if (!any)
+  const owner = await loadPrincipalRow(ctx.tx, ctx.actor.id);
+  if (!agent || !owner)
     throw new ApiError('bad_request', 'There is no chat for it to post in.', {
       details: { code: 'not_found' },
     });
-  return any.id;
+  return ensurePersonalDm(ctx, agent, owner);
 }
 
 /**
@@ -302,7 +290,7 @@ export async function turnOffBroughtOver(ctx: ApplyContext, row: ImportRow): Pro
 }
 
 /** The Whombat automation a brought-over one became, when it was adopted and not deleted. */
-export async function adoptedAutomation(tx: Tx, burrowId: string, id: string) {
+export async function adoptedAutomation(tx: Db | Tx, burrowId: string, id: string) {
   const [row] = await tx
     .select()
     .from(automations)
@@ -335,6 +323,80 @@ export async function broughtOverStillDependingOn(
   ]);
   const adopted = new Set([...autos, ...helpers, ...sequences].map((r) => r.id));
   return rows.find((r) => !adopted.has(r.id))?.id ?? null;
+}
+
+/**
+ * A brought-over automation that is on and still acts on a device of these sources that never moved off them, with its
+ * name, or null. Removing the source would leave it on in the list while those steps do nothing.
+ */
+export async function adoptedActingOnSources(
+  tx: Tx,
+  sourceIds: readonly string[],
+): Promise<{ automationId: string; name: string } | null> {
+  if (sourceIds.length === 0) return null;
+  const sources = await tx
+    .select({ houseId: houseSources.houseId })
+    .from(houseSources)
+    .where(inArray(houseSources.id, [...sourceIds]));
+  const houseIds = [...new Set(sources.map((s) => s.houseId))];
+  if (houseIds.length === 0) return null;
+  const records = await tx
+    .select({ id: houseHaAutomationImports.id })
+    .from(houseHaAutomationImports)
+    .where(
+      and(
+        inArray(houseHaAutomationImports.houseId, houseIds),
+        eq(houseHaAutomationImports.itemKind, 'automation'),
+        eq(houseHaAutomationImports.enabled, true),
+      ),
+    );
+  if (records.length === 0) return null;
+  const autos = await tx
+    .select()
+    .from(automations)
+    .where(
+      and(
+        inArray(
+          automations.id,
+          records.map((r) => r.id),
+        ),
+        isNull(automations.deletedAt),
+        eq(automations.status, 'published'),
+      ),
+    );
+  const sequences = new Map(
+    (
+      await tx
+        .select({ id: houseSequences.id, definition: houseSequences.definition })
+        .from(houseSequences)
+        .where(inArray(houseSequences.houseId, houseIds))
+    ).map((r) => [r.id, r.definition]),
+  );
+  for (const auto of autos) {
+    const program = await currentProgram(tx, auto);
+    if (!program) continue;
+    const deviceIds = new Set<string>();
+    const seen = new Set<string>();
+    const visit = (steps: readonly HouseAutomationStep[]) => {
+      for (const step of capabilitySteps(steps)) deviceIds.add(step.deviceId);
+      for (const match of JSON.stringify(steps).matchAll(/"(hsq_[A-Za-z0-9_-]{1,64})"/g)) {
+        const id = match[1] as string;
+        const sequence = sequences.get(id);
+        if (seen.has(id) || !sequence) continue;
+        seen.add(id);
+        visit(sequence.steps);
+      }
+    };
+    visit(program.steps);
+    if (deviceIds.size === 0) continue;
+    const [left] = await tx
+      .select({ id: houseDevices.id })
+      .from(houseDevices)
+      .where(and(inArray(houseDevices.id, [...deviceIds]), inArray(houseDevices.sourceId, [...sourceIds])))
+      .limit(1);
+    if (left) return { automationId: auto.id, name: auto.name };
+  }
+  return null;
 }
 
 /**

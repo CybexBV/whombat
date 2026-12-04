@@ -120,7 +120,7 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
-import { broughtOverStillDependingOn } from './ha-automations-adopt';
+import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet } from './presence';
@@ -752,6 +752,18 @@ export const houseRoomsSet = defineCommand({
           throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
             details: { code: 'has_house_automations' },
           });
+        }
+        // One that is on and still switches devices that never left this source would stay on and do nothing.
+        const acting = await adoptedActingOnSources(
+          tx,
+          toRemove.map((s) => s.id),
+        );
+        if (acting) {
+          throw new ApiError(
+            'conflict',
+            `“${acting.name}” still switches devices from this source. Move them to Whombat or turn it off first.`,
+            { details: { code: 'automation_acts_on_source', ...acting } },
+          );
         }
       }
       for (const s of toRemove) detachedSources.push({ id: s.id, engine: s.engine });

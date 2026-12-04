@@ -213,6 +213,7 @@ export const HOUSE_ERROR_CODES = [
   'in_use',
   'device_not_writable',
   'uses_scene',
+  'automation_acts_on_source',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
