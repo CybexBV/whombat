@@ -229,6 +229,7 @@ export const EN_FINANCE = {
   'fin.dos.sameAs': 'Same as another…',
   'fin.dos.notDuplicate': 'Not a duplicate',
   'fin.dos.openOther': 'Open the other one',
+  'fin.dos.copyKept': 'Kept as a copy of another document, so it isn’t booked twice.',
   'fin.dos.ready': 'The fields are right',
   'fin.dos.reopen': 'Reopen',
   'fin.dos.isInvoice': 'It’s an invoice',

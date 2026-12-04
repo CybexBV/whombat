@@ -1,17 +1,21 @@
 /**
  * What the copy question says and offers (Whombat finance.md), on To do and the document's page: only what the two
  * documents really share, and what differs when the number is the same but the amount or the day isn't. *No, keep
- * both* only where the box takes it: two documents of one kind with one number can't both stay, so the owner opens the
- * document to correct its number instead. Pure: the words come from the caller.
+ * both* (and *Reopen*) only where the box takes it: two documents of one supplier, kind and number can't both stay
+ * while the other one is live, so the owner opens the document to correct its number instead. Pure: the words come
+ * from the caller.
  */
 import type { FinanceDossier, FinanceDossierSummary } from '@whombat/core';
 import { normalizeInvoiceNumber } from '@whombat/core/finance';
 
-/** What the copy question compares of each document. */
+/** What the copy question compares of each document; `status` and `counterpartyId` when the caller knows them. */
 export type CopyFacts = Pick<
   FinanceDossierSummary,
   'kind' | 'invoiceNumber' | 'issueDate' | 'totalGross' | 'currency' | 'createdAt'
->;
+> & {
+  status?: FinanceDossierSummary['status'];
+  counterpartyId?: string | null;
+};
 
 export type CopyLineKey =
   | 'fin.todo.dupLine'
@@ -44,12 +48,23 @@ export function copyFactsOf(d: FinanceDossier): CopyFacts {
     totalGross: d.fields.totalGross ?? d.fields.amountDue,
     currency: d.fields.currency,
     createdAt: d.createdAt,
+    status: d.status,
+    counterpartyId: d.counterpartyId,
   };
 }
 
-/** Whether the box refuses *No, keep both*: one kind, one number, so only one of them can be the invoice. */
+/** Statuses of a document that is no invoice of its own: another one may take its number. */
+const NOT_LIVE: readonly string[] = ['duplicate', 'not_invoice'];
+
+/**
+ * Whether the box refuses *No, keep both* and *Reopen*: one supplier, kind and number while the other one is live, so
+ * only one of them can be the invoice. Once the other is a copy itself or no invoice, the box takes them.
+ */
 export function sameKindSameNumber(copy: CopyFacts, original: CopyFacts): boolean {
   const number = numberOf(copy);
+  if (original.status !== undefined && NOT_LIVE.includes(original.status)) return false;
+  if (copy.counterpartyId && original.counterpartyId && copy.counterpartyId !== original.counterpartyId)
+    return false;
   return number !== null && copy.kind === original.kind && number === numberOf(original);
 }
 

@@ -26,7 +26,14 @@ import { financeDossiers, financeQuestions } from '../../db/schema/index';
 import { creditedInvoiceCandidates, creditedKindsOf, creditItem } from '../booking/facts';
 import { findCounterparty, findOrCreateCounterparty } from '../counterparties';
 import { untypedReceiptUpload } from '../receipts/untyped';
-import { type CopyReason, copyDecidedBy, copyOutcome, copyQuestionState } from './copies';
+import {
+  type CopyReason,
+  copyOutcome,
+  copyState,
+  followOriginal,
+  type Placement,
+  placementOf,
+} from './copies';
 import { DOCUMENT_REASONS, type DocumentReason, openQuestionsOf } from './questions';
 import { type LiveTwinInput, liveTwin, liveTwins, NOT_LIVE_DOSSIER_STATUSES } from './twins';
 import type { DossierRow } from './views';
@@ -186,9 +193,10 @@ export async function linkWaitingCreditNotes(
 }
 
 /**
- * What a change does with a dossier that is `duplicate`: `keep` it so when it is the person's copy (Finance's own copy is
- * planned again from today's facts when Finance settles copies), `confirmed` (the person said so: no question), or
- * `recheck` (the person corrected its fields: it stays a duplicate only while another live invoice is its twin).
+ * What a change does with a dossier that is `duplicate`: `keep` it so (Finance's own copy is planned again when Finance
+ * settles copies), `confirmed` (the person said so: no question), or `recheck` (the person corrected its fields: a copy
+ * that asks is planned from today's facts, so a corrected number makes it live; the person's own copy stays one, and a
+ * copy Finance settled follows its original).
  */
 export type DuplicateRule = 'keep' | 'confirmed' | 'recheck';
 
@@ -209,8 +217,11 @@ export interface PlanOptions {
   settlesCopies?: boolean;
   /** The documents a new dossier will hold: they are attached only after it is written. */
   documentIds?: readonly string[];
-  /** Finance makes it a copy of this dossier by itself: its invoice took its place. */
-  copyOf?: { of: string; because: CopyReason };
+  /**
+   * Finance makes it a copy of this dossier by itself (its invoice took its place, or it came in that invoice's mail),
+   * in the business `place` names when it moves there.
+   */
+  copyOf?: { of: string; because: CopyReason; place?: Placement | null };
 }
 
 /** Where the dossier stands: what to write on its row, and the questions it needs. */
@@ -223,6 +234,12 @@ export interface DossierPlan {
   copiedBecause: CopyReason | null;
   /** The live payment receipt this invoice takes the place of: it becomes the invoice's copy in the same change. */
   displaces: DossierRow | null;
+  /** The business it takes (a copy follows its original's, an invoice its receipt's); null: it stays where it is. */
+  place: Placement | null;
+  /** Waiting documents from its mail that become its copies once it is written. */
+  gathers: DossierRow[];
+  /** The waiting invoice from its mail whose copy it becomes, and which takes its business once it is written. */
+  lifts: DossierRow | null;
 }
 
 /**
@@ -236,6 +253,7 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
     wanted: DocumentReason[] = [],
     duplicateOf: string | null = null,
     copiedBecause: CopyReason | null = null,
+    more: Partial<Pick<DossierPlan, 'place' | 'lifts'>> = {},
   ): DossierPlan => ({
     checks,
     status,
@@ -243,22 +261,42 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
     wanted: new Set(wanted),
     copiedBecause,
     displaces: null,
+    place: more.place ?? null,
+    gathers: [],
+    lifts: more.lifts ?? null,
   });
   const current = next.status as DossierStatus;
   if (current === 'booked' || current === 'not_invoice') return plan(current);
   if (next.problem) return plan(next.problem === 'no_text' ? 'needs_review' : 'error', ['unreadable']);
-  if (options.copyOf) return plan('duplicate', [], options.copyOf.of, options.copyOf.because);
+  if (options.copyOf)
+    return plan('duplicate', [], options.copyOf.of, options.copyOf.because, {
+      place: options.copyOf.place ?? null,
+    });
 
   const open = await openQuestionsOf(tx, next.id);
-  if (current === 'duplicate' && next.duplicateOf && options.duplicates !== 'recheck') {
-    // A copy the person called one stays theirs; Finance's own is planned again below from what twins say now.
-    const ownCopy =
-      options.settlesCopies === true &&
-      options.duplicates === 'keep' &&
-      (await copyDecidedBy(tx, next.id)) === 'finance';
-    if (!ownCopy) {
-      const asking = options.duplicates === 'keep' && open.some((q) => q.reason === 'possible_duplicate');
-      return plan('duplicate', asking ? ['possible_duplicate'] : [], next.duplicateOf);
+  if (current === 'duplicate' && next.duplicateOf) {
+    const asking = open.some((q) => q.reason === 'possible_duplicate');
+    if (options.duplicates === 'confirmed') return plan('duplicate', [], next.duplicateOf);
+    if (options.settlesCopies !== true) {
+      if (options.duplicates === 'keep')
+        return plan('duplicate', asking ? ['possible_duplicate'] : [], next.duplicateOf);
+    } else {
+      const state = await copyState(tx, next.id);
+      // A copy the person called one stays theirs, also when they edit its fields.
+      if (state.person) return plan('duplicate', [], next.duplicateOf);
+      // One Finance settled follows its original, and never goes live by itself.
+      if (state.settled) {
+        const follows = await followOriginal(tx, next, state.settled.because, asking, options.documentIds);
+        if (follows.kind === 'copy')
+          return plan(
+            'duplicate',
+            follows.because ? [] : ['possible_duplicate'],
+            follows.of,
+            follows.because,
+            { place: follows.place },
+          );
+      }
+      // Finance's open guess is planned below from what twins say now.
     }
   }
   const copy = await copyOutcome(tx, next, {
@@ -266,25 +304,36 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
     documentIds: options.documentIds,
   });
   if (copy.kind === 'copy')
-    return plan('duplicate', copy.because ? [] : ['possible_duplicate'], copy.of, copy.because);
+    return plan('duplicate', copy.because ? [] : ['possible_duplicate'], copy.of.id, copy.because, {
+      // A copy Finance settled is in its original's business; one that lifts its waiting invoice stays to hand it on.
+      place: copy.because && !copy.lifts ? placementOf(next, copy.of) : null,
+      lifts: copy.lifts ? copy.of : null,
+    });
   const displaces = copy.kind === 'displaces' ? copy.receipt : null;
+  // An invoice that waits for a business takes its payment receipt's.
+  const place = displaces ? placementOf(next, displaces) : null;
+  const placed: DossierRow = place ? { ...next, adminId: place.adminId, routing: place.routing } : next;
 
   const wanted = new Set<DocumentReason>();
-  const accepted = await acceptedReasons(tx, next);
+  const accepted = await acceptedReasons(tx, placed);
   // In a business but asking (the assistant's fields pointed to another one): the owner says which.
-  if (!next.adminId || next.routing?.decision === 'ask') wanted.add('choose_administration');
+  if (!placed.adminId || placed.routing?.decision === 'ask') wanted.add('choose_administration');
   // No supplier (or customer) yet, so it can't be ready: the person is asked to fill in whom it is from or to.
-  if (!next.counterpartyId) wanted.add('check_fields');
+  if (!placed.counterpartyId) wanted.add('check_fields');
   const failing = checks.filter((c) => !c.ok);
   if (failing.some((c) => AMOUNT_CHECKS.has(c.id)) && !accepted.has('amounts_mismatch'))
     wanted.add('amounts_mismatch');
   if (failing.some((c) => !AMOUNT_CHECKS.has(c.id)) && !accepted.has('check_fields'))
     wanted.add('check_fields');
   // Unconfirmed AI-read fields always require owner review and never let a dossier become ready or draft.
-  const unconfirmedAi = hasUnconfirmedAiFields(next);
+  const unconfirmedAi = hasUnconfirmedAiFields(placed);
   if (unconfirmedAi) {
     wanted.add('check_fields');
-    if (next.aiRead?.totalsCheck && next.aiRead.totalsCheck !== 'ok' && !accepted.has('amounts_mismatch')) {
+    if (
+      placed.aiRead?.totalsCheck &&
+      placed.aiRead.totalsCheck !== 'ok' &&
+      !accepted.has('amounts_mismatch')
+    ) {
       wanted.add('amounts_mismatch');
     }
   }
@@ -292,18 +341,18 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
   // one (or say to book it on a paid one anyway): booking never falls back to the number it names. At the rate the
   // owner gives with this change, when they give one.
   const atRate = options.fxRate ? { atRate: options.fxRate } : {};
-  if (next.adminId && (await creditItem(tx, next, atRate)).link === 'ask') wanted.add('credit_link');
+  if (placed.adminId && (await creditItem(tx, placed, atRate)).link === 'ask') wanted.add('credit_link');
   // A receipt the owner added waits to be typed: what reading found never books it alone, even when confirmed.
   const untyped =
     options.receiptUpload === true
-      ? next.kind === 'receipt' && next.receipt === null
-      : await untypedReceiptUpload(tx, next);
+      ? placed.kind === 'receipt' && placed.receipt === null
+      : await untypedReceiptUpload(tx, placed);
   if (untyped) wanted.add('check_fields');
 
   // Booking's own questions (paid by another business, which VAT) hold the dossier too, until booking settles them.
   const others = open.filter((q) => !(DOCUMENT_REASONS as readonly string[]).includes(q.reason));
   const settled =
-    !unconfirmedAi && wanted.size === 0 && others.length === 0 && !!next.adminId && !!next.counterpartyId;
+    !unconfirmedAi && wanted.size === 0 && others.length === 0 && !!placed.adminId && !!placed.counterpartyId;
   const mayBeReady = options.promote || current === 'ready' || current === 'proposed';
   return {
     checks,
@@ -312,19 +361,28 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
     wanted,
     copiedBecause: null,
     displaces,
+    place,
+    gathers: copy.kind === 'none' ? copy.gathers : [],
+    lifts: null,
   };
 }
 
 /**
- * Whether planning Finance's own copy again changes anything: it stops being a copy, points to another, takes its
- * receipt's place, or its question opens or settles. Reads only, so a round where nothing changes writes nothing.
+ * Whether planning Finance's own copy again changes anything: it stops being a copy, points to another, moves, takes
+ * its receipt's place, gathers or lifts another, or its question opens or settles. Reads only, so a round where nothing
+ * changes writes nothing.
  */
 export async function copyPlanChanges(db: Reader, row: DossierRow, options: PlanOptions): Promise<boolean> {
   const plan = await planDossier(db, row, options);
-  if (plan.status !== 'duplicate' || plan.duplicateOf !== row.duplicateOf || plan.displaces) return true;
-  const state = await copyQuestionState(db, row.id);
+  if (plan.status !== 'duplicate' || plan.duplicateOf !== row.duplicateOf) return true;
+  if (plan.displaces || plan.place || plan.lifts || plan.gathers.length > 0) return true;
+  const state = await copyState(db, row.id);
   if (plan.copiedBecause)
-    return !(state.settled?.of === row.duplicateOf && state.settled.because === plan.copiedBecause);
+    return !(
+      state.settled?.of === row.duplicateOf &&
+      state.settled.because === plan.copiedBecause &&
+      !state.open
+    );
   return !state.open;
 }
 

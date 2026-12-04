@@ -53,7 +53,7 @@ import { followReceiptPayment, withoutLine } from '../receipts/follow';
 import { receiptRefusal } from '../receipts/refusals';
 import { untypedReceiptUpload } from '../receipts/untyped';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
-import { recordPersonsCopy } from './copies';
+import { oneNumberPair, recordPersonsCopy, recordPersonsNotCopy } from './copies';
 import { keptInOldDecimals } from './currency';
 import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
 import { dossierSources, invoiceFacts, meantForDossier } from './intake';
@@ -422,6 +422,9 @@ export const financeRouteDossier = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockDossier(tx, ctx, input.dossierId);
     await expectVersion(tx, row, input.expectedVersion);
+    // A copy is in its invoice's business: it is placed only once it is reopened as an invoice of its own.
+    if (row.status === 'duplicate')
+      throw financeError('not_ready', 'This is a copy of another invoice. Reopen it first.');
     await letDraftGo(tx, ctx, row, ownerId);
     const [admin] = await tx
       .select({ id: financeAdministrations.id })
@@ -637,13 +640,21 @@ export const financeActOnDossier = financeCommand({
           return toFinanceDossier(tx, saved.row);
         }
         await letDraftGo(tx, ctx, row, ownerId);
+        const sameNumber = () =>
+          financeError(
+            'duplicate_number',
+            'Another invoice here has the same supplier and number. Change the number first.',
+            { dossierId: row.duplicateOf },
+          );
         // Record the accepted twin pair before re-checking twins or planning again (also when *Duplicate* already
-        // closed the question, or on *Reopen*). Never overrides two numbered documents of the same kind.
+        // closed the question, or on *Reopen*). Never overrides two numbered documents of the same kind: those are
+        // refused also while the copy waits for a business, where it would only be settled as the copy again.
         if (row.status === 'duplicate' && row.duplicateOf) {
           const [target] = await tx
             .select()
             .from(financeDossiers)
             .where(and(eq(financeDossiers.id, row.duplicateOf), eq(financeDossiers.burrowId, ctx.burrow.id)));
+          if (target && oneNumberPair(row, target)) throw sameNumber();
           if (
             target &&
             !NOT_LIVE_DOSSIER_STATUSES.includes(target.status as DossierStatus) &&
@@ -660,7 +671,12 @@ export const financeActOnDossier = financeCommand({
             'Another invoice here has the same supplier and number. Change the number first.',
             { dossierId: twin.id },
           );
-        if (row.status === 'duplicate') await answer(['possible_duplicate'], { duplicate: false });
+        if (row.status === 'duplicate' && row.duplicateOf) {
+          // The owner's word is kept, also when Finance had settled it without a question: the two are never settled
+          // as one again by themselves.
+          const said = await answer(['possible_duplicate'], { duplicate: false, of: row.duplicateOf });
+          if (said.length === 0) await recordPersonsNotCopy(tx, ctx, bumped, row.duplicateOf, by);
+        }
         const status = row.status === 'error' ? 'error' : 'needs_review';
         const saved = await save(
           { ...bumped, status, duplicateOf: null },

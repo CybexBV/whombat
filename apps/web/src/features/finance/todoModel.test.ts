@@ -146,6 +146,19 @@ describe('a To do row', () => {
       ctx,
     );
     expect(receipt.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    // Once the other one is no invoice of its own, the box takes *No, keep both* again.
+    for (const status of ['not_invoice', 'duplicate'] as const) {
+      const gone = todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier,
+          duplicateOf: { ...dossier, id: 'fds_0', status },
+        }),
+        ctx,
+      );
+      expect(gone.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
+    }
     const numberlessCopy = todoRow(
       item({
         group: 'choice',

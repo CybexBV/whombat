@@ -4,11 +4,13 @@
  * apps (Finance, and the Inbox when a question came or went), and hand a dossier that is ready to booking.
  *
  * Every save lets Finance settle copies (`copies.ts`): an invoice that takes its mail's payment receipt's place makes
- * that receipt its copy first, in the same transaction, so the one-live-invoice index never sees both live; and when a
- * dossier changes what twins compare, or stops being live, Finance's own copies of it are planned again after it.
+ * that receipt its copy first, in the same transaction, so the one-live-invoice index never sees both live; documents
+ * from its mail that wait for a business become its copies after it is written (or, when it is the receipt, the
+ * waiting invoice takes its place and business); and when a dossier changes what twins compare, or stops being live,
+ * Finance's own copies of it are planned again after it.
  */
 import { type DossierStatus, newId } from '@whombat/core';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, ne, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeProposals } from '../../db/schema/index';
@@ -17,7 +19,7 @@ import { dossierNeedsAutoAiRead, SKIP_STATUSES, stopAiReads } from '../ai-readin
 import { dayIn } from '../dates';
 import { emitFinanceHook } from '../hooks';
 import { publishFinanceChanged } from '../module';
-import { copyDecidedBy, recordOwnCopy } from './copies';
+import { copyState, type Placement, placementOf, recordOwnCopy } from './copies';
 import { copyPlanChanges, type PlanOptions, planDossier, relatedThatFits, unlinkElsewhere } from './plan';
 import { type QuestionChanges, type Settled, syncQuestions } from './questions';
 import { currencyOfFields, grossOfFields, NOT_LIVE_DOSSIER_STATUSES } from './twins';
@@ -34,6 +36,11 @@ export interface SaveOptions {
   from?: string | null;
   /** Whether Finance's own copies of it are planned again when it changes what twins compare (default yes). */
   cascade?: boolean;
+  /**
+   * Runs once the row is written, before anything else is planned from it: a new dossier's documents are attached here,
+   * so the copies settled after it read its mail and text.
+   */
+  afterWrite?: (row: DossierRow) => Promise<void>;
 }
 
 export interface Saved {
@@ -91,10 +98,15 @@ export async function saveDossier(
     ? []
     : await tx.select().from(financeDossiers).where(eq(financeDossiers.id, next.id));
   const plan = await planDossier(tx, next, { settlesCopies: true, ...options.plan });
+  // A copy Finance settled follows its original's business; an invoice that waited takes its receipt's.
+  const placed: DossierRow = plan.place
+    ? { ...next, adminId: plan.place.adminId, routing: plan.place.routing }
+    : next;
+  if (plan.place) placed.relatedDossierId = await relatedThatFits(tx, placed);
   // The payment receipt this invoice takes the place of becomes its copy before the invoice is written live.
-  if (plan.displaces) await giveWay(tx, ctx, plan.displaces, next.id, options.ownerId);
+  if (plan.displaces) await giveWay(tx, ctx, plan.displaces, placed, options.ownerId);
   const values: DossierRow = {
-    ...next,
+    ...placed,
     checks: plan.checks,
     status: plan.status,
     duplicateOf: plan.duplicateOf,
@@ -161,10 +173,12 @@ export async function saveDossier(
         .where(eq(financeDossiers.id, next.id))
         .returning();
   if (!row) throw new Error('finance dossier not saved');
-  if (moved) await unlinkElsewhere(tx, ctx, row);
+  if (options.afterWrite) await options.afterWrite(row);
+  if (moved || plan.place) await unlinkElsewhere(tx, ctx, row);
   // Finance's own decision closes the copy question first, so the change's own answer never reads as a person's.
-  if (plan.copiedBecause) await recordOwnCopy(tx, ctx, row, plan.copiedBecause);
-  const questions = await syncQuestions(tx, ctx, row, plan.wanted, options.settled);
+  const ownClosed = plan.copiedBecause ? await recordOwnCopy(tx, ctx, row, plan.copiedBecause) : [];
+  const synced = await syncQuestions(tx, ctx, row, plan.wanted, options.settled);
+  const questions: QuestionChanges = { asked: synced.asked, closed: [...ownClosed, ...synced.closed] };
   await ctx.emit({
     type: 'finance.dossier_changed',
     kind: 'System',
@@ -181,12 +195,18 @@ export async function saveDossier(
     },
   });
   publishFinanceChanged(ctx, options.ownerId, row.adminId, ['dossiers', 'questions', 'documents']);
-  if (options.from !== undefined && options.from !== row.adminId)
-    publishFinanceChanged(ctx, options.ownerId, options.from, ['dossiers', 'questions']);
+  const earlier = new Set(
+    [options.from, next.adminId].filter((id) => id !== undefined && id !== row.adminId),
+  );
+  for (const adminId of earlier)
+    publishFinanceChanged(ctx, options.ownerId, adminId as string | null, ['dossiers', 'questions']);
   if (questions.asked > 0 || questions.closed.length > 0)
     publishHomeChanged(ctx, [options.ownerId], ['needsYou']);
   if (row.status === 'ready')
     emitFinanceHook(ctx, 'dossiersReady', { burrowId: ctx.burrow.id, dossierIds: [row.id] });
+  // Documents from its mail that wait for a business become its copies; a waiting invoice takes its receipt's place.
+  for (const waiting of plan.gathers) await becomeCopy(tx, ctx, waiting, row, options.ownerId);
+  if (plan.lifts) await liftInvoice(tx, ctx, plan.lifts, row, options.ownerId);
   if (options.cascade !== false) {
     const originals = [
       ...(before && changesTwins(before, row) ? [row.id] : []),
@@ -222,9 +242,9 @@ const planAgain = (ctx: Pick<ApplyContext, 'now' | 'burrow'>): PlanOptions => ({
 });
 
 /**
- * Plans one of Finance's own copies again from today's facts, and saves it only when that changes something (it
- * stops being a copy, points to another, takes its receipt's place, or its question opens or settles). A person's
- * copy stays as they left it. True when it was saved.
+ * Plans one of Finance's own copies again, and saves it only when that changes something (it stops being a copy, points
+ * to another, moves, takes its receipt's place, or its question opens or settles). A person's copy stays as they left
+ * it. True when it was saved.
  */
 export async function planCopyAgain(
   tx: Tx,
@@ -233,10 +253,15 @@ export async function planCopyAgain(
   ownerId: string,
 ): Promise<boolean> {
   if (row.status !== 'duplicate' || !row.duplicateOf) return false;
-  if ((await copyDecidedBy(tx, row.id)) !== 'finance') return false;
+  if ((await copyState(tx, row.id)).person) return false;
   const plan = planAgain(ctx);
   if (!(await copyPlanChanges(tx, row, plan))) return false;
-  await saveDossier(tx, ctx, { ...row, version: row.version + 1 }, { ownerId, plan, settled: { by: null } });
+  await saveDossier(
+    tx,
+    ctx,
+    { ...row, version: row.version + 1 },
+    { ownerId, plan, settled: { by: null }, from: row.adminId },
+  );
   return true;
 }
 
@@ -262,23 +287,34 @@ async function planCopiesOf(tx: Tx, ctx: ApplyContext, originalId: string, owner
 }
 
 /**
- * A live payment receipt gives way to the invoice from its mail: booking's own draft of it goes (booking drafts the
- * invoice), and it becomes the invoice's copy, settled by Finance. Its copies are planned again once the invoice is
- * written, so none of them takes the place first.
+ * A live payment receipt gives way to the invoice from its mail (`invoice`, about to be written, in the business it will
+ * be in): it becomes the invoice's copy. Its copies are planned again once the invoice is written, so none of them
+ * takes the place first.
  */
 async function giveWay(
   tx: Tx,
   ctx: ApplyContext,
   receipt: DossierRow,
-  invoiceId: string,
+  invoice: Pick<DossierRow, 'id' | 'adminId' | 'routing'>,
   ownerId: string,
 ): Promise<void> {
-  const [row] = await tx
-    .select()
-    .from(financeDossiers)
-    .where(eq(financeDossiers.id, receipt.id))
-    .for('update');
-  if (!row) return;
+  await becomeCopy(tx, ctx, receipt, invoice, ownerId, { cascade: false });
+}
+
+/**
+ * Finance makes a live dossier a copy of `of` by itself (the same mail): booking's own draft of it goes (booking drafts
+ * the invoice), and it moves into `of`'s business when it is elsewhere.
+ */
+async function becomeCopy(
+  tx: Tx,
+  ctx: ApplyContext,
+  copy: DossierRow,
+  of: Pick<DossierRow, 'id' | 'adminId' | 'routing'>,
+  ownerId: string,
+  options: { cascade?: boolean } = {},
+): Promise<void> {
+  const [row] = await tx.select().from(financeDossiers).where(eq(financeDossiers.id, copy.id)).for('update');
+  if (!row || !isLive(row.status) || row.status === 'booked') return;
   const drafts = await tx
     .update(financeProposals)
     .set({ status: 'superseded', version: sql`${financeProposals.version} + 1`, updatedAt: ctx.now })
@@ -291,15 +327,63 @@ async function giveWay(
     )
     .returning({ id: financeProposals.id });
   if (drafts.length > 0) publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', 'bank']);
+  const place: Placement | null = placementOf(row, of);
   await saveDossier(
     tx,
     ctx,
-    { ...row, status: 'duplicate', duplicateOf: invoiceId, version: row.version + 1 },
+    { ...row, status: 'duplicate', duplicateOf: of.id, version: row.version + 1 },
     {
       ownerId,
-      plan: { ...planAgain(ctx), copyOf: { of: invoiceId, because: 'same_mail' } },
+      plan: { ...planAgain(ctx), copyOf: { of: of.id, because: 'same_mail', place } },
       settled: { by: null },
-      cascade: false,
+      from: row.adminId,
+      ...(options.cascade === false ? { cascade: false } : {}),
     },
   );
+  await relinkCreditNotes(tx, ctx, row.id, of.id);
+}
+
+/**
+ * The waiting invoice from a receipt's mail takes the receipt's place and business, the receipt just written as its
+ * copy: it is planned as any dossier placed by itself, so booking drafts it once it is ready.
+ */
+async function liftInvoice(
+  tx: Tx,
+  ctx: ApplyContext,
+  invoice: DossierRow,
+  receipt: DossierRow,
+  ownerId: string,
+): Promise<void> {
+  const [row] = await tx
+    .select()
+    .from(financeDossiers)
+    .where(eq(financeDossiers.id, invoice.id))
+    .for('update');
+  if (!row || !isLive(row.status) || row.adminId !== null || !receipt.adminId) return;
+  await saveDossier(
+    tx,
+    ctx,
+    { ...row, adminId: receipt.adminId, routing: receipt.routing, version: row.version + 1 },
+    { ownerId, plan: planAgain(ctx), settled: { by: null }, from: row.adminId },
+  );
+  await relinkCreditNotes(tx, ctx, receipt.id, row.id);
+}
+
+/** Credit notes, not booked, that point to a dossier that became a copy point to the invoice kept instead. */
+async function relinkCreditNotes(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  fromId: string,
+  toId: string,
+): Promise<void> {
+  await tx
+    .update(financeDossiers)
+    .set({ relatedDossierId: toId, version: sql`${financeDossiers.version} + 1`, updatedAt: ctx.now })
+    .where(
+      and(
+        eq(financeDossiers.burrowId, ctx.burrow.id),
+        eq(financeDossiers.relatedDossierId, fromId),
+        ne(financeDossiers.status, 'booked'),
+      ),
+    );
 }
