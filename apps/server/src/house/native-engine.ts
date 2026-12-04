@@ -87,10 +87,32 @@ export interface NativeEngineOptions {
   reconnectMaxMs?: number;
   /** How long a first Add a source waits for the house service to start once its marker is written (20 s). */
   startWaitMs?: number;
-  onStateChanged?: (sourceId: string) => void;
+  /** `capabilityIds`: the native capability ids that changed (`encodeNativeCapabilityId`), when one push says. */
+  onStateChanged?: (sourceId: string, capabilityIds?: readonly string[]) => void;
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string) => void;
+  /**
+   * House automations: whether the server brings them in step after `hello` (the house service then holds new
+   * triggers until it has), told once the socket is up, and handed what the house service says about them.
+   */
+  syncAutomations?: () => boolean;
+  onConnected?: () => void;
+  onAutomationPush?: (push: HouseServiceAutomationPush) => void;
 }
+
+/** What the Apple Home bridge's side of the server hears from the house service. */
+export interface NativeAppleHomeListener {
+  /** The house service answered hello: it may have restarted and needs Apple Home's settings again. */
+  connected(): void;
+  disconnected(): void;
+  act(push: Extract<HouseServicePush, { event: 'homekit_act' }>): void;
+  statusPushed(push: Extract<HouseServicePush, { event: 'homekit_status' }>): void;
+}
+/** What the house service says about its automations: a run, a notice, a helper value, a valve or siren left on. */
+export type HouseServiceAutomationPush = Extract<
+  HouseServicePush,
+  { event: 'automation_run' | 'automation_notice' | 'automation_helper' | 'automation_deadline_failed' }
+>;
 
 interface PendingRpc {
   resolve: (value: unknown) => void;
@@ -224,9 +246,12 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #reconnectMaxMs: number;
   /** How long a first Add a source waits for the house service to start. */
   readonly startWaitMs: number;
-  readonly #onStateChanged?: (sourceId: string) => void;
+  readonly #onStateChanged?: (sourceId: string, capabilityIds?: readonly string[]) => void;
   readonly #onRegistryChanged?: (sourceId: string) => void;
   readonly #onHealthChanged?: (sourceId: string) => void;
+  readonly #syncAutomations?: () => boolean;
+  readonly #onConnected?: () => void;
+  readonly #onAutomationPush?: (push: HouseServiceAutomationPush) => void;
 
   /** Attached House sources: sourceId -> metadata. */
   readonly #sources = new Map<string, AttachedSource>();
@@ -260,6 +285,7 @@ export class NativeHouseEngine implements HouseEngine {
   #reqSeq = 0;
   readonly #pending = new Map<string, PendingRpc>();
   readonly #stopQuarantineWatch: () => void;
+  #appleHome: NativeAppleHomeListener | null = null;
 
   /** Tracks checkpoint exports by `AdminSocket` drain `requestId`. */
   readonly #checkpointExports = new Map<string, { state: 'running' | 'done'; promise: Promise<void> }>();
@@ -276,6 +302,9 @@ export class NativeHouseEngine implements HouseEngine {
     this.#onStateChanged = options.onStateChanged;
     this.#onRegistryChanged = options.onRegistryChanged;
     this.#onHealthChanged = options.onHealthChanged;
+    this.#syncAutomations = options.syncAutomations;
+    this.#onConnected = options.onConnected;
+    this.#onAutomationPush = options.onAutomationPush;
 
     this.#stopQuarantineWatch =
       services.maintenance?.onQuarantineChange?.((quarantined) => {
@@ -348,6 +377,10 @@ export class NativeHouseEngine implements HouseEngine {
     }
   }
 
+  setAppleHomeListener(listener: NativeAppleHomeListener | null): void {
+    this.#appleHome = listener;
+  }
+
   /** Starts the background connection loop when `WHOMBAT_HOUSE_SOCKET` is configured. */
   start(): void {
     if (this.#closed || !this.isConfigured) return;
@@ -392,6 +425,24 @@ export class NativeHouseEngine implements HouseEngine {
   /** Returns all currently attached sourceIds mapped to `instanceId`. */
   sourcesForInstance(instanceId: string): string[] {
     return [...(this.#instanceSources.get(instanceId) ?? [])];
+  }
+
+  /** Returns the latest cached native device descriptors (including hardware identifiers) for an instance. */
+  getCachedDevices(instanceId: string): HouseServiceNativeDevice[] {
+    return [...(this.#devices.get(instanceId) ?? [])];
+  }
+
+  /** Fetches fresh devices and live states for one native instance from `@whombat/house` and updates cache. */
+  async fetchInstanceDevices(instanceId: string): Promise<HouseServiceInstanceDevices | null> {
+    if (!this.isConfigured || this.#closed) return null;
+    try {
+      const res = await this.request('devices', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+      const entry = res.instances.find((i) => i.instanceId === instanceId) ?? null;
+      if (entry) this.#cacheInstanceDevices(entry);
+      return entry;
+    } catch {
+      return null;
+    }
   }
 
   /* HouseEngine interface ------------------------------------------------------------------------- */
@@ -523,6 +574,7 @@ export class NativeHouseEngine implements HouseEngine {
           kind: req.capabilityKind,
           action: actionToSend,
           notAfter,
+          ...(req.deadline ? { deadline: req.deadline } : {}),
         },
         Math.max(1, notAfter - Date.now()) + HOUSE_SERVICE_ACT_GRACE_MS,
       );
@@ -908,6 +960,7 @@ export class NativeHouseEngine implements HouseEngine {
           token,
           quarantined: this.services.maintenance?.quarantined ?? false,
           ...(this.#localAddress !== undefined ? { localAddress: this.#localAddress } : {}),
+          ...(this.#syncAutomations?.() ? { syncAutomations: true } : {}),
         },
         DEFAULT_RPC_TIMEOUT_MS,
       );
@@ -940,6 +993,8 @@ export class NativeHouseEngine implements HouseEngine {
           this.#onRegistryChanged?.(src.sourceId);
         }
       }
+      this.#appleHome?.connected();
+      this.#onConnected?.();
       return true;
     } catch (err) {
       this.services.log.warn(
@@ -1069,6 +1124,12 @@ export class NativeHouseEngine implements HouseEngine {
 
   #handlePush(push: HouseServicePush): void {
     switch (push.event) {
+      case 'automation_run':
+      case 'automation_notice':
+      case 'automation_helper':
+      case 'automation_deadline_failed':
+        this.#onAutomationPush?.(push);
+        return;
       case 'devices_changed': {
         this.#devices.set(push.instanceId, push.devices);
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
@@ -1082,9 +1143,10 @@ export class NativeHouseEngine implements HouseEngine {
           stateMap = new Map();
           this.#states.set(push.instanceId, stateMap);
         }
-        stateMap.set(encodeNativeCapabilityId(push.deviceKey, push.capabilityKey), push.state);
+        const changed = encodeNativeCapabilityId(push.deviceKey, push.capabilityKey);
+        stateMap.set(changed, push.state);
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
-          this.#onStateChanged?.(sourceId);
+          this.#onStateChanged?.(sourceId, [changed]);
         }
         return;
       }
@@ -1114,9 +1176,16 @@ export class NativeHouseEngine implements HouseEngine {
           lastPressedAt: iso,
         });
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
-          this.#onStateChanged?.(sourceId);
+          this.#onStateChanged?.(sourceId, [extId]);
         }
+        return;
       }
+      case 'homekit_act':
+        this.#appleHome?.act(push);
+        return;
+      case 'homekit_status':
+        this.#appleHome?.statusPushed(push);
+        return;
     }
   }
 
@@ -1125,6 +1194,7 @@ export class NativeHouseEngine implements HouseEngine {
     this.#authenticated = false;
     this.#lineParts = [];
     this.#lineBytes = 0;
+    this.#appleHome?.disconnected();
 
     for (const [id, p] of this.#pending) {
       this.#pending.delete(id);

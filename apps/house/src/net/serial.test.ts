@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { createConnection, createServer, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -277,8 +278,24 @@ describe('openSerialBridge', () => {
   });
 });
 
-describe('serialport bundle stub', () => {
-  it('aliases serialport and @serialport/bindings-cpp in the esbuild bundle so no native module loads', async () => {
+describe('serialport stand-ins', () => {
+  const bridgeOnly = /only through its serial bridge \(host\.serial\)/;
+
+  /** The stand-in as the install has it: zigbee-herdsman imports `@serialport/bindings-cpp` at start. */
+  const installedBinding = () => {
+    const herdsman = realpathSync(createRequire(import.meta.url).resolve('zigbee-herdsman/package.json'));
+    return createRequire(herdsman)('@serialport/bindings-cpp') as {
+      autoDetect(): { list(): Promise<unknown[]>; open(options: unknown): Promise<unknown> };
+    };
+  };
+
+  it('lists no ports in the install and refuses to open one, naming the serial bridge', async () => {
+    const binding = installedBinding().autoDetect();
+    expect(await binding.list()).toEqual([]);
+    await expect(binding.open({ path: '/dev/ttyUSB0', baudRate: 115200 })).rejects.toThrow(bridgeOnly);
+  });
+
+  it('aliases serialport and @serialport/bindings-cpp in the esbuild bundle to the same stand-in', async () => {
     const dir = makeTempDir('house-serialport-stub-');
     const entry = join(dir, 'entry.ts');
     const out = join(dir, 'bundle.mjs');
@@ -313,14 +330,23 @@ describe('serialport bundle stub', () => {
       LinuxBinding: { list(): Promise<unknown[]>; open(): Promise<unknown> };
     };
 
-    expect(() => new loaded.SerialPort({ path: '/dev/ttyUSB0', baudRate: 115200 })).toThrow(
-      /ctx\.serialBridge/,
-    );
-    expect(() => new loaded.DefaultSerialPort({ path: '/dev/ttyUSB0' })).toThrow(/ctx\.serialBridge/);
+    expect(() => new loaded.SerialPort({ path: '/dev/ttyUSB0', baudRate: 115200 })).toThrow(bridgeOnly);
+    expect(() => new loaded.DefaultSerialPort({ path: '/dev/ttyUSB0' })).toThrow(bridgeOnly);
     expect(await loaded.SerialPort.list()).toEqual([]);
     expect(await loaded.list()).toEqual([]);
     expect(await loaded.autoDetect().list()).toEqual([]);
-    await expect(loaded.autoDetect().open()).rejects.toThrow(/ctx\.serialBridge/);
     expect(await loaded.LinuxBinding.list()).toEqual([]);
+
+    // The bundle and the install refuse with the very same words.
+    const bundled = await loaded
+      .autoDetect()
+      .open()
+      .catch((err: Error) => err.message);
+    const installed = await installedBinding()
+      .autoDetect()
+      .open({ path: '/dev/ttyUSB0' })
+      .catch((err: Error) => err.message);
+    expect(bundled).toMatch(bridgeOnly);
+    expect(bundled).toBe(installed);
   });
 });

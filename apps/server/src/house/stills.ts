@@ -130,6 +130,7 @@ export async function readHouseCameraImage(
     roomName,
     readOnly: cap.readOnly || src.readOnly,
     needsCode: cap.meta.needsCode,
+    entityCategory: cap.meta.entityCategory,
   });
   if (!viewerCanSeeCapability(viewer, classification)) throw notFound('Camera');
 

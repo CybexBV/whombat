@@ -10,6 +10,7 @@
 
 import {
   ApiError,
+  type AutomationListRow,
   automationActionText,
   automationWaitingText,
   decisionWaiting,
@@ -25,6 +26,7 @@ import {
   type AutomationRunStep,
   type AutomationStepState,
   assessmentLine,
+  houseAutomationWhere,
   scheduleCopy,
   stepKindLabel,
   type Tone,
@@ -41,6 +43,26 @@ export {
   type RunBarTone,
   waitingLine,
 } from '@whombat/client';
+
+/** A row of the list; a house automation's says where it runs (core `houseAutomationWhere`'s `row`). */
+export type AutomationListRowWithHouse = AutomationListRow & { house?: readonly string[] };
+
+/**
+ * The list's rows with where each house automation runs: its place and what is under way, shown after On or Off;
+ * nothing for one that is off or a draft, nor for any other automation.
+ */
+export function houseRows(
+  rows: readonly AutomationListRow[],
+  automations: readonly Automation[],
+  locale: string | undefined,
+  agent: string,
+): AutomationListRowWithHouse[] {
+  const byId = new Map(automations.map((a) => [a.id, a]));
+  return rows.map((row) => {
+    const house = byId.get(row.id)?.house;
+    return house ? { ...row, house: houseAutomationWhere(house, locale, agent).row } : row;
+  });
+}
 
 /**
  * A run's status and its colour. Red says something doesn't work now, so a failed run, or one that needs a look, is
@@ -320,6 +342,7 @@ export function stepOutcome(
       if (typeof o.reason === 'string' && o.reason.trim()) return o.reason.trim();
       return null;
     case 'run_action':
+    case 'house':
       // What it did and how it came out, in one line (“Shut down nas-01 at 21:14 — it’s switching off.”).
       return typeof o.summary === 'string' && o.summary.trim() ? o.summary.trim() : null;
     case 'github_comment':

@@ -29,6 +29,8 @@ import { HouseWatchReporter } from '../session/house-watch';
 import { HOUSE_PENDING_DELAY_MS, houseSetupPreviewAvailable } from './index';
 import { rememberHouseStatus } from './status';
 
+export * from './alarm-react';
+
 const h = api.house;
 const FRESH_MS = 30_000;
 const NO_PAGES: readonly never[] = [];

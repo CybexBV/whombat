@@ -709,6 +709,22 @@ function buildDoorSummary(
     open,
     locked,
     alarmState: doorKind === 'alarm' ? (cap.state.alarmState ?? null) : null,
+    ...(doorKind === 'alarm' && cap.state.alarmTargetMode !== undefined
+      ? { alarmTargetMode: cap.state.alarmTargetMode }
+      : {}),
+    ...(doorKind === 'alarm' && cap.state.alarmDeadlineAt !== undefined
+      ? { alarmDeadlineAt: cap.state.alarmDeadlineAt }
+      : {}),
+    ...(doorKind === 'alarm' && cap.state.alarmBypassedNames !== undefined
+      ? { alarmBypassedNames: cap.state.alarmBypassedNames }
+      : {}),
+    ...(doorKind === 'alarm' && cap.state.alarmTriggerSensor !== undefined
+      ? { alarmTriggerSensor: cap.state.alarmTriggerSensor }
+      : {}),
+    ...(doorKind === 'alarm' && cap.state.alarmTriggerRoom !== undefined
+      ? { alarmTriggerRoom: cap.state.alarmTriggerRoom }
+      : {}),
+    ...(doorKind === 'alarm' && cap.meta.isWhombatAlarm ? { isWhombatAlarm: true } : {}),
     needsCode: Boolean(cap.meta.needsCode),
     available: cap.available,
     stale: cap.state.stale,

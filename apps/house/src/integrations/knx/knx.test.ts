@@ -1970,6 +1970,124 @@ describe('KNX integration end-to-end', () => {
     expect(net.openUdpSockets.size).toBe(0);
   });
 
+  it('drops a queued gate telegram whose deadline passes or whose signal fires, and never resends past the deadline', async () => {
+    const ctx = fakeContext();
+    const net = new FakeKnxNetwork(() => ctx.now());
+    const gw = net.addGateway({
+      host: '192.0.2.56',
+      port: 3671,
+      name: 'Deadline Gateway',
+      individualAddress: '1.1.56',
+      serialHex: '00ef26500956',
+      mac: [0x00, 0x11, 0x22, 0x33, 0x44, 0x56],
+      supportedFamilies: [
+        [ServiceFamily.CORE, 1],
+        [ServiceFamily.TUNNELLING, 1],
+      ],
+    });
+    const capability = (key: string, kind: 'light' | 'switch', name: string, ga: string) => ({
+      key,
+      kind,
+      name,
+      readOnly: false,
+      deviceClass: null,
+      unit: null,
+      matter: true,
+      addresses: { switchGa: { ga, dpt: '1.001' } },
+    });
+    const inst = await createKnxIntegration(net.transport()).start(
+      ctx,
+      {
+        mode: 'tunnel_udp',
+        host: '192.0.2.56',
+        port: 3671,
+        multicastAddress: KNX_MULTICAST_ADDRESS,
+        individualAddress: '1.1.56',
+        clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
+        serialNumber: '00ef26500956',
+        name: 'Deadline Gateway',
+        devices: [
+          {
+            key: 'ga:1/0/1',
+            name: 'Hall light',
+            suggestedRoom: 'Hall',
+            capabilities: [capability('light:1/0/1', 'light', 'Hall light', '1/0/1')],
+          },
+          {
+            key: 'ga:7/0/1',
+            name: 'Gate',
+            suggestedRoom: 'Outside',
+            capabilities: [capability('switch:7/0/1', 'switch', 'Gate', '7/0/1')],
+          },
+        ],
+      },
+      recordEvents(),
+    );
+    const light = (extra: { notAfter?: number } = {}) =>
+      inst.act(
+        actionRequest({
+          deviceKey: 'ga:1/0/1',
+          capabilityKey: 'light:1/0/1',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+          ...extra,
+        }),
+      );
+    const gate = (extra: { notAfter?: number; signal?: AbortSignal }) =>
+      inst.act(
+        actionRequest({
+          deviceKey: 'ga:7/0/1',
+          capabilityKey: 'switch:7/0/1',
+          kind: 'switch',
+          action: { kind: 'door', command: 'open' },
+          ...extra,
+        }),
+      );
+    const packets = (ga: string) => gw.rawTunnelPackets.filter((p) => p.ga === ga).length;
+    const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+    // Let the startup reads of both addresses go first.
+    for (let i = 0; i < 3; i++) {
+      ctx.advance(KNX_STARTUP_READ_PACE_MS);
+      await flushMicrotasks();
+    }
+    const gateReads = packets('7/0/1');
+
+    // The light's first ACK is lost, so its resend goes at 1 s; the gate's deadline passes while it waits its turn.
+    gw.dropAcks = 1;
+    const first = light();
+    const lateGate = gate({ notAfter: ctx.now() + 500 });
+    await flushMicrotasks();
+    ctx.advance(1000);
+    await flushMicrotasks();
+    expect(await first).toMatchObject({ outcome: 'done' });
+    expect(await lateGate).toEqual(notReached);
+
+    // Given up while it waits: it leaves the queue at once and never goes out.
+    gw.dropAcks = 1;
+    const second = light();
+    const giveUp = new AbortController();
+    const abandoned = gate({ signal: giveUp.signal });
+    await flushMicrotasks();
+    giveUp.abort();
+    expect(await abandoned).toEqual(notReached);
+    ctx.advance(1000);
+    await flushMicrotasks();
+    expect(await second).toMatchObject({ outcome: 'done' });
+    expect(packets('7/0/1')).toBe(gateReads);
+
+    // A light whose ACK is lost isn't sent again once its deadline passed: it may have switched, so not confirmed.
+    gw.dropAcks = 5;
+    const before = packets('1/0/1');
+    const unacked = light({ notAfter: ctx.now() + 500 });
+    await flushMicrotasks();
+    ctx.advance(1000);
+    await flushMicrotasks();
+    expect(await unacked).toMatchObject({ outcome: 'not_confirmed' });
+    expect(packets('1/0/1')).toBe(before + 1);
+
+    await inst.stop();
+  });
+
   it('recovers from heartbeat timeout (sending best-effort DISCONNECT_REQUEST), keeps stale until each telegram arrives, and stops on signal abort', async () => {
     const ctx = fakeContext();
     const net = new FakeKnxNetwork(() => ctx.now());

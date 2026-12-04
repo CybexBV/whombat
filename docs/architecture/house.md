@@ -21,10 +21,10 @@ state and people's coordinates never enter Postgres.
   `HouseColdWatch`, presence and alert shapes, room-screen shapes `HouseRoomScreen*`, and ids) and
   `packages/core/src/house/` (`access.ts`, `classify.ts`, `doors.ts`, `scenes.ts`, `project.ts`, `presence.ts`,
   `alerts.ts`, `room-screen.ts`) plus EN/NL copy in `packages/core/src/i18n/messages/house.ts`. Every capability has its
-  own id, availability, read-only flag,
-  ranges/steps, `seenWith`
-  (and optional `alsoSeenWith`) and `actedWith` rules, and door actions by kind. Door classes and `HA_SENSITIVE_WORDS`
-  run before everyday defaults (including door contacts checking the room name); unmapped Home Assistant domains stay
+  own id, availability, read-only flag, ranges/steps, `seenWith` (and optional `alsoSeenWith`) and `actedWith` rules,
+  and door actions by kind. Door classes and door words (whole words, `matchesDoorWords`; alarms and sirens aren't door
+  words) run before everyday defaults (including door contacts checking the room name); a setting
+  (`meta.entityCategory` `config` or `diagnostic`) is the owner's and never a door; unmapped Home Assistant domains stay
   owner-only; an explicit owner device class applies to every capability of that device (readings included); inferred
   door devices without everyday controls stay hidden from viewers lacking `doors` (in rooms and Technical alike, and
   mixed devices omit `deviceClass`); and Technical placement only tightens visibility without loosening a capability's
@@ -45,7 +45,10 @@ state and people's coordinates never enter Postgres.
   session minor 46, `HOUSE_MEMBERS_MINOR`; scenes from session minor 48, `HOUSE_SCENES_MINOR`; presence, alerts, and
   stills from session minor 49, `HOUSE_PRESENCE_ALERTS_MINOR`; room screens from session minor 50,
   `HOUSE_ROOM_SCREENS_MINOR`; setup preview, setup `deviceClasses` and Beaufort wind `windBft` from session minor 51,
-  `HOUSE_SETUP_PREVIEW_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 53, `HOUSE_NATIVE_MINOR`; alarm mode from 55,
+  `HOUSE_ALARM_MINOR`; Home Assistant automations from 56, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 57,
+  `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
+  `HOUSE_HISTORY_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
@@ -85,7 +88,7 @@ state and people's coordinates never enter Postgres.
     the connection's `callTarget`, checks domain/service/feature bits (refusing missing `supported_features` on covers
     and alarms), resolves climate targets with `resolveClimateTarget` (unit-aware rounding and bound snapping), refuses
     unknown states on doors and toggles, derives `toggle`'s outcome from HA's reported state, blocks door-word matches
-    on `house.act`, and tags every thrown error with a structured `HouseActionErrorCode` (`houseActionErrorCodeOf`,
+    on `house.act` unless the entity is a setting (`namesADoor`), and tags every thrown error with a structured `HouseActionErrorCode` (`houseActionErrorCodeOf`,
     mapping `not_allowed` to `'not_allowed'`).
 - Server House module: `apps/server/src/house/`:
   - `engine.ts`: unified `HouseEngine` interface for sources.
@@ -147,7 +150,10 @@ state and people's coordinates never enter Postgres.
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
     `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
-    `presence.ts`, `alerts.ts`, `stills.ts`, `index.ts`.
+    `presence.ts`, `alerts.ts`, `stills.ts`, `apple-home.ts`, `apple-home-feeder.ts`, `apple-home-principal.ts`,
+    `history-recorder.ts`, `history-sql.ts`, `history-reads.ts`, `history-import.ts`, the automations' own
+    `automations-service.ts`, `automations-commands.ts`, `automations-lookup.ts`, `automations-state.ts`,
+    `automations-watch.ts`, `automations-agent.ts` and `automations-notify.ts`, and `index.ts`.
 - Desk widget bridge: `apps/server/src/desk/widgets/house-ha.ts` (wired through `desk/widgets/things.ts` and
   `things/kinds/home/ha-controls.ts`) overlays Home Assistant desk widgets (`controls`, `home-now`, `rooms`, `cameras`,
   and `forecast`'s current reading) from House's live snapshot and routes Home Assistant control actions (`ha-switch`,
@@ -157,15 +163,27 @@ state and people's coordinates never enter Postgres.
   shapes, `applyRoomScreenLiveUpdate`, `roomScreenWidgets`, and fixtures) and `packages/client/src/session/room-screen.ts`
   (`RoomScreenController` plus `sessionOps` wrappers for `house.roomScreens.*` and `screen.house.*`).
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
-  `0083_house_inventory`, `0084_house_scenes`, `0085_house_presence_alerts`, `0086_house_room_screens` and
+  `0083_house_inventory`, `0084_house_scenes`, `0085_house_presence_alerts`, `0086_house_room_screens`,
   `0088_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
-  `house_sources.native_integration`): `houses`
-  (including `spot`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`,
-  `house_devices` (including `name_number`), `house_capabilities` (including `phase` and `cold_watch`), `house_scenes`,
-  `house_for_you`, `house_people_map`, `house_permissions`, `house_actions` (with nullable `scene_id`),
-  `house_inventories` (last read snapshot and sealed short-lived Home Assistant admin token),
+  `house_sources.native_integration`), `0090_house_alarm`, `0091_house_ha_automations`, `0092_house_moving`,
+  `0093_house_apple_home`, `0094_house_history` and `0095_house_automations`: `houses` (including `spot` and, from
+  `0093_house_apple_home`, `apple_home`), `house_sources` (including `excluded_entities` with timestamps and, from
+  `0094_house_history`, `energy_prefs`), `house_groups`,
+  `house_rooms`, `house_devices` (including `name_number`, and from `0092_house_moving` the Home Assistant registry ids
+  `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's `origin_ha_*` columns),
+  `house_capabilities` (including `phase`, `cold_watch` and a moved capability's `origin_ha_entity_id`),
+  `house_scenes`, `house_for_you`, `house_people_map`, `house_permissions`, `house_actions` (with nullable
+  `scene_id`), `house_inventories` (last read snapshot and sealed short-lived Home Assistant admin token),
   `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_alert_events`,
-  `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), and `principals.revoked_at`.
+  `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), `principals.revoked_at`,
+  `house_alarms` (one alarm mode per house: settings, state, deadlines and siren deadlines), from
+  `0091_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
+  and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0092_house_moving`
+  `house_moves`, `house_bridge_hidden` and `house_ha_automation_handoffs` (see “Moving a device off Home Assistant”),
+  from `0094_house_history` (`apps/server/src/db/schema/house-history.ts`) the history tables (see “History and
+  energy”), and from `0095_house_automations` (`apps/server/src/db/schema/house-automations.ts`) `house_automations`,
+  `house_helpers`, `house_sequences`, `house_automation_deadlines`, `house_automation_state`
+  and `house_automation_alerts`.
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
   esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
   server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
@@ -178,13 +196,18 @@ state and people's coordinates never enter Postgres.
     `WHOMBAT_HOUSE_BRIDGE_PORTS`, opens the SQLite store, binds the `0660` Unix socket, signals `sd_notify READY=1` via
     `systemd-notify` once both are open, starts the integration host in the background, and stops gracefully on
     `SIGTERM`/`SIGINT` (`STOPPING=1`). A stray uncaught error or rejection is logged and the program keeps running
-    (`crash-guard.ts`). The bundle build (`scripts/build.mjs`) fails on any native addon.
+    (`crash-guard.ts`). The bundle build (`scripts/build.mjs`) fails on any native addon. `serialport` and
+    `@serialport/bindings-cpp` are one pure-JS stand-in, `stubs/serialport-bindings-cpp/index.cjs`, in the bundle (the
+    build aliases them to it) and in the install (pnpm's override): listing ports finds none, and opening one fails with
+    one error saying the house service opens sticks only through its serial bridge.
   - `store/store.ts`, `store/migrations.ts`, `store/seal.ts`: `node:sqlite` (`DatabaseSync`, WAL mode) with additive
     migrations and a stored compatibility floor (`store_version`, `store_floor`), `instances` with AES-256-GCM sealed
     config (fresh 12-byte random nonce per write, AAD binding instance id and integration), `instance_kv` for each
     instance's sealed keys (`ctx.store`), `integration_ports`, `cached_devices` and `cached_states` for immediate
-    readings across restarts, and the SHA-256 hash of the service token bound on the first `hello`. The cache is
-    written with `synchronous = NORMAL`; config, keys, the token, ports and the pause flag with `FULL`.
+    readings across restarts, `service_kv` (sealed key-value entries per service scope, such as the Apple Home bridge's
+    pairing data under `apple_home`), the automations' own tables (from store migration `0003_automations`), and the
+    SHA-256 hash of the service token bound on the first `hello`. The cache is written with `synchronous = NORMAL`;
+    config, keys, the token, ports and the pause flag with `FULL`. `store/backup-export.ts` writes checkpoint backups.
   - `host/host.ts` and `net/` (`interfaces.ts`, `mdns.ts`, `ssdp.ts`, `fetch.ts`, `serial.ts`): runs every integration
     listed in `INTEGRATIONS` (`src/integrations/index.ts`); gives each integration its own `listenerPorts` from
     `WHOMBAT_HOUSE_LISTEN_PORTS` (kept in `integration_ports`, the same for its setups and every instance); supplies
@@ -198,10 +221,17 @@ state and people's coordinates never enter Postgres.
     left out one by one, and readings of devices the instance doesn't list are dropped; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
     action gets `notAfter` (at most 20 s ahead) and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
     1 s later, if it throws or if its answer doesn't fit (only the integration answers `failed`, when it knows nothing
-    was sent). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
+    was sent). The host hands an integration no action whose `notAfter` passed or whose signal fired on its way in
+    (`not_reached`). Each integration checks both right before its command goes to the device, after any queue,
+    connection, lock, ping or retry wait (`integrations/deadline.ts`), answers `not_reached` when nothing went out,
+    ends its requests and waits with the action's signal and never retries past `notAfter`; Z-Wave's and Matter's door
+    deadlines and Zigbee's send gate end by `notAfter` too. A Zigbee door, lock, gate, valve, siren or alarm command
+    goes out at once or not at all; an everyday command to a sleeping Zigbee device waits in herdsman until the device
+    wakes and is answered `not_confirmed`, saying so (`zigbeeSendRule` in `zigbee/door-send-guard.ts`). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
     `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
   - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
-    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
+    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (the
+    `seconds` a button, pairing window or form step says it waits, at most 270, and 20 s, else a minute; a turn
     past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
     and by themselves an hour after their last turn or file piece (the server ends them sooner); staging an earlier run
     left is cleared at start; setup files arrive in pieces (one file held at a time, sha256 checked), and a
@@ -212,7 +242,8 @@ state and people's coordinates never enter Postgres.
 - **Socket wire contract (`packages/core/src/house/service-contract.ts`)**: versioned Zod JSON lines accepting the
   current and previous protocol version (`hello`, `status`, `discover`, `setup.begin`/`continue`/`cancel`,
   `setup.file`/`fileDone`, `instance.remove`/`enable`/`disable`, `device.remove`, `devices`, `act`, `still`, `export`,
-  `quarantine`, `network`, plus the four push events). Line limits are 16 KiB before authentication and 16 MiB after;
+  `quarantine`, `network`, the Apple Home methods `homekit.configure`/`update`/`status`/`unpair`/`reset`/`answer`,
+  plus the push events, `homekit_act` and `homekit_status` among them). Line limits are 16 KiB before authentication and 16 MiB after;
   setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
   otherwise): the house service starts it only before then and otherwise answers `not_reached`.
 - **Server native engine and setup ops (session minor `53`, owner only)**:
@@ -262,6 +293,78 @@ state and people's coordinates never enter Postgres.
     folders. Restored
     house services start paused and control nothing (and begin no setup) until the server's
     `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
+
+## House automations
+
+- **One list, one owner.** A house automation is a row of the Automations list whose definition carries a
+  `HouseAutomationProgram` in `definition.house` (outer `triggers` and `steps` empty). Saving runs the allowlist and
+  `decideHouseAutomationPlacement` (`apps/server/src/house/automations-lookup.ts`); `house_automations` keeps who runs
+  it (`owner`: `house`, `server` or nobody), where placement wants it (`target_runner`), the program's `revision`, the
+  revision the house service confirmed, and the state the screens show (`running_in_house`, `running_in_server`,
+  `turning_off`, `moving_to_house`, `moving_to_server`, `off`). The state machine is `automations-state.ts`; every
+  change goes through the commit pipeline (`automations-commands.ts`, signed by the smart-home principal for the
+  engines' own events). A move or a turn-off waits until the old engine said it stopped. The list's glance, Dusty's
+  plan card and the automation's page (`packages/core/src/automations/house-program.ts`) read the steps inside branches
+  and loops too, and saving checks every server step there.
+- **The house service** (`apps/house/src/automations/runner.ts`) runs the core engine over its SQLite store
+  (definitions as versioned copies, deadlines, helpers, pending notices, interval anchors, run records and the alerts
+  of valves and sirens it couldn't switch off), switches overdue valves and sirens off first after a restart, closes
+  runs a restart cut short as stopped, and talks socket protocol v2, answering the server one request at a time. After
+  a start or a reconnect it holds every trigger until the server's `automations.sync` (the copies to run, helpers,
+  presence with its version, spot, climate limits, the switch-off times the server still keeps, saved or not yet) or
+  the hold's end, so only the newest revisions run: a held trigger starts its automation only when the sync left it at
+  the same revision, and the sync drops only handed-over switch-off times it took before the sync arrived. It gets back
+  what happened while it was away, finished runs 200 at a time through `automations.ackRuns`; a notice made during the
+  sync is kept and pushed once the sync is done. `automations.upsert`, `automations.remove` (answering whether a run was still going),
+  `automations.helper`, `automations.presence` (newer versions only) and `automations.spot` follow changes;
+  `automations.dropDeadline` clears a switch-off time the server handed over with an `act` (kept in memory and still
+  answered when saving it fails), and
+  `automations.ackDeadlines` tells it an alert is recorded. The house pushes `automation_run`, `automation_notice`,
+  `automation_helper` and `automation_deadline_failed` (once when it opens, and its settling, again after a restart
+  until acknowledged).
+- **The server engine** (`automations-service.ts`, `HouseAutomationsService`) runs the same core engine per burrow
+  for automations placed in the server, acting through `HouseService.engineFor(kind).act`. Its deadlines, schedule
+  anchors, alarm firing start and last-active time live in `house_automation_deadlines` and `house_automation_state`;
+  pending actions aren't replayed after a restart. A native valve or siren it turns on takes its switch-off time along
+  in the `act`, so the house service switches it off on time while the server is down; the server drops it there once
+  it cleared. In both engines a device already on keeps its switch-off time until the new turn-on went through, and
+  gets it back when that failed. Foreign steps commit `house.automation_foreign_step`, which checks the step again and never acts on a
+  house device: `post_message` posts, `dispatch_agent` posts one plain line and briefs the assistant in a turn with
+  trigger `automation` for the person, `request_approval` makes an approval card the step waits on until the answer
+  comes or its run is cancelled; a card nobody waits on any more closes as declined by the automation
+  (`house.automation_question_withdrawn`). While `NewerAutomationsGate.houseAutomationsReady()` says not yet, neither engine
+  runs house automations: the server engine runs none and the house gets none in its sync. A housekeeping job every
+  30 s visits every burrow with house automations or a kept switch-off time, reading its house once, sends a changed
+  spot, sends the sync again when the device facts, limits or the gate changed (writing only what its answers change),
+  decides placement again, switches off an automation whose device may no longer be used when two visits in a row see
+  it (`house.automation_not_allowed`, which says so in its room and keeps why in `house_automations.off_reason`),
+  switches one it switched off that way back on once that is allowed (`house.automation_allowed_again`; any change by
+  its person clears the reason), and tells the owner once when an automation has been Turning off… for two minutes
+  while the house service can't be reached.
+- **Runs, notices and helpers.** A run stopped by its own steps (an error, the step budget, a loop's round limit)
+  is recorded as failed; one stopped from outside only as stopped. A run is recorded once, when it ends (`automation_runs` with trigger kind `house`,
+  steps of kind `house`, kept once per `house:<runId>`), with `house.automation.ran` or `house.automation.refused` in
+  the audit log. Notices are posted by the automation's principal in its room or the owner's chat; one made while the
+  server was away says the local time it happened, and only each automation's latest is posted after an outage.
+  Helpers keep the newest value by `changedAt` (`house_helpers`); sequences live in `house_sequences`; presence in
+  `house_automation_state`. The house's spot is the box's place and time zone.
+- **Moves and brought-over automations.** The service tells device moves that house automations run
+  (`registerHouseAutomationsReady`) only while the release gate is open and a runtime for brought-over Home Assistant
+  automations is registered (`setHouseHaAutomationRuntime`). Nothing registers one: the engines read only
+  `house_automations`, `house_helpers` and `house_sequences`, never `house_ha_automation_imports`, so a brought-over
+  automation can't be turned on and take-over moves are refused with `house_automations_required`. Whombat's own alarm
+  has no `house_capabilities` row, so it isn't in the catalog either engine reads: a house automation neither starts on
+  it nor arms it, and a siren step runs only while a Home Assistant alarm the catalog holds is firing.
+- **Watching** (`automations-watch.ts`): `house.automation_failed` and `house.automation_refused` start off,
+  `house.automation_deadline_failed` starts on; open problems are `house_automation_alerts` rows shown in Needs You
+  (source `house-automations`). A valve or siren left on is logged once, when its alert opens, and the alert settles
+  when its switch-off time clears in any way (switched off at its time, by someone else, replaced).
+- **Ops (session minor 60, `HOUSE_AUTOMATIONS_MINOR`, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
+  `sequenceSet`, `presenceSet`, `watch` and `setWatch`. `Automation.house` carries the ownership view for the list and
+  the automation's page on web and phone, which show Waiting for the house while the house hasn't taken the
+  newest revision and offer no Try it. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
+  `NewerAutomationsGate.houseAutomationsReady()` reads `0095_house_automations` from `runtime_releases`; apps below
+  minor 60 get house automations without their program (`automations/older-apps.ts`).
 
 ## Discovery, mapping, and outages
 
@@ -477,6 +580,43 @@ form:
   app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
+- The house's own integrations are set up from House settings (owner only; `docs/decisions/house-setup-screens.md`):
+  Add a source and each integration's page stack inside the settings sheet (`HouseNativeScreens.tsx`, with the step
+  renderer in `HouseSetupSteps.tsx` on web and `HouseNativeSetup.tsx` on the phone). `packages/client/src/houseNative/`
+  holds what both apps share: the hooks over `house.native.*` (each call waiting as long as the box may take for it,
+  asking again every 2 s while the house service starts, cancelling a setup when its screen closes, files the box
+  would count over 32 KiB through the `house-setup-file` upload, a new integration put into House with
+  `house.rooms.set`, a set up again that ends on another instance counted as a new integration), the device list from
+  `house.devices` filtered by `sourceId`, and the words. Matter, Zigbee and Z-Wave have no Set up again; Z-Wave's
+  device removal asks the person to press the device's button. The phone deletes a picked setup file's cached copy once
+  it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
+  the turn's own English `words`, then a plain line; never a raw key. A box below `HOUSE_NATIVE_MINOR` keeps the connections list.
+  `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
+
+## Alarm mode
+
+Whombat's own alarm, one per house, for houses without an alarm panel or that used Home Assistant's `manual` one.
+Decisions are in [house-alarm.md](../decisions/house-alarm.md).
+
+- **Where it lives**: the state machine is pure in `packages/core/src/house/alarm/` (`machine.ts`, `model.ts`,
+  `ha-manual.ts` for mapping Home Assistant's `manual` panel), with clock, timers and side effects injected. The server
+  runs it: `HouseAlarmManager` (`apps/server/src/house/alarm-runtime.ts`) holds one machine per house inside
+  `HouseService`, reads sensors through the engines (`engineFor`), reloads whenever the house refreshes, and recovers
+  state and deadlines at start-up (`attachHouseAtStartup`). Settings, state, left-out and active sensors and siren
+  deadlines live in `house_alarms` and change only through the commit pipeline (`alarm-commands.ts`).
+- **What people see**: an enabled alarm is a built-in `alarm` capability (`kind: 'alarm'`, `doorKind: 'alarm'`, seen
+  and worked with `doors`, engine `native` with Whombat's own device, capability and source ids and no house source
+  row). It is armed and disarmed only through `house.door` (`arm_home`, `arm_away`, `arm_night`, `disarm`); arming names
+  the sensors it leaves out (open, or not reporting).
+- **Who may do what**: the owner reads and changes its settings with `house.alarm.get` and `house.alarm.set`
+  (`HOUSE_ALARM_MINOR`, owner only, out of Dusty's settings tools). People with `doors` arm and disarm it, members by
+  the members rules (`houseViewerFor`). House automations may only arm it. Dusty has `house_alarm_status` and
+  `house_alarm_arm` (`alarm-tools.ts`) when the asker, found as for every House tool (`resolveHouseAsker`), may arm; no
+  tool disarms it.
+- **Sirens and alerts**: sirens sound through the automation engine's siren deadlines (`soundAlarmSiren`,
+  `silenceAlarmSirens`, at most five minutes, switched off after a restart that passed the deadline). Entering
+  `triggered` sends one breakthrough push to the people with `alerts` (`alarm-notify.ts`); a camera in the sensor's room
+  is handed to the still follow-up hook (`setStillFollowUp`).
 
 ## Backup files
 
@@ -545,7 +685,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   pipeline into `house_inventory_decisions` and survive refreshes; every part resolves to `moved`, `decided`, or
   `blocking`. A device is `moved` only when Whombat serves it through a live (`gone_at IS NULL`) non-Home Assistant
   `house_devices` row matching its HA device or entity ids (`server` stays a takeover grouping and never marks items
-  `moved` by itself; milestone 5's move step records those HA ids on the moved Whombat rows), integration decisions are
+  `moved` by itself; a move records those HA ids on the moved Whombat rows, as “Moving a device off Home Assistant” says), integration decisions are
   inherited by undecided devices, and status rolls up across each integration's devices. `house.inventory.read` serves
   the stored last read immediately, returns top-level `summary` counts, and pages every section (`integrations`,
   `devices`, `automations`, `scripts`, `scenes`, `helpers`, `notifications`, `apple_home`) under a 48 KiB UTF-8 byte
@@ -627,3 +767,289 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   mDNS to the required `bind` interfaces (while `hap-nodejs` listens on `0.0.0.0`/`::` behind the house service's
   firewall), catches TCP listen errors with a timeout, serializes `start`/`stop`/`rebind`/`unpair`/`reset`, unlinks
   rebuilt accessories' `ControllerStorage`, and exposes the setup code and `X-HM://` QR payload.
+- **Running in the house service (`apps/house/src/host/apple-home.ts`)**: `AppleHomeHost` holds one bridge per box and
+  follows what the server says over the socket. `homekit.configure { enabled, houseId, picks, snapshot }` turns it on
+  or off and replaces the picks and the house; `homekit.update` carries a new house or only changed states. When on,
+  it imports `apps/house/src/homekit/`: the esbuild bundle is one file, and its `hap-nodejs` part is evaluated on
+  that first import only. It takes its port from the listener block under the port owner `service:apple_home` (kept
+  across restarts, the first free port after SSDP's, `21001` by default), binds mDNS to the box's home-network
+  address, and keeps every HAP key in the sealed `service_kv` scope `apple_home`. The scope also records the house id
+  it belongs to: before a bridge starts for a house the scope doesn't name (another house, or keys kept without a
+  house), the scope is wiped, so pairings never carry over to another house; a reset while off keeps only that house
+  id. Each step runs one at a time; a busy port, a missing home
+  network, a failed import or a failed start becomes `failed` with a `problem` and a retry with backoff, never a
+  crash. A paused (restored) house service stops the bridge until it is released. Status changes go to the server as
+  `homekit_status` pushes; `homekit.status { withPairing }` reads the status, with the setup code and QR payload only
+  when asked. Every HAP write becomes a `homekit_act` push (`requestId`, `houseId`, `deviceId`, `capabilityId`,
+  `action`, `notAfter` 8 s ahead) and resolves when the server sends `homekit.answer`. Without a connected server it
+  fails at once; with no answer after 8.5 s it reports not confirmed, before the Home app gives up on the write at
+  9 s. When the server has been gone 30 s, every bridged
+  device shows as unavailable until it is back.
+- **Feeding and acting from the server (`apps/server/src/house/apple-home*.ts`)**: the owner's settings are
+  `houses.apple_home` (`{ enabled, picks }`, `HouseAppleHomeSettings` in `@whombat/core`), written only by
+  `house.appleHome.set` through the commit pipeline, which refuses more than 149 distinct picked devices
+  (`too_many_devices`, worded in the owner's language). One house per box may have Apple Home on. `AppleHomeFeeder`
+  (owned by `HouseService`, listening to `NativeHouseEngine`) sends `homekit.configure` with the picked devices of
+  that house (every source, Home Assistant included, in pick order, each with only the capabilities Apple Home shows,
+  and every room for names) whenever the socket connects or the settings change, also sending `enabled: false` on
+  connect so a bridge left on by an earlier setting stops. While the house service is connected but refuses, it tries
+  again with backoff (2 s doubling to 60 s), and at once when a `homekit_status` push arrives. It reads the house with
+  `loadHouseSnapshot`'s `deviceIds`, loading only the picked devices (no outside weather). Only changes that touch a
+  picked device reach it: state changes of a picked device's entity or native capability (the engines name them),
+  health changes of its source, and structural changes (`emitReset`); a change during set-up is fed right after it.
+  They go out throttled: a structural change, or more changed states than one `homekit.update` carries (4000), sends
+  the whole house, otherwise only changed states. A `homekit_act` push runs as the burrow's system principal “Apple
+  Home” (`system = 'apple_home'`) through `house.act` or `house.door` with its `notAfter`, after the server checks
+  again, against fresh settings and the one device read, that the device is picked and that the door rules
+  (`checkAppleHomeWrite`) let the command through; the answer goes back with `homekit.answer`. That principal acts as
+  a member whose permissions follow the picks (`see` and `use`, `doors` only when a picked door can act), so the
+  owner's climate limits, `modeActedWith`, read-only rules and action records apply. Inside the commit, and again
+  before sending, `validateHouseActionTarget` reads the picks as they are then and lets an Apple Home action through
+  only for an everyday pick or a picked door whose policy allows the command (`appleHomeActionAllowed`). `house.act`
+  and `house.door` refuse an action past its `notAfter` (`not_reached`) at commit and again before sending. Having Apple Home on keeps the house
+  service's manager marker on (turning it off lets the marker go when nothing else uses the house service), and the release gate that guards native setup guards turning it on.
+- **Owner-only ops (session minor `58`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status with the setup code, QR
+  payload and paired controllers; a secret op), `house.appleHome.set` (on/off and picks, receipt),
+  `house.appleHome.devices` (paged candidates with how each would show and what is picked),
+  `house.appleHome.fromHa` (picks suggested from Home Assistant's HomeKit Bridge: `readHaAppleHomeBridges` reads
+  the stored inventory, each bridge's filter matched with `appleHomeBridgesForEntities`; nothing is saved until the owner sets picks), `house.appleHome.unpair` (one controller or all) and
+  `house.appleHome.reset` (a new bridge and setup code; a secret op). Unpair and reset are never resent. The apps read
+  `house.appleHome` again for the bridge's status; no realtime event carries it.
+
+## House automations (`packages/core/src/house/automations/`)
+
+One pure model and engine run House automations in the house service and in the server's direct path; decisions
+are in [house-automations.md](../decisions/house-automations.md) and
+[house-automation-model-2.md](../decisions/house-automation-model-2.md).
+
+- **Model (`model.ts`)**: a `HouseAutomationProgram` has triggers, conditions and steps; a named sequence
+  (`HouseSequenceDefinition`) has steps. Steps act on a device, a scene or a helper, notify, wait a fixed time, call a
+  named sequence, or run a server step (`foreign`), and they nest: `if` (`then`, `else`), `choose` (up to ten options
+  and a `default`), `repeat` (a count up to 100, or `while`/`until` a check holds), `wait_for` (until a trigger fires
+  or a device check holds, for at most a day, going on, ending the steps or ending the whole run when the time runs
+  out) and `condition` (ends the steps quietly when it doesn't hold). The schema is built level by level for at most
+  five nested branch or loop steps; `validateHouseAutomationStructure` checks step ids, check depth, cycles, the
+  shared depth of branches and sequence calls, the 500 expanded steps (a counted loop counts as often as it repeats)
+  and that no `wait_timed_out` check sits among the automation's own checks. `nestedStepLists`
+  and `stepOwnConditions` let every checker walk inside a step.
+- **Safety and placement (`allowlist.ts`, `placement.ts`)**: the allowlist judges every step inside every branch and
+  loop as it judges a top-level one, at save time and again right before each device action; placement reads every
+  step, check and wait trigger, so one bridged device anywhere puts the automation on the server.
+- **Engine (`engine.ts`, `engine-flow.ts`, `engine-waits.ts`, `engine-executor.ts`)**: a run is a stack of frames (its
+  own steps, a named sequence, the path a branch took, a loop's round) that `driveHouseRun` works through; every
+  device, scene, helper or notify step goes through `executeAutomationStep`, so deadlines, siren and watering rules
+  apply wherever it sits. A failed `condition`, or a `wait_for` that runs out without going on, ends the named sequence
+  it is in or else the run (`run_completed` with `endedBy`); a `wait_for` with `onTimeout: 'end_run'` ends the whole
+  run. A `wait_for` on triggers is matched by a stand-in entry next to the automations, so held triggers work the same
+  there; a stand-in entry only ever ends its run's wait and never starts a run. A loop round that sent a device command
+  without waiting pauses 250 ms (`REPEAT_ROUND_PAUSE_MS`) before the next, and reads its checks after the pause; a
+  loop that doesn't let go stops the run after 100 rounds (`repeat_limit_reached`), and every run has a 500-step
+  budget. Waits end when the engine stops and nothing resumes them at the next start.
+
+## Home Assistant automations
+
+Home Assistant's automations, scripts, scenes and helpers become Whombat's in four layers; decisions are in
+[house-ha-automations.md](../decisions/house-ha-automations.md).
+
+- **Translator (pure, `packages/core/src/house/ha-automations/`)**: turns one stored read
+  (`HouseHaMigrationSnapshot`) and the house's mapping (`HouseHaTranslationContext`: live capabilities with their
+  safety classification, rooms and floors by Home Assistant area and floor id, confirmed people, climate limits, time
+  zone) into `HouseHelperDefinition`s with their current state, `HouseSceneDefinition`s, `HouseSequenceDefinition`s
+  and `HouseAutomationProgram`s, in that order so references resolve. Each item is `can_move`,
+  `can_move_with_changes` (with `HouseHaChange` codes) or `stays_in_ha` (with `HouseHaReason` codes, an allowlist
+  refusal carrying its exact code). Parts switched off in Home Assistant are skipped. What can't be expressed exactly
+  is refused or named as a change, never dropped: device triggers, conditions and actions resolve their entity through
+  the read's registry-id map (`entityRegistryIds`); each service call may carry only the settings listed for it
+  (`SERVICE_DATA_KEYS`); button presses stay in Home Assistant; an overnight time window on weekdays becomes two
+  one-sided windows on the same days; a check is lifted into the conditions only where it would end the whole run in
+  Home Assistant too. Branches, loops and waits come over as their own steps (`translate-steps.ts`): `if`/`else`,
+  `choose` with its default, `repeat` with a count, `while` or `until`, `wait_for_trigger` with its timeout, and a
+  `wait_template` that is a plain device check; a check between steps becomes a `condition` step at the top of an
+  automation or script and an `if` around the rest of any other block, since Home Assistant ends only that block. A
+  wait without a timeout ends the whole run after a day, and every automation that runs that script names the change.
+  Templates (also on what a wait caught), `for_each`, waits on the clock, waits side by side (also in a script a
+  `parallel` runs), empty or unreadable `choose` options and branches nested too deep stay in Home Assistant with their
+  reasons. Translated steps stop at a failure unless the original had
+  `continue_on_error: true`, and skip an unavailable target (`skipUnavailable`) the way Home Assistant does; a
+  `script.turn_on` runs in line, refused when steps follow it (after its branch too, and a loop's next rounds) and the
+  script waits or has a step that can stop the run. Light settings go through `light-values.ts`: brightness
+  in whole percent (any above zero at least 1 %, the same function the readings use), a brightness limit split the
+  way Home Assistant's 0–255 one is, and values Home Assistant refuses refused. A notification (`notify.*`, a plain
+  `telegram_bot.send_message`) keeps only its words; phone settings that change what the person gets are refused,
+  looks-only ones named. A zero `for` or `delay` is none. `sun.sun` above or below the horizon is the sun check or
+  trigger; an area Home Assistant's registry shows holds nothing a call reaches is skipped. `projectHouseHaProposal` pages the list under 48 KiB with counts;
+  `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose; the steps
+  inside a branch or loop are lines one `depth` deeper than its head line.
+- **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
+  with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
+  loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,
+  `import`, `set_enabled`, `ha_switched_off`, `remove`), which translate again inside the transaction;
+  `ha-automations-reads.ts` orchestrates the seven owner-only ops behind `HOUSE_HA_AUTOMATIONS_MINOR` (56).
+  Brought-over items live in `house_ha_automation_imports` (automations off at first, named as in Home Assistant, with
+  their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
+  read lives in `house_ha_automation_snapshots`. `ha_switched_off` decides inside its transaction whether the Whombat
+  copy is still on, and the switch-off and turn-off answers carry `nothingRunsIt` when neither runs the automation.
+  `house.haAutomations.switchOffHa` is the only op that switches Home Assistant's original off; while a move holds the
+  automation it goes through the move (“Moving a device off Home Assistant”), so both record the same.
+  A Home Assistant source with brought-over items can't be removed (`has_house_automations`), like the house itself.
+- **Hooks (`ha-automations-hook.ts`)**: the house automation runtime registers with `setHouseHaAutomationRuntime` and
+  hears every change to brought-over items; until one does, turning one on is refused. Listeners registered with
+  `registerHouseHaReplacementListener` hear each turn-on and turn-off after its signed
+  `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to offer switching the original off.
+- **Apps (`@whombat/client/house-ha-automations`)**: availability, refusal codes, cache invalidation and every code
+  phrased in English and Dutch (`houseHaAutomationsText`, including `describeSummary`), with React hooks in
+  `@whombat/client/house-ha-automations/react`. The inventory marks brought-over helpers, scripts and scenes `moved`,
+  and an automation once its Whombat copy is on and Home Assistant's is off.
+
+## Moving a device off Home Assistant
+
+`apps/server/src/house/moving.ts` (reads and the steps' server side), `commands-moving.ts` (the commits),
+`move-plan.ts` (what the preview and the switch share) and `house-triggers.ts`; decisions in
+`docs/decisions/house-moving.md`.
+
+- **Matching and preview**: `house.move.matches` pairs Home Assistant devices with devices a running native integration
+  reports, by registry identifiers, connections and serial number only (`ha_identifiers`, `ha_connections` and
+  `ha_serial_number` on `house_devices`, kept by the Home Assistant sync). `house.move.preview` gives the plan for one
+  device (`scope: 'device'`) or a whole take-over integration (`scope: 'integration'`, blocked while a device of that
+  integration in Home Assistant has no match), and the blocks that stop it. Capabilities pair in
+  `matchDeviceCapabilities`: readings by kind, class and unit; controls of one kind only when one fits on each side or
+  on proof, Home Assistant's unique id (`haUniqueId` in the capability meta, never sent to the apps) against the
+  `haUniqueIds` or `channel` the native integration gives; several controls of a kind left without proof block the
+  move, a reading left over doesn't. The switch drops what has no native partner, except that leftover controls and
+  used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
+  (`move_unmatched_control`, named), and any part a For you door tile (`unmatched_capability_in_use`) or a Whombat
+  automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and Apple Home bridges from the inventory; Whombat
+  automations (those that can't be rewritten, including ones made on the native integration's own copy of the device),
+  For you pins and screens. Whombat scenes aren't part of House yet, so the preview lists none. Device detail carries a
+  `moveOffer` for the owner when one clear match exists.
+- **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
+  `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
+  that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
+  `unique_id`, so it proves a channel's control and nothing for an id that ends otherwise, such as a channel's reading,
+  which needs `haUniqueIds`. Home Assistant's shapes:
+
+  | Integration | `unique_id` | Example | Proof to give |
+  |---|---|---|---|
+  | Shelly, a relay | `{mac}-switch:N` | `a8032ab12345-switch:0` | `channel: 0`, or the id |
+  | Shelly, its reading | `{mac}-switch:N-power` | `a8032ab12345-switch:0-power` | `haUniqueIds` |
+  | HomeWizard | `{serial}_{key}` | `5c2faf123456_total_power_import_kwh` | `haUniqueIds` |
+  | Z-Wave JS | `{homeId}.{nodeId}.{valueId}` | `3967834534.5.5-37-0-currentValue` | `haUniqueIds` |
+- **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
+  `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
+  `house.move.switch` reads the native integration fresh (never its cache; `native_source_not_answering` when it
+  doesn't answer) and refuses a plan whose capabilities changed on either side (`planStaleReason`), that would let
+  members see or use a door, lock, gate, alarm or safety capability more (`movedCapability`), or that would drop a
+  leftover control or a used part (`leftoverBlocks`). It rewrites the older Whombat automations that name a moving
+  entity (`olderAutomationRewrites`; one it can't rewrite refuses the switch): conditions compare House's words, free
+  text keeps Home Assistant's (`{{trigger.to}}` becomes `{{trigger.haTo}}`), and a number on an energy capability,
+  whose House state is its direction, is refused. It takes the
+  rollback snapshot (devices, capabilities, absorbed native rows, automation versions), moves the device row and its
+  matched capabilities onto the native source in place with the Home Assistant ids on the `origin_ha_*` columns, and
+  writes `house_bridge_hidden` rows for the moved entities (entity id and registry id) and for the device's Home
+  Assistant grouping. A matched capability keeps House's strictness in its meta (`doorKind`, `needsClass`), and the
+  native source's later syncs keep it (`keepMovedStrictness`); the device's class stays the owner's only when they set
+  it. `house.move.check` asks the native device for its states; `house.move.confirm` needs a check taken after the
+  switch that found every device and every moved capability answering, makes the hidden rows permanent and drops the
+  snapshot; `house.move.rollback` puts the rows back from the snapshot (keeping a name or class the owner changed since
+  the switch) and adds the pre-move definitions as new versions of automations nobody changed since. A take-over move
+  goes back only once Home Assistant answers for each of its devices again (`haAnsweringDeviceIdsFor` reads its states
+  once; `ha_not_answering_for_device`), which the preview says beforehand (`moveBack: 'needs_home_assistant'`). The
+  Home Assistant sync leaves out entities matching a hidden entity or registry id and, from the switch on, everything
+  in a hidden grouping, so the bridge's copy never comes back as a second device or stands in Move back's way. A device
+  an unfinished move holds, or moves onto, can't be removed (`moveHoldOnRemoval`), nor can the native integration it
+  moves onto (`moveHoldOnSources`); after the confirm removing either drops the hidden rows that go with it.
+- **Home Assistant's automations**: prepare saves a `house_ha_automation_handoffs` row for each Home Assistant
+  automation using a moved device. `followHaAutomationReplacements` (started with the house service) hears a
+  brought-over automation turned on or off and calls `notifyHaAutomationReplacementOn`/`Off`, which move it to
+  `offer_turn_off` and back. The owner switches the original off with `house.haAutomations.switchOffHa`; while a move
+  holds it, that goes through `switchOffHaAutomationForMove`: it commits the intent (`turning_off`, only while the
+  replacement is on), calls `automation.turn_off` the way every switch-off does (`switchOffHaAutomationInHa`: the held
+  admin token, else the connection's own), then commits `turned_off` or `manual_required`; the owner's
+  `confirmManual` records `manual_done`.
+- **House triggers and steps**: `HouseTriggers` follows the capabilities live automations' `house` triggers name and
+  the states they name (`houseListenedOf`), hears the house service's `onStateChanged`, and signs a change into or out
+  of a named state (`houseStateKey`: numbers compare as numbers) as `house.state_changed` (`house.noted`, Smart home
+  system principal) for the trigger scan. A `house` step acts through `house.act` as the automation's publisher
+  (`automations/house-step.ts`); one found running after a restart is marked not confirmed and never sent again. Both,
+  and the switch, wait for `houseMovingReady` on the release gate.
+- **Gates (`move-gates.ts`)**: take-over integrations need `registerHouseAutomationsReady` and devices in Home
+  Assistant's Apple Home bridge need `registerHouseAppleHomeBridgeReady`, which `AppleHomeFeeder` sets while Whombat's
+  own bridge is `running`; both start closed until the part that provides them registers.
+- **Access**: every `house.move.*` op is the owner's, at session minor 57 (`HOUSE_MOVING_MINOR`), never an MCP tool;
+  `switch`, `confirm` and `rollback` are never resent. The apps use
+  `@whombat/client/house-moving` and its React hooks.
+
+## History and energy
+
+The house's history of its readings, its energy figures and the import of Home Assistant's long-term statistics live in
+`packages/core/src/domain/house-history.ts`, `packages/core/src/house/history-units.ts`,
+`packages/core/src/house/history-rollup.ts`, `packages/core/src/house/history-energy.ts`,
+`apps/server/src/house/history-recorder.ts`, `apps/server/src/house/history-sql.ts`,
+`apps/server/src/house/history-reads.ts`, `apps/server/src/house/history-import.ts`, and
+`@whombat/client/house-history` (React hooks in `@whombat/client/house-history/react`); the apps' parts are
+`apps/web/src/features/house/` and `apps/mobile/src/screens/house/` (`HouseCapabilityHistoryChart`,
+`HouseEnergySection`). Decisions are recorded in [house-history.md](../decisions/house-history.md).
+
+- **Tables (migration `0094_house_history`)**: `house_history_hourly` (kept for good, with `origin`
+  `whombat` or `ha_import`), `house_history_short` (5-minute rows, deleted after ten days by the daily
+  `house prune history` housekeeping, in batches), `house_history_imports` (import jobs with one checkpoint per sensor
+  in `mappings`, the move's time and when a job may run again) and `house_history_forget` (removed capabilities whose
+  history is still to be deleted). Measurements store `mean`, `min`, `max`; totals `sum`, `state` and the bucket's
+  non-negative `change`; every row its `samples` and `covered_ms`. The history tables are keyed by capability and
+  bucket, with no house id and no foreign keys: an `AFTER DELETE` trigger on `house_capabilities` marks a removed
+  capability, and the hourly `house forget removed history` housekeeping deletes the marked capabilities' rows in
+  batches of 5,000 rows taken across all of them, outside the pipeline's lock.
+- **Recording**: `HouseHistoryRecorder` (one per server, started with House, idle in read-only mode) takes readings
+  from every engine: the Home Assistant bridge's `onStateChanged` with the changed entity ids, Victron after each poll,
+  the native engine with the changed capabilities, and `HouseService.notifyEngineStateChanged` for any other engine. It
+  keeps each source's capabilities cached (dropped after a sync or house change) and records only what keeps history
+  (`capabilityKeepsHistory`: from Home Assistant a reading with a `state_class` or a thermostat's temperature, never a
+  diagnostic or configuration reading, never a hidden device), a `sensor`, `energy` or `climate` reading with a number
+  and a known unit, in the unit family's canonical unit (`classifyCapabilityStatKind`,
+  `extractNumericCapabilityReading`). `HouseHistoryAccumulator` weights a measurement by how long it held (at most an
+  hour after the last reading) and tracks counters by their highest reading (a dip under 10% is noise, a deeper drop a
+  reset). Every minute the heartbeat reads each recorded capability again (a reading gone unavailable ends its value),
+  carries steady values to the current 5-minute bucket and writes the dirty buckets in one `pipeline.transactAccount`
+  batch; it also writes at 2,000 buckets and on close. In the same write Postgres makes the row of each hour that is
+  over from its 5-minute rows (`rollUpHoursStatement`); at start `recoverUnwrittenHours` makes the ones a stop left. A
+  write the database refused waits for the next minute. Upserts merge by covered time; Whombat's hour replaces an
+  imported one. At its first reading of a source the recorder reads each counter's newest stored state and sum back
+  (`counterBaselinesStatement`: one row per counter from the end of its key index). The Home Assistant bridge's base
+  subscription includes every reading that keeps history; a change of only such history-only entities is recorded
+  without a live update, unless a room someone has open shows one of them (`HaBridge.inWatchedRoom`).
+- **Reading (`HOUSE_HISTORY_MINOR`, session minor 59)**: both reads take hourly rows with the hours not written yet
+  made from their 5-minute rows (`hourlyWithLiveRows`), so they reach now. `house.history` returns one capability's
+  points for a preset or custom range (5-minute, hourly, or daily rolled up by Postgres per local day; `auto` picks by
+  span and what exists), converted to the house's temperature unit, paged by the last point's start and trimmed to
+  48 KiB, with a summary Postgres computes over the whole range. `house.energy` takes the roles of `kWh` totals from
+  Home Assistant's own energy setup (`energy/get_prefs`, read with each registry sync into
+  `house_sources.energy_prefs`) and otherwise from names (`selectEnergyCapabilities`: grid in and out, solar, battery
+  in and out, device use; an overall counter over phase and tariff counters, a lifetime counter over a daily one, an
+  inverter never a device; Victron flow power times the time it covered when there is no counter), lets Postgres add
+  up the hourly `change` per local hour, day or month of the house's time zone (`buildEnergyPeriodSpec`,
+  `energyGroupFormat`), and returns totals, home use, self-sufficiency, buckets and paged devices
+  (`aggregateHouseEnergy`). Both use House's own resolver (`houseViewerFor`): the owner sees everything, a member what their House
+  permissions show, and anything hidden answers `not_found`. `house.history.import` and `house.history.imports` (paged under 48 KiB) are owner
+  only and not member ops.
+- **Importing Home Assistant's statistics**: `importHaStatistics(services, deviceId, haEntityIds?, options)` (the
+  owner's `house.history.import`, and `onHouseDeviceMoved` / `HouseService.onDeviceMoved` for a device moved off Home
+  Assistant, with the move's entity → capability pairs and its time) matches the device's capabilities to Home
+  Assistant entities (an unpaired entity only to the one capability that fits) and commits a job through
+  `house.history.import_enqueue`. A worker per Home Assistant source runs its jobs one at a time on a short-lived
+  32 MiB read socket: `recorder/list_statistic_ids`, then hourly `recorder/statistics_during_period` pages of 30 days
+  walking back from the current hour (or the move's hour), each with the hour before for a counter's previous sum and
+  a short pause after it, asking for Whombat's units where Home Assistant knows the unit class
+  (`haStatisticsReplyUnit`), converted (`normalizeHaStatisticRows`) and written with the page's checkpoint in one
+  transaction, skipping hours Whombat recorded itself. An empty page ends a sensor after one monthly read of what lies
+  before it. For a moved device the job then waits (`not_before`) until Home Assistant has written the move's hour and
+  adds the part before the move to Whombat's own hour. Home Assistant away retries with backoff up to five runs;
+  refusals end the job with a code (`source_unavailable`, `source_refused`, `access_denied`, retried once with the
+  inventory's admin token) and per-sensor errors; asking again for the same sensors and move reopens a failed job or answers with
+  the waiting one, while other sensors or another move get a job of their own; jobs left waiting or running carry on
+  at start (`resumePendingHistoryImports`).
+- **Apps**: `@whombat/client/house-history` holds the shared chart models, formatting, `houseHistoryImportStatus` and
+  the hooks (`useHouseCapabilityHistory`, which reads every page of a range so the card ends at now;
+  `useHouseEnergyInfinite`; `useHouseHistoryImport`, which follows a running import every three seconds and reads
+  history again when it ends). The energy chart stacks what the home used by where it came from: grid in, the sun's
+  energy used at home (solar less grid out and battery in), battery out. The history card and the Energy section are
+  ready for device detail and Technical on web (`TimeChart`) and phone (`LineChart`, `ColumnChart`, `Meter`).

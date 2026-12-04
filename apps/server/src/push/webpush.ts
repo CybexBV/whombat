@@ -77,6 +77,7 @@ export const sendWebPush: PushTransport = async (config, log, device, payload) =
         privateKey: config.VAPID_PRIVATE_KEY,
       },
       TTL: 60 * 60 * 24,
+      ...(safePayload.urgent ? { urgency: 'high' as const } : {}),
     });
     const res = await outboundRequest(
       details.endpoint,

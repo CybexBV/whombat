@@ -373,6 +373,10 @@ const FILES: Record<string, number> = {
   'src/screens/house/HouseSettingsSheet.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 0,
   'src/screens/house/HouseConnectionCard.tsx': 0,
+  // The house's own integrations: a setup's choice rows (48dp each); Add a source and an integration's page use only
+  // Button.
+  'src/screens/house/HouseNativeSetup.tsx': 1,
+  'src/screens/house/HouseNativeScreens.tsx': 0,
 };
 
 interface Site {
@@ -385,8 +389,8 @@ const SWITCH_FILES: Record<string, number> = {
   // Settings → Screen (AP-5865): Show Whombat on this screen, Quiet hours, Talk, the camera; Welcome back and Done today.
   'src/managed/DeskSection.tsx': 4,
   'src/settings/DeskShowsPart.tsx': 1,
-  // An automation's On/Off on its page (automation-page.md AP-6331).
-  'src/screens/AutomationScreen.tsx': 1,
+  // An automation's On/Off on its page (automation-page.md AP-6331), and a house automation's What Whombat watches.
+  'src/screens/AutomationScreen.tsx': 2,
   // Quiet hours, and “Show message text in notifications” (push-previews.md AP-809).
   'src/settings/NotificationsSection.tsx': 2,
   // Profile → CHAT: Settle quiet threads and Settle when its code is merged (chat-settle.md AP-6156), one site.
@@ -409,6 +413,8 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/house/HouseRoomSheet.tsx': 2,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 1,
+  // A setup step's on/off field.
+  'src/screens/house/HouseNativeSetup.tsx': 1,
 };
 
 /** Finds every `<Touchable ...>` / `<Pressable ...>` (or `tags`) opening tag and its prop text (brace-depth aware). */

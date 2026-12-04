@@ -14,6 +14,7 @@ import {
 } from './direct.js';
 import { type FindMyTriggerFacts, findMyTriggerMatches } from './findmy.js';
 import { type HelpdeskTriggerFacts, helpdeskTriggerMatches } from './helpdesk.js';
+import { type HouseStateFacts, houseStateTriggerMatches } from './house.js';
 import { type MailTriggerFacts, mailTriggerMatches } from './mail.js';
 import { type ThingTriggerFacts, thingTriggerMatches } from './thing.js';
 
@@ -55,7 +56,9 @@ export type TriggerFacts =
   /** Something UniFi Protect saw on a connection a live automation listens to: the `protect.detected` event. */
   | ProtectFacts
   /** A new ticket or a customer's answer in a help desk: the `helpdesk.ticket_created` and `.requester_replied` events. */
-  | HelpdeskTriggerFacts;
+  | HelpdeskTriggerFacts
+  /** A house capability a live automation names changed state: the `house.state_changed` event. */
+  | HouseStateFacts;
 
 export function triggerMatches(trigger: AutomationTrigger, facts: TriggerFacts): boolean {
   switch (trigger.kind) {
@@ -107,6 +110,8 @@ export function triggerMatches(trigger: AutomationTrigger, facts: TriggerFacts):
       return facts.kind === 'protect' && protectTriggerMatches(trigger, facts);
     case 'helpdesk':
       return facts.kind === 'helpdesk' && helpdeskTriggerMatches(trigger, facts);
+    case 'house':
+      return facts.kind === 'house' && houseStateTriggerMatches(trigger, facts);
     default:
       return false;
   }

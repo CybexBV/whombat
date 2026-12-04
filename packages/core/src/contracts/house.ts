@@ -76,6 +76,15 @@ import {
   HouseTextKey,
 } from '../domain/house-native.js';
 import { MemberAccess, MemberRole } from '../domain/members.js';
+import {
+  HouseHelperDefinition,
+  HouseHelperId,
+  HouseHelperOperation,
+  HouseHelperState,
+  HousePresenceState,
+  HouseSequenceDefinition,
+  HouseSequenceId,
+} from '../house/automations/model.js';
 import { HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX } from '../house/inventory.js';
 import { HouseServiceId } from '../house/service-contract.js';
 import {
@@ -91,6 +100,11 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import { houseAlarmEndpoints } from './house-alarm.js';
+import { houseAppleHomeEndpoints } from './house-apple-home.js';
+import { houseHaAutomationsEndpoints } from './house-ha-automations.js';
+import { houseHistoryEndpoints } from './house-history.js';
+import { houseMoveEndpoints } from './house-moving.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
@@ -124,6 +138,9 @@ export const HOUSE_ERROR_CODES = [
   'already_exists',
   'name_mismatch',
   'has_native_devices',
+  'has_house_automations',
+  'automation_not_allowed',
+  'automation_invalid',
   'invalid_group',
   'room_required',
   'invalid_cursor',
@@ -143,6 +160,8 @@ export const HOUSE_ERROR_CODES = [
   'not_sharing',
   'invalid_timestamp',
   'not_temperature_sensor',
+  'invalid_range',
+  'no_matching_sensors',
   'release_gate_closed',
   'house_service_unavailable',
   'house_service_starting',
@@ -151,7 +170,47 @@ export const HOUSE_ERROR_CODES = [
   'use_upload_stream',
   'upload_busy',
   'native_instance_not_found',
+  'no_device_match',
+  'ambiguous_device_match',
+  'house_automations_required',
+  'apple_home_bridge_required',
+  'automation_cannot_rewrite',
+  'move_already_in_progress',
+  'move_not_found',
+  'move_invalid_state',
+  'move_already_confirmed',
+  'device_already_moved',
+  'native_device_missing',
+  'replacement_not_ready',
+  'manual_turn_off_required',
+  'ambiguous_capability_match',
+  'integration_device_unmatched',
+  'move_plan_stale',
+  'move_would_loosen_access',
+  'move_check_failed',
+  'move_in_progress',
+  'move_unmatched_control',
+  'unmatched_capability_in_use',
+  'native_source_not_answering',
+  'ha_not_answering_for_device',
   'already_set_up',
+  'invalid_sensor',
+  'invalid_siren',
+  'invalid_recipient',
+  'alarm_disabled',
+  'alarm_not_disarmed',
+  'has_house_automations',
+  'not_movable',
+  'missing_dependency',
+  'already_imported',
+  'import_not_found',
+  'ha_read_only',
+  'ha_access_denied',
+  'not_read',
+  'house_automations_unavailable',
+  'replacement_off',
+  'still_on',
+  'in_use',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -628,6 +687,8 @@ export const HouseNativeIntegrationSummary = z.object({
   sharing: HouseIntegrationSharing,
   textKeys: z.array(HouseTextKey),
   canDiscover: z.boolean(),
+  /** One instance per box that adds devices while it runs (Matter, Zigbee, Z-Wave); absent from older boxes. */
+  single: z.boolean().optional(),
 });
 export type HouseNativeIntegrationSummary = z.infer<typeof HouseNativeIntegrationSummary>;
 
@@ -685,6 +746,103 @@ export const HouseNativeInstanceRemoveBody = z.object({
   instanceId: HouseNativeInstanceId,
 });
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// House automations supporting state: helpers, sequences, presence, watch checks (session minor 60, `HOUSE_AUTOMATIONS_MINOR`)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HOUSE_AUTOMATION_WATCH_CHECK_IDS = [
+  'house.automation_failed',
+  'house.automation_refused',
+  'house.automation_deadline_failed',
+] as const;
+export const HouseAutomationWatchCheckId = z.enum(HOUSE_AUTOMATION_WATCH_CHECK_IDS);
+export type HouseAutomationWatchCheckId = z.infer<typeof HouseAutomationWatchCheckId>;
+
+export const HouseHelperView = z.object({
+  definition: HouseHelperDefinition,
+  state: HouseHelperState,
+});
+export type HouseHelperView = z.infer<typeof HouseHelperView>;
+
+export const HouseAutomationsHelpersResponse = z.object({
+  helpers: z.array(HouseHelperView),
+});
+export type HouseAutomationsHelpersResponse = z.infer<typeof HouseAutomationsHelpersResponse>;
+
+export const HouseAutomationsHelperSetBody = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('upsert'), definition: HouseHelperDefinition }).strict(),
+  z.object({ action: z.literal('remove'), helperId: HouseHelperId }).strict(),
+  z
+    .object({
+      action: z.literal('operate'),
+      helperId: HouseHelperId,
+      operation: HouseHelperOperation,
+    })
+    .strict(),
+]);
+export type HouseAutomationsHelperSetBody = z.infer<typeof HouseAutomationsHelperSetBody>;
+
+export const HouseAutomationsHelperSetResponse = z.object({
+  helper: HouseHelperView.nullable(),
+  removed: z.boolean().optional(),
+});
+export type HouseAutomationsHelperSetResponse = z.infer<typeof HouseAutomationsHelperSetResponse>;
+
+export const HouseAutomationsSequencesResponse = z.object({
+  sequences: z.array(HouseSequenceDefinition),
+});
+export type HouseAutomationsSequencesResponse = z.infer<typeof HouseAutomationsSequencesResponse>;
+
+export const HouseAutomationsSequenceSetBody = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('upsert'), sequence: HouseSequenceDefinition }).strict(),
+  z.object({ action: z.literal('remove'), sequenceId: HouseSequenceId }).strict(),
+]);
+export type HouseAutomationsSequenceSetBody = z.infer<typeof HouseAutomationsSequenceSetBody>;
+
+export const HouseAutomationsSequenceSetResponse = z.object({
+  sequence: HouseSequenceDefinition.nullable(),
+  removed: z.boolean().optional(),
+});
+export type HouseAutomationsSequenceSetResponse = z.infer<typeof HouseAutomationsSequenceSetResponse>;
+
+export const HouseAutomationsPresenceSetBody = z.object({
+  personId: PrincipalId,
+  state: HousePresenceState,
+});
+export type HouseAutomationsPresenceSetBody = z.infer<typeof HouseAutomationsPresenceSetBody>;
+
+export const HouseAutomationsPresenceSetResponse = z.object({
+  personId: PrincipalId,
+  state: HousePresenceState,
+  updatedAt: Timestamp,
+});
+export type HouseAutomationsPresenceSetResponse = z.infer<typeof HouseAutomationsPresenceSetResponse>;
+
+export const HouseAutomationWatchCheckView = z.object({
+  id: HouseAutomationWatchCheckId,
+  title: z.string(),
+  on: z.boolean(),
+  startsOn: z.boolean(),
+});
+export type HouseAutomationWatchCheckView = z.infer<typeof HouseAutomationWatchCheckView>;
+
+export const HouseAutomationsWatchResponse = z.object({
+  checks: z.array(HouseAutomationWatchCheckView),
+});
+export type HouseAutomationsWatchResponse = z.infer<typeof HouseAutomationsWatchResponse>;
+
+export const HouseAutomationsSetWatchBody = z.object({
+  checkId: HouseAutomationWatchCheckId,
+  on: z.boolean(),
+});
+export type HouseAutomationsSetWatchBody = z.infer<typeof HouseAutomationsSetWatchBody>;
+
+export const HouseAutomationsSetWatchResponse = z.object({
+  checkId: HouseAutomationWatchCheckId,
+  on: z.boolean(),
+});
+export type HouseAutomationsSetWatchResponse = z.infer<typeof HouseAutomationsSetWatchResponse>;
 
 /** Removes one device of a native hub or controller from the house service, unpairing it where it can. */
 export const HouseNativeDeviceRemoveBody = z.object({
@@ -811,6 +969,8 @@ export const houseEndpoints = {
     query: z.object({
       filter: HouseDevicesFilter.default('all'),
       q: z.string().trim().max(80).optional(),
+      /** Only the devices of this source (an integration's page lists its own devices). */
+      sourceId: HouseSourceId.optional(),
       cursor: Cursor.optional(),
       limit: limitQuery(HOUSE_DEVICES_DEFAULT_LIMIT, HOUSE_DEVICES_MAX_LIMIT),
     }),
@@ -1092,6 +1252,73 @@ export const houseEndpoints = {
     response: z.object({ removed: z.boolean() }),
   }),
 
+  'automations.helpers': endpoint({
+    id: 'house.automations.helpers',
+    method: 'GET',
+    path: '/burrows/:burrow/house/automations/helpers',
+    summary: 'List house automation helpers and their current runtime states (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseAutomationsHelpersResponse,
+  }),
+
+  'automations.helperSet': endpoint({
+    id: 'house.automations.helperSet',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/helpers',
+    summary: 'Create, update, remove, or operate on a house automation helper (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsHelperSetBody,
+    response: HouseAutomationsHelperSetResponse,
+  }),
+
+  'automations.sequences': endpoint({
+    id: 'house.automations.sequences',
+    method: 'GET',
+    path: '/burrows/:burrow/house/automations/sequences',
+    summary: 'List named house automation sequences (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseAutomationsSequencesResponse,
+  }),
+
+  'automations.sequenceSet': endpoint({
+    id: 'house.automations.sequenceSet',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/sequences',
+    summary: 'Create, update, or remove a named house automation sequence (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsSequenceSetBody,
+    response: HouseAutomationsSequenceSetResponse,
+  }),
+
+  'automations.presenceSet': endpoint({
+    id: 'house.automations.presenceSet',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/presence',
+    summary: 'Set whether a person is home, away or unknown for house automations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsPresenceSetBody,
+    response: HouseAutomationsPresenceSetResponse,
+  }),
+
+  'automations.watch': endpoint({
+    id: 'house.automations.watch',
+    method: 'GET',
+    path: '/burrows/:burrow/house/automations/watch',
+    summary: 'Read What Whombat watches settings for house automations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseAutomationsWatchResponse,
+  }),
+
+  'automations.setWatch': endpoint({
+    id: 'house.automations.setWatch',
+    method: 'POST',
+    path: '/burrows/:burrow/house/automations/watch',
+    summary: 'Turn a house automation watch check on or off (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAutomationsSetWatchBody,
+    response: HouseAutomationsSetWatchResponse,
+  }),
+
   'native.deviceRemove': endpoint({
     id: 'house.native.deviceRemove',
     method: 'POST',
@@ -1102,6 +1329,16 @@ export const houseEndpoints = {
     body: HouseNativeDeviceRemoveBody,
     response: HouseNativeDeviceRemoveResponse,
   }),
+
+  ...houseMoveEndpoints,
+
+  ...houseAlarmEndpoints,
+
+  ...houseHaAutomationsEndpoints,
+
+  ...houseAppleHomeEndpoints,
+
+  ...houseHistoryEndpoints,
 } as const;
 
 export type HouseApiOpName = `house.${keyof typeof houseEndpoints & string}`;

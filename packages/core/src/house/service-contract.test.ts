@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { capSetupStepWait, HOUSE_SETUP_STEP_MAX_SECONDS, HouseSetupStep } from '../domain/house-native.js';
 import {
   decodeNativeCapabilityId,
   encodeNativeCapabilityId,
@@ -15,14 +16,36 @@ import {
 
 describe('house service socket contract', () => {
   it('gives a setup turn the time its step lets the person take, and the server a little longer', () => {
-    // A pairing window of ten minutes: the turn may take those ten minutes and a margin, never a fixed minute.
-    const window = { kind: 'pairing_window', seconds: 600 };
-    expect(houseSetupTurnLimitMs(window)).toBeGreaterThan(600_000);
+    // A pairing window of four and a half minutes: the turn may take all of it and a margin, never a fixed minute.
+    const window = { kind: 'pairing_window', seconds: 270 };
+    expect(houseSetupTurnLimitMs(window)).toBeGreaterThan(270_000);
     expect(houseServerSetupTurnWaitMs(window)).toBeGreaterThan(houseSetupTurnLimitMs(window));
     expect(houseSetupTurnLimitMs({ kind: 'press_button', seconds: 30 })).toBeGreaterThan(30_000);
+    // A form whose answer takes the service a while (a Matter pairing) says so, and its turn follows.
+    expect(houseSetupTurnLimitMs({ kind: 'form', seconds: 90 })).toBeGreaterThan(90_000);
+    // No step makes a turn wait more than 270 s and its margin.
+    expect(houseSetupTurnLimitMs({ kind: 'pairing_window', seconds: 600 })).toBe(
+      houseSetupTurnLimitMs(window),
+    );
     // Anything else (a form, a file) gets a minute.
     expect(houseSetupTurnLimitMs({ kind: 'form' })).toBe(60_000);
     expect(houseSetupTurnLimitMs(null)).toBe(60_000);
+  });
+
+  it('keeps the longest step a person is given, with every margin, inside one session request', () => {
+    const longest = {
+      kind: 'pairing_window',
+      stepKey: 'zigbee.pairing_window',
+      seconds: HOUSE_SETUP_STEP_MAX_SECONDS,
+    } as const;
+    expect(HouseSetupStep.safeParse(longest).success).toBe(true);
+    expect(HouseSetupStep.safeParse({ ...longest, seconds: 600 }).success).toBe(false);
+    expect(capSetupStepWait({ ...longest, seconds: 600 })).toEqual(longest);
+    expect(capSetupStepWait({ kind: 'press_button', stepKey: 'hue.press_link', seconds: 30 })).toMatchObject({
+      seconds: 30,
+    });
+    // A session request may take five minutes at most.
+    expect(houseServerSetupTurnWaitMs(longest)).toBeLessThan(300_000);
   });
 
   it('carries an action deadline and setup files in pieces', () => {
@@ -146,5 +169,41 @@ describe('house service socket contract', () => {
       downSince: '2026-12-03T20:00:00.000Z',
     });
     expect(push.event).toBe('health_changed');
+
+    const syncReq = HouseServiceRequest.parse({
+      kind: 'req',
+      id: 'req-4',
+      v: HOUSE_SERVICE_PROTOCOL_VERSION,
+      method: 'automations.sync',
+      params: {
+        automations: [],
+        removedIds: ['aut_old1'],
+        sequences: [],
+        scenes: [],
+        capabilities: [],
+        helpers: [],
+        spot: { lat: 52.37, lon: 4.89, timeZone: 'Europe/Amsterdam' },
+        presence: { prn_owner: 'home' },
+      },
+    });
+    expect(syncReq.method).toBe('automations.sync');
+
+    const runPush = HouseServicePush.parse({
+      kind: 'push',
+      v: HOUSE_SERVICE_PROTOCOL_VERSION,
+      event: 'automation_run',
+      run: {
+        runId: 'hrun_1',
+        automationId: 'aut_1',
+        sequenceId: null,
+        revision: 2,
+        triggerKind: 'state',
+        status: 'succeeded',
+        startedAt: 1_700_000_000_000,
+        finishedAt: 1_700_000_000_100,
+        steps: [{ stepIndex: 0, actionKind: 'capability', outcome: 'succeeded', at: 1_700_000_000_050 }],
+      },
+    });
+    expect(runPush.event).toBe('automation_run');
   });
 });

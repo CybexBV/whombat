@@ -29,6 +29,8 @@ export interface HomeWizardHttpsRequest {
   timeoutMs?: number;
   /** Override CA PEM (defaults to HomeWizard's Appliance Access CA; overridden in loopback TLS tests). */
   caCertPem?: string;
+  /** Ends the request too (an action's signal): one still waiting for a socket then never goes out. */
+  signal?: AbortSignal;
 }
 
 export interface HomeWizardHttpsResponse {
@@ -141,7 +143,7 @@ function runHttpsRequest(
   } | null,
 ): Promise<HomeWizardHttpsResponse> {
   return new Promise<HomeWizardHttpsResponse>((resolve, reject) => {
-    if (ctx.signal.aborted) {
+    if (ctx.signal.aborted || req.signal?.aborted) {
       reject(new HomeWizardTimeoutError('Request aborted'));
       return;
     }
@@ -177,6 +179,7 @@ function runHttpsRequest(
     const cleanup = () => {
       timer.cancel();
       ctx.signal.removeEventListener('abort', onAbort);
+      req.signal?.removeEventListener('abort', onAbort);
     };
 
     const finish = (err: Error | null, res?: HomeWizardHttpsResponse) => {
@@ -240,6 +243,7 @@ function runHttpsRequest(
       finish(new HomeWizardTimeoutError('Request aborted'));
     };
     ctx.signal.addEventListener('abort', onAbort, { once: true });
+    req.signal?.addEventListener('abort', onAbort, { once: true });
 
     const timer = ctx.setTimeout(() => {
       clientReq.destroy();

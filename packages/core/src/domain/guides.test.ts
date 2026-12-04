@@ -343,8 +343,11 @@ describe('the assistant’s tools (AG-18)', () => {
       'finance_route',
       'finance_set_fields',
       'finance_settings',
-      // Whombat House tools for the assistant: reads and controls projected for the asker.
+      // Whombat House tools for the assistant: reads and controls projected for the asker, the alarm's state, and
+      // arming it for someone who may (never disarming).
       'house_act',
+      'house_alarm_arm',
+      'house_alarm_status',
       'house_device',
       'house_door',
       'house_overview',

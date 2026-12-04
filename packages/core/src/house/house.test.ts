@@ -149,6 +149,85 @@ describe('classification rules', () => {
     expect(overridden).toMatchObject({ seenWith: 'see', actedWith: 'use', doorKind: null });
   });
 
+  it('never makes a setting a door, and keeps a relay named for a door a door', () => {
+    const haSwitch = (over: Partial<Parameters<typeof classifyCapability>[0]>) =>
+      classifyCapability({
+        kind: 'switch',
+        engine: 'homeassistant',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        haDomain: 'switch',
+        ...over,
+      });
+    // A camera named after the garage and the side door: its settings are the owner's, not door controls.
+    for (const [entityId, name] of [
+      ['switch.example_garage_cam_privacy_mode', 'Privacy mode'],
+      ['switch.example_side_door_cam_status_light', 'Status light'],
+      ['switch.example_cam_car_alarm_detection', 'Car alarm detection'],
+    ] as const) {
+      expect(haSwitch({ entityId, name, entityCategory: 'config' }), entityId).toMatchObject({
+        seenWith: 'owner',
+        actedWith: 'owner',
+        doorKind: null,
+        needsClass: false,
+      });
+    }
+    // Even when the owner marks the camera a door, its settings stay settings.
+    expect(
+      haSwitch({
+        entityId: 'switch.example_garage_cam_privacy_mode',
+        name: 'Privacy mode',
+        entityCategory: 'diagnostic',
+        deviceClass: 'door',
+        ownerSetClass: true,
+      }),
+    ).toMatchObject({ actedWith: 'owner', doorKind: null });
+    // The safe side: a relay on a device named for a gate, or a switch named for a door, is a door control.
+    expect(haSwitch({ entityId: 'switch.example_gate_relay_0', name: 'Relay 0' })).toMatchObject({
+      actedWith: 'doors',
+      doorKind: 'pulse',
+    });
+    expect(
+      classifyCapability({
+        kind: 'switch',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        name: 'Relay 0',
+        deviceName: 'Gate',
+      }),
+    ).toMatchObject({ actedWith: 'doors', doorKind: 'pulse' });
+    expect(haSwitch({ entityId: 'switch.example_garage_door', name: 'Garage door' })).toMatchObject({
+      doorKind: 'pulse',
+    });
+    // An alarm or siren in a switch's or sensor's name doesn't make it a door or an alarm panel.
+    expect(haSwitch({ entityId: 'switch.example_car_alarm', name: 'Car alarm' })).toMatchObject({
+      doorKind: null,
+      actedWith: 'owner',
+    });
+    expect(haSwitch({ entityId: 'switch.example_siren', name: 'Siren' }).doorKind).toBeNull();
+    const alarmSensor = (entityDeviceClass: string) =>
+      classifyCapability({
+        kind: 'binary',
+        engine: 'homeassistant',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        haDomain: 'binary_sensor',
+        entityDeviceClass,
+        entityId: 'binary_sensor.example_alarm',
+        name: 'Alarm',
+      });
+    expect(alarmSensor('problem')).toMatchObject({ seenWith: 'see', isContact: false, doorKind: null });
+    expect(alarmSensor('opening')).toMatchObject({ seenWith: 'see', isContact: false });
+    expect(matchesDoorWords('alarm_uitschakelen')).toBe(false);
+    expect(matchesDoorWords('Deurbel')).toBe(false);
+    expect(matchesDoorWords('Achterdeur')).toBe(true);
+    expect(matchesDoorWords('Garagebeheer')).toBe(false);
+  });
+
   it('classifies everyday covers, door covers, outlets, unclassified switches, settings, and HA scenes', () => {
     expect(
       classifyCapability({

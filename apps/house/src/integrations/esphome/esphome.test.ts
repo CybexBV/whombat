@@ -1145,6 +1145,61 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
     await instance.stop();
   });
 
+  it('writes no lock command once its deadline passed or its signal fired', async () => {
+    const node = new FakeEsphomeNode({
+      encryptionKey: KEY_VALID,
+      deviceInfo: makeInfo(),
+      entities: [
+        {
+          type: 'lock',
+          objectId: 'gate_lock',
+          key: 201,
+          name: 'Gate lock',
+          disabledByDefault: false,
+          entityCategory: EntityCategory.None,
+          deviceId: 0,
+          assumedState: false,
+          supportsOpen: false,
+          requiresCode: false,
+          codeFormat: '',
+        },
+      ],
+    });
+    const ctx = fakeContext();
+    const instance = await createEsphomeIntegration(node.dialer).start(
+      ctx,
+      {
+        host: '192.0.2.50',
+        port: 6053,
+        encryptionKey: KEY_VALID,
+        password: null,
+        mac: '020000aabbcc',
+        nodeName: 'porch-controller',
+        friendlyName: null,
+      },
+      recordEvents(),
+    );
+    await flush();
+    const unlock = (extra: { notAfter?: number; signal?: AbortSignal }) =>
+      instance.act(
+        actionRequest({
+          deviceKey: 'esphome:020000aabbcc',
+          capabilityKey: 'lock:201',
+          kind: 'lock',
+          action: { kind: 'door', command: 'unlock' },
+          ...extra,
+        }),
+      );
+    const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+
+    expect(await unlock({ notAfter: ctx.now() })).toEqual(notReached);
+    const gaveUp = new AbortController();
+    gaveUp.abort();
+    expect(await unlock({ signal: gaveUp.signal })).toEqual(notReached);
+    expect(node.commands).toHaveLength(0);
+    await instance.stop();
+  });
+
   it('marks unhealthy on disconnect and reconnects with exponential backoff when the node returns', async () => {
     const node = new FakeEsphomeNode({
       encryptionKey: KEY_VALID,

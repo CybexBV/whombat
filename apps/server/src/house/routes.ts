@@ -1,18 +1,26 @@
 /**
  * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 46, Home Assistant inventory minor 47,
- * native setup `HOUSE_NATIVE_MINOR`).
+ * native setup `HOUSE_NATIVE_MINOR`, the alarm `HOUSE_ALARM_MINOR`, bringing Home Assistant automations over
+ * `HOUSE_HA_AUTOMATIONS_MINOR`, moving devices off Home Assistant `HOUSE_MOVING_MINOR`, Apple Home
+ * `HOUSE_APPLE_HOME_MINOR` and history and energy `HOUSE_HISTORY_MINOR`).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` (owners) or `HOUSE_MEMBERS_MINOR` (members) get `{ exists: false }` from
  * `house.status` and `not_found` from every other op; apps below `HOUSE_INVENTORY_MINOR` get `not_found` from
- * `house.inventory.*`, and apps below `HOUSE_NATIVE_MINOR` from `house.native.*`.
+ * `house.inventory.*`, apps below `HOUSE_NATIVE_MINOR` from `house.native.*`, and apps below each later part's minor
+ * from its ops.
  */
 import { api, projectSceneById } from '@whombat/core';
+import { asc, eq } from 'drizzle-orm';
+import { houseHelpers, houseSequences } from '../db/schema/index';
+import { burrowLocale } from '../i18n/locale';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
 import {
   houseViewerFor,
   protocolKnowsHouse,
+  protocolKnowsHouseAlarm,
+  protocolKnowsHouseAutomations,
   protocolKnowsHouseFor,
   protocolKnowsHouseMembers,
   protocolKnowsHouseNative,
@@ -20,10 +28,27 @@ import {
   protocolKnowsHouseScenes,
   requireHouseOwner,
 } from './access';
+import { readHouseAlarmSettings } from './alarm-reads';
+import {
+  readHouseAppleHome,
+  readHouseAppleHomeDevices,
+  readHouseAppleHomeFromHa,
+  resetHouseAppleHome,
+  setHouseAppleHome,
+  unpairHouseAppleHome,
+} from './apple-home';
+import {
+  houseAutomationHelperSet,
+  houseAutomationPresenceSet,
+  houseAutomationSequenceSet,
+  houseAutomationSetWatch,
+} from './automations-commands';
+import { readHouseAutomationWatchChecks } from './automations-watch';
 import {
   discoverConnectionsForHouse,
   discoverNativeInstancesForHouse,
   houseAct,
+  houseAlarmSet,
   houseDevicesSet,
   houseDoor,
   houseForYouSet,
@@ -38,12 +63,34 @@ import {
   houseSetup,
 } from './commands';
 import {
+  importHouseHaAutomations,
+  readHouseHaAutomationDetail,
+  readHouseHaAutomations,
+  refreshHouseHaAutomations,
+  removeHouseHaAutomation,
+  setHouseHaAutomationEnabled,
+  switchOffHouseHaAutomationInHa,
+} from './ha-automations-reads';
+import { requestHouseHistoryImport } from './history-import';
+import { readHouseCapabilityHistory, readHouseEnergy, readHouseHistoryImports } from './history-reads';
+import {
   decideHouseInventory,
   readHouseInventory,
   readHouseInventoryRelated,
   refreshHouseInventory,
   setHouseInventoryToken,
 } from './inventory-reads';
+import {
+  checkHouseMove,
+  confirmHouseMove,
+  getHouseMove,
+  listHouseMoves,
+  prepareHouseMove,
+  readHouseMoveMatches,
+  readHouseMovePreview,
+  rollbackHouseMove,
+  switchHouseMove,
+} from './moving';
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
@@ -405,7 +452,200 @@ export const houseRoutes: RouteDef[] = [
     return removeHouseNativeInstance(services, access, body.instanceId, protocolMinor);
   }),
 
+  route(api.house['automations.helpers'], async ({ services, access, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    const rows = await services.db
+      .select({ definition: houseHelpers.definition, state: houseHelpers.state })
+      .from(houseHelpers)
+      .where(eq(houseHelpers.burrowId, access.burrow.id))
+      .orderBy(asc(houseHelpers.id));
+    return { helpers: rows };
+  }),
+
+  route(api.house['automations.helperSet'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationHelperSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['automations.sequences'], async ({ services, access, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    const rows = await services.db
+      .select({ definition: houseSequences.definition })
+      .from(houseSequences)
+      .where(eq(houseSequences.burrowId, access.burrow.id))
+      .orderBy(asc(houseSequences.id));
+    return { sequences: rows.map((r) => r.definition) };
+  }),
+
+  route(api.house['automations.sequenceSet'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationSequenceSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['automations.presenceSet'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationPresenceSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['automations.watch'], async ({ services, access, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    const locale = await burrowLocale(services, access.burrow.id);
+    return { checks: await readHouseAutomationWatchChecks(services.db, access.burrow.id, locale) };
+  }),
+
+  route(api.house['automations.setWatch'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationSetWatch, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
   route(api.house['native.deviceRemove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseNativeDevice(services, access, body.deviceId, protocolMinor);
+  }),
+
+  route(api.house['alarm.get'], async ({ services, access, protocolMinor }) => {
+    return readHouseAlarmSettings(services, access, protocolMinor);
+  }),
+
+  route(api.house['alarm.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAlarm(protocolMinor)) throw notFound('House alarm');
+    await requireHouseOwner(services.db, access);
+    ok(
+      await services.pipeline.commit(houseAlarmSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+    return readHouseAlarmSettings(services, access, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.read'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaAutomations(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.detail'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaAutomationDetail(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.refresh'], async ({ services, access, body, protocolMinor }) => {
+    return refreshHouseHaAutomations(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.import'], async ({ services, access, body, protocolMinor }) => {
+    return importHouseHaAutomations(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.setEnabled'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseHaAutomationEnabled(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.switchOffHa'], async ({ services, access, body, protocolMinor }) => {
+    return switchOffHouseHaAutomationInHa(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.remove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseHaAutomation(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['move.matches'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseMoveMatches(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.preview'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseMovePreview(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.list'], async ({ services, access, query, protocolMinor }) => {
+    return listHouseMoves(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.get'], async ({ services, access, params, protocolMinor }) => {
+    return getHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.prepare'], async ({ services, access, body, protocolMinor }) => {
+    return prepareHouseMove(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['move.switch'], async ({ services, access, params, protocolMinor }) => {
+    return switchHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.check'], async ({ services, access, params, protocolMinor }) => {
+    return checkHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.confirm'], async ({ services, access, params, protocolMinor }) => {
+    return confirmHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.rollback'], async ({ services, access, params, protocolMinor }) => {
+    return rollbackHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house.appleHome, async ({ services, access, protocolMinor }) => {
+    return readHouseAppleHome(services, access, protocolMinor);
+  }),
+
+  route(api.house['appleHome.set'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseAppleHome(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['appleHome.devices'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseAppleHomeDevices(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['appleHome.fromHa'], async ({ services, access, protocolMinor }) => {
+    return readHouseAppleHomeFromHa(services, access, protocolMinor);
+  }),
+
+  route(api.house['appleHome.unpair'], async ({ services, access, body, protocolMinor }) => {
+    return unpairHouseAppleHome(services, access, body.controllerId, protocolMinor);
+  }),
+
+  route(api.house['appleHome.reset'], async ({ services, access, protocolMinor }) => {
+    return resetHouseAppleHome(services, access, protocolMinor);
+  }),
+
+  route(api.house.history, async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseCapabilityHistory(services, access, params.capabilityId, query, protocolMinor);
+  }),
+
+  route(api.house.energy, async ({ services, access, query, protocolMinor }) => {
+    return readHouseEnergy(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['history.import'], async ({ services, access, body, protocolMinor }) => {
+    return requestHouseHistoryImport(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['history.imports'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHistoryImports(services, access, query, protocolMinor);
   }),
 ];

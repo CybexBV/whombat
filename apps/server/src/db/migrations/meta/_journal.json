@@ -635,8 +635,43 @@
     {
       "idx": 90,
       "version": "7",
-      "when": 1796355915549,
-      "tag": "0090_finance_receipts",
+      "when": 1796354000000,
+      "tag": "0090_house_alarm",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796354500000,
+      "tag": "0091_house_ha_automations",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796355000000,
+      "tag": "0092_house_moving",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796355500000,
+      "tag": "0093_house_apple_home",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796356000000,
+      "tag": "0094_house_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1796356500000,
+      "tag": "0095_house_automations",
       "breakpoints": true
     }
   ]

@@ -59,6 +59,7 @@ interface RecordedCall {
   url: string;
   body: string | null;
   headers: Record<string, string>;
+  signal?: AbortSignal | null;
 }
 
 interface DoorBirdTestContext extends IntegrationContext {
@@ -104,7 +105,7 @@ function makeDoorBirdContext(
           headers[k.toLowerCase()] = v;
         }
       }
-      const call: RecordedCall = { method, url, body, headers };
+      const call: RecordedCall = { method, url, body, headers, signal: init?.signal ?? null };
       calls.push(call);
 
       const key = `${method} ${url}`;
@@ -2042,6 +2043,60 @@ describe('doorbird actions (unescaped @, guarded body reads, no retries) and sti
 
     // Broken image.cgi body returns null without throwing.
     expect(await inst.still?.('1ccae3001122', CAMERA_CAPABILITY_KEY)).toBeNull();
+
+    await inst.stop();
+  });
+});
+
+describe('doorbird actions keep to their deadline', () => {
+  it('sends no door command once its deadline passed or its signal fired, and lets the signal cut a request off', async () => {
+    const stream = new ReadableStream<Uint8Array>({ start() {} });
+    const ctx = makeDoorBirdContext([
+      { match: 'GET http://192.0.2.50/bha-api/info.cgi', body: SAMPLE_INFO_D1101V },
+      { match: 'GET http://192.0.2.50/bha-api/schedule.cgi', status: 204 },
+      { match: 'GET http://192.0.2.50/bha-api/monitor.cgi?ring=doorbell,motionsensor', stream },
+      { match: 'GET http://192.0.2.50/bha-api/open-door.cgi?r=1', body: { BHA: { RETURNCODE: '1' } } },
+      { match: 'GET http://192.0.2.50/bha-api/light-on.cgi', body: { BHA: { RETURNCODE: '1' } } },
+    ]);
+    const inst = await doorbird.start(ctx, SAMPLE_CONFIG, recordEvents());
+    const open = (extra: { notAfter?: number; signal?: AbortSignal } = {}) =>
+      inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('1'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+          ...extra,
+        }),
+      );
+    const doorCalls = () => ctx.calls.filter((c) => c.url.includes('/open-door.cgi'));
+    const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+
+    expect(await open({ notAfter: ctx.now() })).toEqual(notReached);
+    const gaveUp = new AbortController();
+    gaveUp.abort();
+    expect(await open({ signal: gaveUp.signal })).toEqual(notReached);
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: IR_LIGHT_CAPABILITY_KEY,
+          kind: 'button',
+          action: { kind: 'press' },
+          notAfter: ctx.now() - 1,
+        }),
+      ),
+    ).toEqual(notReached);
+    expect(doorCalls()).toHaveLength(0);
+    expect(ctx.calls.filter((c) => c.url.includes('/light-on.cgi'))).toHaveLength(0);
+
+    // In time, the request carries the action's signal: when the host gives up, a request still waiting ends.
+    const live = new AbortController();
+    expect(await open({ signal: live.signal })).toMatchObject({ outcome: 'done' });
+    const sent = doorCalls()[0];
+    expect(sent?.signal?.aborted).toBe(false);
+    live.abort();
+    expect(sent?.signal?.aborted).toBe(true);
 
     await inst.stop();
   });

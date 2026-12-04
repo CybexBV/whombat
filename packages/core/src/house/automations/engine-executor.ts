@@ -1,6 +1,7 @@
 /**
  * Step execution helpers for `HouseAutomationEngine`: executes capability, scene, helper, notify,
- * foreign, and nested-sequence steps with pre- and post-write allowlist and revision re-checks.
+ * foreign, and nested-sequence steps with pre- and post-write allowlist and revision re-checks, wherever they sit
+ * (inside branches and loops too).
  */
 import type { HouseActionCommand, HouseActionOutcome } from '../../domain/house.js';
 import type { HouseSceneId } from '../../ids.js';
@@ -12,6 +13,7 @@ import {
   isSirenCapability,
 } from './allowlist.js';
 import type { DeadlineController } from './engine-deadlines.js';
+import { frameFits, type HouseRunEarlyEnd } from './engine-flow.js';
 import { capKey, type OfflineNoticeBuffer, safeHostCall } from './engine-state.js';
 import type {
   HouseAutomationActionContext,
@@ -23,23 +25,47 @@ import type {
   HouseEngineClock,
   HouseRunStopReason,
 } from './engine-types.js';
-import {
-  type HouseAlarmStatus,
-  type HouseAutomationCapabilityInfo,
-  type HouseAutomationStep,
-  type HouseHelperId,
-  type HouseHelperOperation,
-  type HouseSceneDefinition,
-  type HouseSequenceDefinition,
-  type HouseSequenceId,
-  MAX_SEQUENCE_DEPTH,
+import type {
+  HouseAlarmStatus,
+  HouseAutomationCapabilityInfo,
+  HouseAutomationEntry,
+  HouseAutomationStep,
+  HouseHelperId,
+  HouseHelperOperation,
+  HouseRepeatStep,
+  HouseSceneDefinition,
+  HouseSequenceDefinition,
+  HouseSequenceId,
+  HouseWaitForStep,
 } from './model.js';
 
 export interface RunFrame {
+  /** The run's own steps, a named sequence it calls, the path a branch took, or one round of a `repeat`. */
+  kind: 'root' | 'sequence' | 'branch' | 'repeat';
   steps: readonly HouseAutomationStep[];
   index: number;
   sequenceId: HouseSequenceId | null;
   sequenceRevision: number | null;
+  /**
+   * For a `repeat` frame: the loop, which round runs now (from 1), and the loop step's own index; whether this round
+   * sent a device command, waited, or already paused before the next round.
+   */
+  repeat?: {
+    step: HouseRepeatStep;
+    round: number;
+    stepIndex: number;
+    sent?: boolean;
+    waited?: boolean;
+    paused?: boolean;
+  };
+}
+
+/** A run waiting in a `wait_for` step. */
+export interface ActiveWaitFor {
+  step: HouseWaitForStep;
+  stepIndex: number;
+  /** The stand-in entry whose triggers are the step's; trigger matching treats it like an automation. */
+  entry: HouseAutomationEntry | null;
 }
 
 export interface ActiveRun {
@@ -52,10 +78,22 @@ export interface ActiveRun {
   frames: RunFrame[];
   stepCounter: number;
   waitUntil: number | null;
+  /** Set while the run waits in a `wait_for` (then `waitUntil` is when its time runs out). */
+  waitFor: ActiveWaitFor | null;
+  /** How the latest `wait_for` ended: true when its time ran out; null before any. */
+  waitTimedOut: boolean | null;
+  /** Set when the run ended quietly before its last step (a check that didn't hold, a wait that gave up). */
+  endedBy: HouseRunEarlyEnd | null;
   cancelled: boolean;
   cancelReason: HouseRunStopReason | null;
   running: boolean;
 }
+
+/** The steps the executor runs; waits, checks, branches and loops are the engine's own. */
+export type HouseActionStep = Extract<
+  HouseAutomationStep,
+  { kind: 'capability' | 'scene' | 'helper' | 'notify' | 'foreign' | 'sequence' }
+>;
 
 export interface StepExecutorDeps {
   clock: HouseEngineClock;
@@ -92,6 +130,8 @@ export interface StepExecutorDeps {
 
 interface CapabilityExecOutcome {
   outcome: HouseActionOutcome;
+  /** The target was unavailable, so no command was sent. */
+  unavailable?: boolean;
   refused?: boolean;
   aborted?: boolean;
 }
@@ -100,7 +140,7 @@ interface CapabilityExecOutcome {
 export async function executeAutomationStep(
   deps: StepExecutorDeps,
   run: ActiveRun,
-  step: Exclude<HouseAutomationStep, { kind: 'wait' }>,
+  step: HouseActionStep,
   stepIndex: number,
 ): Promise<boolean> {
   const now = deps.clock.now();
@@ -140,7 +180,11 @@ export async function executeAutomationStep(
       outcome: res.outcome,
       at: deps.clock.now(),
     });
-    return res.outcome === 'done' || step.onError !== 'stop';
+    return (
+      res.outcome === 'done' ||
+      step.onError !== 'stop' ||
+      (res.unavailable === true && step.skipUnavailable === true)
+    );
   }
 
   if (step.kind === 'scene') {
@@ -201,6 +245,7 @@ export async function executeAutomationStep(
         stepIndex,
       });
       if (res.aborted) return true;
+      if (res.unavailable && step.skipUnavailable) continue;
       if (res.refused || res.outcome !== 'done') {
         allOk = false;
         if (step.onError === 'stop') return false;
@@ -304,6 +349,17 @@ export async function executeAutomationStep(
         stepKind: step.stepKind,
         payload: step.payload,
       });
+      if (res.refusalCode) {
+        deps.emitEvent({
+          kind: 'step_refused',
+          runId: run.runId,
+          automationId: run.automationId,
+          stepIndex,
+          code: res.refusalCode,
+          at: deps.clock.now(),
+        });
+        return step.onError !== 'stop';
+      }
       outcome = res.outcome;
     } catch {
       outcome = 'failed';
@@ -320,7 +376,7 @@ export async function executeAutomationStep(
     return outcome === 'done' || step.onError !== 'stop';
   }
 
-  if (run.frames.length >= MAX_SEQUENCE_DEPTH + 1) {
+  if (!frameFits(run)) {
     deps.emitEvent({
       kind: 'step_refused',
       runId: run.runId,
@@ -354,7 +410,13 @@ export async function executeAutomationStep(
     });
     return step.onError !== 'stop';
   }
-  run.frames.push({ steps: seq.steps, index: 0, sequenceId: seq.id, sequenceRevision: seq.revision });
+  run.frames.push({
+    kind: 'sequence',
+    steps: seq.steps,
+    index: 0,
+    sequenceId: seq.id,
+    sequenceRevision: seq.revision,
+  });
   return true;
 }
 
@@ -375,7 +437,7 @@ async function executeAllowedCapability(
   const now = deps.clock.now();
   const k = capKey(input.deviceId, input.capabilityId);
   const cap = deps.capabilities.get(k);
-  if (!cap?.available) return { outcome: 'failed' };
+  if (!cap?.available) return { outcome: 'failed', unavailable: true };
 
   const contextId = deps.registerContext(run.automationId, run.sequenceId);
   let createdDeadline: HouseAutomationDeadline | null = null;
@@ -409,7 +471,7 @@ async function executeAllowedCapability(
     });
   } catch (err) {
     if (createdDeadline) {
-      await deps.deadlines.clearById(createdDeadline.id, 'failed_start').catch(() => undefined);
+      await deps.deadlines.abandonStart(createdDeadline).catch(() => undefined);
     }
     throw err;
   }
@@ -418,15 +480,15 @@ async function executeAllowedCapability(
   // with zero awaits in between (guards against alarm disarm or edit races during writes).
   if (run.cancelled || deps.checkRunRevisionFresh(run) !== 'ok') {
     await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'stale'));
-    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    if (createdDeadline) await deps.deadlines.abandonStart(createdDeadline);
     return { outcome: 'failed', aborted: true };
   }
 
   const freshCap = deps.capabilities.get(k);
   if (!freshCap?.available) {
     await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed'));
-    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
-    return { outcome: 'failed' };
+    if (createdDeadline) await deps.deadlines.abandonStart(createdDeadline);
+    return { outcome: 'failed', unavailable: true };
   }
 
   const freshCheck = checkCapabilityActionAllowed(
@@ -448,7 +510,7 @@ async function executeAllowedCapability(
       at: deps.clock.now(),
     });
     await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed'));
-    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    if (createdDeadline) await deps.deadlines.abandonStart(createdDeadline);
     return { outcome: 'failed', refused: true };
   }
 

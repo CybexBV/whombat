@@ -14,10 +14,12 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import { houseNativeWords } from '@whombat/client/house-native';
+import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
 import { useBootstrap } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
@@ -28,6 +30,11 @@ import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
+import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
+import { HouseSetupFlow } from './HouseNativeSetup';
+
+/** A page of the house's own integrations, on top of the sub-view it was opened from. */
+type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
 
 type SettingsSubView =
   | 'main'
@@ -72,9 +79,26 @@ export function HouseSettingsSheet({
   const [sub, setSub] = useState<SettingsSubView>('main');
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [native, setNative] = useState<readonly NativeView[]>([]);
+  const nativeTop = native[native.length - 1] ?? null;
+  const pushNative = (view: NativeView) => setNative((stack) => [...stack, view]);
+  const popNative = useCallback(() => setNative((stack) => stack.slice(0, -1)), []);
+  const openInstance = useCallback(
+    (instanceId: string) =>
+      setNative((stack) => {
+        // From a finished setup, its integration's page takes the setup's place.
+        const rest = stack[stack.length - 1]?.kind === 'setup' ? stack.slice(0, -1) : stack;
+        return [...rest, { kind: 'instance', instanceId }];
+      }),
+    [],
+  );
+  const nativeInstances = useHouseNativeInstances(burrow, { enabled: visible });
+  const nw = houseNativeWords(locale);
 
   useEffect(() => {
     if (!visible) {
+      // Closing the sheet leaves a setup too: its view unmounts and cancels it.
+      setNative([]);
       setSub('main');
       setRemoveTyped('');
       setErrorMsg(null);
@@ -109,6 +133,20 @@ export function HouseSettingsSheet({
       externalAreaId: r.externalAreaId,
     })),
   });
+
+  const addConnection = async (current: HouseSettingsResponse, connectionId: string) => {
+    setErrorMsg(null);
+    try {
+      await roomsSet.mutateAsync({
+        ...roomsDraftBase(current),
+        addConnectionIds: [connectionId],
+      });
+      onToast(t('house.settings.saved'));
+      setSub('main');
+    } catch (err) {
+      handleSaveError(err);
+    }
+  };
 
   const insideSensorLine = (() => {
     if (!settings || settings.insideSensorIds.length === 0) return t('house.settings.insideTempNone');
@@ -159,7 +197,8 @@ export function HouseSettingsSheet({
       <Touchable
         onPress={() => {
           setErrorMsg(null);
-          setSub('main');
+          if (nativeTop) popNative();
+          else setSub('main');
         }}
         feedback="wash"
         ringRadius={10}
@@ -187,7 +226,9 @@ export function HouseSettingsSheet({
   return (
     <Sheet visible={visible} onClose={onClose} label={t('house.settings.title')} maxHeight="90%">
       <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}>
-        {sub === 'main' ? (
+        {nativeTop ? (
+          backHeader(t('house.settings.title'))
+        ) : sub === 'main' ? (
           <View>
             <Text size={22} weight={700}>
               {t('house.settings.title')}
@@ -228,7 +269,30 @@ export function HouseSettingsSheet({
           </Text>
         ) : null}
 
-        {settings && sub === 'main' ? (
+        {settings && nativeTop?.kind === 'setup' ? (
+          <HouseSetupFlow
+            key={native.length}
+            burrow={burrow}
+            begin={nativeTop.begin}
+            onBack={popNative}
+            onOpenInstance={openInstance}
+          />
+        ) : null}
+        {settings && nativeTop?.kind === 'instance' ? (
+          <HouseNativeInstancePage
+            key={nativeTop.instanceId}
+            burrow={burrow}
+            instanceId={nativeTop.instanceId}
+            rooms={settings.rooms}
+            onSetUp={(begin) => pushNative({ kind: 'setup', begin })}
+            onRemoved={(message) => {
+              onToast(message);
+              popNative();
+            }}
+          />
+        ) : null}
+
+        {settings && !nativeTop && sub === 'main' ? (
           <>
             <View style={{ gap: 6 }}>
               <HouseSectionLabel>{t('house.settings.sources')}</HouseSectionLabel>
@@ -270,6 +334,13 @@ export function HouseSettingsSheet({
                           {line}
                         </Text>
                       </View>
+                      {src.nativeInstanceId && !src.connectionId ? (
+                        <Button
+                          label={nw.addSource.open}
+                          variant="secondary"
+                          onPress={() => openInstance(src.nativeInstanceId as string)}
+                        />
+                      ) : null}
                       {src.connectionId ? (
                         <Button
                           label={t('house.settings.sourceOpenConnection')}
@@ -290,6 +361,17 @@ export function HouseSettingsSheet({
                     </View>
                   );
                 })}
+                {(nativeInstances.data?.instances ?? [])
+                  .filter((inst) => !inst.sourceId)
+                  .map((inst) => (
+                    <SettingsActionRow
+                      key={inst.id}
+                      title={inst.title}
+                      sub={nw.instance.notInHouse}
+                      action={nw.addSource.open}
+                      onPress={() => openInstance(inst.id)}
+                    />
+                  ))}
                 <SettingsActionRow
                   title={t('house.settings.addSource')}
                   sub={t('house.settings.addSourceLine')}
@@ -403,61 +485,59 @@ export function HouseSettingsSheet({
           </>
         ) : null}
 
-        {settings && sub === 'addSource' ? (
-          <View style={{ gap: 10 }}>
-            {settings.availableSources.length === 0 ? (
-              <Text size={14} color={theme.colors.mut}>
-                {t('house.settings.addSourceEmpty')}
-              </Text>
-            ) : (
-              <View>
-                {settings.availableSources.map((src, idx) => (
-                  <View
-                    key={src.connectionId}
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 12,
-                      paddingVertical: 10,
-                      borderTopWidth: idx === 0 ? 0 : 1,
-                      borderTopColor: theme.colors.line,
-                    }}
-                  >
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text size={15} weight={600}>
-                        {src.name}
-                      </Text>
-                      <Text size={12.5} color={theme.colors.mut}>
-                        {src.readOnly ? t('house.settings.sourceReadOnlyGeneric') : src.engine}
-                      </Text>
-                    </View>
-                    <Button
-                      label={t('house.settings.add')}
-                      variant="secondary"
-                      disabled={roomsSet.isPending}
-                      onPress={async () => {
-                        setErrorMsg(null);
-                        try {
-                          await roomsSet.mutateAsync({
-                            ...roomsDraftBase(settings),
-                            addConnectionIds: [src.connectionId],
-                          });
-                          onToast(t('house.settings.saved'));
-                          setSub('main');
-                        } catch (err) {
-                          handleSaveError(err);
-                        }
-                      }}
-                    />
+        {settings && !nativeTop && sub === 'addSource' ? (
+          <HouseNativeAddSource
+            burrow={burrow}
+            settings={settings}
+            busy={roomsSet.isPending}
+            onAddConnection={(connectionId) => void addConnection(settings, connectionId)}
+            onSetUp={(begin) => pushNative({ kind: 'setup', begin })}
+            onOpenInstance={openInstance}
+            connectionsFallback={
+              <View style={{ gap: 10 }}>
+                {settings.availableSources.length === 0 ? (
+                  <Text size={14} color={theme.colors.mut}>
+                    {t('house.settings.addSourceEmpty')}
+                  </Text>
+                ) : (
+                  <View>
+                    {settings.availableSources.map((src, idx) => (
+                      <View
+                        key={src.connectionId}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text size={15} weight={600}>
+                            {src.name}
+                          </Text>
+                          <Text size={12.5} color={theme.colors.mut}>
+                            {src.readOnly ? t('house.settings.sourceReadOnlyGeneric') : src.engine}
+                          </Text>
+                        </View>
+                        <Button
+                          label={t('house.settings.add')}
+                          variant="secondary"
+                          disabled={roomsSet.isPending}
+                          onPress={() => void addConnection(settings, src.connectionId)}
+                        />
+                      </View>
+                    ))}
                   </View>
-                ))}
+                )}
               </View>
-            )}
-          </View>
+            }
+          />
         ) : null}
 
-        {settings && sub === 'rooms' ? (
+        {settings && !nativeTop && sub === 'rooms' ? (
           <MobileRoomsEditor
             settings={settings}
             saving={roomsSet.isPending}
@@ -475,7 +555,7 @@ export function HouseSettingsSheet({
           />
         ) : null}
 
-        {settings && (sub === 'toPlace' || sub === 'toMark' || sub === 'gone') ? (
+        {settings && !nativeTop && (sub === 'toPlace' || sub === 'toMark' || sub === 'gone') ? (
           <MobileDeviceDrawer
             burrow={burrow}
             filter={sub === 'toPlace' ? 'to_place' : sub === 'toMark' ? 'to_mark' : 'gone'}
@@ -493,7 +573,7 @@ export function HouseSettingsSheet({
           />
         ) : null}
 
-        {settings && sub === 'insideTemp' ? (
+        {settings && !nativeTop && sub === 'insideTemp' ? (
           <MobileInsideTempEditor
             settings={settings}
             saving={roomsSet.isPending}
@@ -510,7 +590,7 @@ export function HouseSettingsSheet({
           />
         ) : null}
 
-        {settings && sub === 'limits' ? (
+        {settings && !nativeTop && sub === 'limits' ? (
           <MobileTempLimitsEditor
             settings={settings}
             saving={roomsSet.isPending}
@@ -532,7 +612,7 @@ export function HouseSettingsSheet({
           />
         ) : null}
 
-        {settings && sub === 'people' ? (
+        {settings && !nativeTop && sub === 'people' ? (
           <MobilePeopleMappingEditor
             settings={settings}
             principals={(bootstrap?.principals ?? []).filter((p) => p.kind === 'person')}
@@ -550,7 +630,7 @@ export function HouseSettingsSheet({
           />
         ) : null}
 
-        {settings && sub === 'remove' ? (
+        {settings && !nativeTop && sub === 'remove' ? (
           <View style={{ gap: 12 }}>
             <Text size={16} weight={700}>
               {t('house.settings.removeConfirmTitle', { name: settings.name })}

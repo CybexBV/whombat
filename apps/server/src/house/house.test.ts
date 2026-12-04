@@ -554,6 +554,36 @@ describe('Home Assistant registry mapping (real 2026.11 payload shapes)', () => 
     expect(res.state.brightness).toBe(50);
     expect(res.state.colorTempK).toBe(2700);
     expect(res.state.rgb).toEqual([255, 200, 120]);
+    // The dimmest light Home Assistant has still reads as on at 1 %, not 0 %.
+    const dimmest = haStateToCapabilityState(
+      'light',
+      { deviceClass: null, unit: null, min: null, max: null, step: null },
+      { s: 'on', a: { brightness: 1 }, lc: 1764770400 },
+      false,
+    );
+    expect(dimmest.state.brightness).toBe(1);
+  });
+
+  it('keeps a camera’s settings named after a door out of the doors', () => {
+    const discovery = mapHaRegistries({
+      floors: [],
+      areas: [{ area_id: 'oprit', name: 'Oprit', floor_id: null }],
+      devices: [{ id: 'dev_example_cam', name: 'Example side door camera', area_id: 'oprit' }],
+      entities: [
+        {
+          id: 'reg_example_cam_light',
+          entity_id: 'switch.example_side_door_cam_status_light',
+          device_id: 'dev_example_cam',
+          name: 'Status light',
+          entity_category: 'config',
+        },
+      ],
+      states: {},
+    });
+    const device = discovery.devices[0];
+    if (!device) throw new Error('no device');
+    expect(device.capabilities[0]?.meta.entityCategory).toBe('config');
+    expect(initialClassForDevice(device, 'room', 'Oprit', 'homeassistant')).toBe('owner');
   });
 });
 

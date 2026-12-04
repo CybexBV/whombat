@@ -12,6 +12,7 @@ import {
 } from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
 
+export * from './alarm';
 export * from './format';
 export * from './page';
 export * from './sheet';

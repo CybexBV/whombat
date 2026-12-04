@@ -50,7 +50,11 @@ import {
   setInventoryRestFetcherForTest,
 } from './ha-inventory';
 import { bindHouseService, closeHouseService } from './index';
-import { pruneExpiredInventoryTokens, setInventoryRefreshJoinListenerForTest } from './inventory-reads';
+import {
+  pruneExpiredInventoryTokens,
+  readHaAppleHomeBridges,
+  setInventoryRefreshJoinListenerForTest,
+} from './inventory-reads';
 import { HouseService, setHouseServiceForTest } from './service';
 
 const B = { burrow: 'burrow-hq' };
@@ -1085,6 +1089,15 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
       { automationId: autoId, name: 'Alert if kitchen light left on', enabled: true },
     ]);
     expect(rel.appleHomeBridges).toEqual([{ id: 'ce_hk_bridge', name: 'Maple HomeKit Bridge' }]);
+
+    // Apple Home's “Start with what Home Assistant showed” reads the same stored bridges: the light bridge by its
+    // filter, the accessory by its one entity.
+    const haBridges = await readHaAppleHomeBridges(m.t.services, TEST_BURROW_ID);
+    const lightBridge = haBridges?.find((b) => b.id === 'ce_hk_bridge');
+    expect(lightBridge?.name).toBe('Maple HomeKit Bridge');
+    expect(lightBridge?.entityIds).toContain('light.kitchen_ceiling');
+    expect(lightBridge?.entityIds.every((e) => e.startsWith('light.'))).toBe(true);
+    expect(haBridges?.find((b) => b.id === 'ce_hk_accessory')?.entityIds).toEqual(['sensor.garden_temp']);
 
     // Area, floor, and label targets (not returned by HA's `search/related`) still match the living-room light.
     const livingRel = await okResult<HouseInventoryRelatedResponse>(owner, 'house.inventory.related', {

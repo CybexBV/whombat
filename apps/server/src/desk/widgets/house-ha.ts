@@ -1332,6 +1332,7 @@ export async function tryHaControlViaHouse(
     roomName,
     readOnly: cap.readOnly || source.readOnly,
     needsCode: cap.meta.needsCode,
+    entityCategory: cap.meta.entityCategory,
   });
 
   const capUnit = parseTempUnit(cap.meta.unit) ?? source.temperatureUnit;
