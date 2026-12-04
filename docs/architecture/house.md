@@ -1189,6 +1189,10 @@ pure), `apps/server/src/house/switch-off.ts` (the reference providers, the comma
   `source_paused` and the reason `house.ha.paused` in the owner's language): the smart-home triggers skip it;
   `callConnectionTool` refuses in `requiredKey` (no card) and `apply`, and `executeConnectionCall` (every call Dusty,
   an automation step or an undo makes, its other reached connections included) and `runConnectionRead` send nothing;
+  `connection_call` refuses before its tools are read, and `ensureTools`/`syncTools` keep the stored tools and their
+  sync time without listing or setting up MCP, so the first use after resuming lists them again; the service test
+  (`runServiceTest`, Run now and Watch it in `worksAction`) refuses and `worksOnPage` shows no card; Settings →
+  Connections' Check again (`recheckConnection`) refuses, so no result written while paused outlasts resuming;
   `planDirectAction` fails an older automation's action step with the reason; widgets read nothing and say why;
   switching an original off refuses and the originals watch skips the source; the Home Assistant kind
   (`pausedInHouseAware`) shows “Paused” and refuses its buttons; and the health pass (`checkConnectionHealth`) writes a
