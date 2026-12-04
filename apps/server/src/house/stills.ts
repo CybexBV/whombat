@@ -74,12 +74,27 @@ export async function readHouseCameraImage(
 ): Promise<HouseCameraImage> {
   if (!protocolKnowsHousePresenceAlerts(opts.protocolMinor)) throw notFound('Camera');
   const viewer = opts.viewer ?? (await houseViewerFor(services.db, access, opts.protocolMinor));
-  if (!viewer || !viewerCanPass(viewer, 'cameras')) throw notFound('Camera');
+  if (!viewer) throw notFound('Camera');
+  return houseCameraImageFor(services, access.burrow.id, viewer, capabilityId, opts.size);
+}
+
+/**
+ * The still of one camera capability for `viewer` (a person's House rights), from any engine: `not_found` for
+ * whatever that person may not see, the same way `readHouseCameraImage` refuses.
+ */
+export async function houseCameraImageFor(
+  services: Services,
+  burrowId: string,
+  viewer: HouseViewer,
+  capabilityId: string,
+  size?: number,
+): Promise<HouseCameraImage> {
+  if (!viewerCanPass(viewer, 'cameras')) throw notFound('Camera');
 
   const [house] = await services.db
     .select({ id: houses.id })
     .from(houses)
-    .where(eq(houses.burrowId, access.burrow.id));
+    .where(eq(houses.burrowId, burrowId));
   if (!house) throw notFound('Camera');
 
   const [cap] = await services.db
@@ -139,7 +154,7 @@ export async function readHouseCameraImage(
   });
   if (!viewerCanSeeCapability(viewer, classification)) throw notFound('Camera');
 
-  return readCameraStill(services, { houseId: house.id, cap, dev, src }, opts.size);
+  return readCameraStill(services, { houseId: house.id, cap, dev, src }, size);
 }
 
 /**

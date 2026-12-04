@@ -32,6 +32,7 @@ import {
   type HouseStatusResponse,
   type HouseTemperatureCapabilityOption,
   type HouseTileRef,
+  type HouseViewer,
   houseThingId,
   isColdWatchCapableSensor,
   newId,
@@ -44,6 +45,7 @@ import {
 } from '@whombat/core';
 import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
+import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
   houseAlarms,
@@ -116,6 +118,27 @@ export async function readHouseStatus(
   };
 }
 
+/** A person's For you tiles: their own, else a member's the owner chose for them, else none. */
+export async function forYouRefsOf(
+  db: Db | Tx,
+  houseId: string,
+  principalId: string,
+  viewer: HouseViewer,
+): Promise<HouseTileRef[]> {
+  const [forYouRow] = await db
+    .select({ tiles: houseForYou.tiles })
+    .from(houseForYou)
+    .where(and(eq(houseForYou.houseId, houseId), eq(houseForYou.principalId, principalId)));
+  if (forYouRow) return forYouRow.tiles as HouseTileRef[];
+  if (viewer.role !== 'member') return [];
+  // Members start with the owner's chosen tiles until they save their own For you row.
+  const [permRow] = await db
+    .select({ defaultForYou: housePermissions.defaultForYou })
+    .from(housePermissions)
+    .where(and(eq(housePermissions.houseId, houseId), eq(housePermissions.principalId, principalId)));
+  return (permRow?.defaultForYou ?? []) as HouseTileRef[];
+}
+
 export async function readHouseOverview(
   services: Services,
   access: BurrowAccess,
@@ -128,30 +151,7 @@ export async function readHouseOverview(
   const snapshot = await loadHouseSnapshot(services, access.burrow.id);
   if (!snapshot) throw notFound('House');
 
-  const [forYouRow] = await services.db
-    .select({ tiles: houseForYou.tiles })
-    .from(houseForYou)
-    .where(and(eq(houseForYou.houseId, snapshot.houseId), eq(houseForYou.principalId, access.principal.id)));
-
-  let forYouRefs: HouseTileRef[];
-  if (forYouRow) {
-    forYouRefs = forYouRow.tiles as HouseTileRef[];
-  } else if (viewer.role === 'member') {
-    // Members start with the owner's chosen tiles until they save their own For you row.
-    const [permRow] = await services.db
-      .select({ defaultForYou: housePermissions.defaultForYou })
-      .from(housePermissions)
-      .where(
-        and(
-          eq(housePermissions.houseId, snapshot.houseId),
-          eq(housePermissions.principalId, access.principal.id),
-        ),
-      );
-    forYouRefs = (permRow?.defaultForYou ?? []) as HouseTileRef[];
-  } else {
-    forYouRefs = [];
-  }
-
+  const forYouRefs = await forYouRefsOf(services.db, snapshot.houseId, access.principal.id, viewer);
   const overview = projectOverview(snapshot, viewer, forYouRefs, opts);
   if (!overview) throw notFound('House');
   let shaped: HouseOverview = overview;

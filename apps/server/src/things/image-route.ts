@@ -6,6 +6,7 @@
  */
 import type { BurrowAccess } from '../auth/request';
 import type { ConnectionViewer } from '../connections/store';
+import { houseDeskPicture, isHouseRef } from '../desk/widgets/house';
 import { notFound } from '../lib/errors';
 import type { Services } from '../services';
 import { type Picture, pictureFor, readImageRef } from './images';
@@ -29,6 +30,8 @@ export async function thingPicture(
   ref: string,
 ): Promise<Picture> {
   if (viewer.principal.kind !== 'person') throw notFound('Picture');
+  // The house's own widgets: a camera's still through House, for a camera this person may see there.
+  if (isHouseRef(thing)) return houseDeskPicture(services, viewer, ref);
   const payload = readImageRef(services.custody, ref, services.clock());
   if (!payload) throw notFound('Picture');
   const target = await findThing(services, viewer, thingParam(thing)).catch(() => null);

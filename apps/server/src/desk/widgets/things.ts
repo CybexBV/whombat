@@ -48,6 +48,7 @@ import { displayName } from '../../things/part-of';
 import type { PageRange } from '../../things/series';
 import { calmMark } from '../calm';
 import { deskFleet } from '../glance';
+import { houseDeskPage, houseDeskThing, isHouseRef } from './house';
 import { decorateHaThingPageFromHouse } from './house-ha';
 import { kindHints } from './thing-kinds';
 import {
@@ -118,7 +119,7 @@ export interface ThingWidgetsDeps {
 
 /** The things of Home with a page (`things.page` finds them): connections the agent uses and switched-on devices. */
 async function homeThings(services: Services, ctx: WidgetCtx): Promise<ThingEntry[]> {
-  const [rows, devices] = await Promise.all([
+  const [rows, devices, house] = await Promise.all([
     services.db
       .select({
         id: catalogConnections.id,
@@ -135,8 +136,11 @@ async function homeThings(services: Services, ctx: WidgetCtx): Promise<ThingEntr
       now: ctx.now,
       services,
     }).catch(() => []),
+    houseDeskThing(services, ctx),
   ]);
   return [
+    // The house first: its widgets read House, whatever its devices speak.
+    ...(house ? [house] : []),
     ...rows
       .filter((r) => r.catalogId !== DEVICE_CATALOG_ID && homeShowsConnection(r.catalogId))
       .map((r) => ({ ref: thingId('connection', r.id), name: displayName(r), catalogId: r.catalogId })),
@@ -154,6 +158,7 @@ export function runtimeDeps(services: Services): ThingWidgetsDeps {
     // In English: the views below read its words, and the screen says the finished view in the person's language.
     // When a Home Assistant connection is an enabled House source, House supplies its live state, names and rooms.
     async page(ctx, thing, range) {
+      if (isHouseRef(thing)) return houseDeskPage(services, ctx);
       const page = await thingPageInEnglish(services, ctx.viewer, thing, ctx.timeZone, range);
       return decorateHaThingPageFromHouse(services, ctx, thing, page);
     },
@@ -241,7 +246,9 @@ interface SeenPanel {
 }
 
 const isThingRef = (ref: string | undefined): ref is DeskWidgetRef =>
-  !!ref && DESK_WIDGET_REF_RE.test(ref) && (ref.startsWith('connection:') || ref.startsWith('device:'));
+  !!ref &&
+  DESK_WIDGET_REF_RE.test(ref) &&
+  (ref.startsWith('connection:') || ref.startsWith('device:') || isHouseRef(ref));
 
 /** The page range a widget's `range` asks for; the page gives its default for one it doesn't offer. */
 function rangeOf(spec: DeskWidgetSpec): PageRange {
