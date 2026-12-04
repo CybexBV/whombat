@@ -5,14 +5,26 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createWebFixtureFetch } from '../../app/fixtureFetch';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
 
+/**
+ * Sam's fixture house, with one test's own answers in front: `answer` returns a Response to use instead of the
+ * fixture's, or null to let the fixture answer (`base()` gives the fixture's own answer to change).
+ */
+function houseFetch(
+  answer: (url: URL, base: () => Promise<Response>, req: Request) => Promise<Response | null>,
+): typeof globalThis.fetch {
+  const fixture = createWebFixtureFetch({ house: 'seeded' });
+  return async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+    const req = new Request(url, init);
+    const own = await answer(url, () => fixture(req.clone(), init), req);
+    return own ?? fixture(req, init);
+  };
+}
+
 describe('Whombat House on the web', () => {
   afterEach(() => {
+    // Forgets the answer in memory and every burrow's stored copy, so no test starts with the last one's House.
     clearRememberedHouseStatus();
-    try {
-      localStorage.removeItem('whombat:house-status:v1');
-    } catch {
-      // ignore
-    }
   });
 
   it('shows House in the sidebar after Inbox only when a house exists', async () => {
@@ -90,11 +102,14 @@ describe('Whombat House on the web', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Done' }));
 
-    // Technical sheet + More detail
-    // Technical sheet (subtitle matches mock)
+    // Technical: the tile is named for all it holds, and the row's line comes from the house's own devices.
+    expect(screen.getByRole('button', { name: 'Technical' })).toBeTruthy();
+    expect(screen.queryByText('Verwarming')).toBeNull();
+    const techLine = 'All running normally · vloerverwarming 34° · ventilatie normal';
+    expect(screen.getByText(techLine)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'More detail' }));
     const techSheet = await screen.findByRole('dialog', { name: 'Technical' });
-    expect(within(techSheet).getByText('Verwarming')).toBeTruthy();
+    expect(within(techSheet).getByText('All running normally')).toBeTruthy();
     expect(within(techSheet).getByText('Warmtepomp')).toBeTruthy();
     await user.click(within(techSheet).getByRole('button', { name: 'Close' }));
 
@@ -190,6 +205,175 @@ describe('Whombat House on the web', () => {
     expect(screen.getByText(/Home Assistant isn’t answering/)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'House settings' }).length).toBeGreaterThan(0);
     expect(screen.getByText(/Solar 0\.4 kW/)).toBeTruthy();
+    expect(screen.getByText(/zonnepanelen and thuisbatterij live from Victron/)).toBeTruthy();
+    // The doors keep their buttons, switched off, while Home Assistant doesn't answer.
+    const openButtons = screen.getAllByRole('button', { name: 'Open' });
+    expect(openButtons.length).toBeGreaterThan(0);
+    for (const button of openButtons) expect((button as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('remembers House’s answer under the burrow’s own key and forgets it when cleared', async () => {
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    const keys = () => Object.keys(localStorage).filter((k) => k.startsWith('whombat:house-status:'));
+    await waitFor(() => expect(keys().length).toBeGreaterThan(0));
+    clearRememberedHouseStatus();
+    expect(keys()).toEqual([]);
+  });
+
+  it('pages and searches all of a large house’s lights in “Add to For you”', async () => {
+    const user = userEvent.setup();
+    const lamps = Array.from({ length: 70 }, (_, i) => ({
+      id: `hdv_lamp_${i + 1}`,
+      name: `Lamp ${i + 1}`,
+      nameKey: null,
+      nameNumber: null,
+      placement: 'room',
+      roomId: 'hrm_woonkamer',
+      deviceClass: 'everyday',
+      ownerSetClass: true,
+      needsClass: false,
+      hidden: false,
+      available: true,
+      ambiguous: false,
+      unregistered: false,
+      gone: false,
+      missingSince: null,
+      climateLimits: null,
+      engine: 'homeassistant',
+      sourceId: 'hsr_ha_thuis',
+      capabilityCount: 1,
+      primaryKinds: ['light'],
+      pairedContactId: null,
+    }));
+    const pagesAsked: string[] = [];
+    const bigHouse = houseFetch(async (url) => {
+      if (!url.pathname.endsWith('/house/devices')) return null;
+      const q = (url.searchParams.get('q') ?? '').toLowerCase();
+      const offset = Number(url.searchParams.get('cursor') ?? '0');
+      pagesAsked.push(`${q}@${offset}`);
+      const found = lamps.filter((l) => l.name.toLowerCase().includes(q));
+      const page = found.slice(offset, offset + 30);
+      const next = offset + 30 < found.length ? String(offset + 30) : null;
+      return Response.json({ devices: page, nextCursor: next, total: found.length });
+    });
+    renderApp('/house', mockedServices(bigHouse));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    const pick = await screen.findByRole('dialog', { name: 'Add to For you' });
+    await within(pick).findByText('Lamp 30');
+    expect(within(pick).queryByText('Lamp 45')).toBeNull();
+
+    await user.click(within(pick).getByRole('button', { name: 'Show more' }));
+    expect(await within(pick).findByText('Lamp 45')).toBeTruthy();
+
+    await user.type(
+      within(pick).getByRole('searchbox', { name: 'Find a room, a light or a door' }),
+      'Lamp 67',
+    );
+    expect(await within(pick).findByText('Lamp 67')).toBeTruthy();
+    await waitFor(() => expect(within(pick).queryByText('Lamp 45')).toBeNull());
+    expect(pagesAsked).toContain('lamp 67@0');
+  });
+
+  it('labels a press control Press, and leaves Home Assistant’s class words out of More detail', async () => {
+    const user = userEvent.setup();
+    const withChime = houseFetch(async (url, base) => {
+      if (!url.pathname.endsWith('/house/rooms/hrm_keuken')) return null;
+      const room = (await (await base()).json()) as { devices: Array<Record<string, unknown>> };
+      const light = room.devices[0] as { capabilities: Array<Record<string, unknown>> };
+      const cap = light.capabilities[0] as { state: Record<string, unknown> };
+      room.devices.push({
+        ...light,
+        id: 'hdv_chime',
+        name: 'Bel',
+        extraReadingCount: 0,
+        capabilities: [
+          { ...cap, id: 'hcp_chime', kind: 'button', name: 'Bel', state: { ...cap.state, on: undefined } },
+        ],
+      });
+      return Response.json(room);
+    });
+    renderApp('/house', mockedServices(withChime));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: /Keuken/ }));
+    const sheet = await screen.findByRole('dialog', { name: 'Keuken' });
+    expect(await within(sheet).findByRole('button', { name: 'Press' })).toBeTruthy();
+    expect(within(sheet).queryByRole('button', { name: 'Button' })).toBeNull();
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }));
+
+    // Technical → a device's More detail lists its readings without the source's own class words.
+    await user.click(screen.getByRole('button', { name: 'More detail' }));
+    const tech = await screen.findByRole('dialog', { name: 'Technical' });
+    await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
+    await within(tech).findByText('Supply temperature');
+    expect(within(tech).queryByText('temperature')).toBeNull();
+    expect(within(tech).queryByText('power')).toBeNull();
+  });
+
+  it('draws a pinned blind and thermostat as what they are, and sends a blind’s Close once', async () => {
+    const user = userEvent.setup();
+    let release!: () => void;
+    const acts: unknown[] = [];
+    const pinned = houseFetch(async (url, base, req) => {
+      if (url.pathname.endsWith('/house/overview')) {
+        const overview = (await (await base()).json()) as { forYou: unknown[] };
+        overview.forYou.push(
+          {
+            kind: 'device',
+            deviceId: 'hdv_mara_raam',
+            roomId: 'hrm_mara',
+            roomName: 'Mara',
+            name: 'Raam',
+            capabilityId: 'hcp_mara_raam',
+            capabilityKind: 'cover',
+            on: null,
+            available: true,
+            stale: false,
+            canAct: true,
+            status: { kind: 'cover', state: 'open', position: 100 },
+          },
+          {
+            kind: 'device',
+            deviceId: 'hdv_mara_floor',
+            roomId: 'hrm_mara',
+            roomName: 'Mara',
+            name: 'Floor heating',
+            capabilityId: 'hcp_mara_floor',
+            capabilityKind: 'climate',
+            on: null,
+            available: true,
+            stale: false,
+            canAct: true,
+            status: { kind: 'climate', action: 'heating', targetTemp: 21 },
+          },
+        );
+        return Response.json(overview);
+      }
+      if (req.method === 'POST' && url.pathname.endsWith('/house/act')) {
+        acts.push(await req.clone().json());
+        await new Promise<void>((r) => {
+          release = r;
+        });
+        return Response.json({ actionId: 'hac_raam', outcome: 'done' });
+      }
+      return null;
+    });
+    renderApp('/house', mockedServices(pinned));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    // No light switch for either: the thermostat has no quick action, the blind offers Close.
+    expect(screen.queryByRole('button', { name: 'Raam', pressed: false })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Floor heating', pressed: false })).toBeNull();
+    const close = await screen.findByRole('button', { name: 'Close' });
+    await user.click(close);
+    await user.click(close);
+    await waitFor(() => expect(acts).toHaveLength(1));
+    expect(acts[0]).toMatchObject({
+      capabilityId: 'hcp_mara_raam',
+      action: { kind: 'set_cover', command: 'close' },
+    });
+    release();
   });
 
   it('previews sources, lets the owner classify ambiguous devices, and creates a house from /house/setup', async () => {

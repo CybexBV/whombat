@@ -289,6 +289,11 @@
   color: var(--lit-ink);
 }
 
+/* A tile with no button in its corner: its lines may run to the tile's own padding. */
+.tileLnWide {
+  padding-right: 0;
+}
+
 .tileOpen {
   position: absolute;
   inset: 0;

@@ -1,13 +1,16 @@
+import type { HouseCapabilityKind } from '@whombat/core';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import {
   Bath,
   BedDouble,
+  Blinds,
   Car,
   ChefHat,
   DoorClosed,
   DoorOpen,
   Droplet,
+  Fan,
   Fence,
   Film,
   Flame,
@@ -16,6 +19,7 @@ import {
   Laptop,
   Lightbulb,
   type LucideIcon,
+  Power,
   SlidersHorizontal,
   Sofa,
   Thermometer,
@@ -92,6 +96,26 @@ export function roomIconComponent(icon?: string | null): LucideIcon {
       return DoorClosed;
     default:
       return House;
+  }
+}
+
+/** A pinned device's icon, by what it is: a bulb only for a light, blinds for a cover, a thermometer for climate. */
+export function deviceIconComponent(kind: HouseCapabilityKind): LucideIcon {
+  switch (kind) {
+    case 'light':
+      return Lightbulb;
+    case 'switch':
+      return Power;
+    case 'fan':
+      return Fan;
+    case 'cover':
+      return Blinds;
+    case 'climate':
+      return Thermometer;
+    case 'valve':
+      return Droplet;
+    default:
+      return SlidersHorizontal;
   }
 }
 

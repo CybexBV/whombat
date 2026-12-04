@@ -14,6 +14,8 @@ import { useDialogFocus } from './useDialogFocus';
 export interface HouseTechnicalSheetProps {
   burrow: string;
   devices: readonly HouseTechnicalDevice[];
+  /** How everything is doing in a few words (the Technical row's first part), under the sheet's title. */
+  line: string;
   assistantName: string;
   agent?: Principal | undefined;
   onClose: () => void;
@@ -22,6 +24,7 @@ export interface HouseTechnicalSheetProps {
 export function HouseTechnicalSheet({
   burrow,
   devices,
+  line,
   assistantName,
   agent,
   onClose,
@@ -65,7 +68,7 @@ export function HouseTechnicalSheet({
             <div className={styles.shd}>
               <div>
                 <h2>{t('house.technical')}</h2>
-                <small>{t('house.technicalSub')}</small>
+                <small data-house-live="">{line}</small>
               </div>
               <button
                 type="button"

@@ -127,11 +127,6 @@ export function HouseDeviceDetailView({
                 <Text size={15} weight={600}>
                   {formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)}
                 </Text>
-                {cap.meta.deviceClass ? (
-                  <Text size={12.5} color={theme.colors.mut}>
-                    {cap.meta.deviceClass}
-                  </Text>
-                ) : null}
               </View>
               <Text mono size={14} color={theme.colors.mut}>
                 {formatReadingValue(cap, locale)}

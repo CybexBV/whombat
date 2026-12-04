@@ -113,7 +113,6 @@ export function HouseDeviceDetailView({
             <div key={cap.id} className={styles.ctl}>
               <div className={styles.ctlTx}>
                 <b>{formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)}</b>
-                {cap.meta.deviceClass ? <small>{cap.meta.deviceClass}</small> : null}
               </div>
               <div className={styles.ctlEnd}>
                 <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
@@ -523,7 +522,7 @@ export function HouseRoomSheet({
                                   })
                                 }
                               >
-                                {t('house.setup.whatButton')}
+                                {t('house.room.press')}
                               </button>
                             ) : (
                               <button
