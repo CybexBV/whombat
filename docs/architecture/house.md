@@ -583,13 +583,19 @@ form:
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
 - House settings' Doors and gates and Technical (owner only; `docs/decisions/house-settings.md`) list devices from
-  `house.devices` (`settings-lists.ts`): `doors` (shown, placed, and a door now), `door_choices` (placed devices
-  whose mark decides it: a switch, button or cover), `technical` (in Technical, by position then name) and
-  `technical_choices` (every other shown device). Each item says `door`, `doorChoice` and `position`, and
-  `house.settings` counts `doors` and `technical`; the apps show the two rows only when those counts come. A door's
-  switch marks the device everyday or a door; Technical's Take out makes a device `unplaced`, Add puts it in
-  Technical, and Move up or down saves the positions of the devices it shifts (`houseMoveInList`), all with
-  `house.devices.set`.
+  `house.devices` (`settings-lists.ts`). A device is in these lists only while the House page shows it: not hidden,
+  not gone, its source switched on. `doors` holds the placed devices that are a door now, plus Whombat's own alarm
+  while it is on (`alarmDoorItem`, it has no device row); `door_choices` the placed devices the owner may mark a door
+  (never one they keep to themselves, nor a switch still waiting for their word); `technical` Technical's devices by
+  position, then name; `technical_choices` every other shown device. Each item says `door`, `position` and
+  `doorChoice`: whether the owner may switch it there, which a door known by what it is (`reportsADoor` in core: a
+  lock, the alarm, a door, gate or garage cover, a door its integration reports) never is. `house.settings` counts
+  `doors` and `technical` the same way; the apps show the two rows only when those counts come. The rows' words come
+  from `houseDoorRowMark` and `houseSettingsRowLine` in the client (“Always shown”, “Only you”). Switching a door off
+  asks first and then marks it everyday; switching one on marks it a door. Technical's Take out makes a device
+  `unplaced`; Add puts it in Technical, where `house.devices.set` gives a device without a position the last one plus
+  one; Move up or down saves the positions of the devices it shifts (`houseMoveInList`) while the list waits, with one
+  toast at the end.
 - The house's own integrations are set up from House settings (owner only; `docs/decisions/house-setup-screens.md`):
   Add a source and each integration's page stack inside the settings sheet (`HouseNativeScreens.tsx`, with the step
   renderer in `HouseSetupSteps.tsx` on web and `HouseNativeSetup.tsx` on the phone). `packages/client/src/houseNative/`
