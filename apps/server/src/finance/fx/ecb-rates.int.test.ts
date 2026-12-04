@@ -35,13 +35,13 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
-import { type OpenDataAnswer, useOpenDataForTests } from '../../lib/open-data';
+import { type OpenDataAnswer, type OpenDataOptions, useOpenDataForTests } from '../../lib/open-data';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
 import { draftReadyDossiers, listenForReadyDossiers } from '../booking/dossiers';
 import { financeSigner } from '../principal';
-import { ECB_FIRST_DAY } from './ecb';
+import { ECB_DEADLINE_MS, ECB_FIRST_DAY, ECB_TIMEOUT_MS, ecbPages } from './ecb';
 import { financeStoreFxRates } from './rates';
 import { fxRefreshSoon, listenForRatesWanted, refreshAllFxRates, refreshFxRates } from './refresh';
 
@@ -63,6 +63,10 @@ const db = () => t.services.db;
 /** What the ECB answered on 3 December 2026, kept beside the unit test. */
 const recorded = (name: string) => readFileSync(join(import.meta.dirname, 'fixtures', name));
 const asked: string[] = [];
+/** How long each request was told to wait, in the order asked. */
+const waits: (OpenDataOptions | undefined)[] = [];
+/** The pages of a currency's whole history up to the test's Thursday. */
+const HISTORY_PAGES = ecbPages(ECB_FIRST_DAY, '2026-12-03', 1).length;
 const answer = (status: number, body: Buffer | string): OpenDataAnswer => ({
   status,
   headers: {},
@@ -196,8 +200,9 @@ beforeAll(async () => {
       .slice(1)
       .filter((l) => l.trim() !== ''),
   );
-  useOpenDataForTests(t.services, async (url) => {
+  useOpenDataForTests(t.services, async (url, _headers, options) => {
     asked.push(url);
+    waits.push(options);
     const u = new URL(url);
     if (u.hostname !== 'data-api.ecb.europa.eu') return answer(404, '');
     const own = before ? await before(u) : null;
@@ -291,10 +296,11 @@ describe('asking the ECB', () => {
     expect(await drafts(dossierId)).toEqual([]);
 
     expect(await refresh()).toBe(24);
-    // From the ECB's first day, in two pages.
-    expect(asked).toHaveLength(2);
+    // From the ECB's first day, in pages, each given the ECB's own longer wait.
+    expect(asked).toHaveLength(HISTORY_PAGES);
     expect(new URL(asked[0] as string).searchParams.get('startPeriod')).toBe(ECB_FIRST_DAY);
-    expect(new URL(asked[1] as string).searchParams.get('endPeriod')).toBe('2026-12-03');
+    expect(new URL(asked.at(-1) as string).searchParams.get('endPeriod')).toBe('2026-12-03');
+    expect(waits).toEqual(asked.map(() => ({ timeoutMs: ECB_TIMEOUT_MS, deadlineMs: ECB_DEADLINE_MS })));
     expect(await usdState()).toMatchObject({ state: 'known', coveredThrough: '2026-12-03' });
 
     const [draft] = await drafts(dossierId);
@@ -319,7 +325,7 @@ describe('asking the ECB', () => {
 
     // Asked again the same evening: nothing new to ask.
     expect(await refresh()).toBe(0);
-    expect(asked).toHaveLength(2);
+    expect(asked).toHaveLength(HISTORY_PAGES);
 
     // The receipt in dollars still waits for the owner's rate, with the rates in.
     await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [receipt] });
@@ -332,8 +338,8 @@ describe('asking the ECB', () => {
     t.services.clock = () => new Date('2026-12-04T16:30:00Z');
     const friday = await readyInvoice('USD', '2026-12-04', '2026-1007');
     await refresh();
-    expect(asked).toHaveLength(3);
-    expect(new URL(asked[2] as string).searchParams.get('startPeriod')).toBe('2026-11-26');
+    expect(asked).toHaveLength(HISTORY_PAGES + 1);
+    expect(new URL(asked.at(-1) as string).searchParams.get('startPeriod')).toBe('2026-11-26');
     expect((await usdState())?.coveredThrough).toBe('2026-12-03');
     // Thursday's rate is never taken for Friday's invoice: it waits.
     await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [friday] });
@@ -343,7 +349,7 @@ describe('asking the ECB', () => {
     t.services.clock = () => new Date('2026-12-04T17:30:00Z');
     ecbHas.get('USD')?.push(ecbRow('USD', '2026-12-04', '1.0841'));
     await refresh();
-    expect(asked).toHaveLength(4);
+    expect(asked).toHaveLength(HISTORY_PAGES + 2);
     expect((await usdState())?.coveredThrough).toBe('2026-12-04');
     const [draft] = await drafts(friday);
     expect(draft).toMatchObject({ fxDate: '2026-12-04' });
@@ -460,8 +466,8 @@ describe('asking the ECB', () => {
     await hourly;
     await t.services.background.settle();
     before = null;
-    // The history's two pages, once: the second round found the currency known.
-    expect(askedFor('GBP')).toBe(2);
+    // The history's pages, once: the second round found the currency known.
+    expect(askedFor('GBP')).toBe(HISTORY_PAGES);
     expect(await stateOf('GBP')).toMatchObject({ state: 'known', coveredThrough: '2026-12-03' });
   });
 

@@ -1415,7 +1415,8 @@ asked again since, a late answer only fills days the box doesn't have and leaves
 **When the box asks** (`fx/refresh.ts`). Only a box with Finance on, and only for the currencies of documents that
 take the ECB's rate and are still on their way to the books (`new`, `needs_review`, `ready`, `proposed`)
 (`fxCurrenciesInUse`): with none, nothing is asked. A currency it hasn't asked for yet gets its whole history, from the
-ECB's first day (4 January 1999) to the day out, in pages of at most 8,000 currency-days. Then each known currency
+ECB's first day (4 January 1999) to the day out, in pages of at most 3,000 currency-days, about eight years of one
+currency, because the ECB takes longer the more years one request spans. Then each known currency
 while a day is due: a day is out from 17:00 in Frankfurt (the ECB publishes around 16:00 CET on its working days), and
 the day due is the last working day out (`dueDay`), so a weekend or a TARGET holiday (New Year's Day, Good Friday,
 Easter Monday, 1 May, 25 and 26 December; core's `ecbPublishes`) never makes the box ask. A currency is complete
@@ -1443,7 +1444,10 @@ names its currencies joined by `+`: `https://data-api.ecb.europa.eu/service/data
 and `OBS_VALUE` among its columns, one row a working day. `404` means it has no such series (the currency is
 `missing`); `200` with an empty body means no quotes in that period; anything else that isn't `200`, and a `200` that
 can't be read (no such columns, a row with a bad currency, day or value, or no row of the currencies asked), is a
-failure: it stores nothing, is logged with the reason, and the next round asks again. The ECB's own pages and these
+failure: it stores nothing, is logged with the reason, and the next round asks again. The ECB is slow to answer:
+asked from a Whombat on 4 December 2026, two weeks took 6 seconds before the first byte, six years 13 and the whole
+history 40. So its requests wait up to a minute without a byte and 90 seconds in all, not the open-data fetch's 10 and
+15 (`ECB_TIMEOUT_MS`, `ECB_DEADLINE_MS`). The ECB's own pages and these
 answers were read on 3 December 2026 (`data-api.ecb.europa.eu/help/`, the euro foreign exchange reference rates page).
 
 **Which rate a document takes** (core's `pickEcbRate`, `fx/rates.ts` `ecbRateFor`, `fx/dossier-rate.ts`). An invoice and
