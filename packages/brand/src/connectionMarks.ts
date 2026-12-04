@@ -34,6 +34,8 @@
  * a location pin over two people. Apple's Find My icon is never shown.
  * 1Password (Whombat onepassword-sync.md): Simple Icons 16.35.0 `1password` (CC0) in its blue.
  * Victron Energy and its EV Charging Station: Victron's coil from its own logo (victronenergy.com), in its blue `#005FBE`.
+ * Ponto, Finance's bank link: its own site icon from myponto.com (`uploads/group-8.svg`), the dark mark on its yellow disc;
+ * Simple Icons has none.
  */
 import type { BrandMarkDefinition } from './marks.js';
 
@@ -118,6 +120,7 @@ export const CONNECTION_MARKS = [
   'matter',
   'zigbee',
   'zwave',
+  'ponto',
 ] as const;
 export type ConnectionMarkName = (typeof CONNECTION_MARKS)[number];
 
@@ -409,6 +412,22 @@ export const CONNECTION_MARK_DEFINITIONS: Record<ConnectionMarkName, BrandMarkDe
     '#145FE4',
     'M12 0c6.627 0 12 5.373 12 12 0 6.628-5.373 12-12 12S0 18.628 0 12C0 5.373 5.373 0 12 0m-.893 4.86c-.485 0-.727.001-.913.095a.87.87 0 0 0-.378.379c-.094.185-.095.428-.095.912v2.747c0 .12 0 .182.016.238q.02.075.065.138a1 1 0 0 0 .175.162l.695.564c.113.092.17.139.19.194a.22.22 0 0 1 0 .15c-.02.056-.077.102-.19.194l-.695.564a1 1 0 0 0-.175.162.4.4 0 0 0-.065.138 1 1 0 0 0-.016.238v6.019c0 .485 0 .728.095.913a.87.87 0 0 0 .378.378c.186.094.428.094.913.094h1.786c.485 0 .727 0 .913-.094a.87.87 0 0 0 .378-.378c.095-.185.095-.428.095-.913v-2.747c0-.12 0-.182-.016-.238a.4.4 0 0 0-.065-.138 1 1 0 0 0-.175-.162l-.695-.564c-.113-.092-.17-.138-.191-.193a.22.22 0 0 1 0-.152c.02-.055.078-.1.19-.193l.696-.564a1 1 0 0 0 .175-.162.4.4 0 0 0 .065-.138 1 1 0 0 0 .016-.238V6.246c0-.484 0-.727-.095-.912a.87.87 0 0 0-.378-.379c-.186-.094-.428-.094-.913-.094Z',
   ),
+  // Ponto's site icon (myponto.com `uploads/group-8.svg`): its dark mark on the yellow disc.
+  ponto: {
+    name: 'Ponto',
+    viewBox: '0 0 256 256',
+    shapes: [
+      { fill: '#F2FF00', d: 'M0 128a128 128 0 1 0 256 0a128 128 0 1 0-256 0Z' },
+      {
+        fill: '#14141F',
+        d: 'M173.252 64H72.3578C67.9169 64 64.3169 67.6 64.3169 72.0409C64.3169 76.482 67.9169 80.082 72.3578 80.082H173.252C174.725 80.082 175.918 81.275 175.918 82.7475V139.872C175.918 141.345 174.725 142.538 173.252 142.538H122.335C111.981 142.538 103.587 150.932 103.587 161.286V183.959C103.587 188.4 107.187 192 111.628 192C116.069 192 119.669 188.4 119.669 183.959V161.286C119.669 159.813 120.863 158.62 122.335 158.62H173.252C183.606 158.62 192 150.227 192 139.872V82.7475C192 72.3937 183.606 64 173.252 64Z',
+      },
+      {
+        fill: '#14141F',
+        d: 'M152.73 110.993C152.73 106.552 149.13 102.952 144.689 102.952H82.7476C72.3936 102.952 64 111.347 64 121.7V183.959C64 188.4 67.6 192 72.041 192C76.4813 192 80.0819 188.4 80.0819 183.959V121.7C80.0819 120.228 81.2755 119.034 82.7476 119.034H144.689C149.13 119.034 152.73 115.434 152.73 110.993Z',
+      },
+    ],
+  },
   // NZBHydra2's own logo (`static/img/favicon.svg`, GPL-3.0, which Whombat's AGPL-3.0 may carry): the hydra, its green
   // gradient drawn as its green.
   nzbhydra: {
