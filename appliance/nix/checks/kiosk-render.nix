@@ -104,10 +104,30 @@ runCommand "kiosk-render-check" { } ''
   echo "== an old start's timer can't approve a new start"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
   INVOCATION_ID=first expect "gpu card1 *"
-  MAINPID=42 $render stopping; $render stopped
+  MAINPID=42 $render stopping; INVOCATION_ID=first $render stopped
   INVOCATION_ID=second expect "gpu card1 *"
   $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" first; want_verdict "trying *"
   $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" second; want_verdict ok
+
+  echo "== a start's leftover from before a power cut: a stop before the next choice keeps its \"trying\""
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=lastboot expect "gpu card1 *"
+  INVOCATION_ID=thisboot MAINPID=42 $render stopping; INVOCATION_ID=thisboot $render stopped
+  want_verdict "trying *"
+  INVOCATION_ID=thisboot expect "software (the chip didn't bring the screen up last time*"
+
+  echo "== failures more than a day apart on a chip that was fine: still the chip"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  expect "gpu card1 *"; $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" none
+  SERVICE_RESULT=exit-code $render stopped; want_verdict "ok 1000000"
+  expect "gpu card1 *"
+  WHOMBAT_RENDER_NOW=1100000 SERVICE_RESULT=exit-code $render stopped; want_verdict "ok 1100000"
+  expect "gpu card1 *"
+
+  echo "== no boot_vga or revision in sysfs (virtio-gpu has neither)"
+  fresh; card 0 virtio_gpu 1 renderD128 0x1af4 Virtual-1=connected
+  rm $WHOMBAT_RENDER_SYSFS/class/drm/card0/device/boot_vga $WHOMBAT_RENDER_SYSFS/class/drm/card0/device/revision
+  FAKE_PROBE='{"vendor":"Mesa","renderer":"virgl (Intel(R) Xe Graphics (TGL GT2))","version":"OpenGL ES 3.2 Mesa"}' expect "gpu card0 renderD128 virtio_gpu *"
 
   echo "== a kiosk that ended by itself, even with success: a failure"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected

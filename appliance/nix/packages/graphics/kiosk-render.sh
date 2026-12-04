@@ -98,6 +98,11 @@ choose() {
     [ -e "$n" ] && node=${n##*/} && break
   done
   [ -n "$node" ] || software "($card has no render node)"
+  # At boot udev may not have opened the node to everyone yet (its rule makes render nodes 0666): wait 3 s for it.
+  for _ in $(seq 30); do
+    [ -r "$dev/dri/$node" ] && [ -w "$dev/dri/$node" ] && break
+    sleep 0.1
+  done
   if ! [ -r "$dev/dri/$node" ] || ! [ -w "$dev/dri/$node" ]; then software "(can't open $dev/dri/$node)"; fi
   if ! [ -e "$drivers/lib/gbm/dri_gbm.so" ] || ! [ -e "$drivers/share/glvnd/egl_vendor.d/50_mesa.json" ]; then
     software "(no graphics drivers in $drivers)"
@@ -127,7 +132,7 @@ choose() {
   # newer), and on older cards the probe fails. The probe's output goes to files, so a child it leaves behind can't
   # hold this up, and a probe that ignores the time limit is killed.
   if [ "$drv" = nouveau ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink; fi
-  if ! timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" 2>"$state/probe.err" 9>&-; then
+  if ! MESA_SHADER_CACHE_DISABLE=1 timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" 2>"$state/probe.err" 9>&-; then
     setVerdict "$key" "failed $now"
     software "(the chip didn't draw: $drv: $(tail -n 1 "$state/probe.err" | head -c 200))"
   fi
@@ -186,9 +191,11 @@ case ${1:-} in
     exit 0
     ;;
   stopped)
-    key=""
-    if [ -f "$state/current" ]; then read -r key _ <"$state/current" || true; fi
-    [ -n "$key" ] || exit 0
+    # Only this start's: one left from before the box was switched off isn't (its "trying" must stay for the next
+    # choice to see).
+    key="" inv=""
+    if [ -f "$state/current" ]; then read -r key inv <"$state/current" || true; fi
+    [ -n "$key" ] && [ "$inv" = "$invocation" ] || exit 0
     # Only a stop someone asked for is clean: a kiosk that ended by itself, even with 0, didn't keep the screen.
     clean=""
     [ -e "$state/stop-requested" ] && clean=1

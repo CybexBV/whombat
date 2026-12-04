@@ -1269,7 +1269,8 @@
               && c.whombat.voice.vulkan.package == pkgs.whombat-graphics
               && k.serviceConfig.StateDirectory == "whombat-kiosk"
               && lib.hasInfix "whombat-kiosk-render stopped" k.serviceConfig.ExecStopPost
-              && lib.any (lib.hasInfix "whombat-kiosk-render stopping") k.serviceConfig.ExecStop
+              # First, before Chromium is killed (cage may end then, and MAINPID with it).
+              && lib.hasInfix "whombat-kiosk-render stopping" (builtins.head k.serviceConfig.ExecStop)
               && k.unitConfig.StartLimitBurst == 4
               && c.whombat.kiosk.transform == "auto"
               && policy.HardwareAccelerationModeEnabled

@@ -778,7 +778,8 @@ in
           # As if this start drew with a chip still being tried: a restart from outside forgets the try, a crash makes
           # the chip's verdict "failed" (ExecStop= sees MAINPID only for a requested stop; ExecStopPost= decides).
           def on_chip():
-              machine.succeed("echo k1 > /var/lib/whombat-kiosk/current && echo 'trying 1' > /var/lib/whombat-kiosk/gpu-k1")
+              inv = sh(machine, "systemctl show -P InvocationID whombat-kiosk")
+              machine.succeed(f"echo 'k1 {inv}' > /var/lib/whombat-kiosk/current && echo 'trying 1' > /var/lib/whombat-kiosk/gpu-k1")
               machine.succeed("chown whombat-kiosk: /var/lib/whombat-kiosk/current /var/lib/whombat-kiosk/gpu-k1")
           machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'type=renderer'", timeout=90)
           on_chip()

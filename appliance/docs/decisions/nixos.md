@@ -6875,7 +6875,8 @@ without drivers.
   next start (the probe or the start froze the box and it was switched off), a probe that fails, or two failures a
   day apart or less once “ok”, make it “failed”: software from then on, until the chip, the driver build or the kernel
   changes. ExecStop= first tells a requested stop from one by itself (systemd sets MAINPID only for the first; before
-  Chromium is killed, after which cage may end on its own); ExecStopPost= decides; a lock keeps them in turn. With the chip `StartLimitBurst` is 4: the
+  Chromium is killed, after which cage may end on its own); ExecStopPost= decides, for its own start only (a note
+  left from before a power cut keeps its “trying”); a lock keeps them in turn. With the chip `StartLimitBurst` is 4: the
   start that failed on the chip doesn't shorten the software starts before the text console takes tty1 (CG-05).
 - **By hand:** `whombat.kiosk.render=software` or `=gpu` on the kernel's command line, or that word in
   `/var/lib/whombat-kiosk/render` (support), overrides the choice; `gpu` ignores an earlier failure but not the probe.

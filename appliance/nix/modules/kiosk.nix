@@ -802,7 +802,7 @@ let
           [ "$drv" = nouveau ] && export MESA_LOADER_DRIVER_OVERRIDE=zink
           # A minute on the chip without a failure, in this start of the unit: it stays. (This timer may outlive
           # cage in the session; the start it names is gone then, and it changes nothing.)
-          (sleep 60 && whombat-kiosk-render ok "$key" "''${INVOCATION_ID:-none}") &
+          (sleep 60 && whombat-kiosk-render ok "$key" "''${INVOCATION_ID:-none}") </dev/null &
         fi
       ''}
       [ "$render" = gpu ] || export WLR_RENDERER=pixman
