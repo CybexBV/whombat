@@ -1248,6 +1248,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         isOwner: req.isOwner ?? false,
         targetTemperatureUnit: houseUnit,
         temperatureUnit: sourceUnit,
+        entityCategory: req.capabilityMeta?.entityCategory,
       });
 
       const res = await haLivePoolFor(this.services).callService(

@@ -530,6 +530,10 @@ export const SECRET_API_OPS: readonly string[] = [
   'house.presence.set',
   // Whombat House native setup (docs/decisions/house-service.md): answers may carry passwords, API keys, or PINs.
   'house.native.setupContinue',
+  // Whombat House's Apple Home bridge (docs/decisions/house-homekit-bridge.md): the owner's read and a new bridge carry
+  // the setup code that lets an Apple device pair with the house.
+  'house.appleHome',
+  'house.appleHome.reset',
 ];
 
 /**

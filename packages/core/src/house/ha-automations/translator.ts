@@ -358,6 +358,9 @@ export function translateHaAutomation(
   if (cfg.initial_state === true || cfg.initial_state === 'true' || cfg.initial_state === 'on') {
     // Home Assistant turns its original back on at every restart, even after it was switched off for this one.
     collector.changes.push({ code: 'ha_turns_it_back_on', entityId: haEntityId, targetName: name });
+  } else if (cfg.initial_state === false || cfg.initial_state === 'false' || cfg.initial_state === 'off') {
+    // Home Assistant switches its original off at every restart; once on, Whombat's stays on.
+    collector.changes.push({ code: 'ha_starts_it_off', entityId: haEntityId, targetName: name });
   }
 
   const reasons = dedupeReasons(collector.reasons);
@@ -510,6 +513,7 @@ export function translateHaMigrationSnapshot(
       entityLabels: snapshot.entityLabels,
       deviceLabels: snapshot.deviceLabels,
       entityRegistryIds: snapshot.entityRegistryIds,
+      missingParts: snapshot.missingParts,
     },
   });
 

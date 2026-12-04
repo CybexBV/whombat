@@ -602,6 +602,7 @@ async function validateRoomScreenStep(
     roomName: params.roomName,
     readOnly: cap.readOnly || src.readOnly,
     needsCode: cap.meta.needsCode,
+    entityCategory: cap.meta.entityCategory,
   });
 
   const capForCheck: Pick<HouseCapability, 'kind' | 'seenWith' | 'actedWith' | 'readOnly' | 'meta'> = {
@@ -718,6 +719,7 @@ async function loadRoomDevicesSnapshotForSceneCheck(
         roomName,
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,
+        entityCategory: cap.meta.entityCategory,
       });
       return {
         id: cap.id,

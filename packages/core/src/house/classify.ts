@@ -2,13 +2,12 @@
  * Capability classification, permission rules, reading selection, temperature conversion, and climate target limits.
  *
  * Each capability is judged on its own so a mixed device (for example an outlet paired with a door contact)
- * exposes each capability only to viewers who hold its required permission. Door classes and door words
- * (`HA_SENSITIVE_WORDS`) run before everyday defaults so a relay named "Poort" starts as a door until the
- * owner decides otherwise. Unmapped Home Assistant domains stay owner-only, the owner's device class
+ * exposes each capability only to viewers who hold its required permission. Door classes and door words run
+ * before everyday defaults so a relay named "Poort" starts as a door until the owner decides otherwise; a setting
+ * (Home Assistant's `config` or `diagnostic` entities) is never a door. Unmapped Home Assistant domains stay owner-only, the owner's device class
  * applies to every capability of that device (readings included), and Technical placement only tightens
  * visibility without loosening a capability's own gate.
  */
-import { HA_SENSITIVE_WORDS } from '../domain/connections-catalog/homeassistant.js';
 import type {
   HouseCapabilityGate,
   HouseCapabilityKind,
@@ -20,10 +19,17 @@ import type {
   HouseTempUnit,
 } from '../domain/house.js';
 
-const DOOR_WORD_RE = new RegExp(HA_SENSITIVE_WORDS, 'i');
+/**
+ * Whole words that name a door control: lock(s), unlock(ed), gate, door, garage, hek and slot, and Dutch words ending
+ * in `deur` or `poort` (`Voordeur`, `Garagepoort`, `Deuropener`, never `Deurbel`). An entity id's words count too, as
+ * it carries the device's name. Alarms and sirens aren't door words: an alarm panel is known by its domain, and a
+ * switch or sensor named for one (“Car alarm detection”) is not a door.
+ */
+const DOOR_WORD_RE =
+  /(^|[^a-z])(un)?lock(s|ed)?([^a-z]|$)|(^|[^a-z])(gate|door|garage|hek|slot)([^a-z]|$)|(?<![\p{L}])\p{L}*(?:deur|poort)(?:en|tje|je|opener|slot|motor)?(?![\p{L}])/iu;
 
 /**
- * Compound-aware multilingual door, gate, lock, and barrier matcher layered on top of `HA_SENSITIVE_WORDS`:
+ * Compound-aware multilingual door, gate, lock, and barrier matcher layered on top of `DOOR_WORD_RE`:
  * - English: door(s)/gate(s) compounds (`Frontdoor`, `Drivewaygate`, `Dooropener`, `Doorlock`, `Doorstrike`,
  *   `Doorrelease`, `Gateopener`), `barrier`, excluding `doorbell`, `outdoor`, `indoor`, `irrigate`, `gateway`.
  * - German: standalone `Tor` and `-tor` compounds unless preceded by `a/i/o/u/k/c` (keeps `Motor`, `Rotor`, `Aktor`,
@@ -178,7 +184,7 @@ export const MATTER_BINARY_CLASSES: ReadonlySet<string> = new Set([
   'running',
 ]);
 
-/** True when any of the given strings (name, entity id, room name) matches a door/lock/gate/alarm word. */
+/** True when any of the given strings (name, entity id, room name) has a door, gate or lock word. */
 export function matchesDoorWords(...values: readonly (string | null | undefined)[]): boolean {
   for (const raw of values) {
     if (!raw) continue;
@@ -186,6 +192,24 @@ export function matchesDoorWords(...values: readonly (string | null | undefined)
     if (DOOR_WORD_RE.test(v) || COMPOUND_DOOR_WORD_RE.test(v)) return true;
   }
   return false;
+}
+
+/** Home Assistant's `config` and `diagnostic` entities are a device's settings and readouts, not its controls. */
+export function isSettingEntityCategory(entityCategory: string | null | undefined): boolean {
+  const cat = entityCategory?.trim().toLowerCase();
+  return cat === 'config' || cat === 'diagnostic';
+}
+
+/**
+ * Whether the names of a switch, button or cover make it a door control. A setting never is; otherwise a door word in
+ * its own name, its device's name (inside the entity id too) or its room makes it one, whatever its class says: a
+ * relay on a device named “Gate” is the gate.
+ */
+export function namesADoor(input: {
+  entityCategory?: string | null;
+  names: readonly (string | null | undefined)[];
+}): boolean {
+  return !isSettingEntityCategory(input.entityCategory) && matchesDoorWords(...input.names);
 }
 
 /** True when `haDomain` is set and not explicitly mapped to an everyday, door, camera or reading domain. */
@@ -220,6 +244,8 @@ export interface ClassifyCapabilityInput {
    * Assistant before the owner marked it stays owner-only until they do.
    */
   needsClass?: boolean;
+  /** Home Assistant's entity category: a `config` or `diagnostic` entity is an owner's setting, never a door. */
+  entityCategory?: string | null;
 }
 
 export interface CapabilityClassification {
@@ -275,6 +301,8 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
   const isReading = isReadingKind(input.kind);
   const baseReadOnly = Boolean(input.readOnly) || engineReadOnly || isReading;
   const ownerDomain = isOwnerOnlyHaDomain(haDomain);
+  const isSetting = isSettingEntityCategory(input.entityCategory);
+  const names = [input.name, input.entityId, input.deviceName, input.roomName];
 
   // Door contacts check the device and room names for door words just like switches, buttons and covers.
   const isDoorContact =
@@ -325,10 +353,14 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     seen = { seenWith: doorish ? 'doors' : 'see', alsoSeenWith: [] };
     actedWith = 'none';
     effectiveReadOnly = true;
+  } else if (isSetting && (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover')) {
+    // A device's settings (a camera's privacy mode, a status light) are the owner's, whatever the device is called.
+    seen = { seenWith: 'owner', alsoSeenWith: [] };
+    actedWith = baseReadOnly ? 'none' : 'owner';
   } else if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
     const explicitDoorKind = input.doorKind ?? null;
     const doorByClass = Boolean(dc && DOOR_COVER_CLASSES.has(dc));
-    const doorByWords = matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
+    const doorByWords = namesADoor({ names });
     if (explicitDoorKind !== null || doorByClass || doorByWords) {
       const resolvedDoorKind = explicitDoorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
       const cantAct =
@@ -359,7 +391,8 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
   // Step 2: Explicit owner device class applies across every capability on the device (readings included).
   if (input.ownerSetClass) {
     const nativeReadOnlyButton = input.kind === 'button' && Boolean(input.readOnly) && !haDomain;
-    const classifiable = !ownerDomain && !nativeReadOnlyButton && isClassifiableKind(input.kind);
+    const classifiable =
+      !ownerDomain && !nativeReadOnlyButton && !isSetting && isClassifiableKind(input.kind);
     if (input.deviceClass === 'owner') {
       seen = { seenWith: 'owner', alsoSeenWith: [] };
       actedWith = actedWith === 'none' ? 'none' : 'owner';

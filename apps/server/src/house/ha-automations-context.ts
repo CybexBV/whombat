@@ -95,6 +95,7 @@ export async function loadHaTranslationContext(
       roomName,
       readOnly: cap.readOnly || sourceReadOnly,
       needsCode: cap.meta.needsCode,
+      entityCategory: cap.meta.entityCategory,
     });
     const sourceTempUnit = parseTempUnit(cap.meta.unit) ?? src?.temperatureUnit ?? house.temperatureUnit;
     capabilities.push({

@@ -158,7 +158,7 @@ describe('an integration that misbehaves', () => {
     // Only the failing instance was reported down.
     const downs = pushes.filter((p) => p.event === 'health_changed' && !p.answering);
     expect(downs.length).toBeGreaterThan(0);
-    expect(downs.every((p) => p.instanceId === 'hin_hue')).toBe(true);
+    expect(downs.every((p) => p.event === 'health_changed' && p.instanceId === 'hin_hue')).toBe(true);
   });
 
   it('keeps the good devices and readings of a list with bad ones, and never throws back', async () => {

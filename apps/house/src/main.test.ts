@@ -145,7 +145,7 @@ describe('bundled dist/main.js process', () => {
     });
     expect(await ask('status', {})).toMatchObject({
       ok: true,
-      result: { ready: true, paused: false, storeVersion: 1, storeFloor: 1 },
+      result: { ready: true, paused: false, storeVersion: 2, storeFloor: 1 },
     });
     const exported = (await ask('export', {})) as { ok: boolean; result: { path: string; dir: string } };
     expect(exported).toMatchObject({ ok: true, result: { path: backupDir } });

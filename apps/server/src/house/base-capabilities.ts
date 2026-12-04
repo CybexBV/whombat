@@ -1,8 +1,22 @@
 /**
  * Which Home Assistant capabilities House keeps a live subscription on from the start, before anyone opens a room.
  */
-import { classifyCapability } from '@whombat/core';
-import type { houseCapabilities, houseDevices } from '../db/schema/index';
+import { classifyCapability, houseThingId } from '@whombat/core';
+import { eq } from 'drizzle-orm';
+import {
+  houseCapabilities,
+  houseDevices,
+  houseForYou,
+  housePermissions,
+  houseRooms,
+  houseScenes,
+  type houseSources,
+  type houses,
+} from '../db/schema/index';
+import type { Services } from '../services';
+import { checkWatched } from '../things/quiet/defaults';
+import { thingQuiet } from '../things/quiet/store';
+import { parseAppleHomeSettings } from './apple-home-principal';
 
 const READING_CAPABILITY_KINDS = new Set(['sensor', 'binary', 'energy', 'camera']);
 
@@ -48,6 +62,7 @@ export function isBaseHouseCapability(params: {
     roomName,
     readOnly: cap.readOnly || sourceReadOnly,
     needsCode: cap.meta.needsCode,
+    entityCategory: cap.meta.entityCategory,
   });
   const isOwnerMarkedDoorControl =
     dev.ownerSetClass && dev.deviceClass === 'door' && !READING_CAPABILITY_KINDS.has(cap.kind);
@@ -92,4 +107,121 @@ export function isBaseHouseCapability(params: {
     cap.kind === 'climate' ||
     (cap.kind === 'sensor' && (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'))
   );
+}
+
+/** What a house's live subscriptions are decided from, read once for each refresh of the house. */
+export interface HouseSubscriptionContext {
+  caps: (typeof houseCapabilities.$inferSelect)[];
+  deviceById: ReadonlyMap<string, typeof houseDevices.$inferSelect>;
+  roomNameById: ReadonlyMap<string, string>;
+  insideSensorSet: ReadonlySet<string>;
+  forYouDeviceIds: ReadonlySet<string>;
+  sceneCapIds: ReadonlySet<string>;
+  pairedContactIds: ReadonlySet<string>;
+  /** Apple Home shows its picks live, so their states keep coming from Home Assistant too. */
+  appleHomeDeviceIds: ReadonlySet<string>;
+  watchBattery: boolean;
+  watchWarning: boolean;
+}
+
+export async function loadHouseSubscriptionContext(
+  services: Services,
+  burrowId: string,
+  house: typeof houses.$inferSelect,
+): Promise<HouseSubscriptionContext> {
+  const db = services.db;
+  const [devices, roomRows, caps, forYouRows, permRows, sceneRows, quiet] = await Promise.all([
+    db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
+    db
+      .select({ id: houseRooms.id, name: houseRooms.name })
+      .from(houseRooms)
+      .where(eq(houseRooms.houseId, house.id)),
+    db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    db.select().from(houseForYou).where(eq(houseForYou.houseId, house.id)),
+    db
+      .select({ permissions: housePermissions.permissions, defaultForYou: housePermissions.defaultForYou })
+      .from(housePermissions)
+      .where(eq(housePermissions.houseId, house.id)),
+    db.select({ actions: houseScenes.actions }).from(houseScenes).where(eq(houseScenes.houseId, house.id)),
+    thingQuiet(db, burrowId, houseThingId(house.id)),
+  ]);
+
+  const forYouDeviceIds = new Set<string>();
+  for (const fy of forYouRows) {
+    for (const tile of fy.tiles) {
+      if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
+    }
+  }
+  for (const perm of permRows) {
+    if (!perm.permissions?.see) continue;
+    for (const tile of perm.defaultForYou ?? []) {
+      if (tile.kind === 'device' || tile.kind === 'door') forYouDeviceIds.add(tile.deviceId);
+    }
+  }
+  const sceneCapIds = new Set<string>();
+  for (const scene of sceneRows) {
+    for (const item of scene.actions) sceneCapIds.add(item.capabilityId);
+  }
+  const appleHome = parseAppleHomeSettings(house.appleHome);
+  return {
+    caps,
+    deviceById: new Map(devices.map((d) => [d.id, d])),
+    roomNameById: new Map(roomRows.map((r) => [r.id, r.name])),
+    insideSensorSet: new Set(house.insideSensorIds),
+    forYouDeviceIds,
+    sceneCapIds,
+    pairedContactIds: new Set(caps.map((c) => c.pairedContactId).filter((id): id is string => Boolean(id))),
+    appleHomeDeviceIds: new Set(
+      appleHome.enabled
+        ? [...appleHome.picks.exposedDeviceIds, ...appleHome.picks.doors.exposedDeviceIds]
+        : [],
+    ),
+    watchBattery: checkWatched(quiet, 'house.low_battery'),
+    watchWarning: checkWatched(quiet, 'house.warning'),
+  };
+}
+
+/**
+ * One Home Assistant source's subscriptions: the base entities House keeps live from the start (lights, room summary
+ * temperatures and humidity, doors and contacts with the paired contacts of pulse doors, Technical, inside sensors,
+ * For you devices, scene parts, safety sensors, Apple Home's picks) and each watched room's entities.
+ */
+export function haSubscriptionsForSource(
+  ctx: HouseSubscriptionContext,
+  src: Pick<typeof houseSources.$inferSelect, 'id' | 'readOnly'>,
+  watchedRoomIds: ReadonlySet<string>,
+): { baseEntities: string[]; roomEntities: Map<string, string[]> } {
+  const baseEntities: string[] = [];
+  const roomEntities = new Map<string, string[]>();
+  for (const cap of ctx.caps) {
+    if (cap.sourceId !== src.id || !cap.entityId) continue;
+    const dev = ctx.deviceById.get(cap.deviceId);
+    if (!dev || dev.hidden || dev.goneAt) continue;
+
+    const roomName = dev.roomId ? (ctx.roomNameById.get(dev.roomId) ?? null) : null;
+    if (
+      ctx.appleHomeDeviceIds.has(dev.id) ||
+      isBaseHouseCapability({
+        cap,
+        dev,
+        sourceReadOnly: src.readOnly,
+        roomName,
+        insideSensorSet: ctx.insideSensorSet,
+        forYouDeviceIds: ctx.forYouDeviceIds,
+        sceneCapIds: ctx.sceneCapIds,
+        pairedContactIds: ctx.pairedContactIds,
+        watchBattery: ctx.watchBattery,
+        watchWarning: ctx.watchWarning,
+      })
+    ) {
+      baseEntities.push(cap.entityId);
+    }
+
+    if (dev.placement === 'room' && dev.roomId && watchedRoomIds.has(dev.roomId)) {
+      const list = roomEntities.get(dev.roomId) ?? [];
+      list.push(cap.entityId);
+      roomEntities.set(dev.roomId, list);
+    }
+  }
+  return { baseEntities, roomEntities };
 }
