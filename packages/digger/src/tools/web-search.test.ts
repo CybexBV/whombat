@@ -387,10 +387,11 @@ describe('web_search against local fake Brave Search server', () => {
     expect(cancelledRes.outcome.error).toBe('cancelled');
     expect(cancelledRes.output).toMatch(/cancelled/i);
 
-    // Unreachable server.
+    // Unreachable server. Asked through the tool with the long timeout: on a busy machine the refused connection can
+    // come later than the short tool's 40 ms, and then it rightly says it timed out instead.
     await brave.close();
     assertPlainError(
-      await registry.execute({ id: 'e10', name: 'web_search', input: { query: 'whombat' } }, ctx),
+      await cancelReg.execute({ id: 'e10', name: 'web_search', input: { query: 'whombat' } }, ctx),
       /couldn’t reach/i,
     );
   });
