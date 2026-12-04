@@ -141,8 +141,8 @@ never enters Postgres.
     was sent). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
     `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
   - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
-    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
-    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
+    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a step
+    waits at most 270 s, so a turn fits one session request; a turn past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
     and by themselves an hour after their last turn or file piece (the server ends them sooner); staging an earlier run
     left is cleared at start; setup files arrive in pieces (one file held at a time, sha256 checked), and a
     setup that finishes with an existing instance's `uniqueKey` asks to set it up again (repair: new config, same id,
@@ -303,9 +303,12 @@ commit pipeline in commit-then-act form:
 - The house's own integrations are set up from House settings (owner only; `docs/decisions/house-setup-screens.md`):
   Add a source and each integration's page stack inside the settings sheet (`HouseNativeScreens.tsx`, with the step
   renderer in `HouseSetupSteps.tsx` on web and `HouseNativeSetup.tsx` on the phone). `packages/client/src/houseNative/`
-  holds what both apps share: the hooks over `house.native.*` (asking again every 2 s while the house service
-  starts, cancelling a setup when its screen closes, files over 32 KiB through the `house-setup-file` upload, a new
-  integration put into House with `house.rooms.set`), the device list from `house.devices` filtered by `sourceId`, and
-  the words. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
+  holds what both apps share: the hooks over `house.native.*` (each call waiting as long as the box may take for it,
+  asking again every 2 s while the house service starts, cancelling a setup when its screen closes, files the box
+  would count over 32 KiB through the `house-setup-file` upload, a new integration put into House with
+  `house.rooms.set`, a set up again that ends on another instance counted as a new integration), the device list from
+  `house.devices` filtered by `sourceId`, and the words. Matter, Zigbee and Z-Wave have no Set up again; Z-Wave's
+  device removal asks the person to press the device's button. The phone deletes a picked setup file's cached copy once
+  it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
   the turn's own English `words`, then a plain line; never a raw key. A box below minor 46 keeps the connections list.
   `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
