@@ -723,7 +723,10 @@ export interface FormattedHouseAlert {
 /** One decimal at most, written as the reader's language and region write it, with the typographic minus. */
 function formatTempDisplay(value: number, unit: HouseTempUnit, locale?: string | null): string {
   const rounded = Math.round(value * 10) / 10;
-  const digits = formatLocaleNumber(Math.abs(rounded), locale, { maximumFractionDigits: 1, useGrouping: false });
+  const digits = formatLocaleNumber(Math.abs(rounded), locale, {
+    maximumFractionDigits: 1,
+    useGrouping: false,
+  });
   const sign = rounded < 0 ? '−' : '';
   return `${sign}${digits}${formatTempUnit(unit)}`;
 }
