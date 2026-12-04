@@ -613,6 +613,8 @@ export function HouseMovePreviewPage({
 
   const integration = integrationName(p.nativeIntegration);
   const network = p.sharing === 'takeover';
+  // Parts that stay keep Home Assistant running the integration, so it doesn't stop.
+  const staying = p.entities?.staying.length ?? 0;
   const [only] = p.devices;
   const title =
     p.scope === 'integration' || !only
@@ -645,7 +647,9 @@ export function HouseMovePreviewPage({
       <MovingHead integration={p.nativeIntegration} title={title} sub={integration} />
       <Text size={14.5}>
         {network
-          ? interpolate(w.preview.leadNetwork, { integration })
+          ? staying > 0
+            ? w.preview.leadNetworkStaying(staying, { integration })
+            : interpolate(w.preview.leadNetwork, { integration })
           : interpolate(w.preview.lead, { integration })}
       </Text>
 
@@ -696,7 +700,11 @@ export function HouseMovePreviewPage({
 
       <Section label={w.preview.haKeeps}>
         <Note>
-          {network ? interpolate(w.preview.haKeepsNetwork, { integration }) : w.preview.haKeepsShared}
+          {network
+            ? staying > 0
+              ? w.preview.haKeepsNetworkStaying(staying, { integration })
+              : interpolate(w.preview.haKeepsNetwork, { integration })
+            : w.preview.haKeepsShared}
         </Note>
         {dep.haAutomations.length > 0 ? (
           <View style={{ gap: 6, marginTop: 6 }}>

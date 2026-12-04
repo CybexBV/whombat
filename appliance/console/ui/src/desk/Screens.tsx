@@ -7,6 +7,7 @@
  * buttons do (the ask's card, the look's step, a server's screen), and telling the runtime which outputs there are.
  */
 
+import { COUNCIL_ROOM_URL, ELDER_URLS } from '@whombat/avatars/elder-urls';
 import type { ScreenCalm } from '@whombat/screen';
 import { type AskView, Screen, type ScreenProps } from '@whombat/screen/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -28,6 +29,12 @@ import { ClockText, Face } from './parts';
 import styles from './screens.module.css';
 
 const NONE: ReadonlySet<string> = new Set();
+
+/** The council's painted elders and room on the Software page, from the vendored avatars (bundled, no request). */
+const COUNCIL_ART = {
+  elderPicture: (elder, pose) => ELDER_URLS[elder][pose].x2,
+  councilRoom: COUNCIL_ROOM_URL,
+} satisfies Pick<ScreenProps, 'elderPicture' | 'councilRoom'>;
 
 /* The pictures ---------------------------------------------------------------------------------------------------- */
 
@@ -223,6 +230,7 @@ export function GridGlance(props: GridGlanceProps) {
         now={props.now}
         chips={<BarChips {...props} calm={bar} onSheet={() => setSheet('status')} />}
         loadImage={props.loadImage}
+        {...COUNCIL_ART}
         renderFace={renderFace}
         away={props.notNow}
         onAway={props.onNotNow}
@@ -353,6 +361,7 @@ export function MonitorScreens({
                 now={now}
                 chips={<MonitorChips unlocked={unlocked} />}
                 loadImage={loadImage}
+                {...COUNCIL_ART}
                 renderFace={renderFace}
                 answerElsewhere
                 locked={!unlocked}

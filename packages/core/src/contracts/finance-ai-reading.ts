@@ -1,5 +1,5 @@
 /**
- * Reading receipt photos and unreadable PDFs with AI (session minor 70, opt-in per business):
+ * Reading receipt photos and unreadable PDFs with AI (session minor 71, opt-in per business):
  * - `finance.aiReadingModels`: list the box's own models with readiness and where each runs.
  * - `finance.aiReadingSet`: turn AI reading on or off and pick the model for one business (owner only, no assistant).
  * - `finance.dossiersReadWithAi`: run or retry AI reading on one dossier whose business has AI reading on (owner only).

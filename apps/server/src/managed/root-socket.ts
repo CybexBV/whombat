@@ -38,6 +38,15 @@
  *   GET  /finance/bank-links/pilot              whether the box is in the bank link's pilot: `{on}`; `?burrowId=`
  *   POST /finance/bank-links/pilot              `{on: true|false}`: put the box in the bank link's pilot (Settings
  *                                               then offers a new link) or take it out, as the owner; `?burrowId=`
+ *   GET  /desk/software                         the box screen's Software page: where it is, what it reads its builds
+ *                                               from, its view as the screen draws it now, and the connections it can
+ *                                               read (Fusebox, T3 Code, API), never a secret
+ *   POST /desk/software                         put the Software page on the box's screen, or move it, as the owner in
+ *                                               the screen editor: `{position?: 2, name?, builds?: <connection id> |
+ *                                               null}`
+ *   POST /desk/software/feed                    add a build feed as the owner would add an API connection:
+ *                                               `{url, token, label?}` (send it from a file, `--data @file`); agents
+ *                                               may only look through it
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -53,6 +62,8 @@ import {
 import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
+import type { DeskService } from '../desk/service';
+import { softwareRootAnswer } from '../desk/software-root';
 import { thePerson } from '../domain/the-person';
 import { bankLinkRootAnswer } from '../finance/bank-link/pilot';
 import { financeMailSourceUpsert } from '../finance/commands/mail';
@@ -139,9 +150,11 @@ export async function rootAnswer(
   method: string,
   url: string,
   body: unknown,
+  desk: () => DeskService | null = () => null,
 ): Promise<Answer> {
   const { pathname, searchParams } = new URL(url, 'http://root');
   const parts = pathname.split('/').filter(Boolean);
+  if (parts[0] === 'desk') return softwareRootAnswer(services, desk(), method, parts.slice(1), body);
   if (parts[0] === 'finance' && parts[1] === 'businesses')
     return businessAnswer(services, method, parts, body);
   if (parts[0] === 'finance' && parts[1] === 'mail-sources')
@@ -322,7 +335,11 @@ async function mailSourceAnswer(
 export class RootSocket {
   private server: Server | null = null;
 
-  constructor(private readonly services: Services) {}
+  /** `desk`: the screens once they started, which is after the socket. */
+  constructor(
+    private readonly services: Services,
+    private readonly desk: () => DeskService | null = () => null,
+  ) {}
 
   async listen(path: string): Promise<void> {
     if (existsSync(path)) unlinkSync(path);
@@ -353,7 +370,7 @@ export class RootSocket {
       return;
     }
     try {
-      send(res, await rootAnswer(this.services, req.method ?? 'GET', req.url ?? '/', body));
+      send(res, await rootAnswer(this.services, req.method ?? 'GET', req.url ?? '/', body, this.desk));
     } catch (err) {
       if (!(err instanceof ApiError)) throw err;
       send(res, problem(err.status, err.code, err.message));

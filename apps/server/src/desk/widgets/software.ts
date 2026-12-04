@@ -1,0 +1,744 @@
+/**
+ * The Software page (docs/decisions/software-page.md): software work as live flows, read every ten seconds for the
+ * screen's `software` widget.
+ *
+ * - **The makers' output** from Fusebox, the gateway the coding programs send their turns through: its request log gives
+ *   each request's model and output tokens, so Whombat counts them per maker, a minute at a time, for the last hour,
+ *   and says the last minute's as tokens a second. The subscriptions' week comes from what Whombat's gateway poller
+ *   last read.
+ * - **The coding threads at work** from T3 Code, with their helpers, whether they wait for the person and since when.
+ *   T3 Code doesn't say how many tokens a thread uses, so the page splits a maker's output over its threads.
+ * - **One council**: Whombat's own council at work, else a T3 Code thread whose helpers are a council's reviewers
+ *   (titled by their seat and round). The same lead thread is one council, whichever started it.
+ * - **The builds** from a build feed (`DeskBuildFeed`) an API connection the widget names (`opts.builds`) answers.
+ *
+ * Each source fails on its own: the page names what isn't connected (`missing`) and what didn't answer (`down`).
+ */
+import { createHash } from 'node:crypto';
+import {
+  DESK_FLOW_MINUTES,
+  DESK_FLOW_THREADS_MAX,
+  DeskBuildFeed,
+  type DeskFlowCouncil,
+  type DeskFlowMaker,
+  type DeskFlowMakerId,
+  type DeskFlowSeat,
+  type DeskFlowShip,
+  type DeskFlowThread,
+  type DeskFlowWho,
+  type DeskWidgetView,
+  deskScreenWords,
+  type GatewayAccountUsage,
+} from '@whombat/core';
+import { and, desc, eq } from 'drizzle-orm';
+import { visibleConnections } from '../../connections/store';
+import type { CatalogConnectionRow } from '../../connections/types';
+import { roundOfTitle } from '../../council/briefs';
+import { childrenOf, type ListedChild } from '../../council/lead';
+import { councilMembers, councils } from '../../db/schema/index';
+import { gatewayUsageOf } from '../../gateway/store';
+import { tServer } from '../../i18n/catalog';
+import type { Services } from '../../services';
+import { AT_WORK } from '../../t3code/status';
+import {
+  callT3,
+  finishedToday,
+  projectsOf,
+  type T3Snapshot,
+  t3Latest,
+} from '../../things/kinds/business/t3code';
+import { cachedRead, getJson, withDeadline } from '../../things/kinds/read';
+import { list, rec, str } from '../../things/words';
+import type { Resolved, WidgetCtx } from './types';
+
+/** Read again this often: the page moves with the work. */
+export const SOFTWARE_REFRESH_S = 10;
+/** How long each source may take before the page goes on without it. */
+const SOURCE_DEADLINE_MS = 6_000;
+/** Fusebox's request log entries read each time: more than a busy minute brings. */
+const REQUESTS_READ = 400;
+/** T3 Code's threads read: those at work, and the latest, which holds a council's reviewers that answered. */
+const THREADS_AT_WORK = 60;
+const THREADS_LATEST = 60;
+/** The projects' names change rarely. */
+const PROJECTS_KEEP_MS = 5 * 60_000;
+/** A build feed that stops answering keeps showing its last builds this long. */
+const SHIP_KEEP_MS = 2 * 60_000;
+const MIN = 60_000;
+
+const MAKER_NAMES: Readonly<Record<DeskFlowMakerId, string>> = {
+  claude: 'Claude',
+  openai: 'ChatGPT',
+  gemini: 'Gemini',
+};
+const MAKERS: readonly DeskFlowMakerId[] = ['claude', 'openai', 'gemini'];
+
+/* Who makes a model ---------------------------------------------------------------------------------------------------- */
+
+/** The maker of a model by its id (`claude-opus-5-5`, `gpt-6.2-sol`, `gemini-4-neon`), else null. */
+export function makerOfModel(model: string | null | undefined): DeskFlowMakerId | null {
+  const m = (model ?? '').toLowerCase();
+  if (!m) return null;
+  if (/claude|opus|sonnet|haiku|fable/.test(m)) return 'claude';
+  if (/^gpt|^o[0-9]|codex|chatgpt|openai/.test(m)) return 'openai';
+  if (/gemini/.test(m)) return 'gemini';
+  return null;
+}
+
+/** The maker of a coding program or a gateway's provider (`claudeAgent`, `codex`, `antigravity`), else null. */
+export function makerOfProgram(program: string | null | undefined): DeskFlowMakerId | null {
+  const p = (program ?? '').toLowerCase();
+  if (!p) return null;
+  if (/claude|anthropic/.test(p)) return 'claude';
+  if (/codex|openai|chatgpt|gpt/.test(p)) return 'openai';
+  if (/gemini|antigravity|vertex|google/.test(p)) return 'gemini';
+  return null;
+}
+
+/** Who answers: the model's maker, else its program's, else another one. */
+export function whoOf(model: string | null | undefined, program: string | null | undefined): DeskFlowWho {
+  return makerOfModel(model) ?? makerOfProgram(program) ?? 'other';
+}
+
+/** A model's id as people read it, without its maker where the mark says it: “Opus 5.5”, “GPT-6.2 Sol”, “Gemini 4 Neon”. */
+export function modelWords(model: string | null | undefined, label?: string | null): string | null {
+  const raw = (label ?? '').trim() || (model ?? '').trim();
+  if (!raw || raw === 'default') return null;
+  if (label?.trim())
+    return label
+      .trim()
+      .replace(/^Claude\s+/i, '')
+      .slice(0, 40);
+  const words = raw
+    .split(/[-_\s/]+/)
+    .filter(Boolean)
+    .map((w) => (/^gpt$/i.test(w) ? 'GPT' : w.charAt(0).toUpperCase() + w.slice(1)));
+  // Version numbers written with dashes (claude-opus-5-5) read as 5.5; GPT's own (gpt-6.2) stay as they are.
+  const out: string[] = [];
+  for (const w of words) {
+    const prev = out[out.length - 1];
+    if (/^[0-9]+$/.test(w) && prev && /^[0-9]+$/.test(prev)) out[out.length - 1] = `${prev}.${w}`;
+    else if (prev === 'GPT' && /^[0-9]/.test(w)) out[out.length - 1] = `GPT-${w}`;
+    else out.push(w);
+  }
+  return out
+    .filter((w, i) => !(i === 0 && /^claude$/i.test(w)))
+    .join(' ')
+    .slice(0, 40);
+}
+
+/** A seat's short name from its model's: “Opus” (Claude Opus 5.5), “Sol” (GPT-6.2 Sol), “Neon” (Gemini 4 Neon). */
+export function seatName(label: string): string {
+  const words = label.split(/\s+/).filter(Boolean);
+  const named = words.find((w) => !/^(claude|chatgpt|openai|gemini|gpt(-[0-9.]+)?|[0-9][0-9.]*)$/i.test(w));
+  return (named ?? label).slice(0, 24);
+}
+
+/** The council card's elder by maker where the seat has no place of its own: Sol the scholar, Opus the tinker, Neon the weaver. */
+const ELDER_BY_MAKER: Readonly<Record<DeskFlowWho, DeskFlowSeat['elder']>> = {
+  openai: 'scholar',
+  claude: 'tinker',
+  gemini: 'weaver',
+  other: 'wanderer',
+};
+/** The council card's elders by seat (`@whombat/avatars` `elderAt`). */
+const ELDERS: readonly DeskFlowSeat['elder'][] = ['scholar', 'tinker', 'weaver', 'wanderer'];
+export const elderAt = (seat: number): DeskFlowSeat['elder'] =>
+  ELDERS[((Math.trunc(seat) % ELDERS.length) + ELDERS.length) % ELDERS.length] ?? 'scholar';
+
+/** A short key of a thread's own that says nothing about it. */
+export function flowKey(connectionId: string, threadId: string): string {
+  return createHash('sha256').update(`${connectionId}\n${threadId}`).digest('base64url').slice(0, 12);
+}
+
+/* The makers' output, from Fusebox ------------------------------------------------------------------------------------- */
+
+/** Output tokens per maker, a minute at a time (the minute's start in ms), and the last request id counted. */
+export interface Tally {
+  lastId: number;
+  minutes: Map<number, Record<DeskFlowMakerId, number>>;
+}
+
+const zero = (): Record<DeskFlowMakerId, number> => ({ claude: 0, openai: 0, gemini: 0 });
+
+/** Each Fusebox's tally, kept while the runtime runs (a restart starts the hour again from Fusebox's log). */
+const TALLIES = new Map<string, Tally>();
+
+/**
+ * Counts the request log's new entries (newest first, as Fusebox answers) into `tally`, keeps the last hour, and says
+ * each maker's output over the last minute in tokens a second. A log whose ids went back (Fusebox started again) starts
+ * the tally again.
+ */
+export function tallyRequests(
+  tally: Tally,
+  body: unknown,
+  now: Date,
+): { tally: Tally; rate: Record<DeskFlowMakerId, number> } {
+  const entries = list(body)
+    .map(rec)
+    .flatMap((e) => {
+      const id = typeof e.id === 'number' && Number.isFinite(e.id) ? e.id : null;
+      const at = Date.parse(str(e.ts) ?? '');
+      const tokens = typeof e.output_tokens === 'number' && e.output_tokens > 0 ? e.output_tokens : 0;
+      const maker = makerOfModel(str(e.model)) ?? makerOfProgram(str(e.provider));
+      return id !== null && Number.isFinite(at) && maker ? [{ id, at, tokens, maker }] : [];
+    });
+  const newest = entries.reduce((m, e) => Math.max(m, e.id), -1);
+  const fresh: Tally = newest >= 0 && newest < tally.lastId ? { lastId: -1, minutes: new Map() } : tally;
+  const minutes = new Map(fresh.minutes);
+  for (const e of entries) {
+    if (e.id <= fresh.lastId || e.tokens === 0) continue;
+    const minute = Math.floor(e.at / MIN) * MIN;
+    const row = { ...(minutes.get(minute) ?? zero()) };
+    row[e.maker] += e.tokens;
+    minutes.set(minute, row);
+  }
+  const from = Math.floor(now.getTime() / MIN) * MIN - (DESK_FLOW_MINUTES - 1) * MIN;
+  for (const minute of minutes.keys()) if (minute < from) minutes.delete(minute);
+  const rate = zero();
+  for (const e of entries)
+    if (now.getTime() - e.at <= MIN && e.at <= now.getTime() + 5_000) rate[e.maker] += e.tokens / 60;
+  return { tally: { lastId: Math.max(fresh.lastId, newest), minutes }, rate };
+}
+
+/** A maker's tokens a minute over the last hour, oldest first. */
+export function minutesOf(tally: Tally, maker: DeskFlowMakerId, now: Date): number[] {
+  const last = Math.floor(now.getTime() / MIN) * MIN;
+  return Array.from(
+    { length: DESK_FLOW_MINUTES },
+    (_, i) => tally.minutes.get(last - (DESK_FLOW_MINUTES - 1 - i) * MIN)?.[maker] ?? 0,
+  );
+}
+
+/** Each maker's subscriptions' week as the gateway poller last read them: “Max 1 · 62 %”. */
+export function limitsOf(
+  accounts: readonly GatewayAccountUsage[],
+): Map<DeskFlowMakerId, DeskFlowMaker['limits']> {
+  const out = new Map<DeskFlowMakerId, NonNullable<DeskFlowMaker['limits']>>();
+  const counts = new Map<string, number>();
+  for (const a of accounts) {
+    const maker = makerOfProgram(a.provider);
+    if (!maker || a.status === 'off') continue;
+    const week = a.windows.find((w) => w.kind === 'seven_day');
+    if (!week || week.usedPct === null) continue;
+    const plan = (a.planName ?? a.plan ?? MAKER_NAMES[maker]).replace(/_/g, ' ');
+    const name = plan.charAt(0).toUpperCase() + plan.slice(1);
+    const n = (counts.get(`${maker}:${name}`) ?? 0) + 1;
+    counts.set(`${maker}:${name}`, n);
+    const rows = out.get(maker) ?? [];
+    const pct = Math.round(Math.min(100, Math.max(0, week.usedPct)));
+    rows.push({
+      label: `${name} ${n}`.slice(0, 24),
+      pct,
+      ...(week.status === 'limited' ? { tone: 'bad' as const } : pct >= 80 ? { tone: 'warn' as const } : {}),
+    });
+    out.set(maker, rows);
+  }
+  // One of a plan reads as its plan alone.
+  for (const [maker, rows] of out)
+    out.set(
+      maker,
+      rows
+        .map((r) => {
+          const plan = r.label.replace(/ [0-9]+$/, '');
+          return rows.filter((o) => o.label.replace(/ [0-9]+$/, '') === plan).length > 1
+            ? r
+            : { ...r, label: plan };
+        })
+        .slice(0, 4),
+    );
+  return out;
+}
+
+interface ModelsRead {
+  rate: Record<DeskFlowMakerId, number>;
+  minutes: Record<DeskFlowMakerId, number[]>;
+  limits: Map<DeskFlowMakerId, DeskFlowMaker['limits']>;
+}
+
+async function readModels(services: Services, row: CatalogConnectionRow, now: Date): Promise<ModelsRead> {
+  const [log, usage] = await Promise.all([
+    withDeadline(
+      getJson(services, row, 'Fusebox', '/api/requests', { limit: String(REQUESTS_READ) }),
+      SOURCE_DEADLINE_MS,
+      'Fusebox didn’t answer in time.',
+    ),
+    gatewayUsageOf(services.db, row.id).catch(() => null),
+  ]);
+  const { tally, rate } = tallyRequests(TALLIES.get(row.id) ?? { lastId: -1, minutes: new Map() }, log, now);
+  TALLIES.set(row.id, tally);
+  return {
+    rate,
+    minutes: {
+      claude: minutesOf(tally, 'claude', now),
+      openai: minutesOf(tally, 'openai', now),
+      gemini: minutesOf(tally, 'gemini', now),
+    },
+    limits: limitsOf(usage?.accounts ?? []),
+  };
+}
+
+/* The threads at work and the council, from T3 Code -------------------------------------------------------------------- */
+
+/** One thread as `t3_thread_list` lists it, with what the page needs. */
+interface Listed {
+  id: string;
+  projectId: string;
+  title: string;
+  status: string;
+  program: string | null;
+  model: string | null;
+  parent: string | null;
+  byAgent: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+function listedOf(body: unknown): Listed[] {
+  return list(rec(body).threads)
+    .map(rec)
+    .flatMap((t): Listed[] => {
+      const id = str(t.threadId);
+      const projectId = str(t.projectId);
+      const status = str(t.status);
+      if (!id || !projectId || !status) return [];
+      return [
+        {
+          id,
+          projectId,
+          title: (str(t.title) ?? '').slice(0, 300),
+          status,
+          program: str(t.providerInstanceId),
+          model: str(t.model),
+          parent: str(t.parentThreadId),
+          byAgent: t.createdBy === 'agent',
+          createdAt: str(t.createdAt) ?? '',
+          updatedAt: str(t.updatedAt) ?? '',
+        },
+      ];
+    });
+}
+
+interface CodeRead {
+  connectionId: string;
+  /** Every thread listed, at work and the latest, each once. */
+  threads: Listed[];
+  /** Both lists as T3 Code answered them, for the council's reviewers. */
+  bodies: unknown[];
+  projects: Map<string, string>;
+  /** The minute-kept read of the page: what waits for the person, when turns started, the models' names. */
+  snapshot: T3Snapshot | null;
+}
+
+async function readCode(services: Services, row: CatalogConnectionRow, now: Date): Promise<CodeRead> {
+  const call = (tool: string, args: Record<string, unknown>) => callT3(services, row, tool, args);
+  const [atWork, latest, projects, snapshot] = await withDeadline(
+    Promise.all([
+      call('t3_thread_list', {
+        allProjects: true,
+        statuses: [...AT_WORK],
+        includeSubagents: true,
+        limit: THREADS_AT_WORK,
+      }),
+      call('t3_thread_list', { allProjects: true, includeSubagents: true, limit: THREADS_LATEST }).catch(
+        () => null,
+      ),
+      cachedRead(
+        services,
+        `software-projects:${row.id}`,
+        row,
+        () => call('t3_project_list', { limit: 100 }),
+        PROJECTS_KEEP_MS,
+      ).catch(() => null),
+      t3Latest(services, row, now)
+        .then((l) => (l.ok ? l.value : null))
+        .catch(() => null),
+    ]),
+    SOURCE_DEADLINE_MS,
+    'T3 Code didn’t answer in time.',
+  );
+  const threads = new Map<string, Listed>();
+  for (const t of [...listedOf(atWork), ...listedOf(latest)]) if (!threads.has(t.id)) threads.set(t.id, t);
+  return {
+    connectionId: row.id,
+    threads: [...threads.values()],
+    bodies: [atWork, latest].filter((b) => b !== null),
+    projects: new Map(projectsOf(projects).map((p) => [p.id, p.title])),
+    snapshot,
+  };
+}
+
+const atWork = (status: string) => (AT_WORK as readonly string[]).includes(status);
+const startingStates = new Set(['preparing', 'queued', 'starting']);
+
+/** A model's words from T3 Code's own list of its programs' models, else from its id. */
+function modelOf(code: CodeRead, program: string | null, model: string | null): string | null {
+  const label = code.snapshot?.programs
+    ?.find((p) => p.id === program)
+    ?.models.find((m) => m.id === model)?.label;
+  return modelWords(model, label);
+}
+
+/** The reviewers of a lead thread, every list's, each once, oldest first. */
+function reviewersOf(code: CodeRead, leadId: string): ListedChild[] {
+  const seen = new Map<string, ListedChild>();
+  for (const body of code.bodies) for (const c of childrenOf(body, leadId)) seen.set(c.threadId, c);
+  return [...seen.values()].sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
+}
+
+/** A T3 Code council: a lead at work with reviewers, its latest round's seats. */
+export function t3Council(
+  lead: Pick<Listed, 'title'>,
+  reviewers: readonly ListedChild[],
+  model: (program: string | null, model: string | null) => string | null,
+): DeskFlowCouncil | null {
+  const placed = reviewers.flatMap((r) => {
+    const round = roundOfTitle(r.title);
+    return round ? [{ r, round }] : [];
+  });
+  if (!placed.length) return null;
+  const last = placed.reduce((a, b) => (b.round.round >= a.round.round ? b : a)).round;
+  const seats = placed
+    .filter((p) => p.round.round === last.round && p.round.stage === last.stage)
+    .slice(0, 4)
+    .map(({ r, round }): DeskFlowSeat => {
+      const who = whoOf(r.model, r.provider);
+      const words = model(r.provider, r.model) ?? MAKER_NAMES[who as DeskFlowMakerId] ?? '—';
+      return {
+        name: (round.label ?? seatName(words)).slice(0, 24),
+        model: words,
+        who,
+        elder: ELDER_BY_MAKER[who],
+        pose: atWork(r.status)
+          ? startingStates.has(r.status)
+            ? 'waiting'
+            : 'thinking'
+          : r.status === 'completed'
+            ? 'answered'
+            : 'waiting',
+      };
+    })
+    .sort((a, b) => laneOrder(a.who) - laneOrder(b.who));
+  return { topic: lead.title.slice(0, 120) || '—', round: last.round, seats };
+}
+
+/** Seats sit in the order of their makers' lanes (Gemini, ChatGPT, Claude from the left), so no line crosses another. */
+const laneOrder = (who: DeskFlowWho) => ({ gemini: 0, openai: 1, claude: 2, other: 3 })[who];
+
+/* Whombat's own council ---------------------------------------------------------------------------------------------- */
+
+interface WhombatCouncil {
+  council: DeskFlowCouncil;
+  /** Its lead's and reviewers' threads in T3 Code, to know it there. */
+  threads: Set<string>;
+  updatedAt: Date;
+}
+
+async function readWhombatCouncil(services: Services, burrowId: string): Promise<WhombatCouncil | null> {
+  const [row] = await services.db
+    .select()
+    .from(councils)
+    .where(and(eq(councils.burrowId, burrowId), eq(councils.state, 'active')))
+    .orderBy(desc(councils.updatedAt))
+    .limit(1);
+  if (!row) return null;
+  const members = await services.db.select().from(councilMembers).where(eq(councilMembers.councilId, row.id));
+  const reviewers = members.filter((m) => m.role === 'member');
+  // The round now, else the latest that has members (the plan waits for a yes, the builder works).
+  const latest = reviewers.reduce((m, r) => Math.max(m, r.round), 0);
+  const round = reviewers.some((m) => m.round === row.round && m.stage === row.stage) ? row.round : latest;
+  const seats = reviewers
+    .filter((m) => m.round === round && (round !== row.round || m.stage === row.stage || latest === round))
+    .sort((a, b) => a.position - b.position)
+    .slice(0, 4)
+    .map((m): DeskFlowSeat => {
+      const who = whoOf(m.model, m.provider);
+      const words = modelWords(m.model, m.label) ?? m.label;
+      return {
+        name: seatName(words),
+        model: words.slice(0, 40),
+        who,
+        elder: elderAt(m.position),
+        pose:
+          m.state === 'working'
+            ? m.threadId
+              ? 'thinking'
+              : 'waiting'
+            : m.state === 'done'
+              ? m.verdict === 'agree'
+                ? 'agrees'
+                : m.verdict === 'changes'
+                  ? 'doubts'
+                  : 'answered'
+              : 'answered',
+        ...(m.score !== null ? { score: Math.round(Math.min(10, Math.max(0, m.score))) } : {}),
+      };
+    });
+  if (!seats.length) return null;
+  return {
+    council: {
+      topic: row.title.slice(0, 120),
+      ...(round > 0 ? { round: Math.min(99, round) } : {}),
+      ...(row.roundsMax > 0 ? { rounds: Math.min(99, row.roundsMax) } : {}),
+      seats,
+    },
+    threads: new Set(members.flatMap((m) => (m.threadId ? [m.threadId] : []))),
+    updatedAt: row.updatedAt,
+  };
+}
+
+/* The builds, from a build feed ---------------------------------------------------------------------------------------- */
+
+const SHIPS = new Map<string, { ship: DeskFlowShip; at: number }>();
+
+async function readBuilds(services: Services, row: CatalogConnectionRow): Promise<DeskFlowShip> {
+  const body = await withDeadline(
+    getJson(services, row, row.label || 'The build feed', '/'),
+    SOURCE_DEADLINE_MS,
+    'The build feed didn’t answer in time.',
+  );
+  const feed = DeskBuildFeed.safeParse(body);
+  if (!feed.success) throw new Error('The build feed answered with something Whombat can’t read.');
+  SHIPS.set(row.id, { ship: feed.data.ship, at: Date.now() });
+  return feed.data.ship;
+}
+
+/* The page --------------------------------------------------------------------------------------------------------- */
+
+/** What one read of the page found, before it becomes the view. */
+export interface SoftwareParts {
+  title: string;
+  models: ModelsRead | null;
+  modelsMissing: boolean;
+  modelsDown: boolean;
+  code: CodeRead | null;
+  codeMissing: boolean;
+  codeDown: boolean;
+  whombatCouncil: WhombatCouncil | null;
+  ship: DeskFlowShip | null;
+  buildsMissing: boolean;
+  buildsDown: boolean;
+  now: Date;
+  timeZone: string;
+  locale?: string | null | undefined;
+}
+
+/** Reads every source of the page at once; each that fails says so and the rest still show. */
+export async function readSoftware(
+  services: Services,
+  ctx: WidgetCtx,
+  opts: Readonly<Record<string, string>>,
+): Promise<SoftwareParts> {
+  const rows = (await visibleConnections(services.db, ctx.viewer)).filter((r) => r.status !== 'error');
+  const fusebox = rows.find((r) => r.catalogId === 'fusebox');
+  const t3 = rows.find((r) => r.catalogId === 't3code');
+  const builds = opts.builds
+    ? rows.find((r) => r.id === opts.builds && r.catalogId === 'custom_api')
+    : undefined;
+  const settle = <T>(p: Promise<T>) =>
+    p.then(
+      (value) => ({ value, down: false }),
+      () => ({ value: null, down: true }),
+    );
+  const [models, code, council, ship] = await Promise.all([
+    fusebox ? settle(readModels(services, fusebox, ctx.now)) : null,
+    t3 ? settle(readCode(services, t3, ctx.now)) : null,
+    readWhombatCouncil(services, ctx.viewer.burrowId).catch(() => null),
+    builds ? settle(readBuilds(services, builds)) : null,
+  ]);
+  const kept = builds ? SHIPS.get(builds.id) : undefined;
+  const shipNow = ship?.value ?? (kept && ctx.now.getTime() - kept.at <= SHIP_KEEP_MS ? kept.ship : null);
+  return {
+    title: deskScreenWords(ctx.locale).own.software.name,
+    models: models?.value ?? null,
+    modelsMissing: !fusebox,
+    modelsDown: !!models?.down,
+    code: code?.value ?? null,
+    codeMissing: !t3,
+    codeDown: !!code?.down,
+    whombatCouncil: council,
+    ship: shipNow,
+    buildsMissing: !builds,
+    buildsDown: !!ship?.down,
+    now: ctx.now,
+    timeZone: ctx.timeZone,
+    locale: ctx.locale,
+  };
+}
+
+/** The threads at work as rows, the council, and how many more are at work and finished today. */
+export function codeParts(
+  code: CodeRead,
+  whombat: WhombatCouncil | null,
+  locale?: string | null,
+): { threads: DeskFlowThread[]; more: number; council: DeskFlowCouncil | null; leads: Set<string> } {
+  const top = code.threads.filter((t) => !t.parent && atWork(t.status));
+  const helpers = new Map<string, number>();
+  for (const t of code.threads)
+    if (t.parent && atWork(t.status)) helpers.set(t.parent, (helpers.get(t.parent) ?? 0) + 1);
+  const model = (program: string | null, id: string | null) => modelOf(code, program, id);
+  // The council: Whombat's own while it works, else the T3 Code lead whose reviewers moved last.
+  const leads = new Set<string>();
+  let council: DeskFlowCouncil | null = null;
+  let councilUpdated = 0;
+  for (const t of top) {
+    const reviewers = reviewersOf(code, t.id);
+    if (!reviewers.length) continue;
+    leads.add(t.id);
+    const theirs = whombat && reviewers.some((r) => whombat.threads.has(r.threadId));
+    if (theirs || whombat?.threads.has(t.id)) continue;
+    const found = t3Council(t, reviewers, model);
+    const moved = Math.max(...reviewers.map((r) => Date.parse(r.updatedAt ?? '') || 0));
+    if (found && moved >= councilUpdated) {
+      council = found;
+      councilUpdated = moved;
+    }
+  }
+  for (const t of top) if (whombat?.threads.has(t.id)) leads.add(t.id);
+  if (whombat && (!council || whombat.updatedAt.getTime() >= councilUpdated)) council = whombat.council;
+  const activity = code.snapshot?.activity;
+  const waits = (t: Listed) => {
+    const a = activity?.get(t.id);
+    return !!a && (a.asks || a.approval !== null || a.pending > 0);
+  };
+  // Those waiting for the person always show; then the ones that moved last; drawn in the order they started, so a
+  // row keeps its place while it works.
+  const chosen = [...top]
+    .sort(
+      (a, b) =>
+        Number(waits(b)) - Number(waits(a)) ||
+        Number(leads.has(b.id)) - Number(leads.has(a.id)) ||
+        b.updatedAt.localeCompare(a.updatedAt),
+    )
+    .slice(0, DESK_FLOW_THREADS_MAX)
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const threads = chosen.map((t): DeskFlowThread => {
+    const a = activity?.get(t.id);
+    const waiting = waits(t);
+    const lead = leads.has(t.id);
+    const state: DeskFlowThread['state'] = waiting
+      ? 'waiting'
+      : lead
+        ? 'council'
+        : startingStates.has(t.status)
+          ? 'starting'
+          : 'working';
+    const step = waiting
+      ? a?.asks
+        ? tServer(locale, 'desk.software.asks')
+        : a?.approval
+          ? tServer(locale, 'desk.software.permission', { what: a.approval.slice(0, 80) })
+          : tServer(locale, 'desk.software.permissionPlain')
+      : lead && council?.round
+        ? tServer(locale, 'desk.software.council', { round: council.round })
+        : lead
+          ? tServer(locale, 'desk.software.councilPlain')
+          : undefined;
+    const since = (waiting ? a?.waitingSince : a?.startedAt) ?? null;
+    const project =
+      code.projects.get(t.projectId) ?? code.snapshot?.projects.find((p) => p.id === t.projectId)?.title;
+    const words = model(t.program, t.model);
+    const n = helpers.get(t.id) ?? 0;
+    return {
+      id: flowKey(code.connectionId, t.id),
+      title: (t.title || '—').slice(0, 120),
+      ...(project ? { project: project.slice(0, 40) } : {}),
+      who: whoOf(t.model, t.program),
+      ...(words ? { model: words } : {}),
+      state,
+      ...(step ? { step: step.slice(0, 120) } : {}),
+      ...(since ? { since: since.toISOString() } : {}),
+      ...(n ? { helpers: n } : {}),
+      ...(t.byAgent ? { assistant: true } : {}),
+    };
+  });
+  return { threads, more: Math.max(0, top.length - threads.length), council, leads };
+}
+
+/** The page's view from one read. */
+export function softwareView(id: string, p: SoftwareParts): Resolved {
+  const code = p.code ? codeParts(p.code, p.whombatCouncil, p.locale) : null;
+  const council = code ? code.council : (p.whombatCouncil?.council ?? null);
+  const threads = code?.threads ?? [];
+  const busy = (maker: DeskFlowMakerId) =>
+    threads.filter((t) => t.who === maker && t.state !== 'waiting' && t.state !== 'starting').length +
+    (council?.seats.filter((s) => s.who === maker && s.pose === 'thinking').length ?? 0);
+  const inUse = (maker: DeskFlowMakerId) => {
+    const names = [
+      ...threads.filter((t) => t.who === maker).map((t) => t.model),
+      ...(council?.seats.filter((s) => s.who === maker).map((s) => s.model) ?? []),
+    ].filter((m): m is string => !!m);
+    return [...new Set(names)].slice(0, 3).join(' · ').slice(0, 80);
+  };
+  const makers = MAKERS.map((maker): DeskFlowMaker => {
+    const models = inUse(maker);
+    const limits = p.models?.limits.get(maker);
+    return {
+      id: maker,
+      name: MAKER_NAMES[maker],
+      ...(models ? { models } : {}),
+      ...(p.models ? { rate: Math.round(p.models.rate[maker] * 10) / 10 } : {}),
+      busy: busy(maker),
+      ...(p.models ? { minutes: p.models.minutes[maker] } : {}),
+      ...(limits?.length ? { limits } : {}),
+    };
+  });
+  const done = p.code?.snapshot ? finishedToday(p.code.snapshot, p.now, p.timeZone).done.length : undefined;
+  const missing = [
+    ...(p.modelsMissing ? (['models'] as const) : []),
+    ...(p.codeMissing ? (['code'] as const) : []),
+    ...(p.buildsMissing ? (['builds'] as const) : []),
+  ];
+  const down = [
+    ...(p.modelsDown ? (['models'] as const) : []),
+    ...(p.codeDown ? (['code'] as const) : []),
+    ...(p.buildsDown ? (['builds'] as const) : []),
+  ];
+  const view: DeskWidgetView = {
+    kind: 'flows',
+    id,
+    title: p.title,
+    at: p.now.toISOString(),
+    makers,
+    threads,
+    ...(code?.more ? { more: code.more } : {}),
+    ...(done !== undefined ? { done } : {}),
+    ...(council ? { council } : {}),
+    ...(p.ship ? { ship: p.ship } : {}),
+    ...(missing.length ? { missing } : {}),
+    ...(down.length ? { down } : {}),
+  };
+  return { view, private: true, refreshS: SOFTWARE_REFRESH_S };
+}
+
+/** The view a locked screen shows (DK-138): the flows and the states, without what the work is about. */
+export function lockedFlows(
+  v: Extract<DeskWidgetView, { kind: 'flows' }>,
+  hidden: string,
+): Extract<DeskWidgetView, { kind: 'flows' }> {
+  const job = <J extends { what?: string | undefined; step?: string | undefined }>(j: J): J => {
+    const { what: _what, ...rest } = j;
+    return rest as J;
+  };
+  return {
+    ...v,
+    locked: true,
+    threads: v.threads.map(({ project: _p, step: _s, ...t }) => ({ ...t, title: hidden })),
+    ...(v.council ? { council: { ...v.council, topic: hidden } } : {}),
+    ...(v.ship
+      ? {
+          ship: {
+            ...v.ship,
+            tests: v.ship.tests.map(job),
+            land: { ...(v.ship.land.now ? { now: job(v.ship.land.now) } : {}), queue: [] },
+            ci: v.ship.ci.map(job),
+            release: {
+              ...v.ship.release,
+              ...(v.ship.release.candidate ? { candidate: job(v.ship.release.candidate) } : {}),
+            },
+            apps: v.ship.apps.map((a) => ({ ...a, job: job(a.job) })),
+          },
+        }
+      : {}),
+  };
+}

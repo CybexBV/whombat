@@ -15,6 +15,7 @@ import {
   automationPage,
   automationRunLabel,
   automationRunRows,
+  automationRunsInHouse,
   runBars,
   runBarsLabel,
 } from './automationView';
@@ -345,6 +346,12 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
       names,
     });
     expect(draft.run).toBeNull();
+    // The plan card asks the same question, so a house plan's card offers no Try either.
+    expect(automationRunsInHouse(automation({ definition: house }))).toBe(true);
+    expect(automationRunsInHouse(automation({ definition: null, draft: house, currentVersion: null }))).toBe(
+      true,
+    );
+    expect(automationRunsInHouse(automation({ definition: tracker }))).toBe(false);
   });
 
   it('says a house automation can turn the alarm off when the server says a sequence it runs does', () => {

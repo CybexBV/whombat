@@ -846,7 +846,7 @@ describe('an invoice an older reader read', () => {
   }
 
   it('is read again and goes where it would go now, by Finance’s own signer, once', async () => {
-    const documentId = await readByOlderReader('home-1.pdf', sentHome('INV-2026-1001'));
+    const documentId = await readByOlderReader('home-1.pdf', sentHome('HM-1001'));
     const before = await dossierOf(documentId);
     expect(before).toMatchObject({ administrationId: null, status: 'needs_review' });
     expect(openReasons(before)).toContain('choose_administration');
@@ -856,7 +856,7 @@ describe('an invoice an older reader read', () => {
     const after = await dossierOf(documentId);
     expect(after).toMatchObject({ administrationId: holding, routing: { rule: 'buyer_legal_name' } });
     expect(after.fields.buyer.name).toBe('Voorbeeld Holding B.V.');
-    expect(after.fields.invoiceNumber).toBe('INV-2026-1001');
+    expect(after.fields.invoiceNumber).toBe('HM-1001');
     expect(openReasons(after)).not.toContain('choose_administration');
     const [signed] = await t.services.db
       .select()
@@ -873,14 +873,14 @@ describe('an invoice an older reader read', () => {
   });
 
   it('leaves one a person placed alone, and only marks one that reads the same', async () => {
-    const placedId = await readByOlderReader('home-2.pdf', sentHome('INV-2026-1002'));
+    const placedId = await readByOlderReader('home-2.pdf', sentHome('HM-1002'));
     const placed = await dossierOf(placedId);
     const routed = await call('POST', `/dossiers/${placed.id}/route`, {
       expectedVersion: placed.version,
       administrationId: trading,
     });
     expect(routed.statusCode, routed.body).toBe(200);
-    const sameId = await upload('studio.pdf', invoicePdf({ number: 'INV-2026-1003', buyer: ['Voorbeeld Studio'] }));
+    const sameId = await upload('studio.pdf', invoicePdf({ number: 'HM-1003', buyer: ['Voorbeeld Studio'] }));
     const same = await dossierOf(sameId);
     expect(same).toMatchObject({ administrationId: null, status: 'needs_review' });
     await t.services.db

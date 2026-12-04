@@ -1,4 +1,4 @@
-# Whombat House Automations (HOU-360…HOU-399, HOU-550…HOU-569)
+# Whombat House Automations (HOU-360…HOU-399, HOU-550…HOU-569, HOU-740)
 
 Milestone 6 part 1 builds the pure house automation model, safety allowlist, runner placement decider, evaluator,
 solar helpers, and runtime engine in `@whombat/core` (`packages/core/src/house/automations/`), shared by both the
@@ -50,3 +50,4 @@ House automations as rows of the Automations list, run by the house service or t
 | HOU-567 | **One house per box: the engine serves the burrow whose house has native sources.** | The house service serves one house, so the wired house is the one it runs for. |
 | HOU-568 | **Dusty reads the house in `automation_read` (devices with ids, helpers, sequences, spot, people) once the gate is open.** It drafts with `draft_automation` and the same checks. | Dusty never guesses ids, and a refused device comes back as a problem before any card. |
 | HOU-569 | **The helper, sequence, presence and watch ops are owner-only, need minor 60, and stay out of Dusty's settings tools.** | They change what runs in the house, so they stay on the owner's own screens. |
+| HOU-740 | **A house plan never offers Try, as the automation page doesn't**: the card reads its automation (`automationRunsInHouse`, the page's own test) and shows Try only once it knows the plan isn't a house one, or when that read fails. | A test run would switch real devices and the server refuses it; the plan's `tryIt` can't say “none” without a contract change, and the card already has the automation's id. |

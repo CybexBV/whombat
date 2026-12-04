@@ -12,6 +12,7 @@ import {
   fixedColors,
   houseColors,
   humanTones,
+  makerColors,
   statusColors,
   statusTextColors,
   type ThemeColors,
@@ -111,6 +112,9 @@ export function themeDeclarations(theme: ThemeName): Decl[] {
       ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
     ),
     ...(Object.entries(houseColors[theme]) as [string, string][]).map(
+      ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
+    ),
+    ...(Object.entries(makerColors[theme]) as [string, string][]).map(
       ([name, value]): Decl => [`--${themeColorCssName(name)}`, cssColor(value)],
     ),
   ];

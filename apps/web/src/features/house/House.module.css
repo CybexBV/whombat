@@ -1289,6 +1289,11 @@
   line-height: 1.5;
 }
 
+/* A step inside a branch or loop: indented under its head, with an open bullet. */
+.moveLineInner {
+  list-style-type: circle;
+}
+
 .moveFilters {
   margin-top: 12px;
 }

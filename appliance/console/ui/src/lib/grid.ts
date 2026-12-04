@@ -11,6 +11,12 @@
 import type {
   DeskAttention,
   DeskAttentionItem,
+  DeskFlowCouncil,
+  DeskFlowJob,
+  DeskFlowMaker,
+  DeskFlowSeat,
+  DeskFlowShip,
+  DeskFlowThread,
   DeskGrid,
   DeskImage,
   DeskLayout,
@@ -74,6 +80,16 @@ export const WEATHER_DAYS_MAX = 7;
 export const WEATHER_SYMBOL_RE = /^[a-z]{2,48}(_(day|night|polartwilight))?$/;
 /** Why a widget takes over the screen for a moment (`DESK_SPOTLIGHT_REASONS`): the drawing has words for each. */
 export const DESK_SPOTLIGHT_REASONS = ['doorbell'] as const satisfies readonly DeskSpotlight['reason'][];
+/** The Software page's bounds (core desk-screens.ts): its makers, threads, an hour of minutes. */
+export const DESK_FLOW_MAKERS = ['claude', 'openai', 'gemini'] as const;
+export const DESK_FLOW_STATES = ['idle', 'queued', 'running', 'waiting', 'passed', 'failed'] as const;
+export const DESK_FLOW_ELDERS = ['scholar', 'tinker', 'weaver', 'wanderer'] as const;
+export const DESK_FLOW_POSES = ['waiting', 'thinking', 'answered', 'agrees', 'doubts'] as const;
+export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
+export const DESK_FLOW_THREADS_MAX = 6;
+export const DESK_FLOW_MINUTES = 60;
+const FLOW_WHO = [...DESK_FLOW_MAKERS, 'other'] as const;
+export const DESK_FLOW_THREAD_ID_RE = /^[A-Za-z0-9_-]{4,24}$/;
 /** A page's window opens and closes at a wall-clock time, `HH:MM` (notify.ts `ClockTime`). */
 export const DESK_CLOCK_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const SPOTLIGHT_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -313,6 +329,141 @@ function parseWeatherDay(v: unknown): DeskWeatherDay | null {
   return defined({ date, high, low, symbol: sign, rainMm: rainMm(v.rainMm) });
 }
 
+/* The Software page (Whombat software-page.md) */
+
+const count = (v: unknown) => int(v, 0, 1_000_000);
+
+function parseFlowMaker(v: unknown): DeskFlowMaker | null {
+  if (!isObj(v)) return null;
+  const id = oneOf(v.id, DESK_FLOW_MAKERS);
+  const name = text(v.name, 24);
+  const busy = count(v.busy);
+  if (!id || !name || busy === undefined) return null;
+  const rate = num(v.rate);
+  const minutes = Array.isArray(v.minutes)
+    ? v.minutes.slice(0, DESK_FLOW_MINUTES).flatMap((m) => {
+        const n = num(m);
+        return n !== undefined && n >= 0 && n <= 100_000_000 ? [n] : [];
+      })
+    : undefined;
+  const limits = some(v.limits, 4, (x) => {
+    if (!isObj(x)) return null;
+    const label = text(x.label, 24);
+    const at = pct(x.pct);
+    return label && at !== undefined ? defined({ label, pct: at, tone: tone(x.tone) }) : null;
+  });
+  return defined({
+    id,
+    name,
+    models: text(v.models, 80),
+    rate: rate !== undefined && rate >= 0 && rate <= 1_000_000 ? rate : undefined,
+    busy,
+    minutes,
+    limits: limits.length > 0 ? limits : undefined,
+  });
+}
+
+function parseFlowThread(v: unknown): DeskFlowThread | null {
+  if (!isObj(v)) return null;
+  const id = matching(v.id, DESK_FLOW_THREAD_ID_RE);
+  const title = text(v.title, 120);
+  const who = oneOf(v.who, FLOW_WHO);
+  const state = oneOf(v.state, ['working', 'waiting', 'starting', 'council'] as const);
+  if (!id || !title || !who || !state) return null;
+  return defined({
+    id,
+    title,
+    project: text(v.project, 40),
+    who,
+    model: text(v.model, 40),
+    state,
+    step: text(v.step, 120),
+    since: time(v.since),
+    helpers: count(v.helpers),
+    assistant: typeof v.assistant === 'boolean' ? v.assistant : undefined,
+  });
+}
+
+function parseFlowSeat(v: unknown): DeskFlowSeat | null {
+  if (!isObj(v)) return null;
+  const name = text(v.name, 24);
+  const model = text(v.model, 40);
+  const who = oneOf(v.who, FLOW_WHO);
+  const elder = oneOf(v.elder, DESK_FLOW_ELDERS);
+  const pose = oneOf(v.pose, DESK_FLOW_POSES);
+  if (!name || !model || !who || !elder || !pose) return null;
+  return defined({ name, model, who, elder, pose, score: int(v.score, 0, 10) });
+}
+
+/** The council at work: a topic and at least one seat, or none. */
+function parseFlowCouncil(v: unknown): DeskFlowCouncil | undefined {
+  if (!isObj(v)) return undefined;
+  const topic = text(v.topic, 120);
+  const seats = some(v.seats, 4, parseFlowSeat);
+  if (!topic || seats.length === 0) return undefined;
+  return defined({ topic, round: int(v.round, 1, 99), rounds: int(v.rounds, 1, 99), seats });
+}
+
+function parseFlowJob(v: unknown): DeskFlowJob | null {
+  if (!isObj(v)) return null;
+  const label = text(v.label, 40);
+  const state = oneOf(v.state, DESK_FLOW_STATES);
+  if (!label || !state) return null;
+  return defined({
+    label,
+    what: text(v.what, 120),
+    state,
+    step: text(v.step, 120),
+    progress: pct(v.progress),
+    at: time(v.at),
+  });
+}
+
+function parseFlowRelease(v: unknown): { version: string; at?: string | undefined } | undefined {
+  if (!isObj(v)) return undefined;
+  const version = text(v.version, 24);
+  return version ? defined({ version, at: time(v.at) }) : undefined;
+}
+
+/** Everything after the code; a part that can't be read is left out and the rest still draws. */
+function parseFlowShip(v: unknown): DeskFlowShip | undefined {
+  if (!isObj(v)) return undefined;
+  const land = isObj(v.land) ? v.land : {};
+  const release = isObj(v.release) ? v.release : {};
+  return {
+    tests: some(v.tests, 4, parseFlowJob),
+    land: defined({ now: parseFlowJob(land.now) ?? undefined, queue: words(land.queue, 8, 60) ?? [] }),
+    ci: some(v.ci, 4, parseFlowJob),
+    release: defined({
+      candidate: parseFlowJob(release.candidate) ?? undefined,
+      beta: parseFlowRelease(release.beta),
+      production: parseFlowRelease(release.production),
+    }),
+    apps: some(v.apps, 2, (x) => {
+      if (!isObj(x)) return null;
+      const platform = oneOf(x.platform, ['android', 'ios'] as const);
+      const job = parseFlowJob(x.job);
+      return platform && job
+        ? defined({ platform, version: text(x.version, 24), to: text(x.to, 40), job })
+        : null;
+    }),
+  };
+}
+
+/** Which of the page's sources are named, each once; undefined when none is. */
+function flowSources(v: unknown): (typeof DESK_FLOW_SOURCES)[number][] | undefined {
+  const out: (typeof DESK_FLOW_SOURCES)[number][] = [];
+  for (const x of list(v, DESK_FLOW_SOURCES.length)) {
+    const source = oneOf(x, DESK_FLOW_SOURCES);
+    if (source && !out.includes(source)) out.push(source);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** Each key once: the drawing keeps a row or a card in place by it. */
+const once = <T>(items: T[], key: (x: T) => string): T[] =>
+  items.filter((x, i) => items.findIndex((y) => key(y) === key(x)) === i);
+
 /** A view the page can draw, its members checked; null for an unknown kind or one without what it needs. */
 export function parseView(v: unknown): DeskWidgetView | null {
   if (!isObj(v)) return null;
@@ -501,6 +652,19 @@ export function parseView(v: unknown): DeskWidgetView | null {
         credit,
       });
     }
+    case 'flows':
+      return defined({
+        ...base,
+        kind,
+        makers: once(some(v.makers, DESK_FLOW_MAKERS.length, parseFlowMaker), (m) => m.id),
+        threads: once(some(v.threads, DESK_FLOW_THREADS_MAX, parseFlowThread), (t) => t.id),
+        more: count(v.more),
+        done: count(v.done),
+        council: parseFlowCouncil(v.council),
+        ship: parseFlowShip(v.ship),
+        missing: flowSources(v.missing),
+        down: flowSources(v.down),
+      });
   }
 }
 

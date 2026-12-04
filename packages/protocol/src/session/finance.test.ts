@@ -65,7 +65,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
     // The bank link came later; its number is whatever the landing order gave it.
     expect(FINANCE_BANK_LINK_MINOR).toBeGreaterThan(FINANCE_ANSWERS_MINOR);
-    expect(FINANCE_AI_READING_MINOR).toBe(70);
+    expect(FINANCE_AI_READING_MINOR).toBe(71);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     // The year-end checklist came after the quick answers.

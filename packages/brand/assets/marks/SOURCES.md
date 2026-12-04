@@ -22,6 +22,7 @@ implies no endorsement.
 | `airtable.svg` | Airtable | Simple Icons `airtable` (<https://airtable.com/newsroom>) | CC0-1.0 |
 | `almalinux.svg` | AlmaLinux | Simple Icons `almalinux` (<https://almalinux.org>) | CC0-1.0 |
 | `alpinelinux.svg` | Alpine Linux | Simple Icons `alpinelinux` (<https://alpinelinux.org>) | CC0-1.0 |
+| `android.svg` | Android | Simple Icons `android` (<https://partnermarketinghub.withgoogle.com/brands/android/visual-identity/visual-identity/logo-lock-ups>); the Android robot is reproduced from work created and shared by Google and used according to the Creative Commons 3.0 Attribution License | CC-BY-3.0 |
 | `antigravity.svg` | Antigravity | LobeHub Icons `antigravity` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blurred colours sampled into flat pieces of its arch | MIT (LobeHub) |
 | `archlinux.svg` | Arch Linux | Simple Icons `archlinux` (<https://www.archlinux.org/art>) | CC0-1.0 |
 | `artixlinux.svg` | Artix Linux | Simple Icons `artixlinux` (<https://gitea.artixlinux.org/artix/artwork/src/commit/256432e3d06b3e9024bfd6912768e80281ea3746/icons/logo-gray.svg>) | CC0-1.0 |
@@ -65,6 +66,7 @@ implies no endorsement.
 | `hue.svg` | Philips Hue | Simple Icons `philipshue` (<https://www.philips-hue.com>), in the text colour as Philips shows the wordmark in black or white | CC0-1.0 |
 | `imap.svg` | Email | Lucide `mail` | ISC |
 | `immich.svg` | Immich | Simple Icons `immich` (<https://github.com/immich-app/immich/blob/25c9b779e4d19bc34551f8b137266a459e0d70e1/design/immich-logo.svg>) | CC0-1.0 |
+| `iphone.svg` | iPhone | Lucide `smartphone` (Apple’s logo is a trademark and isn’t drawn) | ISC |
 | `jellyfin.svg` | Jellyfin | Simple Icons `jellyfin` (<https://jellyfin.org/docs/general/contributing/branding.html>) | CC0-1.0 |
 | `kalilinux.svg` | Kali Linux | Simple Icons `kalilinux` (<https://www.kali.org/docs/policy/trademark/>) | CC0-1.0 |
 | `kdeneon.svg` | KDE neon | Simple Icons `kdeneon` (<https://community.kde.org/Neon>) | CC0-1.0 |
