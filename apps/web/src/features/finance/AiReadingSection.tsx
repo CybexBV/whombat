@@ -52,9 +52,9 @@ export function AiReadingSection({
       <h2>{t('fin.ai.title')}</h2>
       <p>{t('fin.ai.line')}</p>
       {waitsForUpdate ? (
-        <p className={css.warn} data-ai-reading-not-yet="">
+        <div className={css.notYet} data-ai-reading-not-yet="">
           {t('fin.ai.notYet')}
-        </p>
+        </div>
       ) : null}
       <section className={fin.card}>
         {admins.map((a, i) => (
@@ -151,24 +151,26 @@ function AiReadingRow({
           {pending && choice ? (
             <small className={css.warn} data-ai-reading-pending={admin.id}>
               {t('fin.ai.pickAgree', { model: choice.label })}{' '}
-              <button
-                type="button"
-                className={fin.linkish}
-                disabled={save.isPending || !choice.where}
-                data-ai-reading-agree={admin.id}
-                onClick={() => commit(true, pending)}
-              >
-                {t('fin.ai.routeAgree')}
-              </button>{' '}
-              <button
-                type="button"
-                className={fin.linkish}
-                disabled={save.isPending}
-                data-ai-reading-pick-cancel={admin.id}
-                onClick={() => setPendingKey(null)}
-              >
-                {t('fin.ai.pickCancel')}
-              </button>
+              <span className={css.acts}>
+                <button
+                  type="button"
+                  className={fin.linkish}
+                  disabled={save.isPending || !choice.where}
+                  data-ai-reading-agree={admin.id}
+                  onClick={() => commit(true, pending)}
+                >
+                  {t('fin.ai.routeAgree')}
+                </button>
+                <button
+                  type="button"
+                  className={fin.linkish}
+                  disabled={save.isPending}
+                  data-ai-reading-pick-cancel={admin.id}
+                  onClick={() => setPendingKey(null)}
+                >
+                  {t('fin.ai.pickCancel')}
+                </button>
+              </span>
             </small>
           ) : null}
           {gone && pick ? (

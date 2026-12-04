@@ -26,6 +26,19 @@
   color: var(--warn-text);
 }
 
+/* Under the section's intro, as its lines are, in the colour of a warning. */
+.notYet {
+  margin: -4px 0 10px;
+  color: var(--warn-text);
+  font-size: 13.5px;
+}
+
+.acts {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
 .error {
   padding-left: 48px;
 }
