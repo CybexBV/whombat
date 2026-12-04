@@ -693,6 +693,30 @@ describe('manager socket client', () => {
     expect(clears(before)).toHaveLength(1);
   });
 
+  it('a breakthrough alert (a fired house alarm) asks control for an urgent push', async () => {
+    const before = m.manager.pushes.length;
+    await notify(m.t.services, [{ ...marasMention('Alarm: Front door at 03:12'), breakThrough: true }]);
+    await notify(m.t.services, [marasMention('an ordinary mention')]);
+    await m.t.services.background.settle();
+    const sent = m.manager.pushes.slice(before).map((p) => RuntimePushRequest.parse(p));
+    expect(sent.map((p) => p.urgent ?? false)).toEqual([true, false]);
+  });
+
+  it('a control from before urgent: the alert goes again as an ordinary push', async () => {
+    m.manager.beforeUrgent = true;
+    try {
+      const before = m.manager.pushes.length;
+      await notify(m.t.services, [{ ...marasMention('Alarm: Back door at 03:14'), breakThrough: true }]);
+      await m.t.services.background.settle();
+      const sent = m.manager.pushes.slice(before);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).not.toHaveProperty('urgent');
+      expect(sent[0]?.preview?.body).toContain('Back door');
+    } finally {
+      m.manager.beforeUrgent = false;
+    }
+  });
+
   it('an older manager (contracts 0.50): the request again without its preview, a clear dropped (NT-18)', async () => {
     m.manager.before051 = true;
     try {

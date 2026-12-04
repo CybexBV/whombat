@@ -326,6 +326,7 @@ async function preparePush(services: Services, drafts: readonly NotificationDraf
       options: {
         ...(draft.group ? { group: draft.group } : {}),
         ...(preview ? { preview } : {}),
+        ...(draft.breakThrough ? { urgent: true } : {}),
       },
     };
   };

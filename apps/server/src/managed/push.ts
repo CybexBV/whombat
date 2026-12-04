@@ -171,6 +171,8 @@ export class ControlPush {
 
   /** A manager on contracts 0.50 refused a preview or a clear (NT-18): said once per process. */
   private olderManagerSaid = false;
+  /** A control (or manager) from before `urgent` refused it: said once per process. */
+  private olderUrgentSaid = false;
 
   /** Asks control to wake the recipients' enrolled endpoints that registered a push handle. */
   async forPrincipals(
@@ -234,6 +236,7 @@ export class ControlPush {
         collapseKey: opaqueRef('collapse', options.group ?? what, key),
         ttlS: PUSH_TTL_S,
         ...(options.clear ? { clear: true } : options.preview ? { preview: options.preview } : {}),
+        ...(options.urgent && !options.clear ? { urgent: true } : {}),
       };
       try {
         const result = await this.send(request);
@@ -261,10 +264,31 @@ export class ControlPush {
   }
 
   /**
-   * One request; a manager on contracts 0.50 refuses `preview` and `clear` (strict schemas, NT-18): the request goes
-   * again without its preview, a clear is dropped (null).
+   * One request. An urgent one that a control or manager from before `urgent` refuses (strict schemas) goes again
+   * without it, so the alert still arrives as an ordinary push. A manager on contracts 0.50 refuses `preview` and
+   * `clear` (NT-18): the request goes again without its preview, a clear is dropped (null).
    */
   private async send(request: PushRequest) {
+    if (request.urgent) {
+      try {
+        return await this.manager.push(request);
+      } catch (err) {
+        if (!refusedAsUnknown(err)) throw err;
+        if (!this.olderUrgentSaid) {
+          this.olderUrgentSaid = true;
+          this.services.log.warn(
+            { err: String(err) },
+            'control refused an urgent push (from before urgent?): sending it as an ordinary one',
+          );
+        }
+        const { urgent: _urgent, ...plain } = request;
+        return await this.sendPlain(plain);
+      }
+    }
+    return await this.sendPlain(request);
+  }
+
+  private async sendPlain(request: PushRequest) {
     try {
       return await this.manager.push(request);
     } catch (err) {
