@@ -30,6 +30,7 @@
  */
 import type { EventFrame, Realtime, RealtimeStatus, ResyncSignal } from '@whombat/client';
 import { createHouseFixtureWorld, type HouseFixtureKind } from '@whombat/client/house/fixtures';
+import { createHouseHouseholdFixtureWorld } from '@whombat/client/house/fixtures-household';
 import {
   createHouseNativeFixtureWorld,
   type HouseNativeFixtureKind,
@@ -411,7 +412,11 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
       ? envHouseNative
       : 'off');
   const houseBase = createHouseFixtureWorld({ kind: houseKind });
-  const houseWorld = createHouseNativeFixtureWorld({ kind: houseNativeKind }, (req) => houseBase.handle(req));
+  // The household's members and the Home Assistant inventory, over Sam's house.
+  const houseHousehold = createHouseHouseholdFixtureWorld({}, (req) => houseBase.handle(req));
+  const houseWorld = createHouseNativeFixtureWorld({ kind: houseNativeKind }, (req) =>
+    houseHousehold.handle(req),
+  );
   const work = createWorkFixtures({ now });
 
   const parity = createParityFixtures();

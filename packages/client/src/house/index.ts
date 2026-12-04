@@ -5,6 +5,7 @@
  */
 import type { HouseClimateRangeReason, HouseErrorCode } from '@whombat/core/contracts';
 import {
+  HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
   type ProtocolVersion,
@@ -14,6 +15,7 @@ import { ApiError } from '../http/errors';
 
 export * from './alarm';
 export * from './format';
+export * from './members';
 export * from './page';
 export * from './sheet';
 
@@ -24,19 +26,27 @@ export const HOUSE_SETUP_PATH = '/house/setup';
 /** Delay before an unanswered tap shows as pending (ms). */
 export const HOUSE_PENDING_DELAY_MS = 300;
 
-/** What decides whether House can show for this viewer (owner-only in milestone 1a). */
+/** What decides whether House can show for this viewer. */
 export interface HouseShownInput {
-  /** The negotiated session protocol: House needs a box at `HOUSE_MINOR` or later. */
+  /** The negotiated session protocol: House needs `HOUSE_MINOR` for the owner, `HOUSE_MEMBERS_MINOR` for a member. */
   protocol: ProtocolVersion | null | undefined;
-  /** The viewer is the box's owner (members join in step 1b). */
+  /** The viewer is the box's owner; anyone else is a member, who sees House once the owner shares it. */
   owner: boolean;
   /** `house.status`'s `exists`; undefined or null while unknown. */
   exists?: boolean | null | undefined;
 }
 
-/** Whether the box can have House at all for this viewer: owner on a box that speaks House. */
+/** Whether the box can have House at all for this viewer: owner on a box that speaks House (setting it up). */
 export function houseAvailable(input: Pick<HouseShownInput, 'protocol' | 'owner'>): boolean {
   return input.owner && protocolAtLeast(input.protocol, HOUSE_MINOR);
+}
+
+/**
+ * Whether this viewer may ask the box about House: the owner on a box that speaks House, a member on one that shares
+ * House with members. A member sees it only once the owner gives them See (`house.status` says so).
+ */
+export function houseReadable(input: Pick<HouseShownInput, 'protocol' | 'owner'>): boolean {
+  return protocolAtLeast(input.protocol, input.owner ? HOUSE_MINOR : HOUSE_MEMBERS_MINOR);
 }
 
 /** Whether the box supports read-only setup preview (`house.preview`). */
@@ -44,9 +54,9 @@ export function houseSetupPreviewAvailable(protocol: ProtocolVersion | null | un
   return protocolAtLeast(protocol, HOUSE_SETUP_PREVIEW_MINOR);
 }
 
-/** Whether the House place shows in navigation: owner, protocol speaks House, and a house exists. */
+/** Whether the House place shows in navigation: the box speaks House to this viewer and a house exists for them. */
 export function houseShown(input: HouseShownInput): boolean {
-  return houseAvailable(input) && input.exists === true;
+  return houseReadable(input) && input.exists === true;
 }
 
 /** Structured refusal extracted from a failed House API call (`error.details`). */

@@ -449,6 +449,23 @@ export function useHousePeopleSet(burrow: string) {
   });
 }
 
+/** Sets one member's House permissions and the tiles their For you starts with (`house.permissions.set`, owner only). */
+export function useHousePermissionsSet(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<
+    ResponseData<(typeof h)['permissions.set']>,
+    Error,
+    CallInput<(typeof h)['permissions.set']>['body']
+  >({
+    mutationFn: async (body) =>
+      okOrThrow(await client.request(h['permissions.set'], { params: { burrow }, body })),
+    onSettled: () => {
+      invalidateHouseQueries(qc, ['house.settings']);
+    },
+  });
+}
+
 /** Per-control state for the tap lifecycle: instant visual feedback, pending after 300 ms, then outcome. */
 export interface HouseTapEntry {
   /** Optimistic value shown immediately on tap (e.g. boolean for switch, number for target temp). */
