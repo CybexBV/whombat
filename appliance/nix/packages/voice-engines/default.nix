@@ -5,9 +5,8 @@
 #   JSON), and the libraries only. Without SDL (only the examples that record from a microphone need it). ggml's
 #   backends are separate libraries loaded at run time (GGML_BACKEND_DL): the CPU's in every x86-64 variant
 #   (GGML_CPU_ALL_VARIANTS, the best one for the machine picked when it starts) and Vulkan's (NX-472), which runs on the
-#   box's graphics chip through the drivers of `vulkan` below, and does nothing on a machine without one.
-# - vulkan: mesa's Vulkan drivers for AMD (RADV) and Intel (ANV) and nothing else of mesa (no OpenGL, no gallium, no
-#   LLVM: NX-169's follow-up), for whisper.cpp only; the voice service names them with VK_DRIVER_FILES.
+#   box's graphics chip through the box's graphics drivers (nix/packages/graphics, NX-531), and does nothing on a
+#   machine without one.
 # - kokoro: `kokoro-speak` and `supertonic-speak`, two small programs of ours (kokoro-speak.cpp, supertonic-speak.cpp,
 #   speak-common.h) on sherpa-onnx's C library (1.13.8, Apache-2.0, with eSpeak NG (GPL-3.0-or-later) built into it
 #   for the words Kokoro's lexicon doesn't know), on nixpkgs' onnxruntime: no Python. kokoro-speak speaks English with
@@ -17,7 +16,7 @@
 #   its programs bring ALSA and its closure is 164 MiB). The programs carry eSpeak NG's English data only (1.5 MB of
 #   its 14).
 #
-# None is in the binary cache in this form; they build from source in a few minutes (mesa's Vulkan drivers longer).
+# None is in the binary cache in this form; they build from source in a few minutes.
 {
   lib,
   stdenv,
@@ -26,8 +25,6 @@
   whisper-cpp,
   sherpa-onnx,
   espeak-ng,
-  mesa,
-  removeReferencesTo,
 }:
 let
   # The dependencies sherpa-onnx 1.13.8's CMake looks for in its source tree (cmake/*.cmake, the file names it
@@ -101,15 +98,6 @@ let
   espeakData = "${espeak-ng}/share/espeak-ng-data";
 in
 {
-  vulkan = import ./vulkan.nix {
-    inherit
-      lib
-      stdenv
-      mesa
-      removeReferencesTo
-      ;
-  };
-
   whisper =
     (whisper-cpp.override {
       withSDL = false;

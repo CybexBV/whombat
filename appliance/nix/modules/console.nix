@@ -24,7 +24,7 @@
 # text console dials it for one thing only: new claim letters when someone presses N at the box (Whombat
 # whombat-link.md), so its one address family is AF_UNIX. The kiosk may use the microphone and the speakers for the
 # page, through the sound server (sound.nix, PipeWire, NX-255), and follows the desk's quiet hours (kiosk.nix `desk`);
-# it draws in software (`whombat.kiosk.gpu` off, NX-169).
+# it draws with the graphics chip where one works, else in software (`whombat.kiosk.gpu`, NX-531).
 {
   config,
   lib,
@@ -309,9 +309,10 @@ in
         fallbackUnit = "whombat-console.service";
         uid = config.whombat.ids.whombat-kiosk;
         inherit (cfg) sleepAfterSec;
-        # The desk display (DK-08, DK-09, DK-11; NX-162…NX-164). The graphics chip (`gpu`, NX-161) stays off until it is
-        # tried on a real desk machine (NX-169): software rendering is what every box draws with.
+        # The desk display (DK-08, DK-09, DK-11; NX-162…NX-164), on the graphics chip where one works (NX-531); the
+        # drivers are built for x86-64 only.
         desk = true;
+        gpu = pkgs.stdenv.hostPlatform.isx86_64;
       };
 
       # A display early: the virtual GPUs of a VM (std VGA = bochs, virtio-gpu, QXL) in the initrd, so the

@@ -1,0 +1,176 @@
+# whombat-kiosk-render against made-up machines (NX-531): which display card it picks, when it draws with the chip and
+# when in software, and what it remembers after a start fails. Sysfs, /dev, the drivers and the probe are stand-ins in
+# the build sandbox. `nix build .#checks.x86_64-linux.kiosk-render`.
+{
+  runCommand,
+  writeShellScript,
+  renderTool,
+}:
+let
+  # The probe: what FAKE_PROBE says ("fail", "hang" or the JSON it prints), and the driver override it saw.
+  probe = writeShellScript "fake-gpu-probe" ''
+    printf '%s\n' "''${MESA_LOADER_DRIVER_OVERRIDE:-}" > "$FAKE_SEEN"
+    case $FAKE_PROBE in
+      fail) echo "whombat-gpu-probe: no GBM device (no driver for this chip)" >&2; exit 1 ;;
+      *) printf '%s\n' "$FAKE_PROBE" ;;
+    esac
+  '';
+in
+runCommand "kiosk-render-check" { } ''
+  set -euo pipefail
+  render=${renderTool}/bin/whombat-kiosk-render
+  amd='{"vendor":"AMD","renderer":"AMD Radeon 8050S Graphics (radeonsi, gfx1151, ACO, DRM 3.64, 7.2.7)","version":"OpenGL ES 3.2 Mesa 26.1.8"}'
+
+  # A machine: card<N> with a driver, its outputs (name=connected|disconnected), whether it is the boot display, and
+  # a render node.
+  fresh() {
+    root=$(mktemp -d)
+    export WHOMBAT_RENDER_SYSFS=$root/sys WHOMBAT_RENDER_DEV=$root/dev WHOMBAT_RENDER_DRIVERS=$root/drivers
+    export WHOMBAT_RENDER_CMDLINE=$root/cmdline WHOMBAT_RENDER_STATE=$root/state WHOMBAT_RENDER_PROBE=${probe}
+    export WHOMBAT_RENDER_KERNEL=7.2.7 WHOMBAT_RENDER_NOW=1000000 FAKE_SEEN=$root/seen FAKE_PROBE=$amd
+    mkdir -p $root/sys/class/drm $root/dev/dri $root/drivers/lib/gbm $root/drivers/share/glvnd/egl_vendor.d
+    touch $root/drivers/lib/gbm/dri_gbm.so $root/drivers/share/glvnd/egl_vendor.d/50_mesa.json
+    echo "BOOT_IMAGE=/boot/kernel quiet" > $root/cmdline
+  }
+  card() {
+    local n=$1 drv=$2 boot=$3 node=$4 vendor=$5
+    shift 5
+    local d=$WHOMBAT_RENDER_SYSFS/class/drm/card$n
+    mkdir -p $d/device $WHOMBAT_RENDER_SYSFS/drivers/$drv
+    ln -s $WHOMBAT_RENDER_SYSFS/drivers/$drv $d/device/driver
+    echo "$vendor" > $d/device/vendor; echo 0x1586 > $d/device/device; echo 0xc1 > $d/device/revision
+    echo "$boot" > $d/device/boot_vga
+    if [ "$node" != - ]; then
+      mkdir -p $d/device/drm/$node; touch $WHOMBAT_RENDER_DEV/dri/$node; chmod 666 $WHOMBAT_RENDER_DEV/dri/$node
+    fi
+    for o in "$@"; do
+      mkdir -p $WHOMBAT_RENDER_SYSFS/class/drm/card$n-''${o%%=*}
+      echo "''${o#*=}" > $WHOMBAT_RENDER_SYSFS/class/drm/card$n-''${o%%=*}/status
+    done
+  }
+  expect() {
+    local got
+    got=$($render choose)
+    case $got in
+      $1) echo "ok: $got" ;;
+      *) echo "FAIL: wanted $1, got: $got"; exit 1 ;;
+    esac
+  }
+  verdict() { cat $WHOMBAT_RENDER_STATE/gpu-* 2>/dev/null | head -1; }
+  want_verdict() {
+    case "$(verdict)" in
+      $1) ;;
+      *) echo "FAIL: the chip's verdict is '$(verdict)', not $1"; exit 1 ;;
+    esac
+  }
+
+  echo "== Home: AMD on the internal panel"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected HDMI-A-1=disconnected
+  expect "gpu card1 renderD128 amdgpu * AMD Radeon 8050S Graphics (radeonsi*"
+  want_verdict "trying *"
+  [ -z "$(cat $FAKE_SEEN)" ]
+  key=$(cat $WHOMBAT_RENDER_STATE/current)
+  $render ok wrongkey; want_verdict "trying *"
+  $render ok "$key"; want_verdict ok
+  # A requested stop (MAINPID still set when ExecStop= runs) is no failure.
+  MAINPID=42 $render stopping; SERVICE_RESULT=exit-code $render stopped; want_verdict ok
+  expect "gpu card1 renderD128 amdgpu *"
+  # One failure once it was fine: still the chip; a second within a day: software.
+  SERVICE_RESULT=exit-code $render stopped; want_verdict "ok 1000000"
+  expect "gpu card1 *"
+  WHOMBAT_RENDER_NOW=1050000 SERVICE_RESULT=core-dump $render stopped; want_verdict "failed *"
+  expect "software (the chip failed before*"
+  [ ! -e $WHOMBAT_RENDER_STATE/current ]
+  # Software stays software: a stop then changes nothing.
+  SERVICE_RESULT=exit-code $render stopped; want_verdict "failed *"
+  # An update of the drivers tries the chip again.
+  mv $root/drivers $root/drivers2; export WHOMBAT_RENDER_DRIVERS=$root/drivers2
+  expect "gpu card1 renderD128 amdgpu *"
+
+  echo "== a start that fails on the chip before it proved itself: software from the next start"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  expect "gpu card1 *"
+  SERVICE_RESULT=exit-code $render stopped; want_verdict "failed *"
+  expect "software (the chip failed before*"
+
+  echo "== a clean stop while trying: the chip is tried again"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  expect "gpu card1 *"
+  MAINPID=42 $render stopping; SERVICE_RESULT=exit-code $render stopped
+  [ -z "$(verdict)" ]
+  expect "gpu card1 *"
+
+  echo "== the box froze while trying (no stop at all): software"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  expect "gpu card1 *"
+  expect "software (the chip didn't bring the screen up last time*"
+  want_verdict "failed *"
+
+  echo "== the probe can't draw: software, remembered"
+  fresh; card 1 i915 1 renderD128 0x8086 eDP-1=connected
+  FAKE_PROBE=fail expect "software (the chip didn't draw: i915: whombat-gpu-probe: no GBM device*"
+  want_verdict "failed *"
+  expect "software (the chip failed before*"
+
+  echo "== Intel, Xe"
+  fresh; card 0 xe 1 renderD128 0x8086 DP-1=connected
+  FAKE_PROBE='{"vendor":"Intel","renderer":"Mesa Intel(R) Arc(tm) Graphics (LNL)","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "gpu card0 renderD128 xe *"
+
+  echo "== a hybrid laptop: Intel drives the panel, NVIDIA has nothing connected"
+  fresh; card 0 i915 1 renderD128 0x8086 eDP-1=connected; card 1 nouveau 0 renderD129 0x10de HDMI-A-1=disconnected
+  expect "gpu card0 renderD128 i915 *"
+
+  echo "== NVIDIA on the display: zink on NVK"
+  fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
+  FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(NVIDIA GeForce RTX 3060 (NVK GA106))","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "gpu card0 renderD128 nouveau *"
+  [ "$(cat $FAKE_SEEN)" = zink ]
+  echo "== nouveau's own driver: Chromium refuses it"
+  fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
+  FAKE_PROBE='{"vendor":"nouveau","renderer":"NV124","version":"OpenGL ES 3.2 Mesa"}' expect "software (Chromium refuses nouveau*"
+
+  echo "== VMs: virgl with the host's chip, virgl on llvmpipe, 2D-only and emulated adapters"
+  fresh; card 0 virtio_gpu 1 renderD128 0x1af4 Virtual-1=connected
+  FAKE_PROBE='{"vendor":"Mesa","renderer":"virgl (AMD Radeon RX 7600 (radeonsi, navi33, ACO, DRM 3.59))","version":"OpenGL ES 3.2 Mesa"}' expect "gpu card0 renderD128 virtio_gpu *"
+  fresh; card 0 virtio_gpu 1 renderD128 0x1af4 Virtual-1=connected
+  FAKE_PROBE='{"vendor":"Mesa","renderer":"virgl (LLVMPIPE (LLVM 19.1.7, 256 bits))","version":"OpenGL ES 3.2 Mesa"}' expect "software (only a software renderer*"
+  fresh; card 0 virtio_gpu 1 - 0x1af4 Virtual-1=connected
+  expect "software (card0 has no render node)"
+  for drv in bochs-drm qxl vmwgfx hyperv_drm vboxvideo simpledrm ast; do
+    fresh; card 0 $drv 1 renderD128 0x1234 Virtual-1=connected
+    expect "software (the display's driver is $drv, not a graphics chip's)"
+  done
+
+  echo "== a server: the BMC's adapter drives the monitor, a GPU beside it has none"
+  fresh; card 0 ast 1 - 0x1a03 VGA-1=connected; card 1 amdgpu 0 renderD128 0x1002 DP-1=disconnected
+  expect "software (the display's driver is ast, not a graphics chip's)"
+
+  echo "== nothing connected: the boot display"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 HDMI-A-1=disconnected
+  expect "gpu card1 renderD128 amdgpu *"
+  echo "== nothing connected and no boot display: software"
+  fresh; card 1 amdgpu 0 renderD128 0x1002 HDMI-A-1=disconnected
+  expect "software (no connected display on a graphics chip)"
+
+  echo "== no drivers installed: software"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected; rm $WHOMBAT_RENDER_DRIVERS/lib/gbm/dri_gbm.so
+  expect "software (no graphics drivers in *"
+  echo "== a render node the kiosk can't open: software"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected; chmod 000 $WHOMBAT_RENDER_DEV/dri/renderD128
+  expect "software (can't open *"
+
+  echo "== the overrides"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  echo "BOOT_IMAGE=/boot/kernel whombat.kiosk.render=software quiet" > $WHOMBAT_RENDER_CMDLINE
+  expect "software (turned off with whombat.kiosk.render)"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  mkdir -p $WHOMBAT_RENDER_STATE; echo software > $WHOMBAT_RENDER_STATE/render
+  expect "software (turned off with whombat.kiosk.render)"
+  # gpu ignores an earlier failure, but not a probe that fails.
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  expect "gpu card1 *"; SERVICE_RESULT=exit-code $render stopped; want_verdict "failed *"
+  echo gpu > $WHOMBAT_RENDER_STATE/render
+  expect "gpu card1 renderD128 amdgpu *"
+  FAKE_PROBE=fail expect "software (the chip didn't draw*"
+
+  touch $out
+''
