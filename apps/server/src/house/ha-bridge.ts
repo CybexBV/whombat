@@ -1253,12 +1253,13 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       const sourceUnit: HouseTempUnit = req.sourceTempUnit ?? rt?.temperatureUnit ?? 'C';
       const houseUnit: HouseTempUnit = req.houseTempUnit ?? sourceUnit;
 
-      const planBase = {
+      const planned = planHouseHaCall({
         entityId: req.entityId,
         capabilityKind: req.capabilityKind,
         doorKind: req.doorKind,
         name: req.name,
         state: rawState ? { s: rawState.s, a: rawState.a } : null,
+        action: req.action,
         deviceClimateLimits: req.deviceClimateLimits ?? null,
         houseClimateLimits: req.houseClimateLimits ?? null,
         isOwner: req.isOwner ?? false,
@@ -1267,62 +1268,47 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         entityCategory: req.capabilityMeta?.entityCategory,
         haPlatform: req.capabilityMeta?.haPlatform,
         mediaSources: req.capabilityMeta?.mediaSources,
-      };
-      const calls =
-        req.action.kind === 'set_cover' &&
-        req.action.position !== undefined &&
-        req.action.tilt !== undefined &&
-        req.capabilityMeta?.haPlatform?.trim().toLowerCase() !== 'motion_blinds'
-          ? [
-              planHouseHaCall({ ...planBase, action: { kind: 'set_cover', position: req.action.position } }),
-              planHouseHaCall({ ...planBase, action: { kind: 'set_cover', tilt: req.action.tilt } }),
-            ]
-          : [planHouseHaCall({ ...planBase, action: req.action })];
+      });
 
-      let lastContextId: string | null = null;
-      for (const planned of calls) {
-        const res = await haLivePoolFor(this.services).callService(
-          writable,
-          planned.domain,
-          planned.service,
-          planned.data,
-        );
-        if (res.ok) {
-          lastContextId = res.contextId;
-          continue;
-        }
-        if (res.code === 'not_sent' || res.code === 'unreachable') {
-          return {
-            outcome: 'failed',
-            haContextId: null,
-            errorCode: 'not_reached',
-            detail: null,
-          };
-        }
-        if (res.code === 'target_changed') {
-          return {
-            outcome: 'failed',
-            haContextId: null,
-            errorCode: 'target_changed',
-            detail: null,
-          };
-        }
-        if (res.code === 'timeout' || res.code === 'closed') {
-          return {
-            outcome: 'not_confirmed',
-            haContextId: null,
-            errorCode: 'not_confirmed',
-            detail: null,
-          };
-        }
+      const res = await haLivePoolFor(this.services).callService(
+        writable,
+        planned.domain,
+        planned.service,
+        planned.data,
+      );
+      if (res.ok) {
+        return { outcome: 'done', haContextId: res.contextId, errorCode: null, detail: null };
+      }
+      if (res.code === 'not_sent' || res.code === 'unreachable') {
         return {
           outcome: 'failed',
           haContextId: null,
-          errorCode: 'refused',
-          detail: res.message ? res.message.slice(0, 300) : null,
+          errorCode: 'not_reached',
+          detail: null,
         };
       }
-      return { outcome: 'done', haContextId: lastContextId, errorCode: null, detail: null };
+      if (res.code === 'target_changed') {
+        return {
+          outcome: 'failed',
+          haContextId: null,
+          errorCode: 'target_changed',
+          detail: null,
+        };
+      }
+      if (res.code === 'timeout' || res.code === 'closed') {
+        return {
+          outcome: 'not_confirmed',
+          haContextId: null,
+          errorCode: 'not_confirmed',
+          detail: null,
+        };
+      }
+      return {
+        outcome: 'failed',
+        haContextId: null,
+        errorCode: 'refused',
+        detail: res.message ? res.message.slice(0, 300) : null,
+      };
     } catch (err) {
       return {
         outcome: 'failed',

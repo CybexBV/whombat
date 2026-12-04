@@ -219,22 +219,96 @@ describe('HA bridge white channel and media source support', () => {
         `${String(haPlatform)}:${source}`,
       ).toBe('unsupported');
     }
+
+    // Standby player with no live source_list and no stored list still sends select_source as before.
+    const standbyCall = planHouseHaCall({
+      entityId: 'media_player.example_receiver',
+      capabilityKind: 'media',
+      doorKind: null,
+      name: 'Example receiver',
+      state: { s: 'off', a: { supported_features: 2048 } },
+      action: { kind: 'set_media', source: 'HDMI 1' },
+    });
+    expect(standbyCall.domain).toBe('media_player');
+    expect(standbyCall.service).toBe('select_source');
+    expect(standbyCall.data).toEqual({ entity_id: 'media_player.example_receiver', source: 'HDMI 1' });
+
+    // Standby player with no live source_list falls back to stored mediaSources.
+    const fallbackCall = planHouseHaCall({
+      entityId: 'media_player.example_receiver',
+      capabilityKind: 'media',
+      doorKind: null,
+      name: 'Example receiver',
+      state: { s: 'off', a: { supported_features: 2048 } },
+      action: { kind: 'set_media', source: 'HDMI 1' },
+      mediaSources: ['HDMI 1', 'Radio'],
+    });
+    expect(fallbackCall.service).toBe('select_source');
+    expect(fallbackCall.data).toEqual({ entity_id: 'media_player.example_receiver', source: 'HDMI 1' });
+    expect(
+      captureCode(() =>
+        planHouseHaCall({
+          entityId: 'media_player.example_receiver',
+          capabilityKind: 'media',
+          doorKind: null,
+          name: 'Example receiver',
+          state: { s: 'off', a: { supported_features: 2048 } },
+          action: { kind: 'set_media', source: 'Vinyl' },
+          mediaSources: ['HDMI 1', 'Radio'],
+        }),
+      ),
+    ).toBe('unsupported');
   });
 
-  it('plans motion_blinds.set_absolute_position when a bridged Motionblinds cover sets both position and tilt', () => {
+  it('plans motion_blinds.set_absolute_position on bridged Motion covers regardless of cover feature bits', () => {
     const call = planHouseHaCall({
       entityId: 'cover.example_blind',
       capabilityKind: 'cover',
       doorKind: null,
       name: 'Example blind',
       state: { s: 'open', a: { supported_features: 4 | 128 } },
-      action: { kind: 'set_cover', position: 100, tilt: 50 },
+      action: { kind: 'set_cover', position: 50.5, tilt: 25.9 },
       haPlatform: 'motion_blinds',
     });
     expect(call.domain).toBe('motion_blinds');
     expect(call.service).toBe('set_absolute_position');
     expect(call.data).toEqual({
       entity_id: 'cover.example_blind',
+      absolute_position: 50,
+      tilt_position: 25,
+    });
+
+    // Position-only Motion cover (roller blind, no tilt feature bit) and tilt-only Motion cover both plan cleanly.
+    const posOnly = planHouseHaCall({
+      entityId: 'cover.example_roller',
+      capabilityKind: 'cover',
+      doorKind: null,
+      name: 'Example roller',
+      state: { s: 'open', a: { supported_features: 1 | 2 | 4 | 8 } },
+      action: { kind: 'set_cover', position: 100, tilt: 50 },
+      haPlatform: 'motion_blinds',
+    });
+    expect(posOnly.domain).toBe('motion_blinds');
+    expect(posOnly.service).toBe('set_absolute_position');
+    expect(posOnly.data).toEqual({
+      entity_id: 'cover.example_roller',
+      absolute_position: 100,
+      tilt_position: 50,
+    });
+
+    const tiltOnly = planHouseHaCall({
+      entityId: 'cover.example_shutter',
+      capabilityKind: 'cover',
+      doorKind: null,
+      name: 'Example shutter',
+      state: { s: 'open', a: { supported_features: 1 | 2 | 8 | 16 | 32 | 64 | 128 } },
+      action: { kind: 'set_cover', position: 100, tilt: 50 },
+      haPlatform: 'motion_blinds',
+    });
+    expect(tiltOnly.domain).toBe('motion_blinds');
+    expect(tiltOnly.service).toBe('set_absolute_position');
+    expect(tiltOnly.data).toEqual({
+      entity_id: 'cover.example_shutter',
       absolute_position: 100,
       tilt_position: 50,
     });

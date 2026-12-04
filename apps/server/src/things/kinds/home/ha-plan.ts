@@ -545,10 +545,8 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         action.tilt !== undefined &&
         input.haPlatform?.trim().toLowerCase() === 'motion_blinds'
       ) {
-        if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set a position.`);
-        if (!(features & 128)) throw houseBadRequest('unsupported', `${name} can’t set a tilt.`);
-        const pos = Math.round(Math.min(100, Math.max(0, action.position)));
-        const tilt = Math.round(Math.min(100, Math.max(0, action.tilt)));
+        const pos = Math.trunc(Math.min(100, Math.max(0, action.position)));
+        const tilt = Math.trunc(Math.min(100, Math.max(0, action.tilt)));
         return {
           domain: 'motion_blinds',
           service: 'set_absolute_position',
@@ -560,7 +558,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       }
       if (action.position !== undefined) {
         if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set a position.`);
-        const pos = Math.round(Math.min(100, Math.max(0, action.position)));
+        const pos = Math.trunc(Math.min(100, Math.max(0, action.position)));
         return {
           domain: 'cover',
           service: 'set_cover_position',
@@ -572,7 +570,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       }
       if (action.tilt !== undefined) {
         if (!(features & 128)) throw houseBadRequest('unsupported', `${name} can’t set a tilt.`);
-        const tilt = Math.round(Math.min(100, Math.max(0, action.tilt)));
+        const tilt = Math.trunc(Math.min(100, Math.max(0, action.tilt)));
         return {
           domain: 'cover',
           service: 'set_cover_tilt_position',
@@ -741,7 +739,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
           ? attrs.source_list.filter((s): s is string => typeof s === 'string')
           : (input.mediaSources ?? null);
         const listed = sourceList?.includes(action.source) ?? false;
-        if (!listed && !isHaBridgeMediaAppId(input.haPlatform, action.source)) {
+        if (sourceList && !listed && !isHaBridgeMediaAppId(input.haPlatform, action.source)) {
           throw houseBadRequest('unsupported', `${name} doesn’t have source “${action.source}”.`);
         }
         return {
