@@ -160,7 +160,7 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     },
     admin: {
       title: 'Alles lezen',
-      missing: 'Zonder beheerder ziet Whombat {parts} niet.',
+      missing: 'Zonder beheerder kan Whombat dit niet zien: {parts}.',
       complete: 'Gelezen met een beheerder, niets weggelaten.',
       give: 'Een token gebruiken',
       held: 'Een beheerderstoken, bewaard tot {when}',
