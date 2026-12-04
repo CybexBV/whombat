@@ -5,6 +5,7 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- On the Software page, tokens now flow as dots along faint lines, closer together and faster as more tokens flow.
 - Finance reads PDF invoices more accurately: a supplier's full name (never its bank's), the right total on invoices
   in two currencies or already paid, and more invoice numbers and dates.
 - The Software page's lines are thin and gently curved, they move on your Whombat's own screen too, and the cards at

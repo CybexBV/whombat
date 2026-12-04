@@ -1,1 +1,0 @@
-- On the Software page, tokens now flow as dots along faint lines, closer together and faster as more tokens flow.
