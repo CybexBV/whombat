@@ -429,6 +429,7 @@ export function translateHaScene(scene: RawHaStoredScene, index: HouseHaLookupIn
       code: 'allowlist_refused',
       allowlistCode: allow.nestedCode ?? allow.code,
       entityId: cap?.entityId ?? undefined,
+      ...(cap ? { deviceId: cap.deviceId } : {}),
       targetName: cap?.deviceName ?? name,
     });
     return {
