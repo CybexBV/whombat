@@ -10,9 +10,9 @@
  */
 import { FinancePackageManifest } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeAdministrations, financeDossiers } from '../db/schema/index';
+import { financeAdministrations } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { type saleLine, salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
@@ -164,10 +164,12 @@ describe('the Opgaaf ICP', () => {
       vatRate: null,
       buyerName: 'Voorbeeld Diensten BV',
     });
-    await db()
-      .update(financeDossiers)
-      .set({ fields: sql`${financeDossiers.fields} || '{"supplyDate":"2026-03-29"}'::jsonb` })
-      .where(eq(financeDossiers.id, invoice));
+    // The owner sets the day on the invoice's dossier before it is booked.
+    const { dossier } = await apiCall('finance.dossiersGet', { params: { dossierId: invoice } });
+    await apiCall('finance.dossiersUpdateFields', {
+      params: { dossierId: invoice },
+      body: { expectedVersion: dossier.version, fields: { ...dossier.fields, supplyDate: '2026-03-29' } },
+    });
     await postSale(adminId, '2026-04-02', sale(200_000, 'eu_services', be), be, invoice);
 
     const q1 = await icpOf(adminId, '2026-Q1');

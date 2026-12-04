@@ -27,7 +27,7 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
-import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_ICP_MINOR, FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -856,11 +856,14 @@ function EditFields({
   // The dossier as the form opened it: a newer one read meanwhile makes the save stale, never takes on fields unseen.
   const [dossier] = useState(given);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
+  // The day a sale was supplied dates it in the Opgaaf ICP; a box that knows it is asked for it.
+  const supplyOn = protocolAtLeast(useSessionProtocol(), FINANCE_ICP_MINOR);
   const fields = dossier.fields;
   // Amounts in the invoice's own currency, with its own decimals (none in yen), in the page's notation.
   const amount = (c: number | null) =>
     c === null ? '' : decimalText(c, fmt.locale, currencyExponent(fields.currency));
   const [kind, setKind] = useState<DossierKind>(dossier.kind);
+  const sale = kind === 'sales_invoice' || kind === 'sales_credit_note';
   const [form, setForm] = useState({
     currency: fields.currency ?? '',
     supplier: fields.supplier.name ?? '',
@@ -868,6 +871,7 @@ function EditFields({
     buyer: fields.buyer.name ?? '',
     number: fields.invoiceNumber ?? '',
     date: fields.issueDate ?? '',
+    supply: fields.supplyDate ?? '',
     due: fields.dueDate ?? '',
     net: amount(fields.totalNet),
     vat: amount(fields.totalVat),
@@ -911,6 +915,10 @@ function EditFields({
       ...inCurrency,
       invoiceNumber: form.number.trim() || null,
       issueDate: form.date || null,
+      // Only a date the owner changed is sent: an untouched empty field leaves the fields as they were.
+      ...(supplyOn && sale && form.supply !== (fields.supplyDate ?? '')
+        ? { supplyDate: form.supply || null }
+        : {}),
       dueDate: form.due || null,
       supplier: {
         ...fields.supplier,
@@ -976,6 +984,7 @@ function EditFields({
           {input('buyer', t('fin.f.buyer'))}
           {input('number', t('fin.f.number'), { mono: true })}
           {input('date', t('fin.f.date'), { type: 'date' })}
+          {supplyOn && sale ? input('supply', t('fin.f.supplyDate'), { type: 'date' }) : null}
           {input('due', t('fin.f.due'), { type: 'date' })}
           <div className={fin.fld}>
             <label htmlFor="fin-edit-currency">{t('fin.f.currency')}</label>

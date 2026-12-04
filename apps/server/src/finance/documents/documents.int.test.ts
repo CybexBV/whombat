@@ -285,6 +285,37 @@ let tradingInvoiceId = '';
 let noteId = '';
 
 describe('invoices', () => {
+  it('reads a sales invoice’s supply date from its UBL file, and lets the owner change it before posting', async () => {
+    // The made-up invoice, sent by the holding instead of to it, with the day the goods were delivered.
+    const xml = Buffer.from(await readBytes('ubl-invoice.xml')).toString('utf8');
+    const block = (role: string) =>
+      (xml.match(new RegExp(`<cac:${role}>[\\s\\S]*</cac:${role}>`)) as RegExpMatchArray)[0];
+    const seller = block('AccountingSupplierParty');
+    const buyer = block('AccountingCustomerParty');
+    const sale = xml
+      .replace(seller, '@SELLER@')
+      .replace(buyer, '@BUYER@')
+      .replace('@SELLER@', buyer.replaceAll('AccountingCustomerParty', 'AccountingSupplierParty'))
+      .replace(
+        '@BUYER@',
+        `${seller.replaceAll('AccountingSupplierParty', 'AccountingCustomerParty')}
+  <cac:Delivery><cbc:ActualDeliveryDate>2026-11-28</cbc:ActualDeliveryDate></cac:Delivery>`,
+      )
+      .replace('<cbc:ID>INV-2026-0042</cbc:ID>', '<cbc:ID>V-2026-0099</cbc:ID>');
+    const dossier = await dossierOf(await upload('V-2026-0099.xml', Buffer.from(sale)));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'sales_invoice' });
+    expect(dossier.fields.supplyDate).toBe('2026-11-28');
+    expect(dossier.evidence.supplyDate).toMatchObject({ source: 'ubl' });
+
+    const edited = await call('PATCH', `/dossiers/${dossier.id}/fields`, {
+      expectedVersion: dossier.version,
+      fields: { ...dossier.fields, supplyDate: '2026-11-27' },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().dossier.fields.supplyDate).toBe('2026-11-27');
+    expect(edited.json().dossier.evidence.supplyDate).toMatchObject({ source: 'person' });
+  });
+
   it('makes one dossier of an invoice’s PDF and its UBL file, drafted for its business from the UBL file', async () => {
     const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0001', adminIds: [holding, trading] };
     const pdf = await dossierOf(

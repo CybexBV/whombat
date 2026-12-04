@@ -97,6 +97,9 @@ export const NL_FINANCE_ICP_KOR = {
   'fin.icp.hintDates': 'Whombat dient niets in: neem de bedragen over of stuur de CSV naar je accountant.',
   'fin.icp.hintKor': 'Onder de KOR of een volledige vrijstelling doe je voor dit tijdvak geen Opgaaf ICP.',
 
+  // Het dossier van een verkoopfactuur: de dag van levering, die de verkoop in de Opgaaf ICP dateert
+  'fin.f.supplyDate': 'Leverdatum',
+
   // Instellingen → Financiën → Grootboekrekeningen: wat er op een opbrengstrekening staat, voor de btw-grenzen
   'fin.acc.revenueKind': 'Wat erop staat',
   'fin.acc.revenueKind.none': 'Niet gezegd',

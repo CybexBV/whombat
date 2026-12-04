@@ -95,6 +95,9 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.icp.hintDates': 'Whombat files nothing: copy the figures or send the CSV to your accountant.',
   'fin.icp.hintKor': 'Under KOR or a full exemption you don’t file an Opgaaf ICP for this period.',
 
+  // A sales invoice's dossier: the day it was supplied, which dates it in the Opgaaf ICP
+  'fin.f.supplyDate': 'Supply date',
+
   // Settings → Finance → Accounts: what a revenue account holds, for the VAT limits
   'fin.acc.revenueKind': 'What it holds',
   'fin.acc.revenueKind.none': 'Not said',

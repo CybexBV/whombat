@@ -301,6 +301,7 @@ export interface FieldRow {
     | 'fin.f.buyerVat'
     | 'fin.f.number'
     | 'fin.f.date'
+    | 'fin.f.supplyDate'
     | 'fin.f.due'
     | 'fin.f.what'
     | 'fin.f.net'
@@ -345,6 +346,7 @@ export function fieldRows(d: Pick<FinanceDossier, 'fields' | 'evidence'>): Field
   add('buyer.vatId', 'fin.f.buyerVat', text(f.buyer.vatId, true));
   add('invoiceNumber', 'fin.f.number', text(f.invoiceNumber, true));
   add('issueDate', 'fin.f.date', f.issueDate ? { kind: 'date', date: f.issueDate } : null);
+  add('supplyDate', 'fin.f.supplyDate', f.supplyDate ? { kind: 'date', date: f.supplyDate } : null);
   add('dueDate', 'fin.f.due', f.dueDate ? { kind: 'date', date: f.dueDate } : null);
   add('lines.0.description', 'fin.f.what', text(f.lines[0]?.description ?? null));
   add('totalNet', 'fin.f.net', cents(f.totalNet));
