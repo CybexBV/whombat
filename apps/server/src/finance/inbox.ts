@@ -32,6 +32,7 @@ import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
 import { dayIn } from './dates';
+import { dossierAnswerFor } from './documents/views';
 import { financeEnabled } from './module';
 import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { loadVatSchemes } from './vat-schemes';
@@ -411,7 +412,8 @@ function dropThresholdItems(overview: HomeOverview): HomeOverview {
 }
 
 /**
- * `home.overview` as an app at `minor` reads it:
+ * An answer as an app at `minor` reads it: a dossier without the supply date below `FINANCE_ICP_MINOR`
+ * (`dossierAnswerFor`), and `home.overview`:
  * - below minor 50 (`FINANCE_ICP_MINOR`): no VAT threshold item (those apps have no page showing thresholds);
  * - below minor 30 (`FINANCE_MINOR`): no *Open* button and older-app guidance on every Finance item;
  * - minor 30–32: question items open Questions (`/finance/questions?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
@@ -424,7 +426,8 @@ export async function financeAnswerFor(
   body: unknown,
   minor: number | undefined,
 ): Promise<unknown> {
-  if (op !== 'home.overview' || !body || typeof body !== 'object') return body;
+  if (op !== 'home.overview') return dossierAnswerFor(op, body, readsFinanceIcp(minor));
+  if (!body || typeof body !== 'object') return body;
   // An app before the thresholds has no page that shows them: their item is left out.
   const withoutThresholds = readsFinanceIcp(minor)
     ? (body as HomeOverview)
@@ -433,7 +436,7 @@ export async function financeAnswerFor(
   const overview = withoutThresholds;
   const has = (list: unknown) =>
     Array.isArray(list) && (list as NeedsYouItem[]).some((i) => i.ref?.kind === FINANCE_REF_KIND);
-  if (!has(overview.needsYou) && !has(overview.needsYouList)) return body;
+  if (!has(overview.needsYou) && !has(overview.needsYouList)) return overview;
   const adapt = readsTodo(minor)
     ? forWaitingToBankTab
     : readsFinance(minor)

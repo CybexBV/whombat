@@ -98,6 +98,40 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
   };
 }
 
+/** The answers that carry a dossier (`{ dossier }`). */
+const DOSSIER_ANSWERS: ReadonlySet<string> = new Set([
+  'finance.dossiersGet',
+  'finance.dossiersUpdateFields',
+  'finance.dossiersRoute',
+  'finance.dossiersAct',
+]);
+
+/**
+ * A dossier as an app from before the supply date (below `FINANCE_ICP_MINOR`) reads it: without `fields.supplyDate`,
+ * its evidence and its mention in the checks. Its edits keep the saved date (`financeUpdateDossierFields`).
+ */
+export function dossierWithoutSupplyDate(dossier: FinanceDossier): FinanceDossier {
+  if (dossier.fields.supplyDate === undefined && !('supplyDate' in dossier.evidence)) return dossier;
+  const { supplyDate: _date, ...fields } = dossier.fields;
+  const { supplyDate: _evidence, ...evidence } = dossier.evidence;
+  return {
+    ...dossier,
+    fields: fields as FinanceDossier['fields'],
+    evidence,
+    checks: dossier.checks.map((c) =>
+      c.fields.includes('supplyDate') ? { ...c, fields: c.fields.filter((f) => f !== 'supplyDate') } : c,
+    ),
+  };
+}
+
+/** An answer carrying a dossier as the app reads it (`dossierWithoutSupplyDate` for an app that doesn't know it). */
+export function dossierAnswerFor(op: string, body: unknown, readsSupplyDate: boolean): unknown {
+  if (readsSupplyDate || !DOSSIER_ANSWERS.has(op) || !body || typeof body !== 'object') return body;
+  const dossier = (body as { dossier?: FinanceDossier }).dossier;
+  if (!dossier?.fields) return body;
+  return { ...body, dossier: dossierWithoutSupplyDate(dossier) };
+}
+
 /** Dossier kinds where the other side is the buyer. */
 export const SALES_KINDS = new Set(['sales_invoice', 'sales_credit_note']);
 
