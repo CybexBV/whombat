@@ -27,7 +27,12 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
-import { FINANCE_ICP_MINOR, FINANCE_PRIVATE_MINOR, FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ICP_MINOR,
+  FINANCE_PRIVATE_MINOR,
+  FINANCE_RECEIPTS_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';

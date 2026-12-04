@@ -19,8 +19,8 @@ the web app.
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes
   in `finance-answers.ts`, the year-end checklist's in `finance-year-end.ts`, overdue-sales and tax/filing deadline
-  shapes in `finance-deadlines.ts`, the trial balance, ledger and open items in `finance-ledger.ts`, and the bank
-  link's in `finance-bank-link.ts`) and `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per
+  shapes in `finance-deadlines.ts`, the trial balance, ledger and open items in `finance-ledger.ts`, the comparison
+  with the accountant's figures in `finance-comparison.ts`, and the bank link's in `finance-bank-link.ts`) and `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per
   operation, To do's and the overview's in `finance-todo.ts`, quick answers and the accountant's list in
   `finance-answers.ts`, the year-end checklist in `finance-year-end.ts`, tax and filing deadlines in
   `finance-deadlines.ts`, document uploads in `finance-uploads.ts`, the bank link's in `finance-bank-link.ts`, and
@@ -3379,4 +3379,6 @@ download at a time, and Dutch copy. `icp-kor.int.test.ts`, `icp-dated.int.test.t
 `icpKor.test.tsx` cover migration `0097` settings, Opgaaf ICP goods/services/box 3b/€50k crossing quarter/yearly
 permit, settings changed partway through a year, KOR €20k turnover per sales line and owner-confirmed KOR end, EU-KOR
 €100k quarterly turnover report, €10k EU distance sales, credits placed with their sale, `icpPackageSection` parity,
-Overview notes, count-only Inbox alerts, assistant tools, older apps, and minor-61 tolerant decoding.
+Overview notes, count-only Inbox alerts, assistant tools, older apps, and minor-61 tolerant decoding. Ending KOR gives an
+untouched receipt draft from that day its VAT back (`receipts.int.test.ts`), and a line the bank link brings in that is
+booked straight to revenue after KOR ended is held like any bank booking (`bank-link-owner.int.test.ts`).

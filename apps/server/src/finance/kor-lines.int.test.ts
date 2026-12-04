@@ -8,14 +8,15 @@
  * - *Book* and *Book all* agree on an exempt day after KOR;
  * - only turnover that counts: rent and financial services count, other exemptions go to check, interest isn't a sale;
  * - what the owner says an account holds: goods and digital services count towards €10,000, other services stay Dutch,
- *   an account that doesn't say is listed by name, and an app below the minor keeps the saved choice;
+ *   an account that doesn't say is listed by name, and an app below the minor keeps the saved choice, also when it
+ *   saves the chart the way the receipts' apps do;
  * - a pending sale to a private customer abroad is placed as it will be once booked, and each year's €10,000 reads the
  *   year before it.
  *
  * Needs Postgres: the checks read booked lines, pending drafts with their dossiers, accounts with their reference codes
  * and the dated schemes inside the approval's write lock.
  */
-import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
+import { FINANCE_COST_ANSWERS_MINOR, FINANCE_ICP_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { financeDossiers } from '../db/schema/index';
@@ -536,6 +537,40 @@ describe('what an account holds', () => {
       ).accounts.find((a: { code: string }) => a.code === '8040');
     expect(await chartAt(FINANCE_ICP_MINOR)).toMatchObject({ name: 'Omzet winkel', revenueKind: 'goods' });
     expect(await chartAt(older)).not.toHaveProperty('revenueKind');
+  });
+
+  it('keeps the choice when the newest app before it gives the cash box its role in the same save', async () => {
+    const adminId = await korBusiness('KorKindCashBoxBiz');
+    await revenueAccount(adminId, '8040', 'Omzet webshop', null, 'goods');
+    // The receipts', bank link's and cost answers' apps know the cash box but not what an account holds.
+    const before = FINANCE_COST_ANSWERS_MINOR;
+    expect(before).toBeLessThan(FINANCE_ICP_MINOR);
+    const plain = { rgsCode: null, defaultVatCode: null, activeFrom: null, activeUntil: null };
+    await rawApiCall(
+      'finance.accountsUpsert',
+      {
+        params: { administrationId: adminId },
+        body: {
+          expectedVersion: await versionOf(adminId),
+          accounts: [
+            { code: '8040', name: 'Omzet winkel', type: 'revenue', role: null, ...plain },
+            { code: '1000', name: 'Kas', type: 'asset', role: 'cash', ...plain },
+          ],
+        },
+      },
+      before,
+    );
+    const chartAt = async (minor: number) =>
+      (await rawApiCall('finance.accountsList', { params: { administrationId: adminId } }, minor)).accounts;
+    const now = await chartAt(FINANCE_ICP_MINOR);
+    expect(now.find((a: { code: string }) => a.code === '8040')).toMatchObject({
+      name: 'Omzet winkel',
+      revenueKind: 'goods',
+    });
+    expect(now.find((a: { code: string }) => a.code === '1000')).toMatchObject({ role: 'cash' });
+    expect((await chartAt(before)).find((a: { code: string }) => a.code === '8040')).not.toHaveProperty(
+      'revenueKind',
+    );
   });
 });
 
