@@ -28,6 +28,7 @@ import {
   documentFitsBankLine,
   extractTaxPaymentReference,
   maskPaymentReference,
+  rangeIncludesKor,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -52,6 +53,7 @@ import {
 import { openItems } from '../booking/facts';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
+import { loadAdminVatSchemes } from '../vat-schemes';
 import { type AdministrationRow, readsFinanceReceipts } from '../views';
 import {
   checkAccountantBalances,
@@ -119,7 +121,7 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, receiptItems] =
+  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, receiptItems, vatSchemes] =
     await Promise.all([
       loadSuspenseClearing(db, admin.id),
       classifyBankLineEntries(db, admin, chart, from, to),
@@ -127,6 +129,7 @@ async function readAccountantReport(
       checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
       checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
       readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
+      loadAdminVatSchemes(db, admin),
     ]);
 
   const items: AccountantReportItem[] = [];
@@ -219,7 +222,13 @@ async function readAccountantReport(
     officialFiler: admin.officialFiler as OfficialFiler,
     suspenseZeroHint,
     suspensePairedByAmount,
-    korTurnoverNote: admin.vatFiling === 'kor',
+    korTurnoverNote: rangeIncludesKor(
+      vatSchemes,
+      from,
+      to,
+      (admin.vatFiling as VatFiling | null) ?? null,
+      admin.startDate,
+    ),
     items,
   };
 }

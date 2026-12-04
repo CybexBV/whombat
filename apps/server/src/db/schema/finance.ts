@@ -26,6 +26,7 @@ import type {
   PostalAddress,
   ProposalLine,
   VatCode,
+  VatScheme,
   YearEndAnswers,
 } from '@whombat/core/domain';
 import { sql } from 'drizzle-orm';
@@ -111,6 +112,11 @@ export const financeAdministrations = pgTable(
     vatCashScheme: boolean('vat_cash_scheme'),
     /** Roles the owner skipped on the chart setup strip; null until set. */
     skippedRoles: jsonb('skipped_roles').$type<string[]>(),
+    /**
+     * When the purchase drafts an older release left were made again for the dated VAT schemes, once; null until then.
+     * Kept apart from the stored periods, which a Settings save can write before that ran.
+     */
+    vatSchemesCaughtUpAt: ts('vat_schemes_caught_up_at'),
     status: text('status').$type<'active'>().notNull().default('active'),
     /** Goes up with every change to the administration or its chart of accounts. */
     version: integer('version').notNull().default(1),
@@ -459,6 +465,12 @@ export const financeAcceptedTwinPairs = pgTable(
 // Booking proposals, postings and the journal
 // ---------------------------------------------------------------------------------------------------------------
 
+/** The VAT scheme of a draft's day when its VAT was set (null while VAT filing wasn't confirmed), and that day. */
+export interface VatSetUnder {
+  scheme: VatScheme | null;
+  day: string;
+}
+
 export const financeProposals = pgTable(
   'finance_proposals',
   {
@@ -491,6 +503,11 @@ export const financeProposals = pgTable(
      * one follows that rate), or one a person gave (Change rate, or Propose a booking at their rate), which stays theirs.
      */
     fxFrom: text('fx_from').$type<'ecb' | 'invoice' | 'person'>(),
+    /**
+     * The VAT scheme and day a document draft's VAT was set under: when Finance drafted it, or when a save changed the
+     * VAT of its lines. Null on other drafts and older ones.
+     */
+    vatSetUnder: jsonb('vat_set_under').$type<VatSetUnder>(),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),
@@ -1092,4 +1109,30 @@ export const financeItemWaits = pgTable(
     createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
   },
   (t) => [primaryKey({ name: 'finance_item_waits_pk', columns: [t.adminId, t.itemRef] })],
+);
+
+/**
+ * Dated VAT scheme periods of a business (`standard`, `kor`, `exempt`), ordered by `starts_on`. `ends_on` is null
+ * while the period runs open-ended. Non-overlap is enforced by the commit pipeline; `finance_administrations.vat_filing`
+ * mirrors the scheme active today so older runtimes stay consistent.
+ */
+export const financeVatSchemes = pgTable(
+  'finance_vat_schemes',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    startsOn: day('starts_on').notNull(),
+    endsOn: day('ends_on'),
+    scheme: text('scheme').$type<VatScheme>().notNull(),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_vat_schemes_pk', columns: [t.adminId, t.startsOn] }),
+    index('finance_vat_schemes_burrow_idx').on(t.burrowId, t.adminId),
+    check('finance_vat_schemes_scheme', sql`${t.scheme} in ('standard', 'kor', 'exempt')`),
+    check('finance_vat_schemes_span', sql`${t.endsOn} is null or ${t.endsOn} >= ${t.startsOn}`),
+  ],
 );

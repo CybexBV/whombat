@@ -19,6 +19,7 @@ import {
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAccount,
+  FinanceAdministration,
   FinanceBankLine,
   FinanceDossier,
   FinanceEcbRate,
@@ -27,7 +28,13 @@ import type {
   VatCode,
 } from '@whombat/core';
 import { api, type FinanceDossierAnswer } from '@whombat/core/contracts';
-import { fiscalYearOf, isReverseCharge, monthOf } from '@whombat/core/finance';
+import {
+  draftBooksNoInputVat,
+  fiscalYearOf,
+  isReverseCharge,
+  monthOf,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
@@ -52,6 +59,7 @@ export function WhatGetsBooked({
   dossier,
   proposal,
   payment,
+  admin,
   currency,
   ecbRate,
   invoiceRate,
@@ -66,6 +74,7 @@ export function WhatGetsBooked({
   dossier: FinanceDossier;
   proposal: FinanceProposal | null;
   payment: DossierPayment | null;
+  admin?: Pick<FinanceAdministration, 'vatFiling' | 'vatSchemes'> | null;
   /** The business's own currency, which the booking's amounts are in. */
   currency: string | undefined;
   /** The ECB rate the document takes now, when it is in another currency and the box has one. */
@@ -382,6 +391,7 @@ export function WhatGetsBooked({
           burrow={burrow}
           proposal={proposal}
           currency={currency}
+          admin={admin}
           onClose={() => setChanging(false)}
         />
       ) : null}
@@ -391,6 +401,12 @@ export function WhatGetsBooked({
           proposal={vatLine.proposal}
           index={vatLine.index}
           accounts={chart}
+          noInputVat={draftBooksNoInputVat({
+            creditedBooking: vatLine.proposal.creditedBooking,
+            schemeOnDay: admin
+              ? vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)
+              : null,
+          })}
           base={currency ?? null}
           onClose={() => setVatLine(null)}
         />
@@ -458,6 +474,7 @@ function ChooseVat({
   proposal,
   index,
   accounts,
+  noInputVat,
   base,
   onClose,
 }: {
@@ -465,6 +482,7 @@ function ChooseVat({
   proposal: FinanceProposal;
   index: number;
   accounts: readonly FinanceAccount[];
+  noInputVat: boolean;
   /** The books' currency: a purchase in another one gets its reverse-charge pair in its own currency too. */
   base: string | null;
   onClose: () => void;
@@ -475,9 +493,13 @@ function ChooseVat({
   const [ownRate, setOwnRate] = useState('21');
   const rate = proposal.lines[index]?.vatRate ?? null;
   const asked =
-    code && isReverseCharge(code) ? chooseVatLines(proposal.lines, index, code, accounts, null, base) : null;
+    code && isReverseCharge(code)
+      ? chooseVatLines(proposal.lines, index, code, accounts, null, noInputVat, base)
+      : null;
   const needsRate = !!asked && !asked.ok && asked.missing.includes('rate');
-  const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate, base) : null;
+  const chosen = code
+    ? chooseVatLines(proposal.lines, index, code, accounts, ownRate, noInputVat, base)
+    : null;
   const noAccount = !!chosen && !chosen.ok && chosen.missing.some((m) => m.startsWith('role:'));
   const unchanged = !!chosen && !chosen.ok && chosen.missing.includes('unchanged');
   return (

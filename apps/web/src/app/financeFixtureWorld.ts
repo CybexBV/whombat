@@ -166,6 +166,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     startDate: start,
     vatPeriod: 'quarter',
     vatFiling: 'returns',
+    vatSchemes: [{ startsOn: start, endsOn: null, scheme: 'standard' }],
     vatCashScheme: false,
     skippedRoles: [],
     matchByAddress: false,

@@ -95,6 +95,37 @@ export type FormKind = z.infer<typeof FormKind>;
 export const VatFiling = z.enum(['returns', 'mixed', 'unity', 'kor', 'exempt']);
 export type VatFiling = z.infer<typeof VatFiling>;
 
+/** Dated VAT scheme on a calendar day: standard returns, KOR (small-business scheme) or wholly exempt. */
+export const VatScheme = z.enum(['standard', 'kor', 'exempt']);
+export type VatScheme = z.infer<typeof VatScheme>;
+
+/** One dated VAT scheme period of a business (`endsOn` is null while the period stays open-ended). */
+export const VatSchemePeriod = z.object({
+  startsOn: FinanceDate,
+  endsOn: FinanceDate.nullable(),
+  scheme: VatScheme,
+});
+export type VatSchemePeriod = z.infer<typeof VatSchemePeriod>;
+
+/**
+ * Which VAT scheme covers a multi-day range (a VAT return period, Overview period or profit & loss span): `changed`
+ * when standard days and KOR or exempt days meet in it (not to be confused with `VatFiling`'s `mixed`).
+ */
+export const VatPeriodScheme = z.enum(['standard', 'kor', 'exempt', 'changed']);
+export type VatPeriodScheme = z.infer<typeof VatPeriodScheme>;
+
+/**
+ * A `changed` VAT period's figures by return: the regular return's VAT to pay from its standard days (box 5g, negative
+ * to claim back), the VAT due on its KOR or exempt days, which an incidental return takes, and the input VAT booked on
+ * those days (their 5b, left out when none), which they don't deduct: bookings to check with the accountant.
+ */
+export const VatReturnSplit = z.object({
+  regular: MinorAmount,
+  incidental: MinorAmount,
+  inputVat: MinorAmount.optional(),
+});
+export type VatReturnSplit = z.infer<typeof VatReturnSplit>;
+
 /** Who files the official returns for an administration while Whombat keeps its books in shadow. */
 export const OfficialFiler = z.enum(['accountant', 'whombat', 'other']);
 export type OfficialFiler = z.infer<typeof OfficialFiler>;

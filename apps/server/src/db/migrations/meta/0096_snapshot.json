@@ -1,5 +1,5 @@
 {
-  "id": "c8343dbd-f883-47bf-9224-151e55980dcf",
+  "id": "fdf6fe3e-6d00-4867-9cb7-1f188d9cfc03",
   "prevId": "50e24901-4d37-4c9a-974b-b80589d7ca10",
   "version": "7",
   "dialect": "postgresql",
@@ -13991,6 +13991,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "vat_schemes_caught_up_at": {
+          "name": "vat_schemes_caught_up_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",
@@ -15785,12 +15791,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "receipt": {
-          "name": "receipt",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -16333,103 +16333,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_item_waits": {
-      "name": "finance_item_waits",
-      "schema": "",
-      "columns": {
-        "admin_id": {
-          "name": "admin_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_ref": {
-          "name": "item_ref",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "until": {
-          "name": "until",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_by": {
-          "name": "created_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_item_waits_admin_id_finance_administrations_id_fk": {
-          "name": "finance_item_waits_admin_id_finance_administrations_id_fk",
-          "tableFrom": "finance_item_waits",
-          "tableTo": "finance_administrations",
-          "columnsFrom": [
-            "admin_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "no action",
-          "onUpdate": "no action"
-        },
-        "finance_item_waits_burrow_id_burrows_id_fk": {
-          "name": "finance_item_waits_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_item_waits",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "finance_item_waits_created_by_principals_id_fk": {
-          "name": "finance_item_waits_created_by_principals_id_fk",
-          "tableFrom": "finance_item_waits",
-          "tableTo": "principals",
-          "columnsFrom": [
-            "created_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_item_waits_pk": {
-          "name": "finance_item_waits_pk",
-          "columns": [
-            "admin_id",
-            "item_ref"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -17836,6 +17739,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "vat_set_under": {
+          "name": "vat_set_under",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approved_snapshot": {
           "name": "approved_snapshot",
           "type": "jsonb",
@@ -18641,6 +18550,127 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_vat_schemes": {
+      "name": "finance_vat_schemes",
+      "schema": "",
+      "columns": {
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "starts_on": {
+          "name": "starts_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "ends_on": {
+          "name": "ends_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scheme": {
+          "name": "scheme",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "finance_vat_schemes_burrow_idx": {
+          "name": "finance_vat_schemes_burrow_idx",
+          "columns": [
+            {
+              "expression": "burrow_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "admin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_vat_schemes_burrow_id_burrows_id_fk": {
+          "name": "finance_vat_schemes_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_vat_schemes",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_vat_schemes_admin_id_finance_administrations_id_fk": {
+          "name": "finance_vat_schemes_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_vat_schemes",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_vat_schemes_pk": {
+          "name": "finance_vat_schemes_pk",
+          "columns": [
+            "admin_id",
+            "starts_on"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "finance_vat_schemes_scheme": {
+          "name": "finance_vat_schemes_scheme",
+          "value": "\"finance_vat_schemes\".\"scheme\" in ('standard', 'kor', 'exempt')"
+        },
+        "finance_vat_schemes_span": {
+          "name": "finance_vat_schemes_span",
+          "value": "\"finance_vat_schemes\".\"ends_on\" is null or \"finance_vat_schemes\".\"ends_on\" >= \"finance_vat_schemes\".\"starts_on\""
+        }
+      },
       "isRLSEnabled": false
     },
     "public.finance_year_ends": {

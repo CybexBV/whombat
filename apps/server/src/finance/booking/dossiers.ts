@@ -16,7 +16,7 @@
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
  * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
  */
-import type { ProposalLine } from '@whombat/core';
+import type { ProposalLine, VatFiling } from '@whombat/core';
 import {
   type BookingMissing,
   buildInvoiceProposal,
@@ -25,6 +25,7 @@ import {
   type FxChoice,
   isFxRate,
   MoneyRangeError,
+  vatSchemeOn,
 } from '@whombat/core/finance';
 import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -35,6 +36,7 @@ import {
   financeDossiers,
   financeModule,
   financeProposals,
+  type VatSetUnder,
 } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { dayIn } from '../dates';
@@ -47,8 +49,9 @@ import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
 import { receiptDraftFacts } from '../receipts/draft';
 import { followingReceipts, followReceiptPayment } from '../receipts/follow';
+import { creditedInvoiceBooking, loadAdminVatSchemes } from '../vat-schemes';
 import type { ProposalRow } from '../views';
-import { storeDraftProposal } from './drafts';
+import { type DraftProposalInput, storeDraftProposal } from './drafts';
 import { bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
 import { fxRefusal } from './fx-refusal';
 
@@ -56,6 +59,8 @@ export type DossierRow = typeof financeDossiers.$inferSelect;
 
 /** Dossiers per command: each takes a few reads and two writes, so a chunk stays well under a second. */
 const CHUNK = 50;
+
+const PURCHASE_KINDS: ReadonlySet<string> = new Set(['purchase_invoice', 'receipt', 'purchase_credit_note']);
 
 /** Which of a dossier's documents a booking line points to as its evidence. */
 const EVIDENCE_ORDER = ['original', 'ubl', 'pdf', 'copy', 'attachment'] as const;
@@ -69,7 +74,10 @@ async function evidenceDocument(tx: Db | Tx, dossierId: string): Promise<string 
   return docs[0]?.documentId ?? null;
 }
 
-/** A dossier's draft as booking would make it now: its lines and the ECB day they hold. Stores nothing. */
+/**
+ * A dossier's draft as booking would make it now: its lines, the ECB day they hold, and the VAT scheme a purchase's VAT
+ * was set under. Stores nothing.
+ */
 export type DossierDraft =
   | {
       ok: true;
@@ -78,6 +86,7 @@ export type DossierDraft =
       fxDate: string | null;
       /** Where the rate it took by itself came from (`draftRate`); null for a rate given, or none. */
       fxFrom: 'ecb' | 'invoice' | null;
+      vatSetUnder: VatSetUnder | null;
     }
   | {
       ok: false;
@@ -88,6 +97,12 @@ export type DossierDraft =
       /** It waits for the ECB's rate (`takesEcbRate`): booking asks for its currency's rates. */
       wantsEcbRate?: true;
     };
+
+/** Why a dossier got no draft (`DossierDraft`'s refusal without its flag). */
+type NoDossierDraft = Pick<
+  Extract<DossierDraft, { ok: false }>,
+  'missing' | 'tooLarge' | 'tooSmall' | 'wantsEcbRate'
+>;
 
 /**
  * The draft of one dossier with an administration, as booking would make it now, or why none can be (no issue date, no
@@ -141,10 +156,24 @@ export async function dossierDraft(
   // A typed receipt books on the account for what was bought, on a day in an open month.
   const receipt = await receiptDraftFacts(tx, chart, dossier, learned);
   const counterparty = receipt ? receipt.counterparty : learned;
-  const [useDossierKey, kept] = await Promise.all([
+  const [useDossierKey, kept, schemes, creditedBooking] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
     keptTildeKey(tx, dossier),
+    loadAdminVatSchemes(tx, chart.administration),
+    dossier.kind === 'purchase_credit_note' ? creditedInvoiceBooking(tx, dossier) : Promise.resolve(null),
   ]);
+  const issueDay = dossier.fields.issueDate;
+  const schemeOnIssue = issueDay
+    ? vatSchemeOn(schemes, issueDay, (chart.administration.vatFiling as VatFiling | null) ?? null)
+    : null;
+  const purchaseMode =
+    dossier.kind === 'purchase_credit_note'
+      ? creditedBooking === 'gross'
+        ? ('gross' as const)
+        : creditedBooking === 'reverse_charge_no_input'
+          ? ('reverse_charge_no_input' as const)
+          : ('standard' as const)
+      : undefined;
   let built: ReturnType<typeof buildInvoiceProposal>;
   try {
     built = buildInvoiceProposal({
@@ -158,6 +187,8 @@ export async function dossierDraft(
       dossierId: dossier.id,
       useDossierKey,
       keptTildeKey: kept,
+      vatScheme: schemeOnIssue,
+      ...(purchaseMode !== undefined ? { purchaseMode } : {}),
       ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
       ...(receipt?.fallbackAccountCode ? { fallbackAccountCode: receipt.fallbackAccountCode } : {}),
     });
@@ -186,38 +217,40 @@ export async function dossierDraft(
   const fxDate =
     rate?.source === 'ecb' && lines.some((l) => l.fxSource === 'ecb') ? (rate.date ?? null) : null;
   const fxFrom = own?.rate && lines.some((l) => l.fxRate) ? own.rate.from : null;
+  // A purchase's VAT is drafted by the scheme of its document's day (a receipt's own day, also when it is booked in
+  // the next open month): a later change of that day's scheme, or a move of the draft to a day of another, leaves a
+  // draft that no longer fits.
+  const vatSetUnder =
+    issueDay && PURCHASE_KINDS.has(dossier.kind) ? { scheme: schemeOnIssue, day: issueDay } : null;
   return {
     ok: true,
     built: receipt ? { ...built, entryDate: receipt.entryDate } : built,
     lines,
     fxDate,
     fxFrom,
+    vatSetUnder,
   };
 }
 
 /**
- * Builds and stores the draft of one dossier with an administration (`dossierDraft`), and makes the dossier `proposed`.
- * `missing` says why none could be built.
+ * Builds the draft of one dossier with an administration (`dossierDraft`), without storing it. `missing` says why none
+ * could be built.
  */
-export async function draftFromDossier(
+export async function buildDossierDraft(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   dossier: DossierRow,
   madeBy: ProposalRow['madeBy'],
   fx: FxChoice | null = null,
-): Promise<
-  | { proposal: ProposalRow }
-  | Pick<Extract<DossierDraft, { ok: false }>, 'missing' | 'tooLarge' | 'tooSmall' | 'wantsEcbRate'>
-> {
+): Promise<{ draft: DraftProposalInput } | NoDossierDraft> {
   const draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx);
   if (!draft.ok) {
     const { ok: _, ...why } = draft;
     return why;
   }
   const { built, lines } = draft;
-  const proposal = await storeDraftProposal(
-    tx,
-    {
+  return {
+    draft: {
       burrowId: ctx.burrow.id,
       adminId: dossier.adminId as string,
       kind: built.kind,
@@ -233,9 +266,25 @@ export async function draftFromDossier(
       fxDate: draft.fxDate,
       // A rate given here is the owner's (or the assistant's on their yes), which a credit note keeps.
       fxFrom: fx && lines.some((l) => l.fxRate) ? 'person' : draft.fxFrom,
+      vatSetUnder: draft.vatSetUnder,
     },
-    ctx.now,
-  );
+  };
+}
+
+/**
+ * Builds and stores the draft of one dossier with an administration (`buildDossierDraft`), and makes the dossier
+ * `proposed`. `missing` says why none could be built.
+ */
+export async function draftFromDossier(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  dossier: DossierRow,
+  madeBy: ProposalRow['madeBy'],
+  fx: FxChoice | null = null,
+): Promise<{ proposal: ProposalRow } | NoDossierDraft> {
+  const out = await buildDossierDraft(tx, ctx, dossier, madeBy, fx);
+  if ('missing' in out) return out;
+  const proposal = await storeDraftProposal(tx, out.draft, ctx.now);
   await setDossierStatus(tx, dossier, 'proposed', ctx.now);
   return { proposal };
 }

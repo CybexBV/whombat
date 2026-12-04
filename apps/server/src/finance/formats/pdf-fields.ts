@@ -41,6 +41,7 @@ import {
   parseAmount,
   parseDateText,
   parseDecimalText,
+  partyCountry,
 } from '@whombat/core/finance';
 import { type AmountLine, settleTotals } from './pdf-totals';
 
@@ -366,7 +367,54 @@ export function guessPdfFields(
 
   parties(lines, fields, note, unassigned);
   ownParties(lines, looks, fields, note, unassigned, known);
+  reverseChargeWords(lines, fields, note);
   return { fields, evidence, unassigned };
+}
+
+/**
+ * “Btw verlegd” (also “Btw 21% verlegd”, “omzetbelasting verlegd naar u”) and its kin: the buyer owes the VAT, which the
+ * invoice leaves out for that reason. “Verlegd” without “btw” or “omzetbelasting” (a delivery moved to another day)
+ * doesn't count.
+ */
+const REVERSE_CHARGE_WORDS =
+  /\b((btw|omzetbelasting)\b[^\n]{0,24}?\bverlegd|verlegde\s*(btw|omzetbelasting)|reverse[-\s]?charged?)\b/i;
+
+/** Where a party is: its VAT id, else its address, else the country of the account it is paid on. */
+function placeOf(party: InvoiceFields['supplier']): string | null {
+  return (
+    partyCountry({ vatId: party.vatId, country: party.address?.country }) ??
+    (party.iban ? party.iban.slice(0, 2).toUpperCase() : null)
+  );
+}
+
+/**
+ * Keeps an invoice's reverse-charge words with its VAT, on an invoice that charges none. Between a Dutch supplier and a
+ * Dutch buyer, “btw verlegd” means the buyer owes it (domestic reverse charge): each rate carries that code to the
+ * draft rather than reading as VAT-free, and an invoice that names no rate gets one over its net total. With a party
+ * abroad, or one the invoice doesn't place, the words could mean EU services, goods or an export, which the owner
+ * decides: each rate waits on review with the words as its evidence, so a VAT-free code the counterparty taught never
+ * books it (only a reverse-charge code it taught does).
+ */
+function reverseChargeWords(
+  lines: readonly Line[],
+  fields: InvoiceFields,
+  note: (field: string, line: Line) => void,
+): void {
+  const line = lines.find((l) => REVERSE_CHARGE_WORDS.test(l.text));
+  if (!line) return;
+  if ((fields.totalVat ?? 0) !== 0 || fields.vat.some((g) => g.vat !== 0)) return;
+  const domestic = placeOf(fields.supplier) === 'NL' && placeOf(fields.buyer) === 'NL';
+  const vatCode = domestic ? 'nl_reverse_charge' : 'review';
+  if (fields.vat.length === 0) {
+    const base = fields.totalNet ?? fields.totalGross;
+    if (base === null) return;
+    fields.vat = [{ vatCode, rate: null, base, vat: 0 }];
+  } else {
+    fields.vat = fields.vat.map((g) => ({ ...g, vatCode }));
+  }
+  fields.vat.forEach((_, i) => {
+    note(`vat.${i}.vatCode`, line);
+  });
 }
 
 function toLines(pages: readonly string[]): Line[] {

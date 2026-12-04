@@ -14,6 +14,7 @@ import type {
   OfficialFiler,
   PeriodKey,
   VatFiling,
+  VatSchemePeriod,
 } from '@whombat/core';
 import type { FinanceBusinessDeadlines, FinanceDeadlinesResponse } from '@whombat/core/contracts';
 import {
@@ -50,14 +51,19 @@ import { notFound } from '../lib/errors';
 import { type OpenItemRow, openItems } from './booking/facts';
 import { applyReservations, loadItemReservations } from './booking/reservations';
 import { inSnapshot } from './ledger/snapshot';
+import { loadVatSchemes } from './vat-schemes';
 import type { AdministrationRow } from './views';
 
 type Reader = Db | Tx;
 
-/** A business's settings as the deadline rules read them, with its dated VAT history when the caller loaded it. */
+/**
+ * A business's settings as the deadline rules read them, with its dated VAT history and dated VAT scheme periods when
+ * the caller loaded them.
+ */
 export function toDeadlineAdminFacts(
   row: AdministrationRow,
   history: VatHistoryFacts = {},
+  vatSchemes?: VatSchemePeriod[],
 ): DeadlineAdminFacts {
   return {
     id: row.id,
@@ -69,6 +75,7 @@ export function toDeadlineAdminFacts(
     startDate: row.startDate,
     officialFiler: row.officialFiler,
     ...history,
+    ...(vatSchemes ? { vatSchemes } : {}),
   };
 }
 
@@ -193,7 +200,7 @@ export async function loadBusinessDeadlines(
   if (admins.length === 0) return { today, businesses: [], byAdmin: new Map(), admins: [] };
 
   const adminIds = admins.map((a) => a.id);
-  const [deadlineRows, filerRows, histories] = await Promise.all([
+  const [deadlineRows, filerRows, histories, schemes] = await Promise.all([
     db
       .select()
       .from(financeDeadlines)
@@ -205,6 +212,7 @@ export async function loadBusinessDeadlines(
         and(eq(financeDeadlineFilers.burrowId, burrowId), inArray(financeDeadlineFilers.adminId, adminIds)),
       ),
     loadVatHistories(db, adminIds),
+    loadVatSchemes(db, admins),
   ]);
 
   const deadlinesByAdmin = new Map<string, StoredDeadlineFacts[]>();
@@ -231,7 +239,7 @@ export async function loadBusinessDeadlines(
   const businesses: FinanceBusinessDeadlines[] = [];
   const byAdmin = new Map<string, LoadedBusiness>();
   for (const admin of admins) {
-    const facts = toDeadlineAdminFacts(admin, histories.get(admin.id));
+    const facts = toDeadlineAdminFacts(admin, histories.get(admin.id), schemes.get(admin.id));
     const resolved = resolveBusinessDeadlines(
       facts,
       deadlinesByAdmin.get(admin.id) ?? [],

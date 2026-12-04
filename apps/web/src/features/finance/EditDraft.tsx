@@ -7,9 +7,9 @@
  * bank gave it: that is what happened, the rest is how to book it.
  */
 import { useFinanceBankAccounts, useFinanceChange, useFinanceChart } from '@whombat/client/finance/react';
-import type { FinanceProposal, VatCode } from '@whombat/core';
+import type { FinanceAdministration, FinanceProposal, VatCode } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { currencyExponent } from '@whombat/core/finance';
+import { currencyExponent, draftBooksNoInputVat, vatSchemeOn } from '@whombat/core/finance';
 import { X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -37,12 +37,15 @@ export function EditDraft({
   burrow,
   proposal: given,
   currency,
+  admin,
   onClose,
 }: {
   burrow: string;
   proposal: FinanceProposal;
   /** The business's own currency, which a booking's amounts are in. */
   currency: string | null | undefined;
+  /** The business's VAT scheme info, so reverse charge drops input VAT in KOR/exempt periods. */
+  admin?: Pick<FinanceAdministration, 'vatFiling' | 'vatSchemes'> | null;
   onClose: () => void;
 }) {
   const fmt = useFinanceFormat();
@@ -70,11 +73,20 @@ export function EditDraft({
   const [description, setDescription] = useState(proposal.description);
   const [rows, setRows] = useState<DraftRow[]>(() => draftRows(proposal.lines, suspense, locale, exponent));
   const [bad, setBad] = useState(false);
+  // No input VAT on a credit note of a purchase that deducted none, or on a KOR or exempt day (the date as edited here).
+  const noInputVat = draftBooksNoInputVat({
+    creditedBooking: proposal.creditedBooking,
+    schemeOnDay: admin ? vatSchemeOn(admin.vatSchemes, entryDate, admin.vatFiling) : null,
+  });
   // A line under reverse charge takes its VAT rows along with its amount and its account.
   const setAmount = (key: number, amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>) =>
-    setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale, exponent, currency ?? null));
+    setRows((rs) =>
+      rowsWithAmount(rs, key, amount, accounts, locale, exponent, noInputVat, currency ?? null),
+    );
   const setAccount = (key: number, account: string) =>
-    setRows((rs) => rowsWithAccount(rs, key, account, accounts, locale, exponent, currency ?? null));
+    setRows((rs) =>
+      rowsWithAccount(rs, key, account, accounts, locale, exponent, noInputVat, currency ?? null),
+    );
   const isInvoiceDraft = proposal.kind === 'purchase' || proposal.kind === 'sales';
   // The bank's own line counts and goes back as it came, even if it was typed in before the bank accounts were known.
   const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale, exponent) : r));
@@ -227,6 +239,7 @@ export function EditDraft({
                               accounts,
                               locale,
                               exponent,
+                              noInputVat,
                               currency ?? null,
                             ),
                           )

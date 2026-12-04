@@ -11,9 +11,12 @@ import type { FinanceAdministration } from '@whombat/core';
 import {
   fiscalYearOf,
   isNoVatReturns,
+  isNoVatScheme,
   monthOf,
   type ProfitLossRow,
   profitAndLoss,
+  rangeIncludesKor,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { Info } from 'lucide-react';
 import { Fragment } from 'react';
@@ -112,13 +115,28 @@ export function ProfitLoss({
       <td className={fin.num}>{fmt.money(total, c)}</td>
     </tr>
   );
+  const vatSchemeAware = admin.vatSchemes !== undefined;
+  const periodScheme = vatSchemeAware
+    ? vatSchemeForRange(admin.vatSchemes, from, to, admin.vatFiling, admin.startDate)
+    : null;
+  const noReturnsPeriod = periodScheme ? isNoVatScheme(periodScheme) : isNoVatReturns(admin.vatFiling);
+  const hasKor = periodScheme
+    ? rangeIncludesKor(admin.vatSchemes, from, to, admin.vatFiling, admin.startDate)
+    : admin.vatFiling === 'kor';
   return (
     <>
-      {isNoVatReturns(admin.vatFiling) ? (
-        <Notice warn>
-          <span data-pl-no-returns-note={admin.vatFiling}>
-            {t('fin.rep.vatNoReturnsNote')}
-            {admin.vatFiling === 'kor' ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+      {noReturnsPeriod ? (
+        <Notice warn={!vatSchemeAware}>
+          <span data-pl-no-returns-note={periodScheme ?? admin.vatFiling ?? undefined}>
+            {t(vatSchemeAware ? 'fin.rep.plNoReturnsNote' : 'fin.rep.vatNoReturnsNote')}
+            {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
+          </span>
+        </Notice>
+      ) : periodScheme === 'changed' ? (
+        <Notice>
+          <span data-pl-scheme-changed-note="">
+            {t('fin.rep.plSchemeMixedNote')}
+            {hasKor ? ` ${t('fin.fig.vatKorLimit')}` : ''}
           </span>
         </Notice>
       ) : null}

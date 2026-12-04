@@ -464,8 +464,9 @@ const bookIds = (rows: readonly TodoRow[]) =>
 
 /**
  * Book every ready draft shown, in order, each with the payments that follow it. Passes over a draft that now needs a
- * look (`needs_look`), showing the reason on that row, and stops at any other refusal naming which draft and why; a
- * following payment that can't be booked is named and the rest go on.
+ * look (`needs_look`) or that an earlier booking of the run made again (`draft_outdated`), showing the reason on that
+ * row, and stops at any other refusal naming which draft and why; a following payment that can't be booked is named and
+ * the rest go on.
  */
 function BookAll({
   burrow,
@@ -515,6 +516,8 @@ function BookAll({
               })
             : t('fin.err.needs_look');
         },
+        // A draft an earlier booking of this run made again (a credit note following its invoice) is skipped too.
+        outdatedWords: (error) => (financeRefusal(error)?.code === 'draft_outdated' ? words(error) : null),
         words,
       },
     );

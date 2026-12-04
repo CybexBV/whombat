@@ -30,7 +30,13 @@ import { liveTwins } from '../documents/twins';
 import { draftCreditItem } from '../fx/credit-check';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
-import { type ProposalRow, toFinanceProposal } from '../views';
+import { vatHoldForApproval } from '../vat-schemes';
+import {
+  filterLookReasonsForMinor,
+  type ProposalRow,
+  readsFinanceVatScheme,
+  toFinanceProposal,
+} from '../views';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -54,6 +60,8 @@ export interface ApproveInput {
   bookAll?: { pressId: string } | undefined;
   /** Server-internal override for the live `look` check time budget (defaults to `LOOK_CHECK_BUDGET_MS`). */
   lookBudgetMs?: number | undefined;
+  /** The approving app's session minor (absent for the assistant or tests): what its `needs_look` reasons may hold. */
+  protocolMinor?: number | undefined;
 }
 
 export interface ApproveResult {
@@ -113,11 +121,15 @@ export async function approveAndPost(
       id: financeAdministrations.id,
       startDate: financeAdministrations.startDate,
       baseCurrency: financeAdministrations.baseCurrency,
+      vatFiling: financeAdministrations.vatFiling,
       ledgerOfRecord: financeAdministrations.ledgerOfRecord,
     })
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, row.adminId));
   if (!admin) throw notFound('Administration');
+  // In *Book all* a draft an earlier booking of the same run made again (a credit note following its invoice) is one
+  // to skip, not a change on another device that stops the run.
+  if (input.bookAll && row.status === 'superseded') throw financeError('draft_outdated', OUTDATED);
   if (row.version !== input.expectedVersion) {
     const facts = await problemFacts(
       tx,
@@ -132,6 +144,9 @@ export async function approveAndPost(
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDraftFits(tx, row, admin.baseCurrency, true);
+  // What the draft's VAT holds it on refuses every approval, not only *Book all*'s (which reads it with the rest of live
+  // `look` below).
+  if (!input.bookAll) await checkVatHold(tx, row, input.protocolMinor);
   if (input.bookAll) {
     // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
     const facts = await problemFacts(
@@ -154,9 +169,11 @@ export async function approveAndPost(
       throw error;
     }
     if (look.reasons.length > 0) {
+      // As the saving app knows them: reasons newer than its session minor are downgraded or left out.
+      const shown = filterLookReasonsForMinor(look.reasons, input.protocolMinor);
       throw financeError('needs_look', 'This draft needs a look before booking.', {
-        reason: look.reasons[0] as unknown as JsonObject,
-        reasons: look.reasons as unknown as JsonValue,
+        ...(shown[0] ? { reason: shown[0] as unknown as JsonObject } : {}),
+        reasons: shown as unknown as JsonValue,
       });
     }
   }
@@ -231,6 +248,20 @@ const INVOICE_NOT_BOOKED =
 const ITEM_NOT_IN_BOOKS = 'Its invoice isn’t in the books yet: book it first, and this payment waits for it.';
 
 type Reader = Db | Tx;
+
+/**
+ * Refuses a draft its VAT holds (`vatHoldForApproval`): `needs_look` with the hold from minor 61, and `draft_outdated`
+ * for an older app, as making the draft again settles both holds. The assistant's post card asks it first.
+ */
+export async function checkVatHold(db: Reader, row: ProposalRow, protocolMinor?: number): Promise<void> {
+  const hold = await vatHoldForApproval(db, row);
+  if (!hold) return;
+  if (!readsFinanceVatScheme(protocolMinor)) throw financeError('draft_outdated', OUTDATED);
+  throw financeError('needs_look', 'This draft needs a look before booking.', {
+    reason: hold as unknown as JsonObject,
+    reasons: [hold] as unknown as JsonValue,
+  });
+}
 
 /**
  * Whether a draft still fits what it books: its dossier, its bank line, what is open of the items it pays, and where

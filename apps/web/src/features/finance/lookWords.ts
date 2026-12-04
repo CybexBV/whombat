@@ -78,6 +78,16 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.vat_unconfirmed');
     case 'vat_no_returns':
       return t('fin.look.vat_no_returns');
+    case 'vat_sale_in_no_returns':
+      return t(`fin.look.vat_sale_in_no_returns.${reason.vatScheme}`);
+    case 'vat_eu_goods_threshold':
+      return t('fin.look.vat_eu_goods_threshold');
+    case 'vat_gross_in_returns':
+      return t('fin.look.vat_gross_in_returns');
+    case 'vat_credit_note_scheme':
+      return t(`fin.look.vat_credit_note_scheme.${reason.why}`);
+    case 'vat_credit_note_booking':
+      return t(`fin.look.vat_credit_note_booking.${reason.why}`);
     case 'vat_before_returns':
       return t('fin.look.vat_before_returns');
     case 'vat_unity':
@@ -160,6 +170,8 @@ export function readyNoteText(note: DraftReadyNote, t: FinanceTranslate, fmt?: L
         rate: fmt?.rate ? fmt.rate(note.rate) : note.rate,
         date: fmt?.day ? fmt.day(note.date) : note.date,
       });
+    case 'incidental_vat_return':
+      return t('fin.readyNote.incidental_vat_return');
   }
 }
 

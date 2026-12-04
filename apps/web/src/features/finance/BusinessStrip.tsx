@@ -8,7 +8,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useFinanceChart } from '@whombat/client/finance/react';
 import { invalidateFinance } from '@whombat/client/query';
-import { useWhombat } from '@whombat/client/react';
+import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import type {
   AccountRole,
   FinanceAccount,
@@ -29,6 +29,7 @@ import {
   roleFitsAccountType,
   templateForForm,
 } from '@whombat/core/finance';
+import { FINANCE_VAT_SCHEME_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import s from './BusinessStrip.module.css';
@@ -229,16 +230,27 @@ function FormStep({
 }) {
   const { t } = fmt;
   const { client } = useWhombat();
+  const vatSchemeOn = protocolAtLeast(useSessionProtocol(), FINANCE_VAT_SCHEME_MINOR);
   const qc = useQueryClient();
   const [formKind, setFormKind] = useState<FormKind | null>(null);
   const [vatFiling, setVatFiling] = useState<VatFiling | null>(null);
   const [vatPeriod, setVatPeriod] = useState<VatPeriod | null>(null);
+  // KOR or exempt counts from a day: the books' first day unless the owner names a later one, never silently today.
+  const [schemeFrom, setSchemeFrom] = useState<'start' | 'day'>('start');
+  const [schemeDay, setSchemeDay] = useState(today());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
   const needsPeriod = vatFiling !== null && !isNoVatReturns(vatFiling);
+  // The start day only matters once a purchase is posted: before that, the answer covers every day.
+  const asksStart = vatSchemeOn && isNoVatReturns(vatFiling) && strip.purchasePosted === true;
   const canConfirm =
-    !pending && !!admin && formKind !== null && vatFiling !== null && (!needsPeriod || vatPeriod !== null);
+    !pending &&
+    !!admin &&
+    formKind !== null &&
+    vatFiling !== null &&
+    (!needsPeriod || vatPeriod !== null) &&
+    (!asksStart || schemeFrom === 'start' || schemeDay !== '');
 
   const confirm = async () => {
     if (!canConfirm || !admin || !formKind || !vatFiling) return;
@@ -251,12 +263,19 @@ function FormStep({
         vatFiling,
         ...(periodChanged ? { vatPeriod } : {}),
       };
+      const effectiveFrom = asksStart
+        ? schemeFrom === 'start'
+          ? admin.startDate
+          : schemeDay
+        : periodChanged
+          ? today()
+          : null;
       const res = await client.request(f.administrationsUpdate, {
         params: { burrow, administrationId: strip.administrationId },
         body: {
           expectedVersion: admin.version,
           changes,
-          ...(periodChanged ? { effectiveFrom: today() } : {}),
+          ...(effectiveFrom ? { effectiveFrom } : {}),
         },
       });
       if (res.status !== 'ok') throw new Error('That needs an approval first.');
@@ -331,8 +350,8 @@ function FormStep({
           </p>
         ) : null}
         {vatFiling === 'kor' || vatFiling === 'exempt' ? (
-          <p className={s.warn} data-strip-kor-warn="">
-            {t('fin.biz.vatKorWarning')}
+          <p className={vatSchemeOn ? s.note : s.warn} data-strip-kor-warn="">
+            {t(vatSchemeOn ? 'fin.biz.vatKorSchemeNote' : 'fin.biz.vatKorWarning')}
           </p>
         ) : null}
         {vatFiling === 'mixed' ? (
@@ -341,6 +360,45 @@ function FormStep({
           </p>
         ) : null}
       </div>
+
+      {asksStart ? (
+        <div className={s.group} data-strip-vat-from="">
+          <span className={s.label}>{t('fin.biz.vatFrom')}</span>
+          {/* biome-ignore lint/a11y/useSemanticElements: choice buttons, not form fields */}
+          <div className={s.choices} role="group" aria-label={t('fin.biz.vatFrom')}>
+            <button
+              type="button"
+              className={s.choice}
+              aria-pressed={schemeFrom === 'start'}
+              data-strip-vat-from-start=""
+              onClick={() => setSchemeFrom('start')}
+            >
+              {t('fin.biz.vatSinceStart')}
+            </button>
+            <button
+              type="button"
+              className={s.choice}
+              aria-pressed={schemeFrom === 'day'}
+              data-strip-vat-from-day=""
+              onClick={() => setSchemeFrom('day')}
+            >
+              {t('fin.biz.vatChangedOn')}
+            </button>
+          </div>
+          {schemeFrom === 'day' ? (
+            <input
+              className={cx(fin.inp, fin.dateNarrow)}
+              type="date"
+              aria-label={t('fin.biz.vatChangedOn')}
+              value={schemeDay}
+              min={admin?.startDate}
+              max={today()}
+              required
+              onChange={(e) => setSchemeDay(e.target.value)}
+            />
+          ) : null}
+        </div>
+      ) : null}
 
       {needsPeriod ? (
         <div className={s.group}>

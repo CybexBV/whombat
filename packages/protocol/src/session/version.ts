@@ -164,8 +164,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * importing Home Assistant's long-term hourly statistics (`house.history`, `house.energy`, `house.history.import`,
  * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
- * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is Finance's receipts with
- * their payment and own money (`FINANCE_RECEIPTS_MINOR`).
+ * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
+ * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting.
  */
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 61 };
 
@@ -397,6 +397,15 @@ export const HOUSE_HISTORY_MINOR = 59;
  * presence and house automation watch checks). Older apps below this minor do not receive house definitions.
  */
 export const HOUSE_AUTOMATIONS_MINOR = 60;
+
+/**
+ * Session protocol minor (major 5) for Finance dated VAT schemes (`standard`, `kor`, `exempt`), gross drafting for KOR
+ * and exempt purchases, reverse-charged purchases booked without input VAT for incidental returns, dated-scheme VAT
+ * notes on Overview and the VAT report, and dated-scheme live `look` reasons and ready notes. Below it new optional
+ * fields and ready notes are left out, `vat` stays null on Overview for current `kor`/`exempt` businesses, and new
+ * scheme `look` reasons map to `vat_no_returns` (minors 39–60).
+ */
+export const FINANCE_VAT_SCHEME_MINOR = 61;
 
 /**
  * Session protocol minor (major 5) for Finance's receipts with their payment and own money (stage 1c): the upload purpose

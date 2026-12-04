@@ -47,7 +47,10 @@ import {
   PostalAddress,
   VatFiling,
   VatPeriod,
+  VatPeriodScheme,
   VatRate,
+  VatReturnSplit,
+  VatSchemePeriod,
 } from './finance-types.js';
 
 export * from './finance-imports.js';
@@ -96,6 +99,8 @@ export const FinanceAdministration = z.object({
   formKind: FormKind.nullable().optional(),
   /** Confirmed VAT filing status; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
   vatFiling: VatFiling.nullable().optional(),
+  /** Dated VAT scheme periods ordered by `startsOn` (omitted below FINANCE_VAT_SCHEME_MINOR). */
+  vatSchemes: z.array(VatSchemePeriod).max(50).optional(),
   /** Counts VAT by payment date (kasstelsel); false by default (omitted below FINANCE_FORMS_MINOR). */
   vatCashScheme: z.boolean().optional(),
   /** Roles the owner chose to skip on the setup strip (omitted below FINANCE_FORMS_MINOR). */
@@ -823,6 +828,29 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   }),
   // From the ECB rates minor: a credit note in another currency waits until its invoice (`dossierId`) is booked.
   z.object({ code: z.literal('invoice_not_booked'), dossierId: FinanceDossierId }),
+  // Dated VAT scheme live `look` reasons (from FINANCE_VAT_SCHEME_MINOR; mapped to `vat_no_returns` on minors 39–60).
+  z.object({
+    code: z.literal('vat_sale_in_no_returns'),
+    vatScheme: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_eu_goods_threshold'),
+    vatScheme: z.enum(['kor', 'exempt']),
+  }),
+  z.object({
+    code: z.literal('vat_credit_note_scheme'),
+    vatScheme: z.enum(['kor', 'exempt']),
+    why: z.enum(['booked_with_vat', 'unknown_invoice']),
+  }),
+  // A purchase at the full amount (VAT as cost) on a standard VAT day, its VAT set for a KOR or exempt day (left out
+  // below FINANCE_VAT_SCHEME_MINOR).
+  z.object({ code: z.literal('vat_gross_in_returns') }),
+  // A purchase credit note whose VAT differs from how the invoice it credits is booked now, on any day (left out below
+  // FINANCE_VAT_SCHEME_MINOR).
+  z.object({
+    code: z.literal('vat_credit_note_booking'),
+    why: z.enum(['booked_with_vat', 'booked_without_vat', 'vat_due']),
+  }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -853,6 +881,12 @@ export const DraftReadyNote = z.discriminatedUnion('code', [
   }),
   /** A document's draft at the ECB's reference rate (euros per unit) of the day `date` (from the ECB rates minor). */
   z.object({ code: z.literal('ecb_rate'), currency: CurrencyCode, rate: FxRate, date: FinanceDate }),
+  /** Reverse-charged purchase in a KOR/exempt period booked with VAT owed and no input VAT for an incidental return. */
+  z.object({
+    code: z.literal('incidental_vat_return'),
+    vatScheme: z.enum(['kor', 'exempt']),
+    kind: z.enum(['reverse_charge']),
+  }),
 ]);
 export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
 
@@ -917,6 +951,11 @@ export const FinanceProposal = z.object({
   refuses: z.boolean().optional(),
   /** Display facts for open items named on this draft's receivables/payables lines (from the Finance guards minor). */
   items: z.array(ProposalItemInfo).optional(),
+  /**
+   * How the invoice a purchase credit note's draft credits is booked now, so its VAT is edited the same way (`unknown`
+   * while unlinked or unbooked; purchase credit notes only, omitted below FINANCE_VAT_SCHEME_MINOR).
+   */
+  creditedBooking: z.enum(['gross', 'standard', 'reverse_charge_no_input', 'no_vat', 'unknown']).optional(),
   problems: z.array(ProposalProblem),
   /** The owner's reason, once rejected with one (rejected at `updatedAt`). */
   rejectReason: Text(300).nullable().optional(),
@@ -1140,66 +1179,6 @@ export type BankPayItemChoice = z.infer<typeof BankPayItemChoice>;
 // Reports
 // ---------------------------------------------------------------------------------------------------------------
 
-export const TrialBalanceRow = z.object({
-  accountId: FinanceAccountId,
-  code: AccountCode,
-  name: Name,
-  type: AccountType,
-  rgsCode: Text(40).nullable(),
-  opening: MinorAmount,
-  debit: NonNegativeAmount,
-  credit: NonNegativeAmount,
-  closing: MinorAmount,
-});
-export type TrialBalanceRow = z.infer<typeof TrialBalanceRow>;
-
-export const TrialBalance = z.object({
-  administrationId: FinanceAdministrationId,
-  from: FinanceDate,
-  to: FinanceDate,
-  rows: z.array(TrialBalanceRow),
-  totals: z.object({ debit: NonNegativeAmount, credit: NonNegativeAmount }),
-});
-export type TrialBalance = z.infer<typeof TrialBalance>;
-
-export const LedgerRow = z.object({
-  entryId: FinanceEntryId,
-  entryNumber: z.number().int().min(1),
-  entryDate: FinanceDate,
-  lineId: FinanceLineId,
-  description: Text(200),
-  debit: NonNegativeAmount,
-  credit: NonNegativeAmount,
-  balance: MinorAmount,
-  documentId: FinanceDocumentId.nullable(),
-  dossierId: FinanceDossierId.nullable(),
-  bankLineId: FinanceBankLineId.nullable(),
-});
-export type LedgerRow = z.infer<typeof LedgerRow>;
-
-export const OpenItem = z.object({
-  /** `<counterpartyId>:<invoiceNumber>` or `<counterpartyId>:~<dossierId>` for numberless / secondary cross-kind items. */
-  itemRef: Text(140),
-  side: z.enum(['receivable', 'payable']),
-  counterpartyId: FinanceCounterpartyId.nullable(),
-  counterpartyName: Text(200).nullable(),
-  invoiceNumber: Text(80).nullable(),
-  entryDate: FinanceDate,
-  original: MinorAmount,
-  open: MinorAmount,
-  dossierId: FinanceDossierId.nullable(),
-  /** The day it is due, from its invoice (the dossier's fields), when there is one. */
-  dueDate: FinanceDate.nullable().optional(),
-  /**
-   * The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one.
-   * Items with `documentKind === 'receipt'` are kept apart as receipts without a payment yet rather than unpaid bills.
-   */
-  documentKind: DossierKind.nullable().optional(),
-  /** The date on that document (the dossier's `issueDate`), when there is one. */
-  documentDate: FinanceDate.nullable().optional(),
-});
-export type OpenItem = z.infer<typeof OpenItem>;
-
 export const VatRubricRow = z.object({
   rubric: VatRubric,
   base: MinorAmount.nullable(),
@@ -1237,6 +1216,10 @@ export const VatReport = z.object({
   incomingWaiting: z.number().int().min(0).optional(),
   /** Incoming bank lines in this period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
   incomingOtherAnswers: z.number().int().min(0).optional(),
+  /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
+  vatScheme: VatPeriodScheme.nullable().optional(),
+  /** A `changed` period's regular return and incidental VAT apart (only for such a period; omitted below FINANCE_VAT_SCHEME_MINOR). */
+  split: VatReturnSplit.optional(),
 });
 export type VatReport = z.infer<typeof VatReport>;
 
@@ -1404,6 +1387,11 @@ export const FinanceTodoStrip = z.object({
   bankMappedCodes: z.array(AccountCode).max(200),
   /** Non-zero posted balance on code `0700` to name for the accountant when confirming an eenmanszaak, if any. */
   balance0700: MinorAmount.nullable().optional(),
+  /**
+   * Whether a purchase is booked already, so a first KOR or exempt answer asks from which day it counts (while VAT filing
+   * waits; omitted below FINANCE_VAT_SCHEME_MINOR).
+   */
+  purchasePosted: z.boolean().optional(),
 });
 export type FinanceTodoStrip = z.infer<typeof FinanceTodoStrip>;
 
@@ -1456,7 +1444,7 @@ export const FinanceBusinessFigures = z.object({
     /** True for a BV before any posted corporate-tax expense on account 9000 in the fiscal year (omitted below FINANCE_ANSWERS_MINOR). */
     beforeCorporateTax: z.boolean().optional(),
   }),
-  /** The VAT period that holds today. Null for books not kept in euros, or businesses that don't file returns (and fiscal unity below FINANCE_FORMS_MINOR). */
+  /** The VAT period that holds today (the books' first day for a business set up ahead of it). Null for books not kept in euros, or businesses that don't file returns (and fiscal unity below FINANCE_FORMS_MINOR). */
   vat: z
     .object({
       period: PeriodKey,
@@ -1470,6 +1458,12 @@ export const FinanceBusinessFigures = z.object({
       incomingWaiting: z.number().int().min(0).optional(),
       /** Incoming bank lines in this VAT period booked as private, current account or external own transfer (omitted below FINANCE_ANSWERS_MINOR). */
       incomingOtherAnswers: z.number().int().min(0).optional(),
+      /** Dated VAT scheme covering this VAT period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed; omitted below FINANCE_VAT_SCHEME_MINOR). */
+      scheme: VatPeriodScheme.nullable().optional(),
+      /** Input VAT deducted in a `kor` or `exempt` period (rubric 5b), so its figure isn't read as an incidental return when bookings deduct VAT (only for such a period; omitted below FINANCE_VAT_SCHEME_MINOR). */
+      inputVat: MinorAmount.optional(),
+      /** A `changed` period's regular return and incidental VAT apart, so `amount` (all of its 5g) isn't shown as what is due by `due` (omitted below FINANCE_VAT_SCHEME_MINOR). */
+      split: VatReturnSplit.optional(),
     })
     .nullable(),
   /** Owed to the business (receivables) today. */

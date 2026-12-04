@@ -45,6 +45,7 @@ export * from './file-view.js';
 export * from './finance.js';
 export * from './finance-answers.js';
 export * from './finance-deadlines.js';
+export * from './finance-ledger.js';
 export * from './finance-year-end.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';
