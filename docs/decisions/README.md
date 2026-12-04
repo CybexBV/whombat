@@ -258,6 +258,8 @@ them. How the split was made: `docs.md`.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
 - `house-history.md` — the history of House's readings and its energy figures: the tables, the recorder, reads, and
   Home Assistant's statistics brought along.
+- `house-backup-file.md` — a house on Whombat's own integrations in the backup file: what it carries, the house
+  service's keys inside the encrypted file, the restored house held until its owner starts it.
 - `house-alarm.md` — Whombat's own alarm mode: its states and delays, sensors and sirens, who may arm or disarm,
   restarts, and what house automations may do with it.
 - `house-setup-screens.md` — setting up the house's own integrations in the apps: where, the step screens, words,

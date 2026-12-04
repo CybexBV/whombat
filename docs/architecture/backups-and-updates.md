@@ -218,3 +218,7 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   XChaCha20-Poly1305). Making one reads the burrow in one snapshot; restoring (one at a time per burrow) checks the
   whole file first, then replays each category in batches through the pipeline, matched by portable keys, and puts both
   Hermes homes back through the runner. [backup-file.md](../decisions/backup-file.md)
+- **The house in a backup file**: the `house` category carries the whole house and, as its own entry
+  `house/service.tar`, the house service's instances with their keys and data folders; a restore hands that to the
+  house service, which seals it again under its own key and holds it paused until the owner starts the house
+  ([house.md](house.md), Backup files; [house-backup-file.md](../decisions/house-backup-file.md)).

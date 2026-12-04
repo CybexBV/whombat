@@ -200,6 +200,16 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
+| HOU-890 | A backup file carries the whole house on Whombat's own integrations (sources, scenes, alarm, helpers, sequences, hourly history) as schema 11. (`house-backup-file.md`) |
+| HOU-891 | The house service's instances and keys travel inside the encrypted file and are sealed again under the new box's key with the same ids. (`house-backup-file.md`) |
+| HOU-892 | A restored instance whose device another instance runs, or whose integration is unknown here, is left out and counted as a House sign-in to set up again. (`house-backup-file.md`) |
+| HOU-893 | A restored house service stays paused, across restarts, until the owner presses Start the house in House settings. (`house-backup-file.md`) |
+| HOU-894 | Restored house ids stay the same where no row has them; scenes, For you, the alarm and sequences follow the restore's map. (`house-backup-file.md`) |
+| HOU-895 | Restored native sources attach to their instance, so their devices are never marked missing while the house service starts. (`house-backup-file.md`) |
+| HOU-896 | A restore brings the alarm back disarmed, stops running timers and leaves out sequences whose devices didn't come back. (`house-backup-file.md`) |
+| HOU-897 | Hourly house history travels in month-sized records per reading; 5-minute rows stay on the box. (`house-backup-file.md`) |
+| HOU-898 | House records in a file name `device` and `capability`, carry the alarm's settings and sequences as checked JSON, and reuse the file's note codes. (`house-backup-file.md`) |
+| HOU-899 | Making a file never fails on the house service: without its copy the file notes which House sign-ins need setting up again. (`house-backup-file.md`) |
 
 ## Conversations and behaviour
 

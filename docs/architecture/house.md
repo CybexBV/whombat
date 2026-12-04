@@ -251,7 +251,7 @@ state and people's coordinates never enter Postgres.
 - **Socket wire contract (`packages/core/src/house/service-contract.ts`)**: versioned Zod JSON lines accepting the
   current and previous protocol version (`hello`, `status`, `discover`, `setup.begin`/`continue`/`cancel`,
   `setup.file`/`fileDone`, `instance.remove`/`enable`/`disable`, `device.remove`, `devices`, `act`, `still`, `export`,
-  `quarantine`, `network`, the Apple Home methods `homekit.configure`/`update`/`status`/`unpair`/`reset`/`answer`,
+  `quarantine`, `network`, the backup file's `copy.export`/`read`/`write`/`import`/`release`, the Apple Home methods `homekit.configure`/`update`/`status`/`unpair`/`reset`/`answer`,
   plus the push events, `homekit_act` and `homekit_status` among them). Line limits are 16 KiB before authentication and 16 MiB after;
   setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
   otherwise): the house service starts it only before then and otherwise answers `not_reached`.
@@ -272,7 +272,9 @@ state and people's coordinates never enter Postgres.
     `house.native.deviceRemove` asks the house service first and removes the device from the house only after
     `unpaired` or `forgotten`; a removal cut off or unanswered is `not_confirmed` and keeps the device.
     `house.devices.set`'s `remove` only hides a device. While a restored box waits in quarantine, `house.native.found`
-    and `house.native.setupBegin` answer `paused_for_restore` at once.
+    and `house.native.setupBegin` answer `paused_for_restore` at once. `house.native.instances` carries `heldSince`
+    while a house taken back from a backup file waits, and `house.native.release` (owner only, never resent, not one
+    of Dusty's tools) starts it (`{ released }`).
   - A setup runs from the session of its owner's last turn: 2 minutes after that session ends (unless the owner carries
     on from a new one), or after 15 minutes without a turn while no file piece arrives for it, it is cancelled in the
     house service (a housekeeping round every 30 s). Each turn waits as long as its step lets the person take; the
@@ -302,6 +304,10 @@ state and people's coordinates never enter Postgres.
     folders. Restored
     house services start paused and control nothing (and begin no setup) until the server's
     `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
+  - **Held after a backup file**: a house service that took back a backup file's copy (Backup files below) records
+    `held_since` in its store meta and stays paused while it is set, through restarts and whatever `quarantine` says,
+    until `copy.release`. The engine keeps `heldSince` from `hello` and `status`. Discovery of an instance that reports
+    no devices and doesn't answer counts as incomplete, so a held or starting house service marks nothing gone.
 
 ## House automations
 
@@ -695,22 +701,52 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
 
 ## Backup files
 
-- Backup files include the non-secret `house` category (`packages/core/src/backup/`, `apps/server/src/backups/collect/house.ts`,
+Decisions: [house-members.md](../decisions/house-members.md) (the category, members' permissions) and
+[house-backup-file.md](../decisions/house-backup-file.md) (a house on Whombat's own integrations).
+
+- Backup files include the `house` category (`packages/core/src/backup/`, `apps/server/src/backups/collect/house.ts`,
   `apps/server/src/backups/restore/house.ts`), offered only where a house exists and omitted from backup defaults,
   estimates, lists, and previews for apps below `HOUSE_MEMBERS_MINOR` (which also receive `newer_format` if inspecting a
   file holding a house, and preserve a previously saved `house` entry when saving backup defaults).
-- Files containing `house.jsonl` write `schemaVersion: 10` (`BACKUP_SCHEMA_VERSION`); files without `house` stay at
+- Files containing `house.jsonl` write `schemaVersion: 11` (`BACKUP_SCHEMA_VERSION`); files without `house` stay at
   schema version 9 or below and strip `house` from `settings.jsonl`'s `backupDefaults` so older releases parse them.
-  `house.jsonl` records house settings, sources, groups, rooms, non-gone devices and capabilities (rooms, classes,
-  climate limits, paired contacts), For you tiles, HA user mappings, and active members' House permissions, excluding
-  `house_actions`, live device state, removed members, and room screen credentials.
-- Restore runs `house` after `connections` and `servers`, matches sources by catalog connection (unmatched sources
-  restore with `connectionId: null` and stamp `missingSince` on their devices and capabilities so they stay unavailable),
-  matches people by active member (owner maps to the restorer; active members match only by same-box id or email;
-  unmatched, same-named-other-email, or removed people receive no permissions, no For you, and unconfirmed mappings),
-  links `insideSensorIds` and `pairedContactId` in a `later` pass, and refreshes engines while emitting `house.reset`
-  and `house.changed` immediately once `house` commits (refreshing engines again after connection checks when
-  connections were restored).
+  `house.jsonl` records house settings (with the spot, the Apple Home settings and cold watches), sources (with
+  `nativeInstanceId` and `nativeIntegration`), groups, rooms, non-gone devices and capabilities (rooms, classes,
+  climate limits, paired contacts), For you tiles, Whombat scenes with their actions and tiles (a room's All off tile
+  names its room), the alarm's settings (`config` as a JSON object, never its state), helpers, sequences (`definition`
+  as a JSON object), HA user mappings, active members' House permissions, and the hourly history (`house_history`: one
+  capability's hours, at most 744 a record, read in keyset pages of 5,000 rows). Records name devices and capabilities
+  `device` and `capability`. Never in it: `house_actions`, live device state, 5-minute history, removed members, and
+  room screen credentials. House automations travel in `automations.jsonl`.
+- **The house service's copy** (`apps/server/src/backups/house-service.ts`, `apps/house/src/store/copy.ts`): when the
+  house service is set up and running, or a house needs it, making a file asks it for `copy.export`: its instances with
+  their settings and keys opened, the devices each last reported, its own key-value scopes (the Apple Home pairing),
+  and its instances' data folders as a ustar it writes to `<state>/copies/out-<id>.tar` (0600). The server reads that
+  in 1 MiB base64 pieces (`copy.read`; the house service removes the file once read to its end), checks its size and
+  sha256, and spools `house/service.tar` (`service.json` with the copy and the data's size and sum, then `data.tar`)
+  encrypted; the file writes it after the hosts backup. A file with it has `includesSecrets`. When the copy can't be
+  made the file is made without it, noting `sign_in_left_out` under House for the native sources (and Apple Home when
+  on).
+- Restore runs `house` after `connections` and `servers`. Each house, source, group, room, device, capability, scene,
+  helper and sequence keeps the file's id when no row has it and gets a new one otherwise (`keptOrNewId`); references
+  follow the restore's map. Sources match by catalog connection or, for native ones, keep their `nativeInstanceId`; a
+  source with neither restores with `connectionId: null` and stamps `missingSince` on its devices and capabilities so
+  they stay unavailable. People match by active member (owner maps to the restorer; active members match only by
+  same-box id or email; unmatched, same-named-other-email, or removed people receive no permissions, no For you,
+  unconfirmed mappings, and leave the alarm's notify list). Scene actions and the alarm's sensors and sirens keep only
+  what came back; the alarm comes back `disarmed`, a running helper timer stopped, and a sequence whose references
+  didn't come back is left out (`missing_reference`). History rows are inserted without replacing any. A `later` pass
+  links `insideSensorIds`, `pairedContactId` and the Apple Home picks.
+- After the `later` pass the restore hands `house/service.tar` (spooled encrypted while the file is read) to the house
+  service: it turns the marker on and waits up to 60 s for the socket, streams `data.tar` with `copy.write` (into
+  `<state>/copies/in-<id>.tar`), then sends `copy.import`. The house service checks the data's size and sum, decides
+  per instance (`added`; `here` when it has the id; `taken` when another instance runs the same unique key; `unknown`
+  for an integration it lacks or a newer `configVersion`), records `held_since` before it changes anything, unpacks the
+  data folders (0600 files, no links followed, nothing replaced), and seals each added instance's settings and keys
+  under its own key with the same id. A key-value scope comes back only where it has none. Instances left out are noted
+  as `sign_in_left_out` under House. The engines refresh and emit `house.reset` and `house.changed` once `house` commits
+  (again after connection checks when connections were restored). House settings shows the held house with Start the
+  house (web and phone) until the owner sends `house.native.release`.
 
 ## Home Assistant inventory
 
