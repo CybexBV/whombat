@@ -38,7 +38,11 @@ vi.mock('@whombat/client/finance/react', async (original) => {
         const first = !finance.uploads.some((u) => u.name === source.name);
         finance.uploads.push({ name: source.name, options });
         if (first) await finance.held.get(source.name);
-        return { uploadId: 'fup_test', documentId: DOCS[source.name]?.documentId ?? 'fdc_test', duplicate: false };
+        return {
+          uploadId: 'fup_test',
+          documentId: DOCS[source.name]?.documentId ?? 'fdc_test',
+          duplicate: false,
+        };
       },
     }),
     useFinanceDocument: (input: Parameters<typeof actual.useFinanceDocument>[0]) => {
@@ -46,7 +50,9 @@ vi.mock('@whombat/client/finance/react', async (original) => {
         input ? { params: { ...input.params, documentId: 'fdc_fxenergy' } } : null,
       );
       const doc = Object.values(DOCS).find((d) => d.documentId === input?.params.documentId);
-      return input ? { ...read, data: { document: null, sources: [], dossierIds: [doc?.dossierId ?? ''] } } : read;
+      return input
+        ? { ...read, data: { document: null, sources: [], dossierIds: [doc?.dossierId ?? ''] } }
+        : read;
     },
   };
 });
@@ -122,14 +128,15 @@ function readingThenDone(
   });
 }
 
-const photo = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], name, { type: 'image/jpeg' });
+const photo = (name: string) =>
+  new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], name, { type: 'image/jpeg' });
 const input = (id: string) => document.querySelector(`#${id}`) as HTMLInputElement;
 
 /** The ids of the documents the form asked the box to drop. */
 const dropsOf = (spy: ReturnType<typeof readingThenDone>) =>
   spy.mock.calls
     .filter(([ep]) => ep.id === f.receiptDropEarly.id)
-    .map(([, call]) => (call as { params: { documentId: string } }).params.documentId);
+    .map(([, call]) => (call as unknown as { params: { documentId: string } }).params.documentId);
 
 async function openAddReceipt(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(document.querySelector('[data-receipt-open]')).not.toBeNull());

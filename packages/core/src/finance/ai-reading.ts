@@ -494,6 +494,11 @@ export function applyFinanceAiReport(input: ApplyAiReportInput): ApplyAiReportRe
   const rf = report.fields;
   const pages = report.fieldPages ?? {};
   const texts = report.fieldTexts ?? {};
+  // Amounts read in another currency than the one the document's own reading found are in that currency's decimals:
+  // laid over these fields they would be other amounts, so none of them is suggested.
+  const readCurrency = cleanCurrency(rf?.currency);
+  const amountsFit = !readCurrency || !existingFields.currency || readCurrency === existingFields.currency;
+  const money = (v: number | null | undefined) => (amountsFit ? (v ?? null) : null);
   const candidates: Partial<Record<FinanceAiSuggestedPath, string | number | null>> = {
     'supplier.name': cleanText(rf?.supplier?.name, 200),
     'supplier.vatId': (() => {
@@ -507,9 +512,9 @@ export function applyFinanceAiReport(input: ApplyAiReportInput): ApplyAiReportRe
     dueDate: cleanDate(rf?.dueDate),
     currency:
       cleanCurrency(rf?.currency) ?? (rf?.totalGross !== undefined ? cleanCurrency(baseCurrency) : null),
-    totalNet: rf?.totalNet ?? null,
-    totalVat: rf?.totalVat ?? null,
-    totalGross: rf?.totalGross ?? null,
+    totalNet: money(rf?.totalNet),
+    totalVat: money(rf?.totalVat),
+    totalGross: money(rf?.totalGross),
     paymentReference: cleanText(rf?.paymentReference, 140),
   };
   const suggested: FinanceAiFieldSuggestion[] = [];
@@ -526,11 +531,16 @@ export function applyFinanceAiReport(input: ApplyAiReportInput): ApplyAiReportRe
     });
   }
 
+  // VAT rows only with their rate: the page shows each by it, and a row it can't name isn't confirmed unseen.
   const vatRows: FinanceAiVatSuggestion[] = [];
-  if (existingFields.vat.length === 0 && !Object.keys(existingEvidence).some((k) => k.startsWith('vat.')))
+  if (
+    amountsFit &&
+    existingFields.vat.length === 0 &&
+    !Object.keys(existingEvidence).some((k) => k.startsWith('vat.'))
+  )
     for (const v of rf?.vat ?? []) {
       const rate = cleanVatRate(v.rate);
-      if (Number.isSafeInteger(v.base) && Number.isSafeInteger(v.vat))
+      if (rate !== null && Number.isSafeInteger(v.base) && Number.isSafeInteger(v.vat))
         vatRows.push({ rate, base: v.base, vat: v.vat });
     }
   const suggestedVat = sumVatRowsByRate(vatRows).slice(0, 10);

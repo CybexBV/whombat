@@ -71,7 +71,12 @@ export async function saveDossier(
   // A dossier that moves to another business keeps its link to the invoice it corrects only while that invoice is in
   // the same one; credit notes in another business stop pointing to it.
   const moved = !options.create && options.from !== undefined && wanted.adminId !== options.from;
-  const next = moved ? { ...wanted, relatedDossierId: await relatedThatFits(tx, wanted) } : wanted;
+  // What AI read for the receipt form goes once the document isn't a receipt any more: nothing would show it.
+  const kept =
+    wanted.kind !== 'receipt' && wanted.aiRead?.receipt
+      ? { ...wanted, aiRead: { ...wanted.aiRead, receipt: null } }
+      : wanted;
+  const next = moved ? { ...kept, relatedDossierId: await relatedThatFits(tx, kept) } : kept;
   const plan = await planDossier(tx, next, options.plan);
   const values: DossierRow = {
     ...next,

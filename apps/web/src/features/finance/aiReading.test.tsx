@@ -12,6 +12,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceDossier } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import { FIXTURE_AI_MODELS } from '../../app/financeFixtureAiReading';
@@ -80,6 +81,8 @@ function withAiReceipt(services: AppServices) {
               status: 'needs_review',
               proposalId: null,
               receipt: undefined,
+              // A photo: nothing read from it but what AI read.
+              fields: { ...emptyInvoiceFields(), documentType: 'receipt' },
               evidence: {},
               aiRead: {
                 status: 'done',
@@ -393,6 +396,101 @@ describe('DossierScreen AI reading & confirmation', () => {
     expect(readAsked).toBe(false);
   });
 
+  it('shows every value a yes takes, in the currency it takes it in, and says the yes is for them', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+    // `fds_fxenergy` without currency, amounts or VAT: AI read a yen invoice with two VAT rows and its VAT total.
+    const orig = services.client.session.call.bind(services.client.session);
+    const spy = vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      const res = await orig(ep, input, options);
+      if (ep.id !== f.dossiersGet.id || res.status !== 200) return res;
+      const body = res.body as { dossier: FinanceDossier; payment: unknown };
+      if (body.dossier.id !== 'fds_fxenergy') return res;
+      const d = body.dossier;
+      const evidence = Object.fromEntries(
+        Object.entries(d.evidence).filter(([k]) => !/^(currency|total|vat\.)/.test(k)),
+      );
+      return {
+        ...res,
+        body: {
+          ...body,
+          dossier: {
+            ...d,
+            status: 'needs_review',
+            proposalId: null,
+            fields: {
+              ...d.fields,
+              currency: null,
+              totalNet: null,
+              totalVat: null,
+              totalGross: null,
+              vat: [],
+            },
+            evidence,
+            aiRead: {
+              status: 'done',
+              provider: 'local',
+              model: 'qwen2.5-vl-7b',
+              modelLabel: 'Qwen 2.5 VL 7B',
+              where: { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' },
+              startedAt: '2026-09-21T10:00:00.000Z',
+              finishedAt: '2026-09-21T10:00:04.000Z',
+              problem: null,
+              totalsCheck: 'ok',
+              receipt: null,
+              unconfirmedFields: [],
+              suggested: [
+                { path: 'currency', value: 'JPY', page: 1, text: null },
+                { path: 'totalVat', value: 1450, page: 1, text: null },
+                { path: 'totalGross', value: 16450, page: 1, text: null },
+              ],
+              suggestedVat: [
+                { rate: '10', base: 10000, vat: 1000 },
+                { rate: '8', base: 5000, vat: 400 },
+              ],
+            },
+          },
+        },
+      };
+    });
+    renderApp('/finance/documents/fds_fxenergy', services);
+    await waitFor(() => expect(document.querySelector('[data-ai-read-status="unconfirmed"]')).not.toBeNull());
+    const row = (path: string) => document.querySelector(`[data-field="${path}"]`) as HTMLElement | null;
+    // Yen have no decimals: the page shows the amounts as the yes takes them.
+    expect(row('totalGross')?.textContent).toContain('16,450');
+    expect(row('totalGross')?.textContent).not.toContain('164.50');
+    // Each VAT row's amount without VAT and its rate, and the VAT total, each marked AI's.
+    for (const path of ['vat.0.base', 'vat.0.vat', 'vat.1.base', 'vat.1.vat', 'totalVat', 'currency'])
+      expect(row(path)?.querySelector('[data-source="ai"]'), path).not.toBeNull();
+    expect(row('vat.1.base')?.textContent).toContain('5,000');
+
+    // The page's yes is for what it shows.
+    await user.click(document.querySelector('[data-looks-right]') as HTMLElement);
+    await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.dossiersAct.id)).toBe(true));
+    const yes = spy.mock.calls.find(([ep]) => ep.id === f.dossiersAct.id)?.[1] as {
+      body: { confirmAi?: true };
+    };
+    expect(yes.body.confirmAi).toBe(true);
+
+    // The form shows totals, not VAT rows: saving it leaves AI's rows out rather than taking them unseen.
+    await user.click(screen.getByRole('button', { name: /edit/i }));
+    await user.click(screen.getByRole('dialog').querySelector('button[type="submit"]') as HTMLElement);
+    await waitFor(() =>
+      expect(spy.mock.calls.some(([ep]) => ep.id === f.dossiersUpdateFields.id)).toBe(true),
+    );
+    const saved = spy.mock.calls.find(([ep]) => ep.id === f.dossiersUpdateFields.id)?.[1] as {
+      body: {
+        confirmAi?: boolean;
+        fields: { vat: unknown[]; totalVat: number | null; currency: string | null };
+      };
+    };
+    expect(saved.body).toMatchObject({
+      confirmAi: true,
+      fields: { vat: [], totalVat: 1450, currency: 'JPY' },
+    });
+  });
+
   it('sends a receipt’s AI suggestion to Type receipt instead of a yes', async () => {
     const services = fixtureServices({ finance: 'seeded' });
     await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
@@ -430,6 +528,10 @@ describe('ReceiptModal AI prefill & badges', () => {
     expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull();
 
     // Saving says the form's time went to checking what AI read, not to typing.
+    await user.selectOptions(
+      document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
+      'EUR',
+    );
     await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
     await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
     const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {

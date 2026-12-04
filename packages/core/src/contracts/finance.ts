@@ -186,6 +186,9 @@ export const FINANCE_ERROR_CODES = [
   // AI reading can't start yet: the box reads documents with AI once it has taken the next update (from
   // FINANCE_AI_READING_MINOR).
   'ai_not_yet',
+  // A yes from somewhere that doesn't show what AI read (To do): the owner checks it on the document's page first
+  // (from FINANCE_AI_READING_MINOR).
+  'ai_unconfirmed',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 
@@ -597,9 +600,15 @@ export const FinanceDossierActBody = z.discriminatedUnion('action', [
   /**
    * The fields are checked: it may become a booking proposal. An invoice in another currency than the books' is drafted
    * only at a rate: `fxRate` (books' currency per unit of the invoice's) drafts it at once, as the owner's own (the
-   * assistant's when the yes was to its card).
+   * assistant's when the yes was to its card). `confirmAi`: said on the document's page, where what AI read is shown;
+   * without it a yes never takes AI's suggestions (from FINANCE_AI_READING_MINOR; `ai_unconfirmed` while they wait).
    */
-  z.strictObject({ action: z.literal('ready'), expectedVersion: ExpectedVersion, fxRate: FxRate.optional() }),
+  z.strictObject({
+    action: z.literal('ready'),
+    expectedVersion: ExpectedVersion,
+    fxRate: FxRate.optional(),
+    confirmAi: z.literal(true).optional(),
+  }),
   z.strictObject({ action: z.literal('not_invoice'), expectedVersion: ExpectedVersion }),
   /** For none of the businesses: put aside, its supplier's next such invoices left alone (`FINANCE_PRIVATE_MINOR`). */
   z.strictObject({ action: z.literal('private'), expectedVersion: ExpectedVersion }),

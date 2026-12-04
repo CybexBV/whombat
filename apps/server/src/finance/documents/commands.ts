@@ -476,6 +476,11 @@ export const financeActOnDossier = financeCommand({
         await letDraftGo(tx, ctx, row, ownerId);
         if (row.status === 'not_invoice' || row.status === 'duplicate' || row.status === 'error')
           throw financeError('not_ready', 'Reopen it first.');
+        // A yes from a place that doesn't show what AI read (To do's *Looks right*) never takes it.
+        const aiWaits = hasUnconfirmedAiFields(row) && !!row.aiRead;
+        const receiptWaits = row.kind === 'receipt' && !!row.aiRead?.receipt && !row.receipt;
+        if (aiWaits && seesAi && !receiptWaits && input.confirmAi !== true)
+          throw financeError('ai_unconfirmed', 'Check what AI read on the document’s page first.');
         if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
         // What AI read is the owner's to confirm, on the page that shows it: a receipt's through Type receipt (its
         // rules and VAT choices), a document's fields as Confirm fields shows them. An app from before AI reading
@@ -484,7 +489,7 @@ export const financeActOnDossier = financeCommand({
         if (hasUnconfirmedAiFields(row) && row.aiRead) {
           if (ctx.actor.kind !== 'person')
             throw financeError('not_ready', 'Confirm the AI-read fields yourself first.');
-          if (seesAi && row.kind === 'receipt' && row.aiRead.receipt && !row.receipt)
+          if (seesAi && receiptWaits)
             throw financeError('not_ready', 'Type the receipt first: it shows what AI read.');
           if (seesAi) {
             const applied = applyAiSuggestions(row.fields, row.evidence, row.aiRead, 'person', null);

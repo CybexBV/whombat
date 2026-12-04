@@ -72,4 +72,7 @@ export const EN_FINANCE_AI_READING = {
   // Refusals
   'fin.err.ai_route_changed': 'This model now sends documents somewhere else. Check where and agree again.',
   'fin.err.ai_not_yet': 'AI reading starts after the next update.',
+  'fin.f.netRate': 'Amount without VAT ({rate} %)',
+  'fin.f.vatTotal': 'Total VAT',
+  'fin.err.ai_unconfirmed': 'Check what AI read on the document’s page first.',
 } as const;

@@ -39,7 +39,9 @@ import { thePerson } from '../../domain/the-person';
 import { wakeQuietly } from '../../domain/wake';
 import { badRequest, forbidden, notFound } from '../../lib/errors';
 import { loadAgentRow } from '../../read/principals';
+import { dayIn } from '../dates';
 import { expectVersion, lockDossier } from '../documents/commands';
+import { saveDossier } from '../documents/save';
 import type { DossierRow } from '../documents/views';
 import { financeCommand, financeEnabled, financeError, publishFinanceChanged, staleError } from '../module';
 import { toFinanceAdministration } from '../views';
@@ -53,13 +55,12 @@ import {
   stopAiReads,
 } from './consent';
 import { financeDropEarlyReceipt } from './early';
-import { disposeReadScan } from './scan-cache';
 import { FINANCE_AI_READ_MAX_MS } from './limits';
+import { disposeReadScan } from './scan-cache';
 import { aiReadOfTurn } from './turn';
 
-export { governingAdminIdOf, readableDocumentOf };
-
 export { FINANCE_AI_READ_MAX_MS } from './limits';
+export { governingAdminIdOf, readableDocumentOf };
 
 /** What a turn hears when it calls `finance_document_report` outside a `finance_read` turn. */
 export const NOT_A_FINANCE_READ =
@@ -422,8 +423,8 @@ export const financeApplyAiRead = defineCommand({
       report: input.report,
     });
 
-    // Suggestions only: the dossier's fields, evidence, counterparty and status stay as they are until the owner
-    // confirms what they saw (Confirm fields, Type receipt).
+    // Suggestions only: the dossier's fields, evidence and counterparty stay as they are until the owner confirms what
+    // they saw (Confirm fields, Type receipt). It is planned again, so it waits for that wherever it shows.
     const aiRead: FinanceAiReadState = {
       status: 'done',
       provider: readRow.provider,
@@ -441,10 +442,17 @@ export const financeApplyAiRead = defineCommand({
       coverage: input.coverage ?? null,
       ...(input.coverageUnknown ? { coverageUnknown: true } : {}),
     };
-    await tx
-      .update(financeDossiers)
-      .set({ aiRead, version: row.version + 1, updatedAt: ctx.now })
-      .where(eq(financeDossiers.id, row.id));
+    await saveDossier(
+      tx,
+      ctx,
+      { ...row, aiRead, version: row.version + 1 },
+      {
+        ownerId: owner.id,
+        plan: { today: dayIn(ctx.now, ctx.burrow.timeZone), promote: false, duplicates: 'keep' },
+        settled: { by: null },
+        from: row.adminId,
+      },
+    );
 
     await tx
       .update(financeAiReads)

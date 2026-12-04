@@ -32,6 +32,7 @@ import {
   financeDossierDocuments,
   financeDossiers,
   financeProposals,
+  financeQuestions,
   hermesSessionDrops,
   principals,
 } from '../../db/schema/index';
@@ -706,6 +707,29 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         receipt: { ...typed, date: '2026-03-19', typingSeconds: 30, aiPrefilled: true },
       },
     });
+    // An app from before AI reading reads that receipt without what came with it, in a conflict too.
+    const checked = await dossierForDocument(checkedDoc);
+    expect(checked.receipt?.aiPrefilled).toBe(true);
+    const checkedOld = await apiAt<{ dossier: FinanceDossier }>('finance.dossiersGet', OLD, {
+      params: { dossierId: checked.id },
+    });
+    expect(checkedOld.dossier.receipt).toBeTruthy();
+    expect(JSON.stringify(checkedOld.dossier)).not.toContain('aiPrefilled');
+    const conflict = await apiAt('finance.receiptType', OLD, {
+      body: {
+        administrationId: adminAId,
+        dossierId: checked.id,
+        expectedVersion: checked.version - 1,
+        receipt: typed,
+      },
+    }).catch((err: unknown) => err as { extra?: { details?: { current?: Record<string, unknown> } } });
+    const conflictCurrent = must(
+      (conflict as { extra?: { details?: { current?: Record<string, unknown> } } }).extra?.details?.current,
+      '409 current',
+    );
+    expect(conflictCurrent.receipt).toBeTruthy();
+    expect(JSON.stringify(conflictCurrent)).not.toContain('aiPrefilled');
+
     const march = (await receiptTyping(db())).find(
       (r) => r.administrationId === adminAId && r.month === '2026-03',
     );
@@ -806,6 +830,22 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(afterAi.fields.supplier.iban).toBeNull();
     expect(afterAi.aiRead?.suggested?.find((s) => s.path === 'supplier.iban')?.value).toBe(misread);
     // Nothing shared changed: the known supplier keeps its IBAN and VAT id, and no supplier was added.
+    expect(await counterparties()).toEqual(before);
+    // It waits for the owner to check the fields, as a question To do shows (never a *Looks right*).
+    const asked = await db()
+      .select({ reason: financeQuestions.reason })
+      .from(financeQuestions)
+      .where(and(eq(financeQuestions.dossierId, dossier.id), eq(financeQuestions.status, 'open')));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(afterAi.status).toBe('needs_review');
+    // A yes from a place that doesn't show what AI read takes nothing of it.
+    const plainYes = await call('POST', `/dossiers/${dossier.id}/act`, {
+      action: 'ready',
+      expectedVersion: afterAi.version,
+    });
+    expect(plainYes.statusCode).toBe(409);
+    expect(plainYes.json().error.details).toMatchObject({ code: 'ai_unconfirmed' });
+    expect((await getDossier(dossier.id)).fields.supplier.iban).toBeNull();
     expect(await counterparties()).toEqual(before);
 
     // The owner corrects the IBAN and the total, and confirms what the page showed.
@@ -1261,7 +1301,12 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
 
   it('drops a receipt photo sent up early that the owner cancelled: its read stops and nothing waits in To do', async () => {
     const bytes = uniqueJpeg('alpha-early');
-    const docId = await uploadFile({ name: 'alpha-early.jpg', bytes, purpose: 'receipt', administrationId: adminAId });
+    const docId = await uploadFile({
+      name: 'alpha-early.jpg',
+      bytes,
+      purpose: 'receipt',
+      administrationId: adminAId,
+    });
     const dossier = await dossierForDocument(docId);
     expect(dossier.aiRead?.status).toBe('reading');
     const { read, dispatch } = await readOf(dossier.id);
@@ -1286,9 +1331,9 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(await links()).toEqual([]);
 
     // The same photo sent up again is a receipt of its own; once typed it is never dropped.
-    expect(await uploadFile({ name: 'alpha-early.jpg', bytes, purpose: 'receipt', administrationId: adminAId })).toBe(
-      docId,
-    );
+    expect(
+      await uploadFile({ name: 'alpha-early.jpg', bytes, purpose: 'receipt', administrationId: adminAId }),
+    ).toBe(docId);
     const back = await dossierForDocument(docId);
     expect(back.id).not.toBe(dossier.id);
     await apiAt('finance.receiptType', FINANCE_AI_READING_MINOR, {
@@ -1314,5 +1359,31 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect((await getDossier(back.id)).receipt).not.toBeNull();
     // Typed while it was being read: no word of a stopped read on it.
     expect((await getDossier(back.id)).aiRead?.problem ?? null).toBeNull();
+  });
+
+  it('drops a receipt’s AI suggestion once the document isn’t a receipt any more', async () => {
+    const docId = await uploadFile({
+      name: 'alpha-kind.jpg',
+      bytes: uniqueJpeg('alpha-kind'),
+      purpose: 'receipt',
+      administrationId: adminAId,
+    });
+    const dossier = await dossierForDocument(docId);
+    const { dispatch } = await readOf(dossier.id);
+    const res = await report(dispatch.id, {
+      receipt: { shop: 'Drogist Voorbeeld', date: '2026-03-21', total: 1210, bought: 'other' },
+    });
+    expect(res).toMatchObject({ isError: false, body: { stored: true } });
+    const read = await getDossier(dossier.id);
+    expect(read.aiRead?.receipt?.shop).toBe('Drogist Voorbeeld');
+    const changed = await call('PATCH', `/dossiers/${dossier.id}/fields`, {
+      expectedVersion: read.version,
+      kind: 'purchase_invoice',
+      fields: read.fields,
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    const after = await getDossier(dossier.id);
+    expect(after.kind).toBe('purchase_invoice');
+    expect(after.aiRead?.receipt ?? null).toBeNull();
   });
 });

@@ -348,6 +348,39 @@ describe('Finance AI reading pure rules', () => {
     expect(known).toBeNull();
   });
 
+  it('suggests no amounts read in another currency than the document’s, and no VAT row it can’t name', () => {
+    const report = {
+      fields: {
+        supplier: { name: 'Voorbeeld KK' },
+        currency: 'JPY',
+        totalGross: 16450,
+        vat: [
+          { rate: '10', base: 10000, vat: 1000 },
+          { rate: null, base: 5000, vat: 400 },
+        ],
+      },
+    };
+    const inEuros = applyFinanceAiReport({
+      existingFields: { ...emptyInvoiceFields(), currency: 'EUR' },
+      existingEvidence: {},
+      isReceipt: false,
+      baseCurrency: 'EUR',
+      report,
+    });
+    expect(inEuros.suggested.map((s) => s.path)).toEqual(['supplier.name']);
+    expect(inEuros.suggestedVat).toEqual([]);
+    const inYen = applyFinanceAiReport({
+      existingFields: emptyInvoiceFields(),
+      existingEvidence: {},
+      isReceipt: false,
+      baseCurrency: 'EUR',
+      report,
+    });
+    expect(inYen.suggested.find((s) => s.path === 'currency')?.value).toBe('JPY');
+    expect(inYen.suggested.find((s) => s.path === 'totalGross')?.value).toBe(16450);
+    expect(inYen.suggestedVat).toEqual([{ rate: '10', base: 10000, vat: 1000 }]);
+  });
+
   it('checks receipts with hotel food over total', () => {
     expect(
       checkAiTotals({

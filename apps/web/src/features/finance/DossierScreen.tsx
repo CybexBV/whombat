@@ -182,8 +182,13 @@ export function DossierScreen({
   const title = [shown.fields.supplier.name ?? t('fin.docs.unnamed'), shown.fields.invoiceNumber]
     .filter(Boolean)
     .join(' · ');
+  // A yes on this page takes what AI read as the page shows it; elsewhere (To do) a yes never does.
+  const confirmsAi = aiReadingMinor && hasAiFieldSuggestions(dossier);
   const doAct = (body: Parameters<typeof act.mutate>[0]['body']) =>
-    act.mutate({ params: { dossierId }, body });
+    act.mutate({
+      params: { dossierId },
+      body: body.action === 'ready' && confirmsAi ? { ...body, confirmAi: true } : body,
+    });
   const business = (
     <BusinessCard
       dossier={dossier}
@@ -422,7 +427,7 @@ export function DossierScreen({
                     <td>{t(r.label, r.rate ? { rate: r.rate } : undefined)}</td>
                     <td className={r.value.kind === 'money' || r.value.kind === 'mono' ? fin.num : undefined}>
                       {r.value.kind === 'money'
-                        ? fmt.money(r.value.cents, dossier.fields.currency)
+                        ? fmt.money(r.value.cents, shown.fields.currency)
                         : r.value.kind === 'date'
                           ? fmt.day(r.value.date)
                           : r.value.text}
@@ -955,7 +960,12 @@ function EditFields({
     const net = money(form.net);
     const vat = money(form.vat);
     const total = money(form.total);
-    const inCurrency = fieldsInCurrency(fields, form.currency || null);
+    // VAT rows AI read aren't in this form: they go unconfirmed rather than be taken unseen (the page shows them).
+    const aiRows = Object.entries(dossier.evidence).some(
+      ([k, e]) => k.startsWith('vat.') && e.source === 'ai',
+    );
+    const shownFields = aiRows ? { ...fields, vat: [] } : fields;
+    const inCurrency = fieldsInCurrency(shownFields, form.currency || null);
     if (
       (form.net.trim() && net === null) ||
       (form.vat.trim() && vat === null) ||

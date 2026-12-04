@@ -84,4 +84,7 @@ export const NL_FINANCE_AI_READING = {
   'fin.err.ai_route_changed':
     'Dit model stuurt documenten nu ergens anders heen. Kijk waar het heen gaat en geef opnieuw akkoord.',
   'fin.err.ai_not_yet': 'Lezen met AI begint na de volgende update.',
+  'fin.f.netRate': 'Bedrag zonder btw ({rate} %)',
+  'fin.f.vatTotal': 'Totaal btw',
+  'fin.err.ai_unconfirmed': 'Controleer eerst op de pagina van het document wat AI las.',
 } as const satisfies Record<keyof typeof EN_FINANCE_AI_READING, MessageEntry>;
