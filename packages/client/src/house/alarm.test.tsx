@@ -31,6 +31,7 @@ import {
   houseAlarmSettingsAvailable,
   houseAlarmStep,
   houseAlarmTileDoor,
+  houseAlarmSummaryLine,
   houseAlarmUrgent,
   houseAlarmWords,
   isAlarmDisarmCommand,
@@ -764,9 +765,9 @@ describe('houseAlarmCardView', () => {
     expect(houseAlarmCardView(arming, now, 'en').secondsLeft).toBe(150);
   });
 
-  it('puts an alarm at the top only while it sounds or counts down', () => {
+  it('puts an alarm first only while it sounds or waits to be disarmed', () => {
     for (const [alarmState, urgent] of [
-      ['arming', true],
+      ['arming', false],
       ['pending', true],
       ['triggered', true],
       ['armed_away', false],
@@ -776,6 +777,23 @@ describe('houseAlarmCardView', () => {
       expect(houseAlarmUrgent({ doorKind: 'alarm', alarmState }), String(alarmState)).toBe(urgent);
     }
     expect(houseAlarmUrgent({ doorKind: 'lock', alarmState: 'triggered' })).toBe(false);
+  });
+
+  it('names a sounding alarm in the summary line', () => {
+    expect(houseAlarmSummaryLine([{ doorKind: 'alarm', alarmState: 'triggered' }], 'en')).toBe('Alarm is sounding');
+    expect(houseAlarmSummaryLine([{ doorKind: 'alarm', alarmState: 'pending' }], 'nl')).not.toBeNull();
+    expect(houseAlarmSummaryLine([{ doorKind: 'alarm', alarmState: 'arming' }], 'en')).toBeNull();
+    expect(houseAlarmSummaryLine([{ doorKind: 'lock', alarmState: 'triggered' }], 'en')).toBeNull();
+  });
+
+  it('never says “0 s” once a delay has run out', () => {
+    const deadline = '2026-12-04T10:00:00.000Z';
+    const at = Date.parse(deadline) + 2_000;
+    const arming = houseAlarmCardView({ ...door, alarmState: 'arming', alarmDeadlineAt: deadline }, at, 'en');
+    expect(arming.secondsLeft).toBe(0);
+    expect(arming.line).toBe('Arming…');
+    const entry = houseAlarmCardView({ ...door, alarmState: 'pending', alarmDeadlineAt: deadline }, at, 'en');
+    expect(entry.line).not.toContain('0 s');
   });
 
   it('keeps silent sensors named on the card until the alarm is off', () => {
