@@ -350,7 +350,7 @@ function IcpSectionTable({
                   <td className={cx(fin.code, fin.codeInk)}>{r.countryCode}</td>
                   <td className={fin.code}>{r.vatId}</td>
                   <td>{r.counterpartyName ?? '—'}</td>
-                  <td className={fin.num}>{fmt.whole(r.lineCount)}</td>
+                  <td className={fin.num}>{fmt.count(r.lineCount)}</td>
                   <td className={fin.num}>{fmt.money(r.amount, currency)}</td>
                   <td className={fin.num}>{fmt.whole(r.amountWhole)}</td>
                 </tr>

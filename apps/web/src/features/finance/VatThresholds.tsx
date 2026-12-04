@@ -13,7 +13,7 @@ import { cx } from '../../components/cx';
 import { saveBlob } from '../../lib/saveBlob';
 import { EndKorDialog, type KorEnded } from './EndKor';
 import type { FinanceFormat } from './format';
-import { Dot, fin, TabLink, today } from './parts';
+import { Dot, fin, PlainSelect, TabLink, today } from './parts';
 
 export function VatThresholds({
   burrow,
@@ -225,20 +225,15 @@ export function VatThresholds({
           )}
         </div>
         {euKor.enabled ? (
-          <div className={fin.fg}>
-            <select
-              className={cx(fin.inp, fin.small)}
-              aria-label={t('fin.thr.euKor.quarter')}
-              data-eu-kor-quarter=""
-              value={quarter}
-              onChange={(e) => setPicked(e.target.value as QuarterKey)}
-            >
-              {quarters.map((q) => (
-                <option key={q} value={q}>
-                  {fmt.period(q)}
-                </option>
-              ))}
-            </select>
+          <div className={cx(fin.fg, fin.inline)}>
+            <span data-eu-kor-quarter="">
+              <PlainSelect
+                label={t('fin.thr.euKor.quarter')}
+                value={quarter}
+                onChange={(next) => setPicked(next as QuarterKey)}
+                options={quarters.map((q) => ({ value: q, label: fmt.period(q) }))}
+              />
+            </span>
             {quarterReport.required ? (
               <button
                 type="button"
@@ -270,7 +265,7 @@ export function VatThresholds({
                 <tr key={r.country} data-eu-kor-country={r.country}>
                   <td className={cx(fin.code, fin.codeInk)}>{r.country}</td>
                   <td>{t(r.inEuKor ? 'fin.thr.euKor.yes' : 'fin.thr.euKor.no')}</td>
-                  <td className={fin.num}>{fmt.whole(r.lineCount)}</td>
+                  <td className={fin.num}>{fmt.count(r.lineCount)}</td>
                   <td className={fin.num}>{fmt.money(r.amount, cur)}</td>
                   <td className={fin.num}>{fmt.whole(r.amountWhole)}</td>
                 </tr>
@@ -349,7 +344,7 @@ function BookingLinks({
 }) {
   if (bookings.entries.length === 0) return null;
   return (
-    <small className={fin.inline}>
+    <div className={fin.inline}>
       {bookings.entries.map((e) => (
         <TabLink
           key={e.entryId}
@@ -360,6 +355,6 @@ function BookingLinks({
           #{e.entryNumber} · {fmt.dayShort(e.entryDate)} · {fmt.money(e.amount, admin.baseCurrency)}
         </TabLink>
       ))}
-    </small>
+    </div>
   );
 }

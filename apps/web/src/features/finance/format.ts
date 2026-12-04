@@ -150,6 +150,8 @@ export function useFinanceFormat() {
       ...i18n,
       money: (cents: number, currency?: string | null) => money(cents, currency, locale),
       whole: (units: number) => wholeEuros(units, locale),
+      /** A count (lines, sales) in the page's language, without a currency. */
+      count: (n: number) => formatLocaleNumber(n, locale),
       box: (cents: number) => boxAmount(cents, locale),
       day: (date: string) => day(date, locale),
       dayShort: (date: string) => dayShort(date, locale),

@@ -195,7 +195,10 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
       return el;
     });
     expect(card.getAttribute('data-eu-kor-quarter-table')).toBe('2026-Q3');
-    await user.selectOptions(document.querySelector('[data-eu-kor-quarter]') as HTMLElement, '2026-Q2');
+    await user.selectOptions(
+      document.querySelector('[data-eu-kor-quarter] select') as HTMLElement,
+      '2026-Q2',
+    );
     await waitFor(() =>
       expect(
         document.querySelector('[data-eu-kor-quarter-table]')?.getAttribute('data-eu-kor-quarter-table'),
