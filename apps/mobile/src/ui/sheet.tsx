@@ -10,7 +10,7 @@
  * With two pages (the iPhone Duo open) iOS would float its sheet as a card in the middle of the window, across the
  * fold: there the app draws its own, at the bottom of the page it was opened from, that page's width at most.
  */
-import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, type ReactNode, type Ref, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -32,6 +32,9 @@ import { usePageFrame, useScreenShape } from './screenShape';
 
 /** The widest a sheet's panel gets. */
 export const SHEET_MAX_WIDTH = 560;
+
+/** Inside a sheet, which makes room for the keyboard itself. */
+const InSheet = createContext(false);
 
 export function Sheet({
   visible,
@@ -120,8 +123,10 @@ export function Sheet({
             backgroundColor: color,
           }}
         >
-          {heading}
-          {children}
+          <InSheet.Provider value>
+            {heading}
+            {children}
+          </InSheet.Provider>
         </SheetPanel>
       </Modal>
     );
@@ -169,8 +174,10 @@ export function Sheet({
               }}
             />
           </View>
-          {heading}
-          {children}
+          <InSheet.Provider value>
+            {heading}
+            {children}
+          </InSheet.Provider>
         </View>
       </KeyboardAvoidingView>
     </Modal>
@@ -178,14 +185,22 @@ export function Sheet({
 }
 
 /**
- * A sheet's scrolling body, for any sheet with a field in it. On iPhone the keyboard comes up over the sheet: the body
- * makes room under it (`automaticallyAdjustKeyboardInsets`) so every field and the buttons under the form scroll into
- * view above the keyboard. A tap on a button while the keyboard is up does what the button says, and doesn't only put
- * the keyboard away (`keyboardShouldPersistTaps`).
+ * A sheet's scrolling body, for any sheet with a field in it. A tap on a button while the keyboard is up does what the
+ * button says, and doesn't only put the keyboard away (`keyboardShouldPersistTaps`). The sheet itself keeps the fields
+ * and the buttons under them reachable above the keyboard: iOS's sheet rises with it and the native panel makes room
+ * for what it still covers, the drawn sheet rises in its `KeyboardAvoidingView`. React Native's own keyboard room
+ * (`automaticallyAdjustKeyboardInsets`) is measured before the sheet rises and would count it twice, so it is only for
+ * a body used outside a sheet.
  */
 export function SheetScrollView({ ref, ...props }: ScrollViewProps & { ref?: Ref<ScrollView> }) {
+  const inSheet = useContext(InSheet);
   return (
-    <ScrollView ref={ref} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets {...props} />
+    <ScrollView
+      ref={ref}
+      keyboardShouldPersistTaps="handled"
+      automaticallyAdjustKeyboardInsets={!inSheet}
+      {...props}
+    />
   );
 }
 
