@@ -5,10 +5,13 @@
  * decision that takes the document out of To do) opens the next one, or To do when none is left. Enter approves when
  * nothing that takes Enter itself has the focus.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useFinanceTodo } from '@whombat/client/finance/react';
+import { endpointKey } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_LIST_MAX, type TodoGroup } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
 import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -20,7 +23,7 @@ import { enterIsThePages, type Step, stepOf, todoDocuments } from './pageModel';
 import { fin } from './parts';
 import type { FinanceSearch } from './search';
 import { todoFilter } from './TodoTab';
-import { keptTodoOrder, todoOpen, todoOrderScope } from './todoOrder';
+import { keptTodoOrder, noteTodoAnswers, todoOpen, todoOrderScope } from './todoOrder';
 
 /**
  * Where this document is in To do's documents, for the business To do showed (the address keeps it). The order is the
@@ -30,10 +33,12 @@ import { keptTodoOrder, todoOpen, todoOrderScope } from './todoOrder';
 export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
   const on = search.from === 'todo' && protocolAtLeast(protocol, FINANCE_TODO_MINOR);
-  const read = (group: TodoGroup) =>
-    on
-      ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX, group, ...todoFilter(search.admin) } }
-      : null;
+  const input = (group: TodoGroup) => ({
+    params: { burrow },
+    query: { limit: FINANCE_LIST_MAX, group, ...todoFilter(search.admin) },
+  });
+  const read = (group: TodoGroup) => (on ? input(group) : null);
+  const qc = useQueryClient();
   const ready = useFinanceTodo(read('ready'));
   const choice = useFinanceTodo(read('choice'));
   const look = useFinanceTodo(read('look'));
@@ -44,8 +49,17 @@ export function useTodoSteps(burrow: string, dossierId: string, search: FinanceS
   const settled = sections.every((q) => !q.isFetching);
   const scope = todoOrderScope(burrow, search.admin);
   const order = keptTodoOrder(scope, now, dossierId, settled);
+  // How many answers each read has had: a document finished on the page stays gone until each is read again.
+  noteTodoAnswers(
+    scope,
+    TODO_READS.map(
+      (group) => qc.getQueryState(endpointKey(api.finance.todo, input(group)))?.dataUpdateCount ?? 0,
+    ),
+  );
   return order ? stepOf(order, todoOpen(scope, order, now), dossierId) : null;
 }
+
+const TODO_READS: readonly TodoGroup[] = ['ready', 'choice', 'look'];
 
 /** Opens another document of To do, or To do itself, keeping the business the address names. */
 export function useOpenFromTodo(search: FinanceSearch) {

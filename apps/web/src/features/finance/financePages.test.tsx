@@ -126,6 +126,8 @@ describe('a document', () => {
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
     expect(location()).toContain('from=todo');
     expect(approve.mock.calls.some(([ep]) => ep.id === f.proposalsApprove.id)).toBe(true);
+    // To do, read again after approving, still lists it here: back opens it.
+    await settle(services);
     await user.click(await waitForStep('prev'));
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
   });
@@ -151,6 +153,35 @@ describe('a document', () => {
     // Back skips what is handled: the one before it still open.
     await user.click(await waitForStep('prev'));
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxenergy'));
+  });
+
+  it('never opens again a document it took out of To do while To do is still being read', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme']);
+    const page = held();
+    answer(services, { [f.todo.id]: (q) => byGroup(list, q, page) });
+    const { location } = renderApp('/finance/todo', services);
+    const row = await waitForRow('fds_fxenergy');
+    await settle(services);
+    // The page reads To do again after each save only when the test lets it: its last read still lists both.
+    page.on = true;
+    await user.click(row);
+    const notInvoice = async () =>
+      user.click(
+        await waitFor(() => {
+          const el = document.querySelector<HTMLElement>('[data-not-invoice]:not([disabled])');
+          expect(el).not.toBeNull();
+          return el as HTMLElement;
+        }),
+      );
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxenergy'));
+    await notInvoice();
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    await notInvoice();
+    await waitFor(() => expect(location()).not.toContain('/finance/documents/'));
+    expect(location()).toContain('/finance/todo');
+    page.release();
   });
 
   it('opens the next document after a decision that takes this one out of To do', async () => {

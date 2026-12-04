@@ -15,8 +15,10 @@ interface Kept {
   order: readonly string[];
   /** Documents a read of To do has shown: missing from a later one, they left. */
   read: Set<string>;
-  /** Documents a decision on the page took out of To do. */
-  finished: Set<string>;
+  /** How many answers each of the page's reads of To do has had, as last drawn. */
+  answers: readonly number[];
+  /** Documents a decision on the page took out of To do, with the reads' answers when its save was done. */
+  finished: Map<string, readonly number[]>;
 }
 
 const kept = new Map<string, Kept>();
@@ -52,7 +54,7 @@ export function keepTodoOrder(
   read: readonly string[] = order,
 ): void {
   kept.clear();
-  kept.set(scope, { order, read: new Set(read), finished: new Set() });
+  kept.set(scope, { order, read: new Set(read), answers: [], finished: new Map() });
 }
 
 /**
@@ -73,27 +75,38 @@ export function keptTodoOrder(
     return entry.order;
   }
   if (!nowFlat) return null;
-  if (settled) kept.set(scope, { order: nowFlat, read: new Set(nowFlat), finished: new Set() });
+  if (settled) kept.set(scope, { order: nowFlat, read: new Set(nowFlat), answers: [], finished: new Map() });
   return nowFlat;
 }
 
+/** How many answers each of the page's reads of To do has had now, section by section. */
+export function noteTodoAnswers(scope: string, answers: readonly number[]): void {
+  const entry = kept.get(scope);
+  if (entry) entry.answers = answers;
+}
+
 /**
- * The documents of `order` still in To do: what the page's read `now` shows; one a read showed before and `now` doesn't
- * left; one no read has shown is in To do unless a decision on the page took it out.
+ * The documents of `order` still in To do. One a decision on the page took out is gone until every section has been read
+ * again since that save and shows it; otherwise what the page's read `now` shows is in To do, one a read showed before
+ * and `now` doesn't left, and one no read has shown is in To do.
  */
 export function todoOpen(scope: string, order: readonly string[], now: TodoSections | null): string[] {
   const entry = kept.get(scope);
   const live = now ? new Set(now.flat()) : null;
+  const readSince = (before: readonly number[]) =>
+    before.length > 0 && before.every((n, i) => (entry?.answers[i] ?? 0) > n);
   return order.filter((id) => {
+    const finished = entry?.finished.get(id);
+    if (finished && !(live?.has(id) && readSince(finished))) return false;
     if (live?.has(id)) return true;
-    if (live && entry?.read.has(id)) return false;
-    return !entry?.finished.has(id);
+    return !(live && entry?.read.has(id));
   });
 }
 
-/** A decision on the page took this document out of To do: what counts for one no read can show. */
+/** A decision on the page took this document out of To do; its save is done. */
 export function finishTodoDocument(scope: string, id: string): void {
-  kept.get(scope)?.finished.add(id);
+  const entry = kept.get(scope);
+  entry?.finished.set(id, entry.answers.length > 0 ? entry.answers : [0, 0, 0]);
 }
 
 /** To do is open again: the order it has is the one to keep. */

@@ -21,6 +21,7 @@ import {
   forgetTodoOrder,
   keepTodoOrder,
   keptTodoOrder,
+  noteTodoAnswers,
   todoOpen,
   todoOrderOf,
 } from './todoOrder';
@@ -261,6 +262,14 @@ describe('To do’s stepper', () => {
     expect(todoOpen('s', order, [['fds_a']])).toEqual(['fds_a']);
     // Before the page has read To do, only what it finished is out.
     expect(todoOpen('s', order, null)).toEqual(['fds_a', 'fds_b']);
+    // A finished document a read from before its save still lists is gone, until each section is read again.
+    noteTodoAnswers('s', [1, 1, 1]);
+    finishTodoDocument('s', 'fds_a');
+    expect(todoOpen('s', order, [['fds_a']])).toEqual([]);
+    noteTodoAnswers('s', [2, 1, 2]);
+    expect(todoOpen('s', order, [['fds_a']])).toEqual([]);
+    noteTodoAnswers('s', [2, 2, 2]);
+    expect(todoOpen('s', order, [['fds_a']])).toEqual(['fds_a']);
   });
 
   it('moves on after the decisions that take a document out of To do', () => {
