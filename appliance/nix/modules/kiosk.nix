@@ -802,8 +802,10 @@ let
           # and Chromium on its render node. The chip's shader cache on the tmpfs, bounded.
           export WLR_RENDERER=gles2 WLR_DRM_DEVICES="/dev/dri/$card" WHOMBAT_KIOSK_RENDER_NODE="/dev/dri/$node"
           export MESA_SHADER_CACHE_DIR="$RUNTIME_DIRECTORY/mesa-cache" MESA_SHADER_CACHE_MAX_SIZE=64M
-          # NVIDIA: OpenGL through zink on NVK (nouveau's own OpenGL driver isn't there).
-          [ "$drv" = nouveau ] && export MESA_LOADER_DRIVER_OVERRIDE=zink
+          # NVIDIA: OpenGL through zink on NVK only, as the probe drew (nouveau's own OpenGL driver isn't there).
+          if [ "$drv" = nouveau ]; then
+            export MESA_LOADER_DRIVER_OVERRIDE=zink VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/nouveau_icd.x86_64.json
+          fi
           # A minute on the chip without a failure, in this start of the unit: it stays. (This timer may outlive
           # cage in the session; the start it names is gone then, and it changes nothing.)
           (sleep 60 && whombat-kiosk-render ok "$key" "''${INVOCATION_ID:-none}") </dev/null &

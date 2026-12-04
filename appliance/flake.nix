@@ -755,6 +755,8 @@
           # sandbox (its Go tests run in its build), and its unit, socket and account as the appliance has them.
           presence-detect = pkgs.callPackage ./nix/checks/presence.nix { };
           # Drawing with the graphics chip or in software (NX-531): whombat-kiosk-render against made-up machines.
+          # The graphics drivers and the probe load (NX-531).
+          graphics-load = pkgs.callPackage ./nix/checks/graphics-load.nix { };
           kiosk-render = pkgs.callPackage ./nix/checks/kiosk-render.nix {
             inherit (self.nixosConfigurations.appliance-x86_64.config.whombat.kiosk) renderTool;
           };

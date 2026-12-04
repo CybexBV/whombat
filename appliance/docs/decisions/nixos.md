@@ -6891,6 +6891,7 @@ without drivers.
   `/var/lib/whombat-kiosk/render` (support), overrides the choice; `gpu` ignores an earlier failure but not the probe.
 - **Not covered:** a screen that freezes while everything keeps running (a GPU reset cage doesn't handle) isn't
   noticed; the override is the way out. Chromium's GPU process falling back by itself keeps the motion on in software.
-- **Checks:** `checks.kiosk-render` runs the choice against made-up machines (Home's AMD, Intel, a hybrid laptop,
+- **Checks:** `checks.graphics-load` opens every driver library and manifest (nothing missing, no unresolved
+  symbol) and starts the probe; `checks.kiosk-render` runs the choice against made-up machines (Home's AMD, Intel, a hybrid laptop,
   NVIDIA, VMs with and without a host chip, a server's BMC, the overrides, every verdict); `checks.console` the wiring;
   `console-self` that a VM's bochs draws in software and that a requested restart forgets a try while a crash fails it.

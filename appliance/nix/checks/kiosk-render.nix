@@ -12,6 +12,7 @@ let
   # the chip's verdict while it ran.
   probe = writeShellScript "fake-gpu-probe" ''
     printf '%s\n' "''${MESA_LOADER_DRIVER_OVERRIDE:-}" > "$FAKE_SEEN"
+    printf '%s\n' "''${VK_DRIVER_FILES:-}" > "$FAKE_SEEN.vk"
     cat "$WHOMBAT_RENDER_STATE"/gpu-* > "$FAKE_SEEN.verdict" 2>/dev/null || true
     case $FAKE_PROBE in
       fail) echo "whombat-gpu-probe: no GBM device (no driver for this chip)" >&2; exit 1 ;;
@@ -235,6 +236,25 @@ runCommand "kiosk-render-check" { } ''
   fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
   FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(NVIDIA GeForce RTX 3060 (NVK GA106))","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "gpu card0 renderD128 nouveau *"
   [ "$(cat $FAKE_SEEN)" = zink ]
+  [ "$(cat $FAKE_SEEN.vk)" = "$WHOMBAT_RENDER_DRIVERS/share/vulkan/icd.d/nouveau_icd.x86_64.json" ]
+  echo "== NVIDIA, a newer card mesa has no name for yet"
+  fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
+  FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(NVK GB206)","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "gpu card0 renderD128 nouveau *"
+  echo "== an NVIDIA display that zink drew on another chip's Vulkan: software"
+  fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
+  FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(AMD Radeon Graphics (RADV RAPHAEL_MENDOCINO))","version":"OpenGL ES 3.2 Mesa"}' expect "software (NVIDIA without NVK*"
+  echo "== a driver with a vendor but no renderer: software"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  FAKE_PROBE='{"vendor":"AMD","renderer":"","version":"OpenGL ES 3.2 Mesa"}' expect "software (the probe didn't name the driver)"
+  echo "== a damaged verdict or a clock that went back: one failure, not off"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  expect "gpu card1 *"; $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" none
+  key=$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)
+  echo "ok x1" > $WHOMBAT_RENDER_STATE/gpu-$key
+  SERVICE_RESULT=exit-code $render stopped; want_verdict "ok 1000000"
+  expect "gpu card1 *"
+  echo "ok 2000000" > $WHOMBAT_RENDER_STATE/gpu-$key
+  SERVICE_RESULT=exit-code $render stopped; want_verdict "ok 1000000"
   echo "== NVIDIA before Turing: NVK runs, but without its clocks: software"
   fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
   FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(NVIDIA GeForce GTX 1060 6GB (NVK GP106))","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "software (NVIDIA before Turing*"
@@ -248,9 +268,9 @@ runCommand "kiosk-render-check" { } ''
   # The stop's first step doesn't wait for it.
   MAINPID=42 $render stopping; [ -e $WHOMBAT_RENDER_STATE/stop-requested ]
   kill $holder; wait $holder || true
-  echo "== nouveau's own driver: Chromium refuses it"
+  echo "== nouveau's own OpenGL driver: Chromium refuses it"
   fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
-  FAKE_PROBE='{"vendor":"nouveau","renderer":"NV124","version":"OpenGL ES 3.2 Mesa"}' expect "software (Chromium refuses nouveau*"
+  FAKE_PROBE='{"vendor":"nouveau","renderer":"NV124","version":"OpenGL ES 3.2 Mesa"}' expect "software (NVIDIA without NVK*"
 
   echo "== VMs: virgl with the host's chip, virgl on llvmpipe, 2D-only and emulated adapters"
   fresh; card 0 virtio_gpu 1 renderD128 0x1af4 Virtual-1=connected

@@ -789,7 +789,9 @@ in
           on_chip()
           machine.succeed("pkill -SEGV -u whombat-kiosk -f 'chromium.*--app='")
           machine.wait_until_succeeds("grep -q '^failed ' /var/lib/whombat-kiosk/gpu-k1", timeout=30)
-          machine.wait_until_succeeds("journalctl -u whombat-kiosk --no-pager | grep -q 'the kiosk stopped on the graphics chip'", timeout=30)
+          # ExecStopPost= decided it (not the next start finding the leftover).
+          print(machine.execute("journalctl --no-pager | grep 'graphics chip' | tail -n 5")[1])
+          machine.wait_until_succeeds("journalctl --no-pager | grep -q 'whombat-kiosk: the kiosk stopped on the graphics chip'", timeout=30)
           machine.succeed("rm /var/lib/whombat-kiosk/gpu-k1")
 
       with subtest("four kiosk crashes in a row: the text console takes tty1 (CG-05)"):

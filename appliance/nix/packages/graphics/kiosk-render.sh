@@ -75,7 +75,8 @@ countFailure() {
     "ok "*)
       t=${v#ok }
       case $t in "" | *[!0-9]*) t=0 ;; esac
-      if [ $((now - t)) -lt 86400 ]; then setVerdict "$1" "failed $now"; else setVerdict "$1" "ok $now"; fi
+      # A clock that went back can't tell: that failure counts as the first.
+      if [ "$now" -ge "$t" ] && [ $((now - t)) -lt 86400 ]; then setVerdict "$1" "failed $now"; else setVerdict "$1" "ok $now"; fi
       ;;
     ok) setVerdict "$1" "ok $now" ;;
   esac
@@ -182,7 +183,9 @@ choose() {
   # NVIDIA: its own OpenGL driver isn't in the image (Chromium refuses it); zink draws OpenGL through NVK (Turing and
   # newer), and on older cards the probe fails. The probe's output goes to files, so a child it leaves behind can't
   # hold this up, and a probe that ignores the time limit is killed.
-  if [ "$drv" = nouveau ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink; fi
+  if [ "$drv" = nouveau ]; then
+    export MESA_LOADER_DRIVER_OVERRIDE=zink VK_DRIVER_FILES="$drivers/share/vulkan/icd.d/nouveau_icd.x86_64.json"
+  fi
   local ok=1
   MESA_SHADER_CACHE_DISABLE=1 timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" \
     2>"$state/probe.err" 9>&- || ok=""
@@ -205,26 +208,31 @@ choose() {
   out=$(head -c 4096 "$state/probe.out")
   vendor=$(printf '%s' "$out" | jq -r '.vendor // ""' 2>/dev/null || true)
   renderer=$(printf '%s' "$out" | jq -r '.renderer // ""' 2>/dev/null || true)
+  if [ -z "$renderer" ]; then
+    failChip "$key"
+    software "(the probe didn't name the driver)"
+  fi
   case "${vendor,,} ${renderer,,}" in
     *llvmpipe* | *softpipe* | *swrast* | *lavapipe* | *swiftshader*)
       failChip "$key"
       software "(only a software renderer: $renderer)"
       ;;
-    nouveau*)
-      failChip "$key"
-      software "(Chromium refuses nouveau's own driver: $renderer)"
-      ;;
-    *"(nvk tu"* | *"(nvk ga"* | *"(nvk ad"* | *"(nvk gb"*) ;;
-    *nvk*)
-      # NVK runs on Maxwell, Pascal and Volta too, but nouveau can't raise their clocks there: slower than software.
-      failChip "$key"
-      software "(NVIDIA before Turing: $renderer)"
-      ;;
-    " ")
-      failChip "$key"
-      software "(the probe didn't name the driver)"
-      ;;
   esac
+  # NVIDIA only through NVK on Turing or newer (TU, GA, AD, GB): Chromium refuses nouveau's own OpenGL driver, and
+  # NVK on Maxwell, Pascal and Volta runs without the card's clocks, slower than software.
+  if [ "$drv" = nouveau ]; then
+    case ${renderer,,} in
+      *"(nvk tu"* | *"(nvk ga"* | *"(nvk ad"* | *"(nvk gb"*) ;;
+      *nvk*)
+        failChip "$key"
+        software "(NVIDIA before Turing: $renderer)"
+        ;;
+      *)
+        failChip "$key"
+        software "(NVIDIA without NVK: $vendor $renderer)"
+        ;;
+    esac
+  fi
   echo "gpu $card $node $drv $key $renderer"
 }
 
