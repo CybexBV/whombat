@@ -4,11 +4,49 @@
 import type { HouseCapabilityState } from '@whombat/core';
 import type {
   InstanceEvents,
+  InstanceHealthReason,
+  InstanceStore,
   IntegrationContext,
   MdnsService,
+  NativeActionRequest,
   NativeDevice,
+  SerialDeviceInfo,
   SsdpReply,
 } from './integration.js';
+
+export interface MemoryInstanceStore extends InstanceStore {
+  readonly entries: Map<string, string>;
+}
+
+/** In-memory `InstanceStore` for tests, keeping entries inspectable across simulated restarts. */
+export function createMemoryStore(initial?: Record<string, string>): MemoryInstanceStore {
+  const entries = new Map<string, string>(initial ? Object.entries(initial) : undefined);
+  return {
+    entries,
+    async get(key) {
+      return entries.get(key) ?? null;
+    },
+    async set(key, value) {
+      entries.set(key, value);
+    },
+    async delete(key) {
+      entries.delete(key);
+    },
+    async list(prefix) {
+      const keys = [...entries.keys()];
+      return prefix ? keys.filter((k) => k.startsWith(prefix)) : keys;
+    },
+    async clear(prefix) {
+      if (!prefix) {
+        entries.clear();
+        return;
+      }
+      for (const k of [...entries.keys()]) {
+        if (k.startsWith(prefix)) entries.delete(k);
+      }
+    },
+  };
+}
 
 export interface RecordedReply {
   /** Method and URL the reply answers, such as `GET https://192.0.2.10/clip/v2/resource/light`. */
@@ -32,6 +70,18 @@ export interface FakeNetwork {
   mdns?: Record<string, MdnsService[]>;
   /** SSDP replies by search target. */
   ssdp?: Record<string, SsdpReply[]>;
+  /** Optional per-instance persistent key-value store (defaults to an in-memory store). */
+  store?: InstanceStore;
+  /** Serial devices reported by `ctx.serialDevices()` in tests. */
+  serialDevices?: SerialDeviceInfo[];
+  /** Optional fake `ctx.serialBridge()` implementation in tests. */
+  serialBridge?: IntegrationContext['serialBridge'];
+  /** Optional `ctx.dataDir` path in tests. */
+  dataDir?: string;
+  /** Optional `ctx.listenerPorts` assigned to the integration in tests. */
+  listenerPorts?: readonly number[];
+  /** Optional `ctx.localAddress` (plain home-network IPv4 or null) in tests. */
+  localAddress?: string | null;
 }
 
 export function fakeContext(
@@ -75,6 +125,16 @@ export function fakeContext(
     signal: controller.signal,
     mdns: async (type) => network.mdns?.[type] ?? [],
     ssdp: async (st) => network.ssdp?.[st] ?? [],
+    ...(network.serialDevices !== undefined
+      ? { serialDevices: async () => network.serialDevices ?? [] }
+      : {}),
+    ...(network.serialBridge !== undefined ? { serialBridge: network.serialBridge } : {}),
+    ...(network.dataDir !== undefined ? { dataDir: network.dataDir } : {}),
+    ...(network.listenerPorts !== undefined
+      ? { listenerPorts: Object.freeze([...network.listenerPorts]) }
+      : {}),
+    ...(network.localAddress !== undefined ? { localAddress: network.localAddress } : {}),
+    store: network.store ?? createMemoryStore(),
     advance(ms) {
       const until = now + ms;
       for (;;) {
@@ -96,7 +156,9 @@ export interface RecordedEvents extends InstanceEvents {
   deviceLists: NativeDevice[][];
   states: { deviceKey: string; capabilityKey: string; state: HouseCapabilityState }[];
   healths: boolean[];
+  healthReasons: (InstanceHealthReason | undefined)[];
   pressed: { deviceKey: string; capabilityKey: string; kind: string; at: number }[];
+  configs: unknown[];
 }
 
 export function recordEvents(): RecordedEvents {
@@ -104,11 +166,28 @@ export function recordEvents(): RecordedEvents {
     deviceLists: [],
     states: [],
     healths: [],
+    healthReasons: [],
     pressed: [],
+    configs: [],
     devices: (d) => rec.deviceLists.push(d),
     state: (deviceKey, capabilityKey, state) => rec.states.push({ deviceKey, capabilityKey, state }),
-    health: (a) => rec.healths.push(a),
+    health: (a, reason) => {
+      rec.healths.push(a);
+      rec.healthReasons.push(reason);
+    },
     event: (deviceKey, capabilityKey, e) => rec.pressed.push({ deviceKey, capabilityKey, ...e }),
+    config: (c) => rec.configs.push(c),
   };
   return rec;
+}
+
+/**
+ * An action request as the host hands it over: in time (20 s from now) with a signal that never aborts, unless the
+ * test passes its own `notAfter` or `signal`.
+ */
+export function actionRequest(
+  req: Omit<NativeActionRequest, 'notAfter' | 'signal'> &
+    Partial<Pick<NativeActionRequest, 'notAfter' | 'signal'>>,
+): NativeActionRequest {
+  return { notAfter: Date.now() + 20_000, signal: new AbortController().signal, ...req };
 }

@@ -52,4 +52,11 @@ export const HOUSE_SETTINGS = {
   'screen.house.state': NONE,
   'screen.house.act': NONE,
   'screen.house.image': NONE,
+  'house.native.found': NONE,
+  'house.native.setupBegin': NONE,
+  'house.native.setupContinue': NONE,
+  'house.native.setupCancel': NONE,
+  'house.native.instances': NONE,
+  'house.native.instanceRemove': NONE,
+  'house.native.deviceRemove': NONE,
 } as const satisfies Record<HouseApiOpName | HouseSessionOpName, AssistantSetting>;

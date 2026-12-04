@@ -2,8 +2,8 @@
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
 Decisions and their reasons: [house.md](../decisions/house.md), [house-members.md](../decisions/house-members.md),
-[house-scenes.md](../decisions/house-scenes.md), [house-presence-alerts.md](../decisions/house-presence-alerts.md) and
-[house-room-screens.md](../decisions/house-room-screens.md).
+[house-scenes.md](../decisions/house-scenes.md), [house-presence-alerts.md](../decisions/house-presence-alerts.md),
+[house-room-screens.md](../decisions/house-room-screens.md) and [house-service.md](../decisions/house-service.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
 (house, temperature unit, spot and geofence radius, groups, rooms, devices, capability ids, classes, limits, cold
@@ -107,6 +107,9 @@ state and people's coordinates never enter Postgres.
   - `victron-engine.ts`: read-only Victron engine wrapping `loadVictron` for Technical devices (carrying distinct
     `nameKey` values per reading path, `nameNumber` for numbered GX devices like "Solar charger 1", and `phase` for
     `L1`–`L3` readings until renamed by the owner) and the status line's grid power figure.
+  - `native-engine.ts`, `native-token.ts`, `native-setup.ts`, `native-marker.ts`: native House engine (`engine: 'native'`)
+    talking to `@whombat/house` over `WHOMBAT_HOUSE_SOCKET`, sealed hello-token management (`appliance_state.house_service_token_enc`),
+    native setup session coordination and `house-setup-file` chunked uploads, and manager marker updates (`POST /v1/house/native`).
   - `protect-engine.ts`: read-only UniFi Protect engine wrapping the Protect integration for cameras (with still
     snapshots via `/v1/cameras/<id>/snapshot?highQuality=false`) and door/temperature/humidity/light/battery sensors
     (reporting `lastChanged: null` from polls and skipping `mountType === 'leak'` sensors until Protect's leak flag is
@@ -154,13 +157,111 @@ state and people's coordinates never enter Postgres.
   shapes, `applyRoomScreenLiveUpdate`, `roomScreenWidgets`, and fixtures) and `packages/client/src/session/room-screen.ts`
   (`RoomScreenController` plus `sessionOps` wrappers for `house.roomScreens.*` and `screen.house.*`).
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
-  `0083_house_inventory`, `0084_house_scenes`, `0085_house_presence_alerts` and `0086_house_room_screens`: `houses`
+  `0083_house_inventory`, `0084_house_scenes`, `0085_house_presence_alerts`, `0086_house_room_screens` and
+  `0088_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
+  `house_sources.native_integration`): `houses`
   (including `spot`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`,
   `house_devices` (including `name_number`), `house_capabilities` (including `phase` and `cold_watch`), `house_scenes`,
   `house_for_you`, `house_people_map`, `house_permissions`, `house_actions` (with nullable `scene_id`),
   `house_inventories` (last read snapshot and sealed short-lived Home Assistant admin token),
   `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_alert_events`,
   `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), and `principals.revoked_at`.
+- Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
+  esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
+  server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
+
+## Native house service (`@whombat/house`)
+
+- **Process, store, and sealing (`apps/house/src/`)**:
+  - `main.ts` reads `WHOMBAT_HOUSE_STATE`, `WHOMBAT_HOUSE_SOCKET`, `WHOMBAT_HOUSE_BACKUP`, the 32-byte sealing key from
+    `$CREDENTIALS_DIRECTORY/house.key` (or `WHOMBAT_HOUSE_KEY_FILE` in development), `WHOMBAT_HOUSE_LISTEN_PORTS` and
+    `WHOMBAT_HOUSE_BRIDGE_PORTS`, opens the SQLite store, binds the `0660` Unix socket, signals `sd_notify READY=1` via
+    `systemd-notify` once both are open, starts the integration host in the background, and stops gracefully on
+    `SIGTERM`/`SIGINT` (`STOPPING=1`). A stray uncaught error or rejection is logged and the program keeps running
+    (`crash-guard.ts`). The bundle build (`scripts/build.mjs`) fails on any native addon.
+  - `store/store.ts`, `store/migrations.ts`, `store/seal.ts`: `node:sqlite` (`DatabaseSync`, WAL mode) with additive
+    migrations and a stored compatibility floor (`store_version`, `store_floor`), `instances` with AES-256-GCM sealed
+    config (fresh 12-byte random nonce per write, AAD binding instance id and integration), `instance_kv` for each
+    instance's sealed keys (`ctx.store`), `integration_ports`, `cached_devices` and `cached_states` for immediate
+    readings across restarts, and the SHA-256 hash of the service token bound on the first `hello`. The cache is
+    written with `synchronous = NORMAL`; config, keys, the token, ports and the pause flag with `FULL`.
+  - `host/host.ts` and `net/` (`interfaces.ts`, `mdns.ts`, `ssdp.ts`, `fetch.ts`, `serial.ts`): runs every integration
+    listed in `INTEGRATIONS` (`src/integrations/index.ts`); gives each integration its own `listenerPorts` from
+    `WHOMBAT_HOUSE_LISTEN_PORTS` (kept in `integration_ports`, the same for its setups and every instance); supplies
+    `localAddress` (restarting running instances when the box's address moves); calls optional `remove(ctx, config)`
+    on permanent instance removal before forgetting config (`stop()` stays the restart path); runs shared mDNS
+    (`UDP 5353`, `224.0.0.251`) and SSDP M-SEARCH (the listener block's first port, `239.255.255.250`) discovery
+    joined on every home-network IPv4 interface; runs config migrations (`migrateConfig`), per-instance restart
+    backoff, actions, camera stills and live pushes (`devices_changed`, `state_changed`, `health_changed`, `event`).
+    An instance's timer that throws restarts only that instance (a `stop()` that throws doesn't keep it down, and a
+    removed instance never starts again); devices, readings and found things that don't fit the contract are cut or
+    left out one by one, and readings of devices the instance doesn't list are dropped; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
+    action gets `notAfter` (at most 20 s ahead) and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
+    1 s later, if it throws or if its answer doesn't fit (only the integration answers `failed`, when it knows nothing
+    was sent). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
+    `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
+  - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
+    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
+    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
+    and by themselves an hour after their last turn or file piece (the server ends them sooner); staging an earlier run
+    left is cleared at start; setup files arrive in pieces (one file held at a time, sha256 checked), and a
+    setup that finishes with an existing instance's `uniqueKey` asks to set it up again (repair: new config, same id,
+    devices, data folder and stored keys).
+  - `socket/server.ts`: answers signed-in requests side by side and never waits for an instance to start; stops
+    reading a peer that doesn't read its answers, drops it past 64 MiB unread, and destroys a refused peer.
+- **Socket wire contract (`packages/core/src/house/service-contract.ts`)**: versioned Zod JSON lines accepting the
+  current and previous protocol version (`hello`, `status`, `discover`, `setup.begin`/`continue`/`cancel`,
+  `setup.file`/`fileDone`, `instance.remove`/`enable`/`disable`, `device.remove`, `devices`, `act`, `still`, `export`,
+  `quarantine`, `network`, plus the four push events). Line limits are 16 KiB before authentication and 16 MiB after;
+  setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
+  otherwise): the house service starts it only before then and otherwise answers `not_reached`.
+- **Server native engine and setup ops (session minor `53`, owner only)**:
+  - `NativeHouseEngine` (`apps/server/src/house/native-engine.ts`) implements `HouseEngine` over `WHOMBAT_HOUSE_SOCKET`
+    using the sealed token in `appliance_state.house_service_token_enc` (or `WHOMBAT_HOUSE_TOKEN_FILE`), reconnects
+    with exponential backoff, reports a socket outage once across its native sources in `sourcesNotAnswering` with a
+    stable `downSince` and stale readings (a paused house service keeps one paused-since time), maps devices and
+    capabilities via `encodeNativeCapabilityId` / `nativeRoomAreaId`, and resolves climate targets via
+    `resolveClimateTarget` into the source's unit before `act`. A device's door words count in the name its
+    integration reported: the mapping puts them into its capabilities' metadata (`doorKind`, or `deviceClass: door` on
+    an `opening` contact), so the owner renaming it changes nothing. It waits for an action's answer until
+    `notAfter` + 2 s; a request written and then cut off, or answered with something it can't read, is
+    `not_confirmed`, one never sent `not_answering`.
+  - `api.house` adds `house.native.found`, `house.native.setupBegin`, `house.native.setupContinue` (secret op),
+    `house.native.setupCancel`, `house.native.instances` (with each instance's down `reason`),
+    `house.native.instanceRemove` and `house.native.deviceRemove` (both destructive, never resent).
+    `house.native.deviceRemove` asks the house service first and removes the device from the house only after
+    `unpaired` or `forgotten`; a removal cut off or unanswered is `not_confirmed` and keeps the device.
+    `house.devices.set`'s `remove` only hides a device. While a restored box waits in quarantine, `house.native.found`
+    and `house.native.setupBegin` answer `paused_for_restore` at once.
+  - A setup runs from the session of its owner's last turn: 2 minutes after that session ends (unless the owner carries
+    on from a new one), or after 15 minutes without a turn while no file piece arrives for it, it is cancelled in the
+    house service (a housekeeping round every 30 s). Each turn waits as long as its step lets the person take; the
+    session client (`packages/client/src/session/house-setup-wait.ts`) remembers each setup's step and waits its limit
+    and a minute, never less than its usual 10 minutes.
+    Setup files up to 32 KiB travel inline in `house.native.setupContinue`; larger files (up to 64 MiB) use the chunked
+    resumable session upload target `{ type: 'house-setup-file', burrow, setupId, name }` (`managed/resources.ts`), one
+    at a time per box, sent on to the house service in 1 MiB pieces read from the partial file, returning
+    `{ turn, sha256 }` in `stream_done.output`; the same round removes abandoned partial files.
+  - Native instances join a house through the commit pipeline via `house.setup` (`nativeInstanceIds`) or
+    `house.rooms.set` (`addNativeInstanceIds`), and detach via `house.native.instanceRemove` (`house.detach_native_source`)
+    or `house.rooms.set` (`removeSourceIds`).
+  - **The marker** (`native-marker.ts`, `POST /v1/house/native { enabled }` on the manager, which writes or removes
+    `/var/lib/whombat/house-native`; stood in under `$WHOMBAT_HOME/house-native` in development) means the house
+    service is wanted. Opening Add a source or beginning a setup turns it on and waits up to 20 s for the socket (else
+    `house_service_starting`); every start and sync turns it on while any house has a native source and never off; it
+    goes off only when an instance removal leaves the house service with no instance, no setup open and no house with a
+    native source.
+  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0088_house_service` from `runtime_releases` and
+    refuses `house.native.setupBegin`, `house.native.setupContinue`, `house-setup-file` uploads, and native source
+    attachment with `release_gate_closed` while the rollback target predates it.
+  - **Checkpoints and restore quarantine**: `AdminSocket` `POST /drain` (`reason: 'backup'` or full update drain) triggers
+    an idempotent `export` per `requestId`, reporting a `backup` blocker (`house-export`) while in flight and writing
+    a new folder `<exportId>/` in `WHOMBAT_HOUSE_BACKUP` (`house.db` from `VACUUM INTO` with `paused = 'restore'` on the
+    copy only, `house.key`, `data.tar` when instances keep files), then swaps `manifest.json` in to name it (with its
+    sums, read in 1 MiB pieces, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older
+    folders. Restored
+    house services start paused and control nothing (and begin no setup) until the server's
+    `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
 
 ## Discovery, mapping, and outages
 
@@ -486,3 +587,43 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   hidden in House fall back to Home Assistant's direct path from HA's own page, while gone devices are refused).
   Read-only House sources keep Home Assistant's own working buttons for the owner on desk widgets and keep their direct
   action path unchanged, as do non-House Home Assistant connections.
+
+## Apple Home bridge (`apps/house/src/homekit/`)
+
+- The house service exposes an opt-in Apple Home bridge built on `hap-nodejs` (Apache-2.0) and `@homebridge/ciao`
+  (`apps/house/src/homekit/bridge.ts`, `accessory.ts`, `services-controls.ts`, `services-sensors.ts`, `policy.ts`,
+  `convert.ts`, `storage.ts`). It is a self-contained module with injected inputs (`@whombat/core` house snapshots, a
+  push stream, `AsyncIterable`, or per-start stream factory, `act`, `HomeKitStorage`, exposure picks, allocated
+  listener-block `port`, and required home-network `bind` interfaces) and is imported lazily when enabled because
+  `hap-nodejs` loads `source-map-support/register` at import time. Stopping pauses an unowned `AsyncIterable` without
+  closing it (or disposes a factory-created stream and opens a fresh one on restart) so `stop()` → `start()` always
+  resumes following the house; if a stream ends or throws while running, every bridged device is marked unavailable
+  (`SERVICE_COMMUNICATION_FAILURE`) until updates flow again.
+- **Exposure and safety**: nothing is exposed by default. Everyday devices come from `exposedDeviceIds` (excluding
+  unclassified switches/covers, `button` action entities, hidden/gone/unplaced/technical/owner-only devices); doors,
+  locks, gates, garage doors, door contacts, and the alarm require a separate `doors.exposedDeviceIds` pick. The
+  bridge-wide `doors.actionPolicy` defaults to `'read_only'` and permits at most `'safe_only'` (locking locks and
+  arming the alarm only — never moving gates, garage doors, or doors). Full door control (`'allow_act'`) is available
+  only as an explicit per-device override in `doors.devicePolicies` (off by default, with a plain notice that Apple
+  Home automations on the iPhone can then unlock, open, close, or disarm that device too); pulse doors and
+  code-protected locks/alarms always stay read-only. Every write executes through the injected `act` path as the Apple
+  Home principal so Whombat's permissions, climate limits, and action records apply. Unavailable, stale, or unknown
+  states update HAP characteristics with `HapStatusError(SERVICE_COMMUNICATION_FAILURE)` rather than falling back to
+  off, closed, clear, or disarmed.
+- **Mapping and stability**: maps lights (on, brightness, mired colour temperature, HSV ↔ RGB, coalescing parallel HAP
+  writes in one microtask), everyday switches and outlets, fans (on/off), everyday covers (position, horizontal tilt,
+  hold), thermostats (°C/°F ↔ HAP °C, owner climate limits, mode writable only when `modeActedWith === 'use'`),
+  sensors (temperature, humidity, lux, contact, motion/occupancy, leak, smoke, CO), locks, door/garage covers, and
+  alarms (offering `NIGHT_ARM` as a target only while in night mode, keeping the current target on unknown-target
+  `arming`/`pending`, and targeting `DISARM` when triggered while disarmed). Whenever narrowed thermostat or alarm
+  `validValues` change at runtime, the bridge triggers a HAP configuration update (`c#` bump + mDNS TXT refresh) so
+  paired Apple devices pick up the new mode list. Accessory names prefix the room name without duplicating it; UUIDs
+  derive from `HouseDeviceId` and service subtypes from `HouseCapabilityId`; partial snapshots keep already-bridged
+  devices as unavailable rather than removing them; and the 149-accessory HAP cap preserves already-bridged devices
+  first.
+- **Pairing, storage, and networking**: a MAC-routed `HAPStorage` adapter stores bridge identity, long-term keys,
+  paired controllers, and the AID/IID cache as UTF-8 JSON strings in the host's sealed `HomeKitStorage` (never creating
+  `node-persist` disk files), clearing stale keys whenever a new identity is minted. The network transport binds `ciao`
+  mDNS to the required `bind` interfaces (while `hap-nodejs` listens on `0.0.0.0`/`::` behind the house service's
+  firewall), catches TCP listen errors with a timeout, serializes `start`/`stop`/`rebind`/`unpair`/`reset`, unlinks
+  rebuilt accessories' `ControllerStorage`, and exposes the setup code and `X-HM://` QR payload.

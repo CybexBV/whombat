@@ -1072,6 +1072,18 @@ const TABLE = {
   'screen.house.state': READ,
   'screen.house.act': RECEIPT,
   'screen.house.image': READ,
+
+  // Whombat House native integrations (session minor `HOUSE_NATIVE_MINOR`): discovery and instance lists are reads;
+  // setup turns act on live setup state (and setupContinue may carry secrets); removing an instance is destructive
+  // and never resent.
+  'house.native.found': READ,
+  'house.native.setupBegin': NEVER,
+  'house.native.setupContinue': NEVER,
+  'house.native.setupCancel': NEVER,
+  'house.native.instances': READ,
+  'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  // Removing one native device may unpair it from its hub or controller: destructive, never resent.
+  'house.native.deviceRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

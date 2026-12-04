@@ -52,6 +52,37 @@ func TestHostsSourceOnlyWithTheService(t *testing.T) {
 	}
 }
 
+// The house service's export is a source and “House” a class only where the box has the house service; with the
+// hosts service too, the house comes after the servers.
+func TestHouseSourceOnlyWithTheService(t *testing.T) {
+	l := Layout{Persist: "/persist", House: true}
+	var src []string
+	for _, s := range l.Sources() {
+		src = append(src, s.Name+"="+s.Path)
+	}
+	if got := strings.Join(src, ","); !strings.HasSuffix(got, ",secrets=/persist/secrets,house=/persist/house-backup") {
+		t.Fatalf("sources %v", got)
+	}
+	var cls []string
+	for _, c := range Classes(Layout{Persist: "/persist", Hosts: true, House: true}) {
+		cls = append(cls, c.ID)
+		if c.ID == "house" && (c.Title != "House" || !c.Covered || !c.Sensitive) {
+			t.Fatalf("house class %+v", c)
+		}
+	}
+	if !strings.Contains(strings.Join(cls, ","), "provider-sessions,servers,house,recovery-references") {
+		t.Fatalf("classes %v", cls)
+	}
+	for _, c := range Classes(Layout{Persist: "/persist"}) {
+		if c.ID == "house" {
+			t.Fatal("a house class without the house service")
+		}
+	}
+	if l.HouseData() != "/persist/house" || HouseStoreFile != HouseExportStore {
+		t.Fatalf("house data %s, store %s", l.HouseData(), HouseStoreFile)
+	}
+}
+
 // The Hermes home is a source of every box (BK-36, NX-466): memory and conversations, and the skills, are in it.
 func TestHermesSource(t *testing.T) {
 	l := Layout{Persist: "/persist"}
@@ -93,7 +124,7 @@ func TestAgentHomeSource(t *testing.T) {
 	}
 }
 
-// docs/runbooks/backup.md carries the rendered table (a box with the hosts service, the full inventory).
+// docs/runbooks/backup.md carries the rendered table (a box with the hosts and the house service, the full inventory).
 func TestRunbookTable(t *testing.T) {
 	b, err := os.ReadFile("../../../docs/runbooks/backup.md")
 	if err != nil {
@@ -104,7 +135,7 @@ func TestRunbookTable(t *testing.T) {
 	if !ok || !ok2 {
 		t.Fatal("no coverage markers in the runbook")
 	}
-	if want := Markdown(Layout{Persist: "/persist", Hosts: true}); doc != want {
+	if want := Markdown(Layout{Persist: "/persist", Hosts: true, House: true}); doc != want {
 		t.Fatalf("docs/runbooks/backup.md differs from the code: go run ./backup/cmd/whombat-backup coverage, between the markers\n%s", want)
 	}
 }

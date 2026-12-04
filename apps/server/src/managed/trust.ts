@@ -92,6 +92,11 @@ export interface SessionPrincipal {
    * (fails closed). Absent for non-display sessions.
    */
   screenKind?: 'desk' | 'room' | null;
+  /**
+   * The session's own key (its presence key), for what lasts only as long as the session: a native House setup left
+   * open is cancelled when it closes. Absent outside a session.
+   */
+  sessionKey?: string;
 }
 
 /**

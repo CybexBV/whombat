@@ -36,6 +36,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { eventFor } from '../../automations/older-apps';
 import { principals } from '../../db/schema/index';
 import { hostsEventFor } from '../../hosts/older-apps';
+import { houseSetupSessionEnded } from '../../house/native-setup';
 import { loadRoomScreenByEndpoint } from '../../house/room-screens';
 import { houseServiceFor } from '../../house/service';
 import { presenceFor } from '../../realtime/presence-tracker';
@@ -390,7 +391,7 @@ export class SessionConnection {
       return false;
     }
     this.minor = version.minor;
-    this.principal = { ...identity, protocolMinor: version.minor };
+    this.principal = { ...identity, protocolMinor: version.minor, sessionKey: this.scope.presenceKey };
     this.runtime.counters.bump('sessionsOpened');
     // Which device opened a session, with which app build and which way: the box's own log of who was here when.
     if (identity.endpoint)
@@ -508,7 +509,7 @@ export class SessionConnection {
     const again = await this.runtime.trust.identify(this.principal.peerId, this.principal.publicKey);
     if (again.endpoint && !again.revoked && !isScreenSession(again)) {
       if (await this.refuseOlderMember(again, this.minor)) return;
-      this.principal = { ...again, protocolMinor: this.minor };
+      this.principal = { ...again, protocolMinor: this.minor, sessionKey: this.scope.presenceKey };
       this.clearUnenrolledTimers();
       this.runtime.sessions.promote(this);
       return;
@@ -568,6 +569,9 @@ export class SessionConnection {
     if (this.scope.presenceKey) {
       presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
       houseServiceFor(this.runtime.services).clearSession(this.scope.presenceKey);
+      // A native House setup the person left open closes soon after their session (a pairing window, a stick's port),
+      // unless they carry on from a new one.
+      houseSetupSessionEnded(this.runtime.services, this.scope.presenceKey);
     }
     await this.sendChain.catch(() => {});
     await this.channel.close().catch(() => this.channel.abort());
@@ -638,7 +642,7 @@ export class SessionConnection {
       if (again.endpoint && !isScreenSession(again)) {
         // Enrolled on this session (claim, invite, recovery) or by an approval: now an enrolled session.
         if (await this.refuseOlderMember(again, this.minor)) return null;
-        this.principal = { ...again, protocolMinor: this.minor };
+        this.principal = { ...again, protocolMinor: this.minor, sessionKey: this.scope.presenceKey };
         this.clearUnenrolledTimers();
         this.runtime.sessions.promote(this);
       } else {

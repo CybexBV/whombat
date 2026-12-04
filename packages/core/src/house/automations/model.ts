@@ -1,0 +1,1035 @@
+/**
+ * Whombat House automation model: triggers, conditions, steps, helpers, named sequences,
+ * presence, house spot, and memoised structural validation.
+ *
+ * A house automation is a row of Whombat's one Automations list (which owns `id`, `name`,
+ * `enabled`, and the outer schema version). `HouseAutomationProgram` is the house part of
+ * that definition, carrying its own monotonic `revision` so newer edits stop older runs.
+ */
+import { z } from 'zod';
+import { isTimeZone, parseCron } from '../../automations/schedule.js';
+import { AutomationId, DstPolicy } from '../../domain/automation.js';
+import {
+  HouseActionCommand,
+  HouseCapabilityGate,
+  HouseCapabilityKind,
+  HouseCapabilityMeta,
+  HouseClimateLimits,
+  HouseDeviceClass,
+  HouseDevicePlacement,
+  HouseEngineKind,
+  HouseTempUnit,
+} from '../../domain/house.js';
+import { HouseCapabilityId, HouseDeviceId, HouseRoomId, HouseSceneId, PrincipalId } from '../../ids.js';
+
+// ---------------------------------------------------------------------------------------------------------------
+// Limits & Defaults
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Maximum total duration sirens may sound per alarm firing (5 minutes). */
+export const SIREN_MAX_RUN_SECONDS = 300;
+/** Default maximum runs per sliding hour for a house automation (no default cooldown). */
+export const DEFAULT_MAX_RUNS_PER_HOUR = 60;
+/** Hard ceiling on runs per hour. */
+export const MAX_RUNS_PER_HOUR = 3600;
+/** Default burst cap: maximum runs per 10-second sliding window. */
+export const DEFAULT_MAX_RUNS_PER_BURST = 10;
+/** Sliding burst window duration in milliseconds (10 seconds). */
+export const BURST_WINDOW_MS = 10_000;
+/** Maximum duration of a single `wait` step (24 hours). */
+export const MAX_WAIT_SECONDS = 86_400;
+/** Maximum hold duration on a trigger or condition (7 days). */
+export const MAX_HOLD_SECONDS = 7 * 86_400;
+/** Maximum duration for a watering valve run or helper timer (24 hours). */
+export const MAX_DURATION_SECONDS = 86_400;
+/** Maximum sunrise/sunset offset in minutes (±6 hours). */
+export const MAX_SUN_OFFSET_MINUTES = 360;
+/** Maximum nesting depth of logical (`all`/`any`/`not`) conditions. */
+export const MAX_CONDITION_DEPTH = 4;
+/** Maximum call depth of named sequences calling other named sequences. */
+export const MAX_SEQUENCE_DEPTH = 5;
+/** Maximum total expanded steps across nested sequences at save time, and default per-run step budget. */
+export const MAX_EXPANDED_STEPS = 500;
+export const MAX_AUTOMATION_TRIGGERS = 16;
+export const MAX_AUTOMATION_CONDITIONS = 32;
+export const MAX_AUTOMATION_ACTIONS = 50;
+export const MAX_SCENE_ACTIONS = 50;
+/** Grace window for normal timer jitter; schedules overdue by more than this are treated as missed. */
+export const MISSED_SCHEDULE_GRACE_MS = 60_000;
+/** Maximum age (ms) of an interrupted action that may be replayed on startup (60 seconds). */
+export const MAX_RECOVERY_REPLAY_AGE_MS = 60_000;
+/** Maximum age (ms) of a capability event accepted by event triggers (2 minutes). */
+export const EVENT_FRESHNESS_MS = 2 * 60_000;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Identifiers & Shared Value Types
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseHelperId = z
+  .string()
+  .regex(/^hhp_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an hhp_ id' })
+  .describe('hhp_ id');
+export type HouseHelperId = z.infer<typeof HouseHelperId>;
+
+export const HouseSequenceId = z
+  .string()
+  .regex(/^hsq_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an hsq_ id' })
+  .describe('hsq_ id');
+export type HouseSequenceId = z.infer<typeof HouseSequenceId>;
+
+export const HouseDeadlineId = z
+  .string()
+  .regex(/^hdl_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an hdl_ id' })
+  .describe('hdl_ id');
+export type HouseDeadlineId = z.infer<typeof HouseDeadlineId>;
+
+/** Optional step identifier within a house automation program or named sequence. */
+export const HouseStepId = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,31}$/, { message: 'Step ids are lowercase letters, digits and _' });
+export type HouseStepId = z.infer<typeof HouseStepId>;
+
+/** Day of week: 0 = Sunday … 6 = Saturday. */
+export const HouseWeekday = z.number().int().min(0).max(6);
+export type HouseWeekday = z.infer<typeof HouseWeekday>;
+
+/** Local wall-clock time `HH:MM` (00:00 through 23:59). */
+export const HouseClockTime = z
+  .string()
+  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Expected HH:MM in 24-hour time' });
+export type HouseClockTime = z.infer<typeof HouseClockTime>;
+
+/** Each sharing household member is Home, Away, or Unknown. */
+export const HousePresenceState = z.enum(['home', 'away', 'unknown']);
+export type HousePresenceState = z.infer<typeof HousePresenceState>;
+
+/** The house's geographic spot and time zone, used to compute sunrise, sunset, and local schedules. */
+export const HouseAutomationSpot = z
+  .object({
+    lat: z.number().min(-90).max(90),
+    lon: z.number().min(-180).max(180),
+    timeZone: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' }),
+  })
+  .strict();
+export type HouseAutomationSpot = z.infer<typeof HouseAutomationSpot>;
+
+/** Current state of the house's alarm mode for gating siren actions. */
+export const HouseAlarmStatus = z
+  .object({
+    armed: z.boolean(),
+    firing: z.boolean(),
+    /** Epoch ms when the current firing began (null when not firing). */
+    firingStartedAt: z.number().int().nonnegative().nullable().optional(),
+  })
+  .strict();
+export type HouseAlarmStatus = z.infer<typeof HouseAlarmStatus>;
+
+/** Discrete state attribute on `HouseCapabilityState`. */
+export const HouseStateAttribute = z.enum([
+  'on',
+  'contactOpen',
+  'coverState',
+  'lockState',
+  'alarmState',
+  'hvacMode',
+  'hvacAction',
+  'mediaState',
+  'direction',
+  'available',
+  'value',
+]);
+export type HouseStateAttribute = z.infer<typeof HouseStateAttribute>;
+
+/** Numeric attribute on `HouseCapabilityState`. */
+export const HouseNumericAttribute = z.enum([
+  'brightness',
+  'colorTempK',
+  'position',
+  'tilt',
+  'temperature',
+  'targetTemp',
+  'powerW',
+  'energyKwh',
+  'value',
+]);
+export type HouseNumericAttribute = z.infer<typeof HouseNumericAttribute>;
+
+/** State token compared case-insensitively (`on`, `off`, `open`, `closed`, `locked`, `triggered`…). */
+export const HouseStateToken = z.string().trim().min(1).max(64);
+export type HouseStateToken = z.infer<typeof HouseStateToken>;
+
+export const HouseSunEvent = z.enum(['sunrise', 'sunset']);
+export type HouseSunEvent = z.infer<typeof HouseSunEvent>;
+
+export const HouseNoticeSeverity = z.enum(['info', 'warning', 'alert']);
+export type HouseNoticeSeverity = z.infer<typeof HouseNoticeSeverity>;
+
+/** What happens when an automation or named sequence starts again while already running. */
+export const HouseAutomationMode = z.enum(['restart', 'ignore']);
+export type HouseAutomationMode = z.infer<typeof HouseAutomationMode>;
+
+/** What happens when a step fails or is refused during a run. */
+export const HouseStepErrorPolicy = z.enum(['continue', 'stop']);
+export type HouseStepErrorPolicy = z.infer<typeof HouseStepErrorPolicy>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Helpers (Mode switch, Number, Timer)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseModeHelperDefinition = z
+  .object({
+    kind: z.literal('mode'),
+    id: HouseHelperId,
+    name: z.string().trim().min(1).max(120),
+    initial: z.boolean().default(false),
+  })
+  .strict();
+export type HouseModeHelperDefinition = z.infer<typeof HouseModeHelperDefinition>;
+
+export const HouseNumberHelperDefinition = z
+  .object({
+    kind: z.literal('number'),
+    id: HouseHelperId,
+    name: z.string().trim().min(1).max(120),
+    min: z.number().refine(Number.isFinite),
+    max: z.number().refine(Number.isFinite),
+    step: z.number().positive().refine(Number.isFinite).optional(),
+    unit: z.string().max(32).optional(),
+    initial: z.number().refine(Number.isFinite),
+  })
+  .strict()
+  .refine((v) => v.min <= v.max, { message: 'Helper min must not exceed max' })
+  .refine((v) => v.initial >= v.min && v.initial <= v.max, {
+    message: 'Helper initial value must lie within [min, max]',
+  });
+export type HouseNumberHelperDefinition = z.infer<typeof HouseNumberHelperDefinition>;
+
+export const HouseTimerHelperDefinition = z
+  .object({
+    kind: z.literal('timer'),
+    id: HouseHelperId,
+    name: z.string().trim().min(1).max(120),
+    defaultDurationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS),
+  })
+  .strict();
+export type HouseTimerHelperDefinition = z.infer<typeof HouseTimerHelperDefinition>;
+
+export const HouseHelperDefinition = z.discriminatedUnion('kind', [
+  HouseModeHelperDefinition,
+  HouseNumberHelperDefinition,
+  HouseTimerHelperDefinition,
+]);
+export type HouseHelperDefinition = z.infer<typeof HouseHelperDefinition>;
+
+export const HouseHelperTimerStatus = z.enum(['idle', 'running', 'paused']);
+export type HouseHelperTimerStatus = z.infer<typeof HouseHelperTimerStatus>;
+
+export const HouseHelperState = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('mode'),
+      on: z.boolean(),
+      changedAt: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('number'),
+      value: z.number().refine(Number.isFinite),
+      changedAt: z.number().int().nonnegative(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('timer'),
+      status: HouseHelperTimerStatus,
+      durationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS),
+      endsAt: z.number().int().nonnegative().nullable(),
+      remainingMs: z.number().int().nonnegative().nullable(),
+      changedAt: z.number().int().nonnegative(),
+    })
+    .strict(),
+]);
+export type HouseHelperState = z.infer<typeof HouseHelperState>;
+
+/** Creates the initial runtime state for a helper definition at `nowMs`. */
+export function initialHelperState(def: HouseHelperDefinition, nowMs: number): HouseHelperState {
+  switch (def.kind) {
+    case 'mode':
+      return { kind: 'mode', on: def.initial, changedAt: nowMs };
+    case 'number':
+      return { kind: 'number', value: def.initial, changedAt: nowMs };
+    case 'timer':
+      return {
+        kind: 'timer',
+        status: 'idle',
+        durationSeconds: def.defaultDurationSeconds,
+        endsAt: null,
+        remainingMs: null,
+        changedAt: nowMs,
+      };
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Triggers
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseStateTrigger = z
+  .object({
+    kind: z.literal('state'),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    attribute: HouseStateAttribute.optional(),
+    to: HouseStateToken,
+    from: HouseStateToken.optional(),
+    forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+  })
+  .strict();
+export type HouseStateTrigger = z.infer<typeof HouseStateTrigger>;
+
+export const HouseNumericTrigger = z
+  .object({
+    kind: z.literal('numeric'),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    attribute: HouseNumericAttribute.optional(),
+    above: z.number().refine(Number.isFinite).optional(),
+    below: z.number().refine(Number.isFinite).optional(),
+    forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+  })
+  .strict()
+  .refine((v) => v.above !== undefined || v.below !== undefined, {
+    message: 'Numeric trigger needs above, below, or both',
+  })
+  .refine((v) => v.above === undefined || v.below === undefined || v.above < v.below, {
+    message: 'Numeric trigger above must be less than below when both are set',
+  });
+export type HouseNumericTrigger = z.infer<typeof HouseNumericTrigger>;
+
+export const HouseSunTrigger = z
+  .object({
+    kind: z.literal('sun'),
+    event: HouseSunEvent,
+    offsetMinutes: z.number().int().min(-MAX_SUN_OFFSET_MINUTES).max(MAX_SUN_OFFSET_MINUTES).default(0),
+    days: z.array(HouseWeekday).min(1).max(7).optional(),
+  })
+  .strict();
+export type HouseSunTrigger = z.infer<typeof HouseSunTrigger>;
+
+export const HouseCronSchedule = z
+  .object({
+    kind: z.literal('cron'),
+    expr: z
+      .string()
+      .trim()
+      .min(9)
+      .max(120)
+      .refine(
+        (expr) => {
+          try {
+            parseCron(expr);
+            return true;
+          } catch {
+            return false;
+          }
+        },
+        { message: 'Invalid five-field cron expression' },
+      ),
+  })
+  .strict();
+
+export const HouseIntervalSchedule = z
+  .object({
+    kind: z.literal('interval'),
+    everyMinutes: z
+      .number()
+      .int()
+      .min(1)
+      .max(7 * 24 * 60),
+    /** Optional saved anchor (epoch ms) so interval schedules survive restarts and re-syncs without drifting. */
+    anchor: z.number().int().nonnegative().optional(),
+  })
+  .strict();
+
+export const HouseScheduleSpec = z.discriminatedUnion('kind', [HouseCronSchedule, HouseIntervalSchedule]);
+export type HouseScheduleSpec = z.infer<typeof HouseScheduleSpec>;
+
+export const HouseScheduleTrigger = z
+  .object({
+    kind: z.literal('schedule'),
+    schedule: HouseScheduleSpec,
+    timeZone: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' })
+      .optional(),
+    dst: DstPolicy.default({ skipped: 'shift', repeated: 'once' }),
+  })
+  .strict();
+export type HouseScheduleTrigger = z.infer<typeof HouseScheduleTrigger>;
+
+export const HouseEventTrigger = z
+  .object({
+    kind: z.literal('event'),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    eventKind: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict();
+export type HouseEventTrigger = z.infer<typeof HouseEventTrigger>;
+
+export const HousePresenceTriggerEvent = z.enum(['arrives', 'leaves', 'everyone_away', 'first_home']);
+export type HousePresenceTriggerEvent = z.infer<typeof HousePresenceTriggerEvent>;
+
+export const HousePresenceTrigger = z
+  .object({
+    kind: z.literal('presence'),
+    event: HousePresenceTriggerEvent,
+    personId: PrincipalId.optional(),
+    forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+  })
+  .strict()
+  .refine((v) => v.personId === undefined || v.event === 'arrives' || v.event === 'leaves', {
+    message: 'personId is only valid for arrives or leaves triggers',
+  });
+export type HousePresenceTrigger = z.infer<typeof HousePresenceTrigger>;
+
+export const HouseHelperTrigger = z.discriminatedUnion('change', [
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      change: z.literal('mode'),
+      to: z.boolean(),
+      forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      change: z.literal('numeric'),
+      above: z.number().refine(Number.isFinite).optional(),
+      below: z.number().refine(Number.isFinite).optional(),
+      forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+    })
+    .strict()
+    .refine((v) => v.above !== undefined || v.below !== undefined, {
+      message: 'Helper numeric trigger needs above, below, or both',
+    })
+    .refine((v) => v.above === undefined || v.below === undefined || v.above < v.below, {
+      message: 'Helper numeric trigger above must be less than below when both are set',
+    }),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      change: z.literal('timer'),
+      event: z.enum(['started', 'finished', 'cancelled', 'paused', 'resumed']),
+    })
+    .strict(),
+]);
+export type HouseHelperTrigger = z.infer<typeof HouseHelperTrigger>;
+
+export const HouseAutomationTrigger = z.union([
+  HouseStateTrigger,
+  HouseNumericTrigger,
+  HouseSunTrigger,
+  HouseScheduleTrigger,
+  HouseEventTrigger,
+  HousePresenceTrigger,
+  HouseHelperTrigger,
+]);
+export type HouseAutomationTrigger = z.infer<typeof HouseAutomationTrigger>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Conditions
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseStateCondition = z
+  .object({
+    kind: z.literal('state'),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    attribute: HouseStateAttribute.optional(),
+    is: z.union([HouseStateToken, z.array(HouseStateToken).min(1).max(16)]).optional(),
+    isNot: z.union([HouseStateToken, z.array(HouseStateToken).min(1).max(16)]).optional(),
+    forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+  })
+  .strict()
+  .refine((v) => v.is !== undefined || v.isNot !== undefined, {
+    message: 'State condition requires is or isNot',
+  });
+export type HouseStateCondition = z.infer<typeof HouseStateCondition>;
+
+export const HouseNumericCondition = z
+  .object({
+    kind: z.literal('numeric'),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    attribute: HouseNumericAttribute.optional(),
+    above: z.number().refine(Number.isFinite).optional(),
+    below: z.number().refine(Number.isFinite).optional(),
+  })
+  .strict()
+  .refine((v) => v.above !== undefined || v.below !== undefined, {
+    message: 'Numeric condition requires above, below, or both',
+  })
+  .refine((v) => v.above === undefined || v.below === undefined || v.above < v.below, {
+    message: 'Numeric condition above must be less than below when both are set',
+  });
+export type HouseNumericCondition = z.infer<typeof HouseNumericCondition>;
+
+export const HousePresenceCondition = z
+  .object({
+    kind: z.literal('presence'),
+    match: z.enum(['person_home', 'person_away', 'anyone_home', 'everyone_away']),
+    personId: PrincipalId.optional(),
+  })
+  .strict()
+  .refine(
+    (v) =>
+      v.match === 'person_home' || v.match === 'person_away'
+        ? v.personId !== undefined
+        : v.personId === undefined,
+    { message: 'personId is required for person_home/person_away and disallowed for household checks' },
+  );
+export type HousePresenceCondition = z.infer<typeof HousePresenceCondition>;
+
+export const HouseTimeCondition = z
+  .object({
+    kind: z.literal('time'),
+    after: HouseClockTime.optional(),
+    before: HouseClockTime.optional(),
+    days: z.array(HouseWeekday).min(1).max(7).optional(),
+    timeZone: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine((tz) => isTimeZone(tz), { message: 'Unknown IANA time zone' })
+      .optional(),
+  })
+  .strict()
+  .refine((v) => v.after !== undefined || v.before !== undefined || v.days !== undefined, {
+    message: 'Time condition requires after, before, or days',
+  });
+export type HouseTimeCondition = z.infer<typeof HouseTimeCondition>;
+
+export const HouseSunCondition = z.union([
+  z
+    .object({
+      kind: z.literal('sun'),
+      is: z.enum(['day', 'night']),
+      sunriseOffsetMinutes: z
+        .number()
+        .int()
+        .min(-MAX_SUN_OFFSET_MINUTES)
+        .max(MAX_SUN_OFFSET_MINUTES)
+        .default(0),
+      sunsetOffsetMinutes: z
+        .number()
+        .int()
+        .min(-MAX_SUN_OFFSET_MINUTES)
+        .max(MAX_SUN_OFFSET_MINUTES)
+        .default(0),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('sun'),
+      after: HouseSunEvent.optional(),
+      afterOffsetMinutes: z
+        .number()
+        .int()
+        .min(-MAX_SUN_OFFSET_MINUTES)
+        .max(MAX_SUN_OFFSET_MINUTES)
+        .default(0),
+      before: HouseSunEvent.optional(),
+      beforeOffsetMinutes: z
+        .number()
+        .int()
+        .min(-MAX_SUN_OFFSET_MINUTES)
+        .max(MAX_SUN_OFFSET_MINUTES)
+        .default(0),
+    })
+    .strict()
+    .refine((v) => v.after !== undefined || v.before !== undefined, {
+      message: 'Sun condition requires is, after, or before',
+    }),
+]);
+export type HouseSunCondition = z.infer<typeof HouseSunCondition>;
+
+export const HouseHelperCondition = z.discriminatedUnion('check', [
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      check: z.literal('mode'),
+      is: z.boolean(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      check: z.literal('number'),
+      equals: z.number().refine(Number.isFinite).optional(),
+      above: z.number().refine(Number.isFinite).optional(),
+      below: z.number().refine(Number.isFinite).optional(),
+    })
+    .strict()
+    .refine((v) => v.equals !== undefined || v.above !== undefined || v.below !== undefined, {
+      message: 'Helper number condition requires equals, above, or below',
+    }),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      check: z.literal('timer'),
+      status: HouseHelperTimerStatus,
+    })
+    .strict(),
+]);
+export type HouseHelperCondition = z.infer<typeof HouseHelperCondition>;
+
+export type HouseAutomationCondition =
+  | HouseStateCondition
+  | HouseNumericCondition
+  | HousePresenceCondition
+  | HouseTimeCondition
+  | HouseSunCondition
+  | HouseHelperCondition
+  | { kind: 'all'; conditions: HouseAutomationCondition[] }
+  | { kind: 'any'; conditions: HouseAutomationCondition[] }
+  | { kind: 'not'; condition: HouseAutomationCondition };
+
+export const HouseAutomationCondition: z.ZodType<HouseAutomationCondition> = z.lazy(() =>
+  z.union([
+    HouseStateCondition,
+    HouseNumericCondition,
+    HousePresenceCondition,
+    HouseTimeCondition,
+    HouseSunCondition,
+    HouseHelperCondition,
+    z
+      .object({
+        kind: z.literal('all'),
+        conditions: z.array(HouseAutomationCondition).min(1).max(MAX_AUTOMATION_CONDITIONS),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('any'),
+        conditions: z.array(HouseAutomationCondition).min(1).max(MAX_AUTOMATION_CONDITIONS),
+      })
+      .strict(),
+    z
+      .object({
+        kind: z.literal('not'),
+        condition: HouseAutomationCondition,
+      })
+      .strict(),
+  ]),
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Actions & Steps (including foreign server steps for mixed automations)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseCapabilityAction = z
+  .object({
+    kind: z.literal('capability'),
+    id: HouseStepId.optional(),
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    command: HouseActionCommand,
+    durationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS).optional(),
+    onError: HouseStepErrorPolicy.default('continue'),
+  })
+  .strict();
+export type HouseCapabilityAction = z.infer<typeof HouseCapabilityAction>;
+
+export const HouseRunSceneAction = z
+  .object({
+    kind: z.literal('scene'),
+    id: HouseStepId.optional(),
+    sceneId: HouseSceneId,
+    onError: HouseStepErrorPolicy.default('continue'),
+  })
+  .strict();
+export type HouseRunSceneAction = z.infer<typeof HouseRunSceneAction>;
+
+export const HouseHelperOperation = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('mode_on') }).strict(),
+  z.object({ op: z.literal('mode_off') }).strict(),
+  z.object({ op: z.literal('mode_toggle') }).strict(),
+  z.object({ op: z.literal('number_set'), value: z.number().refine(Number.isFinite) }).strict(),
+  z
+    .object({
+      op: z.literal('number_increment'),
+      by: z.number().positive().refine(Number.isFinite).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('number_decrement'),
+      by: z.number().positive().refine(Number.isFinite).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      op: z.literal('timer_start'),
+      durationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS).optional(),
+    })
+    .strict(),
+  z.object({ op: z.literal('timer_pause') }).strict(),
+  z.object({ op: z.literal('timer_resume') }).strict(),
+  z.object({ op: z.literal('timer_cancel') }).strict(),
+  z.object({ op: z.literal('timer_finish') }).strict(),
+]);
+export type HouseHelperOperation = z.infer<typeof HouseHelperOperation>;
+
+export const HouseHelperAction = z
+  .object({
+    kind: z.literal('helper'),
+    id: HouseStepId.optional(),
+    helperId: HouseHelperId,
+    operation: HouseHelperOperation,
+    onError: HouseStepErrorPolicy.default('continue'),
+  })
+  .strict();
+export type HouseHelperAction = z.infer<typeof HouseHelperAction>;
+
+export const HouseWaitAction = z
+  .object({
+    kind: z.literal('wait'),
+    id: HouseStepId.optional(),
+    seconds: z.number().int().min(1).max(MAX_WAIT_SECONDS),
+  })
+  .strict();
+export type HouseWaitAction = z.infer<typeof HouseWaitAction>;
+
+export const HouseNotifyAction = z
+  .object({
+    kind: z.literal('notify'),
+    id: HouseStepId.optional(),
+    title: z.string().trim().min(1).max(120).optional(),
+    message: z.string().trim().min(1).max(500),
+    roomId: HouseRoomId.nullable().optional(),
+    severity: HouseNoticeSeverity.default('alert'),
+  })
+  .strict();
+export type HouseNotifyAction = z.infer<typeof HouseNotifyAction>;
+
+export const HouseSequenceAction = z
+  .object({
+    kind: z.literal('sequence'),
+    id: HouseStepId.optional(),
+    sequenceId: HouseSequenceId,
+    onError: HouseStepErrorPolicy.default('continue'),
+  })
+  .strict();
+export type HouseSequenceAction = z.infer<typeof HouseSequenceAction>;
+
+/**
+ * A server-side step (for example `post_message` in a mixed server automation) executed through
+ * `host.runForeignStep`. Placement always assigns programs containing foreign steps to `server`.
+ */
+export const HouseForeignStep = z
+  .object({
+    kind: z.literal('foreign'),
+    id: HouseStepId.optional(),
+    stepKind: z.string().trim().min(1).max(64),
+    payload: z.record(z.string(), z.unknown()).default({}),
+    onError: HouseStepErrorPolicy.default('continue'),
+  })
+  .strict();
+export type HouseForeignStep = z.infer<typeof HouseForeignStep>;
+
+export const HouseAutomationAction = z.discriminatedUnion('kind', [
+  HouseCapabilityAction,
+  HouseRunSceneAction,
+  HouseHelperAction,
+  HouseWaitAction,
+  HouseNotifyAction,
+  HouseSequenceAction,
+]);
+export type HouseAutomationAction = z.infer<typeof HouseAutomationAction>;
+
+/** A step in a `HouseAutomationProgram`: any house action or a foreign step run by the server host. */
+export const HouseAutomationStep = z.discriminatedUnion('kind', [
+  HouseCapabilityAction,
+  HouseRunSceneAction,
+  HouseHelperAction,
+  HouseWaitAction,
+  HouseNotifyAction,
+  HouseSequenceAction,
+  HouseForeignStep,
+]);
+export type HouseAutomationStep = z.infer<typeof HouseAutomationStep>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Whombat Scene Reference, Named Sequences & House Automation Program / Entry
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseSceneTargetAction = z
+  .object({
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    command: HouseActionCommand,
+    durationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS).optional(),
+  })
+  .strict();
+export type HouseSceneTargetAction = z.infer<typeof HouseSceneTargetAction>;
+
+export const HouseSceneDefinition = z
+  .object({
+    id: HouseSceneId,
+    name: z.string().trim().min(1).max(120),
+    actions: z.array(HouseSceneTargetAction).max(MAX_SCENE_ACTIONS),
+  })
+  .strict();
+export type HouseSceneDefinition = z.infer<typeof HouseSceneDefinition>;
+
+/** A named sequence of house actions (replaces Home Assistant scripts). */
+export const HouseSequenceDefinition = z
+  .object({
+    id: HouseSequenceId,
+    name: z.string().trim().min(1).max(120),
+    revision: z.number().int().min(1),
+    mode: HouseAutomationMode.default('ignore'),
+    maxRunsPerHour: z.number().int().min(1).max(MAX_RUNS_PER_HOUR).default(DEFAULT_MAX_RUNS_PER_HOUR),
+    steps: z.array(HouseAutomationAction).min(1).max(MAX_AUTOMATION_ACTIONS),
+  })
+  .strict();
+export type HouseSequenceDefinition = z.infer<typeof HouseSequenceDefinition>;
+
+/**
+ * The house part of an automation in Whombat's one Automations list.
+ * The list row owns `id`, `name`, `enabled`, and the outer definition version; `revision` rises on
+ * every edit, toggle, or move so the engine stops older runs at their next step.
+ */
+export const HouseAutomationProgram = z
+  .object({
+    revision: z.number().int().min(1),
+    triggers: z.array(HouseAutomationTrigger).min(1).max(MAX_AUTOMATION_TRIGGERS),
+    conditions: z.array(HouseAutomationCondition).max(MAX_AUTOMATION_CONDITIONS).default([]),
+    steps: z.array(HouseAutomationStep).min(1).max(MAX_AUTOMATION_ACTIONS),
+    mode: HouseAutomationMode.default('restart'),
+    maxRunsPerHour: z.number().int().min(1).max(MAX_RUNS_PER_HOUR).default(DEFAULT_MAX_RUNS_PER_HOUR),
+  })
+  .strict();
+export type HouseAutomationProgram = z.infer<typeof HouseAutomationProgram>;
+
+/** Runtime registration pairing a list row's `id` and `enabled` flag with its `HouseAutomationProgram`. */
+export const HouseAutomationEntry = z
+  .object({
+    id: AutomationId,
+    enabled: z.boolean().default(true),
+    program: HouseAutomationProgram,
+  })
+  .strict();
+export type HouseAutomationEntry = z.infer<typeof HouseAutomationEntry>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Capability Metadata Descriptor
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseAutomationCapabilityInfo = z
+  .object({
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    deviceName: z.string().min(1).max(120),
+    capabilityName: z.string().min(1).max(120),
+    roomName: z.string().max(80).nullable().optional(),
+    entityId: z.string().max(256).nullable().optional(),
+    engine: HouseEngineKind,
+    placement: HouseDevicePlacement,
+    deviceClass: HouseDeviceClass,
+    ownerSetClass: z.boolean(),
+    available: z.boolean(),
+    readOnly: z.boolean(),
+    kind: HouseCapabilityKind,
+    seenWith: HouseCapabilityGate,
+    actedWith: HouseCapabilityGate,
+    meta: HouseCapabilityMeta,
+    isWateringValve: z.boolean().optional(),
+    wateringMaxRunSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS).nullable().optional(),
+    deviceEnforcesTimeLimit: z.boolean().optional(),
+    isSiren: z.boolean().optional(),
+    deviceClimateLimits: HouseClimateLimits.nullable().optional(),
+    sourceTempUnit: HouseTempUnit.optional(),
+  })
+  .strict();
+export type HouseAutomationCapabilityInfo = z.infer<typeof HouseAutomationCapabilityInfo>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Memoised Structural Validation Helpers
+// ---------------------------------------------------------------------------------------------------------------
+
+export type HouseValidationProblemCode =
+  | 'condition_depth_exceeded'
+  | 'duplicate_step_id'
+  | 'sequence_cycle'
+  | 'sequence_depth_exceeded'
+  | 'expanded_steps_exceeded';
+
+export interface HouseValidationProblem {
+  code: HouseValidationProblemCode;
+  path: string;
+}
+
+/** Measures nesting depth of a condition tree (leaf conditions have depth 1). */
+export function conditionDepth(cond: HouseAutomationCondition): number {
+  if (cond.kind === 'not') return 1 + conditionDepth(cond.condition);
+  if (cond.kind === 'all' || cond.kind === 'any') {
+    let max = 0;
+    for (const c of cond.conditions) {
+      const d = conditionDepth(c);
+      if (d > max) max = d;
+    }
+    return 1 + max;
+  }
+  return 1;
+}
+
+function checkStepIds(steps: readonly HouseAutomationStep[], prefix: string): HouseValidationProblem[] {
+  const seen = new Set<string>();
+  const problems: HouseValidationProblem[] = [];
+  steps.forEach((a, i) => {
+    if (!a.id) return;
+    if (seen.has(a.id)) problems.push({ code: 'duplicate_step_id', path: `${prefix}[${i}].id` });
+    else seen.add(a.id);
+  });
+  return problems;
+}
+
+interface SeqMeasure {
+  expandedSteps: number;
+  maxSubDepth: number;
+  hasCycle: boolean;
+}
+
+/**
+ * Computes each sequence's expanded step count and call depth in O(V + E) by memoising each
+ * sequence once, capping counts at `MAX_EXPANDED_STEPS + 1` to avoid exponential blowup.
+ */
+function measureSequence(
+  seqId: HouseSequenceId,
+  getSequence: (id: HouseSequenceId) => HouseSequenceDefinition | undefined,
+  visiting: Set<HouseSequenceId>,
+  memo: Map<HouseSequenceId, SeqMeasure>,
+): SeqMeasure {
+  const cached = memo.get(seqId);
+  if (cached) return cached;
+  if (visiting.has(seqId)) return { expandedSteps: 0, maxSubDepth: 0, hasCycle: true };
+  const seq = getSequence(seqId);
+  if (!seq) return { expandedSteps: 0, maxSubDepth: 0, hasCycle: false };
+
+  visiting.add(seqId);
+  let total = 0;
+  let maxSubDepth = 0;
+  let hasCycle = false;
+
+  for (const step of seq.steps) {
+    if (step.kind === 'sequence') {
+      if (visiting.has(step.sequenceId)) {
+        hasCycle = true;
+        continue;
+      }
+      const sub = measureSequence(step.sequenceId, getSequence, visiting, memo);
+      if (sub.hasCycle) hasCycle = true;
+      if (sub.maxSubDepth + 1 > maxSubDepth) maxSubDepth = sub.maxSubDepth + 1;
+      total = Math.min(MAX_EXPANDED_STEPS + 1, total + sub.expandedSteps);
+    } else {
+      total = Math.min(MAX_EXPANDED_STEPS + 1, total + 1);
+    }
+  }
+
+  visiting.delete(seqId);
+  const res: SeqMeasure = { expandedSteps: total, maxSubDepth, hasCycle };
+  // Only memoise acyclic nodes; cycle detection depends on the active call stack.
+  if (!hasCycle) memo.set(seqId, res);
+  return res;
+}
+
+function validateStepListGraph(
+  steps: readonly HouseAutomationStep[],
+  getSequence: (id: HouseSequenceId) => HouseSequenceDefinition | undefined,
+  rootSeqId: HouseSequenceId | null,
+  prefix: string,
+): HouseValidationProblem[] {
+  const problems: HouseValidationProblem[] = [];
+  const memo = new Map<HouseSequenceId, SeqMeasure>();
+  const baseVisiting = new Set<HouseSequenceId>(rootSeqId ? [rootSeqId] : []);
+  const baseDepth = rootSeqId ? 1 : 0;
+
+  let totalSteps = 0;
+  let reportedCycle = false;
+  let reportedDepth = false;
+
+  steps.forEach((step, i) => {
+    if (step.kind !== 'sequence') {
+      totalSteps = Math.min(MAX_EXPANDED_STEPS + 1, totalSteps + 1);
+      return;
+    }
+    if (baseVisiting.has(step.sequenceId)) {
+      if (!reportedCycle) {
+        problems.push({ code: 'sequence_cycle', path: `${prefix}[${i}].sequenceId` });
+        reportedCycle = true;
+      }
+      return;
+    }
+    const m = measureSequence(step.sequenceId, getSequence, new Set(baseVisiting), memo);
+    if (m.hasCycle && !reportedCycle) {
+      problems.push({ code: 'sequence_cycle', path: `${prefix}[${i}].sequenceId` });
+      reportedCycle = true;
+    }
+    if (baseDepth + 1 + m.maxSubDepth > MAX_SEQUENCE_DEPTH && !reportedDepth) {
+      problems.push({ code: 'sequence_depth_exceeded', path: `${prefix}[${i}].sequenceId` });
+      reportedDepth = true;
+    }
+    totalSteps = Math.min(MAX_EXPANDED_STEPS + 1, totalSteps + m.expandedSteps);
+  });
+
+  if (totalSteps > MAX_EXPANDED_STEPS) {
+    problems.push({ code: 'expanded_steps_exceeded', path: prefix });
+  }
+  return problems;
+}
+
+/** Checks structural constraints of a `HouseAutomationProgram` (depth, unique step ids, cycles, expanded step cap). */
+export function validateHouseAutomationStructure(
+  program: HouseAutomationProgram,
+  getSequence?: (id: HouseSequenceId) => HouseSequenceDefinition | undefined,
+): HouseValidationProblem[] {
+  const problems: HouseValidationProblem[] = [];
+  program.conditions.forEach((c, i) => {
+    if (conditionDepth(c) > MAX_CONDITION_DEPTH) {
+      problems.push({ code: 'condition_depth_exceeded', path: `conditions[${i}]` });
+    }
+  });
+  problems.push(...checkStepIds(program.steps, 'steps'));
+  if (getSequence) {
+    problems.push(...validateStepListGraph(program.steps, getSequence, null, 'steps'));
+  }
+  return problems;
+}
+
+/** Checks structural constraints of a named sequence (unique step ids, cycles, depth, expanded step cap). */
+export function validateHouseSequenceStructure(
+  sequence: HouseSequenceDefinition,
+  getSequence?: (id: HouseSequenceId) => HouseSequenceDefinition | undefined,
+): HouseValidationProblem[] {
+  const problems = checkStepIds(sequence.steps, 'steps');
+  if (getSequence) {
+    problems.push(...validateStepListGraph(sequence.steps, getSequence, sequence.id, 'steps'));
+  }
+  return problems;
+}

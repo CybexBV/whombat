@@ -21,6 +21,7 @@ import {
   HouseDevicePlacement,
   HouseGroupDraft,
   HouseMemberPermissions,
+  HouseNativeInstanceId,
   HousePersonMapId,
   HousePosition,
   HouseRoomDraft,
@@ -110,6 +111,7 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
@@ -317,6 +319,8 @@ export const houseSetup = defineCommand({
         burrowId: ctx.burrow.id,
         engine: src.engine,
         connectionId: src.connectionId,
+        nativeInstanceId: src.nativeInstanceId ?? null,
+        nativeIntegration: src.nativeIntegration ?? null,
         name: src.name,
         readOnly: src.readOnly,
         enabled: true,
@@ -332,7 +336,8 @@ export const houseSetup = defineCommand({
         engine: src.engine,
         devices: src.discovery.devices,
         roomByAreaId,
-        classOverrides: overridesByConn.get(src.connectionId),
+        // A native source has no connection, so no preview choices.
+        classOverrides: src.connectionId ? overridesByConn.get(src.connectionId) : undefined,
         now: ctx.now,
       });
       await upsertDiscoveredPeople(tx, houseId, src.sourceId, src.discovery.people, ctx.now);
@@ -352,6 +357,7 @@ export const houseSetup = defineCommand({
       const svc = houseServiceFor(services);
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, 1, houseId);
+      await syncHouseNativeMarker(services);
     });
 
     return { houseId };
@@ -473,6 +479,7 @@ export const houseRemove = defineCommand({
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
+        else if (s.engine === 'native') svc.native.detachSource(s.id);
         else if (s.engine === 'protect') svc.protect.detachSource(s.id);
       }
       for (const memberId of notifiedMemberIds) {
@@ -485,6 +492,7 @@ export const houseRemove = defineCommand({
         });
       }
       svc.emitReset(burrowId, nextRev, removedHouseId);
+      await syncHouseNativeMarker(services);
     });
 
     return { removed: true as const };
@@ -669,19 +677,47 @@ export const houseRoomsSet = defineCommand({
 
     // Add newly attached sources.
     if (input.addSources && input.addSources.length > 0) {
+      const existingSources = await tx
+        .select({
+          connectionId: houseSources.connectionId,
+          nativeInstanceId: houseSources.nativeInstanceId,
+        })
+        .from(houseSources)
+        .where(eq(houseSources.houseId, house.id));
+      const existingConnIds = new Set(existingSources.map((s) => s.connectionId).filter(Boolean));
+      const existingNativeIds = new Set(existingSources.map((s) => s.nativeInstanceId).filter(Boolean));
+
       for (const src of input.addSources) {
+        if (src.connectionId && existingConnIds.has(src.connectionId)) continue;
+        if (src.nativeInstanceId && existingNativeIds.has(src.nativeInstanceId)) continue;
+        if (src.connectionId) existingConnIds.add(src.connectionId);
+        if (src.nativeInstanceId) existingNativeIds.add(src.nativeInstanceId);
+
+        const floorNames = new Map(src.discovery.groups.map((f) => [f.externalFloorId, f.name]));
+        const discoveredAreas = src.discovery.rooms
+          .filter((r) => !roomByAreaId.has(r.externalAreaId))
+          .map((a) => ({
+            sourceId: src.sourceId,
+            externalAreaId: a.externalAreaId,
+            name: a.name,
+            externalFloorId: a.externalFloorId,
+            floorName: a.externalFloorId ? (floorNames.get(a.externalFloorId) ?? null) : null,
+          }));
+
         await tx.insert(houseSources).values({
           id: src.sourceId,
           houseId: house.id,
           burrowId: ctx.burrow.id,
           engine: src.engine,
           connectionId: src.connectionId,
+          nativeInstanceId: src.nativeInstanceId ?? null,
+          nativeIntegration: src.nativeIntegration ?? null,
           name: src.name,
           readOnly: src.readOnly,
           enabled: true,
           temperatureUnit: src.discovery.temperatureUnit,
           weatherEntityId: src.discovery.weatherEntityId ?? null,
-          discoveredAreas: [],
+          discoveredAreas,
           createdAt: ctx.now,
           updatedAt: ctx.now,
         });
@@ -713,10 +749,12 @@ export const houseRoomsSet = defineCommand({
       for (const s of detachedSources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
+        else if (s.engine === 'native') svc.native.detachSource(s.id);
         else if (s.engine === 'protect') svc.protect.detachSource(s.id);
       }
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, nextRevision, houseId);
+      await syncHouseNativeMarker(services);
     });
 
     return { houseId: house.id, revision: nextRevision };
@@ -756,7 +794,11 @@ export const houseDevicesSet = defineCommand({
     if (!dev) throw notFound('Device');
 
     const [src] = await tx
-      .select({ readOnly: houseSources.readOnly })
+      .select({
+        readOnly: houseSources.readOnly,
+        engine: houseSources.engine,
+        nativeInstanceId: houseSources.nativeInstanceId,
+      })
       .from(houseSources)
       .where(eq(houseSources.id, dev.sourceId));
     const caps = await tx.select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, dev.id));
@@ -1152,6 +1194,59 @@ export const housePeopleSet = defineCommand({
   },
 });
 
+/** Detaches a removed native integration instance from the house (if joined) and updates the marker. */
+export const houseDetachNativeSource = defineCommand({
+  name: 'house.detach_native_source',
+  schema: z.object({
+    instanceId: HouseNativeInstanceId,
+  }),
+  async apply(tx, ctx, input) {
+    await requireOwnerActor(tx, ctx);
+    const [house] = await tx.select().from(houses).where(eq(houses.burrowId, ctx.burrow.id));
+    if (!house) return { detached: false };
+
+    const matching = await tx
+      .select({ id: houseSources.id })
+      .from(houseSources)
+      .where(and(eq(houseSources.houseId, house.id), eq(houseSources.nativeInstanceId, input.instanceId)));
+    if (matching.length === 0) return { detached: false };
+
+    const nextRevision = house.revision + 1;
+    await tx.delete(houseSources).where(
+      inArray(
+        houseSources.id,
+        matching.map((m) => m.id),
+      ),
+    );
+    await tx
+      .update(houses)
+      .set({ revision: nextRevision, updatedAt: ctx.now })
+      .where(eq(houses.id, house.id));
+
+    await ctx.emit({
+      type: 'house.rooms_updated',
+      kind: 'System',
+      text: null,
+      where: 'House',
+      payload: { houseId: house.id, revision: nextRevision },
+    });
+
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    const houseId = house.id;
+    const sourceIds = matching.map((m) => m.id);
+    ctx.after(async () => {
+      const svc = houseServiceFor(services);
+      for (const id of sourceIds) svc.native.detachSource(id);
+      await svc.refreshBurrow(burrowId);
+      svc.emitReset(burrowId, nextRevision, houseId);
+      await syncHouseNativeMarker(services);
+    });
+
+    return { detached: true };
+  },
+});
+
 /** Helper used by routes to pre-discover connections outside the burrow write lock before committing. */
 export async function discoverConnectionsForHouse(
   services: Services,
@@ -1182,9 +1277,53 @@ export async function discoverConnectionsForHouse(
     out.push({
       sourceId,
       connectionId: row.id,
+      nativeInstanceId: null,
+      nativeIntegration: null,
       engine: mapped.engine,
       name: row.label,
       readOnly: mapped.readOnly || row.access !== 'manage',
+      discovery,
+    });
+  }
+  return out;
+}
+
+/** Helper used by routes to pre-discover native house service instances outside the burrow write lock. */
+export async function discoverNativeInstancesForHouse(
+  services: Services,
+  instanceIds: readonly string[],
+): Promise<z.output<typeof SetupSourceInput>[]> {
+  if (instanceIds.length === 0) return [];
+  const uniqueIds = [...new Set(instanceIds)];
+  const svc = houseServiceFor(services);
+  let status: Awaited<ReturnType<typeof svc.native.status>>;
+  try {
+    status = await svc.native.status();
+  } catch {
+    throw new ApiError('conflict', 'The house service is not answering just now.', {
+      details: { code: 'house_service_unavailable' },
+    });
+  }
+
+  const byId = new Map(status.instances.map((i) => [i.id, i]));
+  const out: z.output<typeof SetupSourceInput>[] = [];
+  for (const id of uniqueIds) {
+    const inst = byId.get(id);
+    if (!inst) {
+      throw new ApiError('not_found', 'That smart home device or hub was not found.', {
+        details: { code: 'native_instance_not_found', instanceId: id },
+      });
+    }
+    const sourceId = newId('houseSource');
+    const discovery = await svc.native.discoverInstance(inst.id);
+    out.push({
+      sourceId,
+      connectionId: null,
+      nativeInstanceId: inst.id,
+      nativeIntegration: inst.integration,
+      engine: 'native',
+      name: inst.title,
+      readOnly: false,
       discovery,
     });
   }
@@ -1203,6 +1342,7 @@ export const HOUSE_COMMANDS = [
   houseSyncAlerts,
   houseSyncSource,
   houseSetExcludedEntities,
+  houseDetachNativeSource,
   ...HOUSE_ACTION_COMMANDS,
   ...HOUSE_INVENTORY_COMMANDS,
   ...HOUSE_SCENE_COMMANDS,

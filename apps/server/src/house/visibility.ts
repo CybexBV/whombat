@@ -123,6 +123,7 @@ export async function loadDeviceVisibility(
       deviceClass: device.deviceClass,
       ownerSetClass: device.ownerSetClass,
       entityDeviceClass: cap.meta.deviceClass,
+      doorKind: cap.meta.doorKind,
       haDomain: cap.meta.haDomain,
       name: cap.name,
       entityId: cap.entityId,

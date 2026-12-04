@@ -54,11 +54,11 @@ import {
   HouseEngineKind,
   HouseGroupKind,
   HouseMemberPermissions,
-  HouseNameKey,
   HouseNameNumber,
   HousePosition,
   HouseTempUnit,
 } from '../domain/house.js';
+import { HouseNameKey } from '../domain/house-names.js';
 import { LOCAL_MODEL_KEY_MAX, LOCAL_MODEL_LABEL_MAX, LOCAL_MODEL_URL_MAX } from '../domain/local-model.js';
 import {
   AssistantListens,

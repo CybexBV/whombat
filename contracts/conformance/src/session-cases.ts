@@ -225,6 +225,8 @@ export const SECRET_OPS = [
   'house.inventory.token',
   'house.presence.set',
   'house.roomScreens.add',
+  // A native House setup turn carries a device's key, password or pairing code.
+  'house.native.setupContinue',
   'members.invite',
   'recovery.kit.register',
   'recovery.kit.rotate',

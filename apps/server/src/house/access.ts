@@ -18,6 +18,7 @@ import {
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_SCENES_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
@@ -105,6 +106,11 @@ export async function memberHousePermissions(
 /** True when the asking app knows House setup preview and Beaufort wind fields (minor 51). */
 export function protocolKnowsHousePreview(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_PREVIEW_MINOR;
+}
+
+/** True when the asking app knows native House integrations (`HOUSE_NATIVE_MINOR`). */
+export function protocolKnowsHouseNative(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_NATIVE_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

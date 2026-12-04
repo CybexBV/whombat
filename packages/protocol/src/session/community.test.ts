@@ -69,6 +69,7 @@ import {
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
@@ -119,7 +120,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PERIOD_PACKAGE_MINOR });
-    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(53);
+    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
+    expect(HOUSE_NATIVE_MINOR).toBe(53);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
     expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
     expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);

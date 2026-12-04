@@ -64,6 +64,8 @@ export const HouseSetupField = z.object({
   options: z.array(z.string().min(1).max(80)).max(50).optional(),
   /** Prefilled value; never set for `secret`. */
   value: z.union([z.string().max(255), z.number(), z.boolean()]).optional(),
+  /** True when the field shows a value for the person to copy rather than edit. */
+  readOnly: z.boolean().optional(),
 });
 export type HouseSetupField = z.infer<typeof HouseSetupField>;
 
@@ -110,6 +112,13 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
       )
       .max(2000),
   }),
+  /** Ask the owner to confirm repairing an already-set-up instance with the newly entered settings. */
+  z.object({
+    kind: z.literal('confirm'),
+    stepKey: HouseTextKey,
+    title: z.string().min(1).max(120),
+    instanceId: z.string().min(1).max(64),
+  }),
 ]);
 export type HouseSetupStep = z.infer<typeof HouseSetupStep>;
 
@@ -124,11 +133,13 @@ export const HouseSetupAnswer = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file'), name: z.string().min(1).max(255), contentBase64: z.string() }),
   z.object({ kind: z.literal('pairing_open') }),
   z.object({ kind: z.literal('choose'), keys: z.array(z.string().min(1).max(200)).max(2000) }),
+  z.object({ kind: z.literal('confirm'), confirmed: z.boolean() }),
 ]);
 export type HouseSetupAnswer = z.infer<typeof HouseSetupAnswer>;
 
 export const HOUSE_SETUP_ERROR_CODES = [
   'not_reached',
+  'thread_not_reached',
   'not_found',
   'refused',
   'wrong_code',
@@ -149,6 +160,8 @@ export const HouseSetupTurn = z.discriminatedUnion('kind', [
     kind: z.literal('error'),
     setupId: z.string().min(1).max(64),
     errorCode: HouseSetupErrorCode,
+    /** Optional catalog key with plain-language guidance (e.g. `hue.update_bridge`). */
+    hintKey: HouseTextKey.optional(),
     /** The device's or hub's own words, shown under More detail. */
     detail: z.string().max(300).nullable(),
     step: HouseSetupStep.nullable(),
@@ -161,3 +174,7 @@ export const HouseSetupTurn = z.discriminatedUnion('kind', [
   }),
 ]);
 export type HouseSetupTurn = z.infer<typeof HouseSetupTurn>;
+
+/** Outcome of removing one device from a native integration (`unpaired`, `forgotten`, or `refused`). */
+export const HouseDeviceRemoveOutcome = z.enum(['unpaired', 'forgotten', 'refused']);
+export type HouseDeviceRemoveOutcome = z.infer<typeof HouseDeviceRemoveOutcome>;
