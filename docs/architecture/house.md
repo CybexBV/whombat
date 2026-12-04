@@ -319,9 +319,15 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   zone) into `HouseHelperDefinition`s with their current state, `HouseSceneDefinition`s, `HouseSequenceDefinition`s
   and `HouseAutomationProgram`s, in that order so references resolve. Each item is `can_move`,
   `can_move_with_changes` (with `HouseHaChange` codes) or `stays_in_ha` (with `HouseHaReason` codes, an allowlist
-  refusal carrying its exact code). Parts switched off in Home Assistant are skipped. `projectHouseHaProposal` pages
-  the list under 48 KiB with counts; `projectHouseHaProposalDetail` gives one item in full. Summaries are structured
-  nodes, never prose.
+  refusal carrying its exact code). Parts switched off in Home Assistant are skipped. What can't be expressed exactly
+  is refused or named as a change, never dropped: device triggers, conditions and actions resolve their entity through
+  the read's registry-id map (`entityRegistryIds`); each service call may carry only the settings listed for it
+  (`SERVICE_DATA_KEYS`); button presses stay in Home Assistant; an overnight time window on weekdays becomes two
+  one-sided windows on the same days; a check is lifted into the conditions only where it would end the whole run in
+  Home Assistant too. Translated steps stop at a failure unless the original had `continue_on_error: true`, and skip
+  an unavailable target (`skipUnavailable`) the way Home Assistant does; a `script.turn_on` runs in line, refused when
+  the script waits and steps follow. `projectHouseHaProposal` pages the list under 48 KiB with counts;
+  `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose.
 - **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
   with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
   loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,
@@ -329,7 +335,9 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   `ha-automations-reads.ts` orchestrates the seven owner-only ops behind `HOUSE_HA_AUTOMATIONS_MINOR` (provisional 55).
   Brought-over items live in `house_ha_automation_imports` (automations off at first, named as in Home Assistant, with
   their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
-  read lives in `house_ha_automation_snapshots`.
+  read lives in `house_ha_automation_snapshots`. `ha_switched_off` decides inside its transaction whether the Whombat
+  copy is still on, and the switch-off and turn-off answers carry `nothingRunsIt` when neither runs the automation.
+  A Home Assistant source with brought-over items can't be removed (`has_house_automations`), like the house itself.
 - **Hooks (`ha-automations-hook.ts`)**: the house automation runtime registers with `setHouseHaAutomationRuntime` and
   hears every change to brought-over items; until one does, turning one on is refused. Listeners registered with
   `registerHouseHaReplacementListener` hear each turn-on and turn-off after its signed
