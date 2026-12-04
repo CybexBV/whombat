@@ -81,7 +81,7 @@ import {
   loadSingleDraftLookSnapshot,
   proposalItemInfo,
 } from './look';
-import { redraftCreditNotesOf } from './vat-redraft';
+import { redraftCreditNotesOf, redraftForLearnedDefaults } from './vat-redraft';
 
 type Reader = Db | Tx;
 
@@ -756,6 +756,7 @@ export async function afterPosting(
   proposal: ProposalRow,
   ownerId: string,
 ): Promise<void> {
+  let bookedDossier: { id: string; adminId: string | null; kind: string } | null = null;
   if (proposal.dossierId) {
     const [dossier] = await tx
       .select({
@@ -769,8 +770,7 @@ export async function afterPosting(
       .for('update');
     if (dossier) {
       await setDossierStatus(tx, dossier, 'booked', ctx.now);
-      // Its credit notes' drafts follow how it was booked now.
-      await redraftCreditNotesOf(tx, ctx, ownerId, dossier);
+      bookedDossier = dossier;
     }
   }
   // Approving checked, under lock, that the line waits on this very draft.
@@ -786,7 +786,22 @@ export async function afterPosting(
         ),
       );
   }
-  await learnDefaults(tx, ctx, proposal);
+  const learned = await learnDefaults(tx, ctx, proposal);
+  if (bookedDossier) {
+    // Its credit notes' drafts follow how it was booked now (and any defaults just learned).
+    await redraftCreditNotesOf(tx, ctx, ownerId, bookedDossier);
+  }
+  if (learned) {
+    // Untouched rule drafts of this counterparty in this business follow what was just learned.
+    await redraftForLearnedDefaults(
+      tx,
+      ctx,
+      ownerId,
+      learned.adminId,
+      learned.counterpartyId,
+      learned.sale ? 'sale' : 'purchase',
+    );
+  }
   await forgetSettledWaits(tx, proposal);
 }
 
@@ -818,8 +833,12 @@ async function forgetSettledWaits(tx: Tx, proposal: ProposalRow): Promise<void> 
  * credit note or receipt), no bank line, and its main line is on the dossier's own side (revenue for a sale, an expense
  * or asset for a purchase). A line on an account Whombat books by role (VAT, payables, suspense) is never the choice.
  */
-async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: ProposalRow): Promise<void> {
-  if (!proposal.counterpartyId || !proposal.dossierId || proposal.bankLineId) return;
+async function learnDefaults(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'now'>,
+  proposal: ProposalRow,
+): Promise<{ adminId: string; counterpartyId: string; sale: boolean } | null> {
+  if (!proposal.counterpartyId || !proposal.dossierId || proposal.bankLineId) return null;
   const [dossier] = await tx
     .select({
       id: financeDossiers.id,
@@ -832,7 +851,7 @@ async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: P
     })
     .from(financeDossiers)
     .where(eq(financeDossiers.id, proposal.dossierId));
-  if (!dossier || dossier.counterpartyId !== proposal.counterpartyId || dossier.kind === 'other') return;
+  if (!dossier || dossier.counterpartyId !== proposal.counterpartyId || dossier.kind === 'other') return null;
   const sale = dossier.kind === 'sales_invoice' || dossier.kind === 'sales_credit_note';
   const codes = [...new Set(proposal.lines.map((l) => l.accountCode))];
   const chart = await tx
@@ -848,13 +867,13 @@ async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: P
   const main = proposal.lines
     .filter((l) => !l.itemRef && onSide(l.accountCode))
     .sort((a, b) => b.debit + b.credit - (a.debit + a.credit))[0];
-  if (!main) return;
+  if (!main) return null;
   const [party] = await tx
     .select()
     .from(financeCounterparties)
     .where(eq(financeCounterparties.id, proposal.counterpartyId))
     .for('update');
-  if (!party) return;
+  if (!party) return null;
   const [admin] = await tx
     .select({
       id: financeAdministrations.id,
@@ -886,11 +905,12 @@ async function learnDefaults(tx: Tx, ctx: Pick<ApplyContext, 'now'>, proposal: P
     party.defaultAccountCode[proposal.adminId] === main.accountCode &&
     (!vat || party.defaultVatCode[proposal.adminId] === vat)
   )
-    return;
+    return null;
   await tx
     .update(financeCounterparties)
     .set({ defaultAccountCode: account, defaultVatCode: vatCodes, updatedAt: ctx.now })
     .where(eq(financeCounterparties.id, party.id));
+  return { adminId: proposal.adminId, counterpartyId: party.id, sale };
 }
 
 /** After an entry is reversed: the dossier and bank line its proposal booked are open for a new booking. */
