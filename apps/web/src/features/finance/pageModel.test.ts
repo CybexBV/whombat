@@ -249,27 +249,27 @@ describe('To do’s stepper', () => {
     ).toEqual(['fds_a', 'fds_b', 'fds_c']);
   });
 
-  it('takes a row shown past a section’s first 200 as still in To do until this page finished it', () => {
+  it('takes a document as gone only when every section is read in full, or this page finished it', () => {
     forgetTodoOrder();
     const order = ['fds_a', 'fds_b', 'fds_c'];
-    // C was shown past the first 200 (Show more): no read of the page sees it.
-    keepTodoOrder('s', order, ['fds_a', 'fds_b']);
-    expect(keptTodoOrder('s', [['fds_a', 'fds_b']], 'fds_b', true)).toEqual(order);
-    expect(todoOpen('s', order, [['fds_a', 'fds_b']])).toEqual(order);
-    // B was read before and isn't any more: it left To do.
-    expect(todoOpen('s', order, [['fds_a']])).toEqual(['fds_a', 'fds_c']);
+    keepTodoOrder('s', order);
+    expect(keptTodoOrder('s', [['fds_a', 'fds_b', 'fds_c']], 'fds_b', true)).toEqual(order);
+    // C is missing from a section's first 200 that has more: it may only have moved past them.
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], false)).toEqual(order);
+    // Read in full, C is missing: it left To do.
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_a', 'fds_b']);
     finishTodoDocument('s', 'fds_c');
-    expect(todoOpen('s', order, [['fds_a']])).toEqual(['fds_a']);
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], false)).toEqual(['fds_a', 'fds_b']);
     // Before the page has read To do, only what it finished is out.
-    expect(todoOpen('s', order, null)).toEqual(['fds_a', 'fds_b']);
+    expect(todoOpen('s', order, null, false)).toEqual(['fds_a', 'fds_b']);
     // A finished document a read from before its save still lists is gone, until each section is read again.
     noteTodoAnswers('s', [1, 1, 1]);
     finishTodoDocument('s', 'fds_a');
-    expect(todoOpen('s', order, [['fds_a']])).toEqual([]);
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_b']);
     noteTodoAnswers('s', [2, 1, 2]);
-    expect(todoOpen('s', order, [['fds_a']])).toEqual([]);
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_b']);
     noteTodoAnswers('s', [2, 2, 2]);
-    expect(todoOpen('s', order, [['fds_a']])).toEqual(['fds_a']);
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_a', 'fds_b']);
   });
 
   it('moves on after the decisions that take a document out of To do', () => {

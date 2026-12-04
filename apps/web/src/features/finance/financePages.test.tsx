@@ -64,7 +64,7 @@ const item = (over: Partial<FinanceTodoItem>): FinanceTodoItem => ({
 
 const todo = (items: FinanceTodoItem[]) => () => ({
   items,
-  nextCursor: null,
+  nextCursor: null as string | null,
   counts: { ready: 0, choice: 0, look: items.length, reading: 0 },
 });
 
@@ -268,6 +268,70 @@ describe('a document', () => {
     expect(stepAt()).toEqual(first);
   });
 
+  it('keeps a document open that a save pushed past a section’s first 200', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    // The page's reads of each section's first 200: at first all of To do, then (after a save) Dup is row 201.
+    let first200 = list;
+    let more: string | null = null;
+    answer(services, {
+      [f.todo.id]: (q) => {
+        const page = Number(q.limit) === 50 ? list() : { ...first200(), nextCursor: more };
+        return { ...page, items: page.items.filter((i) => i.group === q.group) };
+      },
+    });
+    const { location } = renderApp('/finance/todo', services);
+    await user.click(await waitForRow('fds_fxacme'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    await settle(services);
+    await waitForStepAt(2, 3);
+    first200 = await todoOf(services, ['fds_fxenergy', 'fds_fxacme']);
+    more = 'look|~|d:fds_fxacme';
+    await readAgain(services);
+    expect(stepAt()).toEqual({ at: '2', total: '3' });
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+  });
+
+  it('steps past To do’s first rows of a section that has more', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    // To do shows the section's first rows, with more to come; its first 200 hold the next one too.
+    const rows = await todoOf(services, ['fds_fxenergy', 'fds_fxacme']);
+    const first200 = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    answer(services, {
+      [f.todo.id]: (q) => {
+        const page = Number(q.limit) === 50 ? { ...rows(), nextCursor: 'look|~|d:fds_fxacme' } : first200();
+        return { ...page, items: page.items.filter((i) => i.group === q.group) };
+      },
+    });
+    const { location } = renderApp('/finance/todo', services);
+    const row = await waitForRow('fds_fxacme');
+    await settle(services);
+    await user.click(row);
+    await waitForStepAt(2, 3);
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+  });
+
+  it('reads no section’s first 200 while To do shows all of it', async () => {
+    const services = fixtureServices({ finance: 'seeded' });
+    const list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    const calls = answer(services, {
+      [f.todo.id]: (q) => ({ ...list(), items: list().items.filter((i) => i.group === q.group) }),
+    });
+    renderApp('/finance/todo', services);
+    await waitForRow('fds_fxacme');
+    await settle(services);
+    const limits = calls.mock.calls
+      .filter(([ep]) => ep.id === f.todo.id)
+      .map(([, input]) => Number((input.query as { limit?: number } | undefined)?.limit));
+    // To do's rows are read 50 at a time; nothing reads a section's first 200.
+    expect(limits.filter((limit) => limit === 50)).toHaveLength(3);
+    expect(limits.filter((limit) => limit === 200)).toEqual([]);
+  });
+
   it('steps on to a row To do shows past a section’s first 200', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
@@ -275,7 +339,8 @@ describe('a document', () => {
     const shown = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
     const first200 = await todoOf(services, ['fds_fxenergy', 'fds_fxacme']);
     const page = held();
-    answer(services, { [f.todo.id]: (q) => byGroup(Number(q.limit) === 50 ? shown : first200, q, page) });
+    const more = () => ({ ...first200(), nextCursor: 'look|~|d:fds_fxacme' });
+    answer(services, { [f.todo.id]: (q) => byGroup(Number(q.limit) === 50 ? shown : more, q, page) });
     const { location } = renderApp('/finance/todo', services);
     const row = await waitForRow('fds_fxacme');
     await settle(services);

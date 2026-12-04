@@ -4,8 +4,8 @@
  * by the order To do has after each save would skip or repeat documents, and a count that grows would move the place.
  * To do keeps its order: each section's first 200 as it reads them for this, with any row it shows past them. A page
  * opened without To do (a reload) keeps the order of its own first read. Nothing is added to a kept order.
- * A document no read has shown (a row shown past a section's first 200) is taken as still in To do, unless this page
- * finished it: only a read can say a document left.
+ * Only a read of every section in full can say a document left To do: one missing from a section's first 200 may only
+ * have moved past them. A decision on the page that takes a document out says so too.
  */
 
 /** Documents per To do section (ready, choice, look), in To do's order. */
@@ -13,8 +13,6 @@ export type TodoSections = readonly (readonly string[])[];
 
 interface Kept {
   order: readonly string[];
-  /** Documents a read of To do has shown: missing from a later one, they left. */
-  read: Set<string>;
   /** How many answers each of the page's reads of To do has had, as last drawn. */
   answers: readonly number[];
   /** Documents a decision on the page took out of To do, with the reads' answers when its save was done. */
@@ -44,17 +42,10 @@ export function todoOrderOf(shown: TodoSections, read: TodoSections): string[] {
   );
 }
 
-/**
- * To do has these documents in this order: a document opened from it steps through them. `read` are the ones its reads
- * of each section's first 200 showed (all of them unless said).
- */
-export function keepTodoOrder(
-  scope: string,
-  order: readonly string[],
-  read: readonly string[] = order,
-): void {
+/** To do has these documents in this order: a document opened from it steps through them. */
+export function keepTodoOrder(scope: string, order: readonly string[]): void {
   kept.clear();
-  kept.set(scope, { order, read: new Set(read), answers: [], finished: new Map() });
+  kept.set(scope, { order, answers: [], finished: new Map() });
 }
 
 /**
@@ -70,12 +61,9 @@ export function keptTodoOrder(
 ): readonly string[] | null {
   const entry = kept.get(scope);
   const nowFlat = now ? todoFlat(now) : null;
-  if (entry && (entry.order.includes(current) || !nowFlat?.includes(current))) {
-    if (nowFlat && settled) for (const id of nowFlat) entry.read.add(id);
-    return entry.order;
-  }
+  if (entry && (entry.order.includes(current) || !nowFlat?.includes(current))) return entry.order;
   if (!nowFlat) return null;
-  if (settled) kept.set(scope, { order: nowFlat, read: new Set(nowFlat), answers: [], finished: new Map() });
+  if (settled) kept.set(scope, { order: nowFlat, answers: [], finished: new Map() });
   return nowFlat;
 }
 
@@ -87,10 +75,15 @@ export function noteTodoAnswers(scope: string, answers: readonly number[]): void
 
 /**
  * The documents of `order` still in To do. One a decision on the page took out is gone until every section has been read
- * again since that save and shows it; otherwise what the page's read `now` shows is in To do, one a read showed before
- * and `now` doesn't left, and one no read has shown is in To do.
+ * again since that save and shows it; otherwise what the page's read `now` shows is in To do, and one it doesn't left
+ * only when `now` holds every section in full (`complete`).
  */
-export function todoOpen(scope: string, order: readonly string[], now: TodoSections | null): string[] {
+export function todoOpen(
+  scope: string,
+  order: readonly string[],
+  now: TodoSections | null,
+  complete: boolean,
+): string[] {
   const entry = kept.get(scope);
   const live = now ? new Set(now.flat()) : null;
   const readSince = (before: readonly number[]) =>
@@ -99,7 +92,7 @@ export function todoOpen(scope: string, order: readonly string[], now: TodoSecti
     const finished = entry?.finished.get(id);
     if (finished && !(live?.has(id) && readSince(finished))) return false;
     if (live?.has(id)) return true;
-    return !(live && entry?.read.has(id));
+    return !(live && complete);
   });
 }
 

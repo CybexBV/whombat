@@ -56,7 +56,9 @@ export function useTodoSteps(burrow: string, dossierId: string, search: FinanceS
       (group) => qc.getQueryState(endpointKey(api.finance.todo, input(group)))?.dataUpdateCount ?? 0,
     ),
   );
-  return order ? stepOf(order, todoOpen(scope, order, now), dossierId) : null;
+  // A section with more than its first 200 can't say a document left: a save may have moved it past them.
+  const complete = sections.every((q) => q.data && !q.data.nextCursor);
+  return order ? stepOf(order, todoOpen(scope, order, now, complete), dossierId) : null;
 }
 
 const TODO_READS: readonly TodoGroup[] = ['ready', 'choice', 'look'];

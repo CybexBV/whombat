@@ -139,9 +139,10 @@ export function TodoTab({
     look: useFinancePages(f.todo, query('look'), (p) => p.nextCursor),
   };
   // Each section's first 200, as the document page reads them: the order a document opened from here steps through.
+  // Read only for a section with more than its rows shown here.
   const whole = (group: TodoGroup) => {
     const q = query(group);
-    return { ...q, query: { ...q.query, limit: FINANCE_LIST_MAX } };
+    return sections[group].hasMore ? { ...q, query: { ...q.query, limit: FINANCE_LIST_MAX } } : null;
   };
   const wholeSections = [
     useFinanceTodo(whole('ready')),
@@ -197,13 +198,11 @@ export function TodoTab({
         read,
       ).join(' ')
     : null;
-  const readIds = read.flat().join(' ');
   const scope = todoOrderScope(burrow, search.admin);
   useEffect(() => forgetTodoOrder(), []);
   useEffect(() => {
-    const split = (ids: string) => (ids ? ids.split(' ') : []);
-    if (order !== null) keepTodoOrder(scope, split(order), split(readIds));
-  }, [scope, order, readIds]);
+    if (order !== null) keepTodoOrder(scope, order ? order.split(' ') : []);
+  }, [scope, order]);
 
   if (all.some((s) => s.error) && !loaded)
     return (
