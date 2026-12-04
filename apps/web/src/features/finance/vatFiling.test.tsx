@@ -20,6 +20,7 @@ import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { vpbYearPick } from './BankAnswerModal';
+import { periodsSince } from './model';
 import { wholeEurosInput } from './vatFilingInput';
 
 pinMockDate();
@@ -222,6 +223,15 @@ describe('Reports → VAT return: a filed return stays in reach', () => {
           ...body,
           administrations: (body.administrations as { id: string }[]).map((a) =>
             a.id === HOLD ? { ...a, vatPeriod: 'month' } : a,
+          ),
+        }),
+        // The box lists the months of the cadence in force; the quarter filed before comes from the filing's view.
+        '/finance/deadlines': (body) => ({
+          ...body,
+          businesses: (body.businesses as { administrationId: string }[]).map((b) =>
+            b.administrationId === HOLD
+              ? { ...b, reportPeriods: periodsSince('month', body.today as string, '2026-04-01') }
+              : b,
           ),
         }),
         '/finance/vat/filings': (body) => ({ ...body, periods: [body.period, '2026-Q1'] }),
