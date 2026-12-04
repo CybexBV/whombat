@@ -12,7 +12,7 @@
  *   the line's standout among all of the business's open items (open less what pending drafts take);
  * - the item is the standout of no other of those lines that could take it (waiting without a draft, or with only a
  *   parked answer or Finance's unedited placeholder, in the books' currency, in an open month on or after the first
- *   day, not to an own account);
+ *   day, not to an own account, and held by no receipt but the item's own document);
  * - the line takes no more than is open, is not a CAMT batch, is dated on or after the item, is in the books' currency
  *   in an open month on or after the first day, names none of the business's own accounts and has no open question;
  * - no receipt holds the line but the item's own document (one bank line, one receipt);
@@ -381,11 +381,13 @@ export const financeRematchItems = financeCommand({
       const [pick] = picks;
       if (!pick || picks.length > 1) continue;
       // The item is the standout of no other line that could take it: otherwise which payment pays it is the owner's.
+      // A line another receipt holds pays only that receipt, so it can't take this item.
       const contested = lines.some(
         (other) =>
           other.id !== pick.id &&
           payable(other) &&
           stillWaits(other) &&
+          !heldForOther(other) &&
           standsOut(facts.get(other.id) as BankLineFacts, item, items),
       );
       if (contested) continue;

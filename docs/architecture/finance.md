@@ -1240,8 +1240,9 @@ currency, not a batch (`transactionCount`), in an open month on or after the fir
 without an open question; it is dated on or after the item's document; it takes no more than is open after pending
 drafts; the matcher's standout for it is that item, strong, by the invoice number or payment reference (A1's rules for
 short references); no other line that could take the item (in the books' currency, an open month on or after the
-first day, not to an own account, and still waiting: no draft, or only a parked answer or Finance's placeholder) has it
-as its standout, so a line drafted for something else, also earlier in the same run, never contests; and no earlier
+first day, not to an own account, still waiting: no draft, or only a parked answer or Finance's placeholder, and held
+by no receipt but the item's own document) has it as its standout, so a line drafted for something else, also earlier
+in the same run, or one a receipt holds for another document never contests; and no earlier
 draft of that line named the
 item (one the owner rejected, or a posting that was reversed); and no receipt holds the line (`receipts/holds.ts`) but
 the item's own document. The draft is `buildPaymentProposal`'s, made by `rule`
@@ -2260,7 +2261,7 @@ counterparty, open item and document at saving and at posting. `booking/pairs.in
 payments and checks what re-matching drafts and leaves (more than is open, dated before, a batch, a short reference,
 two payments, a rejected draft, a reversed payment, two documents on one item, a payment reference, an IBAN and
 amount contest, a recurring invoice, references normalised before the lock and only those lines read under it, a line
-a receipt holds), and the
+a receipt holds, as a pick or a contender), and the
 double check on costs: both sides held, each answer, a stale answer, an agent refused, *Same purchase* never freeing a
 later cost booking, a combined draft never held against its own document, two suppliers with one invoice number,
 *Same purchase* with less open than the payment or kept until the document is booked (not after a correction to

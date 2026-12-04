@@ -2123,6 +2123,27 @@ describe('the double check and re-matching, kept to their own facts', () => {
     expect([...paidIds].filter((id) => id === paid || id === open)).toEqual([paid]);
   });
 
+  it('lets a line a receipt holds for another document contest no invoice it names', async () => {
+    const office = await counterparty('Slate Office Example');
+    const pays = (bookingDate: string) =>
+      bankLine({
+        amount: -7733,
+        bookingDate,
+        counterpartyName: 'Slate Office Example',
+        counterpartyIban: null,
+        description: 'Factuur SOE2026-7733',
+      });
+    const first = await pays('2026-11-06');
+    const second = await pays('2026-11-07');
+    // The owner added a receipt to the second payment; it waits to be typed, so that line pays only the receipt.
+    await receiptHolding(second, office, 'Slate Office Example', 7733, '2026-11-07');
+    const ref = await openItem(office, 'SOE2026-7733', 7733, '2026-11-05');
+    const drafted = await rematch([ref]);
+    expect(drafted).toHaveLength(1);
+    expect(await lineRow(first)).toMatchObject({ status: 'proposed', proposalId: drafted[0] });
+    expect(await lineRow(second)).toMatchObject({ status: 'new', proposalId: null });
+  });
+
   it('lists every cost answer whole: split across costs, partly a loan, or with its VAT corrected after posting', async () => {
     const pays = (amount: number) =>
       bankLine({
