@@ -6,8 +6,11 @@
 
 import { mobileTranslator } from '../i18n/translate';
 
-/** The bar's tabs, in its order. The first is the one the app opens on (CHT-22). */
-export const TABS = ['ChatRoom', 'NeedsYou', 'Automations', 'Settings'] as const;
+/** All tabs the bar can hold, in order (House joins after Inbox once a house exists). */
+export const TABS = ['ChatRoom', 'NeedsYou', 'House', 'Automations', 'Settings'] as const;
+
+/** The four default tabs when no house exists yet. */
+export const BASE_TABS = ['ChatRoom', 'NeedsYou', 'Automations', 'Settings'] as const;
 
 export type Tab = (typeof TABS)[number];
 
@@ -26,6 +29,7 @@ export function tabWords(locale?: string): Record<Tab, string> {
   return {
     ChatRoom: t('places.chat'),
     NeedsYou: t('places.inbox'),
+    House: t('places.house'),
     Automations: t('places.automations'),
     Settings: t('places.settings'),
   };

@@ -50,6 +50,7 @@ import { financeArchive } from '../finance/archive';
 import { financeEnabled, whenFinanceOff } from '../finance/module';
 import { financeDownloadable, financeUploadTarget } from '../finance/uploads';
 import { openConsoleStream } from '../hosts/console';
+import { houseSetupFileUploadTarget } from '../house/native-setup';
 import { ApiError, badRequest, conflict, notFound, unauthorized } from '../lib/errors';
 import { pageSetPreview } from '../pages/cover';
 import { liveChannel } from '../realtime/hub';
@@ -533,6 +534,19 @@ export class SessionUploads {
         size: spec.size,
         ...(spec.sha256 ? { sha256: spec.sha256 } : {}),
       });
+    // A setup file for a native House integration (e.g. KNX `.knxproj` up to 64 MiB): owner only, streams into a
+    // private partial file and passes it into `setup.continue` on completion.
+    if (target.type === 'house-setup-file')
+      return houseSetupFileUploadTarget(
+        services,
+        { burrow, principal: person },
+        principal,
+        { setupId: target.setupId, name: target.name },
+        {
+          size: spec.size,
+          ...(spec.sha256 ? { sha256: spec.sha256 } : {}),
+        },
+      );
     // A voice typing recording has no reservation (`open` takes it apart).
     if (target.type !== 'attachment') throw badRequest('That upload has no reservation.');
     const sha256 = spec.sha256;

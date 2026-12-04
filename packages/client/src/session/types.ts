@@ -121,6 +121,8 @@ export interface SessionInfo {
    * relay, control, remote help, licence or phone push, so the apps leave those out (`editionHas`; AP-5400).
    */
   edition: Edition;
+  /** Which kind of display this endpoint is enrolled as (`desk` or House `room`), or null for normal devices. */
+  screenKind?: 'desk' | 'room' | null;
 }
 
 /** Capabilities of session protocol 1.0 (`@whombat/protocol` `CAPABILITIES`). */
@@ -156,6 +158,11 @@ export interface CallOptions {
   signal?: AbortSignal;
   /** Progress of a durable command (accepted → executing). */
   onProgress?: (state: 'accepted' | 'executing') => void;
+  /**
+   * How long to wait for a command the box took (`accepted`, `executing`) while nothing changes, instead of the
+   * session's own wait: a native House setup turn waits on the person for its step's time.
+   */
+  acceptedWaitMs?: number;
   /**
    * Keeps this call on the connection its tie names: see `ConnectionTie`. The secure transport only; another one sends
    * the call as it would any.
@@ -204,13 +211,25 @@ export interface SubscriptionHandlers {
    * appliance gave by itself, so live events continue (AP-1097); `onReady` follows with `resumed: true`.
    */
   onSnapshotRequired(info: { topics: string[]; reason: string }): void;
-  /** The subscription was (re)established; `resumed` false means events may have been missed. */
-  onReady?(info: { resumed: boolean; denied: readonly { topic: string; reason: string }[] }): void;
+  /**
+   * The subscription was (re)established; `resumed` false means events may have been missed.
+   * `reconnected` is true when this `subscribed` arrived on a new connection after an earlier one (even when
+   * `resumed` is true), and false for `setTopics` updates on the same connection.
+   * `newlyGranted` lists topics granted now that were not already granted on this connection before this reply.
+   */
+  onReady?(info: {
+    resumed: boolean;
+    denied: readonly { topic: string; reason: string }[];
+    reconnected?: boolean;
+    newlyGranted?: readonly string[];
+  }): void;
 }
 
 export interface SessionSubscription {
   /** Change the topic set (sends the difference). */
   setTopics(topics: readonly string[]): void;
+  /** Re-send the current topic set so previously denied topics can be granted without reconnecting. */
+  resubscribe?(): void;
   close(): void;
 }
 
@@ -317,6 +336,17 @@ export type UploadTarget =
       type: 'finance-document';
       burrow: string;
       uploadId: string;
+    }
+  | {
+      /**
+       * A setup file for a native House integration (e.g. KNX `.knxproj` up to 64 MiB; session minor `HOUSE_NATIVE_MINOR`),
+       * reserved by `house.native.setupBegin`'s `setupId`. Resumable, optional whole-file sha256; `stream_done.output`
+       * carries `{ turn: HouseSetupTurn, sha256 }`.
+       */
+      type: 'house-setup-file';
+      burrow: string;
+      setupId: string;
+      name: string;
     };
 
 export interface UploadProgress {

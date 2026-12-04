@@ -2,8 +2,9 @@
  * The Automations list's rows (docs/decisions/automations-final.md): each row is one link to the automation's page — the
  * real mark of what starts it and the whole name, then one line joined with “ · ”: On, Off or Not on yet, its last run in
  * words and when, its next run, and a plan that waits for the person. It wraps only when it must, and one chevron sits
- * at the end. Off and not on yet read as clearly as on. The agent's own schedules are rows under Only tells you, with
- * their switch and buttons (`ScheduleRow`).
+ * at the end. Off and not on yet read as clearly as on. A house automation adds where it runs after On (“In the house”,
+ * “In Whombat”) and what is under way (“Moving to the house…”). The agent's own schedules are rows under Only tells you,
+ * with their switch and buttons (`ScheduleRow`).
  */
 
 import type { AutomationListRow, AutomationStateTone, AutomationTileView, RunBarTone } from '@whombat/client';
@@ -67,6 +68,24 @@ export function RunBars({ bars }: { bars: readonly { key: string; tone: RunBarTo
   );
 }
 
+/** A row of the list; a house automation's says where it runs (core `houseAutomationWhere`'s `row`). */
+export type AutomationListRowWithHouse = AutomationListRow & { house?: readonly string[] };
+
+/** The row's line: On or Off first, then where a house automation runs, then the rest. */
+function rowParts(row: AutomationListRowWithHouse): { key: string; text: string; className?: string }[] {
+  const house = (row.house ?? []).map((text, i) => ({ key: `house-${i}`, text }));
+  return row.line.flatMap((part) => {
+    const one = {
+      key: part.key,
+      text: part.text,
+      className: part.key === 'state' ? styles.rowState : part.key === 'plan' ? styles.rowPlan : undefined,
+    };
+    return part.key === 'state' ? [one, ...house] : [one];
+  });
+}
+
+const stop = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+
 /** One automation on the list. */
 export function AutomationRow({
   burrow,
@@ -74,16 +93,19 @@ export function AutomationRow({
   onOpen,
 }: {
   burrow: string;
-  row: AutomationListRow;
+  row: AutomationListRowWithHouse;
   onOpen: (href: string) => void;
 }) {
   const href = automationPaths.one(row.id);
+  const label = row.house?.length
+    ? `${row.accessibilityLabel} ${row.house.map(stop).join(' ')}`
+    : row.accessibilityLabel;
   return (
     <a
       className={styles.listRow}
       href={href}
       onClick={follow(onOpen, href)}
-      aria-label={row.accessibilityLabel}
+      aria-label={label}
       data-automation-row={row.id}
       data-automation-state={row.state.tone}
     >
@@ -93,16 +115,10 @@ export function AutomationRow({
           <span className={styles.listName}>{row.name}</span>
         </span>
         <span className={styles.rowLine}>
-          {row.line.map((part, i) => (
+          {rowParts(row).map((part, i) => (
             <Fragment key={part.key}>
               {i > 0 ? ' · ' : null}
-              <span
-                className={
-                  part.key === 'state' ? styles.rowState : part.key === 'plan' ? styles.rowPlan : undefined
-                }
-              >
-                {part.text}
-              </span>
+              <span className={part.className}>{part.text}</span>
             </Fragment>
           ))}
         </span>

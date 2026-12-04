@@ -12,7 +12,7 @@ import {
   tabsFor,
   withChannelPeople,
 } from './memberApp';
-import { TABS } from './shell';
+import { BASE_TABS, TABS } from './shell';
 
 const membership = {
   burrowId: 'bur_home',
@@ -45,8 +45,12 @@ describe('roleOfMe', () => {
 describe('a member’s shell', () => {
   it('has only Chat and Settings, and a kept tab they lack opens Chat', () => {
     expect(tabsFor('member')).toEqual(['ChatRoom', 'Settings']);
-    expect(tabsFor('owner')).toEqual(TABS);
+    expect(tabsFor('member', true)).toEqual(['ChatRoom', 'Settings']);
+    expect(tabsFor('owner')).toEqual(BASE_TABS);
+    expect(tabsFor('owner', true)).toEqual(TABS);
     for (const tab of TABS) expect(tabsFor('member')).toContain(tabFor('member', tab));
+    expect(tabFor('owner', 'House', false)).toBe('ChatRoom');
+    expect(tabFor('owner', 'House', true)).toBe('House');
     expect(tabFor('member', 'Settings')).toBe('Settings');
     expect(tabFor('owner', 'Automations')).toBe('Automations');
   });

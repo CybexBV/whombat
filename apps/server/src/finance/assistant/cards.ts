@@ -29,6 +29,7 @@ import {
   minorToDecimal,
   roleFitsAccountType,
   rolesFor,
+  templateForForm,
 } from '@whombat/core/finance';
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -53,7 +54,7 @@ import {
 import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
 import { toFinanceDossierSummary } from '../documents/views';
-import { checkDraftFits } from '../ledger/approve';
+import { checkDraftFits, checkVatHold } from '../ledger/approve';
 import { inSnapshot } from '../ledger/snapshot';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
@@ -354,6 +355,16 @@ function lookCardLine(reason: DraftLookReason, t: Words, locale: string | null |
     }
     case 'kor_ended_no_vat':
       return [t('finance.card.look.kor_ended_no_vat', { date: cardDay(reason.endedOn, locale) })];
+    case 'vat_credit_note_booking':
+      return [
+        t(
+          reason.why === 'booked_with_vat'
+            ? 'finance.card.look.vat_credit_note_booked_with_vat'
+            : reason.why === 'vat_due'
+              ? 'finance.card.look.vat_credit_note_vat_due'
+              : 'finance.card.look.vat_credit_note_booked_without_vat',
+        ),
+      ];
     default:
       return [];
   }
@@ -375,8 +386,10 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
         problems: view.problems,
       });
     const currency = admin?.currency ?? 'EUR';
-    // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
+    // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first. Nor
+    // one its VAT holds.
     await checkDraftFits(snap, row, currency);
+    await checkVatHold(snap, row);
     const business = admin?.name ?? null;
     const lookReasons = view.lookReasons ?? [];
     // Nor one held for VAT after the KOR's end (*Book* refuses it too): the assistant adds the VAT first.
@@ -860,22 +873,29 @@ const settingsCard = (
 
 /** Adding a business. */
 export const askAddAdministration: FinanceAsk<
-  Record<string, unknown> & { name: string; chart?: string }
+  Record<string, unknown> & { name: string; chart?: string; formKind?: FormKind | null }
 > = async (input, ask) => {
   const t = wordsFor(ask);
+  const resolvedChart = input.chart === 'empty' ? 'empty' : templateForForm(input.formKind ?? null);
   const chartLine =
-    input.chart === 'empty'
+    resolvedChart === 'empty'
       ? t('finance.card.add.empty')
-      : input.chart === 'nl_small_business'
+      : resolvedChart === 'nl_small_business'
         ? t('finance.card.add.chartNamed', { template: t('finance.card.template.nl_small_business') })
-        : t('finance.card.add.chart');
+        : resolvedChart === 'nl_eenmanszaak'
+          ? t('finance.card.add.chartNamed', { template: t('finance.card.template.nl_eenmanszaak') })
+          : t('finance.card.add.chart');
   return settingsCard(ask, t, {
     act: 'add_administration',
     business: input.name,
     title: t('finance.card.add.title', { business: input.name }),
     question: 'finance.card.add.question',
     whatHappens: [...fieldLines(input, t, ask.locale, true), chartLine],
-    facts: { input },
+    // When `chart` is omitted ("the template for its form"), hash with the previous runtime's Zod default
+    // (`nl_small_business`) so a pending card passes `cardStillTrue` cleanly after a rollback.
+    facts: {
+      input: input.chart === undefined ? { ...input, chart: 'nl_small_business' } : input,
+    },
   });
 };
 

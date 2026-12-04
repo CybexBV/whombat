@@ -14,6 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { AccountRole, api, MCP_TOOLS, newId } from '@whombat/core';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_MINOR,
@@ -255,7 +256,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
     const adminId = await createBusiness('InventoryBV');
     const emptyId = await createBusiness('InventoryEmptyBV', 'empty');
     await setRawRole(adminId, '1190', 'transit');
-    // Also seed an equity account with a future role (`private_withdrawals`) still hidden from this runtime and the assistant.
+    // Also seed an equity account with a future role (`future_custom_role`) still hidden from this runtime and the assistant.
     const vSeed = await versionOf(adminId);
     await apiCall(
       'finance.accountsUpsert',
@@ -274,15 +275,26 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
               activeFrom: null,
               activeUntil: null,
             },
+            {
+              code: '0580',
+              name: 'Toekomstige rol',
+              type: 'equity',
+              rgsCode: null,
+              defaultVatCode: null,
+              role: null,
+              activeFrom: null,
+              activeUntil: null,
+            },
           ],
         },
       },
       FINANCE_FORMS_MINOR,
     );
     await setRawRole(adminId, '0560', 'private_withdrawals');
+    await setRawRole(adminId, '0580', 'future_custom_role');
     await db()
       .update(financeAdministrations)
-      .set({ skippedRoles: ['vat_settlement', 'private_withdrawals'] })
+      .set({ skippedRoles: ['vat_settlement', 'private_withdrawals', 'future_custom_role'] })
       .where(eq(financeAdministrations.id, adminId));
     await postJournal(adminId, '2027-01-15', [
       { code: '1190', debit: 10000, credit: 0 },
@@ -290,7 +302,8 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
     ]);
     await postJournal(adminId, '2027-01-16', [
       { code: '0560', debit: 5000, credit: 0 },
-      { code: '1100', debit: 0, credit: 5000 },
+      { code: '0580', debit: 2000, credit: 0 },
+      { code: '1100', debit: 0, credit: 7000 },
     ]);
 
     const routeChecks: Record<string, () => Promise<void>> = {
@@ -301,7 +314,26 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
           PRE_B_MINOR,
         );
         expect(current.accounts.find((a: { code: string }) => a.code === '1190')?.role).toBeNull();
+        expect(current.accounts.find((a: { code: string }) => a.code === '0560')?.role).toBeNull();
         expect(current.accounts.find((a: { code: string }) => a.code === '1100')?.role).toBe('bank');
+
+        const answersMinor = await apiCall(
+          'finance.accountsList',
+          { params: { administrationId: adminId }, query: { limit: 200 } },
+          FINANCE_ANSWERS_MINOR,
+        );
+        expect(answersMinor.accounts.find((a: { code: string }) => a.code === '0560')?.role).toBeNull();
+        expect(answersMinor.accounts.find((a: { code: string }) => a.code === '0580')?.role).toBeNull();
+
+        const ezMinor = await apiCall(
+          'finance.accountsList',
+          { params: { administrationId: adminId }, query: { limit: 200 } },
+          FINANCE_EENMANSZAAK_MINOR,
+        );
+        expect(ezMinor.accounts.find((a: { code: string }) => a.code === '0560')?.role).toBe(
+          'private_withdrawals',
+        );
+        expect(ezMinor.accounts.find((a: { code: string }) => a.code === '0580')?.role).toBeNull();
 
         const older = await apiCall(
           'finance.accountsList',
@@ -417,6 +449,10 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         const b = await apiCall('finance.administrationsList', {}, FINANCE_FORMS_MINOR);
         const bRow = b.administrations.find((a: { id: string }) => a.id === adminId);
         expect(bRow?.skippedRoles).toEqual(['vat_settlement']);
+
+        const ez = await apiCall('finance.administrationsList', {}, FINANCE_EENMANSZAAK_MINOR);
+        const ezRow = ez.administrations.find((a: { id: string }) => a.id === adminId);
+        expect(ezRow?.skippedRoles).toEqual(['vat_settlement', 'private_withdrawals']);
       },
       'finance.administrationsGet': async () => {
         const preB = await apiCall(
@@ -735,7 +771,10 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         expect(res.isError, JSON.stringify(res)).not.toBe(true);
         // biome-ignore lint/suspicious/noExplicitAny: verified against MCP output schema by callTool
         const out = res.structuredContent as any;
-        expect(out.administration.accounts.find((a: { code: string }) => a.code === '0560')?.role).toBeNull();
+        expect(out.administration.accounts.find((a: { code: string }) => a.code === '0580')?.role).toBeNull();
+        expect(out.administration.accounts.find((a: { code: string }) => a.code === '0560')?.role).toBe(
+          'private_withdrawals',
+        );
         expect(out.administration.accounts.find((a: { code: string }) => a.code === '1190')?.role).toBe(
           'transit',
         );
@@ -747,7 +786,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
         const res = await callTool(t.services, auth, 'finance_report', {
           administrationId: adminId,
           report: 'ledger',
-          accountCode: '0560',
+          accountCode: '0580',
           from: '2027-01-01',
           to: '2027-03-31',
         });
@@ -1139,7 +1178,7 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
       },
       FINANCE_FORMS_MINOR,
     );
-    await setRawRole(adminId, '0560', 'private_withdrawals');
+    await setRawRole(adminId, '0560', 'future_custom_role');
     const auth = await ownerTurn();
 
     // Renaming 0560 through finance_settings (tools.ts sends role: null via AccountRole.nullable().catch(null)):
@@ -1165,13 +1204,13 @@ describe('chart saves and the assistant accounts card on hidden roles', () => {
     expect(lines.some((l) => /role.*→/i.test(l))).toBe(false);
     expect(lines.some((l) => l.includes('0560') && /role stays/i.test(l))).toBe(true);
 
-    // Owner approves the card: rename saves and private_withdrawals stays in Postgres.
+    // Owner approves the card: rename saves and the unknown future role stays in Postgres.
     const approved = await t.commit(IDS.mara, decideApproval, { number: card.number, decision: 'approve' });
     expect(approved.status).toBe('ok');
     await t.services.background.settle();
     const after = await storedAccount(adminId, '0560');
     expect(after?.name).toBe('Privé-opnamen via Dusty');
-    expect(after?.role).toBe('private_withdrawals');
+    expect(after?.role).toBe('future_custom_role');
 
     // Trying to change the type of an account with a hidden role is refused up front without creating a card.
     const v2 = await versionOf(adminId);

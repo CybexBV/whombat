@@ -16,7 +16,12 @@ import type {
   VatCode,
   VatFiling,
 } from '@whombat/core';
-import { documentVatTotal, isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
+import {
+  creditNoteTakesNoInputVat,
+  documentVatTotal,
+  isNoVatScheme,
+  vatSchemeOn,
+} from '@whombat/core/finance';
 import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -38,6 +43,7 @@ import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { planDossier } from '../documents/plan';
 import { syncQuestions } from '../documents/questions';
+import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { dossierInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
@@ -49,10 +55,13 @@ import {
   creditedInvoiceBookings,
   loadAdminVatSchemes,
   loadVatSchemes,
+  vatSetUnderOn,
 } from '../vat-schemes';
-import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
+import { type ProposalRow, readsFinanceGuards, readsFinanceVatScheme, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
-import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
+import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal, vatOfLinesChanged } from './drafts';
+import { keptFxDate, keptFxFrom, linesAtOwnersRate } from './fx-change';
+import { FX_CHANGE_WORDS } from './fx-refusal';
 import {
   evaluateDraftLook,
   type LookSnapshot,
@@ -170,9 +179,12 @@ export async function withProblems(
         row.entryDate,
         filingByAdmin.get(row.adminId) ?? null,
       );
-      const noInputVat =
-        isNoVatScheme(schemeOnDate) ||
-        (row.dossierId !== null && creditedModes.get(row.dossierId) === 'reverse_charge_no_input');
+      const creditedBooking = row.dossierId !== null ? creditedModes.get(row.dossierId) : undefined;
+      // Either way of booking reverse charge passes where no input VAT may be due: the day's scheme, or a credit note
+      // of an invoice that deducted none.
+      const noInputVat = isNoVatScheme(schemeOnDate) || creditNoteTakesNoInputVat(creditedBooking);
+      const credited =
+        creditedBooking !== undefined && readsFinanceVatScheme(protocolMinor) ? { creditedBooking } : {};
       const problems: ProposalProblem[] = proposalProblems(
         row.lines,
         {
@@ -191,14 +203,17 @@ export async function withProblems(
       if (row.status === 'draft' && guards && lookSnap) {
         const look = evaluateDraftLook(row, lookSnap);
         const items = proposalItemInfo(row, lookSnap);
-        return toFinanceProposal(row, problems, protocolMinor, {
-          reasons: look.reasons,
-          readyNotes: look.readyNotes,
-          refuses: look.refuses,
-          items,
-        });
+        return {
+          ...toFinanceProposal(row, problems, protocolMinor, {
+            reasons: look.reasons,
+            readyNotes: look.readyNotes,
+            refuses: look.refuses,
+            items,
+          }),
+          ...credited,
+        };
       }
-      return toFinanceProposal(row, problems, protocolMinor);
+      return { ...toFinanceProposal(row, problems, protocolMinor), ...credited };
     });
   });
 }
@@ -395,6 +410,7 @@ export async function createProposal(
       bankLineId: line?.id ?? null,
       counterpartyId: input.counterpartyId,
       invoiceNumber: input.invoiceNumber,
+      vatSetUnder: dossier ? await vatSetUnderOn(tx, admin.id, input.entryDate) : null,
     },
     ctx.now,
   );
@@ -410,7 +426,7 @@ export async function createProposal(
     ...(dossier ? (['dossiers'] as const) : []),
     ...(line ? (['bank'] as const) : []),
   ]);
-  if (line) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (line || lines.some((l) => l.itemRef !== null)) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return row;
 }
 
@@ -467,8 +483,12 @@ export async function updateProposal(
   await checkVersion(tx, row, input.expectedVersion);
   if (row.status !== 'draft') throw conflict('Only a draft can be changed.');
   await checkCounterparty(tx, ctx.burrow.id, input.counterpartyId);
-  const lines =
-    input.lines === undefined
+  if (input.fxRate !== undefined && input.lines !== undefined) throw badRequest(FX_CHANGE_WORDS.notBoth);
+  const atRate =
+    input.fxRate !== undefined ? await linesAtOwnersRate(tx, ctx.burrow.id, row, input.fxRate) : null;
+  const lines = atRate
+    ? atRate.lines
+    : input.lines === undefined
       ? undefined
       : await dropNonItemRefs(
           tx,
@@ -504,6 +524,13 @@ export async function updateProposal(
     },
     madeBy,
   );
+  // Only a choice about the lines' VAT sets it for the day: changing it, or keeping it as it is. A document draft moved
+  // to another day, or given other words or another account, keeps the scheme its VAT was set under, and live `look`
+  // compares that with its day's.
+  const vatSetUnder =
+    row.dossierId !== null && (input.keepVat === true || vatOfLinesChanged(row.lines, nextLines))
+      ? await vatSetUnderOn(tx, row.adminId, nextEntryDate)
+      : undefined;
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -511,10 +538,17 @@ export async function updateProposal(
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
-      ...(lines !== undefined ? { lines } : {}),
+      ...(lines !== undefined
+        ? {
+            lines,
+            fxDate: atRate ? atRate.fxDate : keptFxDate(row, lines),
+            fxFrom: atRate ? atRate.fxFrom : keptFxFrom(row, lines),
+          }
+        : {}),
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,
+      ...(vatSetUnder ? { vatSetUnder } : {}),
       version: row.version + 1,
       updatedAt: ctx.now,
     })
@@ -523,6 +557,11 @@ export async function updateProposal(
   if (!updated) throw notFound('Proposal');
   await emitSaved(ctx, updated);
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
+  // An invoice's draft whose lines changed may hold another rate: credit notes Whombat drafted at its old one follow.
+  if (lines !== undefined) await redraftLinkedCredits(tx, ctx, row.dossierId, ownerId);
+  if (row.lines.some((l) => l.itemRef !== null) || updated.lines.some((l) => l.itemRef !== null)) {
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  }
   return updated;
 }
 
@@ -559,7 +598,8 @@ export async function rejectProposal(
     payload: { administrationId: row.adminId, proposalId: row.id, version: updated.version },
   });
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', ...freed]);
-  if (freed.includes('questions') || freed.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (freed.includes('questions') || freed.includes('bank') || row.lines.some((l) => l.itemRef !== null))
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return updated;
 }
 

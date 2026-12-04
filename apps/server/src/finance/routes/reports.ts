@@ -136,6 +136,8 @@ export const financeReportRoutes: RouteDef[] = [
       admin,
       query,
       dayIn(services.clock(), access.burrow.timeZone),
+      undefined,
+      protocolMinor,
     );
     return new Raw(csv, 200, {
       'content-type': 'text/csv; charset=utf-8',

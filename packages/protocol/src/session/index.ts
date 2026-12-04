@@ -49,6 +49,7 @@ export * from './errors.js';
 export * from './finance.js';
 export * from './hardware.js';
 export * from './host.js';
+export * from './house.js';
 export * from './licence.js';
 export * from './local-links.js';
 export * from './mail.js';

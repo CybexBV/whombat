@@ -40,7 +40,10 @@ export type LookDraft = Pick<
   | 'origin'
   | 'edited'
   | 'linesBy'
->;
+> &
+  // The ECB rate's day, on a document's draft that took one, and where its rate came from; older callers leave them out.
+  // The scheme its VAT was set under: a full-amount draft set for a KOR or exempt day waits on a standard day.
+  Partial<Pick<ProposalRow, 'fxDate' | 'fxFrom' | 'vatSetUnder'>>;
 
 export interface LookBankLine {
   id: string;
@@ -114,6 +117,8 @@ export interface LookDossier {
   creditItem: CreditItem | null;
   /** How a purchase credit note's credited invoice was booked (`gross`, `standard`, `reverse_charge_no_input`, …). */
   creditedBooking?: PurchaseBookingMode | null | undefined;
+  /** Whether that invoice booked reverse-charge VAT due, also beside input VAT. */
+  creditedReverseChargeDue?: boolean | undefined;
   /** The VAT the dossier's document shows (0 when none), so a gross draft on a standard day waits for a look. */
   documentVat?: number | undefined;
   /** A non-accepted live twin of this dossier that is already booked (triggers `draft_outdated`). */
@@ -183,6 +188,8 @@ export interface LookSnapshot {
   /** All known counterparties on the box, loaded when any draft has origin `pays_item` (for counterparty-name checks). */
   allCounterparties?: readonly LookCounterparty[] | undefined;
   dossiers: ReadonlyMap<string, LookDossier>;
+  /** A credit note's draft's link as approval checks it (its own euros and rate), by draft id; else its dossier's. */
+  draftCreditItems?: ReadonlyMap<string, CreditItem> | undefined;
   links: LookLinkFacts;
 }
 

@@ -32,6 +32,7 @@ import (
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/dest"
 	"github.com/CybexBV/whombat/appliance/backup/internal/hosts"
+	"github.com/CybexBV/whombat/appliance/backup/internal/house"
 	"github.com/CybexBV/whombat/appliance/backup/internal/listing"
 	"github.com/CybexBV/whombat/appliance/backup/internal/offsite"
 	"github.com/CybexBV/whombat/appliance/backup/internal/runtimeadmin"
@@ -379,6 +380,24 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 		}
 	}
 
+	// The house service's export as the snapshot has it: when it was written, and whether it answered this checkpoint's
+	// drain or is one from before (the house service down or late), which the checkpoint records.
+	var houseInfo *manifest.House
+	if t := findTaken(taken, "house"); t != nil && !t.Missing {
+		ex, err := house.ReadExport(t.Path)
+		switch {
+		case err != nil:
+			r.logf("checkpoint %s: the house's export can't be read (%v): a restore of it starts the house empty", id, err)
+		case ex != nil:
+			houseInfo = &manifest.House{WrittenAt: ex.WrittenAt.UTC(), CheckpointID: ex.CheckpointID,
+				Earlier: ex.CheckpointID == "" || ex.CheckpointID != q.RequestID}
+			if houseInfo.Earlier {
+				r.logf("checkpoint %s: the house service didn't answer it: its part is from %s", id,
+					houseInfo.WrittenAt.Format(time.RFC3339))
+			}
+		}
+	}
+
 	last, err := state.LastChain(c)
 	if err != nil {
 		return nil, fail("preflight", err, "checkpoint chain: %v", err)
@@ -390,7 +409,7 @@ func (r *Runner) run(ctx context.Context, id string, d *state.Destination, opts 
 	m := &manifest.Manifest{Kind: manifest.Kind, ID: id, Seq: seq, ApplianceID: c.ApplianceID, CreatedAt: ckTime,
 		Reason: opts.Reason, Quiesce: q, Runtime: rt, Database: dbInfo, Sources: inv.sources, Repos: inv.repos,
 		References: r.references(key.Public().(ed25519.PublicKey), rcfg.ID), Migration: opts.Migration, Hosts: hostsInfo,
-		Hermes: hermesInfo, Tool: Tool}
+		Hermes: hermesInfo, House: houseInfo, Tool: Tool}
 	if gaps.Any() {
 		m.Incomplete = &gaps
 	}

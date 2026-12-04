@@ -167,7 +167,8 @@ describe('links to rooms, threads and the Dashboard (CT-445)', () => {
 });
 
 describe('Home is called Dashboard (CT-447), then Connections (CT-451), then Overview (sidebar-tabs.md)', () => {
-  const homeWord = /\bHome\b(?! Assistant)|Done recently|\bDashboard\b/;
+  // Home Assistant and Apple Home are products' names, not the tab's.
+  const homeWord = /(?<!Apple )\bHome\b(?! Assistant)|Done recently|\bDashboard\b/;
 
   it('says Overview in the endpoints’ and tools’ words', () => {
     expect(api.home.overview.summary).toContain('Overview');

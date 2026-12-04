@@ -59,6 +59,12 @@ export interface Sub {
   repeats: number;
   /** Subscribing again later, after a repeated `snapshot_required` (AP-1097). */
   retry: ReturnType<typeof setTimeout> | null;
+  /** Connection generation of the last `subscribed` reply for this subscription, or null before the first. */
+  readyConn: number | null;
+  /** Topics sent in the most recent `subscribe` message on the current connection. */
+  sentTopics: readonly string[];
+  /** Topics granted on the current connection; cleared on reconnect or `snapshot_required`. */
+  granted: Set<string>;
 }
 
 export interface StreamHandler {

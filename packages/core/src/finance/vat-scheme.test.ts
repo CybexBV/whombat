@@ -10,13 +10,16 @@ import {
   reverseChargeRelatedLines,
   withReverseChargeVat,
 } from './booking.js';
-import { emptyInvoiceFields } from './fields.js';
+import { checkFields, emptyInvoiceFields } from './fields.js';
 import { vatItemFromLedgerLine, vatReturn } from './vat-nl.js';
 import {
   applyVatFilingRecords,
   applyVatSchemeChange,
+  booksReverseChargeDue,
   classifyNoReturnsVatDraft,
   classifyPurchaseBooking,
+  creditNoteBookingMisfit,
+  draftBooksNoInputVat,
   isGrossDraftOfTaxedPurchase,
   NL_EU_GOODS_ACQUISITION_THRESHOLD_CENTS,
   NL_KOR_TURNOVER_LIMIT_CENTS,
@@ -24,6 +27,7 @@ import {
   rangeIncludesKor,
   reconstructVatSchemesFromChanges,
   resolveGrossPurchaseCode,
+  standardVatSpans,
   validateVatSchemes,
   vatFilingForScheme,
   vatFilingFromSchemes,
@@ -267,6 +271,27 @@ describe('dated VAT schemes: validation, resolution, transitions and reconstruct
     expect(vatSchemeForRange(lateStart, '2026-01-01', '2026-03-31', null, '2026-02-15')).toBe('kor');
     expect(rangeFilesRegularReturn('changed')).toBe(true);
     expect(rangeFilesRegularReturn('standard')).toBe(true);
+  });
+});
+
+describe('standardVatSpans', () => {
+  it('gives the standard days of a range: standard periods and days outside every period', () => {
+    const periods = [
+      { startsOn: '2026-02-01', endsOn: '2026-04-30', scheme: 'kor' as const },
+      { startsOn: '2026-05-01', endsOn: '2026-05-31', scheme: 'standard' as const },
+      { startsOn: '2026-06-15', endsOn: null, scheme: 'exempt' as const },
+    ];
+    expect(standardVatSpans(periods, '2026-01-01', '2026-12-31')).toEqual([
+      { from: '2026-01-01', to: '2026-01-31' },
+      { from: '2026-05-01', to: '2026-05-31' },
+      { from: '2026-06-01', to: '2026-06-14' },
+    ]);
+    expect(standardVatSpans(periods, '2026-04-01', '2026-04-30')).toEqual([]);
+    expect(standardVatSpans(periods, '2026-05-10', '2026-06-20')).toEqual([
+      { from: '2026-05-10', to: '2026-05-31' },
+      { from: '2026-06-01', to: '2026-06-14' },
+    ]);
+    expect(standardVatSpans([], '2026-01-01', '2026-12-31')).toEqual([]);
   });
 });
 
@@ -701,5 +726,214 @@ describe('VAT-free purchases Whombat can’t place', () => {
       proposalLine('1600', 10000),
     ];
     expect(booksReverseChargeWithoutInput(paired, ACCOUNTS)).toBe(false);
+  });
+});
+
+describe('round-2 fixes: what a draft books and when', () => {
+  it('reads a full-amount line before a VAT-free one, so a mixed purchase counts as booked gross', () => {
+    const mixed = [
+      proposalLine('4100', 12100, { vatCode: 'none' }),
+      proposalLine('4100', 500, { vatCode: 'nl_exempt' }),
+      proposalLine('1600', -12600),
+    ];
+    expect(classifyPurchaseBooking(mixed, accountOf)).toBe('gross');
+  });
+
+  it('drafts a zero-VAT group gross from a taught VAT-free code only when the invoice names no rate', () => {
+    const gross = { otherCountry: 'NL', learnedVatCode: 'none' as const, purchaseMode: 'gross' as const };
+    expect(resolveGrossPurchaseCode({ vatCode: null, rate: '21', vat: 0 }, gross).mode).toBe('review');
+    expect(resolveGrossPurchaseCode({ vatCode: null, rate: '0', vat: 0 }, gross).mode).toBe('gross');
+  });
+
+  it('lets a group on review take a taught reverse-charge code, never a VAT-free one', () => {
+    const onReview = { vatCode: 'review' as const, rate: null, vat: 0 };
+    const gross = { otherCountry: 'DE', learnedVatCode: 'none' as const, purchaseMode: 'gross' as const };
+    expect(resolveGrossPurchaseCode(onReview, gross).mode).toBe('review');
+    expect(resolveGrossPurchaseCode(onReview, { ...gross, learnedVatCode: 'eu_services' })).toEqual({
+      mode: 'reverse_charge',
+      vatCode: 'eu_services',
+    });
+    const fields = purchaseFields({
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Example Software GmbH', vatId: 'DE123456789' },
+      totalVat: 0,
+      totalGross: 10000,
+      amountDue: 10000,
+      vat: [{ vatCode: 'review', rate: null, base: 10000, vat: 0 }],
+    });
+    const codeWith = (learned: 'none' | 'eu_services') => {
+      const built = buildInvoiceProposal({
+        kind: 'purchase_invoice',
+        fields,
+        accounts: ACCOUNTS,
+        baseCurrency: 'EUR',
+        counterparty: {
+          id: 'fcp_de',
+          name: 'Example Software GmbH',
+          defaultAccountCode: '4100',
+          defaultVatCode: learned,
+        },
+        reverseChargeRate: '21',
+      });
+      return built.ok ? built.lines[0]?.vatCode : null;
+    };
+    expect(codeWith('none')).toBe('review');
+    expect(codeWith('eu_services')).toBe('eu_services');
+  });
+
+  it('drafts “btw 21% verlegd” on review: the sums agree, and only a taught reverse-charge code fills it', () => {
+    const named = { vatCode: 'review' as const, rate: '21', vat: 0 };
+    const gross = {
+      otherCountry: 'DE',
+      learnedVatCode: 'eu_services' as const,
+      purchaseMode: 'gross' as const,
+    };
+    expect(resolveGrossPurchaseCode(named, gross)).toEqual({
+      mode: 'reverse_charge',
+      vatCode: 'eu_services',
+    });
+    expect(resolveGrossPurchaseCode({ ...named, rate: '19' }, gross).mode).toBe('review');
+    expect(resolveGrossPurchaseCode(named, { ...gross, learnedVatCode: 'none' }).mode).toBe('review');
+    expect(resolveGrossPurchaseCode(named, { ...gross, learnedVatCode: 'nl_zero' }).mode).toBe('review');
+    const fields = purchaseFields({
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Voorbeeld Bouw B.V.', vatId: 'NL000099998B57' },
+      totalVat: 0,
+      totalGross: 10000,
+      amountDue: 10000,
+      vat: [{ vatCode: 'review', rate: '21', base: 10000, vat: 0 }],
+    });
+    expect(checkFields(fields).find((c) => c.id === 'vat_per_rate')?.ok).toBe(true);
+    const linesWith = (learned: 'none' | 'nl_reverse_charge') => {
+      const built = buildInvoiceProposal({
+        kind: 'purchase_invoice',
+        fields,
+        accounts: ACCOUNTS,
+        baseCurrency: 'EUR',
+        counterparty: {
+          id: 'fcp_nl',
+          name: 'Voorbeeld Bouw B.V.',
+          defaultAccountCode: '4100',
+          defaultVatCode: learned,
+        },
+      });
+      return built.ok ? built.lines : [];
+    };
+    expect(linesWith('none')[0]).toMatchObject({ vatCode: 'review', vatRate: '21' });
+    const taught = linesWith('nl_reverse_charge');
+    expect(taught[0]).toMatchObject({ vatCode: 'nl_reverse_charge', vatRate: '21' });
+    expect(taught.some((l) => l.accountCode === '1530' && l.credit === 2100)).toBe(true);
+  });
+
+  it('tells a credit note whose VAT differs from how its invoice is booked now', () => {
+    const split = [
+      proposalLine('4100', -10000, { vatCode: 'nl_high', vatRate: '21', vatBase: -10000 }),
+      proposalLine('1520', -2100, { vatCode: 'nl_high', vatRate: '21', vatBase: -10000 }),
+      proposalLine('1600', 12100),
+    ];
+    const gross = [proposalLine('4100', -12100, { vatCode: 'none' }), proposalLine('1600', 12100)];
+    const noInput = [
+      proposalLine('4100', -10000, { vatCode: 'eu_services', vatRate: '21', vatBase: -10000 }),
+      proposalLine('4100', -2100, { vatCode: 'none' }),
+      proposalLine('1530', 2100, { vatCode: 'eu_services', vatRate: '21', vatBase: -10000 }),
+      proposalLine('1600', 10000),
+    ];
+    const misfit = (
+      creditedBooking: Parameters<typeof creditNoteBookingMisfit>[0]['creditedBooking'],
+      lines: ProposalLine[],
+      documentVat = 2100,
+    ) => creditNoteBookingMisfit({ creditedBooking, documentVat, lines, accountOf });
+    expect(misfit('gross', split)).toBe('booked_without_vat');
+    expect(misfit('no_vat', split)).toBe('booked_without_vat');
+    expect(misfit('gross', gross)).toBeNull();
+    expect(misfit('standard', gross)).toBe('booked_with_vat');
+    expect(misfit('standard', noInput, 0)).toBe('booked_with_vat');
+    expect(misfit('standard', split)).toBeNull();
+    expect(misfit('reverse_charge_no_input', noInput, 0)).toBeNull();
+    // Reverse-charge VAT due follows the invoice both ways.
+    expect(misfit('no_vat', noInput, 0)).toBe('vat_due');
+    expect(misfit('gross', noInput, 0)).toBe('vat_due');
+    expect(misfit('reverse_charge_no_input', gross)).toBe('vat_due');
+    expect(misfit('reverse_charge_no_input', split)).toBe('booked_without_vat');
+    expect(misfit('unknown', split)).toBeNull();
+    expect(misfit(null, gross)).toBeNull();
+  });
+
+  it('compares reverse-charge VAT due when the invoice and its credit note both deduct input VAT', () => {
+    const regular = [
+      proposalLine('4100', -5000, { vatCode: 'nl_high', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1520', -1050, { vatCode: 'nl_high', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1600', 6050),
+    ];
+    const reverseCharged = [
+      proposalLine('4100', -5000, { vatCode: 'nl_reverse_charge', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1520', -1050, { vatCode: 'nl_reverse_charge', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1530', 1050, { vatCode: 'nl_reverse_charge', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1600', 5000),
+    ];
+    const misfit = (creditedReverseChargeDue: boolean | undefined, lines: ProposalLine[]) =>
+      creditNoteBookingMisfit({
+        creditedBooking: 'standard',
+        creditedReverseChargeDue,
+        documentVat: 1050,
+        lines,
+        accountOf,
+      });
+    expect(booksReverseChargeDue(reverseCharged, accountOf)).toBe(true);
+    expect(booksReverseChargeDue(regular, accountOf)).toBe(false);
+    expect(misfit(true, regular)).toBe('vat_due');
+    expect(misfit(false, reverseCharged)).toBe('vat_due');
+    expect(misfit(true, reverseCharged)).toBeNull();
+    expect(misfit(false, regular)).toBeNull();
+    expect(misfit(undefined, regular)).toBeNull();
+    expect(
+      misfit(
+        true,
+        regular.map((l) => ({ ...l, vatCode: 'review' as const })),
+      ),
+    ).toBeNull();
+  });
+
+  it('knows when a draft books no input VAT from its kind and its own day', () => {
+    expect(
+      draftBooksNoInputVat({ creditedBooking: 'reverse_charge_no_input', schemeOnDay: 'standard' }),
+    ).toBe(true);
+    expect(draftBooksNoInputVat({ creditedBooking: 'standard', schemeOnDay: 'kor' })).toBe(false);
+    expect(draftBooksNoInputVat({ creditedBooking: 'unknown', schemeOnDay: 'kor' })).toBe(true);
+    expect(draftBooksNoInputVat({ schemeOnDay: 'kor' })).toBe(true);
+    expect(draftBooksNoInputVat({ schemeOnDay: 'standard' })).toBe(false);
+  });
+
+  it('gives a range wholly before the books no scheme', () => {
+    const kor = [{ startsOn: '2027-01-01', endsOn: null, scheme: 'kor' as const }];
+    expect(vatSchemeForRange(kor, '2026-10-01', '2026-12-31', 'kor', '2027-01-01')).toBeNull();
+    expect(vatSchemeForRange(kor, '2027-01-01', '2027-03-31', 'kor', '2027-01-01')).toBe('kor');
+  });
+
+  it('leaves no VAT line on suspense for a first reverse-charge purchase in a KOR period', () => {
+    const built = buildInvoiceProposal({
+      kind: 'purchase_invoice',
+      fields: purchaseFields({
+        supplier: { ...emptyInvoiceFields().supplier, name: 'Voorbeeld Bouw B.V.', vatId: 'NL000099998B57' },
+        totalVat: 0,
+        totalGross: 10000,
+        amountDue: 10000,
+        vat: [{ vatCode: 'nl_reverse_charge', rate: '21', base: 10000, vat: 0 }],
+      }),
+      accounts: ACCOUNTS,
+      baseCurrency: 'EUR',
+      counterparty: null,
+      vatScheme: 'kor',
+    });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.lines.map((l) => l.accountCode)).toEqual(['1990', '1600']);
+    // Picking the account and the code makes the VAT's cost and the VAT owed on that account.
+    const chosen = built.lines.map((l, i) =>
+      i === 0 ? { ...l, accountCode: '4100', placeholder: false } : l,
+    );
+    const out = withReverseChargeVat(chosen, 0, { accounts: ACCOUNTS, rate: '21', noInputVat: true });
+    expect(out.ok).toBe(true);
+    if (!out.ok) return;
+    expect(out.lines.filter((l) => l.accountCode === '1990')).toEqual([]);
+    expect(out.lines.map((l) => l.accountCode).sort()).toEqual(['1530', '1600', '4100', '4100']);
   });
 });

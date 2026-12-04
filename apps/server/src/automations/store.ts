@@ -32,6 +32,7 @@ import {
   dispatches,
   featureRequests,
   grants,
+  houseAutomations,
   runs,
 } from '../db/schema/index';
 import { followPlanWork } from '../domain/plan-follow';
@@ -190,6 +191,11 @@ export async function toAutomation(
   ]);
   const recentRuns = preloaded.recentRuns ?? (await recentRunSummaries(db, [row.id])).get(row.id) ?? [];
   const plans = (await planFactsOf(db, [row.id])).get(row.id);
+  // A house automation says where it runs and whether it is on its way somewhere (turning off, moving).
+  const [place] =
+    definition?.house || described?.house
+      ? await db.select().from(houseAutomations).where(eq(houseAutomations.automationId, row.id))
+      : [];
   return {
     id: row.id,
     burrowId: row.burrowId,
@@ -219,6 +225,19 @@ export async function toAutomation(
     glance: glanceAs(described, titles, labels),
     waitingPlanId: plans?.waitingPlanId ?? null,
     talk: plans?.talk ?? null,
+    ...(place
+      ? {
+          house: {
+            owner: place.owner,
+            targetRunner: place.targetRunner,
+            placementReasons: place.placementReasons,
+            state: place.state,
+            revision: place.revision,
+            houseAckRevision: place.houseAckRevision,
+            pendingSince: isoOrNull(place.pendingSince),
+          },
+        }
+      : {}),
   };
 }
 
@@ -525,6 +544,7 @@ export const EVENT_TRIGGER_KINDS = [
   'home_state',
   'protect',
   'helpdesk',
+  'house',
 ] as const;
 
 /** Whether a trigger reads the events (the engine scans a burrow only while a live automation has one, SV-03). */

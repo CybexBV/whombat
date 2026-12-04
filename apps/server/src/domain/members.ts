@@ -167,6 +167,7 @@ export async function insertSystemPrincipal(
   p: {
     burrowId: string;
     name: string;
+    shortName?: string | null;
     system: string;
     /** The handle's stem; absent: from the name. */
     handle?: string;
@@ -183,6 +184,7 @@ export async function insertSystemPrincipal(
     kind: 'system',
     system: p.system,
     name: p.name,
+    shortName: p.shortName ?? null,
     handle,
     ...session.services.custody.newPrincipalKeys(id, {}),
     createdAt: p.createdAt,

@@ -27,6 +27,7 @@ import type {
 } from '../domain/finance.js';
 import {
   draftTouchesVatReturn,
+  dutchRateCode,
   isPurchaseBaseAccount,
   isReverseCharge,
   type VatAccountFacts,
@@ -183,7 +184,8 @@ export function vatSchemeOn(
 
 /**
  * Collects the distinct VAT schemes that apply on at least one day in `[from, to]`, counting only the books' own days
- * when `booksStart` is given (days before the books started belong to no return of these books).
+ * when `booksStart` is given (days before the books started belong to no return of these books, so a range wholly
+ * before them has no scheme).
  */
 function schemesInRange(
   schemes: readonly VatSchemePeriod[] | null | undefined,
@@ -193,7 +195,7 @@ function schemesInRange(
   booksStart?: FinanceDate | null,
 ): Set<VatScheme> {
   const found = new Set<VatScheme>();
-  const first = booksStart && booksStart > from ? (booksStart > to ? to : booksStart) : from;
+  const first = booksStart && booksStart > from ? booksStart : from;
   if (to < first) return found;
   if (!schemes || schemes.length === 0) {
     const fallback = vatSchemeOfFiling(fallbackFiling);
@@ -221,8 +223,9 @@ function schemesInRange(
 /**
  * Which VAT scheme covers the multi-day range `[from, to]` (only the books' own days when `booksStart` is given): a
  * single scheme when every day shares it, `changed` when standard days and KOR or exempt days meet in it (a regular
- * return covers its standard days), or `null` when VAT filing is not confirmed yet. A range that goes from KOR
- * straight to exempt has no standard day and so no regular return: it reads as the scheme of its last day.
+ * return covers its standard days), or `null` when VAT filing is not confirmed yet or the range lies wholly before the
+ * books' first day. A range that goes from KOR straight to exempt has no standard day and so no regular return: it
+ * reads as the scheme of its last day.
  */
 export function vatSchemeForRange(
   schemes: readonly VatSchemePeriod[] | null | undefined,
@@ -236,6 +239,32 @@ export function vatSchemeForRange(
   if (found.size === 1) return [...found][0] as VatScheme;
   if (found.has('standard')) return 'changed';
   return vatSchemeOn(schemes, to, fallbackFiling) === 'exempt' ? 'exempt' : 'kor';
+}
+
+/**
+ * The spans of `[from, to]` under standard VAT by the dated periods, oldest first: the days of `standard` periods and
+ * the days outside every period (which count as standard, as `vatSchemeOn` reads them). None without dated periods.
+ */
+export function standardVatSpans(
+  schemes: readonly VatSchemePeriod[] | null | undefined,
+  from: FinanceDate,
+  to: FinanceDate,
+): { from: FinanceDate; to: FinanceDate }[] {
+  if (!schemes || schemes.length === 0 || to < from) return [];
+  const out: { from: FinanceDate; to: FinanceDate }[] = [];
+  const sorted = [...schemes].sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  let cursor = from;
+  for (const p of sorted) {
+    if (cursor > to || p.startsOn > to) break;
+    if (p.endsOn !== null && p.endsOn < cursor) continue;
+    if (p.startsOn > cursor) out.push({ from: cursor, to: shiftFinanceDay(p.startsOn, -1) });
+    const start = p.startsOn > cursor ? p.startsOn : cursor;
+    const end = p.endsOn === null || p.endsOn > to ? to : p.endsOn;
+    if (p.scheme === 'standard') out.push({ from: start, to: end });
+    cursor = shiftFinanceDay(end, 1);
+  }
+  if (cursor <= to) out.push({ from: cursor, to });
+  return out;
 }
 
 /** Whether a range's scheme has a regular VAT return (some standard days): `standard` or `changed`. */
@@ -390,9 +419,10 @@ const NO_VAT_CODES: ReadonlySet<VatCode | null> = new Set<VatCode | null>(['none
  * Classifies how a booked purchase entry was posted:
  * - `standard`: deducted input VAT on `vat_receivable`, or booked with a code that splits VAT;
  * - `reverse_charge_no_input`: booked reverse-charge VAT owed on `vat_reverse_charge` / `vat_payable` with no input VAT;
- * - `gross`: no VAT-account lines and purchase base coded `none` (VAT folded into cost);
- * - `no_vat`: no VAT-account lines and purchase base coded `nl_exempt` or `nl_zero` (with or without `none`): no VAT
- *   was split off, so it isn't "split VAT".
+ * - `gross`: no VAT-account lines and a purchase base coded `none` (VAT folded into cost), also beside an `nl_exempt`
+ *   or `nl_zero` part;
+ * - `no_vat`: no VAT-account lines and purchase base coded only `nl_exempt` or `nl_zero`: no VAT was split off, so it
+ *   isn't "split VAT".
  */
 export function classifyPurchaseBooking<
   Line extends { vatCode: VatCode | null; debit: number; credit: number },
@@ -425,9 +455,46 @@ export function classifyPurchaseBooking<
   if (hasInputVat) return 'standard';
   if (hasReverseChargeDue) return 'reverse_charge_no_input';
   if (hasOtherCodedPurchaseBase) return 'standard';
-  if (hasNoVatPurchaseBase) return 'no_vat';
+  // VAT folded into a `none` line beside a VAT-free part is still VAT booked as cost.
   if (hasNonePurchaseBase) return 'gross';
+  if (hasNoVatPurchaseBase) return 'no_vat';
   return 'standard';
+}
+
+/**
+ * Whether a purchase booking books reverse-charge VAT due (box 2a, 4a or 4b): a line on the VAT owed with a
+ * reverse-charge code. A booking that deducted input VAT may still have booked it beside that VAT.
+ */
+export function booksReverseChargeDue<
+  Line extends { vatCode: VatCode | null; debit: number; credit: number },
+>(lines: readonly Line[], accountOf: (line: Line) => VatAccountFacts | null | undefined): boolean {
+  return lines.some((line) => {
+    const account = accountOf(line);
+    return (
+      !!account &&
+      (line.debit !== 0 || line.credit !== 0) &&
+      (account.role === 'vat_reverse_charge' || account.role === 'vat_payable') &&
+      isReverseCharge(line.vatCode)
+    );
+  });
+}
+
+/** Whether a credit note of an invoice booked this way takes no input VAT back: the invoice deducted none. */
+export function creditNoteTakesNoInputVat(mode: PurchaseBookingMode | null | undefined): boolean {
+  return mode === 'gross' || mode === 'no_vat' || mode === 'reverse_charge_no_input';
+}
+
+/**
+ * Whether a purchase draft's reverse charge books no input VAT: a credit note as the invoice it credits is booked now
+ * (`creditedBooking`, when known), any other draft by the scheme of its own day.
+ */
+export function draftBooksNoInputVat(input: {
+  creditedBooking?: PurchaseBookingMode | null | undefined;
+  schemeOnDay: VatScheme | null | undefined;
+}): boolean {
+  if (input.creditedBooking && input.creditedBooking !== 'unknown')
+    return creditNoteTakesNoInputVat(input.creditedBooking);
+  return isNoVatScheme(input.schemeOnDay);
 }
 
 export type GrossPurchaseResolution =
@@ -451,7 +518,6 @@ export function resolveGrossPurchaseCode(
     purchaseMode: 'gross' | 'reverse_charge_no_input';
   },
 ): GrossPurchaseResolution {
-  if (group.vatCode === 'review') return { mode: 'review' };
   const posRate = positiveRate(group.rate);
   if (isReverseCharge(group.vatCode)) {
     // Reverse charge means the supplier charged no VAT: VAT on such an invoice is the owner's to decide.
@@ -459,22 +525,27 @@ export function resolveGrossPurchaseCode(
     return { mode: 'reverse_charge', vatCode: group.vatCode as VatCode };
   }
   const learned = options.learnedVatCode;
+  // A group on review (reverse-charge words the reader couldn't place) takes only a reverse-charge code it was taught,
+  // also when it names the Dutch rate the buyer charges itself (“btw 21% verlegd”), as `resolveCode` reads it.
+  const rateFits = !posRate || (group.vatCode === 'review' && dutchRateCode(group.rate) !== null);
   if (
-    group.vatCode === null &&
+    (group.vatCode === null || group.vatCode === 'review') &&
     isReverseCharge(learned) &&
     group.vat === 0 &&
-    !posRate &&
+    rateFits &&
     (learned !== 'nl_reverse_charge' || options.otherCountry === 'NL')
   ) {
     return { mode: 'reverse_charge', vatCode: learned as VatCode };
   }
+  if (group.vatCode === 'review') return { mode: 'review' };
   if (options.purchaseMode === 'reverse_charge_no_input') {
     return { mode: 'review' };
   }
   if (group.vat === 0) {
     if (group.vatCode !== null)
       return NO_VAT_CODES.has(group.vatCode) ? { mode: 'gross' } : { mode: 'review' };
-    return learned !== null && NO_VAT_CODES.has(learned) ? { mode: 'gross' } : { mode: 'review' };
+    // What the supplier taught fits only an invoice that names no rate above 0%, as `resolveCode` reads it.
+    return learned !== null && NO_VAT_CODES.has(learned) && !posRate ? { mode: 'gross' } : { mode: 'review' };
   }
   // VAT on the invoice where its own code says there is none is the owner's to decide.
   if (group.vatCode !== null && NO_VAT_CODES.has(group.vatCode)) return { mode: 'review' };
@@ -606,7 +677,8 @@ export function documentVatTotal(
 
 /**
  * Whether a purchase draft books the VAT its document shows as cost (gross, `none`), as drafts in a KOR or exempt
- * period do. On a standard day such a draft would lose deductible input VAT, so it waits for a look. A credit note of an
+ * period do. On a standard day such a draft may lose deductible input VAT; whether it waits for a look depends on when
+ * it was made (`vat-schemes.ts`), as foreign VAT or VAT on food and drink is cost on any day. A credit note of an
  * invoice booked gross follows that invoice, so it is gross on any day.
  */
 export function isGrossDraftOfTaxedPurchase<
@@ -636,4 +708,56 @@ export function isGrossDraftOfTaxedPurchase<
       (line.debit !== 0 || line.credit !== 0)
     );
   });
+}
+
+/**
+ * How a purchase credit note's VAT differs from how the invoice it credits is booked now, whatever the day's scheme:
+ * `booked_without_vat` when the invoice deducted no input VAT (booked gross, without VAT, or under reverse charge
+ * without input VAT) but the credit note takes input VAT back; `booked_with_vat` when the invoice deducted input VAT
+ * but the credit note puts the VAT its document shows in the cost, or books reverse charge without input VAT; `vat_due`
+ * when the credit note reduces reverse-charge VAT due the invoice never booked, or leaves out the VAT due the invoice did
+ * book: an invoice that deducted no input VAT by its mode, one that deducted input VAT by `creditedReverseChargeDue`
+ * (whether it booked VAT due beside it). Null when the two agree, when a line's VAT still waits for the owner, or when
+ * the invoice isn't known (`unknown`).
+ */
+export function creditNoteBookingMisfit<
+  Line extends { vatCode: VatCode | null; debit: number; credit: number },
+>(input: {
+  creditedBooking: PurchaseBookingMode | null | undefined;
+  /** Whether the credited invoice booked reverse-charge VAT due; unknown leaves an invoice with input VAT unchecked. */
+  creditedReverseChargeDue?: boolean | undefined;
+  documentVat: number;
+  lines: readonly Line[];
+  accountOf: (line: Line) => VatAccountFacts | null | undefined;
+}): 'booked_with_vat' | 'booked_without_vat' | 'vat_due' | null {
+  const { creditedBooking, creditedReverseChargeDue, documentVat, lines, accountOf } = input;
+  if (!creditedBooking || creditedBooking === 'unknown') return null;
+  let takesInputVat = false;
+  for (const line of lines) {
+    const account = accountOf(line);
+    if (!account || (line.debit === 0 && line.credit === 0)) continue;
+    if (account.role === 'vat_receivable' && line.vatCode !== 'none') takesInputVat = true;
+  }
+  const reverseChargeDue = booksReverseChargeDue(lines, accountOf);
+  if (creditedBooking !== 'standard') {
+    if (takesInputVat) return 'booked_without_vat';
+    // VAT due follows the invoice too: an invoice under reverse charge booked it, one gross or without VAT didn't. A
+    // line still on review is the owner's to decide first.
+    if (lines.some((l) => l.vatCode === 'review')) return null;
+    const invoiceDue = creditedBooking === 'reverse_charge_no_input';
+    return invoiceDue !== reverseChargeDue ? 'vat_due' : null;
+  }
+  if (takesInputVat) {
+    // Both deduct input VAT: an invoice under reverse charge booked VAT due beside it, which its credit note takes back
+    // too, and one with the supplier's VAT booked none.
+    if (creditedReverseChargeDue === undefined || lines.some((l) => l.vatCode === 'review')) return null;
+    return creditedReverseChargeDue !== reverseChargeDue ? 'vat_due' : null;
+  }
+  const gross = isGrossDraftOfTaxedPurchase({
+    dossierKind: 'purchase_invoice',
+    documentVat,
+    lines,
+    accountOf,
+  });
+  return gross || reverseChargeDue ? 'booked_with_vat' : null;
 }

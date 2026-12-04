@@ -2,8 +2,8 @@
  * Web unit and component tests for Finance's period package for the accountant (`FINANCE_PERIOD_PACKAGE_MINOR`):
  * - Period resolution (`packagePeriodFor`), file naming (`packageDownloadFileName`), and streaming sinks
  *   (`openPackageSink`: File System Access API picker, OPFS with its copy removed, memory up to a limit);
- * - Reports tab `⋯` export menu: shows `Period package (<period>)` beside `Export as CSV` from the package's minor,
- *   follows the Reports period picker, stays hidden below it;
+ * - Reports tab `⋯` export menu: shows `Period package (<first day> – <last day>)` beside `Export as CSV` from the
+ *   package's minor, follows the Reports period picker, stays hidden below it, and names a fiscal year's own days;
  * - Streaming download through `session.openResource({ kind: 'export', op: 'finance.exportsPackage' })`,
  *   in-flight busy status (naming the period being downloaded) + Cancel abort without error, one download at a time,
  *   the sink aborted and never saved when the stream can't open or ends without its summary, and Dutch labels.
@@ -26,6 +26,7 @@ import {
   PackageTooLargeForBrowser,
   packageDownloadFileName,
   packagePeriodFor,
+  packageRange,
   sweepPackageCopies,
 } from './periodPackage';
 
@@ -68,6 +69,12 @@ describe('period package helpers', () => {
     // Tabs without a quarter/year period picker default to the latest completed quarter.
     expect(packagePeriodFor('2026-04-15', 'open', '2026-04-15', admin)).toBe('2026-Q1');
     expect(packagePeriodFor('2026-02', 'bookings', '2026-04-15', admin)).toBe('2026-Q1');
+  });
+
+  it('covers a quarter by the calendar and a year as the fiscal year', () => {
+    expect(packageRange('2026-Q1', 7)).toEqual({ from: '2026-01-01', to: '2026-03-31' });
+    expect(packageRange('2026', 1)).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(packageRange('2026', 7)).toEqual({ from: '2026-07-01', to: '2027-06-30' });
   });
 
   it('builds safe ASCII download filenames', () => {
@@ -201,7 +208,9 @@ describe('ReportsTab period package menu', () => {
     await user.click(moreBtn);
 
     expect(within(reportBody).getByRole('menuitem', { name: /export as csv/i })).toBeTruthy();
-    const pkgItem = within(reportBody).getByRole('menuitem', { name: /period package.*2026/i });
+    const pkgItem = within(reportBody).getByRole('menuitem', {
+      name: /period package \(1 jan – 31 dec 2026\)/i,
+    });
     expect(pkgItem.getAttribute('data-export-package')).toBe('2026');
 
     // Close menu, switch Reports' period picker to Q1 2026, and reopen `⋯`.
@@ -210,7 +219,9 @@ describe('ReportsTab period package menu', () => {
     await user.selectOptions(periodSelect, '2026-Q1');
     await user.click(moreBtn);
 
-    const q1Item = within(reportBody).getByRole('menuitem', { name: /period package.*q1 2026/i });
+    const q1Item = within(reportBody).getByRole('menuitem', {
+      name: /period package \(1 jan – 31 mar 2026\)/i,
+    });
     expect(q1Item.getAttribute('data-export-package')).toBe('2026-Q1');
 
     // Trigger streamed download and verify exact export stream request + saved ZIP blob.
@@ -375,7 +386,7 @@ describe('ReportsTab period package menu', () => {
     // Moving the picker on doesn't change what the status says is downloading.
     await user.selectOptions(periodSelect, '2026');
     expect(busy()?.getAttribute('data-package-busy')).toBe('2026-Q1');
-    expect(busy()?.textContent).toMatch(/q1 2026/i);
+    expect(busy()?.textContent).toMatch(/1 jan – 31 mar 2026/i);
     await user.click(within(reportBody).getByRole('button', { name: /cancel/i }));
     await waitFor(() => expect(busy()).toBeNull());
   });
@@ -422,7 +433,9 @@ describe('ReportsTab period package menu', () => {
     await user.selectOptions(periodSelect, '2026-Q1');
     const moreBtn = within(reportBody).getByRole('button', { name: /more/i });
     await user.click(moreBtn);
-    const q1Item = within(reportBody).getByRole('menuitem', { name: /period package.*q1 2026/i });
+    const q1Item = within(reportBody).getByRole('menuitem', {
+      name: /period package \(1 jan – 31 mar 2026\)/i,
+    });
     expect(q1Item.getAttribute('data-export-package')).toBe('2026-Q1');
 
     await user.click(q1Item);
@@ -438,6 +451,46 @@ describe('ReportsTab period package menu', () => {
       }),
       expect.any(Object),
     );
+  });
+
+  it('names the days a fiscal year starting in July covers, for an annual filer', async () => {
+    const user = userEvent.setup();
+    const services = withProtocolMinor(fixtureServices({ finance: 'seeded' }), FINANCE_PERIOD_PACKAGE_MINOR);
+    const origCall = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      const res = await origCall(ep, input, options);
+      if (ep.id === api.finance.administrationsList.id && res.status === 200) {
+        const body = res.body as { administrations: FinanceAdministration[] };
+        return {
+          ...res,
+          body: {
+            ...body,
+            administrations: body.administrations.map((a) =>
+              a.id === HOLD ? { ...a, vatPeriod: 'year' as const, fiscalYearStartMonth: 7 } : a,
+            ),
+          },
+        };
+      }
+      return res;
+    });
+
+    renderApp(`/finance/reports?admin=${HOLD}`, services);
+    const reportBody = await findReportBody();
+    const moreBtn = await within(reportBody).findByRole('button', { name: /more/i });
+    await user.click(moreBtn);
+    // In September 2026 this fiscal year is July 2026 to June 2027: the package says so, not “2026”.
+    const yearItem = within(reportBody).getByRole('menuitem', {
+      name: /period package \(1 jul 2026 – 30 jun 2027\)/i,
+    });
+    expect(yearItem.getAttribute('data-export-package')).toBe('2026');
+
+    await user.click(moreBtn);
+    await user.selectOptions(within(reportBody).getByRole('combobox', { name: /period/i }), '2026-Q1');
+    await user.click(moreBtn);
+    const q1Item = within(reportBody).getByRole('menuitem', {
+      name: /period package \(1 jan – 31 mar 2026\)/i,
+    });
+    expect(q1Item.getAttribute('data-export-package')).toBe('2026-Q1');
   });
 
   it('aborts the sink and never starts the download if Reports unmounts while openPackageSink is pending', async () => {

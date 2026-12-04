@@ -48,6 +48,7 @@ import { displayName } from '../../things/part-of';
 import type { PageRange } from '../../things/series';
 import { calmMark } from '../calm';
 import { deskFleet } from '../glance';
+import { decorateHaThingPageFromHouse } from './house-ha';
 import { kindHints } from './thing-kinds';
 import {
   catalogItems,
@@ -151,7 +152,11 @@ export function runtimeDeps(services: Services): ThingWidgetsDeps {
   return {
     things: (ctx) => homeThings(services, ctx),
     // In English: the views below read its words, and the screen says the finished view in the person's language.
-    page: (ctx, thing, range) => thingPageInEnglish(services, ctx.viewer, thing, ctx.timeZone, range),
+    // When a Home Assistant connection is an enabled House source, House supplies its live state, names and rooms.
+    async page(ctx, thing, range) {
+      const page = await thingPageInEnglish(services, ctx.viewer, thing, ctx.timeZone, range);
+      return decorateHaThingPageFromHouse(services, ctx, thing, page);
+    },
     async serverDown(ctx) {
       const fleet = await deskFleet(services, ctx.viewer.burrowId, 3_000).catch(() => null);
       const rows = fleet ? [...fleet.rows.values()] : null;

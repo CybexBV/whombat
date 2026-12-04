@@ -794,6 +794,8 @@ export const ThingPagePanel = z.discriminatedUnion('kind', [
     title,
     meta,
     hint: z.string().max(200).optional(),
+    /** True when the panel shows the person's pinned Home Assistant favourites rather than auto-picked controls. */
+    pinned: z.boolean().optional(),
     buttons,
     groups: z.array(ThingControlGroup).max(16),
     empty: z.string().max(120).optional(),

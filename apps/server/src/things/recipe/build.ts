@@ -283,7 +283,7 @@ export function buildRecipe(page: ConnectionPage, answers: ReadonlyMap<string, R
     const json = answer(w.value.read);
     if (json === MISSING) continue;
     const raw = valueAt(json, w.value.at);
-    if (!holds(raw, w, w.value.scale)) continue;
+    if (!holds(raw, w, w.value)) continue;
     notices.push(warningNotice(w, words(raw, w.value, ctx.now, ctx.timeZone)));
   }
   for (const n of notices) shows.push(`Worth a look · ${n.title}${n.detail ? `: ${n.detail}` : ''}`);

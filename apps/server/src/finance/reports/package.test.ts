@@ -1,7 +1,10 @@
+import { FinancePackageOmission } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { tServer } from '../../i18n/catalog';
+import { readZipEntries } from '../../test/zip';
 import { packageFileName, packagePeriodBounds } from './package';
 import { formatEvidenceCsv, packagePaths, sanitizeFileName } from './package-originals';
+import { streamZip, utf8Source } from './zip-stream';
 
 const quarterly = { fiscalYearStartMonth: 1, vatPeriod: 'quarter' } as const;
 
@@ -92,6 +95,46 @@ describe('period package helpers', () => {
     for (const p of paths) expect(p).toMatch(/^originals\/purchases\/2027-01-05_scan.*\.pdf$/);
   });
 
+  it('keeps every ZIP path segment within 255 UTF-8 bytes, with its date, extension and suffix, cut between characters', async () => {
+    const bytes = (text: string) => Buffer.byteLength(text, 'utf8');
+    const cjk = `${'請求書'.repeat(30)}.pdf`; // 90 characters of 3 bytes each
+    const emoji = `${'🧾'.repeat(80)}.jpeg`; // characters of two UTF-16 units and 4 bytes
+    const long = `${'a'.repeat(300)}.pdf`;
+    const day = '2027-01-05';
+    const plans = [cjk, cjk, cjk, emoji, emoji, long].map((originalName, i) => ({
+      folder: 'purchases' as const,
+      day,
+      originalName,
+      documentId: `fdc_abcdefgh000${i}`,
+    }));
+    const paths = packagePaths(plans);
+    expect(new Set(paths.map((p) => p.toLowerCase())).size).toBe(paths.length);
+    for (const path of paths) {
+      const name = path.split('/').at(-1) ?? '';
+      expect(bytes(name), name).toBeLessThanOrEqual(255);
+      expect(name.startsWith(`${day}_`)).toBe(true);
+      // No character cut in half: the name reads back the same from its bytes.
+      expect(Buffer.from(name, 'utf8').toString('utf8')).toBe(name);
+      expect(name).not.toContain('\ufffd');
+    }
+    expect(paths[0]).toMatch(/^originals\/purchases\/2027-01-05_[請求書]+\.pdf$/);
+    expect(paths[1]).toMatch(/_abcdefgh\.pdf$/);
+    expect(paths[2]).toMatch(/_abcdefgh-2\.pdf$/);
+    expect(paths[3]).toMatch(/^originals\/purchases\/2027-01-05_(🧾)+\.jpeg$/);
+    expect(paths[5]).toMatch(/^originals\/purchases\/2027-01-05_a+\.pdf$/);
+
+    // An independent reader takes the names back from the ZIP as they were written.
+    const chunks: Buffer[] = [];
+    for await (const chunk of streamZip(
+      (async function* () {
+        for (const path of paths) yield { name: path, data: utf8Source('x') };
+      })(),
+      { now: new Date('2027-02-01T10:00:00Z'), timeZone: 'UTC' },
+    ))
+      chunks.push(Buffer.from(chunk));
+    expect([...readZipEntries(Buffer.concat(chunks)).keys()]).toEqual(paths);
+  });
+
   it('caps long entry lists in evidence.csv well under Excel’s 32,767-character cell limit', () => {
     const entries = Array.from({ length: 2_500 }, (_, i) => ({
       entryId: `fen_${String(i + 1).padStart(20, '0')}`,
@@ -125,6 +168,15 @@ describe('period package helpers', () => {
     const cells = (dataLine ?? '').split(',');
     for (const cell of cells) expect(cell.length).toBeLessThan(20_000);
     expect(dataLine).toContain('(+2300 more; see manifest.json)');
+  });
+
+  it('says why any file is left out in English and Dutch', () => {
+    for (const reason of FinancePackageOmission.shape.reason.options) {
+      const key = `finance.package.omitted.${reason}` as const;
+      const en = tServer('en-GB', key);
+      expect(en, reason).not.toBe(key);
+      expect(tServer('nl-NL', key), reason).not.toBe(en);
+    }
   });
 
   it('describes omitted photos generally in English and Dutch, not only as location metadata', () => {

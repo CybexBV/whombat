@@ -853,6 +853,22 @@ describe('an invoice under reverse charge in a KOR period', () => {
     return got.json().proposal as { lines: Line[] };
   };
 
+  /** The owner's answer to “Which business is this for?” when the invoice doesn't say. */
+  const placedInHolding = async (dossier: {
+    id: string;
+    version: number;
+    administrationId: string | null;
+  }) => {
+    if (dossier.administrationId !== null) return dossier;
+    const routed = await call('POST', `/dossiers/${dossier.id}/route`, {
+      expectedVersion: dossier.version,
+      administrationId: holding,
+    });
+    expect(routed.statusCode, routed.body).toBe(200);
+    await t.services.background.settle();
+    return routed.json().dossier;
+  };
+
   beforeAll(async () => {
     const got = await call('GET', `/administrations/${holding}`);
     const changed = await call('PATCH', `/administrations/${holding}`, {
@@ -917,6 +933,165 @@ describe('an invoice under reverse charge in a KOR period', () => {
     expect(row?.proposal.readyNotes).toContainEqual(
       expect.objectContaining({ code: 'incidental_vat_return' }),
     );
+  });
+
+  it('waits on review for “Reverse charge” from abroad, whatever VAT-free code the supplier taught', async () => {
+    await t.services.db.insert(financeCounterparties).values({
+      id: newId('financeCounterparty'),
+      burrowId: TEST_BURROW_ID,
+      name: 'Example Software GmbH',
+      nameNorm: normalizeCounterpartyName('Example Software GmbH'),
+      country: 'DE',
+      vatId: 'DE123456789',
+      ibans: ['DE89370400440532013000'],
+      defaultAccountCode: { [holding]: '4100' },
+      defaultVatCode: { [holding]: 'none' },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const pdf = minimalPdfPages([
+      [
+        'Example Software GmbH',
+        'USt-IdNr. DE123456789',
+        'Rechnung an:',
+        ...TO_HOLDING,
+        'Invoice number: ES-2026-0042',
+        'Invoice date: 01-12-2026',
+      ],
+      [
+        'Subtotal EUR 1.000,00',
+        'VAT 0% EUR 0,00',
+        'Reverse charge',
+        'Total EUR 1.000,00',
+        'Pay to DE89 3704 0044 0532 0130 00',
+      ],
+    ]);
+    const ref = { connectionId: 'con_mailtest0093', messageId: 'msg-0093', adminIds: [holding] };
+    const dossier = await dossierOf(await mailed('ES-2026-0042.pdf', pdf, ref));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    expect(dossier.fields.vat).toEqual([expect.objectContaining({ vatCode: 'review', vat: 0 })]);
+    expect(dossier.evidence['vat.0.vatCode']?.text).toMatch(/reverse charge/i);
+    const draft = await proposalOf(dossier.id);
+    expect(draft.lines.map((l) => l.vatCode)).toContain('review');
+    // Not drafted at the full amount as if VAT-free: the owner says what it is, and the incidental return follows.
+    expect(draft.lines.filter((l) => l.accountCode === '4100').every((l) => l.vatCode !== 'none')).toBe(true);
+  });
+
+  it('drafts a Dutch subcontractor’s “Btw 21% verlegd” that doesn’t place the buyer, asking about its VAT', async () => {
+    const pdf = minimalPdfPages([
+      [
+        'Voorbeeld Bouw B.V.',
+        'Bouwweg 3',
+        '1234 AB Utrecht',
+        'Btw-nummer: NL000099995B12',
+        'Factuur',
+        'Factuurnummer: RC-2026-0002',
+        'Factuurdatum: 02-12-2026',
+      ],
+      [
+        'Subtotaal EUR 1.000,00',
+        'Btw 21% verlegd EUR 0,00',
+        'Totaal te betalen EUR 1.000,00',
+        'Gelieve te betalen op NL62 TEST 0987 6543 21 t.n.v. Voorbeeld Bouw B.V.',
+      ],
+    ]);
+    const ref = { connectionId: 'con_mailtest0095', messageId: 'msg-0095', adminIds: [holding] };
+    const dossier = await placedInHolding(await dossierOf(await mailed('RC-2026-0002.pdf', pdf, ref)));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    expect(dossier.fields.vat).toEqual([expect.objectContaining({ vatCode: 'review', rate: '21', vat: 0 })]);
+    // The sums agree: a draft asks about its VAT, rather than “The VAT doesn’t match its rate”.
+    const draft = await proposalOf(dossier.id);
+    expect(draft.lines).toContainEqual(expect.objectContaining({ accountCode: '4100', vatCode: 'review' }));
+  });
+
+  it('takes a German contractor’s “Btw 21% verlegd” to a KOR buyer to the incidental return', async () => {
+    await t.services.db.insert(financeCounterparties).values({
+      id: newId('financeCounterparty'),
+      burrowId: TEST_BURROW_ID,
+      name: 'Example Montage GmbH',
+      nameNorm: normalizeCounterpartyName('Example Montage GmbH'),
+      country: 'DE',
+      vatId: 'DE111222333',
+      ibans: ['DE62370400440532013001'],
+      defaultAccountCode: { [holding]: '4100' },
+      defaultVatCode: { [holding]: 'eu_services' },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const pdf = minimalPdfPages([
+      [
+        'Example Montage GmbH',
+        'USt-IdNr. DE111222333',
+        'Invoice to:',
+        ...TO_HOLDING,
+        'Invoice number: EM-2026-0007',
+        'Invoice date: 02-12-2026',
+      ],
+      [
+        'Subtotal EUR 1.000,00',
+        'Btw 21% verlegd EUR 0,00',
+        'Total EUR 1.000,00',
+        'Pay to DE62 3704 0044 0532 0130 01',
+      ],
+    ]);
+    const ref = { connectionId: 'con_mailtest0096', messageId: 'msg-0096', adminIds: [holding] };
+    const dossier = await placedInHolding(await dossierOf(await mailed('EM-2026-0007.pdf', pdf, ref)));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    expect(dossier.fields.vat).toEqual([expect.objectContaining({ vatCode: 'review', rate: '21', vat: 0 })]);
+    const draft = await proposalOf(dossier.id);
+    expect(draft.lines.map((l) => l.vatCode)).toContain('eu_services');
+    expect(draft.lines.some((l) => l.accountCode === '1520')).toBe(false);
+    const [live] = await liveProposals(dossier.id);
+    const todo = await call('GET', `/todo?administrationId=${holding}&limit=50`);
+    expect(todo.statusCode, todo.body).toBe(200);
+    const row = todo.json().items.find((i: { proposal?: { id: string } }) => i.proposal?.id === live?.id) as
+      | { proposal: { readyNotes?: { code: string }[] } }
+      | undefined;
+    expect(row?.proposal.readyNotes).toContainEqual(
+      expect.objectContaining({ code: 'incidental_vat_return' }),
+    );
+  });
+
+  it('keeps a UBL reverse-charge group it can’t place on review, whatever VAT-free code the supplier taught', async () => {
+    await t.services.db.insert(financeCounterparties).values({
+      id: newId('financeCounterparty'),
+      burrowId: TEST_BURROW_ID,
+      name: 'Example Hosting GmbH',
+      nameNorm: normalizeCounterpartyName('Example Hosting GmbH'),
+      country: 'DE',
+      vatId: 'DE987654321',
+      ibans: ['DE35370400440532013002'],
+      defaultAccountCode: { [holding]: '4100' },
+      defaultVatCode: { [holding]: 'none' },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    // A German supplier's AE invoice whose buyer has no country and no VAT id.
+    const xml = new TextDecoder()
+      .decode(await readBytes('ubl-reverse-charge.xml'))
+      .replace('RC-2026-0007', 'DE-2026-0011')
+      .replace('Acme Supplies B.V.', 'Example Hosting GmbH')
+      .replace('Acme Supplies', 'Example Hosting GmbH')
+      .replace('NL000099995B12', 'DE987654321')
+      .replace(
+        '<cbc:IdentificationCode>NL</cbc:IdentificationCode>',
+        '<cbc:IdentificationCode>DE</cbc:IdentificationCode>',
+      )
+      .replace('NL91ABNA0417164300', 'DE35370400440532013002')
+      .replace(/(<cac:AccountingCustomerParty>[\s\S]*?)<cac:Country>[\s\S]*?<\/cac:Country>/, '$1')
+      .replace(
+        /(<cac:AccountingCustomerParty>[\s\S]*?)<cac:PartyTaxScheme>[\s\S]*?<\/cac:PartyTaxScheme>/,
+        '$1',
+      );
+    const ref = { connectionId: 'con_mailtest0094', messageId: 'msg-0094', adminIds: [holding] };
+    const dossier = await dossierOf(await mailed('DE-2026-0011.xml', new TextEncoder().encode(xml), ref));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'purchase_invoice' });
+    expect(dossier.fields.buyer.vatId ?? null).toBeNull();
+    expect(dossier.fields.vat).toEqual([expect.objectContaining({ vatCode: 'review', vat: 0 })]);
+    expect(dossier.evidence['vat.0.vatCode']).toBeTruthy();
+    const draft = await proposalOf(dossier.id);
+    expect(draft.lines.map((l) => l.vatCode)).toContain('review');
+    expect(draft.lines.filter((l) => l.accountCode === '4100').every((l) => l.vatCode !== 'none')).toBe(true);
   });
 
   it('asks the rate of a UBL invoice under reverse charge at 0% rather than booking it VAT-free', async () => {

@@ -13,6 +13,7 @@ import {
   useFinanceChange,
   useFinanceComparison,
   useFinanceCsv,
+  useFinanceDeadlines,
   useFinanceDocument,
   useFinancePeriodPackage,
   useFinanceTrialBalance,
@@ -30,9 +31,11 @@ import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whom
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import {
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
@@ -48,7 +51,15 @@ import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { IcpReport } from './IcpReport';
 import { JournalTab } from './JournalTab';
 import { Ledger } from './Ledger';
-import { comparisonSources, comparisonState, daysLate, fiscalYearsSince, periodsSince } from './model';
+import {
+  comparisonSources,
+  comparisonState,
+  daysLate,
+  fiscalYearsSince,
+  lastFinishedPeriod,
+  periodsSince,
+  vatReportPeriods,
+} from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
 import {
@@ -56,12 +67,14 @@ import {
   PackageTooLargeForBrowser,
   packageDownloadFileName,
   packagePeriodFor,
+  packageRange,
   packageSaveMethod,
   sweepPackageCopies,
 } from './periodPackage';
 import rt from './ReportsTab.module.css';
 import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
 import { notEuro, VatReturn } from './VatReturn';
+import { YearEndChecklists } from './YearEnd';
 
 type Props = {
   burrow: string;
@@ -126,10 +139,20 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   useEffect(() => () => pkgAbortRef.current?.abort(), []);
   // A copy of an earlier package a closed tab left in the browser's own storage goes when Reports next opens after an hour.
   useEffect(() => void sweepPackageCopies(), []);
+  // The VAT report offers the periods of the cadence in force for each, whatever the filing: the box lists them.
+  const returnsOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR) && report === 'vat' && !!admin;
+  const returns = useFinanceDeadlines(
+    returnsOn && admin ? { params: { burrow }, query: { administrationId: admin.id } } : null,
+  );
   if (!admin) return <div className={fin.body} />;
-  const day = today();
+  const dated = returns.data?.businesses.find((b) => b.administrationId === admin.id);
+  // The box's day for the VAT report: a device still on the day before never opens on a return the box has closed.
+  const day = report === 'vat' && returns.data ? returns.data.today : today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
-  const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
+  const periods =
+    report === 'vat'
+      ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
+      : periodsSince(admin.vatPeriod, day, admin.startDate);
   const icpCadence = admin.icpPeriod ?? 'quarter';
   // The Opgaaf ICP opens on the last period of its own cadence that is over; quarters and months stay choosable.
   const icpOwn = periodsSince(icpCadence, day, admin.startDate);
@@ -147,16 +170,21 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', day, admin.startDate) : [];
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
+  // Until the box says which periods the business has, the VAT report reads and saves none: a period carried in from
+  // another report or business counts only when it is one of them, else the report opens on its own.
+  const waitingForReturns = returnsOn && !returns.data && !returns.error;
+  const carried =
+    search.period && report !== 'open' && !(report === 'vat' && dated && !periods.includes(search.period))
+      ? search.period
+      : undefined;
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
   const activePeriods = report === 'icp' ? icpPeriods : periods;
-  const lastOver = report === 'icp' ? icpOwn : periods;
   const period =
-    search.period && report !== 'open'
-      ? search.period
-      : report === 'profit_loss'
-        ? year
-        : (lastOver[1] ?? lastOver[0] ?? year);
+    carried ??
+    (report === 'profit_loss'
+      ? year
+      : (lastFinishedPeriod(report === 'icp' ? icpOwn : periods, day) ?? year));
   const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
@@ -171,8 +199,14 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     label: periodLabel(p),
   }));
   const csvName = CSV_NAMES[report];
-  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv);
+  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv) && !waitingForReturns;
   const pkgPeriod = packagePeriodFor(period, report, day, admin);
+  // The package names the days it covers, the year beside the first one when they're in different years.
+  const packageDays = (p: PackagePeriodKey) => {
+    const r = packageRange(p, admin.fiscalYearStartMonth);
+    const from = r.from.slice(0, 4) === r.to.slice(0, 4) ? fmt.dayShort(r.from) : fmt.day(r.from);
+    return `${from} – ${fmt.day(r.to)}`;
+  };
   const showMenu = canCsv || packageOn;
   // All bookings keeps months of its own: crossing into it or out of it starts with no period.
   const choose = (r: FinanceReport) =>
@@ -318,7 +352,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
                       onClick={() => void exportPackage()}
                       data-export-package={pkgPeriod}
                     >
-                      {t('fin.rep.package', { period: fmt.period(pkgPeriod) })}
+                      {t('fin.rep.package', { dates: packageDays(pkgPeriod) })}
                     </button>
                   ) : null}
                 </span>
@@ -330,7 +364,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
       {pkgBusy ? (
         <div className={rt.packageStatus} role="status" data-package-busy={pkgBusy}>
-          <span>{t('fin.rep.packageBusy', { period: fmt.period(pkgBusy) })}</span>
+          <span>{t('fin.rep.packageBusy', { dates: packageDays(pkgBusy) })}</span>
           <button
             type="button"
             className={cx(fin.btn, fin.small)}
@@ -368,7 +402,9 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       ) : report === 'open' ? (
         <OpenItems burrow={burrow} admin={admin} fmt={fmt} />
       ) : report === 'vat' ? (
-        <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        waitingForReturns ? null : (
+          <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        )
       ) : report === 'icp' ? (
         <IcpReport key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
       ) : report === 'bookings' ? (
@@ -381,7 +417,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           inside
         />
       ) : report === 'accountant' ? (
-        <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        <>
+          {/* The year-end checklist sits above the list, from a box that has it. */}
+          {protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) ? (
+            <YearEndChecklists burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+          ) : null}
+          <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        </>
       ) : (
         <Compare burrow={burrow} admin={admin} period={period} fmt={fmt} />
       )}

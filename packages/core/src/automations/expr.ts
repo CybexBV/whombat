@@ -289,3 +289,24 @@ export function referencedSteps(e: Expr): string[] {
   walk(e);
   return [...out];
 }
+
+/**
+ * Writes a parsed condition back as text that parses to the same tree: every operation in brackets, texts in single
+ * quotes. Used when a condition's compared values are rewritten (a device's states got new words).
+ */
+export function printExpr(e: Expr): string {
+  switch (e.k) {
+    case 'lit':
+      if (typeof e.v === 'string')
+        return `'${e.v.replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+      return e.v === null ? 'null' : String(e.v);
+    case 'path':
+      return e.parts.join('.');
+    case 'call':
+      return `${e.fn}(${e.args.map(printExpr).join(', ')})`;
+    case 'not':
+      return `!(${printExpr(e.e)})`;
+    case 'bin':
+      return `(${printExpr(e.a)} ${e.op} ${printExpr(e.b)})`;
+  }
+}

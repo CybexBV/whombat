@@ -1,0 +1,58 @@
+import { treeCatalogs } from '../tree';
+
+/**
+ * Moving a device off Home Assistant (`../../house-moving`): what the move sheet says when a move op refuses for the
+ * device's or the household's safety (`houseMoveRefusal` gives the code), and when Move back works.
+ */
+export const HOUSE_MOVING_WORDS = treeCatalogs(
+  'houseMoving',
+  {
+    errors: {
+      ambiguous_capability_match:
+        'Whombat can’t tell yet which of this device’s switches is which, so it can’t move it safely.',
+      integration_device_unmatched:
+        'Whombat can’t find every device of this integration yet, so it can’t take the whole network over.',
+      move_plan_stale: 'The device changed since you prepared this move. Prepare it again.',
+      move_would_loosen_access: 'Members would get more of this device on Whombat than they have now.',
+      move_check_failed: 'Not every part of the device answered through Whombat. Check again.',
+      move_in_progress: 'This device is being moved. Finish the move or move it back first.',
+      move_unmatched_control:
+        'Whombat can’t control this part of the device itself yet, so moving it would take that away.',
+      unmatched_capability_in_use:
+        'Something in Whombat uses a part of this device Whombat can’t read itself yet.',
+      native_source_not_answering: 'The device isn’t answering Whombat right now. Try again in a moment.',
+      ha_not_answering_for_device:
+        'Home Assistant doesn’t answer for this device yet. Turn its integration back on in Home Assistant first.',
+    },
+    moveBack: {
+      until_confirmed: 'You can move it back until you say it works.',
+      needs_home_assistant: 'To move it back later, Home Assistant has to run this integration again first.',
+    },
+  },
+  {
+    errors: {
+      ambiguous_capability_match:
+        'Whombat kan nog niet zien welke schakelaar van dit apparaat welke is, dus het kan hem niet veilig verhuizen.',
+      integration_device_unmatched:
+        'Whombat vindt nog niet elk apparaat van deze integratie, dus het kan het hele netwerk niet overnemen.',
+      move_plan_stale:
+        'Het apparaat is veranderd sinds je deze verhuizing voorbereidde. Bereid hem opnieuw voor.',
+      move_would_loosen_access: 'Leden zouden op Whombat meer met dit apparaat kunnen dan nu.',
+      move_check_failed:
+        'Niet elk onderdeel van het apparaat antwoordde via Whombat. Controleer het opnieuw.',
+      move_in_progress: 'Dit apparaat wordt verhuisd. Rond de verhuizing af of zet hem eerst terug.',
+      move_unmatched_control:
+        'Whombat kan dit onderdeel van het apparaat nog niet zelf bedienen, dus met de verhuizing raak je het kwijt.',
+      unmatched_capability_in_use:
+        'Iets in Whombat gebruikt een onderdeel van dit apparaat dat Whombat nog niet zelf kan lezen.',
+      native_source_not_answering: 'Het apparaat antwoordt Whombat nu niet. Probeer het zo opnieuw.',
+      ha_not_answering_for_device:
+        'Home Assistant antwoordt nog niet voor dit apparaat. Zet de integratie eerst weer aan in Home Assistant.',
+    },
+    moveBack: {
+      until_confirmed: 'Je kunt hem terugzetten tot je zegt dat het werkt.',
+      needs_home_assistant:
+        'Om hem later terug te zetten, moet Home Assistant deze integratie eerst weer draaien.',
+    },
+  },
+);

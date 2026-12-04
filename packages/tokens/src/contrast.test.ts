@@ -19,6 +19,7 @@ import {
   codeColors,
   contrastRatio,
   councilRoomColors,
+  houseColors,
   MIN_TEXT_CONTRAST,
   meetsTextContrast,
   statusTextColors,
@@ -127,6 +128,43 @@ describe('token contrast (TODO 16.2)', () => {
           const ratio = contrastRatio(value, themeColors[theme][surface]);
           expect(ratio, `${theme}: ${name} on ${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
         }
+    }
+  });
+
+  it('house lit colours reach 4.5:1 for text and icon pairings in both themes', () => {
+    const compositeOver = (color: string, baseHex: string): string => {
+      const m = color.match(/^rgba\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*([0-9.]+)\s*\)$/);
+      if (!m) return color;
+      const a = Number(m[4]);
+      const base = Number.parseInt(baseHex.replace('#', ''), 16);
+      const br = (base >> 16) & 255;
+      const bg = (base >> 8) & 255;
+      const bb = base & 255;
+      const mix = (fg: number, b: number) => Math.round(fg * a + b * (1 - a));
+      const hex = (n: number) => n.toString(16).padStart(2, '0');
+      return `#${hex(mix(Number(m[1]), br))}${hex(mix(Number(m[2]), bg))}${hex(mix(Number(m[3]), bb))}`;
+    };
+
+    for (const theme of ['light', 'dark'] as const) {
+      const h = houseColors[theme];
+      const dotRatio = contrastRatio(h.litDotInk, h.litDot);
+      expect(dotRatio, `${theme}: litDotInk on litDot = ${dotRatio.toFixed(2)}:1`).toBeGreaterThanOrEqual(
+        MIN_TEXT_CONTRAST,
+      );
+      for (const surface of ['bg', 'sf'] as const) {
+        const base = themeColors[theme][surface];
+        const surfaceRatio = contrastRatio(h.litInk, base);
+        expect(
+          surfaceRatio,
+          `${theme}: litInk on ${surface} = ${surfaceRatio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+        const litOverSurface = compositeOver(h.lit, base);
+        const litRatio = contrastRatio(h.litInk, litOverSurface);
+        expect(
+          litRatio,
+          `${theme}: litInk on lit(${surface}) = ${litRatio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
+      }
     }
   });
 });

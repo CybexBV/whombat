@@ -1,11 +1,19 @@
 {
   "runtimePnpm": {
     "hash": "sha256-0oLyRnzQ8QCa7e3zy7+EXi6HWF+74fVejCldpGWq6po=",
-    "digest": "69936c2e0cca52506792bf5bc99291cbba91af06b89533c5fa8a8071789274ff",
+    "digest": "20e2bc66bb81e5173c00ae82e31257422b6502085a630f5c9f75590557ef3b78",
     "fetcherVersion": 4,
     "pnpmWorkspaces": [
       "@whombat/package...",
       "@whombat/web..."
+    ]
+  },
+  "housePnpm": {
+    "hash": "sha256-nR/XkUKLtEWYhYYkVvGx4DEW2f1WVe4A3PNAILEF08w=",
+    "digest": "3230a3023772b84aa159bced67a62667398b2e8d810910b973deedd057b393d1",
+    "fetcherVersion": 4,
+    "pnpmWorkspaces": [
+      "@whombat/house..."
     ]
   },
   "consolePnpm": {

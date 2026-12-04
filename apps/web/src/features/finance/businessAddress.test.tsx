@@ -11,7 +11,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
-import { newBusinessDraft, savedDraft } from './BusinessForm';
+import { formKindOf, newBusinessDraft, savedDraft } from './BusinessForm';
 
 const f = api.finance;
 const BURROW = 'burrow-hq';
@@ -73,7 +73,9 @@ describe('a business’s addresses', () => {
   it('keeps the other addresses when the first is cleared', async () => {
     const user = userEvent.setup();
     const sent = await formWith([FIRST, SECOND]);
-    for (const label of ['Postcode', 'House number']) await user.clear(await screen.findByLabelText(label));
+    // The first address's fields come first; the others have their own rows below.
+    for (const label of ['Postcode', 'House number'])
+      await user.clear((await screen.findAllByLabelText(label))[0] as HTMLElement);
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ changes: { addresses: [SECOND] } });
@@ -166,8 +168,7 @@ describe('a new business', () => {
     await user.type(screen.getByLabelText('Legal name'), 'Voorbeeld Werk B.V.');
     expect((screen.getByLabelText('Short name') as HTMLInputElement).placeholder).toBe('Voorbeeld Werk');
     // A new business also says its legal form and how it files VAT.
-    const form = within(screen.getByRole('group', { name: 'Legal form type' }));
-    await user.click(form.getByRole('button', { name: 'BV' }));
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Legal form' }), 'B.V.');
     const filing = within(screen.getByRole('group', { name: 'It files VAT returns' }));
     await user.click(filing.getByRole('button', { name: 'yes' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
@@ -178,5 +179,18 @@ describe('a new business', () => {
       formKind: 'bv',
       vatFiling: 'returns',
     });
+  });
+});
+
+describe('formKindOf', () => {
+  it('reads the kind from the legal form, so the owner chooses it once', () => {
+    expect(formKindOf('B.V.')).toBe('bv');
+    expect(formKindOf('N.V.')).toBe('bv');
+    expect(formKindOf('BV')).toBe('bv');
+    expect(formKindOf('Eenmanszaak')).toBe('eenmanszaak');
+    expect(formKindOf('V.O.F.')).toBe('other');
+    expect(formKindOf('Stichting')).toBe('other');
+    expect(formKindOf(null)).toBeNull();
+    expect(formKindOf('')).toBeNull();
   });
 });

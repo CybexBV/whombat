@@ -1,0 +1,205 @@
+/**
+ * Whombat House in the apps: paths, protocol gating, refusal parsing, and EN/NL formatting.
+ * Pure, so web and mobile use the exact same rules. The hooks are in `@whombat/client/house/react`;
+ * the sidebar/tab read is `@whombat/client/house/status` so the first shell download stays light.
+ */
+import type { HouseClimateRangeReason, HouseErrorCode } from '@whombat/core/contracts';
+import {
+  HOUSE_MINOR,
+  HOUSE_SETUP_PREVIEW_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
+import { ApiError } from '../http/errors';
+
+export * from './alarm';
+export * from './format';
+export * from './page';
+export * from './sheet';
+
+/** House's main page address on the web. */
+export const HOUSE_PATH = '/house';
+/** Setting up House before one exists. */
+export const HOUSE_SETUP_PATH = '/house/setup';
+/** Delay before an unanswered tap shows as pending (ms). */
+export const HOUSE_PENDING_DELAY_MS = 300;
+
+/** What decides whether House can show for this viewer (owner-only in milestone 1a). */
+export interface HouseShownInput {
+  /** The negotiated session protocol: House needs a box at `HOUSE_MINOR` or later. */
+  protocol: ProtocolVersion | null | undefined;
+  /** The viewer is the box's owner (members join in step 1b). */
+  owner: boolean;
+  /** `house.status`'s `exists`; undefined or null while unknown. */
+  exists?: boolean | null | undefined;
+}
+
+/** Whether the box can have House at all for this viewer: owner on a box that speaks House. */
+export function houseAvailable(input: Pick<HouseShownInput, 'protocol' | 'owner'>): boolean {
+  return input.owner && protocolAtLeast(input.protocol, HOUSE_MINOR);
+}
+
+/** Whether the box supports read-only setup preview (`house.preview`). */
+export function houseSetupPreviewAvailable(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOUSE_SETUP_PREVIEW_MINOR);
+}
+
+/** Whether the House place shows in navigation: owner, protocol speaks House, and a house exists. */
+export function houseShown(input: HouseShownInput): boolean {
+  return houseAvailable(input) && input.exists === true;
+}
+
+/** Structured refusal extracted from a failed House API call (`error.details`). */
+export interface HouseRefusal {
+  code: HouseErrorCode | (string & {});
+  reason?: HouseClimateRangeReason | undefined;
+  revision?: number | undefined;
+  status: number;
+}
+
+/** Extracts a structured House refusal from an `ApiError`; returns null for network or unexpected errors. */
+export function houseRefusal(error: unknown): HouseRefusal | null {
+  if (!(error instanceof ApiError)) return null;
+  const details = (error.details ?? null) as Record<string, unknown> | null;
+  const code =
+    details && typeof details.code === 'string'
+      ? details.code
+      : error.code === 'unknown'
+        ? null
+        : String(error.code);
+  if (!code) return null;
+  const out: HouseRefusal = { code, status: error.status };
+  if (details && (details.reason === 'device_range' || details.reason === 'member_limits')) {
+    out.reason = details.reason;
+  }
+  if (details && typeof details.revision === 'number' && Number.isInteger(details.revision)) {
+    out.revision = details.revision;
+  }
+  return out;
+}
+
+/** True when a `house.rooms.set` call was refused because settings changed elsewhere first. */
+export function isHouseStaleRefusal(error: unknown): boolean {
+  return houseRefusal(error)?.code === 'stale';
+}
+
+const HOUSE_SOURCE_CATALOG_IDS: ReadonlySet<string> = new Set(['homeassistant', 'victron', 'unifi_protect']);
+
+/** True when a connection's catalog kind can feed House (Home Assistant, Victron or Protect). */
+export function isHouseSourceCatalogId(catalogId: string | null | undefined): boolean {
+  return typeof catalogId === 'string' && HOUSE_SOURCE_CATALOG_IDS.has(catalogId);
+}
+
+const HA_CONTROLS_KEPT_DOMAINS: ReadonlySet<string> = new Set([
+  'scene',
+  'script',
+  'button',
+  'input_button',
+  'media_player',
+  'camera',
+  'alarm_control_panel',
+]);
+
+const HA_CONTROLS_KEPT_ICONS: ReadonlySet<string> = new Set([
+  'scene',
+  'script',
+  'button',
+  'media',
+  'camera',
+  'alarm',
+]);
+
+function haControlKeptOutsideHouse(item: { id: string; icon?: string }): boolean {
+  const dot = item.id.indexOf('.');
+  if (dot > 0) {
+    return HA_CONTROLS_KEPT_DOMAINS.has(item.id.slice(0, dot));
+  }
+  return typeof item.icon === 'string' && HA_CONTROLS_KEPT_ICONS.has(item.icon);
+}
+
+function haHomeNowItemKeptOutsideHouse(item: { id: string }): boolean {
+  return item.id.startsWith('person.') || item.id.startsWith('alarm_control_panel.');
+}
+
+interface FilterableHaPanel {
+  kind: string;
+  id: string;
+  pinned?: boolean;
+  hint?: string;
+  meta?: string;
+  groups?: readonly { id: string; title: string; items: readonly { id: string; icon?: string }[] }[];
+  items?: readonly { id: string }[];
+}
+
+/**
+ * True for Home Assistant connection page panels (Controls, Home now, Rooms) that House partially or
+ * fully covers once a house exists (identified structurally by kind/id, never by translated titles).
+ */
+export function isHaHouseReplacedPanel(panel: { kind: string; id: string }): boolean {
+  return panel.kind === 'controls' || panel.id === 'home-now' || panel.id === 'rooms';
+}
+
+/**
+ * Filters only the parts of Home Assistant's panels that House already covers once a house exists:
+ * - Drops `rooms` completely.
+ * - On `home-now`, keeps `person.*` (people lines) and `alarm_control_panel.*` rows, dropping lights/doors/locks.
+ * - On `controls`, keeps pinned HA favourites (`pinned: true`, or unhinted groups from older boxes) and any
+ *   scenes, scripts, buttons, media players, cameras, or alarms, dropping lights/switches/covers/climate/locks.
+ */
+export function filterHaHousePanels<T extends { kind: string; id: string }>(
+  panels: readonly T[],
+): { panels: T[]; replaced: boolean } {
+  const kept: T[] = [];
+  let replaced = false;
+  for (const panel of panels) {
+    // Only Home now's list and the Controls panel are trimmed; read their rows through the shape they share.
+    const p = panel as T & FilterableHaPanel;
+    if (p.id === 'rooms') {
+      replaced = true;
+      continue;
+    }
+    if (p.id === 'home-now') {
+      const items = p.items;
+      if (!items) {
+        replaced = true;
+        continue;
+      }
+      const nextItems = items.filter(haHomeNowItemKeptOutsideHouse);
+      if (nextItems.length < items.length || items.length === 0) replaced = true;
+      if (nextItems.length > 0) {
+        const next = { ...p, items: nextItems };
+        if (nextItems.length < items.length && 'meta' in next) {
+          delete next.meta;
+        }
+        kept.push(next);
+      }
+      continue;
+    }
+    if (p.kind === 'controls') {
+      const groups = p.groups;
+      if (!groups || groups.length === 0) {
+        replaced = true;
+        continue;
+      }
+      const isFavourites = p.pinned === true || (p.pinned === undefined && p.hint === undefined);
+      if (isFavourites) {
+        kept.push(p);
+        continue;
+      }
+      let droppedAny = false;
+      const nextGroups: (typeof groups)[number][] = [];
+      for (const g of groups) {
+        const nextItems = g.items.filter(haControlKeptOutsideHouse);
+        if (nextItems.length < g.items.length) droppedAny = true;
+        if (nextItems.length > 0) nextGroups.push({ ...g, items: nextItems });
+      }
+      if (droppedAny || nextGroups.length === 0) replaced = true;
+      if (nextGroups.length > 0) {
+        kept.push({ ...p, groups: nextGroups });
+      }
+      continue;
+    }
+    kept.push(p);
+  }
+  return { panels: kept, replaced };
+}

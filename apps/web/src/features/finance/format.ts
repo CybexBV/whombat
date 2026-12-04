@@ -4,6 +4,7 @@
  * time zone (`9 Apr 2027`), months and VAT periods, an IBAN in groups of four and “10 min ago”. Pure, so it is tested
  * on its own; `useFinanceFormat` binds it to the page's language.
  */
+import type { DeadlineKind } from '@whombat/core';
 import { currencyExponent, MoneyRangeError, minorToDecimal, sumMinor } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import { useMemo } from 'react';
@@ -117,6 +118,23 @@ export function periodName(
   return key;
 }
 
+/**
+ * Period label for a tax, KVK or handover deadline: shows both years (`2025/2026`) for VPB and KVK when
+ * the business uses a broken fiscal year (`fiscalYearStartMonth > 1`), else the ordinary period label.
+ */
+export function deadlinePeriodLabel(
+  kind: DeadlineKind,
+  period: string,
+  fiscalYearStartMonth: number,
+  formatPeriod: (key: string) => string,
+): string {
+  if ((kind === 'vpb' || kind === 'kvk') && fiscalYearStartMonth > 1 && /^\d{4}$/.test(period)) {
+    const year = Number(period);
+    return `${year}/${year + 1}`;
+  }
+  return formatPeriod(period);
+}
+
 /** An IBAN in groups of four, as a bank prints it. */
 export function ibanGroups(iban: string): string {
   return iban.replace(/\s+/g, '').replace(/(.{4})(?=.)/g, '$1 ');
@@ -139,6 +157,16 @@ export function fileSize(bytes: number, locale: string): string {
   const kb = bytes / 1024;
   if (kb < 1024) return `${formatLocaleNumber(Math.round(kb), locale)} KB`;
   return `${formatLocaleNumber(kb / 1024, locale, { maximumFractionDigits: 1 })} MB`;
+}
+
+/**
+ * An exchange rate (`0.9236168837`, units of the books' currency for one of another) in the page's language, to six
+ * significant digits (`0.923617`, `0,923617` in Dutch): enough to see which rate it is without its last decimals.
+ */
+export function fxRateText(rate: string, locale: string): string {
+  const value = Number(rate);
+  if (!Number.isFinite(value)) return rate;
+  return formatLocaleNumber(value, locale, { maximumSignificantDigits: 6, useGrouping: false });
 }
 
 /** Finance's formatters in the page's language, and its words. */
@@ -167,6 +195,7 @@ export function useFinanceFormat() {
         return t(parts.unit === 'min' ? 'fin.ago.min' : 'fin.ago.hour', { n: parts.n });
       },
       size: (bytes: number) => fileSize(bytes, locale),
+      rate: (rate: string) => fxRateText(rate, locale),
     }),
     [i18n, locale, t],
   );

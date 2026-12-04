@@ -12,9 +12,11 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeProposals } from '../../db/schema/index';
 import { publishFinanceChanged } from '../module';
+import type { ProposalRow } from '../views';
 import { buildDossierDraft, type DossierRow } from './dossiers';
-import { storeDraftProposal } from './drafts';
+import { replaceUntouchedDraft, sameProposalLines } from './drafts';
 import { creditedInvoiceCandidates } from './facts';
+import { keptFxDate, keptFxFrom } from './fx-change';
 
 const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
 
@@ -23,12 +25,15 @@ async function untouchedDocumentDrafts(
   tx: Tx,
   adminId: string,
   kinds: readonly DossierRow['kind'][],
-): Promise<{ proposal: { id: string; lines: ProposalLine[]; entryDate: string }; dossier: DossierRow }[]> {
+): Promise<{ proposal: UntouchedDraft; dossier: DossierRow }[]> {
   const rows = await tx
     .select({
       id: financeProposals.id,
+      version: financeProposals.version,
       lines: financeProposals.lines,
       entryDate: financeProposals.entryDate,
+      fxDate: financeProposals.fxDate,
+      fxFrom: financeProposals.fxFrom,
       dossier: financeDossiers,
     })
     .from(financeProposals)
@@ -40,20 +45,41 @@ async function untouchedDocumentDrafts(
         eq(financeProposals.madeBy, 'rule'),
         eq(financeProposals.edited, false),
         isNotNull(financeProposals.dossierId),
+        eq(financeDossiers.status, 'proposed'),
         inArray(financeDossiers.kind, [...kinds]),
       ),
     );
   return rows.map((r) => ({
-    proposal: { id: r.id, lines: r.lines, entryDate: r.entryDate },
+    proposal: {
+      id: r.id,
+      version: r.version,
+      lines: r.lines,
+      entryDate: r.entryDate,
+      fxDate: r.fxDate,
+      fxFrom: r.fxFrom,
+    },
     dossier: r.dossier,
   }));
 }
 
-/** Makes one draft again at the rate it has; true when its lines came out different and the new draft replaced it. */
+interface UntouchedDraft {
+  id: string;
+  version: number;
+  lines: ProposalLine[];
+  entryDate: string;
+  fxDate: string | null;
+  fxFrom: ProposalRow['fxFrom'];
+}
+
+/**
+ * Makes one draft again at the rate it has; true when its lines came out different and the new draft replaced it. It
+ * replaces only the very draft it read, still untouched (`replaceUntouchedDraft`): one approved or edited meanwhile
+ * stays as it is, and nothing new is stored beside it.
+ */
 async function redraft(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
-  item: { proposal: { lines: ProposalLine[]; entryDate: string }; dossier: DossierRow },
+  item: { proposal: UntouchedDraft; dossier: DossierRow },
 ): Promise<boolean> {
   const rated = item.proposal.lines.find((l) => l.fxRate !== null && l.fxSource !== null);
   const fx = rated
@@ -61,13 +87,20 @@ async function redraft(
     : null;
   const out = await buildDossierDraft(tx, ctx, item.dossier, 'rule', fx);
   if ('missing' in out) return false;
+  // Field by field: stored lines come back from jsonb with their keys in another order.
   if (
     out.draft.entryDate === item.proposal.entryDate &&
-    JSON.stringify(out.draft.lines) === JSON.stringify(item.proposal.lines)
+    sameProposalLines(out.draft.lines, item.proposal.lines)
   )
     return false;
-  await storeDraftProposal(tx, out.draft, ctx.now);
-  return true;
+  // Made again at the rate it holds, the draft keeps where that rate came from (the ECB's of a day, its invoice's, the
+  // owner's): only its VAT follows the scheme.
+  const draft = {
+    ...out.draft,
+    fxDate: keptFxDate(item.proposal, out.draft.lines),
+    fxFrom: keptFxFrom(item.proposal, out.draft.lines),
+  };
+  return (await replaceUntouchedDraft(tx, item.proposal, draft, ctx.now)) !== null;
 }
 
 /**
@@ -117,5 +150,22 @@ export async function redraftCreditNotesOf(
     if (await redraft(tx, ctx, item)) made++;
   }
   if (made > 0) publishFinanceChanged(ctx, ownerId, invoice.adminId, ['proposals']);
+  return made;
+}
+
+/**
+ * Makes again every untouched purchase credit note draft of a business, each following how the invoice it credits is
+ * booked now. Returns how many were made again.
+ */
+export async function redraftAllCreditNotes(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'publish'>,
+  ownerId: string,
+  adminId: string,
+): Promise<number> {
+  let made = 0;
+  for (const item of await untouchedDocumentDrafts(tx, adminId, ['purchase_credit_note']))
+    if (await redraft(tx, ctx, item)) made++;
+  if (made > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
   return made;
 }

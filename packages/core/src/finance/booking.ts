@@ -26,6 +26,7 @@ import type {
 } from '../domain/finance.js';
 import {
   booksReverseChargeWithoutInput,
+  inRange,
   type ReverseChargeMissing,
   reverseChargeMisfits,
   reverseChargePair,
@@ -332,6 +333,17 @@ function resolveCode(
   const dutch = side === 'purchase' ? otherCountry === 'NL' : !otherCountry || otherCountry === 'NL';
   const byRate = dutch && fields.currency === 'EUR' ? dutchRateCode(group.rate) : null;
   const learned = counterparty?.defaultVatCode ?? null;
+  // A group without VAT left on review (reverse-charge words with a party abroad, or one the reader can't place) takes
+  // a reverse-charge code the counterparty taught, as a group without a code does; a VAT-free one never fills it. The
+  // Dutch rate such an invoice names (“btw 21% verlegd”) is the one the buyer charges itself; any other rate isn't.
+  if (group.vatCode === 'review') {
+    const fits =
+      isReverseCharge(learned) &&
+      group.vat === 0 &&
+      (!positiveRate(group.rate) || dutchRate(group.rate)) &&
+      (learned !== 'nl_reverse_charge' || dutch);
+    return fits ? (learned as VatCode) : 'review';
+  }
   const taught = learned !== null && group.vatCode === null && byRate === null;
   const code =
     group.vatCode ?? (byRate && learned && learned !== byRate ? 'review' : (byRate ?? learned)) ?? 'review';
@@ -534,7 +546,9 @@ export function buildInvoiceProposal(given: InvoiceBookingInput): BookingResult 
           amount: direction * g.base,
           extra: { ...vatFields, ...onMain, description: vatDescription },
         });
-        if (selfVat !== 0) {
+        // On suspense the owner still picks the account: the VAT's cost and the VAT owed come with that choice, on
+        // that account, rather than staying behind on suspense.
+        if (selfVat !== 0 && !guessed) {
           lines.push({
             code: mainCode,
             amount: direction * selfVat,
@@ -746,7 +760,7 @@ export function fxMisfits(lines: readonly ProposalLine[], baseCurrency: string):
       return [index];
     const signed = signedAmount(line);
     const source = Math.sign(signed) * (line.sourceAmount as number);
-    return convertMinor(source, line.fxRate as string, { from, to }) === signed ? [] : [index];
+    return inRange(() => convertMinor(source, line.fxRate as string, { from, to })) === signed ? [] : [index];
   });
 }
 

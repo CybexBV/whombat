@@ -10,11 +10,11 @@
  *
  * Reasons evaluated here:
  * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- *   `dossier_not_ready`, `own_account_line`;
+ *   `dossier_not_ready`, `own_account_line`, `invoice_not_booked`;
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
  *   `other_counterparty_iban`, `other_counterparty_name`, `same_amount_other_item`, `part_payment_unlinked`,
  *   `overpayment_suspense`;
- * - non-blocking `ready` notes (`readyNotes`): `unseen_account`.
+ * - non-blocking `ready` notes (`readyNotes`): `unseen_account`, `ecb_rate`.
  */
 import type {
   AccountRole,
@@ -52,6 +52,7 @@ import {
   type OwnTransferSnapshot,
 } from '../bank/own-transfers';
 import { dossiersUsingDossierKey, findTwinsInMemory, NOT_LIVE_DOSSIER_STATUSES } from '../documents/twins';
+import { lookCreditItems } from '../fx/credit-check';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -64,7 +65,7 @@ import { isBankBooking } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import {
-  creditedInvoiceBookings,
+  creditedInvoiceVats,
   dossierDocumentVat,
   evaluateVatSchemeLook,
   loadVatSchemes,
@@ -73,8 +74,9 @@ import { filterLookReasonsForMinor } from '../views';
 import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
 import type { PayrollChartAccount } from './answers-payroll';
 import { isManualHandWork, isUnedited } from './drafts';
-import { type CreditItem, creditItem, invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
+import { invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
 import { evaluateAnswerLook, loadAnswerLookSnapshot } from './look-answers';
+import { ecbRateNotes } from './look-fx';
 import { emptyLookSnapshot, isStatementTimeout, loadBusinessDocuments } from './look-helpers';
 import { loadKorLookSnapshot } from './look-kor';
 import type {
@@ -245,8 +247,12 @@ export function evaluateDraftLook(
     noteReasons.push({ code: 'pending_twin', twinDossierId: dossier.pendingTwinId });
   }
 
-  // 2. Credit note link check (mirrors `checkCreditLink`).
-  if (dossier && checkCreditLinkFits(draft, dossier.creditItem, roleOf)) addDraftOutdated();
+  // 2. Credit note link check (mirrors `checkCreditLink`, with the draft's own euros and rate when it has them); one in
+  // another currency waits for its invoice to be booked.
+  const credited = snapshot.draftCreditItems?.get(draft.id) ?? dossier?.creditItem;
+  if (dossier && checkCreditLinkFits(draft, credited, roleOf)) addDraftOutdated();
+  else if (credited?.link === 'item' && credited.waits && dossier?.relatedDossierId)
+    refusalReasons.push({ code: 'invoice_not_booked', dossierId: dossier.relatedDossierId });
 
   // 3. Bank line check (mirrors `checkBankLine`).
   const line = draft.bankLineId ? (snapshot.bankLines.get(draft.bankLineId) ?? null) : null;
@@ -351,6 +357,22 @@ export function evaluateDraftLook(
     if (adminChart) {
       const formKind = snapshot.adminVatByAdmin?.get(draft.adminId)?.formKind ?? null;
       if (!answerDraftStillFits(draft, formKind, adminChart)) addDraftOutdated();
+    }
+    if (
+      line &&
+      draft.origin?.kind === 'answer' &&
+      (draft.origin.answer === 'money_to_you' || draft.origin.answer === 'money_from_you') &&
+      predicates.ownAccountLine
+    ) {
+      const own = predicates.ownAccountLine(draft, line, snapshot);
+      if (own) {
+        refusalReasons.push({
+          code: 'own_account_line',
+          bankAccountId: own.bankAccountId,
+          bankAccountName: own.bankAccountName,
+          hasStatements: own.hasStatements,
+        });
+      }
     }
   }
 
@@ -481,8 +503,10 @@ export function evaluateDraftLook(
     }
   }
 
-  // 9. Dated VAT scheme & VAT filing live `look` reasons and ready notes (never refusals: owner can book on row, *Book all* skips).
+  // 9. Dated VAT scheme & VAT filing live `look` reasons and ready notes. What the draft's VAT holds it on is a refusal
+  // (approval refuses it everywhere); the rest are notes (the owner can book on the row, *Book all* skips).
   const vatOut = evaluateVatSchemeLook(draft, snapshot);
+  refusalReasons.push(...vatOut.refusals);
   noteReasons.push(...vatOut.notes);
   readyNotes.push(...vatOut.readyNotes);
 
@@ -513,6 +537,9 @@ export function evaluateDraftLook(
   refusalReasons.push(...answerOut.refusals);
   noteReasons.push(...answerOut.notes);
   readyNotes.push(...answerOut.readyNotes);
+
+  // 12. The ECB rate a document's draft holds (`ecb_rate`).
+  readyNotes.push(...ecbRateNotes(draft));
 
   return {
     refuses: refusalReasons.length > 0,
@@ -1067,8 +1094,8 @@ async function readLookSnapshot(
           .from(financeDossierDocuments)
           .where(inArray(financeDossierDocuments.dossierId, [...dossierDocPairs.keys()])),
     loadBusinessDocuments(db, personDocIdsByAdmin),
-    Promise.all(creditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
-    creditedInvoiceBookings(db, creditDossiers),
+    lookCreditItems(db, creditDossiers, drafts, accountRolesByAdmin),
+    creditedInvoiceVats(db, creditDossiers),
     twinEligibleDossiers.length === 0
       ? []
       : db
@@ -1219,7 +1246,7 @@ async function readLookSnapshot(
   for (const cp of counterpartiesByIbanRows) indexCounterparty(cp);
 
   const openDossierSet = new Set(openQuestionDossiers.flatMap((q) => (q.dossierId ? [q.dossierId] : [])));
-  const creditByDossier = new Map<string, CreditItem>(creditItems);
+  const creditByDossier = creditItems.byDossier;
   const dossiers = new Map<string, LookDossier>(
     dossierRows.map((d) => {
       const twins =
@@ -1237,7 +1264,8 @@ async function readLookSnapshot(
           relatedDossierId: d.relatedDossierId,
           hasOpenQuestion: openDossierSet.has(d.id),
           creditItem: creditByDossier.get(d.id) ?? null,
-          creditedBooking: creditedBookingMap.get(d.id) ?? null,
+          creditedBooking: creditedBookingMap.get(d.id)?.mode ?? null,
+          creditedReverseChargeDue: creditedBookingMap.get(d.id)?.reverseChargeDue,
           documentVat: dossierDocumentVat(d.fields),
           bookedTwinId: bookedTwin?.id ?? null,
           pendingTwinId: pendingTwin?.id ?? null,
@@ -1345,6 +1373,7 @@ async function readLookSnapshot(
     counterpartiesById,
     ...(allCounterpartiesRows !== undefined ? { allCounterparties: allCounterpartiesRows } : {}),
     dossiers,
+    draftCreditItems: creditItems.byDraft,
     links: {
       knownCounterpartyIds: new Set(counterpartiesByIdRows.map((c) => c.id)),
       itemAdminIds,

@@ -1,6 +1,6 @@
 /**
  * Validation, normalization and minor-gating helpers for ICP cadence, yearly ICP permit, EU-KOR and EU distance-sales
- * settings on an administration (`finance_administrations`, migration `0088_finance_icp_kor`).
+ * settings on an administration (`finance_administrations`, migration `0097_finance_icp_kor`).
  */
 import type { FinanceDate, JsonValue, VatPeriod } from '@whombat/core';
 import { isEuCountry, isValidFinanceDate } from '@whombat/core/finance';
@@ -17,10 +17,13 @@ export const ICP_SETTING_FIELDS = [
   'distanceSalesOptedForeign',
 ] as const;
 
-/** Administration fields whose change can alter Inbox `vat_threshold` or Overview items. */
+/** Administration fields whose change can alter Inbox items (`vat_threshold`, deadlines) or Overview items. */
 export const HOME_REFRESH_ADMIN_FIELDS: ReadonlySet<string> = new Set([
   'startDate',
   'vatFiling',
+  'vatPeriod',
+  'formKind',
+  'officialFiler',
   'vatSchemes',
   'icpPeriod',
   'icpYearlyPermit',

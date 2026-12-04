@@ -9,14 +9,28 @@
  * update the app or use a browser. An app from before To do (below `FINANCE_TODO_MINOR`) opens its Questions page.
  */
 import {
+  type FinanceDate,
+  type FinanceDeadlineReminder,
   type HomeOverview,
   type NeedsYouItem,
   type QuestionReason,
   QuestionReason as Reasons,
   topics,
+  zonedInstant,
 } from '@whombat/core';
-import { unaddressedExceededThresholdCount, unaddressedThresholdSince } from '@whombat/core/finance';
-import { FINANCE_ANSWERS_MINOR, FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
+import {
+  activeDeadlineReminders,
+  addDays,
+  reminderLeadDays,
+  unaddressedExceededThresholdCount,
+  unaddressedThresholdSince,
+} from '@whombat/core/finance';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_MINOR,
+  FINANCE_TODO_MINOR,
+} from '@whombat/protocol/session';
 import { and, count, eq, gte, inArray, min, sql } from 'drizzle-orm';
 import {
   burrows,
@@ -32,16 +46,24 @@ import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
 import { dayIn } from './dates';
+import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { dossierAnswerFor } from './documents/views';
 import { financeEnabled } from './module';
 import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { loadVatSchemes } from './vat-schemes';
 import { readsFinanceIcp } from './views';
 
-/** The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>`, `<adminId>:waiting_lines` or `<adminId>:vat_threshold`). */
+/**
+ * The Inbox ref kind of Finance's items (`finance`, id `<administration id | staging>:<reason>` or
+ * `<adminId>:waiting_lines|overdue_sales|deadlines|vat_threshold`).
+ */
 export const FINANCE_REF_KIND = 'finance';
 /** Suffix of the 14-day waiting bank-line reminder's ref id (`<adminId>:waiting_lines`). */
 export const WAITING_LINES_SUFFIX = ':waiting_lines';
+/** Suffix of the overdue unpaid sales invoices reminder's ref id (`<adminId>:overdue_sales`). */
+export const OVERDUE_SALES_SUFFIX = ':overdue_sales';
+/** Suffix of the tax, KVK and handover deadlines reminder's ref id (`<adminId>:deadlines`). */
+export const DEADLINES_SUFFIX = ':deadlines';
 /** Suffix of the exceeded VAT threshold alert's ref id (`<adminId>:vat_threshold`). */
 export const VAT_THRESHOLD_SUFFIX = ':vat_threshold';
 /** Days a bank line must wait (from `greatest(coalesce(waitingSince, createdAt), c1At)`) before joining the reminder. */
@@ -63,7 +85,25 @@ export function financeBankHref(adminId: string): string {
   return `/finance/bank?admin=${adminId}`;
 }
 
-/** What a VAT threshold alert opens: Finance Overview for that business (no amounts in Inbox). */
+/** What an overdue-sales reminder opens: To do filtered to that business's overdue sales invoices. */
+export function financeOverdueSalesHref(adminId: string): string {
+  return `/finance/todo?admin=${adminId}&only=overdue`;
+}
+
+/** What an overdue-sales reminder opens on apps below FINANCE_DEADLINES_MINOR: Reports → Open invoices. */
+export function financeOpenItemsHref(adminId: string): string {
+  return `/finance/reports?admin=${adminId}&report=open`;
+}
+
+/** What a deadlines reminder opens: To do filtered to that business's tax, KVK and handover dates. */
+export function financeDeadlinesHref(adminId: string): string {
+  return `/finance/todo?admin=${adminId}&only=deadlines`;
+}
+
+/**
+ * Finance Overview for that business: what a VAT threshold alert opens (no amounts in Inbox), and a deadlines reminder
+ * on apps below FINANCE_DEADLINES_MINOR.
+ */
 export function financeOverviewHref(adminId: string): string {
   return `/finance?admin=${adminId}`;
 }
@@ -259,6 +299,50 @@ export function financeVatThresholdInboxItem(group: VatThresholdGroup, locale?: 
   };
 }
 
+/** Overdue unpaid sales invoices of one business (count only; never amounts or customer names). */
+export interface OverdueSalesGroup {
+  adminId: string;
+  business: string;
+  count: number;
+  oldestDueDate: FinanceDate;
+}
+
+/** Local start of `day` (`00:00` in `timeZone`), clamped so an Inbox `at` is never in the future. */
+function burrowDayStart(day: FinanceDate, timeZone: string, now: Date): string {
+  const [year, month, d] = day.split('-').map(Number) as [number, number, number];
+  let instant: Date;
+  try {
+    instant = zonedInstant({ year, month, day: d }, '00:00', timeZone);
+  } catch {
+    instant = new Date(Date.UTC(year, month - 1, d));
+  }
+  return instant.getTime() > now.getTime() ? now.toISOString() : instant.toISOString();
+}
+
+/** The Inbox item for one business's unpaid sales invoices past their payment term (pure). */
+export function financeOverdueSalesInboxItem(
+  group: OverdueSalesGroup,
+  locale?: string | null,
+  clock: { timeZone: string; now: Date } = { timeZone: 'UTC', now: new Date() },
+): NeedsYouItem {
+  const href = financeOverdueSalesHref(group.adminId);
+  const beganDay = addDays(group.oldestDueDate, 1);
+  return {
+    id: `finance:${group.adminId}:overdue_sales`,
+    ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}:overdue_sales` },
+    kind: 'alert',
+    severity: 'info',
+    nature: 'you',
+    title: tpServer(locale, 'finance.inbox.overdue_sales', group.count),
+    body: tServer(locale, 'finance.inbox.forBusiness', { business: group.business }),
+    at: burrowDayStart(beganDay, clock.timeZone, clock.now),
+    actions: [
+      { id: 'open', label: tServer(locale, 'finance.inbox.open'), style: 'primary', kind: 'open', href },
+    ],
+    href,
+  };
+}
+
 /** Counts exceeded, still-unaddressed VAT thresholds per EUR business (for Finance's Inbox alert, count only). */
 export async function vatThresholdGroups(
   db: SourceCtx['db'],
@@ -291,54 +375,277 @@ export async function vatThresholdGroups(
   return groups.sort((a, b) => a.since.getTime() - b.since.getTime() || a.adminId.localeCompare(b.adminId));
 }
 
+/** Active tax, KVK and handover deadline reminders of one business (dates/counts only; never amounts or notes). */
+export interface DeadlineReminderGroup {
+  adminId: string;
+  business: string;
+  reminders: FinanceDeadlineReminder[];
+}
+
+function formatInboxDay(date: FinanceDate, locale?: string | null): string {
+  const [y, m, d] = date.split('-').map(Number) as [number, number, number];
+  const lang = locale?.toLowerCase().startsWith('nl') ? 'nl-NL' : 'en-GB';
+  try {
+    return new Intl.DateTimeFormat(lang, { day: 'numeric', month: 'short', timeZone: 'UTC' }).format(
+      new Date(Date.UTC(y, m - 1, d)),
+    );
+  } catch {
+    return date;
+  }
+}
+
+function deadlineInboxTitle(reminders: readonly FinanceDeadlineReminder[], locale?: string | null): string {
+  const first = reminders[0];
+  if (!first) return '';
+  const date = formatInboxDay(first.dueDate, locale);
+  if (reminders.length > 1) {
+    const weekendVat = reminders.find((r) => r.kind === 'vat' && r.weekend && !r.overdue);
+    if (weekendVat) {
+      const payBy = formatInboxDay(weekendVat.payByDate, locale);
+      return tpServer(locale, 'finance.inbox.deadline.manyWeekend', reminders.length, { date, payBy });
+    }
+    return tpServer(locale, 'finance.inbox.deadline.many', reminders.length, { date });
+  }
+  if (first.overdue) {
+    return tServer(locale, `finance.inbox.deadline.${first.kind}Overdue` as ServerMessageKey, { date });
+  }
+  if (first.kind === 'vat' && first.weekend) {
+    const payBy = formatInboxDay(first.payByDate, locale);
+    return tServer(locale, 'finance.inbox.deadline.vatWeekend', { date, payBy });
+  }
+  return tServer(locale, `finance.inbox.deadline.${first.kind}` as ServerMessageKey, { date });
+}
+
+/** Calendar day on which a deadline reminder began (lead day while upcoming, day after due date once overdue). */
+function deadlineReminderStartDay(reminder: FinanceDeadlineReminder): FinanceDate {
+  return reminder.overdue
+    ? addDays(reminder.dueDate, 1)
+    : addDays(reminder.dueDate, -reminderLeadDays(reminder.kind, reminder.period));
+}
+
+/** The Inbox item for one business's upcoming or overdue tax, KVK and handover dates (pure). */
+export function financeDeadlineInboxItem(
+  group: DeadlineReminderGroup,
+  locale?: string | null,
+  clock: { timeZone: string; now: Date } = { timeZone: 'UTC', now: new Date() },
+): NeedsYouItem {
+  const href = financeDeadlinesHref(group.adminId);
+  const earliest = group.reminders[0];
+  const at = earliest
+    ? burrowDayStart(deadlineReminderStartDay(earliest), clock.timeZone, clock.now)
+    : clock.now.toISOString();
+  return {
+    id: `finance:${group.adminId}:deadlines`,
+    ref: { kind: FINANCE_REF_KIND, id: `${group.adminId}:deadlines` },
+    kind: 'alert',
+    severity: 'info',
+    nature: 'you',
+    title: deadlineInboxTitle(group.reminders, locale),
+    body: tServer(locale, 'finance.inbox.forBusiness', { business: group.business }),
+    at,
+    actions: [
+      { id: 'open', label: tServer(locale, 'finance.inbox.open'), style: 'primary', kind: 'open', href },
+    ],
+    href,
+  };
+}
+
+async function burrowClock(
+  db: SourceCtx['db'],
+  burrowId: string,
+  now: Date,
+): Promise<{ today: FinanceDate; timeZone: string }> {
+  const [b] = await db.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, burrowId));
+  const timeZone = b?.timeZone ?? 'UTC';
+  return { today: dayIn(now, timeZone), timeZone };
+}
+
+/** Counts, per business, unpaid sales invoices past their payment term on `today`. */
+export async function overdueSalesGroups(
+  db: SourceCtx['db'],
+  burrowId: string,
+  today: FinanceDate,
+): Promise<OverdueSalesGroup[]> {
+  const admins = await db
+    .select({ id: financeAdministrations.id, name: financeAdministrations.name })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId));
+  if (admins.length === 0) return [];
+  const nameOf = new Map(admins.map((a) => [a.id, a.name]));
+  const overdue = await loadOverdueSales(
+    db,
+    burrowId,
+    admins.map((a) => a.id),
+    today,
+  );
+  const byAdmin = new Map<string, { count: number; oldest: FinanceDate }>();
+  for (const inv of overdue) {
+    const cur = byAdmin.get(inv.administrationId);
+    if (!cur) byAdmin.set(inv.administrationId, { count: 1, oldest: inv.dueDate });
+    else
+      byAdmin.set(inv.administrationId, {
+        count: cur.count + 1,
+        oldest: inv.dueDate < cur.oldest ? inv.dueDate : cur.oldest,
+      });
+  }
+  return [...byAdmin.entries()]
+    .map(([adminId, info]) => ({
+      adminId,
+      business: nameOf.get(adminId) ?? '',
+      count: info.count,
+      oldestDueDate: info.oldest,
+    }))
+    .sort((a, b) => a.oldestDueDate.localeCompare(b.oldestDueDate) || a.adminId.localeCompare(b.adminId));
+}
+
+/** Collects active tax, KVK and handover deadline reminders per business on `today`. */
+export async function deadlineReminderGroups(
+  db: SourceCtx['db'],
+  burrowId: string,
+  today: FinanceDate,
+): Promise<DeadlineReminderGroup[]> {
+  const loaded = await loadBusinessDeadlines(db, burrowId, today);
+  const nameOf = new Map(loaded.admins.map((a) => [a.id, a.name]));
+  const groups: DeadlineReminderGroup[] = [];
+  for (const b of loaded.businesses) {
+    const allDeadlines = loaded.byAdmin.get(b.administrationId)?.deadlines ?? b.deadlines;
+    const reminders = activeDeadlineReminders(allDeadlines);
+    if (reminders.length === 0) continue;
+    groups.push({
+      adminId: b.administrationId,
+      business: nameOf.get(b.administrationId) ?? '',
+      reminders,
+    });
+  }
+  return groups.sort(
+    (a, b) =>
+      (a.reminders[0]?.dueDate ?? '').localeCompare(b.reminders[0]?.dueDate ?? '') ||
+      a.adminId.localeCompare(b.adminId),
+  );
+}
+
 /** Finance's items for the person reading the Inbox: the owner's, while Finance is on. */
 export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   const owner = await thePerson(ctx.db, ctx.burrowId);
   if (!owner || owner.id !== ctx.personId) return [];
   if (!(await financeEnabled(ctx.db, ctx.burrowId))) return [];
-  const [groups, waiting, thresholds] = await Promise.all([
+  const { today, timeZone } = await burrowClock(ctx.db, ctx.burrowId, ctx.now);
+  const [groups, waiting, overdue, deadlines, thresholds] = await Promise.all([
     questionGroups(ctx.db, ctx.burrowId),
     waitingLineGroups(ctx.db, ctx.burrowId, ctx.now),
+    overdueSalesGroups(ctx.db, ctx.burrowId, today),
+    deadlineReminderGroups(ctx.db, ctx.burrowId, today),
     vatThresholdGroups(ctx.db, ctx.burrowId, ctx.now),
   ]);
-  if (groups.length === 0 && waiting.length === 0 && thresholds.length === 0) return [];
+  if (
+    groups.length === 0 &&
+    waiting.length === 0 &&
+    overdue.length === 0 &&
+    deadlines.length === 0 &&
+    thresholds.length === 0
+  )
+    return [];
   const locale = await sourceLocale(ctx);
+  const clock = { timeZone, now: ctx.now };
   return [
     ...groups.map((g) => financeInboxItem(g, locale)),
     ...waiting.map((w) => financeWaitingInboxItem(w, locale)),
+    ...overdue.map((o) => financeOverdueSalesInboxItem(o, locale, clock)),
+    ...deadlines.map((d) => financeDeadlineInboxItem(d, locale, clock)),
     ...thresholds.map((t) => financeVatThresholdInboxItem(t, locale)),
   ];
 }
 
+/** Per business, what its Inbox items and its open Finance screens show of the time-driven reminders. */
+interface ReminderSignatures {
+  /** The Inbox items' content (counts, which dates and whether overdue): the Inbox changes only when this does. */
+  inbox: Map<string, string>;
+  /** The same plus the local day while an age shows (“3 days overdue”, “due in 5 days”): To do and Overview. */
+  screens: Map<string, string>;
+}
+
+function reminderSignatures(
+  today: FinanceDate,
+  waiting: readonly { adminId: string; count: number }[],
+  overdue: readonly OverdueSalesGroup[],
+  deadlines: readonly DeadlineReminderGroup[],
+): ReminderSignatures {
+  const parts = new Map<string, string[]>();
+  const aging = new Set<string>();
+  const addPart = (adminId: string, part: string) =>
+    parts.set(adminId, [...(parts.get(adminId) ?? []), part]);
+  for (const w of waiting) addPart(w.adminId, `w:${w.count}`);
+  for (const o of overdue) {
+    addPart(o.adminId, `o:${o.count}`);
+    aging.add(o.adminId);
+  }
+  for (const d of deadlines) {
+    addPart(d.adminId, `d:${d.reminders.map((r) => `${r.kind}:${r.period}:${r.overdue}`).join(';')}`);
+    aging.add(d.adminId);
+  }
+  const inbox = new Map([...parts].map(([id, list]) => [id, list.join('|')] as const));
+  const screens = new Map(
+    [...inbox].map(([id, sig]) => [id, aging.has(id) ? `${sig}@${today}` : sig] as const),
+  );
+  return { inbox, screens };
+}
+
+const changedIds = (prev: ReadonlyMap<string, string>, next: ReadonlyMap<string, string>): string[] =>
+  [...new Set([...prev.keys(), ...next.keys()])].filter((id) => prev.get(id) !== next.get(id)).sort();
+
 /**
- * Hourly round: checks every burrow with Finance enabled and notifies its owner's Inbox when a business's waiting-lines
- * count changed (for instance when lines cross the 14-day threshold without any command running).
+ * Hourly round: checks every burrow with Finance enabled and tells its owner when time-driven Finance reminders change
+ * (bank lines crossing 14 days, sales invoices passing their due date, filing dates entering their reminder window)
+ * without any command running. The Inbox hears only when its items' content changes; open Finance screens (To do,
+ * Overview, Settings) also hear once per local day while an overdue age or a countdown shows, so a row never keeps
+ * yesterday's “1 day overdue”.
  */
 export function createWaitingReminderRefresher(): (services: Services) => Promise<void> {
-  const lastSignatureByBurrow = new Map<string, string>();
+  const lastByBurrow = new Map<string, ReminderSignatures>();
   return async (services: Services) => {
-    const allBurrows = await services.db.select({ id: burrows.id }).from(burrows);
+    const allBurrows = await services.db.select({ id: burrows.id, timeZone: burrows.timeZone }).from(burrows);
     const now = services.clock();
     for (const b of allBurrows) {
       if (!(await financeEnabled(services.db, b.id))) {
-        lastSignatureByBurrow.delete(b.id);
+        lastByBurrow.delete(b.id);
         continue;
       }
-      const waiting = await waitingLineGroups(services.db, b.id, now);
-      const sig = waiting.map((w) => `${w.adminId}:${w.count}`).join(',');
-      const prev = lastSignatureByBurrow.get(b.id);
-      lastSignatureByBurrow.set(b.id, sig);
-      if (prev !== undefined && prev !== sig) {
-        const owner = await thePerson(services.db, b.id);
-        if (owner) {
-          services.bus.publish({
-            topic: topics.me(owner.id),
-            event: { type: 'home.changed', parts: ['needsYou'] },
-            eventId: null,
-            at: now.toISOString(),
-            outboxId: null,
-          });
-        }
+      const today = dayIn(now, b.timeZone);
+      const [waiting, overdue, deadlines] = await Promise.all([
+        waitingLineGroups(services.db, b.id, now),
+        overdueSalesGroups(services.db, b.id, today),
+        deadlineReminderGroups(services.db, b.id, today),
+      ]);
+      const next = reminderSignatures(today, waiting, overdue, deadlines);
+      const prev = lastByBurrow.get(b.id);
+      lastByBurrow.set(b.id, next);
+      if (prev === undefined) continue;
+      const inboxChanged = changedIds(prev.inbox, next.inbox);
+      const screensChanged = changedIds(prev.screens, next.screens);
+      if (inboxChanged.length === 0 && screensChanged.length === 0) continue;
+      const owner = await thePerson(services.db, b.id);
+      if (!owner) continue;
+      if (inboxChanged.length > 0) {
+        services.bus.publish({
+          topic: topics.me(owner.id),
+          event: { type: 'home.changed', parts: ['needsYou'] },
+          eventId: null,
+          at: now.toISOString(),
+          outboxId: null,
+        });
+      }
+      if (screensChanged.length > 0) {
+        services.bus.publish({
+          topic: topics.me(owner.id),
+          event: {
+            type: 'finance.changed',
+            administrationId: screensChanged.length === 1 ? (screensChanged[0] as never) : null,
+            areas: ['administrations', 'reports'],
+          },
+          eventId: null,
+          at: now.toISOString(),
+          outboxId: null,
+        });
       }
     }
   };
@@ -367,15 +674,23 @@ export const readsTodo = (minor: number | undefined) => minor === undefined || m
 export const readsWaitingFilter = (minor: number | undefined) =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
 
+/** Whether a session at `minor` knows `only=overdue` and `only=deadlines`; outside a session (`undefined`), it does. */
+export const readsDeadlinesFilter = (minor: number | undefined) =>
+  minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
+
 function isWaitingLinesItem(item: NeedsYouItem): boolean {
   return item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(WAITING_LINES_SUFFIX);
 }
 
-/** Rewrites a waiting-lines Inbox item's target to the Bank tab for apps at minor 30–39 (no `only=bank` filter). */
-function forWaitingToBankTab(item: NeedsYouItem): NeedsYouItem {
-  if (!isWaitingLinesItem(item)) return item;
-  const adminId = item.ref.id.slice(0, -WAITING_LINES_SUFFIX.length);
-  const href = financeBankHref(adminId);
+function isOverdueSalesItem(item: NeedsYouItem): boolean {
+  return item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(OVERDUE_SALES_SUFFIX);
+}
+
+function isDeadlinesItem(item: NeedsYouItem): boolean {
+  return item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(DEADLINES_SUFFIX);
+}
+
+function rewriteHref(item: NeedsYouItem, href: string): NeedsYouItem {
   return {
     ...item,
     ...(item.href ? { href } : {}),
@@ -383,10 +698,34 @@ function forWaitingToBankTab(item: NeedsYouItem): NeedsYouItem {
   };
 }
 
-/** An item as an app from before To do reads it: questions go to Questions, waiting lines to Bank tab. */
+/** Rewrites overdue-sales and deadline Inbox items to pages older apps understand (below FINANCE_DEADLINES_MINOR). */
+function forPreDeadlines(item: NeedsYouItem): NeedsYouItem {
+  if (isOverdueSalesItem(item)) {
+    const adminId = item.ref.id.slice(0, -OVERDUE_SALES_SUFFIX.length);
+    return rewriteHref(item, financeOpenItemsHref(adminId));
+  }
+  if (isDeadlinesItem(item)) {
+    const adminId = item.ref.id.slice(0, -DEADLINES_SUFFIX.length);
+    return rewriteHref(item, financeOverviewHref(adminId));
+  }
+  return item;
+}
+
+/** Rewrites a waiting-lines Inbox item's target to the Bank tab for apps at minor 30–39 (no `only=bank` filter). */
+function forWaitingToBankTab(item: NeedsYouItem): NeedsYouItem {
+  if (isWaitingLinesItem(item)) {
+    const adminId = item.ref.id.slice(0, -WAITING_LINES_SUFFIX.length);
+    return rewriteHref(item, financeBankHref(adminId));
+  }
+  return forPreDeadlines(item);
+}
+
+/** An item as an app from before To do reads it: questions go to Questions, waiting lines to Bank, overdue to Reports, deadlines to Overview. */
 function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
   if (item.ref.kind !== FINANCE_REF_KIND) return item;
-  if (isWaitingLinesItem(item)) return forWaitingToBankTab(item);
+  if (isWaitingLinesItem(item) || isOverdueSalesItem(item) || isDeadlinesItem(item)) {
+    return forWaitingToBankTab(item);
+  }
   const back = (href: string | undefined) =>
     href?.startsWith(TODO_PATH) ? `${QUESTIONS_PATH}${href.slice(TODO_PATH.length)}` : href;
   return {
@@ -414,11 +753,15 @@ function dropThresholdItems(overview: HomeOverview): HomeOverview {
 /**
  * An answer as an app at `minor` reads it: a dossier without the supply date below `FINANCE_ICP_MINOR`
  * (`dossierAnswerFor`), and `home.overview`:
- * - below minor 50 (`FINANCE_ICP_MINOR`): no VAT threshold item (those apps have no page showing thresholds);
- * - below minor 30 (`FINANCE_MINOR`): no *Open* button and older-app guidance on every Finance item;
- * - minor 30–32: question items open Questions (`/finance/questions?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
- * - minor 33–39: question items keep To do (`/finance/todo?...`), waiting-lines items open Bank (`/finance/bank?admin=...`);
- * - minor 40+: unchanged (`only=bank` on waiting-lines items).
+ * - below `FINANCE_ICP_MINOR`: no VAT threshold item (those apps have no page showing thresholds);
+ * - below `FINANCE_MINOR`: no *Open* button and older-app guidance on every Finance item;
+ * - `FINANCE_MINOR` .. below `FINANCE_TODO_MINOR`: question items open Questions, waiting lines open Bank,
+ *   overdue sales open Reports → Open invoices, deadlines open Finance Overview;
+ * - `FINANCE_TODO_MINOR` .. below `FINANCE_ANSWERS_MINOR`: question items keep To do, waiting lines open Bank,
+ *   overdue sales open Reports → Open invoices, deadlines open Finance Overview;
+ * - `FINANCE_ANSWERS_MINOR` .. below `FINANCE_DEADLINES_MINOR`: overdue sales open Reports → Open invoices,
+ *   deadlines open Finance Overview;
+ * - `FINANCE_DEADLINES_MINOR`+: unchanged (`only=overdue` and `only=deadlines`).
  */
 export async function financeAnswerFor(
   services: Services,
@@ -429,22 +772,21 @@ export async function financeAnswerFor(
   if (op !== 'home.overview') return dossierAnswerFor(op, body, readsFinanceIcp(minor));
   if (!body || typeof body !== 'object') return body;
   // An app before the thresholds has no page that shows them: their item is left out.
-  const withoutThresholds = readsFinanceIcp(minor)
-    ? (body as HomeOverview)
-    : dropThresholdItems(body as HomeOverview);
-  if (readsWaitingFilter(minor)) return withoutThresholds;
-  const overview = withoutThresholds;
+  const overview = readsFinanceIcp(minor) ? (body as HomeOverview) : dropThresholdItems(body as HomeOverview);
+  if (readsDeadlinesFilter(minor)) return overview;
   const has = (list: unknown) =>
     Array.isArray(list) && (list as NeedsYouItem[]).some((i) => i.ref?.kind === FINANCE_REF_KIND);
   if (!has(overview.needsYou) && !has(overview.needsYouList)) return overview;
-  const adapt = readsTodo(minor)
-    ? forWaitingToBankTab
-    : readsFinance(minor)
-      ? forQuestionsPage
-      : (
-          (words) => (i: NeedsYouItem) =>
-            forOlderApp(i, words)
-        )(tServer(await burrowLocale(services), 'finance.inbox.olderApp'));
+  const adapt = readsWaitingFilter(minor)
+    ? forPreDeadlines
+    : readsTodo(minor)
+      ? forWaitingToBankTab
+      : readsFinance(minor)
+        ? forQuestionsPage
+        : (
+            (words) => (i: NeedsYouItem) =>
+              forOlderApp(i, words)
+          )(tServer(await burrowLocale(services), 'finance.inbox.olderApp'));
   return {
     ...overview,
     ...(Array.isArray(overview.needsYou) ? { needsYou: overview.needsYou.map(adapt) } : {}),

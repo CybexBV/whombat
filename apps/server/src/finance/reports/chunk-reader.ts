@@ -203,30 +203,37 @@ export async function* withSignal(
     }
   }
 
-  let rejectAbort: ((err: Error) => void) | null = null;
-  const abortPromise = new Promise<never>((_, reject) => {
-    rejectAbort = reject;
-  });
-  abortPromise.catch(() => {});
-
-  const onAbort = () => {
-    destroySource(source);
-    rejectAbort?.(abortError(signal));
-  };
-  signal.addEventListener('abort', onAbort, { once: true });
+  // Each read gets its own abort listener, removed as soon as the read ends. Racing every read against one promise
+  // that lives as long as the file would keep each chunk reachable from it until the file ends: a whole original in
+  // memory while it streams.
+  const read = () =>
+    new Promise<IteratorResult<Uint8Array>>((resolve, reject) => {
+      const onAbort = () => {
+        destroySource(source);
+        reject(abortError(signal));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      iter.next().then(
+        (next) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve(next);
+        },
+        (err: unknown) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(err);
+        },
+      );
+    });
   try {
     for (;;) {
       if (signal.aborted) throw abortError(signal);
-      const nextPromise = iter.next();
-      nextPromise.catch(() => {});
-      const next = await Promise.race([nextPromise, abortPromise]);
+      const next = await read();
       if (signal.aborted) throw abortError(signal);
       if (next.done) return;
       onBytes?.(next.value.byteLength);
       yield next.value;
     }
   } finally {
-    signal.removeEventListener('abort', onAbort);
     if (signal.aborted) {
       destroySource(source);
       // Do not await `iter.return()` on abort: a generator suspended on a pending promise would hang.

@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BACKUP_COUNTED_TYPES,
   BACKUP_FORMAT,
+  BACKUP_SCHEMA_BEFORE_HOUSE,
   BACKUP_SCHEMA_VERSION,
   backupRecordCount,
   parseBackupFileManifest,
@@ -16,8 +17,10 @@ import {
 const sha = (c: string) => c.repeat(64).slice(0, 64);
 
 describe('Hermes homes in a backup file (CT-1245)', () => {
-  it('is schema version 9 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access; Finance)', () => {
-    expect(BACKUP_SCHEMA_VERSION).toBe(9);
+  it('is schema version 10 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access; Finance; House)', () => {
+    expect(BACKUP_SCHEMA_VERSION).toBe(10);
+    // A file without House stays at 9, so older releases still read it.
+    expect(BACKUP_SCHEMA_BEFORE_HOUSE).toBe(9);
   });
 
   it('holds a home each for the person and the outside turns, and the skills, counted by home and by skill', () => {

@@ -232,7 +232,11 @@ function AccountsRow({
         <b>{admin.legalName}</b>
         <small>
           {[
-            admin.chartTemplate === 'nl_small_business' ? t('fin.set.template.nl_small_business') : null,
+            admin.chartTemplate === 'nl_small_business'
+              ? t('fin.set.template.nl_small_business')
+              : admin.chartTemplate === 'nl_eenmanszaak'
+                ? t('fin.set.template.nl_eenmanszaak')
+                : null,
             count === undefined ? null : tp('fin.set.accountsCount', count),
             t('fin.set.since', { date: fmt.day(admin.startDate) }),
           ]

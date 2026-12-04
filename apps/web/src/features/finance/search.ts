@@ -36,8 +36,8 @@ export interface FinanceSearch {
   admin?: string;
   /** To do: only this reason's questions (an Inbox item's group). */
   reason?: QuestionReason;
-  /** To do: only waiting bank lines and their drafts (from the 14-day reminder). */
-  only?: 'bank';
+  /** To do: subset filter from an Inbox reminder (`bank`, `overdue` sales invoices, or `deadlines`). */
+  only?: 'bank' | 'overdue' | 'deadlines';
   /** Documents: the filter chip (All without). */
   filter?: Exclude<DocumentFilter, 'all'>;
   /** Documents: what was typed in the search box. */
@@ -66,7 +66,7 @@ export function validateFinanceSearch(raw: Raw): FinanceSearch {
   if (admin) out.admin = admin;
   const reason = QuestionReason.safeParse(raw.reason);
   if (reason.success) out.reason = reason.data;
-  if (raw.only === 'bank') out.only = 'bank';
+  if (raw.only === 'bank' || raw.only === 'overdue' || raw.only === 'deadlines') out.only = raw.only;
   if (raw.filter === 'todo' || raw.filter === 'booked' || raw.filter === 'not' || raw.filter === 'aside')
     out.filter = raw.filter;
   if (typeof raw.q === 'string' && raw.q.trim()) out.q = raw.q.slice(0, FINANCE_SEARCH_MAX);

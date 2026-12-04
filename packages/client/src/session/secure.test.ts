@@ -678,6 +678,20 @@ describe('secure session: accepted work without its result, status callers, the 
     expect(await session.status('req_orph_0123456789', api.messages.send)).toEqual({ state: 'accepted' });
   });
 
+  it('a call may wait longer than the session for accepted work (a long House setup turn)', async () => {
+    const { session, appliance } = await ready(
+      {},
+      { statusPollMs: 5, statusPollMaxMs: 40, acceptedWaitMs: 50 },
+    );
+    appliance.faults.loseAfterCommit(1, 'accepted');
+    const t0 = Date.now();
+    const error = await session
+      .call(api.messages.send, send, { requestId: 'req_long_0123456789', acceptedWaitMs: 300 })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OutcomeUnknownError);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(290);
+  });
+
   it('a runtime that keeps no result (0.29.1): `completed` + `redacted` is done, nothing is resent', async () => {
     const { session, appliance } = await ready();
     appliance.faults.loseAfterCommit(1, 'redacted');

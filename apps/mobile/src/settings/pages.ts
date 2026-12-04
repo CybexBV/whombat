@@ -42,6 +42,7 @@ export const PAGE_ROUTES = {
   screens: 'SettingsDesk',
   hardware: 'SettingsHardware',
   news: 'SettingsNews',
+  house: 'SettingsHouse',
   help: 'SettingsHelp',
 } as const satisfies Record<PhonePageId, string>;
 
@@ -77,6 +78,7 @@ const BELONGS: Readonly<Record<string, SettingsPageId>> = {
   SettingsScreen: 'screens',
   SettingsScreenLayout: 'screens',
   WhombatHardware: 'hardware',
+  HouseSetup: 'house',
   WhombatRemoteHelp: 'help',
   TeamReports: 'help',
   TeamReportNew: 'help',
@@ -102,6 +104,8 @@ export interface PhonePagesHere {
   screens: boolean;
   /** People: the owner of a Whombat that takes members (it answers its channels). */
   people?: boolean;
+  /** House: owner on a Whombat whose session speaks House. */
+  house?: boolean;
 }
 
 /**

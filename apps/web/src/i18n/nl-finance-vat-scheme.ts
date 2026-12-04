@@ -38,7 +38,14 @@ export const NL_FINANCE_VAT_SCHEME = {
   'fin.look.vat_eu_goods_threshold':
     'EU-goederen in een KOR- of vrijgestelde periode: boven €10.000 per jaar, of altijd als je ervoor hebt gekozen er btw over te betalen of het een nieuw vervoermiddel of accijnsgoederen zijn, doe je een incidentele btw-aangifte zonder voorbelasting; anders boek je de factuur bruto zonder btw.',
   'fin.look.vat_gross_in_returns':
-    'Dit concept zet de btw in de kosten, maar dit bedrijf doet op deze datum btw-aangifte: splits de btw af voordat je boekt.',
+    'Dit concept zet de btw in de kosten zoals op een dag met KOR of vrijstelling, maar die dag valt nu onder btw-aangifte: splits de btw alleen af als dit bedrijf hem mag aftrekken, of verbeter de data in Instellingen.',
+  'fin.look.keepVatInCost': 'Btw in de kosten laten',
+  'fin.look.vat_credit_note_booking.booked_with_vat':
+    'De factuur waarop deze creditnota hoort is met uitgesplitste btw geboekt: boek de btw van deze creditnota op dezelfde manier.',
+  'fin.look.vat_credit_note_booking.booked_without_vat':
+    'De factuur waarop deze creditnota hoort is zonder voorbelasting geboekt: boek ook deze creditnota zonder voorbelasting.',
+  'fin.look.vat_credit_note_booking.vat_due':
+    'De verlegde btw op deze creditnota past niet bij hoe de factuur is geboekt: boek hem op dezelfde manier.',
   'fin.look.vat_credit_note_scheme.booked_with_vat':
     'De factuur waarop deze creditnota hoort is met uitgesplitste btw geboekt: controleer de btw op deze creditnota vóór het boeken.',
   'fin.look.vat_credit_note_scheme.unknown_invoice':
@@ -52,9 +59,15 @@ export const NL_FINANCE_VAT_SCHEME = {
   'fin.fig.vatKorIncidental': 'KOR · incidentele btw-aangifte nodig',
   'fin.fig.vatExemptNoReturn': 'Volledig vrijgesteld · geen reguliere btw-aangifte',
   'fin.fig.vatExemptIncidental': 'Volledig vrijgesteld · incidentele btw-aangifte nodig',
+  'fin.fig.vatNoReturnsDeducts':
+    'Sommige boekingen trekken btw af, terwijl het bedrijf toen geen btw-aangifte deed: bekijk ze met je accountant.',
+  'fin.fig.vatIncidentalPart':
+    'Plus {amount} btw over de dagen met KOR of vrijstelling, voor een incidentele aangifte',
   'fin.fig.vatSchemeMixed': 'Btw-regeling veranderde in dit tijdvak',
   'fin.rep.vatSchemeNoReturnsNote':
     'Geen reguliere btw-aangifte voor dit tijdvak: inkopen worden bruto geboekt zonder voorbelasting. Verlegde diensten uit het buitenland en binnenlandse verlegging vragen wel een incidentele btw-aangifte, en EU-goederen ook boven €10.000 per jaar, of altijd als je ervoor hebt gekozen er btw over te betalen of het een nieuw vervoermiddel of accijnsgoederen zijn.',
+  'fin.rep.vatNoReturnsDeducts':
+    'Sommige boekingen in deze periode trekken btw af, terwijl het bedrijf toen geen btw-aangifte deed: bekijk ze met je accountant.',
   'fin.rep.vatSchemeMixedNote':
     'De btw-regeling veranderde in dit tijdvak: controleer welke boekingen bij de normale btw-dagen horen en welke bij de KOR- of vrijgestelde dagen.',
   'fin.rep.plNoReturnsNote':

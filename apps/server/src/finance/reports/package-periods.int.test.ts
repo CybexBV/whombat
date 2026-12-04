@@ -17,11 +17,12 @@ import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { FinancePackageManifest, newId } from '@whombat/core';
 import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   financeAccounts,
   financeAdministrations,
+  financeDifferences,
   financeDocumentSources,
   financeDocuments,
   financeEntries,
@@ -37,7 +38,9 @@ import { B, line, must, type Ok, packageKit } from '../../test/finance-package';
 import { useManagedRuntime } from '../../test/managed';
 import { readZipEntries } from '../../test/zip';
 import { financeArchive } from '../archive';
+import { openItems } from '../booking/facts';
 import { inSnapshot } from './balances';
+import { streamPeriodPackage } from './package';
 import { loadPackageOriginals } from './package-originals';
 
 const m = useManagedRuntime({ seed: true });
@@ -61,6 +64,14 @@ function differences(entries: ReturnType<typeof readZipEntries>): Record<string,
   const [head, ...rows] = text.trimEnd().split('\r\n');
   const columns = must(head, 'header').split(',');
   // The test's own values hold no commas or quotes.
+  return rows.map((r) => Object.fromEntries(r.split(',').map((v, i) => [columns[i] ?? String(i), v])));
+}
+
+/** The rows of a `reports/comparison*.csv` as objects by column. */
+function comparisonCsv(entries: ReturnType<typeof readZipEntries>, path: string): Record<string, string>[] {
+  const text = must(entries.get(path), path).bytes.toString('utf8');
+  const [head, ...rows] = text.trimEnd().split('\r\n');
+  const columns = must(head, 'header').split(',');
   return rows.map((r) => Object.fromEntries(r.split(',').map((v, i) => [columns[i] ?? String(i), v])));
 }
 
@@ -251,6 +262,54 @@ describe('the period package’s periods and differences', () => {
     expect(reopened['earlier accountant']).toBe('208.00');
   });
 
+  it('keeps an explanation the release before writes beside its own figures (€208 → €207 → €206)', async () => {
+    const back = await createAdmin('Terug');
+    await post(back, '2027-01-10', sale(100_000), 'sales', 'Q1 sale');
+    // This release explains Whombat's €210 against the accountant's €208.
+    await setReferenceVat(back, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_800 }]);
+    const oneA = must(
+      (await compare(back, '2027-Q1')).find((r) => r.key === '1a'),
+      '1a',
+    );
+    const id = must(oneA.differenceId, '1a id');
+    expect(
+      await owner.request('finance.differencesExplain', {
+        params: { ...B, differenceId: id },
+        body: { ours: 21_000, theirs: 20_800, explanation: 'At €208' },
+      }),
+    ).toMatchObject({ t: 'result' });
+    const rowOf = async () =>
+      must((await m.t.services.db.select().from(financeDifferences).where(eq(financeDifferences.id, id)))[0]);
+    const by = (await rowOf()).explainedBy;
+
+    // The accountant moves to €207, and Compare opens the difference again.
+    await setReferenceVat(back, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_700 }]);
+    await compare(back, '2027-Q1');
+    expect(await rowOf()).toMatchObject({ status: 'open', ours: 21_000, theirs: 20_700 });
+
+    // Rolled back, the release before this one explains it with its own update, which names none of the new columns.
+    const at = '2027-04-20T10:00:00.000Z';
+    await m.t.services.db.execute(sql`
+      update "finance_differences"
+      set "status" = 'explained', "explanation" = ${'At €207'}, "explained_at" = ${at}::timestamptz,
+        "explained_by" = ${by}, "updated_at" = ${at}::timestamptz
+      where "finance_differences"."id" = ${id}`);
+    expect(await rowOf()).toMatchObject({ explainedOurs: 21_000, explainedTheirs: 20_700 });
+
+    // Upgraded again, the accountant moves to €206 and Compare reopens it: the €207 words keep their €207.
+    await setReferenceVat(back, '2027-Q1', [{ rubric: '1a', base: 100_000, vat: 20_600 }]);
+    await compare(back, '2027-Q1');
+    const row = must(
+      differences(readZipEntries((await downloadPackage(back, '2027-Q1')).bytes)).find((r) => r.key === '1a'),
+      '1a',
+    );
+    expect(row.status).toBe('open');
+    expect(row.accountant).toBe('206.00');
+    expect(row['earlier explanation']).toBe('At €207');
+    expect(row['earlier whombat']).toBe('210.00');
+    expect(row['earlier accountant']).toBe('207.00');
+  });
+
   it('shows a period whose accountant’s figures are half imported as waiting, not its old differences', async () => {
     const half = await createAdmin('Half');
     await post(half, '2027-02-10', sale(100_000), 'sales', 'Q1 sale');
@@ -406,8 +465,14 @@ describe('the period package’s periods and differences', () => {
       ['2027-Q1', 'account', '1300', 'explained', 'Timing on 31 March'],
       ['2027-Q4', 'account', '1300', 'explained', 'Timing on 31 December'],
     ]);
+    // The year's own comparison calls the December balance explained too, as its differences do.
+    expect(
+      comparisonCsv(yEntries, 'reports/comparison.csv')
+        .filter((r) => r.scope === 'account' && r.status !== 'same')
+        .map((r) => [r.key, r.status]),
+    ).toEqual([['1300', 'explained']]);
 
-    // An annual filer exporting a past quarter gets its Q1 wrapper once (never duplicated for 2027-03).
+    // An annual filer's quarter lists the balance differences its year package would for those days: none on 31 March.
     const jaar = await createAdmin('Jaar', { vatPeriod: 'year' });
     await post(jaar, '2027-01-15', sale(100_000), 'sales', 'Annual Q1 sale');
     await m.t.services.db.insert(financeReferenceBalances).values([
@@ -437,36 +502,191 @@ describe('the period package’s periods and differences', () => {
       },
     ]);
     const jaarEntries = readZipEntries((await downloadPackage(jaar, '2027-Q1')).bytes);
-    expect(differences(jaarEntries).map((r) => [r.period, r.scope, r.key, r.status])).toEqual([
-      ['2027-Q1', 'account', '1300', 'open'],
+    expect(differences(jaarEntries)).toEqual([]);
+    expect(comparisonCsv(jaarEntries, 'reports/comparison.csv').filter((r) => r.scope === 'account')).toEqual(
+      [],
+    );
+    const jaarYear = readZipEntries((await downloadPackage(jaar, '2027')).bytes);
+    expect(differences(jaarYear).filter((r) => r.to === '2027-03-31')).toEqual([]);
+  });
+
+  it('keeps an explained balance with its day and account when the business files monthly, and in an annual filer’s Q4', async () => {
+    const at = new Date('2028-01-05T10:00:00Z');
+    const balances = (adminId: string, periodEnd: string, rows: [string, number][]) =>
+      m.t.services.db.insert(financeReferenceBalances).values(
+        rows.map(([accountCode, balance]) => ({
+          burrowId: TEST_BURROW_ID,
+          adminId,
+          periodEnd,
+          accountCode,
+          balance,
+          createdAt: at,
+        })),
+      );
+    const explainBalance = async (adminId: string, period: string, explanation: string) => {
+      const acc = must(
+        (await compare(adminId, period)).find((r) => r.scope === 'account' && r.key === '1300'),
+        `${period} 1300`,
+      );
+      expect(
+        await owner.request('finance.differencesExplain', {
+          params: { ...B, differenceId: must(acc.differenceId, `${period} id`) },
+          body: { ours: acc.ours, theirs: must(acc.theirs, `${period} theirs`), explanation },
+        }),
+      ).toMatchObject({ t: 'result' });
+    };
+    const listed = (entries: ReturnType<typeof readZipEntries>) =>
+      differences(entries).map((r) => [r.period, r.scope, r.key, r.status, r.explanation]);
+    const balance1300 = (entries: ReturnType<typeof readZipEntries>) =>
+      must(
+        comparisonCsv(entries, 'reports/comparison.csv').find(
+          (r) => r.scope === 'account' && r.key === '1300',
+        ),
+        '1300 in comparison.csv',
+      ).status;
+    const accountant1300 = (adminId: string, balance: number) =>
+      m.t.services.db
+        .update(financeReferenceBalances)
+        .set({ balance })
+        .where(
+          and(
+            eq(financeReferenceBalances.adminId, adminId),
+            eq(financeReferenceBalances.periodEnd, '2027-03-31'),
+            eq(financeReferenceBalances.accountCode, '1300'),
+          ),
+        );
+    const filesMonthly = (adminId: string) =>
+      m.t.services.db
+        .update(financeAdministrations)
+        .set({ vatPeriod: 'month' })
+        .where(eq(financeAdministrations.id, adminId));
+
+    // Explained on 31 March under Q1 while filing quarterly; then the business files monthly, and March owns the day.
+    const vaker = await createAdmin('Vaker');
+    await post(vaker, '2027-01-15', sale(100_000), 'sales', 'Q1 sale');
+    await balances(vaker, '2027-03-31', [
+      ['1300', 116_000],
+      ['8000', -100_000],
+      ['1500', -21_000],
     ]);
+    await explainBalance(vaker, '2027-Q1', 'Timing on 31 March');
+    await filesMonthly(vaker);
+    const monthly = readZipEntries((await downloadPackage(vaker, '2027-Q1')).bytes);
+    expect(listed(monthly)).toEqual([['2027-03', 'account', '1300', 'explained', 'Timing on 31 March']]);
+    expect(manifestOf(monthly).summary.openDifferences).toBe(0);
+    expect(balance1300(monthly)).toBe('explained');
+
+    // The accountant's balance moves: the explanation shows as an earlier one, with the figures it was given for.
+    await accountant1300(vaker, 115_000);
+    const moved = differences(readZipEntries((await downloadPackage(vaker, '2027-Q1')).bytes));
+    expect(moved.map((r) => [r.period, r.key, r.status, r.accountant])).toEqual([
+      ['2027-03', '1300', 'open', '1150.00'],
+    ]);
+    expect(moved[0]?.['earlier explanation']).toBe('Timing on 31 March');
+    expect(moved[0]?.['earlier accountant']).toBe('1160.00');
+
+    // Compare reopens the explained Q1 row when the accountant's balance moves to €1,150; the business then files
+    // monthly and the accountant's balance comes back to €1,160: the explanation fits its own figures again.
+    const terug = await createAdmin('Terug');
+    await post(terug, '2027-01-15', sale(100_000), 'sales', 'Q1 sale');
+    await balances(terug, '2027-03-31', [
+      ['1300', 116_000],
+      ['8000', -100_000],
+      ['1500', -21_000],
+    ]);
+    await explainBalance(terug, '2027-Q1', 'Timing on 31 March');
+    await accountant1300(terug, 115_000);
+    const refreshed = must(
+      (await compare(terug, '2027-Q1')).find((r) => r.scope === 'account' && r.key === '1300'),
+      'refreshed 1300',
+    );
+    const [reopened] = await m.t.services.db
+      .select()
+      .from(financeDifferences)
+      .where(eq(financeDifferences.id, must(refreshed.differenceId, 'refreshed id')));
+    expect([reopened?.status, reopened?.theirs, reopened?.explainedTheirs]).toEqual([
+      'open',
+      115_000,
+      116_000,
+    ]);
+    await filesMonthly(terug);
+    await accountant1300(terug, 116_000);
+    const back = readZipEntries((await downloadPackage(terug, '2027-Q1')).bytes);
+    expect(listed(back)).toEqual([['2027-03', 'account', '1300', 'explained', 'Timing on 31 March']]);
+    expect(manifestOf(back).summary.openDifferences).toBe(0);
+    expect(balance1300(back)).toBe('explained');
+
+    // An annual filer explains 31 December on its year in Compare, then downloads Q4.
+    const jaar = await createAdmin('JaarVier', { vatPeriod: 'year' });
+    await post(jaar, '2027-11-15', sale(100_000), 'sales', 'Q4 sale');
+    await balances(jaar, '2027-12-31', [
+      ['1300', 116_000],
+      ['8000', -100_000],
+      ['1500', -21_000],
+    ]);
+    await explainBalance(jaar, '2027', 'Timing on 31 December');
+    const q4 = readZipEntries((await downloadPackage(jaar, '2027-Q4')).bytes);
+    expect(listed(q4)).toEqual([['2027-Q4', 'account', '1300', 'explained', 'Timing on 31 December']]);
+    expect(balance1300(q4)).toBe('explained');
+    const year = readZipEntries((await downloadPackage(jaar, '2027')).bytes);
+    expect(listed(year)).toEqual([['2027', 'account', '1300', 'explained', 'Timing on 31 December']]);
+    expect(balance1300(year)).toBe('explained');
   });
 });
 
 describe('the period package’s originals', () => {
-  it('reads a year of more than 65,535 entries without a parameter per entry', async () => {
+  it('reads and exports a year of more than 65,535 bank-linked entries and open invoices without a parameter per entry', async () => {
     const big = await createAdmin('Groot');
     const doc = await upload('year-summary.pdf', Buffer.from('%PDF-1.4\n% A whole year\n%%EOF\n'), big);
-    const [account] = await m.t.services.db
-      .select({ id: financeAccounts.id })
-      .from(financeAccounts)
-      .where(sql`${financeAccounts.adminId} = ${big} and ${financeAccounts.code} = '4220'`);
-    const accountId = must(account, '4220').id;
+    const accountOf = async (code: string) => {
+      const [account] = await m.t.services.db
+        .select({ id: financeAccounts.id })
+        .from(financeAccounts)
+        .where(sql`${financeAccounts.adminId} = ${big} and ${financeAccounts.code} = ${code}`);
+      return must(account, code).id;
+    };
+    const receivables = await accountOf('1300');
+    const costs = await accountOf('4220');
     const COUNT = 70_000;
+    const series = sql.raw(`from generate_series(1, ${COUNT}) as n`);
+    // Each entry books an invoice of its own from a booked document, still open at the year's end, and has a bank line.
     await m.t.services.db.transaction(async (tx) => {
       await tx.execute(sql`
-        insert into finance_entries (id, burrow_id, admin_id, number, entry_date, kind, description, line_count, at)
-        select ${`fen_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, n,
+        insert into finance_dossiers (id, burrow_id, admin_id, kind, status, fields, created_at, updated_at)
+        select ${`fds_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, 'sales_invoice', 'booked', '{}'::jsonb, now(), now()
+        ${series}`);
+      await tx.execute(sql`
+        insert into finance_proposals (id, burrow_id, admin_id, dossier_id, kind, status, entry_date, description, lines,
+          made_by, created_at, updated_at)
+        select ${`fpr_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, ${`fds_${big}_`}::text || n, 'sales', 'posted',
+          date '2027-01-01' + (n % 365), 'Scale invoice', '[]'::jsonb, 'person', now(), now()
+        ${series}`);
+      await tx.execute(sql`
+        insert into finance_postings (id, burrow_id, admin_id, proposal_id, proposal_version, ledger_kind, status,
+          idempotency_key, at)
+        select ${`fpo_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, ${`fpr_${big}_`}::text || n, 1, 'whombat',
+          'succeeded', ${`scale_${big}_`}::text || n, now()
+        ${series}`);
+      await tx.execute(sql`
+        insert into finance_entries (id, burrow_id, admin_id, posting_id, number, entry_date, kind, description,
+          line_count, at)
+        select ${`fen_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, ${`fpo_${big}_`}::text || n, n,
           date '2027-01-01' + (n % 365), 'memorial', 'Scale entry', 2, now()
-        from generate_series(1, ${sql.raw(String(COUNT))}) as n`);
+        ${series}`);
       await tx.execute(sql`
         insert into finance_lines (id, burrow_id, entry_id, admin_id, line_no, account_id, debit, credit, description,
-          document_id)
+          document_id, bank_line_id, item_ref)
         select ${`fln_${big}_`}::text || n || '_' || side, ${TEST_BURROW_ID}, ${`fen_${big}_`}::text || n, ${big},
-          side, ${accountId}, case side when 1 then 100 else 0 end, case side when 2 then 100 else 0 end, 'Scale line',
-          case side when 1 then ${doc} end
-        from generate_series(1, ${sql.raw(String(COUNT))}) as n cross join generate_series(1, 2) as side`);
+          side, case side when 1 then ${receivables} else ${costs} end, case side when 1 then 100 else 0 end,
+          case side when 2 then 100 else 0 end, 'Scale line', case side when 1 then ${doc} end,
+          case side when 2 then ${`fbl_${big}_`}::text || n end,
+          case side when 1 then ${`${big}:INV-`}::text || n end
+        ${series} cross join generate_series(1, 2) as side`);
     });
+    // A live database keeps statistics on its tables; rows written a moment ago have none until they are analysed.
+    await m.t.services.db.execute(
+      sql`analyze finance_dossiers, finance_proposals, finance_postings, finance_entries, finance_lines`,
+    );
     const [admin] = await m.t.services.db
       .select()
       .from(financeAdministrations)
@@ -489,6 +709,26 @@ describe('the period package’s originals', () => {
     expect(plan.evidence.entries).toHaveLength(COUNT);
     // Cited only on lines, in no dossier, statement or import: it goes in `other`.
     expect(plan.folder).toBe('other');
+    // Every invoice is open at the year's end, each from its own booked document.
+    const open = await openItems(m.t.services.db, [big], { at: '2027-12-31' });
+    expect(open).toHaveLength(COUNT);
+    expect(new Set(open.map((o) => o.dossierId)).size).toBe(COUNT);
+
+    // The year's export reads its figures, its open items (every invoice), its list for the accountant (every entry
+    // tied to a bank line, and the booked documents of the items still open) and its originals before the first byte
+    // goes out.
+    const zip = streamPeriodPackage(
+      m.t.services.db,
+      financeArchive(m.t.services),
+      TEST_BURROW_ID,
+      must(admin, 'admin'),
+      '2027',
+      '2028-01-15',
+      'UTC',
+    );
+    const first = await zip.next();
+    expect(first.done).toBe(false);
+    await zip.return(undefined);
     // Most of its time is writing the year's rows, which a busy test machine slows the most.
   }, 180_000);
 

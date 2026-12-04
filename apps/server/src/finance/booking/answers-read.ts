@@ -65,7 +65,7 @@ import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
 import { maskAccountRole } from '../roles';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import type { ProposalRow } from '../views';
+import { type ProposalRow, readsFinanceEenmanszaak } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
 import {
   hasRecentPayroll,
@@ -535,7 +535,6 @@ export async function readBankLineAnswers(
     const [vatMatchInfo, payrollActive, payrollOptions, currentAccountPreview] = await Promise.all([
       !isOwnAccount &&
       lastFilesReturns &&
-      !admin.vatCashScheme &&
       admin.baseCurrency.toUpperCase() === 'EUR' &&
       lastSpan.from >= admin.startDate
         ? checkLastEndedVat5gMatch(snap, burrowId, admin, lastEndedVat, line, lastScheme === 'changed')
@@ -631,6 +630,16 @@ export async function readBankLineAnswers(
             });
           }
           break;
+        case 'money_to_you':
+          if (readsFinanceEenmanszaak(protocolMinor)) {
+            choices.push({ answer: 'money_to_you', ...roleChoice('private_withdrawals') });
+          }
+          break;
+        case 'money_from_you':
+          if (readsFinanceEenmanszaak(protocolMinor)) {
+            choices.push({ answer: 'money_from_you', ...roleChoice('private_deposits') });
+          }
+          break;
         case 'current_account': {
           const base = roleChoice('current_account');
           choices.push({
@@ -678,7 +687,7 @@ export async function readBankLineAnswers(
 async function checkLastEndedVat5gMatch(
   db: Reader,
   burrowId: string,
-  admin: { id: string; baseCurrency: string },
+  admin: { id: string; baseCurrency: string; vatCashScheme: boolean | null },
   period: PeriodKey,
   line: { id: string; amount: number },
   /** The period's scheme changed: its 5g adds figures of different returns, so only the accountant's 5g matches. */
@@ -729,10 +738,11 @@ async function checkLastEndedVat5gMatch(
     return { matched: false, amount: null };
   }
 
+  // Use the accountant's 5g when present; otherwise Whombat's own complete 5g unless the business uses the cash scheme.
   let expected5g: number | null = null;
   if (refRow[0]?.vat !== undefined && refRow[0]?.vat !== null) {
     expected5g = refRow[0].vat;
-  } else if (!combined) {
+  } else if (!combined && !admin.vatCashScheme) {
     const rep = await vatReport(db, { id: admin.id, baseCurrency: admin.baseCurrency }, period);
     const fiveG = rep.rubrics.find((r) => r.rubric === '5g');
     if ((rep.toReviewCount ?? rep.toReview.length) === 0 && fiveG && fiveG.vatWhole !== null) {

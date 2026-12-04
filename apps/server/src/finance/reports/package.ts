@@ -63,7 +63,13 @@ import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { accountantReport } from './accountant';
 import { fiscalYearStart, inSnapshot, trialBalance } from './balances';
-import { compareFigures, comparisonView, type DifferenceRow, referenceImportUnderway } from './comparison';
+import {
+  type Compared,
+  compareFigures,
+  comparisonView,
+  type DifferenceRow,
+  referenceImportUnderway,
+} from './comparison';
 import {
   formatAccountantCsv,
   formatComparisonCsv,
@@ -248,18 +254,63 @@ interface DifferenceExportRow {
 /** Compare's view of each period that has figures to compare, with the stored differences it was made from. */
 interface LiveComparisons {
   views: Map<string, FinanceComparison>;
-  stored: Map<string, DifferenceRow[]>;
-  /** Periods Compare offers the business (plus the wrapper period a yearly filer needs). */
-  cadence: Set<string>;
-  /** Covered periods with accountant VAT figures stored directly on them. */
-  withVat: Set<string>;
+  /** The stored difference behind each row of a period's view (`<scope> <key>`). */
+  behind: Map<string, Map<string, DifferenceRow>>;
+  /** Each closing day whose account balances the package lists, and the period it lists them under. */
+  balanceOwner: Map<string, string>;
+}
+
+/** The month, quarter and calendar year that end on `day`. */
+function keysEndingOn(day: FinanceDate): string[] {
+  return (['month', 'quarter', 'year'] as const)
+    .map((kind) => vatPeriodOf(day, kind))
+    .filter((key) => periodRange(key).to === day);
 }
 
 /**
- * Reads Compare's view of each of the package's periods (`subPeriods`) as Compare would show it now, without writing:
- * reference balances and waiting imports start a comparison only at Compare's cadence (plus the wrapper period a
- * yearly filer needs), while stored differences and VAT figures count for every covered period. Every VAT period is
- * also compared, for its own `comparison.csv`.
+ * Whether an explanation was given for exactly these figures, read from the figures saved with it: Compare reopens a
+ * difference whose figures move and keeps its words, so the figures can come back to what was explained.
+ */
+const explainsFigures = (d: DifferenceRow, f: Compared): boolean =>
+  Boolean(d.explanation) && d.explainedOurs === f.ours && d.explainedTheirs === f.theirs;
+
+/**
+ * The stored difference shown beside an account's balance on a closing day, whatever period Compare stored it under
+ * (a business that changed how often it files, an annual filer's year beside its fourth quarter): one whose
+ * explanation was given for exactly these figures; else an explanation of earlier figures, this period's own first and
+ * then the latest, with the figures it was given for; else this period's own open difference.
+ */
+function storedForBalance(
+  candidates: readonly DifferenceRow[],
+  f: Compared,
+  period: string,
+): DifferenceRow | undefined {
+  const same = candidates.filter((d) => d.key === f.key);
+  const theirs = f.theirs;
+  const now = theirs === null ? undefined : same.find((d) => explainsFigures(d, f));
+  // Shown as explained in both CSVs, however Compare left its status and figures.
+  if (now && theirs !== null) return { ...now, status: 'explained', ours: f.ours, theirs };
+  const earlier = same
+    .filter((d) => d.explanation)
+    .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  return (
+    earlier.find((d) => d.periodKey === period) ?? earlier[0] ?? same.find((d) => d.periodKey === period)
+  );
+}
+
+/**
+ * Reads Compare's view of each of the package's periods (`subPeriods`) as Compare would show it now, without writing.
+ *
+ * Account balances are compared on closing days, not per period: the package lists them on the days Compare compares
+ * them for the business (its VAT periods' last days, and for a yearly filer the last days of the VAT periods its year
+ * package has), and on any day an earlier difference was stored for, under one period per day. A balance difference
+ * is matched with what was stored for its day and account under any period, so an explanation stays with its balance
+ * when the business files more or less often, and an annual filer's year explanation shows in its fourth quarter.
+ * Other days' balances are left out, in `comparison.csv` too: an annual filer's quarter package lists the balances
+ * its year package would for those days.
+ *
+ * VAT figures stay per period: every VAT period is compared for its own `comparison.csv`, and so is a period with VAT
+ * figures or differences stored on it.
  */
 async function liveComparisons(
   tx: Db | Tx,
@@ -269,10 +320,11 @@ async function liveComparisons(
 ): Promise<LiveComparisons> {
   const covered = bounds.subPeriods;
   const ends = [...new Set(covered.map((k) => periodRange(k).to))];
+  const endingOn = [...new Set(ends.flatMap(keysEndingOn))];
   const storedRows = await tx
     .select()
     .from(financeDifferences)
-    .where(and(eq(financeDifferences.adminId, admin.id), inArray(financeDifferences.periodKey, covered)))
+    .where(and(eq(financeDifferences.adminId, admin.id), inArray(financeDifferences.periodKey, endingOn)))
     .orderBy(asc(financeDifferences.periodKey), asc(financeDifferences.scope), asc(financeDifferences.key));
   const refVat = await tx
     .selectDistinct({ period: financeReferenceVat.periodKey })
@@ -284,16 +336,45 @@ async function liveComparisons(
     .where(
       and(eq(financeReferenceBalances.adminId, admin.id), inArray(financeReferenceBalances.periodEnd, ends)),
     );
+  const coveredSet = new Set(covered);
+  // What is stored on each covered period, and each day's account differences under any period ending then.
   const stored = new Map<string, DifferenceRow[]>();
-  for (const d of storedRows) stored.set(d.periodKey, [...(stored.get(d.periodKey) ?? []), d]);
+  const balancesStored = new Map<string, DifferenceRow[]>();
+  for (const d of storedRows) {
+    if (coveredSet.has(d.periodKey)) stored.set(d.periodKey, [...(stored.get(d.periodKey) ?? []), d]);
+    if (d.scope !== 'account') continue;
+    const day = periodRange(d.periodKey).to;
+    balancesStored.set(day, [...(balancesStored.get(day) ?? []), d]);
+  }
   const withVat = new Set(refVat.map((r) => r.period));
   const withBalances = new Set(refEnds.map((r) => String(r.end)));
   const vatKeys = new Set(bounds.vatPeriods.map((v) => v.period));
-  const cadence = new Set(
-    covered.filter(
-      (key) => periodKind(key) === admin.vatPeriod || (admin.vatPeriod === 'year' && vatKeys.has(key)),
-    ),
-  );
+
+  // Compare's cadence: the business's VAT periods, and for a yearly filer the VAT periods of its year's package.
+  const yearVat = new Map<number, Set<string>>();
+  const yearVatKeys = (day: FinanceDate) => {
+    const fy = fiscalYearOf(day, admin.fiscalYearStartMonth);
+    let keys = yearVat.get(fy);
+    if (!keys) {
+      keys = new Set(packagePeriodBounds(admin, String(fy)).vatPeriods.map((v) => v.period));
+      yearVat.set(fy, keys);
+    }
+    return keys;
+  };
+  const atCadence = (key: string) =>
+    periodKind(key) === admin.vatPeriod ||
+    (admin.vatPeriod === 'year' && yearVatKeys(periodRange(key).to).has(key));
+  const balanceOwner = new Map<string, string>();
+  for (const day of ends) {
+    if (!keysEndingOn(day).some(atCadence) && !balancesStored.has(day)) continue;
+    const keys = covered.filter((k) => periodRange(k).to === day);
+    const owner =
+      keys.find(atCadence) ??
+      keys.find((k) => stored.get(k)?.some((d) => d.scope === 'account')) ??
+      keys.find((k) => vatKeys.has(k)) ??
+      keys[0];
+    if (owner) balanceOwner.set(day, owner);
+  }
   const waitingByEnd = new Map<string, boolean>();
   const isWaiting = async (end: string): Promise<boolean> => {
     const cached = waitingByEnd.get(end);
@@ -304,6 +385,7 @@ async function liveComparisons(
   };
 
   const views = new Map<string, FinanceComparison>();
+  const behind = new Map<string, Map<string, DifferenceRow>>();
   for (const key of covered) {
     stop();
     const end = periodRange(key).to;
@@ -311,37 +393,42 @@ async function liveComparisons(
       vatKeys.has(key) ||
       stored.has(key) ||
       withVat.has(key) ||
-      (cadence.has(key) && (withBalances.has(end) || (await isWaiting(end))));
+      (balanceOwner.get(end) === key &&
+        (withBalances.has(end) || balancesStored.has(end) || (await isWaiting(end))));
     if (!compared) continue;
     const figures = await compareFigures(tx, admin, key);
-    views.set(key, comparisonView(admin.id, key, figures, stored.get(key) ?? []));
+    const shown = balanceOwner.has(end)
+      ? figures
+      : { ...figures, rows: figures.rows.filter((f) => f.scope !== 'account') };
+    const rows = new Map<string, DifferenceRow>();
+    for (const d of stored.get(key) ?? []) if (d.scope !== 'account') rows.set(`${d.scope} ${d.key}`, d);
+    for (const f of shown.rows) {
+      if (f.scope !== 'account') continue;
+      const d = storedForBalance(balancesStored.get(end) ?? [], f, key);
+      if (d) rows.set(`${f.scope} ${f.key}`, d);
+    }
+    behind.set(key, rows);
+    views.set(key, comparisonView(admin.id, key, shown, [...rows.values()]));
   }
-  return { views, stored, cadence, withVat };
+  return { views, behind, balanceOwner };
 }
 
 /**
  * The rows of `accountant/differences.csv`: what Compare shows open or explained now for each period, and a period
  * whose accountant's figures are half imported as waiting (its figures aren't compared until the import is done). A
  * difference that went away or was resolved isn't there; an explanation stays beside the figures it was given for;
- * account rows and waiting rows appear once per closing date (at Compare's cadence, never repeated on a wrapper or
- * sub-period ending on the same day).
+ * account rows appear once per closing day under the period `liveComparisons` lists them under, and a waiting row once
+ * per closing day (under that period when it waits, else the first that does).
  */
 function differenceRows(live: LiveComparisons): DifferenceExportRow[] {
   const ordered = [...live.views].sort(([a], [b]) => a.localeCompare(b));
-  const accountOwner = new Map<string, string>();
   const waitingOwner = new Map<string, string>();
-  for (const [period] of ordered) {
-    if (!live.cadence.has(period)) continue;
+  for (const [period, view] of ordered) {
+    if (!view.waiting) continue;
     const { to } = periodRange(period);
-    accountOwner.set(to, period);
-    waitingOwner.set(to, period);
-  }
-  for (const [period] of ordered) {
-    const { to } = periodRange(period);
-    const stored = live.stored.get(period) ?? [];
-    if (!accountOwner.has(to) && stored.some((d) => d.scope === 'account')) accountOwner.set(to, period);
-    if (!waitingOwner.has(to) && (stored.length > 0 || live.withVat.has(period)))
-      waitingOwner.set(to, period);
+    const owner = live.balanceOwner.get(to);
+    if (owner && live.views.get(owner)?.waiting) waitingOwner.set(to, owner);
+    else if (!waitingOwner.has(to)) waitingOwner.set(to, period);
   }
 
   const rows: DifferenceExportRow[] = [];
@@ -366,8 +453,8 @@ function differenceRows(live: LiveComparisons): DifferenceExportRow[] {
       });
       continue;
     }
-    const ownsAccounts = accountOwner.get(to) === period;
-    const stored = new Map((live.stored.get(period) ?? []).map((d) => [`${d.scope} ${d.key}`, d]));
+    const ownsAccounts = live.balanceOwner.get(to) === period;
+    const stored = live.behind.get(period) ?? new Map<string, DifferenceRow>();
     for (const r of view.rows) {
       if (r.status !== 'open' && r.status !== 'explained') continue;
       if (r.scope === 'account' && !ownsAccounts) continue;
@@ -556,7 +643,8 @@ function isFinanceCode(err: unknown, code: string): boolean {
 
 const CSV = 'text/csv; charset=utf-8';
 
-function leftOutMessage(locale: string, reason: 'missing_file' | 'unreadable' | 'photo_metadata'): string {
+/** Why a file is left out, in the box's language, for `manifest.json`. */
+function leftOutMessage(locale: string, reason: FinancePackageOmission['reason']): string {
   return tServer(locale, `finance.package.omitted.${reason}`);
 }
 
@@ -612,7 +700,6 @@ export async function* streamPeriodPackage(
       span: { from: FinanceDate; to: FinanceDate; suffix: string };
       tb: Awaited<ReturnType<typeof trialBalance>> | null;
       omissionReason?: 'no_retained_earnings' | 'too_large';
-      omissionMessage?: string;
     }[] = [];
 
     for (const span of bounds.trialSpans) {
@@ -626,14 +713,12 @@ export async function* streamPeriodPackage(
             span,
             tb: null,
             omissionReason: 'no_retained_earnings',
-            omissionMessage: 'No retained earnings account is configured for earlier fiscal years.',
           });
         } else if (isFinanceCode(err, 'too_large')) {
           trialResults.push({
             span,
             tb: null,
             omissionReason: 'too_large',
-            omissionMessage: 'Balances add up past the exact range.',
           });
         } else {
           throw err;
@@ -730,7 +815,7 @@ export async function* streamPeriodPackage(
       const tbPath = `reports/trial-balance${tr.span.suffix}.csv`;
       if (!tr.tb) {
         const reason = tr.omissionReason ?? 'no_retained_earnings';
-        const message = tr.omissionMessage ?? 'Unavailable for this period.';
+        const message = leftOutMessage(locale, reason);
         recordOmission({ path: plPath, section: 'reports', reason, message });
         recordOmission({ path: tbPath, section: 'reports', reason, message });
         continue;
@@ -783,7 +868,7 @@ export async function* streamPeriodPackage(
     // 4. VAT returns and comparisons (EUR books only; recorded in `omitted` otherwise), one per VAT period, each
     // named after its period when there are more.
     if (admin.baseCurrency !== 'EUR') {
-      const msg = 'Dutch VAT return and comparison apply only to books kept in EUR.';
+      const msg = leftOutMessage(locale, 'vat_not_eur');
       recordOmission({ path: 'reports/vat.csv', section: 'reports', reason: 'vat_not_eur', message: msg });
       recordOmission({
         path: 'reports/comparison.csv',
@@ -927,7 +1012,7 @@ export async function* streamPeriodPackage(
         included: countSection('vat_filing') > 0,
         fileCount: countSection('vat_filing'),
         ...(countSection('vat_filing') === 0
-          ? { note: 'Reserved for VAT return filing and settlement records.' }
+          ? { note: tServer(locale, 'finance.package.section.vat_filing') }
           : {}),
       },
     };

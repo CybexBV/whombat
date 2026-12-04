@@ -1,0 +1,285 @@
+/**
+ * The apps' helpers for House history and energy (`@whombat/client/house-history`): what an import shows, the energy
+ * chart's stack, axis ticks, period stepping and House's refusal codes.
+ */
+import type {
+  HouseCapabilityHistoryResponse,
+  HouseEnergyResponse,
+  HouseHistoryImportJobView,
+} from '@whombat/core';
+import { HOUSE_HISTORY_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../http/errors';
+import {
+  buildEnergyChartModel,
+  formatHistoryValue,
+  houseHistoryAvailable,
+  houseHistoryImportStatus,
+  houseHistoryRefusal,
+  niceHistoryAxis,
+  readWholeHistoryRange,
+  shiftEnergyDate,
+} from './index';
+
+function job(patch: Partial<HouseHistoryImportJobView>): HouseHistoryImportJobView {
+  return {
+    id: 'hhi_example',
+    houseId: 'hse_example',
+    sourceId: 'hsr_example',
+    deviceId: 'hdv_example',
+    state: 'pending',
+    sensorCount: 2,
+    sensorsDone: 0,
+    importedHours: 0,
+    skippedOverlapHours: 0,
+    errorCode: null,
+    sensorErrors: [],
+    startedAt: null,
+    completedAt: null,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    updatedAt: '2026-12-01T10:00:00.000Z',
+    ...patch,
+  };
+}
+
+function refusal(code: string): ApiError {
+  return new ApiError(400, 'bad_request', 'Nothing to import', {}, 'house.history.import', {}, { code });
+}
+
+describe('house history helpers', () => {
+  it('knows which boxes have history', () => {
+    expect(houseHistoryAvailable({ major: SESSION_PROTOCOL.major, minor: HOUSE_HISTORY_MINOR })).toBe(true);
+    expect(houseHistoryAvailable({ major: SESSION_PROTOCOL.major, minor: HOUSE_HISTORY_MINOR - 1 })).toBe(
+      false,
+    );
+    expect(houseHistoryAvailable(null)).toBe(false);
+  });
+
+  it('says what an import is doing, and why one brought nothing', () => {
+    expect(houseHistoryImportStatus(null)).toEqual({ kind: 'idle' });
+    expect(houseHistoryImportStatus(job({ state: 'pending' }))).toEqual({ kind: 'running' });
+    expect(houseHistoryImportStatus(job({ state: 'running', importedHours: 100 }))).toEqual({
+      kind: 'running',
+    });
+    expect(houseHistoryImportStatus(job({ state: 'done', importedHours: 240 }))).toEqual({
+      kind: 'done',
+      importedHours: 240,
+    });
+    expect(houseHistoryImportStatus(job({ state: 'failed', errorCode: 'source_unavailable' }))).toEqual({
+      kind: 'failed',
+      reason: 'source_unavailable',
+    });
+    expect(houseHistoryImportStatus(job({ state: 'failed', errorCode: 'access_denied' }))).toEqual({
+      kind: 'failed',
+      reason: 'access_denied',
+    });
+    // Home Assistant knew none of the device's sensors.
+    expect(
+      houseHistoryImportStatus(
+        job({
+          state: 'done',
+          sensorErrors: [
+            { capabilityId: 'hcp_a', error: 'not_found' },
+            { capabilityId: 'hcp_b', error: 'incompatible_unit' },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: 'failed', reason: 'nothing_to_import' });
+    // Whombat already had every hour: an import of nothing, not a failure.
+    expect(houseHistoryImportStatus(job({ state: 'done', skippedOverlapHours: 240 }))).toEqual({
+      kind: 'done',
+      importedHours: 0,
+    });
+    // The request itself was refused.
+    expect(houseHistoryImportStatus(null, refusal('no_matching_sensors'))).toEqual({
+      kind: 'failed',
+      reason: 'nothing_to_import',
+    });
+    expect(houseHistoryImportStatus(job({ state: 'done' }), new Error('offline'))).toEqual({
+      kind: 'failed',
+      reason: null,
+    });
+  });
+
+  it('reads House refusal codes from errors', () => {
+    expect(houseHistoryRefusal(refusal('invalid_range'))).toBe('invalid_range');
+    expect(houseHistoryRefusal(refusal('something_else'))).toBeNull();
+    expect(houseHistoryRefusal(new Error('plain'))).toBeNull();
+  });
+
+  it('stacks what the home used and leaves the export out of the chart', () => {
+    const bucket = (
+      labelKey: string,
+      gridIn: number | null,
+      solar: number | null,
+      gridOut: number | null,
+    ) => ({
+      start: '2026-12-01T00:00:00.000Z',
+      end: '2026-12-01T01:00:00.000Z',
+      labelKey,
+      gridInKwh: gridIn,
+      gridOutKwh: gridOut,
+      solarKwh: solar,
+      batteryInKwh: null,
+      batteryOutKwh: null,
+    });
+    const energy: HouseEnergyResponse = {
+      houseId: 'hse_example',
+      period: 'day',
+      date: '2026-12-01',
+      timeZone: 'Europe/Amsterdam',
+      rangeStart: '2026-11-30T23:00:00.000Z',
+      rangeEnd: '2026-12-01T23:00:00.000Z',
+      bucketResolution: 'hour',
+      hasHouseFlow: true,
+      totals: {
+        gridInKwh: 1.5,
+        gridOutKwh: 9,
+        solarKwh: 2,
+        batteryInKwh: null,
+        batteryOutKwh: null,
+        homeKwh: 0,
+        selfSufficiencyPct: null,
+      },
+      buckets: [
+        bucket('2026-12-01T00', 0.5, 0, 0),
+        bucket('2026-12-01T12', 1, 2, 9),
+        bucket('2026-12-01T13', null, null, null),
+      ],
+      devices: [],
+      totalDevices: 0,
+      nextCursor: null,
+    };
+    const model = buildEnergyChartModel(energy, 'en-GB');
+    expect(model.empty).toBe(false);
+    // At noon the sun made 2 kWh and 9 went back to the grid: none of the sun's energy was used by the home then, so
+    // the 1 kWh from the grid sets the scale, not the 2 made nor the 9 sent back.
+    expect(model.max).toBeGreaterThanOrEqual(1);
+    expect(model.max).toBeLessThan(2);
+    expect(model.gridIn).toEqual([0.5, 1, null]);
+    expect(model.solarUsed).toEqual([0, 0, null]);
+    expect(model.timeTicks.map((tick) => tick.label)).toEqual(['00:00', '12:00', '13:00']);
+  });
+
+  it('stacks only the sun’s energy the home used itself', () => {
+    const energy: HouseEnergyResponse = {
+      houseId: 'hse_example',
+      period: 'day',
+      date: '2026-12-01',
+      timeZone: 'UTC',
+      rangeStart: '2026-12-01T00:00:00.000Z',
+      rangeEnd: '2026-12-02T00:00:00.000Z',
+      bucketResolution: 'hour',
+      hasHouseFlow: true,
+      totals: {
+        gridInKwh: 0.2,
+        gridOutKwh: 1,
+        solarKwh: 3,
+        batteryInKwh: 0.5,
+        batteryOutKwh: 0,
+        homeKwh: 1.7,
+        selfSufficiencyPct: null,
+      },
+      buckets: [
+        {
+          start: '2026-12-01T12:00:00.000Z',
+          end: '2026-12-01T13:00:00.000Z',
+          labelKey: '2026-12-01T12',
+          gridInKwh: 0.2,
+          gridOutKwh: 1,
+          solarKwh: 3,
+          batteryInKwh: 0.5,
+          batteryOutKwh: 0,
+        },
+      ],
+      devices: [],
+      totalDevices: 0,
+      nextCursor: null,
+    };
+    const model = buildEnergyChartModel(energy, 'en-GB');
+    // 3 made, 1 to the grid and 0.5 into the battery: 1.5 used, and 0.2 from the grid on top makes 1.7.
+    expect(model.solarUsed).toEqual([1.5]);
+    expect(model.max).toBeGreaterThanOrEqual(1.7);
+    expect(model.max).toBeLessThan(3);
+  });
+
+  it('reads every page of a range, so the chart ends at now', async () => {
+    const now = Date.UTC(2026, 11, 4, 12);
+    const hour = 3_600_000;
+    // Thirty days of hours: 720 points, two pages of 400.
+    const all = Array.from({ length: 720 }, (_, i) => ({
+      start: new Date(now - (720 - i) * hour).toISOString(),
+      end: new Date(now - (719 - i) * hour).toISOString(),
+      mean: i,
+      min: i,
+      max: i,
+      sum: null,
+      state: null,
+      change: null,
+      samples: 1,
+      origin: 'whombat' as const,
+    }));
+    const page = (cursor: string | undefined): HouseCapabilityHistoryResponse => {
+      const offset = cursor ? Number(cursor) : 0;
+      const points = all.slice(offset, offset + 400);
+      return {
+        houseId: 'hse_example',
+        deviceId: 'hdv_example',
+        capabilityId: 'hcp_example',
+        name: 'Living room',
+        statKind: 'measurement',
+        unit: '°C',
+        resolution: '1h',
+        rangeStart: all[0]?.start ?? '',
+        rangeEnd: new Date(now).toISOString(),
+        summary: { mean: 359.5, min: 0, max: 719, totalChange: null, latestState: null, pointCount: 720 },
+        points,
+        nextCursor: offset + 400 < all.length ? String(offset + 400) : null,
+      };
+    };
+    const cursors: (string | undefined)[] = [];
+    const whole = await readWholeHistoryRange(async (cursor) => {
+      cursors.push(cursor);
+      return page(cursor);
+    });
+    expect(cursors).toEqual([undefined, '400']);
+    expect(whole.points).toHaveLength(720);
+    expect(whole.points.at(-1)?.end).toBe(new Date(now).toISOString());
+    expect(whole.summary.max).toBe(719);
+    expect(whole.nextCursor).toBeNull();
+
+    // A range that never ends stops after the most pages a card reads.
+    let reads = 0;
+    await readWholeHistoryRange(async () => {
+      reads += 1;
+      return { ...page(undefined), nextCursor: 'again' };
+    }, 3);
+    expect(reads).toBe(3);
+  });
+
+  it('draws clean axes', () => {
+    expect(niceHistoryAxis([])).toEqual({ min: 0, max: 1, ticks: [0, 0.5, 1] });
+    const temp = niceHistoryAxis([19.2, 21.7, null]);
+    expect(temp.min).toBeLessThanOrEqual(19.2);
+    expect(temp.max).toBeGreaterThanOrEqual(21.7);
+    expect(temp.ticks.length).toBeGreaterThanOrEqual(2);
+    const energy = niceHistoryAxis([0.3, 1.2], { zeroBaseline: true });
+    expect(energy.min).toBe(0);
+    expect(energy.ticks[0]).toBe(0);
+  });
+
+  it('steps energy periods across months and years', () => {
+    expect(shiftEnergyDate('day', '2026-12-31', 1)).toBe('2027-01-01');
+    expect(shiftEnergyDate('week', '2026-12-28', -1)).toBe('2026-12-21');
+    expect(shiftEnergyDate('month', '2026-03-31', -1)).toBe('2026-02-01');
+    expect(shiftEnergyDate('year', '2026-06-15', 1)).toBe('2027-01-01');
+    expect(shiftEnergyDate('day', 'not-a-date', 1)).toBe('not-a-date');
+  });
+
+  it('formats values with their unit in the person’s language', () => {
+    expect(formatHistoryValue(21.456, '°C', 'en-GB')).toBe('21.5 °C');
+    expect(formatHistoryValue(1234.5, 'kWh', 'nl-NL')).toBe('1.235 kWh');
+    expect(formatHistoryValue(48, '%', 'en-GB')).toBe('48%');
+    expect(formatHistoryValue(null, 'W', 'en-GB')).toBe('—');
+  });
+});

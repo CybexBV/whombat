@@ -1,0 +1,29 @@
+/* A house automation's What Whombat watches card: the note, then one switch per check, as the page's other lines. */
+.watchNote {
+  margin: 0;
+  padding: 11px 14px 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--mut);
+}
+
+.watchRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.watchRow:last-child {
+  border-bottom: none;
+}
+
+.watchName {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  color: var(--ink2);
+}

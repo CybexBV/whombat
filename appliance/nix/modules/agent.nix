@@ -252,6 +252,7 @@ in
           "-/run/whombat-clients"
           "-/run/whombat-containers"
           "-/run/whombat-runner"
+          "-/run/whombat-house"
           "-/var/lib/whombat-runner"
         ];
         CapabilityBoundingSet = "";

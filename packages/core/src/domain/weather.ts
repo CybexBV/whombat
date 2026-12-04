@@ -123,6 +123,18 @@ export function windIn(unit: WeatherUnits['wind'], metresPerSecond: number): num
   return Math.round(value * 10) / 10 + 0;
 }
 
+const BEAUFORT_THRESHOLDS_MS = [0.3, 1.6, 3.4, 5.5, 8.0, 10.8, 13.9, 17.2, 20.8, 24.5, 28.5, 32.7] as const;
+
+/** WMO Beaufort scale number (0–12) for a wind speed in metres per second. */
+export function windMsToBeaufort(metresPerSecond: number): number {
+  const speed = Number.isFinite(metresPerSecond) ? Math.max(0, metresPerSecond) : 0;
+  for (let b = 0; b < BEAUFORT_THRESHOLDS_MS.length; b++) {
+    // biome-ignore lint/style/noNonNullAssertion: index bounded by array length
+    if (speed < BEAUFORT_THRESHOLDS_MS[b]!) return b;
+  }
+  return 12;
+}
+
 /** The compass point a wind comes from (`SW`; `ZW` in Dutch), from MET's degrees. */
 export function windFrom(degrees: number, locale?: string | null): string {
   const point = Math.round((((degrees % 360) + 360) % 360) / 45) % 8;

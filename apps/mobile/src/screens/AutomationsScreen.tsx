@@ -15,7 +15,7 @@ import { formatClock, formatDate } from '@whombat/core';
 import { type ReactNode, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { DustyMoment } from '../avatars/DustyMoment';
-import { automationListText, onlyTellsYouRows } from '../data/automations';
+import { automationListText, houseRows, onlyTellsYouRows } from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { useAutomationNames } from '../data/useAutomationNames';
@@ -67,7 +67,14 @@ export function AutomationsScreen() {
   const [telling, setTelling] = useState<{ text: string | null } | null>(null);
   const rows = useMemo(
     () =>
-      list.data ? automationListRows(list.data.automations, view.now, view.timeZone, names, rawLocale) : [],
+      list.data
+        ? houseRows(
+            automationListRows(list.data.automations, view.now, view.timeZone, names, rawLocale),
+            list.data.automations,
+            rawLocale,
+            names.agent,
+          )
+        : [],
     [list.data, view.now, view.timeZone, names, rawLocale],
   );
   const told = schedules.data
