@@ -72,13 +72,15 @@ export const backupFileMade = defineCommand({
     fileId: BackupFileId,
     categories: z.array(z.enum(BACKUP_CATEGORY_IDS)).min(1),
     size: z.number().int().min(0),
+    /** What the finished file says; the categories alone miss the house service's keys. */
+    includesSecrets: z.boolean().optional(),
   }),
   async apply(_tx, ctx, input) {
     requirePersonActor(ctx);
     const event = await ctx.emit({
       type: 'backup.file_made',
       kind: 'System',
-      text: backupFileMadeText(input.categories),
+      text: backupFileMadeText(input.categories, input.includesSecrets),
       where: burrowWhere(ctx.services, ctx.burrow.slug),
       payload: { fileId: input.fileId, categories: input.categories, size: input.size },
     });

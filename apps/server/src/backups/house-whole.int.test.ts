@@ -500,12 +500,15 @@ describe('a whole house in a backup file', () => {
       await owner.request('backups.get', { params: { ...B, backupFileId: created.file.id } }),
     );
     expect(ready.file.status).toBe('ready');
+    // The house service's keys are in it: the file holds sign-ins.
+    expect(ready.file.includesSecrets).toBe(true);
     const [maraRow] = await db.select().from(principals).where(eq(principals.id, IDS.mara));
     const { path } = await backupsFor(services).downloadable(TEST_BURROW_ID, maraRow as never, ready.file.id);
     const fileBytes = await readFile(path);
     const unpacked = await unpack(fileBytes);
     expect(unpacked.manifest.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
     expect(unpacked.manifest.notes).toEqual([]);
+    expect(unpacked.manifest.includesSecrets).toBe(true);
     expect(unpacked.names).toContain('house/service.tar');
     const lines = unpacked
       .bytesOf('house.jsonl')

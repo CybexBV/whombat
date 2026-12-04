@@ -155,7 +155,8 @@ export async function makeBackupFile(services: Services, job: MakeJob): Promise<
         const out = outs.get(id) as CategoryOut;
         return { id, count: out.count, bytes: out.bytes };
       }),
-      includesSecrets: backupIncludesSecrets(categories),
+      // The house service's copy holds its integrations' keys: a file with it holds sign-ins like a connection's.
+      includesSecrets: backupIncludesSecrets(categories) || all.houseService !== null,
       // What couldn't go in, said in the restore preview (BF-19, BF-S12).
       notes: [...all.notes.values()].slice(0, 20),
     };

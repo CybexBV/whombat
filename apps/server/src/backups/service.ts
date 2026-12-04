@@ -420,6 +420,7 @@ export class BackupService {
           .set({
             status: 'ready',
             progress: null,
+            includesSecrets: made.manifest.includesSecrets,
             size: made.size,
             sha256: made.sha256,
             path: madeFileName(row.id),
@@ -431,7 +432,12 @@ export class BackupService {
       await services.pipeline
         .commit(
           backupFileMade,
-          { fileId: row.id, categories: row.categories, size: made.size },
+          {
+            fileId: row.id,
+            categories: row.categories,
+            size: made.size,
+            includesSecrets: made.manifest.includesSecrets,
+          },
           { burrowId: burrow.id, actorId: maker.id },
         )
         .catch((err) => services.log.warn({ err: String(err) }, 'backup file: its signed event failed'));
