@@ -1,0 +1,77 @@
+/**
+ * The web app's Dutch words for Whombat House history, energy, and Home Assistant statistics import.
+ * Informal “je”, plain everyday Dutch, matching `docs/decisions/i18n.md`.
+ */
+import type { MessageValue } from '@whombat/core/i18n';
+import type { EN_HOUSE_HISTORY } from './en-house-history';
+
+export const NL_HOUSE_HISTORY = {
+  'houseHistory.title': 'Geschiedenis',
+  'houseHistory.range.label': 'Periode voor geschiedenis',
+  'houseHistory.range.24h': '24u',
+  'houseHistory.range.7d': '7d',
+  'houseHistory.range.30d': '30d',
+  'houseHistory.range.1y': '1j',
+  'houseHistory.stat.avg': 'Gem.',
+  'houseHistory.stat.min': 'Min',
+  'houseHistory.stat.max': 'Max',
+  'houseHistory.stat.total': 'Totaal',
+  'houseHistory.stat.latest': 'Laatste',
+  'houseHistory.series.average': 'Gemiddelde',
+  'houseHistory.series.change': 'Verbruik',
+  'houseHistory.empty': 'Nog niets vastgelegd voor deze periode.',
+  'houseHistory.failed': 'Geschiedenis kon niet worden geladen.',
+  'houseHistory.loading': 'Geschiedenis laden…',
+  'houseHistory.chartLabel': 'Geschiedenis van {name}, {range}',
+  'houseHistory.importButton': 'Importeren uit Home Assistant',
+  'houseHistory.importing': 'Geschiedenis importeren…',
+  'houseHistory.importDone': {
+    one: '{count} uur geïmporteerd uit Home Assistant',
+    other: '{count} uur geïmporteerd uit Home Assistant',
+  },
+  'houseHistory.importFailed': 'Geschiedenis importeren uit Home Assistant is niet gelukt.',
+  'houseHistory.importUnavailable': 'Home Assistant gaf geen antwoord. Probeer het later opnieuw.',
+  'houseHistory.importDenied': 'Home Assistant deelde zijn geschiedenis niet.',
+  'houseHistory.importNothing': 'Home Assistant heeft geen geschiedenis van dit apparaat.',
+  'houseHistory.sourceRow': 'Geschiedenis uit Home Assistant',
+  'houseHistory.sourceRunning': {
+    one: '{done} van {count} sensor tot nu toe overgezet',
+    other: '{done} van {count} sensoren tot nu toe overgezet',
+  },
+  'houseHistory.sourceDone': {
+    one: '{count} uur overgezet · {when}',
+    other: '{count} uur overgezet · {when}',
+  },
+  'houseHistory.importMissed': {
+    one: '{count} sensor kon niet mee',
+    other: '{count} sensoren konden niet mee',
+  },
+  'houseHistory.importUpToDate': 'Whombat had deze geschiedenis al.',
+  'houseHistory.sourceNothing': 'Home Assistant had geen geschiedenis om over te zetten.',
+
+  'houseEnergy.title': 'Energie',
+  'houseEnergy.period.label': 'Energieperiode',
+  'houseEnergy.period.day': 'Dag',
+  'houseEnergy.period.week': 'Week',
+  'houseEnergy.period.month': 'Maand',
+  'houseEnergy.period.year': 'Jaar',
+  'houseEnergy.prevPeriod': 'Vorige periode',
+  'houseEnergy.nextPeriod': 'Volgende periode',
+  'houseEnergy.flow.gridIn': 'Net in',
+  'houseEnergy.flow.gridOut': 'Net uit',
+  'houseEnergy.flow.solar': 'Zon',
+  'houseEnergy.flow.solarUsed': 'Zon gebruikt',
+  'houseEnergy.flow.battery': 'Batterij',
+  'houseEnergy.flow.batteryIn': 'Batterij geladen',
+  'houseEnergy.flow.batteryOut': 'Batterij gebruikt',
+  'houseEnergy.flow.home': 'Huis',
+  'houseEnergy.flow.selfSufficiency': '{pct}% zelfvoorzienend',
+  'houseEnergy.byDevice': 'Per apparaat',
+  'houseEnergy.deviceShare': '{pct}% van huis',
+  'houseEnergy.showMore': 'Meer apparaten tonen',
+  'houseEnergy.loadingMore': 'Meer laden…',
+  'houseEnergy.empty': 'Nog geen energie vastgelegd voor deze periode.',
+  'houseEnergy.failed': 'Energiecijfers konden niet worden geladen.',
+  'houseEnergy.loading': 'Energie laden…',
+  'houseEnergy.chartLabel': 'Energie van het huis, {period}',
+} as const satisfies Record<keyof typeof EN_HOUSE_HISTORY, MessageValue>;

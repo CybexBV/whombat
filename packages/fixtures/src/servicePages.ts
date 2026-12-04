@@ -1145,6 +1145,7 @@ export function createServicePages(options: ServicePagesOptions = {}): ServicePa
       place: 'main',
       title: 'Controls',
       meta: 'Your favourites',
+      pinned: true,
       groups: [
         {
           id: 'living_room',

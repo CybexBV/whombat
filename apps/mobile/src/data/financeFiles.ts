@@ -208,7 +208,7 @@ export interface FinanceAdd {
 
 /**
  * What adding at a place does for one file. `kind` says whether it is a photo and whether the box knows receipts
- * (session minor 45): a photo added outside a folder, and anything added in Receipts, then goes up as a receipt.
+ * (session minor 62): a photo added outside a folder, and anything added in Receipts, then goes up as a receipt.
  */
 export function financeAddFor(
   place: FinanceShelfPlace,

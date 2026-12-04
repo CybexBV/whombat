@@ -22,7 +22,7 @@ import type {
   FinancePeriod,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { fiscalYearOf, isNoVatReturns } from '@whombat/core/finance';
+import { fiscalYearOf, isNoVatScheme, vatSchemeOn, vatSchemeRefDay } from '@whombat/core/finance';
 import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Book, Building2, Check, Landmark, Mail, Plus } from 'lucide-react';
 import { useState } from 'react';
@@ -158,7 +158,9 @@ function Businesses({ admins, fmt }: { admins: FinanceAdministration[]; fmt: Fin
                 {[
                   a.legalForm,
                   a.registrationId ? t('fin.kvk', { number: a.registrationId }) : null,
-                  isNoVatReturns(a.vatFiling) ? null : t(`fin.vatEvery.${a.vatPeriod}`),
+                  isNoVatScheme(vatSchemeOn(a.vatSchemes, vatSchemeRefDay(today(), a.startDate), a.vatFiling))
+                    ? null
+                    : t(`fin.vatEvery.${a.vatPeriod}`),
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -235,7 +237,11 @@ function AccountsRow({
         <b>{admin.legalName}</b>
         <small>
           {[
-            admin.chartTemplate === 'nl_small_business' ? t('fin.set.template.nl_small_business') : null,
+            admin.chartTemplate === 'nl_small_business'
+              ? t('fin.set.template.nl_small_business')
+              : admin.chartTemplate === 'nl_eenmanszaak'
+                ? t('fin.set.template.nl_eenmanszaak')
+                : null,
             count === undefined ? null : tp('fin.set.accountsCount', count),
             t('fin.set.since', { date: fmt.day(admin.startDate) }),
           ]

@@ -250,3 +250,76 @@ describe('a run of an older version', () => {
     expect(await within(steps).findByText('An earlier step')).toBeTruthy();
   });
 });
+
+describe('house automations', () => {
+  const row = (id: string) => document.querySelector(`[data-automation-row="${id}"]`) as HTMLElement;
+
+  it('a row says where it runs, and what is under way', async () => {
+    renderApp('/automations', mockedServices(recordingWorld({ automations: true }).fetch));
+    await waitFor(() => expect(row('aut_hall-lights')).toBeTruthy());
+    expect(row('aut_hall-lights').textContent).toContain('In the house');
+    expect(row('aut_garden').textContent).toContain('In Whombat · Moving to the house…');
+    expect(row('aut_garden').getAttribute('aria-label')).toContain('Moving to the house…');
+  });
+
+  it('its page says where it runs and why, and switches What Whombat watches for all of them', async () => {
+    const user = userEvent.setup();
+    const { fetch, calls } = recordingWorld({ automations: true });
+    renderApp('/automations/aut_hall-lights', mockedServices(fetch));
+    const where = await screen.findByRole('region', { name: 'WHERE IT RUNS' });
+    expect(within(where).getByText('In the house')).toBeTruthy();
+    expect(within(where).getByText(/restarts/)).toBeTruthy();
+    const watch = await screen.findByRole('region', { name: 'WHAT WHOMBAT WATCHES' });
+    expect(within(watch).getAllByRole('switch')).toHaveLength(3);
+    const refused = within(watch).getByRole('switch', { name: 'House automation action refused' });
+    expect(refused.getAttribute('aria-checked')).toBe('false');
+    await user.click(refused);
+    await waitFor(() => expect(refused.getAttribute('aria-checked')).toBe('true'));
+    expect(calls).toContainEqual({
+      method: 'POST',
+      path: `${B}/house/automations/watch`,
+      body: { checkId: 'house.automation_refused', on: true },
+    });
+  });
+
+  it('says next to its switch what it waits for: Turning off… once off, Waiting for the house… once on again', async () => {
+    const user = userEvent.setup();
+    renderApp('/automations/aut_hall-lights', mockedServices(recordingWorld({ automations: true }).fetch));
+    const card = () => document.querySelector('[data-automation-state]') as HTMLElement;
+    const toggle = await screen.findByRole('switch', { name: 'Hall lights at sunset' });
+    await waitFor(() => expect(card().textContent).not.toContain('…'));
+    await user.click(toggle);
+    await waitFor(() => expect(card().textContent).toContain('Turning off…'));
+    await user.click(screen.getByRole('switch', { name: 'Hall lights at sunset' }));
+    await waitFor(() => expect(card().textContent).toContain('Waiting for the house…'));
+    // Where it runs keeps the place; what is under way is said once, beside the switch.
+    const where = screen.getByRole('region', { name: 'WHERE IT RUNS' });
+    expect(within(where).queryByText(/Waiting for the house/)).toBeNull();
+    // The list says it too, after where it runs.
+    await user.click(screen.getByRole('link', { name: 'AUTOMATIONS' }));
+    await waitFor(() =>
+      expect(row('aut_hall-lights').textContent).toContain('In the house · Waiting for the house…'),
+    );
+  });
+
+  it('hides What Whombat watches from anyone the read is refused to', async () => {
+    let refused = false;
+    const { fetch } = recordingWorld({ automations: true }, (call, res) => {
+      if (call.path !== `${B}/house/automations/watch`) return res;
+      refused = true;
+      return jsonAnswer({ error: { code: 'forbidden', message: 'Only the owner.' } }, 403);
+    });
+    renderApp('/automations/aut_garden', mockedServices(fetch));
+    const where = await screen.findByRole('region', { name: 'WHERE IT RUNS' });
+    expect(within(where).getByText('In Whombat')).toBeTruthy();
+    await waitFor(() => expect(refused).toBe(true));
+    await screen.findByRole('region', { name: 'RECENT RUNS' });
+    expect(screen.queryByRole('region', { name: 'WHAT WHOMBAT WATCHES' })).toBeNull();
+  });
+
+  it('a run started in the house shows its house step', async () => {
+    renderApp('/automation-runs/61', mockedServices(recordingWorld({ automations: true }).fetch));
+    const steps = await screen.findByRole('list', { name: 'Steps' });
+    expect(within(steps).getByText('Turn on a house device')).toBeTruthy();
+  });
+});

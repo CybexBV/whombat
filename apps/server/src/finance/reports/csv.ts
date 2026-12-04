@@ -10,7 +10,18 @@
  * or in none), a ledger is read page after page to its end, the VAT return holds every line it waits on, and a file
  * with more lines than one file holds is refused (`too_large`) rather than cut off.
  */
-import { type AccountantReportItem, type PeriodKey, toCsv, type VatFiling } from '@whombat/core';
+import {
+  type AccountantReportItem,
+  type FinanceAccountantReport,
+  type FinanceComparison,
+  type OpenItem,
+  type PeriodKey,
+  type TrialBalance,
+  toCsv,
+  type VatFiling,
+  type VatPeriodScheme,
+  type VatReport,
+} from '@whombat/core';
 import {
   currencyExponent,
   formatFiscalYearLabel,
@@ -18,6 +29,8 @@ import {
   minorToDecimal,
   periodRange,
   profitAndLoss,
+  rangeIncludesKor,
+  vatSchemeForRange,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, lte } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -25,11 +38,13 @@ import { financeAccounts, financeEntries, financeLines } from '../../db/schema/i
 import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
 import { financeError } from '../module';
-import type { AdministrationRow } from '../views';
+import { loadAdminVatSchemes } from '../vat-schemes';
+import { type AdministrationRow, readsFinanceYearEnd } from '../views';
 import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
 import { vatReturnWhole } from './vat';
+import { yearEndCsvRows } from './year-end';
 
 export type FinanceCsvReport =
   | 'profit_loss'
@@ -49,7 +64,282 @@ export interface CsvQuery {
   accountCode?: string;
 }
 
-type Cell = string | number | null;
+export type CsvCell = string | number | null;
+type Cell = CsvCell;
+
+export interface JournalCsvLineInput {
+  number: number;
+  date: string;
+  kind: string;
+  entry: string;
+  lineNo: number;
+  code: string;
+  account: string;
+  description: string;
+  debit: number;
+  credit: number;
+  vatCode: string | null;
+  vatRate: string | null;
+  vatBase: number | null;
+  itemRef: string | null;
+  documentId: string | null;
+  bankLineId: string | null;
+  entryId: string;
+  reverses: string | null;
+}
+
+export const JOURNAL_CSV_HEADER: readonly CsvCell[] = [
+  'entry',
+  'date',
+  'kind',
+  'entry description',
+  'line',
+  'account',
+  'account name',
+  'description',
+  'debit',
+  'credit',
+  'vat code',
+  'vat rate',
+  'vat base',
+  'open item',
+  'document id',
+  'bank line id',
+  'entry id',
+  'reverses entry id',
+];
+
+export function journalCsvRow(l: JournalCsvLineInput, exp: number): CsvCell[] {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  return [
+    l.number,
+    l.date,
+    l.kind,
+    l.entry,
+    l.lineNo,
+    l.code,
+    l.account,
+    l.description,
+    money(l.debit),
+    money(l.credit),
+    l.vatCode,
+    l.vatRate,
+    money(l.vatBase),
+    l.itemRef,
+    l.documentId,
+    l.bankLineId,
+    l.entryId,
+    l.reverses,
+  ];
+}
+
+export function formatProfitLossCsv(tb: TrialBalance, exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const pl = profitAndLoss(tb);
+  return toCsv([
+    ['account', 'name', 'type', 'amount'],
+    ...[...pl.revenue, ...pl.expenses].map((r) => [r.code, r.name, r.type, money(r.amount)]),
+    ['total revenue', null, 'revenue', money(pl.totalRevenue)],
+    ['total expenses', null, 'expense', money(pl.totalExpenses)],
+    ['result', null, null, money(pl.result)],
+  ]);
+}
+
+export function formatTrialBalanceCsv(tb: TrialBalance, exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  return toCsv([
+    ['account', 'name', 'type', 'rgs code', 'opening', 'debit', 'credit', 'closing'],
+    ...tb.rows.map((r) => [
+      r.code,
+      r.name,
+      r.type,
+      r.rgsCode,
+      money(r.opening),
+      money(r.debit),
+      money(r.credit),
+      money(r.closing),
+    ]),
+    ['total', null, null, null, null, money(tb.totals.debit), money(tb.totals.credit), null],
+  ]);
+}
+
+export function formatOpenItemsCsv(items: readonly OpenItem[], exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const ordered = [
+    ...items.filter((i) => i.documentKind !== 'receipt'),
+    ...items.filter((i) => i.documentKind === 'receipt'),
+  ];
+  return toCsv([
+    [
+      'section',
+      'side',
+      'document kind',
+      'counterparty',
+      'invoice number',
+      'document',
+      'date',
+      'original',
+      'open',
+      'open item',
+      'dossier id',
+    ],
+    ...ordered.map((i) => {
+      const docDate = i.documentDate ?? i.entryDate;
+      const kindLabel = i.documentKind ? (CSV_DOCUMENT_KIND[i.documentKind] ?? 'Document') : null;
+      const document = i.invoiceNumber ?? [kindLabel, docDate].filter(Boolean).join(' · ');
+      const section =
+        i.documentKind === 'receipt'
+          ? 'receipts without a payment yet'
+          : i.side === 'receivable'
+            ? 'owed to you'
+            : 'you owe';
+      return [
+        section,
+        i.side,
+        i.documentKind,
+        i.counterpartyName,
+        i.invoiceNumber,
+        document,
+        docDate,
+        money(i.original),
+        money(i.open),
+        isDossierItemRef(i.itemRef) ? null : i.itemRef,
+        i.dossierId,
+      ];
+    }),
+  ]);
+}
+
+/** The dated VAT scheme over a return's period, as `vatSchemeForRange` and `rangeIncludesKor` read it. */
+export type VatCsvScheme = { periodScheme: VatPeriodScheme | null; includesKor: boolean };
+
+export function formatVatCsv(
+  vat: Pick<VatReport, 'rubrics'>,
+  review: readonly { reason: string; lineId: string }[],
+  filing: VatFiling | null,
+  cashScheme: boolean | null,
+  exp: number,
+  scheme?: VatCsvScheme,
+): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const periodScheme = scheme?.periodScheme;
+  const deducts = (vat.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0;
+  const filingNote = vatFilingReportNote(filing, cashScheme, periodScheme, scheme?.includesKor, deducts);
+  const label =
+    periodScheme === 'kor' || periodScheme === 'exempt' || periodScheme === 'changed'
+      ? periodScheme
+      : (filing ?? null);
+  const filingRow: Cell[][] = filingNote ? [['vat filing', label, null, null, null, null, filingNote]] : [];
+  return toCsv([
+    ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],
+    ...filingRow,
+    ...vat.rubrics.map((r) => [
+      r.rubric,
+      money(r.base),
+      money(r.vat),
+      r.baseWhole,
+      r.vatWhole,
+      r.lineCount,
+      r.coverage ?? null,
+    ]),
+    ...review.map((r) => ['to review', null, null, null, null, null, `${r.reason} ${r.lineId}`]),
+  ]);
+}
+
+export function formatComparisonCsv(view: FinanceComparison, exp: number): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  // While the accountant's figures are half imported the file says so, rather than compare with half of them.
+  const waiting = view.waiting
+    ? [['import', view.waiting.importId, null, null, null, null, `import_${view.waiting.status}`]]
+    : [];
+  return toCsv([
+    ['scope', 'key', 'name', 'whombat', 'accountant', 'difference', 'status'],
+    ...waiting,
+    ...view.rows.map((r) => [
+      r.scope,
+      r.key,
+      r.name,
+      money(r.ours),
+      money(r.theirs),
+      money(r.difference),
+      r.status,
+    ]),
+  ]);
+}
+
+export function formatAccountantCsv(
+  rep: FinanceAccountantReport,
+  exp: number,
+  /** Rows that follow the report's own: the year-end checklists, for an app that shows them. */
+  yearEnd: readonly Cell[][] = [],
+): string {
+  const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
+  const header: Cell[] = [
+    'section',
+    'date',
+    'entry',
+    'account',
+    'period',
+    'debit',
+    'credit',
+    'amount',
+    'reference',
+    'description',
+    'note',
+  ];
+  const noteRows: Cell[][] = [];
+  if (rep.suspenseZeroHint) {
+    noteRows.push([
+      'note',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'Suspense is zero: check that these lines are cleared.',
+    ]);
+  }
+  if (rep.suspensePairedByAmount) {
+    noteRows.push([
+      'note',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'Cleared suspense lines are paired by amount.',
+    ]);
+  }
+  if (rep.korTurnoverNote) {
+    noteRows.push([
+      'note',
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+    ]);
+  }
+  return toCsv([
+    header,
+    ...noteRows,
+    ...rep.items.map((item) => accountantItemCsvRow(item, money)),
+    ...yearEnd,
+  ]);
+}
 
 /** How a file is read: the lines of a ledger page, and the most lines a journal or ledger file holds. */
 export interface CsvLimits {
@@ -78,13 +368,37 @@ function tooManyLines(): never {
 export function vatFilingReportNote(
   vatFiling: VatFiling | null | undefined,
   vatCashScheme: boolean | null | undefined,
+  periodScheme?: VatPeriodScheme | null,
+  includesKor?: boolean,
+  /** Whether the period's bookings deduct input VAT (5b isn't 0). */
+  deductsVat?: boolean,
 ): string | null {
   const parts: string[] = [];
-  if (vatFiling === 'kor' || vatFiling === 'exempt') {
+  const effectiveScheme =
+    periodScheme !== undefined
+      ? periodScheme
+      : vatFiling === 'kor' || vatFiling === 'exempt'
+        ? vatFiling
+        : null;
+  if (effectiveScheme === 'kor' || effectiveScheme === 'exempt') {
+    // Bookings that deduct input VAT all the same (made before the dates were corrected) are said, not denied.
     parts.push(
-      'Drafts that split off VAT wait for you, since this business can’t deduct it. A purchase from abroad can still need an occasional return, EU supplies and their listing aren’t covered, and a period before KOR or the exemption may still need its return: your accountant handles these until Whombat does.',
+      deductsVat
+        ? 'Purchases in this period are drafted gross with no input VAT, but some bookings deduct VAT although the business didn’t file returns then: check them with your accountant.'
+        : 'Purchases in this period are booked gross with no input VAT.',
+      'Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
     );
-    if (vatFiling === 'kor') {
+    // Any KOR day in the period brings the turnover limit, also in a quarter that goes on wholly exempt.
+    if (effectiveScheme === 'kor' || includesKor) {
+      parts.push(
+        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+      );
+    }
+  } else if (effectiveScheme === 'changed') {
+    parts.push(
+      'This period crosses a VAT scheme change: check the split between standard returns and KOR or exempt days with your accountant.',
+    );
+    if (includesKor) {
       parts.push(
         'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
       );
@@ -96,7 +410,7 @@ export function vatFilingReportNote(
       'Part of this business’s sales are exempt: input VAT is shown in full and your accountant applies the split.',
     );
   }
-  if (vatCashScheme) {
+  if (vatCashScheme && effectiveScheme !== 'kor' && effectiveScheme !== 'exempt') {
     parts.push('VAT is counted by invoice date, not payment date (cash scheme).');
   }
   return parts.length > 0 ? parts.join(' ') : null;
@@ -108,8 +422,10 @@ export async function financeCsv(
   query: CsvQuery,
   today: string,
   limits: CsvLimits = LIMITS,
+  /** The asking app's session minor: an app from before a part of the file (the year-end checklist) gets it without. */
+  protocolMinor?: number,
 ): Promise<{ csv: string; fileName: string }> {
-  return inSnapshot(db, (tx) => csvOf(tx, administration, query, today, limits));
+  return inSnapshot(db, (tx) => csvOf(tx, administration, query, today, limits, protocolMinor));
 }
 
 /** Every line of one account's ledger in the span, page after page, or refused past `maxRows`. */
@@ -155,6 +471,7 @@ async function csvOf(
   query: CsvQuery,
   today: string,
   limits: CsvLimits,
+  protocolMinor: number | undefined,
 ): Promise<{ csv: string; fileName: string }> {
   const exp = currencyExponent(administration.baseCurrency);
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
@@ -171,16 +488,10 @@ async function csvOf(
   switch (query.report) {
     case 'profit_loss': {
       // The trial balance's days and figures, so the two files always agree.
-      const pl = profitAndLoss(await trialBalance(db, administration, from, to));
-      rows = [
-        ['account', 'name', 'type', 'amount'],
-        ...[...pl.revenue, ...pl.expenses].map((r) => [r.code, r.name, r.type, money(r.amount)]),
-        ['total revenue', null, 'revenue', money(pl.totalRevenue)],
-        ['total expenses', null, 'expense', money(pl.totalExpenses)],
-        ['result', null, null, money(pl.result)],
-      ];
-      name = `profit-loss-${span}`;
-      break;
+      return {
+        csv: formatProfitLossCsv(await trialBalance(db, administration, from, to), exp),
+        fileName: `finance-profit-loss-${span}.csv`,
+      };
     }
     case 'journal': {
       const lines = await db
@@ -217,48 +528,7 @@ async function csvOf(
         .orderBy(asc(financeEntries.number), asc(financeLines.lineNo))
         .limit(limits.maxRows + 1);
       if (lines.length > limits.maxRows) tooManyLines();
-      rows = [
-        [
-          'entry',
-          'date',
-          'kind',
-          'entry description',
-          'line',
-          'account',
-          'account name',
-          'description',
-          'debit',
-          'credit',
-          'vat code',
-          'vat rate',
-          'vat base',
-          'open item',
-          'document id',
-          'bank line id',
-          'entry id',
-          'reverses entry id',
-        ],
-        ...lines.map((l) => [
-          l.number,
-          l.date,
-          l.kind,
-          l.entry,
-          l.lineNo,
-          l.code,
-          l.account,
-          l.description,
-          money(l.debit),
-          money(l.credit),
-          l.vatCode,
-          l.vatRate,
-          money(l.vatBase),
-          l.itemRef,
-          l.documentId,
-          l.bankLineId,
-          l.entryId,
-          l.reverses,
-        ]),
-      ];
+      rows = [[...JOURNAL_CSV_HEADER], ...lines.map((l) => journalCsvRow(l, exp))];
       name = `journal-${span}`;
       break;
     }
@@ -290,99 +560,35 @@ async function csvOf(
       break;
     }
     case 'trial_balance': {
-      const tb = await trialBalance(db, administration, from, to);
-      rows = [
-        ['account', 'name', 'type', 'rgs code', 'opening', 'debit', 'credit', 'closing'],
-        ...tb.rows.map((r) => [
-          r.code,
-          r.name,
-          r.type,
-          r.rgsCode,
-          money(r.opening),
-          money(r.debit),
-          money(r.credit),
-          money(r.closing),
-        ]),
-        ['total', null, null, null, null, money(tb.totals.debit), money(tb.totals.credit), null],
-      ];
-      name = `trial-balance-${span}`;
-      break;
+      return {
+        csv: formatTrialBalanceCsv(await trialBalance(db, administration, from, to), exp),
+        fileName: `finance-trial-balance-${span}.csv`,
+      };
     }
     case 'open_items': {
-      const items = await openItems(db, [administration.id], { at: to });
-      const ordered = [
-        ...items.filter((i) => i.documentKind !== 'receipt'),
-        ...items.filter((i) => i.documentKind === 'receipt'),
-      ];
-      rows = [
-        [
-          'section',
-          'side',
-          'document kind',
-          'counterparty',
-          'invoice number',
-          'document',
-          'date',
-          'original',
-          'open',
-          'open item',
-          'dossier id',
-        ],
-        ...ordered.map((i) => {
-          const docDate = i.documentDate ?? i.entryDate;
-          const kindLabel = i.documentKind ? (CSV_DOCUMENT_KIND[i.documentKind] ?? 'Document') : null;
-          const document = i.invoiceNumber ?? [kindLabel, docDate].filter(Boolean).join(' · ');
-          const section =
-            i.documentKind === 'receipt'
-              ? 'receipts without a payment yet'
-              : i.side === 'receivable'
-                ? 'owed to you'
-                : 'you owe';
-          return [
-            section,
-            i.side,
-            i.documentKind,
-            i.counterpartyName,
-            i.invoiceNumber,
-            document,
-            docDate,
-            money(i.original),
-            money(i.open),
-            isDossierItemRef(i.itemRef) ? null : i.itemRef,
-            i.dossierId,
-          ];
-        }),
-      ];
-      name = `open-items-${to}`;
-      break;
+      return {
+        csv: formatOpenItemsCsv(await openItems(db, [administration.id], { at: to }), exp),
+        fileName: `finance-open-items-${to}.csv`,
+      };
     }
     case 'vat': {
       const period = needPeriod();
       // Every line the return waits on, not the first page the screen shows: a file that left some out would read as
       // a return with fewer to decide.
-      const { report: vat, review } = await vatReturnWhole(db, administration, period);
+      const [{ report: vat, review }, schemes] = await Promise.all([
+        vatReturnWhole(db, administration, period),
+        loadAdminVatSchemes(db, administration),
+      ]);
       if (review.length > limits.maxRows) tooManyLines();
       const filing = (administration.vatFiling as VatFiling | null) ?? null;
-      const filingNote = vatFilingReportNote(filing, administration.vatCashScheme);
-      const filingRow: Cell[][] = filingNote
-        ? [['vat filing', filing ?? null, null, null, null, null, filingNote]]
-        : [];
-      rows = [
-        ['rubric', 'base', 'vat', 'base whole euros', 'vat whole euros', 'lines', 'coverage'],
-        ...filingRow,
-        ...vat.rubrics.map((r) => [
-          r.rubric,
-          money(r.base),
-          money(r.vat),
-          r.baseWhole,
-          r.vatWhole,
-          r.lineCount,
-          r.coverage ?? null,
-        ]),
-        ...review.map((r) => ['to review', null, null, null, null, null, `${r.reason} ${r.lineId}`]),
-      ];
-      name = `vat-${period}`;
-      break;
+      const scheme: VatCsvScheme = {
+        periodScheme: vatSchemeForRange(schemes, vat.from, vat.to, filing, administration.startDate),
+        includesKor: rangeIncludesKor(schemes, vat.from, vat.to, filing, administration.startDate),
+      };
+      return {
+        csv: formatVatCsv(vat, review, filing, administration.vatCashScheme, exp, scheme),
+        fileName: `finance-vat-${period}.csv`,
+      };
     }
     case 'comparison': {
       const period = needPeriod();
@@ -392,25 +598,10 @@ async function csvOf(
         await compareFigures(db, administration, period),
         await storedDifferences(db, administration.id, period),
       );
-      // While the accountant's figures are half imported the file says so, rather than compare with half of them.
-      const waiting = view.waiting
-        ? [['import', view.waiting.importId, null, null, null, null, `import_${view.waiting.status}`]]
-        : [];
-      rows = [
-        ['scope', 'key', 'name', 'whombat', 'accountant', 'difference', 'status'],
-        ...waiting,
-        ...view.rows.map((r) => [
-          r.scope,
-          r.key,
-          r.name,
-          money(r.ours),
-          money(r.theirs),
-          money(r.difference),
-          r.status,
-        ]),
-      ];
-      name = `comparison-${period}`;
-      break;
+      return {
+        csv: formatComparisonCsv(view, exp),
+        fileName: `finance-comparison-${period}.csv`,
+      };
     }
     case 'accountant': {
       const range = query.period ? periodRange(query.period) : { from, to };
@@ -422,68 +613,15 @@ async function csvOf(
         range.to,
         today,
       );
-      const header: Cell[] = [
-        'section',
-        'date',
-        'entry',
-        'account',
-        'period',
-        'debit',
-        'credit',
-        'amount',
-        'reference',
-        'description',
-        'note',
-      ];
-      const noteRows: Cell[][] = [];
-      if (rep.suspenseZeroHint) {
-        noteRows.push([
-          'note',
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          'Suspense is zero: check that these lines are cleared.',
-        ]);
-      }
-      if (rep.suspensePairedByAmount) {
-        noteRows.push([
-          'note',
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          'Cleared suspense lines are paired by amount.',
-        ]);
-      }
-      if (rep.korTurnoverNote) {
-        noteRows.push([
-          'note',
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          null,
-          'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
-        ]);
-      }
-      rows = [header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))];
-      name = `for-your-accountant-${range.from}_${range.to}`;
-      break;
+      // The year-end checklists the report shows follow the list, for an app that shows them: an older one's screen
+      // has no checklist, so neither has its file.
+      const yearEnd = readsFinanceYearEnd(protocolMinor)
+        ? await yearEndCsvRows(db, administration, range.from, range.to, today, money)
+        : [];
+      return {
+        csv: formatAccountantCsv(rep, exp, yearEnd),
+        fileName: `finance-for-your-accountant-${range.from}_${range.to}.csv`,
+      };
     }
   }
   return { csv: toCsv(rows), fileName: `finance-${name}.csv` };

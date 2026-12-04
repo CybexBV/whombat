@@ -200,6 +200,17 @@ describe('the receipt form', () => {
     expect(receiptOutcomeKey(form({ shop: '' }), 'returns')).toBeNull();
   });
 
+  it('says ahead what the scheme of the receipt’s own day does to its VAT', () => {
+    const korSpring = [
+      { startsOn: '2027-01-01', endsOn: '2027-03-31', scheme: 'kor' as const },
+      { startsOn: '2027-04-01', endsOn: null, scheme: 'standard' as const },
+    ];
+    expect(receiptOutcomeKey(form(), 'returns', false, korSpring)).toBe('fin.rc.outcome.no_returns');
+    expect(receiptOutcomeKey(form({ date: '2027-04-02' }), 'returns', false, korSpring)).toBe(
+      'fin.rc.outcome.yes',
+    );
+  });
+
   it('starts a shop the receipt places abroad as abroad, and never deducts its VAT as Dutch', () => {
     const fields = (vatId: string | null, country: string | null) => ({
       ...emptyInvoiceFields(),

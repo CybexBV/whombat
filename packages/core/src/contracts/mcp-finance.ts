@@ -48,14 +48,16 @@ import {
   ProposalKind,
   ProposalStatus,
   QuestionReason,
-  TrialBalance,
   VatCode,
   VatFiling,
   VatPeriod,
+  VatPeriodScheme,
   VatRate,
   VatReport,
+  VatScheme,
 } from '../domain/finance.js';
 import { FinanceAccountantReport } from '../domain/finance-answers.js';
+import { TrialBalance } from '../domain/finance-ledger.js';
 import { commitOutcome } from './errors.js';
 import {
   FinanceBankAccountUpsertBody,
@@ -256,7 +258,9 @@ export const FinanceReportOutput = z.discriminatedUnion('report', [
     vat: VatReport,
     /** How this business files VAT returns (null while unconfirmed). */
     vatFiling: VatFiling.nullable().optional(),
-    /** Present when `vatFiling` is kor/exempt/unity/mixed or cash scheme is on: carry this note when explaining the return. */
+    /** Dated VAT scheme covering this period (`standard`, `kor`, `exempt`, `changed`, or null while unconfirmed). */
+    vatScheme: VatPeriodScheme.nullable().optional(),
+    /** Present when `vatFiling` is kor/exempt/mixed/unity, `vatScheme` is kor/exempt/changed, or cash scheme is on: carry this note when explaining the return. */
     note: z.string().optional(),
   }),
   z.object({ report: z.literal('comparison'), comparison: FinanceComparison }),
@@ -398,6 +402,11 @@ export const FinanceAdministrationFacts = z.object({
   vatPeriod: VatPeriod.optional().describe('quarter when left out'),
   formKind: FormKind.nullable().optional(),
   vatFiling: VatFiling.nullable().optional().describe('unity = fiscale eenheid'),
+  vatSchemes: z
+    .array(z.object({ startsOn: Day, endsOn: Day.nullable(), scheme: VatScheme }))
+    .max(50)
+    .optional()
+    .describe('Dated VAT scheme periods (standard, kor, exempt)'),
   vatCashScheme: z.boolean().optional().describe('kasstelsel (VAT by payment date)'),
   officialFiler: OfficialFiler.optional().describe('Who files: accountant when left out'),
 });
@@ -563,7 +572,7 @@ export const FINANCE_MCP_TOOLS = {
   finance_dossier_act: write({
     name: 'finance_dossier_act',
     title: 'Decide on a Finance document',
-    description: `Asks the owner to mark a dossier ready to book, not an invoice, private (for none of their businesses: Finance then leaves alone its supplier's later invoices that name none of them), a duplicate (of) or not, link a credit note to its invoice, or reopen it. An invoice in another currency than the books' needs fxRate with ready (above zero, books' currency per 1 of the invoice's): the card names it, and the draft it makes is yours. ${CARD}`,
+    description: `Asks the owner to mark a dossier ready to book, not an invoice, private (for none of their businesses: Finance then leaves alone its supplier's later invoices that name none of them), a duplicate (of) or not, link a credit note to its invoice, or reopen it. An invoice or credit note in another currency than euro books is drafted at the ECB's rate when Finance has one (a linked credit note at its invoice's rate); give fxRate with ready (above zero, books' currency per 1 of the document's) only for a receipt, a currency without one, or when the owner names another rate: the card names it, and the draft it makes is yours. ${CARD}`,
     input: FinanceDossierActInput,
     output: commitOutcome({ dossier: FinanceDossier }),
   }),

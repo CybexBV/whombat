@@ -41,7 +41,7 @@ import { AccessGroup, AccessRow } from '../ui/accessRows';
 import { Settings } from '../ui/icons';
 import { Button, SectionLabel } from '../ui/primitives';
 import { RadioCards } from '../ui/radioCards';
-import { Sheet, useAfterSheet } from '../ui/sheet';
+import { Sheet, SheetScrollView, useAfterSheet } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import { MenuLinkRow, NotifyChoices } from './ConversationMenu';
 import { useDecisionFeedback } from './feedback';
@@ -182,7 +182,7 @@ export function NewChannelSheet({
   };
   return (
     <Sheet visible={visible} onClose={onClose} label={t('rooms.newChannel')} title={t('rooms.newChannel')}>
-      <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
+      <SheetScrollView contentContainerStyle={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
         {access ? null : <Note text={t('channel.everyone')} />}
         <Field
           label={t('channel.name')}
@@ -218,7 +218,7 @@ export function NewChannelSheet({
           busy={create.isPending}
           onPress={make}
         />
-      </View>
+      </SheetScrollView>
     </Sheet>
   );
 }
@@ -395,7 +395,7 @@ function ChannelSettingsForm({
   const listensLabel = t('channel.listensAll', { assistant });
   const listensHint = t('channel.listensAllHint', { assistant });
   return (
-    <View style={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
+    <SheetScrollView contentContainerStyle={{ gap: 14, paddingHorizontal: 16, paddingBottom: 12 }}>
       <Field label={t('channel.name')} value={name} onChangeText={setName} maxLength={CHANNEL_NAME_MAX} />
       <Field
         label={t('channel.topic')}
@@ -448,6 +448,6 @@ function ChannelSettingsForm({
         onPress={() => void save()}
       />
       <Button label={t('channel.archive')} variant="quiet" onPress={archive} />
-    </View>
+    </SheetScrollView>
   );
 }

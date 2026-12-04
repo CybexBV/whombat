@@ -51,6 +51,7 @@ async function administration(tx: Tx, burrowId: string, adminId: string) {
       id: financeAdministrations.id,
       startDate: financeAdministrations.startDate,
       baseCurrency: financeAdministrations.baseCurrency,
+      vatFiling: financeAdministrations.vatFiling,
     })
     .from(financeAdministrations)
     .where(and(eq(financeAdministrations.id, adminId), eq(financeAdministrations.burrowId, burrowId)));

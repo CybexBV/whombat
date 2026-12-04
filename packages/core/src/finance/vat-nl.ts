@@ -319,22 +319,28 @@ const VAT_ACCOUNT_ROLES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Account roles shipped in release B that are never a purchase base or reverse-charge purchase.
+ * Account roles shipped in release B (BV) and the eenmanszaak release that are never a purchase base or
+ * reverse-charge purchase. All five are gated by the rollback release gate (`FINANCE_ROLES_SCHEMA`).
  */
 export const NON_PURCHASE_ACCOUNT_ROLES = [
   'transit',
   'vat_settlement',
   'vpb_payable',
+  'private_withdrawals',
+  'private_deposits',
+] as const satisfies readonly AccountRole[];
+
+/** Eenmanszaak private equity roles (from `FINANCE_EENMANSZAAK_MINOR`). */
+export const PRIVATE_ACCOUNT_ROLES = [
+  'private_withdrawals',
+  'private_deposits',
 ] as const satisfies readonly AccountRole[];
 
 /** The receipts release's role that is never a purchase's base: the business's cash box (from FINANCE_RECEIPTS_MINOR). */
 export const RECEIPT_NON_PURCHASE_ROLES = ['cash'] as const satisfies readonly AccountRole[];
 
-/**
- * Role names a future release brings that are never a purchase base or reverse-charge purchase. Kept as text here
- * before `AccountRole` carries them so a box rolled back to this runtime reads them the same way.
- */
-export const FUTURE_NON_PURCHASE_ROLES = ['private_withdrawals', 'private_deposits'] as const;
+/** Role names reserved for future releases that are never a purchase base or reverse-charge purchase. */
+export const FUTURE_NON_PURCHASE_ROLES = [] as const;
 
 /** Every non-purchase role (both shipped in `AccountRole` and reserved for later releases). */
 export const ALL_NON_PURCHASE_ROLES = [

@@ -23,13 +23,13 @@ import {
 } from '@whombat/client';
 import { useMe } from '@whombat/client/react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { useManaged } from './context';
 import { Card, ErrorLine, Field, Note, Row } from './ui';
 
@@ -253,10 +253,7 @@ function MailSheet({
   };
   return (
     <Sheet visible={visible} onClose={onClose} label={T.formTitle} closeLabel={T.cancel} maxHeight="92%">
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}
-      >
+      <SheetScrollView contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}>
         <View style={{ gap: 4 }}>
           <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
             {T.formTitle}
@@ -342,7 +339,7 @@ function MailSheet({
             style={{ flex: 1 }}
           />
         </View>
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

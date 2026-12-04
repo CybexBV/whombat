@@ -29,7 +29,9 @@ import {
 import { T3_HANDOFFS_HEADING } from '../domain/handoff.js';
 import { type TrackerItemKind, type TrackerRecipeWords, UNKNOWN_TRACKER_WORDS } from '../domain/tracker.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
+import { houseTriggerSummary } from './house-program.js';
 import { mailRecipeName, mailTriggerProblems, mailWhenText } from './mail.js';
+import { cutLike } from './recipe-cut.js';
 import { describeSchedule } from './schedule.js';
 import { trackerItemKind, triggerSummary } from './validate.js';
 
@@ -665,43 +667,6 @@ export function recipeHasEarlierWords(definition: AutomationDefinition | null | 
   });
 }
 
-/**
- * `definition` with each step's prompt cut where `like`'s is, when the two differ only in how much of the person's
- * `instructions` they start with. A recipe cuts them so its rules fit a step's prompt; a conversion that renamed words
- * in the rules (the report trackers' move) left the cut where it was, and nobody chose it.
- */
-function cutLike(
-  definition: AutomationDefinition,
-  like: AutomationDefinition,
-  instructions: string,
-): AutomationDefinition {
-  const steps = definition.steps.map((step, i) => {
-    const other = like.steps[i];
-    if (step.kind !== 'dispatch_agent' || other?.kind !== 'dispatch_agent' || step.prompt === other.prompt)
-      return step;
-    const mine = afterInstructions(step.prompt, instructions);
-    const theirs = afterInstructions(other.prompt, instructions);
-    return mine !== null && mine === theirs ? { ...step, prompt: other.prompt } : step;
-  });
-  return { ...definition, steps };
-}
-
-/**
- * What follows the head of `instructions` a prompt starts with (a cut of them, trimmed, then a blank line), the
- * longest such head first; null when it starts with none.
- */
-function afterInstructions(prompt: string, instructions: string): string | null {
-  for (
-    let at = prompt.lastIndexOf('\n\n', instructions.length);
-    at > 0;
-    at = prompt.lastIndexOf('\n\n', at - 1)
-  ) {
-    const head = prompt.slice(0, at);
-    if (head === head.trim() && instructions.startsWith(head)) return prompt.slice(at + 2);
-  }
-  return null;
-}
-
 /** The definition with today's words for the same recipe (what “Update its wording” saved), or null when it can't be made. */
 export function recipeWithTodaysWords(definition: AutomationDefinition): AutomationDefinition | null {
   if (!definition.recipe) return null;
@@ -999,6 +964,10 @@ export function describeAutomation(
           ? { connection: names.connectionLabel?.(when.connectionId) }
           : {}),
     });
+  }
+  if (definition.house) {
+    const n = definition.house.steps.length;
+    return `${houseTriggerSummary(definition.house)} · then ${n} step${n === 1 ? '' : 's'}`;
   }
   const n = definition.steps.length;
   return `${triggerSummary(definition.triggers, names.conversationTitle, names.connectionLabel)} · then ${n} step${n === 1 ? '' : 's'}`;

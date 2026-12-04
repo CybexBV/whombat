@@ -47,7 +47,7 @@ import {
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText } from './lookWords';
+import { lookReasonText, readyNoteText } from './lookWords';
 import {
   bookingTotals,
   checkLines,
@@ -109,17 +109,20 @@ export function DossierScreen({
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const readAi = useFinanceChange(burrow, f.dossiersReadWithAi);
   const approve = useApproveProposal(burrow);
+  // The owner's choice that settles a draft held for VAT put in the cost on a KOR or exempt day.
+  const keepVat = useFinanceChange(burrow, f.proposalsUpdate);
   const protocol = useSessionProtocol();
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const [typing, setTyping] = useState(false);
-  const error = act.error ?? route.error ?? readAi.error ?? approve.error;
+  const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
   const totals = proposal ? bookingTotals(proposal.lines) : null;
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
+  const readyNotes = proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
   const canApprove =
     !!proposal &&
     proposal.status === 'draft' &&
@@ -351,6 +354,32 @@ export function DossierScreen({
                   </Link>
                 </>
               ) : null}
+              {proposal && lookReasons.some((r) => r.code === 'vat_gross_in_returns') ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className={fin.linkish}
+                    data-keep-vat=""
+                    disabled={keepVat.isPending}
+                    onClick={() =>
+                      keepVat.mutate({
+                        params: { proposalId: proposal.id },
+                        body: { expectedVersion: proposal.version, keepVat: true },
+                      })
+                    }
+                  >
+                    {t('fin.look.keepVatInCost')}
+                  </button>
+                </>
+              ) : null}
+            </span>
+          </Notice>
+        ) : null}
+        {readyNotes.length > 0 ? (
+          <Notice>
+            <span data-ready-notes="">
+              {readyNotes.map((n) => readyNoteText(n, (k, v) => t(k as never, v))).join(' ')}
             </span>
           </Notice>
         ) : null}
@@ -374,11 +403,17 @@ export function DossierScreen({
               dossier={dossier}
               proposal={proposal}
               payment={query.data?.payment ?? null}
+              admin={admin}
               currency={admin?.baseCurrency}
+              ecbRate={query.data?.ecbRate ?? null}
+              invoiceRate={query.data?.invoiceRate ?? null}
+              rateRefused={query.data?.rateRefused ?? null}
               startMonth={admin?.fiscalYearStartMonth}
               assistant={words.name}
               pending={act.isPending}
-              onLooksRight={() => doAct({ action: 'ready', expectedVersion: dossier.version })}
+              onLooksRight={(fxRate) =>
+                doAct({ action: 'ready', expectedVersion: dossier.version, ...(fxRate ? { fxRate } : {}) })
+              }
               onTypeReceipt={canType ? () => setTyping(true) : null}
             />
           )}

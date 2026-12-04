@@ -1,6 +1,8 @@
 import type { MessageValue } from '@whombat/core/i18n';
 import type { EN } from './en';
 import { DATA_NL } from './messages/data';
+import { HOUSE_NL } from './messages/house';
+import { HOUSE_HISTORY_NL } from './messages/house-history';
 import { MEMBERS_NL } from './messages/members';
 import { SCREENS_NL } from './messages/screens';
 import { SETTINGS_NL } from './messages/settings';
@@ -10,6 +12,8 @@ export const NL = {
   ...SCREENS_NL,
   ...SETTINGS_NL,
   ...MEMBERS_NL,
+  ...HOUSE_NL,
+  ...HOUSE_HISTORY_NL,
   'language.saveFailed': 'De taal is niet opgeslagen. Probeer het opnieuw.',
   'language.needsUpdate':
     'Je Whombat heeft een update nodig voordat je hier een taal kunt kiezen. Whombats werken zichzelf bij.',
@@ -363,6 +367,7 @@ export const NL = {
   'places.chat': 'Chat',
   'places.feedback': 'Feedback',
   'places.inbox': 'Inbox',
+  'places.house': 'Huis',
   'places.automations': 'Automatiseringen',
   'places.settings': 'Instellingen',
   'places.search': 'Zoeken',
@@ -381,6 +386,7 @@ export const NL = {
   'places.line.chat': 'Jij en {assistant}',
   'places.line.feedback': 'Meldingen van je websites',
   'places.line.inbox': 'Wat op je wacht',
+  'places.line.house': 'Kamers, lampen, deuren en energie',
   'places.line.servers': 'Je servers en hoe ze erbij staan',
   'places.line.connections': 'Wat er gekoppeld is en hoe het ervoor staat',
   'places.line.automations': 'Plannen en schema’s',

@@ -365,6 +365,8 @@ function cronDays(tr: CoreTranslator, dow: string): string | null {
   const days = dow.split(',').map(dayIndex);
   if (days.some((d) => d === null)) return null;
   const sorted = [...new Set(days as number[])].sort((x, y) => ((x + 6) % 7) - ((y + 6) % 7));
+  // Home Assistant writes Monday to Friday as a list (`1,2,3,4,5`): it is still a weekday.
+  if (sorted.join(',') === '1,2,3,4,5') return tr.t('schedule.weekday');
   return andList(tr, sorted.map(day));
 }
 

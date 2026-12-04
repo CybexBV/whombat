@@ -30,8 +30,10 @@ import {
   mailFolderKind,
   normalizeIban,
   rolesFor,
+  templateForForm,
 } from '@whombat/core/finance';
 import {
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -106,6 +108,7 @@ function bankVat(error: unknown): boolean {
 }
 
 const RELEASE_B_ROLES: ReadonlySet<AccountRole> = new Set(['transit', 'vat_settlement', 'vpb_payable']);
+const PRIVATE_ROLES: ReadonlySet<AccountRole> = new Set(['private_withdrawals', 'private_deposits']);
 
 /** The words of a refusal about the bank: why an account can't stop being the bank or become it. */
 function BankRefusal({ error }: { error: unknown }) {
@@ -136,6 +139,8 @@ export function AccountsModal({
   const { t } = fmt;
   const protocol = useSessionProtocol();
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
+  const applyTemplateId = eenmanszaakOn ? templateForForm(admin.formKind ?? null) : 'nl_small_business';
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const list = useFinanceChart(burrow, admin.id);
   const upsert = useFinanceChange(burrow, f.accountsUpsert);
@@ -170,7 +175,9 @@ export function AccountsModal({
     });
   };
   const baseRoles: readonly AccountRole[] = editorRoles(
-    formsOn ? rolesFor(admin.formKind ?? null) : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r)),
+    formsOn
+      ? rolesFor(admin.formKind ?? null).filter((r) => eenmanszaakOn || !PRIVATE_ROLES.has(r))
+      : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r) && !PRIVATE_ROLES.has(r)),
     receiptsOn,
   );
   // Keep an account's stored role choosable even when the form's list omits it (e.g. pre-B 0700 on an eenmanszaak).
@@ -339,11 +346,11 @@ export function AccountsModal({
                 version &&
                 template.mutate({
                   params: { administrationId: admin.id },
-                  body: { expectedVersion: version, template: 'nl_small_business' },
+                  body: { expectedVersion: version, template: applyTemplateId },
                 })
               }
             >
-              {t('fin.acc.applyTemplate', { template: t('fin.set.template.nl_small_business') })}
+              {t('fin.acc.applyTemplate', { template: t(`fin.set.template.${applyTemplateId}`) })}
             </button>
             <button type="button" className={fin.btn} onClick={startOver}>
               {t('fin.acc.add')}

@@ -16,7 +16,7 @@
  * producer ends with `stream_done{stream, size, sha256}` before its END frame.
  */
 
-import { FinanceUploadId, ThingParam, Topic } from '@whombat/core/contracts';
+import { FinanceUploadId, HouseSetupId, ThingParam, Topic } from '@whombat/core/contracts';
 import { FinanceDocumentId, JsonValue, PersonRole, ThingImageRef } from '@whombat/core/domain';
 import {
   AccountId,
@@ -162,6 +162,11 @@ export const Welcome = z.object({
    * phone push, and claims on its own page (`editionHas`). Absent: `commercial` (a box before contracts 1.1).
    */
   edition: Edition.optional(),
+  /**
+   * Present on `app` sessions belonging to a display endpoint at minor 50+: `desk` for a personal desk screen,
+   * `room` for a Whombat House room screen. Absent for normal person endpoints and older boxes.
+   */
+  screenKind: z.enum(['desk', 'room']).optional(),
 });
 export type Welcome = z.infer<typeof Welcome>;
 
@@ -385,6 +390,17 @@ export const UploadTarget = z.discriminatedUnion('type', [
    * `FinanceDocumentStored`. The box's owner only.
    */
   z.object({ type: z.literal('finance-document'), burrow: Burrow, uploadId: FinanceUploadId }),
+  /**
+   * A file answer for a native House integration setup step (e.g. a KNX project file or Nibe register export;
+   * session minor `HOUSE_NATIVE_MINOR`), reserved by `house.native.setupBegin`'s `setupId`. Resumable, optional whole-file
+   * sha256; `stream_done.output` is core's `HouseSetupTurn`. Owner only.
+   */
+  z.object({
+    type: z.literal('house-setup-file'),
+    burrow: Burrow,
+    setupId: HouseSetupId,
+    name: z.string().min(1).max(255),
+  }),
 ]);
 export type UploadTarget = z.infer<typeof UploadTarget>;
 

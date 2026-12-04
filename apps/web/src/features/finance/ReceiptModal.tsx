@@ -373,6 +373,7 @@ function LineReceipt({
         aiModelLabel={aiRead?.modelLabel ?? aiRead?.model ?? null}
         aiReading={aiRead?.status === 'reading'}
         vatFiling={admin?.vatFiling}
+        vatSchemes={admin?.vatSchemes}
         baseCurrency={admin?.baseCurrency}
         busy={busy}
         error={error}
@@ -439,6 +440,7 @@ function DossierReceipt({
         aiTotalsMismatch={!!dossier.aiRead?.totalsCheck && dossier.aiRead.totalsCheck !== 'ok'}
         aiReading={dossier.aiRead?.status === 'reading'}
         vatFiling={chosen?.vatFiling}
+        vatSchemes={chosen?.vatSchemes}
         baseCurrency={chosen?.baseCurrency}
         busy={type.isPending}
         error={type.error}
@@ -480,6 +482,7 @@ function ReceiptFields({
   aiTotalsMismatch,
   aiReading,
   vatFiling,
+  vatSchemes,
   baseCurrency,
   busy,
   error,
@@ -501,6 +504,8 @@ function ReceiptFields({
   aiTotalsMismatch?: boolean | undefined;
   aiReading?: boolean | undefined;
   vatFiling: FinanceAdministration['vatFiling'] | undefined;
+  /** The business's dated VAT schemes: the receipt's day decides whether its VAT is deducted. */
+  vatSchemes: FinanceAdministration['vatSchemes'] | undefined;
   /** The books' currency, when the business is known. */
   baseCurrency: string | undefined;
   busy: boolean;
@@ -586,7 +591,7 @@ function ReceiptFields({
   const asks = receiptQuestions(form);
   // A receipt in another currency is typed in it, as printed, and booked at the rate its page asks for.
   const foreign = form.currency && baseCurrency && form.currency !== baseCurrency ? form.currency : null;
-  const outcome = receiptOutcomeKey(form, vatFiling, foreign !== null);
+  const outcome = receiptOutcomeKey(form, vatFiling, foreign !== null, vatSchemes);
   // The currency as typed or read first, then the books' own, then every one Whombat knows; none is picked for the owner.
   const currencies = [
     ...new Set([initial.currency, baseCurrency ?? 'EUR', ...Object.keys(CURRENCY_EXPONENTS).sort()]),

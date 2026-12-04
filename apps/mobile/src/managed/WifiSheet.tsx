@@ -22,7 +22,7 @@ import {
   wifiRows,
 } from '@whombat/client';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, ScrollView, TextInput, View } from 'react-native';
+import { ActivityIndicator, TextInput, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
@@ -30,7 +30,7 @@ import { textMetrics } from '../theme/type';
 import { ChevronRight, Lock } from '../ui/icons';
 import { Button, SectionLabel } from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { ChangeMark, SignalBars } from './MachineParts';
 import {
@@ -156,10 +156,7 @@ export function WifiSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} label={head.title} closeLabel={D.cancel}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}
-      >
+      <SheetScrollView contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}>
         <View style={{ gap: 4 }}>
           <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
             {head.title}
@@ -316,7 +313,7 @@ export function WifiSheet({
             />
           </>
         ) : null}
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

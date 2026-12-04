@@ -165,6 +165,16 @@ const PARITY_FILES = [
   'screens/connect/FoundOnNetwork.tsx',
   'screens/connect/ConnectionChanges.tsx',
   'ui/radioCards.tsx',
+  // Whombat House screens and sheets read top to bottom as shown.
+  'screens/house/HouseScreen.tsx',
+  'screens/house/HouseRoomSheet.tsx',
+  'screens/house/HouseTechnicalSheet.tsx',
+  'screens/house/HousePickSheet.tsx',
+  'screens/house/HouseSettingsSheet.tsx',
+  'screens/house/HouseLater.tsx',
+  'screens/house/HouseLaterSettings.tsx',
+  'screens/house/HouseSetupScreen.tsx',
+  'screens/house/HouseConnectionCard.tsx',
 ];
 
 describe('TalkBack/VoiceOver reading order', () => {

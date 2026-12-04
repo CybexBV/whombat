@@ -4,7 +4,7 @@
  * Pure, so web and phone read it the same way. The hooks are `@whombat/client/finance/react`; the sidebar's one read
  * is `@whombat/client/finance/status`, so the page's first download doesn't carry the rest.
  */
-import type { FinanceAccount, OpenItem, QuestionReason } from '@whombat/core';
+import { type FinanceAccount, FinanceYearEnd, type OpenItem, type QuestionReason } from '@whombat/core';
 import type { FinanceAccountsList, FinanceErrorCode } from '@whombat/core/contracts';
 import {
   FINANCE_ADDRESS_MINOR,
@@ -13,6 +13,7 @@ import {
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
+import { decodeForUi } from '../tolerant';
 
 /** Finance's place on the web. */
 export const FINANCE_PATH = '/finance';
@@ -215,6 +216,16 @@ export function financeRefusal(error: unknown): FinanceRefusal | null {
       date: typeof holder.date === 'string' ? holder.date : null,
     };
   return out;
+}
+
+/**
+ * The year-end checklist a stale save's refusal carries, read as every answer is (a newer box's extra question or note
+ * is left out, not the whole checklist); null when it carries none this app can read.
+ */
+export function yearEndOfRefusal(refusal: FinanceRefusal | null): FinanceYearEnd | null {
+  if (refusal?.code !== 'stale' || refusal.current === undefined) return null;
+  const decoded = decodeForUi(FinanceYearEnd, refusal.current);
+  return decoded.ok ? decoded.data : null;
 }
 
 /** Whether a change was refused because the object changed elsewhere first. */

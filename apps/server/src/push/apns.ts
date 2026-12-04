@@ -59,6 +59,7 @@ export function buildApnsPayload(payload: {
    * alert itself carries only the generic title and line (for `kind`), never the words it was handed.
    */
   preview?: boolean;
+  urgent?: boolean;
   kind?: PushPayload['kind'];
   event?: 'start' | 'update' | 'end';
   contentState?: unknown;
@@ -90,11 +91,16 @@ export function buildApnsPayload(payload: {
       ? previewOffWords(payload.kind, payload.body)
       : { title: payload.title, body: payload.body };
   return {
-    aps: { alert, 'mutable-content': 1 },
+    aps: {
+      alert,
+      'mutable-content': 1,
+      ...(payload.urgent ? { 'interruption-level': 'time-sensitive' } : {}),
+    },
     path: payload.path,
     ...(payload.burrow ? { burrow: payload.burrow } : {}),
     ...(payload.notificationId ? { notificationId: payload.notificationId } : {}),
     ...(payload.preview === false ? { preview: false } : {}),
+    ...(payload.urgent ? { urgent: true } : {}),
   };
 }
 

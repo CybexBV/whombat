@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BANK_ANSWER_SPECS,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   DUTCH_TAX_OFFICE_IBANS,
@@ -193,6 +194,54 @@ describe('orderBankAnswers', () => {
 
   it('drops own_transfer when the line names another business on the box', () => {
     expect(orderBankAnswers({ ...base, isOtherBusiness: true })).not.toContain('own_transfer');
+  });
+
+  it('orders Money to/from you for an eenmanszaak (first on tax-office lines), never on a BV, and omits BV answers', () => {
+    const toSpec = BANK_ANSWER_SPECS.find((s) => s.answer === 'money_to_you');
+    const fromSpec = BANK_ANSWER_SPECS.find((s) => s.answer === 'money_from_you');
+    expect(toSpec).toMatchObject({ direction: 'out', forms: ['eenmanszaak'], role: 'private_withdrawals' });
+    expect(fromSpec).toMatchObject({ direction: 'in', forms: ['eenmanszaak'], role: 'private_deposits' });
+
+    // Tax-office outgoing for an eenmanszaak: Money to you comes FIRST (income tax & Zvw), then tax answers.
+    expect(
+      orderBankAnswers({ ...base, formKind: 'eenmanszaak', isTaxOffice: true, amount: -80_000 }),
+    ).toEqual(['money_to_you', 'vat', 'payroll', 'own_transfer', 'for_accountant']);
+    // Tax-office incoming for an eenmanszaak: Money from you comes FIRST, then VAT.
+    expect(orderBankAnswers({ ...base, formKind: 'eenmanszaak', isTaxOffice: true, amount: 45_000 })).toEqual(
+      ['money_from_you', 'vat', 'own_transfer', 'for_accountant'],
+    );
+    // Exact VAT 5g match still puts VAT ahead of Money to you.
+    expect(
+      orderBankAnswers({
+        ...base,
+        formKind: 'eenmanszaak',
+        isTaxOffice: true,
+        vat5gMatched: true,
+        amount: -80_000,
+      }).slice(0, 2),
+    ).toEqual(['vat', 'money_to_you']);
+    // Non-tax-office lines for an eenmanszaak: direction-scoped, no VPB or current_account.
+    expect(orderBankAnswers({ ...base, formKind: 'eenmanszaak', amount: -25_000 })).toEqual([
+      'own_transfer',
+      'vat',
+      'payroll',
+      'money_to_you',
+      'for_accountant',
+    ]);
+    expect(orderBankAnswers({ ...base, formKind: 'eenmanszaak', amount: 25_000 })).toEqual([
+      'own_transfer',
+      'vat',
+      'money_from_you',
+      'for_accountant',
+    ]);
+    // BV never sees Money to/from you (out or in, tax office or not).
+    for (const amount of [-25_000, 25_000]) {
+      for (const isTaxOffice of [false, true]) {
+        const res = orderBankAnswers({ ...base, formKind: 'bv', amount, isTaxOffice });
+        expect(res).not.toContain('money_to_you');
+        expect(res).not.toContain('money_from_you');
+      }
+    }
   });
 });
 

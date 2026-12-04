@@ -5,6 +5,7 @@
  */
 import type { ThingPageTab } from '@whombat/core';
 import type { TrackedFacts } from '../../changes/diff';
+import type { ConnectionViewer } from '../../connections/store';
 import type { CatalogConnectionRow } from '../../connections/types';
 import type { StoredProtection } from '../../db/schema/index';
 import type { ConnectionGlance } from '../../home/types';
@@ -63,6 +64,7 @@ export interface KindActionCtx {
   row: CatalogConnectionRow;
   now: Date;
   timeZone: string;
+  viewer?: ConnectionViewer;
 }
 
 /**
@@ -77,6 +79,8 @@ export interface KindActionResult {
   unchanged?: boolean;
   /** The change was sent, but Whombat couldn't confirm it took: recorded without Undo and does not finish an undo. */
   uncertain?: boolean;
+  /** True when the action already committed its own signed audit event (for example House `house.door_acted`), so `actions.ts` skips emitting a second `thing.action` log entry. */
+  alreadyLogged?: boolean;
   /** The change's kind after `thing.` in place of the action's (`setting.remote_quality`, SST-03). */
   changeKind?: string;
   /** The change's detail: the old value in words (“4 Mbps”), for “… changed this yesterday from 4 Mbps.”. */

@@ -16,6 +16,7 @@ import type {
   ReceiptBought,
   ReceiptRate,
   VatFiling,
+  VatSchemePeriod,
 } from '@whombat/core';
 import {
   currencyExponent,
@@ -24,6 +25,7 @@ import {
   parseAmount,
   receiptDecision,
   receiptShopCountry,
+  receiptVatFiling,
   shopAbroadByEvidence,
 } from '@whombat/core/finance';
 
@@ -297,17 +299,20 @@ export function readReceiptForm(
 /**
  * The words key saying what happens to the receipt's VAT, as the box will decide it; null while the form is unread.
  * `foreign`: the receipt is in another currency than the books'. A shop the receipt places abroad isn't deducted even
- * when the owner unticks *abroad*: the words then say what to correct.
+ * when the owner unticks *abroad*: the words then say what to correct. `vatSchemes`: the business's dated VAT schemes,
+ * whose scheme on the receipt's day decides, as on the box.
  */
 export function receiptOutcomeKey(
   form: ReceiptForm,
   vatFiling: VatFiling | null | undefined,
   foreign = false,
+  vatSchemes?: readonly VatSchemePeriod[],
 ): string | null {
   const read = readReceiptForm(form, 0);
   if (!read.ok) return null;
   const byEvidence = shopAbroadByEvidence(form.shopCountry);
-  const decision = receiptDecision(read.receipt, vatFiling ?? null, foreign || byEvidence);
+  const filing = receiptVatFiling(vatSchemes, read.receipt.date, vatFiling ?? null);
+  const decision = receiptDecision(read.receipt, filing, foreign || byEvidence);
   if (decision.why === 'abroad' && byEvidence && !foreign && !read.receipt.abroad)
     return 'fin.rc.outcome.shop_abroad';
   return decision.deductible ? 'fin.rc.outcome.yes' : `fin.rc.outcome.${decision.why ?? 'by_choice'}`;

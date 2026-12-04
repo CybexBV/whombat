@@ -26,9 +26,11 @@ import type {
   ReceiptCheck,
   ReceiptRate,
   VatFiling,
+  VatSchemePeriod,
 } from '../domain/finance.js';
 import { evidencedCountry } from './booking.js';
 import { addDays, addMonths, daysInMonth } from './periods.js';
+import { vatFilingForScheme, vatSchemeOn } from './vat-scheme.js';
 
 /** The most a simplified invoice may come to, VAT included, for its VAT to be deductible (€100). */
 export const RECEIPT_SIMPLE_MAX = 10_000;
@@ -202,6 +204,20 @@ export function receiptDecision(
   if (typed.bought === 'food_drink') checks.push('staff_provision');
   if (vatFiling === 'mixed' && deductedVat(typed) > 0) checks.push('mixed_split');
   return { deductible: true, checks, why: null };
+}
+
+/**
+ * The VAT filing a receipt dated `day` is decided under (`receiptDecision`): its business's dated VAT scheme on that day
+ * (`kor`, `exempt`), else its filing for standard VAT (`returns`, `mixed`, `unity`); null while VAT filing isn't
+ * confirmed. A receipt follows the scheme of its own day, as a purchase invoice's draft does.
+ */
+export function receiptVatFiling(
+  schemes: readonly VatSchemePeriod[] | null | undefined,
+  day: FinanceDate,
+  filing: VatFiling | null,
+): VatFiling | null {
+  const scheme = vatSchemeOn(schemes, day, filing);
+  return scheme ? vatFilingForScheme(scheme, filing) : null;
 }
 
 /** The VAT a receipt's parts deduct when its VAT is deducted (none for a part without a rate). */

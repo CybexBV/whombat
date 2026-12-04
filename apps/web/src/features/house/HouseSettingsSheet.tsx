@@ -1,0 +1,1064 @@
+import {
+  formatHouseError,
+  formatHouseOwnName,
+  formatHouseTemp,
+  formatHouseTime,
+  houseAppleHomeAvailable,
+  houseRefusal,
+  isHouseStaleRefusal,
+} from '@whombat/client/house';
+import {
+  useHouseDevicesSet,
+  useHousePeopleSet,
+  useHouseRemove,
+  useHouseRoomsSet,
+  useHouseSettings,
+} from '@whombat/client/house/react';
+import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useHouseHistoryImports } from '@whombat/client/house-history/react';
+import {
+  formatInventoryRowLine,
+  houseInventoryAvailable,
+  houseInventoryWords,
+} from '@whombat/client/house-inventory';
+import { useHouseInventory } from '@whombat/client/house-inventory/react';
+import { houseMovingWords } from '@whombat/client/house-moving';
+import {
+  type HouseMovePreviewQuery,
+  useHouseMoveMatches,
+  useHouseMovingSupported,
+} from '@whombat/client/house-moving/react';
+import { houseNativeWords } from '@whombat/client/house-native';
+import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
+import { useBootstrap, useSessionProtocol, useTheAgent } from '@whombat/client/react';
+import type { HouseSettingsResponse } from '@whombat/core';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { cx } from '../../components/cx';
+import { useWebI18n } from '../../i18n/provider';
+import { AppLink } from '../files/AppLink';
+import styles from './House.module.css';
+import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomeSubView } from './HouseAppleHomeScreens';
+import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
+import { BackGlyph, CloseGlyph } from './HouseIcons';
+import { HouseInventorySubView, type InventoryBack } from './HouseInventoryScreens';
+import {
+  HouseLaterSettingsRows,
+  HouseLaterSettingsView,
+  type HouseLaterSub,
+  HouseSpotRow,
+  houseLaterParent,
+  isHouseLaterSub,
+} from './HouseLaterSettings';
+import { HouseMemberRows, HouseMemberSubView } from './HouseMembersScreens';
+import {
+  HouseMoveFromHaSection,
+  HouseMovePage,
+  HouseMovePreviewPage,
+  HouseMoveSourcePage,
+  HouseMovingSection,
+} from './HouseMovingScreens';
+import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
+import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
+import { DoorsSubView, TechnicalSubView, useShownCount, useTechnicalName } from './HouseSettingsLists';
+import {
+  AddSourceSubView,
+  DevicesSubView,
+  InsideTempSubView,
+  LimitsSubView,
+  PeopleMappingSubView,
+  RoomsGroupsSubView,
+} from './HouseSettingsPages';
+import { HouseSetupFlow } from './HouseSetupSteps';
+import { HouseSourceHistoryRow } from './HouseSourceHistory';
+import { useDialogFocus } from './useDialogFocus';
+
+type SettingsSubView =
+  | 'main'
+  | 'addSource'
+  | 'rooms'
+  | 'doors'
+  | 'technical'
+  | 'toPlace'
+  | 'toMark'
+  | 'gone'
+  | 'insideTemp'
+  | 'limits'
+  | 'people'
+  | 'member'
+  | 'inventory'
+  | 'appleHome'
+  | 'roomScreen'
+  | HouseLaterSub;
+
+/** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
+type NativeView =
+  | { kind: 'setup'; begin: BeginHouseSetup }
+  | { kind: 'instance'; instanceId: string }
+  | { kind: 'moveSource'; haSourceId: string }
+  | { kind: 'movePreview'; query: HouseMovePreviewQuery }
+  | { kind: 'move'; moveId: string }
+  | { kind: 'haAutomations'; sourceId: string | null }
+  | { kind: 'haAutomation'; target: HouseHaAutomationTarget };
+
+/** A page House settings can open on, such as a move the House page asks about. */
+export type HouseSettingsPage = Extract<
+  NativeView,
+  { kind: 'move' | 'moveSource' | 'haAutomations' | 'haAutomation' }
+>;
+
+export interface HouseSettingsSheetProps {
+  burrow: string;
+  /** A page to open at once, like the alarm's settings from its card. */
+  initialSub?: 'alarm' | undefined;
+  onClose: () => void;
+  onRemoved: () => void;
+  onToast: (message: string) => void;
+  /** Opens on this page; Back goes to the settings themselves. */
+  initialPage?: HouseSettingsPage;
+}
+
+export function HouseSettingsSheet({
+  burrow,
+  initialSub,
+  onClose,
+  onRemoved,
+  onToast,
+  initialPage,
+}: HouseSettingsSheetProps) {
+  const { t, tag } = useWebI18n();
+  const locale = tag ?? 'en';
+  const settingsQuery = useHouseSettings({ params: { burrow } });
+  const roomsSet = useHouseRoomsSet(burrow);
+  const devicesSet = useHouseDevicesSet(burrow);
+  const peopleSet = useHousePeopleSet(burrow);
+  const removeHouse = useHouseRemove(burrow);
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
+
+  const [sub, setSub] = useState<SettingsSubView>(initialSub ?? 'main');
+  // The member whose House permissions are open, and the Home Assistant source whose inventory is open.
+  const [memberId, setMemberId] = useState<string | null>(null);
+  const [inventorySource, setInventorySource] = useState<string | null>(null);
+  // What the open inventory does with Back and Escape first (close its dialog, go back a page).
+  const inventoryBack: InventoryBack = useRef(null);
+  const protocol = useSessionProtocol();
+  const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
+  // What the open Apple Home page does with Back and Escape first (close its question).
+  const appleHomeBack: AppleHomeBack = useRef(null);
+  const assistantName = useTheAgent(burrow).words.name;
+  const [roomScreenPage, setRoomScreenPage] = useState<RoomScreenPage>({ kind: 'add' });
+  const [native, setNative] = useState<readonly NativeView[]>(initialPage ? [initialPage] : []);
+  const nativeTop = native[native.length - 1] ?? null;
+  const pushNative = (view: NativeView) => setNative((stack) => [...stack, view]);
+  const popNative = useCallback(() => setNative((stack) => stack.slice(0, -1)), []);
+  const openInstance = useCallback(
+    (instanceId: string) =>
+      setNative((stack) => {
+        // From a finished setup, its integration's page takes the setup's place.
+        const rest = stack[stack.length - 1]?.kind === 'setup' ? stack.slice(0, -1) : stack;
+        return [...rest, { kind: 'instance', instanceId }];
+      }),
+    [],
+  );
+  const nativeInstances = useHouseNativeInstances(burrow);
+  // A move's preview gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
+  const openMove = useCallback(
+    (moveId: string) =>
+      setNative((stack) => {
+        const rest = stack[stack.length - 1]?.kind === 'movePreview' ? stack.slice(0, -1) : stack;
+        return [...rest, { kind: 'move', moveId }];
+      }),
+    [],
+  );
+  const movingOk = useHouseMovingSupported();
+  const hasHa = Boolean(settingsQuery.data?.sources.some((s) => s.engine === 'homeassistant'));
+  // Moving shows only where the box answers it, so a box without it looks as it did.
+  const moveMatches = useHouseMoveMatches(movingOk && hasHa ? burrow : null);
+  // What the open integration page does with Escape first (close its question, keep a removal that runs).
+  const nativeEscape: NativeEscape = useRef(null);
+  const nw = houseNativeWords(locale);
+  const movingWords = houseMovingWords(locale);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [removeTyped, setRemoveTyped] = useState('');
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const removeDialogRef = useRef<HTMLDivElement>(null);
+  const toTop = useCallback(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, []);
+  useDialogFocus(true, sheetRef);
+  useDialogFocus(confirmRemove, removeDialogRef);
+
+  // A page opened from far down the list starts at its top.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when the page changes
+  useEffect(toTop, [sub, native.length, memberId, toTop]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (confirmRemove) setConfirmRemove(false);
+        else if (native.length > 0 && nativeEscape.current?.()) return;
+        else if (native.length > 0) popNative();
+        else if (sub === 'inventory' && inventoryBack.current?.()) return;
+        else if (sub === 'appleHome' && appleHomeBack.current?.()) return;
+        else if (sub !== 'main') setSub(houseLaterParent(sub));
+        else onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmRemove, sub, onClose, native.length, popNative]);
+
+  const settings = settingsQuery.data;
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const hasHaSource = settings?.sources.some((src) => src.engine === 'homeassistant') ?? false;
+  const historyImports = useHouseHistoryImports(
+    historyOn && hasHaSource ? burrow : null,
+    { limit: 20 },
+    {
+      // Follow a running import so the row counts up.
+      refetchInterval: (q) =>
+        q.state.data?.imports.some((job) => job.state === 'pending' || job.state === 'running')
+          ? 3_000
+          : false,
+    },
+  );
+  const shownName = settings ? formatHouseOwnName(settings.name, locale) : '';
+  const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
+
+  const handleSaveError = (err: unknown) => {
+    const ref = houseRefusal(err);
+    if (isHouseStaleRefusal(err)) {
+      void settingsQuery.refetch();
+    }
+    setErrorMsg(
+      formatHouseError(ref?.code, locale, { reason: ref?.reason, automationName: ref?.automationName }),
+    );
+  };
+
+  const roomsDraftBase = (s: HouseSettingsResponse) => ({
+    revision: s.revision,
+    groups: s.groups
+      .filter((g) => g.kind === 'rooms')
+      .map((g, i) => ({
+        id: g.id,
+        name: g.name,
+        position: i,
+        externalFloorId: g.externalFloorId,
+      })),
+    rooms: s.rooms.map((r, i) => ({
+      id: r.id,
+      groupId: r.groupId,
+      name: r.name,
+      icon: r.icon,
+      position: i,
+      externalAreaId: r.externalAreaId,
+    })),
+  });
+
+  const addConnection = async (s: HouseSettingsResponse, connectionId: string) => {
+    setErrorMsg(null);
+    try {
+      await roomsSet.mutateAsync({
+        ...roomsDraftBase(s),
+        addConnectionIds: [connectionId],
+      });
+      onToast(t('house.settings.saved'));
+      setSub('main');
+    } catch (err) {
+      handleSaveError(err);
+    }
+  };
+
+  const insideSensorLine = (() => {
+    if (!settings || settings.insideSensorIds.length === 0) return t('house.settings.insideTempNone');
+    const names = settings.insideSensorIds
+      .map((id) => {
+        const opt = settings.insideSensorOptions.find((o) => o.capabilityId === id);
+        return opt?.roomName ?? opt?.name ?? null;
+      })
+      .filter((x): x is string => Boolean(x));
+    const first = names[0];
+    if (!first) return t('house.settings.insideTempNone');
+    if (names.length === 1) return t('house.settings.insideTempFrom', { sensors: first });
+    const joined =
+      names.length === 2
+        ? `${names[0]} ${locale.startsWith('nl') ? 'en' : 'and'} ${names[1]}`
+        : names.join(', ');
+    return t('house.settings.insideTempFrom', { sensors: joined });
+  })();
+
+  const limitsLine = (() => {
+    const lim = settings?.climateLimits;
+    if (!lim || (lim.minTemp == null && lim.maxTemp == null)) return t('house.settings.tempLimitsNone');
+    return t('house.settings.tempLimitsRange', {
+      min: lim.minTemp != null ? formatHouseTemp(lim.minTemp, lim.unit, { decimals: 0, locale }) : '–',
+      max: lim.maxTemp != null ? formatHouseTemp(lim.maxTemp, lim.unit, { decimals: 0, locale }) : '–',
+    });
+  })();
+
+  const matchedUsers = (settings?.peopleMapping ?? []).filter((p) => p.confirmed && p.principalId).length;
+  const peopleLine =
+    matchedUsers > 0
+      ? t('house.settings.haUsersMatched', { count: matchedUsers })
+      : t('house.settings.haUsersNone');
+
+  const shownCount = useShownCount();
+  const technicalName = useTechnicalName(settings?.groups);
+
+  const countLabel = (
+    n: number,
+    noneKey: Parameters<typeof t>[0],
+    oneKey: Parameters<typeof t>[0],
+    manyKey: Parameters<typeof t>[0],
+  ) => (n === 0 ? t(noneKey) : n === 1 ? t(oneKey) : t(manyKey, { count: n }));
+
+  return (
+    <>
+      <div className={styles.scrim} onClick={onClose} aria-hidden="true" />
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        className={styles.sheet}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('house.settings.title')}
+      >
+        <div className={styles.shd}>
+          {sub !== 'main' || nativeTop ? (
+            <button
+              type="button"
+              className={cx(styles.btn, styles.btnSq)}
+              onClick={() => {
+                setErrorMsg(null);
+                if (nativeTop) popNative();
+                else if (sub === 'inventory' && inventoryBack.current?.()) return;
+                else if (sub === 'appleHome' && appleHomeBack.current?.()) return;
+                else setSub(houseLaterParent(sub));
+              }}
+              aria-label={t('common.back')}
+            >
+              <BackGlyph size={18} strokeWidth={1.8} />
+            </button>
+          ) : null}
+          <div>
+            <h2>{t('house.settings.title')}</h2>
+            <small>{t('house.settings.onlyYou')}</small>
+          </div>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.btnSq, styles.shdEnd)}
+            onClick={onClose}
+            aria-label={t('common.close')}
+          >
+            <CloseGlyph size={18} strokeWidth={1.8} />
+          </button>
+        </div>
+
+        <div ref={bodyRef} className={styles.sbd}>
+          {errorMsg ? (
+            <p className={styles.errorNote} role="alert">
+              {errorMsg}
+            </p>
+          ) : null}
+
+          {!settings ? (
+            <p className={styles.hint}>{t('common.loading')}</p>
+          ) : nativeTop?.kind === 'setup' ? (
+            <HouseSetupFlow
+              key={native.length}
+              burrow={burrow}
+              begin={nativeTop.begin}
+              onBack={popNative}
+              onOpenInstance={openInstance}
+            />
+          ) : nativeTop?.kind === 'instance' ? (
+            <HouseNativeInstancePage
+              key={nativeTop.instanceId}
+              burrow={burrow}
+              instanceId={nativeTop.instanceId}
+              rooms={settings.rooms}
+              escapeRef={nativeEscape}
+              onSetUp={(begin) => pushNative({ kind: 'setup', begin })}
+              onRemoved={(message) => {
+                onToast(message);
+                popNative();
+              }}
+              fromHa={({ sourceId, integration }) =>
+                hasHa ? (
+                  <HouseMoveFromHaSection
+                    burrow={burrow}
+                    nativeSourceId={sourceId}
+                    integration={integration}
+                    onPreview={(query) => pushNative({ kind: 'movePreview', query })}
+                    onOpenMove={openMove}
+                  />
+                ) : null
+              }
+            />
+          ) : nativeTop?.kind === 'moveSource' ? (
+            <HouseMoveSourcePage
+              key={nativeTop.haSourceId}
+              burrow={burrow}
+              haSourceId={nativeTop.haSourceId}
+              sourceName={settings.sources.find((s) => s.id === nativeTop.haSourceId)?.name ?? null}
+              onPreview={(query) => pushNative({ kind: 'movePreview', query })}
+              onOpenMove={openMove}
+              onOpenAutomations={() => pushNative({ kind: 'haAutomations', sourceId: nativeTop.haSourceId })}
+            />
+          ) : nativeTop?.kind === 'movePreview' ? (
+            <HouseMovePreviewPage
+              key={native.length}
+              burrow={burrow}
+              query={nativeTop.query}
+              onPrepared={openMove}
+              onOpenMove={openMove}
+            />
+          ) : nativeTop?.kind === 'move' ? (
+            <HouseMovePage
+              key={nativeTop.moveId}
+              burrow={burrow}
+              moveId={nativeTop.moveId}
+              escapeRef={nativeEscape}
+              onOpenHaAutomation={(target) => pushNative({ kind: 'haAutomation', target })}
+            />
+          ) : nativeTop?.kind === 'haAutomations' ? (
+            <HouseHaAutomationsPage
+              burrow={burrow}
+              sourceId={nativeTop.sourceId}
+              onOpen={(target) => pushNative({ kind: 'haAutomation', target })}
+            />
+          ) : nativeTop?.kind === 'haAutomation' ? (
+            <HouseHaAutomationPage
+              key={`${nativeTop.target.kind}:${nativeTop.target.haEntityId}`}
+              burrow={burrow}
+              target={nativeTop.target}
+              rooms={settings.rooms}
+              escapeRef={nativeEscape}
+            />
+          ) : sub === 'main' ? (
+            <>
+              <h3>{t('house.settings.sources')}</h3>
+              {settings.sources.map((src) => {
+                const line =
+                  !src.answering && src.downSince
+                    ? t('house.settings.sourceNotAnswering', {
+                        when: formatHouseTime(src.downSince, { locale }),
+                      })
+                    : src.readOnly
+                      ? src.engine === 'victron'
+                        ? t('house.settings.sourceReadOnly')
+                        : t('house.settings.sourceReadOnlyGeneric')
+                      : settings.rooms.length > 0
+                        ? t('house.settings.sourceAnswering', {
+                            devices: src.deviceCount,
+                            rooms: settings.rooms.length,
+                          })
+                        : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
+                return (
+                  <Fragment key={src.id}>
+                    <div
+                      className={cx(
+                        styles.ctl,
+                        src.engine === 'homeassistant' && moveMatches.isSuccess && styles.moveSourceRow,
+                      )}
+                    >
+                      <div className={styles.ctlTx}>
+                        <b>{src.name}</b>
+                        <small>{line}</small>
+                      </div>
+                      {src.connectionId ? (
+                        <div className={styles.ctlEnd}>
+                          {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
+                            <button
+                              type="button"
+                              className={cx(styles.btn, styles.btnSm)}
+                              onClick={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
+                            >
+                              {movingWords.source.title}
+                            </button>
+                          ) : null}
+                          <AppLink
+                            href={`/things/connection:${encodeURIComponent(src.connectionId)}`}
+                            className={cx(styles.btn, styles.btnSm)}
+                            onClick={onClose}
+                          >
+                            {t('house.settings.connection')}
+                          </AppLink>
+                        </div>
+                      ) : src.nativeInstanceId ? (
+                        <div className={styles.ctlEnd}>
+                          <button
+                            type="button"
+                            className={cx(styles.btn, styles.btnSm)}
+                            onClick={() => openInstance(src.nativeInstanceId as string)}
+                          >
+                            {nw.addSource.open}
+                          </button>
+                        </div>
+                      ) : null}
+                    </div>
+                    {inventory && src.engine === 'homeassistant' ? (
+                      <InventorySourceRow
+                        burrow={burrow}
+                        sourceId={src.id}
+                        onOpen={() => {
+                          setErrorMsg(null);
+                          setInventorySource(src.id);
+                          setSub('inventory');
+                        }}
+                      />
+                    ) : null}
+                    {src.engine === 'homeassistant' && historyImports.data ? (
+                      <HouseSourceHistoryRow sourceId={src.id} jobs={historyImports.data.imports} />
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+              {(nativeInstances.data?.instances ?? [])
+                .filter((inst) => !inst.sourceId)
+                .map((inst) => (
+                  <div key={inst.id} className={styles.ctl}>
+                    <div className={styles.ctlTx}>
+                      <b>{inst.title}</b>
+                      <small>{nw.instance.notInHouse}</small>
+                    </div>
+                    <div className={styles.ctlEnd}>
+                      <button
+                        type="button"
+                        className={cx(styles.btn, styles.btnSm)}
+                        onClick={() => openInstance(inst.id)}
+                      >
+                        {nw.addSource.open}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>{t('house.settings.addSource')}</b>
+                  <small>{t('house.settings.addSourceLine')}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    onClick={() => setSub('addSource')}
+                  >
+                    {t('house.settings.add')}
+                  </button>
+                </div>
+              </div>
+
+              <HouseMovingSection
+                burrow={burrow}
+                sources={settings.sources}
+                onOpenSource={(haSourceId) => pushNative({ kind: 'moveSource', haSourceId })}
+                onOpenAutomations={(sourceId) => pushNative({ kind: 'haAutomations', sourceId })}
+              />
+
+              <h3>{t('house.settings.roomsAndDevices')}</h3>
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>
+                    {t('house.settings.roomsSummary', {
+                      rooms: settings.rooms.length,
+                      groups: roomGroups.length,
+                    })}
+                  </b>
+                  <small>{t('house.settings.roomsLine')}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    onClick={() => setSub('rooms')}
+                  >
+                    {t('house.forYouChange')}
+                  </button>
+                </div>
+              </div>
+              {/* Only a box that counts them also lists them (`house.devices`' doors and technical lists). */}
+              {settings.counts.doors !== undefined ? (
+                <div className={styles.ctl} data-house-settings-list="doors">
+                  <div className={styles.ctlTx}>
+                    <b>{t('house.doors')}</b>
+                    <small>{shownCount(settings.counts.doors)}</small>
+                  </div>
+                  <div className={styles.ctlEnd}>
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm)}
+                      aria-label={`${t('house.forYouChange')}: ${t('house.doors')}`}
+                      onClick={() => setSub('doors')}
+                    >
+                      {t('house.forYouChange')}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              {settings.counts.technical !== undefined ? (
+                <div className={styles.ctl} data-house-settings-list="technical">
+                  <div className={styles.ctlTx}>
+                    <b>{technicalName}</b>
+                    <small>{shownCount(settings.counts.technical)}</small>
+                  </div>
+                  <div className={styles.ctlEnd}>
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm)}
+                      aria-label={`${t('house.forYouChange')}: ${technicalName}`}
+                      onClick={() => setSub('technical')}
+                    >
+                      {t('house.forYouChange')}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>
+                    {countLabel(
+                      settings.counts.toPlace,
+                      'house.settings.toPlaceNone',
+                      'house.settings.toPlaceOne',
+                      'house.settings.toPlace',
+                    )}
+                  </b>
+                  <small>{t('house.settings.toPlaceLine')}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    disabled={settings.counts.toPlace === 0}
+                    onClick={() => setSub('toPlace')}
+                  >
+                    {t('house.settings.place')}
+                  </button>
+                </div>
+              </div>
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>
+                    {countLabel(
+                      settings.counts.toMark,
+                      'house.settings.toMarkNone',
+                      'house.settings.toMarkOne',
+                      'house.settings.toMark',
+                    )}
+                  </b>
+                  <small>{t('house.settings.toMarkLine')}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    disabled={settings.counts.toMark === 0}
+                    onClick={() => setSub('toMark')}
+                  >
+                    {t('house.settings.mark')}
+                  </button>
+                </div>
+              </div>
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>
+                    {countLabel(
+                      settings.counts.gone,
+                      'house.settings.goneNone',
+                      'house.settings.goneOne',
+                      'house.settings.gone',
+                    )}
+                  </b>
+                  <small>{t('house.settings.goneLine')}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    disabled={settings.counts.gone === 0}
+                    onClick={() => setSub('gone')}
+                  >
+                    {t('house.settings.remove')}
+                  </button>
+                </div>
+              </div>
+              {settings.excludedEntities.length > 0 ? (
+                <div className={styles.ctl}>
+                  <div className={styles.ctlTx}>
+                    <b>{t('house.settings.excluded', { count: settings.excludedEntities.length })}</b>
+                    <small>{t('house.settings.excludedLine')}</small>
+                  </div>
+                </div>
+              ) : null}
+
+              <h3>{t('house.settings.comfort')}</h3>
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>{t('house.settings.insideTemp')}</b>
+                  <small>{insideSensorLine}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    onClick={() => setSub('insideTemp')}
+                  >
+                    {t('house.forYouChange')}
+                  </button>
+                </div>
+              </div>
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>{t('house.settings.tempLimits')}</b>
+                  <small>{limitsLine}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    onClick={() => setSub('limits')}
+                  >
+                    {t('house.forYouChange')}
+                  </button>
+                </div>
+              </div>
+
+              <h3>{t('house.settings.people')}</h3>
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>{t('house.settings.haUsers')}</b>
+                  <small>{peopleLine}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    onClick={() => setSub('people')}
+                  >
+                    {t('house.settings.check')}
+                  </button>
+                </div>
+              </div>
+              <HouseMemberRows
+                members={settings.members}
+                assistantName={assistantName}
+                onOpen={(principalId) => {
+                  setErrorMsg(null);
+                  setMemberId(principalId);
+                  setSub('member');
+                }}
+              />
+
+              <HouseSpotRow settings={settings} onOpen={() => setSub('spot')} />
+
+              <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
+
+              {appleHome ? (
+                <AppleHomeSettingsRow
+                  burrow={burrow}
+                  onOpen={() => {
+                    setErrorMsg(null);
+                    setSub('appleHome');
+                  }}
+                />
+              ) : null}
+
+              <HouseRoomScreensSection
+                burrow={burrow}
+                locale={locale}
+                onOpen={(page) => {
+                  setErrorMsg(null);
+                  setRoomScreenPage(page);
+                  setSub('roomScreen');
+                }}
+              />
+
+              <h3>{t('house.settings.thisHouse')}</h3>
+              <div className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>{t('house.settings.removeHouse')}</b>
+                  <small>{t('house.settings.removeHouseLine')}</small>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm, styles.btnDanger)}
+                    onClick={() => {
+                      setRemoveTyped('');
+                      setConfirmRemove(true);
+                    }}
+                  >
+                    {t('house.settings.remove')}
+                  </button>
+                </div>
+              </div>
+            </>
+          ) : isHouseLaterSub(sub) ? (
+            <HouseLaterSettingsView
+              burrow={burrow}
+              sub={sub}
+              settings={settings}
+              roomsDraftBase={roomsDraftBase}
+              setSub={setSub}
+              onToast={onToast}
+              onError={setErrorMsg}
+            />
+          ) : sub === 'addSource' ? (
+            <HouseNativeAddSource
+              burrow={burrow}
+              settings={settings}
+              busy={roomsSet.isPending}
+              onAddConnection={(connectionId) => void addConnection(settings, connectionId)}
+              onSetUp={(begin) => pushNative({ kind: 'setup', begin })}
+              onOpenInstance={openInstance}
+              connectionsFallback={
+                <AddSourceSubView
+                  settings={settings}
+                  busy={roomsSet.isPending}
+                  onAdd={(connectionId) => addConnection(settings, connectionId)}
+                />
+              }
+            />
+          ) : sub === 'rooms' ? (
+            <RoomsGroupsSubView
+              settings={settings}
+              busy={roomsSet.isPending}
+              onSave={async (draft) => {
+                setErrorMsg(null);
+                try {
+                  await roomsSet.mutateAsync(draft);
+                  onToast(t('house.settings.saved'));
+                  setSub('main');
+                } catch (err) {
+                  handleSaveError(err);
+                }
+              }}
+            />
+          ) : sub === 'doors' || sub === 'technical' ? (
+            (() => {
+              const List = sub === 'doors' ? DoorsSubView : TechnicalSubView;
+              return (
+                <List
+                  burrow={burrow}
+                  settings={settings}
+                  busy={devicesSet.isPending}
+                  onUpdate={async (input, options) => {
+                    setErrorMsg(null);
+                    try {
+                      await devicesSet.mutateAsync(input);
+                      if (!options?.quiet) onToast(t('house.settings.saved'));
+                      return true;
+                    } catch (err) {
+                      handleSaveError(err);
+                      return false;
+                    }
+                  }}
+                  onToast={onToast}
+                />
+              );
+            })()
+          ) : sub === 'toPlace' || sub === 'toMark' || sub === 'gone' ? (
+            <DevicesSubView
+              burrow={burrow}
+              filter={sub === 'toPlace' ? 'to_place' : sub === 'toMark' ? 'to_mark' : 'gone'}
+              rooms={settings.rooms}
+              busy={devicesSet.isPending}
+              onUpdate={async (input) => {
+                setErrorMsg(null);
+                try {
+                  await devicesSet.mutateAsync(input);
+                  onToast(t('house.settings.saved'));
+                } catch (err) {
+                  handleSaveError(err);
+                }
+              }}
+            />
+          ) : sub === 'insideTemp' ? (
+            <InsideTempSubView
+              settings={settings}
+              busy={roomsSet.isPending}
+              onSave={async (ids) => {
+                setErrorMsg(null);
+                try {
+                  await roomsSet.mutateAsync({ ...roomsDraftBase(settings), insideSensorIds: ids });
+                  onToast(t('house.settings.saved'));
+                  setSub('main');
+                } catch (err) {
+                  handleSaveError(err);
+                }
+              }}
+            />
+          ) : sub === 'limits' ? (
+            <LimitsSubView
+              settings={settings}
+              busy={roomsSet.isPending}
+              onSave={async (limits, unit) => {
+                setErrorMsg(null);
+                try {
+                  await roomsSet.mutateAsync({
+                    ...roomsDraftBase(settings),
+                    climateLimits: limits,
+                    temperatureUnit: unit,
+                  });
+                  onToast(t('house.settings.saved'));
+                  setSub('main');
+                } catch (err) {
+                  handleSaveError(err);
+                }
+              }}
+            />
+          ) : sub === 'member' ? (
+            (() => {
+              const member = settings.members.find((m) => m.principalId === memberId);
+              return member ? (
+                <HouseMemberSubView
+                  key={member.principalId}
+                  burrow={burrow}
+                  member={member}
+                  assistantName={assistantName}
+                  onSaved={(message) => {
+                    onToast(message);
+                    setSub('main');
+                  }}
+                  onError={setErrorMsg}
+                  onLeave={onClose}
+                />
+              ) : null;
+            })()
+          ) : sub === 'appleHome' ? (
+            <HouseAppleHomeSubView
+              burrow={burrow}
+              rooms={settings.rooms}
+              backRef={appleHomeBack}
+              onToast={onToast}
+            />
+          ) : sub === 'inventory' && inventorySource ? (
+            <HouseInventorySubView
+              burrow={burrow}
+              sourceId={inventorySource}
+              backRef={inventoryBack}
+              onToast={onToast}
+              onPage={toTop}
+            />
+          ) : sub === 'roomScreen' ? (
+            <HouseRoomScreenPage
+              burrow={burrow}
+              locale={locale}
+              page={roomScreenPage}
+              rooms={settings.rooms}
+              onDone={() => setSub('main')}
+              onToast={onToast}
+            />
+          ) : (
+            <PeopleMappingSubView
+              settings={settings}
+              principals={(bootstrap?.principals ?? []).filter((p) => p.kind === 'person')}
+              busy={peopleSet.isPending}
+              onSave={async (mappings) => {
+                setErrorMsg(null);
+                try {
+                  await peopleSet.mutateAsync({ mappings });
+                  onToast(t('house.settings.saved'));
+                  setSub('main');
+                } catch (err) {
+                  handleSaveError(err);
+                }
+              }}
+            />
+          )}
+        </div>
+      </div>
+
+      {confirmRemove && settings ? (
+        <>
+          <div
+            className={cx(styles.scrim, styles.scrimTop)}
+            onClick={() => setConfirmRemove(false)}
+            aria-hidden="true"
+          />
+          <div
+            ref={removeDialogRef}
+            tabIndex={-1}
+            className={styles.dialog}
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t('house.settings.removeHouseTitle', { name: shownName })}
+          >
+            <h2>{t('house.settings.removeHouseTitle', { name: shownName })}</h2>
+            <p>{t('house.settings.removeHouseBody', { name: shownName })}</p>
+            <input
+              type="text"
+              className={styles.input}
+              value={removeTyped}
+              onChange={(e) => setRemoveTyped(e.target.value)}
+              placeholder={t('house.settings.removeHousePlaceholder', { name: shownName })}
+              aria-label={t('house.settings.removeHousePlaceholder', { name: shownName })}
+            />
+            <div className={cx(styles.rowEnd, styles.fieldRow)}>
+              <button type="button" className={styles.btn} onClick={() => setConfirmRemove(false)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnDanger)}
+                disabled={removeHouse.isPending || removeTyped.trim() !== shownName}
+                onClick={async () => {
+                  setErrorMsg(null);
+                  try {
+                    // The person types the name as it shows; the box checks the name it has.
+                    await removeHouse.mutateAsync({ name: settings.name });
+                    setConfirmRemove(false);
+                    onToast(t('house.toast.removedHouse'));
+                    onRemoved();
+                  } catch (err) {
+                    setConfirmRemove(false);
+                    handleSaveError(err);
+                  }
+                }}
+              >
+                {t('house.settings.removeHouseConfirm')}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** The Home Assistant source's inventory row: what it has, read last time, and the way in. */
+function InventorySourceRow({
+  burrow,
+  sourceId,
+  onOpen,
+}: {
+  burrow: string;
+  sourceId: string;
+  onOpen: () => void;
+}) {
+  const { tag: locale } = useWebI18n();
+  const w = houseInventoryWords(locale);
+  const read = useHouseInventory(burrow, { sourceId, section: 'integrations', limit: 1 });
+  return (
+    <div className={styles.ctl}>
+      <div className={styles.ctlTx}>
+        <b>{w.title}</b>
+        <small>{formatInventoryRowLine(read.data?.summary, locale)}</small>
+      </div>
+      <div className={styles.ctlEnd}>
+        <button
+          type="button"
+          className={cx(styles.btn, styles.btnSm)}
+          onClick={onOpen}
+          aria-label={`${w.open} ${w.title}`}
+        >
+          {w.open}
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -32,6 +32,10 @@ export interface SessionHandlerContext<E extends AnyEndpoint> {
    * undefined for the assistant, tests and anything else outside an app's session, which get today's.
    */
   protocolMinor?: number | undefined;
+  /** True when the session belongs to an enrolled room/desk screen (screens never receive House People). */
+  roomScreen?: boolean | undefined;
+  /** The asking session's own key, for what ends with the session (a setup left open); undefined outside a session. */
+  sessionKey?: string | undefined;
 }
 
 export interface RunnerHandlerContext<E extends AnyEndpoint> extends SessionHandlerContext<E> {
@@ -45,7 +49,20 @@ export type Handler<E extends AnyEndpoint> = (
   ctx: HandlerContext<E>,
 ) => Promise<z.input<E['response']> | Raw>;
 
-/** A handler result sent as is (CSV, custom status). */
+/** A streamed raw body (e.g. a streamed ZIP export) that yields chunks on demand without whole-file buffering. */
+export class RawStream {
+  constructor(
+    readonly open: (signal: AbortSignal) => AsyncIterable<Uint8Array>,
+    readonly options: {
+      /** Called when streaming starts; returns a cleanup callback. Calling `stop` resets the stream as forbidden. */
+      onStart?: (stop: () => void) => () => void;
+      /** Re-checked right before sending bytes; returning false resets the stream as forbidden. */
+      checkReady?: () => Promise<boolean>;
+    } = {},
+  ) {}
+}
+
+/** A handler result sent as is (CSV, streamed ZIP, custom status). */
 export class Raw {
   constructor(
     readonly body: unknown,

@@ -1,8 +1,8 @@
 /**
  * *Book all*'s run, apart from the screen: each ready draft in turn, and right after each the payments the box books
- * with it. A draft that needs a look is skipped with its reason; one that can't be booked stops the run. A payment
- * that gets a reason to look once its receipt is booked, or can't be booked, is named with its reason, and the run
- * goes on.
+ * with it. A draft that needs a look is skipped with its reason, and so is one an earlier booking of the run made again;
+ * one that can't be booked stops the run. A payment that gets a reason to look once its receipt is booked, or can't be
+ * booked, is named with its reason, and the run goes on.
  */
 import type { BookAllFollower } from './receiptModel';
 
@@ -30,6 +30,8 @@ export async function runBookAll(
     approve: (proposal: { id: string; version: number }) => Promise<unknown>;
     /** The words of a refusal that asks for a look, else null. */
     lookWords: (error: unknown) => string | null;
+    /** The words of a refusal of a draft made again meanwhile, else null (a ready draft's is skipped). */
+    outdatedWords?: (error: unknown) => string | null;
     /** The words of any other refusal. */
     words: (error: unknown) => string;
   },
@@ -40,7 +42,7 @@ export async function runBookAll(
       await deps.approve(step.proposal);
       out.booked += 1;
     } catch (error) {
-      const look = deps.lookWords(error);
+      const look = deps.lookWords(error) ?? deps.outdatedWords?.(error) ?? null;
       if (look !== null) {
         out.skipped.push({ key: step.key, reason: look });
         continue;

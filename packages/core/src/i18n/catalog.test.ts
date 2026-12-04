@@ -187,6 +187,8 @@ describe('schedules', () => {
     expect(cronWords('0 9 2 * *', 'nl')).toBe('Op de 2e van elke maand om 09:00');
     expect(cronWords('0 9 2 * *')).toBe('On the 2nd of every month at 09:00');
     expect(cronWords('0 9 * * 1,4', 'nl')).toBe('Elke maandag en donderdag om 09:00');
+    expect(cronWords('30 6 * * 1,2,3,4,5')).toBe('Every weekday at 06:30');
+    expect(cronWords('30 6 * * fri,mon,tue,wed,thu', 'nl')).toBe('Elke werkdag om 06:30');
     expect(describeSchedule({ kind: 'interval', everyMinutes: 30 } as never, 'UTC', 'nl')).toBe(
       'Elke 30 minuten',
     );

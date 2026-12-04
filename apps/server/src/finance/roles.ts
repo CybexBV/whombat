@@ -8,19 +8,25 @@ import { AccountRole, type FinanceAccount, type FormKind } from '@whombat/core';
 import {
   FUTURE_NON_PURCHASE_ROLES,
   NON_PURCHASE_ACCOUNT_ROLES,
+  PRIVATE_ACCOUNT_ROLES,
   RECEIPT_NON_PURCHASE_ROLES,
   rolesFor,
 } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, FINANCE_MINOR, FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_FORMS_MINOR,
+  FINANCE_MINOR,
+  FINANCE_RECEIPTS_MINOR,
+} from '@whombat/protocol/session';
 import { financeError } from './module';
 
 /** Roles this running runtime's contract (`AccountRole`) knows. */
 export const KNOWN_ACCOUNT_ROLES: ReadonlySet<string> = new Set(AccountRole.options);
 
 /**
- * Release B's new roles (and the later `cash`): release B's are written once its release gate allows
- * (`financeRolesReady()`), `cash` once its own does (`RECEIPT_ROLES`); visible from `FINANCE_FORMS_MINOR` (`cash` from
- * `FINANCE_RECEIPTS_MINOR`).
+ * Release B's and eenmanszaak's non-purchase roles (`transit`, `vat_settlement`, `vpb_payable`, `private_withdrawals`,
+ * `private_deposits`), all guarded by the rollback release gate (`financeRolesReady()`), and the later `cash`, written
+ * once its own release gate allows too (`RECEIPT_ROLES`) and visible from `FINANCE_RECEIPTS_MINOR`.
  */
 export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set([
   ...NON_PURCHASE_ACCOUNT_ROLES,
@@ -37,6 +43,7 @@ export const RECEIPT_ROLES: ReadonlySet<string> = new Set(RECEIPT_NON_PURCHASE_R
 export const ACCOUNT_ROLE_MINOR: Readonly<Record<string, number | null>> = {
   ...Object.fromEntries(AccountRole.options.map((r) => [r, FINANCE_MINOR] as const)),
   ...Object.fromEntries(NON_PURCHASE_ACCOUNT_ROLES.map((r) => [r, FINANCE_FORMS_MINOR] as const)),
+  ...Object.fromEntries(PRIVATE_ACCOUNT_ROLES.map((r) => [r, FINANCE_EENMANSZAAK_MINOR] as const)),
   ...Object.fromEntries(FUTURE_NON_PURCHASE_ROLES.map((r) => [r, null] as const)),
   ...Object.fromEntries(RECEIPT_NON_PURCHASE_ROLES.map((r) => [r, FINANCE_RECEIPTS_MINOR] as const)),
 };

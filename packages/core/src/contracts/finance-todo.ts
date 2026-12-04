@@ -16,6 +16,7 @@ import {
   QuestionReason,
   TodoGroup,
 } from '../domain/finance.js';
+import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 
 // The same paging and path as the rest of Finance's contract.
@@ -32,8 +33,12 @@ export const FinanceTodoQuery = z.object({
   group: TodoGroup.optional(),
   /** Only the questions with this reason (what an Inbox item opens); the counts stay over everything. */
   reason: QuestionReason.optional(),
-  /** Only bank-line items that aren't questions (`new` lines and their drafts; from session minor 40). */
-  only: z.enum(['bank']).optional(),
+  /**
+   * Subset filter for To do: `bank` (waiting bank lines and drafts, from FINANCE_ANSWERS_MINOR),
+   * `overdue` (unpaid sales invoices past their due date) or `deadlines` (tax, KVK and handover dates,
+   * from FINANCE_DEADLINES_MINOR).
+   */
+  only: z.enum(['bank', 'overdue', 'deadlines']).optional(),
   ...Page,
 });
 export const FinanceTodoList = z.object({
@@ -43,6 +48,11 @@ export const FinanceTodoList = z.object({
   counts: FinanceTodoCounts,
   /** Business setup strips for form/VAT filing confirmation and missing strip roles (from FINANCE_FORMS_MINOR). */
   strips: z.array(FinanceTodoStrip).max(FINANCE_ADMINISTRATIONS_MAX).optional(),
+  /** Year-end checklists open and not yet handed to the accountant, per business and year (from session minor 44). */
+  yearEnd: z
+    .array(FinanceTodoYearEnd)
+    .max(FINANCE_ADMINISTRATIONS_MAX * YEAR_END_OPEN_MAX)
+    .optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 

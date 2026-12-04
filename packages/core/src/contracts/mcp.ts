@@ -33,6 +33,7 @@ import { ConnectorProvider, type ConnectorService } from '../domain/connectors.j
 import { ConversationKind } from '../domain/conversation.js';
 import { FinanceDocumentReportInput } from '../domain/finance-ai-reading.js';
 import { FindMyPersonId } from '../domain/hosts-findmy.js';
+import { HouseCapabilityKind, HouseDeviceClass, HouseEngineKind } from '../domain/house.js';
 import {
   LOOK_FIX_LABEL_MAX,
   LOOK_FIX_STEP_MAX,
@@ -60,11 +61,21 @@ import { RunStatus } from '../domain/run.js';
 import { AnswerAction, SearchFilter, SearchResult } from '../domain/search.js';
 import { UpdateNoteInput } from '../domain/update-note.js';
 import {
+  HouseAutomationSpot,
+  HouseHelperDefinition,
+  HouseHelperState,
+  HousePresenceState,
+  HouseSequenceDefinition,
+} from '../house/automations/model.js';
+import {
   AnswerId,
   AttachmentId,
   AutomationPlanId,
   ConnectionId,
   ConversationId,
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseSceneId,
   MessageId,
   PlanId,
   PrincipalId,
@@ -89,6 +100,8 @@ import { DEPLOY_MCP_TOOLS } from './mcp-deploy.js';
 import { FEEDBACK_MCP_TOOLS } from './mcp-feedback.js';
 import { FINANCE_MCP_TOOLS } from './mcp-finance.js';
 import { GUIDE_MCP_TOOLS } from './mcp-guides.js';
+import { HOUSE_MCP_TOOLS } from './mcp-house.js';
+import { HOUSE_ALARM_MCP_TOOLS } from './mcp-house-alarm.js';
 import { NEWS_MCP_TOOLS } from './mcp-news.js';
 import { ONE_MCP_TOOLS } from './mcp-one.js';
 import { PAGES_MCP_TOOLS } from './mcp-pages.js';
@@ -254,6 +267,44 @@ export const AgentHelpdeskConnection = z.object({
   working: z.boolean(),
 });
 export type AgentHelpdeskConnection = z.infer<typeof AgentHelpdeskConnection>;
+
+/** Compact Whombat House context handed to Dusty by `automation_read` when authoring house automations. */
+export const AgentHouseContext = z.object({
+  devices: z
+    .array(
+      z.object({
+        deviceId: HouseDeviceId,
+        name: z.string(),
+        roomName: z.string().nullable(),
+        engine: HouseEngineKind,
+        deviceClass: HouseDeviceClass,
+        capabilities: z.array(
+          z.object({
+            capabilityId: HouseCapabilityId,
+            name: z.string(),
+            kind: HouseCapabilityKind,
+            readOnly: z.boolean(),
+          }),
+        ),
+      }),
+    )
+    .max(300),
+  helpers: z
+    .array(
+      z.object({
+        definition: HouseHelperDefinition,
+        state: HouseHelperState,
+      }),
+    )
+    .max(100),
+  sequences: z.array(HouseSequenceDefinition).max(100),
+  scenes: z.array(z.object({ id: HouseSceneId, name: z.string() })).max(100),
+  spot: HouseAutomationSpot.nullable(),
+  people: z
+    .array(z.object({ principalId: PrincipalId, name: z.string(), state: HousePresenceState }))
+    .max(50),
+});
+export type AgentHouseContext = z.infer<typeof AgentHouseContext>;
 
 /**
  * A server whose UPS Whombat sees, with the ready-made automation that shuts the servers down safely when the power
@@ -827,6 +878,7 @@ export const MCP_TOOLS = {
       helpdeskConnections: z.array(AgentHelpdeskConnection).max(50).optional(),
       upsServers: z.array(AgentUpsServer).max(20).optional(),
       channels: z.array(AgentChannel).max(200).optional(),
+      house: AgentHouseContext.optional(),
       guide: z.string().optional(),
     }),
     requiredKey: null,
@@ -1014,6 +1066,8 @@ export const MCP_TOOLS = {
   // The owner's books (Whombat finance.md): read, drafted as the assistant's, and every act on the owner's card; only in
   // the owner's own turns while Finance is on.
   ...FINANCE_MCP_TOOLS,
+  // Whombat House tools for the assistant: reads projected for the asker, permitted actions as their tap, doors on a card.
+  ...HOUSE_MCP_TOOLS,
   // The council the agent leads (Whombat council.md): members as T3 Code threads; only in the person's turn.
   ...COUNCIL_MCP_TOOLS,
   // Tasks the agent hands to T3 Code from a checklist card (Whombat delegate.md): only in the person's turn.
@@ -1037,6 +1091,8 @@ export const MCP_TOOLS = {
   ...ONE_MCP_TOOLS,
   // A change made outside connection_call, for Done recently (0.91, CT-402; Whombat home-redesign.md HR-03): every agent.
   ...CHANGE_MCP_TOOLS,
+  // Whombat House alarm mode (session minor 55): status and arming only (never disarming).
+  ...HOUSE_ALARM_MCP_TOOLS,
 } as const;
 
 export type McpToolName = keyof typeof MCP_TOOLS;

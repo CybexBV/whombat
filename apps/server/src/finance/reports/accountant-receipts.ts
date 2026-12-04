@@ -1,5 +1,5 @@
 /**
- * *For your accountant*'s receipts (from session minor 45): each posted receipt in the period whose typed facts leave
+ * *For your accountant*'s receipts (from session minor 62): each posted receipt in the period whose typed facts leave
  * a case to the accountant (over €100, a staff stay, gifts and staff provisions under the €227 rule, a mixed
  * business's split, a receipt drafted in a later month, fuel VAT kept for own money), whatever VAT the owner deducted.
  * Its amount is what the booking holds, in the books' currency (a receipt in pounds at its rate), as the list and its

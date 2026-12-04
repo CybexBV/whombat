@@ -55,6 +55,12 @@ import { type FirstDayFixture, firstDayFixtureOf } from './firstDayFixtures';
 import { createGatewayFixtures, type GatewayFixtureKind } from './gatewayFixtures';
 import { createHostFixtures } from './hostFixtures';
 import { createHostsFixtureLayer, type HostsFixtureLayer } from './hostsFixtures';
+import {
+  createHouseFixtures,
+  type HouseFixtureKind,
+  type HouseMovingFixtureKind,
+  type HouseNativeFixtureKind,
+} from './houseFixtures';
 import { createInboxFixtures } from './inboxFixtures';
 import { createKeptSiteFixtures } from './keptSiteFixtures';
 import { createLocalModelFixtures } from './localModelFixtures';
@@ -361,6 +367,16 @@ export interface WebFixtureOptions {
    * `whombat:fixture-finance`, else off.
    */
   finance?: FinanceFixtureKind;
+  /** Whombat House (`houseFixtures.ts`): `seeded` Sam's house, `down` HA not answering, `setup` preview, else `off`. */
+  house?: HouseFixtureKind;
+  /** The house's own integrations (`houseFixtures.ts`): `seeded` set up and found, `starting` a fresh box, else `off`. */
+  houseNative?: HouseNativeFixtureKind;
+  /** The house's made-up history and energy (`houseFixtures.ts`); off unless asked for. */
+  houseHistory?: boolean;
+  /** How long a made-up button press or pairing window waits before it answers (ms). */
+  houseNativeWaitMs?: number;
+  /** Moving devices off Home Assistant and its automations (`houseFixtures.ts`): `seeded`, else `off`. */
+  houseMoving?: HouseMovingFixtureKind;
   /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
@@ -1044,6 +1060,19 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
     };
   }
   {
+    // Whombat House (`houseFixtures.ts`): Sam's made-up house matching house.html, off unless asked for.
+    const inner = out;
+    const house = houseFixturesFor(options);
+    out = async (input, init) => {
+      const req = input instanceof Request ? input : new Request(input, init);
+      if (signedIn) {
+        const own = await house.handle(req.clone());
+        if (own) return own;
+      }
+      return inner(req);
+    };
+  }
+  {
     // What's protected and restore tests (Whombat backup-trust.md), over the servers' guest pages it adds results to.
     const inner = out;
     const prot = createProtectedFixtures(protectedFixtureKind(options.protected));
@@ -1146,6 +1175,27 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
     };
   }
   return out;
+}
+
+/**
+ * The House world of these options, made once per options object so the REST side (`createWebFixtureFetch`) and the
+ * session's own ops (`fixtureWorld.ts`: room screens) share its rooms and screens.
+ */
+const houseWorlds = new WeakMap<WebFixtureOptions, ReturnType<typeof createHouseFixtures>>();
+export function houseFixturesFor(options: WebFixtureOptions) {
+  const known = houseWorlds.get(options);
+  if (known) return known;
+  const houseViewer = channelsSeeded(options.channels);
+  const made = createHouseFixtures({
+    kind: options.house,
+    native: options.houseNative,
+    nativeWaitMs: options.houseNativeWaitMs,
+    history: options.houseHistory,
+    moving: options.houseMoving,
+    viewer: houseViewer && houseViewer !== 'owner' ? 'member' : 'owner',
+  });
+  houseWorlds.set(options, made);
+  return made;
 }
 
 /**

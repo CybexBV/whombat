@@ -140,7 +140,7 @@ export const financeItemAnswer = financeCommand({
         },
         ownerId,
       );
-      await afterReversal(tx, ctx, reversed.reversedEntryId);
+      await afterReversal(tx, ctx, reversed.reversedEntryId, ownerId);
       const back = await lockDossier(tx, ctx, dossier.id);
       await saveDossier(
         tx,

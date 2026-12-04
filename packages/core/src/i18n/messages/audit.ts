@@ -60,4 +60,5 @@ export const AUDIT = splitPairs({
   'audit.link.plan': ['Open plan', 'Plan openen'],
   'audit.link.automation_run': ['Open automation run', 'Uitvoering openen'],
   'audit.link.work': ['Open Work', 'Werk openen'],
+  'audit.link.house': ['Open House', 'Huis openen'],
 });

@@ -10,6 +10,7 @@ import {
   type AgentFindMyPerson,
   type AgentHelpdeskConnection,
   type AgentHomeConnection,
+  type AgentHouseContext,
   type AgentMailConnection,
   type AgentTrackerConnection,
   type AgentUpsServer,
@@ -33,6 +34,7 @@ import { keptPlaces } from '../hosts/findmy-places';
 import { toHostServerDetail } from '../hosts/map';
 import { serverThingId } from '../hosts/quiet-lines';
 import { hostsFor, WHOMBAT_ACTOR } from '../hosts/service';
+import { houseContextForAgent } from '../house/automations-agent';
 import { burrowLocale } from '../i18n/locale';
 import { forbidden } from '../lib/errors';
 import { personMailConnections } from '../mail-triggers/index';
@@ -45,6 +47,7 @@ import {
   DIRECT_AUTOMATIONS_LATER,
   FIND_MY_AUTOMATIONS_LATER,
   HELPDESK_AUTOMATIONS_LATER,
+  HOUSE_AUTOMATIONS_LATER,
   MAIL_AUTOMATIONS_LATER,
   THING_AUTOMATIONS_LATER,
 } from './release-gate';
@@ -226,7 +229,7 @@ async function upsServersOf(ctx: ToolContext): Promise<AgentUpsServer[]> {
  * The guide while automations the release before them can't run wait for the next update (release-gate.ts): what the
  * person is told when they ask for one, before the rest. draft_automation refuses them with the same line.
  */
-const LATER_GUIDE = `Not on this Whombat yet: ${MAIL_AUTOMATIONS_LATER} ${ACTION_AUTOMATIONS_LATER} ${THING_AUTOMATIONS_LATER} ${DIRECT_AUTOMATIONS_LATER} ${HELPDESK_AUTOMATIONS_LATER} Draft none of these until then; when the person asks for one, tell them that line.
+const LATER_GUIDE = `Not on this Whombat yet: ${MAIL_AUTOMATIONS_LATER} ${ACTION_AUTOMATIONS_LATER} ${THING_AUTOMATIONS_LATER} ${DIRECT_AUTOMATIONS_LATER} ${HELPDESK_AUTOMATIONS_LATER} ${HOUSE_AUTOMATIONS_LATER} Draft none of these until then; when the person asks for one, tell them that line.
 
 ${AUTOMATION_AUTHORING_GUIDE}`;
 
@@ -281,8 +284,16 @@ export async function automationsForAgent(
     helpdeskConnections: await helpdeskConnectionsOf(db, ctx.burrowId),
     upsServers: await upsServersOf(ctx),
     channels: await channelsOf(db, ctx.burrowId),
+    ...(await houseOf(ctx)),
     guide: await guideNow(ctx),
   };
+}
+
+/** The house Dusty writes house automations for, once this Whombat runs them. */
+async function houseOf(ctx: ToolContext): Promise<{ house?: AgentHouseContext }> {
+  if (!(await ctx.services.newerAutomations.houseAutomationsReady())) return {};
+  const house = await houseContextForAgent(ctx.services.db, ctx.services, ctx.burrowId);
+  return house ? { house } : {};
 }
 
 /** The authoring guide, led by what waits for the next update on this Whombat. */
@@ -294,6 +305,7 @@ async function guideNow(ctx: ToolContext): Promise<string> {
     ...((await gate.thingsReady()) ? [] : [THING_AUTOMATIONS_LATER]),
     ...((await gate.directReady()) ? [] : [DIRECT_AUTOMATIONS_LATER]),
     ...((await gate.helpdeskReady()) ? [] : [HELPDESK_AUTOMATIONS_LATER]),
+    ...((await gate.houseAutomationsReady()) ? [] : [HOUSE_AUTOMATIONS_LATER]),
   ];
   return later.length ? laterGuide(later) : AUTOMATION_AUTHORING_GUIDE;
 }

@@ -194,6 +194,8 @@ export interface PlanOptions {
   /** Whether a dossier that has everything becomes `ready` by itself (after a reopen it waits for the person). */
   promote: boolean;
   duplicates: DuplicateRule;
+  /** The rate the owner gives in this same change, books' currency per unit: a credit note's link is measured at it. */
+  fxRate?: string | undefined;
   /** A receipt the owner added, planned before its document is attached (intake): it waits to be typed. */
   receiptUpload?: boolean;
 }
@@ -250,8 +252,10 @@ export async function planDossier(tx: Tx, next: DossierRow, options: PlanOptions
     }
   }
   // A credit note in a business, linked to an invoice it can't settle safely, waits for the owner to link the right
-  // one (or say to book it on a paid one anyway): booking never falls back to the number it names.
-  if (next.adminId && (await creditItem(tx, next)).link === 'ask') wanted.add('credit_link');
+  // one (or say to book it on a paid one anyway): booking never falls back to the number it names. At the rate the
+  // owner gives with this change, when they give one.
+  const atRate = options.fxRate ? { atRate: options.fxRate } : {};
+  if (next.adminId && (await creditItem(tx, next, atRate)).link === 'ask') wanted.add('credit_link');
   // A receipt the owner added waits to be typed: what reading found never books it alone, even when confirmed.
   const untyped =
     options.receiptUpload === true

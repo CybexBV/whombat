@@ -57,6 +57,10 @@ export const NL_FINANCE_ANSWERS = {
   'fin.ans.vat': 'Btw',
   'fin.ans.vpb': 'Vennootschapsbelasting (vpb)',
   'fin.ans.payroll': 'Loon',
+  'fin.ans.money_to_you': 'Geld naar jou',
+  'fin.ans.money_from_you': 'Geld van jou',
+  'fin.ans.money_to_you.hint': 'Privé-opnamen (ook je inkomstenbelasting en Zvw).',
+  'fin.ans.money_from_you.hint': 'Privé-stortingen (ook teruggaven van inkomstenbelasting en Zvw).',
   'fin.ans.current_account': 'Rekening-courant met jou',
   'fin.ans.current_account.taxHint': 'Je eigen inkomstenbelasting, betaald door de bv',
   'fin.ans.for_accountant.hint': 'Je accountant beslist waar dit hoort.',
@@ -99,6 +103,7 @@ export const NL_FINANCE_ANSWERS = {
   'fin.ans.payroll.useDecideLater': 'Gebruik in plaats daarvan Later beslissen.',
   'fin.ans.payroll.noAccount': 'Geen open loonschuldrekening in je rekeningschema.',
   'fin.ans.payroll.matchesRoom': 'Komt overeen met wat nog openstaat',
+  'fin.ans.payroll.eenmanszaakNote': 'Alleen voor werknemers. Geld voor jezelf is Geld naar jou.',
   'fin.ans.current_account.confirm':
     'Alleen geld tussen jou en de bv op je rekening-courant. Op deze manier geld opnemen in plaats van loon voorkomt niet het gebruikelijk loon dat de Belastingdienst van je verwacht. Geen loon — dat hoort in een loonrun — en geen dividend. Is dit dividend, dan zijn een aandeelhoudersbesluit en de uitkeringstoets van het bestuur nodig, en moet de dividendbelasting binnen een maand na beschikbaarstelling worden aangegeven en betaald: geef het door aan je accountant.',
   'fin.ans.current_account.balanceLabel': 'Saldo na deze betaling',

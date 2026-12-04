@@ -27,6 +27,7 @@ export const FinanceImportId = idSchema('fim');
 export const FinanceDifferenceId = idSchema('fdf');
 export const FinancePayrollRunId = idSchema('fpr');
 export const FinanceMailSourceId = idSchema('fml');
+export const FinanceDeadlineId = idSchema('fdl');
 export const FinanceAiReadId = idSchema('fai');
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -67,6 +68,17 @@ export const FxRate = z.string().regex(/^\d{1,9}(\.\d{1,10})?$/);
 /** Where an exchange rate came from; a rate is never fetched again later. */
 export const FxSource = z.enum(['document', 'bank', 'manual', 'ecb']);
 
+/**
+ * An ECB reference rate as a draft holds it: euros per unit of `currency` (the ECB's quote inverted), and the day the
+ * ECB published it for (from the ECB rates minor).
+ */
+export const FinanceEcbRate = z.object({ currency: CurrencyCode, rate: FxRate, date: FinanceDate });
+export type FinanceEcbRate = z.infer<typeof FinanceEcbRate>;
+
+/** The rate a credit note linked to its invoice takes from it: books' currency per unit of `currency` (ECB rates minor). */
+export const FinanceInvoiceRate = z.object({ currency: CurrencyCode, rate: FxRate });
+export type FinanceInvoiceRate = z.infer<typeof FinanceInvoiceRate>;
+
 /** A VAT percentage as written (`21`, `9`, `0`, `5.5`). */
 export const VatRate = z.string().regex(/^\d{1,2}(\.\d{1,2})?$/);
 
@@ -84,6 +96,37 @@ export type FormKind = z.infer<typeof FormKind>;
 /** How a business files Dutch VAT returns. */
 export const VatFiling = z.enum(['returns', 'mixed', 'unity', 'kor', 'exempt']);
 export type VatFiling = z.infer<typeof VatFiling>;
+
+/** Dated VAT scheme on a calendar day: standard returns, KOR (small-business scheme) or wholly exempt. */
+export const VatScheme = z.enum(['standard', 'kor', 'exempt']);
+export type VatScheme = z.infer<typeof VatScheme>;
+
+/** One dated VAT scheme period of a business (`endsOn` is null while the period stays open-ended). */
+export const VatSchemePeriod = z.object({
+  startsOn: FinanceDate,
+  endsOn: FinanceDate.nullable(),
+  scheme: VatScheme,
+});
+export type VatSchemePeriod = z.infer<typeof VatSchemePeriod>;
+
+/**
+ * Which VAT scheme covers a multi-day range (a VAT return period, Overview period or profit & loss span): `changed`
+ * when standard days and KOR or exempt days meet in it (not to be confused with `VatFiling`'s `mixed`).
+ */
+export const VatPeriodScheme = z.enum(['standard', 'kor', 'exempt', 'changed']);
+export type VatPeriodScheme = z.infer<typeof VatPeriodScheme>;
+
+/**
+ * A `changed` VAT period's figures by return: the regular return's VAT to pay from its standard days (box 5g, negative
+ * to claim back), the VAT due on its KOR or exempt days, which an incidental return takes, and the input VAT booked on
+ * those days (their 5b, left out when none), which they don't deduct: bookings to check with the accountant.
+ */
+export const VatReturnSplit = z.object({
+  regular: MinorAmount,
+  incidental: MinorAmount,
+  inputVat: MinorAmount.optional(),
+});
+export type VatReturnSplit = z.infer<typeof VatReturnSplit>;
 
 /** Who files the official returns for an administration while Whombat keeps its books in shadow. */
 export const OfficialFiler = z.enum(['accountant', 'whombat', 'other']);

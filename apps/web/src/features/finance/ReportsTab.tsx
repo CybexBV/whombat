@@ -13,17 +13,32 @@ import {
   useFinanceChange,
   useFinanceComparison,
   useFinanceCsv,
+  useFinanceDeadlines,
   useFinanceDocument,
+  useFinancePeriodPackage,
   useFinanceTrialBalance,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import type { ComparisonRow, FinanceAdministration, OpenItem, VatRubric } from '@whombat/core';
+import type {
+  ComparisonRow,
+  FinanceAdministration,
+  OpenItem,
+  PackagePeriodKey,
+  VatRubric,
+} from '@whombat/core';
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
 import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
-import { FINANCE_ANSWERS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_PERIOD_PACKAGE_MINOR,
+  FINANCE_TODO_MINOR,
+  FINANCE_YEAR_END_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
@@ -34,11 +49,30 @@ import pg from './FinancePages.module.css';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { JournalTab } from './JournalTab';
 import { Ledger } from './Ledger';
-import { comparisonSources, comparisonState, daysLate, fiscalYearsSince, periodsSince } from './model';
+import {
+  comparisonSources,
+  comparisonState,
+  daysLate,
+  fiscalYearsSince,
+  lastFinishedPeriod,
+  periodsSince,
+  vatReportPeriods,
+} from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
+import {
+  openPackageSink,
+  PackageTooLargeForBrowser,
+  packageDownloadFileName,
+  packagePeriodFor,
+  packageRange,
+  packageSaveMethod,
+  sweepPackageCopies,
+} from './periodPackage';
+import rt from './ReportsTab.module.css';
 import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
 import { notEuro, VatReturn } from './VatReturn';
+import { YearEndChecklists } from './YearEnd';
 
 type Props = {
   burrow: string;
@@ -80,30 +114,54 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     admins[0] ??
     null;
   const protocol = useSessionProtocol();
-  // Profit and loss as CSV is a newer box's; For your accountant is C1 (minor 40+).
+  // Profit and loss as CSV is a newer box's; so are For your accountant and the period package (their own minors).
   const plCsv = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
+  const packageOn = protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
   const reports = answersOn ? FINANCE_REPORTS : FINANCE_REPORTS.filter((r) => r !== 'accountant');
   const report: FinanceReport =
     search.report && (answersOn || search.report !== 'accountant') ? search.report : 'profit_loss';
   const csv = useFinanceCsv(burrow);
+  const downloadPackage = useFinancePeriodPackage(burrow);
   const [menu, setMenu] = useState(false);
   const [csvFailed, setCsvFailed] = useState(false);
+  // The period being downloaded (the picker can move on meanwhile), and why the last one failed.
+  const [pkgBusy, setPkgBusy] = useState<PackagePeriodKey | null>(null);
+  const [pkgFailed, setPkgFailed] = useState<'failed' | 'too_large' | null>(null);
+  const pkgAbortRef = useRef<AbortController | null>(null);
+  // Set from the click on, through the save dialog: a second click before the download shows does nothing.
+  const pkgStarted = useRef(false);
+  useEffect(() => () => pkgAbortRef.current?.abort(), []);
+  // A copy of an earlier package a closed tab left in the browser's own storage goes when Reports next opens after an hour.
+  useEffect(() => void sweepPackageCopies(), []);
+  // The VAT report offers the periods of the cadence in force for each, whatever the filing: the box lists them.
+  const returnsOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR) && report === 'vat' && !!admin;
+  const returns = useFinanceDeadlines(
+    returnsOn && admin ? { params: { burrow }, query: { administrationId: admin.id } } : null,
+  );
   if (!admin) return <div className={fin.body} />;
-  const day = today();
+  const dated = returns.data?.businesses.find((b) => b.administrationId === admin.id);
+  // The box's day for the VAT report: a device still on the day before never opens on a return the box has closed.
+  const day = report === 'vat' && returns.data ? returns.data.today : today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
-  const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
+  const periods =
+    report === 'vat'
+      ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
+      : periodsSince(admin.vatPeriod, day, admin.startDate);
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
+  const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', day, admin.startDate) : [];
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
+  // Until the box says which periods the business has, the VAT report reads and saves none: a period carried in from
+  // another report or business counts only when it is one of them, else the report opens on its own.
+  const waitingForReturns = returnsOn && !returns.data && !returns.error;
+  const carried =
+    search.period && report !== 'open' && !(report === 'vat' && dated && !periods.includes(search.period))
+      ? search.period
+      : undefined;
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
-  const period =
-    search.period && report !== 'open'
-      ? search.period
-      : report === 'profit_loss'
-        ? year
-        : (periods[1] ?? periods[0] ?? year);
+  const period = carried ?? (report === 'profit_loss' ? year : (lastFinishedPeriod(periods, day) ?? year));
   const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
@@ -111,13 +169,22 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     const r = trialRange(p, admin.fiscalYearStartMonth, day);
     return `${fmt.dayShort(r.from)} – ${fmt.day(r.to)}`;
   };
-  // A year VAT period and a fiscal year can be the same key: each is offered once.
-  const choices = (byDays ? [...new Set([...periods, ...years])] : periods).map((p) => ({
+  // A year VAT period and a fiscal year can be the same key: each is offered once. Annual filers also get quarters
+  // on day-range tabs so every filing cadence can open and package any quarter or year.
+  const choices = (byDays ? [...new Set([...periods, ...quarters, ...years])] : periods).map((p) => ({
     value: p,
     label: periodLabel(p),
   }));
   const csvName = CSV_NAMES[report];
-  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv);
+  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv) && !waitingForReturns;
+  const pkgPeriod = packagePeriodFor(period, report, day, admin);
+  // The package names the days it covers, the year beside the first one when they're in different years.
+  const packageDays = (p: PackagePeriodKey) => {
+    const r = packageRange(p, admin.fiscalYearStartMonth);
+    const from = r.from.slice(0, 4) === r.to.slice(0, 4) ? fmt.dayShort(r.from) : fmt.day(r.from);
+    return `${from} – ${fmt.day(r.to)}`;
+  };
+  const showMenu = canCsv || packageOn;
   // All bookings keeps months of its own: crossing into it or out of it starts with no period.
   const choose = (r: FinanceReport) =>
     onSearch({
@@ -144,6 +211,44 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       );
     } catch {
       setCsvFailed(true);
+    }
+  };
+
+  const exportPackage = async () => {
+    setMenu(false);
+    if (pkgStarted.current) return;
+    pkgStarted.current = true;
+    setPkgFailed(null);
+    const target = pkgPeriod;
+    const ac = new AbortController();
+    pkgAbortRef.current = ac;
+    try {
+      // The save dialog opens first, straight from the click, as the browser asks.
+      let sink: Awaited<ReturnType<typeof openPackageSink>>;
+      try {
+        sink = await openPackageSink(
+          packageSaveMethod(),
+          packageDownloadFileName(admin.name, target),
+          t('fin.rep.packageFileDescription'),
+        );
+      } catch (err) {
+        if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError') setPkgFailed('failed');
+        return;
+      }
+      if (ac.signal.aborted) {
+        await Promise.resolve(sink.abort()).catch(() => {});
+        return;
+      }
+      setPkgBusy(target);
+      await downloadPackage({ administrationId: admin.id, period: target }, sink, { signal: ac.signal });
+    } catch (err) {
+      if (err instanceof PackageTooLargeForBrowser) setPkgFailed('too_large');
+      else if (!ac.signal.aborted && (err as { name?: string })?.name !== 'AbortError')
+        setPkgFailed('failed');
+    } finally {
+      if (pkgAbortRef.current === ac) pkgAbortRef.current = null;
+      pkgStarted.current = false;
+      setPkgBusy(null);
     }
   };
 
@@ -197,7 +302,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               }
             />
           )}
-          {canCsv ? (
+          {showMenu ? (
             <span className={fin.menuWrap}>
               <button
                 type="button"
@@ -211,9 +316,22 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
               </button>
               {menu ? (
                 <span className={fin.menu} role="menu">
-                  <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
-                    {t('fin.rep.export')}
-                  </button>
+                  {canCsv ? (
+                    <button type="button" role="menuitem" onClick={() => void exportCsv()} data-export-csv="">
+                      {t('fin.rep.export')}
+                    </button>
+                  ) : null}
+                  {packageOn ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={pkgBusy !== null}
+                      onClick={() => void exportPackage()}
+                      data-export-package={pkgPeriod}
+                    >
+                      {t('fin.rep.package', { dates: packageDays(pkgPeriod) })}
+                    </button>
+                  ) : null}
                 </span>
               ) : null}
             </span>
@@ -221,6 +339,23 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         </span>
       </div>
       {csvFailed ? <p className={fin.formError}>{t('fin.rep.exportFailed')}</p> : null}
+      {pkgBusy ? (
+        <div className={rt.packageStatus} role="status" data-package-busy={pkgBusy}>
+          <span>{t('fin.rep.packageBusy', { dates: packageDays(pkgBusy) })}</span>
+          <button
+            type="button"
+            className={cx(fin.btn, fin.small)}
+            onClick={() => pkgAbortRef.current?.abort()}
+          >
+            {t('fin.cancel')}
+          </button>
+        </div>
+      ) : null}
+      {pkgFailed ? (
+        <p className={fin.formError} data-package-error={pkgFailed}>
+          {t(pkgFailed === 'too_large' ? 'fin.rep.packageTooLarge' : 'fin.rep.packageFailed')}
+        </p>
+      ) : null}
       {report === 'profit_loss' ? (
         <ProfitLoss
           burrow={burrow}
@@ -244,7 +379,9 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       ) : report === 'open' ? (
         <OpenItems burrow={burrow} admin={admin} fmt={fmt} />
       ) : report === 'vat' ? (
-        <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        waitingForReturns ? null : (
+          <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        )
       ) : report === 'bookings' ? (
         <JournalTab
           burrow={burrow}
@@ -255,7 +392,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           inside
         />
       ) : report === 'accountant' ? (
-        <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        <>
+          {/* The year-end checklist sits above the list, from a box that has it. */}
+          {protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) ? (
+            <YearEndChecklists burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+          ) : null}
+          <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        </>
       ) : (
         <Compare burrow={burrow} admin={admin} period={period} fmt={fmt} />
       )}
