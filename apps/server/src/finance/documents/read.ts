@@ -26,7 +26,7 @@ import { parseUbl, UblError } from '../formats/ubl';
 import { type RoutingAdministration, routingAdministrations } from '../routing/facts';
 
 /** Which reader made a dossier's fields, kept on the dossier so a later, better reader knows what to read again. */
-export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-7', none: 'none-1' } as const;
+export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-8', none: 'none-1' } as const;
 
 /** The most text kept of one PDF, all pages together. */
 export const PDF_TEXT_MAX_CHARS = 400_000;

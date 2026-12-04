@@ -444,21 +444,28 @@ upload meant for an import.
   document's currency, or the only one when it names none; one in the accounting currency is left alone. A date is
   read whole (`ublDay`): a day with at most a time zone, or a date-time on that day; one with anything else after it,
   or that isn't a calendar day, is left unread.
-- A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` guesses the fields from it, each
-  with its page and words. Its currency is a euro, dollar or pound mark, else the first currency code core knows, and
-  its amounts are read with that currency's decimals: none in yen (`1,500.00` is 1,500, one thousands separator per
-  amount, never the end of a date), three in dinars.
+- A PDF gives its text page by page, from the PDF reader's worker, and `pdf-fields` (with `pdf-parties` for parties and
+  addresses and `pdf-totals` for totals) guesses the fields from it, each
+  with its page and words. Its currency is read from summary/total lines first (stripping parenthetical equivalents),
+  else the whole text: a euro, dollar or pound mark or code (including codes glued to digits and the word `Euro`), else
+  the first currency code core knows. Amounts are read with that currency's decimals (including whole-euro `,-` notation
+  in euros, none in yen where `1,500.00` is 1,500, three in dinars), ignoring amounts explicitly tagged in another
+  currency.
 - The worker also gives each page as it looks (`pageRows`): what stands at one height is one line, left to right,
   without dotted leaders. A label whose value the text has elsewhere (Google draws a column of values before their
-  labels) is read from those lines; the stored text is tried first, and only the text is kept.
+  labels) is read from those lines; the stored text is tried first, and only the text is kept. Labels wrapped mid-word
+  across two lines (`Factuurnumm` / `er:`) are rejoined, and a label inside a multi-column header row aligns with its
+  column on the line below.
 - Whose a VAT id, KVK number or IBAN is comes from the words on its line or the block a heading opens (`Factuur aan`,
-  `Factuuradres`, `Bill to`, `Supplier`, …); a bare `Aan`, `Klant`, `Afnemer` or `Customer` opens one only as a heading
-  of its own (with a colon or alone on its line), never in a sentence or label (`Aan u geleverd:`, `Klant naam:`). Of
-  several buyer blocks, the invoice address's counts (`Factuuradres` over `Klant:`). A block's name is its first line
-  with a legal form before the street (`Voorbeeld Holding BV` under a contact person), else its first line, without a
-  label before it (`Eindgebruiker:`); a label alone (`Ship to:` beside `Bill to:`) is no name. Once the buyer's VAT id
-  is read, the one other VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above
-  it; a buyer's VAT id is never worked out that way.
+  `Factuuradres`, `Bill to`, `Buyer`, `Supplier`, `Seller`, `Afzender`, `Factuur namens`, …); a bare `Aan`, `Klant`,
+  `Afnemer`, `Customer`, `Buyer` or `Seller` opens one only as a heading of its own, never in a sentence or label (`Aan
+  u geleverd:`, `Klant naam:`). Visual rows are also scanned for VAT and KvK numbers split across lines in the PDF
+  stream, and when stream order places a company inside the buyer's block that visually sits above it in `pageRows`,
+  `pageRows` decides the buyer's block. Of several buyer blocks, the invoice address's counts (`Factuuradres` over
+  `Klant:`). A block's name is its first line with a legal form before the street (`Voorbeeld Holding BV` under a
+  contact person), else its first line, without a label before it (`Eindgebruiker:`); a label alone (`Ship to:` beside
+  `Bill to:`) is no name. Once the buyer's VAT id is read, the one other VAT id after a VAT label is the supplier's,
+  named by the nearest line with a legal form above it; a buyer's VAT id is never worked out that way.
 - The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers, names and
   addresses). One of their addresses under a person's name or under none is the buyer's address, never on the owner's
   own sale or in an issuer's footer. Their identifiers and their names with a legal form are the buyer's wherever they
@@ -468,23 +475,33 @@ upload meant for an import.
   of their names on a line of its own with a street and a postcode line under it is
   the addressee also without its legal form (`Voorbeeld Holding`, which routing then only suggests). The buyer's address
   is the street and postcode line right under that name, its city ending at another column's label (`BTW nummer:`). Then
-  the one other VAT id and KvK number are the supplier's, named by the nearest company name that isn't the owner's
-  (`legalNamesIn` in core finds the names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both, a trade
-  before the form as in `Voorbeeld Wevers notarissen B.V.`, without a label before it such as `ADRES`).
-- Whoever the buyer is, a supplier still without a name gets the company name nearest its VAT id or KvK number (else
-  the ones nobody else's), six lines above them to three below, never the owner's, the buyer's or one in the buyer's
-  block; without one there, its name without a legal form on a line of its own above its street and postcode with the
-  numbers right under them (`Voorbeeld.nl`). Two names as near and as frequent leave it empty.
+  the one other VAT id and KvK number are the supplier's, named by the nearest company name that isn't the owner's, a
+  bank in bank details or a factoring/cession party (`legalNamesIn` in core finds the names inside a line, including
+  `&`, particles, digit-led brands, Belgian `CVBA`, a trade before the form as in `Voorbeeld Wevers notarissen B.V.`,
+  and glued VAT-id prefixes, without a label before it such as `ADRES`).
+- Whoever the buyer is, a supplier still without a name gets: first, the company name with a legal form nearest its VAT
+  id or KvK number (else the ones nobody else's), ten lines above them to three below, never the owner's, the buyer's,
+  one in the buyer's block, a bank in bank details or a cession party; else a bare name above its street and postcode
+  (3-line, 4-line `Street / City / Postcode`, or single-line footer) next to those numbers; else, when no anchored
+  legal names tied, a lone non-buyer legal-form company name starting its own line (foreign invoices without a
+  recognised VAT id); else a unique non-buyer/non-owner letterhead address block on page 1 when supplier numbers appear
+  elsewhere on page 1; and as a last resort when the letterhead is an image only, the bare website or non-freemail
+  email domain inside the supplier's registration block. Two names as near and as frequent leave it empty.
 - The totals are the amount without VAT, the VAT and the total that add up at a rate of VAT that exists
-  (`formats/pdf-totals.ts`), from the lines that sum the invoice up (`Factuurtotaal` and `Factuureindbedrag` among
-  them); what is still owed is read apart. With one rate that charges VAT, the VAT may be that rate of the base its own
-  line names (`BTW 21% over 10.783,70`): the rest of the amount without VAT is a group at 0% (a fee, leges). A credit
-  note says so in a title, and an invoice whose total is below zero and adds up turned round is one too (an energy bill
-  that pays out), its amounts positive. An annex (`Factuurbijlage`) is no invoice, a document that writes the word
-  inside another (`verzamelfactuur`, `factuurDatum`, never a pro forma) or labels an invoice number (`Factuur-nr.`,
-  `Declaratienummer`) is an invoice, an invoice number in two parts keeps both, and without a date label the date
-  beside the invoice number is its date. The reader's version is kept on the dossier (`extractor_version`, now
-  `pdf-text-7`).
+  (`formats/pdf-totals.ts`), from the lines that sum the invoice up (`Factuurtotaal`, `Factuureindbedrag`,
+  `Totaalprijs`, `Totaal door u te voldoen` and data rows under VAT/summary table headers among them); multi-column
+  item headers are skipped for scalar totals, included-VAT parentheticals are ignored as VAT lines, and what is still
+  owed (including paid-to-zero `Te betalen € 0,00` and `Restbedrag`) is read apart from the invoice total. With one rate
+  that charges VAT, a gross-priced `Subtotaal` right above a matching `Totaal` and explicit rate settles, and the VAT
+  may be that rate of the base its own line names (`BTW 21% over 10.783,70`): the rest of the amount without VAT is a
+  group at 0% (a fee, leges). A credit note says so in a title, and an invoice whose total is below zero without
+  opposing positive net or VAT (an energy bill that pays out, a trade-in credit) is one too, its amounts positive. An
+  annex (`Factuurbijlage`) is no invoice, a document that writes the word inside another (`verzamelfactuur`,
+  `factuurDatum`, never a pro forma) or labels an invoice number (`Factuur-nr.`, `Declaratienummer`,
+  `Creditfactuurnummer`, `Invoice ID`) is an invoice, an invoice number in two parts (including zero-padded sequences)
+  keeps both, day-first comma dates (`05 May, 2026`), `Issued at` and `Date due` are read, and without a date label the
+  date beside or alone right under the invoice number is its date. The reader's version is kept on the dossier
+  (`extractor_version`, `pdf-text-8`).
 - An invoice that says the VAT is shifted to the buyer (“btw verlegd”, “omzetbelasting verlegd”, “reverse charge”;
   “verlegd” only beside “btw” or “omzetbelasting”) and charges no VAT keeps that line as evidence on its VAT groups.
   Between a Dutch supplier and a Dutch buyer (VAT id, else address country, else IBAN prefix) the groups get
