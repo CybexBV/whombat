@@ -2,113 +2,283 @@
  * Home Assistant's own copies of brought-over automations, followed live. The bridge follows their `automation.*`
  * entities (`HomeAssistantBridgeEngine.followOriginals`) and hands over each one it sees on or off; this keeps the
  * brought-over record in step, as a fresh read would, and acts when Home Assistant turns one back on while Whombat's
- * copy runs: by itself (a restart, another automation) Whombat switches it off there again with the same call as
- * “Switch off in Home Assistant”; a person's turn-on, one that keeps coming back or one Home Assistant won't switch off
- * leaves both running, and the owner hears so (docs/decisions/house-ha-automations.md, “Home Assistant turns one back
- * on”).
+ * copy runs: by itself (its start, a reload, another automation) Whombat switches it off there again with the same call
+ * as “Switch off in Home Assistant”; a person's turn-on, one nobody can place, one that keeps coming back or one Home
+ * Assistant won't switch off leaves both running. What one look (or one burst of changes) finds is one check: the
+ * assistant tells the owner about it in one message for each kind (docs/decisions/house-ha-automations.md, “Home
+ * Assistant turns one back on”).
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
-import type { CommandDef } from '../commit/types';
-import { automations, houseHaAutomationImports, houseSources } from '../db/schema/index';
+import { connectionRow } from '../connections/store';
+import { houseHaAutomationImports, houseSources } from '../db/schema/index';
+import { loadAgentRow } from '../read/principals';
 import type { Services } from '../services';
-import { houseHaOriginalBackOn, houseHaOriginalSeen } from './commands-ha-originals';
-import { type HaOriginalSeen, originalStep, SWITCH_BACK_GUARD_MS } from './ha-automations-originals';
-import { switchOffOriginalInHa } from './ha-automations-reads';
+import { haLivePoolFor } from '../things/kinds/ha-live';
+import { houseHaOriginalSeen, houseHaOriginalsBackOn } from './commands-ha-originals';
+import {
+  type HaOriginalSeen,
+  haStartsIn,
+  LOGBOOK_CHANGE_PAD_MS,
+  type OriginalSeenFacts,
+  originalBackOn,
+  originalStep,
+  START_AFTER_MS,
+  START_BEFORE_MS,
+  SWITCH_BACK_GUARD_MS,
+  startedAround,
+  turnedOnBy,
+  turnedOnByInLogbook,
+} from './ha-automations-originals';
+import { replacementStillOn, switchOffOriginalInHa } from './ha-automations-reads';
 
 type ImportRow = typeof houseHaAutomationImports.$inferSelect;
-type Source = { houseId: string; burrowId: string };
+type Source = { id: string; houseId: string; burrowId: string; connectionId: string | null };
+type BackOn =
+  | { whombatId: string; outcome: 'switched_back'; why: 'restart' | 'itself' }
+  | {
+      whombatId: string;
+      outcome: 'runs_twice';
+      why: 'person' | 'keeps_coming_back' | 'unreachable' | 'refused' | 'unknown';
+    };
+
+/** Changes this close together are one check: a restart or a reload brings many back at once. */
+const BURST_MS = 3_000;
+const LOGBOOK_MS = 10_000;
+
+export interface HaOriginalsWatchOptions {
+  /** How long a burst of changes is gathered before it is handled (tests use a short one). */
+  burstMs?: number;
+}
+
+interface Pending {
+  seen: HaOriginalSeen[];
+  timer: ReturnType<typeof setTimeout>;
+  done: Promise<void>;
+  resolve: () => void;
+}
 
 export class HaOriginalsWatch {
   /** whombatId → when Whombat last switched its original off again by itself: the guard against a loop. */
   readonly #switchedBackAt = new Map<string, number>();
+  readonly #pending = new Map<string, Pending>();
+  readonly #burstMs: number;
   #queue: Promise<void> = Promise.resolve();
+  #closed = false;
 
-  constructor(private readonly services: Services) {}
+  constructor(
+    private readonly services: Services,
+    options: HaOriginalsWatchOptions = {},
+  ) {
+    this.#burstMs = options.burstMs ?? BURST_MS;
+  }
 
-  /** Takes what the bridge saw, one at a time in the order it came. */
+  /** Takes what the bridge saw; a burst for one source is handled together, in the order the bursts came. */
   seen(sourceId: string, seen: readonly HaOriginalSeen[]): void {
-    if (seen.length === 0) return;
+    if (seen.length === 0 || this.#closed) return;
+    let pending = this.#pending.get(sourceId);
+    if (!pending) {
+      let resolve = () => {};
+      const done = new Promise<void>((r) => {
+        resolve = r;
+      });
+      const timer = setTimeout(() => this.#flush(sourceId), this.#burstMs);
+      timer.unref?.();
+      pending = { seen: [], timer, done, resolve };
+      this.#pending.set(sourceId, pending);
+    }
+    pending.seen.push(...seen);
+  }
+
+  /** Settles once everything seen so far is handled. */
+  async idle(): Promise<void> {
+    for (;;) {
+      const waiting = [...this.#pending.values()].map((p) => p.done);
+      if (waiting.length === 0) break;
+      await Promise.all(waiting);
+    }
+    await this.#queue;
+  }
+
+  /** Stops: what waits in a burst is dropped, and a fresh look after the next start sees it again. */
+  close(): void {
+    this.#closed = true;
+    for (const p of this.#pending.values()) {
+      clearTimeout(p.timer);
+      p.resolve();
+    }
+    this.#pending.clear();
+  }
+
+  #flush(sourceId: string): void {
+    const pending = this.#pending.get(sourceId);
+    if (!pending) return;
+    this.#pending.delete(sourceId);
     this.#queue = this.#queue
-      .then(() => this.#handle(sourceId, seen))
+      .then(() => this.#handle(sourceId, pending.seen))
       .catch((err: unknown) => {
         this.services.log.warn(
           { sourceId, err: err instanceof Error ? err.message : String(err) },
           'house could not follow a Home Assistant original',
         );
-      });
-  }
-
-  /** Settles once everything seen so far is handled. */
-  idle(): Promise<void> {
-    return this.#queue;
+      })
+      .finally(() => pending.resolve());
   }
 
   async #handle(sourceId: string, seen: readonly HaOriginalSeen[]): Promise<void> {
     const [src] = await this.services.db
-      .select({ houseId: houseSources.houseId, burrowId: houseSources.burrowId, engine: houseSources.engine })
+      .select({
+        id: houseSources.id,
+        houseId: houseSources.houseId,
+        burrowId: houseSources.burrowId,
+        engine: houseSources.engine,
+        connectionId: houseSources.connectionId,
+      })
       .from(houseSources)
       .where(eq(houseSources.id, sourceId));
     if (src?.engine !== 'homeassistant') return;
-    for (const one of seen) {
-      // Read again for each: the one before may have changed it.
-      const rows = await this.services.db
-        .select()
-        .from(houseHaAutomationImports)
-        .where(
-          and(
-            eq(houseHaAutomationImports.houseId, src.houseId),
-            eq(houseHaAutomationImports.sourceId, sourceId),
-            eq(houseHaAutomationImports.itemKind, 'automation'),
-          ),
-        );
-      const row = rows.find((r) => r.haEntityId.toLowerCase() === one.entityId.toLowerCase());
-      if (row) await this.#one(src, row, one);
+    // What each one is now: the last of the burst.
+    const last = new Map<string, HaOriginalSeen>();
+    for (const one of seen) last.set(one.entityId.toLowerCase(), one);
+    const rows = await this.services.db
+      .select()
+      .from(houseHaAutomationImports)
+      .where(
+        and(
+          eq(houseHaAutomationImports.houseId, src.houseId),
+          eq(houseHaAutomationImports.sourceId, sourceId),
+          eq(houseHaAutomationImports.itemKind, 'automation'),
+          inArray(sql`lower(${houseHaAutomationImports.haEntityId})`, [...last.keys()]),
+        ),
+      );
+    const facts = await this.#facts(src, rows, last);
+    const backOn: BackOn[] = [];
+    for (const row of rows) {
+      const one = facts.get(row.id);
+      if (!one) continue;
+      const now = this.services.clock().getTime();
+      const step = originalStep(row, one, now, this.#switchedBackAt.get(row.id) ?? null);
+      if (step.kind === 'none') continue;
+      if (step.kind === 'record') {
+        await this.#record(src, row.id, one.on);
+        continue;
+      }
+      if (step.kind === 'runs_twice') {
+        backOn.push({ whombatId: row.id, outcome: 'runs_twice', why: step.why });
+        continue;
+      }
+      // Asked again just before Home Assistant is: Whombat's copy may have been turned off since this look began, and
+      // then Home Assistant's is the one that runs.
+      if (!(await replacementStillOn(this.services, src.houseId, row.id))) {
+        await this.#record(src, row.id, true);
+        continue;
+      }
+      const outcome = await switchOffOriginalInHa(this.services, src.burrowId, src.houseId, row);
+      if (outcome === 'switched_off') {
+        this.#remember(row.id, this.services.clock().getTime());
+        backOn.push({ whombatId: row.id, outcome: 'switched_back', why: step.why });
+      } else {
+        backOn.push({
+          whombatId: row.id,
+          outcome: 'runs_twice',
+          why: outcome === 'ha_unreachable' ? 'unreachable' : 'refused',
+        });
+      }
+    }
+    if (backOn.length > 0) await this.#tell(src, backOn);
+  }
+
+  /**
+   * Who turned each one on, and whether Home Assistant had just started. A live change's context says who; a fresh look
+   * that would change something asks Home Assistant's logbook whether it started then (the words say “after a restart”
+   * only then) and, when the context belongs to a later run, who made the change.
+   */
+  async #facts(
+    src: Source,
+    rows: readonly ImportRow[],
+    last: ReadonlyMap<string, HaOriginalSeen>,
+  ): Promise<Map<string, OriginalSeenFacts>> {
+    const out = new Map<string, OriginalSeenFacts>();
+    const deciding: { row: ImportRow; seen: HaOriginalSeen }[] = [];
+    for (const row of rows) {
+      const seen = last.get(row.haEntityId.toLowerCase());
+      if (!seen) continue;
+      out.set(row.id, { on: seen.on, fresh: seen.fresh, by: turnedOnBy(seen, null, false), started: false });
+      if (seen.fresh && originalBackOn(row, seen)) deciding.push({ row, seen });
+    }
+    const times = deciding.flatMap((d) => (d.seen.changedAtMs !== null ? [d.seen.changedAtMs] : []));
+    if (deciding.length === 0) return out;
+    // One read around the earliest change: Home Assistant's start, and the lines of the changes near it.
+    const from = times.length > 0 ? Math.min(...times) - START_BEFORE_MS : null;
+    const to = from !== null ? from + START_BEFORE_MS + START_AFTER_MS : null;
+    const around =
+      from !== null && to !== null
+        ? ((await this.#logbook(src, { start_time: iso(from), end_time: iso(to) })) ?? [])
+        : [];
+    const starts = haStartsIn(around);
+    for (const { row, seen } of deciding) {
+      const at = seen.changedAtMs;
+      const started = startedAround(starts, at);
+      let lines: unknown[] = around;
+      // A change the first read doesn't reach gets a small read of its own.
+      if (
+        !seen.userKnown &&
+        at !== null &&
+        from !== null &&
+        to !== null &&
+        (at - LOGBOOK_CHANGE_PAD_MS < from || at + LOGBOOK_CHANGE_PAD_MS > to)
+      ) {
+        lines =
+          (await this.#logbook(src, {
+            start_time: iso(at - LOGBOOK_CHANGE_PAD_MS),
+            end_time: iso(at + LOGBOOK_CHANGE_PAD_MS),
+            entity_ids: [seen.entityId],
+          })) ?? [];
+      }
+      const inLogbook = seen.userKnown ? null : turnedOnByInLogbook(lines, seen.entityId, at);
+      out.set(row.id, { on: seen.on, fresh: true, by: turnedOnBy(seen, inLogbook, started), started });
+    }
+    return out;
+  }
+
+  /** Home Assistant's logbook, on a read socket of its own; null when it can't be read. */
+  async #logbook(src: Source, params: Record<string, unknown>): Promise<unknown[] | null> {
+    const conn = src.connectionId ? await connectionRow(this.services.db, src.connectionId) : null;
+    if (conn?.catalogId !== 'homeassistant' || conn.status !== 'active') return null;
+    try {
+      const res = await haLivePoolFor(this.services).withReadSocket(conn, LOGBOOK_MS, (ha) =>
+        ha.call('logbook/get_events', params, LOGBOOK_MS),
+      );
+      return res.success && Array.isArray(res.result) ? (res.result as unknown[]) : null;
+    } catch {
+      return null;
     }
   }
 
-  async #one(src: Source, row: ImportRow, seen: HaOriginalSeen): Promise<void> {
-    const now = this.services.clock().getTime();
-    const step = originalStep(row, seen, now, this.#switchedBackAt.get(row.id) ?? null);
-    if (step.kind === 'none') return;
-    // What Whombat does or finds is said by the brought-over automation itself; one that isn't Whombat's yet (never
-    // turned on) has nothing to say, and only its record follows.
-    const automationId =
-      step.kind === 'record' ? null : await this.#automationPrincipal(src.burrowId, row.id);
-    if (step.kind === 'record' || !automationId) {
-      const actorId = await smartHomePrincipal.ensure(this.services, src.burrowId);
-      await this.#commit(houseHaOriginalSeen, { whombatId: row.id, on: seen.on }, src.burrowId, actorId);
+  async #record(src: Source, whombatId: string, on: boolean): Promise<void> {
+    const actorId = await smartHomePrincipal.ensure(this.services, src.burrowId);
+    await this.#commit(() =>
+      this.services.pipeline.commit(
+        houseHaOriginalSeen,
+        { whombatId, on },
+        { burrowId: src.burrowId, actorId },
+      ),
+    );
+  }
+
+  /** The records, and what the assistant tells the owner; without an assistant, only the records. */
+  async #tell(src: Source, backOn: BackOn[]): Promise<void> {
+    const agent = await loadAgentRow(this.services.db, src.burrowId);
+    if (!agent) {
+      for (const b of backOn) await this.#record(src, b.whombatId, b.outcome === 'runs_twice');
       return;
     }
-    if (step.kind === 'runs_twice') {
-      await this.#commit(
-        houseHaOriginalBackOn,
-        { whombatId: row.id, outcome: 'runs_twice', why: step.why },
-        src.burrowId,
-        automationId,
-      );
-      return;
-    }
-    const outcome = await switchOffOriginalInHa(this.services, src.burrowId, src.houseId, row);
-    if (outcome === 'switched_off') {
-      this.#remember(row.id, this.services.clock().getTime());
-      await this.#commit(
-        houseHaOriginalBackOn,
-        { whombatId: row.id, outcome: 'switched_back', why: step.why },
-        src.burrowId,
-        automationId,
-      );
-      return;
-    }
-    await this.#commit(
-      houseHaOriginalBackOn,
-      {
-        whombatId: row.id,
-        outcome: 'runs_twice',
-        why: outcome === 'ha_unreachable' ? 'unreachable' : 'refused',
-      },
-      src.burrowId,
-      automationId,
+    await this.#commit(() =>
+      this.services.pipeline.commit(
+        houseHaOriginalsBackOn,
+        { sourceId: src.id, items: backOn },
+        { burrowId: src.burrowId, actorId: agent.id },
+      ),
     );
   }
 
@@ -118,30 +288,28 @@ export class HaOriginalsWatch {
     this.#switchedBackAt.set(whombatId, at);
   }
 
-  async #automationPrincipal(burrowId: string, whombatId: string): Promise<string | null> {
-    const [auto] = await this.services.db
-      .select({ principalId: automations.principalId })
-      .from(automations)
-      .where(and(eq(automations.id, whombatId), eq(automations.burrowId, burrowId)));
-    return auto?.principalId ?? null;
-  }
-
-  async #commit(command: CommandDef, input: unknown, burrowId: string, actorId: string): Promise<void> {
-    const res = await this.services.pipeline.commit(command, input, { burrowId, actorId });
-    if (res.status !== 'ok') {
-      this.services.log.warn({ command: command.name, status: res.status }, 'house original not recorded');
-    }
+  async #commit(run: () => Promise<{ status: string }>): Promise<void> {
+    const res = await run();
+    if (res.status !== 'ok') this.services.log.warn({ status: res.status }, 'house original not recorded');
   }
 }
+
+const iso = (ms: number) => new Date(ms).toISOString();
 
 const watches = new WeakMap<Services, HaOriginalsWatch>();
 
 /** The one follower of Home Assistant's originals for `services`. */
-export function haOriginalsWatchFor(services: Services): HaOriginalsWatch {
+export function haOriginalsWatchFor(services: Services, options?: HaOriginalsWatchOptions): HaOriginalsWatch {
   let watch = watches.get(services);
   if (!watch) {
-    watch = new HaOriginalsWatch(services);
+    watch = new HaOriginalsWatch(services, options);
     watches.set(services, watch);
   }
   return watch;
+}
+
+/** Drops the follower of `services` (it is closed first), so the next start makes a new one. */
+export function closeHaOriginalsWatch(services: Services): void {
+  watches.get(services)?.close();
+  watches.delete(services);
 }

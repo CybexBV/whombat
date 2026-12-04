@@ -2,32 +2,41 @@
  * Commit-pipeline commands for Home Assistant's own copies of brought-over automations, as Whombat follows them live
  * (`ha-automations-originals-watch.ts`):
  * - `house.haAutomations.original_seen`: an original was seen on or off; the record follows, as a fresh read would.
- * - `house.haAutomations.original_back_on`: Home Assistant turned one back on while Whombat's copy runs. Either Whombat
- *   switched it off there again, or both run now (a person turned it on there, it keeps coming back, or Home Assistant
- *   couldn't be asked). The record says so, and the automation tells its owner in its room, at most once a day for
- *   each of the two.
+ * - `house.haAutomations.originals_back_on`: what one look at a Home Assistant found turned back on while Whombat's
+ *   copies run. Whombat switched them off there again, or both run now (a person turned it on there, nobody can tell
+ *   who did, it keeps coming back, or Home Assistant couldn't be asked). The records say so, and the assistant tells
+ *   the owner in their Chat: one message for each kind, naming each automation at most once a day in each.
  */
-import { and, eq } from 'drizzle-orm';
+import { createHash } from 'node:crypto';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
-import { automations, houseHaAutomationImports } from '../db/schema/index';
+import { automations, events, houseHaAutomationImports } from '../db/schema/index';
 import { postMessage } from '../domain/messages';
+import { personalDmId } from '../domain/personal-dm';
 import { thePerson } from '../domain/the-person';
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { forbidden } from '../lib/errors';
-import { loadPrincipalRow } from '../read/principals';
-import { liveDefinitionOf, noticeRoom } from './automations-commands';
+import { loadAgentRow, loadPrincipalRow } from '../read/principals';
+import { noticeRoom } from './automations-commands';
 import { HouseHaWhombatIdInput } from './commands-ha-automations';
 import {
+  namesToShow,
   noticeDay,
-  noticeKey,
+  type OriginalNoticeKind,
   type RunsTwiceWhy,
   recordAfterSeen,
   type SwitchBackWhy,
+  stillToTell,
 } from './ha-automations-originals';
+
+type ImportRow = typeof houseHaAutomationImports.$inferSelect;
+
+const SWITCHED_BACK = 'house.ha_automation_switched_back';
+const RUNS_TWICE = 'house.ha_automation_runs_twice';
 
 async function lockedRecord(tx: Tx, burrowId: string, whombatId: string) {
   const [row] = await tx
@@ -68,93 +77,263 @@ export const houseHaOriginalSeen = defineCommand({
   },
 });
 
-const NOTICE: Record<SwitchBackWhy | RunsTwiceWhy, ServerMessageKey> = {
-  restart: 'automations.house.haBackOn.restart',
-  itself: 'automations.house.haBackOn.itself',
-  person: 'automations.house.haBackOn.person',
-  keeps_coming_back: 'automations.house.haBackOn.keepsComingBack',
-  unreachable: 'automations.house.haBackOn.couldNot',
-  refused: 'automations.house.haBackOn.couldNot',
+const BackOnItem = z.discriminatedUnion('outcome', [
+  z.object({
+    whombatId: HouseHaWhombatIdInput,
+    outcome: z.literal('switched_back'),
+    why: z.enum(['restart', 'itself']),
+  }),
+  z.object({
+    whombatId: HouseHaWhombatIdInput,
+    outcome: z.literal('runs_twice'),
+    why: z.enum(['person', 'keeps_coming_back', 'unreachable', 'refused', 'unknown']),
+  }),
+]);
+type BackOnItem = z.infer<typeof BackOnItem>;
+
+/** One automation the owner may be told about. */
+interface Told {
+  whombatId: string;
+  principalId: string;
+  name: string;
+  why: SwitchBackWhy | RunsTwiceWhy;
+  /** Home Assistant turns it on at every start (`initial_state: true`): the translator named that change. */
+  turnsBackOn: boolean;
+}
+
+const ONE: Record<OriginalNoticeKind, (why: Told['why']) => ServerMessageKey> = {
+  switched_back: (why) =>
+    why === 'restart' ? 'automations.house.haBackOn.restart' : 'automations.house.haBackOn.itself',
+  nothing_runs: () => 'automations.house.haBackOn.nothingRuns',
+  runs_twice: (why) =>
+    why === 'person'
+      ? 'automations.house.haBackOn.person'
+      : why === 'keeps_coming_back'
+        ? 'automations.house.haBackOn.keepsComingBack'
+        : why === 'unknown'
+          ? 'automations.house.haBackOn.unknown'
+          : 'automations.house.haBackOn.couldNot',
 };
 
+function manyKey(kind: OriginalNoticeKind, told: readonly Told[]): ServerMessageKey {
+  const all = (...whys: Told['why'][]) => told.every((t) => whys.includes(t.why));
+  if (kind === 'switched_back')
+    return all('restart')
+      ? 'automations.house.haBackOn.restartMany'
+      : 'automations.house.haBackOn.itselfMany';
+  if (kind === 'nothing_runs') return 'automations.house.haBackOn.nothingRunsMany';
+  if (all('person')) return 'automations.house.haBackOn.personMany';
+  if (all('unreachable', 'refused')) return 'automations.house.haBackOn.couldNotMany';
+  return 'automations.house.haBackOn.twiceMany';
+}
+
+/** “A”, “B” and “C”; past five, the first five and how many more. */
+function nameList(locale: string, names: readonly string[]): string {
+  const sorted = [...names].sort((a, b) => a.localeCompare(b, locale, { numeric: true }));
+  const { shown, more } = namesToShow(sorted.map((n) => `“${n}”`));
+  if (more > 0)
+    return tServer(locale, 'automations.house.haBackOn.andMore', { names: shown.join(', '), count: more });
+  try {
+    return new Intl.ListFormat(locale, { type: 'conjunction' }).format(shown);
+  } catch {
+    return shown.join(', ');
+  }
+}
+
+/** What the assistant says about one kind: the automation by name when it is one, else how many and which. */
+export function originalsNoticeText(locale: string, kind: OriginalNoticeKind, told: readonly Told[]): string {
+  const [first] = told;
+  let text =
+    told.length === 1 && first
+      ? tServer(locale, ONE[kind](first.why), { name: first.name })
+      : tServer(locale, manyKey(kind, told), {
+          count: told.length,
+          names: nameList(
+            locale,
+            told.map((t) => t.name),
+          ),
+        });
+  if (kind === 'switched_back' && told.some((t) => t.turnsBackOn))
+    text = `${text} ${tServer(locale, 'automations.house.haBackOn.restartHint')}`;
+  return text;
+}
+
+/** The message's own client id: the same check posted twice (two server processes) is one message. */
+function noticeClientId(
+  kind: OriginalNoticeKind,
+  sourceId: string,
+  day: string,
+  told: readonly Told[],
+): string {
+  const ids = told.map((t) => t.whombatId).sort();
+  const hash = createHash('sha256')
+    .update(`${sourceId}|${ids.join(',')}`)
+    .digest('hex')
+    .slice(0, 16);
+  return `ha-back-on:${kind}:${day}:${hash}`;
+}
+
+/** `kind:whombatId` for each automation of this source named today in a notice of that kind. */
+async function toldToday(tx: Tx, burrowId: string, sourceId: string, day: string, principalIds: string[]) {
+  if (principalIds.length === 0) return new Set<string>();
+  const rows = await tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.burrowId, burrowId),
+        inArray(events.aboutId, principalIds),
+        inArray(events.type, [SWITCHED_BACK, RUNS_TWICE]),
+        sql`${events.payload}->>'toldOn' = ${day}`,
+        sql`${events.payload}->>'sourceId' = ${sourceId}`,
+      ),
+    );
+  return new Set(rows.map((r) => `${String(r.payload.told)}:${String(r.payload.whombatId)}`));
+}
+
+function eventText(kind: OriginalNoticeKind | 'switched_back' | 'runs_twice', name: string): string {
+  if (kind === 'nothing_runs')
+    return `Switched “${name}” off in Home Assistant again as Whombat’s copy was turned off: nothing runs it now`;
+  return kind === 'switched_back'
+    ? `Switched “${name}” off in Home Assistant again: Home Assistant turned it back on`
+    : `“${name}” is on in Home Assistant again, beside Whombat’s`;
+}
+
 /**
- * Home Assistant turned an original back on while Whombat's copy is on. `switched_back`: Whombat switched it off there
- * again. `runs_twice`: it stays on, so both run. Committed as the brought-over automation, which says so in its room;
- * when its copy was turned off meanwhile, only the record changes.
+ * What one look at a Home Assistant found turned back on while Whombat's copies run. `switched_back`: Whombat switched
+ * it off there again. `runs_twice`: it stays on, so both run. Committed as the assistant, who says so in the owner's
+ * Chat. One whose copy was turned off meanwhile changes only its record, except one Whombat switched off just then:
+ * nothing runs that one now, and the owner hears that instead.
  */
-export const houseHaOriginalBackOn = defineCommand({
-  name: 'house.haAutomations.original_back_on',
-  schema: z.discriminatedUnion('outcome', [
-    z.object({
-      whombatId: HouseHaWhombatIdInput,
-      outcome: z.literal('switched_back'),
-      why: z.enum(['restart', 'itself']),
-    }),
-    z.object({
-      whombatId: HouseHaWhombatIdInput,
-      outcome: z.literal('runs_twice'),
-      why: z.enum(['person', 'keeps_coming_back', 'unreachable', 'refused']),
-    }),
-  ]),
+export const houseHaOriginalsBackOn = defineCommand({
+  name: 'house.haAutomations.originals_back_on',
+  schema: z.object({ sourceId: z.string().min(1).max(64), items: z.array(BackOnItem).min(1).max(500) }),
   async apply(tx, ctx, input) {
-    const row = await lockedRecord(tx, ctx.burrow.id, input.whombatId);
-    const [auto] = await tx
-      .select({
-        name: automations.name,
-        principalId: automations.principalId,
-        deletedAt: automations.deletedAt,
-      })
-      .from(automations)
-      .where(and(eq(automations.id, input.whombatId), eq(automations.burrowId, ctx.burrow.id)));
-    if (auto?.principalId !== ctx.actor.id) throw forbidden('Only the automation says this.');
-    if (!row) return { told: false };
-
-    const switchedBack = input.outcome === 'switched_back';
-    const update = switchedBack
-      ? { haEnabledLastSeen: false, haSwitchedOffAt: ctx.now, bothOnSince: null }
-      : recordAfterSeen(row, true, ctx.now);
-    if (update) {
-      await tx
-        .update(houseHaAutomationImports)
-        .set({ ...update, updatedAt: ctx.now })
-        .where(eq(houseHaAutomationImports.id, row.id));
-    }
-    const name = auto.name || row.name;
-    await ctx.emit({
-      type: switchedBack ? 'house.ha_automation_switched_back' : 'house.ha_automation_runs_twice',
-      kind: 'System',
-      text: switchedBack
-        ? `Switched “${name}” off in Home Assistant again: Home Assistant turned it back on`
-        : `“${name}” is on in Home Assistant again, beside Whombat’s`,
-      where: 'House',
-      payload: { houseId: row.houseId, whombatId: row.id, haEntityId: row.haEntityId, why: input.why },
-    });
-    // Its copy was turned off meanwhile: nothing runs twice, and the page shows what runs it.
-    if (!row.enabled || auto.deletedAt) return { told: false };
-
-    const definition = await liveDefinitionOf(tx, row.id);
-    const conv = await noticeRoom(tx, ctx.burrow.id, definition?.conversationId ?? null);
-    if (!conv) return { told: false };
-    const locale = await burrowLocale(ctx.services, ctx.burrow.id);
-    let text = tServer(locale, NOTICE[input.why], { name });
-    // Home Assistant turns one with `initial_state: true` on at every restart; the translator named that change.
-    if (input.why === 'restart' && row.changes.some((c) => c.code === 'ha_turns_it_back_on'))
-      text = `${text} ${tServer(locale, 'automations.house.haBackOn.restartHint')}`;
-    const owner = await thePerson(tx, ctx.burrow.id);
+    const agent = await loadAgentRow(tx, ctx.burrow.id);
+    if (agent?.id !== ctx.actor.id) throw forbidden('Only the assistant says this.');
     const day = noticeDay(ctx.now, ctx.burrow.timeZone ?? null);
-    const posted = await postMessage(ctx, {
-      conversation: conv,
-      text,
-      // The same kind of notice about the same automation on the same day is the first one again.
-      clientId: noticeKey(switchedBack ? 'switched_back' : 'runs_twice', row.id, day),
-      // Both running needs the owner. One switched off again is only news, read in Chat without an Inbox row or a
-      // push: a restart can bring many back at once.
-      mentions: !switchedBack && owner ? [owner.id] : [],
-      notifyDmPerson: !switchedBack,
-      dispatch: false,
-    });
-    return { told: true, messageId: posted.id };
+    const found: { item: BackOnItem; row: ImportRow; kind: OriginalNoticeKind | null; told: Told | null }[] =
+      [];
+    for (const item of input.items) {
+      const row = await lockedRecord(tx, ctx.burrow.id, item.whombatId);
+      if (!row || row.sourceId !== input.sourceId) continue;
+      const [auto] = await tx
+        .select({
+          name: automations.name,
+          principalId: automations.principalId,
+          deletedAt: automations.deletedAt,
+        })
+        .from(automations)
+        .where(and(eq(automations.id, row.id), eq(automations.burrowId, ctx.burrow.id)));
+      const switchedBack = item.outcome === 'switched_back';
+      const update = switchedBack
+        ? { haEnabledLastSeen: false, haSwitchedOffAt: ctx.now, bothOnSince: null }
+        : recordAfterSeen(row, true, ctx.now);
+      if (update) {
+        await tx
+          .update(houseHaAutomationImports)
+          .set({ ...update, updatedAt: ctx.now })
+          .where(eq(houseHaAutomationImports.id, row.id));
+      }
+      // Its copy was turned off meanwhile: after a switch-off nothing runs it, and one left on doesn't run twice.
+      const kind: OriginalNoticeKind | null =
+        !auto || auto.deletedAt
+          ? null
+          : switchedBack
+            ? row.enabled
+              ? 'switched_back'
+              : 'nothing_runs'
+            : row.enabled
+              ? 'runs_twice'
+              : null;
+      const told: Told | null =
+        auto && kind
+          ? {
+              whombatId: row.id,
+              principalId: auto.principalId,
+              name: auto.name || row.name,
+              why: item.why,
+              turnsBackOn: row.changes.some((c) => c.code === 'ha_turns_it_back_on'),
+            }
+          : null;
+      found.push({ item, row, kind, told });
+    }
+
+    const owner = await thePerson(tx, ctx.burrow.id);
+    const conv = await noticeRoom(
+      tx,
+      ctx.burrow.id,
+      owner ? await personalDmId(tx, agent.id, owner.id) : null,
+    );
+    const already = await toldToday(
+      tx,
+      ctx.burrow.id,
+      input.sourceId,
+      day,
+      found.flatMap((f) => (f.told ? [f.told.principalId] : [])),
+    );
+    const kinds: OriginalNoticeKind[] = ['switched_back', 'runs_twice', 'nothing_runs'];
+    const named = new Map<OriginalNoticeKind, Told[]>(
+      kinds.map((kind) => [
+        kind,
+        conv
+          ? stillToTell(
+              kind,
+              found.flatMap((f) => (f.kind === kind && f.told ? [f.told] : [])),
+              already,
+            )
+          : [],
+      ]),
+    );
+
+    for (const f of found) {
+      const isNamed = f.kind !== null && (named.get(f.kind) ?? []).some((t) => t.whombatId === f.row.id);
+      const name = f.told?.name ?? f.row.name;
+      const quiet = f.item.outcome === 'runs_twice' && f.kind === null;
+      await ctx.emit({
+        type: quiet
+          ? 'house.ha_automation_original_seen'
+          : f.item.outcome === 'switched_back'
+            ? SWITCHED_BACK
+            : RUNS_TWICE,
+        kind: 'System',
+        text: quiet ? null : eventText(f.kind ?? f.item.outcome, name),
+        where: 'House',
+        ...(f.told ? { aboutId: f.told.principalId } : {}),
+        payload: {
+          houseId: f.row.houseId,
+          sourceId: input.sourceId,
+          whombatId: f.row.id,
+          haEntityId: f.row.haEntityId,
+          ...(quiet ? { on: true } : { why: f.item.why, nothingRunsIt: f.kind === 'nothing_runs' }),
+          told: isNamed ? f.kind : null,
+          toldOn: isNamed ? day : null,
+        },
+      });
+    }
+
+    const posted: string[] = [];
+    if (conv) {
+      const locale = await burrowLocale(ctx.services, ctx.burrow.id);
+      for (const kind of kinds) {
+        const told = named.get(kind) ?? [];
+        if (told.length === 0) continue;
+        // Both running needs the owner: one mention, so one Inbox row and one push for the whole check. The others are
+        // news, read in Chat without either: a restart can bring many back at once.
+        const needsOwner = kind === 'runs_twice' && owner !== null;
+        const message = await postMessage(ctx, {
+          conversation: conv,
+          text: originalsNoticeText(locale, kind, told),
+          clientId: noticeClientId(kind, input.sourceId, day, told),
+          mentions: needsOwner && owner ? [owner.id] : [],
+          notifyDmPerson: needsOwner,
+          dispatch: false,
+        });
+        posted.push(message.id);
+      }
+    }
+    return { messageIds: posted };
   },
 });
 
-export const HOUSE_HA_ORIGINAL_COMMANDS = [houseHaOriginalSeen, houseHaOriginalBackOn];
+export const HOUSE_HA_ORIGINAL_COMMANDS = [houseHaOriginalSeen, houseHaOriginalsBackOn];

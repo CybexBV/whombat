@@ -17,7 +17,7 @@ import {
   houseSyncSource,
 } from './commands';
 import { setHouseHaOriginalsFollower } from './ha-automations-hook';
-import { haOriginalsWatchFor } from './ha-automations-originals-watch';
+import { closeHaOriginalsWatch, haOriginalsWatchFor } from './ha-automations-originals-watch';
 import type { ExcludedEntityRecord } from './ha-bridge';
 import { closeHistoryImportWorkers, resumePendingHistoryImports } from './history-import';
 import {
@@ -498,6 +498,7 @@ export function closeHouseService(services: Services): void {
   stopReplacementListeners.get(services)?.();
   stopReplacementListeners.delete(services);
   setHouseHaOriginalsFollower(services, null);
+  closeHaOriginalsWatch(services);
   registerHouseAppleHomeHaReader(services, null);
   houseTriggersFor(services).close();
   closeHistoryImportWorkers(services);

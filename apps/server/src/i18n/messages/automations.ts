@@ -93,17 +93,26 @@ export const AUTOMATIONS = splitPairs({
     '“{name}” is on again: its devices may be used by automations again.',
     '“{name}” staat weer aan: de apparaten mogen weer door automatiseringen worden gebruikt.',
   ],
+  // Home Assistant turned brought-over automations back on: what the assistant says about one look at it.
   'automations.house.haBackOn.restart': [
     'Home Assistant turned “{name}” back on after a restart, so I switched it off there again.',
     'Home Assistant zette “{name}” na een herstart weer aan, dus ik heb hem daar weer uitgezet.',
   ],
-  'automations.house.haBackOn.restartHint': [
-    'Removing “initial_state: true” from it in Home Assistant stops this.',
-    'Haal “initial_state: true” er in Home Assistant uit, dan gebeurt dit niet meer.',
-  ],
   'automations.house.haBackOn.itself': [
-    'Something in Home Assistant turned “{name}” back on, so I switched it off there again.',
-    'Iets in Home Assistant zette “{name}” weer aan, dus ik heb hem daar weer uitgezet.',
+    'Home Assistant turned “{name}” back on, so I switched it off there again.',
+    'Home Assistant zette “{name}” weer aan, dus ik heb hem daar weer uitgezet.',
+  ],
+  'automations.house.haBackOn.restartMany': [
+    'Home Assistant turned {count} of your brought-over automations back on after a restart, so I switched them off there again: {names}.',
+    'Home Assistant zette {count} van je overgezette automatiseringen na een herstart weer aan, dus ik heb ze daar weer uitgezet: {names}.',
+  ],
+  'automations.house.haBackOn.itselfMany': [
+    'Home Assistant turned {count} of your brought-over automations back on, so I switched them off there again: {names}.',
+    'Home Assistant zette {count} van je overgezette automatiseringen weer aan, dus ik heb ze daar weer uitgezet: {names}.',
+  ],
+  'automations.house.haBackOn.restartHint': [
+    'Removing “initial_state: true” in Home Assistant stops this.',
+    'Haal “initial_state: true” in Home Assistant weg, dan gebeurt dit niet meer.',
   ],
   'automations.house.haBackOn.person': [
     'Someone turned “{name}” back on in Home Assistant, so it runs twice now: there and in Whombat. Switch one of them off.',
@@ -117,6 +126,31 @@ export const AUTOMATIONS = splitPairs({
     'Home Assistant keeps turning “{name}” back on, so I stopped switching it off there. It runs twice now: switch one of them off.',
     'Home Assistant zet “{name}” steeds weer aan, dus ik zet hem daar niet meer uit. Hij draait nu twee keer: zet er één uit.',
   ],
+  'automations.house.haBackOn.unknown': [
+    '“{name}” is on again in Home Assistant and I can’t tell who turned it on, so I left it on. It runs twice now: switch one of them off.',
+    '“{name}” staat weer aan in Home Assistant en ik kan niet zien wie dat deed, dus ik heb hem aan gelaten. Hij draait nu twee keer: zet er één uit.',
+  ],
+  'automations.house.haBackOn.personMany': [
+    'Someone turned {count} of your brought-over automations back on in Home Assistant, so they run twice now: there and in Whombat. Switch one of each off: {names}.',
+    'Iemand zette {count} van je overgezette automatiseringen in Home Assistant weer aan, dus ze draaien nu twee keer: daar en in Whombat. Zet er van elk één uit: {names}.',
+  ],
+  'automations.house.haBackOn.couldNotMany': [
+    'Home Assistant turned {count} of your brought-over automations back on and I couldn’t switch them off there, so they run twice now. Switch one of each off: {names}.',
+    'Home Assistant zette {count} van je overgezette automatiseringen weer aan en ik kon ze daar niet uitzetten, dus ze draaien nu twee keer. Zet er van elk één uit: {names}.',
+  ],
+  'automations.house.haBackOn.twiceMany': [
+    '{count} of your brought-over automations are on again in Home Assistant, so they run twice now: there and in Whombat. Switch one of each off: {names}.',
+    '{count} van je overgezette automatiseringen staan weer aan in Home Assistant, dus ze draaien nu twee keer: daar en in Whombat. Zet er van elk één uit: {names}.',
+  ],
+  'automations.house.haBackOn.nothingRuns': [
+    'Nothing runs “{name}” now: I switched it off in Home Assistant just as Whombat’s was turned off. Turn one of them back on.',
+    '“{name}” draait nu nergens: ik zette hem in Home Assistant uit net toen die van Whombat werd uitgezet. Zet er één weer aan.',
+  ],
+  'automations.house.haBackOn.nothingRunsMany': [
+    'Nothing runs {count} of your brought-over automations now: I switched them off in Home Assistant just as Whombat’s were turned off. Turn one of each back on: {names}.',
+    '{count} van je overgezette automatiseringen draaien nu nergens: ik zette ze in Home Assistant uit net toen die van Whombat werden uitgezet. Zet er van elk één weer aan: {names}.',
+  ],
+  'automations.house.haBackOn.andMore': ['{names} and {count} more', '{names} en nog {count}'],
   'automations.house.askAgent': ['Over to you, from “{name}”.', 'Aan jou, van “{name}”.'],
   'automations.house.approvalAction': ['continue “{name}”', 'verdergaan met “{name}”'],
   'automations.house.approvalExplainer': [
