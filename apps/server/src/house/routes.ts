@@ -1,5 +1,5 @@
 /**
- * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 45, Home Assistant inventory minor 46,
+ * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 46, Home Assistant inventory minor 47,
  * native setup `HOUSE_NATIVE_MINOR`).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps

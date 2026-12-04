@@ -1,5 +1,5 @@
 /**
- * React hooks for Whombat House's Home Assistant inventory (`house.inventory.*`, minor 46).
+ * React hooks for Whombat House's Home Assistant inventory (`house.inventory.*`, minor 47).
  * Works in both React DOM (web) and React Native (phone).
  *
  * - `useHouseInventory` / `useHouseInventoryInfinite`: paged inventory read + top counts.

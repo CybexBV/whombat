@@ -751,7 +751,7 @@ const SESSION_SPECS = [
   session('viewing.set', ViewingSetInput, OkOutput, 'app', true, true),
   // Which House room this session currently has open for live frames (minor 42): memory of this session only.
   session('house.watch', HouseWatchInput, HouseWatchOutput, 'app', true, true),
-  // Whombat House room screens (minor 49): owner management and strictly room-scoped screen operations.
+  // Whombat House room screens (minor 50): owner management and strictly room-scoped screen operations.
   session('house.roomScreens.list', HouseRoomScreensListInput, HouseRoomScreensListOutput, 'app', false),
   session(
     'house.roomScreens.add',

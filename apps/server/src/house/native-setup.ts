@@ -218,7 +218,7 @@ function updateSetupRecord(
   });
 }
 
-/** Refuses native setup/attach operations with `release_gate_closed` while the rollback target lacks `0086_house_service`. */
+/** Refuses native setup/attach operations with `release_gate_closed` while the rollback target lacks `0087_house_service`. */
 export async function requireHouseServiceReleaseGate(services: Services): Promise<void> {
   if (await services.newerAutomations.houseServiceReady()) return;
   throw new ApiError('conflict', 'Direct smart home connections become available after the next update.', {
@@ -381,7 +381,7 @@ export async function readHouseNativeInstances(
   }
 }
 
-/** Starts a native integration setup (gated by the `0086_house_service` release gate), starting the house service. */
+/** Starts a native integration setup (gated by the `0087_house_service` release gate), starting the house service. */
 export async function beginHouseNativeSetup(
   services: Services,
   access: BurrowAccess,

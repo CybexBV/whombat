@@ -23,6 +23,7 @@ import type {
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
@@ -78,6 +79,10 @@ export function routingFor<R extends { rule: RoutingRule | null } | null>(
 export const readsFinanceYearEnd = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_YEAR_END_MINOR;
 
+/** Whether a session at `minor` reads the ECB rates: a draft's `fxDate`, its `ecb_rate` note, a dossier's `ecbRate`. */
+export const readsEcbRates = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ECB_RATES_MINOR;
+
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
   'vat_no_returns',
@@ -118,12 +123,14 @@ export function filterLookReasonsForMinor(
   const knowsForms = readsFinanceForms(protocolMinor);
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers) return [...reasons];
+  const knowsEcb = readsEcbRates(protocolMinor);
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsEcb) return [...reasons];
   return reasons.filter((r) => {
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) return false;
     if (!knowsNumberless && r.code === 'pending_twin') return false;
     if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) return false;
+    if (!knowsEcb && r.code === 'invoice_not_booked') return false;
     return true;
   });
 }
@@ -134,8 +141,9 @@ export function filterReadyNotesForMinor(
   protocolMinor?: number,
 ): DraftReadyNote[] {
   if (!readsFinancePaysItem(protocolMinor)) return [];
-  if (readsFinanceAnswers(protocolMinor)) return [...notes];
-  return notes.filter((n) => !RELEASE_C1_READY_NOTES.has(n.code));
+  if (readsEcbRates(protocolMinor)) return [...notes];
+  const knowsAnswers = readsFinanceAnswers(protocolMinor);
+  return notes.filter((n) => n.code !== 'ecb_rate' && (knowsAnswers || !RELEASE_C1_READY_NOTES.has(n.code)));
 }
 
 export function toFinanceAdministration(
@@ -278,6 +286,7 @@ export function toFinanceProposal(
       ? {
           origin: row.origin,
           edited: row.edited,
+          ...(readsEcbRates(protocolMinor) ? { fxDate: row.fxDate } : {}),
           ...(look
             ? {
                 lookReasons: lookReasons as DraftLookReason[],

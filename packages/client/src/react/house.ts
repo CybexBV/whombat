@@ -22,7 +22,7 @@ import { queryKeys } from '../query/keys';
 import { useWhombat } from './context';
 import { queryHook } from './queries';
 
-/** Whether the box supports House presence, alerts, and camera stills (minor 48). */
+/** Whether the box supports House presence, alerts, and camera stills (minor 49). */
 export function housePresenceAlertsShown(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOUSE_PRESENCE_ALERTS_MINOR);
 }

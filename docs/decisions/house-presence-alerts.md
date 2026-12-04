@@ -51,8 +51,8 @@ Home/Away/Unknown presence, house alerts in What Whombat watches with pushes, an
 
 | # | Decision | Why |
 |---|---|---|
-| HOU-329 | **Session protocol minor 48 (`HOUSE_PRESENCE_ALERTS_MINOR`), `/house` in `BURROW_ROUTES`, and expand-only migration `0084_house_presence_alerts` keep older apps compatible and rollbacks safe.** | Lets older apps open fallback links cleanly without misreading `/house` as a burrow slug while additive columns and new tables allow rollback-safe expand migrations. |
+| HOU-329 | **Session protocol minor 49 (`HOUSE_PRESENCE_ALERTS_MINOR`), `/house` in `BURROW_ROUTES`, and expand-only migration `0085_house_presence_alerts` keep older apps compatible and rollbacks safe.** | Lets older apps open fallback links cleanly without misreading `/house` as a burrow slug while additive columns and new tables allow rollback-safe expand migrations. |
 
 ### Protocol and schema details and reasoning
 
-- **Older-app fallbacks (`HOU-329`)**: sessions below minor 48 receive no `people` or `alerts` fields on House reads and cannot call `house.presence`, `house.presence.set`, or `house.image`. On `push.resolve` for a `HouseLink`, sessions at `HOUSE_MINOR`..47 receive `{ type: 'external', url: houseRoomHref(roomId) }` (with `/house` registered in `BURROW_ROUTES`), while owner sessions below `HOUSE_MINOR` receive `{ type: 'external', url: '/inbox' }` and member sessions below `HOUSE_MEMBERS_MINOR` receive `not_found`.
+- **Older-app fallbacks (`HOU-329`)**: sessions below minor 49 receive no `people` or `alerts` fields on House reads and cannot call `house.presence`, `house.presence.set`, or `house.image`. On `push.resolve` for a `HouseLink`, sessions at `HOUSE_MINOR`..48 receive `{ type: 'external', url: houseRoomHref(roomId) }` (with `/house` registered in `BURROW_ROUTES`), while owner sessions below `HOUSE_MINOR` receive `{ type: 'external', url: '/inbox' }` and member sessions below `HOUSE_MEMBERS_MINOR` receive `not_found`.

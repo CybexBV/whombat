@@ -51,7 +51,7 @@ export const useHouseDevices = read(h.devices);
 
 /**
  * Read-only preview of all eligible sources, rooms, groups and unclassified switches before creating a house
- * (session minor 50+, `HOUSE_SETUP_PREVIEW_MINOR`); disabled on older boxes. Callers filter rooms and switches locally as sources are toggled
+ * (session minor 51+, `HOUSE_SETUP_PREVIEW_MINOR`); disabled on older boxes. Callers filter rooms and switches locally as sources are toggled
  * so toggling never re-reads Home Assistant registries.
  */
 export function useHousePreview(burrow: string | null | undefined, options?: { enabled?: boolean }) {

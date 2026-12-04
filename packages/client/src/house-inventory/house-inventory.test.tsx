@@ -107,7 +107,7 @@ function makeReadResponse(hasAdminToken = false): HouseInventoryReadResponse {
 }
 
 describe('house-inventory pure helpers', () => {
-  it('checks owner role and minor 46 for availability', () => {
+  it('checks owner role and minor 47 for availability', () => {
     expect(houseInventoryAvailable({ owner: true, protocol: SESSION_PROTOCOL })).toBe(true);
     expect(
       houseInventoryAvailable({ owner: true, protocol: { major: 5, minor: HOUSE_INVENTORY_MINOR } }),

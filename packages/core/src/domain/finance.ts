@@ -640,8 +640,8 @@ export type DraftOrigin = z.infer<typeof DraftOrigin>;
 /**
  * Why a live draft needs the owner's look before booking (from the Finance guards minor). Carries a code and the facts
  * the apps' words need; refusal reasons (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- * `dossier_not_ready`, `own_account_line`) also mean approval would refuse the draft now, while the rest are `look`
- * notes where explicit *Book* posts and *Book all* skips with `needs_look`.
+ * `dossier_not_ready`, `own_account_line`, `invoice_not_booked`) also mean approval would refuse the draft now, while
+ * the rest are `look` notes where explicit *Book* posts and *Book all* skips with `needs_look`.
  */
 export const DraftLookReason = z.discriminatedUnion('code', [
   z.object({
@@ -793,6 +793,8 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     remaining: NonNegativeAmount,
     currency: CurrencyCode,
   }),
+  // From the ECB rates minor: a credit note in another currency waits until its invoice (`dossierId`) is booked.
+  z.object({ code: z.literal('invoice_not_booked'), dossierId: FinanceDossierId }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -821,6 +823,8 @@ export const DraftReadyNote = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('incoming_not_counted_vat'),
   }),
+  /** A document's draft at the ECB's reference rate (euros per unit) of the day `date` (from the ECB rates minor). */
+  z.object({ code: z.literal('ecb_rate'), currency: CurrencyCode, rate: FxRate, date: FinanceDate }),
 ]);
 export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
 
@@ -875,6 +879,8 @@ export const FinanceProposal = z.object({
   origin: DraftOrigin.nullable().optional(),
   /** Someone changed what it books since Finance built it (from the Finance guards minor). */
   edited: z.boolean().optional(),
+  /** The day of the ECB rate its lines were converted at, while they keep it (from the ECB rates minor). */
+  fxDate: FinanceDate.nullable().optional(),
   /** Live `look` reasons for a draft, refusal reasons first (from the Finance guards minor). */
   lookReasons: z.array(DraftLookReason).optional(),
   /** Non-blocking notes on a draft that keep it `ready` (from the *Pays an invoice* minor). */
