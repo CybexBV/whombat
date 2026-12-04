@@ -463,6 +463,24 @@ describe('keep aside', () => {
     expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
   });
 
+  it('counts a small correction taken into the next return once, before and after paying that return', async () => {
+    const where = await covered('Taken In BV');
+    const { admin } = where;
+    await sale(admin, '2025-02-01', 100_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    await payVat(where, '2025-04-28', 100_000, '2025-Q1');
+    // July: a missed March sale with €210 VAT, which the Q1 panel says goes in the next return.
+    await kit.at('2025-07-10T09:00:00Z', () => sale(admin, '2025-03-20', 21_000));
+    expect((await view(admin, '2025-Q1')).correction).toMatchObject({ rule: 'next_return' });
+    // Q2 has €500 of its own: it is filed at €710.
+    await sale(admin, '2025-05-10', 50_000);
+    const q2 = await view(admin, '2025-Q2');
+    expect((await file(admin, '2025-Q2', 71_000, q2.figuresKey)).status).toBe('ok');
+    expect(await setAside(admin)).toMatchObject({ vat: 71_000, vatRefund: 0 });
+    await payVat(where, '2025-07-28', 71_000, '2025-Q2');
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+
   it('counts a payment the VAT answer named for its own period, before the return is filed', async () => {
     const where = await covered('Paid BV');
     await sale(where.admin, '2025-02-01', 21_000);

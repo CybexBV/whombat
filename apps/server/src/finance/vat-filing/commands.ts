@@ -30,14 +30,16 @@ import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
-import { dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
+import { datingRules, dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
 import { lastCoveredDay, statementGaps } from './coverage';
-import { bankStatementSpans, lastEntryNumber, liveFilings, settledPeriods } from './facts';
+import { filedRubricsNow } from './documents';
+import { bankStatementSpans, type FilingRow, lastEntryNumber, liveFilings, settledPeriods } from './facts';
 import { lateInvoiceEntryDate } from './late';
 import { vatCadence } from './movement';
 import { settlementPlanOf } from './plan';
 import { draftVatSettlement, storeSettledPeriods } from './refresh';
 import { assessmentKindOf, taxAssessmentsOf } from './set-aside';
+import { filingCorrection } from './status';
 import { filingBlocks, filingFacts, filingUnavailable } from './view';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
@@ -47,6 +49,38 @@ async function administration(tx: Tx, burrowId: string, id: string): Promise<Adm
     .where(and(eq(financeAdministrations.id, id), eq(financeAdministrations.burrowId, burrowId)));
   if (!row) throw notFound('Administration');
   return row;
+}
+
+/**
+ * The corrections of earlier returns marked filed that the panel tells the owner to put in the next return (up to
+ * €1,000) and that no other return marked filed took in yet, in cents: a return marked filed with a 5g takes them in,
+ * so *Keep aside* counts each once.
+ */
+async function correctionsToTakeIn(
+  tx: Tx,
+  admin: AdministrationRow,
+  period: string,
+  filings: ReadonlyMap<string, FilingRow>,
+  today: string,
+  timeZone: string,
+): Promise<{ period: string; vat: number }[]> {
+  const { from } = periodRange(period);
+  const earlier = [...filings.values()].filter(
+    (f) => f.changeFoundOn !== null && f.computedFiveGCents !== null && periodRange(f.periodKey).to < from,
+  );
+  if (earlier.length === 0) return [];
+  const dating = { timeZone, rules: await datingRules(tx, admin) };
+  const out: { period: string; vat: number }[] = [];
+  for (const f of earlier) {
+    const now = await filedRubricsNow(tx, admin, dating, f);
+    const fiveG = now.find((r) => r.rubric === '5g');
+    if (filingCorrection(f, fiveG?.vatWhole ?? null, today)?.rule !== 'next_return') continue;
+    let vat = (fiveG?.vat ?? 0) - (f.computedFiveGCents as number);
+    for (const other of filings.values())
+      for (const c of other.includedCorrections) if (c.period === f.periodKey) vat -= c.vat;
+    if (vat !== 0) out.push({ period: f.periodKey, vat });
+  }
+  return out;
 }
 
 const UNAVAILABLE: Record<VatFilingUnavailable, string> = {
@@ -115,6 +149,10 @@ export const financeVatFile = financeCommand({
       plan.kind === 'lines'
         ? (await draftVatSettlement(tx, ctx, admin.id, input.period, facts.settlementDay, plan.lines)).id
         : null;
+    const includedCorrections =
+      input.fiveG === null
+        ? []
+        : await correctionsToTakeIn(tx, admin, input.period, filings, today, ctx.burrow.timeZone);
     const id = newId('financeVatFiling');
     await tx.insert(financeVatFilings).values({
       id,
@@ -131,6 +169,7 @@ export const financeVatFile = financeCommand({
       cutoffEntryNumber: await lastEntryNumber(tx, admin.id),
       settlementProposalId,
       quietAccounts,
+      includedCorrections,
       createdAt: ctx.now,
       createdBy: ctx.actor.id,
     });

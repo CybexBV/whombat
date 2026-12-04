@@ -2,8 +2,9 @@
  * The VAT part of *Keep aside* (docs/architecture/finance.md, “Set aside”): each part counted on its own, and what is
  * to get back named apart, never taken off what is owed. The parts, as they stand today:
  * - each return marked filed: its filed 5g less what was paid for it, and apart from it what was booked in its period
- *   after it was filed (a correction). Its days are its own: their VAT counts there once, before the rest is grouped by
- *   the cadence of its day, so a later switch of cadence dated back over them never counts them again;
+ *   after it was filed (a correction) less what a later return took in of it when it was filed. Its days are its own:
+ *   their VAT counts there once, before the rest is grouped by the cadence of its day, so a later switch of cadence
+ *   dated back over them never counts them again;
  * - each period not filed yet (the open one among them): its own VAT on the VAT accounts, with what the settlements
  *   counted for it moved (`attribution.ts`: a settlement and its reversal stay with the period it settled) and what was
  *   paid for it; under the cash scheme the VAT of sales invoices not paid yet doesn't count, as it is owed only once
@@ -81,7 +82,12 @@ export async function vatToKeepAside(
     if (!filed.has(part)) add(parts, part, value);
   }
   for (const [period, value] of booked.corrections) add(parts, `${period}:correction`, value);
-  for (const [period, f] of filed) add(parts, period, f.fiveG as number);
+  for (const [period, f] of filed) {
+    add(parts, period, f.fiveG as number);
+    // A correction a later return took in counts in that return's 5g as filed, not again on its own.
+    for (const c of f.includedCorrections)
+      add(parts, filed.has(c.period) ? `${c.period}:correction` : partOf(c.period), -c.vat);
+  }
 
   // What the settlements moved, credit positive: on a filed period the 5g as filed stands for them.
   let settled = 0;

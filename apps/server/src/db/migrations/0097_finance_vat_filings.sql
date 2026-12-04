@@ -29,6 +29,7 @@ CREATE TABLE "finance_vat_filings" (
 	"settlement_proposal_id" text,
 	"quiet_accounts" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"change_found_on" date,
+	"included_corrections" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	"created_by" text,
 	"withdrawn_at" timestamp with time zone,

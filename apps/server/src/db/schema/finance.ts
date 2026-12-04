@@ -1167,6 +1167,14 @@ export const financeVatFilings = pgTable(
      * mistake was found, from which a correction's eight weeks count.
      */
     changeFoundOn: day('change_found_on'),
+    /**
+     * The corrections of earlier returns marked filed this return took in when it was filed (up to €1,000, which the
+     * panel says go in the next return): each return's period and the VAT in cents, so they count once.
+     */
+    includedCorrections: jsonb('included_corrections')
+      .$type<{ period: string; vat: number }[]>()
+      .notNull()
+      .default([]),
     createdAt: ts('created_at').notNull(),
     createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
     withdrawnAt: ts('withdrawn_at'),
