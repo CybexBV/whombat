@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance drafts a payment that names its invoice as soon as you book that invoice, and asks before a payment is booked
+  as a cost when a receipt or invoice of the same shop has exactly its amount.
+- Book a payment as a cost when you lost the receipt or never get one (like a parking meter), on the account you pick.
 - Finance puts an invoice in the right business when it names that business's full legal name, also when it was sent
   to your home address.
 - Invoices that waited for you to choose a business move in by themselves once you add that business, or change its

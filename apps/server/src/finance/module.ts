@@ -327,8 +327,9 @@ export type FinanceAssistant<I> = 'direct' | FinanceAsk<I>;
  * lines naming another of the business's own bank accounts, stores the ECB's reference rates, once makes again the
  * drafts an older release made before dated VAT schemes, reads the bank link (where its accounts stand, and the days
  * it settled), and routes waiting dossiers again when what routing reads changed; the mail reader's (`finance-mail`)
- * keeps its place in a folder and stores what it found. No other system signer acts on the owner's books, and neither runs anything else
- * (approving, reversing, closing a month, the switch).
+ * keeps its place in a folder and stores what it found. Re-matching after a booking (`finance_rematch_items`) and the
+ * payments the owner's *Same purchase* waits for (`finance_pair_payments`) are Finance's too. No other system signer
+ * acts on the owner's books, and neither runs anything else (approving, reversing, closing a month, the switch).
  */
 const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
   [SYSTEM_FINANCE]: new Set([
@@ -341,6 +342,8 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_bank_link_state',
     'finance_bank_link_store',
     'finance_route_again',
+    'finance_rematch_items',
+    'finance_pair_payments',
   ]),
   [SYSTEM_FINANCE_MAIL]: new Set(['finance_mail_set_state', 'finance_mail_record']),
 };

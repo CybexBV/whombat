@@ -88,7 +88,7 @@ export function bankLineFacts(row: BankLineRow): BankLineFacts {
  * The ledger account a bank account's lines book on, while it is still money in the bank (an asset with the bank role
  * or none): one a chart edit made something else has no code, so no draft is made on it.
  */
-function ledgerCodeForBankAccount(chart: BookingChart, accountId: string): string | null {
+export function ledgerCodeForBankAccount(chart: BookingChart, accountId: string): string | null {
   const account = chart.byId.get(accountId);
   return account && canHoldBankAccount({ type: account.type, role: account.role as AccountRole | null })
     ? account.code
