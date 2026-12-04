@@ -193,7 +193,7 @@ export function financeVatKit(t: TestServer) {
   async function seedDossier(opts: {
     adminId: string;
     counterpartyId?: string | null;
-    kind?: 'purchase_invoice' | 'purchase_credit_note' | 'sales_invoice' | 'receipt';
+    kind?: 'purchase_invoice' | 'purchase_credit_note' | 'sales_invoice' | 'sales_credit_note' | 'receipt';
     issueDate: string;
     invoiceNumber: string;
     creditedInvoiceNumber?: string | null;
@@ -210,7 +210,7 @@ export function financeVatKit(t: TestServer) {
   }) {
     const id = newId('financeDossier');
     const kind = opts.kind ?? 'purchase_invoice';
-    const isCredit = kind === 'purchase_credit_note';
+    const isCredit = kind === 'purchase_credit_note' || kind === 'sales_credit_note';
     const net = Math.abs(opts.net);
     const vat = Math.abs(opts.vat);
     const gross = net + vat;

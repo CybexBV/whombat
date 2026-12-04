@@ -145,7 +145,7 @@ async function creditedInvoices(
         date: string;
       } | null>`(select json_build_object('id', e.id, 'date', e.entry_date::text)
         from finance_proposals p join finance_entries e on e.id = p.entry_id
-        where p.dossier_id = ${financeDossiers.id} and p.status = 'posted'
+        where p.dossier_id = finance_dossiers.id and p.status = 'posted'
         order by e.entry_date desc, e.number desc limit 1)`,
     })
     .from(financeDossiers)
