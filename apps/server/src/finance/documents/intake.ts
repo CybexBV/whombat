@@ -34,7 +34,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
-import { dossierNeedsAutoAiRead } from '../ai-reading/commands';
+import { dossierNeedsAutoAiRead, stopAiReads } from '../ai-reading/consent';
 import { dayIn } from '../dates';
 import { emitFinanceHook } from '../hooks';
 import { financeCommand } from '../module';
@@ -203,6 +203,9 @@ export const financeStoreExtraction = financeCommand({
         const takesOver = !setByPerson && (role === 'ubl' || partner.problem !== null);
         if (takesOver) {
           const chosen = partner.routing?.rule === 'person' || partner.routing?.rule === 'assistant';
+          // What AI read of the scan gives way too: a read going on stops, and its suggestions and notices go.
+          if (partner.aiRead?.status === 'reading')
+            await stopAiReads(tx, ctx, { dossierId: partner.id }, 'stopped', { dossiers: false });
           next = {
             ...next,
             kind,
@@ -212,6 +215,7 @@ export const financeStoreExtraction = financeCommand({
             invoiceNumberNorm,
             extractorVersion: input.extractor,
             problem: null,
+            aiRead: null,
             ...(chosen ? {} : { adminId, routing }),
           };
         }

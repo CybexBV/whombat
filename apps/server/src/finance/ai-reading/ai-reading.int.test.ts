@@ -15,18 +15,20 @@
  * go through the commit pipeline and database constraints.
  */
 import { createHash } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
 import {
   type FinanceAdministration,
   type FinanceDossier,
   type FinanceReceiptTyped,
+  type JsonObject,
   topics,
 } from '@whombat/core';
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import { addTestMember } from '../../channels/testing';
 import {
@@ -57,6 +59,7 @@ import { waitFor } from '../../test/runner';
 import { mcpClient } from '../../test/mcp';
 import { addPersonalAgent } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
+import { financeArchive, storeDocument } from '../archive';
 import { askDossierAct } from '../assistant/cards';
 import { draftFromDossier } from '../booking/dossiers';
 import { normalizeCounterpartyName } from '../counterparties';
@@ -64,6 +67,7 @@ import { readWaitingDocuments } from '../documents/process';
 import { dossierForMinor } from '../documents/views';
 import { receiptTyping } from '../receipts/typing';
 import { startFinance } from '../start';
+import { financeCommand } from '../module';
 import { financeUploadTarget } from '../uploads';
 import { FINANCE_AI_READ_MAX_MS } from './limits';
 import { disposeReadScan, scansKept } from './scan-cache';
@@ -243,6 +247,50 @@ async function sendUp(
   const stored = await target.complete(undefined);
   if (settle) await t.services.background.settle();
   return { uploadId: reserved.json().upload.id, documentId: stored.document.id };
+}
+
+/** Stores bytes as if mail intake had found them in a message (only for this test). */
+const storeMailed = financeCommand({
+  name: 'test_store_mailed_ai_document',
+  schema: z.object({
+    staged: z.object({ token: z.string(), size: z.number(), sha256: z.string() }),
+    mediaType: z.string(),
+    name: z.string(),
+    ref: z.record(z.string(), z.unknown()),
+  }),
+  async apply(tx, ctx, input) {
+    const { document } = await storeDocument(
+      tx,
+      ctx,
+      { staged: input.staged, mediaType: input.mediaType, name: input.name },
+      { kind: 'mail', ref: input.ref as JsonObject },
+    );
+    return document.id;
+  },
+});
+
+async function mailed(name: string, bytes: Uint8Array, ref: JsonObject): Promise<string> {
+  const staged = await financeArchive(t.services).stage([bytes], name);
+  const result = await t.commit(IDS.mara, storeMailed, {
+    staged: staged.staged,
+    mediaType: staged.mediaType,
+    name,
+    ref: { ...ref, name },
+  });
+  if (result.status !== 'ok') throw new Error('not stored');
+  await t.services.background.settle();
+  return result.result;
+}
+
+/** The fixture UBL invoice, numbered and addressed to business A. */
+async function ublFor(number: string): Promise<Buffer> {
+  const xml = await readFile(new URL('../formats/fixtures/ubl-invoice.xml', import.meta.url), 'utf8');
+  return Buffer.from(
+    xml
+      .replaceAll('INV-2026-0042', number)
+      .replaceAll('NL000099998B57', 'NL000099911B01')
+      .replaceAll('00099998', '00099911'),
+  );
 }
 
 /** Whether each of the document's uploads counts, by upload: false once the owner dropped it. */
@@ -1754,6 +1802,46 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         .from(financeDossierDocuments)
         .where(eq(financeDossierDocuments.documentId, again.documentId)),
     ).toEqual([]);
+  });
+
+  it('ends AI’s reading of a scan once its UBL file takes over, while reading and after it finished', async () => {
+    // Still reading when the UBL file arrives in the same mail.
+    const first = { connectionId: 'con_mailtest0001', messageId: 'msg-ai-0201', adminIds: [adminAId] };
+    const scan = await dossierForDocument(await mailed('scan-0201.pdf', scannedPdf('scan-0201', 1), first));
+    expect(scan.aiRead?.status).toBe('reading');
+    const { read, dispatch } = await readOf(scan.id);
+    const joined = await dossierForDocument(
+      await mailed('INV-2026-0201.xml', await ublFor('INV-2026-0201'), first),
+    );
+    expect(joined.id).toBe(scan.id);
+    expect(joined.evidence.invoiceNumber).toMatchObject({ source: 'ubl' });
+    expect(joined.aiRead ?? null).toBeNull();
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect(ended?.state).toBe('failed');
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
+    const late = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'SCAN-0201', currency: 'EUR' },
+    });
+    expect(late.isError || (late.body as { stored?: boolean }).stored === false).toBe(true);
+    expect((await getDossier(scan.id)).aiRead ?? null).toBeNull();
+
+    // Read already: what AI suggested goes when the UBL file comes.
+    const second = { connectionId: 'con_mailtest0001', messageId: 'msg-ai-0202', adminIds: [adminAId] };
+    const read2 = await dossierForDocument(await mailed('scan-0202.pdf', scannedPdf('scan-0202', 1), second));
+    const res = await report((await readOf(read2.id)).dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'SCAN-0202', currency: 'EUR' },
+    });
+    expect(res).toMatchObject({ isError: false, body: { stored: true } });
+    expect((await getDossier(read2.id)).aiRead?.suggested ?? []).not.toEqual([]);
+    const took = await dossierForDocument(
+      await mailed('INV-2026-0202.xml', await ublFor('INV-2026-0202'), second),
+    );
+    expect(took.id).toBe(read2.id);
+    expect(took.fields.invoiceNumber).toBe('INV-2026-0202');
+    expect(took.aiRead ?? null).toBeNull();
   });
 
   it('drops a receipt’s AI suggestion once the document isn’t a receipt any more', async () => {
