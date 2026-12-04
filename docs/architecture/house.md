@@ -32,7 +32,8 @@ state and people's coordinates never enter Postgres.
   sources not answering, and device details are computed after projecting for the viewer and converting temperatures
   into the house's unit (with no English prose built on the server or in core). The overview's `technicalGroupName` is
   the name the house gave its Technical group (none while it keeps setup's `Technical`); `houseTechnicalName` takes it,
-  else the one device in the live `technical` list, as the name the Technical tile, sheet and picker show. House and device climate limits store
+  else the one device in the live `technical` list, as the name the Technical tile, sheet and picker show; that list
+  is ordered as a room's devices are (`compareHouseRoomDevices`: position, then name). House and device climate limits store
   their own `unit` (`C` or `F`) and convert only where used: `effectiveClimateLimits` never widens when ranges disagree
   (an empty intersection blocks members, while an owner with an inverted device `min > max` gets `device_range`), owners
   see the device's own converted range while members see limits rounded inward to `0.1°` (min up, max down), and
@@ -48,7 +49,9 @@ state and people's coordinates never enter Postgres.
   `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 53, `HOUSE_NATIVE_MINOR`; alarm mode from 55,
   `HOUSE_ALARM_MINOR`; Home Assistant automations from 56, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 57,
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
-  `HOUSE_HISTORY_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
+  from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`):
+  `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
@@ -148,7 +151,7 @@ state and people's coordinates never enter Postgres.
     against mid-watch disconnects), shared per-trigger snapshot loading, per-subscription sequenced (`seq`) ~1 frame/sec
     compact diffed live updates (throttle measured from update start, trailing updates rescheduled on subscription reset
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
-  - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
+  - `snapshot.ts`, `reads.ts`, `settings-lists.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
     `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
     `presence.ts`, `alerts.ts`, `stills.ts`, `apple-home.ts`, `apple-home-feeder.ts`, `apple-home-principal.ts`,
     `history-recorder.ts`, `history-sql.ts`, `history-reads.ts`, `history-import.ts`, the automations' own
@@ -348,21 +351,35 @@ state and people's coordinates never enter Postgres.
   server was away says the local time it happened, and only each automation's latest is posted after an outage.
   Helpers keep the newest value by `changedAt` (`house_helpers`); sequences live in `house_sequences`; presence in
   `house_automation_state`. The house's spot is the box's place and time zone.
-- **Moves and brought-over automations.** The service tells device moves that house automations run
-  (`registerHouseAutomationsReady`) only while the release gate is open and a runtime for brought-over Home Assistant
-  automations is registered (`setHouseHaAutomationRuntime`). Nothing registers one: the engines read only
-  `house_automations`, `house_helpers` and `house_sequences`, never `house_ha_automation_imports`, so a brought-over
-  automation can't be turned on and take-over moves are refused with `house_automations_required`. Whombat's own alarm
-  has no `house_capabilities` row, so it isn't in the catalog either engine reads: a house automation neither starts on
-  it nor arms it, and a siren step runs only while a Home Assistant alarm the catalog holds is firing.
+- **Moves and brought-over automations.** The service registers itself as the runtime for brought-over Home
+  Assistant automations (`setHouseHaAutomationRuntime`) when it starts, and tells device moves that house automations
+  run (`registerHouseAutomationsReady`) while the release gate is open and it runs. A brought-over automation turned on
+  is a house automation like any other (“Home Assistant automations” below), so the engines read only
+  `house_automations`, `house_helpers` and `house_sequences`, never `house_ha_automation_imports`. A device move's
+  switch and Move back tell the engines in the same commit, so an automation acts through the device's new engine from
+  the next trigger. A connection set to Look only makes its devices read-only in the catalog, so the housekeeping job
+  switches off an automation that counts on acting there.
+- **Whombat's own alarm.** The catalog (`loadHouseAutomationCatalog`) holds the house's enabled alarm as a capability
+  with its stable ids, marked as Whombat's own; placement sends an automation that uses it to the server
+  (`uses_server_device`). The server engine starts automations on its state changes (fed by the alarm through
+  `HouseAutomationHooks.onAlarmChanged`, once per change with the state it changed to and the automation that made it,
+  so that automation's own change doesn't start it again; refreshing a running engine leaves the alarm's state to those
+  calls), checks its state in conditions, and arms or disarms it through `HouseAlarmManager.applyDoorCommand` as the automation; the
+  alarm judges each ask, and a refusal is a failed step with its reason (`errorCode` on the step record). Siren steps
+  follow its firing as they follow a Home Assistant alarm's.
 - **Watching** (`automations-watch.ts`): `house.automation_failed` and `house.automation_refused` start off,
   `house.automation_deadline_failed` starts on; open problems are `house_automation_alerts` rows shown in Needs You
   (source `house-automations`). A valve or siren left on is logged once, when its alert opens, and the alert settles
   when its switch-off time clears in any way (switched off at its time, by someone else, replaced).
 - **Ops (session minor 60, `HOUSE_AUTOMATIONS_MINOR`, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
   `sequenceSet`, `presenceSet`, `watch` and `setWatch`. `Automation.house` carries the ownership view for the list and
-  the automation's page on web and phone, which show Waiting for the house while the house hasn't taken the
-  newest revision and offer no Try it. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
+  the automation's page on web and phone (`houseAutomationWhere`): the page says what is under way beside its On/Off
+  switch (Turning off… until the house answers, Waiting for the house… while the house hasn't taken the newest
+  revision, Moving to… during a move), Where it runs says the place and why, the list row says the place and then
+  what is under way, and neither offers Try it. Its `canDisarm` says whether the automation can turn an alarm off, the
+  sequences it runs included (`alarm-older-apps.ts`), and the page and plan say so from it; an app below minor 64
+  (`HOUSE_ALARM_AUTOMATIONS_MINOR`) can't turn such an automation on or make one switched on at once (`update_app`).
+  Dusty's `automation_read` carries the house (`AgentHouseContext`) once
   `NewerAutomationsGate.houseAutomationsReady()` reads `0095_house_automations` from `runtime_releases`; apps below
   minor 60 get house automations without their program (`automations/older-apps.ts`).
 
@@ -474,7 +491,9 @@ form:
   `includeBuiltIn`).
 - Scene visibility and execution are computed dynamically from every action in the scene: a member sees and runs a
   stored scene only when they may see and perform every action in it (including current device classes and member
-  climate limits). Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
+  climate limits). A member's session lists, runs and pins to For you the scenes they may run (`house.scenes`,
+  `house.scene.run`, `house.forYou.set`) from session minor 63; an older app gets no room scenes and no scene tiles, as
+  an owner's app below 48 doesn't. Changing or removing a scene stays the owner's. Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
   from scenes and All off. Built-in All off includes only the room's lights, fans, and media that the viewer may switch
   off. Home Assistant scenes and scripts stay owner-only.
 
@@ -569,7 +588,7 @@ form:
   and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight watch ends unsent
   while the session is open and the wanted room differs from what the server was told, and every session ready (new or
   resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
-- The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
+- House's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
   topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
   both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
   own name), how a reading reads, and what “Add to For you” offers (paged from `house.devices`, searched once the
@@ -580,6 +599,20 @@ form:
   app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
+- House settings' Doors and gates and Technical (owner only; `docs/decisions/house-settings.md`) list devices from
+  `house.devices` (`settings-lists.ts`). A device is in these lists only while the House page shows it: not hidden,
+  not gone, its source switched on. `doors` holds the placed devices that are a door now, plus Whombat's own alarm
+  while it is on (`alarmDoorItem`, it has no device row); `door_choices` the placed devices the owner may mark a door
+  (never one they keep to themselves, nor a switch still waiting for their word); `technical` Technical's devices by
+  position, then name; `technical_choices` every other shown device. Each item says `door`, `position` and
+  `doorChoice`: whether the owner may switch it there, which a door known by what it is (`reportsADoor` in core: a
+  lock, the alarm, a door, gate or garage cover, a door its integration reports) never is. `house.settings` counts
+  `doors` and `technical` the same way; the apps show the two rows only when those counts come. The rows' words come
+  from `houseDoorRowMark` and `houseSettingsRowLine` in the client (“Always shown”, “Only you”). Switching a door off
+  asks first and then marks it everyday; switching one on marks it a door. Technical's Take out makes a device
+  `unplaced`; Add puts it in Technical, where `house.devices.set` gives a device without a position the last one plus
+  one; Move up or down saves the positions of the devices it shifts (`houseMoveInList`) while the list waits, with one
+  toast at the end.
 - The house's own integrations are set up from House settings (owner only; `docs/decisions/house-setup-screens.md`):
   Add a source and each integration's page stack inside the settings sheet (`HouseNativeScreens.tsx`, with the step
   renderer in `HouseSetupSteps.tsx` on web and `HouseNativeSetup.tsx` on the phone). `packages/client/src/houseNative/`
@@ -592,6 +625,33 @@ form:
   it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
   the turn's own English `words`, then a plain line; never a raw key. A box below `HOUSE_NATIVE_MINOR` keeps the connections list.
   `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
+- A member sees House in their own app once `house.status` says the owner shares it (remembered per box): a sidebar
+  row after Chat on the web (`BurrowShell`), a tab after Chat on the phone (`MEMBER_HOUSE_TABS` in `memberApp.ts`).
+  The page is the owner's page as the box projects it for them, with their own row heading For you, no House
+  settings and no “Ask the assistant about the house” field or notes; a `not_found` reads as the owner not sharing
+  House. Their “Add to For you” lists only what their overview
+  holds (rooms, doors, Technical), because `house.devices` stays the owner's.
+- House settings' People (`HouseMembersScreens.tsx` in both apps) lists each member with their rights and opens an
+  editor that sends `house.permissions.set`: the six rights (turning See off clears the rest) and the eight tiles
+  their For you starts with, picked from the house's rooms, doors and Technical. The member's access to the assistant
+  shows beside it and opens Settings → People. `packages/client/src/house/members.ts` holds the shared drafts and
+  words; `fixturesHousehold.ts` adds made-up members, the inventory and a member viewer to the fixture world.
+- What Home Assistant has (`HouseInventoryScreens.tsx`) opens from the Home Assistant source's row in House settings
+  and walks a stack inside the sheet: the sections, one integration, one device or entity with what uses it
+  (`house.inventory.related`), and the admin token page. Every `house.inventory.decide` is asked first in a dialog
+  (web) or in place (phone); a lost answer is sent again only when the person presses it. The token field keeps
+  nothing once its page closes, and the request that sent the token is forgotten once sent (`gcTime: 0`, `reset()`).
+  The inventory's own refusals have their own words (`formatInventoryError`). Words and helpers are `@whombat/client/house-inventory`.
+- Apple Home (`HouseAppleHomeScreens.tsx`) has its row in House settings before This house: on/off, the bridge's
+  status, the setup code and QR, what Apple Home shows, the doors' default, “Start with what Home Assistant showed”
+  (each device counted once), and Reset pairing behind a confirm. While it is open the page reads the bridge's status
+  again (`appleHomePollMs`: every 2.5 s while it starts or failed, every 30 s while it runs). The picks are a draft
+  saved at once with Save; picking past 149 devices blocks saving with its words. A device that is both everyday and a
+  door has two switches, each with its word beside it. A door may also act only by its own switch, offered only for a
+  door Apple Home can move, with the warning shown beside it. `useHouseAppleHome` never asks for the setup code (and
+  strips it if one came); `useHouseAppleHomeCode` asks for it (`code`) on Show code into the screen's own state, and a
+  reset hands its new code to the screen, never to the mutation's kept result. Helpers and hooks are
+  `packages/client/src/house/appleHome*.ts`.
 
 ## Alarm mode
 
@@ -610,9 +670,12 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
   the sensors it leaves out (open, or not reporting).
 - **Who may do what**: the owner reads and changes its settings with `house.alarm.get` and `house.alarm.set`
   (`HOUSE_ALARM_MINOR`, owner only, out of Dusty's settings tools). People with `doors` arm and disarm it, members by
-  the members rules (`houseViewerFor`). House automations may only arm it. Dusty has `house_alarm_status` and
-  `house_alarm_arm` (`alarm-tools.ts`) when the asker, found as for every House tool (`resolveHouseAsker`), may arm; no
-  tool disarms it.
+  the members rules (`houseViewerFor`). House automations the owner made arm and disarm it, as they may any alarm
+  panel, Home Assistant's included (“House automations” above): an automation's page and plan say “This automation can
+  turn the alarm off”, and the log line and the change's `changedBy` name the automation. Through `house.door` the
+  smart home and automation signers only arm it, and the Apple Home bridge's signer neither arms nor disarms it. Dusty has
+  `house_alarm_status` and `house_alarm_arm` (`alarm-tools.ts`) when the asker, found as for every House tool
+  (`resolveHouseAsker`), may arm; no tool disarms it.
 - **Sirens and alerts**: sirens sound through the automation engine's siren deadlines (`soundAlarmSiren`,
   `silenceAlarmSirens`, at most five minutes, switched off after a restart that passed the deadline). Entering
   `triggered` sends one breakthrough push to the people with `alerts` (`alarm-notify.ts`); a camera in the sensor's room
@@ -808,13 +871,14 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   only for an everyday pick or a picked door whose policy allows the command (`appleHomeActionAllowed`). `house.act`
   and `house.door` refuse an action past its `notAfter` (`not_reached`) at commit and again before sending. Having Apple Home on keeps the house
   service's manager marker on (turning it off lets the marker go when nothing else uses the house service), and the release gate that guards native setup guards turning it on.
-- **Owner-only ops (session minor `58`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status with the setup code, QR
-  payload and paired controllers; a secret op), `house.appleHome.set` (on/off and picks, receipt),
+- **Owner-only ops (session minor `58`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status
+  and paired controllers, and with `code` the setup code and QR payload, which only then are read from the house service;
+  a secret op), `house.appleHome.set` (on/off and picks, receipt),
   `house.appleHome.devices` (paged candidates with how each would show and what is picked),
   `house.appleHome.fromHa` (picks suggested from Home Assistant's HomeKit Bridge: `readHaAppleHomeBridges` reads
   the stored inventory, each bridge's filter matched with `appleHomeBridgesForEntities`; nothing is saved until the owner sets picks), `house.appleHome.unpair` (one controller or all) and
-  `house.appleHome.reset` (a new bridge and setup code; a secret op). Unpair and reset are never resent. The apps read
-  `house.appleHome` again for the bridge's status; no realtime event carries it.
+  `house.appleHome.reset` (a new bridge and setup code; a secret op). Unpair and reset are never resent. No realtime event
+  carries the bridge's status: the open Apple Home page reads `house.appleHome` again by itself.
 
 ## House automations (`packages/core/src/house/automations/`)
 
@@ -891,11 +955,26 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   copy is still on, and the switch-off and turn-off answers carry `nothingRunsIt` when neither runs the automation.
   `house.haAutomations.switchOffHa` is the only op that switches Home Assistant's original off; while a move holds the
   automation it goes through the move (“Moving a device off Home Assistant”), so both record the same.
-  A Home Assistant source with brought-over items can't be removed (`has_house_automations`), like the house itself.
-- **Hooks (`ha-automations-hook.ts`)**: the house automation runtime registers with `setHouseHaAutomationRuntime` and
-  hears every change to brought-over items; until one does, turning one on is refused. Listeners registered with
-  `registerHouseHaReplacementListener` hear each turn-on and turn-off after its signed
-  `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to offer switching the original off.
+- **Running on the box (`ha-automations-adopt.ts`, `ha-automations-follow.ts`)**: turning a brought-over automation
+  on adopts it in the same commit: it becomes a row of the Automations list under its `aut_` id, published as the
+  owner's and posting in the owner's own Chat (`ensurePersonalDm`), and the helpers and scripts it uses become `house_helpers` and
+  `house_sequences` rows under their `hhp_` and `hsq_` ids; the server engine then runs it. Before that every device it
+  acts on, its scripts' too, must be one Whombat can change (`device_not_writable` with the device's name and
+  `look_only`, `read_only` or `gone` otherwise), and an automation or script that uses a brought-over scene is refused
+  (`uses_scene`). Turning an adopted one on again switches the automation on as it is now. From then on its record
+  follows the automation: every switch, on either page or by the housekeeping job, goes through
+  `applyHouseAutomationChange`, which calls `followAdoptedAutomation` to update the record and sign the replacement
+  event; deleting the automation, helper or sequence removes its record (`forgetBroughtOverItem`), an automation deleted
+  while on signing its replacement off first, and removing an adopted automation on the Home Assistant page deletes it
+  from the Automations list. A Home Assistant source can be removed once nothing brought over still needs it
+  (`broughtOverStillDependingOn`) and no adopted automation that is on still starts on, checks or acts on a device of it
+  that never moved (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while anything brought over
+  remains (`has_house_automations`).
+- **Hooks (`ha-automations-hook.ts`)**: the server's house automation service registers with
+  `setHouseHaAutomationRuntime` and settles the engines after every change to brought-over items; turning one on is
+  refused (`house_automations_unavailable`) while nothing is registered or the release gate is closed. Listeners registered with `registerHouseHaReplacementListener` hear each
+  turn-on and turn-off after its signed `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to
+  offer switching the original off.
 - **Apps (`@whombat/client/house-ha-automations`)**: availability, refusal codes, cache invalidation and every code
   phrased in English and Dutch (`houseHaAutomationsText`, including `describeSummary`), with React hooks in
   `@whombat/client/house-ha-automations/react`. The inventory marks brought-over helpers, scripts and scenes `moved`,
@@ -926,14 +1005,26 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
   that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
   `unique_id`, so it proves a channel's control and nothing for an id that ends otherwise, such as a channel's reading,
-  which needs `haUniqueIds`. Home Assistant's shapes:
+  which needs `haUniqueIds`. Shapes from Home Assistant 2026.12.0:
 
-  | Integration | `unique_id` | Example | Proof to give |
+  | Integration | `unique_id` | Example | Proof given |
   |---|---|---|---|
-  | Shelly, a relay | `{mac}-switch:N` | `a8032ab12345-switch:0` | `channel: 0`, or the id |
-  | Shelly, its reading | `{mac}-switch:N-power` | `a8032ab12345-switch:0-power` | `haUniqueIds` |
-  | HomeWizard | `{serial}_{key}` | `5c2faf123456_total_power_import_kwh` | `haUniqueIds` |
-  | Z-Wave JS | `{homeId}.{nodeId}.{valueId}` | `3967834534.5.5-37-0-currentValue` | `haUniqueIds` |
+  | Hue | `{resourceId}` (CLIP v2 UUID) | `11111111-2222-4333-8444-555555555502` | `haUniqueIds` |
+  | Shelly Gen2+ control / button | `{MAC}-{comp}:{N}` | `A8032AB12345-switch:0` | `haUniqueIds` and `channel: N` |
+  | Shelly Gen2+ reading / input | `{MAC}-{comp}:{N}-{key}` | `A8032AB12345-switch:0-power` | `haUniqueIds` |
+  | Shelly Gen1 control | `{MAC}-{relay\|roller\|light}_{N}` | `B8032AB12345-relay_0` | `haUniqueIds` and `channel: N` |
+  | Shelly Gen1 reading / input | `{MAC}-{block}_{N}-{attr}` or `{MAC}-device-{attr}` | `B8032AB12345-relay_0-power`, `B8032AB12345-device-deviceTemp` | `haUniqueIds` |
+  | Shelly BLU (BTHome) | `{AA:BB:CC:DD:EE:FF}-{key}[_{N}]` | `A4:C1:38:12:34:56-window` | `haUniqueIds` |
+  | HomeWizard | `{productType}_{serial}_{key}` (external P1: `homewizard_{type}_{id}`) | `HWE-P1_5c2faf123456_total_power_import_kwh` | `haUniqueIds` (`battery_count` omitted: no HA entity) |
+  | ESPHome | `{MAC}/{deviceId}/{type}/{name}` and legacy `{MAC}-{type}-{objectId}[@{deviceId}]` (`text` → `text_info`) | `11:22:33:44:55:AA/0/sensor/Shed Temp` | `haUniqueIds` |
+  | KNX | UI: `knx_es_<ULID>`; YAML: group addresses | — | none (UI entities get random ULIDs; YAML entities' ids come from group addresses and usually have no HA device to pair with) |
+  | Nibe (`nibe_heatpump`) | `{config_entry.entry_id}-{coilAddress}` | — | none (random HA config entry id) |
+  | Sonos | `{rinconUuid}` | `RINCON_A8032AB1234501400` | `haUniqueIds` |
+  | Motion Blinds (`motion_blinds`) | `{mac}`, `{mac}-Top`/`-Bottom`, `{mac}[-Top\|-Bottom]-battery`, `{mac}-RSSI` | `a8032ab123450001-Top` | `haUniqueIds` |
+  | DoorBird | `{MAC}_live`, `{MAC}_{relayId}`, `{MAC}___ir_light__` | `1CCAE3123456_1` | `haUniqueIds` (events omitted: use HA station name) |
+  | Matter | `{fabricId:016X}-{nodeId:016X}-{postfix}-{ep}-{key}-{cluster}-{attr}` | — | none (uses HA's own fabric and node ids) |
+  | Zigbee (`zha`) | `{ieee}-{ep}` or `{ieee}-{ep}-{clusterId}[-{suffix}]` | `00:15:8d:00:01:02:03:04-1-6` | `haUniqueIds` (standard ZCL; quirks/actions omitted) |
+  | Z-Wave (`zwave_js`) | `{homeId}.{nodeId}-{cc}-{ep}-{prop}[-{propKey}][.{stateKey}]` | `3245146787.5-37-1-currentValue` | `haUniqueIds` |
 - **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
   `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
   `house.move.switch` reads the native integration fresh (never its cache; `native_source_not_answering` when it
@@ -959,13 +1050,14 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   an unfinished move holds, or moves onto, can't be removed (`moveHoldOnRemoval`), nor can the native integration it
   moves onto (`moveHoldOnSources`); after the confirm removing either drops the hidden rows that go with it.
 - **Home Assistant's automations**: prepare saves a `house_ha_automation_handoffs` row for each Home Assistant
-  automation using a moved device. `followHaAutomationReplacements` (started with the house service) hears a
+  automation using a moved device, offered for switching off at once (`offer_turn_off`) when its brought-over copy is
+  on already. `followHaAutomationReplacements` (started with the house service) hears a
   brought-over automation turned on or off and calls `notifyHaAutomationReplacementOn`/`Off`, which move it to
   `offer_turn_off` and back. The owner switches the original off with `house.haAutomations.switchOffHa`; while a move
   holds it, that goes through `switchOffHaAutomationForMove`: it commits the intent (`turning_off`, only while the
-  replacement is on), calls `automation.turn_off` the way every switch-off does (`switchOffHaAutomationInHa`: the held
+  brought-over record says its replacement is on, read under the move's lock by `runningReplacementOf`), calls `automation.turn_off` the way every switch-off does (`switchOffHaAutomationInHa`: the held
   admin token, else the connection's own), then commits `turned_off` or `manual_required`; the owner's
-  `confirmManual` records `manual_done`.
+  `confirmManual` records `manual_done` under the same check.
 - **House triggers and steps**: `HouseTriggers` follows the capabilities live automations' `house` triggers name and
   the states they name (`houseListenedOf`), hears the house service's `onStateChanged`, and signs a change into or out
   of a named state (`houseStateKey`: numbers compare as numbers) as `house.state_changed` (`house.noted`, Smart home

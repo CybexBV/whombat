@@ -10,13 +10,7 @@
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  type AutomationState,
-  automationPage,
-  automationRunRows,
-  runBars,
-  talkAboutText,
-} from '@whombat/client';
+import { automationPage, automationRunRows, runBars, talkAboutText } from '@whombat/client';
 import { queryKeys } from '@whombat/client/query';
 import {
   queryHook,
@@ -39,7 +33,12 @@ import {
 import { type ReactNode, useState } from 'react';
 import { Alert, Platform, RefreshControl, ScrollView, Switch, View } from 'react-native';
 import { PrincipalAvatar } from '../avatars/Avatars';
-import { automationDeleteText, automationGone, automationListText } from '../data/automations';
+import {
+  automationDeleteText,
+  automationGone,
+  automationListText,
+  automationStateCardLines,
+} from '../data/automations';
 import { useBurrowBase, useViewContext } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { useAutomationNames } from '../data/useAutomationNames';
@@ -293,7 +292,7 @@ export function AutomationScreen({ navigation, route }: Props) {
                   {page.state.label}
                 </Text>
               </View>
-              {stateLines(page.state, waiting).map((l) => (
+              {automationStateCardLines(page.state, waiting, where?.state ?? null).map((l) => (
                 <Text key={l} size={13} lh={1.35} color={theme.colors.ink2}>
                   {l}
                 </Text>
@@ -373,7 +372,7 @@ export function AutomationScreen({ navigation, route }: Props) {
         {where ? (
           <Lines
             title={houseAutomationWords(rawLocale).whereTitle}
-            lines={[{ text: [where.place, where.state].filter(Boolean).join(' · '), detail: where.reason }]}
+            lines={[{ text: where.place, detail: where.reason }]}
           />
         ) : null}
         {page.asks.length ? <Lines title={tClient('automations.asks')} lines={page.asks} /> : null}
@@ -745,14 +744,4 @@ function Flow({ items, agentId }: { items: readonly AutomationFlowItem[]; agentI
       })}
     </View>
   );
-}
-
-/**
- * The lines under On, Off or Not on yet: its last run and its next while it is on, its last run (or that it doesn't run)
- * while off, and what waits shows on its own line with Open.
- */
-function stateLines(state: AutomationState, waiting: boolean): string[] {
-  if (state.runs === 'on') return [state.last, state.next].filter((l): l is string => !!l);
-  if (state.runs === 'off') return [state.line === state.last ? state.last : state.line];
-  return waiting ? [] : [state.line];
 }

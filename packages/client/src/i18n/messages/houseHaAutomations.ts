@@ -15,6 +15,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     readAgain: 'Read again',
     reading: 'Reading…',
     readAt: 'Read {time}',
+    notSure: 'Whombat didn’t answer in time, so this may have happened. Look again before you try again.',
+    lookAgain: 'Look again',
     needsToken: 'To read automations, Whombat needs a Home Assistant admin token for a while.',
     missingParts: 'Home Assistant didn’t show everything, so some may be missing.',
     search: 'Search',
@@ -45,6 +47,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     },
     haOff: 'Off in Home Assistant',
     haName: 'In Home Assistant: {name}',
+    broughtOver: 'Brought over',
     broughtOverOff: 'Brought over · off',
     broughtOverOn: 'Brought over · on',
     bringOver: 'Bring over',
@@ -74,6 +77,31 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     removeConfirm: 'Remove {name} from Whombat? Home Assistant’s one stays as it is.',
     scenePending: 'Whombat keeps this scene ready, but can’t run scenes yet.',
     helperNow: 'Now: {value}',
+    groups: {
+      can_move: 'Can come over',
+      can_move_with_changes: 'Comes over with changes',
+      stays_in_ha: 'Stays in Home Assistant',
+    },
+    changeCount: { one: '{count} change', other: '{count} changes' },
+    showMore: 'Show more',
+    whombatCopy: 'Whombat’s copy',
+    onInWhombat: 'On in Whombat',
+    haStillOn: 'Still on in Home Assistant',
+    nothingRunsItShort: 'Nothing runs it',
+    haOffSince: 'Off in Home Assistant since {time}',
+    token: {
+      label: 'Admin token',
+      line: 'Make one in Home Assistant under your profile, Security, Long-lived access tokens. Whombat keeps it for a day at most.',
+      use: 'Use it',
+    },
+    fix: {
+      place: 'Place {name} in a room, and Whombat looks at this one again.',
+      mark: 'Mark {name}, and Whombat looks at this one again.',
+      room: 'Room',
+      looking: 'Looking again…',
+      nowMoves: 'It can come over now.',
+      stillStays: 'It still stays in Home Assistant.',
+    },
     switchOutcome: {
       switched_off: 'Home Assistant’s one is off now.',
       already_off: 'Home Assistant’s one was already off.',
@@ -92,15 +120,31 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       replacement_off: 'Turn the Whombat one on first, so something still runs it.',
       still_on: 'Turn it off before removing it.',
       in_use: 'Something you brought over still uses it. Remove that first.',
+      device_not_writable: 'It needs a device Whombat can’t change.',
+      uses_scene:
+        'It uses a scene from Home Assistant, and those can’t run on your Whombat yet. Keep it in Home Assistant for now.',
       stale: 'It changed since you looked. Have another look.',
       import_not_found: 'That one is gone. Have another look.',
       invalid_target: 'That can’t be done with this one.',
       no_ha_source: 'This house has no Home Assistant.',
       source_unavailable: 'Home Assistant didn’t answer. Try again in a moment.',
       admin_token_rejected: 'Home Assistant refused the admin token. Give a new one.',
+      admin_token_not_admin:
+        'That Home Assistant user isn’t an administrator. Make the token with an administrator’s account.',
       has_house_automations: 'Remove the automations brought over from Home Assistant first.',
       owner_only: 'Only the owner of this Whombat can do this.',
       failed: 'That didn’t work. Try again.',
+    },
+    refusals: {
+      look_only:
+        '“{device}” is still in Home Assistant, which Whombat may only look at. Set Home Assistant to Manage in Settings, or move the device to Whombat first.',
+      read_only:
+        'Whombat can’t change “{device}”. Move it to Whombat first, or take that step out in Home Assistant.',
+      gone: '“{device}” isn’t in your house any more. Take that step out in Home Assistant and read it again.',
+      goneUnnamed:
+        'A device it uses isn’t in your house any more. Take that step out in Home Assistant and read it again.',
+      uses_scene:
+        'It uses the scene “{scene}”, and scenes from Home Assistant can’t run on your Whombat yet. Keep it in Home Assistant for now.',
     },
     reasons: {
       config_unreadable: 'Whombat couldn’t read how it’s set up.',
@@ -248,7 +292,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
         sunsetOffset: '{offset} {direction} sunset',
         before: 'before',
         after: 'after',
-        cron: 'On a schedule ({expr})',
+        cron: 'On a set schedule',
         every: { one: 'Every minute', other: 'Every {count} minutes' },
         event: '{target} is pressed',
         eventKind: '{target}: {event}',
@@ -385,6 +429,9 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     readAgain: 'Opnieuw lezen',
     reading: 'Lezen…',
     readAt: 'Gelezen {time}',
+    notSure:
+      'Whombat antwoordde niet op tijd, dus dit is misschien gebeurd. Kijk opnieuw voor je het nog eens probeert.',
+    lookAgain: 'Opnieuw kijken',
     needsToken:
       'Om automatiseringen te lezen heeft Whombat even een beheerderstoken van Home Assistant nodig.',
     missingParts: 'Home Assistant liet niet alles zien, dus er kan iets ontbreken.',
@@ -416,6 +463,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     },
     haOff: 'Uit in Home Assistant',
     haName: 'In Home Assistant: {name}',
+    broughtOver: 'Overgezet',
     broughtOverOff: 'Overgezet · uit',
     broughtOverOn: 'Overgezet · aan',
     bringOver: 'Overzetten',
@@ -445,6 +493,31 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     removeConfirm: '{name} uit Whombat verwijderen? Die in Home Assistant blijft zoals hij is.',
     scenePending: 'Whombat houdt deze scène klaar, maar kan nog geen scènes starten.',
     helperNow: 'Nu: {value}',
+    groups: {
+      can_move: 'Kan over',
+      can_move_with_changes: 'Kan over, met wijzigingen',
+      stays_in_ha: 'Blijft in Home Assistant',
+    },
+    changeCount: { one: '{count} wijziging', other: '{count} wijzigingen' },
+    showMore: 'Meer laten zien',
+    whombatCopy: 'De kopie in Whombat',
+    onInWhombat: 'Aan in Whombat',
+    haStillOn: 'Staat nog aan in Home Assistant',
+    nothingRunsItShort: 'Niets voert het uit',
+    haOffSince: 'Uit in Home Assistant sinds {time}',
+    token: {
+      label: 'Beheerderstoken',
+      line: 'Maak er een in Home Assistant onder je profiel, Beveiliging, Langlevende toegangstokens. Whombat bewaart hem hooguit een dag.',
+      use: 'Gebruiken',
+    },
+    fix: {
+      place: 'Zet {name} in een kamer, dan kijkt Whombat opnieuw naar deze.',
+      mark: 'Markeer {name}, dan kijkt Whombat opnieuw naar deze.',
+      room: 'Kamer',
+      looking: 'Opnieuw kijken…',
+      nowMoves: 'Hij kan nu over.',
+      stillStays: 'Hij blijft nog in Home Assistant.',
+    },
     switchOutcome: {
       switched_off: 'Die in Home Assistant staat nu uit.',
       already_off: 'Die in Home Assistant stond al uit.',
@@ -463,15 +536,31 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       replacement_off: 'Zet eerst die in Whombat aan, zodat er nog iets is dat het doet.',
       still_on: 'Zet het eerst uit en verwijder het dan.',
       in_use: 'Iets wat je hebt overgezet gebruikt het nog. Verwijder dat eerst.',
+      device_not_writable: 'Het heeft een apparaat nodig dat Whombat niet kan bedienen.',
+      uses_scene:
+        'Het gebruikt een scène uit Home Assistant, en die kunnen nog niet op je Whombat draaien. Laat het voorlopig in Home Assistant.',
       stale: 'Het is veranderd sinds je keek. Kijk nog eens.',
       import_not_found: 'Die is er niet meer. Kijk nog eens.',
       invalid_target: 'Dat kan bij deze niet.',
       no_ha_source: 'Dit huis heeft geen Home Assistant.',
       source_unavailable: 'Home Assistant gaf geen antwoord. Probeer het zo nog eens.',
       admin_token_rejected: 'Home Assistant weigerde het beheerderstoken. Geef een nieuw.',
+      admin_token_not_admin:
+        'Die gebruiker van Home Assistant is geen beheerder. Maak het token met het account van een beheerder.',
       has_house_automations: 'Verwijder eerst de automatiseringen die je uit Home Assistant hebt overgezet.',
       owner_only: 'Alleen de eigenaar van deze Whombat kan dit doen.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
+    },
+    refusals: {
+      look_only:
+        '“{device}” zit nog in Home Assistant, en daar mag Whombat alleen naar kijken. Zet Home Assistant in Instellingen op Beheren, of zet het apparaat eerst over naar Whombat.',
+      read_only:
+        'Whombat kan “{device}” niet bedienen. Zet het eerst over naar Whombat, of haal die stap weg in Home Assistant.',
+      gone: '“{device}” zit niet meer in je huis. Haal die stap weg in Home Assistant en lees het opnieuw.',
+      goneUnnamed:
+        'Een apparaat dat het gebruikt zit niet meer in je huis. Haal die stap weg in Home Assistant en lees het opnieuw.',
+      uses_scene:
+        'Het gebruikt de scène “{scene}”, en scènes uit Home Assistant kunnen nog niet op je Whombat draaien. Laat het voorlopig in Home Assistant.',
     },
     reasons: {
       config_unreadable: 'Whombat kon niet lezen hoe het is ingesteld.',
@@ -626,7 +715,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
         sunsetOffset: '{offset} {direction} zonsondergang',
         before: 'voor',
         after: 'na',
-        cron: 'Volgens schema ({expr})',
+        cron: 'Volgens een vast schema',
         every: { one: 'Elke minuut', other: 'Elke {count} minuten' },
         event: '{target} wordt ingedrukt',
         eventKind: '{target}: {event}',

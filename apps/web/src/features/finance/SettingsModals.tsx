@@ -38,6 +38,7 @@ import {
   FINANCE_FORMS_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { type FormEvent, type ReactNode, useState } from 'react';
@@ -45,6 +46,7 @@ import { cx } from '../../components/cx';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { MailTrialButton, MailTrialHint, MailTrialPanel } from './MailTrial';
 import { ChartCut, FinanceModal, fin, Notice, Refusal, today } from './parts';
+import { editorRoles } from './receiptModel';
 
 const f = api.finance;
 
@@ -151,6 +153,7 @@ export function AccountsModal({
   const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
   const revenueKindOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
   const applyTemplateId = eenmanszaakOn ? templateForForm(admin.formKind ?? null) : 'nl_small_business';
+  const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const list = useFinanceChart(burrow, admin.id);
   const upsert = useFinanceChange(burrow, f.accountsUpsert);
   const template = useFinanceChange(burrow, f.accountsApplyTemplate);
@@ -184,9 +187,12 @@ export function AccountsModal({
       activeUntil: a.activeUntil ?? '',
     });
   };
-  const baseRoles: readonly AccountRole[] = formsOn
-    ? rolesFor(admin.formKind ?? null).filter((r) => eenmanszaakOn || !PRIVATE_ROLES.has(r))
-    : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r) && !PRIVATE_ROLES.has(r));
+  const baseRoles: readonly AccountRole[] = editorRoles(
+    formsOn
+      ? rolesFor(admin.formKind ?? null).filter((r) => eenmanszaakOn || !PRIVATE_ROLES.has(r))
+      : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r) && !PRIVATE_ROLES.has(r)),
+    receiptsOn,
+  );
   // Keep an account's stored role choosable even when the form's list omits it (e.g. pre-B 0700 on an eenmanszaak).
   const roleChoices: readonly AccountRole[] =
     draft.role !== '' && !baseRoles.includes(draft.role) ? [...baseRoles, draft.role] : baseRoles;

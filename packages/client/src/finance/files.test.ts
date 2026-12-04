@@ -76,6 +76,32 @@ describe('Finance’s documents in Files', () => {
     expect(shelfUploadBusiness({ business: 'staging' })).toBeUndefined();
   });
 
+  it('adds a photo outside a folder, and anything in Receipts, as a receipt once the box knows receipts', () => {
+    const on = { receipts: true };
+    expect(shelfUploadPurpose({ business: 'fad_holding' }, { ...on, photo: true })).toBe('receipt');
+    expect(shelfUploadPurpose({}, { ...on, photo: true })).toBe('receipt');
+    expect(shelfUploadPurpose({ business: 'staging' }, { ...on, photo: true })).toBe('receipt');
+    expect(shelfUploadPurpose({ business: 'fad_holding', year: 2026 }, { ...on, photo: true })).toBe(
+      'receipt',
+    );
+    expect(shelfUploadPurpose({ business: 'fad_holding', year: 2026, folder: 'receipts' }, on)).toBe(
+      'receipt',
+    );
+    // A photo in Purchases is a paper invoice; one in Other documents is kept.
+    expect(
+      shelfUploadPurpose(
+        { business: 'fad_holding', year: 2026, folder: 'purchases' },
+        { ...on, photo: true },
+      ),
+    ).toBe('dossier');
+    expect(
+      shelfUploadPurpose({ business: 'fad_holding', year: 2026, folder: 'other' }, { ...on, photo: true }),
+    ).toBe('keep');
+    expect(shelfUploadPurpose({ business: 'fad_holding' }, on)).toBe('dossier');
+    // An older box: today's purposes.
+    expect(shelfUploadPurpose({ business: 'fad_holding' }, { photo: true })).toBe('dossier');
+  });
+
   it('names businesses and folders, and adds up the whole folder', () => {
     expect(shelfBusiness(tree, 'staging')?.count).toBe(1);
     expect(shelfBusiness(tree, 'fad_other')).toBeUndefined();

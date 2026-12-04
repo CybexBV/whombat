@@ -30,6 +30,7 @@ import {
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
+import { liveDefinition } from '../automations/store';
 import type { CatalogConnectionRow } from '../connections/types';
 import {
   catalogConnections,
@@ -44,6 +45,7 @@ import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { protocolKnowsHouseHaAutomations, requireHouseOwner } from './access';
+import { knowsAlarmAutomations, refuseDisarmingForOlderApp } from './alarm-older-apps';
 import {
   houseHaAutomationsImport,
   houseHaAutomationsRemove,
@@ -53,6 +55,7 @@ import {
 } from './commands-ha-automations';
 import { houseInventoryPruneTokens } from './commands-inventory';
 import { houseMoveHaAutomationTurnOffRecord } from './commands-moving';
+import { adoptedAutomation } from './ha-automations-adopt';
 import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
 import {
   readHaAutomationConfigs,
@@ -382,6 +385,26 @@ export async function setHouseHaAutomationEnabled(
   protocolMinor?: number,
 ): Promise<HouseHaAutomationSetEnabledResponse> {
   await gate(services, access, protocolMinor);
+  if (body.enabled && !knowsAlarmAutomations(protocolMinor)) {
+    // What it runs once on: the owner's version when it was adopted, else what was brought over.
+    const [row] = await services.db
+      .select()
+      .from(houseHaAutomationImports)
+      .where(
+        and(
+          eq(houseHaAutomationImports.id, body.whombatId),
+          eq(houseHaAutomationImports.burrowId, access.burrow.id),
+        ),
+      );
+    const adopted = row ? await adoptedAutomation(services.db, access.burrow.id, row.id) : null;
+    const live = adopted ? await liveDefinition(services.db, adopted) : null;
+    await refuseDisarmingForOlderApp(
+      services.db,
+      access.burrow.id,
+      live?.house ?? row?.program ?? null,
+      protocolMinor,
+    );
+  }
   const result = ok(
     await services.pipeline.commit(houseHaAutomationsSetEnabled, body, {
       burrowId: access.burrow.id,

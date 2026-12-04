@@ -202,6 +202,7 @@ export const financeSettingsRoutes: RouteDef[] = [
     const out = await commitAs(ctx, financeClosePeriod, {
       administrationId: ctx.params.administrationId,
       period: ctx.params.period,
+      ...(ctx.body?.evenIfLinkBehind ? { evenIfLinkBehind: true } : {}),
     });
     return { period: toFinancePeriod(ctx.params.administrationId, out.month, out.row), proposalsToDraft: 0 };
   }),

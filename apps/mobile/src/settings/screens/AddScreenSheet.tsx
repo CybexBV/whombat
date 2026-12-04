@@ -15,7 +15,7 @@ import {
 } from '@whombat/client/desk';
 import { useDeskScreenActions } from '@whombat/client/desk/react';
 import { useEffect, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { toasts } from '../../data/toast';
 import { useAgentWords } from '../../data/useAgent';
@@ -26,7 +26,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button, SectionLabel } from '../../ui/primitives';
 import { Segmented } from '../../ui/Segmented';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { lettersProblem, popupOptions, screenLetters, screenName } from './screensList';
 import { phoneScreensText } from './tiles';
 
@@ -84,10 +84,7 @@ export function AddScreenSheet({
   const popupHint = popups === 'problems' ? T.popupsHint : deskScreensText(rawLocale).page.popupsHint[popups];
   return (
     <Sheet visible={visible} onClose={onClose} label={T.title} maxHeight="92%">
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8, gap: 16 }}
-      >
+      <SheetScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 8, gap: 16 }}>
         <View style={{ gap: 6 }}>
           <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
             {T.title}
@@ -150,7 +147,7 @@ export function AddScreenSheet({
           <Button label={busy ? T.adding : T.submit} size="lg" busy={busy} onPress={submit} />
           <Button label={T.cancel} variant="quiet" onPress={onClose} />
         </View>
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

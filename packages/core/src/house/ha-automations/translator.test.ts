@@ -962,10 +962,17 @@ describe('the safety allowlist', () => {
     );
   });
 
-  it('never disarms, but locks and arms in the safe direction', () => {
-    expect(
-      refusal({ service: 'alarm_control_panel.alarm_disarm', entity_id: 'alarm_control_panel.home_alarm' }),
-    ).toBe('disarm_not_allowed');
+  it('brings over arming and disarming an alarm without a code, and locking', () => {
+    const disarm = one({
+      trigger: MOTION_TRIGGER,
+      action: { service: 'alarm_control_panel.alarm_disarm', entity_id: 'alarm_control_panel.home_alarm' },
+    }).tr;
+    expect(disarm.status).toBe('can_move');
+    expect(disarm.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_home_alarm',
+      command: { kind: 'door', command: 'disarm' },
+    });
     expect(
       one({ trigger: MOTION_TRIGGER, action: { service: 'lock.lock', entity_id: 'lock.front_door' } }).tr
         .status,
@@ -987,6 +994,18 @@ describe('the safety allowlist', () => {
       refusal({ service: 'climate.set_hvac_mode', entity_id: 'climate.bedroom', data: { hvac_mode: 'off' } }),
     ).toBe('climate_mode_not_allowed');
     expect(refusal({ service: 'siren.turn_on', entity_id: 'siren.hall_siren' })).toBeDefined();
+  });
+
+  it('names the House device a refusal is about, so the owner can mark it where the reason shows', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: { service: 'switch.turn_on', entity_id: 'switch.mystery' },
+    });
+    expect(tr.reasons.find((r) => r.code === 'allowlist_refused')).toMatchObject({
+      allowlistCode: 'switch_unmarked',
+      deviceId: 'hdv_mystery_switch',
+      entityId: 'switch.mystery',
+    });
   });
 
   it('keeps an automation calling a script that unlocks in Home Assistant', () => {

@@ -216,7 +216,14 @@ export function selectMatterRegisterKeys(
   return picked;
 }
 
-/** Maps a single imported Nibe register to a Whombat `NativeCapability` (never everyday controls). */
+/**
+ * Maps a single imported Nibe register to a Whombat `NativeCapability` (never everyday controls).
+ *
+ * Leaves `haUniqueIds` and `channel` unset: Home Assistant 2026.12.0
+ * (`homeassistant/components/nibe_heatpump/{config_flow,coordinator,entity}.py`) uses
+ * `{config_entry.entry_id}-{coil.address}` (a random HA config entry id), and coil addresses exceed
+ * `channel`'s 0..4096 range.
+ */
 export function registerToCapability(
   transport: NibeTransportKind,
   reg: NibeRegister,

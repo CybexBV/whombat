@@ -166,11 +166,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
  * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
  * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting;
- * minor 62 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters (`finance.reportsThresholds`, KOR
- * €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales, €50,000 ICP goods), crossing-sale `look`
- * reason, Overview threshold notes, and the `icp` period-package section.
+ * minor 62 is Finance's receipts with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 63 lets members
+ * list and run the scenes they may use (`house.scenes`, `house.scene.run`); minor 64 shows when a house automation
+ * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
+ * turn one on; minor 65 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
+ * `finance.bankLinkRemove`, `finance.bankLinkAccountRemove` and To do's `bankLinks`); minor 66 is a business
+ * recognised by its full legal name alone (the routing rule `buyer_legal_name`); minor 67 is the Dutch ICP listing
+ * (`finance.reportsIcp`), VAT threshold counters (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly
+ * turnover report, €10,000 distance sales, €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes,
+ * and the `icp` period-package section.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 62 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 67 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -411,12 +417,46 @@ export const HOUSE_AUTOMATIONS_MINOR = 60;
 export const FINANCE_VAT_SCHEME_MINOR = 61;
 
 /**
+ * Session protocol minor (major 5) for Finance's receipts with their payment and own money (stage 1c): the upload purpose
+ * `receipt`, `finance.receiptType`, `finance.itemAnswer`, `finance.bankPayItems`'s `receipts` filter, the `cash` role,
+ * a dossier's `receipt` facts, To do's `item` kind with its `itemAsk`, `waitsFor` on `item_not_in_books`, the
+ * `item_answer` draft origin and the accountant's `receipt_check` item. Below it each is left out and the apps send
+ * none of them.
+ */
+export const FINANCE_RECEIPTS_MINOR = 62;
+
+/**
+ * Session protocol minor (major 5) at which members may list and run the scenes they may use (`house.scenes`,
+ * `house.scene.run`). Members never change or delete a scene; an older member app gets `not_found` from both.
+ */
+export const HOUSE_MEMBER_SCENES_MINOR = 63;
+
+/**
+ * Session protocol minor (major 5) whose apps say when a house automation can turn an alarm off
+ * (`Automation.house.canDisarm`, also through a sequence it runs). Apps below it can't turn one on: they wouldn't say so.
+ */
+export const HOUSE_ALARM_AUTOMATIONS_MINOR = 64;
+
+/**
+ * Session protocol minor (major 5) whose box links the owner's bank through their own read-only Ponto integration
+ * (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`, `finance.bankLinkRemove`,
+ * `finance.bankLinkAccountRemove`) and puts a link that needs the owner on To do (`bankLinks`). The web offers the bank
+ * link only there; below it To do leaves `bankLinks` out and a bank-link Inbox item, which such an app has nowhere to
+ * show, comes without *Open* and with the words for an older app.
+ */
+export const FINANCE_BANK_LINK_MINOR = 65;
+
+/**
+ * Session protocol minor (major 5) whose box recognises a business by its full legal name with its legal form, wherever
+ * the invoice was sent: the routing rule `buyer_legal_name`. Below it the rule is sent as none.
+ */
+export const FINANCE_NAME_MATCH_MINOR = 66;
  * Session protocol minor (major 5) for Finance's ICP listing and VAT threshold counters (`finance.reportsIcp`,
  * `finance.reportsThresholds`, CSV `'icp'` / `'eu_kor'`, `icp` period-package section, Overview `thresholds`,
  * administration ICP/EU-KOR/distance-sales settings, and `kor_threshold_crossed` live `look` reason). Below it new
  * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
  */
-export const FINANCE_ICP_MINOR = 62;
+export const FINANCE_ICP_MINOR = 67;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

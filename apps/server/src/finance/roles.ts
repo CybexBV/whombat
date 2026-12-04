@@ -9,6 +9,7 @@ import {
   FUTURE_NON_PURCHASE_ROLES,
   NON_PURCHASE_ACCOUNT_ROLES,
   PRIVATE_ACCOUNT_ROLES,
+  RECEIPT_NON_PURCHASE_ROLES,
   rolesFor,
 } from '@whombat/core/finance';
 import {
@@ -16,6 +17,7 @@ import {
   FINANCE_FORMS_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_MINOR,
+  FINANCE_RECEIPTS_MINOR,
 } from '@whombat/protocol/session';
 import { financeError } from './module';
 
@@ -24,9 +26,16 @@ export const KNOWN_ACCOUNT_ROLES: ReadonlySet<string> = new Set(AccountRole.opti
 
 /**
  * Release B's and eenmanszaak's non-purchase roles (`transit`, `vat_settlement`, `vpb_payable`, `private_withdrawals`,
- * `private_deposits`), all guarded by the rollback release gate (`financeRolesReady()`).
+ * `private_deposits`), all guarded by the rollback release gate (`financeRolesReady()`), and the later `cash`, written
+ * once its own release gate allows too (`RECEIPT_ROLES`) and visible from `FINANCE_RECEIPTS_MINOR`.
  */
-export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set(NON_PURCHASE_ACCOUNT_ROLES);
+export const NEW_RELEASE_B_ROLES: ReadonlySet<string> = new Set([
+  ...NON_PURCHASE_ACCOUNT_ROLES,
+  ...RECEIPT_NON_PURCHASE_ROLES,
+]);
+
+/** The receipts release's own roles (`cash`): written only once its own release gate allows (`financeReceiptsReady()`). */
+export const RECEIPT_ROLES: ReadonlySet<string> = new Set(RECEIPT_NON_PURCHASE_ROLES);
 
 /**
  * The session protocol minor that brings each role: an app below it, or a runtime whose `AccountRole` doesn't list the
@@ -37,6 +46,7 @@ export const ACCOUNT_ROLE_MINOR: Readonly<Record<string, number | null>> = {
   ...Object.fromEntries(NON_PURCHASE_ACCOUNT_ROLES.map((r) => [r, FINANCE_FORMS_MINOR] as const)),
   ...Object.fromEntries(PRIVATE_ACCOUNT_ROLES.map((r) => [r, FINANCE_EENMANSZAAK_MINOR] as const)),
   ...Object.fromEntries(FUTURE_NON_PURCHASE_ROLES.map((r) => [r, null] as const)),
+  ...Object.fromEntries(RECEIPT_NON_PURCHASE_ROLES.map((r) => [r, FINANCE_RECEIPTS_MINOR] as const)),
 };
 
 /** Roles a chart template may assign for `formKind`, respecting the release gate (`rolesReady`). */

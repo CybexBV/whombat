@@ -1141,7 +1141,7 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
 });
 
 describe('permissions, allowlist, and HA manual alarm mapping', () => {
-  it('allows arming by person, automation, and Dusty, and restricts disarming strictly to a person', async () => {
+  it('allows arming by person, automation, and Dusty, and disarming by a person or an automation', async () => {
     const h = createHarness();
     await h.machine.start();
 
@@ -1149,15 +1149,19 @@ describe('permissions, allowlist, and HA manual alarm mapping', () => {
     expect(h.machine.arm('armed_night', AUTOMATION_ACTOR).ok).toBe(true);
     expect(h.machine.getState().state).toBe('armed_night');
 
-    // Automation may NEVER disarm.
-    expect(h.machine.disarm(AUTOMATION_ACTOR)).toEqual({ ok: false, code: 'not_allowed' });
-    expect(h.machine.getState().state).toBe('armed_night');
-
     // Dusty / assistant may NEVER disarm.
     expect(h.machine.disarm(DUSTY_ACTOR)).toEqual({ ok: false, code: 'not_allowed' });
     expect(h.machine.getState().state).toBe('armed_night');
 
+    // An automation the owner made may disarm, and the state says which one did.
+    expect(h.machine.disarm(AUTOMATION_ACTOR).ok).toBe(true);
+    expect(h.machine.getState()).toMatchObject({
+      state: 'disarmed',
+      changedBy: { kind: 'automation', automationId: 'aut_night' },
+    });
+
     // Person disarms cleanly.
+    expect(h.machine.arm('armed_night', AUTOMATION_ACTOR).ok).toBe(true);
     expect(h.machine.disarm(OWNER).ok).toBe(true);
     expect(h.machine.getState().state).toBe('disarmed');
 
@@ -1166,7 +1170,7 @@ describe('permissions, allowlist, and HA manual alarm mapping', () => {
     expect(h.machine.getState().state).toBe('armed_home');
   });
 
-  it('exposes arm_night in doorActionsForCapability and allows arming (never disarm) in automation allowlist', () => {
+  it('exposes arm_night in doorActionsForCapability and allows arming and disarming in automation allowlist', () => {
     const actions = doorActionsForCapability({
       readOnly: false,
       meta: {
@@ -1262,7 +1266,7 @@ describe('permissions, allowlist, and HA manual alarm mapping', () => {
         },
         allowCtx,
       ).allowed,
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('gives every armed state Home Assistant’s top-level arming time unless the state sets its own', () => {

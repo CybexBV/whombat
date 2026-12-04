@@ -35,7 +35,7 @@ import {
 } from '@whombat/client/desk';
 import { type DeskActions, useDeskClock, useDeskListen } from '@whombat/client/desk/react';
 import { type ReactNode, useState } from 'react';
-import { Alert, ScrollView, Switch, View } from 'react-native';
+import { Alert, Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useAgentWords } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
@@ -45,7 +45,7 @@ import { useTheme } from '../theme/theme';
 import { ClockField } from '../ui/ClockField';
 import { Button } from '../ui/primitives';
 import { Segmented } from '../ui/Segmented';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { useVoicePlayer } from '../ui/VoicePlayer';
@@ -557,10 +557,7 @@ function LockAgainPart({
 function SheetForm({ title, lead, children }: { title: string; lead: string; children: ReactNode }) {
   const theme = useTheme();
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}
-    >
+    <SheetScrollView contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}>
       <View style={{ gap: 4 }}>
         <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
           {title}
@@ -570,7 +567,7 @@ function SheetForm({ title, lead, children }: { title: string; lead: string; chi
         </Text>
       </View>
       {children}
-    </ScrollView>
+    </SheetScrollView>
   );
 }
 

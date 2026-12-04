@@ -404,10 +404,10 @@ export const AUTOMATION_VIEWS = splitPairs({
   'homeWhen.detail': ['In {connection}', 'In {connection}'],
 
   // A Whombat House trigger or step: an older automation whose device moved off Home Assistant
-  'houseWhen.to': ['When {device} turns {state}', 'Als {device} {state} wordt'],
+  'houseWhen.to': ['When {device} is {state}', 'Als {device} {state} is'],
   'houseWhen.fromTo': [
     'When {device} goes from {from} to {state}',
-    'Als {device} van {from} naar {state} gaat',
+    'Als {device} eerst {from} was en nu {state} is',
   ],
   'houseWhen.toFor': [
     'When {device} has been {state} for {duration}',
@@ -415,6 +415,30 @@ export const AUTOMATION_VIEWS = splitPairs({
   ],
   'houseWhen.now': ['{device} is now {state}', '{device} is nu {state}'],
   'houseWhen.aDevice': ['a device in House', 'een apparaat in Huis'],
+  // A house device's state in a trigger's words (“When Voordeur is unlocked”); other states read as they are
+  'houseWhen.state.on': ['on', 'aan'],
+  'houseWhen.state.off': ['off', 'uit'],
+  'houseWhen.state.open': ['open', 'open'],
+  'houseWhen.state.closed': ['closed', 'dicht'],
+  'houseWhen.state.opening': ['opening', 'aan het opengaan'],
+  'houseWhen.state.closing': ['closing', 'aan het dichtgaan'],
+  'houseWhen.state.locked': ['locked', 'op slot'],
+  'houseWhen.state.unlocked': ['unlocked', 'van het slot'],
+  'houseWhen.state.locking': ['locking', 'aan het vergrendelen'],
+  'houseWhen.state.unlocking': ['unlocking', 'aan het ontgrendelen'],
+  'houseWhen.state.jammed': ['jammed', 'vast'],
+  'houseWhen.state.home': ['home', 'thuis'],
+  'houseWhen.state.not_home': ['away', 'weg'],
+  'houseWhen.state.playing': ['playing', 'aan het spelen'],
+  'houseWhen.state.paused': ['paused', 'gepauzeerd'],
+  'houseWhen.state.idle': ['idle', 'inactief'],
+  'houseWhen.state.unavailable': ['unavailable', 'niet bereikbaar'],
+  'houseWhen.state.armed_home': ['armed for home', 'ingeschakeld voor thuis'],
+  'houseWhen.state.armed_away': ['armed for away', 'ingeschakeld voor afwezig'],
+  'houseWhen.state.armed_night': ['armed for the night', 'ingeschakeld voor de nacht'],
+  'houseWhen.state.armed_vacation': ['armed for a holiday', 'ingeschakeld voor vakantie'],
+  'houseWhen.state.disarmed': ['disarmed', 'uitgeschakeld'],
+  'houseWhen.state.triggered': ['going off', 'aan het afgaan'],
   'houseWhen.detail': ['In House', 'In Huis'],
   'houseStep.turnOn': ['Turn on {device}', '{device} aanzetten'],
   'houseStep.turnOff': ['Turn off {device}', '{device} uitzetten'],
@@ -561,7 +585,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'helpdeskWhen.serviceRequests': ['Service requests only', 'Alleen serviceaanvragen'],
 
   // House automations
-  'houseAuto.when.state': ['When a house device turns {state}', 'Als een huisapparaat {state} wordt'],
+  'houseAuto.when.state': ['When a house device is {state}', 'Als een huisapparaat {state} is'],
   'houseAuto.when.stateFor': [
     'When a house device stays {state} for {duration}',
     'Als een huisapparaat {duration} {state} blijft',
@@ -605,6 +629,11 @@ export const AUTOMATION_VIEWS = splitPairs({
   'houseAuto.step.armHome': ['Arm the alarm (home)', 'Het alarm inschakelen (thuis)'],
   'houseAuto.step.armAway': ['Arm the alarm (away)', 'Het alarm inschakelen (weg)'],
   'houseAuto.step.armNight': ['Arm the alarm (night)', 'Het alarm inschakelen (nacht)'],
+  'houseAuto.step.disarm': ['Turn the alarm off', 'Het alarm uitschakelen'],
+  'houseAuto.canDisarm': [
+    'This automation can turn the alarm off',
+    'Deze automatisering kan het alarm uitschakelen',
+  ],
   'houseAuto.step.capability': ['Act on a house device', 'Een huisapparaat aansturen'],
   'houseAuto.step.forDuration': ['For {duration}', 'Gedurende {duration}'],
   'houseAuto.step.scene': ['Activate a house scene', 'Een huisscène activeren'],
@@ -654,4 +683,5 @@ export const AUTOMATION_VIEWS = splitPairs({
     { one: '{count} uur', other: '{count} uur' },
   ],
   'houseAuto.mark.inHouse': ['House', 'Huis'],
+  'houseAuto.mark.disarms': ['Turns the alarm off', 'Schakelt het alarm uit'],
 });

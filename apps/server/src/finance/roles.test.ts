@@ -4,7 +4,12 @@ import {
   NON_PURCHASE_ACCOUNT_ROLES,
   PRIVATE_ACCOUNT_ROLES,
 } from '@whombat/core/finance';
-import { FINANCE_EENMANSZAAK_MINOR, FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_FORMS_MINOR,
+  FINANCE_MINOR,
+  FINANCE_RECEIPTS_MINOR,
+} from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import {
   ACCOUNT_ROLE_MINOR,
@@ -30,14 +35,17 @@ const account = (over: Partial<FinanceAccount> = {}): FinanceAccount => ({
 });
 
 describe('account role visibility and masking', () => {
-  it('maps pre-B roles to FINANCE_MINOR, BV release-B roles to FINANCE_FORMS_MINOR, and private roles to FINANCE_EENMANSZAAK_MINOR', () => {
+  it('maps pre-B roles to FINANCE_MINOR, BV release-B roles to FINANCE_FORMS_MINOR, private roles to FINANCE_EENMANSZAAK_MINOR, and cash to FINANCE_RECEIPTS_MINOR', () => {
     const privateSet = new Set<string>(PRIVATE_ACCOUNT_ROLES);
     for (const role of AccountRole.options) {
-      const expected = privateSet.has(role)
-        ? FINANCE_EENMANSZAAK_MINOR
-        : NEW_RELEASE_B_ROLES.has(role)
-          ? FINANCE_FORMS_MINOR
-          : FINANCE_MINOR;
+      const expected =
+        role === 'cash'
+          ? FINANCE_RECEIPTS_MINOR
+          : privateSet.has(role)
+            ? FINANCE_EENMANSZAAK_MINOR
+            : NEW_RELEASE_B_ROLES.has(role)
+              ? FINANCE_FORMS_MINOR
+              : FINANCE_MINOR;
       expect(ACCOUNT_ROLE_MINOR[role], role).toBe(expected);
     }
     for (const role of NON_PURCHASE_ACCOUNT_ROLES) {

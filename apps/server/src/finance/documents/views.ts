@@ -21,6 +21,8 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
+import { untypedReceiptUpload } from '../receipts/untyped';
+import { readsFinanceReceipts } from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 export type QuestionRow = typeof financeQuestions.$inferSelect;
@@ -45,7 +47,7 @@ export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
 
 /** One dossier with everything the dossier screen shows. */
 export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<FinanceDossier> {
-  const [documents, questions, proposals] = await Promise.all([
+  const [documents, questions, proposals, typeFirst] = await Promise.all([
     db
       .select({ document: financeDocuments, role: financeDossierDocuments.role })
       .from(financeDossierDocuments)
@@ -74,6 +76,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
       )
       .orderBy(desc(financeProposals.createdAt), desc(financeProposals.id))
       .limit(1),
+    untypedReceiptUpload(db, row),
   ]);
   return {
     id: row.id,
@@ -93,6 +96,8 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     proposalId: proposals[0]?.id ?? null,
     problem: row.problem ?? null,
     ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
+    ...(row.receipt ? { receipt: row.receipt } : {}),
+    ...(typeFirst ? { typeFirst: true } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -142,6 +147,7 @@ export function toFinanceDossierSummary(
   openQuestions: number,
   openReason: string | null = null,
   aside?: { sender: string | null; fileName: string | null },
+  typeFirst = false,
 ): FinanceDossierSummary {
   const f = row.fields;
   return {
@@ -166,6 +172,7 @@ export function toFinanceDossierSummary(
           fileName: aside?.fileName ?? null,
         }
       : {}),
+    ...(typeFirst ? { typeFirst: true } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -173,4 +180,18 @@ export function toFinanceDossierSummary(
 /** Whether the dossier is put aside (by Finance, or as private by the owner) and the owner hasn't reopened it. */
 export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): boolean {
   return row.status === 'not_invoice' && row.setAsideAt !== null;
+}
+
+/**
+ * A dossier as a caller's session minor reads it: a typed receipt's facts and whether it is typed first are left out
+ * below the receipts minor.
+ */
+export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
+  if (
+    (dossier.receipt === undefined && dossier.typeFirst === undefined) ||
+    readsFinanceReceipts(protocolMinor)
+  )
+    return dossier;
+  const { receipt: _, typeFirst: __, ...rest } = dossier;
+  return rest;
 }

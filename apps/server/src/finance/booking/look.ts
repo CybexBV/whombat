@@ -79,6 +79,7 @@ import { evaluateAnswerLook, loadAnswerLookSnapshot } from './look-answers';
 import { ecbRateNotes } from './look-fx';
 import { emptyLookSnapshot, isStatementTimeout, loadBusinessDocuments } from './look-helpers';
 import { loadKorLookSnapshot } from './look-kor';
+import { itemOpener, loadItemOpeners } from './look-receipts';
 import type {
   DraftLookResult,
   LookAdminVatFacts,
@@ -278,7 +279,7 @@ export function evaluateDraftLook(
 
   // 4. Open-item checks on bank bookings (mirrors `checkOpenItems`, plus `two_documents` and `own_account_line`).
   let settles: ReturnType<typeof bankDraftItemSettlements> | null = null;
-  if (isBankBooking(draft, draft.lines)) {
+  if (isBankBooking(draft, draft.lines) || draft.origin?.kind === 'item_answer') {
     try {
       settles = bankDraftItemSettlements(draft.lines, roleOf);
     } catch (error) {
@@ -301,6 +302,7 @@ export function evaluateDraftLook(
             code: 'item_not_in_books',
             itemRef: settled.itemRef,
             side: settled.side,
+            ...itemOpener(snapshot.itemOpeners, draft.adminId, settled.itemRef),
           });
         } else if (problem === 'item_not_open') {
           refusedItemKeys.add(key);
@@ -1355,8 +1357,10 @@ async function readLookSnapshot(
       : Promise.resolve(undefined),
     loadKorLookSnapshot(db, burrowId, drafts, { baseCurrencyByAdmin, adminVatByAdmin }),
   ]);
+  const openers = await loadItemOpeners(db, burrowId, drafts, journalItems);
 
   return {
+    ...openers,
     baseCurrencyByAdmin,
     accountRolesByAdmin,
     adminVatByAdmin,

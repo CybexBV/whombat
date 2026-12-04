@@ -15,7 +15,7 @@ import { toFinanceDocument } from '../archive';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
-import { dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
+import { dossierForMinor, dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
 import { dossierRates } from '../fx/page-rates';
 import { financeRoute, staleError } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
@@ -27,11 +27,11 @@ const F = api.finance;
 /** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
 
 /**
- * A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none, and an app from before
- * the supply date reads it without.
+ * A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none, a receipt's facts are left
+ * out below the receipts minor, and an app from before the supply date reads it without.
  */
 function dossierFor(dossier: FinanceDossier, minor: number | undefined): FinanceDossier {
-  const routed = { ...dossier, routing: routingFor(dossier.routing, minor) };
+  const routed = dossierForMinor({ ...dossier, routing: routingFor(dossier.routing, minor) }, minor);
   return minor !== undefined && minor < FINANCE_ICP_MINOR ? dossierWithoutSupplyDate(routed) : routed;
 }
 

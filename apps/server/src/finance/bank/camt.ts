@@ -52,6 +52,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLines, financeBankStatements } from '../../db/schema/index';
 import type { Services } from '../../services';
+import { isBankLinkFile, readBankLinkFile } from '../bank-link/envelope';
 import { dayBlockedReason, postingBounds } from '../booking/facts';
 import {
   type CamtEntry,
@@ -69,6 +70,7 @@ import type { ImportRow } from '../imports/views';
 import type { Chunk, ChunkWork, ImportCounts, ImportDepends } from '../imports/work';
 import { BANK_CHUNK_LINES, BANK_CHUNK_STATEMENTS, previewOf } from '../imports/work';
 import { financeError } from '../module';
+import { fileMeetsLink, type MixedLine } from './mixed-sources';
 import { type Bounds, firstOf, lastBefore, lastOf, rowBounds } from './order';
 import {
   byDay,
@@ -115,6 +117,11 @@ export function readCamt(bytes: Uint8Array): { file: CamtFile | null; problems: 
       };
     throw error;
   }
+}
+
+/** A stored statement's file read again: the bank link's own file by its own reader, any other as CAMT. */
+function readStored(bytes: Uint8Array): CamtFile | null {
+  return isBankLinkFile(bytes) ? readBankLinkFile(bytes) : readCamt(bytes).file;
 }
 
 const where = (s: CamtStatement) => placeAt`statement ${s.statementRef}`;
@@ -281,7 +288,7 @@ async function storedMembers(
         o.documentId === current.documentId
           ? Promise.resolve(current.file)
           : (files?.(o.documentId) ?? Promise.resolve(null)).then((bytes) =>
-              bytes ? readCamt(bytes).file : null,
+              bytes ? readStored(bytes) : null,
             ),
       );
     const file = await read.get(o.documentId);
@@ -352,6 +359,7 @@ function statementHead(s: CamtStatement): StatementHead | null {
     toDate: s.toDate ?? '',
     fromAt: s.fromAt,
     toAt: s.toAt,
+    ...(s.toAt ? { toLocal: s.toLocal ?? null } : {}),
     openingBalance: s.openingBalance ?? 0,
     closingBalance: s.closingBalance ?? 0,
     linesInFile: s.entries.length,
@@ -368,6 +376,7 @@ type StoredStatement = Pick<
   | 'toDate'
   | 'fromAt'
   | 'toAt'
+  | 'toAtLocal'
   | 'currency'
   | 'openingBalance'
   | 'closingBalance'
@@ -390,6 +399,7 @@ async function storedStatement(
       toDate: t.toDate,
       fromAt: t.fromAt,
       toAt: t.toAt,
+      toAtLocal: t.toAtLocal,
       currency: t.currency,
       openingBalance: t.openingBalance,
       closingBalance: t.closingBalance,
@@ -448,6 +458,21 @@ function sameStatement(known: StoredStatement, head: StatementHead | null, legac
 
 export type BankAccountBasis = NonNullable<ImportDepends['bankAccounts']>[number];
 
+/** A statement's lines as the guard against the bank link's days weighs them (`mixed-sources.ts`). */
+const mixedLines = (s: CamtStatement): MixedLine[] =>
+  s.entries.flatMap((e) =>
+    e.bookingDate
+      ? [
+          {
+            day: e.bookingDate,
+            amount: e.amount,
+            bankRef: ownReference(e.bankReference),
+            counterpartyIban: e.counterpartyIban,
+          },
+        ]
+      : [],
+  );
+
 /** What a statement file would store, and the bank accounts it read (what running it needs unchanged). */
 export interface CamtPreview {
   preview: ImportPreview;
@@ -473,9 +498,27 @@ export async function previewCamt(
 ): Promise<CamtPreview> {
   const read = readCamt(bytes);
   if (!read.file) return { preview: previewOf({ problems: read.problems }), bankAccounts: [], decided: [] };
-  const whole = read.file;
+  return previewStatements(db, burrowId, adminId, documentId, read.file, files, order);
+}
+
+/**
+ * What statements read already would store for an administration, and what keeps them from running: `previewCamt`'s
+ * checks for a file's statements, and for the bank link's statements of the days it settled (`../bank-link`), which
+ * come in by the same path with all its guards. A file's statements are also weighed against the days the link brought
+ * (`mixed-sources.ts`); the link weighs its own first day against the file before it itself (`fromFile` false).
+ */
+export async function previewStatements(
+  db: Db,
+  burrowId: string,
+  adminId: string,
+  documentId: string,
+  whole: CamtFile,
+  files?: StatementFiles,
+  order: StatementOrder = 'times',
+  fromFile = true,
+): Promise<CamtPreview> {
   const problems: ImportProblem[] = [];
-  const { copies, statements } = fileCopies(ordered(read.file, order));
+  const { copies, statements } = fileCopies(ordered(whole, order));
   const ibans = [...new Set(statements.flatMap((s) => (s.iban ? [s.iban] : [])))];
   const accounts =
     ibans.length === 0
@@ -595,6 +638,18 @@ export async function previewCamt(
             .where(
               and(eq(financeBankLines.bankAccountId, account.id), inArray(financeBankLines.lineHash, hashes)),
             );
+    // Days the bank link brought, or meeting them, while the two can't be told apart line by line.
+    if (
+      fromFile &&
+      s.fromDate &&
+      s.toDate &&
+      (await fileMeetsLink(db, burrowId, account, {
+        fromDate: s.fromDate,
+        toDate: s.toDate,
+        lines: mixedLines(s),
+      }))
+    )
+      say({ code: 'unclear_repeat', at, blocking: true });
     const known = await storedStatement(db, account.id, s.statementRef);
     // The same statement again: its lines still missing go in (an import that stopped goes on), the rest are skipped.
     // Another one under its reference is a correction the owner looks at.
@@ -914,23 +969,35 @@ function fileCopies(sorted: readonly CamtStatement[]): {
   statements: CamtStatement[];
 } {
   const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
-  const first = new Map<string, { fingerprint: string; fromAt: string | null; toAt: string | null }>();
+  const first = new Map<
+    string,
+    { fingerprint: string; fromAt: string | null; toAt: string | null; toLocal?: boolean | null }
+  >();
   const keyOf = (s: CamtStatement) => JSON.stringify([s.iban, s.statementRef]);
   const copies = sorted.map((s) => {
     const earlier = first.get(keyOf(s));
     if (!earlier) {
-      first.set(keyOf(s), { fingerprint: statementFingerprint(s), fromAt: s.fromAt, toAt: s.toAt });
+      first.set(keyOf(s), {
+        fingerprint: statementFingerprint(s),
+        fromAt: s.fromAt,
+        toAt: s.toAt,
+        toLocal: s.toLocal,
+      });
       return null;
     }
     const joined = earlier.fingerprint === statementFingerprint(s) ? joinTimes(earlier, s) : null;
     if (!joined) return 'other';
+    // The end this copy gives where the one before gave none comes with how it was written.
+    if (earlier.toAt === null && joined.toAt !== null) earlier.toLocal = s.toLocal;
     earlier.fromAt = iso(joined.fromAt);
     earlier.toAt = iso(joined.toAt);
     return 'repeat';
   });
   const statements = sorted.map((s, i) => {
     const known = first.get(keyOf(s));
-    return copies[i] === 'other' || !known ? s : { ...s, fromAt: known.fromAt, toAt: known.toAt };
+    return copies[i] === 'other' || !known
+      ? s
+      : { ...s, fromAt: known.fromAt, toAt: known.toAt, toLocal: known.toLocal };
   });
   return { copies, statements };
 }
@@ -994,6 +1061,7 @@ export function camtChunks(
         position: e.position,
         ...(found?.repeats[i] ? { repeat: true } : {}),
         ...(e.transactionCount ? { transactionCount: e.transactionCount } : {}),
+        ...(e.providerTxId ? { providerTxId: e.providerTxId, providerRef: e.providerRef ?? null } : {}),
       });
     }
   }
@@ -1001,8 +1069,11 @@ export function camtChunks(
   return chunks;
 }
 
+/** What a chunk needs of its import: the business and the stored file (the bank link stores without an import row). */
+export type ChunkImport = Pick<ImportRow, 'adminId' | 'documentId'>;
+
 /** The bank account a statement's IBAN names, refused unless it is kept in the statement's currency. */
-async function accountAsPreviewed(tx: Tx, imp: ImportRow, head: StatementHead) {
+async function accountAsPreviewed(tx: Tx, imp: ChunkImport, head: StatementHead) {
   const at = placeAt`statement ${head.ref}`;
   const [account] = await tx
     .select()
@@ -1029,7 +1100,7 @@ type BankLineIn = Extract<ChunkWork, { type: 'bank' }>['lines'][number];
 async function statementTarget(
   tx: Tx,
   ctx: ApplyContext,
-  imp: ImportRow,
+  imp: ChunkImport,
   head: Extract<ChunkWork, { type: 'bank' }>['statements'][number],
   counts: { statements: number; statementsSkipped: number },
 ): Promise<{ statementId: string; account: { id: string; iban: string }; own: boolean } | null> {
@@ -1060,10 +1131,16 @@ async function statementTarget(
   if (known) {
     // The same statement: the lines of it still missing go in, those there are skipped. Stored from this file before
     // its fingerprint was kept, it gets it now (the same bytes say the same); each end it was stored without a time
-    // for gets the one its file gives, the start and the end each on their own.
+    // for gets the one its file gives, the start and the end each on their own; an end stored before how it was
+    // written was kept learns that from a file that gives the same end.
+    const sameEnd =
+      known.toAt !== null && head.toAt != null && atOf(head.toAt)?.getTime() === known.toAt.getTime();
     const times = {
       ...(known.fromAt === null && head.fromAt ? { fromAt: atOf(head.fromAt) } : {}),
-      ...(known.toAt === null && head.toAt ? { toAt: atOf(head.toAt) } : {}),
+      ...(known.toAt === null && head.toAt ? { toAt: atOf(head.toAt), toAtLocal: head.toLocal ?? null } : {}),
+      ...(sameEnd && known.toAtLocal === null && typeof head.toLocal === 'boolean'
+        ? { toAtLocal: head.toLocal }
+        : {}),
     };
     if (known.fingerprint === null || Object.keys(times).length > 0)
       await tx
@@ -1087,6 +1164,7 @@ async function statementTarget(
     toDate: head.toDate,
     fromAt: atOf(head.fromAt),
     toAt: atOf(head.toAt),
+    toAtLocal: head.toAt ? (head.toLocal ?? null) : null,
     openingBalance: head.openingBalance,
     closingBalance: head.closingBalance,
     currency: head.currency,
@@ -1125,8 +1203,9 @@ function unclear(head: StatementHead, position?: number): never {
 export async function applyBankChunk(
   tx: Tx,
   ctx: ApplyContext,
-  imp: ImportRow,
+  imp: ChunkImport,
   work: Extract<ChunkWork, { type: 'bank' }>,
+  source: 'file' | 'link' = 'file',
 ): Promise<Partial<ImportCounts>> {
   const counts = { statements: 0, statementsSkipped: 0, bankLines: 0, bankLinesSkipped: 0 };
   const insertedIds: string[] = [];
@@ -1141,6 +1220,26 @@ export async function applyBankChunk(
     }
     const over = await statementsOver(tx, target.account.id, head.fromDate, head.toDate);
     if (evidenceOf(over, { ref: head.ref, documentId: imp.documentId }) !== (head.evidence ?? NO_EVIDENCE))
+      unclear(head);
+    // A file over the bank link's days, or meeting them, is weighed again under the lock: the link may have stored since.
+    if (
+      source === 'file' &&
+      (await fileMeetsLink(
+        tx,
+        ctx.burrow.id,
+        { id: target.account.id, iban: head.iban, currency: head.currency },
+        {
+          fromDate: head.fromDate,
+          toDate: head.toDate,
+          lines: lines.map((l) => ({
+            day: l.bookingDate,
+            amount: l.amount,
+            bankRef: ownReference(l.bankRef),
+            counterpartyIban: l.counterpartyIban,
+          })),
+        },
+      ))
+    )
       unclear(head);
     const stored = await storedOn(
       tx,
@@ -1222,6 +1321,8 @@ export async function applyBankChunk(
                 endToEndId: l.endToEndId,
                 bankRef: l.bankRef,
                 transactionCount: l.transactionCount ?? null,
+                providerTxId: l.providerTxId ?? null,
+                providerRef: l.providerRef ?? null,
                 lineHash,
                 status: 'new' as const,
                 waitingSince: ctx.now,

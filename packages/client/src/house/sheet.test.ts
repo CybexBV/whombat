@@ -1,7 +1,7 @@
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
 import { createHouseFixtureWorld } from './fixtures';
-import { formatHouseName } from './format';
+import { formatHouseError, formatHouseName } from './format';
 import {
   formatHouseReadingRow,
   formatHouseTechnicalNames,
@@ -43,7 +43,7 @@ describe('House sheets', () => {
     expect(chargingRow.value).toBe('7.4 kW');
     expect(chargingRow.line).toContain('17:30');
     expect(chargingRow.line).toContain('9.6 kWh');
-    expect(formatHouseReadingRow(charging, 'nl').line).toContain('9.6 kWh');
+    expect(formatHouseReadingRow(charging, 'nl').line).toContain('9,6 kWh');
 
     const irrigatie = houseRoomSheetSections((await room(world, 'hrm_irrigatie')).devices);
     expect(irrigatie.readings.map((r) => r.device.name)).toEqual(['Watering']);
@@ -124,5 +124,20 @@ describe('House sheets', () => {
     expect(formatHouseTechnicalNames(names)).toBe(
       'Warmtepomp, vloerverwarming, ventilatie, zonnepanelen, thuisbatterij',
     );
+  });
+});
+
+describe('Removing a Home Assistant source', () => {
+  it('names the automation that still uses its devices, in both languages', () => {
+    for (const locale of ['en', 'nl']) {
+      const named = formatHouseError('automation_acts_on_source', locale, {
+        automationName: 'Porch at night',
+      });
+      expect(named).toContain('“Porch at night”');
+      expect(formatHouseError('automation_acts_on_source', locale)).not.toBe(named);
+      expect(formatHouseError('automation_acts_on_source', locale)).not.toBe(
+        formatHouseError('failed', locale),
+      );
+    }
   });
 });

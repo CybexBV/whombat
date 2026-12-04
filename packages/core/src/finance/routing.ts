@@ -12,8 +12,11 @@
  *   (postcode, and the house number when both have one), unique.
  * - an address of an administration that lets its address decide (`matchByAddress`), unique, when no name on the
  *   document points to another administration: the owner chose that invoices sent there are its own.
- * Weak, so the owner is asked: a trade name, a former name past its end date, a name without an address, an address
- * without a name.
+ * - the full legal name with its legal form (`Voorbeeld B.V.`, never `Voorbeeld C.V.` or a bare `Voorbeeld`), or a
+ *   former name the administration still had then, unique, wherever the invoice was sent, unless its address is
+ *   another administration's: suppliers often send a business's invoices to its owner's home.
+ * Weak, so the owner is asked: a trade name, a former name past its end date, a name without its legal form and
+ * without an address, an address without a name.
  *
  * An address matches by its postcode and house number, the letter after the number too when both write one (`12G` is
  * not `12H`); without a postcode, by street, number and city.
@@ -28,12 +31,21 @@ import type {
   PostalAddress,
   RoutingRule,
 } from '../domain/finance.js';
-import { normalizeName, normalizePostcode, normalizeRegistrationId, normalizeVatId } from './fields.js';
+import {
+  legalFormKey,
+  legalFormOf,
+  normalizeName,
+  normalizePostcode,
+  normalizeRegistrationId,
+  normalizeVatId,
+} from './fields.js';
 
 /** What routing knows of an administration a document may go to. */
 export interface RoutingAdministration {
   id: string;
   legalName: string;
+  /** The legal form apart from the name (`B.V.`), for a legal name written without it. */
+  legalForm?: string | null;
   formerNames: readonly { name: string; until: FinanceDate }[];
   tradeNames: readonly string[];
   vatId: string | null;
@@ -164,6 +176,17 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
       noteName(a);
       return assigned('buyer_address', a, evidence);
     }
+    // The full name with its legal form, sent elsewhere (the owner's home): unless the address is another business's.
+    const form = legalFormOf(block.name);
+    const byName = form
+      ? admins.filter((a) => isFullName(nameOf(a)) && formOfName(name, a, date) === form)
+      : [];
+    const addressed = admins.filter((a) => addressMatches(block.address, a.addresses));
+    if (byName.length === 1 && addressed.every((a) => a === byName[0])) {
+      const a = byName[0] as RoutingAdministration;
+      noteName(a);
+      return assigned('buyer_legal_name', a, evidence);
+    }
   }
   const weak = admins.filter((a) => nameOf(a) !== null || addressMatches(block.address, a.addresses));
   for (const a of weak) noteName(a);
@@ -191,6 +214,20 @@ function nameMatch(name: string | null, a: RoutingAdministration, date: FinanceD
   if (late) return 'former_late';
   if (a.tradeNames.some((t) => normalizeName(t) === name)) return 'trade';
   return null;
+}
+
+/**
+ * The legal form of the administration's name the document's name is (its legal name, or a former name it still had
+ * then): the one that name carries, else the administration's own.
+ */
+function formOfName(name: string | null, a: RoutingAdministration, date: FinanceDate | null): string | null {
+  if (!name) return null;
+  const own = (written: string) => legalFormOf(written) ?? legalFormKey(a.legalForm);
+  if (normalizeName(a.legalName) === name) return own(a.legalName);
+  const former = a.formerNames.find(
+    (f) => normalizeName(f.name) === name && date !== null && date <= f.until,
+  );
+  return former ? own(former.name) : null;
 }
 
 /** The first number in a street line (`Voorbeeldstraat 12a` → `12`). */

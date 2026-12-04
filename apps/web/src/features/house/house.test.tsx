@@ -158,6 +158,85 @@ describe('Whombat House on the web', () => {
     expect(document.activeElement).toBe(settingsBtn);
   });
 
+  it('lets the owner change what shows under Doors and gates and in Technical from House settings', async () => {
+    const user = userEvent.setup();
+    const baseFetch = createWebFixtureFetch({ house: 'seeded' });
+    const sent: Record<string, unknown>[] = [];
+    const recording: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+      const req = new Request(url, init);
+      if (req.method === 'POST' && url.pathname.endsWith('/house/devices/set')) {
+        sent.push((await req.clone().json()) as Record<string, unknown>);
+      }
+      return baseFetch(req, init);
+    };
+    renderApp('/house', mockedServices(recording));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+
+    // Doors and gates: a gate's relay found by its name can be taken out, after a question; a lock and a garage
+    // cover always show.
+    await user.click(await within(sheet).findByRole('button', { name: 'Change: Doors and gates' }));
+    const poort = await within(sheet).findByRole('switch', { name: 'Poort under Doors and gates' });
+    expect(poort.getAttribute('aria-checked')).toBe('true');
+    for (const real of ['Voordeur', 'Garagedeur']) {
+      expect(within(sheet).getByText(real)).toBeTruthy();
+      expect(within(sheet).queryByRole('switch', { name: `${real} under Doors and gates` })).toBeNull();
+    }
+    expect(within(sheet).getAllByText(/Always shown/).length).toBeGreaterThanOrEqual(3);
+
+    // Switching it off asks first and sends nothing until the owner says yes.
+    await user.click(poort);
+    const question = await screen.findByRole('alertdialog', { name: 'Take Poort out of Doors and gates?' });
+    expect(within(question).getByText(/room screens and automations/)).toBeTruthy();
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(sent).toEqual([]);
+    expect(poort.getAttribute('aria-checked')).toBe('true');
+    await user.click(poort);
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Take it out' }),
+    );
+    await waitFor(() =>
+      expect(
+        within(sheet)
+          .getByRole('switch', { name: 'Poort under Doors and gates' })
+          .getAttribute('aria-checked'),
+      ).toBe('false'),
+    );
+    expect(sent).toEqual([expect.objectContaining({ deviceClass: 'everyday' })]);
+    // Putting it back narrows who may open it, so it needs no question.
+    await user.click(within(sheet).getByRole('switch', { name: 'Poort under Doors and gates' }));
+    await waitFor(() =>
+      expect(
+        within(sheet)
+          .getByRole('switch', { name: 'Poort under Doors and gates' })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+
+    // Technical, under the house's own name for it: take a device out, and put it back.
+    await user.click(within(sheet).getByRole('button', { name: 'Back' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Change: Verwarming' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Take out: Warmtepomp' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Add: Warmtepomp' }));
+    expect(await within(sheet).findByRole('button', { name: 'Take out: Warmtepomp' })).toBeTruthy();
+
+    // And change its order: the first can't go up, and moving it down puts it after the next one, with one toast.
+    const order = () =>
+      within(sheet)
+        .getAllByRole('button', { name: /^Take out: / })
+        .map((b) => b.getAttribute('aria-label')?.replace('Take out: ', ''));
+    await waitFor(() => expect(order().slice(0, 2)).toEqual(['Warmtepomp', 'Vloerverwarming']));
+    expect(
+      (within(sheet).getByRole('button', { name: 'Move Warmtepomp up' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await user.click(within(sheet).getByRole('button', { name: 'Move Warmtepomp down' }));
+    await waitFor(() => expect(order().slice(0, 2)).toEqual(['Vloerverwarming', 'Warmtepomp']));
+    expect(await screen.findByText('Warmtepomp moved down')).toBeTruthy();
+  });
+
   it('never offers Set up House when a member opens /house', async () => {
     const baseFetch = createWebFixtureFetch({ house: 'setup' });
     const memberFetch: typeof globalThis.fetch = async (input, init) => {
@@ -177,7 +256,9 @@ describe('Whombat House on the web', () => {
       return res;
     };
     const { location } = renderApp('/house', mockedServices(memberFetch));
-    await waitFor(() => expect(location()).toBe('/channels'));
+    // A member may open House; without a house shared with them it says so, and never offers to set one up.
+    await screen.findByText(/shared House with you|House isn’t shared with you/);
+    expect(location()).toBe('/house');
     expect(screen.queryByRole('link', { name: 'Set up House' })).toBeNull();
   });
 
@@ -310,6 +391,205 @@ describe('Whombat House on the web', () => {
     await within(tech).findByText('Supply temperature');
     expect(within(tech).queryByText('temperature')).toBeNull();
     expect(within(tech).queryByText('power')).toBeNull();
+  });
+
+  it('lets the owner pick a choice and type a number in a device’s settings, within its range', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'More detail' }));
+    const tech = await screen.findByRole('dialog', { name: 'Technical' });
+
+    // A choice: Change opens the options, picking one sends it.
+    await user.click(within(tech).getByRole('button', { name: /Ventilatie/ }));
+    await within(tech).findByText('Ventilation level');
+    const level = within(tech).getByText('Ventilation level').closest('[data-house-setting]') as HTMLElement;
+    expect(within(level).getByText('Normal')).toBeTruthy();
+    await user.click(within(level).getByRole('button', { name: 'Change' }));
+    await user.selectOptions(
+      within(level).getByRole('combobox', { name: 'Choose Ventilation level' }),
+      'Boost',
+    );
+    await waitFor(() => expect(within(level).getByText('Boost')).toBeTruthy());
+    await user.click(within(tech).getByRole('button', { name: 'Back' }));
+
+    // A number: its range shows, a number outside it is refused on the row, one inside it is sent.
+    await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
+    await within(tech).findByText('Hot water target');
+    const target = () =>
+      within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
+    expect(within(target()).getByText('50°C · 40 to 60°C')).toBeTruthy();
+    await user.click(within(target()).getByRole('button', { name: 'Change' }));
+    const field = within(tech).getByRole('textbox', { name: 'New value for Hot water target' });
+    await user.clear(field);
+    await user.type(field, '75{Enter}');
+    expect(within(target()).getByRole('alert').textContent).toContain('60');
+    await user.clear(field);
+    await user.type(field, '55{Enter}');
+    await waitFor(() => expect(within(target()).getByText('55°C · 40 to 60°C')).toBeTruthy());
+    expect(within(tech).queryByRole('textbox', { name: 'New value for Hot water target' })).toBeNull();
+  });
+
+  it('says a setting is on its way, sends it once, and says so when the box refuses it or no answer comes', async () => {
+    const user = userEvent.setup();
+    const acts: unknown[] = [];
+    let answer!: (res: Response | Error) => void;
+    const settings = houseFetch(async (url, _base, req) => {
+      if (req.method === 'POST' && url.pathname.endsWith('/house/act')) {
+        acts.push(await req.clone().json());
+        const res = await new Promise<Response | Error>((r) => {
+          answer = r;
+        });
+        if (res instanceof Error) throw res;
+        return res;
+      }
+      return null;
+    });
+    renderApp('/house', mockedServices(settings));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'More detail' }));
+    const tech = await screen.findByRole('dialog', { name: 'Technical' });
+    await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
+    await within(tech).findByText('Hot water target');
+    const row = () =>
+      within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
+    const setTo = async (value: string) => {
+      await user.click(within(row()).getByRole('button', { name: 'Change' }));
+      const field = within(tech).getByRole('textbox', { name: 'New value for Hot water target' });
+      await user.clear(field);
+      await user.type(field, `${value}{Enter}`);
+    };
+
+    // On its way: said as such, and a second tap sends nothing until the box answers.
+    await setTo('55');
+    expect(await within(row()).findByText(/Setting to 55°C…/)).toBeTruthy();
+    const change = within(row()).getByRole('button', { name: 'Change' });
+    expect((change as HTMLButtonElement).disabled).toBe(true);
+    await user.click(change);
+    expect(acts).toHaveLength(1);
+
+    // Refused: the box's reason, and the value the device still has.
+    answer(
+      Response.json(
+        { error: { code: 'conflict', message: 'Busy', details: { code: 'busy' } } },
+        { status: 409 },
+      ),
+    );
+    expect((await within(row()).findByRole('alert')).textContent).toMatch(/busy/);
+    expect(within(row()).getByText(/^50°C/)).toBeTruthy();
+
+    // No answer at all: it may have changed, so it says to check the device.
+    await setTo('45');
+    await waitFor(() => expect(acts).toHaveLength(2));
+    answer(new TypeError('Failed to fetch'));
+    expect((await within(row()).findByRole('alert')).textContent).toMatch(/confirmation/);
+    expect(within(row()).getByText(/^50°C/)).toBeTruthy();
+  });
+
+  it('opens a reading’s history, shows the house’s energy and what Home Assistant brought over', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded', houseHistory: true }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'More detail' }));
+    const tech = await screen.findByRole('dialog', { name: 'Technical' });
+
+    // Energy sits in Technical once the house has recorded some.
+    const energy = await within(tech).findByRole('region', { name: 'Energy' });
+    expect(within(energy).getByRole('button', { name: 'Day', pressed: true })).toBeTruthy();
+    expect(within(energy).getByText('Grid in')).toBeTruthy();
+
+    // A reading opens its own page: the value now, then its history, ending now.
+    await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
+    await user.click(await within(tech).findByRole('button', { name: /Supply temperature/ }));
+    expect(await within(tech).findByRole('heading', { name: 'Supply temperature', level: 2 })).toBeTruthy();
+    const card = within(tech).getByRole('region', { name: 'Supply temperature history, 24h' });
+    expect(await within(card).findByText('Avg')).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: '7d' }));
+    expect(await within(tech).findByRole('region', { name: 'Supply temperature history, 7d' })).toBeTruthy();
+    // The owner may bring the device's history over from Home Assistant.
+    expect(within(tech).getByRole('button', { name: 'Import from Home Assistant' })).toBeTruthy();
+    // Escape goes back to the device first.
+    await user.keyboard('{Escape}');
+    expect(await within(tech).findByRole('button', { name: /Supply temperature/ })).toBeTruthy();
+    expect(within(tech).getByText('Mode').closest('button')).toBeNull();
+
+    // House settings says, under the Home Assistant source, what came over.
+    await user.click(within(tech).getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+    const row = (await within(sheet).findByText('History from Home Assistant')).closest(
+      '[data-house-source-history]',
+    ) as HTMLElement;
+    expect(within(row).getByText(/hours brought over/)).toBeTruthy();
+  });
+
+  it('lists, adds, changes and removes room screens in House settings', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+
+    // The reference's Keuken row: what it shows, and Change.
+    await within(sheet).findByText('Room screens');
+    expect(within(sheet).getByText('Lights, blinds, scenes and the driveway still')).toBeTruthy();
+
+    // Wrong letters are said under the letters; the right ones add the screen.
+    await user.click(within(sheet).getByRole('button', { name: 'Add a room screen' }));
+    const letters = within(sheet).getByRole('textbox', { name: 'The six letters' });
+    await user.type(letters, 'wrngxx');
+    await user.type(within(sheet).getByRole('textbox', { name: 'Name' }), 'Hall tablet');
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Room' }), 'Buiten');
+    await user.click(within(sheet).getByRole('button', { name: 'Add screen' }));
+    expect((await within(sheet).findByRole('alert')).textContent).toMatch(/letters/);
+    await user.clear(letters);
+    await user.type(letters, 'ab-cd-ef');
+    expect((letters as HTMLInputElement).value).toBe('ABCDEF');
+    await user.click(within(sheet).getByRole('button', { name: 'Add screen' }));
+    expect(await screen.findByText('Hall tablet is added.')).toBeTruthy();
+    expect(await within(sheet).findByText('Hall tablet')).toBeTruthy();
+    expect(within(sheet).getByText('Buiten · Lights, blinds and scenes')).toBeTruthy();
+
+    // Change: another room, then remove it after a question.
+    await user.click(within(sheet).getByRole('button', { name: 'Change Hall tablet' }));
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Room' }), 'Keuken');
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await within(sheet).findByText('Keuken · Lights, blinds and scenes')).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Change Hall tablet' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Remove' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Remove Hall tablet?' });
+    await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Hall tablet is removed.')).toBeTruthy();
+    await waitFor(() => expect(within(sheet).queryByText('Hall tablet')).toBeNull());
+    expect(within(sheet).getByText('Keuken')).toBeTruthy();
+  });
+
+  it('says to wait ten minutes after five wrong letters, and leaves the room out when the screen is named after it', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+
+    await user.click(await within(sheet).findByRole('button', { name: 'Add a room screen' }));
+    await user.type(within(sheet).getByRole('textbox', { name: 'Name' }), 'Hall tablet');
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Room' }), 'Buiten');
+    const letters = within(sheet).getByRole('textbox', { name: 'The six letters' });
+    for (let i = 0; i < 5; i++) {
+      await user.clear(letters);
+      await user.type(letters, 'wrngxx');
+      await user.click(within(sheet).getByRole('button', { name: 'Add screen' }));
+      await within(sheet).findByRole('alert');
+    }
+    await waitFor(() => expect(within(sheet).getByRole('alert').textContent).toMatch(/ten minutes/));
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+
+    // The Keuken screen shows Keuken: its remove question doesn't say the room twice.
+    await user.click(await within(sheet).findByRole('button', { name: 'Change Keuken' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Remove' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Remove Keuken?' });
+    expect(ask.textContent).toContain('its room');
+    expect(ask.textContent).not.toContain('showing Keuken');
   });
 
   it('draws a pinned blind and thermostat as what they are, and sends a blind’s Close once', async () => {

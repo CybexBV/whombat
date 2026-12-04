@@ -287,15 +287,36 @@ export function useRefusalWords() {
   };
 }
 
-/** A refused change's words, in the warning colour; nothing while there is no error. */
+/**
+ * A refused change's words, in the warning colour; nothing while there is no error. A bank line another receipt holds
+ * names that receipt, with a link to open it.
+ */
 export function Refusal({ error, problems }: { error: unknown; problems?: boolean }) {
-  const { t } = useWebI18n();
+  const fmt = useFinanceFormat();
+  const { t } = fmt;
   const words = useRefusalWords();
   if (!error) return null;
   const refusal = financeRefusal(error);
+  const holder = refusal?.holder;
   return (
     <div role="alert" data-refusal={refusal?.code ?? 'failed'}>
       <p className={forms.formError}>{words(error)}</p>
+      {holder ? (
+        <p className={forms.hint}>
+          <DossierLink
+            id={holder.dossierId}
+            className={styles.linkish}
+            data-refusal-holder={holder.dossierId}
+          >
+            {holder.date
+              ? t('fin.rc.openHolderOn', {
+                  shop: holder.shop ?? t('fin.docs.unnamed'),
+                  date: fmt.dayShort(holder.date),
+                })
+              : t('fin.rc.openHolder', { shop: holder.shop ?? t('fin.docs.unnamed') })}
+          </DossierLink>
+        </p>
+      ) : null}
       {problems && refusal?.problems?.length ? (
         <ul className={styles.problems}>
           {refusal.problems.map((p) => (

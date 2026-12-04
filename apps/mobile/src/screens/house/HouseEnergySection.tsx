@@ -14,7 +14,7 @@ import {
 } from '@whombat/client/house-history';
 import { useHouseEnergyInfinite } from '@whombat/client/house-history/react';
 import type { HouseEnergyPeriod } from '@whombat/core';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import type { ChartSwatch, HostReadout } from '../../data/hostStatus';
 import { useI18n, useMobileT } from '../../i18n';
@@ -27,6 +27,11 @@ export interface HouseEnergySectionProps {
   burrow: string;
   initialPeriod?: HouseEnergyPeriod;
   initialDate?: string;
+  /**
+   * Leaves the section out while the box has nothing to show (an older box, or no counters recorded yet), as Technical
+   * does; once it has shown figures it stays, so stepping to an empty period says so.
+   */
+  hideWhenEmpty?: boolean;
 }
 
 const PERIOD_KEY: Record<
@@ -42,7 +47,12 @@ const PERIOD_KEY: Record<
   year: 'houseEnergy.period.year',
 };
 
-export function HouseEnergySection({ burrow, initialPeriod = 'day', initialDate }: HouseEnergySectionProps) {
+export function HouseEnergySection({
+  burrow,
+  initialPeriod = 'day',
+  initialDate,
+  hideWhenEmpty = false,
+}: HouseEnergySectionProps) {
   const theme = useTheme();
   const { t } = useMobileT();
   const { rawLocale } = useI18n();
@@ -182,6 +192,11 @@ export function HouseEnergySection({ burrow, initialPeriod = 'day', initialDate 
   }, [first, locale, t, theme]);
 
   const hasAnyData = flowTiles.length > 0 || devices.length > 0;
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (hasAnyData) setShown(true);
+  }, [hasAnyData]);
+  if (hideWhenEmpty && !shown && !hasAnyData) return null;
 
   return (
     <OneCard label={t('houseEnergy.title')} meta={periodTitle || undefined}>

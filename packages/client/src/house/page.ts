@@ -65,11 +65,11 @@ function shortState(device: TechnicalLineDevice, locale?: string | null): string
     (r) => r.available && r.deviceClass === 'temperature' && typeof r.value === 'number',
   );
   if (temp && typeof temp.value === 'number') {
-    return formatHouseTemp(temp.value, temp.unit === '°F' ? 'F' : 'C');
+    return formatHouseTemp(temp.value, temp.unit === '°F' ? 'F' : 'C', { locale });
   }
   const s = device.status;
   if (!s) return null;
-  if (s.kind === 'temperature') return formatHouseTemp(s.value, s.unit);
+  if (s.kind === 'temperature') return formatHouseTemp(s.value, s.unit, { locale });
   if (s.kind === 'on') return midSentence(w.status.on);
   if (s.kind === 'off') return midSentence(w.status.off);
   if (s.kind === 'text') {
@@ -177,13 +177,13 @@ export function formatHouseTechnicalTileLines(
     const label = formatHouseName(s.name, s.nameKey, s.nameNumber, null, locale);
     const value =
       s.status.kind === 'power'
-        ? formatHousePower(s.status.powerW, { kwOnly: true })
+        ? formatHousePower(s.status.powerW, { kwOnly: true, locale })
         : formatHouseStatus(s.status, locale);
     parts.push(`${label} ${value}`);
   }
   if ((opts?.gridAnswering ?? true) && tile.gridPowerW != null) {
     const grid = formatHouseName('Grid', 'grid', null, null, locale);
-    parts.push(`${grid} ${formatHousePower(tile.gridPowerW, { kwOnly: true })}`);
+    parts.push(`${grid} ${formatHousePower(tile.gridPowerW, { kwOnly: true, locale })}`);
   }
   if (parts.length <= 2) return parts;
   const lines: string[] = [];
@@ -280,4 +280,62 @@ export function houseDoorButtons(door: DoorLike): { actions: HouseDoorAction[]; 
   return kind
     ? { actions: [{ kind, asksFirst: kind === 'open' || kind === 'unlock' }], disabled: true }
     : { actions: [], disabled: true };
+}
+
+/**
+ * The positions to save when the owner moves one device a step up or down a list kept in position order (Technical's
+ * devices): every device numbered by its new place, and only those whose number changes. Devices that never had an
+ * order of their own (all at 0) get one with the first move. Nothing to save when the move would leave the list.
+ */
+export function houseMoveInList(
+  devices: readonly { id: string; position?: number | undefined }[],
+  id: string,
+  step: -1 | 1,
+): { deviceId: string; position: number }[] {
+  const from = devices.findIndex((d) => d.id === id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= devices.length) return [];
+  const order = [...devices];
+  const [moved] = order.splice(from, 1);
+  if (moved) order.splice(to, 0, moved);
+  return order.flatMap((d, i) => (d.position === i ? [] : [{ deviceId: d.id, position: i }]));
+}
+
+/**
+ * What a row in House settings' Doors and gates offers: a switch the owner may turn (a door found by its name, or one
+ * they marked), or why it has none: a door known by what it is always shows, and one the owner keeps to themselves
+ * stays theirs.
+ */
+export type HouseDoorRowMark = 'switch' | 'always' | 'only_you';
+
+export function houseDoorRowMark(dev: {
+  doorChoice?: boolean | undefined;
+  deviceClass: string;
+  ownerSetClass: boolean;
+}): HouseDoorRowMark {
+  if (dev.doorChoice) return 'switch';
+  return dev.ownerSetClass && dev.deviceClass === 'owner' ? 'only_you' : 'always';
+}
+
+/**
+ * The second line of a device's row in House settings' lists: where it is (its room, Technical, or not in a room yet;
+ * nothing for Whombat's own alarm, which belongs to no room), then why a door has no switch when `mark` says so.
+ */
+export function houseSettingsRowLine(
+  dev: { placement: string; roomId: string | null },
+  input: {
+    rooms: readonly { id: string; name: string }[];
+    words: { technical: string; notInRoom: string; always: string; onlyYou: string };
+    mark?: HouseDoorRowMark;
+  },
+): string {
+  const where =
+    dev.placement === 'technical'
+      ? input.words.technical
+      : dev.placement === 'unplaced'
+        ? input.words.notInRoom
+        : (input.rooms.find((r) => r.id === dev.roomId)?.name ?? null);
+  const why =
+    input.mark === 'always' ? input.words.always : input.mark === 'only_you' ? input.words.onlyYou : null;
+  return [where, why].filter((part): part is string => Boolean(part)).join(' · ');
 }

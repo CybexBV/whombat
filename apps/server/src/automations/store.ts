@@ -38,6 +38,7 @@ import {
 import { followPlanWork } from '../domain/plan-follow';
 import { indexAutomationRun } from '../domain/search-index';
 import { billedTokensSum } from '../domain/turn-usage';
+import { houseProgramsCanDisarm } from '../house/alarm-older-apps';
 import { notFound } from '../lib/errors';
 import { iso, isoOrNull } from '../lib/time';
 import { groupRows } from '../read/group';
@@ -235,6 +236,7 @@ export async function toAutomation(
             revision: place.revision,
             houseAckRevision: place.houseAckRevision,
             pendingSince: isoOrNull(place.pendingSince),
+            canDisarm: await houseProgramsCanDisarm(db, place.houseId, [definition?.house, described?.house]),
           },
         }
       : {}),

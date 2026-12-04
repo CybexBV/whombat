@@ -44,6 +44,7 @@ export * from './feedback.js';
 export * from './file-view.js';
 export * from './finance.js';
 export * from './finance-answers.js';
+export * from './finance-bank-link.js';
 export * from './finance-deadlines.js';
 export * from './finance-icp-kor.js';
 export * from './finance-ledger.js';

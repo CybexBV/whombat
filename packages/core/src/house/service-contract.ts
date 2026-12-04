@@ -538,6 +538,8 @@ export const HouseServiceAutomationRunStepRecord = z.object({
   actionKind: z.string().min(1).max(40),
   outcome: z.enum(['succeeded', 'failed', 'refused', 'uncertain', 'skipped']),
   refusalCode: z.string().max(64).nullable().optional(),
+  /** Why a step that was sent didn't work, as the device (or Whombat's own alarm) said. */
+  errorCode: z.string().max(64).nullable().optional(),
   at: z.number().int().nonnegative(),
 });
 export type HouseServiceAutomationRunStepRecord = z.infer<typeof HouseServiceAutomationRunStepRecord>;

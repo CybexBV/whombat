@@ -11,8 +11,10 @@ import {
   HouseStateChanged,
   houseChangeSummary,
   houseListenedOf,
+  houseNumberWords,
   houseStateKey,
   houseStateTriggerMatches,
+  houseStateWords,
   houseStepDoneText,
   houseStepProblemText,
   houseStepText,
@@ -117,6 +119,21 @@ describe('house trigger', () => {
       );
     }
     expect(houseWhenText(trigger(), 'en')).not.toBe(houseWhenText(trigger(), 'nl'));
+  });
+
+  it('says a state in the viewer’s words, and a number as their language writes it', () => {
+    const door = trigger({ to: 'unlocked' }, 'Voordeur');
+    expect(houseWhenText(door, 'en')).toContain('is unlocked');
+    expect(houseWhenText(door, 'nl')).not.toContain('unlocked');
+    expect(houseStateWords('unlocked', 'nl')).not.toBe('unlocked');
+    expect(houseStateWords('Locked', 'en')).toBe('locked');
+    expect(houseStateWords('heat_pump_mode_7', 'nl')).toBe('heat_pump_mode_7');
+    expect(houseStateWords('21.5', 'nl')).toBe('21,5');
+    expect(houseNumberWords(21.5, 'en')).toBe('21.5');
+    expect(houseNumberWords(1250, 'nl')).toBe('1250');
+    const turned = trigger({ from: 'locked', to: 'unlocked' }, 'Voordeur');
+    expect(houseWhenText(turned, 'nl')).toContain(houseStateWords('locked', 'nl'));
+    expect(houseWhenText(turned, 'nl')).toContain(houseStateWords('unlocked', 'nl'));
   });
 });
 

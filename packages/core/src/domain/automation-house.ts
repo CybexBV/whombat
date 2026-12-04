@@ -72,5 +72,10 @@ export const AutomationHouseState = z.object({
   houseAckRevision: z.number().int().min(0).nullable().default(null),
   /** Timestamp when a pending turn-off or move began (null when settled). */
   pendingSince: Timestamp.nullable().default(null),
+  /**
+   * Whether it can turn an alarm off, also through a sequence it runs: the server knows the house's sequences, the
+   * screens don't, and they say so plainly where it is shown. Left out by a server that doesn't know yet.
+   */
+  canDisarm: z.boolean().optional(),
 });
 export type AutomationHouseState = z.infer<typeof AutomationHouseState>;

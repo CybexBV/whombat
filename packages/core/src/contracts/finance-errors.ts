@@ -50,6 +50,16 @@ export const FINANCE_ERROR_CODES = [
   // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
   // reason on that row and carry on with the rest. Any approval of a draft its VAT holds gets it too.
   'needs_look',
+  // A receipt photo in a format browsers can't show (HEIC, HEIF): convert it to JPEG first (from FINANCE_RECEIPTS_MINOR).
+  'unsupported_photo',
+  // A bank link's provider refused its client ID and secret, or the integration may start payments (session minor 65).
+  'bank_link_refused',
+  'bank_link_can_pay',
+  // A box links another integration only in the bank link's pilot, and the same integration only once (session minor 65).
+  'bank_link_pilot_off',
+  'bank_link_twice',
+  // Closing a month whose last days a bank link hasn't brought in yet waits for the owner to confirm (session minor 65).
+  'bank_link_behind_month',
   // Ending KOR from the crossing day can’t apply as asked (`details.reason`): KOR doesn't apply that day (`not_kor`), a
   // later VAT period follows it (`later_period`), or the sale that passes €20,000 changed (`crossing_changed`, with
   // `details.crossingDay`).

@@ -6,6 +6,7 @@ import type {
   AccountRole,
   DraftLookReason,
   DraftLookReasonCode,
+  DraftOrigin,
   DraftReadyNote,
   FinanceAccount,
   FinanceAdministration,
@@ -32,8 +33,10 @@ import {
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_ICP_MINOR,
+  FINANCE_NAME_MATCH_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
@@ -68,16 +71,23 @@ export const readsFinanceAnswers = (minor: number | undefined): boolean =>
 export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
 
-/** Whether a session at `minor` reads a business's `matchByAddress` and the routing rule `buyer_address`. */
+/** Whether a session at `minor` reads a business's `matchByAddress`. */
 export const readsAddressMatch = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ADDRESS_MATCH_MINOR;
+
+/** The routing rules added after Finance's first minor, each with the minor apps know it from. */
+const RULE_SINCE: Partial<Record<RoutingRule, number>> = {
+  buyer_address: FINANCE_ADDRESS_MATCH_MINOR,
+  buyer_legal_name: FINANCE_NAME_MATCH_MINOR,
+};
 
 /** A routing as a session at `minor` reads it: a rule it doesn't know is sent as none (the decision stays). */
 export function routingFor<R extends { rule: RoutingRule | null } | null>(
   routing: R,
   minor: number | undefined,
 ): R {
-  if (!routing || readsAddressMatch(minor) || routing.rule !== 'buyer_address') return routing;
+  const since = routing?.rule ? RULE_SINCE[routing.rule] : undefined;
+  if (!routing || minor === undefined || since === undefined || minor >= since) return routing;
   return { ...routing, rule: null };
 }
 
@@ -92,6 +102,10 @@ export const readsEcbRates = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads Finance overdue sales invoices and tax/KVK/handover deadlines. */
 export const readsFinanceDeadlines = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
+
+/** Whether a session at `minor` reads stage 1c's receipts with their payment and own money. */
+export const readsFinanceReceipts = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_RECEIPTS_MINOR;
 
 /** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-61 VAT look/ready notes. */
 export const readsFinanceVatScheme = (minor: number | undefined): boolean =>
@@ -169,6 +183,7 @@ export function filterLookReasonsForMinor(
   const knowsEcb = readsEcbRates(protocolMinor);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
   const knowsIcp = readsFinanceIcp(protocolMinor);
+  const knowsReceipts = readsFinanceReceipts(protocolMinor);
   if (
     knowsPaysItem &&
     knowsNumberless &&
@@ -176,7 +191,8 @@ export function filterLookReasonsForMinor(
     knowsAnswers &&
     knowsEcb &&
     knowsVatScheme &&
-    knowsIcp
+    knowsIcp &&
+    knowsReceipts
   )
     return withoutNotesTheCrossingReplaces(reasons);
   const out: DraftLookReason[] = [];
@@ -220,9 +236,20 @@ export function filterLookReasonsForMinor(
       continue;
     }
     if (r.code === 'vat_no_returns') hasVatNoReturns = true;
+    // What the receipts' own question waits for is unknown below them.
+    if (!knowsReceipts && r.code === 'item_not_in_books' && r.waitsFor !== undefined) {
+      const { waitsFor: _, ...rest } = r;
+      out.push(rest);
+      continue;
+    }
     out.push(r);
   }
   return out;
+}
+
+/** A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts. */
+export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
+  return origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor) ? null : origin;
 }
 
 /** Filters `DraftReadyNote` items down to what a caller's session minor knows. */
@@ -401,7 +428,7 @@ export function toFinanceProposal(
     madeBy: row.madeBy,
     ...(guards
       ? {
-          origin: row.origin,
+          origin: originForMinor(row.origin, protocolMinor),
           edited: row.edited,
           ...(readsEcbRates(protocolMinor) ? { fxDate: row.fxDate } : {}),
           ...(look

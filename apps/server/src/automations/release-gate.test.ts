@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { UpdateFacts } from '@whombat/control-contracts/local';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,7 @@ import {
   CHANNEL_ACCESS_SCHEMA,
   DIRECT_AUTOMATIONS_LATER,
   DIRECT_SCHEMA,
+  FINANCE_RECEIPTS_SCHEMA,
   FINANCE_ROLES_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
   FIND_MY_SCHEMA,
@@ -18,6 +20,7 @@ import {
   HOUSE_SERVICE_SCHEMA,
   laterWords,
   MAIL_AUTOMATIONS_LATER,
+  MEMBERS_SCHEMA,
   NewerAutomationsGate,
   newerDefinition,
   newerRun,
@@ -25,6 +28,7 @@ import {
   schemaKnowsCareSteps,
   schemaKnowsChannelAccess,
   schemaKnowsDirect,
+  schemaKnowsFinanceReceipts,
   schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
   schemaKnowsHelpdesk,
@@ -446,6 +450,34 @@ describe('Finance’s release-B account roles', () => {
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).financeRolesReady(),
     ).toBe(true);
+  });
+
+  it('write the cash role only once the release a box would go back to recorded FINANCE_RECEIPTS_SCHEMA', async () => {
+    expect(FINANCE_RECEIPTS_SCHEMA > FINANCE_ROLES_SCHEMA).toBe(true);
+    expect(schemaKnowsFinanceReceipts(FINANCE_ROLES_SCHEMA)).toBe(false);
+    expect(schemaKnowsFinanceReceipts(FINANCE_RECEIPTS_SCHEMA)).toBe(true);
+    expect(await gate(FINANCE_ROLES_SCHEMA).financeReceiptsReady()).toBe(false);
+    expect(await gate(FINANCE_ROLES_SCHEMA).financeRolesReady()).toBe(true);
+    expect(await gate(FINANCE_RECEIPTS_SCHEMA).financeReceiptsReady()).toBe(true);
+  });
+
+  it('name migrations the journal has, so a migration renumbered before it lands fails here', () => {
+    const journal = JSON.parse(
+      readFileSync(new URL('../db/migrations/meta/_journal.json', import.meta.url), 'utf8'),
+    ) as { entries: { tag: string }[] };
+    const tags = new Set(journal.entries.map((e) => e.tag));
+    for (const schema of [
+      FIND_MY_SCHEMA,
+      THING_SCHEMA,
+      DIRECT_SCHEMA,
+      CARE_STEPS_SCHEMA,
+      MEMBERS_SCHEMA,
+      CHANNEL_ACCESS_SCHEMA,
+      HELPDESK_SCHEMA,
+      FINANCE_ROLES_SCHEMA,
+      FINANCE_RECEIPTS_SCHEMA,
+    ])
+      expect(tags.has(schema), schema).toBe(true);
   });
 });
 

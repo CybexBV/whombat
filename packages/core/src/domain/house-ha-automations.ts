@@ -20,7 +20,7 @@ import {
   HouseSceneDefinition,
   HouseSequenceDefinition,
 } from '../house/automations/model.js';
-import { ConnectionId, HouseId, HouseSourceId } from '../ids.js';
+import { ConnectionId, HouseDeviceId, HouseId, HouseSourceId } from '../ids.js';
 import { Count, Cursor, Timestamp } from './common.js';
 import { HouseActionCommand } from './house.js';
 import { HouseInventoryHelperKind, HouseInventoryMissingPart } from './house-inventory.js';
@@ -119,6 +119,11 @@ export const HouseHaReason = z.object({
   code: HouseHaReasonCode,
   allowlistCode: HouseAllowlistRefusalCodeSchema.optional(),
   entityId: z.string().max(256).optional(),
+  /**
+   * The House device a safety refusal is about, so the owner can place it in a room or mark it right where the
+   * reason shows, and the automation is checked again.
+   */
+  deviceId: HouseDeviceId.optional(),
   targetName: z.string().max(160).optional(),
   service: z.string().max(160).optional(),
   platform: z.string().max(80).optional(),

@@ -34,6 +34,8 @@
  * a location pin over two people. Apple's Find My icon is never shown.
  * 1Password (Whombat onepassword-sync.md): Simple Icons 16.35.0 `1password` (CC0) in its blue.
  * Victron Energy and its EV Charging Station: Victron's coil from its own logo (victronenergy.com), in its blue `#005FBE`.
+ * Ponto, Finance's bank link: its own site icon from myponto.com (`uploads/group-8.svg`), the dark mark on its yellow disc;
+ * Simple Icons has none.
  */
 import type { BrandMarkDefinition } from './marks.js';
 
@@ -118,6 +120,7 @@ export const CONNECTION_MARKS = [
   'matter',
   'zigbee',
   'zwave',
+  'ponto',
 ] as const;
 export type ConnectionMarkName = (typeof CONNECTION_MARKS)[number];
 
@@ -409,6 +412,22 @@ export const CONNECTION_MARK_DEFINITIONS: Record<ConnectionMarkName, BrandMarkDe
     '#145FE4',
     'M12 0c6.627 0 12 5.373 12 12 0 6.628-5.373 12-12 12S0 18.628 0 12C0 5.373 5.373 0 12 0m-.893 4.86c-.485 0-.727.001-.913.095a.87.87 0 0 0-.378.379c-.094.185-.095.428-.095.912v2.747c0 .12 0 .182.016.238q.02.075.065.138a1 1 0 0 0 .175.162l.695.564c.113.092.17.139.19.194a.22.22 0 0 1 0 .15c-.02.056-.077.102-.19.194l-.695.564a1 1 0 0 0-.175.162.4.4 0 0 0-.065.138 1 1 0 0 0-.016.238v6.019c0 .485 0 .728.095.913a.87.87 0 0 0 .378.378c.186.094.428.094.913.094h1.786c.485 0 .727 0 .913-.094a.87.87 0 0 0 .378-.378c.095-.185.095-.428.095-.913v-2.747c0-.12 0-.182-.016-.238a.4.4 0 0 0-.065-.138 1 1 0 0 0-.175-.162l-.695-.564c-.113-.092-.17-.138-.191-.193a.22.22 0 0 1 0-.152c.02-.055.078-.1.19-.193l.696-.564a1 1 0 0 0 .175-.162.4.4 0 0 0 .065-.138 1 1 0 0 0 .016-.238V6.246c0-.484 0-.727-.095-.912a.87.87 0 0 0-.378-.379c-.186-.094-.428-.094-.913-.094Z',
   ),
+  // Ponto's site icon (myponto.com `uploads/group-8.svg`): its dark mark on the yellow disc.
+  ponto: {
+    name: 'Ponto',
+    viewBox: '0 0 256 256',
+    shapes: [
+      { fill: '#F2FF00', d: 'M0 128a128 128 0 1 0 256 0a128 128 0 1 0-256 0Z' },
+      {
+        fill: '#14141F',
+        d: 'M173.252 64H72.3578C67.9169 64 64.3169 67.6 64.3169 72.0409C64.3169 76.482 67.9169 80.082 72.3578 80.082H173.252C174.725 80.082 175.918 81.275 175.918 82.7475V139.872C175.918 141.345 174.725 142.538 173.252 142.538H122.335C111.981 142.538 103.587 150.932 103.587 161.286V183.959C103.587 188.4 107.187 192 111.628 192C116.069 192 119.669 188.4 119.669 183.959V161.286C119.669 159.813 120.863 158.62 122.335 158.62H173.252C183.606 158.62 192 150.227 192 139.872V82.7475C192 72.3937 183.606 64 173.252 64Z',
+      },
+      {
+        fill: '#14141F',
+        d: 'M152.73 110.993C152.73 106.552 149.13 102.952 144.689 102.952H82.7476C72.3936 102.952 64 111.347 64 121.7V183.959C64 188.4 67.6 192 72.041 192C76.4813 192 80.0819 188.4 80.0819 183.959V121.7C80.0819 120.228 81.2755 119.034 82.7476 119.034H144.689C149.13 119.034 152.73 115.434 152.73 110.993Z',
+      },
+    ],
+  },
   // NZBHydra2's own logo (`static/img/favicon.svg`, GPL-3.0, which Whombat's AGPL-3.0 may carry): the hydra, its green
   // gradient drawn as its green.
   nzbhydra: {
@@ -585,9 +604,11 @@ export const CONNECTION_MARK_DEFINITIONS: Record<ConnectionMarkName, BrandMarkDe
   },
   // Native house integrations: each draws its maker's own logo in its own colour (or currentColor when published black
   // or dark navy that disappears on dark tiles).
+  // Philips publishes the Hue wordmark in black and in white; Simple Icons' blue (#0065D3) faded on dark tiles, so it
+  // follows the text colour.
   hue: mark(
     'Philips Hue',
-    '#0065D3',
+    'currentColor',
     'M20.672 9.6c-2.043 0-3.505 1.386-3.682 3.416h-.664c-.247 0-.395.144-.395.384 0 .24.148.384.395.384h.661c.152 2.09 1.652 3.423 3.915 3.423.944 0 1.685-.144 2.332-.453.158-.075.337-.217.292-.471a.334.334 0 0 0-.15-.242c-.104-.065-.25-.072-.422-.02a7.93 7.93 0 0 0-.352.12c-.414.146-.771.273-1.599.273-1.75 0-2.908-1.023-2.952-2.605v-.025h5.444c.313 0 .492-.164.505-.463v-.058C23.994 9.865 21.452 9.6 20.672 9.6zm2.376 3.416h-5l.004-.035c.121-1.58 1.161-2.601 2.649-2.601 1.134 0 2.347.685 2.347 2.606zM9.542 10.221c0-.335-.195-.534-.52-.534s-.52.2-.52.534v2.795h1.04zm4.29 3.817c0 1.324-.948 2.361-2.16 2.361-1.433 0-2.13-.763-2.13-2.333v-.282h-1.04v.34c0 2.046.965 3.083 2.868 3.083 1.12 0 1.943-.486 2.443-1.445l.02-.036v.861c0 .334.193.534.519.534.325 0 .52-.2.52-.534v-2.803h-1.04zm.52-4.351c-.326 0-.52.2-.52.534v2.795h1.04v-2.795c0-.335-.195-.534-.52-.534zM3.645 9.6c-1.66 0-2.31 1.072-2.471 1.4l-.135.278V7.355c0-.347-.199-.562-.52-.562-.32 0-.519.215-.519.562v5.661h1.039v-.015c0-1.249.72-2.592 2.304-2.592 1.29 0 2.001.828 2.001 2.332v.275h1.04v-.246c0-2.044-.973-3.17-2.739-3.17zM0 16.558c0 .347.199.563.52.563.32 0 .519-.216.519-.563v-2.774H0zm5.344 0c0 .347.2.563.52.563s.52-.216.52-.563v-2.774h-1.04z',
   ),
   shelly: mark(
@@ -690,12 +711,13 @@ export const CONNECTION_MARK_DEFINITIONS: Record<ConnectionMarkName, BrandMarkDe
       },
     ],
   },
-  // DoorBird's origami bird emblem from webadmin.doorbird.com (`favicon.svg`), centred on a square box.
+  // DoorBird's origami bird emblem from webadmin.doorbird.com (`favicon.svg`), centred on a square box. Its dark slate
+  // wing (#313C4B) vanished on dark tiles, so it follows the text colour; the light wing keeps DoorBird's grey-blue.
   doorbird: {
     name: 'DoorBird',
     viewBox: '116 151.5 721 721',
     shapes: [
-      { fill: '#313C4B', d: 'M837 565.6L837 172.9L457.1 799.3Z' },
+      { fill: 'currentColor', d: 'M837 565.6L837 172.9L457.1 799.3Z' },
       { fill: '#758CA6', d: 'M454.1 851.1L837 565.6L116 172.9Z' },
     ],
   },

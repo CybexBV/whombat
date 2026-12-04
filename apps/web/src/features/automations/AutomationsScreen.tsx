@@ -89,7 +89,7 @@ export function AutomationsScreen({ burrow, asking = false, onAsked }: Automatio
     () =>
       data
         ? houseRows(
-            automationListRows(data.automations, new Date(), viewer.timeZone, names),
+            automationListRows(data.automations, new Date(), viewer.timeZone, names, uiLocale),
             data.automations,
             uiLocale,
             names.agent,

@@ -36,6 +36,7 @@ import {
 import { notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { financeCommand } from '../module';
+import { isReceiptUpload, receiptUploadDossier } from '../receipts/intake';
 import { kindAndRouting, routingAdministrations } from '../routing/facts';
 import { leavesAlone } from './leave-alone';
 import { counterpartyFor, creditedInvoice, linkWaitingCreditNotes } from './plan';
@@ -95,7 +96,11 @@ export const financeStoreExtraction = financeCommand({
       .from(financeDossierDocuments)
       .where(eq(financeDossierDocuments.documentId, document.id))
       .limit(1);
-    if (inDossier) return { dossierId: inDossier.id, joined: false, skipped: true };
+    if (inDossier) {
+      // Typed before Finance read it (a receipt): its text is still kept, to search and to show.
+      if (!document.textExtracted) await keepPages(tx, ctx, document.id, input);
+      return { dossierId: inDossier.id, joined: false, skipped: true };
+    }
     const sources = (
       await tx
         .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
@@ -112,6 +117,17 @@ export const financeStoreExtraction = financeCommand({
     if (sources.every(onlyToKeep)) {
       const next = keptDossier(ctx, input, keptIn(sources));
       const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
+      await attach(tx, ctx, saved.row.id, document.id, role);
+      return { dossierId: saved.row.id, joined: false, skipped: false };
+    }
+    if (sources.some(isReceiptUpload)) {
+      const next = await receiptUploadDossier(tx, ctx, input, sources);
+      const saved = await saveDossier(tx, ctx, next, {
+        ownerId,
+        plan: { ...plan, receiptUpload: true },
+        settled,
+        create: true,
+      });
       await attach(tx, ctx, saved.row.id, document.id, role);
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }
@@ -337,7 +353,7 @@ async function keepPages(
     .where(eq(financeDocuments.id, documentId));
 }
 
-async function attach(
+export async function attach(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   dossierId: string,

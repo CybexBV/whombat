@@ -8,7 +8,7 @@
  * itself (the business shown is only a hint).
  */
 import { useNavigate } from '@tanstack/react-router';
-import { blobChunkSource } from '@whombat/client';
+import { financeFileSource } from '@whombat/client/finance/photo';
 import { useFinancePages, useFinanceUpload } from '@whombat/client/finance/react';
 import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
@@ -199,14 +199,19 @@ function DropZone({ burrow, administrationId }: { burrow: string; administration
         set(key, { state: 'failed', why: t('fin.err.too_large') });
         continue;
       }
-      upload(blobChunkSource(file), {
-        purpose: 'dossier',
-        administrationId,
-        onProgress: (p) => set(key, { pct: p.total ? Math.round((p.sent / p.total) * 100) : 0 }),
-      }).then(
-        (done) => set(key, { state: done.duplicate ? 'duplicate' : 'done', pct: 100 }),
-        (error) => set(key, { state: 'failed', why: refusal(error) }),
-      );
+      // A photo goes without its metadata: where and with what it was taken stays on this device.
+      financeFileSource(file)
+        .then((source) =>
+          upload(source, {
+            purpose: 'dossier',
+            administrationId,
+            onProgress: (p) => set(key, { pct: p.total ? Math.round((p.sent / p.total) * 100) : 0 }),
+          }),
+        )
+        .then(
+          (done) => set(key, { state: done.duplicate ? 'duplicate' : 'done', pct: 100 }),
+          (error) => set(key, { state: 'failed', why: refusal(error) }),
+        );
     }
   };
 

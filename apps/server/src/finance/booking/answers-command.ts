@@ -40,6 +40,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors';
 import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
 import { financeError, publishFinanceChanged, staleError } from '../module';
+import { endLineHold } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { uniqueOpenRoleAccount } from './answers';
 import {
@@ -425,6 +426,8 @@ export async function applyBankLineAnswer(
     .where(eq(financeBankLines.id, line.id))
     .returning();
   if (!updatedLine) throw notFound('Bank line');
+  // The owner said what the line is: a receipt added to it lets it go.
+  await endLineHold(tx, ctx, line.id, ownerId, line.adminId);
 
   await ctx.emit({
     type: 'finance.proposal_saved',

@@ -13,8 +13,11 @@ export interface SheetPanelProps extends Pick<ViewProps, 'accessibilityLabel' | 
   /** The app's theme is dark. */
   dark: boolean;
   /** The card's width where the window is wide. */
-  width: number;
-  /** How much of the sheet's sides the system's own things cover: the panel keeps clear of them. */
+  cardWidth: number;
+  /**
+   * How much of the modal's content doesn't show on each side (under the system's own things, or past the sheet's edges
+   * where iOS floats it inside the window): the panel keeps clear of it.
+   */
   onSides?: (event: { nativeEvent: { left: number; right: number } }) => void;
   style?: StyleProp<ViewStyle>;
   children: ReactNode;

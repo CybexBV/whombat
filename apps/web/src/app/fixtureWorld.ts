@@ -31,6 +31,7 @@ import {
   createWebFixtureFetch,
   FIXTURE_BASE_URL,
   hostSeeded,
+  houseFixturesFor,
   powerSeeded,
   settleSeeded,
   type WebFixtureOptions,
@@ -87,11 +88,14 @@ function fixtureSession(options: WebFixtureOptions, voice: FakeVoice | null = nu
   // People and channels (members-channels.md): Settings → People's ops, and a member's session confined to theirs.
   const channelsKind = channelsSeeded(options.channels);
   const people = channelsKind ? channelsFixturesFor(options, channelsKind) : null;
+  const house = houseFixturesFor(options);
   const handle: FakeHandler = (op, input, context) => {
     if (op === 'house.watch') {
       const roomId = (input as { roomId?: string | null } | undefined)?.roomId ?? null;
       return Promise.resolve({ status: 200, body: { ok: true, roomId } });
     }
+    const own = house.session(op, input);
+    if (own) return Promise.resolve(own);
     const member = people?.call(op, input);
     if (member) return Promise.resolve(member);
     return (
