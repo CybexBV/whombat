@@ -580,7 +580,7 @@ describe('usesExtendedHouseAutomationModel', () => {
     steps: [{ kind: 'capability', deviceId: 'hdv_1', capabilityId: 'hcp_1', command: { kind: 'turn_on' } }],
   });
 
-  it('distinguishes plain minor-60 programs from extended minor-66 programs', () => {
+  it('distinguishes plain minor-60 programs from extended minor-67 programs', () => {
     expect(usesExtendedHouseAutomationModel(base)).toBe(false);
     expect(
       usesExtendedHouseAutomationModel(

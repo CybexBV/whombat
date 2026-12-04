@@ -170,11 +170,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * list and run the scenes they may use (`house.scenes`, `house.scene.run`); minor 64 shows when a house automation
  * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
  * turn one on; minor 65 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
- * `finance.bankLinkRemove`, `finance.bankLinkAccountRemove` and To do's `bankLinks`); minor 66 extends house
- * automations with light white levels, trigger ids and `trigger` conditions, calendar `months` on time checks, live
- * reading `parts` on notify steps, and `source` on `set_media`.
+ * `finance.bankLinkRemove`, `finance.bankLinkAccountRemove` and To do's `bankLinks`); minor 66 is a business
+ * recognised by its full legal name alone (the routing rule `buyer_legal_name`); minor 67 extends house automations
+ * with light white levels, trigger ids and `trigger` conditions, calendar `months` on time checks, live reading `parts`
+ * on notify steps, and `source` on `set_media`.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 66 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 67 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -445,11 +446,17 @@ export const HOUSE_ALARM_AUTOMATIONS_MINOR = 64;
 export const FINANCE_BANK_LINK_MINOR = 65;
 
 /**
+ * Session protocol minor (major 5) whose box recognises a business by its full legal name with its legal form, wherever
+ * the invoice was sent: the routing rule `buyer_legal_name`. Below it the rule is sent as none.
+ */
+export const FINANCE_NAME_MATCH_MINOR = 66;
+
+/**
  * Session protocol minor (major 5) extending house automations with light `white` levels, trigger ids and `trigger`
  * conditions, `months` on time checks, live reading `parts` on notify steps, and `source` on `set_media`. Older apps
  * below this minor do not receive house definitions using these additions.
  */
-export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 66;
+export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 67;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

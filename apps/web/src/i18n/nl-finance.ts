@@ -257,6 +257,7 @@ export const NL_FINANCE = {
   'fin.dos.why.seller_legal_name_and_address':
     'Waarom: de naam en het adres van de afzender zijn van {business}.',
   'fin.dos.why.buyer_address': 'Waarom: de factuur is gestuurd naar het adres van {business}.',
+  'fin.dos.why.buyer_legal_name': 'Waarom: de factuur staat op de volledige naam van {business}.',
   'fin.dos.why.mail_source': 'Waarom: het kwam binnen via een mailbox die alleen voor {business} leest.',
   'fin.dos.why.person': 'Waarom: jij koos {business}.',
   'fin.dos.why.assistant': 'Waarom: {assistant} koos {business}.',

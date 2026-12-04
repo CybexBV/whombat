@@ -62,6 +62,7 @@ export async function routingAdministrations(
       .select({
         id: financeAdministrations.id,
         legalName: financeAdministrations.legalName,
+        legalForm: financeAdministrations.legalForm,
         formerNames: financeAdministrations.formerNames,
         tradeNames: financeAdministrations.tradeNames,
         vatId: financeAdministrations.vatId,

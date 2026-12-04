@@ -7,6 +7,8 @@ import {
   hasLegalForm,
   isValidIban,
   isVatIdFormat,
+  legalFormKey,
+  legalFormOf,
   legalNamesIn,
   mod97,
   normalizeIban,
@@ -80,6 +82,17 @@ describe('normalizers', () => {
     expect(hasLegalForm('Jan Voorbeeld')).toBe(false);
     expect(hasLegalForm('B.V.')).toBe(false);
     expect(hasLegalForm(null)).toBe(false);
+  });
+
+  it('reads the legal form a name carries, to tell B.V. from C.V.', () => {
+    expect(legalFormOf('Voorbeeld Holding B.V.')).toBe('bv');
+    expect(legalFormOf('VOORBEELD HOLDING BV')).toBe(legalFormKey('B. V.'));
+    expect(legalFormOf('Voorbeeld C.V.')).toBe('cv');
+    expect(legalFormOf('Stichting Voorbeeld')).toBe('stichting');
+    expect(legalFormOf('Voorbeeld Holding')).toBeNull();
+    expect(legalFormOf('B.V.')).toBeNull();
+    expect(legalFormKey('B.V.')).toBe('bv');
+    expect(legalFormKey(null)).toBeNull();
   });
 
   it('finds the company names inside a line, each up to its legal form', () => {
