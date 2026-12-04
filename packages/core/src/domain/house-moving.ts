@@ -431,5 +431,9 @@ export const HouseMoveMatchItem = z.object({
   activeMoveId: HouseMoveId.nullable(),
   /** True when the device pair needs owner confirmation in preview (e.g. Nibe single-pump + coil overlap). */
   requiresOwnerConfirm: z.boolean().optional(),
+  /** True when a matched shared-integration device has a per-device problem that keeps it out of a batch move. */
+  needsAttention: z.boolean().optional(),
+  /** Normalized hardware/protocol proof tokens (`mac:...`, `serial:...`, `integration_uid:...`) for take-over matching. */
+  haTokens: z.array(z.string().min(1).max(200)).max(32).optional(),
 });
 export type HouseMoveMatchItem = z.infer<typeof HouseMoveMatchItem>;

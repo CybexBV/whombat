@@ -18,6 +18,7 @@ import {
   type HouseMoveRecordResponse,
   type HouseNativeFound,
   type HouseNativeFoundResponse,
+  type HouseNativeInstancesResponse,
   type HouseOverview,
   type HousePreviewResponse,
   type HouseRoomsSetResponse,
@@ -862,11 +863,175 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       expect(afterCaps[0]?.sourceId).toBe(hueSourceId);
       const [houseRow] = await db.select().from(houses).where(eq(houses.id, setup.houseId));
       expect(houseRow?.name).toBe('Thuis');
+
+      // 8. After confirmation, `house.move.matches` marks Hall chandelier `needsAttention: true` and exposes
+      //    normalized `haTokens` at minor 83 (both stripped for older sessions below HOUSE_SETUP_FIRST_MINOR).
+      const matchesAfter = okOut<HouseMoveMatchesResponse>(
+        await owner.request('house.move.matches', { params: B }),
+      );
+      const hallMatchAfter = matchesAfter.matches.find((entry) => entry.deviceId === hallDev.id);
+      expect(hallMatchAfter).toMatchObject({
+        status: 'matched',
+        nativeSourceId: hueSourceId,
+        needsAttention: true,
+      });
+      expect(hallMatchAfter?.haTokens).toContain('integration_uid:hue:hall-1');
+      // Only Hall chandelier (needsAttention) and Attic lamp (unmatched) remain unmoved on HA.
+      expect(
+        matchesAfter.matches.filter((entry) => entry.status === 'matched' && !entry.needsAttention),
+      ).toEqual([]);
+
+      const olderMatchesAfter = okOut<HouseMoveMatchesResponse>(
+        await olderClient.request('house.move.matches', { params: B }),
+      );
+      const olderHallMatch = olderMatchesAfter.matches.find((entry) => entry.deviceId === hallDev.id);
+      expect(olderHallMatch?.needsAttention).toBeUndefined();
+      expect(olderHallMatch?.haTokens).toBeUndefined();
     } finally {
       if (fakeSocket) fakeSocket.extraDevices = [];
       haDiscover.mockRestore();
       haHealth.mockRestore();
       haState.mockRestore();
+    }
+  });
+
+  it('merges same-named native and Home Assistant rooms on the same floor during house.setup', async () => {
+    const owner = await m.client(mara, { minor: HOUSE_SETUP_FIRST_MINOR });
+    const db = m.t.services.db;
+    const svc = houseServiceFor(m.t.services);
+
+    // Clear any house and native instances left by earlier tests.
+    const existingInstances = okOut<HouseNativeInstancesResponse>(
+      await owner.request('house.native.instances', { params: B }),
+    );
+    for (const inst of existingInstances.instances) {
+      okOut(await owner.request('house.native.instanceRemove', { params: B, body: { instanceId: inst.id } }));
+    }
+    const existingHouses = await db.select().from(houses).where(eq(houses.burrowId, TEST_BURROW_ID));
+    for (const h of existingHouses) {
+      okOut(await owner.request('house.remove', { params: B, body: { name: h.name } }));
+    }
+
+    // Set up a Hue bridge reporting Woonkamer & Keuken (no floors).
+    const found = okOut<HouseNativeFoundResponse>(await owner.request('house.native.found', { params: B }));
+    const begun = okOut<HouseSetupTurn>(
+      await owner.request('house.native.setupBegin', {
+        params: B,
+        body: { integration: 'hue', found: found.found[0] },
+      }),
+    );
+    const done = okOut<HouseSetupTurn>(
+      await owner.request('house.native.setupContinue', {
+        params: B,
+        body: { setupId: begun.setupId, answer: { kind: 'pressed' } },
+      }),
+    );
+    if (done.kind !== 'done') throw new Error('expected done');
+    const hueInstId = done.instanceId;
+
+    const haConnId = await insertConnection(m.t.services, {
+      catalogId: 'homeassistant',
+      burrowId: TEST_BURROW_ID,
+      connectedById: IDS.mara,
+      label: 'Home Assistant Merge',
+      handle: 'homeassistant-merge',
+      fields: { url: 'http://homeassistant-merge.example.com:8123' },
+      secret: 'ha-merge-token',
+      status: 'active',
+    });
+
+    const haDiscover = vi.spyOn(svc.ha, 'discover').mockResolvedValue({
+      complete: true,
+      groups: [],
+      rooms: [
+        {
+          externalAreaId: 'ha_area_woonkamer',
+          externalFloorId: null,
+          name: '  woonkamer ',
+          icon: 'sofa',
+          position: 0,
+        },
+        {
+          externalAreaId: 'ha_area_gang',
+          externalFloorId: null,
+          name: 'Gang',
+          icon: 'door',
+          position: 1,
+        },
+      ],
+      devices: [
+        {
+          externalId: 'ha-sensor-living',
+          deviceExternalId: 'ha-sensor-living',
+          entityId: 'sensor.living_temp',
+          unregistered: false,
+          ambiguous: false,
+          name: 'Living temp',
+          externalAreaId: 'ha_area_woonkamer',
+          defaultPlacement: 'room',
+          capabilities: [
+            {
+              externalId: 'sensor.living_temp',
+              deviceExternalId: 'ha-sensor-living',
+              entityId: 'sensor.living_temp',
+              unregistered: false,
+              ambiguous: false,
+              kind: 'sensor',
+              name: 'Temperature',
+              readOnly: true,
+              meta: meta({ haDomain: 'sensor', deviceClass: 'temperature', unit: '°C' }),
+              position: 0,
+            },
+          ],
+        },
+      ],
+      people: [],
+      temperatureUnit: 'C',
+    });
+    const haHealth = vi.spyOn(svc.ha, 'health').mockImplementation((sourceId) => ({
+      sourceId,
+      engine: 'homeassistant',
+      connectionId: haConnId,
+      name: 'Home Assistant',
+      answering: true,
+      downSince: null,
+    }));
+
+    try {
+      const setup = okOut<HouseSetupResponse>(
+        await owner.request('house.setup', {
+          params: B,
+          body: {
+            name: 'Merged Home',
+            connectionIds: [haConnId],
+            nativeInstanceIds: [hueInstId],
+          },
+        }),
+      );
+
+      // Only one Woonkamer room is created (merged from HA + Hue), alongside Keuken and Gang.
+      const woonkamerRooms = setup.rooms.filter(
+        (r) => r.name.trim().replace(/\s+/g, ' ').toLowerCase() === 'woonkamer',
+      );
+      expect(woonkamerRooms).toHaveLength(1);
+      const woonkamer = woonkamerRooms[0];
+      if (!woonkamer) throw new Error('expected merged Woonkamer room');
+      expect(woonkamer.externalAreaId).toBe('ha_area_woonkamer');
+      expect(setup.rooms.map((r) => r.name.trim().toLowerCase()).sort()).toEqual([
+        'gang',
+        'keuken',
+        'woonkamer',
+      ]);
+
+      // Both the HA sensor and the native Hue Reading lamp land in the single merged Woonkamer room.
+      const devs = await db.select().from(houseDevices).where(eq(houseDevices.houseId, setup.houseId));
+      const haSensor = devs.find((d) => d.name === 'Living temp');
+      const hueLamp = devs.find((d) => d.name === 'Reading lamp');
+      expect(haSensor?.roomId).toBe(woonkamer.id);
+      expect(hueLamp?.roomId).toBe(woonkamer.id);
+    } finally {
+      haDiscover.mockRestore();
+      haHealth.mockRestore();
     }
   });
 });

@@ -121,7 +121,7 @@ import {
   SetupSourceInput,
   upsertDiscoveredPeople,
 } from './commands-sync';
-import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import type { DiscoveredGroup, EngineDiscovery } from './engine';
 import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
@@ -213,21 +213,21 @@ export const houseSetup = defineCommand({
     const roomByAreaId = new Map<string, { id: string; name: string }>();
     let groupPos = 0;
 
+    // Catalog sources (such as Home Assistant) seed rooms first so a native room with the same folded name on the
+    // same floor merges into the catalog room and preserves its `externalAreaId` for later Home Assistant syncs.
+    const orderedSources = [
+      ...input.sources.filter((s) => s.engine !== 'native'),
+      ...input.sources.filter((s) => s.engine === 'native'),
+    ];
+    const foldRoomName = (name: string): string => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
     const allFloors: DiscoveredGroup[] = [];
-    const allRooms: DiscoveredRoom[] = [];
     const seenFloors = new Set<string>();
-    const seenAreas = new Set<string>();
-    for (const src of input.sources) {
+    for (const src of orderedSources) {
       for (const f of src.discovery.groups) {
         if (!seenFloors.has(f.externalFloorId)) {
           seenFloors.add(f.externalFloorId);
           allFloors.push(f);
-        }
-      }
-      for (const r of src.discovery.rooms) {
-        if (!seenAreas.has(r.externalAreaId)) {
-          seenAreas.add(r.externalAreaId);
-          allRooms.push(r);
         }
       }
     }
@@ -252,7 +252,9 @@ export const houseSetup = defineCommand({
     let fallbackGroupId: string | null = null;
     const needsFallback =
       allFloors.length === 0 ||
-      allRooms.some((r) => !r.externalFloorId || !floorGroupByExt.has(r.externalFloorId));
+      orderedSources.some((src) =>
+        src.discovery.rooms.some((r) => !r.externalFloorId || !floorGroupByExt.has(r.externalFloorId)),
+      );
     if (needsFallback) {
       fallbackGroupId = newId('houseGroup');
       groupValues.push({
@@ -292,29 +294,43 @@ export const houseSetup = defineCommand({
     );
     await tx.insert(houseGroups).values(groupValues);
 
-    // Insert rooms from discovered areas in one batch.
+    // Insert rooms from discovered areas in one batch, merging same-named rooms on the same floor so setup matches
+    // the deduplicated preview.
     let roomPos = 0;
     const firstFloorGroupId = [...floorGroupByExt.values()][0];
     const roomValues: (typeof houseRooms.$inferInsert)[] = [];
-    for (const r of allRooms) {
-      const groupId =
-        (r.externalFloorId ? floorGroupByExt.get(r.externalFloorId) : null) ??
-        fallbackGroupId ??
-        firstFloorGroupId;
-      if (!groupId) continue;
-      const roomId = newId('houseRoom');
-      roomByAreaId.set(r.externalAreaId, { id: roomId, name: r.name });
-      roomValues.push({
-        id: roomId,
-        houseId,
-        groupId,
-        name: r.name,
-        icon: r.icon,
-        position: roomPos++,
-        externalAreaId: r.externalAreaId,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
+    const roomByGroupAndName = new Map<string, { id: string; name: string }>();
+    for (const src of orderedSources) {
+      for (const r of src.discovery.rooms) {
+        if (roomByAreaId.has(r.externalAreaId)) continue;
+        const groupId =
+          (r.externalFloorId ? floorGroupByExt.get(r.externalFloorId) : null) ??
+          fallbackGroupId ??
+          firstFloorGroupId;
+        if (!groupId) continue;
+        const folded = foldRoomName(r.name);
+        const nameKey = `${groupId}\u0000${folded}`;
+        const existingRoom = folded ? roomByGroupAndName.get(nameKey) : undefined;
+        if (existingRoom) {
+          roomByAreaId.set(r.externalAreaId, existingRoom);
+          continue;
+        }
+        const roomId = newId('houseRoom');
+        const entry = { id: roomId, name: r.name };
+        roomByAreaId.set(r.externalAreaId, entry);
+        if (folded) roomByGroupAndName.set(nameKey, entry);
+        roomValues.push({
+          id: roomId,
+          houseId,
+          groupId,
+          name: r.name,
+          icon: r.icon,
+          position: roomPos++,
+          externalAreaId: r.externalAreaId,
+          createdAt: ctx.now,
+          updatedAt: ctx.now,
+        });
+      }
     }
     if (roomValues.length > 0) {
       await insertChunked(roomValues, INSERT_CHUNK_SIZE, (chunk) => tx.insert(houseRooms).values(chunk));
