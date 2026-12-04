@@ -5,8 +5,9 @@
  * 2. `directory.jsonl` — `BackupDirectoryEntry` lines: every id the records refer to, with its portable key;
  * 3. `<category>.jsonl` for each category in the file, in `BACKUP_CATEGORY_IDS` order — that category's record lines;
  * 4. the bytes records point to, in any order: `files/<sha256>` (attachments, Files, pack files; each blob once),
- *    `canvases/<canvas id>.yjs` (a canvas's Yjs state), `repositories/<name>.bundle` (a git bundle), and since 0.117
- *    (CT-903) `servers/hub.tar.gz` (the hosts service's own backup as it gave it, once; the `servers_hub` record).
+ *    `canvases/<canvas id>.yjs` (a canvas's Yjs state), `repositories/<name>.bundle` (a git bundle), since 0.117
+ *    (CT-903) `servers/hub.tar.gz` (the hosts service's own backup as it gave it, once; the `servers_hub` record), and
+ *    with schema 11 `house/service.tar` (the house service's instances, their keys and files, once).
  *
  * So a reader that only previews (`backups.inspect`) stops after the last `.jsonl`; a reader refuses a body whose first
  * entry isn't the manifest, an entry name it doesn't know, or a second entry of the same name (`damaged`). Every
@@ -119,6 +120,8 @@ export const backupEntryName = {
   repository: (name: string) => `repositories/${name}.bundle`,
   /** The hosts service's own backup (0.117, CT-903; BF-13), a `.tar.gz` as the service gave it. */
   hostsBackup: 'servers/hub.tar.gz',
+  /** The house service's own copy (schema 11): a ustar of `service.json` and `data.tar` (`house/service-copy.ts`). */
+  houseService: 'house/service.tar',
 } as const;
 
 export type BackupEntryKind =
@@ -128,13 +131,15 @@ export type BackupEntryKind =
   | { kind: 'blob'; sha256: string }
   | { kind: 'canvas'; canvasId: string }
   | { kind: 'repository'; name: string }
-  | { kind: 'hosts_backup' };
+  | { kind: 'hosts_backup' }
+  | { kind: 'house_service' };
 
 /** What an entry name is, or null for a name a backup file never holds. */
 export function classifyBackupEntry(name: string): BackupEntryKind | null {
   if (name === backupEntryName.manifest) return { kind: 'manifest' };
   if (name === backupEntryName.directory) return { kind: 'directory' };
   if (name === backupEntryName.hostsBackup) return { kind: 'hosts_backup' };
+  if (name === backupEntryName.houseService) return { kind: 'house_service' };
   const records = /^([a-z]+)\.jsonl$/.exec(name);
   if (records) {
     const c = BackupCategoryId.safeParse(records[1]);

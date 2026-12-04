@@ -1,7 +1,7 @@
 /**
  * Postgres integration tests for the `house` backup file category:
  * - offered only where a house exists; omitted from backup lists/defaults/estimates for apps below `HOUSE_MEMBERS_MINOR`;
- * - manifest `schemaVersion` rises to 10 only for files that hold a house (stays <= 9 otherwise);
+ * - manifest `schemaVersion` rises to 11 only for files that hold a house (stays <= 9 otherwise);
  * - holds rooms, groups, devices' rooms/classes/limits, inside sensors, paired contacts, For you, user mapping,
  *   and active members' permissions — never action records, removed members' permissions, or room screen credentials;
  * - restore matches sources by catalog connection (unmatched source's devices stay unavailable with `missingSince`);
@@ -467,7 +467,7 @@ afterAll(async () => {
 });
 
 describe('House backup files', () => {
-  it('offers house only where a house exists, hides it from older apps, and raises schemaVersion to 10 only when a file holds a house', async () => {
+  it('offers house only where a house exists, hides it from older apps, and raises schemaVersion to 11 only when a file holds a house', async () => {
     // 1. Before House is set up: not offered, not in defaults, create(['house']) refused.
     const estBefore = await ok<BackupEstimate>(owner, 'backups.estimate', { params: SRC_B });
     expect(estBefore.categories.find((c) => c.id === 'house')).toEqual({
@@ -676,7 +676,7 @@ describe('House backup files', () => {
     expect(settingsNoHouse?.backupDefaults).toEqual(['settings', 'messages']);
 
     // 4b. Multi-category backup WITH `settings`, `house`, and `messages` keeps `house` in `backupDefaults`
-    //     (schemaVersion 10) and lets Test 2 verify `house.reset` + `house.changed` fire right after `house` commits.
+    //     (schemaVersion 11) and lets Test 2 verify `house.reset` + `house.changed` fire right after `house` commits.
     const withSettingsHouseMessages = await createAndDownload(owner, ['settings', 'house', 'messages']);
     multiBackupBytes = withSettingsHouseMessages.bytes;
     const unpackedMulti = await unpackBackup(multiBackupBytes, PASSWORD);
@@ -688,7 +688,7 @@ describe('House backup files', () => {
       .find((r) => r.type === 'settings');
     expect(settingsWithHouse?.backupDefaults).toEqual(['settings', 'messages', 'house']);
 
-    // 5. Backup WITH `house` alone rises schemaVersion to 10, holds no secrets, and excludes actions & removed members!
+    // 5. Backup WITH `house` alone rises schemaVersion to 11, holds no secrets, and excludes actions & removed members!
     // Clear the settings-only and multi files first so we stay under BACKUP_FILES_MAX (3).
     await ok(owner, 'backups.remove', {
       params: { ...SRC_B, backupFileId: withSettingsHouseMessages.file.id },
@@ -699,7 +699,7 @@ describe('House backup files', () => {
 
     const unpacked = await unpackBackup(houseBackupBytes, PASSWORD);
     expect(unpacked.manifest.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
-    expect(unpacked.manifest.schemaVersion).toBe(10);
+    expect(unpacked.manifest.schemaVersion).toBe(11);
     expect(unpacked.manifest.includesSecrets).toBe(false);
     const houseJsonl = unpacked.textOf('house.jsonl') ?? '';
     const houseRecords = houseJsonl

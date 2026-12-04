@@ -105,6 +105,7 @@ import {
   rollbackHouseMove,
   switchHouseMove,
 } from './moving';
+import { releaseHouseNative } from './native-release';
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
@@ -478,6 +479,10 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['native.configure'], async ({ services, access, body, protocolMinor }) => {
     return configureHouseNativeInstance(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['native.release'], async ({ services, access, protocolMinor }) => {
+    return releaseHouseNative(services, access, protocolMinor);
   }),
 
   route(api.house['automations.helpers'], async ({ services, access, protocolMinor }) => {

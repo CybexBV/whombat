@@ -808,6 +808,11 @@ export type HouseNativeSetupCancelBody = z.infer<typeof HouseNativeSetupCancelBo
 export const HouseNativeInstancesResponse = z.object({
   ready: z.boolean(),
   paused: z.boolean(),
+  /**
+   * Since when the house, brought back from a backup file onto this Whombat, waits for its owner to start it
+   * (`house.native.release`); null or absent: it isn't waiting (absent from boxes before it).
+   */
+  heldSince: Timestamp.nullable().optional(),
   storeVersion: z.number().int().min(1).nullable(),
   storeFloor: z.number().int().min(1).nullable(),
   integrations: z.array(HouseNativeIntegrationSummary),
@@ -1338,6 +1343,15 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseNativeConfigureBody,
     response: HouseNativeConfigureResponse,
+  }),
+  'native.release': endpoint({
+    id: 'house.native.release',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/release',
+    summary:
+      'Start a house brought back from a backup file: its devices are controlled from this Whombat from now on (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: z.object({ released: z.boolean() }),
   }),
 
   'automations.helpers': endpoint({

@@ -76,3 +76,18 @@ export function unsealJson(key: Buffer, aad: string, sealed: string): unknown {
   const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
   return JSON.parse(plaintext.toString('utf8'));
 }
+
+/** What an instance's sealed config is bound to: its id and integration. */
+export function instanceAad(id: string, integration: string): string {
+  return `whombat:house:instance:${id}:${integration}`;
+}
+
+/** What one of an instance's sealed keys is bound to. */
+export function instanceKvAad(instanceId: string, key: string): string {
+  return `whombat:house:kv:v1:${instanceId}:${key}`;
+}
+
+/** What one of the service's own sealed keys (Apple Home's pairing, say) is bound to. */
+export function serviceKvAad(scope: string, key: string): string {
+  return `whombat:house:service-kv:v1:${scope}:${key}`;
+}

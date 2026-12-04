@@ -247,6 +247,16 @@ decision gets a row in the section it belongs to.
 | HOU-875 | HA trigger-device alert templates translate only when every trigger is a device trigger, phrased from summary parts in EN and NL. (`house-ha-automations.md`) |
 | HOU-876 | HA helper import adds `select` (3+ options), `counter`, non-password `input_text`, `input_datetime` and `schedule`, isolating invalid helpers. (`house-ha-automations.md`) |
 | HOU-877 | `or`-group summaries carry inner `checks` at minor 82+; older apps omit unsupported helper steps and strip minor-82 summary fields cleanly. (`house-ha-automations.md`) |
+| HOU-890 | A backup file carries the whole house on Whombat's own integrations (sources, scenes, alarm, helpers, sequences, hourly history) as schema 11. (`house-backup-file.md`) |
+| HOU-891 | The house service's instances and keys travel inside the encrypted file and are sealed again under the new box's key with the same ids. (`house-backup-file.md`) |
+| HOU-892 | A restored instance whose device another instance runs, or whose integration is unknown here, is left out and named as a House sign-in to set up again. (`house-backup-file.md`) |
+| HOU-893 | A restored house service, Apple Home included, stays paused across restarts until the owner presses Start the house, which is signed. (`house-backup-file.md`) |
+| HOU-894 | Restored house ids stay the same where free; references follow the map, and Apple Home never gets a looser door rule. (`house-backup-file.md`) |
+| HOU-895 | Restored native sources attach to their instance: devices aren't marked missing while it starts, and one without its instance isn't answering. (`house-backup-file.md`) |
+| HOU-896 | A restore brings the alarm back disarmed, stops running timers and leaves out sequences whose devices didn't come back. (`house-backup-file.md`) |
+| HOU-897 | Hourly house history travels in month-sized records per reading; 5-minute rows stay on the box. (`house-backup-file.md`) |
+| HOU-898 | House records in a file name `device` and `capability`, carry the alarm's settings and sequences as checked JSON, and reuse the file's note codes. (`house-backup-file.md`) |
+| HOU-899 | Making a file never fails on the house service: without its copy the file notes which House sign-ins need setting up again. (`house-backup-file.md`) |
 | HOU-1000…HOU-1004 | A locked iPhone reports through a presence-only key that may only report Home or Away, directly, and goes with its device, sharing or House. (`house-presence-alerts.md`) |
 
 ## Conversations and behaviour

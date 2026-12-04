@@ -66,6 +66,7 @@ export const HOUSE_SETTINGS = {
   'house.native.instances': NONE,
   'house.native.instanceRemove': NONE,
   'house.native.configure': NONE,
+  'house.native.release': NONE,
   'house.move.matches': NONE,
   'house.move.preview': NONE,
   'house.move.list': NONE,

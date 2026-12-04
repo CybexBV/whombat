@@ -49,7 +49,7 @@ export function houseFixtureKind(option?: HouseFixtureKind): HouseFixtureKind {
   return 'off';
 }
 
-const NATIVE_KINDS: readonly HouseNativeFixtureKind[] = ['off', 'seeded', 'starting'];
+const NATIVE_KINDS: readonly HouseNativeFixtureKind[] = ['off', 'seeded', 'starting', 'restored'];
 
 function isNativeKind(value: unknown): value is HouseNativeFixtureKind {
   return typeof value === 'string' && (NATIVE_KINDS as readonly string[]).includes(value);

@@ -246,7 +246,7 @@ function pausedForRestore(): ApiError {
   );
 }
 
-function mapHouseRpcError(err: unknown): never {
+export function mapHouseRpcError(err: unknown): never {
   if (err instanceof ApiError) throw err;
   if (err instanceof HouseServiceRpcError) {
     switch (err.code) {
@@ -389,6 +389,7 @@ export async function readHouseNativeInstances(
     return {
       ready: st.ready,
       paused: st.paused,
+      heldSince: typeof st.heldSince === 'number' ? new Date(st.heldSince).toISOString() : null,
       storeVersion: st.storeVersion,
       storeFloor: st.storeFloor,
       integrations: st.integrations,
