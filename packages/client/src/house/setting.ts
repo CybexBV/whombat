@@ -4,7 +4,7 @@
  * `min`/`max`/`step`/`unit`, and change through `set_value`. Only the owner ever gets them (the box keeps them from
  * members); an ordinary button stays press-only. Pure, so web and mobile read them the same way.
  */
-import type { HouseActionCommand, ProjectedHouseCapability } from '@whombat/core';
+import type { HouseEverydayAction, ProjectedHouseCapability } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_CONTROLS_WORDS } from '../i18n/messages/houseControls';
@@ -171,7 +171,7 @@ export function checkHouseSettingNumber(
 }
 
 /** The command that changes a setting: `set_value` with the option or the number. */
-export function houseSettingAction(value: string | number): HouseActionCommand {
+export function houseSettingAction(value: string | number): HouseEverydayAction {
   return { kind: 'set_value', value };
 }
 

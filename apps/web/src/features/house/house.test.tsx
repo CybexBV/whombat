@@ -312,6 +312,43 @@ describe('Whombat House on the web', () => {
     expect(within(tech).queryByText('power')).toBeNull();
   });
 
+  it('lets the owner pick a choice and type a number in a device’s settings, within its range', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'More detail' }));
+    const tech = await screen.findByRole('dialog', { name: 'Technical' });
+
+    // A choice: Change opens the options, picking one sends it.
+    await user.click(within(tech).getByRole('button', { name: /Ventilatie/ }));
+    await within(tech).findByText('Ventilation level');
+    const level = within(tech).getByText('Ventilation level').closest('[data-house-setting]') as HTMLElement;
+    expect(within(level).getByText('Normal')).toBeTruthy();
+    await user.click(within(level).getByRole('button', { name: 'Change' }));
+    await user.selectOptions(
+      within(level).getByRole('combobox', { name: 'Choose Ventilation level' }),
+      'Boost',
+    );
+    await waitFor(() => expect(within(level).getByText('Boost')).toBeTruthy());
+    await user.click(within(tech).getByRole('button', { name: 'Back' }));
+
+    // A number: its range shows, a number outside it is refused on the row, one inside it is sent.
+    await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
+    await within(tech).findByText('Hot water target');
+    const target = () =>
+      within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
+    expect(within(target()).getByText('50°C · 40 to 60°C')).toBeTruthy();
+    await user.click(within(target()).getByRole('button', { name: 'Change' }));
+    const field = within(tech).getByRole('textbox', { name: 'New value for Hot water target' });
+    await user.clear(field);
+    await user.type(field, '75{Enter}');
+    expect(within(target()).getByRole('alert').textContent).toContain('60');
+    await user.clear(field);
+    await user.type(field, '55{Enter}');
+    await waitFor(() => expect(within(target()).getByText('55°C · 40 to 60°C')).toBeTruthy());
+    expect(within(tech).queryByRole('textbox', { name: 'New value for Hot water target' })).toBeNull();
+  });
+
   it('draws a pinned blind and thermostat as what they are, and sends a blind’s Close once', async () => {
     const user = userEvent.setup();
     let release!: () => void;

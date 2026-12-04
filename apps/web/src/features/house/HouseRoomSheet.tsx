@@ -11,6 +11,7 @@ import {
   formatHouseTemp,
   houseRoomSheetEmpty,
   houseRoomSheetSections,
+  isHouseSetting,
 } from '@whombat/client/house';
 import {
   useHouseAct,
@@ -27,6 +28,7 @@ import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph, HouseGlyph } from './HouseIcons';
+import { HouseSettingRow } from './HouseSettingRow';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface HouseRoomSheetProps {
@@ -109,16 +111,30 @@ export function HouseDeviceDetailView({
         {detail.isLoading ? (
           <p className={styles.hint}>{t('common.loading')}</p>
         ) : (
-          detail.allReadings.map((cap) => (
-            <div key={cap.id} className={styles.ctl}>
-              <div className={styles.ctlTx}>
-                <b>{formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)}</b>
+          detail.allReadings.map((cap) => {
+            const label = formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale);
+            // A setting (a choice or a number) changes here; everything else is a reading.
+            return detail.device && isHouseSetting(cap) ? (
+              <HouseSettingRow
+                key={cap.id}
+                burrow={burrow}
+                deviceId={detail.device.id}
+                cap={cap}
+                label={label}
+                locale={locale}
+                disabled={detail.sourcesNotAnswering.length > 0}
+              />
+            ) : (
+              <div key={cap.id} className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>{label}</b>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
+                </div>
               </div>
-              <div className={styles.ctlEnd}>
-                <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
         {detail.hasMore ? (
           <div className={styles.fieldRow}>
@@ -497,6 +513,19 @@ export function HouseRoomSheet({
                   {controls.map(({ device, cap }) => {
                     const tap = taps.entries[cap.id];
                     const label = formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale);
+                    if (isHouseSetting(cap)) {
+                      return (
+                        <HouseSettingRow
+                          key={cap.id}
+                          burrow={burrow}
+                          deviceId={device.id}
+                          cap={cap}
+                          label={label}
+                          locale={locale}
+                          disabled={stale}
+                        />
+                      );
+                    }
                     const isOn =
                       typeof tap?.optimistic === 'boolean' ? tap.optimistic : Boolean(cap.state.on);
                     const canDo = cap.canAct && cap.available && !cap.state.stale && !stale;

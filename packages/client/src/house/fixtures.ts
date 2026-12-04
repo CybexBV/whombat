@@ -129,7 +129,22 @@ interface FixtureTechDeviceState {
     unit: string | null;
     deviceClass: string | null;
   }[];
+  /** The owner's settings under More detail: a choice or a number (`set_value`). */
+  settings?: FixtureSetting[];
 }
+
+type FixtureSetting =
+  | { capId: string; name: string; kind: 'select'; options: string[]; value: string }
+  | {
+      capId: string;
+      name: string;
+      kind: 'number';
+      value: number;
+      min: number;
+      max: number;
+      step: number;
+      unit: string | null;
+    };
 
 interface FixtureExtraDevice {
   id: string;
@@ -540,6 +555,47 @@ function buildInitialDoors(): FixtureDoorState[] {
   ];
 }
 
+/** A setting as the box projects it for the owner: a capability carrying its domain, options or range. */
+function settingCapOf(setting: FixtureSetting, stale: boolean): ProjectedHouseCapability {
+  const base = {
+    id: setting.capId,
+    kind: 'button' as const,
+    name: setting.name,
+    available: !stale,
+    readOnly: false,
+    canAct: !stale,
+  };
+  if (setting.kind === 'select') {
+    return {
+      ...base,
+      meta: {
+        deviceClass: null,
+        unit: null,
+        min: null,
+        max: null,
+        step: null,
+        haDomain: 'select',
+        options: setting.options,
+        matter: false,
+      },
+      state: { available: !stale, stale, lastChanged: null, value: setting.value },
+    };
+  }
+  return {
+    ...base,
+    meta: {
+      deviceClass: null,
+      unit: setting.unit,
+      min: setting.min,
+      max: setting.max,
+      step: setting.step,
+      haDomain: 'number',
+      matter: false,
+    },
+    state: { available: !stale, stale, lastChanged: null, value: setting.value, unit: setting.unit },
+  };
+}
+
 function buildInitialTechnical(): FixtureTechDeviceState[] {
   return [
     {
@@ -571,6 +627,18 @@ function buildInitialTechnical(): FixtureTechDeviceState[] {
         { capId: 'hcp_hp_brine_out', name: 'Brine out', value: 3.1, unit: '°C', deviceClass: 'temperature' },
         { capId: 'hcp_hp_cop', name: 'COP today', value: 4.3, unit: null, deviceClass: null },
       ],
+      settings: [
+        {
+          capId: 'hcp_hp_hotwater',
+          name: 'Hot water target',
+          kind: 'number',
+          value: 50,
+          min: 40,
+          max: 60,
+          step: 1,
+          unit: '°C',
+        },
+      ],
     },
     {
       deviceId: 'hdv_tech_floor',
@@ -595,6 +663,15 @@ function buildInitialTechnical(): FixtureTechDeviceState[] {
       readings: [{ capId: 'hcp_vent_flow', name: 'Airflow', value: 180, unit: 'm³/h', deviceClass: null }],
       extraReadings: [
         { capId: 'hcp_vent_filter', name: 'Filter remaining', value: 78, unit: '%', deviceClass: null },
+      ],
+      settings: [
+        {
+          capId: 'hcp_vent_level',
+          name: 'Ventilation level',
+          kind: 'select',
+          options: ['Away', 'Low', 'Normal', 'Boost'],
+          value: 'Normal',
+        },
       ],
     },
     {
@@ -1009,7 +1086,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
             available: !stale,
             stale,
           })),
-          extraReadingCount: td.extraReadings.length,
+          extraReadingCount: td.extraReadings.length + (td.settings?.length ?? 0),
         };
       }),
       sourcesNotAnswering: sourcesNotAnswering(),
@@ -1181,6 +1258,8 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
         meta: { deviceClass: r.deviceClass, unit: r.unit, min: null, max: null, step: null, matter: true },
         state: { available: !stale, stale, lastChanged: null, value: r.value, unit: r.unit },
       }));
+      // The owner's settings come after the readings, as the box puts what isn't on the card under More detail.
+      for (const setting of td.settings ?? []) allReadings.push(settingCapOf(setting, stale));
       return {
         houseId: HOUSE_ID,
         liveVersion,
@@ -1194,7 +1273,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
           available: !stale,
           stale,
           capabilities: allReadings.slice(0, td.readings.length),
-          extraReadingCount: td.extraReadings.length,
+          extraReadingCount: td.extraReadings.length + (td.settings?.length ?? 0),
         },
         allReadings,
         totalReadings: allReadings.length,
@@ -1596,6 +1675,31 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
           liveVersion += 1;
           return json({ actionId: `hac_${liveVersion}`, outcome: 'done' });
         }
+      }
+      for (const td of technical) {
+        const setting = td.settings?.find((x) => x.capId === capId);
+        if (!setting) continue;
+        if (action.kind !== 'set_value') {
+          return json({ actionId: `hac_${++liveVersion}`, outcome: 'failed', errorCode: 'unsupported' });
+        }
+        if (
+          setting.kind === 'select' &&
+          typeof action.value === 'string' &&
+          setting.options.includes(action.value)
+        ) {
+          setting.value = action.value;
+        } else if (
+          setting.kind === 'number' &&
+          typeof action.value === 'number' &&
+          action.value >= setting.min &&
+          action.value <= setting.max
+        ) {
+          setting.value = action.value;
+        } else {
+          return json({ actionId: `hac_${++liveVersion}`, outcome: 'failed', errorCode: 'out_of_range' });
+        }
+        liveVersion += 1;
+        return json({ actionId: `hac_${liveVersion}`, outcome: 'done' });
       }
       return json({ actionId: `hac_${++liveVersion}`, outcome: 'done' });
     }

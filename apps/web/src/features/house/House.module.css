@@ -839,6 +839,23 @@
   margin-top: 8px;
 }
 
+/* A setting's number field under its row (HouseSettingRow): short, the unit and buttons beside it. */
+.settingForm {
+  margin-top: 0;
+  padding: 0 0 10px;
+  flex-wrap: wrap;
+}
+
+.settingInput {
+  width: 112px;
+  height: 34px;
+  font-family: var(--font-mono);
+}
+
+.ctlTx small.settingProblem {
+  color: var(--bad);
+}
+
 .fieldCol {
   display: grid;
   gap: 6px;
