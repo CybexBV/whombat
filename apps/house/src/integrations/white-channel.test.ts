@@ -180,8 +180,18 @@ describe('light white channel across integrations', () => {
 
     // A group with only a 232.600 colour address (no switch/brightness/dimming) is not made into a light.
     const only232 = groupEtsProject({
-      projectName: 'Example',
-      groupAddresses: [{ address: '1/2/1', name: 'Indicator RGB', dpt: '232.600', groupPath: ['Hall'] }],
+      format: 'xml',
+      name: 'Example',
+      groupAddresses: [
+        {
+          id: 'ga-1',
+          address: '1/2/1',
+          name: 'Indicator RGB',
+          description: '',
+          dpt: '232.600',
+          groupPath: ['Hall'],
+        },
+      ],
       functions: [],
     });
     expect(only232).toEqual([]);
