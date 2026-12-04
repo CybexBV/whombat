@@ -13,7 +13,19 @@ import {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { houseDeskPageOf } from './house';
-import { as, groupOn, NOW, panelOn, pictureRef, TZ, viewsOn } from './thing-testing';
+import {
+  as,
+  ctxAt,
+  groupOn,
+  NOW,
+  panelOn,
+  pictureRef,
+  TZ,
+  viewer,
+  viewsOn,
+  widgetsOver,
+} from './thing-testing';
+import type { WidgetCtx } from './types';
 
 const OWNER: HouseViewer = { role: 'owner' };
 const LIGHTS_ONLY: HouseViewer = {
@@ -231,8 +243,33 @@ describe('House’s own desk widgets', () => {
     expect(as(views.get('w_fav'), 'list').rows.map((r) => r.title)).toEqual(['Keuken']);
   });
 
-  it('say so when a source isn’t answering', () => {
-    const page = pageFor(OWNER, {
+  it('give each person their own *Add a widget*, whoever reads first', async () => {
+    const MEMBER_ID = 'prn_member';
+    const ctxOf = (who: 'owner' | 'member'): WidgetCtx =>
+      who === 'owner'
+        ? ctxAt()
+        : { ...ctxAt(), viewer: { ...viewer, principal: { ...viewer.principal, id: MEMBER_ID } } };
+    for (const order of [
+      ['owner', 'member'],
+      ['member', 'owner'],
+    ] as const) {
+      const owners = pageFor(OWNER);
+      const members = pageFor(LIGHTS_ONLY);
+      const { widgets } = widgetsOver(new Map([[DESK_HOUSE_REF, owners]]), {
+        page: async (ctx) => (ctx.viewer.principal.id === MEMBER_ID ? members : owners),
+      });
+      const panels: Record<string, (string | undefined)[]> = {};
+      for (const who of order) {
+        const [group] = await widgets.groups(ctxOf(who));
+        panels[who] = group?.items.map((i) => i.opts?.panel) ?? [];
+      }
+      expect(panels.owner, order.join(' then ')).toContain('cameras');
+      expect(panels.member, order.join(' then ')).not.toContain('cameras');
+    }
+  });
+
+  it('say so when a source the person sees isn’t answering, and only then', () => {
+    const protectDown: HouseSnapshot = {
       ...nativeHouse(),
       sourcesNotAnswering: [
         {
@@ -243,7 +280,35 @@ describe('House’s own desk widgets', () => {
           since: NOW.toISOString(),
         },
       ],
-    });
-    expect(page.status).toBe('warn');
+    };
+    expect(pageFor(OWNER, protectDown).status).toBe('warn');
+    // Protect has only the camera, which this member can't see.
+    expect(pageFor(LIGHTS_ONLY, protectDown).status).toBe('ok');
+  });
+
+  it('count doors, gates and locks as open, never the alarm', async () => {
+    const house = nativeHouse();
+    house.devices.push(
+      dev(
+        'hdv_alarm',
+        'Alarm',
+        'hrm_hal',
+        'native',
+        [
+          cap('hdv_alarm', 'native', {
+            id: 'hcp_alarm',
+            kind: 'alarm',
+            name: 'Alarm',
+            seenWith: 'doors',
+            actedWith: 'doors',
+            meta: { doorKind: 'alarm' },
+            state: { alarmState: 'disarmed' },
+          }),
+        ],
+        { deviceClass: 'door' },
+      ),
+    );
+    const figures = as(await panelOn(pageFor(OWNER, house), 'figures'), 'figures');
+    expect(figures.items.find((k) => k.label === 'Open')).toMatchObject({ value: '1', unit: '/ 1' });
   });
 });

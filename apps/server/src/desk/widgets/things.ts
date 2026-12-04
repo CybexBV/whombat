@@ -269,6 +269,10 @@ export function createThingWidgets(
   const names = new Memory<string>();
   const gate = limiter(GROUPS_READS_AT_ONCE);
   const localeKey = (ctx: WidgetCtx) => ctx.locale ?? 'en';
+  // Per person, as the pages are: what a page offers and shows follows the reader's rights (a member without
+  // cameras gets a house without them), so one person's reading must never answer another's.
+  const scopeOf = (ctx: WidgetCtx, thing: string) =>
+    `${ctx.viewer.burrowId}|${ctx.viewer.principal.id}|${thing}`;
   onLocaleChange(services, () => {
     offered.clear();
     reading.clear();
@@ -277,7 +281,7 @@ export function createThingWidgets(
 
   /** Remembers what a page showed: its name, its panels' views, what it offers *Add a widget*. */
   function learn(ctx: WidgetCtx, thing: DeskWidgetRef, page: ThingPage, at: number): DeskCatalogGroup {
-    const scope = `${ctx.viewer.burrowId}|${thing}`;
+    const scope = scopeOf(ctx, thing);
     const langScope = `${scope}|${localeKey(ctx)}`;
     names.set(scope, page.name);
     const hints = kindHints(page.catalogId);
@@ -317,7 +321,7 @@ export function createThingWidgets(
 
   /** A group of *Add a widget* from what is kept, else the page read within `ms` (then its figures and `partial`). */
   async function groupOf(ctx: WidgetCtx, t: ThingEntry, ms: number): Promise<DeskCatalogGroup | null> {
-    const langScope = `${ctx.viewer.burrowId}|${t.ref}|${localeKey(ctx)}`;
+    const langScope = `${scopeOf(ctx, t.ref)}|${localeKey(ctx)}`;
     const kept = offered.get(langScope);
     if (kept && deps.clock() - kept.at <= PANELS_KEEP_MS) return kept.group;
     // The wait counts from the ask: a read still waiting for its turn is as slow as one under way.
@@ -357,7 +361,7 @@ export function createThingWidgets(
       const one = (await deps.things(ctx)).find((t) => t.ref === thing);
       if (!one) return [];
       // Asked alone: read it now, whatever is kept.
-      offered.delete(`${ctx.viewer.burrowId}|${thing}|${localeKey(ctx)}`);
+      offered.delete(`${scopeOf(ctx, thing)}|${localeKey(ctx)}`);
       const group = await groupOf(ctx, one, PAGE_DEADLINE_MS);
       return group ? [group] : [];
     }
@@ -434,7 +438,7 @@ export function createThingWidgets(
     answered: { page: ThingPage | null; gone?: boolean },
     down: { text: string; detail?: string } | null,
   ): Resolved {
-    const scope = `${ctx.viewer.burrowId}|${thing}`;
+    const scope = scopeOf(ctx, thing);
     const page = answered.page;
     const name = page?.name ?? names.get(scope) ?? '';
     const panelId = spec.type === 'panel' ? (spec.opts?.panel ?? '') : HEAD_FIGURES;

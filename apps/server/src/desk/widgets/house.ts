@@ -150,13 +150,15 @@ function figuresPanel(overview: HouseOverview | null): ThingPagePanel | null {
   if (!overview) return null;
   const lightsOn = overview.groups.flatMap((g) => g.rooms).reduce((n, r) => n + r.lightsOn, 0);
   const items: ThingPageKpi[] = [{ key: 'lights', label: 'Lights on', value: String(lightsOn) }];
-  if (overview.doors) {
-    const open = overview.doors.filter((d) => d.open === true || d.locked === false).length;
+  // Doors, gates and locks only: an alarm is armed or not, never open.
+  const doors = overview.doors?.filter((d) => d.doorKind !== 'alarm') ?? null;
+  if (doors) {
+    const open = doors.filter((d) => d.open === true || d.locked === false).length;
     items.push({
       key: 'doors',
       label: 'Open',
       value: String(open),
-      rest: `/ ${overview.doors.length}`,
+      rest: `/ ${doors.length}`,
       ...(open > 0 ? { tone: 'warn' as const } : {}),
       private: true,
     });
@@ -183,7 +185,8 @@ export function houseDeskPageOf(
     buildHouseHaRoomsPanel(snapshot, null, viewer),
     buildHouseHaCamerasPanel(snapshot, null, viewer, cameraImage),
   ].filter((p): p is ThingPagePanel => p !== null);
-  const down = snapshot.sourcesNotAnswering.length > 0;
+  // Only the sources behind what this person sees: a member isn't told of a camera system they can't see.
+  const down = (overview?.sourcesNotAnswering.length ?? 0) > 0;
   return {
     id: DESK_HOUSE_REF,
     kind: 'connection',
