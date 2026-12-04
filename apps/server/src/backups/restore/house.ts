@@ -489,8 +489,9 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
             nativeIntegration: nextNative ? (existing.nativeIntegration ?? record.nativeIntegration) : null,
             name: record.name,
             readOnly: record.readOnly,
-            enabled: record.enabled && !pausedAt,
-            pausedAt: pausedAt ? (existing.pausedAt ?? pausedAt) : null,
+            // A restore may pause Home Assistant, never resume it: that is the owner's own switch.
+            enabled: record.enabled && !pausedAt && !existing.pausedAt,
+            pausedAt: existing.pausedAt ?? pausedAt,
             temperatureUnit: record.temperatureUnit,
             weatherEntityId: record.weatherEntityId,
             updatedAt: run.ctx.now,

@@ -1130,6 +1130,7 @@ describe('House backup files', () => {
         ),
       );
     if (!haSource) throw new Error('no Home Assistant source');
+    const { bytes: liveBytes } = await createAndDownload(owner, ['house']);
     // The owner paused Home Assistant, and a Home Assistant removed before left a device that never moved, kept with
     // its history.
     const pausedAt = new Date(now.getTime() - 3_600_000);
@@ -1273,6 +1274,24 @@ describe('House backup files', () => {
     ).toHaveLength(3);
     const settings = await ok<HouseSettingsResponse>(owner, 'house.settings', { params: { burrow: slug } });
     expect(settings.sources.find((s) => s.id === paused?.id)?.answering).toBe(true);
+
+    // A file from before the pause, restored over it, leaves it paused: resuming is the owner's own switch.
+    const liveUpload = await uploadToBurrow(fresh.burrowId, slug, fresh.principalId, liveBytes);
+    const replaced = await ok<{ restore: BackupRestoreView }>(owner, 'backups.restore', {
+      params: { burrow: slug, stagedBackupId: liveUpload.id },
+      body: { password: PASSWORD, categories: ['house'], onDifferent: 'replace' },
+    });
+    await backupsFor(m.t.services).settle();
+    const replacedDone = await ok<{ restore: BackupRestoreView }>(owner, 'backups.getRestore', {
+      params: { burrow: slug, restoreId: replaced.restore.id },
+    });
+    expect(replacedDone.restore.status).toBe('done');
+    const [still] = await db
+      .select()
+      .from(houseSources)
+      .where(eq(houseSources.id, paused?.id ?? ''));
+    expect(still).toMatchObject({ enabled: false, connectionId: targetHaConnId });
+    expect(still?.pausedAt?.toISOString()).toBe(pausedAt.toISOString());
   });
 
   it('carries the energy meter picks and puts them on the meters that came back', async () => {

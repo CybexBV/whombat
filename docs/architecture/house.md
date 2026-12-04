@@ -824,8 +824,8 @@ Decisions: [house-members.md](../decisions/house-members.md) (the category, memb
   helper and sequence keeps the file's id when no row has it and gets a new one otherwise (`keptOrNewId`); references
   follow the restore's map. Sources match by catalog connection or, for native ones, keep their `nativeInstanceId`; a
   source with neither restores with `connectionId: null` and stamps `missingSince` on its devices and capabilities so
-  they stay unavailable. A paused Home Assistant comes back switched off with `paused_at` (replacing one here sets or
-  clears it with the file), so the box never starts talking to it by itself. A kept source comes back kept: no
+  they stay unavailable. A paused Home Assistant comes back switched off with `paused_at` (replacing one here can pause
+  it, never resume it), so the box never starts talking to it by itself. A kept source comes back kept: no
   connection, off, read-only, matched only to a kept source here (and a live one never to a kept one), its devices
   hidden with `gone_at` and `missingSince` at its `retired_at`, with their capabilities and history. People match by active member (owner maps to the restorer; active members match only by
   same-box id or email; unmatched, same-named-other-email, or removed people receive no permissions, no For you,
