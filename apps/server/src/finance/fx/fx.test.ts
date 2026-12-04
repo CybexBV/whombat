@@ -50,11 +50,12 @@ describe('the ECB’s answers', () => {
 
   it('asks a long stretch in pages, each well under what an open-data answer may be', () => {
     const history = ecbPages(ECB_FIRST_DAY, '2026-12-03', 1);
-    expect(history).toHaveLength(2);
+    // The ECB takes longer the more years one request spans: a page of history is about eight years.
+    expect(history).toHaveLength(4);
     expect(history[0]?.from).toBe(ECB_FIRST_DAY);
     expect(history.at(-1)?.to).toBe('2026-12-03');
     const many = ecbPages('2020-01-01', '2026-12-03', 30);
-    expect(many.length).toBeGreaterThan(9);
+    expect(many.length).toBeGreaterThan(24);
     // Day after day, nothing left out or asked twice, each page at most the cells.
     for (const [i, page] of many.entries()) {
       const days = (Date.parse(page.to) - Date.parse(page.from)) / 86_400_000 + 1;
