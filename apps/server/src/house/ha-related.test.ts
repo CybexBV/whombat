@@ -31,17 +31,22 @@ function fakeHa(opts: { stepMs?: number; answer?: (itemId: string) => HaResult }
   };
 }
 
-const read = (rowId: string, ha: ReturnType<typeof fakeHa>, list: HaRelatedItem[], limitMs?: number) =>
+const read = (
+  rowId: string,
+  ha: ReturnType<typeof fakeHa>,
+  list: HaRelatedItem[],
+  opts: { limitMs?: number; reuse?: boolean } = {},
+) =>
   readHaRelatedMany(null as never, { id: rowId } as never, {
     adminToken: null,
     items: list,
     now: ha.now,
     withSocket: ha.withSocket,
-    ...(limitMs ? { limitMs } : {}),
+    ...opts,
   });
 
 describe('readHaRelatedMany', () => {
-  it('asks about every item over one socket, a few at a time, and then not again', async () => {
+  it('asks about every item over one socket, a few at a time, and not again for the prepare', async () => {
     const ha = fakeHa();
     const first = await read('con_example_one', ha, items(40));
     expect(first.complete).toBe(true);
@@ -52,20 +57,24 @@ describe('readHaRelatedMany', () => {
     expect(ha.seen.mostAtOnce).toBeLessThanOrEqual(8);
 
     // The prepare right after the preview: nothing is asked again.
-    const again = await read('con_example_one', ha, items(40));
+    const again = await read('con_example_one', ha, items(40), { reuse: true });
     expect(again.complete).toBe(true);
     expect(again.related.size).toBe(40);
     expect(ha.seen).toMatchObject({ sockets: 1, calls: 40 });
+
+    // A preview the owner opens again asks again, so an automation added meanwhile shows.
+    await read('con_example_one', ha, items(40));
+    expect(ha.seen).toMatchObject({ sockets: 2, calls: 80 });
   });
 
   it('stops at the time limit, says the list is incomplete, and waits before asking that connection again', async () => {
     const ha = fakeHa({ stepMs: 1000 });
-    const slow = await read('con_example_slow', ha, items(200), 5000);
+    const slow = await read('con_example_slow', ha, items(200), { limitMs: 5000 });
     expect(slow.complete).toBe(false);
     expect(slow.related.size).toBeLessThan(200);
     const calls = ha.seen.calls;
 
-    const next = await read('con_example_slow', ha, items(200), 5000);
+    const next = await read('con_example_slow', ha, items(200), { limitMs: 5000 });
     expect(next.complete).toBe(false);
     expect(ha.seen.calls).toBe(calls);
     expect(ha.seen.sockets).toBe(1);

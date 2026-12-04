@@ -695,6 +695,16 @@ const relatedTooSlow = new Map<string, number>();
 
 export const relatedItemKey = (item: HaRelatedItem): string => `${item.itemType}:${item.itemId}`;
 
+/** What to ask about a moving device: its Home Assistant device, else its first entity (one without a device). */
+export function relatedItemOf(plan: {
+  haDeviceId: string | null;
+  haEntityIds: readonly string[];
+}): HaRelatedItem | null {
+  if (plan.haDeviceId) return { itemType: 'device', itemId: plan.haDeviceId };
+  const [entityId] = plan.haEntityIds;
+  return entityId ? { itemType: 'entity', itemId: entityId } : null;
+}
+
 function relatedOf(res: HaResult): Record<string, string[]> {
   const raw = res.success ? (asRecord(res.result) ?? {}) : {};
   const related: Record<string, string[]> = {};
@@ -706,8 +716,9 @@ function relatedOf(res: HaResult): Record<string, string[]> {
 
 /**
  * Asks Home Assistant's `search/related` about many devices and entities over one socket, a few at a time, within one
- * time limit. What it answered in the last two minutes isn't asked again; after a read ran out of time the connection
- * isn't asked for two minutes, and the caller falls back to the stored inventory for whatever is missing.
+ * time limit. With `reuse` (a prepare right after its preview) what it answered in the last two minutes isn't asked
+ * again; without it (a preview the owner opens) it is, so an automation added meanwhile shows. After a read ran out of
+ * time the connection isn't asked for two minutes, and the caller falls back to the stored inventory for what's missing.
  */
 export async function readHaRelatedMany(
   services: Services,
@@ -715,6 +726,7 @@ export async function readHaRelatedMany(
   options: {
     adminToken: string | null;
     items: readonly HaRelatedItem[];
+    reuse?: boolean;
     limitMs?: number;
     now?: () => number;
     withSocket?: <T>(timeoutMs: number, fn: (ha: Pick<HaLive, 'call'>) => Promise<T>) => Promise<T>;
@@ -728,7 +740,7 @@ export async function readHaRelatedMany(
   for (const item of options.items) {
     const key = relatedItemKey(item);
     const hit = relatedReads.get(`${row.id}\u0000${key}`);
-    if (hit && started - hit.at < RELATED_REUSE_MS) related.set(key, hit.related);
+    if (options.reuse && hit && started - hit.at < RELATED_REUSE_MS) related.set(key, hit.related);
     else missingByKey.set(key, item);
   }
   const missing = [...missingByKey.values()];

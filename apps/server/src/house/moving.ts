@@ -87,12 +87,7 @@ export {
 } from './move-gates';
 
 import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
-import {
-  type HaRelatedItem,
-  openInventoryAdminToken,
-  readHaRelatedMany,
-  relatedItemKey,
-} from './ha-inventory';
+import { openInventoryAdminToken, readHaRelatedMany, relatedItemKey, relatedItemOf } from './ha-inventory';
 import {
   droppedCapabilitiesOf,
   haAnsweringDeviceIdsFor,
@@ -501,6 +496,7 @@ async function collectDependantsForMove(
     capsByDeviceId: ReadonlyMap<string, (typeof houseCapabilities.$inferSelect)[]>;
     nativeDevicesByKey: ReadonlyMap<string, HouseServiceNativeDevice>;
     snapshot: HouseInventoryStoredSnapshot | null;
+    reuseRelated: boolean;
   },
 ): Promise<{ dependants: HouseMoveDependants; blocks: HouseMoveBlock[] }> {
   const {
@@ -544,24 +540,19 @@ async function collectDependantsForMove(
     if (row?.catalogId === 'homeassistant' && row.status === 'active') connRow = row;
   }
   const heldTok = await resolveHeldTokenForSource(services, burrowId, houseId, haSource.id);
-  const itemOf = (plan: HouseMoveDevicePlan): HaRelatedItem | null =>
-    plan.haDeviceId
-      ? { itemType: 'device', itemId: plan.haDeviceId }
-      : plan.haEntityIds[0]
-        ? { itemType: 'entity', itemId: plan.haEntityIds[0] }
-        : null;
   // One read for every moving device; what Home Assistant didn't answer in time comes from the stored list below.
   const live = connRow
     ? await readHaRelatedMany(services, connRow, {
         adminToken: heldTok.token,
-        items: devicePlans.flatMap((p) => itemOf(p) ?? []),
+        items: devicePlans.flatMap((p) => relatedItemOf(p) ?? []),
+        reuse: params.reuseRelated,
       })
     : null;
   if (live?.accessDenied) haAccessDenied = true;
 
   for (const plan of devicePlans) {
     const relatedAreaIds: string[] = [];
-    const item = itemOf(plan);
+    const item = relatedItemOf(plan);
     const related = item && !live?.accessDenied ? live?.related.get(relatedItemKey(item)) : undefined;
     if (related) {
       for (const id of related.automation ?? []) haAutoIds.add(id);
@@ -752,6 +743,8 @@ export async function readHouseMovePreview(
     deviceId?: string;
   },
   protocolMinor?: number,
+  /** Prepare reuses what the preview just read of Home Assistant; a preview of its own asks again. */
+  options: { reuseRelated?: boolean } = {},
 ): Promise<HouseMovePreview> {
   if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
   await requireHouseOwner(services.db, access);
@@ -1014,6 +1007,7 @@ export async function readHouseMovePreview(
     capsByDeviceId,
     nativeDevicesByKey,
     snapshot,
+    reuseRelated: options.reuseRelated ?? false,
   });
   blocks.push(...depBlocks);
 
@@ -1110,7 +1104,7 @@ export async function prepareHouseMove(
   body: HouseMovePrepareBody,
   protocolMinor?: number,
 ): Promise<{ move: HouseMoveRecord }> {
-  const preview = await readHouseMovePreview(services, access, body, protocolMinor);
+  const preview = await readHouseMovePreview(services, access, body, protocolMinor, { reuseRelated: true });
   if (!preview.canProceed) {
     const first = preview.blocks[0];
     const code = first?.code ?? 'move_invalid_state';
