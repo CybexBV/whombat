@@ -520,6 +520,42 @@ describe('Finance AI reading pure rules', () => {
     ).toBe('ok');
   });
 
+  it('takes no VAT on a receipt from abroad, or printed only at rates the Netherlands doesn’t have', () => {
+    const receipt = (report: Parameters<typeof applyFinanceAiReport>[0]['report']) =>
+      applyFinanceAiReport({
+        existingFields: { ...emptyInvoiceFields(), documentType: 'receipt' },
+        existingEvidence: {},
+        isReceipt: true,
+        baseCurrency: 'EUR',
+        report,
+      });
+    // A German bill: €20.00 + 19% MwSt €3.80 = €23.80.
+    const german = {
+      currency: 'EUR',
+      totalNet: 2000,
+      totalVat: 380,
+      totalGross: 2380,
+      vat: [{ rate: '19', base: 2000, vat: 380 }],
+    };
+    const none = { kind: 'none' as const };
+    expect(
+      receipt({
+        fields: german,
+        receipt: { shop: 'Gasthaus Beispiel', total: 2380, vat: none, abroad: true },
+      }).totalsCheck,
+    ).toBe('ok');
+    expect(
+      receipt({ fields: german, receipt: { shop: 'Gasthaus Beispiel', total: 2380, vat: none } }).totalsCheck,
+    ).toBe('ok');
+    // A Dutch shop printing 21% is still a contradiction.
+    expect(
+      receipt({
+        fields: { currency: 'EUR', totalNet: 2000, totalVat: 420, totalGross: 2420 },
+        receipt: { shop: 'Winkel', total: 2420, vat: none, abroad: false },
+      }).totalsCheck,
+    ).toBe('sums_mismatch');
+  });
+
   it('checks receipts with hotel food over total', () => {
     expect(
       checkAiTotals({

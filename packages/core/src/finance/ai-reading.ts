@@ -257,8 +257,9 @@ function printedVat(fields: InvoiceFields): number | null {
 }
 
 /**
- * Whether a receipt suggestion's VAT contradicts the VAT the document prints: *no VAT* where VAT is printed; VAT
- * amounts that don't come to the printed VAT, in all or at their rate; a VAT row at another rate than the one named; or the VAT that rate comes to on
+ * Whether a receipt suggestion's VAT contradicts the VAT the document prints: *no VAT* where Dutch VAT is printed (VAT
+ * printed abroad, or only at rates the Netherlands doesn't have, is no Dutch VAT); VAT amounts that don't come to the
+ * printed VAT, in all or at their rate; a VAT row at another rate than the one named; or the VAT that rate comes to on
  * the total (as the form books it) or on the printed net being another amount than the printed VAT. A hotel's room VAT
  * isn't compared with the whole bill's, which includes its meals'.
  */
@@ -266,7 +267,13 @@ function receiptVatContradicts(receipt: FinanceAiReceiptSuggestion, fields: Invo
   const vat = receipt.vat;
   const printed = printedVat(fields);
   if (!vat) return false;
-  if (vat.kind === 'none') return (printed ?? 0) > 0 || fields.vat.some((r) => r.vat > 0);
+  if (vat.kind === 'none') {
+    if (receipt.abroad === true) return false;
+    const taxed = fields.vat.filter((r) => r.vat > 0);
+    if (taxed.length > 0 && taxed.every((r) => r.rate !== null && receiptRateOf(r.rate) === null))
+      return false;
+    return (printed ?? 0) > 0 || taxed.length > 0;
+  }
   if (vat.kind === 'amounts') {
     if (receipt.bought === 'hotel') return false;
     const slack = vatSlack(receipt.total ?? fields.totalGross ?? 0);
