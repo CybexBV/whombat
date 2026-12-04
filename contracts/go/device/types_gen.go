@@ -210,6 +210,7 @@ type PushSendRequest struct {
 	TTLS        int64        `json:"ttlS"`
 	Preview     *PushPreview `json:"preview,omitempty"`
 	Clear       *bool        `json:"clear,omitempty"`
+	Urgent      *bool        `json:"urgent,omitempty"`
 }
 
 type PushSendResponse struct {

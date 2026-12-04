@@ -1536,6 +1536,8 @@ export const BASE_SCHEMA_CASES: Case[] = [
     ['longer than a SHA-256', set(push, { ref: 'A'.repeat(44) }), false],
     ['unknown kind', set(push, { kind: 'marketing' }), false],
     ['ttl above a day', set(push, { ttlS: 86_401 }), false],
+    ['urgent (a fired house alarm)', set(push, { urgent: true }), true],
+    ['urgent as a word', set(push, { urgent: 'yes' }), false],
   ]),
   ...cases('TicketIssueResponse', ticketResponse, [
     [

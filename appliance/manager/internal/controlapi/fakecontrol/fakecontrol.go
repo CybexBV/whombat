@@ -176,6 +176,9 @@ type Control struct {
 	BeforeHeartbeatUpdates bool
 	PushTokens             []protocol.NativePushToken
 	PushDropped            []string
+	// BeforeUrgent refuses a push.send that says `urgent` as a control before it took the field does (its strict body:
+	// 400 validation_failed, bad_body).
+	BeforeUrgent bool
 	// Whombats: what link.whombats answers (nil: none); WhombatsCalls counts the asks.
 	Whombats      []device.LinkWhombat
 	WhombatsCalls int
@@ -557,6 +560,10 @@ func (c *Control) serve(w http.ResponseWriter, r *http.Request) {
 		c.Other = append(c.Other, string(env.Op)+" "+string(env.Body))
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	case device.DeviceOpNamePushSend:
+		if c.BeforeUrgent && strings.Contains(string(env.Body), `"urgent"`) {
+			badBody(w)
+			return
+		}
 		c.Other = append(c.Other, string(env.Op)+" "+string(env.Body))
 		_, _ = w.Write([]byte(`{"accepted":1,"invalidHandles":[],"rateLimited":false}`))
 	case device.DeviceOpNameFeedbackCardsSync, device.DeviceOpNameFeedbackDropsPull, device.DeviceOpNameFeedbackDropsAck,
