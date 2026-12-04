@@ -29,6 +29,7 @@ import {
   HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_FIRST_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
 } from '@whombat/protocol/session';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
@@ -123,6 +124,11 @@ export async function memberHousePermissions(
 /** True when the asking app knows House setup preview and Beaufort wind fields (minor 51). */
 export function protocolKnowsHousePreview(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_PREVIEW_MINOR;
+}
+
+/** True when the asking app knows native-first House setup preview (`HOUSE_SETUP_FIRST_MINOR`). */
+export function protocolKnowsHouseSetupFirst(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_FIRST_MINOR;
 }
 
 /** True when the asking app knows native House integrations (`HOUSE_NATIVE_MINOR`). */

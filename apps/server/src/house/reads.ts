@@ -20,6 +20,7 @@ import {
   type HouseOverview,
   type HousePersonMapping,
   type HousePreviewGroup,
+  type HousePreviewNativeSource,
   type HousePreviewResponse,
   type HousePreviewRoom,
   type HousePreviewSource,
@@ -68,9 +69,11 @@ import {
   protocolKnowsHousePresenceAlerts,
   protocolKnowsHousePreview,
   protocolKnowsHouseScenesFor,
+  protocolKnowsHouseSetupFirst,
   requireHouseOwner,
 } from './access';
 import { computeMoveOffersForHouse } from './moving';
+import { HouseServiceRpcError } from './native-engine';
 import { houseServiceFor } from './service';
 import {
   alarmDoorItem,
@@ -743,9 +746,9 @@ export async function previewHouseSetup(
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
 
-  const selectedIds = new Set(eligible.map((entry) => entry.row.id));
-
+  const nativeFirst = protocolKnowsHouseSetupFirst(protocolMinor);
   const svc = houseServiceFor(services);
+  const nativeSources: HousePreviewNativeSource[] = [];
   const sources: HousePreviewSource[] = [];
   const groups: HousePreviewGroup[] = [];
   const rooms: HousePreviewRoom[] = [];
@@ -754,22 +757,51 @@ export async function previewHouseSetup(
   const tempSources: { sourceId: string; engine: HouseEngineKind }[] = [];
 
   try {
-    for (const { row, mapped } of eligible) {
-      const selected = selectedIds.has(row.id);
-      const readOnly = mapped.readOnly || row.access !== 'manage';
-      if (!selected) {
-        sources.push({
-          connectionId: row.id,
-          engine: mapped.engine,
-          name: row.label,
-          readOnly,
-          selected: false,
-          answering: true,
-          roomCount: 0,
-          deviceCount: 0,
-        });
-        continue;
+    if (nativeFirst && svc.native.isConfigured && (await services.newerAutomations.houseServiceReady())) {
+      try {
+        const status = await svc.native.status();
+        for (const inst of status.instances) {
+          if (!inst.enabled) continue;
+          const discovery = status.paused
+            ? { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' as const }
+            : await svc.native.discoverInstance(inst.id);
+          nativeSources.push({
+            instanceId: inst.id,
+            integration: inst.integration,
+            title: inst.title,
+            selected: true,
+            answering: !status.paused && inst.answering && discovery.complete,
+            roomCount: discovery.rooms.length,
+            deviceCount: discovery.complete ? discovery.devices.length : inst.deviceCount,
+          });
+          for (const floor of discovery.groups) {
+            if (groups.length >= PREVIEW_GROUPS_MAX) break;
+            const floorKey = `native:${inst.id}:${floor.externalFloorId}`;
+            if (seenFloors.has(floorKey)) continue;
+            seenFloors.add(floorKey);
+            groups.push({ nativeInstanceId: inst.id, externalFloorId: floor.externalFloorId, name: floor.name });
+          }
+          for (const room of discovery.rooms) {
+            if (rooms.length >= PREVIEW_ROOMS_MAX) break;
+            const areaKey = `native:${inst.id}:${room.externalAreaId}`;
+            if (seenAreas.has(areaKey)) continue;
+            seenAreas.add(areaKey);
+            rooms.push({
+              nativeInstanceId: inst.id,
+              externalAreaId: room.externalAreaId,
+              externalFloorId: room.externalFloorId,
+              name: room.name,
+            });
+          }
+        }
+      } catch (err) {
+        // The house service is optional before anything native is set up; skip it when not running.
+        if (!(err instanceof HouseServiceRpcError)) throw err;
       }
+    }
+
+    for (const { row, mapped } of eligible) {
+      const readOnly = mapped.readOnly || row.access !== 'manage';
 
       const tempSourceId = newId('houseSource');
       tempSources.push({ sourceId: tempSourceId, engine: mapped.engine });
@@ -783,7 +815,7 @@ export async function previewHouseSetup(
         engine: mapped.engine,
         name: row.label,
         readOnly,
-        selected: true,
+        selected: !nativeFirst,
         answering: discovery.complete,
         roomCount: discovery.rooms.length,
         deviceCount: discovery.devices.length,
@@ -813,8 +845,9 @@ export async function previewHouseSetup(
     for (const s of tempSources) {
       if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
       else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
+      else if (s.engine === 'protect') svc.protect.detachSource(s.sourceId);
     }
   }
 
-  return { sources, groups, rooms, needsWord: [] };
+  return { ...(nativeFirst ? { nativeSources } : {}), sources, groups, rooms, needsWord: [] };
 }
