@@ -13,6 +13,7 @@ import type {
   HouseRoomScreenState,
   ProjectedHouseCapability,
 } from '@whombat/core';
+import { dayKey } from '@whombat/core/text';
 import { FIXTURE_ROOM_SCREEN_STATE } from '@whombat/screen';
 
 type Answer = { status: number; body: unknown };
@@ -225,16 +226,18 @@ const DAY_MS = 86_400_000;
 
 /**
  * The made-up calendar moved to the days around `now`, keeping each event's time of day, so the screen shows it under
- * Today and Tomorrow whatever day the fixture runs on.
+ * Today and Tomorrow whatever day the fixture runs on. Days are counted in the house's time zone, as the screen counts
+ * them: by the UTC date, the hour after midnight there would put tomorrow's events under Today.
  */
 function calendarAround(
   calendar: HouseRoomScreenState['calendar'],
   madeAt: string,
   now: Date,
+  timeZone: string,
 ): HouseRoomScreenState['calendar'] {
   if (!calendar) return null;
-  const utcDay = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
-  const shift = Math.round((utcDay(now) - utcDay(new Date(madeAt))) / DAY_MS) * DAY_MS;
+  const houseDay = (at: Date | string) => Date.parse(`${dayKey(at, timeZone)}T00:00:00.000Z`);
+  const shift = Math.round((houseDay(now) - houseDay(madeAt)) / DAY_MS) * DAY_MS;
   const move = (at: string) =>
     at.length === 10
       ? new Date(Date.parse(`${at}T00:00:00.000Z`) + shift).toISOString().slice(0, 10)
@@ -314,7 +317,7 @@ export function createRoomScreenDeviceFake(
       return ok({
         ...state,
         now: now.toISOString(),
-        calendar: calendarAround(state.calendar, state.now, now),
+        calendar: calendarAround(state.calendar, state.now, now, state.timeZone),
       });
     }
     if (op === 'screen.house.image') return ok(FAKE_ROOM_SCREEN_STILL);
