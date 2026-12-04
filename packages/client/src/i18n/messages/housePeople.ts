@@ -30,8 +30,7 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
         denied: 'Whombat may not use this phone’s location. Allow it in Settings to share Home or Away.',
         services_off: 'Location is off on this phone. Turn it on in Settings.',
         approximate: 'This phone gives Whombat only a rough location. Turn on precise location in Settings.',
-        background:
-          'Only while Whombat is open. Allow location “Always” in Settings so Whombat knows when you leave or come home.',
+        background: 'Home or Away stays unknown until you allow location “Always” in Settings.',
       },
       openSettings: 'Open Settings',
       home: 'Home since {when}',
@@ -136,8 +135,7 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
         services_off: 'Locatie staat uit op deze telefoon. Zet het aan bij Instellingen.',
         approximate:
           'Deze telefoon geeft Whombat alleen een grove locatie. Zet nauwkeurige locatie aan bij Instellingen.',
-        background:
-          'Alleen als Whombat open is. Kies bij Instellingen voor locatie ‘Altijd’, zodat Whombat weet wanneer je weggaat of thuiskomt.',
+        background: 'Thuis of weg blijft onbekend tot je bij Instellingen locatie ‘Altijd’ toestaat.',
       },
       openSettings: 'Open Instellingen',
       home: 'Thuis sinds {when}',

@@ -236,6 +236,8 @@ describe('Home or Away from the phone (the house’s circle)', () => {
       locationWhenInUsePermission: words.NSLocationWhenInUseUsageDescription,
       locationAlwaysAndWhenInUsePermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
       locationAlwaysPermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
+      // No motion prompt: Home or Away reads none.
+      motionUsagePermission: false,
       isIosBackgroundLocationEnabled: true,
       isAndroidBackgroundLocationEnabled: true,
       isAndroidForegroundServiceEnabled: false,

@@ -295,6 +295,8 @@ module.exports = {
         locationWhenInUsePermission: LOCATION_TEXT,
         locationAlwaysAndWhenInUsePermission: LOCATION_ALWAYS_TEXT,
         locationAlwaysPermission: LOCATION_ALWAYS_TEXT,
+        // Home or Away reads no motion: without this the plugin adds a stock motion prompt text to the iPhone app.
+        motionUsagePermission: false,
         isIosBackgroundLocationEnabled: true,
         isAndroidBackgroundLocationEnabled: true,
         isAndroidForegroundServiceEnabled: false,
