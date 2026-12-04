@@ -14,7 +14,7 @@ export const HOUSE_SCENES_WORDS = treeCatalogs(
     things: { one: '1 thing', other: '{count} things' },
     thingsIn: { one: '{room} · 1 thing', other: '{room} · {count} things' },
     outcome: {
-      done: '{name} is on',
+      done: '{name} ran.',
       partial: {
         one: 'Part of {name} ran: 1 device didn’t answer.',
         other: 'Part of {name} ran: {count} devices didn’t answer.',
@@ -100,7 +100,7 @@ export const HOUSE_SCENES_WORDS = treeCatalogs(
     things: { one: '1 ding', other: '{count} dingen' },
     thingsIn: { one: '{room} · 1 ding', other: '{room} · {count} dingen' },
     outcome: {
-      done: '{name} staat aan',
+      done: '{name} is gestart.',
       partial: {
         one: 'Een deel van {name} is gestart: 1 apparaat reageerde niet.',
         other: 'Een deel van {name} is gestart: {count} apparaten reageerden niet.',

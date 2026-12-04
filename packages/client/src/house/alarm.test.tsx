@@ -23,6 +23,7 @@ import {
   HOUSE_ALARM_DELAY_STEPS,
   houseAlarmArmNotice,
   houseAlarmCardView,
+  houseAlarmDuration,
   houseAlarmErrorWord,
   houseAlarmSensorLine,
   houseAlarmSettingsAvailable,
@@ -347,7 +348,9 @@ describe('changing the alarm settings', () => {
     for (const locale of ['en', 'nl']) {
       expect(houseAlarmSensorLine(option, locale)).toContain('Hallway');
       expect(houseAlarmSensorLine({ ...option, available: false }, locale)).toContain('Hallway');
-      expect(houseAlarmSensorLine({ ...option, roomName: null }, locale)).toBe('Front door');
+      expect(houseAlarmSensorLine({ ...option, roomName: null, deviceName: 'Contact 3' }, locale)).toBe(
+        'Contact 3',
+      );
       const stale = new ApiError(409, 'conflict', 'Stale', {}, 'house.alarm.set', {}, { code: 'stale' });
       expect(houseAlarmErrorWord(stale, locale)).toBe(houseAlarmWords(locale).errors.stale);
       expect(houseAlarmErrorWord(new Error('x'), locale)).toBe(houseAlarmWords(locale).errors.failed);
@@ -593,6 +596,27 @@ describe('houseAlarmCardView', () => {
     expect(disarming.actions).toEqual([]);
     expect(disarming.notes).toEqual([]);
     expect(houseAlarmCardView({ ...door, alarmState: 'disarming' }, 0, 'nl').line).toBe('Uitschakelen');
+  });
+
+  it('says times in minutes and seconds, and never repeats a row’s name under it', () => {
+    expect(houseAlarmDuration(30, 'en')).toBe('30 s');
+    expect(houseAlarmDuration(300, 'en')).toBe('5 min');
+    expect(houseAlarmDuration(3600, 'nl')).toBe('60 min');
+    expect(houseAlarmDuration(90, 'en')).toBe('1 min 30 s');
+    const now = Date.parse('2026-12-03T18:00:00.000Z');
+    const leaving = houseAlarmCardView(
+      { ...door, alarmState: 'arming', alarmDeadlineAt: '2026-12-03T18:01:30.000Z' },
+      now,
+      'en',
+    );
+    expect(leaving.line).toContain('1 min 30 s');
+    const sensor = { name: 'Voordeur', deviceName: 'Voordeur', roomName: 'Entree / Hal', available: true };
+    expect(houseAlarmSensorLine(sensor, 'en')).toBe('Entree / Hal');
+    expect(houseAlarmSensorLine({ ...sensor, roomName: null }, 'en')).toBe('');
+    expect(houseAlarmSensorLine({ ...sensor, deviceName: 'Aqara deur', roomName: null }, 'en')).toBe(
+      'Aqara deur',
+    );
+    expect(houseAlarmSensorLine({ ...sensor, roomName: null, available: false }, 'en')).toBe('Not reporting');
   });
 
   it('names what arming left out and what is not reporting', () => {

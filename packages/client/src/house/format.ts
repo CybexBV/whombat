@@ -21,6 +21,7 @@ import {
 } from '@whombat/core';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_WORDS } from '../i18n/messages/house';
+import { HOUSE_ALARM_WORDS } from '../i18n/messages/houseAlarm';
 
 const MINUS = '−';
 
@@ -451,14 +452,7 @@ export function formatHouseDoorConfirm(
       cancel: w.confirm.cancel,
     };
   }
-  if (kind === 'disarm') {
-    return {
-      title: fmt(w.confirm.disarmTitle, { name }),
-      body: fmt(w.confirm.disarmBody, { name }),
-      confirm: w.doorAction.disarm,
-      cancel: w.confirm.cancel,
-    };
-  }
+  if (kind === 'disarm') return { ...clientTree(locale, HOUSE_ALARM_WORDS).confirmDisarm };
   return {
     title: fmt(w.confirm.openTitle, { name }),
     body: fmt(w.confirm.openBody, { name }),

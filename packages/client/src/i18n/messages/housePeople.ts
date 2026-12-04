@@ -100,7 +100,7 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
   },
   {
     people: 'Mensen',
-    yourSharing: 'Jouw delen',
+    yourSharing: 'Wat je deelt',
     status: {
       home: 'Thuis',
       away: 'Weg',
@@ -108,7 +108,7 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
       unknown: 'Nu niet bekend',
     },
     me: {
-      title: 'Jouw delen',
+      title: 'Wat je deelt',
       subtitle: 'Alleen thuis of weg, nooit waar je bent',
       share: 'Delen of ik thuis ben',
       shareHint:
@@ -160,7 +160,7 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
       cold: {
         row: 'Vriezer en koelkast',
         count: { one: '1 in de gaten gehouden', other: '{count} in de gaten gehouden' },
-        none: 'Nog geen in de gaten gehouden',
+        none: 'Nog niets in de gaten gehouden',
         title: 'Vriezer en koelkast',
         hint: 'Kies de temperatuursensor in elke vriezer of koelkast. Whombat laat het weten als die 30 minuten warmer blijft dan de grens.',
         empty: 'Nog geen temperatuursensoren gevonden in Huis.',

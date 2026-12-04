@@ -260,16 +260,34 @@ export function withAlarmExtraSafetySensor(config: HouseAlarmConfig, capabilityI
   };
 }
 
-/** A sensor's second line in the settings: its device and room, or that it isn't reporting. */
+/**
+ * The second line of a sensor or siren row, under its name: only what the name doesn't say already (the device when
+ * it is named differently, the room), and whether it is reporting.
+ */
 export function houseAlarmSensorLine(
-  option: Pick<HouseAlarmSensorOption, 'available' | 'deviceName' | 'roomName'>,
+  option: Pick<HouseAlarmSensorOption, 'name' | 'available' | 'deviceName' | 'roomName'>,
   locale?: string | null,
 ): string {
   const w = houseAlarmWords(locale);
-  if (!option.available) return w.sensorOffline.replace('{name}', option.roomName ?? option.deviceName);
-  return option.roomName
-    ? w.sensorRoom.replace('{name}', option.deviceName).replace('{room}', option.roomName)
-    : option.deviceName;
+  const device = option.deviceName.trim() !== option.name.trim() ? option.deviceName : null;
+  const where =
+    device && option.roomName
+      ? w.sensorRoom.replace('{name}', device).replace('{room}', option.roomName)
+      : (device ?? option.roomName ?? '');
+  if (option.available) return where;
+  return where ? w.sensorOffline.replace('{name}', where) : w.sensorOfflineAlone;
+}
+
+/** A delay or a duration as people read it: “30 s”, “5 min”, “1 min 30 s”. */
+export function houseAlarmDuration(seconds: number, locale?: string | null): string {
+  const w = houseAlarmWords(locale).duration;
+  const whole = Math.max(0, Math.round(seconds));
+  if (whole < 60) return w.seconds.replace('{seconds}', String(whole));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  return rest === 0
+    ? w.minutes.replace('{minutes}', String(minutes))
+    : w.minutesSeconds.replace('{minutes}', String(minutes)).replace('{seconds}', String(rest));
 }
 
 /** The words for an error from saving the alarm or pressing one of its buttons. */
@@ -361,8 +379,10 @@ export function houseAlarmCardView(
   const secondsLeft =
     state === 'arming' || state === 'pending' ? alarmRemainingSeconds(door.alarmDeadlineAt, nowMs) : null;
   let line: string = w.states[state];
-  if (state === 'arming' && secondsLeft !== null) line = fill(w.card.leaving, { seconds: secondsLeft });
-  if (state === 'pending' && secondsLeft !== null) line = fill(w.card.entry, { seconds: secondsLeft });
+  if (state === 'arming' && secondsLeft !== null)
+    line = fill(w.card.leaving, { time: houseAlarmDuration(secondsLeft, locale) });
+  if (state === 'pending' && secondsLeft !== null)
+    line = fill(w.card.entry, { time: houseAlarmDuration(secondsLeft, locale) });
   const notes: string[] = [];
   if ((state === 'pending' || state === 'triggered') && door.alarmTriggerSensor) {
     notes.push(

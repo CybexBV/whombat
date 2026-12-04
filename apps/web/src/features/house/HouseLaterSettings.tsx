@@ -12,6 +12,7 @@ import {
   HOUSE_ALARM_TRIGGER_STEPS,
   type HouseSceneChoice,
   type HouseSceneDraft,
+  houseAlarmDuration,
   houseAlarmErrorWord,
   houseAlarmSensorLine,
   houseAlarmStep,
@@ -627,7 +628,7 @@ function SecondsStepper({
       >
         −
       </button>
-      <b>{w.seconds.replace('{seconds}', String(value))}</b>
+      <b>{houseAlarmDuration(value, locale)}</b>
       <button
         type="button"
         aria-label={`${w.higher}: ${label}`}
@@ -742,7 +743,9 @@ function AlarmEditor({
           <div key={option.capabilityId} className={cx(styles.ctl, later.ctlWrap)}>
             <div className={styles.ctlTx}>
               <b>{option.name}</b>
-              <small className={cx(!option.available && later.warnLine)}>{sensorLine(option)}</small>
+              {sensorLine(option) ? (
+                <small className={cx(!option.available && later.warnLine)}>{sensorLine(option)}</small>
+              ) : null}
             </div>
             <div className={cx(styles.ctlEnd, later.sceneActions)}>
               <span className={styles.pick}>
@@ -842,7 +845,7 @@ function AlarmEditor({
         <SettingsRow
           key={option.capabilityId}
           title={option.name}
-          line={option.roomName ?? option.deviceName}
+          line={houseAlarmSensorLine(option, locale)}
           action={
             <Switch
               on={config.sirens.some((s) => s.capabilityId === option.capabilityId)}
@@ -857,7 +860,7 @@ function AlarmEditor({
       <p className={later.subHint}>{w.sections.recipientsHint}</p>
       <SettingsRow
         title={w.sections.recipientsAll}
-        line={config.notifyPrincipalIds === null ? w.sections.recipientsAll : w.recipientsPick}
+        line={config.notifyPrincipalIds === null ? undefined : w.recipientsPick}
         action={
           <Switch
             on={config.notifyPrincipalIds === null}

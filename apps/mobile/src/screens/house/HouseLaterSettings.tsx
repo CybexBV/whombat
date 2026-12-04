@@ -12,6 +12,7 @@ import {
   HOUSE_ALARM_MODES,
   HOUSE_ALARM_TRIGGER_STEPS,
   type HouseSceneDraft,
+  houseAlarmDuration,
   houseAlarmErrorWord,
   houseAlarmSensorLine,
   houseAlarmStep,
@@ -847,7 +848,7 @@ function AlarmEditor({
   const intruders = data.sensorOptions.filter((o) => o.safetyKind === null);
   const safetyRows = alarmSafetySensorRows(data.sensorOptions, config);
   const sensorModes = (capabilityId: string) => config.sensors.find((s) => s.capabilityId === capabilityId);
-  const seconds = (value: number) => w.seconds.replace('{seconds}', String(value));
+  const seconds = (value: number) => houseAlarmDuration(value, locale);
   const first = (steps: readonly number[]) => steps[0] ?? 0;
   const last = (steps: readonly number[]) => steps[steps.length - 1] ?? 0;
 
@@ -1013,7 +1014,7 @@ function AlarmEditor({
               key={option.capabilityId}
               first={idx === 0}
               title={option.name}
-              line={option.roomName ?? option.deviceName}
+              line={houseAlarmSensorLine(option, locale)}
               action={
                 <OnOff
                   on={config.sirens.some((s) => s.capabilityId === option.capabilityId)}
@@ -1033,7 +1034,7 @@ function AlarmEditor({
           <Row
             first
             title={w.sections.recipientsAll}
-            line={config.notifyPrincipalIds === null ? w.sections.recipientsAll : w.recipientsPick}
+            line={config.notifyPrincipalIds === null ? undefined : w.recipientsPick}
             action={
               <OnOff
                 on={config.notifyPrincipalIds === null}

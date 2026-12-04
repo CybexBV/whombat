@@ -112,8 +112,6 @@ export const HOUSE_WORDS = treeCatalogs(
       openBody: '{name} opens now.',
       unlockTitle: 'Unlock {name}?',
       unlockBody: '{name} unlocks until someone locks it again.',
-      disarmTitle: 'Disarm {name}?',
-      disarmBody: '{name} disarms now.',
       cancel: 'Cancel',
     },
     sourceDown: {
@@ -461,8 +459,6 @@ export const HOUSE_WORDS = treeCatalogs(
       openBody: '{name} gaat nu open.',
       unlockTitle: '{name} van het slot halen?',
       unlockBody: '{name} blijft van het slot tot iemand hem weer op slot doet.',
-      disarmTitle: '{name} uitschakelen?',
-      disarmBody: '{name} wordt nu uitgeschakeld.',
       cancel: 'Annuleren',
     },
     sourceDown: {
