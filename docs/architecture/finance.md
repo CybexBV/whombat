@@ -610,43 +610,62 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   copies after it is written (or, when it is the receipt and may give way, the waiting invoice takes its place and
   business). A waiting invoice takes its receipt's business, in either order, only where its own routing names no
   business (`no_evidence`, `not_ours`, no candidates) or names that one (`mayTakeBusiness`); otherwise it keeps asking
-  “Which business?” and the receipt stays as it is. Nor is it written live beside its twins there: with other live
+  “Which business?”, and the receipt, while it may give way and nobody chose its business, gives way and waits with it
+  as its quiet copy, so one answer places both. One mail's invoice and receipt are never placed in two businesses: a
+  receipt that can't give way stays, and once its invoice is placed in another business the invoice asks whether it is
+  a copy of that receipt (*Yes, a copy* moves it there). Nor is it written live beside its twins there: with other live
   twins in that business it is planned against them (their copy, in that business) instead of taking the receipt's
   place, and a lift that would land beside them leaves the receipt live and the invoice its copy. A new dossier's
   document is attached as soon as its row is written (`afterWrite`), before anything is planned from it. Finance's
   decision is kept as its own answer to the copy question: the open question closes `withdrawn` with `{ duplicate,
   automatic: 'same_mail' | 'same_text', of }` (and counts as closed for the change's event and the owner's Inbox), or,
   with none open, such a closed question is kept once per decision. Copy answers count in the order they were made:
-  each new record is kept a moment after the dossier's latest one (`decidedAfter`), and at one instant a person's
-  answer comes before Finance's own (`inDecidedOrder`, and the same order in `settledCopySql`).
+  each new record, Finance's own or a person's (*Yes, a copy*, *Not a duplicate*, *Reopen*, all through
+  `closeCopyQuestions`), is kept a moment after the dossier's latest one (`decidedAfter`), and at one instant a
+  person's answer comes before Finance's own (`inDecidedOrder`, and the same order in `settledCopySql`).
 - **Whose copy it is.** A copy is the person's when they answered “Yes, a copy” or marked it a copy on its page (an
   answered copy question; marking one with no question open keeps one too): it stays as they left it, also when they
   correct a field of it. Every other copy is Finance's own. One Finance settled follows its original and never goes live
-  by itself (`followOriginal`): it stays a quiet copy while the original is set aside, private or not an invoice; it
-  moves to the original's business (or waits with it); it points past an original that became a copy that doesn't ask
+  by itself (`followOriginal`): it stays a quiet copy while the original is set aside, private or not an invoice, and
+  also when its own file can't be read (it follows before its problem counts); it moves to the original's business (or
+  waits with it); it points past an original that became a copy that doesn't ask
   (never past one that still asks, which it stays with) to that one's original, and is settled of it only when the
   same-mail or same-text rule holds against it, else it asks (planned from today's facts if the chain comes back to
   itself); and once the original it was settled of no longer says the same (number, amount, supplier or day) it asks,
   still pointing at it, and settles again when it does. One that only asks (Finance's open guess, `followGuess`)
   follows its original too while the two say the same as twins compare them (`sameTwinFacts`: supplier, kind group and
-  number, or currency, total and day where one has no number): it keeps asking, points at it and moves into its
-  business, also when the original is set aside, private, not an invoice or a copy that doesn't ask (then past it, while
-  that one's original says the same too). It is planned again from today's facts, and goes live once nothing is its
-  twin, when the two no longer say the same, or while the original is live in its own business, where twins find it
-  again. Both are planned whenever they are saved (`settlesCopies`, on every save, a field edit too) and whenever the
-  dossier they point to changes its number, kind, supplier, business, currency, total or issue date or stops being live
-  (`save.ts`, in the same transaction). An invoice Finance's planning makes live (the round, or a lift) gets what one
-  that arrives gets: credit notes waiting for its number are linked to it, and it is read with AI where it needs that.
+  number, or currency, total and day where one has no number), or while every such fact that differs was set by a
+  person or the assistant on the original and not on the guess (`correctedOnOriginal`): it keeps asking and points at
+  it, also when the original is set aside, private, not an invoice or a copy that doesn't ask (then past it, while that
+  one's original says the same too). It moves into the original's business only where nothing of its own decided its
+  business (`decidedOwnBusiness`: a person's or the assistant's choice, or its own evidence that doesn't allow that
+  business); otherwise it stays where it is and asks across businesses. It is planned again from today's facts, and
+  goes live once nothing is its twin, when the two no longer say the same (a number read again, or corrected on the
+  guess itself), or while the original is live beside it, where twins find it again. A copy that follows keeps its own
+  routing (`placedIn`): only its business follows, so the original's routing rule never reads as anyone's choice for
+  it, and read-again still reads it. As an invoice of its own again (planned live, *Not a duplicate*, *Reopen*) it goes
+  where its own routing puts it (`ownBusiness`: the business its routing names, the one it is in while its routing
+  asks between that one and others, else it waits for one) and is planned against its twins there. Both are planned
+  whenever they are saved (`settlesCopies`, on every save, a field edit too) and whenever the dossier they point to
+  changes its number, kind, supplier, business, currency, total or issue date or stops being live (`save.ts`, in the
+  same transaction). An invoice Finance's planning makes live (the round, or a lift) gets what one
+  that arrives gets: credit notes waiting for its number are linked to it, it is read with AI where it needs that, and
+  it is signed as routed (`finance.dossier_routed`) when it went to another business on the way.
   The hourly round (first soon after a start, `copies-again.ts`) plans Finance's own copies again on every box with
-  Finance on: those that ask first, leaving those it settled at least one place each round, each walked oldest first
-  with a cursor of its own that starts over at its end, no more than 200 looked at a round, each with reads first and
-  only a change saved by one `finance_plan_copy_again` command signed by Finance's signer, so an update that tells more
-  copies apart reaches every copy already stored in a bounded number of rounds. A payment receipt's turn plans its
+  Finance on: those that ask first, in a share of all but one place of the batch, then those it settled in what is left
+  and at least one place each round, each walked oldest first with a cursor of its own that starts over at its end,
+  about 200 looked at a round (a mail's copies are looked at together, so a walk's first turn may pass its share),
+  each with reads first and only a change saved by one `finance_plan_copy_again` command signed by Finance's signer, so
+  an update that tells more copies apart reaches every copy already stored in a bounded number of rounds. A payment
+  receipt's turn plans its
   mail's other copies that aren't receipts (its invoice) first, in the same round, so the receipt finds its invoice
   live and settles as its copy rather than going live in between. *Not a duplicate* and *Reopen* on a copy are refused
   with `duplicate_number` for one supplier, kind and number while the other one is live in the same business, or one
-  of them still waits for one (in two businesses both can be invoices); otherwise the owner's answer is kept (`{
-  duplicate: false, of }`, answered, also with no question open),
+  of them still waits for one (in two businesses both can be invoices). Under the write lock every other live invoice
+  with its supplier, kind and number where the copy is now or where it goes refuses them too, the message naming that
+  one's number and day, unless the only one is the payment receipt of its mail that may give way: it gives way in the
+  same change and the answer is taken. Otherwise the owner's answer is kept (`{ duplicate: false, of }`, answered, also
+  with no question open),
   and Finance never settles those two as one again by itself. On a numberless or cross-kind numbered pair they record
   the accepted pair in `finance_accepted_twin_pairs` (both dossier ids, each one's kind, the compared fields and, for cross-kind numbered
   pairs, `ordinary_dossier_id`: the side already booked or with a live draft, else stored first) before re-checking
@@ -705,11 +724,12 @@ The owner answers through three commands (`documents/commands.ts`), each against
   to be the old number is saved in two steps, the currency first. Fields are compared
   leaf by leaf, an address as one value in one key order. Each value the assistant sets names one of the dossier's
   documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
-- `dossiersRoute` sets the administration (routing rule `person`). A copy is refused (`not_ready`): it is in its
-  invoice's business until it is reopened.
+- `dossiersRoute` sets the administration (routing rule `person`). A copy is refused (`not_ready`): it is where its
+  copy rules put it until it is reopened.
 - `dossiersAct` marks it ready, not an invoice, private, a duplicate of another, not a duplicate, linked to another, or
   reopened. *Duplicate* answers the copy question, or keeps the person's word as an answered one when none was open.
-  A duplicate is of a dossier in the same business (or in staging); a link goes from a credit note to an invoice of
+  A duplicate is of a dossier in the same business (or in staging), or of the one in another business Finance asks it
+  about, where *Yes, a copy* moves it; a link goes from a credit note to an invoice of
   its side (bought or sold) in its business. Who the invoice is from may differ: the owner's link stays theirs, and the
   credit note then asks `credit_link`. A credit note that waited only for that question carries on once the new link
   fits. *Ready* on a credit note asking `credit_link` answers it for that invoice: booked there although too little is
