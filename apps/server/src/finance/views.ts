@@ -31,6 +31,7 @@ import {
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
+  FINANCE_NAME_MATCH_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -68,16 +69,23 @@ export const readsFinanceAnswers = (minor: number | undefined): boolean =>
 export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
 
-/** Whether a session at `minor` reads a business's `matchByAddress` and the routing rule `buyer_address`. */
+/** Whether a session at `minor` reads a business's `matchByAddress`. */
 export const readsAddressMatch = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ADDRESS_MATCH_MINOR;
+
+/** The routing rules added after Finance's first minor, each with the minor apps know it from. */
+const RULE_SINCE: Partial<Record<RoutingRule, number>> = {
+  buyer_address: FINANCE_ADDRESS_MATCH_MINOR,
+  buyer_legal_name: FINANCE_NAME_MATCH_MINOR,
+};
 
 /** A routing as a session at `minor` reads it: a rule it doesn't know is sent as none (the decision stays). */
 export function routingFor<R extends { rule: RoutingRule | null } | null>(
   routing: R,
   minor: number | undefined,
 ): R {
-  if (!routing || readsAddressMatch(minor) || routing.rule !== 'buyer_address') return routing;
+  const since = routing?.rule ? RULE_SINCE[routing.rule] : undefined;
+  if (!routing || minor === undefined || since === undefined || minor >= since) return routing;
   return { ...routing, rule: null };
 }
 

@@ -484,7 +484,10 @@ the pages' text and works out the dossier:
    address decide (`matchByAddress`, off by default; the business form's “Recognise invoices by address”, with the
    business's other addresses below its first) gets an invoice sent to one of its addresses without its name (rule
    `buyer_address`), unless a name on the invoice points to another business or two such businesses share the
-   address. An app below minor 41 gets that rule as none and never sees the field.
+   address. An app below minor 41 gets that rule as none and never sees the field. An invoice billed to a business's
+   full legal name with its legal form (the form the name carries, else the business's legal form) is that business's
+   wherever it was sent (rule `buyer_legal_name`), unless its address is another business's; a name without its form,
+   or with another, still asks. An app below minor 65 gets that rule as none.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
@@ -522,6 +525,14 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   live documents of its credited kinds, asks `credit_link` (see *Credit notes* under Drafts from dossiers).
 - With nothing to ask, an administration and a supplier or customer, it becomes `ready`, and `dossiersReady` tells
   booking. After *Reopen* it waits for the owner's *Ready*.
+
+**Routed again** (`documents/route-again.ts`). When what routing reads changes (a business added; a business's names,
+legal form, ids, addresses or `matchByAddress` changed; the businesses a mail folder reads for changed), the dossiers
+that wait for a business are routed again after that change commits, on Finance's serial lane, oldest first and at
+most 2,000 a round: in no business, routing asking, not set aside or private, not a duplicate or booked. A document
+that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
+routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
+intake plans a new one, so it may become ready; a round where nothing changed only reads.
 
 **Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
 document questions as the dossier changes. The owner's own action answers them. Booking's own questions
@@ -726,8 +737,8 @@ its settings and where each listed file came from, for root on the box: the root
 lists the runs, starts one the same way as another, as the newest or with the saved folders, and reads one file of a
 run again from the mailbox, answering everything Finance reads from it (fields, evidence, pages, the rows the field
 reader takes), its kind, routing and whether it would be left alone, and the file itself only when asked. It also lists
-the businesses and changes, as the owner and through the commit pipeline, a business's addresses and whether its
-address decides, when the owner asked support to. The same way it lists the mail sources with their counts and adds or
+the businesses, and adds one or changes a business's addresses and whether its address decides, as the owner and
+through the commit pipeline, when the owner asked support to. The same way it lists the mail sources with their counts and adds or
 changes one, with the steps the Mail dialog's save takes (`mail/save-source.ts`: the owner's own connection, the folder
 checked with the provider and named as it names it, read right after).
 

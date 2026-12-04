@@ -409,6 +409,8 @@ export const RoutingRule = z.enum([
   'seller_legal_name_and_address',
   /** Sent to one of the business's addresses, which it lets decide (`matchByAddress`); minor 41 and later. */
   'buyer_address',
+  /** Billed to the business's full legal name with its legal form, at another address; minor 65 and later. */
+  'buyer_legal_name',
   'mail_source',
   'person',
   'assistant',

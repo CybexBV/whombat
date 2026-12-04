@@ -53,4 +53,12 @@ describe('a business recognised by its address, for apps of each age', () => {
     expect(routingFor({ ...byAddress, rule: 'buyer_vat_id' }, 40).rule).toBe('buyer_vat_id');
     expect(routingFor(null, 40)).toBeNull();
   });
+
+  it('sends the full-name rule only to apps from its minor', () => {
+    const byName: FinanceRouting = { ...byAddress, rule: 'buyer_legal_name' };
+    expect(routingFor(byName, 65)).toBe(byName);
+    expect(routingFor(byName, undefined)).toBe(byName);
+    expect(routingFor(byName, 64)).toEqual({ ...byName, rule: null });
+    expect(routingFor(byAddress, 64)).toBe(byAddress);
+  });
 });

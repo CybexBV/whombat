@@ -16,6 +16,8 @@
  *                                               everything Finance reads from it and what it would do with it;
  *                                               `?bytes=1` adds the file itself
  *   GET  /finance/businesses                    the businesses: names, addresses, whether an address alone decides
+ *   POST /finance/businesses                    add one as the owner would in the business form (its facts as the
+ *                                               app sends them), saved through the commit pipeline as the owner
  *   POST /finance/businesses/<id>               change those as the owner would in the business form:
  *                                               `{matchByAddress?, addresses?}`, saved through the commit pipeline as
  *                                               the owner, so it shows in the business's history
@@ -34,6 +36,7 @@ import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import {
   FINANCE_MAIL_TRIAL_FOLDERS_MAX,
+  FinanceAdministrationCreateBody,
   FinanceMailSourceUpsertBody,
   FinanceMailTrialBody,
   PostalAddress,
@@ -43,7 +46,7 @@ import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { financeMailSourceUpsert } from '../finance/commands/mail';
-import { financeUpdateAdministration } from '../finance/commands/settings';
+import { financeCreateAdministration, financeUpdateAdministration } from '../finance/commands/settings';
 import { saveMailSource } from '../finance/mail/save-source';
 import { listMailSources } from '../finance/mail/sources';
 import { financeMailTrialsFor } from '../finance/mail/trial';
@@ -217,10 +220,11 @@ async function businessAnswer(
     matchByAddress: r.matchByAddress,
     version: r.version,
   });
+  if (!id && method === 'POST') return addBusiness(services, burrowId, body, shown);
   if (!id)
     return method === 'GET'
       ? ok({ businesses: rows.map(shown) })
-      : problem(405, 'method_not_allowed', 'GET.');
+      : problem(405, 'method_not_allowed', 'GET or POST.');
   const row = rows.find((r) => r.id === id);
   if (!row) return problem(404, 'not_found', 'There is no such business.');
   if (method === 'GET') return ok(shown(row));
@@ -241,6 +245,27 @@ async function businessAnswer(
     'root socket: changed how invoices find a business',
   );
   return ok(shown(res.result.administration));
+}
+
+/** Adds a business as the owner, from the facts the business form sends. */
+async function addBusiness<R>(
+  services: Services,
+  burrowId: string,
+  body: unknown,
+  shown: (row: typeof financeAdministrations.$inferSelect) => R,
+): Promise<Answer> {
+  const parsed = FinanceAdministrationCreateBody.safeParse(body);
+  if (!parsed.success)
+    return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'That isn’t a business.');
+  const owner = await thePerson(services.db, burrowId);
+  if (!owner) return problem(404, 'not_found', 'This burrow has no owner.');
+  const res = await services.pipeline.commit(financeCreateAdministration, parsed.data, {
+    burrowId,
+    actorId: owner.id,
+  });
+  if (res.status !== 'ok') return problem(409, res.status, 'The business wasn’t added.');
+  services.log.info({ administrationId: res.result.id }, 'root socket: added a business as the owner');
+  return ok(shown(res.result));
 }
 
 /** The mail sources' paths (see the header). */

@@ -255,6 +255,7 @@ export const EN_FINANCE = {
   'fin.dos.why.seller_registration_id': 'Why: the KVK number it’s from, {value}, is {business}’s.',
   'fin.dos.why.seller_legal_name_and_address': 'Why: the name and address it’s from are {business}’s.',
   'fin.dos.why.buyer_address': 'Why: it’s sent to {business}’s address.',
+  'fin.dos.why.buyer_legal_name': 'Why: it’s billed to {business}’s full legal name.',
   'fin.dos.why.mail_source': 'Why: it came in through a mailbox that reads only for {business}.',
   'fin.dos.why.person': 'Why: you chose {business}.',
   'fin.dos.why.assistant': 'Why: {assistant} chose {business}.',

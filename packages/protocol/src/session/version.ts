@@ -169,9 +169,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 62 is Finance's receipts with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 63 lets members
  * list and run the scenes they may use (`house.scenes`, `house.scene.run`); minor 64 shows when a house automation
  * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
- * turn one on.
+ * turn one on; minor 65 is a business recognised by its full legal name alone (the routing rule `buyer_legal_name`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 64 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 65 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -431,6 +431,12 @@ export const HOUSE_MEMBER_SCENES_MINOR = 63;
  * (`Automation.house.canDisarm`, also through a sequence it runs). Apps below it can't turn one on: they wouldn't say so.
  */
 export const HOUSE_ALARM_AUTOMATIONS_MINOR = 64;
+
+/**
+ * Session protocol minor (major 5) whose box recognises a business by its full legal name with its legal form, wherever
+ * the invoice was sent: the routing rule `buyer_legal_name`. Below it the rule is sent as none.
+ */
+export const FINANCE_NAME_MATCH_MINOR = 65;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
