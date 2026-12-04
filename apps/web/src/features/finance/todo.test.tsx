@@ -90,7 +90,8 @@ describe('To do', () => {
     const groups = [...document.querySelectorAll<HTMLElement>('[data-todo-group]')].map(
       (g) => g.dataset.todoGroup,
     );
-    expect(groups).toEqual(['ready', 'choice', 'look']);
+    // The fixture world's bank link needs the owner too: its section comes first.
+    expect(groups).toEqual(['bank_link', 'ready', 'choice', 'look']);
     const tab = document.querySelector('[data-finance-tab="todo"]') as HTMLElement;
     await waitFor(() => expect(tab.textContent).toContain('16'));
     // Each ready row has Book; a look row only Open.

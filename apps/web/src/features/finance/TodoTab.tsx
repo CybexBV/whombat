@@ -3,7 +3,8 @@
  * everything that waits for the owner in one list, one row per subject, in three sections by the effort it asks.
  * Ready to book (checked and balanced: Book, or Book all), Your choice (one button in the row answers it) and Needs a
  * look (Open). Each section comes a page at a time from the box (`finance.todo` with its group) with Show more, and
- * hides when empty. An Inbox item's reason in the address shows only that reason's questions. After an answer the row
+ * hides when empty. A bank link that needs the owner comes first, in a section of its own. An Inbox item's reason in
+ * the address shows only that reason's questions. After an answer the row
  * leaves as the list is read again; a refusal says why in the row.
  */
 import { useQueryClient } from '@tanstack/react-query';
@@ -34,6 +35,7 @@ import {
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { BankAnswerModal } from './BankAnswerModal';
+import { BankLinkTodo, useBankLinkOn } from './BankLink';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
@@ -137,6 +139,15 @@ export function TodoTab({
         [])
       : [];
   const stripAdminIds = new Set(strips.map((st) => st.administrationId));
+  // A bank link that needs the owner, on a box that has the link; a question's own filter leaves it out.
+  const linkOn = useBankLinkOn();
+  const bankLinks =
+    linkOn && !search.reason
+      ? (sections.ready.pages[0]?.bankLinks ??
+        sections.choice.pages[0]?.bankLinks ??
+        sections.look.pages[0]?.bankLinks ??
+        [])
+      : [];
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -154,7 +165,11 @@ export function TodoTab({
         <EmptyCard title={t('fin.loadFailed')} />
       </div>
     );
-  const empty = loaded && yearEnd.length === 0 && GROUPS.every(({ group }) => items(group).length === 0);
+  const empty =
+    loaded &&
+    yearEnd.length === 0 &&
+    bankLinks.length === 0 &&
+    GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
   const followers = bookAllFollowers([...items('ready'), ...items('look')]);
 
@@ -233,6 +248,7 @@ export function TodoTab({
           {stopped}
         </p>
       ) : null}
+      <BankLinkTodo burrow={burrow} links={bankLinks} fmt={fmt} />
       {empty ? (
         <EmptyCard title={t('fin.ov.nothing')} />
       ) : (

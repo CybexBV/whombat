@@ -27,6 +27,15 @@
  *                                               owner; the intake starts reading it right away
  *   GET  /finance/receipt-typing                receipts typed per business and month, and the seconds it took
  *                                               (counts only)
+ *   GET  /finance/bank-links                    the bank link: each link's state, its accounts' status, settled day,
+ *                                               consent and why it last waited (`wait`: reason, minutes apart for
+ *                                               `cutoff`, when), what its last read stored (counts), and per month the link's
+ *                                               lines, booked, and paid before their invoice was booked; never an
+ *                                               amount, a name, an IBAN or a credential; and whether the box is in
+ *                                               its pilot; `?burrowId=` when the box has several
+ *   GET  /finance/bank-links/pilot              whether the box is in the bank link's pilot: `{on}`; `?burrowId=`
+ *   POST /finance/bank-links/pilot              `{on: true|false}`: put the box in the bank link's pilot (Settings
+ *                                               then offers a new link) or take it out, as the owner; `?burrowId=`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -42,6 +51,7 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
+import { bankLinkRootAnswer } from '../finance/bank-link/pilot';
 import { financeMailSourceUpsert } from '../finance/commands/mail';
 import { financeUpdateAdministration } from '../finance/commands/settings';
 import { saveMailSource } from '../finance/mail/save-source';
@@ -138,6 +148,16 @@ export async function rootAnswer(
       ? ok({ typing: await receiptTyping(services.db) })
       : problem(405, 'method_not_allowed', 'GET.');
   const trials = financeMailTrialsFor(services);
+  if (parts[0] === 'finance' && parts[1] === 'bank-links') {
+    const named = searchParams.get('burrowId');
+    return bankLinkRootAnswer(
+      services,
+      method,
+      parts.slice(2),
+      async () => named ?? financeBurrow(services),
+      body,
+    );
+  }
   if (parts[0] !== 'finance' || parts[1] !== 'mail-trials') return problem(404, 'not_found', 'No such path.');
   const [, , id, what, n, ...extra] = parts;
   if (extra.length > 0) return problem(404, 'not_found', 'No such path.');

@@ -51,7 +51,7 @@ state and people's coordinates never enter Postgres.
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
-  levels, trigger ids, months, readings in alerts and media sources from 65, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`):
+  levels, trigger ids, months, readings in alerts and media sources from 66, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
@@ -382,7 +382,7 @@ state and people's coordinates never enter Postgres.
   (`HOUSE_ALARM_AUTOMATIONS_MINOR`) can't turn such an automation on or make one switched on at once (`update_app`).
   Dusty's `automation_read` carries the house (`AgentHouseContext`) once
   `NewerAutomationsGate.houseAutomationsReady()` reads `0095_house_automations` from `runtime_releases`; apps below
-  minor 60 get house automations without their program, and apps below minor 65 (`HOUSE_AUTOMATIONS_EXTENDED_MINOR`)
+  minor 60 get house automations without their program, and apps below minor 66 (`HOUSE_AUTOMATIONS_EXTENDED_MINOR`)
   get one that uses a light's white level, a trigger id, months, a reading in an alert or a media source without its
   program, and can't save over a scene that holds a white level (`update_app`) (`automations/older-apps.ts`).
 

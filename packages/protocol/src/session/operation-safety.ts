@@ -1027,6 +1027,12 @@ const TABLE = {
   'finance.deadlinesList': READ,
   'finance.deadlinesSet': NEVER,
   'finance.deadlineFilerSet': NEVER,
+  // The bank link (session minor 65): reading the provider again changes nothing it holds.
+  'finance.bankLinks': READ,
+  'finance.bankLinkSave': NEVER,
+  'finance.bankLinkRead': NEVER,
+  'finance.bankLinkRemove': DESTRUCTIVE_NEVER,
+  'finance.bankLinkAccountRemove': DESTRUCTIVE_NEVER,
 
   // Whombat House (session minor 42; scenes in minor 48): reads are safe; everyday actions, scene edits and scene runs
   // commit first under receipts; removing a scene is destructive; doors and removing the house are never resent

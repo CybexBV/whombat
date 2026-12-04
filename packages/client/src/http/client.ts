@@ -83,8 +83,10 @@ export function createClient(options: ClientOptions): WhombatClient {
   const { session } = options;
 
   function parsePart(ep: AnyEndpoint, part: 'params' | 'query' | 'body', value: unknown): unknown {
-    // A missing part is an empty object, except a body the endpoint does not take.
-    const input = value === undefined && (part !== 'body' || ep.body !== NoBody) ? {} : value;
+    // A missing part is an empty object, except a body the endpoint may go without: that stays absent, so a box whose
+    // endpoint took no body yet (an older minor) accepts the call as it did before.
+    const input =
+      value === undefined && (part !== 'body' || !ep.body.safeParse(undefined).success) ? {} : value;
     const r = ep[part].safeParse(input);
     if (!r.success) throw new InvalidRequestError(ep.id, part, issuesToFields(r.error.issues));
     return r.data;

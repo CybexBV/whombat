@@ -60,6 +60,7 @@ import { computeBankLineNotes } from './bank/notes';
 import { ownAccountIbansMap, ownBankAccounts } from './bank/own-accounts';
 import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-transfers';
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
+import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
 import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
@@ -574,6 +575,8 @@ export async function financeTodo(
    * the year-end minor) To do also names the year-end checklists still open.
    */
   today?: string,
+  /** The moment the bank link's needs are read against. */
+  now = new Date(),
 ): Promise<FinanceTodoList> {
   return inSnapshot(db, async (snapshot) => {
     const guards = readsFinanceGuards(protocolMinor);
@@ -730,12 +733,19 @@ export async function financeTodo(
         ? yearEndTodo(snapshot, burrowId, query.administrationId, today)
         : undefined,
     ]);
+    // The bank link's needs ride on the first page, for the business asked about (an app from before the link has no
+    // place for them).
+    const links =
+      readsBankLink(protocolMinor) && !query.staging && !query.cursor
+        ? await bankLinkNeeds(snapshot, burrowId, now, query.administrationId)
+        : undefined;
     return {
       items,
       nextCursor: page.nextCursor,
       counts: todoCounts(scoped, reading),
       ...(strips !== undefined ? { strips } : {}),
       ...(yearEnd !== undefined ? { yearEnd } : {}),
+      ...(links !== undefined ? { bankLinks: links } : {}),
     };
   });
 }
