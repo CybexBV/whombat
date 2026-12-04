@@ -8,7 +8,7 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
     settingsTitle: 'House alarm',
     settingsSubtitle: 'Choose your sensors, delays, sirens and who gets told.',
     enableLabel: 'Use Whombat alarm',
-    enableHint: 'Adds an alarm tile to Doors and watches your chosen sensors.',
+    enableHint: 'Adds an alarm tile to Doors and gates and watches your chosen sensors.',
     nameLabel: 'Name',
     states: {
       disarmed: 'Disarmed',
@@ -72,8 +72,13 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       safetySensors: 'Sensors it uses',
       safetySensorsHint: 'Found by their type. Switch one off if it isn’t one, like a rain sensor.',
     },
+    summary: {
+      sounding: 'Alarm is sounding',
+      entry: 'Alarm waits to be disarmed',
+    },
     card: {
       leaving: 'Arming · {time} to leave',
+      armingNow: 'Arming…',
       entry: 'Entry delay · {time} to disarm',
       leftOut: 'Left out until closed: {names}',
       notReporting: 'Not reporting: {names}',
@@ -125,7 +130,7 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
     settingsTitle: 'Huisalarm',
     settingsSubtitle: 'Kies je sensoren, vertragingen, sirenes en wie bericht krijgt.',
     enableLabel: 'Whombat-alarm gebruiken',
-    enableHint: 'Zet een alarmtegel bij Deuren en let op de gekozen sensoren.',
+    enableHint: 'Zet een alarmtegel bij Deuren en poorten en let op de gekozen sensoren.',
     nameLabel: 'Naam',
     states: {
       disarmed: 'Uitgeschakeld',
@@ -190,8 +195,13 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       safetySensors: 'Sensoren die meetellen',
       safetySensorsHint: 'Gevonden op hun soort. Zet er een uit als het er geen is, zoals een regensensor.',
     },
+    summary: {
+      sounding: 'Alarm gaat af',
+      entry: 'Alarm wacht op uitschakelen',
+    },
     card: {
       leaving: 'Inschakelen · nog {time} om te vertrekken',
+      armingNow: 'Inschakelen…',
       entry: 'Inloopvertraging · nog {time} om uit te schakelen',
       leftOut: 'Telt pas mee als het dicht is: {names}',
       notReporting: 'Geeft geen signaal: {names}',

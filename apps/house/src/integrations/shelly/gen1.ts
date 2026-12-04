@@ -1,7 +1,12 @@
 // Shelly Gen1 HTTP client, action execution, polling, CoIoT push integration, mDNS MAC rediscovery,
 // and sleepy-device lifecycle.
 
-import type { HouseActionErrorCode, HouseCapabilityKind, HouseCapabilityState } from '@whombat/core';
+import {
+  type HouseActionErrorCode,
+  type HouseCapabilityKind,
+  type HouseCapabilityState,
+  mixRgbWhite,
+} from '@whombat/core';
 import { actionSignal, notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
@@ -55,7 +60,7 @@ function gen1Headers(
   return {};
 }
 
-function buildGen1ActionUrl(
+export function buildGen1ActionUrl(
   baseUrl: string,
   channel: Gen1ChannelInfo,
   req: NativeActionRequest,
@@ -108,9 +113,16 @@ function buildGen1ActionUrl(
     if (action.rgb !== undefined) {
       if (!channel.supportsColor) return { ok: false, errorCode: 'unsupported' };
       if (ep === 'color' && channel.supportsColorTemp) params.set('mode', 'color');
-      params.set('red', String(Math.round(clamp(action.rgb[0], 0, 255))));
-      params.set('green', String(Math.round(clamp(action.rgb[1], 0, 255))));
-      params.set('blue', String(Math.round(clamp(action.rgb[2], 0, 255))));
+      const rgb =
+        action.white !== undefined && !channel.supportsWhite
+          ? mixRgbWhite(action.rgb, action.white)
+          : action.rgb;
+      params.set('red', String(Math.round(clamp(rgb[0], 0, 255))));
+      params.set('green', String(Math.round(clamp(rgb[1], 0, 255))));
+      params.set('blue', String(Math.round(clamp(rgb[2], 0, 255))));
+      if (action.white !== undefined && channel.supportsWhite) {
+        params.set('white', String(Math.round(clamp(action.white, 0, 255))));
+      }
     }
     if (action.colorTempK !== undefined) {
       if (!channel.supportsColorTemp) return { ok: false, errorCode: 'unsupported' };
@@ -145,9 +157,16 @@ function buildGen1ActionUrl(
     if (!channel.supportsColor) return { ok: false, errorCode: 'unsupported' };
     params.set('turn', 'on');
     if (ep === 'color' && channel.supportsColorTemp) params.set('mode', 'color');
-    params.set('red', String(Math.round(clamp(action.rgb[0], 0, 255))));
-    params.set('green', String(Math.round(clamp(action.rgb[1], 0, 255))));
-    params.set('blue', String(Math.round(clamp(action.rgb[2], 0, 255))));
+    const rgb =
+      action.white !== undefined && !channel.supportsWhite
+        ? mixRgbWhite(action.rgb, action.white)
+        : action.rgb;
+    params.set('red', String(Math.round(clamp(rgb[0], 0, 255))));
+    params.set('green', String(Math.round(clamp(rgb[1], 0, 255))));
+    params.set('blue', String(Math.round(clamp(rgb[2], 0, 255))));
+    if (action.white !== undefined && channel.supportsWhite) {
+      params.set('white', String(Math.round(clamp(action.white, 0, 255))));
+    }
   } else if (action.kind === 'set_color_temp') {
     if (!channel.supportsColorTemp) return { ok: false, errorCode: 'unsupported' };
     if (
@@ -566,6 +585,7 @@ export async function startGen1Instance(
             const spec = {
               endpoint: channel.endpoint as Gen1LightEndpoint,
               supportsColor: Boolean(channel.supportsColor),
+              supportsWhite: Boolean(channel.supportsWhite),
               supportsColorTemp: Boolean(channel.supportsColorTemp),
               minColorTempK: channel.minColorTempK,
               maxColorTempK: channel.maxColorTempK,

@@ -44,6 +44,7 @@ import {
   viewerCanPass,
   viewerCanSeeCapability,
 } from '@whombat/core';
+import { HOUSE_AUTOMATIONS_EXTENDED_MINOR } from '@whombat/protocol/session';
 import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { currentCommandScope, externalEffect } from '../commit/scope';
@@ -162,10 +163,41 @@ function checkSceneMetaFit(
   return true;
 }
 
+/** True when any action in a scene carries a white channel level. */
+export function sceneActionsUseWhite(actions: readonly HouseSceneAction[]): boolean {
+  return actions.some(
+    (a) => (a.action.kind === 'turn_on' || a.action.kind === 'set_color') && a.action.white !== undefined,
+  );
+}
+
+/**
+ * Refuses an older app below `HOUSE_AUTOMATIONS_EXTENDED_MINOR` from overwriting a scene that holds a `white`
+ * level so it cannot silently strip the white channel on save.
+ */
+export function assertSceneEditableByMinor(
+  existingActions: readonly HouseSceneAction[] | null | undefined,
+  protocolMinor: number | undefined,
+): void {
+  if (
+    protocolMinor !== undefined &&
+    protocolMinor < HOUSE_AUTOMATIONS_EXTENDED_MINOR &&
+    existingActions &&
+    sceneActionsUseWhite(existingActions)
+  ) {
+    throw new ApiError('unavailable', 'Update the Whombat app, then try again.', {
+      details: { code: 'update_app' },
+    });
+  }
+}
+
+const HouseSceneSetCommandInput = HouseSceneSetBody.extend({
+  protocolMinor: z.number().int().nonnegative().optional(),
+});
+
 /** Creates or updates a stored Whombat scene (owner only). */
 export const houseSceneSet = defineCommand({
   name: 'house.scene.set',
-  schema: HouseSceneSetBody,
+  schema: HouseSceneSetCommandInput,
   async apply(tx, ctx, input) {
     await requireOwnerActor(tx, ctx);
     const [house] = await tx.select().from(houses).where(eq(houses.burrowId, ctx.burrow.id));
@@ -181,6 +213,7 @@ export const houseSceneSet = defineCommand({
         .from(houseScenes)
         .where(and(eq(houseScenes.id, input.sceneId), eq(houseScenes.houseId, house.id)));
       if (!found) throw notFound('Scene');
+      assertSceneEditableByMinor(found.actions, input.protocolMinor);
       existing = found;
     }
 

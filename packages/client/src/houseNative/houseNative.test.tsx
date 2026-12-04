@@ -203,6 +203,26 @@ describe('words for what the integrations send', () => {
     );
     expect(houseNativeFailureText(refused, 'en')).toMatch(/Another file/);
   });
+
+  it('names the device a part belongs to when its removal is refused', () => {
+    const part = (details: Record<string, unknown>) =>
+      new ApiError(
+        409,
+        'conflict',
+        'x',
+        null,
+        'house.native.deviceRemove',
+        {},
+        { code: 'device_is_part', ...details },
+      );
+    expect(houseNativeFailureText(part({ deviceName: 'Example thermostat' }), 'en')).toContain(
+      'Example thermostat',
+    );
+    expect(houseNativeFailureText(part({ deviceName: 'Example thermostat' }), 'nl')).toContain(
+      'Example thermostat',
+    );
+    expect(houseNativeFailureText(part({}), 'en')).not.toBe(houseNativeFailureText(new Error('x'), 'en'));
+  });
 });
 
 describe('form steps', () => {

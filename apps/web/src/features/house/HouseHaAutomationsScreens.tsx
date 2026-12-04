@@ -100,6 +100,12 @@ function Head({ title, sub }: { title: string; sub?: string | null }) {
   );
 }
 
+/** The page's header line: once it is brought over, whether Whombat's copy is on, not whether it can move. */
+function headLine(w: Words, item: HouseHaProposalItemSummary): string {
+  const rec = item.imported;
+  return `${w.kind[item.kind]} · ${rec ? (rec.enabled ? w.broughtOverOn : w.broughtOverOff) : w.status[item.status]}`;
+}
+
 /**
  * One row's second line: its kind, then what the owner most wants to know about it. For one brought over, what runs it
  * now comes from its record: still on in Home Assistant (twice, when Whombat's is on too), or nothing at all.
@@ -501,7 +507,7 @@ export function HouseHaAutomationPage({
 
   return (
     <section aria-label={item.name}>
-      <Head title={item.name} sub={`${w.kind[item.kind]} · ${w.status[item.status]}`} />
+      <Head title={item.name} sub={headLine(w, item)} />
       {item.haEnabled === false && !rec ? <p className={styles.hint}>{w.haOff}</p> : null}
 
       {rec ? (

@@ -24,7 +24,7 @@ import {
   SessionClosedError,
 } from '@matter/main/protocol';
 import { Status, StatusResponseError } from '@matter/main/types';
-import type { HouseActionErrorCode, HouseRgb } from '@whombat/core';
+import { type HouseActionErrorCode, type HouseRgb, mixRgbWhite } from '@whombat/core';
 import type { NativeActionRequest } from '../integration.js';
 import { kelvinToMireds, rgbToMatterHueSat, rgbToMatterXy } from './color.js';
 import {
@@ -96,7 +96,8 @@ export function planMatterAction(
           ops.push(colorTempOp(epNum, action.colorTempK, d.minMireds, d.maxMireds));
         }
         if (action.rgb !== undefined) {
-          const colorOp = rgbColorOp(epNum, action.rgb, d.hasXy, d.hasHueSat);
+          const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
+          const colorOp = rgbColorOp(epNum, rgb, d.hasXy, d.hasHueSat);
           if (!colorOp) return { ok: false, errorCode: 'unsupported' };
           ops.push(colorOp);
         }
@@ -125,7 +126,8 @@ export function planMatterAction(
       }
 
       if (action.kind === 'set_color') {
-        const colorOp = rgbColorOp(epNum, action.rgb, d.hasXy, d.hasHueSat);
+        const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
+        const colorOp = rgbColorOp(epNum, rgb, d.hasXy, d.hasHueSat);
         if (!colorOp) return { ok: false, errorCode: 'unsupported' };
         ops.push(colorOp);
         return { ok: true, operations: ops, isDoor: false };

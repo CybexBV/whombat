@@ -453,11 +453,12 @@ export type HouseRoomScreenAction =
       brightness?: number | undefined;
       colorTempK?: number | undefined;
       rgb?: HouseRgb | undefined;
+      white?: number | undefined;
     }
   | { kind: 'turn_off' }
   | { kind: 'set_brightness'; brightness: number }
   | { kind: 'set_color_temp'; colorTempK: number }
-  | { kind: 'set_color'; rgb: HouseRgb }
+  | { kind: 'set_color'; rgb: HouseRgb; white?: number | undefined }
   | {
       kind: 'set_cover';
       position?: number | undefined;

@@ -43,6 +43,7 @@ import {
   type HouseServiceInstanceInfo,
   type HouseServiceRequest,
   HouseServiceRequest as HouseServiceRequestSchema,
+  type HouseSettingsResponse,
   type HouseSetupTurn,
   houseServerSetupTurnWaitMs,
   topics,
@@ -902,6 +903,9 @@ describe('Whombat House native engine & session ops', () => {
     expect(overview.summary.lightsTotal).toBe(1);
     expect(overview.summary.lightsOn).toBe(0);
     expect(overview.sourcesNotAnswering).toEqual([]);
+    // The source counts the rooms its own devices are in, not the whole house's.
+    const settingsOut = okOut<HouseSettingsResponse>(await owner.request('house.settings', { params: B }));
+    expect(settingsOut.sources.find((s) => s.id === hueSourceId)?.roomCount).toBe(1);
 
     const roomId = overview.groups.flatMap((g) => g.rooms)[0]?.id as string;
     expect(roomId).toBeTruthy();

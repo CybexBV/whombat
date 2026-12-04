@@ -26,6 +26,7 @@ import {
 } from '@whombat/core';
 import type { HouseAutomationsSetWatchBody, HouseAutomationWatchCheckView } from '@whombat/core/contracts';
 import { AGENT, BURROW_ID, mara } from '@whombat/fixtures';
+import { deviceLocale } from '../i18n/locale';
 import { DEFAULT_CHAT_ID } from './assistant';
 
 const json = (body: unknown, status = 200) =>
@@ -72,8 +73,12 @@ const FIX: Pick<RecipeFix, 'mode' | 'minImportance' | 'maxPerDay' | 'merge'> = {
 const houseDefinitionOf = (house: NonNullable<AutomationDefinition['house']>) =>
   AutomationDefinition.parse({ version: 1, conversationId: DEFAULT_CHAT_ID, triggers: [], steps: [], house });
 
-const houseGlance = (definition: AutomationDefinition) =>
-  automationGlance(definition, { conversationTitle: (id) => (id === DEFAULT_CHAT_ID ? 'Chat' : undefined) });
+const houseGlance = (definition: AutomationDefinition, locale?: string) =>
+  automationGlance(
+    definition,
+    { conversationTitle: (id) => (id === DEFAULT_CHAT_ID ? 'Chat' : undefined) },
+    locale,
+  );
 
 const HALL_LIGHTS = houseDefinitionOf({
   revision: 2,
@@ -133,11 +138,18 @@ const GARDEN_HOUSE: AutomationHouseState = {
   pendingSince: ago(0.3),
 };
 
-/** What Whombat watches for house automations, as the server words its three checks. */
-const HOUSE_WATCH_TITLES: Record<HouseAutomationWatchCheckView['id'], string> = {
-  'house.automation_failed': 'House automation failed',
-  'house.automation_refused': 'House automation action refused',
-  'house.automation_deadline_failed': 'Watering valve or siren didn’t switch off',
+/** What Whombat watches for house automations, as the server words its three checks in the box's language. */
+const HOUSE_WATCH_TITLES: Record<'en' | 'nl', Record<HouseAutomationWatchCheckView['id'], string>> = {
+  en: {
+    'house.automation_failed': 'A house automation didn’t work',
+    'house.automation_refused': 'A house automation was stopped',
+    'house.automation_deadline_failed': 'A watering valve or siren is still on',
+  },
+  nl: {
+    'house.automation_failed': 'Een huisautomatisering werkte niet',
+    'house.automation_refused': 'Een huisautomatisering werd tegengehouden',
+    'house.automation_deadline_failed': 'Een sproeiklep of sirene staat nog aan',
+  },
 };
 
 function houseWatch(): HouseAutomationWatchCheckView[] {
@@ -145,7 +157,7 @@ function houseWatch(): HouseAutomationWatchCheckView[] {
     ['house.automation_failed', 'house.automation_refused', 'house.automation_deadline_failed'] as const
   ).map((id) => {
     const startsOn = id !== 'house.automation_refused';
-    return { id, title: HOUSE_WATCH_TITLES[id], on: startsOn, startsOn };
+    return { id, title: HOUSE_WATCH_TITLES.en[id], on: startsOn, startsOn };
   });
 }
 
@@ -307,9 +319,25 @@ export interface AutomationFixtures {
   ): Response | null;
 }
 
-export function createAutomationFixtures(): AutomationFixtures {
+export function createAutomationFixtures(
+  options: {
+    /** The box's language. The demo box has none of its own, so it speaks the phone's, as the app does. */
+    locale?: () => string;
+  } = {},
+): AutomationFixtures {
+  const locale = options.locale ?? (() => deviceLocale());
   let list = automations();
   let watch = houseWatch();
+  // The server words a house automation's trigger and its checks in the box's language, so the demo world does too.
+  const worded = (a: Automation): Automation => {
+    if (!a.house || !a.definition) return a;
+    const glance = houseGlance(a.definition, locale());
+    return { ...a, glance, triggerSummary: glance.trigger };
+  };
+  const wordedWatch = () => {
+    const titles = locale().startsWith('nl') ? HOUSE_WATCH_TITLES.nl : HOUSE_WATCH_TITLES.en;
+    return watch.map((c) => ({ ...c, title: titles[c.id] }));
+  };
   // House automations switched on or off, and when: the demo world's house answers a few seconds later.
   const houseChangedAt = new Map<string, number>();
   const settleHouse = () => {
@@ -327,23 +355,28 @@ export function createAutomationFixtures(): AutomationFixtures {
       settleHouse();
       switch (id) {
         case 'house.automations.watch':
-          return json({ checks: watch });
+          return json({ checks: wordedWatch() });
         case 'house.automations.setWatch': {
           const b = JSON.parse(String(init?.body ?? '{}')) as HouseAutomationsSetWatchBody;
           watch = watch.map((c) => (c.id === b.checkId ? { ...c, on: b.on } : c));
           return json({ checkId: b.checkId, on: b.on });
         }
         case 'automations.list':
-          return json({ automations: list });
+          return json({ automations: list.map(worded) });
         case 'automations.get': {
           const found = list.find((a) => a.id === params.id);
           return found
-            ? json({ automation: found, versions: [], webhookUrl: null })
+            ? json({ automation: worded(found), versions: [], webhookUrl: null })
             : json({ error: { code: 'not_found', message: 'No such automation' } }, 404);
         }
         case 'automations.runs': {
           const of = new URL(url ?? 'http://x/').searchParams.get('automation');
-          return json({ runs: list.filter((a) => !of || a.id === of).flatMap(runsOf) });
+          return json({
+            runs: list
+              .filter((a) => !of || a.id === of)
+              .map(worded)
+              .flatMap(runsOf),
+          });
         }
         case 'automations.setEnabled': {
           const { enabled } = JSON.parse(String(init?.body ?? '{}')) as { enabled?: boolean };
@@ -358,7 +391,7 @@ export function createAutomationFixtures(): AutomationFixtures {
               : {}),
           };
           list = list.map((a) => (a.id === next.id ? next : a));
-          return json({ automation: next, versions: [], webhookUrl: null });
+          return json({ automation: worded(next), versions: [], webhookUrl: null });
         }
         default:
           return null;

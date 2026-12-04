@@ -175,9 +175,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 67 is re-matching payments after their invoice is booked and the double check on costs
  * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
  * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
- * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 is the screens' Software page (the `software` widget and its `flows` view).
+ * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 extends house automations with light white levels, trigger ids and
+ * `trigger` conditions, calendar `months` on time checks, live reading `parts` on notify steps, and `source` on
+ * `set_media`; minor 70 is the screens' Software page (the `software` widget and its `flows` view).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 69 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 70 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -469,6 +471,13 @@ export const FINANCE_REMATCH_MINOR = 67;
 export const FINANCE_COST_ANSWERS_MINOR = 68;
 
 /**
+ * Session protocol minor (major 5) extending house automations with light `white` levels, trigger ids and `trigger`
+ * conditions, `months` on time checks, live reading `parts` on notify steps, and `source` on `set_media`. Older apps
+ * below this minor do not receive house definitions using these additions.
+ */
+export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 69;
+
+/**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
  * is on screen (`viewing.set`) and offers what someone hears about a channel (`channels.setNotify`, a channel's
  * `notify`).
@@ -589,7 +598,7 @@ export const WEATHER_NEWS_MINOR = 16;
  * (Whombat software-page.md). A box leaves both out of what an older session reads and puts a Software widget back where
  * it was when such an app saves a layout.
  */
-export const SOFTWARE_PAGE_MINOR = 69;
+export const SOFTWARE_PAGE_MINOR = 70;
 
 /** Session protocol minor (major 5) that checks for updates on demand (`appliance.update.check`); an app checks it first. */
 export const UPDATE_CHECK_MINOR = 13;

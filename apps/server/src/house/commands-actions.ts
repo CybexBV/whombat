@@ -666,6 +666,8 @@ async function prepareAndRunHouseAction(
           : house.temperatureUnit,
       temperatureUnit: capabilityUnit,
       entityCategory: cap.meta.entityCategory,
+      haPlatform: cap.meta.haPlatform,
+      mediaSources: cap.meta.mediaSources,
     });
     doorAuditTitle = preview.title;
   }

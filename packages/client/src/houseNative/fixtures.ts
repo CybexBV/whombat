@@ -645,6 +645,7 @@ export function createHouseNativeFixtureWorld(
         answering: i.answering,
         downSince: i.downSince,
         deviceCount: i.devices.length,
+        roomCount: new Set(i.devices.map((d) => d.roomId).filter(Boolean)).size,
         temperatureUnit: 'C',
       })) as HouseSourceSummary[];
 

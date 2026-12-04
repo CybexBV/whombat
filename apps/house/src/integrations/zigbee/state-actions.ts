@@ -1,12 +1,13 @@
 // Pure state translation (zigbee-herdsman-converters property maps -> HouseCapabilityState), colour/mireds
 // conversion helpers, and action payload translation (HouseActionCommand -> ZHC `toZigbee` payloads).
-import type {
-  HouseActionCommand,
-  HouseActionErrorCode,
-  HouseCapabilityState,
-  HouseCoverState,
-  HouseLockState,
-  HouseRgb,
+import {
+  type HouseActionCommand,
+  type HouseActionErrorCode,
+  type HouseCapabilityState,
+  type HouseCoverState,
+  type HouseLockState,
+  type HouseRgb,
+  mixRgbWhite,
 } from '@whombat/core';
 import type { CapabilityBinding } from './exposes.js';
 
@@ -413,7 +414,8 @@ export function buildZigbeeActionPayload(
         }
         if (action.rgb !== undefined) {
           if (!capability.meta.supportsColor) return { ok: false, errorCode: 'unsupported', detail: null };
-          msg.color = { r: action.rgb[0], g: action.rgb[1], b: action.rgb[2] };
+          const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
+          msg.color = { r: rgb[0], g: rgb[1], b: rgb[2] };
         }
         return { ok: true, message: msg, isDoorCommand: false };
       }
@@ -451,13 +453,15 @@ export function buildZigbeeActionPayload(
           },
           isDoorCommand: false,
         };
-      case 'set_color':
+      case 'set_color': {
         if (!capability.meta.supportsColor) return { ok: false, errorCode: 'unsupported', detail: null };
+        const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
         return {
           ok: true,
-          message: { color: { r: action.rgb[0], g: action.rgb[1], b: action.rgb[2] } },
+          message: { color: { r: rgb[0], g: rgb[1], b: rgb[2] } },
           isDoorCommand: false,
         };
+      }
       default:
         return { ok: false, errorCode: 'unsupported', detail: null };
     }

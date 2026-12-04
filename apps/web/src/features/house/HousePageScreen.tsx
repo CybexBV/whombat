@@ -15,6 +15,7 @@ import {
   formatHouseTemp,
   HOUSE_SETUP_PATH,
   houseAlarmArmNotice,
+  houseAlarmSummaryLine,
   houseAlarmUrgent,
   houseAlarmWords,
   houseDeviceTileLit,
@@ -221,6 +222,8 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
 
   const doors = overview.doors ?? [];
   const urgentAlarms = doors.filter(houseAlarmUrgent);
+  // A sounding alarm is named before anything else.
+  const alarmLine = houseAlarmSummaryLine(doors, locale);
   const calmDoors = doors.filter((door) => !houseAlarmUrgent(door));
   const alarmCard = (door: HouseDoorSummary) => (
     <HouseAlarmCard
@@ -314,8 +317,9 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
       <header className={styles.hhead}>
         <div>
           <h1>{t('house.place')}</h1>
-          {summaryParts.length > 0 || needsLook ? (
+          {summaryParts.length > 0 || needsLook || alarmLine ? (
             <div className={styles.sum}>
+              {alarmLine ? <span className={later.sumBad}>{alarmLine}</span> : null}
               {needsLook ? <span className={later.sumWarn}>{needsLook}</span> : null}
               {summaryParts.map((part) => (
                 <span key={part}>{part}</span>
@@ -345,6 +349,13 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
       </header>
 
       <main className={styles.hbody} aria-label={overview.name}>
+        {urgentAlarms.length > 0 ? (
+          // While it sounds or waits to be disarmed, the alarm comes first where nobody can miss it.
+          <section aria-label={houseAlarmWords(locale).title}>
+            <div className={styles.doors}>{urgentAlarms.map(alarmCard)}</div>
+          </section>
+        ) : null}
+
         {downWords ? (
           <div className={styles.alert} role="status">
             <div className={styles.alertBody}>
@@ -371,13 +382,6 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           }
         />
 
-        {urgentAlarms.length > 0 ? (
-          // While it sounds or counts down, the alarm sits at the top where nobody can miss it.
-          <section aria-label={houseAlarmWords(locale).title}>
-            <div className={styles.doors}>{urgentAlarms.map(alarmCard)}</div>
-          </section>
-        ) : null}
-
         <section aria-labelledby="house-foryou-heading">
           <div className={styles.sh}>
             <h2 id="house-foryou-heading">{t('house.forYou')}</h2>
@@ -388,7 +392,12 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   })
                 : t('house.forYouOwnRow')}
             </span>
-            <button type="button" className={styles.shLink} onClick={() => setEditing((v) => !v)}>
+            <button
+              type="button"
+              className={styles.shLink}
+              aria-label={`${editing ? t('house.forYouDone') : t('house.forYouChange')}: ${t('house.forYou')}`}
+              onClick={() => setEditing((v) => !v)}
+            >
               {editing ? t('house.forYouDone') : t('house.forYouChange')}
             </button>
           </div>
@@ -563,6 +572,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={cx(styles.btn, styles.btnSm, styles.tileRun)}
                             disabled={buttons.disabled || doorBusy}
+                            aria-label={`${formatHouseDoorAction(primaryAction.kind, locale)}: ${tile.name}`}
                             onClick={() =>
                               onDoorPress(
                                 tile.deviceId,
@@ -651,6 +661,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={cx(styles.btn, styles.btnSm, styles.tileRun)}
                             disabled={taps.busy(tile.capabilityId)}
+                            aria-label={`${formatHouseDoorAction(quick.command, locale)}: ${tile.name}`}
                             onClick={() =>
                               void taps.runOnce(tile.capabilityId, quick.command, () =>
                                 act.mutateAsync({
@@ -796,6 +807,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={cx(styles.btn, styles.btnSm)}
                             disabled={buttons.disabled || doorBusy}
+                            aria-label={`${formatHouseDoorAction(action.kind, locale)}: ${door.name}`}
                             onClick={() =>
                               onDoorPress(
                                 door.deviceId,

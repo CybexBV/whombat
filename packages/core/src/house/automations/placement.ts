@@ -246,6 +246,16 @@ function inspectStep(
     for (const a of scene.actions) classifyCapabilityEngine(a.deviceId, a.capabilityId, lookup, sr, rf);
     return { serverReasons: [...sr], refusals: [...rf], expandedSteps: 1, subDepth: 0 };
   }
+  if (step.kind === 'notify' && step.parts) {
+    const sr = new Set<HousePlacementReasonCode>();
+    const rf = new Set<HousePlacementRefusalCode>();
+    for (const part of step.parts) {
+      if (part.kind === 'reading') {
+        classifyCapabilityEngine(part.deviceId, part.capabilityId, lookup, sr, rf);
+      }
+    }
+    return { serverReasons: [...sr], refusals: [...rf], expandedSteps: 1, subDepth: 0 };
+  }
   if (step.kind === 'foreign') {
     return { serverReasons: ['uses_server_feature'], refusals: [], expandedSteps: 1, subDepth: 0 };
   }

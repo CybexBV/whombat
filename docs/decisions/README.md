@@ -254,7 +254,7 @@ them. How the split was made: `docs.md`.
 - `house-automation-model-2.md` — branches, waits and loops in House automations: the steps, how the engine runs them,
   and how Home Assistant's come over.
 - `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
-  rewritten automations, moving back, and Home Assistant's automations.
+  rewritten automations, moving back, Home Assistant's automations, and KNX entities moved one by one.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
 - `house-history.md` — the history of House's readings and its energy figures: the tables, the recorder, reads, and
   Home Assistant's statistics brought along.
@@ -265,7 +265,8 @@ them. How the split was made: `docs.md`.
 - `house-settings.md` — House settings' Doors and gates and Technical: the lists, the owner's mark, Technical's order;
   and what an automation's page says while the house is still taking a change.
 - `house-ha-automations.md` — Home Assistant's automations, scripts, scenes and helpers brought over: the translator,
-  the proposal, turning the brought-over one on (it becomes the box's own) and the original off.
+  the proposal, turning the brought-over one on (it becomes the box's own) and the original off, and what Whombat does
+  when Home Assistant turns the original back on.
 - `house-hue.md`, `house-shelly.md`, `house-homewizard.md`, `house-esphome.md`, `house-knx.md`, `house-nibe.md`,
   `house-sonos.md`, `house-motionblinds.md`, `house-doorbird.md`, `house-matter.md`, `house-zigbee.md`,
   `house-zwave.md` — the native integrations, one file each: how each talks to its devices, how it is set up, and what
