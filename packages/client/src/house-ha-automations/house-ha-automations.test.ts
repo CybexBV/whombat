@@ -2,7 +2,12 @@ import { HOUSE_ALLOWLIST_REFUSAL_CODES, HOUSE_HA_CHANGE_CODES, HOUSE_HA_REASON_C
 import { HOUSE_HA_AUTOMATIONS_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
-import { houseHaAutomationsAvailable, houseHaAutomationsRefusal, houseHaAutomationsText } from './index';
+import {
+  houseHaAutomationsAvailable,
+  houseHaAutomationsRefusal,
+  houseHaAutomationsText,
+  houseHaFix,
+} from './index';
 
 const SUMMARY = {
   triggers: [
@@ -109,5 +114,22 @@ describe('house Home Assistant automations in the apps', () => {
     expect(nl.helperNow).toContain('21,5');
     expect(nl.steps[0]).not.toBe(en.steps[0]);
     for (const line of [...nl.triggers, ...nl.conditions, ...nl.steps]) expect(line).not.toMatch(/\{\w+\}/);
+  });
+});
+
+describe('placing what an automation needs', () => {
+  it('offers marking an unmarked switch, and placing or marking a device only the owner may use', () => {
+    const base = { code: 'allowlist_refused' as const, deviceId: 'hdv_pump', targetName: 'Pond pump' };
+    expect(houseHaFix({ ...base, allowlistCode: 'switch_unmarked' })).toEqual({
+      deviceId: 'hdv_pump',
+      name: 'Pond pump',
+      kind: 'mark',
+    });
+    expect(houseHaFix({ ...base, allowlistCode: 'cover_unmarked' })?.kind).toBe('mark');
+    expect(houseHaFix({ ...base, allowlistCode: 'owner_only_capability' })?.kind).toBe('place_or_mark');
+    // Never for a safety rule the owner can't change here, nor without the device.
+    expect(houseHaFix({ ...base, allowlistCode: 'door_not_allowed' })).toBeNull();
+    expect(houseHaFix({ code: 'allowlist_refused', allowlistCode: 'switch_unmarked' })).toBeNull();
+    expect(houseHaFix({ code: 'unmapped_device', deviceId: 'hdv_pump' })).toBeNull();
   });
 });

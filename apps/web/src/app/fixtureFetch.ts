@@ -55,7 +55,12 @@ import { type FirstDayFixture, firstDayFixtureOf } from './firstDayFixtures';
 import { createGatewayFixtures, type GatewayFixtureKind } from './gatewayFixtures';
 import { createHostFixtures } from './hostFixtures';
 import { createHostsFixtureLayer, type HostsFixtureLayer } from './hostsFixtures';
-import { createHouseFixtures, type HouseFixtureKind, type HouseNativeFixtureKind } from './houseFixtures';
+import {
+  createHouseFixtures,
+  type HouseFixtureKind,
+  type HouseMovingFixtureKind,
+  type HouseNativeFixtureKind,
+} from './houseFixtures';
 import { createInboxFixtures } from './inboxFixtures';
 import { createKeptSiteFixtures } from './keptSiteFixtures';
 import { createLocalModelFixtures } from './localModelFixtures';
@@ -368,6 +373,8 @@ export interface WebFixtureOptions {
   houseNative?: HouseNativeFixtureKind;
   /** How long a made-up button press or pairing window waits before it answers (ms). */
   houseNativeWaitMs?: number;
+  /** Moving devices off Home Assistant and its automations (`houseFixtures.ts`): `seeded`, else `off`. */
+  houseMoving?: HouseMovingFixtureKind;
   /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
@@ -1057,6 +1064,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
       kind: options.house,
       native: options.houseNative,
       nativeWaitMs: options.houseNativeWaitMs,
+      moving: options.houseMoving,
     });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);

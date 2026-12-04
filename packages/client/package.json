@@ -56,6 +56,7 @@
     "./house-ha-automations/react": "./src/house-ha-automations/react.ts",
     "./house-moving": "./src/house-moving/index.ts",
     "./house-moving/react": "./src/house-moving/react.ts",
+    "./house-moving/fixtures": "./src/house-moving/fixtures.ts",
     "./skill-library": "./src/skillLibrary/index.ts",
     "./skill-library/react": "./src/skillLibrary/react.ts",
     "./skill-library/fixtures": "./src/skillLibrary/fixtures.ts",
