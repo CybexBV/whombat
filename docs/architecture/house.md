@@ -149,7 +149,8 @@ state and people's coordinates never enter Postgres.
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
     `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
-    `presence.ts`, `alerts.ts`, `stills.ts`, `index.ts`.
+    `presence.ts`, `alerts.ts`, `stills.ts`, `apple-home.ts`, `apple-home-feeder.ts`, `apple-home-principal.ts`,
+    `index.ts`.
 - Desk widget bridge: `apps/server/src/desk/widgets/house-ha.ts` (wired through `desk/widgets/things.ts` and
   `things/kinds/home/ha-controls.ts`) overlays Home Assistant desk widgets (`controls`, `home-now`, `rooms`, `cameras`,
   and `forecast`'s current reading) from House's live snapshot and routes Home Assistant control actions (`ha-switch`,
@@ -161,8 +162,8 @@ state and people's coordinates never enter Postgres.
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
   `0082_house_inventory`, `0083_house_scenes`, `0084_house_presence_alerts`, `0085_house_room_screens`,
   `0086_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
-  `house_sources.native_integration`), `0087_house_alarm`, `0088_house_ha_automations` and `0089_house_moving`:
-  `houses` (including `spot`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`,
+  `house_sources.native_integration`), `0087_house_alarm`, `0088_house_ha_automations`, `0089_house_moving` and `0090_house_apple_home`:
+  `houses` (including `spot` and, from `0090_house_apple_home`, `apple_home`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`,
   `house_rooms`, `house_devices` (including `name_number`, and from `0089_house_moving` the Home Assistant registry ids
   `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's `origin_ha_*` columns),
   `house_capabilities` (including `phase`, `cold_watch` and a moved capability's `origin_ha_entity_id`),
@@ -191,7 +192,8 @@ state and people's coordinates never enter Postgres.
     migrations and a stored compatibility floor (`store_version`, `store_floor`), `instances` with AES-256-GCM sealed
     config (fresh 12-byte random nonce per write, AAD binding instance id and integration), `instance_kv` for each
     instance's sealed keys (`ctx.store`), `integration_ports`, `cached_devices` and `cached_states` for immediate
-    readings across restarts, and the SHA-256 hash of the service token bound on the first `hello`. The cache is
+    readings across restarts, `service_kv` (sealed key-value entries per service scope, such as the Apple Home bridge's
+    pairing data under `apple_home`), and the SHA-256 hash of the service token bound on the first `hello`. The cache is
     written with `synchronous = NORMAL`; config, keys, the token, ports and the pause flag with `FULL`.
   - `host/host.ts` and `net/` (`interfaces.ts`, `mdns.ts`, `ssdp.ts`, `fetch.ts`, `serial.ts`): runs every integration
     listed in `INTEGRATIONS` (`src/integrations/index.ts`); gives each integration its own `listenerPorts` from
@@ -220,7 +222,8 @@ state and people's coordinates never enter Postgres.
 - **Socket wire contract (`packages/core/src/house/service-contract.ts`)**: versioned Zod JSON lines accepting the
   current and previous protocol version (`hello`, `status`, `discover`, `setup.begin`/`continue`/`cancel`,
   `setup.file`/`fileDone`, `instance.remove`/`enable`/`disable`, `device.remove`, `devices`, `act`, `still`, `export`,
-  `quarantine`, `network`, plus the four push events). Line limits are 16 KiB before authentication and 16 MiB after;
+  `quarantine`, `network`, the Apple Home methods `homekit.configure`/`update`/`status`/`unpair`/`reset`/`answer`,
+  plus the push events, `homekit_act` and `homekit_status` among them). Line limits are 16 KiB before authentication and 16 MiB after;
   setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
   otherwise): the house service starts it only before then and otherwise answers `not_reached`.
 - **Server native engine and setup ops (session minor `51`, owner only)**:
@@ -672,6 +675,54 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   mDNS to the required `bind` interfaces (while `hap-nodejs` listens on `0.0.0.0`/`::` behind the house service's
   firewall), catches TCP listen errors with a timeout, serializes `start`/`stop`/`rebind`/`unpair`/`reset`, unlinks
   rebuilt accessories' `ControllerStorage`, and exposes the setup code and `X-HM://` QR payload.
+- **Running in the house service (`apps/house/src/host/apple-home.ts`)**: `AppleHomeHost` holds one bridge per box and
+  follows what the server says over the socket. `homekit.configure { enabled, houseId, picks, snapshot }` turns it on
+  or off and replaces the picks and the house; `homekit.update` carries a new house or only changed states. When on,
+  it imports `apps/house/src/homekit/`: the esbuild bundle is one file, and its `hap-nodejs` part is evaluated on
+  that first import only. It takes its port from the listener block under the port owner `service:apple_home` (kept
+  across restarts, the first free port after SSDP's, `21001` by default), binds mDNS to the box's home-network
+  address, and keeps every HAP key in the sealed `service_kv` scope `apple_home`. The scope also records the house id
+  it belongs to: before a bridge starts for a house the scope doesn't name (another house, or keys kept without a
+  house), the scope is wiped, so pairings never carry over to another house; a reset while off keeps only that house
+  id. Each step runs one at a time; a busy port, a missing home
+  network, a failed import or a failed start becomes `failed` with a `problem` and a retry with backoff, never a
+  crash. A paused (restored) house service stops the bridge until it is released. Status changes go to the server as
+  `homekit_status` pushes; `homekit.status { withPairing }` reads the status, with the setup code and QR payload only
+  when asked. Every HAP write becomes a `homekit_act` push (`requestId`, `houseId`, `deviceId`, `capabilityId`,
+  `action`, `notAfter` 8 s ahead) and resolves when the server sends `homekit.answer`. Without a connected server it
+  fails at once; with no answer after 8.5 s it reports not confirmed, before the Home app gives up on the write at
+  9 s. When the server has been gone 30 s, every bridged
+  device shows as unavailable until it is back.
+- **Feeding and acting from the server (`apps/server/src/house/apple-home*.ts`)**: the owner's settings are
+  `houses.apple_home` (`{ enabled, picks }`, `HouseAppleHomeSettings` in `@whombat/core`), written only by
+  `house.appleHome.set` through the commit pipeline, which refuses more than 149 distinct picked devices
+  (`too_many_devices`, worded in the owner's language). One house per box may have Apple Home on. `AppleHomeFeeder`
+  (owned by `HouseService`, listening to `NativeHouseEngine`) sends `homekit.configure` with the picked devices of
+  that house (every source, Home Assistant included, in pick order, each with only the capabilities Apple Home shows,
+  and every room for names) whenever the socket connects or the settings change, also sending `enabled: false` on
+  connect so a bridge left on by an earlier setting stops. While the house service is connected but refuses, it tries
+  again with backoff (2 s doubling to 60 s), and at once when a `homekit_status` push arrives. It reads the house with
+  `loadHouseSnapshot`'s `deviceIds`, loading only the picked devices (no outside weather). Only changes that touch a
+  picked device reach it: state changes of a picked device's entity or native capability (the engines name them),
+  health changes of its source, and structural changes (`emitReset`); a change during set-up is fed right after it.
+  They go out throttled: a structural change, or more changed states than one `homekit.update` carries (4000), sends
+  the whole house, otherwise only changed states. A `homekit_act` push runs as the burrow's system principal “Apple
+  Home” (`system = 'apple_home'`) through `house.act` or `house.door` with its `notAfter`, after the server checks
+  again, against fresh settings and the one device read, that the device is picked and that the door rules
+  (`checkAppleHomeWrite`) let the command through; the answer goes back with `homekit.answer`. That principal acts as
+  a member whose permissions follow the picks (`see` and `use`, `doors` only when a picked door can act), so the
+  owner's climate limits, `modeActedWith`, read-only rules and action records apply. Inside the commit, and again
+  before sending, `validateHouseActionTarget` reads the picks as they are then and lets an Apple Home action through
+  only for an everyday pick or a picked door whose policy allows the command (`appleHomeActionAllowed`). `house.act`
+  and `house.door` refuse an action past its `notAfter` (`not_reached`) at commit and again before sending. Having Apple Home on keeps the house
+  service's manager marker on (turning it off lets the marker go when nothing else uses the house service), and the release gate that guards native setup guards turning it on.
+- **Owner-only ops (session minor `55`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status with the setup code, QR
+  payload and paired controllers; a secret op), `house.appleHome.set` (on/off and picks, receipt),
+  `house.appleHome.devices` (paged candidates with how each would show and what is picked),
+  `house.appleHome.fromHa` (picks suggested from Home Assistant's HomeKit Bridge: `readHaAppleHomeBridges` reads
+  the stored inventory, each bridge's filter matched with `appleHomeBridgesForEntities`; nothing is saved until the owner sets picks), `house.appleHome.unpair` (one controller or all) and
+  `house.appleHome.reset` (a new bridge and setup code; a secret op). Unpair and reset are never resent. The apps read
+  `house.appleHome` again for the bridge's status; no realtime event carries it.
 
 ## Home Assistant automations
 
@@ -789,8 +840,9 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   system principal) for the trigger scan. A `house` step acts through `house.act` as the automation's publisher
   (`automations/house-step.ts`); one found running after a restart is marked not confirmed and never sent again. Both,
   and the switch, wait for `houseMovingReady` on the release gate.
-- **Gates**: take-over integrations need `registerHouseAutomationsReady` and devices in Home Assistant's Apple Home
-  bridge need `registerHouseAppleHomeBridgeReady`; both start closed until the part that provides them registers.
+- **Gates (`move-gates.ts`)**: take-over integrations need `registerHouseAutomationsReady` and devices in Home
+  Assistant's Apple Home bridge need `registerHouseAppleHomeBridgeReady`, which `AppleHomeFeeder` sets while Whombat's
+  own bridge is `running`; both start closed until the part that provides them registers.
 - **Access**: every `house.move.*` op is the owner's, at session minor 54 (`HOUSE_MOVING_MINOR`), never an MCP tool;
   `switch`, `confirm` and `rollback` are never resent. The apps use
   `@whombat/client/house-moving` and its React hooks.

@@ -930,3 +930,77 @@ export async function pruneExpiredInventoryTokens(
   }
   return total;
 }
+
+/** At most this many of Home Assistant's HomeKit Bridges are offered as a start for Whombat's Apple Home. */
+const APPLE_HOME_HA_BRIDGES_MAX = 20;
+
+/**
+ * Home Assistant's own HomeKit Bridges for a burrow, from the stored inventory reads, each with the entity ids it shows
+ * in Apple Home: the entities the read named and the house's own capabilities of that source, matched against the
+ * bridge's filter (or its sample when the filter couldn't be read). Null when no inventory read is stored.
+ */
+export async function readHaAppleHomeBridges(
+  services: Services,
+  burrowId: string,
+): Promise<{ id: string; name: string; entityIds: string[] }[] | null> {
+  const [house] = await services.db
+    .select({ id: houses.id })
+    .from(houses)
+    .where(eq(houses.burrowId, burrowId));
+  if (!house) return null;
+  const rows = await services.db
+    .select({ sourceId: houseInventories.sourceId, snapshot: houseInventories.snapshot })
+    .from(houseInventories)
+    .innerJoin(houseSources, eq(houseSources.id, houseInventories.sourceId))
+    .where(
+      and(
+        eq(houseInventories.houseId, house.id),
+        eq(houseSources.engine, 'homeassistant'),
+        eq(houseSources.enabled, true),
+        isNotNull(houseInventories.snapshot),
+      ),
+    );
+  const read = rows.filter(
+    (r): r is { sourceId: string; snapshot: HouseInventoryStoredSnapshot } => !!r.snapshot,
+  );
+  if (read.length === 0) return null;
+
+  const capRows = await services.db
+    .select({ sourceId: houseDevices.sourceId, entityId: houseCapabilities.entityId })
+    .from(houseCapabilities)
+    .innerJoin(houseDevices, eq(houseDevices.id, houseCapabilities.deviceId))
+    .where(
+      and(
+        eq(houseCapabilities.houseId, house.id),
+        inArray(
+          houseDevices.sourceId,
+          read.map((r) => r.sourceId),
+        ),
+        isNotNull(houseCapabilities.entityId),
+      ),
+    );
+
+  const out: { id: string; name: string; entityIds: string[] }[] = [];
+  for (const { sourceId, snapshot } of read) {
+    const known = new Set<string>(Object.keys(snapshot.entityNames));
+    for (const bridge of snapshot.appleHomeBridges) for (const eid of bridge.sampleEntities) known.add(eid);
+    for (const c of capRows) if (c.sourceId === sourceId && c.entityId) known.add(c.entityId);
+
+    const byBridge = new Map<string, { id: string; name: string; entityIds: string[] }>();
+    for (const eid of known) {
+      for (const ref of appleHomeBridgesForEntities(snapshot, [eid])) {
+        let entry = byBridge.get(ref.id);
+        if (!entry) {
+          entry = { id: ref.id, name: ref.name, entityIds: [] };
+          byBridge.set(ref.id, entry);
+        }
+        entry.entityIds.push(eid);
+      }
+    }
+    for (const entry of byBridge.values()) {
+      if (out.length >= APPLE_HOME_HA_BRIDGES_MAX) break;
+      out.push(entry);
+    }
+  }
+  return out;
+}

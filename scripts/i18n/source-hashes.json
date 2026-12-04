@@ -15279,6 +15279,7 @@
   "server:house.alarm.fired.smoke.room": "e2c6bd696408831e",
   "server:house.alarm.fired.waterLeak.noRoom": "04aa569aee332d76",
   "server:house.alarm.fired.waterLeak.room": "c7568f2bd514c7d2",
+  "server:house.appleHome.tooMany": "236d08128de06200",
   "server:look.busy": "b486df0dca496879",
   "server:look.closed": "2c15a80576298bf1",
   "server:look.failed": "4ba48e8ac0a37ca2",

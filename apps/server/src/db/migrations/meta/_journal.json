@@ -631,6 +631,13 @@
       "when": 1796351500000,
       "tag": "0089_house_moving",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1796352000000,
+      "tag": "0090_house_apple_home",
+      "breakpoints": true
     }
   ]
 }

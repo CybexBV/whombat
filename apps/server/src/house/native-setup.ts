@@ -112,8 +112,8 @@ function setupOver(services: Services, rec: ActiveSetupRecord, now: number): boo
   return false;
 }
 
-/** The setups still open: a hub's removal leaves the house service running for them. */
-function openSetupCount(services: Services): number {
+/** The setups still open: a hub's removal, or Apple Home turned off, leaves the house service running for them. */
+export function openSetupCount(services: Services): number {
   const now = services.clock().getTime();
   let open = 0;
   for (const rec of setupRegistries.get(services)?.values() ?? []) {

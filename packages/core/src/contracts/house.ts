@@ -92,6 +92,7 @@ import {
 } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { houseAlarmEndpoints } from './house-alarm.js';
+import { houseAppleHomeEndpoints } from './house-apple-home.js';
 import { houseHaAutomationsEndpoints } from './house-ha-automations.js';
 import { houseMoveEndpoints } from './house-moving.js';
 
@@ -1155,6 +1156,8 @@ export const houseEndpoints = {
   ...houseAlarmEndpoints,
 
   ...houseHaAutomationsEndpoints,
+
+  ...houseAppleHomeEndpoints,
 } as const;
 
 export type HouseApiOpName = `house.${keyof typeof houseEndpoints & string}`;

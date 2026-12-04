@@ -9,6 +9,7 @@
  * - `house.prune_actions`: drops action records and resolved alert episodes older than 30 days.
  */
 import {
+  appleHomeActionAllowed,
   classifyCapability,
   doorActionsForCapability,
   effectiveClimateLimits,
@@ -58,6 +59,7 @@ import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow, shortName } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
 import { houseViewerForPrincipal } from './access';
+import { appleHomeAccessFor } from './apple-home-principal';
 import { houseServiceFor } from './service';
 import { evaluateDeviceVisibility } from './visibility';
 
@@ -220,7 +222,10 @@ export async function validateHouseActionTarget(
   },
 ) {
   const phase = params.phase ?? 'commit';
-  const viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
+  let viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
+  // Apple Home's signer acts only on the devices the owner showed there, and only while Apple Home is on.
+  const appleHome = viewer ? null : await appleHomeAccessFor(db, params.burrowId, params.actorId);
+  viewer ??= appleHome?.viewer ?? null;
   if (!viewer) {
     if (phase === 'continuation') {
       throw taggedError('forbidden', 'not_allowed', 'You are no longer allowed to run that control.');
@@ -310,6 +315,19 @@ export async function validateHouseActionTarget(
   }
   if (params.op === 'house.door' && classification.doorKind === null) {
     throw taggedError('bad_request', 'not_allowed', 'This control is not a door, lock or gate.');
+  }
+  // The picks as they are now, not as they were when Apple Home asked: a door made read-only meanwhile stays shut.
+  if (
+    appleHome &&
+    !appleHomeActionAllowed(
+      appleHome.settings.picks,
+      dev.id,
+      classification.doorKind,
+      params.action,
+      cap.meta.needsCode === true,
+    )
+  ) {
+    throw taggedError('forbidden', 'not_allowed', 'Apple Home may not do that.');
   }
 
   const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;
@@ -434,8 +452,15 @@ async function prepareAndRunHouseAction(
     capabilityId: string;
     action: HouseActionCommand;
     expectedCallTarget?: string | null;
+    notAfter?: string;
   },
 ): Promise<HouseActionResult> {
+  // A write with a deadline (Apple Home's) that comes too late is never sent: a door must not move long after a tap.
+  const notAfter = input.notAfter ? Date.parse(input.notAfter) : null;
+  if (notAfter !== null && ctx.now.getTime() > notAfter) {
+    throw taggedError('conflict', 'not_reached', 'That came too late to send.');
+  }
+
   // Check whether this target is Whombat's built-in house alarm mode before querying external devices.
   const [alarmRow] = await tx
     .select()
@@ -689,6 +714,9 @@ async function prepareAndRunHouseAction(
       if (rechecked.src.id !== sourceId || rechecked.src.engine !== engineKind) {
         outcome = 'failed';
         errorCode = 'source_changed';
+      } else if (notAfter !== null && services.clock().getTime() > notAfter) {
+        outcome = 'failed';
+        errorCode = 'not_reached';
       } else {
         const runtimeSvc = houseServiceFor(services);
         const freshHealth = runtimeSvc.sourceHealthFor(rechecked.src.id, rechecked.src.engine);
@@ -768,6 +796,8 @@ export const houseAct = defineCommand({
     capabilityId: HouseCapabilityId,
     action: HouseEverydayAction,
     expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
+    /** Past this moment the action is not sent (writes from Apple Home carry one). */
+    notAfter: Timestamp.optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.act', input);
@@ -781,6 +811,8 @@ export const houseDoor = defineCommand({
     capabilityId: HouseCapabilityId,
     action: HouseDoorCommand,
     expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
+    /** Past this moment the action is not sent (writes from Apple Home carry one). */
+    notAfter: Timestamp.optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.door', input);
