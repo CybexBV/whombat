@@ -38,6 +38,8 @@ import {
   houseScenes,
   houseSources,
   houses,
+  screens,
+  widgets,
 } from '../db/schema/index';
 import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
@@ -411,6 +413,65 @@ describe('what still needs Home Assistant', () => {
       todo: 'change',
     });
     expect(names.some((n) => n.includes('Kitchen lamp'))).toBe(false);
+  });
+
+  it('counts a widget Dusty made from the connection, and the screen that places it', async () => {
+    const now = w.now();
+    const widgetId = newId('widget');
+    await db()
+      .insert(widgets)
+      .values({
+        id: widgetId,
+        burrowId: w.burrowId,
+        ownerId: IDS.mara,
+        title: 'Porch power',
+        source: {
+          kind: 'connection_tool',
+          connectionId: haId,
+          tool: 'request',
+          args: { method: 'GET', path: '/api/states/sensor.porch_power' },
+          values: [{ key: 'w', label: 'Power', unit: 'W', path: '/state' }],
+        },
+        series: [{ key: 'w', label: 'Power', unit: 'W', color: 1 }],
+        createdAt: now,
+      });
+    const screenId = 'scr_hallscreen01';
+    await db()
+      .insert(screens)
+      .values({
+        id: screenId,
+        burrowId: w.burrowId,
+        kind: 'device',
+        name: 'Hall screen',
+        popups: 'none',
+        layout: { pages: [{ widgets: [{ type: 'widget', ref: `widget:${widgetId}`, opts: {} }] }] },
+        createdAt: now,
+        updatedAt: now,
+      });
+    try {
+      const list = await readHouseHaNeeds(w.services, access, { sourceId: haSourceId });
+      const shown = list.items.filter((i) => i.refKind === 'home_widget' || i.refKind === 'desk_widget');
+      expect(shown).toHaveLength(2);
+      expect(shown).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            refKind: 'home_widget',
+            refId: widgetId,
+            name: 'Porch power',
+            todo: 'change',
+          }),
+          expect.objectContaining({
+            refKind: 'desk_widget',
+            refId: screenId,
+            name: 'Hall screen',
+            todo: 'change',
+          }),
+        ]),
+      );
+    } finally {
+      await db().delete(screens).where(eq(screens.id, screenId));
+      await db().delete(widgets).where(eq(widgets.id, widgetId));
+    }
   });
 
   it('pauses the whole connection: no source down, House’s bridge and the older automation stop', async () => {

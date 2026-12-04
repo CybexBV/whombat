@@ -33,7 +33,7 @@ import {
   safetyKindForCapability,
   utf8ByteLength,
 } from '@whombat/core';
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomeTriggersFor } from '../automations/home-triggers';
@@ -60,6 +60,7 @@ import {
   houses,
   principals,
   screens,
+  widgets,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
@@ -339,14 +340,35 @@ const deskWidgetsProvider: HaReferenceProvider = {
   async find(scope) {
     const connectionId = scope.source.connectionId;
     if (!connectionId) return [];
-    const rows = await scope.db
-      .select({ id: screens.id, name: screens.name, layout: screens.layout })
-      .from(screens)
-      .where(eq(screens.burrowId, scope.burrowId));
-    const ref = `"connection:${connectionId}"`;
-    return rows
-      .filter((r) => JSON.stringify(r.layout ?? null).includes(ref))
-      .map((r) => reference(scope, 'desk_widget', r.id, r.name, null));
+    // Widgets Dusty made from the connection (on Home or on its page), and the screens that place them or the
+    // connection itself.
+    const [screenRows, widgetRows] = await Promise.all([
+      scope.db
+        .select({ id: screens.id, name: screens.name, layout: screens.layout })
+        .from(screens)
+        .where(eq(screens.burrowId, scope.burrowId)),
+      scope.db
+        .select({ id: widgets.id, title: widgets.title })
+        .from(widgets)
+        .where(
+          and(
+            eq(widgets.burrowId, scope.burrowId),
+            or(
+              sql`${widgets.source}->>'connectionId' = ${connectionId}`,
+              eq(widgets.thingId, `connection:${connectionId}`),
+            ),
+          ),
+        ),
+    ]);
+    const refs = [`"connection:${connectionId}"`, ...widgetRows.map((w) => `"widget:${w.id}"`)];
+    const placing = screenRows.filter((r) => {
+      const layout = JSON.stringify(r.layout ?? null);
+      return refs.some((ref) => layout.includes(ref));
+    });
+    return [
+      ...widgetRows.map((w) => reference(scope, 'home_widget', w.id, w.title, null)),
+      ...placing.map((r) => reference(scope, 'desk_widget', r.id, r.name, null)),
+    ];
   },
 };
 

@@ -79,6 +79,7 @@ export const HOUSE_HA_REFERENCE_KINDS = [
   'apple_home_pick',
   'room_screen_camera',
   'desk_widget',
+  'home_widget',
   'energy_prefs',
 ] as const;
 export const HouseHaReferenceKind = z.string().regex(/^[a-z][a-z0-9_]{0,39}$/);
