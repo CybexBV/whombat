@@ -1128,7 +1128,7 @@ function InventorySourceRow({
           type="button"
           className={cx(styles.btn, styles.btnSm)}
           onClick={onOpen}
-          aria-label={`${w.open} ${w.title}`}
+          aria-label={`${w.open}: ${w.title}`}
         >
           {w.open}
         </button>

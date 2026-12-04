@@ -77,7 +77,7 @@ export function AppleHomeSettingsRow({ burrow, onOpen }: { burrow: string; onOpe
       >
         <Button
           label={action}
-          accessibilityLabel={`${action} ${w.title}`}
+          accessibilityLabel={`${action}: ${w.title}`}
           variant="secondary"
           onPress={onOpen}
         />

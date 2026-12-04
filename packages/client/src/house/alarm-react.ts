@@ -184,12 +184,16 @@ export function useHouseAlarmCardView(
     }
   }, [state, capabilityId, qc]);
 
-  const view = houseAlarmCardView(door, waiting ? now : Date.now(), locale, { notReporting: silent, delaySeconds });
+  const view = houseAlarmCardView(door, waiting ? now : Date.now(), locale, {
+    notReporting: silent,
+    delaySeconds,
+  });
   // Once the delay has run out the box moves on: ask for its state now, and again every few seconds until it comes.
   const runOut = waiting && view.secondsLeft === 0;
   useEffect(() => {
     if (!runOut) return;
-    const ask = () => invalidateHouseQueries(qc, ['house.overview', 'house.alarm.get'], { cancelRefetch: false });
+    const ask = () =>
+      invalidateHouseQueries(qc, ['house.overview', 'house.alarm.get'], { cancelRefetch: false });
     ask();
     const id = setInterval(ask, RUN_OUT_ASK_MS);
     return () => clearInterval(id);

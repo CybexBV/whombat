@@ -109,7 +109,7 @@ export function HouseRoomScreensSection({
             title={screen.name}
             sub={formatRoomScreenLine(screen, locale)}
             action={w.change}
-            actionLabel={`${w.change} ${screen.name}`}
+            actionLabel={`${w.change}: ${screen.name}`}
             first={idx === 0}
             onPress={() => onOpen({ kind: 'change', screenId: screen.id })}
           />

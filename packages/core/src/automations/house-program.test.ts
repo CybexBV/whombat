@@ -163,6 +163,8 @@ describe('house automation definitions', () => {
     const before = houseTriggerText({ kind: 'sun', event: 'sunset', offsetMinutes: -15 }, 'en');
     expect(before).toContain('before sunset');
     expect(before).not.toContain('At');
-    expect(houseTriggerText({ kind: 'sun', event: 'sunrise', offsetMinutes: 10 }, 'nl')).toContain('na zonsopkomst');
+    expect(houseTriggerText({ kind: 'sun', event: 'sunrise', offsetMinutes: 10 }, 'nl')).toContain(
+      'na zonsopkomst',
+    );
   });
 });

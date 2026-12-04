@@ -69,7 +69,7 @@ export function AppleHomeSettingsRow({ burrow, onOpen }: { burrow: string; onOpe
           <button
             type="button"
             className={cx(styles.btn, styles.btnSm)}
-            aria-label={`${page?.enabled ? w.row.change : w.row.set} ${w.title}`}
+            aria-label={`${page?.enabled ? w.row.change : w.row.set}: ${w.title}`}
             onClick={onOpen}
           >
             {page?.enabled ? w.row.change : w.row.set}

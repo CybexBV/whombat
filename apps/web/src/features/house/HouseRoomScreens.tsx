@@ -61,7 +61,7 @@ export function HouseRoomScreensSection({
             <button
               type="button"
               className={cx(styles.btn, styles.btnSm)}
-              aria-label={`${w.change} ${screen.name}`}
+              aria-label={`${w.change}: ${screen.name}`}
               onClick={() => onOpen({ kind: 'change', screenId: screen.id })}
             >
               {w.change}

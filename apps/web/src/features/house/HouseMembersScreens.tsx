@@ -64,7 +64,7 @@ export function HouseMemberRows({
             <button
               type="button"
               className={cx(styles.btn, styles.btnSm)}
-              aria-label={`${t('house.forYouChange')} ${m.name}`}
+              aria-label={`${t('house.forYouChange')}: ${m.name}`}
               onClick={() => onOpen(m.principalId)}
             >
               {t('house.forYouChange')}
@@ -211,7 +211,7 @@ export function HouseMemberSubView({
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
                       disabled={picked.length >= HOUSE_FOR_YOU_MAX}
-                      aria-label={`${w.editor.forYouPick} ${label}`}
+                      aria-label={`${w.editor.forYouPick}: ${label}`}
                       onClick={() => setPicked((cur) => addHouseStartTile(cur, opt.ref))}
                     >
                       {w.editor.forYouPick}

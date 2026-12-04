@@ -5,6 +5,7 @@
  * (automations, scripts, scenes, helpers, notifications, Apple Home bridges), and the owner's decision per part, which
  * the dialog asks before it is sent. An admin token reads the rest and is dropped when the page closes.
  */
+import { BrandMark } from '@whombat/brand/react';
 import { formatHouseError, formatHouseTime, houseRefusal } from '@whombat/client/house';
 import {
   formatInventoryCounts,
@@ -17,6 +18,7 @@ import {
   houseInventoryRefusal,
   houseInventoryWords,
   inventoryDecisionChoices,
+  inventoryIntegrationMark,
 } from '@whombat/client/house-inventory';
 import {
   useDecideHouseInventory,
@@ -395,26 +397,34 @@ function InventoryList({
           {groupInventoryIntegrations(integrations).map((group) => (
             <section key={group.takeover} aria-label={w.groups[group.takeover]}>
               <h3>{w.groups[group.takeover]}</h3>
-              {group.integrations.map((ig) => (
-                <div key={ig.key} className={styles.ctl}>
-                  <div className={styles.ctlTx}>
-                    <b>{ig.title}</b>
-                    <small>
-                      {formatInventoryIntegrationLine(ig, locale)} · {formatInventoryStatus(ig, locale)}
-                    </small>
+              {group.integrations.map((ig) => {
+                const mark = inventoryIntegrationMark(ig);
+                return (
+                  <div key={ig.key} className={styles.ctl}>
+                    {mark ? (
+                      <span className={styles.nativeMark}>
+                        <BrandMark mark={mark} size={22} />
+                      </span>
+                    ) : null}
+                    <div className={styles.ctlTx}>
+                      <b>{ig.title}</b>
+                      <small>
+                        {formatInventoryIntegrationLine(ig, locale)} · {formatInventoryStatus(ig, locale)}
+                      </small>
+                    </div>
+                    <div className={styles.ctlEnd}>
+                      <button
+                        type="button"
+                        className={cx(styles.btn, styles.btnSm)}
+                        aria-label={`${w.open}: ${ig.title}`}
+                        onClick={() => onOpen({ kind: 'integration', integration: ig })}
+                      >
+                        {w.open}
+                      </button>
+                    </div>
                   </div>
-                  <div className={styles.ctlEnd}>
-                    <button
-                      type="button"
-                      className={cx(styles.btn, styles.btnSm)}
-                      aria-label={`${w.open} ${ig.title}`}
-                      onClick={() => onOpen({ kind: 'integration', integration: ig })}
-                    >
-                      {w.open}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
               <p className={styles.hint}>{w.groupHints[group.takeover]}</p>
             </section>
           ))}
@@ -448,7 +458,7 @@ function InventoryList({
                       <button
                         type="button"
                         className={cx(styles.btn, styles.btnSm)}
-                        aria-label={`${w.open} ${w.sections[s]}`}
+                        aria-label={`${w.open}: ${w.sections[s]}`}
                         onClick={() => onOpen({ kind: 'section', section: s })}
                       >
                         {w.open}
@@ -555,7 +565,7 @@ function InventoryIntegration({
             <button
               type="button"
               className={cx(styles.btn, styles.btnSm)}
-              aria-label={`${w.open} ${d.name}`}
+              aria-label={`${w.open}: ${d.name}`}
               onClick={() => onOpenDevice(d)}
             >
               {w.open}

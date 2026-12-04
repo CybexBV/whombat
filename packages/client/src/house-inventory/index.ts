@@ -6,6 +6,7 @@
  * React hooks live in `@whombat/client/house-inventory/react`.
  */
 import type { QueryClient } from '@tanstack/query-core';
+import { type BrandMarkName, isBrandMark } from '@whombat/brand';
 import {
   HOUSE_ERROR_CODES,
   type HouseErrorCode,
@@ -23,6 +24,7 @@ import { HOUSE_INVENTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@w
 import { ApiError, BlockedError, InvalidRequestError, NetworkError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_INVENTORY_WORDS } from '../i18n/messages/houseInventory';
+import { integrationMark } from '../houseNative/index';
 import { queryKeys } from '../query/keys';
 import { OutcomeRedactedError } from '../session/types';
 
@@ -106,6 +108,38 @@ export function formatInventoryIntegrationLine(
   if (integ.disabled) parts.push(w.integration.off);
   else if (integ.state && integ.state !== 'loaded') parts.push(w.integration.notWorking);
   return parts.join(' · ');
+}
+
+/** Home Assistant's name for an integration where the maker's mark goes by another one. */
+const MARK_OF_HA_DOMAIN: Readonly<Record<string, BrandMarkName>> = {
+  unifiprotect: 'unifi_protect',
+  unifi: 'unifi_network',
+  zwave_js: 'zwave',
+  zha: 'zigbee',
+  nibe_heatpump: 'nibe',
+  motion_blinds: 'motionblinds',
+  pi_hole: 'pihole',
+  proxmoxve: 'proxmox',
+  synology_dsm: 'synology',
+  victron_remote_monitoring: 'victron',
+  victron_ble: 'victron',
+};
+
+/**
+ * The maker's mark for an integration's row, when the brand set has it: what Whombat moves it to, the connection that
+ * covers it, or Home Assistant's own name for it. None for one whose maker has no mark there (Zigbee2MQTT among them:
+ * the Zigbee mark is another maker's).
+ */
+export function inventoryIntegrationMark(
+  integ: Pick<HouseInventoryIntegrationView, 'domain' | 'nativeIntegration' | 'serverKind' | 'zigbee2mqtt'>,
+): BrandMarkName | null {
+  if (integ.zigbee2mqtt) return null;
+  if (integ.serverKind === 'victron') return 'victron';
+  if (integ.serverKind === 'unifi_protect') return 'unifi_protect';
+  const named = MARK_OF_HA_DOMAIN[integ.domain];
+  if (named) return named;
+  if (isBrandMark(integ.domain)) return integ.domain;
+  return integ.nativeIntegration ? integrationMark(integ.nativeIntegration) : null;
 }
 
 /** The choices the decide dialog offers: both when undecided, else the other one and deciding later. */

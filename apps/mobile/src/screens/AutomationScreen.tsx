@@ -767,7 +767,11 @@ function FlowWarning({ text }: { text: string }) {
         backgroundColor: c.background,
       }}
     >
-      <View style={{ marginTop: 1 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View
+        style={{ marginTop: 1 }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
         <ShieldAlert size={16} color={theme.colors.warnText} strokeWidth={1.9} />
       </View>
       <Text size={13.5} weight={500} lh={1.4} color={theme.colors.warnText} style={{ flex: 1 }}>

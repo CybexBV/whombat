@@ -780,7 +780,9 @@ describe('houseAlarmCardView', () => {
   });
 
   it('names a sounding alarm in the summary line', () => {
-    expect(houseAlarmSummaryLine([{ doorKind: 'alarm', alarmState: 'triggered' }], 'en')).toBe('Alarm is sounding');
+    expect(houseAlarmSummaryLine([{ doorKind: 'alarm', alarmState: 'triggered' }], 'en')).toBe(
+      'Alarm is sounding',
+    );
     expect(houseAlarmSummaryLine([{ doorKind: 'alarm', alarmState: 'pending' }], 'nl')).not.toBeNull();
     expect(houseAlarmSummaryLine([{ doorKind: 'alarm', alarmState: 'arming' }], 'en')).toBeNull();
     expect(houseAlarmSummaryLine([{ doorKind: 'lock', alarmState: 'triggered' }], 'en')).toBeNull();

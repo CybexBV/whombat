@@ -460,7 +460,10 @@ export function houseAlarmCardView(
   let line: string = w.states[state];
   // At 0 the box is about to answer with its next state: until it does, the plain state, never “0 s”.
   if (state === 'arming' && secondsLeft !== null)
-    line = secondsLeft > 0 ? fill(w.card.leaving, { time: houseAlarmDuration(secondsLeft, locale) }) : w.card.armingNow;
+    line =
+      secondsLeft > 0
+        ? fill(w.card.leaving, { time: houseAlarmDuration(secondsLeft, locale) })
+        : w.card.armingNow;
   if (state === 'pending' && secondsLeft !== null && secondsLeft > 0)
     line = fill(w.card.entry, { time: houseAlarmDuration(secondsLeft, locale) });
   const notes: string[] = [];

@@ -47,11 +47,14 @@ export function HouseRow({
   title,
   sub,
   first = false,
+  lead,
   children,
 }: {
   title: string;
   sub?: string | null;
   first?: boolean;
+  /** Before the words: a maker's mark. */
+  lead?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const theme = useTheme();
@@ -67,6 +70,7 @@ export function HouseRow({
         borderTopColor: theme.colors.line,
       }}
     >
+      {lead}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text size={15} weight={600}>
           {title}
@@ -108,7 +112,7 @@ export function HouseMemberRows({
         >
           <Button
             label={t('house.forYouChange')}
-            accessibilityLabel={`${t('house.forYouChange')} ${m.name}`}
+            accessibilityLabel={`${t('house.forYouChange')}: ${m.name}`}
             variant="secondary"
             onPress={() => onOpen(m.principalId)}
           />
@@ -272,7 +276,7 @@ export function HouseMemberPage({
                   >
                     <Button
                       label={w.editor.forYouPick}
-                      accessibilityLabel={`${w.editor.forYouPick} ${label}`}
+                      accessibilityLabel={`${w.editor.forYouPick}: ${label}`}
                       variant="secondary"
                       disabled={picked.length >= HOUSE_FOR_YOU_MAX}
                       onPress={() => setPicked((cur) => addHouseStartTile(cur, opt.ref))}

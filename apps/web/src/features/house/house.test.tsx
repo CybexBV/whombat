@@ -551,11 +551,11 @@ describe('Whombat House on the web', () => {
     expect(within(sheet).getByText('Buiten · Lights, blinds and scenes')).toBeTruthy();
 
     // Change: another room, then remove it after a question.
-    await user.click(within(sheet).getByRole('button', { name: 'Change Hall tablet' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Change: Hall tablet' }));
     await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Room' }), 'Keuken');
     await user.click(within(sheet).getByRole('button', { name: 'Save' }));
     expect(await within(sheet).findByText('Keuken · Lights, blinds and scenes')).toBeTruthy();
-    await user.click(within(sheet).getByRole('button', { name: 'Change Hall tablet' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Change: Hall tablet' }));
     await user.click(within(sheet).getByRole('button', { name: 'Remove' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Remove Hall tablet?' });
     await user.click(within(ask).getByRole('button', { name: 'Remove' }));
@@ -585,7 +585,7 @@ describe('Whombat House on the web', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Cancel' }));
 
     // The Keuken screen shows Keuken: its remove question doesn't say the room twice.
-    await user.click(await within(sheet).findByRole('button', { name: 'Change Keuken' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Change: Keuken' }));
     await user.click(within(sheet).getByRole('button', { name: 'Remove' }));
     const ask = await screen.findByRole('alertdialog', { name: 'Remove Keuken?' });
     expect(ask.textContent).toContain('its room');

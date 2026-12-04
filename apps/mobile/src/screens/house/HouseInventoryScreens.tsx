@@ -17,6 +17,7 @@ import {
   houseInventoryRefusal,
   houseInventoryWords,
   inventoryDecisionChoices,
+  inventoryIntegrationMark,
 } from '@whombat/client/house-inventory';
 import {
   useDecideHouseInventory,
@@ -47,6 +48,7 @@ import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseRow } from './HouseMembersScreens';
+import { MarkTile } from './HouseNativeSetup';
 
 /** What the settings sheet's Back asks the inventory first: true when it went back a page itself. */
 export type InventoryBack = MutableRefObject<(() => boolean) | null>;
@@ -173,7 +175,7 @@ export function InventorySourceRow({
     <HouseRow title={w.title} sub={formatInventoryRowLine(read.data?.summary, locale)}>
       <Button
         label={w.open}
-        accessibilityLabel={`${w.open} ${w.title}`}
+        accessibilityLabel={`${w.open}: ${w.title}`}
         variant="secondary"
         onPress={onOpen}
       />
@@ -417,21 +419,25 @@ function InventoryList({
             <View key={group.takeover} style={{ gap: 6 }}>
               <HouseSectionLabel>{w.groups[group.takeover]}</HouseSectionLabel>
               <View>
-                {group.integrations.map((ig, idx) => (
-                  <HouseRow
-                    key={ig.key}
-                    title={ig.title}
-                    sub={`${formatInventoryIntegrationLine(ig, locale)} · ${formatInventoryStatus(ig, locale)}`}
-                    first={idx === 0}
-                  >
-                    <Button
-                      label={w.open}
-                      accessibilityLabel={`${w.open} ${ig.title}`}
-                      variant="secondary"
-                      onPress={() => onOpen({ kind: 'integration', integration: ig })}
-                    />
-                  </HouseRow>
-                ))}
+                {group.integrations.map((ig, idx) => {
+                  const mark = inventoryIntegrationMark(ig);
+                  return (
+                    <HouseRow
+                      key={ig.key}
+                      title={ig.title}
+                      sub={`${formatInventoryIntegrationLine(ig, locale)} · ${formatInventoryStatus(ig, locale)}`}
+                      first={idx === 0}
+                      lead={mark ? <MarkTile mark={mark} /> : null}
+                    >
+                      <Button
+                        label={w.open}
+                        accessibilityLabel={`${w.open}: ${ig.title}`}
+                        variant="secondary"
+                        onPress={() => onOpen({ kind: 'integration', integration: ig })}
+                      />
+                    </HouseRow>
+                  );
+                })}
               </View>
               <Hint>{w.groupHints[group.takeover]}</Hint>
             </View>
@@ -460,7 +466,7 @@ function InventoryList({
                     >
                       <Button
                         label={w.open}
-                        accessibilityLabel={`${w.open} ${w.sections[s]}`}
+                        accessibilityLabel={`${w.open}: ${w.sections[s]}`}
                         variant="secondary"
                         onPress={() => onOpen({ kind: 'section', section: s })}
                       />
@@ -491,7 +497,7 @@ function DecideButton({
   if (status === 'moved') return null;
   const label = decision ? w.decide.change : w.decide.button;
   return (
-    <Button label={label} accessibilityLabel={`${label} ${name}`} variant="secondary" onPress={onPress} />
+    <Button label={label} accessibilityLabel={`${label}: ${name}`} variant="secondary" onPress={onPress} />
   );
 }
 
@@ -565,7 +571,7 @@ function InventoryIntegration({
               >
                 <Button
                   label={w.open}
-                  accessibilityLabel={`${w.open} ${d.name}`}
+                  accessibilityLabel={`${w.open}: ${d.name}`}
                   variant="secondary"
                   onPress={() => onOpenDevice(d)}
                 />
