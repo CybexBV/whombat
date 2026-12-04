@@ -117,7 +117,10 @@ export const HouseAlarmConfig = z
   .strict();
 export type HouseAlarmConfig = z.infer<typeof HouseAlarmConfig>;
 
-/** Why a sensor was left out at arming: it was open, or it wasn't reporting (absent: open, as saved before). */
+/**
+ * Why a sensor was named at arming: it was open (or last seen open) and is left out until it closes, or it isn't
+ * reporting and is still watched (absent: open, as saved before).
+ */
 export const HouseAlarmSkipReason = z.enum(['open', 'offline']);
 export type HouseAlarmSkipReason = z.infer<typeof HouseAlarmSkipReason>;
 

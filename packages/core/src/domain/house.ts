@@ -819,7 +819,7 @@ export const HouseActionBypassedSensor = z.object({
   capabilityId: HouseCapabilityId,
   name: z.string().min(1).max(120),
   roomName: z.string().max(80).nullable(),
-  /** `open` (also when absent) or `offline`: the sensor or its source wasn't reporting. */
+  /** `open` (also when absent): left out until it closes; `offline`: not reporting, still watched. */
   reason: z.enum(['open', 'offline']).optional(),
 });
 export type HouseActionBypassedSensor = z.infer<typeof HouseActionBypassedSensor>;

@@ -150,10 +150,15 @@ export class HouseAlarmManager {
   readonly #loading = new Map<string, Promise<HouseAlarmStartReport | null>>();
   /** Per house: the tail of its saves, so they run one at a time and in order (across restarts of its runtime). */
   readonly #saveChains = new Map<string, Promise<void>>();
+  /** Per house: the tail of its reloads, so an older reload can't finish after a newer one and put old settings back. */
+  readonly #reloadChains = new Map<string, Promise<void>>();
   /** Per house: bumped when its runtime stops, so a start still loading doesn't come back to life after it. */
   readonly #generations = new Map<string, number>();
-  /** Per house whose alarm failed to load: how often it tried, and the timer of its next try. */
-  readonly #retries = new Map<string, { attempt: number; timer: HouseAlarmTimerHandle | null }>();
+  /** Per house whose alarm failed to load: how often it tried, when the next try is due, and its timer. */
+  readonly #retries = new Map<
+    string,
+    { attempt: number; dueAt: number; timer: HouseAlarmTimerHandle | null }
+  >();
   #stillFollowUp: HouseAlarmStillFollowUp | null = null;
   #sirenExecutor: HouseAlarmSirenExecutor | null = null;
   #timers: HouseAlarmTimers;
@@ -190,6 +195,11 @@ export class HouseAlarmManager {
   setTestHooks(hooks: { sirenExecutor?: HouseAlarmSirenExecutor | null; timers?: HouseAlarmTimers }): void {
     if (hooks.sirenExecutor !== undefined) this.#sirenExecutor = hooks.sirenExecutor;
     if (hooks.timers !== undefined) this.#timers = hooks.timers;
+  }
+
+  /** The settings the running alarm for `burrowId` uses, or null when none runs. */
+  configFor(burrowId: string): HouseAlarmConfig | null {
+    return this.#slots.get(burrowId)?.machine.getConfig() ?? null;
   }
 
   /** Current live runtime state for `burrowId` if loaded in memory, or null. */
@@ -283,17 +293,26 @@ export class HouseAlarmManager {
     return this.#retries.has(burrowId);
   }
 
-  /** Reloads alarm configuration & sensor metadata whenever the house refreshes (settings, syncs, device edits). */
-  async reloadBurrow(burrowId: string): Promise<void> {
+  /**
+   * Reloads alarm configuration & sensor metadata whenever the house refreshes (settings, syncs, device edits), one
+   * reload at a time per house, each reading the settings once the one before it is done.
+   */
+  reloadBurrow(burrowId: string): Promise<void> {
+    return this.#inTurn(this.#reloadChains, burrowId, () => this.#reloadBurrowNow(burrowId));
+  }
+
+  async #reloadBurrowNow(burrowId: string): Promise<void> {
     if (this.#closed) return;
     const existing = this.#slots.get(burrowId);
+    if (!existing) {
+      // Nothing runs yet: starting reads everything itself, and a start that fails tries again by itself, where a
+      // read failing here first would leave the alarm off.
+      await this.startBurrow(burrowId);
+      return;
+    }
     const [row] = await this.services.db.select().from(houseAlarms).where(eq(houseAlarms.burrowId, burrowId));
     if (!row) {
       this.stopBurrow(burrowId);
-      return;
-    }
-    if (!existing) {
-      await this.startBurrow(burrowId);
       return;
     }
 
@@ -344,8 +363,8 @@ export class HouseAlarmManager {
     if (this.#closed) return;
     const slot = this.#slots.get(burrowId);
     if (!slot) {
-      // An alarm that failed to load tries again at its first reading; starting reads every sensor.
-      if (this.#retries.has(burrowId)) await this.startBurrow(burrowId);
+      // An alarm that failed to load tries again at a reading once its wait is over; starting reads every sensor.
+      if (this.#retryDue(burrowId)) await this.startBurrow(burrowId);
       return;
     }
     const filter = changedEntityIds?.length ? new Set(changedEntityIds) : null;
@@ -394,7 +413,7 @@ export class HouseAlarmManager {
     capabilityId: string,
     state: HouseCapabilityState,
   ): Promise<void> {
-    if (!this.#slots.has(burrowId) && this.#retries.has(burrowId)) await this.startBurrow(burrowId);
+    if (!this.#slots.has(burrowId) && this.#retryDue(burrowId)) await this.startBurrow(burrowId);
     const slot = this.#slots.get(burrowId);
     if (!slot) return;
     slot.machine.onSensorStateChange(deviceId, capabilityId, state);
@@ -792,7 +811,11 @@ export class HouseAlarmManager {
     prev?.timer?.cancel();
     const attempt = (prev?.attempt ?? 0) + 1;
     const delayMs = Math.min(LOAD_RETRY_LONGEST_MS, LOAD_RETRY_FIRST_MS * 2 ** Math.min(attempt - 1, 16));
-    const entry: { attempt: number; timer: HouseAlarmTimerHandle | null } = { attempt, timer: null };
+    const entry: { attempt: number; dueAt: number; timer: HouseAlarmTimerHandle | null } = {
+      attempt,
+      dueAt: this.services.clock().getTime() + delayMs,
+      timer: null,
+    };
     entry.timer = this.#timers.setTimeout(() => {
       entry.timer = null;
       void this.startBurrow(burrowId);
@@ -804,6 +827,15 @@ export class HouseAlarmManager {
     );
   }
 
+  /**
+   * Whether a reading may start a new try for an alarm that failed to load: only once its wait is over (the timer
+   * may run late), never once per reading, or a busy Home Assistant would load the house many times a second.
+   */
+  #retryDue(burrowId: string): boolean {
+    const retry = this.#retries.get(burrowId);
+    return retry !== undefined && this.services.clock().getTime() >= retry.dueAt;
+  }
+
   #clearRetry(burrowId: string): void {
     this.#retries.get(burrowId)?.timer?.cancel();
     this.#retries.delete(burrowId);
@@ -811,15 +843,20 @@ export class HouseAlarmManager {
 
   /** Runs `save` after every save already asked for this house, whatever became of them. */
   #queueSave<T>(burrowId: string, save: () => Promise<T>): Promise<T> {
-    const prev = this.#saveChains.get(burrowId) ?? Promise.resolve();
-    const next = prev.then(save);
+    return this.#inTurn(this.#saveChains, burrowId, save);
+  }
+
+  /** Runs `work` after all the work already in `chains` for this house, whatever became of it. */
+  #inTurn<T>(chains: Map<string, Promise<void>>, burrowId: string, work: () => Promise<T>): Promise<T> {
+    const prev = chains.get(burrowId) ?? Promise.resolve();
+    const next = prev.then(work);
     const tail = next.then(
       () => undefined,
       () => undefined,
     );
-    this.#saveChains.set(burrowId, tail);
+    chains.set(burrowId, tail);
     void tail.then(() => {
-      if (this.#saveChains.get(burrowId) === tail) this.#saveChains.delete(burrowId);
+      if (chains.get(burrowId) === tail) chains.delete(burrowId);
     });
     return next;
   }

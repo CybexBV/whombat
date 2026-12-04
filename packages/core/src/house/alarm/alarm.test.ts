@@ -217,7 +217,12 @@ function makeConfig(overrides: Partial<HouseAlarmConfig> = {}): HouseAlarmConfig
 }
 
 function createHarness(
-  options: { config?: HouseAlarmConfig; startMs?: number; openAtStart?: string[] } = {},
+  options: {
+    config?: HouseAlarmConfig;
+    startMs?: number;
+    openAtStart?: string[];
+    silentAtStart?: string[];
+  } = {},
 ) {
   const sched = new FakeScheduler(options.startMs);
   const transitions: HouseAlarmTransition[] = [];
@@ -246,8 +251,16 @@ function createHarness(
   });
 
   const open = new Set(options.openAtStart ?? []);
+  const silent = new Set(options.silentAtStart ?? []);
   machine.syncSensors(
-    baseSensors().map((info) => ({ info, state: open.has(info.capabilityId) ? openState() : closedState() })),
+    baseSensors().map((info) => ({
+      info,
+      state: silent.has(info.capabilityId)
+        ? { available: false, stale: false, lastChanged: null }
+        : open.has(info.capabilityId)
+          ? openState()
+          : closedState(),
+    })),
   );
   return { sched, machine, transitions, alerts, sirenEvents };
 }
@@ -1344,6 +1357,37 @@ describe('review round 2: safety during an alarm, exclusions, bookkeeping and si
     expect(h.alerts).toHaveLength(2);
   });
 
+  it('alerts once for a leak sensor that flaps while the alarm sounds for it', async () => {
+    const h = createHarness({
+      config: makeConfig({
+        safetySensors: {
+          smoke: true,
+          carbonMonoxide: true,
+          waterLeak: true,
+          extraSensorIds: [],
+          excludedSensorIds: [],
+        },
+      }),
+    });
+    await h.machine.start();
+    // Wet, dry, wet, dry: four times in four minutes.
+    for (let i = 0; i < 4; i++) {
+      h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, openState());
+      await h.sched.advanceBy(30_000);
+      h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, closedState());
+      await h.sched.advanceBy(30_000);
+    }
+    expect(h.alerts).toHaveLength(1);
+    expect(h.sirenEvents.filter((e) => e.kind === 'sound')).toHaveLength(1);
+    expect(h.machine.getState().state).toBe('triggered');
+
+    // Once that alarm is over, a new leak is news again.
+    await h.sched.advanceBy(300_000);
+    expect(h.machine.getState().state).toBe('disarmed');
+    h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, openState());
+    expect(h.alerts).toHaveLength(2);
+  });
+
   it('goes back to the mode being armed after a leak during the exit delay', async () => {
     const h = createHarness({
       config: makeConfig({
@@ -1416,11 +1460,11 @@ describe('review round 2: safety during an alarm, exclusions, bookkeeping and si
     expect(h.machine.getState().activeSensorIds).toContain(HALL_MOTION_CAP);
   });
 
-  it('names sensors that are not reporting at arming, and lets them rejoin once they report closed', async () => {
+  it('names sensors that are not reporting at arming, and keeps watching them', async () => {
     const h = createHarness();
     await h.machine.start();
+    // Both were last seen closed; the window then went silent and the door's source stopped answering.
     h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, notReporting());
-    // Its source stopped answering: the last reading can't be trusted.
     h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, { ...closedState(), stale: true });
 
     const armed = h.machine.arm('armed_home', OWNER);
@@ -1431,11 +1475,52 @@ describe('review round 2: safety during an alarm, exclusions, bookkeeping and si
       ['Front door', 'offline'],
       ['Kitchen window', 'offline'],
     ]);
+    expect(h.transitions.at(-1)?.bypassedOnArm?.map((b) => b.reason)).toEqual(['offline', 'offline']);
+    // Named, not left out: nothing waits to close.
+    expect(h.machine.getState().bypassedSensors).toEqual([]);
 
-    // The window comes back closed and is watched again; opening it then fires (it is an instant sensor).
-    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, closedState());
-    expect(h.machine.getState().bypassedSensors.map((b) => b.capabilityId)).toEqual([FRONT_DOOR_CAP]);
+    // The window's first reading since says open: that is a break-in (it is an instant sensor).
     h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, openState());
     expect(h.machine.getState().state).toBe('triggered');
+    expect(h.alerts.at(-1)?.trigger.sensorName).toBe('Kitchen window');
+  });
+
+  it('catches a break-in through a door that was not reporting when the house was armed for the night', async () => {
+    const h = createHarness({ silentAtStart: [FRONT_DOOR_CAP] });
+    await h.machine.start();
+    const armed = h.machine.arm('armed_night', OWNER);
+    expect(armed.ok && armed.bypassedSensors.map((b) => [b.name, b.reason])).toEqual([
+      ['Front door', 'offline'],
+    ]);
+
+    await h.sched.advanceBy(3 * 3600_000);
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, openState());
+    // A door that wasn't seen open goes through the entry delay like any other.
+    expect(h.machine.getState().state).toBe('pending');
+    await h.sched.advanceBy(10_000);
+    expect(h.machine.getState().state).toBe('triggered');
+    expect(h.alerts.map((a) => a.trigger.sensorName)).toEqual(['Front door']);
+  });
+
+  it('leaves out a sensor last seen open that stopped reporting, until it reports closed', async () => {
+    const h = createHarness();
+    await h.machine.start();
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, openState());
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, notReporting());
+
+    const armed = h.machine.arm('armed_home', OWNER);
+    expect(armed.ok && armed.bypassedSensors.map((b) => [b.name, b.reason])).toEqual([
+      ['Front door', 'open'],
+    ]);
+    expect(h.machine.getState().bypassedSensors.map((b) => b.capabilityId)).toEqual([FRONT_DOOR_CAP]);
+
+    // Back and still open: nothing new.
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, openState());
+    expect(h.machine.getState().state).toBe('armed_home');
+    // It closes and rejoins; opening it then is a break-in.
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, closedState());
+    expect(h.machine.getState().bypassedSensors).toEqual([]);
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, openState());
+    expect(h.machine.getState().state).toBe('pending');
   });
 });

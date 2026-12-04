@@ -74,7 +74,10 @@ export interface HouseAlarmTransition {
   state: HouseAlarmRuntimeState;
   at: number;
   actor: HouseAlarmActorRef | null;
-  /** Open or silent sensors skipped on arming until they report closed. */
+  /**
+   * Sensors named at arming: open ones (left out until they close) and silent ones (`reason: 'offline'`, still
+   * watched).
+   */
   bypassedOnArm?: readonly HouseAlarmBypassedSensor[];
   /** Previously bypassed sensors that closed and rejoined monitoring. */
   rejoinedSensors?: readonly HouseAlarmBypassedSensor[];
@@ -165,10 +168,20 @@ export class HouseAlarmMachine {
   private readonly sensorInfo = new Map<string, HouseAlarmSensorInfo>();
   private readonly sensorStates = new Map<string, HouseCapabilityState>();
   /**
+   * Whether each sensor was active at its last real reading, kept while it isn't reporting: a silent door is judged
+   * against how it was last seen, so one last seen closed that comes back open is a break-in.
+   */
+  private readonly lastReported = new Map<string, boolean>();
+  /**
    * Sensors the alarm counts as active (safety sensors always, the sensors of the mode it watches now). It is saved
    * with every change, so after a restart a sensor whose first reading is still active doesn't fire again.
    */
   private activeSensorIds = new Set<string>();
+  /**
+   * Sensors that set off the alarm sounding now. A safety sensor among them that dries and gets wet again (a
+   * flapping leak) doesn't fire again in the same alarm: one alert and one round of sirens is enough.
+   */
+  private readonly firedThisAlarm = new Set<string>();
   /** Readings that arrived before `start()`: judged once the stored state is back. */
   private pendingSensorChanges: Array<{
     deviceId: string;
@@ -225,6 +238,10 @@ export class HouseAlarmMachine {
       ? { ...recovery, bypassedSensors: recovery.bypassedSensors.map((s) => ({ ...s })) }
       : initialHouseAlarmRuntimeState(isoAt(now));
     this.activeSensorIds = new Set(recovery?.activeSensorIds ?? []);
+    this.firedThisAlarm.clear();
+    if (this.runtime.state === 'triggered' && this.runtime.trigger) {
+      this.firedThisAlarm.add(sensorKey(this.runtime.trigger.deviceId, this.runtime.trigger.capabilityId));
+    }
     const seeded = [...this.sensorStates].filter(([, st]) => st.available);
     const queued = this.pendingSensorChanges.splice(0, this.pendingSensorChanges.length);
     this.started = true;
@@ -308,10 +325,16 @@ export class HouseAlarmMachine {
       const k = sensorKey(entry.info.deviceId, entry.info.capabilityId);
       keep.add(k);
       this.sensorInfo.set(k, entry.info);
-      if (entry.state && !this.sensorStates.has(k)) this.sensorStates.set(k, entry.state);
+      if (entry.state && !this.sensorStates.has(k)) {
+        this.sensorStates.set(k, entry.state);
+        if (entry.state.available) this.lastReported.set(k, isBinarySensorActive(entry.state));
+      }
     }
     for (const k of [...this.sensorStates.keys()]) {
       if (!keep.has(k)) this.sensorStates.delete(k);
+    }
+    for (const k of [...this.lastReported.keys()]) {
+      if (!keep.has(k)) this.lastReported.delete(k);
     }
   }
 
@@ -357,8 +380,9 @@ export class HouseAlarmMachine {
 
   /**
    * Arms the house into `mode` (`armed_home`, `armed_away`, or `armed_night`).
-   * Any sensor configured for `mode` that is open, or not reporting, is named in `bypassedSensors` and
-   * ignored until it reports closed, while arming continues normally.
+   * Any sensor configured for `mode` that is open, or not reporting, is named in `bypassedSensors`. Open ones (and
+   * silent ones last seen open) are ignored until they report closed; the other silent ones stay watched, so their
+   * first reading that says open sets the alarm off as usual.
    */
   arm(mode: HouseAlarmArmedMode, actor: HouseAlarmActorRef): HouseAlarmArmResult {
     if (!this.config.enabled) return { ok: false, code: 'unavailable' };
@@ -379,7 +403,7 @@ export class HouseAlarmMachine {
 
     const now = this.clock.now();
     const from = this.runtime.state;
-    const openSensors = this.findSkippedSensorsForMode(mode);
+    const { named, leftOut } = this.findSkippedSensorsForMode(mode);
     const exitDelay = this.config.exitDelaySeconds[mode];
 
     this.cancelTimer();
@@ -391,7 +415,7 @@ export class HouseAlarmMachine {
         previousArmedMode: null,
         stateChangedAt: isoAt(now),
         deadlineAt: isoAt(deadlineMs),
-        bypassedSensors: openSensors,
+        bypassedSensors: leftOut,
         trigger: null,
         changedBy: actor,
       };
@@ -403,7 +427,7 @@ export class HouseAlarmMachine {
         reason: 'arming_started',
         actor,
         at: now,
-        bypassedOnArm: openSensors,
+        bypassedOnArm: named,
       });
     } else {
       this.runtime = {
@@ -412,7 +436,7 @@ export class HouseAlarmMachine {
         previousArmedMode: mode,
         stateChangedAt: isoAt(now),
         deadlineAt: null,
-        bypassedSensors: openSensors,
+        bypassedSensors: leftOut,
         trigger: null,
         changedBy: actor,
       };
@@ -423,14 +447,14 @@ export class HouseAlarmMachine {
         reason: 'armed',
         actor,
         at: now,
-        bypassedOnArm: openSensors,
+        bypassedOnArm: named,
       });
     }
 
     return {
       ok: true,
       state: this.getState(),
-      bypassedSensors: openSensors.map((s) => ({ ...s })),
+      bypassedSensors: named.map((s) => ({ ...s })),
     };
   }
 
@@ -479,13 +503,9 @@ export class HouseAlarmMachine {
       return;
     }
     const k = sensorKey(deviceId, capabilityId);
-    const prevState = this.sensorStates.get(k);
-    // A sensor with no usable last reading (unavailable, or none since the restart) is judged against what the
-    // alarm saved as active, so a leak still wet after a reconnect doesn't fire twice.
-    const prevActive = prevState?.available
-      ? isBinarySensorActive(prevState)
-      : this.activeSensorIds.has(capabilityId);
+    const prevActive = this.knownActive(k, capabilityId);
     this.sensorStates.set(k, state);
+    if (state.available) this.lastReported.set(k, isBinarySensorActive(state));
     this.judgeReading(deviceId, capabilityId, state, prevActive);
   }
 
@@ -554,10 +574,13 @@ export class HouseAlarmMachine {
   ): boolean {
     // 1. 24-hour safety sensors (smoke, CO, water leaks) fire immediately in EVERY state, including disarmed. Also
     //    while the alarm already sounds (for a break-in, say): a fire or a leak is news of its own, with its own
-    //    alert, and the sirens sound again.
+    //    alert, and the sirens sound again. Not a sensor that already fired in this alarm, though.
     const matchedSafety = this.matchSafetySensor(capabilityId, info);
     if (matchedSafety.matches) {
       if (!active || prevActive) return false;
+      if (this.runtime.state === 'triggered' && this.firedThisAlarm.has(sensorKey(deviceId, capabilityId))) {
+        return false;
+      }
       const trigger = this.buildTriggerInfo(deviceId, capabilityId, info, matchedSafety.safetyKind, now);
       this.enterTriggered(trigger, 'safety_triggered', now);
       return true;
@@ -632,7 +655,7 @@ export class HouseAlarmMachine {
 
   private completeArming(now: number): void {
     const mode = this.runtime.targetMode ?? 'armed_away';
-    const openNow = this.findSkippedSensorsForMode(mode);
+    const { named, leftOut } = this.findSkippedSensorsForMode(mode);
     const actor = this.runtime.changedBy;
     this.runtime = {
       state: mode,
@@ -640,7 +663,7 @@ export class HouseAlarmMachine {
       previousArmedMode: mode,
       stateChangedAt: isoAt(now),
       deadlineAt: null,
-      bypassedSensors: openNow,
+      bypassedSensors: leftOut,
       trigger: null,
       changedBy: actor,
     };
@@ -651,7 +674,7 @@ export class HouseAlarmMachine {
       reason: 'arming_completed',
       actor,
       at: now,
-      bypassedOnArm: openNow,
+      bypassedOnArm: named,
     });
   }
 
@@ -662,6 +685,8 @@ export class HouseAlarmMachine {
   ): void {
     this.cancelTimer();
     const from = this.runtime.state;
+    if (from !== 'triggered') this.firedThisAlarm.clear();
+    this.firedThisAlarm.add(sensorKey(trigger.deviceId, trigger.capabilityId));
     // Where the alarm goes back to afterwards: the mode it was armed in or arming into, or (sounding again for a
     // fire) where the first firing would have gone back to. Only a firing while disarmed goes back to disarmed.
     const previousArmedMode: HouseAlarmArmedMode | null = isArmedMode(from)
@@ -722,7 +747,7 @@ export class HouseAlarmMachine {
       ? 'disarmed'
       : (this.runtime.previousArmedMode ?? 'disarmed');
     const previousArmedMode = isArmedMode(nextState) ? nextState : null;
-    const bypassedSensors = isArmedMode(nextState) ? this.findSkippedSensorsForMode(nextState) : [];
+    const bypassedSensors = isArmedMode(nextState) ? this.findSkippedSensorsForMode(nextState).leftOut : [];
 
     this.runtime = {
       state: nextState,
@@ -783,14 +808,24 @@ export class HouseAlarmMachine {
   }
 
   /**
+   * Whether a sensor is active as far as the alarm knows: its reading, else its last real reading (it went silent),
+   * else what the alarm saved as active (none since a restart), so a leak still wet after a reconnect doesn't fire
+   * twice.
+   */
+  private knownActive(k: string, capabilityId: string): boolean {
+    const st = this.sensorStates.get(k);
+    if (st?.available) return isBinarySensorActive(st);
+    return this.lastReported.get(k) ?? this.activeSensorIds.has(capabilityId);
+  }
+
+  /**
    * Recounts the active sensors for the alarm's current state, from their readings (or what was saved, for a
    * sensor with no usable reading). True when the set changed.
    */
   private trackActiveNow(): boolean {
     const next = new Set<string>();
     for (const [k, info] of this.sensorInfo) {
-      const st = this.sensorStates.get(k);
-      const active = st?.available ? isBinarySensorActive(st) : this.activeSensorIds.has(info.capabilityId);
+      const active = this.knownActive(k, info.capabilityId);
       if (active && this.tracksSensor(info.deviceId, info.capabilityId, info)) next.add(info.capabilityId);
     }
     const changed =
@@ -814,31 +849,36 @@ export class HouseAlarmMachine {
   }
 
   /**
-   * The sensors of `mode` left out at arming: open ones, and ones not reporting (no reading, unavailable, or their
-   * source down), which can't be trusted to say a door opened. Each rejoins once it reports closed.
+   * The sensors of `mode` named at arming. Open ones are left out until they report closed. Silent ones (no reading,
+   * unavailable, or their source down) are named but stay watched: a battery door sensor that dozed off still has
+   * to catch the break-in. Only a silent one last seen open is left out too, as open, since its next "open" says
+   * nothing new.
    */
-  private findSkippedSensorsForMode(mode: HouseAlarmArmedMode): HouseAlarmBypassedSensor[] {
-    const skipped: HouseAlarmBypassedSensor[] = [];
+  private findSkippedSensorsForMode(mode: HouseAlarmArmedMode): {
+    named: HouseAlarmBypassedSensor[];
+    leftOut: HouseAlarmBypassedSensor[];
+  } {
+    const named: HouseAlarmBypassedSensor[] = [];
+    const leftOut: HouseAlarmBypassedSensor[] = [];
     for (const s of this.sensorsForMode(mode)) {
       const k = sensorKey(s.deviceId, s.capabilityId);
-      const st = this.sensorStates.get(k);
-      const reason: HouseAlarmSkipReason | null = !isSensorReporting(st)
-        ? 'offline'
-        : isBinarySensorActive(st)
-          ? 'open'
-          : null;
+      const silent = !isSensorReporting(this.sensorStates.get(k));
+      const open = this.knownActive(k, s.capabilityId);
+      const reason: HouseAlarmSkipReason | null = open ? 'open' : silent ? 'offline' : null;
       if (!reason) continue;
       const info = this.sensorInfo.get(k);
-      skipped.push({
+      const entry: HouseAlarmBypassedSensor = {
         deviceId: s.deviceId,
         capabilityId: s.capabilityId,
         name: info?.name ?? s.capabilityId,
         roomId: info?.roomId ?? null,
         roomName: info?.roomName ?? null,
         reason,
-      });
+      };
+      named.push(entry);
+      if (open) leftOut.push({ ...entry });
     }
-    return skipped;
+    return { named, leftOut };
   }
 
   private matchSafetySensor(

@@ -100,7 +100,7 @@ export function alarmSensorIdsForMode(config: HouseAlarmConfig, mode: HouseAlarm
   return config.sensors.filter((s) => s.modes.includes(mode)).map((s) => s.capabilityId);
 }
 
-/** Splits the sensors left out at arming into open ones and ones not reporting, for their two notices. */
+/** Splits the sensors named at arming into open ones (left out) and silent ones (still watched), for their notices. */
 export function alarmSkippedNames(bypassed: readonly HouseActionBypassedSensor[] | null | undefined): {
   open: string[];
   offline: string[];

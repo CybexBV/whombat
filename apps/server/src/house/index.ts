@@ -299,6 +299,24 @@ export function bindHouseService(services: Services): void {
 }
 
 /**
+ * Attaches one house at startup: its bridges, and its alarm. Refreshing starts the alarm too; when the refresh
+ * fails (a source that can't be reached, a sync that throws), the alarm is started anyway, since an armed house must
+ * stay armed whatever its bridges do, and an alarm that fails to load tries again by itself.
+ */
+export async function attachHouseAtStartup(services: Services, burrowId: string): Promise<void> {
+  const svc = houseServiceFor(services);
+  try {
+    await svc.refreshBurrow(burrowId);
+  } catch (err) {
+    services.log.warn(
+      { burrowId, err: err instanceof Error ? err.name : typeof err },
+      'house startup attach failed for one house',
+    );
+    await svc.alarm.startBurrow(burrowId);
+  }
+}
+
+/**
  * Starts Whombat House on the running server: sweeps pre-start pending actions, attaches sources, runs an
  * initial startup sync for Home Assistant sources, and schedules hourly syncs, Victron polling, and pruning.
  */
@@ -317,16 +335,8 @@ export function startHouseService(services: Services): void {
   // Attach live bridges for any existing houses, recover alarm state/siren deadlines, and run startup sync.
   void (async () => {
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
-    // Each house on its own: one that fails doesn't keep the next one's bridges and alarm from starting. Refreshing
-    // starts the alarm too, and an alarm that fails to load tries again by itself.
-    for (const h of existing) {
-      await svc.refreshBurrow(h.burrowId).catch((err: unknown) => {
-        services.log.warn(
-          { burrowId: h.burrowId, err: err instanceof Error ? err.name : typeof err },
-          'house startup attach failed for one house',
-        );
-      });
-    }
+    // Each house on its own: one that fails doesn't keep the next one's bridges and alarm from starting.
+    for (const h of existing) await attachHouseAtStartup(services, h.burrowId);
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
   })().catch((err) => {

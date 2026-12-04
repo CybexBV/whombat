@@ -54,7 +54,7 @@ import { HouseAlarmManager } from './alarm-runtime';
 import { houseDevicesSet, houseRemove, houseRoomsSet } from './commands';
 import { houseAct, houseDoor } from './commands-actions';
 import type { HouseEngine } from './engine';
-import { bindHouseService, closeHouseService } from './index';
+import { attachHouseAtStartup, bindHouseService, closeHouseService } from './index';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -528,7 +528,8 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       },
     };
 
-    // Rejects unknown sensor, non-siren capability, and recipient without alerts permission.
+    // Rejects a sensor that isn't a binary sensor, a non-siren capability, and a recipient without alerts
+    // permission. (One that no longer exists is dropped quietly instead: see review round 3.)
     const badSensor = await owner.request('house.alarm.set', {
       params: B,
       body: {
@@ -537,8 +538,8 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
           ...validConfig,
           sensors: [
             {
-              deviceId: frontDoorDevId,
-              capabilityId: newId('houseCapability'),
+              deviceId: sirenDevId,
+              capabilityId: sirenCapId,
               modes: ['armed_away'],
               instant: false,
             },
@@ -1416,46 +1417,46 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
     }));
   });
 
+  async function seedSensor(name: string, deviceClass: string, roomId: string, onSourceId: string) {
+    const now = m.t.services.clock();
+    const devId = newId('houseDevice');
+    const capId = newId('houseCapability');
+    await m.t.services.db.insert(houseDevices).values({
+      id: devId,
+      houseId,
+      sourceId: onSourceId,
+      engine: 'native',
+      externalId: `dev_${capId}`,
+      name,
+      placement: 'room',
+      roomId,
+      position: 9,
+      deviceClass: 'owner',
+      ownerSetClass: false,
+      hidden: false,
+      ambiguous: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await m.t.services.db.insert(houseCapabilities).values({
+      id: capId,
+      houseId,
+      deviceId: devId,
+      sourceId: onSourceId,
+      externalId: `cap_${capId}`,
+      entityId: `binary_sensor.${capId}`,
+      kind: 'binary',
+      name,
+      readOnly: true,
+      meta: { deviceClass, unit: null, min: null, max: null, step: null, doorKind: null, needsCode: false },
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { devId, capId };
+  }
+
   describe('review round 2', () => {
     const NOT_REPORTING: HouseCapabilityState = { available: false, stale: true, lastChanged: null };
-
-    async function seedSensor(name: string, deviceClass: string, roomId: string, onSourceId: string) {
-      const now = m.t.services.clock();
-      const devId = newId('houseDevice');
-      const capId = newId('houseCapability');
-      await m.t.services.db.insert(houseDevices).values({
-        id: devId,
-        houseId,
-        sourceId: onSourceId,
-        engine: 'native',
-        externalId: `dev_${capId}`,
-        name,
-        placement: 'room',
-        roomId,
-        position: 9,
-        deviceClass: 'owner',
-        ownerSetClass: false,
-        hidden: false,
-        ambiguous: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-      await m.t.services.db.insert(houseCapabilities).values({
-        id: capId,
-        houseId,
-        deviceId: devId,
-        sourceId: onSourceId,
-        externalId: `cap_${capId}`,
-        entityId: `binary_sensor.${capId}`,
-        kind: 'binary',
-        name,
-        readOnly: true,
-        meta: { deviceClass, unit: null, min: null, max: null, step: null, doorKind: null, needsCode: false },
-        createdAt: now,
-        updatedAt: now,
-      });
-      return { devId, capId };
-    }
 
     async function alarmAlertsFor(principalId: string) {
       const rows = await m.t.services.db
@@ -1796,9 +1797,18 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
         scheduled[0]?.fn();
         await vi.waitFor(() => expect(scheduled.map((t) => t.ms)).toEqual([5_000, 10_000]));
 
-        // The bridge is ready; the house's next reading starts the alarm and is judged by it.
+        // The bridge is ready. A reading during the wait starts nothing; once the wait is over (the timer runs
+        // late), the house's next reading starts the alarm and is judged by it.
         loadFails = false;
-        await manager.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+        await manager.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(false));
+        expect(manager.loadFailedFor(TEST_BURROW_ID)).toBe(true);
+        const later = new Date(m.t.services.clock().getTime() + 11_000);
+        const clock = vi.spyOn(m.t.services, 'clock').mockImplementation(() => later);
+        try {
+          await manager.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+        } finally {
+          clock.mockRestore();
+        }
         expect(manager.loadFailedFor(TEST_BURROW_ID)).toBe(false);
         expect(scheduled[1]?.cancelled).toBe(true);
         expect(manager.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
@@ -1818,6 +1828,137 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
         await svc.alarm.startBurrow(TEST_BURROW_ID);
         await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(false));
       }
+    });
+  });
+
+  describe('review round 3', () => {
+    it('starts the alarm of a house whose refresh fails at startup', async () => {
+      const svc = houseServiceFor(m.t.services);
+      svc.alarm.stopBurrow(TEST_BURROW_ID);
+      const refresh = vi.spyOn(svc, 'refreshBurrow').mockRejectedValueOnce(new Error('bridge down'));
+      try {
+        await attachHouseAtStartup(m.t.services, TEST_BURROW_ID);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
+      } finally {
+        refresh.mockRestore();
+        if (!svc.alarm.runtimeStateFor(TEST_BURROW_ID)) await svc.alarm.startBurrow(TEST_BURROW_ID);
+      }
+    });
+
+    it('starts an alarm that isn’t running when the house refreshes, and keeps trying when that read fails', async () => {
+      const svc = houseServiceFor(m.t.services);
+      svc.alarm.stopBurrow(TEST_BURROW_ID);
+      const select = vi.spyOn(m.t.services.db, 'select').mockImplementationOnce(() => {
+        throw new Error('database hiccup');
+      });
+      try {
+        await svc.alarm.reloadBurrow(TEST_BURROW_ID);
+        expect(select).toHaveBeenCalled();
+        // The failed start waits to try again, instead of leaving the alarm off until the next restart.
+        expect(svc.alarm.loadFailedFor(TEST_BURROW_ID)).toBe(true);
+      } finally {
+        select.mockRestore();
+      }
+      await svc.alarm.reloadBurrow(TEST_BURROW_ID);
+      expect(svc.alarm.loadFailedFor(TEST_BURROW_ID)).toBe(false);
+      expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
+    });
+
+    it('lets a newer reload win over an older one that is still reading', async () => {
+      const svc = houseServiceFor(m.t.services);
+      const before = await alarmRow();
+      const db = m.t.services.db;
+      const realSelect = db.select.bind(db);
+      let alarmReads = 0;
+      let releaseFirst!: () => void;
+      const firstHeld = new Promise<void>((resolve) => {
+        releaseFirst = resolve;
+      });
+      // The first reload reads the old settings, then waits before it applies them.
+      const select = vi.spyOn(db, 'select').mockImplementation(((...args: Parameters<typeof db.select>) => {
+        const builder = realSelect(...args);
+        return {
+          from: (table: typeof houseAlarms) => {
+            const query = builder.from(table);
+            if (table !== houseAlarms) return query;
+            return {
+              where: async (cond: Parameters<typeof query.where>[0]) => {
+                const rows = await query.where(cond);
+                alarmReads += 1;
+                if (alarmReads === 1) await firstHeld;
+                return rows;
+              },
+            };
+          },
+        };
+      }) as never);
+      try {
+        const older = svc.alarm.reloadBurrow(TEST_BURROW_ID);
+        await vi.waitFor(() => expect(alarmReads).toBe(1));
+        await db
+          .update(houseAlarms)
+          .set({ config: { ...before.config, name: 'Night watch' } })
+          .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+        const newer = svc.alarm.reloadBurrow(TEST_BURROW_ID);
+        // Time for a reload that doesn't wait its turn to read and apply the new settings first.
+        await Promise.race([newer, new Promise((resolve) => setTimeout(resolve, 300))]);
+        releaseFirst();
+        await Promise.all([older, newer]);
+        expect(svc.alarm.configFor(TEST_BURROW_ID)?.name).toBe('Night watch');
+      } finally {
+        releaseFirst();
+        select.mockRestore();
+        await db
+          .update(houseAlarms)
+          .set({ config: before.config })
+          .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+        await svc.alarm.reloadBurrow(TEST_BURROW_ID);
+      }
+    });
+
+    it('saves the settings when a chosen or left-out sensor or a siren was removed since', async () => {
+      const shed = await seedSensor('Shed door', 'door', kitchenRoomId, sourceId);
+      const rain = await seedSensor('Garden rain sensor', 'moisture', kitchenRoomId, sourceId);
+      const pump = await seedSensor('Sump pump float', 'opening', kitchenRoomId, sourceId);
+      await saveConfig((config) => ({
+        ...config,
+        sensors: [
+          ...config.sensors,
+          { deviceId: shed.devId, capabilityId: shed.capId, modes: ['armed_away'], instant: false },
+        ],
+        safetySensors: {
+          ...config.safetySensors,
+          extraSensorIds: [...config.safetySensors.extraSensorIds, pump.capId],
+          excludedSensorIds: [...config.safetySensors.excludedSensorIds, rain.capId],
+        },
+      }));
+      const stale = (await alarmRow()).config;
+      const goneSiren = {
+        deviceId: newId('houseDevice'),
+        capabilityId: newId('houseCapability'),
+        durationSeconds: 60,
+      };
+
+      // A sync takes the three devices away; the settings screen still holds them (and a siren long gone).
+      for (const gone of [shed, rain, pump]) {
+        await m.t.services.db.delete(houseCapabilities).where(eq(houseCapabilities.id, gone.capId));
+        await m.t.services.db.delete(houseDevices).where(eq(houseDevices.id, gone.devId));
+      }
+      await saveConfig(() => ({ ...stale, name: 'Alarm', sirens: [...stale.sirens, goneSiren] }));
+
+      const saved = (await alarmRow()).config;
+      const goneIds = [shed.capId, rain.capId, pump.capId, goneSiren.capabilityId];
+      expect(
+        [
+          ...saved.sensors.map((s) => s.capabilityId),
+          ...saved.sirens.map((s) => s.capabilityId),
+          ...saved.safetySensors.extraSensorIds,
+          ...saved.safetySensors.excludedSensorIds,
+        ].filter((id) => goneIds.includes(id)),
+      ).toEqual([]);
+      expect(saved.sensors).toHaveLength(stale.sensors.length - 1);
+      expect(saved.sirens).toEqual(stale.sirens);
     });
   });
 

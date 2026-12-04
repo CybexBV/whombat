@@ -136,12 +136,16 @@ export const houseAlarmSet = defineCommand({
       });
     }
 
-    // Validate configured sensors, extra 24-hour safety sensors and left-out ones exist and are binary capabilities.
+    // Sensors and sirens whose device was removed since are dropped quietly: the settings screen still holds them, and
+    // refusing them would block every later save. One that exists but isn't a sensor (or a siren) is still refused.
+    let config = input.config;
+
+    // Validate configured sensors, extra 24-hour safety sensors and left-out ones are binary capabilities.
     const sensorCapIds = [
       ...new Set([
-        ...input.config.sensors.map((s) => s.capabilityId),
-        ...input.config.safetySensors.extraSensorIds,
-        ...input.config.safetySensors.excludedSensorIds,
+        ...config.sensors.map((s) => s.capabilityId),
+        ...config.safetySensors.extraSensorIds,
+        ...config.safetySensors.excludedSensorIds,
       ]),
     ];
     if (sensorCapIds.length > 0) {
@@ -155,29 +159,40 @@ export const houseAlarmSet = defineCommand({
         .innerJoin(houseDevices, eq(houseDevices.id, houseCapabilities.deviceId))
         .where(and(eq(houseCapabilities.houseId, house.id), inArray(houseCapabilities.id, sensorCapIds)));
       const capById = new Map(capRows.map((c) => [c.id, c]));
-      for (const sensor of input.config.sensors) {
+      for (const sensor of config.sensors) {
         const found = capById.get(sensor.capabilityId);
-        if (!found || found.deviceId !== sensor.deviceId || found.kind !== 'binary') {
+        if (!found) continue;
+        if (found.deviceId !== sensor.deviceId || found.kind !== 'binary') {
           throw new ApiError('bad_request', 'Choose binary sensors that belong to this house.', {
             details: { code: 'invalid_sensor' },
           });
         }
       }
       for (const extraId of [
-        ...input.config.safetySensors.extraSensorIds,
-        ...input.config.safetySensors.excludedSensorIds,
+        ...config.safetySensors.extraSensorIds,
+        ...config.safetySensors.excludedSensorIds,
       ]) {
         const found = capById.get(extraId);
-        if (found?.kind !== 'binary') {
+        if (found && found.kind !== 'binary') {
           throw new ApiError('bad_request', 'Choose binary safety sensors that belong to this house.', {
             details: { code: 'invalid_sensor' },
           });
         }
       }
+      const stillThere = (id: string) => capById.has(id);
+      config = {
+        ...config,
+        sensors: config.sensors.filter((s) => stillThere(s.capabilityId)),
+        safetySensors: {
+          ...config.safetySensors,
+          extraSensorIds: config.safetySensors.extraSensorIds.filter(stillThere),
+          excludedSensorIds: config.safetySensors.excludedSensorIds.filter(stillThere),
+        },
+      };
     }
 
     // Validate configured sirens exist in this house and are siren capabilities.
-    const sirenCapIds = [...new Set(input.config.sirens.map((s) => s.capabilityId))];
+    const sirenCapIds = [...new Set(config.sirens.map((s) => s.capabilityId))];
     if (sirenCapIds.length > 0) {
       const capRows = await tx
         .select({
@@ -190,10 +205,10 @@ export const houseAlarmSet = defineCommand({
         .from(houseCapabilities)
         .where(and(eq(houseCapabilities.houseId, house.id), inArray(houseCapabilities.id, sirenCapIds)));
       const capById = new Map(capRows.map((c) => [c.id, c]));
-      for (const siren of input.config.sirens) {
+      for (const siren of config.sirens) {
         const found = capById.get(siren.capabilityId);
+        if (!found) continue;
         if (
-          !found ||
           found.deviceId !== siren.deviceId ||
           found.readOnly ||
           !isAlarmSirenCapability({ entityId: found.entityId, meta: found.meta })
@@ -203,11 +218,12 @@ export const houseAlarmSet = defineCommand({
           });
         }
       }
+      config = { ...config, sirens: config.sirens.filter((s) => capById.has(s.capabilityId)) };
     }
 
     // Validate configured notification recipients are people in this house who hold `alerts` permission.
-    if (input.config.notifyPrincipalIds && input.config.notifyPrincipalIds.length > 0) {
-      const ids = [...new Set(input.config.notifyPrincipalIds)];
+    if (config.notifyPrincipalIds && config.notifyPrincipalIds.length > 0) {
+      const ids = [...new Set(config.notifyPrincipalIds)];
       const owner = await thePerson(tx, ctx.burrow.id);
       const found = await tx
         .select({
@@ -258,7 +274,7 @@ export const houseAlarmSet = defineCommand({
 
     // Turning the alarm off while it is armed, arming, or sounding would disarm it without the ask-first door
     // path: the person disarms first.
-    if (existing && !input.config.enabled) {
+    if (existing && !config.enabled) {
       const liveState = houseServiceFor(ctx.services).alarm.runtimeStateFor(ctx.burrow.id)?.state;
       if ((liveState ?? existing.state) !== 'disarmed') {
         throw new ApiError('conflict', 'Disarm the alarm before turning it off.', {
@@ -267,8 +283,8 @@ export const houseAlarmSet = defineCommand({
       }
     }
 
-    const enabledChanged = (existing?.config.enabled ?? false) !== input.config.enabled;
-    const nameChanged = (existing?.config.name ?? 'Alarm') !== input.config.name;
+    const enabledChanged = (existing?.config.enabled ?? false) !== config.enabled;
+    const nameChanged = (existing?.config.name ?? 'Alarm') !== config.name;
 
     let deviceId: string;
     let capabilityId: string;
@@ -285,7 +301,7 @@ export const houseAlarmSet = defineCommand({
         capabilityId,
         sourceId,
         revision: nextRevision,
-        config: input.config,
+        config,
         state: 'disarmed',
         targetMode: null,
         previousArmedMode: null,
@@ -306,7 +322,7 @@ export const houseAlarmSet = defineCommand({
         .update(houseAlarms)
         .set({
           revision: nextRevision,
-          config: input.config,
+          config,
           updatedAt: ctx.now,
         })
         .where(eq(houseAlarms.houseId, house.id));
@@ -322,10 +338,10 @@ export const houseAlarmSet = defineCommand({
     }
 
     const auditText = enabledChanged
-      ? input.config.enabled
-        ? `Enabled alarm mode “${input.config.name}”`
-        : `Disabled alarm mode “${input.config.name}”`
-      : `Updated alarm settings for “${input.config.name}”`;
+      ? config.enabled
+        ? `Enabled alarm mode “${config.name}”`
+        : `Disabled alarm mode “${config.name}”`
+      : `Updated alarm settings for “${config.name}”`;
 
     await ctx.emit({
       type: 'house.alarm_configured',
@@ -336,9 +352,9 @@ export const houseAlarmSet = defineCommand({
         houseId: house.id,
         deviceId,
         capabilityId,
-        enabled: input.config.enabled,
-        sensorCount: input.config.sensors.length,
-        sirenCount: input.config.sirens.length,
+        enabled: config.enabled,
+        sensorCount: config.sensors.length,
+        sirenCount: config.sirens.length,
       },
     });
 

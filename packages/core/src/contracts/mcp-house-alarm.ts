@@ -66,7 +66,7 @@ export const HOUSE_ALARM_MCP_TOOLS = {
     name: 'house_alarm_arm',
     title: 'Arm the house alarm',
     description:
-      'Arm the house alarm (arm_home, arm_away, or arm_night) when the person asking has Doors permission. Never disarms (only a person in the app may disarm). If any configured sensor is open, arming continues without it until it closes and the open sensors are listed in bypassedSensors so you can tell the person.',
+      'Arm the house alarm (arm_home, arm_away, or arm_night) when the person asking has Doors permission. Never disarms (only a person in the app may disarm). If any configured sensor is open, arming continues without it until it closes; one that isn’t reporting stays watched. Both are listed in bypassedSensors (reason open or offline) so you can tell the person.',
     input: HouseAlarmArmToolInput,
     output: commitOutcome(HouseAlarmArmToolOutput.shape),
     readOnly: false,

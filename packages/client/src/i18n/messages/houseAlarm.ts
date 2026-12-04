@@ -37,8 +37,8 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       other: '{names} were open and left out until they close.',
     },
     bypassedOffline: {
-      one: '{names} isn’t reporting and is left out until it reports closed.',
-      other: '{names} aren’t reporting and are left out until they report closed.',
+      one: '{names} isn’t reporting right now, but the alarm still listens for it.',
+      other: '{names} aren’t reporting right now, but the alarm still listens for them.',
     },
     triggeredBy: {
       inRoom: 'Triggered by {sensor} in {room}.',
@@ -116,8 +116,8 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       other: '{names} stonden open en tellen pas mee zodra ze dicht zijn.',
     },
     bypassedOffline: {
-      one: '{names} geeft geen signaal en telt pas mee zodra die weer dicht meldt.',
-      other: '{names} geven geen signaal en tellen pas mee zodra ze weer dicht melden.',
+      one: '{names} geeft nu geen signaal, maar het alarm blijft erop letten.',
+      other: '{names} geven nu geen signaal, maar het alarm blijft erop letten.',
     },
     triggeredBy: {
       inRoom: 'Afgegaan door {sensor} in {room}.',
