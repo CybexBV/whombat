@@ -1304,25 +1304,44 @@ describe('what would behave differently in Whombat is refused or named', () => {
     ).toEqual(['unsupported_action']);
   });
 
-  it('runs a started script in line only when nothing after it would wait for it', () => {
-    const waiting: RawHaStoredScript = {
-      entityId: 'script.slow_fade',
-      alias: 'Slow fade',
+  it('runs a started script in line only when nothing after it would wait for it or stop with it', () => {
+    const script = (slug: string, alias: string, sequence: unknown[]): RawHaStoredScript => ({
+      entityId: `script.${slug}`,
+      alias,
       configReadable: true,
-      config: {
-        sequence: [LAMP, { delay: { minutes: 1 } }, { action: 'light.turn_off', target: LAMP.target }],
-      },
-    };
+      config: { sequence },
+    });
+    const TV_OFF = { action: 'media_player.turn_off', target: { entity_id: 'media_player.living_tv' } };
+    const extra = [
+      script('slow_fade', 'Slow fade', [
+        LAMP,
+        { delay: { minutes: 1 } },
+        { action: 'light.turn_off', target: LAMP.target },
+      ]),
+      script('tv_off', 'TV off', [TV_OFF]),
+      script('tv_off_anyway', 'TV off anyway', [{ ...TV_OFF, continue_on_error: true }]),
+    ];
     const translate = (actions: unknown[]) => {
       const snap = snapshot([automation('under_test', { triggers: [MOTION_ON], actions })]);
-      return translateHaMigrationSnapshot({ ...snap, scripts: [...SCRIPTS, waiting] }, ctx()).automations[0];
+      return translateHaMigrationSnapshot({ ...snap, scripts: [...SCRIPTS, ...extra] }, ctx()).automations[0];
     };
-    const start = { action: 'script.turn_on', target: { entity_id: 'script.slow_fade' } };
-    expect(translate([start, LAMP])?.reasons.map((r) => r.code)).toEqual(['script_start_waits']);
-    const last = translate([LAMP, start]);
+    const start = (slug: string) => ({ action: 'script.turn_on', target: { entity_id: `script.${slug}` } });
+    expect(translate([start('slow_fade'), LAMP])?.reasons.map((r) => r.code)).toEqual(['script_start_waits']);
+    // Good night: in Home Assistant the lamp goes off even when the TV fails; Whombat would stop the whole run there.
+    const goodNight = translate([start('tv_off'), { action: 'light.turn_off', target: LAMP.target }]);
+    expect(goodNight?.reasons).toEqual([
+      expect.objectContaining({
+        code: 'script_start_can_stop',
+        entityId: 'script.tv_off',
+        targetName: 'TV off',
+      }),
+    ]);
+    expect(goodNight?.program).toBeNull();
+    const last = translate([LAMP, start('tv_off')]);
     expect(last?.changes.map((ch) => ch.code)).toEqual(['script_started_in_line']);
     expect(last?.program?.steps[1]).toMatchObject({ kind: 'sequence', onError: 'continue' });
-    const quick = translate([{ action: 'script.turn_on', target: { entity_id: 'script.movie_time' } }, LAMP]);
+    const quick = translate([start('tv_off_anyway'), LAMP]);
+    expect(quick?.reasons).toEqual([]);
     expect(quick?.changes.map((ch) => ch.code)).toEqual(['script_started_in_line']);
   });
 
@@ -1368,5 +1387,134 @@ describe('what would behave differently in Whombat is refused or named', () => {
     expect(
       withTemplate("{{ state_attr('climate.bedroom', 'current_temperature') > 18 }}").program?.conditions[0],
     ).toMatchObject({ kind: 'numeric', above: 18 });
+  });
+
+  it('keeps a dim light on and names a brightness Whombat rounds', () => {
+    const turnOn = (data: Record<string, unknown>) =>
+      one({ triggers: [MOTION_ON], actions: [{ ...LAMP, data }] }).tr;
+    const dim = turnOn({ brightness: 1 });
+    expect(dim.program?.steps[0]).toMatchObject({ command: { kind: 'turn_on', brightness: 1 } });
+    expect(dim.changes).toContainEqual(
+      expect.objectContaining({
+        code: 'brightness_rounded',
+        entityId: 'light.living_lamp',
+        from: '1/255',
+        to: '1 %',
+      }),
+    );
+    // 128 of 255 is what Home Assistant sets for 50 %, so nothing changes.
+    const half = turnOn({ brightness: 128 });
+    expect(half.program?.steps[0]).toMatchObject({ command: { brightness: 50 } });
+    expect(half.changes.map((ch) => ch.code)).not.toContain('brightness_rounded');
+    expect(turnOn({ brightness_pct: 0.4 }).program?.steps[0]).toMatchObject({ command: { brightness: 1 } });
+    const refused: Array<[Record<string, unknown>, string]> = [
+      [{ brightness_pct: 150 }, 'brightness_pct'],
+      [{ color_temp_kelvin: 500 }, 'color_temp_kelvin'],
+      [{ rgb_color: [255, 0] }, 'rgb_color'],
+      [{ rgb_color: [300, 0, 0] }, 'rgb_color'],
+      [{ rgb_color: [255, 0, 0], color_temp_kelvin: 2700 }, 'color'],
+    ];
+    for (const [data, detail] of refused) {
+      expect(turnOn(data).reasons, JSON.stringify(data)).toContainEqual(
+        expect.objectContaining({ code: 'unsupported_service_option', detail }),
+      );
+    }
+    const scene = translateHaMigrationSnapshot(
+      {
+        ...snapshot([]),
+        scenes: [
+          {
+            entityId: 'scene.night_light',
+            haSceneId: '1700000000002',
+            name: 'Night light',
+            configReadable: true,
+            stateEntityIds: ['light.hall_light'],
+            config: {
+              id: '1700000000002',
+              name: 'Night light',
+              entities: { 'light.hall_light': { state: 'on', brightness: 1 } },
+            },
+          },
+        ],
+      },
+      ctx(),
+    ).scenes[0];
+    expect(scene?.scene?.actions[0]).toMatchObject({ command: { kind: 'turn_on', brightness: 1 } });
+    expect(scene?.changes.map((ch) => ch.code)).toContain('brightness_rounded');
+  });
+
+  it('splits a brightness limit the way Home Assistant does, or names the change', () => {
+    const limit = (cfg: Record<string, unknown>) =>
+      one({
+        triggers: [
+          { trigger: 'numeric_state', entity_id: 'light.living_lamp', attribute: 'brightness', ...cfg },
+        ],
+        actions: [LAMP],
+      }).tr;
+    // Below 129 of 255 is 0…128, which read up to 50 %; 129 reads 51 %.
+    const exact = limit({ below: 129 });
+    expect(exact.program?.triggers[0]).toMatchObject({ kind: 'numeric', attribute: 'brightness', below: 51 });
+    expect(exact.changes.map((ch) => ch.code)).not.toContain('brightness_rounded');
+    // 99 and 100 of 255 both read 39 %, so no percent splits them.
+    const below100 = limit({ below: 100 });
+    expect(below100.program?.triggers[0]).toMatchObject({ below: 39 });
+    expect(below100.changes).toContainEqual(
+      expect.objectContaining({ code: 'brightness_rounded', from: 'below 100/255', to: 'below 39 %' }),
+    );
+    expect(limit({ above: 0 }).program?.triggers[0]).toMatchObject({ above: 0 });
+  });
+
+  it('refuses a notification whose phone settings Whombat’s alerts can’t keep, and names harmless ones', () => {
+    const notify = (data: Record<string, unknown>) =>
+      one({
+        triggers: [MOTION_ON],
+        actions: [
+          { action: 'notify.mobile_app_alex_phone', data: { message: 'Someone is at the door.', ...data } },
+        ],
+      }).tr;
+    const refusedFor = (data: Record<string, unknown>) =>
+      notify(data).reasons.find((r) => r.code === 'unsupported_service_option')?.detail;
+    expect(
+      refusedFor({ data: { push: { sound: { name: 'default', critical: 1, volume: 1 } }, ttl: 0 } }),
+    ).toBe('push');
+    expect(refusedFor({ data: { ttl: 0, priority: 'high' } })).toBe('ttl');
+    expect(refusedFor({ data: { image: '/media/local/door.jpg' } })).toBe('image');
+    expect(refusedFor({ data: { actions: [{ action: 'LOCK', title: 'Lock it' }] } })).toBe('actions');
+    expect(refusedFor({ target: ['alex_phone'] })).toBe('target');
+    expect(refusedFor({ message: 'clear_notification', data: { tag: 'door' } })).toBe(
+      'message:clear_notification',
+    );
+    const tagged = notify({ data: { tag: 'door', group: 'house' } });
+    expect(tagged.reasons).toEqual([]);
+    expect(tagged.program?.steps[0]).toMatchObject({ kind: 'notify', message: 'Someone is at the door.' });
+    expect(tagged.changes).toContainEqual(
+      expect.objectContaining({ code: 'notify_detail_omitted', names: ['tag', 'group'] }),
+    );
+  });
+
+  it('takes a zero hold or wait as none, as the editor writes an empty one', () => {
+    const ZERO = { hours: 0, minutes: 0, seconds: 0 };
+    const held = one({ triggers: [{ ...MOTION_ON, for: ZERO }], actions: [LAMP] }).tr;
+    expect(held.reasons).toEqual([]);
+    expect(held.program?.triggers[0]).not.toHaveProperty('forSeconds');
+    const waited = one({
+      triggers: [MOTION_ON],
+      actions: [
+        LAMP,
+        { delay: { ...ZERO, milliseconds: 0 } },
+        { action: 'light.turn_off', target: LAMP.target },
+      ],
+    }).tr;
+    expect(waited.reasons).toEqual([]);
+    expect(waited.program?.steps.map((st) => st.kind)).toEqual(['capability', 'capability']);
+    const timer = one({
+      triggers: [MOTION_ON],
+      actions: [
+        { action: 'timer.start', target: { entity_id: 'timer.hall_timer' }, data: { duration: ZERO } },
+      ],
+    }).tr;
+    expect(timer.reasons).toEqual([]);
+    expect(timer.program?.steps[0]).toMatchObject({ operation: { op: 'timer_start' } });
+    expect(timer.program?.steps[0]).not.toHaveProperty('operation.durationSeconds');
   });
 });

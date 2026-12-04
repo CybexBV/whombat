@@ -17,7 +17,8 @@ import {
   MAX_DURATION_SECONDS,
   MAX_WAIT_SECONDS,
 } from '../automations/model.js';
-import { colorNameToRgb, hsToRgb, parseHaDurationSeconds, xyToRgb } from './duration.js';
+import { parseHaDurationSeconds } from './duration.js';
+import { readHaLightValues } from './light-values.js';
 import { hasTemplateSyntax } from './templates.js';
 import { resolveDeviceEntity } from './translate-common.js';
 import { translateHaConditions } from './translate-conditions.js';
@@ -87,6 +88,54 @@ function domainOfKind(kind: HouseAutomationCapabilityInfo['kind']): string {
   return kind === 'media' ? 'media_player' : kind === 'alarm' ? 'alarm_control_panel' : kind;
 }
 
+/** What a notification may carry besides its words: who it reaches and the phone's own settings (`data`). */
+const NOTIFY_KEYS = new Set(['message', 'title', 'data', 'notification_id', ...TARGET_DATA_KEYS]);
+
+/**
+ * Phone settings that only change how a notification looks or is grouped; leaving them out is named. Any other
+ * setting (action buttons, a critical sound, priority, how long it lives, a picture, what a tap opens…) changes
+ * what the person gets, and Whombat's alerts have nothing like it.
+ */
+const NOTIFY_LOOKS_ONLY = new Set(['tag', 'group', 'color', 'notification_icon', 'icon_url', 'ledColor']);
+
+/** Messages the Home Assistant phone app takes as an order for the phone, not as words to show. */
+function isPhoneCommand(message: string): boolean {
+  const m = message.toLowerCase();
+  return (
+    m === 'clear_notification' ||
+    m === 'request_location_update' ||
+    m === 'remove_channel' ||
+    m === 'tts' ||
+    m.startsWith('command_')
+  );
+}
+
+/**
+ * Whether a notification keeps its meaning as a house alert. `target` picks who gets it and `data` carries the
+ * phone's settings; either is refused unless leaving it out changes nothing that matters.
+ */
+function checkNotifyData(
+  domain: string,
+  message: string,
+  data: Record<string, unknown>,
+): { ok: true; omitted: string[] } | { ok: false; detail: string } {
+  if (domain === 'notify' && isPhoneCommand(message)) return { ok: false, detail: `message:${message}` };
+  const omitted: string[] = [];
+  for (const key of Object.keys(data)) {
+    if (!NOTIFY_KEYS.has(key)) return { ok: false, detail: key };
+  }
+  // A fixed id replaces the earlier notification with the same id; Whombat adds a new alert each time.
+  if (data.notification_id !== undefined && data.notification_id !== null) omitted.push('notification_id');
+  if (data.data === undefined || data.data === null) return { ok: true, omitted };
+  const phone = asRecord(data.data);
+  if (!phone) return { ok: false, detail: 'data' };
+  for (const key of Object.keys(phone)) {
+    if (!NOTIFY_LOOKS_ONLY.has(key)) return { ok: false, detail: key };
+    omitted.push(key);
+  }
+  return { ok: true, omitted };
+}
+
 export interface ActionTranslationOptions {
   /** True for top-level automation actions (allows lifting leading conditions / single-branch if/choose). */
   allowConditionLift: boolean;
@@ -101,16 +150,6 @@ function finiteNum(v: unknown): number | null {
     if (Number.isFinite(n)) return n;
   }
   return null;
-}
-
-function parseRgb(raw: unknown): [number, number, number] | null {
-  if (!Array.isArray(raw) || raw.length < 3) return null;
-  const r = finiteNum(raw[0]);
-  const g = finiteNum(raw[1]);
-  const b = finiteNum(raw[2]);
-  if (r === null || g === null || b === null) return null;
-  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
-  return [clamp(r), clamp(g), clamp(b)];
 }
 
 function strList(raw: unknown): { values: string[]; templated: boolean } {
@@ -386,49 +425,23 @@ function buildLightTurnOnCommand(
     return null;
   }
 
+  const read = readHaLightValues(data, 'call');
+  if (!read.ok) {
+    c.reasons.push({
+      code: 'unsupported_service_option',
+      service: 'light.turn_on',
+      entityId,
+      targetName,
+      detail: read.detail,
+    });
+    return null;
+  }
+  const { brightness, rounded, colorTempK, rgb } = read.values;
   const cmd: Extract<HouseActionCommand, { kind: 'turn_on' }> = { kind: 'turn_on' };
-  const bpct = finiteNum(data.brightness_pct);
-  const b255 = finiteNum(data.brightness);
-  if (bpct !== null) {
-    cmd.brightness = Math.max(0, Math.min(100, Math.round(bpct)));
-  } else if (b255 !== null) {
-    cmd.brightness = Math.max(0, Math.min(100, Math.round((b255 / 255) * 100)));
-  }
-
-  const kelvin = finiteNum(data.color_temp_kelvin) ?? finiteNum(data.kelvin);
-  const mireds = finiteNum(data.color_temp);
-  if (kelvin !== null && kelvin >= 1000 && kelvin <= 20000) {
-    cmd.colorTempK = Math.round(kelvin);
-  } else if (mireds !== null && mireds > 0) {
-    const k = Math.round(1_000_000 / mireds);
-    if (k >= 1000 && k <= 20000) cmd.colorTempK = k;
-  }
-
-  const rgb = parseRgb(data.rgb_color);
-  if (rgb) {
-    cmd.rgb = rgb;
-  } else if (Array.isArray(data.hs_color) && data.hs_color.length >= 2) {
-    const h = finiteNum(data.hs_color[0]);
-    const s = finiteNum(data.hs_color[1]);
-    if (h !== null && s !== null) cmd.rgb = hsToRgb(h, s);
-  } else if (Array.isArray(data.xy_color) && data.xy_color.length >= 2) {
-    const x = finiteNum(data.xy_color[0]);
-    const y = finiteNum(data.xy_color[1]);
-    if (x !== null && y !== null) cmd.rgb = xyToRgb(x, y);
-  } else if (typeof data.color_name === 'string') {
-    const named = colorNameToRgb(data.color_name);
-    if (named) cmd.rgb = named;
-    else {
-      c.reasons.push({
-        code: 'unsupported_service_option',
-        service: 'light.turn_on',
-        entityId,
-        targetName,
-        detail: `color_name:${data.color_name.slice(0, 40)}`,
-      });
-      return null;
-    }
-  }
+  if (brightness !== undefined) cmd.brightness = brightness;
+  if (colorTempK !== undefined) cmd.colorTempK = colorTempK;
+  if (rgb) cmd.rgb = rgb;
+  if (rounded) c.changes.push({ code: 'brightness_rounded', entityId, targetName, ...rounded });
 
   if (data.transition !== undefined && data.transition !== null) {
     c.changes.push({
@@ -509,7 +522,9 @@ function translateHelperService(
         let durationSeconds: number | undefined;
         if (data.duration !== undefined && data.duration !== null && data.duration !== '') {
           const parsed = parseHaDurationSeconds(data.duration);
-          if (!parsed.ok || parsed.seconds < 1 || parsed.seconds > MAX_DURATION_SECONDS) {
+          // Home Assistant starts a timer given a duration of zero with its own duration.
+          const zero = parsed.ok && parsed.seconds === 0 && !parsed.rounded;
+          if (!zero && (!parsed.ok || parsed.seconds < 1 || parsed.seconds > MAX_DURATION_SECONDS)) {
             c.reasons.push({
               code: !parsed.ok && parsed.templated ? 'unsupported_template' : 'duration_out_of_range',
               entityId: eid,
@@ -517,7 +532,7 @@ function translateHelperService(
             });
             continue;
           }
-          durationSeconds = parsed.seconds;
+          if (!zero && parsed.ok) durationSeconds = parsed.seconds;
         }
         op = { op: 'timer_start', ...(durationSeconds !== undefined ? { durationSeconds } : {}) };
       } else if (service === 'pause') {
@@ -858,10 +873,22 @@ function translateServiceAction(
       c.reasons.push({ code: 'unsupported_service', service: clean });
       return [];
     }
+    const notifyCheck = checkNotifyData(domain, msg, data);
+    if (!notifyCheck.ok) {
+      c.reasons.push({
+        code: 'unsupported_service_option',
+        service: clean,
+        detail: notifyCheck.detail.slice(0, 80),
+      });
+      return [];
+    }
     c.changes.push({
       code: 'notify_routed_to_house_alerts',
       from: clean,
     });
+    if (notifyCheck.omitted.length > 0) {
+      c.changes.push({ code: 'notify_detail_omitted', names: notifyCheck.omitted.slice(0, 12) });
+    }
     return [
       {
         kind: 'notify',
@@ -1143,9 +1170,26 @@ function sequenceWaits(sequenceId: HouseSequenceId, index: HouseHaLookupIndex, s
 }
 
 /**
- * Settles each `script.turn_on` once the whole step list is known. Home Assistant goes on right away while Whombat
- * runs the script in line: harmless (a listed change) unless the script waits and steps follow, whose timing
- * would then shift (kept in Home Assistant).
+ * True when a step of the sequence (or of one it runs) stops on failure. In Whombat that ends the run that started
+ * the sequence too, whatever that run's own step says.
+ */
+function sequenceCanStop(sequenceId: HouseSequenceId, index: HouseHaLookupIndex, seen: Set<string>): boolean {
+  if (seen.has(sequenceId)) return false;
+  seen.add(sequenceId);
+  const seq = index.scriptById.get(sequenceId as HouseSequenceId)?.sequence;
+  if (!seq) return true;
+  return seq.steps.some(
+    (step) =>
+      ('onError' in step && step.onError === 'stop') ||
+      (step.kind === 'sequence' && sequenceCanStop(step.sequenceId, index, seen)),
+  );
+}
+
+/**
+ * Settles each `script.turn_on` once the whole step list is known. Home Assistant goes on right away, and a failure
+ * inside the script never reaches the caller, while Whombat runs the script in line: harmless (a listed change) when
+ * nothing follows it, or when the script neither waits (the timing of what follows would shift) nor can stop on a
+ * failure (that would end the rest of the run too). Otherwise it stays in Home Assistant.
  */
 export function settleStartedScripts(
   steps: readonly HouseAutomationAction[],
@@ -1158,8 +1202,11 @@ export function settleStartedScripts(
     if (step.kind !== 'sequence' || !started.has(step)) return;
     const tr = c.index.scriptById.get(step.sequenceId);
     const target = { entityId: tr?.haEntityId, targetName: tr?.name };
-    if (i < steps.length - 1 && sequenceWaits(step.sequenceId, c.index, new Set())) {
+    const stepsFollow = i < steps.length - 1;
+    if (stepsFollow && sequenceWaits(step.sequenceId, c.index, new Set())) {
       c.reasons.push({ code: 'script_start_waits', ...target });
+    } else if (stepsFollow && sequenceCanStop(step.sequenceId, c.index, new Set())) {
+      c.reasons.push({ code: 'script_start_can_stop', ...target });
     } else if (!done.has(step.sequenceId)) {
       done.add(step.sequenceId);
       c.changes.push({ code: 'script_started_in_line', ...target });
@@ -1242,6 +1289,8 @@ export function translateHaActions(
           });
           continue;
         }
+        // A wait of zero (the editor's empty duration) waits for nothing.
+        if (parsed.seconds === 0 && !parsed.rounded) continue;
         if (parsed.seconds < 1 || parsed.seconds > MAX_WAIT_SECONDS) {
           c.reasons.push({
             code: 'duration_out_of_range',

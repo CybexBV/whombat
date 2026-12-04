@@ -65,6 +65,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       'Nothing runs it now: Home Assistant’s one is off too. Turn that back on in Home Assistant, or turn this one on again.',
     helperCopiedUsedBy:
       'Whombat keeps its own copy of this helper. {names} and anything else in Home Assistant keep using Home Assistant’s.',
+    notifyDetailOmittedNames: 'Its messages leave out these phone settings: {names}.',
     switchOff: 'Switch it off',
     switching: 'Switching off…',
     switchedByHand: 'I switched it off there',
@@ -141,6 +142,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       mid_sequence_condition: 'It checks something in the middle of its steps.',
       script_start_waits:
         'It starts a script that waits and goes on without it. Whombat would wait for it first.',
+      script_start_can_stop:
+        'It starts a script and goes on without it. If that script fails, Whombat would stop the rest too.',
       unsupported_service: 'It calls a service Whombat can’t.',
       unsupported_service_option: 'It uses a setting Whombat can’t copy.',
       wildcard_target_all: 'It targets everything at once.',
@@ -181,6 +184,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       helper_copied:
         'Whombat keeps its own copy of this helper. Anything else in Home Assistant keeps using Home Assistant’s.',
       script_started_in_line: 'Whombat runs the script it starts as one of its steps, not next to them.',
+      brightness_rounded: 'Brightness is rounded to a whole percent.',
+      notify_detail_omitted: 'Its messages leave out a phone setting.',
     },
     allowlist: {
       capability_not_found: 'Whombat can’t find a device it uses.',
@@ -409,6 +414,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       'Nu voert niets het uit: die in Home Assistant staat ook uit. Zet die daar weer aan, of zet deze weer aan.',
     helperCopiedUsedBy:
       'Whombat houdt een eigen kopie van deze helper bij. {names} en de rest van Home Assistant blijven die van Home Assistant gebruiken.',
+    notifyDetailOmittedNames: 'De berichten laten deze telefooninstellingen weg: {names}.',
     switchOff: 'Uitzetten',
     switching: 'Uitzetten…',
     switchedByHand: 'Ik heb hem daar uitgezet',
@@ -486,6 +492,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       mid_sequence_condition: 'Het controleert iets midden in de stappen.',
       script_start_waits:
         'Het start een script dat wacht en gaat zelf meteen door. Whombat zou eerst op het script wachten.',
+      script_start_can_stop:
+        'Het start een script en gaat zelf meteen door. Als dat script mislukt, zou Whombat de rest ook stoppen.',
       unsupported_service: 'Het roept een dienst aan die Whombat niet kan.',
       unsupported_service_option: 'Het gebruikt een instelling die Whombat niet kan overnemen.',
       wildcard_target_all: 'Het richt zich op alles tegelijk.',
@@ -528,6 +536,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
         'Whombat houdt een eigen kopie van deze helper bij. De rest van Home Assistant blijft die van Home Assistant gebruiken.',
       script_started_in_line:
         'Whombat voert het script dat het start uit als een van de stappen, niet ernaast.',
+      brightness_rounded: 'Helderheid wordt afgerond op een heel procent.',
+      notify_detail_omitted: 'De berichten laten een telefooninstelling weg.',
     },
     allowlist: {
       capability_not_found: 'Whombat kan een apparaat dat het gebruikt niet vinden.',

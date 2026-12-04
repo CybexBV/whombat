@@ -326,7 +326,11 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   one-sided windows on the same days; a check is lifted into the conditions only where it would end the whole run in
   Home Assistant too. Translated steps stop at a failure unless the original had `continue_on_error: true`, and skip
   an unavailable target (`skipUnavailable`) the way Home Assistant does; a `script.turn_on` runs in line, refused when
-  the script waits and steps follow. `projectHouseHaProposal` pages the list under 48 KiB with counts;
+  steps follow and the script waits or has a step that stops. Light settings go through `light-values.ts`: brightness
+  in whole percent (any above zero at least 1 %, the same function the readings use), a brightness limit split the
+  way Home Assistant's 0–255 one is, and values Home Assistant refuses refused. A notification keeps only its words;
+  phone settings that change what the person gets are refused, looks-only ones named. A zero `for` or `delay` is
+  none. `projectHouseHaProposal` pages the list under 48 KiB with counts;
   `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose.
 - **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
   with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`

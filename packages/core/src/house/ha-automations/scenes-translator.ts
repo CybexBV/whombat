@@ -13,7 +13,8 @@ import {
   type HouseSceneTargetAction,
   MAX_SCENE_ACTIONS,
 } from '../automations/model.js';
-import { colorNameToRgb, hsToRgb, stablePreviewId, xyToRgb } from './duration.js';
+import { stablePreviewId } from './duration.js';
+import { readHaLightValues } from './light-values.js';
 import type { HouseHaLookupIndex, TranslatedHaScene } from './types.js';
 
 const IGNORED_SCENE_ATTRS = new Set([
@@ -65,16 +66,6 @@ function finiteNum(v: unknown): number | null {
   return null;
 }
 
-function parseRgb(raw: unknown): [number, number, number] | null {
-  if (!Array.isArray(raw) || raw.length < 3) return null;
-  const r = finiteNum(raw[0]);
-  const g = finiteNum(raw[1]);
-  const b = finiteNum(raw[2]);
-  if (r === null || g === null || b === null) return null;
-  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
-  return [clamp(r), clamp(g), clamp(b)];
-}
-
 function allocateSceneId(index: HouseHaLookupIndex, haEntityId: string): HouseSceneId {
   const existing = index.ctx.existingImports?.find(
     (imp) => imp.itemKind === 'scene' && imp.haEntityId.toLowerCase() === haEntityId.toLowerCase(),
@@ -104,37 +95,23 @@ function translateSceneEntity(
       return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } };
     }
     if (rawState === 'on' || (rawState === null && rec !== null)) {
+      const read = readHaLightValues(rec ?? {}, 'scene');
+      if (!read.ok) {
+        reasons.push({
+          code: 'scene_unsupported_state',
+          entityId,
+          targetName: cap.deviceName,
+          detail: read.detail,
+        });
+        return null;
+      }
+      const { brightness, rounded, colorTempK, rgb } = read.values;
       const cmd: Extract<HouseActionCommand, { kind: 'turn_on' }> = { kind: 'turn_on' };
-      const bpct = finiteNum(rec?.brightness_pct);
-      const b255 = finiteNum(rec?.brightness);
-      if (bpct !== null) {
-        cmd.brightness = Math.max(0, Math.min(100, Math.round(bpct)));
-      } else if (b255 !== null) {
-        cmd.brightness = Math.max(0, Math.min(100, Math.round((b255 / 255) * 100)));
-      }
-      const kelvin = finiteNum(rec?.color_temp_kelvin) ?? finiteNum(rec?.kelvin);
-      const mireds = finiteNum(rec?.color_temp);
-      if (kelvin !== null && kelvin >= 1000 && kelvin <= 20000) {
-        cmd.colorTempK = Math.round(kelvin);
-      } else if (mireds !== null && mireds > 0) {
-        const k = Math.round(1_000_000 / mireds);
-        if (k >= 1000 && k <= 20000) cmd.colorTempK = k;
-      }
-      const rgb = parseRgb(rec?.rgb_color);
-      if (rgb) {
-        cmd.rgb = rgb;
-      } else if (Array.isArray(rec?.hs_color) && rec.hs_color.length >= 2) {
-        const h = finiteNum(rec.hs_color[0]);
-        const s = finiteNum(rec.hs_color[1]);
-        if (h !== null && s !== null) cmd.rgb = hsToRgb(h, s);
-      } else if (Array.isArray(rec?.xy_color) && rec.xy_color.length >= 2) {
-        const x = finiteNum(rec.xy_color[0]);
-        const y = finiteNum(rec.xy_color[1]);
-        if (x !== null && y !== null) cmd.rgb = xyToRgb(x, y);
-      } else if (typeof rec?.color_name === 'string') {
-        const named = colorNameToRgb(rec.color_name);
-        if (named) cmd.rgb = named;
-      }
+      if (brightness !== undefined) cmd.brightness = brightness;
+      if (colorTempK !== undefined) cmd.colorTempK = colorTempK;
+      if (rgb) cmd.rgb = rgb;
+      if (rounded)
+        changes.push({ code: 'brightness_rounded', entityId, targetName: cap.deviceName, ...rounded });
 
       if (
         typeof rec?.effect === 'string' &&

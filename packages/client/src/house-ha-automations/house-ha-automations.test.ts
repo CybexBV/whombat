@@ -68,7 +68,7 @@ describe('house Home Assistant automations in the apps', () => {
     );
   });
 
-  it('names what keeps using a copied helper, and warns when nothing runs an automation', () => {
+  it('names what keeps using a copied helper and the phone settings left out, and warns when nothing runs an automation', () => {
     for (const locale of ['en', 'nl']) {
       const t = houseHaAutomationsText(locale);
       const named = t.changeText({ code: 'helper_copied', names: ['Guest unlock', 'Night lock'] });
@@ -76,6 +76,11 @@ describe('house Home Assistant automations in the apps', () => {
       expect(named).toContain('Night lock');
       expect(named).not.toMatch(/\{\w+\}/);
       expect(t.changeText({ code: 'helper_copied' })).toBe(t.changes.helper_copied);
+      const phone = t.changeText({ code: 'notify_detail_omitted', names: ['tag', 'group'] });
+      expect(phone).toContain('“tag”');
+      expect(phone).toContain('“group”');
+      expect(phone).not.toMatch(/\{\w+\}/);
+      expect(t.changeText({ code: 'notify_detail_omitted' })).toBe(t.changes.notify_detail_omitted);
       expect(t.nothingRunsIt).toContain('Home Assistant');
     }
   });

@@ -91,6 +91,7 @@ export const HOUSE_HA_REASON_CODES = [
   'unsupported_action_parallel_with_wait',
   'mid_sequence_condition',
   'script_start_waits',
+  'script_start_can_stop',
   'unsupported_service',
   'unsupported_service_option',
   'wildcard_target_all',
@@ -146,6 +147,8 @@ export const HOUSE_HA_CHANGE_CODES = [
   'ha_turns_it_back_on',
   'helper_copied',
   'script_started_in_line',
+  'brightness_rounded',
+  'notify_detail_omitted',
 ] as const;
 export const HouseHaChangeCode = z.enum(HOUSE_HA_CHANGE_CODES);
 export type HouseHaChangeCode = z.infer<typeof HouseHaChangeCode>;

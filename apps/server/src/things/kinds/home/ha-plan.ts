@@ -262,6 +262,12 @@ export interface PlanHouseCallInput {
   temperatureUnit?: HouseTempUnit;
 }
 
+/** A brightness as Home Assistant's whole percent; anything above zero stays at least 1 %, because 0 is off. */
+function wholePercent(brightness: number): number {
+  const clamped = Math.min(100, Math.max(0, brightness));
+  return clamped > 0 ? Math.max(1, Math.round(clamped)) : 0;
+}
+
 /**
  * Plans a typed Home Assistant `call_service` call for a Whombat House action, checking domain fit,
  * availability, door-word safety, supported features, climate range/limits, and code-protected locks/alarms.
@@ -410,7 +416,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       }
       const extra: Record<string, unknown> = {};
       if (domain === 'light') {
-        if (action.brightness !== undefined) extra.brightness_pct = Math.round(action.brightness);
+        if (action.brightness !== undefined) extra.brightness_pct = wholePercent(action.brightness);
         if (action.colorTempK !== undefined) extra.color_temp_kelvin = Math.round(action.colorTempK);
         if (action.rgb !== undefined) extra.rgb_color = action.rgb;
       }
@@ -438,7 +444,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     }
     case 'set_brightness': {
       if (domain !== 'light') throw houseBadRequest('unsupported', `${name} has no brightness control.`);
-      const pct = Math.round(Math.min(100, Math.max(0, action.brightness)));
+      const pct = wholePercent(action.brightness);
       return {
         domain: 'light',
         service: pct === 0 ? 'turn_off' : 'turn_on',

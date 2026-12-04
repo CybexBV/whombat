@@ -10,6 +10,7 @@ import {
   MAX_HOLD_SECONDS,
 } from '../automations/model.js';
 import { parseHaDurationSeconds } from './duration.js';
+import { haBrightnessLimit } from './light-values.js';
 import { hasTemplateSyntax, type SimpleTemplateNumericCmp } from './templates.js';
 import type { HouseHaLookupIndex } from './types.js';
 
@@ -143,6 +144,30 @@ export function mapNumericAttribute(
   return { ok: false, name: a };
 }
 
+/**
+ * A brightness limit on Home Assistant's 0–255 scale as Whombat's percent. When no percent splits the values the same
+ * way, the nearest one is used and the change is named.
+ */
+export function brightnessLimit(
+  limit: number,
+  side: 'above' | 'below',
+  entityId: string,
+  targetName: string,
+  c: TriggerConditionCollector,
+): number {
+  const { pct, exact } = haBrightnessLimit(limit, side);
+  if (!exact) {
+    c.changes.push({
+      code: 'brightness_rounded',
+      entityId,
+      targetName,
+      from: `${side} ${limit}/255`,
+      to: `${side} ${pct} %`,
+    });
+  }
+  return pct;
+}
+
 export function parseHoldSeconds(
   raw: unknown,
   c: TriggerConditionCollector,
@@ -157,6 +182,8 @@ export function parseHoldSeconds(
     });
     return null;
   }
+  // Home Assistant's editor writes a hold of nothing as zero hours, minutes and seconds: no hold at all.
+  if (parsed.seconds === 0 && !parsed.rounded) return undefined;
   if (parsed.seconds < 1 || parsed.seconds > MAX_HOLD_SECONDS) {
     c.reasons.push({ code: 'duration_out_of_range', ...(entityId ? { entityId } : {}) });
     return null;

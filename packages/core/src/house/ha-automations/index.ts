@@ -1,5 +1,6 @@
 export * from './duration.js';
 export * from './helpers-translator.js';
+export * from './light-values.js';
 export * from './proposal.js';
 export * from './scenes-translator.js';
 export * from './summarize.js';

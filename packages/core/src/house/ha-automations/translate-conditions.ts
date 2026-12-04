@@ -18,6 +18,7 @@ import { hasTemplateSyntax, parseSimpleHaTemplate, type SimpleTemplateExpr } fro
 import {
   asList,
   asRecord,
+  brightnessLimit,
   finiteNum,
   haItemEnabled,
   isHelperEntityId,
@@ -280,16 +281,16 @@ function translateNumericConditionForEntity(
     });
     return null;
   }
-  const scale = (n: number | undefined) =>
-    n !== undefined && attrRes.scaleBrightness255 ? Math.round((n / 255) * 100) : n;
+  const scale = (n: number | undefined, side: 'above' | 'below') =>
+    n !== undefined && attrRes.scaleBrightness255 ? brightnessLimit(n, side, eid, cap.deviceName, c) : n;
 
   const parsed = HouseNumericCondition.safeParse({
     kind: 'numeric',
     deviceId: cap.deviceId,
     capabilityId: cap.capabilityId,
     ...(attrRes.attr ? { attribute: attrRes.attr } : {}),
-    ...(aboveRes.num !== undefined ? { above: scale(aboveRes.num) } : {}),
-    ...(belowRes.num !== undefined ? { below: scale(belowRes.num) } : {}),
+    ...(aboveRes.num !== undefined ? { above: scale(aboveRes.num, 'above') } : {}),
+    ...(belowRes.num !== undefined ? { below: scale(belowRes.num, 'below') } : {}),
   });
   if (!parsed.success) {
     c.reasons.push({ code: 'validation_failed', entityId: eid, targetName: cap.deviceName });

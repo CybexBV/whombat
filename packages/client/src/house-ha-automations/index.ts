@@ -317,16 +317,23 @@ export function houseHaAutomationsText(locale?: string | null) {
     reasonText: (reason: Pick<HouseHaReason, 'code' | 'allowlistCode'>) =>
       reason.allowlistCode ? w.allowlist[reason.allowlistCode] : w.reasons[reason.code],
     allowlistText: (code: HouseAllowlistRefusalCode) => w.allowlist[code],
-    /** One change it makes; a helper copy names what in Home Assistant keeps using the original. */
-    changeText: (change: Pick<HouseHaChange, 'code' | 'names'>) =>
-      change.code === 'helper_copied' && change.names && change.names.length > 0
-        ? interpolate(w.helperCopiedUsedBy, {
-            names: listText(
+    /**
+     * One change it makes; a helper copy names what in Home Assistant keeps using the original, and a notification
+     * names the phone settings it leaves out.
+     */
+    changeText: (change: Pick<HouseHaChange, 'code' | 'names'>) => {
+      const names =
+        change.names && change.names.length > 0
+          ? listText(
               w,
               change.names.map((n) => `“${n}”`),
-            ),
-          })
-        : w.changes[change.code],
+            )
+          : null;
+      if (names && change.code === 'helper_copied') return interpolate(w.helperCopiedUsedBy, { names });
+      if (names && change.code === 'notify_detail_omitted')
+        return interpolate(w.notifyDetailOmittedNames, { names });
+      return w.changes[change.code];
+    },
     switchOutcomeText: (outcome: HouseHaSwitchOffOutcome) => w.switchOutcome[outcome],
     /** A refused op in words (`failed` when the server sent no known code). */
     refusalText: (err: unknown) => {
