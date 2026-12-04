@@ -1432,17 +1432,19 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   `journal.csv` streamed in pages of 1,000 lines up to the snapshot's last entry number, `open-items.csv`, and for euro
   books the VAT returns and comparisons (otherwise left out as `vat_not_eur`). The ledger CSVs aren't in it: the
   journal holds every line with its account;
-- `accountant/`: `for-your-accountant.csv` (its bank-linked entries found inside the query, never as a list of ids)
-  and `differences.csv`, the differences inside the package as Compare shows them now (`comparisonView`, read without
-  writing): reference balances and waiting imports trigger a comparison only at Compare's cadence (for an annual filer,
-  the periods its fiscal year's package uses, so a quarter lists no balance the year wouldn't), stored differences and
-  VAT figures count for every covered period, and account or waiting rows appear at most once per closing date
-  (`waitingPeriods` in the manifest). An account's difference is matched by its closing day and account, whatever
-  period Compare stored it under: the explanation matching today's figures wins and an earlier one keeps its own, so
-  a cadence change, a quarter and the year's `reports/comparison.csv` agree with `differences.csv`. When an explanation
-  is written, a trigger on `finance_differences` copies the row's figures into `explained_ours` and `explained_theirs`
-  (whichever release writes it; Compare's refreshes leave them), so an explanation given before the figures moved
-  reports the figures it was given for;
+- `accountant/`: `for-your-accountant.csv` (its bank-linked entries found inside the query, never as a list of ids,
+  and its open items' documents looked up as one array, like `reports/open-items.csv`'s items) and `differences.csv`,
+  the differences inside the package as Compare shows them now (`comparisonView`, read without writing): reference
+  balances and waiting imports trigger a comparison only at Compare's cadence (for an annual filer, the periods its
+  fiscal year's package uses, so a quarter lists no balance the year wouldn't), stored differences and VAT figures count
+  for every covered period, and account or waiting rows appear at most once per closing date (`waitingPeriods` in the
+  manifest). An account's difference is matched by its closing day and account, whatever period Compare stored it under:
+  the explanation whose own saved figures are today's wins, and the balance reads explained in both CSVs even when
+  Compare reopened it while the figures were away; an earlier one keeps its own. So a cadence change, a quarter and the
+  year's `reports/comparison.csv` agree with `differences.csv`. When an explanation is written, a trigger on
+  `finance_differences` copies the row's figures into `explained_ours` and `explained_theirs` (whichever release writes
+  it; Compare's refreshes leave them), so an explanation given before the figures moved reports the figures it was given
+  for;
 - `originals/`: the business's originals for the period in Files' folders (`purchases`, `sales`, `receipts`, `other`,
   `imports`, placed by `shelf.ts`, without a duplicate's copy or mail put aside), every document the period's journal
   cites, and the statements and imports of the period, plus `originals/evidence.csv` linking each file to its dossiers,
@@ -1457,12 +1459,13 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   for the cancel only while it waits, so no part of an original stays in memory once it is written. A file's name is
   cut on whole characters so each path segment, with its date, collision suffix and extension, fits in 255 UTF-8
   bytes. A photo's copy (JPEG, PNG, WebP, HEIC, AVIF, recognised by its first bytes) keeps only allow-listed boxes,
-  chunks, items, item properties and versions, losing EXIF, XMP, comments and other metadata without re-encoding while
-  keeping its colour profile and its EXIF Orientation. A HEIF keeps every byte in place, with zeros over its Exif and
-  XMP items, the contents of its padding and vendor boxes, and every image byte no kept image reads. Any photo,
-  unlisted ISO-BMFF `ftyp`, TIFF-based raw, corrupt WebP or HEIF holding an image of another format or an unknown
-  property that Whombat can't make a clean copy of is left out (`photo_metadata`). The archive's original stays byte
-  for byte;
+  chunks, items, item properties and versions, losing EXIF, XMP, comments, a JPEG's JFXX thumbnail and other metadata
+  without re-encoding while keeping its colour profile and its EXIF Orientation. A HEIF keeps every byte in place, with
+  zeros over its Exif and XMP items, the contents of its padding and vendor boxes, every image byte no kept image
+  reads, and its items' and handler's names (same length; an XMP item keeps its content type); its item references
+  and groups pass only when they hold nothing but ids. Any photo, unlisted ISO-BMFF `ftyp`, TIFF-based raw, corrupt
+  WebP or HEIF holding an image of another format, an unknown property or text beside its ids that Whombat can't make
+  a clean copy of is left out (`photo_metadata`). The archive's original stays byte for byte;
 - `manifest.json`, written last: every file's size, SHA-256, dates and source (and a photo's `originalSha256` and
   `exifStripped`), what was left out and why (in the box's language, EN or NL, like the sections' notes), and a
   reserved `vat_filing` section (`PeriodPackageSection`).
@@ -2087,14 +2090,15 @@ against figures worked out by hand, the balances and ledger, the comparison's di
 the CSV files, and the refusals for books kept in another currency. `reports/zip-stream.test.ts`,
 `reports/exif-strip.test.ts` and `reports/package.test.ts` check the ZIP against a strict reader and the independent
 ones installed (Python's `zipfile`, `unzip`, Java's `jar`), ZIP64, photo cleaning with orientation kept (metadata in
-a HEIF's padding, properties and embedded images too, a real encoder's AVIF and an iPhone's HEIC layout), a 50 MiB
+a JPEG's thumbnail, a HEIF's padding, properties, names, references and embedded images too, a real encoder's AVIF
+with a private name and an iPhone's HEIC layout), a 50 MiB
 original streamed with one chunk held at a time, the period tiling, file names within 255 bytes and the reasons in
 English and Dutch. `reports/package.int.test.ts` downloads a quarter's and a year's package and checks the owner-only
 refusal, a switch-off cut mid-stream, books in another currency (with a Dutch manifest), a file missing on disk, the `extraSections` hook, and that a package of many originals streams with
 bounded memory. `reports/package-periods.int.test.ts` checks a fiscal year starting in July, differences as Compare
 shows them now (and waiting while an import is under way), an explanation the release before writes, an explained
-balance after a cadence change and in an annual filer's quarter, a year of more entries and bank-linked entries than
-a query takes parameters,
+balance after a cadence change (also when its figures come back after Compare reopened it) and in an annual filer's
+quarter, a year of more entries, bank-linked entries and open invoices than a query takes parameters,
 names traced only through the package's own business, originals left out with their reason, and an older app refused
 the package while its CSV exports still work.
 
