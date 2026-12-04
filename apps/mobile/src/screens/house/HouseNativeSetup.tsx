@@ -3,6 +3,7 @@
  * (fields, a button to press, a code, a file, a pairing window, a choice, the question whether to set it up again), the
  * waiting in between and the end. Leaving the sheet or going back cancels the setup (the hook tells the box).
  */
+import type { BrandMarkName } from '@whombat/brand';
 import {
   type FormValue,
   fieldLabel,
@@ -55,6 +56,11 @@ export interface PickedSetupFile {
 }
 
 export function IntegrationMarkTile({ id }: { id: HouseIntegrationId }) {
+  return <MarkTile mark={integrationMark(id)} />;
+}
+
+/** A maker's mark on its small tile, as the setup and the source rows show it. */
+export function MarkTile({ mark }: { mark: BrandMarkName }) {
   const theme = useTheme();
   return (
     <View
@@ -69,7 +75,7 @@ export function IntegrationMarkTile({ id }: { id: HouseIntegrationId }) {
         justifyContent: 'center',
       }}
     >
-      <BrandMark mark={integrationMark(id)} size={24} />
+      <BrandMark mark={mark} size={24} />
     </View>
   );
 }

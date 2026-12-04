@@ -10,6 +10,7 @@ import {
   HOUSE_SERVER_REMOVE_WAIT_MS,
   HOUSE_SERVER_SETUP_BEGIN_WAIT_MS,
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
+  type HouseEngineKind,
   type HouseIntegrationId,
   type HouseNativeFound,
   type HouseNativeInstanceSummary,
@@ -82,6 +83,20 @@ export function integrationName(id: HouseIntegrationId): string {
 
 export function integrationMark(id: HouseIntegrationId): BrandMarkName {
   return HOUSE_INTEGRATION_META[id].mark;
+}
+
+/** The maker's mark of a connection House reads: Home Assistant's, Victron's, and Ubiquiti's for Protect. */
+export function houseEngineMark(engine: HouseEngineKind): BrandMarkName | null {
+  switch (engine) {
+    case 'homeassistant':
+      return 'homeassistant';
+    case 'victron':
+      return 'victron';
+    case 'protect':
+      return 'unifi_protect';
+    default:
+      return null;
+  }
 }
 
 /** A `single` integration pairs devices to its one running instance: its page offers “Add a device”. */
