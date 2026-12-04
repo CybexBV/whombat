@@ -177,20 +177,42 @@ const ISSUER_NEAR_LINES = 2;
 
 /**
  * An invoice number after its label: its first word with a digit, and the next one too when they are one number shown
- * apart (`IN 00000042`, `9ABC0000 00000042`), never a date after it.
+ * apart (`IN 00000042`, `9ABC0000 00000042`, `ABCDEFGH 0001`), never a date after it.
  */
 function invoiceNumberAt(rest: string): string | null {
-  const m = /^[#:]?\s*([A-Za-z0-9][A-Za-z0-9\-/.]{0,40})(?:\s+(\d[A-Za-z0-9\-/.]{2,30}))?/.exec(rest);
+  const m = /^[#:]?\s*([A-Za-z0-9][A-Za-z0-9_\-/.]{0,40})(?:\s+(\d[A-Za-z0-9_\-/.]{2,30}))?/.exec(rest);
   if (!m?.[1]) return null;
   const first = m[1].replace(/[.]$/, '');
   const second = m[2]?.replace(/[.]$/, '');
+  const trailing = rest.slice(m[0].length).trim();
   const apart =
     second !== undefined &&
     !/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(second) &&
     ((/^[A-Za-z]{1,4}$/.test(first) && /^\d/.test(second)) ||
-      (/[A-Za-z]/.test(first) && /\d/.test(first) && first.length >= 6 && /^\d{6,}$/.test(second)));
+      (/[A-Za-z]/.test(first) && /\d/.test(first) && first.length >= 6 && /^\d{6,}$/.test(second)) ||
+      (/^[A-Z0-9]{6,12}$/.test(first) && /^0\d{2,7}$/.test(second) && trailing === ''));
   return apart ? `${first} ${second}` : first;
 }
+
+/** Column headers that may precede another column's label on a table header line (`Datum: Factuurnummer:`). */
+const PRECEDING_HEADER_COLUMNS =
+  /^(?:(?:invoice\s+(?:date|number|no\.?)|customer\s+(?:id|no\.?|number)|order\s+(?:id|no\.?|number)|(?:factuur|verval|order|lever|bestel)?datum|(?:klant|debiteur|relatie|factuur|order|bestel)(?:nummer|nr\.?)?|klant|debiteur|order|referentie|kenmerk|pagina|date|customer|client|account|page|reference):?(?:\s+|$))+$/i;
+const HEADER_COLUMN_TOKEN =
+  /invoice\s+(?:date|number|no\.?)|customer\s+(?:id|no\.?|number)|order\s+(?:id|no\.?|number)|(?:factuur|verval|order|lever|bestel)?datum|(?:klant|debiteur|relatie|factuur|order|bestel)(?:nummer|nr\.?)?|klant|debiteur|order|referentie|kenmerk|pagina|date|customer|client|account|page|reference/gi;
+
+/** Detect an ISO currency code in text, handling currency codes glued to digits (`371,58EUR`) and the word `Euro`. */
+function currencyIn(text: string): string | null {
+  if (/€|(?<![A-Za-z])EUR\b/.test(text)) return 'EUR';
+  if (/\$|(?<![A-Za-z])USD\b/.test(text)) return 'USD';
+  if (/£|(?<![A-Za-z])GBP\b/.test(text)) return 'GBP';
+  const code = [...text.matchAll(/\b[A-Z]{3}\b/g)].map((m) => m[0]).find(isKnownCurrency);
+  if (code) return code;
+  return /\beuros?\b/i.test(text) ? 'EUR' : null;
+}
+
+/** Summary lines whose currency is the billing currency (ignoring informational VAT conversions in another currency). */
+const CURRENCY_SUMMARY_LINE =
+  /\b(subtota(?:al|l)|tota(?:al|l)(?:bedrag|prijs)?|amount\s*(?:due|paid)|balance\s*due|te\s*betalen|te\s*voldoen|eindtotaal|eindbedrag|factuurtotaal)\b/i;
 
 /**
  * Guess an invoice's fields from the text of its pages (page 1 first), and the same pages' lines as they look (`rows`,
@@ -244,11 +266,66 @@ export function guessPdfFields(
   if (typed) note('documentType', typed);
 
   // The invoice number: the first token with a digit after its label.
-  const numberHit = find(
-    /\b(factuurnummer|factuurnr\.?|factuur[-\s]*(?:nr\.?|nummer)|declaratienummer|declaratienr\.?|creditnota\s*(?:nr\.?|nummer)|invoice\s*(?:number|no\.?|nr\.?|#)|credit\s*note\s*(?:number|no\.?)|factuur(?=\s*:)|invoice(?=\s*:))\s*[:.#]?\s*/i,
-    invoiceNumberAt,
-    (value) => /\d/.test(value) && !/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(value),
-  );
+  const acceptNumber = (value: string) =>
+    /\d/.test(value) && !/^\d{1,4}[-/.]\d{1,2}[-/.]\d{1,4}$/.test(value);
+  const headerNumber = (source: readonly Line[]) => {
+    for (let i = 0; i + 1 < source.length; i++) {
+      const line = source[i] as Line;
+      const next = source[i + 1] as Line;
+      if (next.page !== line.page) continue;
+      // Multi-column header starting with `Factuur / Datum` or `factuur datum klant ...`.
+      if (
+        /^(?:factuur|invoice)\s*(?:\/\s*(?:datum|date)\b|\s+(?:datum|date|klant|order|debiteur|customer|pakbon)\b)/i.test(
+          line.text,
+        )
+      ) {
+        const m = /^([A-Za-z0-9][A-Za-z0-9_\-/.]{2,40})\s*(?:\/|\s)\s*(.+)$/.exec(next.text);
+        if (m?.[1] && m[2] && acceptNumber(m[1]) && DATE_PATTERN.test(m[2])) {
+          return { value: m[1].replace(/[.]$/, ''), line: next };
+        }
+      }
+      // Label split onto two lines (`Invoice` / `Number 100042`).
+      if (/^(?:invoice|factuur)$/i.test(line.text)) {
+        const sub = /^(?:number|no\.?|nr\.?|nummer)\s*[:.#]?\s*(.+)$/i.exec(next.text);
+        if (sub?.[1]) {
+          const v = invoiceNumberAt(sub[1]);
+          if (v && acceptNumber(v)) return { value: v, line: next };
+        }
+      }
+    }
+    return null;
+  };
+  const bareNumber = (source: readonly Line[]) => {
+    for (const line of source) {
+      if (/\b(?:pro-?forma|bijlage|attachment|annex|appendix)\b/i.test(line.text)) continue;
+      const m = /(?:^|(\S+)\s+)(?:factuur|invoice)\s+#?([A-Za-z0-9][A-Za-z0-9_\-/.]{2,40})(?=\s|$)/i.exec(
+        line.text,
+      );
+      if (!m?.[2]) continue;
+      if (
+        m[1] &&
+        /^(?:op|voor|van|met|bij|na|per|zie|deze|uw|de|het|een|for|of|to|on|see|from|with|this|your|the|a|an)$/i.test(
+          m[1],
+        )
+      )
+        continue;
+      const v = m[2].replace(/[.]$/, '');
+      if (acceptNumber(v) && (v.match(/\d/g)?.length ?? 0) >= 4 && !/^(?:19|20)\d{2}$/.test(v)) {
+        return { value: v, line };
+      }
+    }
+    return null;
+  };
+  const numberHit =
+    find(
+      /\b(factuurnummer|factuurnr\.?|factuur[-\s]*(?:nr\.?|nummer)|declaratienummer|declaratienr\.?|creditnota\s*(?:nr\.?|nummer)|creditfactuur[-\s]*(?:nr\.?|nummer)|invoice\s*(?:number|no\.?|nr\.?|id|#)|credit\s*(?:note|invoice)\s*(?:number|no\.?|nr\.?|#)|factuur(?=\s*[:#])|invoice(?=\s*[:#]))\s*[:.#]?\s*/i,
+      invoiceNumberAt,
+      acceptNumber,
+    ) ??
+    headerNumber(lines) ??
+    headerNumber(looks) ??
+    bareNumber(lines) ??
+    bareNumber(looks);
   if (numberHit) {
     fields.invoiceNumber = clip(numberHit.value, 80);
     note('invoiceNumber', numberHit.line);
@@ -265,16 +342,35 @@ export function guessPdfFields(
       ? null
       : dateOf(rest);
   };
+  // Or a bare date alone on the line right under the invoice number (`Invoice ID: ...\nJuly 7, 2026`).
+  const underNumber = (): { value: FinanceDate; line: Line } | null => {
+    if (!numberHit) return null;
+    for (const source of [lines, looks]) {
+      const idx = source.indexOf(numberHit.line);
+      if (idx < 0 || idx + 1 >= source.length) continue;
+      const next = source[idx + 1] as Line;
+      if (next.page !== numberHit.line.page) continue;
+      const parsed = parseDateText(next.text);
+      if (parsed) return { value: parsed, line: next };
+    }
+    return null;
+  };
   const issue =
-    find(/\b(factuurdatum|invoice\s*date|date\s*of\s*invoice)\b\s*[:.]?\s*/i, dateOf) ??
+    find(
+      /\b(factuurdatum|invoice\s*date|date\s*of\s*invoice|issued\s*(?:at|on|date)|billed\s*on)\b\s*[:.]?\s*/i,
+      dateOf,
+    ) ??
     find(/(?<!verval|due\s)\b(datum|date)\b\s*[:.]?\s*/i, dateOf) ??
-    (numberHit ? labelled([numberHit.line], new RegExp(escapeRegExp(numberHit.value)), besideNumber) : null);
+    (numberHit
+      ? labelled([numberHit.line], new RegExp(escapeRegExp(numberHit.value)), besideNumber)
+      : null) ??
+    underNumber();
   if (issue) {
     fields.issueDate = issue.value as FinanceDate;
     note('issueDate', issue.line);
   }
   const due = find(
-    /\b(vervaldatum|uiterste\s*betaaldatum|betalen\s*v[óo]{1,2}r|due\s*date|payment\s*due|pay\s*before|payable\s*before)\b\s*[:.]?\s*/i,
+    /\b(vervaldatum|uiterste\s*betaaldatum|betalen\s*v[óo]{1,2}r|due\s*date|date\s*due|due\s*on|payment\s*due|pay\s*before|payable\s*before)\b\s*[:.]?\s*/i,
     dateOf,
   );
   if (due) {
@@ -282,13 +378,12 @@ export function guessPdfFields(
     note('dueDate', due.line);
   }
 
-  fields.currency = /€|\bEUR\b/.test(all)
-    ? 'EUR'
-    : /\$|\bUSD\b/.test(all)
-      ? 'USD'
-      : /£|\bGBP\b/.test(all)
-        ? 'GBP'
-        : ([...all.matchAll(/\b[A-Z]{3}\b/g)].map((m) => m[0]).find(isKnownCurrency) ?? null);
+  // Prefer the currency on summary/total lines (stripping parenthetical conversions like `(€3.50)`) over footnotes.
+  const summaryLines = [...looks, ...lines]
+    .filter((l) => CURRENCY_SUMMARY_LINE.test(l.text))
+    .map((l) => l.text.replace(/\([^)]*\d[^)]*\)/g, ''))
+    .join('\n');
+  fields.currency = currencyIn(summaryLines) ?? currencyIn(all);
   // Amounts are read with that currency's own decimals: none in yen, three in dinars.
   const exponent = currencyExponent(fields.currency);
 
@@ -508,7 +603,8 @@ function toLines(pages: readonly string[]): Line[] {
 
 /**
  * The first line with a label whose value reads: the rest of the line after the label, else the next line on the
- * same page.
+ * same page. Rejoins a label wrapped mid-word across two lines (`Factuurnumm` / `er:`) and aligns columns when other
+ * header labels sit before it on a table header row (`Klantnummer Factuurnummer`).
  */
 function labelled<T>(
   lines: readonly Line[],
@@ -518,13 +614,48 @@ function labelled<T>(
 ): { value: T; line: Line } | null {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i] as Line;
+    const next = lines[i + 1];
     const match = label.exec(line.text);
-    if (!match) continue;
+    if (!match) {
+      // A narrow label column may wrap a word before its colon (`Factuurnumm` / `er:` or `Factuurnumm 123` / `er:`).
+      if (next && next.page === line.page && /^[a-z]{1,6}:$/.test(next.text)) {
+        if (/^[A-Za-z]+$/.test(line.text)) {
+          const joined = `${line.text}${next.text}`;
+          if (label.test(joined)) {
+            const after = lines[i + 2];
+            if (after && after.page === line.page) {
+              const below = read(after.text);
+              if (below !== null && accept(below)) return { value: below, line: after };
+            }
+          }
+        } else {
+          const split = /^([A-Za-z]+)\s+(.+)$/.exec(line.text);
+          if (split?.[1] && split[2]) {
+            const joined = `${split[1]}${next.text} ${split[2]}`;
+            const jm = label.exec(joined);
+            if (jm) {
+              const rest = joined.slice((jm.index ?? 0) + jm[0].length).trim();
+              const value = rest ? read(rest) : null;
+              if (value !== null && accept(value)) return { value, line };
+            }
+          }
+        }
+      }
+      continue;
+    }
     const rest = line.text.slice((match.index ?? 0) + match[0].length).trim();
     const value = rest ? read(rest) : null;
     if (value !== null && accept(value)) return { value, line };
-    const next = lines[i + 1];
     if (next && next.page === line.page) {
+      const before = line.text.slice(0, match.index ?? 0).trim();
+      if (before && PRECEDING_HEADER_COLUMNS.test(before)) {
+        const col = [...before.matchAll(HEADER_COLUMN_TOKEN)].length;
+        const tokens = next.text.split(/\s+/);
+        if (col > 0 && tokens.length > col) {
+          const aligned = read(tokens.slice(col).join(' '));
+          if (aligned !== null && accept(aligned)) return { value: aligned, line: next };
+        }
+      }
       const below = read(next.text);
       if (below !== null && accept(below)) return { value: below, line: next };
     }

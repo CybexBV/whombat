@@ -470,6 +470,80 @@ describe('invoice numbers and dates written another way', () => {
     const page = 'Factuur\nKvK 00099995 • IBAN NL91ABNA0417164300 t.n.v. Voorbeeld • BIC ABNANL2A';
     expect(guessPdfFields([page]).fields.supplier.name).toBe('Voorbeeld');
   });
+
+  it('reads creditfactuurnummer, invoice ID, hash labels, wrapped labels and split headings', () => {
+    expect(
+      guessPdfFields(['CREDITFACTUUR\nCreditfactuurnummer 220000042\nFactuurdatum 15 januari 2026']).fields
+        .invoiceNumber,
+    ).toBe('220000042');
+    expect(
+      guessPdfFields(['Invoice\nInvoice ID: in_000000000000Example01\nJuly 7, 2026']).fields,
+    ).toMatchObject({
+      invoiceNumber: 'in_000000000000Example01',
+      issueDate: '2026-07-07',
+    });
+    expect(guessPdfFields(['FACTUUR #I26.000000042\nDatum: 2 mrt 2026']).fields.invoiceNumber).toBe(
+      'I26.000000042',
+    );
+    expect(guessPdfFields(['Factuur\nFactuurnumm\ner:\n20260000042']).fields.invoiceNumber).toBe(
+      '20260000042',
+    );
+    expect(guessPdfFields(['Invoice\nNumber 280042']).fields.invoiceNumber).toBe('280042');
+    expect(guessPdfFields(['Factuur 2026-000042\nFactuurdatum: 15-07-2026']).fields.invoiceNumber).toBe(
+      '2026-000042',
+    );
+    // Prose mentioning another invoice is never read as this document's number.
+    expect(guessPdfFields(['Overzicht\nVerrekend op factuur 20260042']).fields.invoiceNumber).toBeNull();
+  });
+
+  it('aligns invoice numbers with their column in a multi-column header row', () => {
+    expect(
+      guessPdfFields(['Factuur\nKlantnummer Factuurnummer Factuurdatum\n810001 1400042 26-08-2026']).fields,
+    ).toMatchObject({ invoiceNumber: '1400042', issueDate: '2026-08-26' });
+    expect(guessPdfFields(['Factuur\nDatum: Factuurnummer:\n07-09-2026 1500042']).fields).toMatchObject({
+      invoiceNumber: '1500042',
+      issueDate: '2026-09-07',
+    });
+    expect(
+      guessPdfFields(['Factuur\nfactuur datum klant order\n5400042 21-08-26 2500001 6000001']).fields
+        .invoiceNumber,
+    ).toBe('5400042');
+    expect(
+      guessPdfFields([
+        'Factuur\nFactuur / Datum Pakbon / Datum\n5030000042 / 11.02.2026 140000001 / 11.02.2026',
+      ]).fields.invoiceNumber,
+    ).toBe('5030000042');
+  });
+
+  it('reads issued-at dates, date-due labels and billing currency ahead of footnotes', () => {
+    const issued = guessPdfFields([
+      'Issued at: 2026-07-07 20:05:03\nInvoice #2026/07/000042\nTotaal: 100.00 EUR',
+    ]);
+    expect(issued.fields).toMatchObject({ issueDate: '2026-07-07', currency: 'EUR' });
+
+    const usdWithEuroNote = guessPdfFields([
+      [
+        'Invoice',
+        'Invoice number ABCD1234 0001',
+        'Date of issue May 12, 2026',
+        'Date due May 12, 2026',
+        'Subtotal $20.00',
+        'VAT 21% $4.20',
+        '€3.58',
+        'Total $24.20',
+        'Amount due $24.20 USD',
+      ].join('\n'),
+    ]);
+    expect(usdWithEuroNote.fields).toMatchObject({
+      invoiceNumber: 'ABCD1234 0001',
+      issueDate: '2026-05-12',
+      dueDate: '2026-05-12',
+      currency: 'USD',
+    });
+
+    expect(guessPdfFields(['Factuur\nTotaal factuurbedrag 371,58EUR']).fields.currency).toBe('EUR');
+    expect(guessPdfFields(['Factuur\n0.00 0.0 Euro 100.00']).fields.currency).toBe('EUR');
+  });
 });
 
 describe('invoice numbers in two parts', () => {
@@ -479,6 +553,12 @@ describe('invoice numbers in two parts', () => {
         '9ABC0000 00000042',
       );
     expect(guessPdfFields(['Invoice\nInvoice number IN 00000042']).fields.invoiceNumber).toBe('IN 00000042');
+    expect(guessPdfFields(['Invoice\nInvoice number ABCD1234 0017']).fields.invoiceNumber).toBe(
+      'ABCD1234 0017',
+    );
+    expect(guessPdfFields(['Invoice\nInvoice number ABCDEFGH 0001']).fields.invoiceNumber).toBe(
+      'ABCDEFGH 0001',
+    );
   });
 
   it('never joins a date to the number', () => {
