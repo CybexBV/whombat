@@ -9,6 +9,7 @@ import {
   classifyCapability,
   decideHouseAutomationPlacement,
   decodeNativeCapabilityId,
+  HOUSE_ALLOWLIST_REFUSAL_CODES,
   type HouseAllowlistLookup,
   type HouseAllowlistRefusalCode,
   type HouseAutomationCapabilityInfo,
@@ -60,6 +61,8 @@ export interface HouseAutomationCatalog {
   houseClimateLimits: HouseClimateLimits | null;
   houseTempUnit: HouseTempUnit;
   presence: Record<string, HousePresenceState>;
+  /** When presence (or the engines' other kept state) last changed: a newer copy of presence never loses to this one. */
+  presenceVersion: number;
   alarmFiringStartedAtMs: number | null;
   scheduleAnchors: Record<string, number>;
   lastActiveAtMs: number | null;
@@ -239,6 +242,7 @@ export async function loadHouseAutomationCatalog(
     houseClimateLimits: house.climateLimits ?? null,
     houseTempUnit: house.temperatureUnit,
     presence: st?.presence ?? {},
+    presenceVersion: st?.updatedAt.getTime() ?? 0,
     alarmFiringStartedAtMs: st?.alarmFiringStartedAtMs ?? null,
     scheduleAnchors: st?.scheduleAnchors ?? {},
     lastActiveAtMs: st?.lastActiveAtMs ?? null,
@@ -317,6 +321,18 @@ export function allowlistRefusalText(code: HouseAllowlistRefusalCode): string {
 export type PlacedHouseProgram =
   | { ok: true; runner: HouseAutomationRunnerKind; reasons: HousePlacementReasonCode[] }
   | { ok: false; problem: string; code: string };
+
+/**
+ * A refusal by the house's safety rules (a device made read-only, marked a door or owner-only, a limit gone), which
+ * switches a running automation off. Something missing for now (a device being set up again) doesn't.
+ */
+export function refusedBySafetyRules(placed: PlacedHouseProgram): boolean {
+  return (
+    !placed.ok &&
+    (HOUSE_ALLOWLIST_REFUSAL_CODES as readonly string[]).includes(placed.code) &&
+    !placed.code.endsWith('_not_found')
+  );
+}
 
 /** Whether a program may run in this house (the allowlist) and which engine runs it (placement). */
 export function placeHouseProgram(

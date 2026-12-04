@@ -521,6 +521,7 @@ export class NativeHouseEngine implements HouseEngine {
           kind: req.capabilityKind,
           action: actionToSend,
           notAfter,
+          ...(req.deadline ? { deadline: req.deadline } : {}),
         },
         Math.max(1, notAfter - Date.now()) + HOUSE_SERVICE_ACT_GRACE_MS,
       );

@@ -13,6 +13,7 @@ import type {
   HouseDoorKind,
   HouseEngineKind,
   HouseNameKey,
+  HouseServiceDeadline,
   HouseSourceDownReason,
   HouseSummaryLine,
   HouseTempUnit,
@@ -111,6 +112,11 @@ export interface EngineActionRequest {
   houseTempUnit?: HouseTempUnit;
   /** Source native temperature unit (converted to before sending `set_temperature` when it differs). */
   sourceTempUnit?: HouseTempUnit;
+  /**
+   * A house automation turning a valve or siren on: when it should go off. The house service keeps it with the action
+   * (other engines ignore it), so the device still goes off while the server is down.
+   */
+  deadline?: HouseServiceDeadline;
 }
 
 export interface EngineActionResult {

@@ -85,6 +85,21 @@ export const AUTOMATIONS = splitPairs({
     '“{name}” is still turning off: the house isn’t answering. It stops as soon as the house is back.',
     '“{name}” gaat nog uit: het huis antwoordt niet. Hij stopt zodra het huis er weer is.',
   ],
+  'automations.house.notAllowedAnyMore': [
+    '“{name}” is off now: one of its devices may no longer be used by automations. Switch it on again once that’s allowed.',
+    '“{name}” staat nu uit: een van de apparaten mag niet meer door automatiseringen worden gebruikt. Zet hem weer aan zodra dat weer mag.',
+  ],
+  'automations.house.askAgent': ['Over to you, from “{name}”.', 'Aan jou, van “{name}”.'],
+  'automations.house.approvalAction': ['continue “{name}”', 'verdergaan met “{name}”'],
+  'automations.house.approvalExplainer': [
+    '“{name}” is a house automation. It waits here until you say yes.',
+    '“{name}” is een huisautomatisering. Hij wacht hier tot je ja zegt.',
+  ],
+  'automations.house.approvalCard': ['Before I go on: {title}', 'Voordat ik verderga: {title}'],
+  'automations.house.approvalAsked': [
+    'Asked you to say yes before going on',
+    'Vroeg je om ja te zeggen voordat hij verdergaat',
+  ],
   'automations.house.delayedNotice': [
     'At {time}, while Whombat was away: {message}',
     'Om {time}, toen Whombat weg was: {message}',

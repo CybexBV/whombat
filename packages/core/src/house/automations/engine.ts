@@ -829,6 +829,12 @@ export class HouseAutomationEngine {
     }
   }
 
+  /** Whether a run is still going and not told to stop (a step waiting on a person ends its wait when it isn't). */
+  isRunLive(runId: string): boolean {
+    for (const run of this.activeRuns.values()) if (run.runId === runId) return !run.cancelled;
+    return false;
+  }
+
   snapshotDeadlines(): HouseAutomationDeadline[] {
     return this.deadlines.snapshot();
   }

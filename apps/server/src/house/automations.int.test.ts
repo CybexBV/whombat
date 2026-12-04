@@ -514,7 +514,7 @@ describe('house automations', () => {
       .from(automationRunSteps)
       .where(eq(automationRunSteps.runId, must(runs[0]).id));
     expect(steps.map((s) => s.kind)).toEqual(['house']);
-    expect(house.of('automations.ackRuns').at(-1)?.params).toEqual({ runIds: ['hrun_away_1'] });
+    expect(house.of('automations.ackRuns').at(-1)?.params).toEqual({ runIds: ['hrun_away_1'], page: true });
     // Only the latest notice of the automation, marked as from while Whombat was away.
     const [auto] = await w.services.db.select().from(automations).where(eq(automations.id, id));
     const said = await w.services.db

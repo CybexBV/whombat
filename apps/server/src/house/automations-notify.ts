@@ -12,8 +12,8 @@ export interface HouseAutomationChange {
   automationId: string | null;
   /** A helper value the owner set: the engines take it at once. */
   helperId?: string;
-  /** Someone's Home/Away/Unknown changed. */
-  presence?: { personId: string; state: HousePresenceState };
+  /** Someone's Home/Away/Unknown changed; `version` is when (the house service keeps the newest). */
+  presence?: { personId: string; state: HousePresenceState; version: number };
 }
 
 type Listener = (burrowId: string, change: HouseAutomationChange) => Promise<void>;

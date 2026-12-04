@@ -22,7 +22,6 @@ import {
   applyHelperOperationTransition,
   checkHouseForeignStepAllowed,
   checkHouseSequenceAllowed,
-  HouseActionCommand,
   HouseAutomationRunnerKind,
   HouseAutomationWatchCheckId,
   HouseDeadlineId,
@@ -35,6 +34,7 @@ import {
   HouseSequenceId,
   HouseServiceAutomationNoticeRecord,
   HouseServiceAutomationRunRecord,
+  HouseServiceDeadline,
   initialHelperState,
   newId,
   PrincipalId,
@@ -43,6 +43,7 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createApproval } from '../approvals/create';
+import { automationAgent } from '../automations/authority';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { approvalWords } from '../automations/steps/words';
 import { publishAutomation, publishRun } from '../automations/store';
@@ -64,15 +65,21 @@ import {
   houses,
   principals,
 } from '../db/schema/index';
+import { briefAgent } from '../domain/agent-brief';
 import { postMessage } from '../domain/messages';
 import { ownerOnlyError } from '../domain/people-on-whombat';
-import { thePerson } from '../domain/the-person';
+import { thePerson, thePersonAccountId } from '../domain/the-person';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { ApiError, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
-import { loadAgentRow, loadPrincipalRow } from '../read/principals';
-import { allowlistRefusalText, loadHouseAutomationCatalog, placeHouseProgram } from './automations-lookup';
+import { loadPrincipalRow } from '../read/principals';
+import {
+  allowlistRefusalText,
+  loadHouseAutomationCatalog,
+  placeHouseProgram,
+  refusedBySafetyRules,
+} from './automations-lookup';
 import { houseAutomationsAfterCommit } from './automations-notify';
 import {
   firstOwnership,
@@ -83,19 +90,6 @@ import {
 import { setHouseAutomationWatch } from './automations-watch';
 
 type HouseAutomationRowValues = typeof houseAutomations.$inferSelect;
-
-/** A watering valve's or siren's switch-off time the server engine keeps (the engine's own shape). */
-const ServerDeadline = z.object({
-  id: HouseDeadlineId,
-  kind: z.enum(['watering', 'siren']),
-  deviceId: z.string().min(1).max(80),
-  capabilityId: z.string().min(1).max(80),
-  automationId: z.string().max(80).nullable(),
-  runId: z.string().max(80).nullable(),
-  startedAt: z.number().int().nonnegative(),
-  deadlineAt: z.number().int().nonnegative(),
-  shutoffCommand: HouseActionCommand,
-});
 
 /** House automations are the box owner's, as House is. */
 async function requireOwner(tx: Tx, ctx: ApplyContext): Promise<void> {
@@ -464,7 +458,18 @@ async function raiseAlert(
     detail: string | null;
     at: Date;
   },
-): Promise<void> {
+): Promise<boolean> {
+  const [open] = await tx
+    .select({ id: houseAutomationAlerts.id })
+    .from(houseAutomationAlerts)
+    .where(
+      and(
+        eq(houseAutomationAlerts.houseId, input.houseId),
+        eq(houseAutomationAlerts.checkId, input.checkId),
+        eq(houseAutomationAlerts.subject, input.subject),
+        isNull(houseAutomationAlerts.resolvedAt),
+      ),
+    );
   const values = {
     automationId: input.automationId,
     deviceId: input.deviceId ?? null,
@@ -487,6 +492,7 @@ async function raiseAlert(
       target: [houseAutomationAlerts.houseId, houseAutomationAlerts.checkId, houseAutomationAlerts.subject],
       set: values,
     });
+  return !open;
 }
 
 async function settleAlert(
@@ -530,7 +536,7 @@ export const houseAutomationDeadlineAlert = defineCommand({
       await settleAlert(tx, house.id, 'house.automation_deadline_failed', input.deadlineId, at);
       return { recorded: true };
     }
-    await raiseAlert(tx, {
+    const opened = await raiseAlert(tx, {
       burrowId: ctx.burrow.id,
       houseId: house.id,
       checkId: 'house.automation_deadline_failed',
@@ -541,6 +547,8 @@ export const houseAutomationDeadlineAlert = defineCommand({
       detail: null,
       at,
     });
+    // Each try that fails again is the same trouble: the log says it once, when it starts.
+    if (!opened) return { recorded: true };
     await ctx.emit({
       type: 'house.automation.deadline_failed',
       kind: 'Blocked',
@@ -896,7 +904,9 @@ export const houseAutomationPresenceSet = defineCommand({
       .insert(houseAutomationState)
       .values({ houseId: house.id, burrowId: ctx.burrow.id, presence, updatedAt: ctx.now })
       .onConflictDoUpdate({ target: houseAutomationState.houseId, set: { presence, updatedAt: ctx.now } });
-    houseAutomationsAfterCommit(ctx, null, { presence: { personId: input.personId, state: input.state } });
+    houseAutomationsAfterCommit(ctx, null, {
+      presence: { personId: input.personId, state: input.state, version: ctx.now.getTime() },
+    });
     return { personId: input.personId, state: input.state, updatedAt: ctx.at };
   },
 });
@@ -932,7 +942,7 @@ export const houseAutomationSetWatch = defineCommand({
 export const houseAutomationServerState = defineCommand({
   name: 'house.automation_server_state',
   schema: z.object({
-    setDeadline: ServerDeadline.optional(),
+    setDeadline: HouseServiceDeadline.optional(),
     clearDeadlineId: HouseDeadlineId.optional(),
     scheduleAnchor: z
       .object({ key: z.string().min(1).max(160), anchor: z.number().int().nonnegative() })
@@ -961,7 +971,7 @@ export const houseAutomationServerState = defineCommand({
           set: { deadline: dl, deadlineAt: new Date(dl.deadlineAt), updatedAt: ctx.now },
         });
     }
-    if (input.clearDeadlineId)
+    if (input.clearDeadlineId) {
       await tx
         .delete(houseAutomationDeadlines)
         .where(
@@ -970,6 +980,9 @@ export const houseAutomationServerState = defineCommand({
             eq(houseAutomationDeadlines.houseId, house.id),
           ),
         );
+      // However it ended (switched off at its time, by someone, replaced), the valve or siren is no longer stuck on.
+      await settleAlert(tx, house.id, 'house.automation_deadline_failed', input.clearDeadlineId, ctx.now);
+    }
     if (
       input.scheduleAnchor !== undefined ||
       input.alarmFiringStartedAtMs !== undefined ||
@@ -1036,15 +1049,21 @@ export const houseAutomationForeignStep = defineCommand({
       await postMessage(ctx, { conversation: conv, text: step.payload.text, dispatch: false });
       return { outcome: 'done' as const, code: null, approvalId: null };
     }
+    const locale = await burrowLocale(ctx.services, ctx.burrow.id);
     if (step.kind === 'dispatch_agent') {
-      const agent = await loadAgentRow(tx, ctx.burrow.id);
+      // As an automation step asks the assistant: one plain line in the room, the instructions for the assistant
+      // only, a turn for the automation's person.
+      const agent = await automationAgent(tx, ctx.burrow.id);
       if (!agent) return { outcome: 'failed' as const, code: 'no_assistant', approvalId: null };
-      await postMessage(ctx, {
+      const posted = await postMessage(ctx, {
         conversation: conv,
-        text: `@${agent.name} ${step.payload.prompt}`,
+        text: `@${agent.name} ${tServer(locale, 'automations.house.askAgent', { name: auto.name })}`,
         mentions: [agent.id],
         dispatch: true,
+        dispatchTrigger: 'automation',
+        onBehalfOfAccountId: await thePersonAccountId(tx, ctx.burrow.id),
       });
+      await briefAgent(ctx, { messageId: posted.id, agentId: agent.id, brief: step.payload.prompt });
       return { outcome: 'done' as const, code: null, approvalId: null };
     }
     const { approval } = await createApproval(ctx, {
@@ -1052,7 +1071,7 @@ export const houseAutomationForeignStep = defineCommand({
       action: {
         type: 'custom',
         params: {
-          name: `continue “${auto.name}”`.slice(0, 80),
+          name: tServer(locale, 'automations.house.approvalAction', { name: auto.name }).slice(0, 80),
           keyId: 'approvals.decide',
           data: { automationId: auto.id, runId: input.runId, stepIndex: input.stepIndex },
         },
@@ -1061,13 +1080,16 @@ export const houseAutomationForeignStep = defineCommand({
       title: step.payload.title,
       ...approvalWords(step.payload.title, step.payload.details),
       target: auto.name.slice(0, 120),
-      explainer: `“${auto.name}” is a house automation. It waits here until you say yes.`.slice(0, 600),
+      explainer: tServer(locale, 'automations.house.approvalExplainer', { name: auto.name }).slice(0, 600),
       summary: step.payload.details.slice(0, 600),
       conditions: [],
       involvedIds: [],
       conversation: conv,
-      cardText: `Before I go on: ${step.payload.title}`.slice(0, 4000),
-      askText: 'Asked you to say yes before going on',
+      cardText: tServer(locale, 'automations.house.approvalCard', { title: step.payload.title }).slice(
+        0,
+        4000,
+      ),
+      askText: tServer(locale, 'automations.house.approvalAsked'),
       where: 'House',
       command: {
         name: 'house.automation_approved',
@@ -1075,6 +1097,55 @@ export const houseAutomationForeignStep = defineCommand({
       },
     });
     return { outcome: 'waiting' as const, code: null, approvalId: approval.id };
+  },
+});
+
+/**
+ * A house automation one of whose devices may no longer be run by automations (made read-only, marked a door or
+ * owner-only, a watering or siren limit gone): it is switched off, as its person would, and says so in its room.
+ * Checked again here, so a change undone meanwhile leaves it on.
+ */
+export const houseAutomationNotAllowed = defineCommand({
+  name: 'house.automation_not_allowed',
+  schema: z.object({ automationId: AutomationId }),
+  async apply(tx, ctx, input) {
+    const [auto] = await tx
+      .select()
+      .from(automations)
+      .where(and(eq(automations.id, input.automationId), eq(automations.burrowId, ctx.burrow.id)))
+      .for('update');
+    if (!auto || auto.deletedAt || auto.status !== 'published') return { switchedOff: false };
+    if (ctx.actor.id !== auto.principalId) throw forbidden('Only the automation switches itself off.');
+    const definition = await liveDefinitionOf(tx, auto.id);
+    if (!definition?.house) return { switchedOff: false };
+    const catalog = await loadHouseAutomationCatalog(tx, ctx.services, ctx.burrow.id);
+    const placed = catalog ? placeHouseProgram(definition.house, catalog) : null;
+    if (!placed || !refusedBySafetyRules(placed)) return { switchedOff: false };
+    await tx
+      .update(automations)
+      .set({ status: 'disabled', nextFireAt: null, updatedAt: ctx.now })
+      .where(eq(automations.id, auto.id));
+    await applyHouseAutomationChange(ctx, auto.id, definition, { enabled: false, newVersion: false });
+    await ctx.emit({
+      type: 'automation.disabled',
+      kind: 'System',
+      text: `Switched off “${auto.name}”: one of its devices may no longer be used by automations`,
+      where: 'House',
+      payload: { automationId: auto.id, version: auto.currentVersion, reason: 'house_not_allowed' },
+    });
+    const conv = await noticeRoom(tx, ctx.burrow.id, definition.conversationId ?? null);
+    if (conv) {
+      const locale = await burrowLocale(ctx.services, ctx.burrow.id);
+      const owner = await thePerson(tx, ctx.burrow.id);
+      await postMessage(ctx, {
+        conversation: conv,
+        text: tServer(locale, 'automations.house.notAllowedAnyMore', { name: auto.name }),
+        mentions: owner ? [owner.id] : [],
+        dispatch: false,
+      });
+    }
+    await publishAutomation(ctx, ctx.burrow.id, auto.id);
+    return { switchedOff: true };
   },
 });
 
@@ -1106,4 +1177,5 @@ export const HOUSE_AUTOMATION_COMMANDS = [
   houseAutomationServerState,
   houseAutomationForeignStep,
   houseAutomationApproved,
+  houseAutomationNotAllowed,
 ];
