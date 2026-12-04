@@ -1174,7 +1174,7 @@ describe('moving a relay House only guessed the class of', () => {
     expect((await moveRow(moveId)).state).toBe('prepared');
   });
 
-  it('keeps the unmarked relay the owner’s after the move, also when the native integration reads it again', async () => {
+  it('keeps the unmarked relay everyday after the move, also when the native integration reads it again', async () => {
     await w.ok(IDS.mara, houseMoveSwitch, { moveId, nativeDevices: [relayNative()] });
     const [dev] = await db().select().from(houseDevices).where(eq(houseDevices.id, relay.id));
     expect(dev).toMatchObject({ engine: 'native', deviceClass: 'everyday', ownerSetClass: false });
@@ -1203,11 +1203,10 @@ describe('moving a relay House only guessed the class of', () => {
         roomName: 'Living room',
         readOnly: cap.readOnly,
         needsCode: cap.meta.needsCode,
-        needsClass: cap.meta.needsClass,
       });
     };
-    expect((await switchCap())?.meta.needsClass).toBe(true);
-    expect(await classified()).toMatchObject({ actedWith: 'owner' });
+    expect((await switchCap())?.meta.needsClass).toBeUndefined();
+    expect(await classified()).toMatchObject({ actedWith: 'use', doorKind: null });
 
     // The native integration's next read says “outlet” again, and nothing about the owner's mark.
     const signer = await smartHomePrincipal.ensure(w.services, w.burrowId);
@@ -1245,8 +1244,9 @@ describe('moving a relay House only guessed the class of', () => {
         ],
       },
     });
-    expect((await switchCap())?.meta).toMatchObject({ deviceClass: 'outlet', needsClass: true });
-    expect(await classified()).toMatchObject({ actedWith: 'owner' });
+    expect((await switchCap())?.meta).toMatchObject({ deviceClass: 'outlet' });
+    expect((await switchCap())?.meta.needsClass).toBeUndefined();
+    expect(await classified()).toMatchObject({ actedWith: 'use', doorKind: null });
   });
 
   it('keeps the Shelly integration while the relay is moving onto it', async () => {

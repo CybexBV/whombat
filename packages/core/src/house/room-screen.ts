@@ -29,7 +29,13 @@ import {
   type ProjectedHouseCapability,
   type ProjectedHouseDevice,
 } from '../domain/house.js';
-import { convertTemp, EVERYDAY_COVER_CLASSES, parseTempUnit } from './classify.js';
+import {
+  convertTemp,
+  houseClassInputOf,
+  houseClassOf,
+  houseDeviceClassOf,
+  parseTempUnit,
+} from './classify.js';
 
 const LIGHT_ACTION_KINDS: ReadonlySet<HouseActionCommand['kind']> = new Set([
   'toggle',
@@ -41,22 +47,25 @@ const LIGHT_ACTION_KINDS: ReadonlySet<HouseActionCommand['kind']> = new Set([
 ]);
 
 /**
- * True when `cap` on `device` is an allowed room-screen control (a light or an everyday non-door blind
- * in a placed room, never hidden/gone, never a door/lock/alarm/unclassified cover/switch/thermostat).
+ * True when `cap` on `device` is an allowed room-screen control (a light or an everyday cover in a placed room, never
+ * hidden/gone, never a door/lock/alarm/switch/thermostat or a cover kept to the owner).
  */
 export function isRoomScreenVisibleCapability(
   device: Pick<HouseDevice, 'placement' | 'hidden' | 'gone' | 'deviceClass' | 'ownerSetClass'>,
-  cap: Pick<HouseCapability, 'kind' | 'seenWith' | 'meta'>,
+  cap: Pick<HouseCapability, 'kind' | 'seenWith' | 'readOnly' | 'meta'>,
 ): boolean {
   if (device.placement !== 'room' || device.hidden || device.gone) return false;
   if (cap.meta.doorKind !== null && cap.meta.doorKind !== undefined) return false;
-  if (cap.meta.needsClass === true) return false;
   if (cap.seenWith !== 'see') return false;
   if (cap.kind === 'light') return true;
   if (cap.kind === 'cover') {
-    const dc = cap.meta.deviceClass?.toLowerCase();
-    if (dc && EVERYDAY_COVER_CLASSES.has(dc)) return true;
-    return device.ownerSetClass && device.deviceClass === 'everyday';
+    return (
+      houseClassOf({
+        ...houseClassInputOf(cap),
+        deviceClass: device.deviceClass,
+        ownerSetClass: device.ownerSetClass,
+      }) === 'everyday'
+    );
   }
   return false;
 }
@@ -192,7 +201,7 @@ function projectRoomScreenDevice(device: HouseDevice): ProjectedHouseDevice | nu
     name: device.name,
     ...(device.nameKey ? { nameKey: device.nameKey } : {}),
     ...(device.nameNumber != null ? { nameNumber: device.nameNumber } : {}),
-    deviceClass: device.deviceClass,
+    deviceClass: houseDeviceClassOf(device, device.capabilities.map(houseClassInputOf)),
     available: device.available && anyAvailable,
     stale: device.stale,
     capabilities: projectedCaps,

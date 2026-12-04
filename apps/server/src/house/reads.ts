@@ -6,12 +6,9 @@
  * the 64 KiB session result limit (even on a 6,000-entity house), and hides House from apps below minor 42.
  */
 import {
-  classifyCapability,
-  DOOR_COVER_CLASSES,
   decodeHouseRoomCursor,
   EMPTY_HOUSE_PERMISSIONS,
   type HouseAvailableSource,
-  type HouseDeviceClass,
   type HouseDeviceDetail,
   type HouseDevicesFilter,
   type HouseDevicesPageResponse,
@@ -23,7 +20,6 @@ import {
   type HouseOverview,
   type HousePersonMapping,
   type HousePreviewGroup,
-  type HousePreviewNeedsWord,
   type HousePreviewResponse,
   type HousePreviewRoom,
   type HousePreviewSource,
@@ -38,7 +34,6 @@ import {
   type HouseTileRef,
   houseThingId,
   isColdWatchCapableSensor,
-  matchesDoorWords,
   newId,
   normalizeHousePermissions,
   projectDeviceDetail,
@@ -80,8 +75,9 @@ import { houseServiceFor } from './service';
 import {
   alarmDoorItem,
   compareInDevicesList,
+  deviceClassNow,
   deviceDoorFacts,
-  deviceNeedsClass,
+  deviceHasClassChoice,
   inDevicesList,
 } from './settings-lists';
 import { loadHouseSnapshot } from './snapshot';
@@ -318,7 +314,6 @@ export function buildSettingsDeviceItem(
   const ordered = [...caps].sort((a, b) => a.position - b.position);
   const primaryKinds = [...new Set(ordered.map((c) => c.kind))].slice(0, 8);
   const pairedContactId = ordered.find((c) => c.pairedContactId)?.pairedContactId ?? null;
-  const needsClass = deviceNeedsClass(dev, ordered, roomName, sourceReadOnly);
   const { door, doorChoice } = deviceDoorFacts(dev, ordered, roomName, sourceReadOnly);
   const available = !dev.ambiguous && dev.missingSince === null && dev.goneAt === null;
   const temperatureCapabilities: HouseTemperatureCapabilityOption[] = ordered
@@ -342,9 +337,10 @@ export function buildSettingsDeviceItem(
     nameNumber: dev.ownerSetName ? null : (dev.nameNumber ?? null),
     placement: dev.placement,
     roomId: dev.roomId,
-    deviceClass: dev.deviceClass,
+    deviceClass: deviceClassNow(dev, ordered, roomName),
     ownerSetClass: dev.ownerSetClass,
-    needsClass,
+    // Nothing waits for the owner's word: an unmarked switch, button or cover is everyday.
+    needsClass: false,
     hidden: dev.hidden,
     available,
     ambiguous: dev.ambiguous,
@@ -507,9 +503,6 @@ export async function readHouseSettings(
     } else {
       if (dev.placement === 'unplaced' || dev.ambiguous) counts.toPlace += 1;
       const readOnly = sourceReadOnly.get(dev.sourceId) ?? false;
-      if (deviceNeedsClass(dev, caps, roomName, readOnly)) {
-        counts.toMark += 1;
-      }
       // As the lists count them: what the House page shows there (`inDevicesList`).
       const shown = !dev.hidden && (sourceOn.get(dev.sourceId) ?? false);
       if (shown && dev.placement === 'technical') counts.technical = (counts.technical ?? 0) + 1;
@@ -691,7 +684,8 @@ export async function readHouseDevices(
     const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
     const item = buildSettingsDeviceItem(dev, caps, roomName, sourceReadOnly.get(dev.sourceId) ?? false);
 
-    if (!inDevicesList(item, query.filter, sourceOn.get(dev.sourceId) ?? false)) continue;
+    const classChoice = query.filter === 'to_mark' && deviceHasClassChoice(dev, caps, roomName);
+    if (!inDevicesList({ ...item, classChoice }, query.filter, sourceOn.get(dev.sourceId) ?? false)) continue;
     if (query.sourceId && dev.sourceId !== query.sourceId) continue;
     if (search && !item.name.toLowerCase().includes(search) && !roomName?.toLowerCase().includes(search)) {
       continue;
@@ -723,11 +717,11 @@ export async function readHouseDevices(
 
 const PREVIEW_GROUPS_MAX = 50;
 const PREVIEW_ROOMS_MAX = 200;
-const PREVIEW_NEEDS_WORD_MAX = 100;
 
 /**
- * Read-only preview of available sources, discovered floors/areas, and unclassified switches/buttons/covers
- * before creating a house. Temporary engine discovery state is detached before returning.
+ * Read-only preview of available sources and discovered floors/areas before creating a house. It asks about no switch,
+ * button or cover: each starts everyday, or as a door when its class or name says so, and the owner fine-tunes later.
+ * Temporary engine discovery state is detached before returning.
  */
 export async function previewHouseSetup(
   services: Services,
@@ -755,10 +749,8 @@ export async function previewHouseSetup(
   const sources: HousePreviewSource[] = [];
   const groups: HousePreviewGroup[] = [];
   const rooms: HousePreviewRoom[] = [];
-  const needsWord: HousePreviewNeedsWord[] = [];
   const seenFloors = new Set<string>();
   const seenAreas = new Set<string>();
-  const areaNames = new Map<string, string>();
   const tempSources: { sourceId: string; engine: HouseEngineKind }[] = [];
 
   try {
@@ -805,7 +797,6 @@ export async function previewHouseSetup(
         groups.push({ connectionId: row.id, externalFloorId: floor.externalFloorId, name: floor.name });
       }
       for (const room of discovery.rooms) {
-        areaNames.set(room.externalAreaId, room.name);
         if (rooms.length >= PREVIEW_ROOMS_MAX) continue;
         const areaKey = `${row.id}:${room.externalAreaId}`;
         if (seenAreas.has(areaKey)) continue;
@@ -817,59 +808,6 @@ export async function previewHouseSetup(
           name: room.name,
         });
       }
-
-      for (const dev of discovery.devices) {
-        if (needsWord.length >= PREVIEW_NEEDS_WORD_MAX) break;
-        const roomName = dev.externalAreaId ? (areaNames.get(dev.externalAreaId) ?? null) : null;
-        const placement = dev.defaultPlacement === 'technical' ? 'technical' : roomName ? 'room' : 'unplaced';
-        let flaggedKind: 'switch' | 'button' | 'cover' | null = null;
-        let suggestedClass: HouseDeviceClass | null = null;
-        for (const cap of dev.capabilities) {
-          if (cap.kind !== 'switch' && cap.kind !== 'button' && cap.kind !== 'cover') continue;
-          const res = classifyCapability({
-            kind: cap.kind,
-            engine: mapped.engine,
-            placement,
-            deviceClass: 'everyday',
-            ownerSetClass: false,
-            entityDeviceClass: cap.meta.deviceClass,
-            doorKind: cap.meta.doorKind,
-            haDomain: cap.meta.haDomain,
-            name: cap.name,
-            entityId: cap.entityId,
-            roomName,
-            readOnly: cap.readOnly || readOnly,
-            needsCode: cap.meta.needsCode,
-            entityCategory: cap.meta.entityCategory,
-          });
-          if (res.needsClass) {
-            flaggedKind = cap.kind;
-            suggestedClass = null;
-            break;
-          }
-          const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
-          if (
-            res.doorKind === 'pulse' ||
-            (cap.kind === 'cover' &&
-              !(dc && DOOR_COVER_CLASSES.has(dc)) &&
-              matchesDoorWords(cap.name, cap.entityId, roomName))
-          ) {
-            flaggedKind = cap.kind;
-            suggestedClass = 'door';
-            break;
-          }
-        }
-        if (flaggedKind) {
-          needsWord.push({
-            connectionId: row.id,
-            externalId: dev.externalId,
-            name: dev.name,
-            roomName,
-            what: flaggedKind,
-            suggestedClass,
-          });
-        }
-      }
     }
   } finally {
     for (const s of tempSources) {
@@ -878,5 +816,5 @@ export async function previewHouseSetup(
     }
   }
 
-  return { sources, groups, rooms, needsWord };
+  return { sources, groups, rooms, needsWord: [] };
 }

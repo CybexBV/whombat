@@ -242,15 +242,15 @@ const SCENE_KINDS: ReadonlySet<HouseCapabilityKind> = new Set([
 
 /**
  * Whether a room's control can be in a scene, as far as the app can tell: everyday lights, fans, music, blinds,
- * thermostats and switches; never a door, a lock, the alarm, a control still waiting for a word, or a Home Assistant
- * scene or script. The box checks again when the scene is saved.
+ * thermostats and switches; never a door, a lock, the alarm, a control kept to the owner, or a Home Assistant scene
+ * or script. The box checks again when the scene is saved.
  */
 export function houseSceneCapabilityAllowed(
   device: Pick<ProjectedHouseDevice, 'deviceClass'>,
   cap: Pick<ProjectedHouseCapability, 'kind' | 'readOnly' | 'canAct' | 'meta'>,
 ): boolean {
   if (!SCENE_KINDS.has(cap.kind) || cap.readOnly || !cap.canAct) return false;
-  if (cap.meta.doorKind != null || cap.meta.needsClass || cap.meta.isWhombatAlarm) return false;
+  if (cap.meta.doorKind != null || cap.meta.isWhombatAlarm) return false;
   const domain = cap.meta.haDomain?.toLowerCase();
   if (domain === 'scene' || domain === 'script') return false;
   if (device.deviceClass === 'door') return false;

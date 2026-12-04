@@ -149,7 +149,9 @@ describe('Whombat House on the web', () => {
     expect(document.activeElement).toBe(settingsSheet);
     expect(within(settingsSheet).getByText('Sources')).toBeTruthy();
     expect(within(settingsSheet).getByText('3 devices to place')).toBeTruthy();
-    expect(within(settingsSheet).getByText('2 switches need a word')).toBeTruthy();
+    // Switches, buttons and covers start everyday: a calm row to fine-tune them, no count asking for a word.
+    expect(within(settingsSheet).getByText('Switches, buttons and covers')).toBeTruthy();
+    expect(within(settingsSheet).queryByText(/need a word/)).toBeNull();
     expect(within(settingsSheet).getByText('1 device gone')).toBeTruthy();
     expect(within(settingsSheet).getByText('Remove House')).toBeTruthy();
     expect(within(settingsSheet).queryByText(/who can use/i)).toBeNull();
@@ -656,28 +658,16 @@ describe('Whombat House on the web', () => {
     release();
   });
 
-  it('previews sources, lets the owner classify ambiguous devices, and creates a house from /house/setup', async () => {
+  it('previews sources, asks about no switch, and creates a house from /house/setup', async () => {
     const user = userEvent.setup();
     const { location } = renderApp('/house/setup', fixtureServices({ house: 'setup' }));
     await screen.findByRole('heading', { name: 'Set up House', level: 1 });
 
     expect(await screen.findByText('Home Assistant · Thuis')).toBeTruthy();
     expect(screen.getByText('Victron GX')).toBeTruthy();
-    expect(screen.getByText('Poort relais')).toBeTruthy();
-
-    // Only door-like switches start chosen; the pond pump waits for the owner (“Until you choose…”).
-    const pumpGroup = screen.getByRole('group', { name: 'Pomp vijver' });
-    for (const choice of within(pumpGroup).getAllByRole('button')) {
-      expect(choice.getAttribute('aria-pressed')).not.toBe('true');
-    }
-    const relayGroup = screen.getByRole('group', { name: 'Poort relais' });
-    expect(within(relayGroup).getByRole('button', { name: 'Door' }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
-    await user.click(within(relayGroup).getByRole('button', { name: 'Door' }));
-    expect(within(relayGroup).getByRole('button', { name: 'Door' }).getAttribute('aria-pressed')).toBe(
-      'true',
-    );
+    // Every switch, button and cover starts everyday (or as a door by its name): setup asks about none of them.
+    expect(screen.queryByText('Needs a word from you')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Pomp vijver' })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Set up House' }));
     await waitFor(() => expect(location()).toBe('/house'));
@@ -688,7 +678,7 @@ describe('Whombat House on the web', () => {
   it('says where to set House up later when the owner picks Not now', async () => {
     const user = userEvent.setup();
     const { location } = renderApp('/house/setup', fixtureServices({ house: 'setup' }));
-    await screen.findByText('Poort relais');
+    await screen.findByText('Home Assistant · Thuis');
     await user.click(screen.getByRole('button', { name: 'Not now' }));
     expect(await screen.findByText('You can set it up later from the connection’s page')).toBeTruthy();
     await waitFor(() => expect(location()).not.toBe('/house/setup'));

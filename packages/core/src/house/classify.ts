@@ -2,13 +2,15 @@
  * Capability classification, permission rules, reading selection, temperature conversion, and climate target limits.
  *
  * Each capability is judged on its own so a mixed device (for example an outlet paired with a door contact)
- * exposes each capability only to viewers who hold its required permission. Door classes and door words run
- * before everyday defaults so a relay named "Poort" starts as a door until the owner decides otherwise; a setting
- * (Home Assistant's `config` or `diagnostic` entities) is never a door. Unmapped Home Assistant domains stay owner-only, the owner's device class
- * applies to every capability of that device (readings included), and Technical placement only tightens
- * visibility without loosening a capability's own gate.
+ * exposes each capability only to viewers who hold its required permission. One rule, `houseClassOf`, says what a
+ * capability works as: the owner's choice when they made one, else a door when its class or a door word says so (a
+ * relay named "Poort" starts as a door), else the owner's for what stays theirs (a device's settings, valves, sirens,
+ * Home Assistant scenes and scripts, unmapped domains), else everyday, unmarked switches, buttons and covers included.
+ * The owner's device class applies to every capability of that device (readings included), and Technical placement
+ * only tightens visibility without loosening a capability's own gate.
  */
 import type {
+  HouseCapability,
   HouseCapabilityGate,
   HouseCapabilityKind,
   HouseClimateLimits,
@@ -276,11 +278,6 @@ export interface ClassifyCapabilityInput {
   roomName?: string | null;
   readOnly?: boolean;
   needsCode?: boolean;
-  /**
-   * The control still waits on the owner to mark it, whatever its class or kind says: a control that moved off Home
-   * Assistant before the owner marked it stays owner-only until they do.
-   */
-  needsClass?: boolean;
   /** Home Assistant's entity category: a `config` or `diagnostic` entity is an owner's setting, never a door. */
   entityCategory?: string | null;
 }
@@ -292,7 +289,6 @@ export interface CapabilityClassification {
   modeActedWith?: HouseCapabilityGate;
   doorKind: HouseDoorKind | null;
   isContact: boolean;
-  needsClass: boolean;
   readOnly: boolean;
 }
 
@@ -329,7 +325,7 @@ function tightenSeen(current: SeenGates, extra: HouseCapabilityGate): SeenGates 
 
 /**
  * Classifies one capability into its `seenWith` (and optional `alsoSeenWith`) and `actedWith` permission
- * gates, door kind, and whether it still waits on the owner to mark it everyday, door, or owner.
+ * gates and door kind, following `houseClassOf`.
  */
 export function classifyCapability(input: ClassifyCapabilityInput): CapabilityClassification {
   const dc = input.entityDeviceClass?.toLowerCase() ?? null;
@@ -352,7 +348,6 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
   let actedWith: HouseCapabilityGate = 'none';
   let modeActedWith: HouseCapabilityGate | undefined;
   let doorKind: HouseDoorKind | null = null;
-  let needsClass = false;
   let effectiveReadOnly = baseReadOnly;
 
   if (ownerDomain || input.kind === 'valve' || input.kind === 'scene') {
@@ -395,11 +390,9 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     seen = { seenWith: 'owner', alsoSeenWith: [] };
     actedWith = baseReadOnly ? 'none' : 'owner';
   } else if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
-    const explicitDoorKind = input.doorKind ?? null;
-    const doorByClass = Boolean(dc && DOOR_COVER_CLASSES.has(dc));
-    const doorByWords = namesADoor({ names });
-    if (explicitDoorKind !== null || doorByClass || doorByWords) {
-      const resolvedDoorKind = explicitDoorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
+    const cls = houseClassOf({ ...input, ownerSetClass: false, names });
+    if (cls === 'door') {
+      const resolvedDoorKind = input.doorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
       const cantAct =
         baseReadOnly ||
         ((resolvedDoorKind === 'lock' || resolvedDoorKind === 'alarm') && Boolean(input.needsCode));
@@ -407,13 +400,12 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
       actedWith = cantAct ? 'none' : 'doors';
       doorKind = resolvedDoorKind;
       effectiveReadOnly = cantAct;
-    } else if (!input.needsClass && isEverydayByDefault(input.kind, dc)) {
+    } else if (cls === 'everyday') {
       seen = { seenWith: 'see', alsoSeenWith: [] };
       actedWith = baseReadOnly ? 'none' : 'use';
     } else {
       seen = { seenWith: 'owner', alsoSeenWith: [] };
       actedWith = baseReadOnly ? 'none' : 'owner';
-      needsClass = true;
     }
   } else if (input.kind === 'climate') {
     seen = { seenWith: 'see', alsoSeenWith: [] };
@@ -434,7 +426,6 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
       seen = { seenWith: 'owner', alsoSeenWith: [] };
       actedWith = actedWith === 'none' ? 'none' : 'owner';
       if (modeActedWith !== undefined) modeActedWith = baseReadOnly ? 'none' : 'owner';
-      needsClass = false;
     } else if (input.deviceClass === 'door') {
       seen = tightenSeen(seen, 'doors');
       if (classifiable) {
@@ -449,13 +440,11 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
       } else if (actedWith === 'use') {
         actedWith = 'doors';
       }
-      needsClass = false;
     } else if (input.deviceClass === 'everyday') {
       if (classifiable || nativeReadOnlyButton) {
         seen = { seenWith: 'see', alsoSeenWith: [] };
         actedWith = baseReadOnly ? 'none' : 'use';
         doorKind = null;
-        needsClass = false;
       }
     }
   }
@@ -469,7 +458,6 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     seen = tightenSeen(seen, 'technical');
     actedWith = actedWith === 'none' ? 'none' : 'owner';
     if (modeActedWith !== undefined) modeActedWith = baseReadOnly ? 'none' : 'owner';
-    needsClass = false;
   }
 
   return {
@@ -479,7 +467,6 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     ...(modeActedWith !== undefined ? { modeActedWith } : {}),
     doorKind,
     isContact: isDoorContact,
-    needsClass,
     readOnly: effectiveReadOnly,
   };
 }
@@ -492,10 +479,110 @@ function isClassifiableKind(kind: HouseCapabilityKind): boolean {
   return kind === 'switch' || kind === 'button' || kind === 'cover';
 }
 
-function isEverydayByDefault(kind: HouseCapabilityKind, dc: string | null): boolean {
-  if (kind === 'switch') return dc === 'outlet';
-  if (kind === 'cover') return Boolean(dc && EVERYDAY_COVER_CLASSES.has(dc));
-  return false;
+/** What decides a capability's class: the device's mark and the capability's own facts. */
+export interface HouseClassInput {
+  kind: HouseCapabilityKind;
+  /** The device's class; it counts only when the owner chose it (`ownerSetClass`). */
+  deviceClass: HouseDeviceClass;
+  ownerSetClass: boolean;
+  /** Entity device_class from Home Assistant or a native driver (`outlet`, `blind`, `garage`, `siren`). */
+  entityDeviceClass?: string | null;
+  /** The door kind its source declares, or the one a classification already resolved. */
+  doorKind?: HouseDoorKind | null;
+  /** A contact a classification already found on a door. */
+  isContact?: boolean;
+  haDomain?: string | null;
+  /** Home Assistant's entity category: a `config` or `diagnostic` switch, button or cover is a setting. */
+  entityCategory?: string | null;
+  /** A native button that is read-only is a physical button's input, a reading rather than a control. */
+  readOnly?: boolean;
+  /** Names that may hold a door word: its own, its entity id, its device's and its room's. */
+  names?: readonly (string | null | undefined)[];
+}
+
+/**
+ * Whether a capability stays the owner's whatever its name or the owner's mark of everyday or door says: a device's
+ * settings, valves, sirens, Home Assistant scenes and scripts, and Home Assistant domains Whombat doesn't map.
+ */
+function staysTheOwners(input: HouseClassInput): boolean {
+  const dc = input.entityDeviceClass?.toLowerCase() ?? null;
+  if (isOwnerOnlyHaDomain(input.haDomain)) return true;
+  if (input.kind === 'valve' || input.kind === 'scene') return true;
+  if (dc === 'siren') return true;
+  return isClassifiableKind(input.kind) && isSettingEntityCategory(input.entityCategory);
+}
+
+/** A capability's class before the owner marks its device: a door, the owner's, or everyday. */
+function defaultClass(input: HouseClassInput): HouseDeviceClass {
+  const dc = input.entityDeviceClass?.toLowerCase() ?? null;
+  const names = input.names ?? [];
+  if (staysTheOwners(input)) return 'owner';
+  if (input.kind === 'lock' || input.kind === 'alarm') return 'door';
+  if (input.kind === 'binary') {
+    const contact =
+      Boolean(input.isContact) ||
+      Boolean(dc && DOOR_CONTACT_CLASSES.has(dc)) ||
+      (dc === 'opening' && matchesDoorWords(...names));
+    return contact ? 'door' : 'everyday';
+  }
+  if (input.kind === 'button' && input.readOnly && !input.haDomain) {
+    return dc === 'doorbell' || matchesDoorWords(...names) ? 'door' : 'everyday';
+  }
+  if (isClassifiableKind(input.kind)) {
+    const doorByClass = Boolean(dc && DOOR_COVER_CLASSES.has(dc));
+    return input.doorKind != null || doorByClass || namesADoor({ names }) ? 'door' : 'everyday';
+  }
+  return 'everyday';
+}
+
+/**
+ * The class a capability works as, the one rule who may use it, what automations may do, scenes, room screens, Apple
+ * Home and the owner's lists follow:
+ * - the owner's choice when they marked the device (a mark never loosens what stays the owner's, and marking a lock,
+ *   the alarm or a door contact everyday leaves it a door);
+ * - else a door when its class, its source or a door word in its names says so;
+ * - else the owner's for what stays theirs (`staysTheOwners`);
+ * - else everyday: lights, readings and every switch, button and cover nobody marked.
+ */
+export function houseClassOf(input: HouseClassInput): HouseDeviceClass {
+  const fallback = defaultClass(input);
+  if (!input.ownerSetClass) return fallback;
+  if (input.deviceClass === 'owner' || fallback === 'owner') return 'owner';
+  if (input.deviceClass === 'door') return 'door';
+  const nativeReadOnlyButton = input.kind === 'button' && Boolean(input.readOnly) && !input.haDomain;
+  return isClassifiableKind(input.kind) || nativeReadOnlyButton ? 'everyday' : fallback;
+}
+
+/** A built capability's class facts: its door kind and contact were resolved with its names when it was built. */
+export function houseClassInputOf(
+  cap: Pick<HouseCapability, 'kind' | 'readOnly' | 'meta'>,
+): Omit<HouseClassInput, 'deviceClass' | 'ownerSetClass'> {
+  return {
+    kind: cap.kind,
+    entityDeviceClass: cap.meta.deviceClass,
+    doorKind: cap.meta.doorKind,
+    isContact: cap.meta.isContact,
+    haDomain: cap.meta.haDomain,
+    entityCategory: cap.meta.entityCategory,
+    readOnly: cap.readOnly,
+  };
+}
+
+/**
+ * A device's class, by `houseClassOf` over its capabilities: a door when any of them is one (a lock stays a door on a
+ * device the owner marked everyday), else everyday when the owner marked it so or any of them is, else the owner's.
+ */
+export function houseDeviceClassOf(
+  device: { deviceClass: HouseDeviceClass; ownerSetClass: boolean },
+  capabilities: readonly Omit<HouseClassInput, 'deviceClass' | 'ownerSetClass'>[],
+): HouseDeviceClass {
+  if (device.ownerSetClass && device.deviceClass !== 'everyday') return device.deviceClass;
+  const classes = capabilities.map((c) =>
+    houseClassOf({ ...c, deviceClass: device.deviceClass, ownerSetClass: device.ownerSetClass }),
+  );
+  if (classes.includes('door')) return 'door';
+  if (device.ownerSetClass || classes.includes('everyday')) return 'everyday';
+  return 'owner';
 }
 
 /**

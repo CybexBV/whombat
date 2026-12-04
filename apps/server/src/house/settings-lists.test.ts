@@ -1,6 +1,6 @@
 /**
- * House settings' device lists: which device shows under Doors and gates, whether the owner's mark decides that, and
- * which list a device is in, from stored rows alone (no database).
+ * House settings' device lists: a device's class, which device shows under Doors and gates, whether the owner's mark
+ * decides that, and which list a device is in, from stored rows alone (no database).
  */
 import type { HouseCapabilityKind, HouseCapabilityMeta, HouseDeviceClass } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
@@ -8,8 +8,9 @@ import type { houseCapabilities, houseDevices } from '../db/schema/index';
 import {
   alarmDoorItem,
   compareInDevicesList,
+  deviceClassNow,
   deviceDoorFacts,
-  deviceNeedsClass,
+  deviceHasClassChoice,
   inDevicesList,
 } from './settings-lists';
 
@@ -142,15 +143,15 @@ describe('deviceDoorFacts', () => {
     });
   });
 
-  it('never offers a switch the owner keeps to themselves, nor one still waiting for their word', () => {
+  it('never offers a switch the owner keeps to themselves, but offers one nobody marked', () => {
     const coffee = [capability('switch', 'Koffiemachine', 'switch.koffie')];
     // Marked a door, people with door access could use what only the owner can now.
     expect(deviceDoorFacts(device(marked('owner')), coffee, 'Keuken', false)).toEqual({
       door: false,
       doorChoice: false,
     });
-    // Needs a word: it has its own place in House settings.
-    expect(deviceDoorFacts(device(), coffee, 'Keuken', false)).toEqual({ door: false, doorChoice: false });
+    // Nobody marked it: it is everyday, and the owner may make it a door.
+    expect(deviceDoorFacts(device(), coffee, 'Keuken', false)).toEqual({ door: false, doorChoice: true });
   });
 
   it('gives a light or a reading nothing to mark', () => {
@@ -160,11 +161,54 @@ describe('deviceDoorFacts', () => {
       doorChoice: false,
     });
   });
+});
 
-  it('agrees with deviceNeedsClass about a switch nobody marked yet', () => {
+describe('deviceClassNow', () => {
+  it('makes a switch nobody marked everyday, whatever an older house stored', () => {
     const coffee = [capability('switch', 'Koffiemachine', 'switch.koffie')];
-    expect(deviceNeedsClass(device(), coffee, 'Keuken', false)).toBe(true);
-    expect(deviceNeedsClass(device(marked('everyday')), coffee, 'Keuken', false)).toBe(false);
+    expect(deviceClassNow(device({ deviceClass: 'owner' }), coffee, 'Keuken')).toBe('everyday');
+    expect(deviceClassNow(device(marked('owner')), coffee, 'Keuken')).toBe('owner');
+    expect(deviceClassNow(device(marked('door')), coffee, 'Keuken')).toBe('door');
+  });
+
+  it('starts a switch named like a door as a door, and a setting as the owner’s', () => {
+    expect(deviceClassNow(device(), [capability('switch', 'Poort', 'switch.poort')], 'Buiten')).toBe('door');
+    expect(
+      deviceClassNow(
+        device(),
+        [capability('switch', 'Status light', 'switch.cam_status_light', { entityCategory: 'config' })],
+        'Hal',
+      ),
+    ).toBe('owner');
+  });
+});
+
+describe('deviceHasClassChoice', () => {
+  it('offers switches, buttons and covers to fine-tune, but not settings, lights or readings', () => {
+    expect(deviceHasClassChoice(device(), [capability('switch', 'Koffie', 'switch.koffie')], 'Keuken')).toBe(
+      true,
+    );
+    expect(
+      deviceHasClassChoice(device(), [capability('cover', 'Skylight', 'cover.skylight')], 'Zolder'),
+    ).toBe(true);
+    expect(deviceHasClassChoice(device(), [capability('button', 'Bel', 'button.bel')], 'Hal')).toBe(true);
+    expect(
+      deviceHasClassChoice(
+        device(),
+        [capability('switch', 'Status light', 'switch.cam_status_light', { entityCategory: 'config' })],
+        'Hal',
+      ),
+    ).toBe(false);
+    expect(
+      deviceHasClassChoice(
+        device(),
+        [capability('light', 'Lamp', 'light.lamp'), capability('sensor', 'Temp', 'sensor.temp')],
+        'Keuken',
+      ),
+    ).toBe(false);
+    const coffee = [capability('switch', 'Koffie', 'switch.koffie')];
+    expect(deviceHasClassChoice(device({ hidden: true }), coffee, 'Keuken')).toBe(false);
+    expect(deviceHasClassChoice(device({ goneAt: AT }), coffee, 'Keuken')).toBe(false);
   });
 });
 
@@ -172,7 +216,6 @@ describe('inDevicesList', () => {
   const base = {
     placement: 'room' as const,
     ambiguous: false,
-    needsClass: false,
     gone: false,
     hidden: false,
     door: false,
@@ -220,9 +263,15 @@ describe('inDevicesList', () => {
   it('keeps the older lists as they were', () => {
     expect(inDevicesList({ ...base, placement: 'unplaced' }, 'to_place')).toBe(true);
     expect(inDevicesList({ ...base, ambiguous: true }, 'to_place')).toBe(true);
-    expect(inDevicesList({ ...base, needsClass: true }, 'to_mark')).toBe(true);
     expect(inDevicesList({ ...base, gone: true }, 'gone')).toBe(true);
     expect(inDevicesList({ ...base, gone: true, hidden: true }, 'all')).toBe(true);
+  });
+
+  it('lists what the owner may fine-tune, with nothing waiting', () => {
+    expect(inDevicesList({ ...base, classChoice: true }, 'to_mark')).toBe(true);
+    expect(inDevicesList(base, 'to_mark')).toBe(false);
+    expect(inDevicesList({ ...base, classChoice: true, hidden: true }, 'to_mark')).toBe(false);
+    expect(inDevicesList({ ...base, classChoice: true }, 'to_mark', false)).toBe(false);
   });
 });
 

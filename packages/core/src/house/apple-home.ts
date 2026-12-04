@@ -243,14 +243,14 @@ export function appleHomeServiceKind(
     case 'light':
       return 'light';
     case 'switch':
-      // Pulse doors are never controllable switches; unclassified or owner-only switches stay out.
-      if (doorCap || cap.meta.needsClass || cap.actedWith === 'owner') return null;
+      // Pulse doors are never controllable switches; the owner's switches stay out.
+      if (doorCap || cap.actedWith === 'owner') return null;
       return dc === 'outlet' ? 'outlet' : 'switch';
     case 'fan':
       return 'fan';
     case 'cover':
       if (doorCap) return dc === 'garage' || dc === 'gate' ? 'garage_door' : 'door_cover';
-      if (cap.meta.needsClass || cap.actedWith === 'owner') return null;
+      if (cap.actedWith === 'owner') return null;
       return dc === 'window' ? 'window' : 'window_covering';
     case 'climate':
       return 'thermostat';

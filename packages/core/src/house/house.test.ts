@@ -107,7 +107,6 @@ describe('classification rules', () => {
       seenWith: 'doors',
       actedWith: 'doors',
       doorKind: 'pulse',
-      needsClass: false,
     });
 
     // A switch inside a room called Garage also starts as a door.
@@ -172,7 +171,6 @@ describe('classification rules', () => {
         seenWith: 'owner',
         actedWith: 'owner',
         doorKind: null,
-        needsClass: false,
       });
     }
     // Even when the owner marks the camera a door, its settings stay settings.
@@ -204,10 +202,10 @@ describe('classification rules', () => {
     expect(haSwitch({ entityId: 'switch.example_garage_door', name: 'Garage door' })).toMatchObject({
       doorKind: 'pulse',
     });
-    // An alarm or siren in a switch's or sensor's name doesn't make it a door or an alarm panel.
+    // An alarm or siren in a switch's or sensor's name doesn't make it a door or an alarm panel: it is everyday.
     expect(haSwitch({ entityId: 'switch.example_car_alarm', name: 'Car alarm' })).toMatchObject({
       doorKind: null,
-      actedWith: 'owner',
+      actedWith: 'use',
     });
     expect(haSwitch({ entityId: 'switch.example_siren', name: 'Siren' }).doorKind).toBeNull();
     const alarmSensor = (entityDeviceClass: string) =>
@@ -241,7 +239,7 @@ describe('classification rules', () => {
         entityDeviceClass: 'blind',
         name: 'Keuken rolgordijn',
       }),
-    ).toMatchObject({ seenWith: 'see', actedWith: 'use', doorKind: null, needsClass: false });
+    ).toMatchObject({ seenWith: 'see', actedWith: 'use', doorKind: null });
 
     expect(
       classifyCapability({
@@ -253,7 +251,7 @@ describe('classification rules', () => {
         entityDeviceClass: 'garage',
         name: 'Sectionaal',
       }),
-    ).toMatchObject({ seenWith: 'doors', actedWith: 'doors', doorKind: 'cover', needsClass: false });
+    ).toMatchObject({ seenWith: 'doors', actedWith: 'doors', doorKind: 'cover' });
 
     expect(
       classifyCapability({
@@ -265,7 +263,7 @@ describe('classification rules', () => {
         entityDeviceClass: 'outlet',
         name: 'Koffiezetapparaat',
       }),
-    ).toMatchObject({ seenWith: 'see', actedWith: 'use', needsClass: false });
+    ).toMatchObject({ seenWith: 'see', actedWith: 'use' });
 
     expect(
       classifyCapability({
@@ -277,7 +275,7 @@ describe('classification rules', () => {
         entityDeviceClass: null,
         name: 'Vijverpomp',
       }),
-    ).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: true });
+    ).toMatchObject({ seenWith: 'see', actedWith: 'use', doorKind: null });
 
     expect(
       classifyCapability({
@@ -289,7 +287,7 @@ describe('classification rules', () => {
         haDomain: 'script',
         name: 'Alles uit',
       }),
-    ).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
+    ).toMatchObject({ seenWith: 'owner', actedWith: 'owner' });
 
     expect(
       classifyCapability({
@@ -346,7 +344,6 @@ describe('classification rules', () => {
       seenWith: 'doors',
       actedWith: 'doors',
       doorKind: 'pulse',
-      needsClass: false,
       readOnly: false,
     });
     expect(inferDeviceClass([relayButton])).toBe('door');
@@ -367,12 +364,11 @@ describe('classification rules', () => {
       seenWith: 'doors',
       actedWith: 'doors',
       doorKind: 'pulse',
-      needsClass: false,
       readOnly: false,
     });
     expect(inferDeviceClass([gateRelay])).toBe('door');
 
-    // Without door words on the device, capability, or room, a generic native switch still waits for classification.
+    // Without door words on the device, capability, or room, a generic native switch is everyday.
     const deskRelay = classifyCapability({
       kind: 'switch',
       engine: 'native',
@@ -385,10 +381,9 @@ describe('classification rules', () => {
       roomName: 'Study',
     });
     expect(deskRelay).toMatchObject({
-      seenWith: 'owner',
-      actedWith: 'owner',
+      seenWith: 'see',
+      actedWith: 'use',
       doorKind: null,
-      needsClass: true,
     });
 
     // Named only by their device: a garage door's motor, a door contact and a lock on native devices.
@@ -461,7 +456,6 @@ describe('classification rules', () => {
           seenWith: 'doors',
           actedWith: 'doors',
           doorKind: 'pulse',
-          needsClass: false,
         });
       }
     }
@@ -483,7 +477,6 @@ describe('classification rules', () => {
       actedWith: 'none',
       doorKind: 'lock',
       readOnly: true,
-      needsClass: false,
     });
 
     expect(
@@ -500,7 +493,6 @@ describe('classification rules', () => {
       seenWith: 'doors',
       actedWith: 'doors',
       doorKind: 'cover',
-      needsClass: false,
     });
 
     expect(
@@ -517,7 +509,6 @@ describe('classification rules', () => {
       seenWith: 'doors',
       actedWith: 'doors',
       doorKind: 'alarm',
-      needsClass: false,
     });
   });
 
@@ -1125,7 +1116,6 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
         haDomain: input.haDomain ?? null,
         doorKind: cls.doorKind,
         isContact: cls.isContact,
-        needsClass: cls.needsClass,
         needsCode: input.needsCode,
         matter: true,
         ...input.meta,
@@ -2947,7 +2937,7 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
   });
 
   it('classifies native read-only buttons as readings while keeping doorbells, door words, and HA buttons safe', () => {
-    // Plain native physical button (Hue dimmer in Living Room) -> reading (`see`), no `needsClass`.
+    // Plain native physical button (Hue dimmer in Living Room) -> reading (`see`).
     const remoteButton = classifyCapability({
       kind: 'button',
       engine: 'native',
@@ -2963,11 +2953,10 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       actedWith: 'none',
       doorKind: null,
       isContact: false,
-      needsClass: false,
       readOnly: true,
     });
 
-    // Native read-only doorbell -> requires `doors`, still read-only, no `needsClass`.
+    // Native read-only doorbell -> requires `doors`, still read-only.
     const doorbell = classifyCapability({
       kind: 'button',
       engine: 'native',
@@ -2984,7 +2973,6 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       actedWith: 'none',
       doorKind: null,
       isContact: false,
-      needsClass: false,
       readOnly: true,
     });
 
@@ -3004,7 +2992,6 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       actedWith: 'none',
       doorKind: null,
       isContact: false,
-      needsClass: false,
       readOnly: true,
     });
 
@@ -3024,7 +3011,6 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       actedWith: 'none',
       doorKind: null,
       isContact: false,
-      needsClass: false,
       readOnly: true,
     });
 
@@ -3044,11 +3030,10 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       actedWith: 'none',
       doorKind: null,
       isContact: false,
-      needsClass: false,
       readOnly: true,
     });
 
-    // Home Assistant `button` entities keep the existing rule even when marked readOnly.
+    // A Home Assistant `button` nobody marked is everyday, and stays read-only when marked so.
     const haPlainButton = classifyCapability({
       kind: 'button',
       engine: 'homeassistant',
@@ -3061,9 +3046,8 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       roomName: 'Living Room',
     });
     expect(haPlainButton).toMatchObject({
-      seenWith: 'owner',
+      seenWith: 'see',
       actedWith: 'none',
-      needsClass: true,
       readOnly: true,
     });
 
@@ -3082,11 +3066,10 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       seenWith: 'doors',
       actedWith: 'none',
       doorKind: 'pulse',
-      needsClass: false,
       readOnly: true,
     });
 
-    // A writable native button still waits on owner classification.
+    // A writable native button nobody marked is everyday.
     const writableButton = classifyCapability({
       kind: 'button',
       engine: 'native',
@@ -3098,9 +3081,8 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
       roomName: 'Living Room',
     });
     expect(writableButton).toMatchObject({
-      seenWith: 'owner',
-      actedWith: 'owner',
-      needsClass: true,
+      seenWith: 'see',
+      actedWith: 'use',
       readOnly: false,
     });
   });

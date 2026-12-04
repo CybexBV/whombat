@@ -52,6 +52,8 @@ import {
   type EffectiveClimateLimits,
   effectiveClimateLimits,
   formatTempUnit,
+  houseClassInputOf,
+  houseDeviceClassOf,
   parseTempUnit,
 } from './classify.js';
 import { doorActionsForCapability } from './doors.js';
@@ -248,9 +250,8 @@ export function projectDevice(
   const canSeeDoors = viewerCanPass(viewer, 'doors');
   if (device.ownerSetClass && device.deviceClass === 'door' && !canSeeDoors) return null;
 
-  const isDoorDevice =
-    device.deviceClass === 'door' ||
-    device.capabilities.some((c) => c.meta.doorKind != null || c.meta.isContact === true);
+  const deviceClass = houseDeviceClassOf(device, device.capabilities.map(houseClassInputOf));
+  const isDoorDevice = deviceClass === 'door';
 
   const visible: { raw: HouseCapability; projected: ProjectedHouseCapability }[] = [];
   for (const cap of device.capabilities) {
@@ -294,10 +295,10 @@ export function projectDevice(
 
   let projectedClass: HouseDeviceClass | undefined;
   if (viewer.role === 'owner') {
-    projectedClass = device.deviceClass;
+    projectedClass = deviceClass;
   } else if (canSeeDoors && isDoorDevice) {
     projectedClass = 'door';
-  } else if (!isDoorDevice && device.deviceClass === 'everyday') {
+  } else if (deviceClass === 'everyday') {
     projectedClass = 'everyday';
   }
 

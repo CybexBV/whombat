@@ -898,11 +898,11 @@ describe('Whombat House members (milestone 1b)', () => {
       query: {},
     });
     const livingIds = living.devices.map((d) => d.id);
+    // A switch nobody marked is everyday, so members see it like the lamp.
     expect(livingIds).toEqual(
-      expect.arrayContaining([ids.lamp.dev, ids.fan.dev, ids.blind.dev, ids.thermo.dev]),
+      expect.arrayContaining([ids.lamp.dev, ids.fan.dev, ids.blind.dev, ids.thermo.dev, ids.miscSwitch.dev]),
     );
-    // Unclassified switch, owner-only switch, and unplaced lamp stay hidden from members.
-    expect(livingIds).not.toContain(ids.miscSwitch.dev);
+    // The owner-only switch and the unplaced lamp stay hidden from members.
     expect(livingIds).not.toContain(ids.ownerSwitch.dev);
     expect(livingIds).not.toContain(ids.unplaced.dev);
     // Every capability is read-only without `use`.
@@ -917,9 +917,8 @@ describe('Whombat House members (milestone 1b)', () => {
     expect(hallIds).toEqual([ids.mixed.dev]);
     expect(hall.devices[0]?.capabilities.map((c) => c.id)).toEqual([ids.mixed.lampCap]);
 
-    // Direct `house.device` on every hidden device (including unclassified switch) answers `not_found`.
+    // Direct `house.device` on every hidden device answers `not_found`.
     for (const hiddenDev of [
-      ids.miscSwitch.dev,
       ids.lock.dev,
       ids.garage.dev,
       ids.contact.dev,
@@ -1015,7 +1014,7 @@ describe('Whombat House members (milestone 1b)', () => {
       await expectError(noorClient, 'house.forYou.set', { params: B, body: { tiles: [tile] } }, 'not_found');
     }
 
-    // 3. Grant `see + use`: everyday controls work; unclassified switch & climate mode stay refused; climate limits enforced!
+    // 3. Grant `see + use`: everyday controls work, an unmarked switch too; climate mode stays refused; climate limits enforced!
     await ok(owner, 'house.permissions.set', {
       params: B,
       body: {
@@ -1063,7 +1062,7 @@ describe('Whombat House members (milestone 1b)', () => {
     expect(thermoOk.outcome).toBe('done');
     expect(fakeHa.serviceCalls.length).toBe(callsBefore + 4);
 
-    // Thermostat outside owner's 17–22°C limits is refused; thermostat mode change is owner-only; unclassified switch is refused!
+    // Thermostat outside owner's 17–22°C limits is refused; thermostat mode change is owner-only.
     await expectError(
       noorClient,
       'house.act',
@@ -1090,13 +1089,27 @@ describe('Whombat House members (milestone 1b)', () => {
       },
       'forbidden',
     );
-    // Unclassified switch answers `not_found` until the owner classifies it as everyday.
+    // A switch nobody marked is everyday: a member with `use` switches it without asking.
+    const unmarkedAct = await ok<HouseActionResult>(noorClient, 'house.act', {
+      params: B,
+      body: { deviceId: ids.miscSwitch.dev, capabilityId: ids.miscSwitch.cap, action: { kind: 'turn_on' } },
+    });
+    expect(unmarkedAct.outcome).toBe('done');
+    // Once the owner marks it Only me, it answers `not_found`; marked everyday again, it works again.
+    await ok(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: ids.miscSwitch.dev, deviceClass: 'owner' },
+    });
     await expectError(
       noorClient,
       'house.act',
       {
         params: B,
-        body: { deviceId: ids.miscSwitch.dev, capabilityId: ids.miscSwitch.cap, action: { kind: 'turn_on' } },
+        body: {
+          deviceId: ids.miscSwitch.dev,
+          capabilityId: ids.miscSwitch.cap,
+          action: { kind: 'turn_off' },
+        },
       },
       'not_found',
     );
@@ -1106,7 +1119,7 @@ describe('Whombat House members (milestone 1b)', () => {
     });
     const classifiedAct = await ok<HouseActionResult>(noorClient, 'house.act', {
       params: B,
-      body: { deviceId: ids.miscSwitch.dev, capabilityId: ids.miscSwitch.cap, action: { kind: 'turn_on' } },
+      body: { deviceId: ids.miscSwitch.dev, capabilityId: ids.miscSwitch.cap, action: { kind: 'turn_off' } },
     });
     expect(classifiedAct.outcome).toBe('done');
 

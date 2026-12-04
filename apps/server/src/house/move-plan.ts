@@ -76,16 +76,15 @@ function sensitive(
 
 /**
  * Whether `after` lets a member see or use a sensitive capability whom `before` didn't let, or drops what House kept
- * strict (a door kind, the owner's pending mark). An everyday lamp members can use once it runs natively (a read-only
- * bridge let nobody use it) is no security loss.
+ * strict (a door kind). An everyday lamp members can use once it runs natively (a read-only bridge let nobody use it)
+ * is no security loss.
  */
 function looserThan(
   before: CapabilityClassification,
   after: CapabilityClassification,
   isSensitive: boolean,
 ): boolean {
-  if ((before.doorKind !== null && after.doorKind === null) || (before.needsClass && !after.needsClass))
-    return true;
+  if (before.doorKind !== null && after.doorKind === null) return true;
   if (!isSensitive) return false;
   const looser = (a: Gate, b: Gate) =>
     OPENNESS[b] > OPENNESS[a] || (OPENNESS[a] === 1 && OPENNESS[b] === 1 && a !== b);
@@ -105,8 +104,8 @@ export interface MovedCapability {
 
 /**
  * A matched capability as it will be once the device runs natively: the native meta with Home Assistant's domain, and
- * House's strictness for it carried over. A door stays a door and a control still waiting on the owner's mark stays
- * owner-only, whatever the native integration calls it (its names lose the door words House saw in the entity id).
+ * House's strictness for it carried over. A door stays a door, whatever the native integration calls it (its names
+ * lose the door words House saw in the entity id).
  * `looser` when members would still see or use it more than now: the switch refuses then.
  */
 export function movedCapability(input: {
@@ -139,14 +138,12 @@ export function movedCapability(input: {
           : native.readOnly || input.nativeSourceReadOnly,
       needsCode: meta.needsCode,
       entityCategory: meta.entityCategory,
-      needsClass: meta.needsClass,
     });
   const before = classify(cap.meta, 'before');
   const meta: HouseCapabilityMeta = {
     ...native.meta,
     haDomain: native.meta.haDomain ?? cap.meta.haDomain ?? null,
     ...(before.doorKind !== null && !native.meta.doorKind ? { doorKind: before.doorKind } : {}),
-    ...(before.needsClass ? { needsClass: true } : {}),
   };
   const classified = classify(meta, 'after');
   const looser = looserThan(before, classified, sensitive(input.match.kind, cap.meta, before, classified));
@@ -154,8 +151,8 @@ export function movedCapability(input: {
 }
 
 /**
- * What a moved capability keeps from House's view when its native source syncs it again: the door kind and the owner's
- * pending mark carried at the switch, when the native meta doesn't say otherwise.
+ * What a moved capability keeps from House's view when its native source syncs it again: the door kind carried at the
+ * switch, when the native meta doesn't say otherwise.
  */
 export function keepMovedStrictness(
   stored: HouseCapabilityMeta,
@@ -164,7 +161,6 @@ export function keepMovedStrictness(
   return {
     ...fresh,
     ...(stored.doorKind && !fresh.doorKind ? { doorKind: stored.doorKind } : {}),
-    ...(stored.needsClass && fresh.needsClass === undefined ? { needsClass: true } : {}),
   };
 }
 
@@ -569,7 +565,6 @@ export function guardedControl(
     readOnly: cap.readOnly || haReadOnly,
     needsCode: cap.meta.needsCode,
     entityCategory: cap.meta.entityCategory,
-    needsClass: cap.meta.needsClass,
   });
   return c.doorKind !== null;
 }
