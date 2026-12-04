@@ -27,7 +27,7 @@ English and Dutch wording (informal “je”, plain everyday words) for every ke
 | `zwave.field.device_action.exclude` | Remove a Z-Wave device | Een Z-Wave-apparaat verwijderen |
 | `zwave.step.include_window` | Put your Z-Wave device into pairing mode | Zet je Z-Wave-apparaat in koppelstand |
 | `zwave.step.exclude_window` | Put the Z-Wave device into removal mode | Zet het Z-Wave-apparaat in verwijderstand |
-| `zwave.step.s2_classes` | Choose S2 security classes | Kies de S2-beveiligingsklassen |
+| `zwave.step.s2_classes` | Choose S2 security classes. If you choose none, the device joins without security. | Kies de S2-beveiligingsklassen. Kies je er geen, dan wordt het apparaat zonder beveiliging gekoppeld. |
 | `zwave.step.s2_pin` | Enter the 5-digit PIN from the device | Vul de 5-cijferige pincode van het apparaat in |
 | `zwave.step.device_reset` | The device was reset and can be added now. | Het apparaat is gereset. Je kunt het nu toevoegen. |
 | `zwave.step.joined_without_security` | The device joined without security. Remove it, then add it again. | Het apparaat is zonder beveiliging gekoppeld. Verwijder het en voeg het daarna opnieuw toe. |
