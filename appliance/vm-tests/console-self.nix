@@ -789,7 +789,7 @@ in
           on_chip()
           machine.succeed("pkill -SEGV -u whombat-kiosk -f 'chromium.*--app='")
           machine.wait_until_succeeds("grep -q '^failed ' /var/lib/whombat-kiosk/gpu-k1", timeout=30)
-          machine.succeed("journalctl -u whombat-kiosk --no-pager | grep -q 'the kiosk stopped on the graphics chip'")
+          machine.wait_until_succeeds("journalctl -u whombat-kiosk --no-pager | grep -q 'the kiosk stopped on the graphics chip'", timeout=30)
           machine.succeed("rm /var/lib/whombat-kiosk/gpu-k1")
 
       with subtest("four kiosk crashes in a row: the text console takes tty1 (CG-05)"):
