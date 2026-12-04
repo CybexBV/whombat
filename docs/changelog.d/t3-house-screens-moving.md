@@ -6,3 +6,4 @@
   right there and Whombat looks at the automation again.
 - The House page tells you when a move waits for you: a device to check, a move to say works, or a Home Assistant
   automation to switch off.
+- An automation that runs Monday to Friday now reads “Every weekday”, also when its days were written one by one.
