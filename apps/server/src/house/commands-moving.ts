@@ -419,20 +419,23 @@ export const houseMovePrepare = defineCommand({
       .returning();
     if (!inserted) throw new ApiError('internal', 'Failed to save move record.');
 
-    // Home Assistant's own automations for the device keep running; each waits for its Whombat replacement.
+    // Home Assistant's own automations for the device keep running; each waits for its Whombat replacement, or starts
+    // out offered for switching off when its brought-over copy is on already.
     const seen = new Set<string>();
     const handoffValues: (typeof houseHaAutomationHandoffs.$inferInsert)[] = [];
     for (const a of input.dependants.haAutomations) {
       const entityId = a.id.trim().toLowerCase();
       if (!entityId.startsWith('automation.') || seen.has(entityId)) continue;
       seen.add(entityId);
+      const replacement = await runningReplacementOf(tx, house.id, input.haSourceId, entityId);
       handoffValues.push({
         houseId: house.id,
         moveId,
         haSourceId: input.haSourceId,
         haAutomationEntityId: entityId,
         haAutomationName: a.name.slice(0, 160) || entityId,
-        status: 'waiting_replacement',
+        status: replacement ? 'offer_turn_off' : 'waiting_replacement',
+        ...(replacement ? { replacementOn: true, replacementAutomationId: replacement } : {}),
         createdAt: ctx.now,
         updatedAt: ctx.now,
       });

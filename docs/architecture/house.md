@@ -988,7 +988,8 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   an unfinished move holds, or moves onto, can't be removed (`moveHoldOnRemoval`), nor can the native integration it
   moves onto (`moveHoldOnSources`); after the confirm removing either drops the hidden rows that go with it.
 - **Home Assistant's automations**: prepare saves a `house_ha_automation_handoffs` row for each Home Assistant
-  automation using a moved device. `followHaAutomationReplacements` (started with the house service) hears a
+  automation using a moved device, offered for switching off at once (`offer_turn_off`) when its brought-over copy is
+  on already. `followHaAutomationReplacements` (started with the house service) hears a
   brought-over automation turned on or off and calls `notifyHaAutomationReplacementOn`/`Off`, which move it to
   `offer_turn_off` and back. The owner switches the original off with `house.haAutomations.switchOffHa`; while a move
   holds it, that goes through `switchOffHaAutomationForMove`: it commits the intent (`turning_off`, only while the

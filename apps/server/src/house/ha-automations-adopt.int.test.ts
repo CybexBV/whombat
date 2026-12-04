@@ -639,8 +639,12 @@ describe('a move prepared after brought-over automations were turned on', () => 
   afterAll(() => stopFollowing());
 
   it('still lets the owner switch Home Assistant’s original off, by hand or through Whombat', async () => {
-    // The move began after they were on, so it never heard “on”: the records themselves say so.
-    expect(await handoff(byHand)).toMatchObject({ status: 'waiting_replacement', replacementOn: false });
+    // The move began after they were on: it starts out offering to switch Home Assistant's originals off.
+    expect(await handoff(byHand)).toMatchObject({
+      status: 'offer_turn_off',
+      replacementOn: true,
+      replacementAutomationId: byHand,
+    });
     const access = await ownerAccess();
     const manual = await switchOffHouseHaAutomationInHa(w.services, access, {
       whombatId: byHand,
@@ -682,8 +686,11 @@ describe('a move prepared after brought-over automations were turned on', () => 
   });
 
   it('tells the move when a copy that is on is deleted', async () => {
-    // Turned off and on again, the move hears it is on and offers switching Home Assistant's original off.
+    // Turned off and on again, the move follows: Home Assistant's original is offered for switching off while it runs.
     await turn(deleted, false);
+    await vi.waitFor(async () =>
+      expect(await handoff(deleted)).toMatchObject({ status: 'waiting_replacement', replacementOn: false }),
+    );
     await turn(deleted, true);
     await vi.waitFor(async () =>
       expect(await handoff(deleted)).toMatchObject({ status: 'offer_turn_off', replacementOn: true }),
