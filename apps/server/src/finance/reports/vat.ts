@@ -302,9 +302,23 @@ async function readVatReport(
   // and what the other days owe goes on an incidental return.
   let split: VatReturnSplit | undefined;
   if (schemes && periodScheme === 'changed') {
+    // A reversal undoes what its original booked, so it counts on its original's side, also from an earlier period.
+    const dayOf = new Map(lines.map((l) => [l.entryId, l.entryDate]));
+    const earlier = [
+      ...new Set(lines.flatMap((l) => (l.reverses && !dayOf.has(l.reverses) ? [l.reverses] : []))),
+    ];
+    if (earlier.length > 0) {
+      const originals = await db
+        .select({ id: financeEntries.id, entryDate: financeEntries.entryDate })
+        .from(financeEntries)
+        .where(inArray(financeEntries.id, earlier));
+      for (const o of originals) dayOf.set(o.id, o.entryDate);
+    }
     const noReturnsDay = (item: VatReturnItem<string>) => {
       const line = item.ref ? lineOf.get(item.ref) : undefined;
-      return !!line && isNoVatScheme(vatSchemeOn(schemes, line.entryDate, filing));
+      if (!line) return false;
+      const day = (line.reverses ? dayOf.get(line.reverses) : undefined) ?? line.entryDate;
+      return isNoVatScheme(vatSchemeOn(schemes, day, filing));
     };
     const vatIn = (part: VatReturnItem<string>[], rubric: string) =>
       exactReturn(() => vatReturn(part)).rubrics.find((r) => r.rubric === rubric)?.vat ?? 0;

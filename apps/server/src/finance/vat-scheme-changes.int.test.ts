@@ -7,8 +7,8 @@
  * - the way of filing changes without touching the periods, a cleared confirmation clears them, and no scheme changes
  *   after today except a business's own first day; today's `vatFiling` follows the periods;
  * - a quarter without standard days has no regular return, one that combines returns shows the regular return's figure
- *   apart from what its KOR days owe and waits for the accountant's 5g, and a fiscal unity's KOR quarter is no unity
- *   payment;
+ *   apart from what its KOR days owe (a reversal on its original's side) and waits for the accountant's 5g, and a
+ *   fiscal unity's KOR quarter is no unity payment;
  * - what a change leaves behind: a full-amount draft set for a KOR day is held once its day is standard (a moved date and
  *   new words don't clear it, nor does a change of other days hold the owner's own), a credit note follows how its
  *   invoice is booked now (also after *No VAT on it*, and its reverse charge beside input VAT), a cleared answer holds
@@ -521,6 +521,67 @@ describe('a quarter’s regular return', () => {
       due: '2026-07-31',
       split: { regular: 21_000, incidental: 2_100 },
     });
+  });
+
+  it('counts a reversal on the side of the entry it reverses', async () => {
+    const adminId = await korBusiness('SplitReversal', {
+      vatFiling: 'returns',
+      vatSchemes: [
+        { startsOn: '2026-01-01', endsOn: '2026-05-14', scheme: 'kor' },
+        { startsOn: '2026-05-15', endsOn: null, scheme: 'standard' },
+      ],
+    });
+    // €210 VAT on a sale in June, a standard day.
+    const customer = await seedParty(adminId, 'Voorbeeld Klant B.V.', { accountCode: '8000' });
+    const sale = await seedDossier({
+      adminId,
+      counterpartyId: customer,
+      kind: 'sales_invoice',
+      issueDate: '2026-06-05',
+      invoiceNumber: 'SR-1',
+      buyerName: 'Voorbeeld Klant B.V.',
+      net: 100_000,
+      vat: 21_000,
+      vatRate: '21',
+    });
+    expect((await approve(await draftForDossier(sale))).status).toBe('ok');
+    // Two services from abroad on KOR days in May, €21 and €10.50 VAT due; the second is reversed on 20 June.
+    const supplier = await seedParty(adminId, 'Example Cloud GmbH', {
+      accountCode: '4100',
+      country: 'DE',
+      vatId: 'DE123456789',
+      vatCode: 'eu_services',
+    });
+    const service = (invoiceNumber: string, issueDate: string, net: number) =>
+      seedDossier({
+        adminId,
+        counterpartyId: supplier,
+        issueDate,
+        invoiceNumber,
+        supplierName: 'Example Cloud GmbH',
+        supplierVatId: 'DE123456789',
+        net,
+        vat: 0,
+        vatRate: '21',
+        vatCode: 'eu_services',
+      });
+    expect((await approve(await draftForDossier(await service('sr-2', '2026-05-10', 10_000)))).status).toBe(
+      'ok',
+    );
+    const second = await approve(await draftForDossier(await service('sr-3', '2026-05-11', 5_000)));
+    if (second.status !== 'ok') throw new Error('service not booked');
+    const reversed = await t.commit(IDS.mara, financeReverseEntry, {
+      entryId: second.result.entryId,
+      entryDate: '2026-06-20',
+      reason: 'Booked twice',
+      idempotencyKey: key(),
+    });
+    expect(reversed.status).toBe('ok');
+
+    const report = await apiCall('finance.reportsVat', {
+      query: { administrationId: adminId, period: '2026-Q2' },
+    });
+    expect(report.split).toEqual({ regular: 21_000, incidental: 2_100 });
   });
 
   it('waits for the accountant’s 5g when it combines standard and KOR days', async () => {
