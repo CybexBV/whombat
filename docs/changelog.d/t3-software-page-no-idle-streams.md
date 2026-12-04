@@ -1,1 +1,0 @@
-- The Software page draws no stream to a coding thread or council seat while no tokens go to it.
