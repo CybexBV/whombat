@@ -549,6 +549,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House device moving (docs/decisions/house-moving.md): defaulted/nullable HA identifier and origin columns on house_devices and house_capabilities, plus three new tables (house_moves, house_bridge_hidden, house_ha_automation_handoffs) for the four-step move record, bridge entity suppression, and Home Assistant automation handoff. Older releases read and write past these columns and never touch the new tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0090_house_apple_home": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat's Apple Home bridge (docs/decisions/house-homekit-bridge.md): nullable houses.apple_home holding whether the owner turned Apple Home on and what it shows. The release before it never reads or writes it and its inserts leave it null. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

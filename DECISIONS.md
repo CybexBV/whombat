@@ -180,7 +180,8 @@ decision gets a row in the section it belongs to.
 | HOU-500…HOU-509 | Matter runs one controller per box on matter.js, keeps its fabric keys in the sealed config, and pairs only in a setup the owner starts. (`house-matter.md`) |
 | HOU-510…HOU-519 | Zigbee runs one zigbee-herdsman coordinator per box over a loopback bridge, keeps its keys in the sealed config, never erases a stick unasked, and sends a door command once. (`house-zigbee.md`) |
 | HOU-520…HOU-529 | Z-Wave runs one zwave-js controller per box over a loopback bridge to the stick, keeps its keys in the sealed config, and sends a door command at most once. (`house-zwave.md`) |
-| HOU-570…HOU-595 | Home Assistant automations, scripts, scenes and helpers translate in core; what can't move exactly stays, and brought-over ones start off until the owner turns them on. (`house-ha-automations.md`) |
+| HOU-570…HOU-596 | Home Assistant automations, scripts, scenes and helpers translate in core; what can't move exactly stays, and brought-over ones start off until the owner turns them on. (`house-ha-automations.md`) |
+| HOU-600…HOU-619 | The house service runs one Apple Home bridge per box from `houses.apple_home`; its writes run as the Apple Home signer through `house.act` and `house.door`, checked again. (`house-homekit-bridge.md`) |
 
 ## Conversations and behaviour
 

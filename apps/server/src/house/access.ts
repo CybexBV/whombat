@@ -16,6 +16,7 @@ import {
 } from '@whombat/core';
 import {
   HOUSE_ALARM_MINOR,
+  HOUSE_APPLE_HOME_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
@@ -129,6 +130,11 @@ export function protocolKnowsHouseHaAutomations(protocolMinor?: number): boolean
 /** True when the asking app knows moving devices off Home Assistant (`HOUSE_MOVING_MINOR`). */
 export function protocolKnowsHouseMoving(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_MOVING_MINOR;
+}
+
+/** True when the asking app knows Whombat's Apple Home bridge (`HOUSE_APPLE_HOME_MINOR`). */
+export function protocolKnowsAppleHome(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_APPLE_HOME_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

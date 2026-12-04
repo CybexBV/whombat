@@ -2,3 +2,6 @@
 - In House settings, Add a source now sets up Philips Hue, Shelly, Matter, KNX and more right on your Whombat: it
   shows what it found on your network, walks you through each step, and lets you add, remove or set up devices again
   later.
+- House no longer takes a camera’s settings, or a switch named for an alarm, for a door control.
+- More Home Assistant automations can move to House: Telegram messages, the sun above or below the horizon, arming
+  the alarm for the night, and lights in several rooms when one has none.

@@ -138,6 +138,7 @@ export function movedCapability(input: {
           ? cap.readOnly || input.haSourceReadOnly
           : native.readOnly || input.nativeSourceReadOnly,
       needsCode: meta.needsCode,
+      entityCategory: meta.entityCategory,
       needsClass: meta.needsClass,
     });
   const before = classify(cap.meta, 'before');
@@ -561,6 +562,7 @@ function guardedControl(
     roomName,
     readOnly: cap.readOnly || haReadOnly,
     needsCode: cap.meta.needsCode,
+    entityCategory: cap.meta.entityCategory,
     needsClass: cap.meta.needsClass,
   });
   return c.doorKind !== null;

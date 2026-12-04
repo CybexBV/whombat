@@ -130,6 +130,7 @@ export async function loadDeviceVisibility(
       roomName,
       readOnly: cap.readOnly || src.readOnly,
       needsCode: cap.meta.needsCode,
+      entityCategory: cap.meta.entityCategory,
     }),
   }));
 

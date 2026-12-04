@@ -8,6 +8,7 @@ import { smartHomePrincipal } from '../automations/home-triggers';
 import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
 import { syncHouseAlertsPass } from './alerts';
+import { registerHouseAppleHomeHaReader } from './apple-home';
 import {
   housePruneActions,
   houseRecoverActions,
@@ -16,7 +17,7 @@ import {
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
 import { houseTriggersFor } from './house-triggers';
-import { pruneExpiredInventoryTokens } from './inventory-reads';
+import { pruneExpiredInventoryTokens, readHaAppleHomeBridges } from './inventory-reads';
 import { followHaAutomationReplacements } from './moving';
 import { syncHouseNativeMarker } from './native-marker';
 import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
@@ -354,6 +355,8 @@ export function startHouseService(services: Services): void {
   // A brought-over automation turned on or off moves the handoff of a move that holds Home Assistant's original, so the
   // original is offered for switching off only while its replacement runs.
   stopReplacementListeners.set(services, followHaAutomationReplacements(services));
+  // “Start with what Home Assistant showed” reads Home Assistant's HomeKit Bridges from the stored inventory.
+  registerHouseAppleHomeHaReader(services, readHaAppleHomeBridges);
 
   void recoverPendingHouseActions(services, startedAt).catch((err) => {
     services.log.warn(
@@ -422,9 +425,11 @@ export function startHouseService(services: Services): void {
     for (const s of polledSources) {
       if (s.engine === 'victron') {
         await svc.victron.refresh(s.id, s.connectionId);
+        svc.appleHome.sourceChanged(s.id);
         svc.scheduleUpdate(s.burrowId);
       } else if (s.engine === 'protect') {
         await svc.protect.refresh(s.id, s.connectionId);
+        svc.appleHome.sourceChanged(s.id);
         svc.scheduleUpdate(s.burrowId);
       }
     }
@@ -460,6 +465,7 @@ export function closeHouseService(services: Services): void {
   }
   stopReplacementListeners.get(services)?.();
   stopReplacementListeners.delete(services);
+  registerHouseAppleHomeHaReader(services, null);
   houseTriggersFor(services).close();
   houseServiceFor(services).close();
 }

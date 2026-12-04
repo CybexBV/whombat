@@ -717,6 +717,39 @@ describe('Home Assistant inventory classification and mapping', () => {
     expect(snap.scenes[0]?.entityIds).toEqual(['light.kitchen_ceiling']);
   });
 
+  it('counts device-less entities under their integration and leaves zones and people out without config entries', () => {
+    const raw = recordedMapleHouseInput();
+    raw.readWithAdminToken = false;
+    raw.configEntries = null;
+    raw.missingParts = ['config_entries'];
+    raw.devices = [
+      ...raw.devices,
+      { id: 'dev_example_knx', name: 'Example KNX actuator', area_id: null, config_entries: ['entry_knx'] },
+    ];
+    raw.entities = [
+      ...raw.entities,
+      {
+        entity_id: 'switch.example_knx_actuator',
+        device_id: 'dev_example_knx',
+        config_entry_id: 'entry_knx',
+        platform: 'knx',
+      },
+      { entity_id: 'light.example_knx_lamp', device_id: null, config_entry_id: 'entry_knx', platform: 'knx' },
+      {
+        entity_id: 'switch.example_knx_relay',
+        device_id: null,
+        config_entry_id: 'entry_knx',
+        platform: 'knx',
+      },
+      { entity_id: 'zone.example_work', device_id: null, config_entry_id: null, platform: 'zone' },
+      { entity_id: 'person.example_alex', device_id: null, config_entry_id: null, platform: 'person' },
+    ];
+
+    const snap = mapHaInventoryReplies(raw);
+    expect(snap.integrations.find((i) => i.key === 'platform:knx')?.entityCount).toBe(3);
+    expect(snap.integrations.some((i) => i.domain === 'zone' || i.domain === 'person')).toBe(false);
+  });
+
   it('evaluates HomeKit Bridge entity filter rules faithfully', () => {
     const parse = (raw: Record<string, unknown>) => {
       const f = parseHomeKitFilter(raw);

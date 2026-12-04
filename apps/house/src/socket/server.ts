@@ -117,6 +117,7 @@ export class HouseSocketServer {
     this.#peers.add(peer);
     const cleanup = () => {
       if (!this.#peers.delete(peer)) return;
+      this.#updatePresence();
       // The server went (stopped, restarted): the setups it began have nobody to finish them, close their windows.
       if (peer.authenticated) this.#host.endSetupsOf(peer.key);
     };
@@ -248,6 +249,7 @@ export class HouseSocketServer {
       }
       peer.authenticated = true;
       peer.version = req.v;
+      this.#updatePresence();
       if (verified.bound) {
         this.#log?.info('house service token bound on first hello');
       }
@@ -339,7 +341,28 @@ export class HouseSocketServer {
       case 'network':
         this.#inBackground('network', this.#host.setLocalAddress(req.params.localAddress));
         return { localAddress: this.#host.localAddress };
+      case 'homekit.configure':
+        return this.#host.appleHome.configure(req.params);
+      case 'homekit.update':
+        return this.#host.appleHome.update(req.params);
+      case 'homekit.status':
+        return this.#host.appleHome.status(req.params.withPairing);
+      case 'homekit.unpair':
+        return this.#host.appleHome.unpair(req.params.controllerId);
+      case 'homekit.reset':
+        return this.#host.appleHome.reset();
+      case 'homekit.answer':
+        return this.#host.appleHome.answer(req.params);
     }
+  }
+
+  /** The Apple Home bridge answers writes only while the server is there to run them. */
+  #updatePresence(): void {
+    let connected = false;
+    for (const peer of this.#peers) {
+      if (peer.authenticated && !peer.socket.destroyed) connected = true;
+    }
+    this.#host.appleHome.setServerConnected(connected);
   }
 
   #sendOk(peer: PeerState, id: string, result: unknown): void {
