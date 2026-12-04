@@ -1645,6 +1645,17 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const techChoices = await list('technical_choices');
     expect(techChoices.some((d) => d.id === lightDeviceId)).toBe(true);
     expect(techChoices.some((d) => d.placement === 'technical')).toBe(false);
+    // Added to Technical without a place, a device goes last; put back in its room, it keeps its old place there.
+    const light = techChoices.find((d) => d.id === lightDeviceId);
+    await okResult(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: lightDeviceId, placement: 'technical', roomId: null },
+    });
+    expect((await list('technical')).map((d) => d.id)).toEqual([...reversed.map((d) => d.id), lightDeviceId]);
+    await okResult(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: lightDeviceId, placement: 'room', roomId: light?.roomId ?? null, position: light?.position },
+    });
     // A switched-off source's devices leave the lists and their counts, as they leave the House page.
     const technicalSourceId = technical[0]?.sourceId ?? '';
     const fromSource = technical.filter((d) => d.sourceId === technicalSourceId).length;
