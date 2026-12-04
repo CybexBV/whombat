@@ -464,6 +464,8 @@ export const HouseCapabilityMeta = z.object({
   haDomain: z.string().max(48).nullable().optional(),
   /** True for the primary readings shown on a room or technical card; false for More detail only. */
   matter: z.boolean().optional(),
+  /** Home Assistant's entity category (`config`, `diagnostic`): a setting or readout, never a door control. */
+  entityCategory: z.string().max(32).nullable().optional(),
   isContact: z.boolean().optional(),
   /** True for a switch, button or cover waiting on the owner to mark it everyday, door or owner. */
   needsClass: z.boolean().optional(),

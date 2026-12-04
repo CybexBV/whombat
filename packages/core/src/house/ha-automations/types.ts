@@ -79,7 +79,8 @@ export interface HouseHaTranslationContext {
     | 'entityLabels'
     | 'deviceLabels'
     | 'entityRegistryIds'
-  >;
+  > &
+    Partial<Pick<HouseHaMigrationSnapshot, 'missingParts'>>;
   /** True when the runtime stores Whombat scenes in `house_scenes` directly (false flags pending wiring). */
   runtimeSupportsScenes?: boolean;
 }

@@ -22,6 +22,7 @@ import { readHaLightValues } from './light-values.js';
 import { hasTemplateSyntax } from './templates.js';
 import { resolveDeviceEntity } from './translate-common.js';
 import { translateHaConditions } from './translate-conditions.js';
+import { capabilitiesForDomain, resolveActionTargets } from './translate-targets.js';
 import {
   asList,
   asRecord,
@@ -92,6 +93,12 @@ function domainOfKind(kind: HouseAutomationCapabilityInfo['kind']): string {
 const NOTIFY_KEYS = new Set(['message', 'title', 'data', 'notification_id', ...TARGET_DATA_KEYS]);
 
 /**
+ * A Telegram message comes over only with its words: a chat it picks, a keyboard, its formatting or a silent
+ * delivery would be lost in a house alert.
+ */
+const TELEGRAM_KEYS = new Set(['message', 'title']);
+
+/**
  * Phone settings that only change how a notification looks or is grouped; leaving them out is named. Any other
  * setting (action buttons, a critical sound, priority, how long it lives, a picture, what a tap opens…) changes
  * what the person gets, and Whombat's alerts have nothing like it.
@@ -121,8 +128,9 @@ function checkNotifyData(
 ): { ok: true; omitted: string[] } | { ok: false; detail: string } {
   if (domain === 'notify' && isPhoneCommand(message)) return { ok: false, detail: `message:${message}` };
   const omitted: string[] = [];
+  const allowed = domain === 'telegram_bot' ? TELEGRAM_KEYS : NOTIFY_KEYS;
   for (const key of Object.keys(data)) {
-    if (!NOTIFY_KEYS.has(key)) return { ok: false, detail: key };
+    if (!allowed.has(key)) return { ok: false, detail: key };
   }
   // A fixed id replaces the earlier notification with the same id; Whombat adds a new alert each time.
   if (data.notification_id !== undefined && data.notification_id !== null) omitted.push('notification_id');
@@ -152,235 +160,8 @@ function finiteNum(v: unknown): number | null {
   return null;
 }
 
-function strList(raw: unknown): { values: string[]; templated: boolean } {
-  const out: string[] = [];
-  let templated = false;
-  const push = (v: unknown) => {
-    if (typeof v === 'string') {
-      if (hasTemplateSyntax(v)) {
-        templated = true;
-        return;
-      }
-      for (const part of v.split(',')) {
-        const clean = part.trim();
-        if (clean && clean !== 'none') out.push(clean);
-      }
-    } else if (Array.isArray(v)) {
-      for (const item of v) push(item);
-    }
-  };
-  push(raw);
-  return { values: [...new Set(out)], templated };
-}
-
 function recordDep(c: TriggerConditionCollector, kind: HouseHaItemKind, haEntityId: string): void {
   c.dependencies.set(`${kind}:${haEntityId}`, { kind, haEntityId });
-}
-
-function capabilitiesForDomain(
-  caps: readonly HouseAutomationCapabilityInfo[],
-  domain: string,
-): HouseAutomationCapabilityInfo[] {
-  const dom = domain.toLowerCase();
-  if (dom === 'homeassistant') {
-    return caps.filter(
-      (cap) =>
-        cap.kind === 'light' ||
-        cap.kind === 'switch' ||
-        cap.kind === 'fan' ||
-        cap.kind === 'media' ||
-        cap.kind === 'cover' ||
-        cap.kind === 'valve',
-    );
-  }
-  if (
-    dom === 'light' ||
-    dom === 'switch' ||
-    dom === 'fan' ||
-    dom === 'cover' ||
-    dom === 'climate' ||
-    dom === 'lock' ||
-    dom === 'valve' ||
-    dom === 'button'
-  ) {
-    return caps.filter((cap) => cap.kind === dom);
-  }
-  if (dom === 'media_player') return caps.filter((cap) => cap.kind === 'media');
-  if (dom === 'alarm_control_panel') return caps.filter((cap) => cap.kind === 'alarm');
-  if (dom === 'siren') {
-    return caps.filter(
-      (cap) =>
-        cap.isSiren === true ||
-        cap.meta.haDomain?.toLowerCase() === 'siren' ||
-        cap.meta.deviceClass?.toLowerCase() === 'siren',
-    );
-  }
-  return [];
-}
-
-/** Resolves `target` + legacy `entity_id`/`device_id`/`area_id`/`floor_id`/`label_id` into capabilities & raw entities. */
-function resolveActionTargets(
-  raw: Record<string, unknown>,
-  data: Record<string, unknown>,
-  domain: string,
-  c: TriggerConditionCollector,
-): {
-  capabilities: HouseAutomationCapabilityInfo[];
-  rawEntityIds: string[];
-  hadTarget: boolean;
-} {
-  const target = asRecord(raw.target) ?? {};
-  const entityParsed = parseEntityIdList([target.entity_id, raw.entity_id, data.entity_id]);
-  const deviceParsed = strList([target.device_id, raw.device_id, data.device_id]);
-  const areaParsed = strList([target.area_id, raw.area_id, data.area_id]);
-  const floorParsed = strList([target.floor_id, raw.floor_id, data.floor_id]);
-  const labelParsed = strList([target.label_id, raw.label_id, data.label_id]);
-
-  if (
-    entityParsed.templated ||
-    deviceParsed.templated ||
-    areaParsed.templated ||
-    floorParsed.templated ||
-    labelParsed.templated
-  ) {
-    c.reasons.push({ code: 'unsupported_template', service: domain });
-    return { capabilities: [], rawEntityIds: [], hadTarget: true };
-  }
-  if (entityParsed.all) {
-    c.reasons.push({ code: 'wildcard_target_all', service: domain });
-    return { capabilities: [], rawEntityIds: [], hadTarget: true };
-  }
-
-  const hadTarget =
-    entityParsed.ids.length > 0 ||
-    deviceParsed.values.length > 0 ||
-    areaParsed.values.length > 0 ||
-    floorParsed.values.length > 0 ||
-    labelParsed.values.length > 0;
-
-  const capSet = new Map<string, HouseAutomationCapabilityInfo>();
-  const addCap = (cap: HouseAutomationCapabilityInfo) => {
-    capSet.set(`${cap.deviceId}:${cap.capabilityId}`, cap);
-  };
-
-  for (const eid of entityParsed.ids) {
-    const cap = c.index.byEntityId.get(eid);
-    if (cap) {
-      addCap(cap);
-    } else if (
-      // `homeassistant.turn_on` handles helpers, scripts and scenes itself; anywhere else they are unknown.
-      domain !== 'homeassistant' ||
-      !(
-        eid.startsWith('input_') ||
-        eid.startsWith('timer.') ||
-        eid.startsWith('script.') ||
-        eid.startsWith('scene.')
-      )
-    ) {
-      c.reasons.push({
-        code: 'unmapped_entity',
-        entityId: eid,
-        targetName: c.index.ctx.snapshotMeta?.entityNames?.[eid] ?? eid,
-      });
-    }
-  }
-
-  for (const devId of deviceParsed.values) {
-    const matched = capabilitiesForDomain(c.index.byHaDeviceId.get(devId) ?? [], domain);
-    if (matched.length === 0) {
-      c.reasons.push({ code: 'unmapped_device', entityId: devId, service: domain });
-    } else {
-      for (const cap of matched) addCap(cap);
-    }
-  }
-
-  for (const areaId of areaParsed.values) {
-    const room = c.index.roomByAreaId.get(areaId);
-    if (!room) {
-      c.reasons.push({
-        code: 'unmapped_area',
-        entityId: areaId,
-        targetName: c.index.ctx.snapshotMeta?.areaNames?.[areaId] ?? areaId,
-      });
-      continue;
-    }
-    const matched = capabilitiesForDomain(c.index.byRoomId.get(room.id) ?? [], domain);
-    if (matched.length === 0) {
-      c.reasons.push({ code: 'unmapped_area', entityId: areaId, targetName: room.name });
-      continue;
-    }
-    c.changes.push({
-      code: 'area_target_expanded',
-      entityId: areaId,
-      targetName: room.name,
-      count: matched.length,
-    });
-    for (const cap of matched) addCap(cap);
-  }
-
-  for (const floorId of floorParsed.values) {
-    const group = c.index.groupByFloorId.get(floorId);
-    if (!group) {
-      c.reasons.push({ code: 'unmapped_area', entityId: floorId });
-      continue;
-    }
-    const rooms = c.index.roomsByGroupId.get(group.id) ?? [];
-    const matched: HouseAutomationCapabilityInfo[] = [];
-    for (const r of rooms) {
-      matched.push(...capabilitiesForDomain(c.index.byRoomId.get(r.id) ?? [], domain));
-    }
-    if (matched.length === 0) {
-      c.reasons.push({ code: 'unmapped_area', entityId: floorId, targetName: group.name });
-      continue;
-    }
-    c.changes.push({
-      code: 'floor_target_expanded',
-      entityId: floorId,
-      targetName: group.name,
-      count: matched.length,
-    });
-    for (const cap of matched) addCap(cap);
-  }
-
-  for (const labelId of labelParsed.values) {
-    const meta = c.index.ctx.snapshotMeta;
-    const labelEids = new Set<string>();
-    if (meta) {
-      for (const [eid, lbls] of Object.entries(meta.entityLabels ?? {})) {
-        if (lbls.includes(labelId)) labelEids.add(eid.toLowerCase());
-      }
-      for (const [aid, lbls] of Object.entries(meta.areaLabels ?? {})) {
-        if (!lbls.includes(labelId)) continue;
-        const room = c.index.roomByAreaId.get(aid);
-        if (!room) continue;
-        for (const cap of capabilitiesForDomain(c.index.byRoomId.get(room.id) ?? [], domain)) {
-          if (cap.entityId) labelEids.add(cap.entityId.toLowerCase());
-        }
-      }
-      for (const [haDevId, lbls] of Object.entries(meta.deviceLabels ?? {})) {
-        if (!lbls.includes(labelId)) continue;
-        for (const cap of capabilitiesForDomain(c.index.byHaDeviceId.get(haDevId) ?? [], domain)) {
-          if (cap.entityId) labelEids.add(cap.entityId.toLowerCase());
-        }
-      }
-    }
-    const matched = [...labelEids]
-      .map((eid) => c.index.byEntityId.get(eid))
-      .filter((x): x is HouseAutomationCapabilityInfo => Boolean(x));
-    const filtered = capabilitiesForDomain(matched, domain);
-    if (filtered.length === 0) {
-      c.reasons.push({ code: 'unmapped_entity', entityId: `label:${labelId}` });
-      continue;
-    }
-    c.changes.push({ code: 'label_target_expanded', entityId: labelId, count: filtered.length });
-    for (const cap of filtered) addCap(cap);
-  }
-
-  return {
-    capabilities: [...capSet.values()],
-    rawEntityIds: entityParsed.ids,
-    hadTarget,
-  };
 }
 
 function buildLightTurnOnCommand(
@@ -685,6 +466,7 @@ function translateCapabilityService(
     } else if (domain === 'alarm_control_panel') {
       if (service === 'alarm_arm_home') command = { kind: 'door', command: 'arm_home' };
       else if (service === 'alarm_arm_away') command = { kind: 'door', command: 'arm_away' };
+      else if (service === 'alarm_arm_night') command = { kind: 'door', command: 'arm_night' };
       else if (service === 'alarm_disarm') command = { kind: 'door', command: 'disarm' };
     } else if (domain === 'valve' || (domain === 'homeassistant' && cap.kind === 'valve')) {
       if (service === 'open_valve' || service === 'turn_on') {
@@ -821,6 +603,7 @@ function translateDeviceAction(
     unlock: 'unlock',
     arm_home: 'alarm_arm_home',
     arm_away: 'alarm_arm_away',
+    arm_night: 'alarm_arm_night',
     disarm: 'alarm_disarm',
     press: 'press',
     set_hvac_mode: 'set_hvac_mode',
@@ -862,7 +645,11 @@ function translateServiceAction(
   }
 
   // Notifications -> Whombat House alert notice (`HouseNotifyAction`)
-  if (domain === 'notify' || (domain === 'persistent_notification' && service === 'create')) {
+  if (
+    domain === 'notify' ||
+    (domain === 'persistent_notification' && service === 'create') ||
+    (domain === 'telegram_bot' && service === 'send_message')
+  ) {
     if (hasTemplateSyntax(data)) {
       c.reasons.push({ code: 'unsupported_template', service: clean });
       return [];
@@ -873,7 +660,10 @@ function translateServiceAction(
       c.reasons.push({ code: 'unsupported_service', service: clean });
       return [];
     }
-    const notifyCheck = checkNotifyData(domain, msg, data);
+    const notifyCheck =
+      domain === 'telegram_bot' && raw.target !== undefined && raw.target !== null
+        ? { ok: false as const, detail: 'target' }
+        : checkNotifyData(domain, msg, data);
     if (!notifyCheck.ok) {
       c.reasons.push({
         code: 'unsupported_service_option',

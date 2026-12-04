@@ -6223,6 +6223,7 @@
   "client:houseHaAutomations.changes.comparison_boundary_strict": "8fdf0de27116af6d",
   "client:houseHaAutomations.changes.delay_rounded": "138d447a5373b5ae",
   "client:houseHaAutomations.changes.floor_target_expanded": "6f047f917c35298e",
+  "client:houseHaAutomations.changes.ha_starts_it_off": "25d8e91b7dff0bfc",
   "client:houseHaAutomations.changes.ha_turns_it_back_on": "088dce28a232d67b",
   "client:houseHaAutomations.changes.helper_copied": "ef631956b411125b",
   "client:houseHaAutomations.changes.helper_current_value_clamped": "a9caf7bde11b427e",

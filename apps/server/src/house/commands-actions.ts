@@ -276,6 +276,7 @@ export async function validateHouseActionTarget(
       readOnly: c.readOnly || (src?.readOnly ?? false),
       needsCode: c.meta.needsCode,
       needsClass: c.meta.needsClass,
+      entityCategory: c.meta.entityCategory,
     }),
   }));
   const targetEntry = classifiedCaps.find((entry) => entry.cap.id === cap.id);
@@ -644,6 +645,7 @@ async function prepareAndRunHouseAction(
           ? (input.action.unit ?? house.temperatureUnit)
           : house.temperatureUnit,
       temperatureUnit: capabilityUnit,
+      entityCategory: cap.meta.entityCategory,
     });
     doorAuditTitle = preview.title;
   }

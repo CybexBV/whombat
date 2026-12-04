@@ -181,6 +181,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       scene_attribute_omitted: 'A detail of the scene is left out.',
       ha_turns_it_back_on:
         'Home Assistant turns its own one back on when it restarts. Remove “initial_state” from it there.',
+      ha_starts_it_off:
+        'Home Assistant switches its own one off every time it restarts. Whombat’s stays on or off as you leave it.',
       helper_copied:
         'Whombat keeps its own copy of this helper. Anything else in Home Assistant keeps using Home Assistant’s.',
       script_started_in_line: 'Whombat runs the script it starts as one of its steps, not next to them.',
@@ -532,6 +534,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       scene_attribute_omitted: 'Een detail van de scène valt weg.',
       ha_turns_it_back_on:
         'Home Assistant zet die van zichzelf weer aan als het opnieuw start. Haal daar “initial_state” weg.',
+      ha_starts_it_off:
+        'Home Assistant zet die van zichzelf uit telkens als het opnieuw start. Die van Whombat blijft aan of uit zoals je hem laat.',
       helper_copied:
         'Whombat houdt een eigen kopie van deze helper bij. De rest van Home Assistant blijft die van Home Assistant gebruiken.',
       script_started_in_line:

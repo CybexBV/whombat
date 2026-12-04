@@ -21,10 +21,10 @@ state and people's coordinates never enter Postgres.
   `HouseColdWatch`, presence and alert shapes, room-screen shapes `HouseRoomScreen*`, and ids) and
   `packages/core/src/house/` (`access.ts`, `classify.ts`, `doors.ts`, `scenes.ts`, `project.ts`, `presence.ts`,
   `alerts.ts`, `room-screen.ts`) plus EN/NL copy in `packages/core/src/i18n/messages/house.ts`. Every capability has its
-  own id, availability, read-only flag,
-  ranges/steps, `seenWith`
-  (and optional `alsoSeenWith`) and `actedWith` rules, and door actions by kind. Door classes and `HA_SENSITIVE_WORDS`
-  run before everyday defaults (including door contacts checking the room name); unmapped Home Assistant domains stay
+  own id, availability, read-only flag, ranges/steps, `seenWith` (and optional `alsoSeenWith`) and `actedWith` rules,
+  and door actions by kind. Door classes and door words (whole words, `matchesDoorWords`; alarms and sirens aren't door
+  words) run before everyday defaults (including door contacts checking the room name); a setting
+  (`meta.entityCategory` `config` or `diagnostic`) is the owner's and never a door; unmapped Home Assistant domains stay
   owner-only; an explicit owner device class applies to every capability of that device (readings included); inferred
   door devices without everyday controls stay hidden from viewers lacking `doors` (in rooms and Technical alike, and
   mixed devices omit `deviceClass`); and Technical placement only tightens visibility without loosening a capability's
@@ -87,7 +87,7 @@ state and people's coordinates never enter Postgres.
     the connection's `callTarget`, checks domain/service/feature bits (refusing missing `supported_features` on covers
     and alarms), resolves climate targets with `resolveClimateTarget` (unit-aware rounding and bound snapping), refuses
     unknown states on doors and toggles, derives `toggle`'s outcome from HA's reported state, blocks door-word matches
-    on `house.act`, and tags every thrown error with a structured `HouseActionErrorCode` (`houseActionErrorCodeOf`,
+    on `house.act` unless the entity is a setting (`namesADoor`), and tags every thrown error with a structured `HouseActionErrorCode` (`houseActionErrorCodeOf`,
     mapping `not_allowed` to `'not_allowed'`).
 - Server House module: `apps/server/src/house/`:
   - `engine.ts`: unified `HouseEngine` interface for sources.
@@ -744,9 +744,10 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   an unavailable target (`skipUnavailable`) the way Home Assistant does; a `script.turn_on` runs in line, refused when
   steps follow and the script waits or has a step that stops. Light settings go through `light-values.ts`: brightness
   in whole percent (any above zero at least 1 %, the same function the readings use), a brightness limit split the
-  way Home Assistant's 0–255 one is, and values Home Assistant refuses refused. A notification keeps only its words;
-  phone settings that change what the person gets are refused, looks-only ones named. A zero `for` or `delay` is
-  none. `projectHouseHaProposal` pages the list under 48 KiB with counts;
+  way Home Assistant's 0–255 one is, and values Home Assistant refuses refused. A notification (`notify.*`, a plain
+  `telegram_bot.send_message`) keeps only its words; phone settings that change what the person gets are refused,
+  looks-only ones named. A zero `for` or `delay` is none. `sun.sun` above or below the horizon is the sun check or
+  trigger; an area Home Assistant's registry shows holds nothing a call reaches is skipped. `projectHouseHaProposal` pages the list under 48 KiB with counts;
   `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose.
 - **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
   with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`

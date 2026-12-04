@@ -279,6 +279,7 @@ function buildCapabilityMeta(input: {
       disabledBy: input.disabledBy,
       deviceClass: dc,
     }),
+    ...(input.entityCategory ? { entityCategory: input.entityCategory.slice(0, 32) } : {}),
   };
 
   if (input.kind === 'light') {
@@ -688,6 +689,7 @@ export function initialClassForDevice(
       roomName,
       readOnly: cap.readOnly,
       needsCode: cap.meta.needsCode,
+      entityCategory: cap.meta.entityCategory,
     }),
   );
   return inferDeviceClass(classes);

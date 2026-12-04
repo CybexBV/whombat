@@ -272,6 +272,13 @@ function translateSceneEntity(
         command: { kind: 'door', command: 'arm_away' },
       };
     }
+    if (rawState === 'armed_night') {
+      return {
+        deviceId: cap.deviceId,
+        capabilityId: cap.capabilityId,
+        command: { kind: 'door', command: 'arm_night' },
+      };
+    }
     if (rawState === 'disarmed') {
       return {
         deviceId: cap.deviceId,

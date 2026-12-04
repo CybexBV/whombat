@@ -242,6 +242,7 @@ export async function loadHouseSnapshot(
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,
         needsClass: cap.meta.needsClass,
+        entityCategory: cap.meta.entityCategory,
       });
 
       // Home Assistant's unique id only pairs channels when a device moves; the apps never need it.

@@ -62,6 +62,7 @@ export function isBaseHouseCapability(params: {
     roomName,
     readOnly: cap.readOnly || sourceReadOnly,
     needsCode: cap.meta.needsCode,
+    entityCategory: cap.meta.entityCategory,
   });
   const isOwnerMarkedDoorControl =
     dev.ownerSetClass && dev.deviceClass === 'door' && !READING_CAPABILITY_KINDS.has(cap.kind);

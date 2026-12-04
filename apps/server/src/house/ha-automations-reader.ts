@@ -293,6 +293,9 @@ export async function readHaAutomationConfigs(
 
         const missingParts: HouseInventoryMissingPart[] = [];
         if (!areasRes.success) missingParts.push('areas');
+        // Without the registries the read can't tell which areas hold what (an area target that seems empty).
+        if (!devicesRes.success) missingParts.push('devices');
+        if (!entitiesRes.success) missingParts.push('entities');
 
         const cfgRec = asRecord(configRes.success ? configRes.result : null);
         const haVersion =
