@@ -258,6 +258,12 @@ export interface DeskFlowOutlet {
   rate: number;
 }
 
+/** A maker's tokens flowing into a thread, the council or a sink now; no `rate` where nothing measures it. */
+export interface DeskFlowInflow {
+  from: DeskFlowMakerId;
+  rate?: number | undefined;
+}
+
 export interface DeskFlowMaker {
   id: DeskFlowMakerId;
   name: string;
@@ -283,6 +289,8 @@ export interface DeskFlowThread {
   since?: string | undefined;
   helpers?: number | undefined;
   assistant?: boolean | undefined;
+  /** The makers' tokens flowing into it now: its own, and its helpers' makers'. */
+  inflow?: DeskFlowInflow[] | undefined;
 }
 
 export interface DeskFlowSeat {
@@ -299,6 +307,8 @@ export interface DeskFlowCouncil {
   round?: number | undefined;
   rounds?: number | undefined;
   seats: DeskFlowSeat[];
+  /** Its working seats' makers' tokens flowing into it now. */
+  inflow?: DeskFlowInflow[] | undefined;
 }
 
 export interface DeskFlowJob {
@@ -335,6 +345,12 @@ export interface DeskFlowsView extends DeskViewBase {
   done?: number | undefined;
   council?: DeskFlowCouncil | undefined;
   ship?: DeskFlowShip | undefined;
+  /**
+   * Where tokens go besides the threads and the council, each only while they flow: Whombat's own keys, and every
+   * other client with the coding tokens no thread here takes. Absent from an older runtime, which leaves the screen to
+   * share each maker's `to` over its work.
+   */
+  sinks?: { whombat: DeskFlowInflow[]; elsewhere: DeskFlowInflow[] } | undefined;
   missing?: ('models' | 'code' | 'builds')[] | undefined;
   /** Connected, but it didn't answer just now. */
   down?: ('models' | 'code' | 'builds')[] | undefined;

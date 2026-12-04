@@ -203,7 +203,7 @@ describe('routing a purchase by its buyer', () => {
     });
   });
 
-  it('goes by the full name when the address is another business’s, asks when an id is nobody’s', () => {
+  it('goes by the full name when the address is another business’s, also with an id nobody has', () => {
     // Two businesses in one building: the supplier sent it to the other's unit.
     const routing = route({ name: 'Voorbeeld Holding B.V.', address: TRADING.addresses[0] });
     expect(routing).toMatchObject({
@@ -218,11 +218,167 @@ describe('routing a purchase by its buyer', () => {
         { administrations: [HOLDING, { ...TRADING, matchByAddress: true, addresses: [HOLDING_ADDRESS] }] },
       ),
     ).toMatchObject({ rule: 'legal_name_and_address', candidates: [HOLDING.id] });
-    // A buyer's VAT id that is nobody's still asks.
-    expect(route({ name: 'Voorbeeld Holding B.V.', vatId: 'NL000099990B99' })).toMatchObject({
+    // A buyer's VAT id that is nobody's doesn't overrule the full legal name with its form, and stays in evidence.
+    const withUnknownVat = route({ name: 'Voorbeeld Holding B.V.', vatId: 'NL000099990B99' });
+    expect(withUnknownVat).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [HOLDING.id],
+      reason: null,
+    });
+    expect(withUnknownVat.evidence).toEqual([
+      { field: 'buyer.name', value: 'Voorbeeld Holding B.V.' },
+      { field: 'buyer.vatId', value: 'NL000099990B99' },
+    ]);
+  });
+
+  it('files to a holding by full legal name even at another business’s unit with an unknown id', () => {
+    const alpha: RoutingAdministration = {
+      id: 'fad_alpha0000001',
+      legalName: 'Alpha B.V.',
+      formerNames: [],
+      tradeNames: [],
+      vatId: 'NL000000002B01',
+      registrationId: '00000002',
+      addresses: [{ street: 'Example Street 12G', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    };
+    const beta: RoutingAdministration = {
+      id: 'fad_beta00000001',
+      legalName: 'Beta B.V.',
+      formerNames: [],
+      tradeNames: [],
+      vatId: 'NL000000003B01',
+      registrationId: '00000003',
+      addresses: [{ street: 'Example Street 12H', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+    };
+    const holding: RoutingAdministration = {
+      id: 'fad_holding00009',
+      legalName: 'Holding Example B.V.',
+      formerNames: [],
+      tradeNames: [],
+      vatId: 'NL000000001B01',
+      registrationId: null,
+      addresses: [],
+      matchByAddress: false,
+    };
+    const administrations = [alpha, beta, holding];
+    const betaAddress = beta.addresses[0];
+
+    // Unknown VAT id at Beta's unit: Holding's full legal name with its form decides and keeps the VAT id in evidence.
+    const unknownVat = route(
+      { name: 'Holding Example B.V.', address: betaAddress, vatId: 'NL000000099B01' },
+      { administrations },
+    );
+    expect(unknownVat).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [holding.id],
+      reason: null,
+    });
+    expect(unknownVat.evidence).toEqual([
+      { field: 'buyer.name', value: 'Holding Example B.V.' },
+      { field: 'buyer.vatId', value: 'NL000000099B01' },
+    ]);
+
+    // Unknown KvK alone, both ids unknown, and Holding's own VAT id beside an unknown KvK all decide the same way.
+    const unknownKvk = route(
+      { name: 'Holding Example B.V.', address: betaAddress, registrationId: '99999999' },
+      { administrations },
+    );
+    expect(unknownKvk).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [holding.id],
+    });
+    expect(unknownKvk.evidence).toEqual([
+      { field: 'buyer.name', value: 'Holding Example B.V.' },
+      { field: 'buyer.registrationId', value: '99999999' },
+    ]);
+
+    const bothUnknown = route(
+      {
+        name: 'Holding Example B.V.',
+        address: betaAddress,
+        vatId: 'NL000000099B01',
+        registrationId: '99999999',
+      },
+      { administrations },
+    );
+    expect(bothUnknown).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [holding.id],
+    });
+    expect(bothUnknown.evidence).toEqual([
+      { field: 'buyer.name', value: 'Holding Example B.V.' },
+      { field: 'buyer.vatId', value: 'NL000000099B01' },
+      { field: 'buyer.registrationId', value: '99999999' },
+    ]);
+
+    const ownVatUnknownKvk = route(
+      {
+        name: 'Holding Example B.V.',
+        address: betaAddress,
+        vatId: holding.vatId,
+        registrationId: '99999999',
+      },
+      { administrations },
+    );
+    expect(ownVatUnknownKvk).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [holding.id],
+    });
+    expect(ownVatUnknownKvk.evidence).toEqual([
+      { field: 'buyer.name', value: 'Holding Example B.V.' },
+      { field: 'buyer.vatId', value: holding.vatId },
+      { field: 'buyer.registrationId', value: '99999999' },
+    ]);
+
+    // A known id of another business beside a full legal name still asks as a conflict.
+    expect(
+      route({ name: 'Beta BV', vatId: holding.vatId, address: betaAddress }, { administrations }),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [holding.id, beta.id] });
+    expect(
+      route(
+        { name: 'Holding Example B.V.', vatId: beta.vatId, registrationId: '99999999' },
+        { administrations },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [beta.id, holding.id] });
+    expect(
+      route(
+        { name: 'Holding Example B.V.', vatId: 'NL000000099B01', registrationId: beta.registrationId },
+        { administrations },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [beta.id, holding.id] });
+
+    // A different legal form or a bare name without its form still asks when an unknown id is present.
+    expect(route({ name: 'Alpha C.V.', vatId: 'NL000000099B01' }, { administrations })).toMatchObject({
       decision: 'ask',
       reason: 'not_ours',
     });
+    expect(
+      route(
+        { name: 'Alpha C.V.', vatId: 'NL000000099B01', address: alpha.addresses[0] },
+        { administrations },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [alpha.id] });
+    expect(
+      route({ name: 'Holding Example', vatId: 'NL000000099B01', address: betaAddress }, { administrations }),
+    ).toMatchObject({ decision: 'ask', reason: 'not_ours' });
+
+    // A full legal name that matches two businesses still asks when an unknown id is present.
+    const namesake: RoutingAdministration = {
+      ...holding,
+      id: 'fad_holding00010',
+      vatId: 'NL000000004B01',
+    };
+    expect(
+      route(
+        { name: 'Holding Example B.V.', vatId: 'NL000000099B01' },
+        { administrations: [alpha, beta, holding, namesake] },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [holding.id, namesake.id] });
   });
 
   it('assigns by the address alone where the business lets its address decide', () => {
@@ -279,15 +435,28 @@ describe('routing a purchase by its buyer', () => {
     });
   });
 
-  it('asks when the buyer’s VAT id is none of ours', () => {
+  it('asks when the buyer’s VAT id is none of ours without a full legal name and form', () => {
     expect(route({ vatId: 'NL000099990B99' })).toMatchObject({
       decision: 'ask',
       reason: 'not_ours',
       candidates: [HOLDING.id, TRADING.id],
     });
+    // A bare name without its legal form stays cautious even at the business's own address.
     expect(
-      route({ vatId: 'NL000099990B99', name: 'Voorbeeld Holding B.V.', address: HOLDING_ADDRESS }),
+      route({ vatId: 'NL000099990B99', name: 'Voorbeeld Holding', address: HOLDING_ADDRESS }),
     ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [HOLDING.id] });
+    // A full legal name with its form decides at its own address too, keeping the unknown id in evidence.
+    const atOwnAddress = route({
+      vatId: 'NL000099990B99',
+      name: 'Voorbeeld Holding B.V.',
+      address: HOLDING_ADDRESS,
+    });
+    expect(atOwnAddress).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [HOLDING.id],
+    });
+    expect(atOwnAddress.evidence.map((e) => e.field)).toEqual(['buyer.name', 'buyer.address', 'buyer.vatId']);
   });
 
   it('asks when the identifier and the name and address disagree', () => {
@@ -391,6 +560,16 @@ describe('routing a sale by its seller', () => {
       decision: 'ask',
       reason: 'not_ours',
     });
+    // On a sale an unknown seller VAT id still asks even beside one of our businesses' full legal names.
+    expect(
+      route(
+        {},
+        {
+          kind: 'sales_invoice',
+          supplier: { name: 'Example Trading B.V.', vatId: 'NL000099990B99', registrationId: null },
+        },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'not_ours' });
   });
 });
 

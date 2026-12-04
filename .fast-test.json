@@ -20,7 +20,7 @@
       ],
       "run": "set --; for p in {npm-packages}; do set -- \"$@\" --filter \"$p\"; done; pnpm \"$@\" --parallel typecheck",
       "retry": false,
-      "unless": ["appliance/**", "hosts/**"]
+      "unless": ["appliance/**", "hosts/**", "packages/*/src/**"]
     },
     {
       "name": "unit",
@@ -36,12 +36,20 @@
       "retry": false
     },
     {
+      "name": "dependents-typecheck",
+      "inFull": true,
+      "about": "A shared package's source changed: the types of the package and everything that uses it, run on the development machine so they never fight Vitest for the build server's container memory.",
+      "when": ["packages/*/src/**"],
+      "run": "set --; for p in {npm-packages}; do set -- \"$@\" --filter \"...$p\"; done; pnpm \"$@\" --workspace-concurrency=${TYPECHECK_JOBS:-4} typecheck",
+      "retry": false
+    },
+    {
       "name": "dependents",
       "where": "beast",
       "retry": false,
-      "about": "A shared package's source changed: the types of the package and everything that uses it, and every unit test in any app or package that imports the changed files. Anything else in packages/ still runs the full check.",
+      "about": "A shared package's source changed: every unit test in any app or package that imports the changed files. Anything else in packages/ still runs the full check.",
       "when": ["packages/*/src/**"],
-      "run": "set --; for p in {npm-packages}; do set -- \"$@\" --filter \"...$p\"; done; pnpm \"$@\" --parallel typecheck & t=$!; pnpm exec vitest related --run --passWithNoTests {files}; v=$?; wait $t && exit $v"
+      "run": "pnpm exec vitest related --run --passWithNoTests {files}"
     },
     {
       "name": "server-int",
@@ -270,7 +278,13 @@
     "hosts/Makefile",
     "hosts/internal/{proto,wire}/**"
   ],
-  "wideUnless": ["packages/*/src/**", "scripts/i18n/source-hashes.json"],
+  "wideUnless": [
+    "packages/*/src/**",
+    "packages/*/scripts/**",
+    "packages/**/*.md",
+    "scripts/**/*.md",
+    "scripts/i18n/source-hashes.json"
+  ],
   "wideIfDeleted": ["apps/**/*.{ts,tsx}", "packages/**", "tools/**", "appliance/**/*.go", "hosts/**/*.go"],
   "full": "if [ -x scripts/ci/full.sh ]; then scripts/ci/full.sh; else pnpm check; fi",
   "fullRetry": false,

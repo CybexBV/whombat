@@ -137,7 +137,7 @@ decision gets a row in the section it belongs to.
 | DK-180…DK-189 | Pages can show at set times, the assistant can make a page, and the doorbell takes over a screen. (`desk-display.md`) |
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
-| SWP-01…SWP-15 | A Software page shows models, where their tokens go, one council and builds as live flows, lit when at work. (`software-page.md`) |
+| SWP-01…SWP-21 | A Software page shows models, moving ribbons of their tokens into the work using them, one council and builds, lit when at work. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
 | DK-T22…DK-T26 | A Dutch answer at the desk is spoken in Dutch once the person opts in. (`desk-display-talk.md`) |
@@ -305,7 +305,7 @@ decision gets a row in the section it belongs to.
 | CNL-01…CNL-93, CNL-S01…CNL-S11 | The council: several AI models of different companies on one question, led to one answer in T3 Code. (`council.md`) |
 | DLG-01…DLG-S11 | Tasks go to T3 Code from one checklist card, led by one thread on one branch and pull request. (`delegate.md`) |
 | CODE-01…CODE-45 | One Chat: software work stays in Chat, and there is no separate Code place. (`one-chat.md`) |
-| FT-01…FT-18 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
+| FT-01…FT-20 | Work is tested with `fast-test`; Repositories and the build servers are gone. (`fast-testing.md`) |
 | FAC-01…FAC-11 | Whombat is the foreman of software work in T3 Code: a finish line per job it checks itself, and a big plan waits for the person. (`factory.md`) |
 | CM-01…CM-13 | A live council's or checklist's card moves to its thread's end with its next news. (`card-moves.md`) |
 | CTC-01…CTC-17 | Chat rows, threads and cards follow the final design. (`chat-threads-cards.md`) |

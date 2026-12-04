@@ -17,8 +17,14 @@ const repo = resolve(pkg, '../..');
 const out = process.env.SCREEN_SHOTS ?? join(homedir(), '.cache/wb-tmp/screen-shots');
 const work = join(out, '.page');
 
-/** Each shot: its screen's size, and what to touch before the picture. */
-const SHOTS: Record<string, { width: number; height: number; act?: (page: Page) => Promise<void> }> = {
+/**
+ * Each shot: its screen's size, what to touch before the picture, whether the screen asks for reduced motion, and for
+ * moving pictures how many frames, 300 ms apart, with the animations running (`name-1.png`, `name-2.png`, …).
+ */
+const SHOTS: Record<
+  string,
+  { width: number; height: number; act?: (page: Page) => Promise<void>; reduced?: boolean; frames?: number }
+> = {
   'f-default': { width: 1280, height: 800 },
   'f-overview': { width: 1280, height: 800 },
   'f-media': { width: 1280, height: 800 },
@@ -73,6 +79,21 @@ const SHOTS: Record<string, { width: number; height: number; act?: (page: Page) 
   'f-software-empty': { width: 1440, height: 900 },
   'f-software-full': { width: 1440, height: 900 },
   'f-software-small': { width: 1280, height: 800 },
+  'f-software-older': { width: 1440, height: 900 },
+  'f-software-several': { width: 1440, height: 900 },
+  'f-software-several-light': { width: 1440, height: 900 },
+  'f-software-council': { width: 1440, height: 900 },
+  'f-software-council-light': { width: 1440, height: 900 },
+  'f-software-helper': { width: 1440, height: 900 },
+  'f-software-helper-light': { width: 1440, height: 900 },
+  'f-software-whombat': { width: 1440, height: 900 },
+  'f-software-whombat-light': { width: 1440, height: 900 },
+  'f-software-still': { width: 1440, height: 900 },
+  'f-software-still-light': { width: 1440, height: 900 },
+  'f-software-reduced': { width: 1440, height: 900, reduced: true },
+  'f-software-reduced-light': { width: 1440, height: 900, reduced: true },
+  'f-software-motion': { width: 1440, height: 900, frames: 3 },
+  'f-software-motion-light': { width: 1440, height: 900, frames: 3 },
 };
 
 async function bundle(): Promise<void> {
@@ -102,7 +123,9 @@ async function bundle(): Promise<void> {
 <link rel="stylesheet" href="shots-page.css">
 <style>
 html,body{margin:0;background:#0d0b09}
-*{animation:none!important}
+</style>
+<style id="still">*{animation:none!important}</style>
+<style>
 .sheet{background:var(--bg);color:var(--ink);font-family:var(--font-sans);padding:34px 40px 10px;width:max-content;min-width:1520px}
 .sheet h2{font-size:24px;font-weight:650;margin:0 0 26px;letter-spacing:-.01em}
 .srow{display:flex;gap:24px;align-items:flex-start;margin-bottom:30px}
@@ -121,7 +144,10 @@ async function main() {
   try {
     for (const [name, shot] of Object.entries(SHOTS)) {
       if (only.length && !only.includes(name)) continue;
-      const page = await browser.newPage({ viewport: { width: shot.width, height: shot.height } });
+      const page = await browser.newPage({
+        viewport: { width: shot.width, height: shot.height },
+        reducedMotion: shot.reduced ? 'reduce' : 'no-preference',
+      });
       page.on('pageerror', (e) => errors.push(`${name}: ${e.message}`));
       page.on('console', (m) => {
         if (m.type() === 'error') errors.push(`${name}: ${m.text()}`);
@@ -131,6 +157,19 @@ async function main() {
       await shot.act?.(page);
       await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0));
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      if (shot.frames) {
+        // Moving pictures: the animations run (a ribbon grows in first), then a frame every 300 ms.
+        await page.evaluate(() => document.getElementById('still')?.remove());
+        await page.waitForTimeout(1200);
+        for (let i = 1; i <= shot.frames; i++) {
+          const frame = join(out, `${name}-${i}.png`);
+          await page.screenshot({ path: frame });
+          console.log(frame);
+          if (i < shot.frames) await page.waitForTimeout(300);
+        }
+        await page.close();
+        continue;
+      }
       const file = join(out, `${name}.png`);
       if (['f-sizes', 'f-servers', 'f-photo-board', 'f-weather-news', 'f-limits'].includes(name))
         await page.locator('.sheet').screenshot({ path: file });

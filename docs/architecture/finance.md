@@ -534,12 +534,15 @@ the pages' text and works out the dossier:
    `buyer_address`), unless a name on the invoice points to another business or two such businesses share the
    address. An app below minor 41 gets that rule as none and never sees the field. An invoice billed to a business's
    full legal name with its legal form (the form the name carries, else the business's legal form) is that business's
-   wherever it was sent (rule `buyer_legal_name`), also to another business's address (two businesses in one building).
-   A company's legal name written without any form (`Voorbeeld Holding`) is that company's too, unless the address is
-   another business's; never a sole trader's (`eenmanszaak`), whose name is a person's, and never a business whose form
-   isn't known. A name with another form (`C.V.` for a `B.V.`) still asks. An app below minor 66 gets that rule as none.
-   A VAT id or KvK number of one business beside another business's full legal name with its legal form asks
-   (`conflict`): a supplier may keep one business's VAT id under another's name, after a merger say.
+   wherever it was sent (rule `buyer_legal_name`), also to another business's address (two businesses in one building)
+   and also when a VAT id or KvK number on the invoice belongs to none of the owner's businesses (keeping that id in
+   the evidence), as long as no known id points to another business. A company's legal name written without any form
+   (`Voorbeeld Holding`) is that company's too, unless the address is another business's or an unknown id is on the
+   invoice; never a sole trader's (`eenmanszaak`), whose name is a person's, and never a business whose form isn't
+   known. A name with another form (`C.V.` for a `B.V.`) or one matching several businesses still asks. An app below
+   minor 66 gets that rule as none. A VAT id or KvK number of one business beside another business's full legal name
+   with its legal form asks (`conflict`): a supplier may keep one business's VAT id under another's name, after a
+   merger say.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may

@@ -19,8 +19,8 @@
  *   POST /finance/businesses                    add one as the owner would in the business form (its facts as the
  *                                               app sends them), saved through the commit pipeline as the owner
  *   POST /finance/businesses/<id>               change those as the owner would in the business form:
- *                                               `{matchByAddress?, addresses?}`, saved through the commit pipeline as
- *                                               the owner, so it shows in the business's history
+ *                                               `{matchByAddress?, addresses?, registrationId?}`, saved through the
+ *                                               commit pipeline as the owner, so it shows in the business's history
  *   GET  /finance/mail-sources                  the mail folders Finance reads: counts, problem, how far a first read
  *                                               got
  *   POST /finance/mail-sources                  add one, or change one (`id`), as the owner would in the Mail dialog:
@@ -55,6 +55,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   FINANCE_MAIL_TRIAL_FOLDERS_MAX,
   FinanceAdministrationCreateBody,
+  FinanceAdministrationInput,
   FinanceMailSourceUpsertBody,
   FinanceMailTrialBody,
   PostalAddress,
@@ -82,8 +83,10 @@ const BusinessBody = z
   .strictObject({
     matchByAddress: z.boolean().optional(),
     addresses: z.array(PostalAddress).min(1).max(5).optional(),
+    /** The KvK number, when the owner tells support the one Finance lacks. */
+    registrationId: FinanceAdministrationInput.shape.registrationId.optional(),
   })
-  .refine((b) => b.matchByAddress !== undefined || b.addresses !== undefined, 'Nothing to change.');
+  .refine((b) => Object.values(b).some((v) => v !== undefined), 'Nothing to change.');
 
 /** What support may save of a mail source: what the owner's Mail dialog saves; the folder's name is the provider's. */
 const MailSourceBody = FinanceMailSourceUpsertBody.omit({ folderName: true, forgetGone: true });
@@ -249,6 +252,7 @@ async function businessAnswer(
     id: r.id,
     name: r.name,
     legalName: r.legalName,
+    registrationId: r.registrationId,
     addresses: r.addresses,
     matchByAddress: r.matchByAddress,
     version: r.version,

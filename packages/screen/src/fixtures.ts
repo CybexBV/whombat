@@ -1299,8 +1299,10 @@ function tokenMinutes(seed: number, lo: number, hi: number, end: number): number
 }
 
 /**
- * The Software page with everything at work: three makers, five coding threads (one waits for the person), a council in
- * its second round with two elders thinking, and builds on their way to Beta and the phones. Stand-in names throughout.
+ * The Software page with everything at work: three makers, five coding threads (one waits for the person, one has a
+ * Gemini helper), a council in its second round with two elders thinking, and builds on their way to Beta and the
+ * phones. Claude's coding tokens are shared over its three threads that move and Opus's seat; Gemini's over the helper
+ * and Neon's seat. Stand-in names throughout.
  */
 export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
   kind: 'flows',
@@ -1344,8 +1346,8 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       name: 'Gemini',
       models: 'Gemini Neon 4',
       rate: 847,
-      to: [{ to: 'code', name: 'Gemini CLI', rate: 847 }],
-      busy: 1,
+      to: [{ to: 'code', name: 'Antigravity', rate: 847 }],
+      busy: 2,
       minutes: tokenMinutes(11, 0, 60, 50),
       limits: [{ label: 'Ultra', pct: 8 }],
     },
@@ -1361,6 +1363,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       step: 'fast-test on the-falcon · server tests · step 3 of 5',
       since: ago(18 * 60 + 12),
       helpers: 2,
+      inflow: [{ from: 'claude', rate: 255 }],
     },
     {
       id: 'th_house6',
@@ -1373,6 +1376,10 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       since: ago(5 * 60 + 40),
       helpers: 4,
       assistant: true,
+      inflow: [
+        { from: 'claude', rate: 255 },
+        { from: 'gemini', rate: 423.5 },
+      ],
     },
     {
       id: 'th_council',
@@ -1385,6 +1392,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       since: ago(22 * 60 + 5),
       helpers: 3,
       assistant: true,
+      inflow: [{ from: 'claude', rate: 255 }],
     },
     {
       id: 'th_notes',
@@ -1396,6 +1404,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       step: '› sync.rs: leave watch-only folders out of the load',
       since: ago(40 * 60 + 30),
       helpers: 1,
+      inflow: [{ from: 'openai', rate: 85 }],
     },
     {
       id: 'th_installer',
@@ -1420,6 +1429,14 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees', score: 7 },
       { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'weaver', pose: 'thinking' },
     ],
+    inflow: [
+      { from: 'claude', rate: 255 },
+      { from: 'gemini', rate: 423.5 },
+    ],
+  },
+  sinks: {
+    whombat: [{ from: 'claude', rate: 126 }],
+    elsewhere: [{ from: 'claude', rate: 28 }],
   },
   ship: {
     tests: [
@@ -1480,6 +1497,17 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
   },
 };
 
+/** What an older runtime sends: no `inflow` and no `sinks`, so the screen shares each maker's `to` over its work. */
+export const FIXTURE_FLOWS_VIEW_OLDER: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  sinks: undefined,
+  makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
+    m.id === 'gemini' ? { ...m, busy: 1, to: [{ to: 'code', name: 'Gemini CLI', rate: 847 }] } : m,
+  ),
+  threads: FIXTURE_FLOWS_VIEW.threads.map(({ inflow: _i, ...t }) => t),
+  council: FIXTURE_FLOWS_VIEW.council && { ...FIXTURE_FLOWS_VIEW.council, inflow: undefined },
+};
+
 /**
  * The same on a locked screen, as the runtime sends it: the flows and the states, and in place of what the work is
  * about (titles, projects, steps, the topic, the branches) its words for “Unlock to see it”.
@@ -1509,8 +1537,9 @@ export const FIXTURE_FLOWS_VIEW_LOCKED: DeskFlowsView = {
 };
 
 /**
- * A quiet hour: four Claude threads at work and no council (the elders rest on the bench), ChatGPT and Gemini quiet,
- * Whombat's own assistant on Claude too, nothing building but the tests.
+ * A quiet hour: four Claude threads at work, three of them moving (the fourth gets no ribbon), and no council (the
+ * elders rest on the bench); ChatGPT and Gemini quiet, Whombat's own assistant on Claude too, nothing building but the
+ * tests.
  */
 export const FIXTURE_FLOWS_VIEW_QUIET: DeskFlowsView = {
   ...FIXTURE_FLOWS_VIEW,
@@ -1533,7 +1562,15 @@ export const FIXTURE_FLOWS_VIEW_QUIET: DeskFlowsView = {
   ],
   threads: FIXTURE_FLOWS_VIEW.threads
     .filter((t) => t.who === 'claude' && t.state !== 'council')
-    .map((t) => ({ ...t, state: 'working' as const, model: 'Opus 5.5' }))
+    .map(({ inflow: _i, ...t }) => ({
+      ...t,
+      state: 'working' as const,
+      model: 'Opus 5.5',
+      // The installer's thread is at work but hasn't moved for minutes: no tokens go to it.
+      ...(t.id === 'th_installer'
+        ? { step: 'Waiting for a long download' }
+        : { inflow: [{ from: 'claude' as const, rate: 37.3 }] }),
+    }))
     .concat([
       {
         id: 'th_dash',
@@ -1542,13 +1579,15 @@ export const FIXTURE_FLOWS_VIEW_QUIET: DeskFlowsView = {
         who: 'claude',
         model: 'Opus 5.5',
         state: 'working',
-        step: '› FlowsView.tsx: the streams into Elsewhere',
+        step: '› FlowsView.tsx: the ribbons into the cards',
         since: ago(9 * 60),
+        inflow: [{ from: 'claude', rate: 37.3 }],
       },
     ]),
   more: 0,
   done: 29,
   council: undefined,
+  sinks: { whombat: [{ from: 'claude', rate: 19 }], elsewhere: [] },
   ship: {
     tests: [{ label: 'The Dragon', what: 't3/house-everyday', state: 'running', progress: 40, at: ago(50) }],
     land: { queue: [] },
@@ -1572,6 +1611,77 @@ export const FIXTURE_FLOWS_VIEW_QUIET: DeskFlowsView = {
       },
     ],
   },
+};
+
+/** A council of three in its first round, every seat thinking, each maker's tokens flowing into the council's card. */
+export const FIXTURE_FLOWS_VIEW_COUNCIL: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
+    m.id === 'openai' ? { ...m, rate: 160, to: [{ to: 'code', name: 'Codex', rate: 160 }], busy: 2 } : m,
+  ),
+  threads: FIXTURE_FLOWS_VIEW.threads.map((t) =>
+    t.id === 'th_notes' ? { ...t, inflow: [{ from: 'openai' as const, rate: 80 }] } : t,
+  ),
+  council: {
+    topic: 'How to build the dev flows screen',
+    round: 1,
+    rounds: 4,
+    seats: [
+      { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'thinking' },
+      { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'thinking' },
+      { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'weaver', pose: 'thinking' },
+    ],
+    inflow: [
+      { from: 'claude', rate: 255 },
+      { from: 'openai', rate: 80 },
+      { from: 'gemini', rate: 423.5 },
+    ],
+  },
+};
+
+/** A Gemini helper under a Claude thread, and nothing else of Gemini's at work: its tokens flow into that thread's card. */
+export const FIXTURE_FLOWS_VIEW_HELPER: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
+    m.id === 'gemini'
+      ? { ...m, rate: 312, to: [{ to: 'code', name: 'Antigravity', rate: 312 }], busy: 1 }
+      : m,
+  ),
+  threads: FIXTURE_FLOWS_VIEW.threads.map((t) =>
+    t.id === 'th_house6'
+      ? {
+          ...t,
+          inflow: [
+            { from: 'claude' as const, rate: 340 },
+            { from: 'gemini' as const, rate: 312 },
+          ],
+        }
+      : t.who === 'claude' && t.inflow
+        ? { ...t, inflow: [{ from: 'claude' as const, rate: 340 }] }
+        : t,
+  ),
+  council: undefined,
+};
+
+/** Only Whombat's own assistant uses a maker now: no thread takes tokens, one ribbon runs into *Whombat*. */
+export const FIXTURE_FLOWS_VIEW_WHOMBAT: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW_QUIET,
+  makers: FIXTURE_FLOWS_VIEW_QUIET.makers.map((m) =>
+    m.id === 'claude'
+      ? { ...m, rate: 42, to: [{ to: 'whombat', name: 'Whombat · Home', rate: 42 }], busy: 0 }
+      : m,
+  ),
+  threads: FIXTURE_FLOWS_VIEW_QUIET.threads
+    .slice(0, 2)
+    .map(({ inflow: _i, ...t }) => ({ ...t, state: 'waiting' as const })),
+  sinks: { whombat: [{ from: 'claude', rate: 42 }], elsewhere: [] },
+};
+
+/** Everything quiet: threads waiting for their person, no council, no tokens: no ribbon at all. */
+export const FIXTURE_FLOWS_VIEW_STILL: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW_WHOMBAT,
+  makers: FIXTURE_FLOWS_VIEW_WHOMBAT.makers.map(({ to: _to, ...m }) => ({ ...m, rate: 0, busy: 0 })),
+  sinks: { whombat: [], elsewhere: [] },
 };
 
 /** Nothing connected yet: no gateway for the makers, no T3 Code, no build feed. */

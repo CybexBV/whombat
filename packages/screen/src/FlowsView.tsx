@@ -1,17 +1,20 @@
 /**
  * The Software page (Whombat software-page.md): software work as live flows. The AI makers on the left with their output;
- * their streams run as metro lanes into where the tokens go: the coding threads at work, the council room where the
- * council card's painted elders sit (dozing on the bench while no council sits), and *Elsewhere* (Whombat itself, other
- * programs); the builds on the right on their way to Beta, Production and the phones; under it all, the tokens per
- * minute of the last hour by maker. What is at work is lit; what is idle is dimmed.
+ * their tokens run as ribbons to the work that uses them: the coding threads (a helper's maker into its thread's card
+ * too), the council room where the council card's painted elders sit (dozing on the bench while no council sits), and
+ * two small sinks, *Whombat* and *Elsewhere*; the builds on the right on their way to Beta, Production and the phones;
+ * under it all, the tokens per minute of the last hour by maker. Only what flows has a ribbon; what is at work is lit,
+ * what is idle is dimmed.
  *
  * Drawn once in a fixed stage of 1400 × 820 and scaled as one to the widget's box, centred, so every size from 6 × 4 to
- * 16 × 9 cells is the same page. Only live streams are drawn, as wide as their tokens, and only their dots move: a CSS
- * animation of the dash offset, faster with the tokens, stepped about four times a second where the screen asks for
- * reduced motion (the box draws in software). The elders' thought dots pulse while they think, and a live station's
- * light blinks. Nothing else moves and no script runs per frame.
+ * 16 × 9 cells is the same page. A ribbon is a bezier as wide as the log of its tokens, side by side with the others
+ * where it leaves its maker and where it joins its card; it grows in, eases to a new width and fades out with CSS
+ * transitions, and three light pulses run along it (a CSS animation of the dash offset) at a pace that follows its
+ * tokens. Where the screen asks for reduced motion (the box's kiosk does: it draws in software) they move in steps,
+ * about 20 a second. The elders' thought dots pulse while they think, and a live station's light blinks. No script runs
+ * per frame.
  */
-import { type CSSProperties, type ReactNode, useId } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import f from './flows.module.css';
 import { screenFormatLocale } from './i18n/catalog';
 import { cx, Face, Mark, useEnv, useScreenWords } from './parts';
@@ -21,7 +24,6 @@ import type {
   DeskFlowJob,
   DeskFlowMaker,
   DeskFlowMakerId,
-  DeskFlowOutlet,
   DeskFlowSeat,
   DeskFlowShip,
   DeskFlowsView,
@@ -57,22 +59,20 @@ const SUBS_Y = 490;
 const SUBS_H = 200;
 const SUBS_ROWS = 6;
 
-const CODE_X = 280;
-const CODE_W = 548;
+const CODE_X = 316;
+const CODE_W = 512;
 const ROWS_Y = 30;
 /** Five rows have the mockup's room; a sixth makes them all a little lower. */
 const ROWS_ROOM = 310;
 const FOOT_Y = 340;
-/** *Elsewhere*: the row under the threads for output that goes to Whombat and other programs; the threads give it room. */
-const SINK_H = 30;
-const SINK_Y = ROWS_Y + ROWS_ROOM - SINK_H - 6;
-const SINKS_SHOWN = 3;
+/** *Whombat* and *Elsewhere*: a small card each under the threads, while tokens flow there; the threads give it room. */
+const SINK_H = 26;
+const SINK_GAP = 6;
 const COUNCIL_LABEL_Y = 366;
 const COUNCIL_Y = 386;
 const COUNCIL_H = 304;
-const ROOM = { x: 292, y: 446, w: 524, h: 236 } as const;
+const ROOM = { x: 328, y: 446, w: 488, h: 236 } as const;
 const ROOM_SIDE = 14;
-const ROOM_TOP = 24;
 const SEAT_GAP = 10;
 const ELDER = 116;
 
@@ -94,37 +94,64 @@ const CHART = { x: 4, y: 706, w: 1392, h: 108 } as const;
 const PLOT = { x: 160, y: 8, w: 1220, h: 94, left: 8, right: 96, top: 20, bottom: 14 } as const;
 const MINUTES = 60;
 
-/* The lines: one lane per maker, like a metro map --------------------------------------------------------------- */
+/* The ribbons: each maker's tokens to the work that uses them --------------------------------------------------- */
 
-/** Where the makers' lines leave their cards, where the threads' cards start, how far a line runs into one. */
+/** Where the ribbons leave the makers' cards and where they reach the cards they feed. */
 const X0 = LEFT + MODEL_W;
 const XT = CODE_X;
-const XIN = CODE_X + 5;
-/** Each maker's lane between the cards: Gemini, ChatGPT, Claude from the left, so only one crossing is left. */
-const LANE: Record<DeskFlowMakerId, number> = { gemini: 230, openai: 244, claude: 258 };
-/** The channels over the council room, Claude's highest: each line turns down to its elder without crossing another. */
-const CHANNEL: Record<DeskFlowMakerId, number> = { claude: 422, openai: 430, gemini: 438 };
-/** Between the cards, where a line's casing in the page's colour makes a crossing a bridge. */
-const GAP = { x: X0 + 2, w: XT - X0 - 2 } as const;
-/** The tokens: a dot every 24 px (round caps on empty dashes); the animation moves them one period. */
-const DASH = '0 24';
+/** Between the cards, where a ribbon's casing in the page's colour makes a crossing a bridge. */
+const GAP = { x: X0 + 2, w: XT - X0 - 4 } as const;
+/** Where the ribbons reach the council's card: level with the elders' heads. */
+const COUNCIL_INLET = ROOM.y + 34;
+/** Ribbons side by side where they leave a card or reach one, this far apart. */
+const STACK_GAP = 1.5;
+/** The pulses: three on a ribbon (its length counted as 300), each a short bright stretch. */
+const PULSE_LENGTH = 300;
+const PULSE_DASH = '15 85';
+/** How often a pulse moves on a screen that asks for reduced motion (the box's kiosk, drawing in software). */
+const PULSE_STEPS_A_SECOND = 20;
+/** How long an ended ribbon takes to fade before it goes. */
+const LEAVE_MS = 900;
 
-/** A stream's width from its tokens a second: 2 px for a trickle, wider with the log of it, at most 6.5 px. */
-export function flowWidth(rate: number | undefined): number {
-  if (rate === undefined) return 2.4;
-  return Math.round(Math.min(6.5, 2 + 1.8 * Math.log10(1 + Math.max(0, rate))) * 10) / 10;
+/** A ribbon's width from its tokens a second: 2 px for a trickle, wider with the log of it, at most 9 px. */
+export function ribbonWidth(rate: number | undefined): number {
+  if (rate === undefined) return 2.5;
+  return Math.round(Math.min(9, 2 + 2 * Math.log10(1 + Math.max(0, rate))) * 2) / 2;
 }
 
-/** Along `y0` to the lane at `x`, along the lane to `y`, then on to `x1`; rounded where it turns. */
-export function turn(x0: number, y0: number, x: number, y: number, x1: number): string {
-  const dy = y - y0;
-  const sg = Math.sign(dy);
-  const r = Math.min(6, Math.abs(dy) / 2);
-  if (r < 0.5) return `M ${x0} ${y0} L ${x1} ${y}`;
-  return `M ${x0} ${y0} L ${x - r} ${y0} Q ${x} ${y0} ${x} ${y0 + sg * r} L ${x} ${y - sg * r} Q ${x} ${y} ${x + r} ${y} L ${x1} ${y}`;
+/** How fast a ribbon's pulses run, in the stage's pixels a second: faster with the log of its tokens. */
+export function pulseSpeed(rate: number | undefined): number {
+  return rate === undefined ? 45 : Math.round(35 + 35 * Math.log10(1 + Math.max(0, rate)));
 }
 
-/** The seats in the order of their makers' lanes (Gemini, ChatGPT, Claude, then the others), so no line crosses. */
+/** A smooth ribbon from one card's edge to another's: a cubic bezier that leaves level and arrives level. */
+export function ribbonPath(x0: number, y0: number, x1: number, y1: number): string {
+  const c = Math.round((x1 - x0) * 0.55 * 10) / 10;
+  return `M ${x0} ${r1(y0)} C ${r1(x0 + c)} ${r1(y0)} ${r1(x1 - c)} ${r1(y1)} ${x1} ${r1(y1)}`;
+}
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/** A ribbon's length, the bezier measured at sixteen points. */
+function ribbonLength(x0: number, y0: number, x1: number, y1: number): number {
+  const c = (x1 - x0) * 0.55;
+  const at = (t: number) => {
+    const u = 1 - t;
+    return {
+      x: u * u * u * x0 + 3 * u * u * t * (x0 + c) + 3 * u * t * t * (x1 - c) + t * t * t * x1,
+      y: u * u * u * y0 + 3 * u * u * t * y0 + 3 * u * t * t * y1 + t * t * t * y1,
+    };
+  };
+  let length = 0;
+  let last = at(0);
+  for (let i = 1; i <= 16; i++) {
+    const p = at(i / 16);
+    length += Math.hypot(p.x - last.x, p.y - last.y);
+    last = p;
+  }
+  return length;
+}
+
+/** The seats in the order of their makers' lanes (Gemini, ChatGPT, Claude, then the others), as the council sits. */
 export function seatOrder(seats: readonly DeskFlowSeat[]): DeskFlowSeat[] {
   const rank = (who: DeskFlowWho) => (who === 'other' ? 3 : ['gemini', 'openai', 'claude'].indexOf(who));
   return seats
@@ -133,35 +160,9 @@ export function seatOrder(seats: readonly DeskFlowSeat[]): DeskFlowSeat[] {
     .map((x) => x.seat);
 }
 
-/** A seat's place in the room: its column, its elder's box, and where its line ends (the thought dots). */
-function seatPlace(i: number, n: number) {
-  const col = (ROOM.w - 2 * ROOM_SIDE - (n - 1) * SEAT_GAP) / n;
-  const size = Math.min(ELDER, col);
-  const left = ROOM.x + ROOM_SIDE + i * (col + SEAT_GAP) + (col - size) / 2;
-  return { size, x: Math.round(left + size * (107 / ELDER)), y: ROOM.y + ROOM_TOP + 2 };
-}
-
-/**
- * How a live link's dashes move, from the share of its maker's output it gets (tokens a second; unknown: calm). Moving,
- * the dashes run faster with the log of it; with reduced motion they step a quarter period at a time, three to six
- * times a second.
- */
-export function dashPace(rate: number | undefined): { seconds: number; calmSeconds: number } {
-  const log = rate === undefined ? undefined : Math.log10(1 + Math.max(0, rate));
-  const speed = log === undefined ? 56 : 50 + 28 * log;
-  const steps = log === undefined ? 3.5 : Math.max(3, Math.min(6, 2.4 + log));
-  return { seconds: round3(24 / speed), calmSeconds: round3(4 / steps) };
-}
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-
-interface Link {
-  key: string;
-  who: DeskFlowMakerId;
-  d: string;
-  /** Where it ends at an elder: an inlet is drawn there (a card's edge, tinted, is its own). */
-  end?: { x: number; y: number } | undefined;
-  width: number;
-  pace: { seconds: number; calmSeconds: number };
+/** How big an elder is drawn with `n` seats in the room: its column, at most the painting's size. */
+function elderSize(n: number): number {
+  return Math.min(ELDER, (ROOM.w - 2 * ROOM_SIDE - (n - 1) * SEAT_GAP) / n);
 }
 
 /** The share of a maker's output that goes to the coding agents: all of it where Fusebox doesn't say. */
@@ -171,23 +172,144 @@ function codeRate(m: DeskFlowMaker | undefined): number | undefined {
   return m.to.filter((o) => o.to === 'code').reduce((sum, o) => sum + o.rate, 0);
 }
 
-/** A place on *Elsewhere*: one maker's output to Whombat or another program. */
-export interface Sink {
+/** Where a flow goes: a thread's card (`row:` and its id), the council's card, or one of the two sinks. */
+export type FlowTo = `row:${string}` | 'council' | 'whombat' | 'elsewhere';
+
+/** One maker's tokens flowing into one place now, in tokens a second; no `rate` where nothing measures them. */
+export interface Flow {
   who: DeskFlowMakerId;
-  outlet: DeskFlowOutlet;
+  to: FlowTo;
+  rate: number | undefined;
 }
 
 /**
- * Where the makers' output goes outside the threads and the council, the most first: Whombat and other programs, and
- * the coding agents' share of a maker none of whose threads or seats is at work here (another program's sessions).
+ * Where the makers' tokens flow now: the runtime says it (`inflow` on the threads and the council, and `sinks`). An
+ * older runtime doesn't: each maker's coding tokens are shared over its threads at work and its thinking seats, and the
+ * rest of its outlets go to *Whombat* and *Elsewhere*, as it drew them. Nothing flows where a maker sends no tokens.
  */
-export function sinksOf(v: DeskFlowsView, fed: ReadonlySet<DeskFlowMakerId>): Sink[] {
-  return MAKERS.flatMap((who) => {
-    const m = v.makers.find((x) => x.id === who);
-    return (m?.to ?? [])
-      .filter((o) => o.rate >= 0.5 && (o.to !== 'code' || !fed.has(who)))
-      .map((outlet) => ({ who, outlet }));
-  }).sort((a, b) => b.outlet.rate - a.outlet.rate);
+export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; pose: string }[]): Flow[] {
+  const makers = new Map(v.makers.map((m) => [m.id, m]));
+  const out = new Map<string, Flow>();
+  const add = (who: DeskFlowWho, to: FlowTo, rate: number | undefined) => {
+    if (who === 'other' || !makers.has(who)) return;
+    if (rate !== undefined && rate <= 0) return;
+    const key = `${who}|${to}`;
+    const was = out.get(key);
+    out.set(key, {
+      who,
+      to,
+      rate: was && was.rate !== undefined && rate !== undefined ? was.rate + rate : rate,
+    });
+  };
+  if (v.sinks) {
+    for (const t of v.threads) for (const i of t.inflow ?? []) add(i.from, `row:${t.id}`, i.rate);
+    for (const i of v.council?.inflow ?? []) add(i.from, 'council', i.rate);
+    for (const i of v.sinks.whombat) add(i.from, 'whombat', i.rate);
+    for (const i of v.sinks.elsewhere) add(i.from, 'elsewhere', i.rate);
+    return [...out.values()];
+  }
+  // A stream claims tokens flow there: none while a maker's coding tokens round to none; without Fusebox, a calm one.
+  const flowing = (who: DeskFlowMakerId) => {
+    const code = codeRate(makers.get(who));
+    return code === undefined || code >= 0.5;
+  };
+  const live: { who: DeskFlowMakerId; to: FlowTo }[] = [
+    ...v.threads.flatMap((t) =>
+      t.who !== 'other' && t.state !== 'waiting' && flowing(t.who)
+        ? [{ who: t.who, to: `row:${t.id}` as const }]
+        : [],
+    ),
+    ...seats.flatMap((s) =>
+      s.who !== 'other' && s.pose === 'thinking' && flowing(s.who)
+        ? [{ who: s.who, to: 'council' as const }]
+        : [],
+    ),
+  ];
+  for (const l of live) {
+    const code = codeRate(makers.get(l.who));
+    add(l.who, l.to, code === undefined ? undefined : code / live.filter((x) => x.who === l.who).length);
+  }
+  for (const who of MAKERS) {
+    const fed = live.some((l) => l.who === who);
+    for (const o of makers.get(who)?.to ?? [])
+      if (o.rate >= 0.5 && (o.to !== 'code' || !fed))
+        add(who, o.to === 'whombat' ? 'whombat' : 'elsewhere', o.rate);
+  }
+  return [...out.values()];
+}
+
+/** A ribbon as drawn: its maker, its path, its width, how long its pulses take to run a third of it. */
+export interface Ribbon {
+  key: string;
+  who: DeskFlowMakerId;
+  to: FlowTo;
+  d: string;
+  width: number;
+  seconds: number;
+}
+
+/**
+ * The flows as ribbons. A card's ribbons sit side by side where they leave it, in the order of where they go, and side
+ * by side where they reach a card, in the order they come from, so they join smoothly and cross least. `inlet` says
+ * where a place's card is reached; a place the page doesn't draw has no ribbon.
+ */
+export function ribbonsOf(flows: readonly Flow[], inlet: (to: FlowTo) => number | undefined): Ribbon[] {
+  const placed = flows.flatMap((flow) => {
+    const y1 = inlet(flow.to);
+    return y1 === undefined
+      ? []
+      : [{ flow, y0: MODEL_Y[flow.who] + MODEL_H / 2, y1, width: ribbonWidth(flow.rate), ys: 0, ye: 0 }];
+  });
+  const stack = (
+    groups: Map<string, typeof placed>,
+    centre: (p: (typeof placed)[number]) => number,
+    set: 'ys' | 'ye',
+  ) => {
+    for (const group of groups.values()) {
+      const total = group.reduce((sum, p) => sum + p.width, 0) + STACK_GAP * (group.length - 1);
+      let y = centre(group[0] as (typeof placed)[number]) - total / 2;
+      for (const p of group) {
+        p[set] = y + p.width / 2;
+        y += p.width + STACK_GAP;
+      }
+    }
+  };
+  const by = (
+    key: (p: (typeof placed)[number]) => string,
+    order: (a: (typeof placed)[number], b: (typeof placed)[number]) => number,
+  ) => {
+    const groups = new Map<string, typeof placed>();
+    for (const p of [...placed].sort(order)) groups.set(key(p), [...(groups.get(key(p)) ?? []), p]);
+    return groups;
+  };
+  stack(
+    by(
+      (p) => p.flow.who,
+      (a, b) => a.y1 - b.y1 || a.flow.to.localeCompare(b.flow.to),
+    ),
+    (p) => p.y0,
+    'ys',
+  );
+  stack(
+    by(
+      (p) => p.flow.to,
+      (a, b) => a.y0 - b.y0,
+    ),
+    (p) => p.y1,
+    'ye',
+  );
+  return placed.map((p) => {
+    const length = ribbonLength(X0, p.ys, XT, p.ye);
+    return {
+      key: `${p.flow.who}|${p.flow.to}`,
+      who: p.flow.who,
+      to: p.flow.to,
+      d: ribbonPath(X0, p.ys, XT, p.ye),
+      width: p.width,
+      // A third of the ribbon between two pulses; rounded so a small change of tokens doesn't jump the pulses.
+      seconds: Math.max(0.5, Math.round((length / 3 / pulseSpeed(p.flow.rate)) * 4) / 4),
+    };
+  });
 }
 
 /** The elder a maker's seat has on the council card: ChatGPT the scholar, Claude the tinker, Gemini the weaver. */
@@ -264,87 +386,26 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
 
   const seats: BenchSeat[] = v.council ? seatOrder(v.council.seats) : restingBench(v.makers);
 
-  // The live links: a thread its maker answers now, an elder that thinks. Each gets an even share of what its maker's
-  // output to the coding agents is, and none while that rounds to no tokens a second: a stream would claim a flow
-  // that isn't there. Where nothing measures it (no Fusebox), the calm line stays.
-  const flowing = (who: DeskFlowMakerId) => {
-    const code = codeRate(makers.get(who));
-    return code === undefined || code >= 0.5;
-  };
-  const targets: {
-    key: string;
-    who: DeskFlowMakerId;
-    d: (y0: number) => string;
-    end?: { x: number; y: number };
-  }[] = [];
-  const fedBy = new Map<string, DeskFlowMakerId>();
-  const liveThreads = v.threads.flatMap((t) =>
-    t.who === 'other' || t.state === 'waiting' || !makers.has(t.who) || !flowing(t.who)
-      ? []
-      : [{ t, who: t.who }],
-  );
-  const liveSeats = seats.flatMap((seat, i) =>
-    seat.who === 'other' || seat.pose !== 'thinking' || !makers.has(seat.who) || !flowing(seat.who)
-      ? []
-      : [{ seat, i, who: seat.who }],
-  );
-  const fed = new Set<DeskFlowMakerId>([...liveThreads, ...liveSeats].map((x) => x.who));
-  const sinks = sinksOf(v, fed);
-  const room = ROWS_ROOM - (sinks.length ? SINK_H + 6 : 0);
-  const many = v.threads.length > 5 || (sinks.length > 0 && v.threads.length > 4);
+  // Where the tokens flow now, and the cards they reach: the threads' rows, the council, and the sinks that take some.
+  const flows = flowsOf(v, seats);
+  const sinks = (['whombat', 'elsewhere'] as const).filter((s) => flows.some((x) => x.to === s));
+  const sinkY = (i: number) => ROWS_Y + ROWS_ROOM - (sinks.length - i) * (SINK_H + SINK_GAP) + SINK_GAP;
+  const room = ROWS_ROOM - sinks.length * (SINK_H + SINK_GAP);
   const pitch = Math.min(62, room / Math.max(1, v.threads.length));
   const rowH = Math.floor(pitch - 6);
-  v.threads.forEach((t, i) => {
-    if (!liveThreads.some((x) => x.t === t) || t.who === 'other') return;
-    const mid = Math.round(ROWS_Y + i * pitch + rowH / 2);
-    const lane = LANE[t.who];
-    fedBy.set(t.id, t.who);
-    targets.push({
-      key: `t-${t.id}`,
-      who: t.who,
-      d: (y0) => `${turn(X0, y0, lane, mid, XT)} L ${XIN} ${mid}`,
-    });
+  const tight = rowH < 53;
+  const rowOf = new Map(v.threads.map((t, i) => [t.id, i]));
+  const ribbons = ribbonsOf(flows, (to) => {
+    if (to === 'council') return v.council ? COUNCIL_INLET : undefined;
+    if (to === 'whombat' || to === 'elsewhere') {
+      const i = sinks.indexOf(to);
+      return i < 0 ? undefined : sinkY(i) + SINK_H / 2;
+    }
+    const i = rowOf.get(to.slice(4));
+    return i === undefined ? undefined : Math.round(ROWS_Y + i * pitch + rowH / 2);
   });
-  for (const { seat, i } of liveSeats) {
-    if (seat.who === 'other') continue;
-    const y = CHANNEL[seat.who];
-    const lane = LANE[seat.who];
-    const p = seatPlace(i, seats.length);
-    targets.push({
-      key: `s-${i}`,
-      who: seat.who,
-      d: (y0) =>
-        `${turn(X0, y0, lane, y, XT)} L ${p.x - 8} ${y} Q ${p.x} ${y} ${p.x} ${y + 8} L ${p.x} ${p.y}`,
-      end: { x: p.x, y: p.y },
-    });
-  }
-  const links: Link[] = targets.map((l) => {
-    const share = targets.filter((x) => x.who === l.who).length;
-    const code = codeRate(makers.get(l.who));
-    const rate = code === undefined ? undefined : code / Math.max(1, share);
-    return {
-      key: l.key,
-      who: l.who,
-      d: l.d(MODEL_Y[l.who] + MODEL_H / 2),
-      end: l.end,
-      width: flowWidth(rate),
-      pace: dashPace(rate),
-    };
-  });
-  // One stream a maker to *Elsewhere*, as wide as all it sends there.
-  const sinkMid = SINK_Y + SINK_H / 2;
-  for (const who of MAKERS) {
-    const mine = sinks.filter((x) => x.who === who);
-    if (mine.length === 0) continue;
-    const rate = mine.reduce((sum, x) => sum + x.outlet.rate, 0);
-    links.push({
-      key: `e-${who}`,
-      who,
-      d: `${turn(X0, MODEL_Y[who] + MODEL_H / 2, LANE[who], sinkMid, XT)} L ${XIN} ${sinkMid}`,
-      width: flowWidth(rate),
-      pace: dashPace(rate),
-    });
-  }
+  const inflowOf = (to: FlowTo) =>
+    flows.filter((x) => x.to === to).sort((a, b) => (b.rate ?? 0) - (a.rate ?? 0));
   const total = v.makers.reduce((sum, m) => sum + (m.rate ?? 0), 0);
   const measured = v.makers.some((m) => m.rate !== undefined);
   const running = shipRunning(v.ship);
@@ -365,7 +426,7 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
               m={m}
               words={fw}
               locale={env.locale}
-              live={links.some((l) => l.who === who)}
+              live={ribbons.some((r) => r.who === who)}
             />
           ) : null;
         })}
@@ -390,8 +451,8 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
             t={t}
             top={Math.round(ROWS_Y + i * pitch)}
             height={rowH}
-            tight={many}
-            fed={fedBy.get(t.id)}
+            tight={tight}
+            inflow={inflowOf(`row:${t.id}`)}
             locked={v.locked === true}
             words={words}
             now={now}
@@ -406,11 +467,20 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
               left: CODE_X,
               top: ROWS_Y,
               width: CODE_W,
-              height: (sinks.length ? SINK_Y - 6 : FOOT_Y - 12) - ROWS_Y,
+              height: (sinks.length ? sinkY(0) - SINK_GAP : FOOT_Y - 12) - ROWS_Y,
             }}
           />
         )}
-        {sinks.length > 0 && <Elsewhere sinks={sinks} words={fw} locale={env.locale} />}
+        {sinks.map((sink, i) => (
+          <SinkCard
+            key={sink}
+            sink={sink}
+            top={sinkY(i)}
+            inflow={inflowOf(sink)}
+            words={fw}
+            locale={env.locale}
+          />
+        ))}
         <div className={f.foot} style={{ left: CODE_X, top: FOOT_Y, width: CODE_W }}>
           <span className={cx(v.threads.length > 0 && down.has('code') && f.downText)}>
             {v.threads.length > 0 && down.has('code')
@@ -426,7 +496,7 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
         <div className={f.label} style={{ left: CODE_X, top: COUNCIL_LABEL_Y }}>
           {fw.council}
         </div>
-        <Council v={v} seats={seats} words={fw} />
+        <Council v={v} seats={seats} fed={inflowOf('council')[0]?.who} words={fw} />
 
         {/* The builds */}
         <div className={f.label} style={{ left: SHIP_LABEL_X, top: 6 }}>
@@ -460,7 +530,7 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
           down={!missing.has('models') && down.has('models')}
         />
 
-        {/* The lines, over the cards; the track behind them */}
+        {/* The ribbons, over the cards; the track behind them */}
         <svg
           className={f.wires}
           width={FLOWS_STAGE.width}
@@ -474,67 +544,92 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
             </clipPath>
           </defs>
           {!missing.has('builds') || v.ship ? <Track ship={v.ship} /> : null}
-          {MAKERS.map((who) => {
-            const mine = links.filter((l) => l.who === who);
-            if (mine.length === 0) return null;
-            const colour = MAKER_COLOUR[who];
-            const y0 = MODEL_Y[who] + MODEL_H / 2;
-            // The trunk out of the card is as wide as all the maker's streams together.
-            const trunk = flowWidth(makers.get(who)?.rate);
-            const trunkD = `M ${X0} ${y0} L ${LANE[who] - 6} ${y0}`;
-            return (
-              <g key={who} data-maker={who} style={{ '--flow': colour } as CSSProperties}>
-                <path d={trunkD} className={f.glow} style={{ strokeWidth: trunk + 6 }} />
-                {mine.map((l) => (
-                  <path key={`g-${l.key}`} d={l.d} className={f.glow} style={{ strokeWidth: l.width + 6 }} />
-                ))}
-                {mine.map((l) => (
-                  <path
-                    key={`c-${l.key}`}
-                    d={l.d}
-                    className={f.casing}
-                    style={{ strokeWidth: l.width + 5 }}
-                    clipPath={`url(#${id}-gap)`}
-                  />
-                ))}
-                <path d={trunkD} className={f.line} style={{ strokeWidth: trunk }} />
-                {mine.map((l) => (
-                  <path key={`l-${l.key}`} d={l.d} className={f.line} style={{ strokeWidth: l.width }} />
-                ))}
-                {mine.map((l) => (
-                  <path
-                    key={`d-${l.key}`}
-                    d={l.d}
-                    className={f.dash}
-                    strokeDasharray={DASH}
-                    style={
-                      {
-                        strokeWidth: l.width + 2,
-                        '--dur': `${l.pace.seconds}s`,
-                        '--dur-calm': `${l.pace.calmSeconds}s`,
-                      } as CSSProperties
-                    }
-                  />
-                ))}
-                <circle cx={X0} cy={y0} r={trunk / 2 + 2.5} className={f.port} />
-                {mine.map((l) =>
-                  l.end ? (
-                    <circle
-                      key={`i-${l.key}`}
-                      cx={l.end.x}
-                      cy={l.end.y}
-                      r={l.width / 2 + 2}
-                      className={f.port}
-                    />
-                  ) : null,
-                )}
-              </g>
-            );
-          })}
+          <Ribbons ribbons={ribbons} gap={`url(#${id}-gap)`} />
         </svg>
       </div>
     </div>
   );
+}
+
+/**
+ * The ribbons, each maker's in its colour. A ribbon that starts grows out of its maker's card; one that ends fades and
+ * then goes; a width or a place that changes eases to the new one (CSS transitions on `stroke-width` and `d`).
+ */
+function Ribbons({ ribbons, gap }: { ribbons: readonly Ribbon[]; gap: string }) {
+  const shown = useLeaving(ribbons, LEAVE_MS);
+  return (
+    <>
+      {MAKERS.map((who) => {
+        const mine = shown.filter((r) => r.who === who);
+        if (mine.length === 0) return null;
+        return (
+          <g key={who} data-maker={who} style={{ '--flow': MAKER_COLOUR[who] } as CSSProperties}>
+            {mine.map((r) => {
+              const path = { d: `path("${r.d}")` } as CSSProperties;
+              return (
+                <g
+                  key={r.key}
+                  className={f.ribbon}
+                  data-from={r.who}
+                  data-to={r.to}
+                  data-leaving={r.leaving || undefined}
+                >
+                  <path d={r.d} className={f.glow} style={{ ...path, strokeWidth: r.width + 7 }} />
+                  <path
+                    d={r.d}
+                    className={f.casing}
+                    style={{ ...path, strokeWidth: r.width + 3 }}
+                    clipPath={gap}
+                  />
+                  <path d={r.d} className={f.body} pathLength={1} style={{ ...path, strokeWidth: r.width }} />
+                  <path
+                    d={r.d}
+                    className={f.pulse}
+                    pathLength={PULSE_LENGTH}
+                    strokeDasharray={PULSE_DASH}
+                    style={
+                      {
+                        ...path,
+                        strokeWidth: r.width + 1,
+                        '--dur': `${r.seconds}s`,
+                        '--steps': Math.max(2, Math.round(r.seconds * PULSE_STEPS_A_SECOND)),
+                      } as CSSProperties
+                    }
+                  />
+                </g>
+              );
+            })}
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/** The items now, and for a while those that were there before and aren't any more, `leaving`, so they can fade. */
+function useLeaving<T extends { key: string }>(
+  items: readonly T[],
+  ms: number,
+): (T & { leaving?: boolean })[] {
+  const last = useRef(new Map<string, T>());
+  const gone = useRef(new Map<string, { item: T; at: number }>());
+  const [, rerender] = useState(0);
+  const keys = new Set(items.map((i) => i.key));
+  for (const [key, item] of last.current)
+    if (!keys.has(key) && !gone.current.has(key)) gone.current.set(key, { item, at: Date.now() });
+  for (const key of keys) gone.current.delete(key);
+  last.current = new Map(items.map((i) => [i.key, i]));
+  const leaving = [...gone.current.values()];
+  useEffect(() => {
+    if (leaving.length === 0) return;
+    const timer = setTimeout(() => {
+      const until = Date.now() - ms;
+      for (const [key, g] of gone.current) if (g.at <= until) gone.current.delete(key);
+      rerender((n) => n + 1);
+    }, ms);
+    return () => clearTimeout(timer);
+  });
+  return [...items, ...leaving.map((g) => ({ ...g.item, leaving: true }))];
 }
 
 function codeLine(v: DeskFlowsView, fw: FlowWords): string {
@@ -654,7 +749,7 @@ function Row({
   top,
   height,
   tight,
-  fed,
+  inflow,
   locked,
   words,
   now,
@@ -664,8 +759,8 @@ function Row({
   top: number;
   height: number;
   tight: boolean;
-  /** The maker whose tokens flow into it now. */
-  fed: DeskFlowMakerId | undefined;
+  /** The makers' tokens flowing into it now, the most first. */
+  inflow: readonly Flow[];
   locked: boolean;
   words: Words;
   now: number;
@@ -676,6 +771,10 @@ function Row({
   const since = parse(t.since) <= now - 60_000 ? elapsed(t.since, now, words, locale) : undefined;
   const meta = [t.model, t.project].filter(Boolean).join(' · ');
   const helpers = Math.min(6, t.helpers ?? 0);
+  // Tinted in its own maker's colour while that maker's tokens flow in, else in the colour of what flows in most; a
+  // helper of another maker shows that maker's mark by its helpers.
+  const fed = inflow.find((x) => x.who === t.who)?.who ?? inflow[0]?.who;
+  const others = inflow.filter((x) => x.who !== t.who).map((x) => x.who);
   return (
     <div
       className={cx(f.card, f.row, tight && f.tight)}
@@ -710,51 +809,65 @@ function Row({
             ))}
           </span>
         )}
+        {others.length > 0 && (
+          <span className={f.helperMakers}>
+            {others.map((who) => (
+              <span key={who} style={{ '--flow': MAKER_COLOUR[who] } as CSSProperties}>
+                <Mark mark={MAKER_MARK[who]} name={MAKER_NAME[who]} size={11} />
+              </span>
+            ))}
+          </span>
+        )}
         {t.step && <span className={f.step}>{t.step}</span>}
       </div>
     </div>
   );
 }
 
-/** *Elsewhere*: where the makers' output goes outside the threads and the council, each with its tokens a second. */
-function Elsewhere({
-  sinks,
+/** Whombat's own name for the sink of its own use, the same in every language, as the makers' are. */
+const WHOMBAT = 'Whombat';
+
+/** *Whombat* or *Elsewhere*: a small card the makers' tokens flow into while they go there, with their tokens a second. */
+function SinkCard({
+  sink,
+  top,
+  inflow,
   words,
   locale,
 }: {
-  sinks: Sink[];
+  sink: 'whombat' | 'elsewhere';
+  top: number;
+  inflow: readonly Flow[];
   words: FlowWords;
   locale: string | undefined;
 }) {
-  const shown = sinks.slice(0, SINKS_SHOWN);
+  const rate = inflow.reduce((sum, x) => sum + (x.rate ?? 0), 0);
+  const measured = inflow.some((x) => x.rate !== undefined);
+  const fed = inflow[0]?.who;
   return (
     <div
-      className={cx(f.card, f.elsewhere)}
-      style={{ left: CODE_X, top: SINK_Y, width: CODE_W, height: SINK_H }}
+      className={cx(f.card, f.sinkCard)}
+      data-sink={sink}
+      style={
+        {
+          left: CODE_X,
+          top,
+          height: SINK_H,
+          ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
+        } as CSSProperties
+      }
     >
-      <span className={f.elsewhereName}>{words.elsewhere}</span>
-      {shown.map(({ who, outlet }, i) => {
-        const name = outlet.name ?? words.otherPrograms;
-        return (
-          <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: two makers may send to one place
-            key={i}
-            className={f.sink}
-            data-to={outlet.to}
-            style={{ '--flow': MAKER_COLOUR[who] } as CSSProperties}
-          >
-            {outlet.to === 'whombat' ? (
-              <Face size={14} />
-            ) : (
-              <Mark mark={outlet.to === 'code' ? MAKER_MARK[who] : undefined} name={name} size={13} />
-            )}
-            <span className={f.sinkName}>{name}</span>
-            <b>{shortCount(outlet.rate, locale)}</b>
-            <span className={f.sinkUnit}>{words.perSecond}</span>
-          </span>
-        );
-      })}
-      {sinks.length > shown.length && <span className={f.sinkMore}>+{sinks.length - shown.length}</span>}
+      {sink === 'whombat' ? <Face size={15} /> : <span className={f.sinkDot} />}
+      <span className={f.sinkName}>{sink === 'whombat' ? WHOMBAT : words.elsewhere}</span>
+      {measured && (
+        <>
+          <b>{shortCount(rate, locale)}</b>
+          <span className={f.sinkUnit}>{words.perSecond}</span>
+        </>
+      )}
+      {inflow.map((x) => (
+        <Mark key={x.who} mark={MAKER_MARK[x.who]} name={MAKER_NAME[x.who]} size={11} />
+      ))}
     </div>
   );
 }
@@ -792,7 +905,18 @@ const THOUGHT = (
   </svg>
 );
 
-function Council({ v, seats, words }: { v: DeskFlowsView; seats: BenchSeat[]; words: FlowWords }) {
+function Council({
+  v,
+  seats,
+  fed,
+  words,
+}: {
+  v: DeskFlowsView;
+  seats: BenchSeat[];
+  /** The maker whose tokens flow into it most now. */
+  fed: DeskFlowMakerId | undefined;
+  words: FlowWords;
+}) {
   const env = useEnv();
   const c = v.council;
   const round = c?.round
@@ -813,9 +937,18 @@ function Council({ v, seats, words }: { v: DeskFlowsView; seats: BenchSeat[]; wo
   return (
     <>
       <div
-        className={f.card}
-        style={{ left: CODE_X, top: COUNCIL_Y, width: CODE_W, height: COUNCIL_H }}
+        className={cx(f.card, f.councilCard)}
+        style={
+          {
+            left: CODE_X,
+            top: COUNCIL_Y,
+            width: CODE_W,
+            height: COUNCIL_H,
+            ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
+          } as CSSProperties
+        }
         data-council=""
+        data-fed={fed}
       />
       <div className={f.councilHead} style={{ left: CODE_X + 16, top: COUNCIL_Y + 7, width: CODE_W - 32 }}>
         <span className={cx(f.topic, (!c || v.locked) && f.quietText)}>{c ? c.topic : words.noCouncil}</span>
@@ -825,7 +958,7 @@ function Council({ v, seats, words }: { v: DeskFlowsView; seats: BenchSeat[]; wo
         <div className={f.elders} aria-hidden="true">
           {seats.map((seat, i) => {
             const src = env.elderPicture?.(seat.elder, seat.pose);
-            const size = seatPlace(i, seats.length).size;
+            const size = elderSize(seats.length);
             return (
               // Seats keep their places while the council sits; two may have the same model.
               // biome-ignore lint/suspicious/noArrayIndexKey: a seat has no id of its own
