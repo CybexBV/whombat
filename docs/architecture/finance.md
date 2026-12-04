@@ -663,6 +663,22 @@ itself (`rule`) is superseded, and booking drafts again once the dossier is read
 made refuses the change with `has_draft` until they reject it. *Not an invoice* and *duplicate* are refused with
 `has_draft` while the dossier is `proposed`.
 
+**The same answer for the supplier's other invoices** (`documents/same-supplier.ts`). When the owner's
+`dossiersRoute`, or `dossiersAct` with `private`, answers a dossier whose `choose_administration` question was open,
+the answer carries `sameSupplier` from session minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the supplier (its
+counterparty and name) and how many of its other invoices on the same side (bought or sold) still wait for that
+question as nobody answered it: in no business with routing asking, not set aside, private, a duplicate or booked, no
+`choose_administration` answered before (an invoice brought back after *Private* is the owner's own choice) and no
+field the assistant set. With none waiting, after any other change, on a read and for an older app there is no
+`sameSupplier`. The owner's yes is `dossiersSameSupplier` with the same answer (`{ to: 'business', administrationId }`
+or `{ to: 'private' }`): one `finance_same_supplier` command, the owner's only, picks them under the box's write lock,
+oldest first and at most 200 (`FINANCE_SAME_SUPPLIER_MAX`), and runs `finance_route_dossier`, or
+`finance_act_on_dossier`'s `private`, on each at its version. Each gets exactly what its own answer gives: routing rule
+`person`, its questions answered, the supplier marked private, ready and drafted by booking once it has everything.
+One placed, set aside or booked since the offer is no longer among them and stays as it is. The answer says how many it
+did and how many still wait past the bound (`{ done, left }`), for another yes. Nothing is remembered as a rule, and the
+assistant answers one invoice at a time on its card.
+
 `dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
 not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
 the total in the dossier's own currency decimals, core's `searchedAmount`) before it cuts the page, and its first page
@@ -3234,6 +3250,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   document's page (`?from=todo`), Bank, All bookings, the VAT return, *For your accountant*, Settings or the comparison. An answer about a dossier reads its version
   first; a refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
   `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank|overdue|deadlines`: only matching rows show, with *Show everything*.
+  From minor 74, when a business or *Private* in a “Which business?” row comes back with `sameSupplier`, the row's place
+  asks “Do the same for the other 11 invoices from {supplier}?” with *Yes, all 11* and *No* (`SameSupplierOffer.tsx`,
+  the count the box's): *Yes* sends `finance.dossiersSameSupplier` once and says how many it did, or asks again for what
+  is left past the bound; *No* only closes it. A newer answer in another row replaces it.
   From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
   year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
   fiscal year.
@@ -3250,7 +3270,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   when `proposal.refuses` is true), which Enter also presses while no field, button, link, row, dialog or live `look`
   reason is shown; any live `look` reason shows in a warning notice directly below the title row; the line under it names
   the kind and the business. Beside the original it shows the business choice first while it is asked (on a box at session minor 34
-  with *Private, not for a business* last, the `private` action), then *What gets booked*:
+  with *Private, not for a business* last, the `private` action; from minor 74 the same offer as To do's takes its place
+  once the answer carries `sameSupplier`), then *What gets booked*:
   who made the draft and when, whether its month is open, each line by its account's name and the open item last as
   “To pay {party}” or “To receive from {party}” (`bookedLines` in `pageModel.ts`), or why there is no draft (a
   document to check has *Looks right*). Under it a payment the box found for the document (`payment`): “Already paid
