@@ -60,11 +60,13 @@ import {
   dispatches,
   type EndpointPlatform,
   housePresence,
+  houses,
   memberInvites,
   principals,
 } from '../db/schema/index';
 import { insertPerson, refuseTakenName } from '../domain/members';
 import { thePerson } from '../domain/the-person';
+import { removeAutomationPresenceInTx } from '../house/presence';
 import { houseServiceFor } from '../house/service';
 import { ApiError, notFound } from '../lib/errors';
 import { sha256 } from '../lib/secrets';
@@ -658,6 +660,13 @@ export class MembersService {
         await tx.delete(devices).where(eq(devices.accountId, row.accountId));
       }
       await tx.delete(housePresence).where(eq(housePresence.principalId, row.id));
+      const [house] = await tx
+        .select({ id: houses.id })
+        .from(houses)
+        .where(eq(houses.burrowId, person.burrowId));
+      if (house) {
+        await removeAutomationPresenceInTx(tx, session, house.id, row.id, now);
+      }
       await tx.update(principals).set({ memberRemovedAt: now }).where(eq(principals.id, row.id));
       const burrow = await loadBurrowRow(tx, person.burrowId);
       if (burrow)

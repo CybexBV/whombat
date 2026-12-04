@@ -126,7 +126,7 @@ import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automa
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { syncHouseNativeMarker } from './native-marker';
-import { housePresenceSet } from './presence';
+import { housePresenceSet, housePresenceSyncAutomations, syncMemberAutomationPresenceInTx } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
@@ -149,6 +149,7 @@ export {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
   housePresenceSet,
+  housePresenceSyncAutomations,
   housePruneActions,
   houseRecoverActions,
   houseSceneRemove,
@@ -1208,6 +1209,10 @@ export const housePermissionsSet = defineCommand({
         },
       });
 
+    if (seeChanged) {
+      await syncMemberAutomationPresenceInTx(tx, ctx, house.id, target.id, permissions.see, ctx.now);
+    }
+
     await ctx.emit({
       type: 'house.permissions_set',
       kind: 'System',
@@ -1467,6 +1472,7 @@ export const HOUSE_COMMANDS = [
   housePeopleSet,
   housePermissionsSet,
   housePresenceSet,
+  housePresenceSyncAutomations,
   houseSyncAlerts,
   houseSyncSource,
   houseSetExcludedEntities,

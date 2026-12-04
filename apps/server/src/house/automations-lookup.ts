@@ -10,6 +10,7 @@ import {
   classifyCapability,
   decideHouseAutomationPlacement,
   decodeNativeCapabilityId,
+  effectivePresenceStatus,
   HOUSE_ALLOWLIST_REFUSAL_CODES,
   type HouseAllowlistLookup,
   type HouseAllowlistRefusalCode,
@@ -49,6 +50,7 @@ import {
 import { placeOfBurrow } from '../place/store';
 import type { Services } from '../services';
 import { alarmRuntimeOfRow } from './alarm-runtime';
+import { loadHousePeoplePresence } from './presence';
 import { houseServiceFor } from './service';
 
 export interface ResolvedHouseCapability {
@@ -112,18 +114,29 @@ export async function loadHouseAutomationCatalog(
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, burrowId));
   if (!house) return null;
 
-  const [sources, roomRows, deviceRows, capRows, helperRows, sequenceRows, sceneRows, stateRows, alarmRows] =
-    await Promise.all([
-      db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
-      db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-      db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
-      db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
-      db.select().from(houseHelpers).where(eq(houseHelpers.houseId, house.id)),
-      db.select().from(houseSequences).where(eq(houseSequences.houseId, house.id)),
-      db.select().from(houseScenes).where(eq(houseScenes.houseId, house.id)),
-      db.select().from(houseAutomationState).where(eq(houseAutomationState.houseId, house.id)),
-      db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
-    ]);
+  const [
+    sources,
+    roomRows,
+    deviceRows,
+    capRows,
+    helperRows,
+    sequenceRows,
+    sceneRows,
+    stateRows,
+    alarmRows,
+    peoplePresence,
+  ] = await Promise.all([
+    db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
+    db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
+    db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
+    db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    db.select().from(houseHelpers).where(eq(houseHelpers.houseId, house.id)),
+    db.select().from(houseSequences).where(eq(houseSequences.houseId, house.id)),
+    db.select().from(houseScenes).where(eq(houseScenes.houseId, house.id)),
+    db.select().from(houseAutomationState).where(eq(houseAutomationState.houseId, house.id)),
+    db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
+    loadHousePeoplePresence(db, burrowId, house.id),
+  ]);
 
   // A connection set to Look only changes nothing: its devices are only read, so no automation counts on acting there.
   const connectionIds = sources.flatMap((s) => (s.connectionId ? [s.connectionId] : []));
@@ -260,6 +273,13 @@ export async function loadHouseAutomationCatalog(
   const sequences = new Map(sequenceRows.map((s) => [s.id, s.definition]));
   const scenes = new Map(sceneRows.map((s) => [s.id, houseSceneToDefinition(s)]));
   const st = stateRows[0];
+  const presence: Record<string, HousePresenceState> = { ...(st?.presence ?? {}) };
+  const now = services.clock();
+  for (const entry of peoplePresence) {
+    if (!entry.sharing || entry.principalId in presence) continue;
+    const eff = effectivePresenceStatus(entry, now).status;
+    if (eff !== 'not_sharing') presence[entry.principalId] = eff;
+  }
 
   const lookup: HouseAllowlistLookup & HousePlacementLookup = {
     getCapability: (deviceId, capabilityId) => capabilities.get(capKey(deviceId, capabilityId))?.info,
@@ -276,7 +296,7 @@ export async function loadHouseAutomationCatalog(
     burrowId: house.burrowId,
     houseClimateLimits: house.climateLimits ?? null,
     houseTempUnit: house.temperatureUnit,
-    presence: st?.presence ?? {},
+    presence,
     presenceVersion: st?.updatedAt.getTime() ?? 0,
     alarmFiringStartedAtMs: st?.alarmFiringStartedAtMs ?? null,
     scheduleAnchors: st?.scheduleAnchors ?? {},

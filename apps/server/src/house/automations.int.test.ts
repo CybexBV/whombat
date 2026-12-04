@@ -13,6 +13,7 @@ import {
   type AutomationDefinitionInput,
   definitionHash,
   encodeNativeCapabilityId,
+  HOUSE_PRESENCE_STALE_MS,
   type HouseCapabilityState,
   type HouseServiceAutomationsSyncResult,
 } from '@whombat/core';
@@ -34,15 +35,19 @@ import {
   automationVersions,
   events,
   houseAutomationDeadlines,
+  houseAutomationState,
   houseAutomations,
   houseCapabilities,
   houseDevices,
   houseGroups,
   houseHelpers,
+  housePermissions,
+  housePresence,
   houseRooms,
   houseSources,
   houses,
   messages,
+  principals,
 } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import { IDS, useAutomationWorld } from '../test/automations';
@@ -59,6 +64,7 @@ import { houseSceneRemove, houseSceneSet } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { houseMoveGatesFor } from './move-gates';
+import { checkHousePresenceTransitions, housePresenceSet } from './presence';
 import { houseServiceFor } from './service';
 
 const w = useAutomationWorld();
@@ -963,5 +969,164 @@ describe('house automations', () => {
       | { id: string }[]
       | undefined;
     expect(syncedAfterRemove?.some((s) => s.id === nativeScene.sceneId)).toBe(false);
+  });
+
+  it('routes member house.presence.set and 12-hour staleness to automations and the house service', async () => {
+    const tijnId = 'prn_tijn_presence';
+    const tijnKeys = w.services.custody.newPrincipalKeys(tijnId, { seed: 'tijn-presence-test' });
+    await w.services.db.insert(principals).values({
+      id: tijnId,
+      burrowId: w.burrowId,
+      kind: 'person',
+      name: 'Tijn',
+      handle: 'tijn',
+      publicKey: tijnKeys.publicKey,
+      fingerprint: tijnKeys.fingerprint,
+      secretKeyEnc: tijnKeys.secretKeyEnc,
+      shortName: 'Tijn',
+      initials: 'TJ',
+      tone: 'teal',
+      memberAccess: 'talk',
+      memberRole: 'member',
+      createdAt: w.now(),
+    });
+    await w.services.db.insert(housePermissions).values({
+      houseId: HOUSE,
+      principalId: tijnId,
+      permissions: { see: true, act: 'everyday', doors: false, cameras: false, alerts: false },
+      defaultForYou: [],
+      updatedAt: w.now(),
+    });
+
+    const awayPorch = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'presence', event: 'everyone_away' }],
+        conditions: [],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: PORCH.device,
+            capabilityId: PORCH.cap,
+            command: { kind: 'turn_off' },
+            onError: 'stop',
+            skipUnavailable: false,
+          },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Porch off when everyone leaves' },
+    );
+    const awayHall = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'presence', event: 'everyone_away' }],
+        conditions: [],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: HALL.device,
+            capabilityId: HALL.cap,
+            command: { kind: 'turn_off' },
+            onError: 'stop',
+            skipUnavailable: false,
+          },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Hall off when everyone leaves' },
+    );
+    await svc.idle();
+    expect(await own(awayPorch)).toMatchObject({ owner: 'server', state: 'running_in_server' });
+    expect(await own(awayHall)).toMatchObject({ owner: 'house', state: 'running_in_house' });
+
+    const autoPresence = async () =>
+      (
+        await w.services.db.select().from(houseAutomationState).where(eq(houseAutomationState.houseId, HOUSE))
+      )[0]?.presence ?? {};
+
+    try {
+      // Both Mara and member Tijn turn on presence sharing and report Home.
+      const t0 = w.now().toISOString();
+      await w.ok(IDS.mara, housePresenceSet, { sharing: true, state: 'home', seenAt: t0 });
+      await w.ok(tijnId, housePresenceSet, { sharing: true, state: 'home', seenAt: t0 });
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [IDS.mara]: 'home', [tijnId]: 'home' });
+
+      // Mara leaves while Tijn is still Home -> everyone_away must NOT fire yet.
+      bridge.acts = [];
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toHaveLength(0);
+
+      // Member Tijn reports Away -> everyone_away FIRES on the server engine AND reaches the house service.
+      w.advance(60_000);
+      await w.ok(tijnId, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toContainEqual(
+        expect.objectContaining({ externalId: 'light.porch', action: { kind: 'turn_off' } }),
+      );
+      expect(house.of('automations.presence').at(-1)?.params).toMatchObject({
+        personId: tijnId,
+        state: 'away',
+        version: w.now().getTime(),
+      });
+
+      // Both return Home; after 12 hours Tijn goes stale (`unknown`) via checkHousePresenceTransitions.
+      w.advance(60_000);
+      const returnIso = w.now().toISOString();
+      await w.ok(IDS.mara, housePresenceSet, { state: 'home', seenAt: returnIso });
+      await w.ok(tijnId, housePresenceSet, { state: 'home', seenAt: returnIso });
+      await svc.idle();
+
+      w.advance(HOUSE_PRESENCE_STALE_MS + 1_000);
+      // Mara reports a fresh heartbeat so only Tijn goes stale.
+      await w.ok(IDS.mara, housePresenceSet, { state: 'home', seenAt: w.now().toISOString() });
+      await checkHousePresenceTransitions(w.services);
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [IDS.mara]: 'home', [tijnId]: 'unknown' });
+      expect(house.of('automations.presence').at(-1)?.params).toMatchObject({
+        personId: tijnId,
+        state: 'unknown',
+      });
+
+      // Because Tijn is `unknown`, Mara leaving does NOT falsely trigger `everyone_away`.
+      bridge.acts = [];
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toHaveLength(0);
+
+      // Once Tijn turns sharing off, they are removed from automation presence and no longer block `everyone_away`.
+      w.advance(60_000);
+      await w.ok(tijnId, housePresenceSet, { sharing: false });
+      await svc.idle();
+      expect(await autoPresence()).toEqual({ [IDS.mara]: 'away' });
+      expect(house.of('automations.presence').at(-1)?.params).toMatchObject({
+        all: { [IDS.mara]: 'away' },
+      });
+
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'home', seenAt: w.now().toISOString() });
+      await svc.idle();
+      bridge.acts = [];
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toContainEqual(
+        expect.objectContaining({ externalId: 'light.porch', action: { kind: 'turn_off' } }),
+      );
+    } finally {
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId: awayPorch, enabled: false });
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId: awayHall, enabled: false });
+      await w.ok(IDS.mara, housePresenceSet, { sharing: false });
+      await w.services.db.delete(housePresence).where(eq(housePresence.houseId, HOUSE));
+      await w.services.db.delete(housePermissions).where(eq(housePermissions.principalId, tijnId));
+      await w.services.db.delete(principals).where(eq(principals.id, tijnId));
+      await svc.idle();
+    }
   });
 });
