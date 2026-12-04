@@ -24,7 +24,9 @@ async function openNeeds(user: ReturnType<typeof userEvent.setup>) {
   await screen.findByRole('heading', { name: 'House', level: 1 });
   await user.click(screen.getByRole('button', { name: 'House settings' }));
   const sheet = await screen.findByRole('dialog', { name: 'House settings' });
-  await user.click(await within(sheet).findByRole('button', { name: 'Open: What still needs Home Assistant' }));
+  await user.click(
+    await within(sheet).findByRole('button', { name: 'Open: What still needs Home Assistant' }),
+  );
   await within(sheet).findByRole('heading', { name: 'Devices' });
   return sheet;
 }
@@ -38,13 +40,19 @@ describe('What still needs Home Assistant in House settings on the web', () => {
     renderApp('/house', mockedServices(fetch));
     const sheet = await openNeeds(user);
 
-    for (const name of ['Hanglamp eettafel', 'Tuinverlichting bij zonsondergang', 'Poort dicht na tien minuten']) {
+    for (const name of [
+      'Hanglamp eettafel',
+      'Tuinverlichting bij zonsondergang',
+      'Poort dicht na tien minuten',
+    ]) {
       expect(within(sheet).getByText(name)).toBeTruthy();
     }
     expect(within(sheet).getByText(/For you · Uses Hanglamp eettafel/)).toBeTruthy();
     expect(within(sheet).getByText(/Readings its move left behind/)).toBeTruthy();
     // Something Whombat itself uses is changed where it lives: no Leave behind for it.
-    expect(within(sheet).queryByRole('button', { name: 'Leave behind: Tuinverlichting bij zonsondergang' })).toBeNull();
+    expect(
+      within(sheet).queryByRole('button', { name: 'Leave behind: Tuinverlichting bij zonsondergang' }),
+    ).toBeNull();
 
     await user.click(within(sheet).getByRole('button', { name: 'Leave behind: Spots keuken' }));
     await waitFor(() => expect(within(sheet).queryByText('Spots keuken')).toBeNull());
@@ -82,7 +90,9 @@ describe('What still needs Home Assistant in House settings on the web', () => {
     await screen.findByRole('heading', { name: 'House', level: 1 });
     await user.click(screen.getByRole('button', { name: 'House settings' }));
     const sheet = await screen.findByRole('dialog', { name: 'House settings' });
-    await user.click(await within(sheet).findByRole('button', { name: 'Open: What still needs Home Assistant' }));
+    await user.click(
+      await within(sheet).findByRole('button', { name: 'Open: What still needs Home Assistant' }),
+    );
     await within(sheet).findByText('Nothing needs Home Assistant any more. You can remove it.');
 
     await user.click(within(sheet).getByRole('button', { name: 'Remove' }));

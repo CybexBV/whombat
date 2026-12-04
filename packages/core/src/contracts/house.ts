@@ -102,10 +102,10 @@ import {
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { houseAlarmEndpoints } from './house-alarm.js';
 import { houseAppleHomeEndpoints } from './house-apple-home.js';
-import { houseSwitchOffEndpoints } from './house-switch-off.js';
 import { houseHaAutomationsEndpoints } from './house-ha-automations.js';
 import { houseHistoryEndpoints } from './house-history.js';
 import { houseMoveEndpoints } from './house-moving.js';
+import { houseSwitchOffEndpoints } from './house-switch-off.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
