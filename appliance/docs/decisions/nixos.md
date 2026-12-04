@@ -6883,9 +6883,12 @@ without drivers.
   draws in software until the chip, the driver build or the kernel changes. ExecStop= first tells a requested stop from
   one by itself (systemd sets MAINPID only for the first; before Chromium is killed, after which cage may end on its
   own) and writes its start's INVOCATION_ID, so a stop never counts for another start; ExecStopPost= decides, for its
-  own start only; a lock (not held while the probe runs or udev is awaited) keeps them in turn, a stop while the chip is
-  chosen ends the choice and its probe (the launcher passes the signal on), a choice whose start was stopped meanwhile
-  changes nothing, and one whose probe answer can't have the lock leaves no trace.
+  own start only (both with `+` and dropping to the kiosk's user themselves: systemd would open the unit's PAM session
+  for them, which logind refuses while the box shuts down, and every reboot would look like a freeze; a shutdown also
+  ends the kiosk's session before ExecStop= sees a main process, so a stop while systemd reports `stopping` is clean
+  too); a lock (not held while the probe runs or udev is awaited) keeps them in turn, a stop while the chip is chosen
+  ends the choice and its probe (the launcher passes the signal on), a choice whose start was stopped meanwhile changes
+  nothing, and one whose probe answer can't have the lock leaves no trace.
   **The watcher** (`whombat-kiosk-gpu-watch`, root, bound to each start on the chip, so nothing of it outlives the
   start) marks the minute once Chromium's GPU process has the driver mapped, and fails the start when the kernel says
   that chip (its device, such as 0000:c4:00.0) hung or was reset (amdgpu's, radeon's, i915's, xe's and nouveau's words),

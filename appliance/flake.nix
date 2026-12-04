@@ -1273,6 +1273,9 @@
               && lib.hasInfix "whombat-kiosk-render stopped" k.serviceConfig.ExecStopPost
               # First, before Chromium is killed (cage may end then, and MAINPID with it).
               && lib.hasInfix "whombat-kiosk-render stopping" (builtins.head k.serviceConfig.ExecStop)
+              # Without the PAM session (logind refuses one while the box shuts down), as the kiosk's user.
+              && lib.all (lib.hasPrefix "+-") (k.serviceConfig.ExecStop ++ [ k.serviceConfig.ExecStopPost ])
+              && lib.all (lib.hasInfix "whombat-kiosk-as-kiosk") (k.serviceConfig.ExecStop ++ [ k.serviceConfig.ExecStopPost ])
               && k.unitConfig.StartLimitBurst == 4
               # The chip's watcher lives and ends with each start of the kiosk.
               && c.systemd.services.whombat-kiosk-gpu-watch.bindsTo == [ "whombat-kiosk.service" ]
