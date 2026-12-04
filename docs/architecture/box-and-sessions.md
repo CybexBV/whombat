@@ -285,7 +285,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
   minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
-  a T3 lead thread whose helpers name their round); and a build feed (`DeskBuildFeed`) read through an API connection
+  a T3 lead thread whose helpers name their round, or say “council”); and a build feed (`DeskBuildFeed`) read through an API connection
   the widget names. The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
   and Elsewhere (`inflow` per card, `sinks`). It also picks up to two machines from the servers the hosts hub watches
