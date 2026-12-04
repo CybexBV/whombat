@@ -412,7 +412,9 @@ function LateDocuments({ view, fmt }: { view: FinanceVatFilingView; fmt: Finance
         </span>
         <div>
           <h3>{t('fin.vf.late')}</h3>
-          <small>{t('fin.vf.lateNote')}</small>
+          <small>
+            {t(view.lateDocuments.some((d) => d.nextYear) ? 'fin.vf.lateNoteNextYear' : 'fin.vf.lateNote')}
+          </small>
         </div>
       </div>
       {view.lateDocuments.map((d) => (

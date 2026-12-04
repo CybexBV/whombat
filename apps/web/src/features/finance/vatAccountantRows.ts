@@ -21,20 +21,26 @@ export function correctionWords(c: VatFilingCorrection, currency: string, fmt: F
   return c.difference > 0 ? `${first} ${t('fin.vf.correction.waitAssessment')}` : first;
 }
 
-/** “Invoice date 28 Mar · arrived 5 Apr · booked on 5 Apr”, or the day it was stored while its arrival is asked. */
+/**
+ * “Invoice date 28 Mar · arrived 5 Apr · booked on 5 Apr”, or the day it was stored while its arrival is asked. One
+ * that arrived in the next fiscal year says the accountant places its VAT.
+ */
 export function lateDocumentLine(
-  d: Pick<VatLateDocument, 'issueDate' | 'arrivedOn' | 'asked' | 'status' | 'entryDate'>,
+  d: Pick<VatLateDocument, 'issueDate' | 'arrivedOn' | 'asked' | 'nextYear' | 'status' | 'entryDate'>,
   fmt: FinanceFormat,
 ): string {
   const { t } = fmt;
   const issued = fmt.dayShort(d.issueDate);
   if (d.asked) return t('fin.vf.lateAsk', { issued, stored: fmt.dayShort(d.arrivedOn) });
-  const line = t('fin.vf.lateLine', { issued, arrived: fmt.dayShort(d.arrivedOn) });
-  if (!d.entryDate) return line;
-  const booked = t(d.status === 'booked' ? 'fin.vf.lateBooked' : 'fin.vf.lateToBook', {
-    day: fmt.dayShort(d.entryDate),
-  });
-  return `${line} · ${booked}`;
+  const parts = [t('fin.vf.lateLine', { issued, arrived: fmt.dayShort(d.arrivedOn) })];
+  if (d.entryDate)
+    parts.push(
+      t(d.status === 'booked' ? 'fin.vf.lateBooked' : 'fin.vf.lateToBook', {
+        day: fmt.dayShort(d.entryDate),
+      }),
+    );
+  if (d.nextYear) parts.push(t('fin.vf.lateNextYear'));
+  return parts.join(' · ');
 }
 
 type VatItem = Extract<
@@ -78,7 +84,7 @@ export function vatAccountantRow(item: VatItem, fmt: FinanceFormat, currency: st
       };
     case 'vat_settlement_difference':
       return {
-        key: `vatdiff:${item.period}:${item.accountCode}`,
+        key: `vatdiff:${item.period}:${item.accountCode}:${item.entryId ?? 'draft'}`,
         date: item.entryDate,
         what: t('fin.acct.kind.vat_settlement_difference'),
         detail: `${t('fin.acct.vatFiled', { period: fmt.period(item.period), day: fmt.dayShort(item.filedOn) })} · ${item.accountCode}`,

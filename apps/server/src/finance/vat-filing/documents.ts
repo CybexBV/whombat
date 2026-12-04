@@ -5,7 +5,7 @@
  */
 import type { PeriodKey } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
+import { and, between, eq, gt, inArray, isNull, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeCounterparties,
@@ -14,16 +14,18 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import type { RuleDating } from '../booking/drafts';
+import { vatReturnWhole } from '../reports/vat';
 import {
   arrivalFacts,
   arrivalWait,
+  arrivedNextYear,
   type BookingDay,
   bookingDayOf,
   booksIn,
   type DatingRules,
   LATE_DOSSIER_KINDS,
 } from './arrival';
-import { REVERSED_SQL } from './facts';
+import { type FilingRow, REVERSED_SQL } from './facts';
 
 type Reader = Db | Tx;
 
@@ -119,6 +121,8 @@ export interface LateDocumentRow {
   arrivedOn: string;
   /** Whether the owner is still asked which day it arrived. */
   asked: boolean;
+  /** Arrived in a later fiscal year: it stays in its own on its invoice date, and the accountant places its VAT. */
+  nextYear: boolean;
   status: string;
   /**
    * The day it is booked on (a posting not reversed), or would be (its draft's when that doesn't wait on the day it
@@ -129,7 +133,8 @@ export interface LateDocumentRow {
 
 /**
  * Purchase documents that arrived after the VAT period of their invoice date ended, or whose arrival the owner is
- * still asked for: those dated in `issued`, or those that arrived in `arrived` (either range, each `[from, to]`).
+ * still asked for until it is booked: those dated in `issued`, or those that arrived in `arrived` (either range, each
+ * `[from, to]`). Once booked nothing asks any more, and one whose arrival nobody gave isn't known to be late.
  */
 export async function lateDocuments(
   db: Reader,
@@ -173,6 +178,7 @@ export async function lateDocuments(
     if (day === null || day.arrival === null || day.arrival.kind === 'on_time') return [];
     dayOf.set(r.id, day);
     const asked = day.arrival.kind === 'ask';
+    if (asked && r.status === 'booked') return [];
     const arrivedOn = day.arrival.kind === 'ask' ? day.arrival.suggested : day.arrival.day;
     if (range.arrived && (arrivedOn < range.arrived.from || arrivedOn > range.arrived.to)) return [];
     return [
@@ -183,6 +189,7 @@ export async function lateDocuments(
         issueDate,
         arrivedOn,
         asked,
+        nextYear: arrivedNextYear(day, issueDate, dating.rules),
         status: r.status,
         entryDate: day.kind === 'day' ? day.day : null,
       },
@@ -216,3 +223,72 @@ export async function lateDocuments(
     };
   });
 }
+
+/**
+ * The postings made since a return was filed of purchases dated in it that arrived in a later fiscal year, and their
+ * reversals: such a purchase stays in its year on its invoice date and the accountant places its VAT, so it is no
+ * change to the filed return.
+ */
+export async function laterYearEntries(
+  db: Reader,
+  adminId: string,
+  dating: DatingContext,
+  filing: Pick<FilingRow, 'periodKey' | 'cutoffEntryNumber'>,
+): Promise<Set<string>> {
+  const { from, to } = periodRange(filing.periodKey);
+  const rows = await db
+    .select({
+      id: financeDossiers.id,
+      kind: financeDossiers.kind,
+      issueDate: sql<string | null>`${financeDossiers.fields}->>'issueDate'`,
+      arrivedOn: financeDossiers.arrivedOn,
+      entryId: financeEntries.id,
+    })
+    .from(financeProposals)
+    .innerJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+    .innerJoin(financeEntries, eq(financeEntries.id, financeProposals.entryId))
+    .where(
+      and(
+        eq(financeDossiers.adminId, adminId),
+        inArray(financeDossiers.kind, [...LATE_DOSSIER_KINDS]),
+        eq(financeProposals.status, 'posted'),
+        gt(financeEntries.number, filing.cutoffEntryNumber),
+        between(financeEntries.entryDate, from, to),
+      ),
+    );
+  if (rows.length === 0) return new Set();
+  const facts = await arrivalFacts(db, rows, dating.timeZone);
+  const ids = rows.flatMap((r) => {
+    if (r.issueDate === null) return [];
+    const day = bookingDayOf({ kind: r.kind, issueDate: r.issueDate }, facts.get(r.id), dating.rules);
+    return arrivedNextYear(day, r.issueDate, dating.rules) ? [r.entryId] : [];
+  });
+  if (ids.length === 0) return new Set();
+  const reversals = await db
+    .select({ id: financeEntries.id })
+    .from(financeEntries)
+    .where(inArray(financeEntries.reversesEntryId, ids));
+  return new Set([...ids, ...reversals.map((r) => r.id)]);
+}
+
+type Rubrics = Awaited<ReturnType<typeof vatReturnWhole>>['report']['rubrics'];
+
+/**
+ * A filed return's boxes as the books give them now, without what `laterYearEntries` names. `known` are the boxes
+ * already read for the period, used when nothing is left out.
+ */
+export async function filedRubricsNow(
+  db: Reader,
+  admin: Parameters<typeof vatReturnWhole>[1],
+  dating: DatingContext,
+  filing: Pick<FilingRow, 'periodKey' | 'cutoffEntryNumber'>,
+  known?: Rubrics,
+): Promise<Rubrics> {
+  const leaveOut = await laterYearEntries(db, admin.id, dating, filing);
+  if (leaveOut.size === 0 && known) return known;
+  return (await vatReturnWhole(db, admin, filing.periodKey, undefined, leaveOut)).report.rubrics;
+}
+
+/** The 5g of a return's boxes, in whole euros. */
+export const fiveGWholeOf = (rubrics: Rubrics): number | null =>
+  rubrics.find((r) => r.rubric === '5g')?.vatWhole ?? null;

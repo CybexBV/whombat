@@ -91,9 +91,12 @@ export const NL_FINANCE_VAT_FILING = {
     'Deze aangifte is {amount} veranderd sinds hij is gedaan. Corrigeren kan niet meer.',
   'fin.vf.late': 'Binnengekomen na deze periode',
   'fin.vf.lateNote': 'Hun btw hoort in de aangifte van de periode waarin ze binnenkwamen.',
+  'fin.vf.lateNoteNextYear':
+    'Hun btw hoort in de aangifte van de periode waarin ze binnenkwamen. Kwam er een binnen in het volgende boekjaar, dan blijft hij in dit boekjaar en verwerkt je accountant de btw.',
   'fin.vf.lateLine': 'Factuurdatum {issued} · binnen {arrived}',
   'fin.vf.lateBooked': 'geboekt op {day}',
   'fin.vf.lateToBook': 'wordt geboekt op {day}',
+  'fin.vf.lateNextYear': 'volgend boekjaar: je accountant verwerkt de btw',
   'fin.vf.lateAsk': 'Factuurdatum {issued} · toegevoegd {stored} · zeg wanneer hij binnenkwam',
 
   // De pagina van een inkoopfactuur: wanneer hij binnenkwam
@@ -105,7 +108,7 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.arr.late': 'Binnengekomen op {day}, na zijn btw-periode. Hij komt in de boeken op {booked}.',
   'fin.arr.onTime': 'Binnengekomen op {day}, in zijn btw-periode. Hij komt in de boeken op de factuurdatum.',
   'fin.arr.nextYear':
-    'Binnengekomen op {day}, in het volgende boekjaar. Hij blijft in zijn eigen jaar, op de factuurdatum, en je boekhouder verwerkt de btw.',
+    'Binnengekomen op {day}, in het volgende boekjaar. Hij blijft in zijn eigen jaar, op de factuurdatum, en je accountant verwerkt de btw.',
   'fin.arr.change': 'Wijzigen',
 
   // Het venster

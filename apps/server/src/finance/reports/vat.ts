@@ -24,7 +24,7 @@ import {
   vatSchemeForRange,
   vatSchemeOn,
 } from '@whombat/core/finance';
-import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lte, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeAccounts, financeEntries, financeLines, financePeriods } from '../../db/schema/index';
 import { vatIncomingPaymentCounts } from '../booking/suspense-clearing';
@@ -142,7 +142,10 @@ export async function vatReport(
   };
 }
 
-/** The return with every line it waits on, for a file that holds them all. Read in one snapshot. */
+/**
+ * The return with every line it waits on, for a file that holds them all. Read in one snapshot. `leaveOut` names
+ * entries a filed return doesn't take (a purchase that arrived in a later fiscal year, `vat-filing/documents.ts`).
+ */
 export async function vatReturnWhole(
   db: Reader,
   administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & {
@@ -151,9 +154,12 @@ export async function vatReturnWhole(
   },
   period: PeriodKey,
   protocolMinor?: number,
+  leaveOut: ReadonlySet<string> = new Set(),
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
   requireEuroBooks(administration);
-  return inSnapshot(db, (snapshot) => readVatReport(snapshot, administration, period, protocolMinor));
+  return inSnapshot(db, (snapshot) =>
+    readVatReport(snapshot, administration, period, protocolMinor, leaveOut),
+  );
 }
 
 async function readVatReport(
@@ -163,7 +169,8 @@ async function readVatReport(
     vatFiling?: string | null | undefined;
   },
   period: PeriodKey,
-  protocolMinor?: number,
+  protocolMinor: number | undefined,
+  leaveOut: ReadonlySet<string>,
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
   const { from, to } = periodRange(period);
   const lines = await db
@@ -195,6 +202,7 @@ async function readVatReport(
         sql`not (${financeEntries.kind} = 'opening' and (${financeEntries.importId} is not null or exists (
           select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
             and brought.import_id is not null)))`,
+        leaveOut.size > 0 ? notInArray(financeLines.entryId, [...leaveOut]) : undefined,
       ),
     )
     // In the journal's order, so the lines to review are listed as the journal has them.

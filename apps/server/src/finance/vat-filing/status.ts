@@ -58,6 +58,7 @@ export function toLateDocument(row: LateDocumentRow): VatLateDocument {
     issueDate: row.issueDate,
     arrivedOn: row.arrivedOn,
     asked: row.asked,
+    nextYear: row.nextYear,
     status: row.status as VatLateDocument['status'],
     entryDate: row.entryDate,
   };

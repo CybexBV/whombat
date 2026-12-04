@@ -18,11 +18,10 @@ import {
   financeVatFilings,
 } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
-import { vatReturnWhole } from '../reports/vat';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
-import { lateDocuments } from './documents';
+import { type DatingContext, filedRubricsNow, fiveGWholeOf, lateDocuments } from './documents';
 import { closedMonths, filingChart, liveFilings, REVERSED_SQL } from './facts';
 import { periodOn, periodVatMovement, vatCadence, vatOpeningBalance } from './movement';
 import { filingCorrection, settlementPart, toLateDocument } from './status';
@@ -56,6 +55,9 @@ export async function vatAccountantItems(
     closedMonths(db, admin.id),
   ]);
   const timeZone = zone[0]?.timeZone ?? 'UTC';
+  let dating: DatingContext | undefined;
+  const datingOf = async () =>
+    (dating ??= { timeZone, rules: await datingRules(db, admin, { cadenceOn, closed }) });
   const ordered = [...filings.values()].sort((a, b) => byFirstDay(a.periodKey, b.periodKey));
 
   // 1. What the VAT accounts held from before the first period filed, listed with that period.
@@ -86,8 +88,7 @@ export async function vatAccountantItems(
   // return a booking changed since it was filed is read again; the others keep the figures frozen with them.
   for (const filing of ordered) {
     if (periodRange(filing.periodKey).from > to || filing.changeFoundOn === null) continue;
-    const { report } = await vatReturnWhole(db, admin, filing.periodKey);
-    const live = report.rubrics.find((r) => r.rubric === '5g')?.vatWhole ?? null;
+    const live = fiveGWholeOf(await filedRubricsNow(db, admin, await datingOf(), filing));
     const correction = filingCorrection(filing, live, today);
     if (!correction) continue;
     const foundIn = correction.foundOn !== null && correction.foundOn >= from && correction.foundOn <= to;
@@ -96,12 +97,7 @@ export async function vatAccountantItems(
   }
 
   // 4. Purchase documents that arrived in `[from, to]` after their own period had ended, with the day they are booked on.
-  for (const row of await lateDocuments(
-    db,
-    admin.id,
-    { timeZone, rules: await datingRules(db, admin, { cadenceOn, closed }) },
-    { arrived: { from, to } },
-  ))
+  for (const row of await lateDocuments(db, admin.id, await datingOf(), { arrived: { from, to } }))
     items.push({
       kind: 'vat_late_document',
       period: periodOn(row.issueDate, cadenceOn),

@@ -30,9 +30,10 @@ import {
 import { storeDraftProposal } from '../booking/drafts';
 import { dayIn } from '../dates';
 import { financeError, publishFinanceChanged } from '../module';
-import { vatReturnWhole } from '../reports/vat';
 import type { ProposalRow } from '../views';
+import { datingRules } from './arrival';
 import { vatSettlements } from './attribution';
+import { type DatingContext, filedRubricsNow } from './documents';
 import {
   closedMonths,
   type FilingRow,
@@ -129,11 +130,13 @@ export async function afterVatBooksChanged(
   let changed = false;
 
   // The day a change to the filed figures was found: the first booking after filing that changes any box. A booking
-  // that makes them whole again (a mistake reversed) clears it, so the next change dates its own correction.
+  // that makes them whole again (a mistake reversed) clears it, so the next change dates its own correction. A
+  // purchase that arrived in a later fiscal year is no change: the accountant places its VAT.
+  let dating: DatingContext | undefined;
   for (const filing of filings) {
     if (!touches(filing, periodRange(filing.periodKey).to)) continue;
-    const { report } = await vatReturnWhole(tx, admin, filing.periodKey);
-    const whole = sameRubrics(report.rubrics, filing.rubrics);
+    dating ??= { timeZone: ctx.burrow.timeZone, rules: await datingRules(tx, admin) };
+    const whole = sameRubrics(await filedRubricsNow(tx, admin, dating, filing), filing.rubrics);
     if (whole === (filing.changeFoundOn === null)) continue;
     await tx
       .update(financeVatFilings)

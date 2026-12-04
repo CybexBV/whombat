@@ -510,6 +510,106 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
     expect(drafted.result.entryDate).toBe('2025-12-16');
     await placeLines(drafted.result.id);
     expect(await todoRow(admin, drafted.result.id)).toMatchObject({ group: 'ready' });
+    // Booked without an answer: nothing asks any more, and it isn't listed as late.
+    await approve(drafted.result.id);
+    expect(await apiCall('finance.dossierArrival', { query: { dossierId: uploaded } })).toMatchObject({
+      state: 'unknown',
+      suggested: null,
+      bookingDay: '2025-12-16',
+    });
+    expect(
+      (await view(admin, '2025-Q4')).lateDocuments.map((d: { dossierId: string }) => d.dossierId),
+    ).toEqual([december]);
+  });
+
+  it('leaves a December invoice that arrives after Q4 is filed out of Q4, for the accountant to place', async () => {
+    const { admin } = await covered('Filed year BV');
+    await sale(admin, '2025-11-10', 500_000);
+    const q4 = await view(admin, '2025-Q4');
+    const filed = await file(admin, '2025-Q4', q4.fiveGWhole, q4.figuresKey, { filedOn: '2026-01-20' });
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    await approve(filed.result.settlementProposalId as string);
+    const mailed = new Date('2026-01-28T08:00:00Z');
+    const december = await purchaseDossier(admin, '2025-12-15', mailed, 'ready', mailed);
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: december });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    expect(drafted.result.entryDate).toBe('2025-12-15');
+    await placeLines(drafted.result.id);
+    await approve(drafted.result.id);
+    expect(await balance(admin, '1520')).toBe(21_000);
+
+    // Q4's panel: no correction, and the document says the accountant places its VAT.
+    const after = await view(admin, '2025-Q4');
+    expect(after.correction).toBeNull();
+    expect(after.lateDocuments).toMatchObject([
+      { dossierId: december, nextYear: true, asked: false, status: 'booked', entryDate: '2025-12-15' },
+    ]);
+    const [row] = await db().select().from(financeVatFilings).where(eq(financeVatFilings.adminId, admin));
+    expect(row?.changeFoundOn).toBeNull();
+    // The accountant's list: the document, and no correction of Q4.
+    const report = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: admin, from: '2025-10-01', to: '2026-03-31' },
+    });
+    const kinds = report.items.map((i: { kind: string }) => i.kind);
+    expect(kinds).not.toContain('vat_correction');
+    expect(
+      report.items.find((i: { kind: string; dossierId?: string }) => i.dossierId === december),
+    ).toMatchObject({ kind: 'vat_late_document', period: '2025-Q4', nextYear: true });
+    // The document's page says when it arrived, and asks nothing.
+    expect(await apiCall('finance.dossierArrival', { query: { dossierId: december } })).toMatchObject({
+      state: 'late',
+      arrivedOn: '2026-01-28',
+      bookingDay: '2025-12-15',
+    });
+  });
+
+  it('asks on the page when a late draft waits on a day already known, and the answer dates it again', async () => {
+    const { admin } = await covered('Known day BV');
+    const mailed = new Date('2025-04-05T08:00:00Z');
+    /** A late invoice mailed on 5 April, drafted with lines a rule could place. */
+    async function mailedLate(issueDate: string) {
+      const late = await purchaseDossier(admin, issueDate, mailed, 'ready', mailed);
+      const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: late });
+      if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+      await placeLines(drafted.result.id);
+      return { late, draftId: drafted.result.id };
+    }
+    /** After the owner gives the day the page fills in: the draft's day and its line in To do. */
+    async function answer(late: string) {
+      const page = await apiCall('finance.dossierArrival', { query: { dossierId: late } });
+      expect(page).toMatchObject({ state: 'ask', suggested: '2025-04-05' });
+      await apiCall('finance.dossierArrivalSet', { body: { dossierId: late, arrivedOn: page.suggested } });
+      const live = (
+        await db().select().from(financeProposals).where(eq(financeProposals.dossierId, late))
+      ).find((p) => p.status === 'draft');
+      if (!live) throw new Error('no draft');
+      await placeLines(live.id);
+      return live;
+    }
+
+    // Drafted by the runtime before this one on its invoice date.
+    const before = await mailedLate('2025-03-28');
+    await db()
+      .update(financeProposals)
+      .set({ entryDate: '2025-03-28' })
+      .where(eq(financeProposals.id, before.draftId));
+    expect(await todoRow(admin, before.draftId)).toMatchObject({ group: 'look', waitsOn: 'arrival' });
+    const redrafted = await answer(before.late);
+    expect(redrafted.entryDate).toBe('2025-04-05');
+    expect(await todoRow(admin, redrafted.id)).toMatchObject({ group: 'ready' });
+    expect((await approveAt(redrafted.id, MINOR)).status).toBe('ok');
+
+    // Drafted on the day it arrived, and that month closed before it was booked.
+    const closing = await mailedLate('2025-03-27');
+    const closed = await t.commit(IDS.mara, financeClosePeriod, {
+      administrationId: admin,
+      period: '2025-04',
+    });
+    expect(closed.status).toBe('ok');
+    expect(await todoRow(admin, closing.draftId)).toMatchObject({ group: 'look', waitsOn: 'arrival' });
+    const moved = await answer(closing.late);
+    expect(moved.entryDate).toBe('2025-05-01');
+    expect(await todoRow(admin, moved.id)).toMatchObject({ group: 'ready' });
   });
 
   it('holds a draft made before arrivals counted until the owner says when it arrived', async () => {
@@ -609,10 +709,12 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
     expect(older).toMatchObject({ group: 'ready' });
     expect(older).not.toHaveProperty('waitsOn');
     expect((await approveAt(drafted.result.id, MINOR - 1)).status).toBe('ok');
+    // Booked: nothing asks any more.
     expect(await apiCall('finance.dossierArrival', { query: { dossierId: uploaded } })).toMatchObject({
-      state: 'ask',
+      state: 'unknown',
       bookingDay: '2025-06-15',
     });
+    expect((await view(admin, '2025-Q1')).lateDocuments).toEqual([]);
 
     // Under KOR no VAT is reclaimed, so the day it arrived changes nothing: drafted on its invoice date, unasked.
     const kor = await createBv('Kor arrival BV');

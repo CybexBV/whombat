@@ -102,6 +102,8 @@ export interface PeriodPackageSectionContext {
   from: FinanceDate;
   to: FinanceDate;
   today: FinanceDate;
+  /** The box's, for the day a document arrived. */
+  timeZone: string;
   exp: number;
 }
 
@@ -674,6 +676,7 @@ export async function* streamPeriodPackage(
     from: bounds.from,
     to: bounds.to,
     today,
+    timeZone,
     exp,
   };
   const stop = () => {

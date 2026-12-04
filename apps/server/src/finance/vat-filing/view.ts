@@ -32,7 +32,13 @@ import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
 import { statementGaps } from './coverage';
-import { type DatingContext, lateDocuments, unbookedDocumentCount } from './documents';
+import {
+  type DatingContext,
+  filedRubricsNow,
+  fiveGWholeOf,
+  lateDocuments,
+  unbookedDocumentCount,
+} from './documents';
 import {
   bankStatementSpans,
   closedMonths,
@@ -404,9 +410,10 @@ async function readFilingView(
     lateDocuments: late.map(toLateDocument),
   };
   if (filing) {
-    const [paidBy, filed] = await Promise.all([
+    const [paidBy, filed, now] = await Promise.all([
       paidOnPeriod(db, admin.id, facts.chart, [period]),
       filedSettlementPlan(db, admin.id, filing, facts.chart, cadenceOn, facts.closed),
+      filedRubricsNow(db, admin, dating, filing, facts.rubrics),
     ]);
     return {
       ...view,
@@ -418,7 +425,7 @@ async function readFilingView(
         paidBy.get(period) ?? 0,
         filing.fiveG !== null && filed.plan.kind === 'nothing',
       ),
-      correction: filingCorrection(filing, facts.fiveGWhole, ctx.today),
+      correction: filingCorrection(filing, fiveGWholeOf(now), ctx.today),
     };
   }
   const plan = settlementPlanOf(facts, (facts.fiveGWhole ?? 0) * 100);

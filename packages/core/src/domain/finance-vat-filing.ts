@@ -128,6 +128,8 @@ export const VatLateDocument = z.object({
   arrivedOn: FinanceDate,
   /** The owner is still asked which day it arrived. */
   asked: z.boolean(),
+  /** Arrived in a later fiscal year: it stays in its own on its invoice date, and the accountant places its VAT. */
+  nextYear: z.boolean().optional(),
   status: DossierStatus,
   /** The day it is booked on, or would be (its draft's day, or the rule's); null while the owner is still asked. */
   entryDate: FinanceDate.nullable(),

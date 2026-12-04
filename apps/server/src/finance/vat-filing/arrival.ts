@@ -169,10 +169,7 @@ export function bookingDayOf(
   if (arrival === null || arrival.kind === 'on_time') return { kind: 'day', day: issue, arrival };
   // Arrived in a later fiscal year, its cost stays in its own: booked on its invoice date, its VAT placed by the
   // accountant.
-  const yearEnd = fiscalYearRange(
-    fiscalYearOf(issue, rules.fiscalYearStartMonth),
-    rules.fiscalYearStartMonth,
-  ).to;
+  const yearEnd = fiscalYearEndOf(issue, rules.fiscalYearStartMonth);
   const dayFor = (arrived: FinanceDate) =>
     arrived > yearEnd ? issue : lateInvoiceDay(arrived, rules.closed);
   if (arrival.kind === 'late') return { kind: 'day', day: dayFor(arrival.day), arrival };
@@ -185,6 +182,19 @@ export function bookingDayOf(
     draftDay: dayFor(arrival.suggested),
     arrival,
   };
+}
+
+const fiscalYearEndOf = (day: FinanceDate, startMonth: number): FinanceDate =>
+  fiscalYearRange(fiscalYearOf(day, startMonth), startMonth).to;
+
+/**
+ * Whether a late purchase is known to have arrived in a fiscal year after its invoice date's: its cost stays in its
+ * year on its invoice date and the accountant places its VAT, so it is no change to a return already filed.
+ */
+export function arrivedNextYear(day: BookingDay, issueDate: FinanceDate, rules: DatingRules): boolean {
+  return (
+    day?.arrival?.kind === 'late' && day.arrival.day > fiscalYearEndOf(issueDate, rules.fiscalYearStartMonth)
+  );
 }
 
 /** Why a draft the rule made for a purchase waits on the day it arrived (`arrivalWait`). */
@@ -213,7 +223,9 @@ export function booksIn(day: BookingDay, from: FinanceDate, to: FinanceDate): bo
 
 /**
  * `finance.dossierArrival`: the day a purchase document arrived as Whombat knows it, and the day it is (or would be)
- * booked on. `ask` when only the day it was stored says when it came in, after its invoice's period ended.
+ * booked on. `ask` when only the day it was stored says when it came in, after its invoice's period ended, and when
+ * the rule's draft waits on a day already known (made before this rule, or before its month was closed): the answer
+ * dates the draft again. Once booked nothing asks: a day nobody gave stays unknown.
  */
 export async function dossierArrivalOf(
   db: Reader,
@@ -278,12 +290,18 @@ export async function dossierArrivalOf(
   const arrival = day?.arrival ?? null;
   const posted = proposals.find((p) => p.status === 'posted' && p.postedOn !== null && !p.reversed);
   const drafted = proposals.find((p) => p.status !== 'posted' && arrivalWait(p, day) === null);
+  const stale =
+    arrival?.kind === 'late' &&
+    proposals.some((p) => p.status === 'draft' && arrivalWait(p, day) === 'stale');
+  const known = arrival !== null && arrival.kind !== 'ask' ? arrival.day : null;
+  const state: FinanceDossierArrival['state'] =
+    arrival === null || (posted && arrival.kind === 'ask') ? 'unknown' : stale ? 'ask' : arrival.kind;
   return {
     dossierId: dossier.id,
     applies: true,
-    state: arrival === null ? 'unknown' : arrival.kind,
-    arrivedOn: arrival !== null && arrival.kind !== 'ask' ? arrival.day : null,
-    suggested: arrival?.kind === 'ask' ? arrival.suggested : null,
+    state,
+    arrivedOn: state === 'late' || state === 'on_time' ? known : null,
+    suggested: state !== 'ask' ? null : arrival?.kind === 'ask' ? arrival.suggested : known,
     byOwner: dossier.arrivedOn !== null,
     periodEnd: periodEndOn(issueDate, rules.cadenceOn),
     bookingDay: posted?.postedOn ?? drafted?.entryDate ?? (day?.kind === 'day' ? day.day : null),

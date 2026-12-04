@@ -85,9 +85,12 @@ export const EN_FINANCE_VAT_FILING = {
     'This return changed by {amount} since it was filed. It can’t be corrected any more.',
   'fin.vf.late': 'Arrived after this period',
   'fin.vf.lateNote': 'Their VAT goes in the return of the period they arrived in.',
+  'fin.vf.lateNoteNextYear':
+    'Their VAT goes in the return of the period they arrived in. One that arrived in the next fiscal year stays in this one, and your accountant places its VAT.',
   'fin.vf.lateLine': 'Invoice date {issued} · arrived {arrived}',
   'fin.vf.lateBooked': 'booked on {day}',
   'fin.vf.lateToBook': 'to be booked on {day}',
+  'fin.vf.lateNextYear': 'next fiscal year: your accountant places its VAT',
   'fin.vf.lateAsk': 'Invoice date {issued} · added {stored} · say when it arrived',
 
   // A purchase invoice's page: the day it arrived

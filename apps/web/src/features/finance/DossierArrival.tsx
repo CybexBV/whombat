@@ -2,10 +2,12 @@
  * A purchase invoice's page: the day it reached the business, which decides the VAT return its VAT goes in
  * (docs/architecture/finance.md, “VAT return: filed, settled, paid”). When only the day Whombat stored it says when it
  * came in, and that was after its VAT period ended, the page asks, with that day filled in: until the owner says it,
- * its draft waits (To do says so). Once known, it says the day and where it goes in the books (on its invoice date when
- * it arrived in the next fiscal year), and the owner can change it while it isn't booked. A box at session minor 62.
+ * its draft waits (To do says so). So does a draft that waits on a day already known, which the answer dates again.
+ * Once known, it says the day and where it goes in the books (on its invoice date when it arrived in the next fiscal
+ * year), and the owner can change it while it isn't booked. Once booked nothing asks. A box at session minor 62.
  */
 import { useFinanceChange, useFinanceDossierArrival } from '@whombat/client/finance/react';
+import type { FinanceDossierArrival } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { fiscalYearOf } from '@whombat/core/finance';
 import { CalendarClock } from 'lucide-react';
@@ -15,6 +17,19 @@ import { Icon } from '../../components/Icon';
 import type { FinanceFormat } from './format';
 import { fin, Refusal, today } from './parts';
 import css from './VatFiling.module.css';
+
+/**
+ * What the card shows: nothing for an invoice that came in within its own period (unless the owner gave the day) or a
+ * booked one whose day nobody gave, the question while the owner is asked and the document isn't booked, else the day.
+ */
+export function arrivalCard(
+  a: Pick<FinanceDossierArrival, 'applies' | 'state' | 'byOwner'>,
+  booked: boolean,
+): 'none' | 'ask' | 'said' {
+  if (!a.applies || a.state === 'unknown' || (a.state === 'on_time' && !a.byOwner)) return 'none';
+  if (a.state === 'ask') return booked ? 'none' : 'ask';
+  return 'said';
+}
 
 export function DossierArrival({
   burrow,
@@ -37,10 +52,9 @@ export function DossierArrival({
   const read = useFinanceDossierArrival({ params: { burrow }, query: { dossierId } });
   const [editing, setEditing] = useState(false);
   const a = read.data;
-  if (!a?.applies) return null;
-  // An invoice that came in within its own period has nothing to say, unless the owner gave the day.
-  if (a.state === 'unknown' || (a.state === 'on_time' && !a.byOwner)) return null;
-  const asking = a.state === 'ask' || editing;
+  const card = a ? arrivalCard(a, booked) : 'none';
+  if (!a || card === 'none') return null;
+  const asking = card === 'ask' || (editing && !booked);
   const nextYear =
     a.arrivedOn !== null &&
     issueDate !== null &&

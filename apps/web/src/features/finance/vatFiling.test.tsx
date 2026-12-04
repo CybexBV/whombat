@@ -7,7 +7,8 @@
  * - Overview → a business's card shows what to keep aside, and its assessments dialog sends amounts as cents;
  * - a filed return stays reachable: the picker offers the periods the box names, and a filed return shows after its
  *   period went over to KOR; a reversed settlement and a gap before the period say what to do;
- * - a purchase invoice that arrived after its period asks the day it arrived;
+ * - a purchase invoice that arrived after its period asks the day it arrived, and nothing once booked; one that
+ *   arrived in the next fiscal year says the accountant places its VAT;
  * - the corporate tax year the picker shows is the one it sends.
  */
 import { fireEvent, waitFor, within } from '@testing-library/react';
@@ -20,7 +21,9 @@ import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { vpbYearPick } from './BankAnswerModal';
+import { arrivalCard } from './DossierArrival';
 import { periodsSince } from './model';
+import { lateDocumentLine } from './vatAccountantRows';
 import { wholeEurosInput } from './vatFilingInput';
 
 pinMockDate();
@@ -350,6 +353,27 @@ describe('a purchase invoice that arrived after its period', () => {
       arrivedOn: day.min,
     });
     await waitFor(() => expect(document.querySelector('[data-dossier-arrival="on_time"]')).toBeTruthy());
+  });
+
+  it('asks nothing once the invoice is booked', () => {
+    const asked = { applies: true, state: 'ask', byOwner: false } as const;
+    expect(arrivalCard(asked, false)).toBe('ask');
+    expect(arrivalCard(asked, true)).toBe('none');
+    expect(arrivalCard({ ...asked, state: 'late' }, true)).toBe('said');
+  });
+
+  it('says the accountant places the VAT of one that arrived in the next fiscal year', () => {
+    const t = (key: string) => key;
+    const fmt = { t, dayShort: (d: string) => d } as unknown as Parameters<typeof lateDocumentLine>[1];
+    const d = {
+      issueDate: '2025-12-15',
+      arrivedOn: '2026-01-28',
+      asked: false,
+      status: 'booked',
+      entryDate: '2025-12-15',
+    } as const;
+    expect(lateDocumentLine({ ...d, nextYear: true }, fmt)).toContain('fin.vf.lateNextYear');
+    expect(lateDocumentLine(d, fmt)).not.toContain('fin.vf.lateNextYear');
   });
 });
 

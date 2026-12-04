@@ -8,9 +8,10 @@ import { minorToDecimal, periodRange } from '@whombat/core/finance';
 import type { Db, Tx } from '../../db/client';
 import { tServer } from '../../i18n/catalog';
 import type { PeriodPackageSection } from '../reports/package';
-import { vatReturnWhole } from '../reports/vat';
 import { utf8Source } from '../reports/zip-stream';
+import { datingRules } from './arrival';
 import { byFirstDay } from './cadence';
+import { filedRubricsNow, fiveGWholeOf } from './documents';
 import { closedMonths, type FilingRow, filingChart, liveFilings, paidOnPeriod } from './facts';
 import { vatCadence } from './movement';
 import { filedSettlementPlan } from './plan';
@@ -29,6 +30,7 @@ async function filedReturns(
   from: string,
   to: string,
   today: string,
+  timeZone: string,
 ): Promise<FiledReturn[]> {
   if (admin.baseCurrency !== 'EUR') return [];
   const filings = [...(await liveFilings(tx, admin.id)).values()].filter((f: FilingRow) => {
@@ -41,6 +43,7 @@ async function filedReturns(
     vatCadence(tx, admin),
     closedMonths(tx, admin.id),
   ]);
+  const dating = { timeZone, rules: await datingRules(tx, admin, { cadenceOn, closed }) };
   const paid = await paidOnPeriod(
     tx,
     admin.id,
@@ -55,8 +58,7 @@ async function filedReturns(
         ? f.computedFiveG === null
           ? null
           : f.computedFiveG / 100
-        : ((await vatReturnWhole(tx, admin, f.periodKey)).report.rubrics.find((r) => r.rubric === '5g')
-            ?.vatWhole ?? null);
+        : fiveGWholeOf(await filedRubricsNow(tx, admin, dating, f));
     const { plan } = await filedSettlementPlan(tx, admin.id, f, chart, cadenceOn, closed);
     out.push({
       period: f.periodKey,
@@ -78,7 +80,8 @@ export function vatFilingPackageSection(locale: string | undefined): PeriodPacka
   return {
     id: 'vat_filing',
     note: tServer(locale, 'finance.package.vatFilingNone'),
-    readSnapshot: (tx, ctx) => filedReturns(tx, ctx.administration, ctx.from, ctx.to, ctx.today),
+    readSnapshot: (tx, ctx) =>
+      filedReturns(tx, ctx.administration, ctx.from, ctx.to, ctx.today, ctx.timeZone),
     async *entries(data, ctx, record) {
       const returns = (data as FiledReturn[] | undefined) ?? [];
       if (returns.length === 0) return;

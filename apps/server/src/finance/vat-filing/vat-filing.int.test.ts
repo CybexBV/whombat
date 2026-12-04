@@ -235,6 +235,7 @@ describe('a VAT return marked filed', () => {
       from: '2025-01-01',
       to: '2025-12-31',
       today: '2026-01-15',
+      timeZone: 'Europe/Amsterdam',
       exp: 2,
     } as const;
     const section = vatFilingPackageSection('en');
