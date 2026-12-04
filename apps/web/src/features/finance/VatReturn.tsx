@@ -162,9 +162,9 @@ export function VatReturn({
           </span>
         </Notice>
       ) : null}
-      {filing && !noReturnsPeriod ? (
-        <VatFiling burrow={burrow} admin={admin} period={period} fmt={fmt} />
-      ) : null}
+      {/* A return marked filed stays in view after its period went over to KOR or exemption; without one, the panel
+          shows nothing for such a period. */}
+      {filing ? <VatFiling burrow={burrow} admin={admin} period={period} fmt={fmt} /> : null}
       {reviewCount ? (
         <section className={cx(fin.card, fin.qcard)} data-vat-review={reviewCount}>
           <div className={fin.ch}>

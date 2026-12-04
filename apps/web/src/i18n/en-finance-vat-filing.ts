@@ -44,6 +44,8 @@ export const EN_FINANCE_VAT_FILING = {
   'fin.vf.unavailable.cash_scheme':
     'Under the cash scheme Whombat doesn’t settle the return from the books. Your accountant does.',
   'fin.vf.unavailable.overlaps': 'A return marked filed for other dates already covers some of these days.',
+  'fin.vf.unavailable.settled_undone':
+    'A return you marked not filed after all still has its settlement in your books for some of these days. Reverse that settlement first.',
 
   // Reports → VAT return: once filed
   'fin.vf.filed.owner': 'Filed on {day} by you',
@@ -64,6 +66,8 @@ export const EN_FINANCE_VAT_FILING = {
   'fin.vf.settlement.none': 'Nothing to book for the settlement.',
   'fin.vf.settlement.rejected':
     'You rejected the settlement. Book it yourself, or mark the return as not filed.',
+  'fin.vf.settlement.reversed':
+    'The settlement was reversed. Book it yourself, or mark the return as not filed.',
   'fin.vf.undo': 'Not filed after all',
   'fin.vf.undoAsk': 'Mark {period} as not filed?',
   'fin.vf.undoLine':

@@ -28,7 +28,7 @@ import { correctionWords, lateDocumentLine } from './vatAccountantRows';
 import { quietBlock } from './vatFilingInput';
 
 /** The VAT the panel can say for a period that can't be marked filed. */
-const UNAVAILABLE_SAID = new Set(['cash_scheme', 'overlaps']);
+const UNAVAILABLE_SAID = new Set(['cash_scheme', 'overlaps', 'settled_undone']);
 
 export function VatFiling({
   burrow,
@@ -51,7 +51,9 @@ export function VatFiling({
     return UNAVAILABLE_SAID.has(view.unavailable) ? (
       <p className={fin.shadow} data-vat-filing-unavailable={view.unavailable}>
         <Icon icon={Info} size={16} />
-        <span>{t(`fin.vf.unavailable.${view.unavailable as 'cash_scheme' | 'overlaps'}`)}</span>
+        <span>
+          {t(`fin.vf.unavailable.${view.unavailable as 'cash_scheme' | 'overlaps' | 'settled_undone'}`)}
+        </span>
       </p>
     ) : null;
   return (
@@ -87,12 +89,12 @@ function blockWords(block: VatFilingBlock, fmt: FinanceFormat): string {
           after: fmt.dayShort(block.after),
           before: fmt.dayShort(block.before),
         });
-      if (block.gap === 'before' && block.before)
-        return t('fin.vf.block.before', { account, day: fmt.dayShort(block.before) });
       const words =
-        block.gap === 'after' && block.after
-          ? t('fin.vf.block.after', { account, day: fmt.dayShort(block.after) })
-          : t('fin.vf.block.no_statements', { account });
+        block.gap === 'before' && block.before
+          ? t('fin.vf.block.before', { account, day: fmt.dayShort(block.before) })
+          : block.gap === 'after' && block.after
+            ? t('fin.vf.block.after', { account, day: fmt.dayShort(block.after) })
+            : t('fin.vf.block.no_statements', { account });
       return block.confirmable ? `${words} ${t('fin.vf.block.orConfirm')}` : words;
     }
     case 'documents':

@@ -74,6 +74,15 @@ export function createVatFilingFixture(world: World) {
       from,
       to,
       unavailable: filing ? null : unavailable,
+      // The asked period and those marked filed: the picker adds them to the cadence's own.
+      periods: [
+        ...new Set([
+          period,
+          ...[...filed.keys()]
+            .filter((k) => k.startsWith(`${adminId}|`))
+            .map((k) => k.slice(adminId.length + 1)),
+        ]),
+      ],
       blocks: adminId === TRADE ? [{ kind: 'documents', count: 1 }] : [],
       fiveG: vat('5g'),
       fiveGWhole: fiveG(),

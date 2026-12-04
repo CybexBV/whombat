@@ -16,6 +16,7 @@ import {
   useFinanceDocument,
   useFinancePeriodPackage,
   useFinanceTrialBalance,
+  useFinanceVatFiling,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
@@ -32,6 +33,7 @@ import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
@@ -46,7 +48,14 @@ import pg from './FinancePages.module.css';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
 import { JournalTab } from './JournalTab';
 import { Ledger } from './Ledger';
-import { comparisonSources, comparisonState, daysLate, fiscalYearsSince, periodsSince } from './model';
+import {
+  comparisonSources,
+  comparisonState,
+  daysLate,
+  fiscalYearsSince,
+  periodsSince,
+  withPeriods,
+} from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
 import {
@@ -121,10 +130,18 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   useEffect(() => () => pkgAbortRef.current?.abort(), []);
   // A copy of an earlier package a closed tab left in the browser's own storage goes when Reports next opens after an hour.
   useEffect(() => void sweepPackageCopies(), []);
-  if (!admin) return <div className={fin.body} />;
   const day = today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
-  const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
+  const periods = admin ? periodsSince(admin.vatPeriod, day, admin.startDate) : [];
+  // The VAT return's picker also offers what the box names (minor 49): the periods filed, and those the cadence of their
+  // day gave, so a quarter filed before a switch to months stays in reach. Read with the VAT return panel's own view.
+  const vatPeriod = report === 'vat' ? (search.period ?? periods[1] ?? periods[0] ?? null) : null;
+  const named = useFinanceVatFiling(
+    admin && vatPeriod && protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR)
+      ? { params: { burrow }, query: { administrationId: admin.id, period: vatPeriod } }
+      : null,
+  ).data?.periods;
+  if (!admin) return <div className={fin.body} />;
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
   const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', day, admin.startDate) : [];
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
@@ -146,7 +163,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   };
   // A year VAT period and a fiscal year can be the same key: each is offered once. Annual filers also get quarters
   // on day-range tabs so every filing cadence can open and package any quarter or year.
-  const choices = (byDays ? [...new Set([...periods, ...quarters, ...years])] : periods).map((p) => ({
+  const choices = (
+    byDays
+      ? [...new Set([...periods, ...quarters, ...years])]
+      : report === 'vat'
+        ? withPeriods(periods, named)
+        : periods
+  ).map((p) => ({
     value: p,
     label: periodLabel(p),
   }));

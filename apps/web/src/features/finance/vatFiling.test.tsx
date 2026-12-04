@@ -5,6 +5,8 @@
  * - the dialog files the figures it showed, says when they changed while it was open, reads amounts as people type
  *   them and says what a 5g that differs puts on suspense; *Not filed after all* asks first;
  * - Overview → a business's card shows what to keep aside, and its assessments dialog sends amounts as cents;
+ * - a filed return stays reachable: the picker offers the periods the box names, and a filed return shows after its
+ *   period went over to KOR; a reversed settlement and a gap before the period say what to do;
  * - a purchase invoice that arrived after its period asks the day it arrived;
  * - the corporate tax year the picker shows is the one it sends.
  */
@@ -13,6 +15,7 @@ import userEvent from '@testing-library/user-event';
 import { FINANCE_VAT_FILED_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
+import { EN_FINANCE_VAT_FILING } from '../../i18n/en-finance-vat-filing';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -180,6 +183,108 @@ describe('Reports → VAT return: marked filed', () => {
     open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`, FINANCE_VAT_FILED_MINOR - 1);
     await waitFor(() => expect(document.querySelector('[data-vat-hero]')).toBeTruthy());
     expect(document.querySelector('[data-vat-filing]')).toBeNull();
+  });
+});
+
+/** Answers the box's VAT return view and reports with `patch` applied to the JSON of the paths it names. */
+function patched(patches: Record<string, (body: Record<string, unknown>, call: RecordedCall) => unknown>) {
+  return async (call: RecordedCall, response: Response) => {
+    if (call.method !== 'GET') return response;
+    const hit = Object.entries(patches).find(([path]) => call.path.endsWith(path));
+    if (!hit) return response;
+    return jsonAnswer(hit[1](await response.json(), call));
+  };
+}
+
+const FILED = {
+  filedOn: '2026-07-20',
+  filedBy: 'accountant',
+  fiveG: 136_100,
+  computedFiveG: 136_100,
+  manual: [],
+  rubrics: [],
+  cutoffEntryNumber: 1,
+  recordedAt: '2026-07-20T09:00:00.000Z',
+  settlement: { state: 'posted', proposalId: null, entryId: null, entryDate: '2026-07-20', lines: [] },
+  paid: 0,
+  payment: 'open',
+  settled: false,
+  quietAccounts: [],
+};
+
+describe('Reports → VAT return: a filed return stays in reach', () => {
+  it('offers a quarter filed before a switch to months in the picker', async () => {
+    open(
+      `/finance/reports?report=vat&admin=${HOLD}`,
+      FINANCE_VAT_FILED_MINOR,
+      patched({
+        '/finance/administrations': (body) => ({
+          ...body,
+          administrations: (body.administrations as { id: string }[]).map((a) =>
+            a.id === HOLD ? { ...a, vatPeriod: 'month' } : a,
+          ),
+        }),
+        '/finance/vat/filings': (body) => ({ ...body, periods: [body.period, '2026-Q1'] }),
+      }),
+    );
+    await waitFor(() => expect(document.querySelector('option[value="2026-Q1"]')).toBeTruthy());
+    expect(document.querySelector('option[value="2026-08"]')).toBeTruthy();
+  });
+
+  it('shows a filed return after its period went over to KOR', async () => {
+    open(
+      `/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`,
+      FINANCE_VAT_FILED_MINOR,
+      patched({
+        '/finance/reports/vat': (body) => ({ ...body, vatScheme: 'kor' }),
+        '/finance/vat/filings': (body) => ({ ...body, unavailable: 'no_regular_return', filing: FILED }),
+      }),
+    );
+    const filed = await panel('filed');
+    expect(filed.querySelector('[data-vat-filing-undo]')).toBeTruthy();
+  });
+
+  it('says a reversed settlement was reversed, not rejected', async () => {
+    open(
+      `/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`,
+      FINANCE_VAT_FILED_MINOR,
+      patched({
+        '/finance/vat/filings': (body) => ({
+          ...body,
+          filing: { ...FILED, settlement: { ...FILED.settlement, state: 'reversed' } },
+        }),
+      }),
+    );
+    const filed = await panel('filed');
+    const said = filed.querySelector('[data-vat-settlement="reversed"]');
+    expect(said?.textContent).toContain(EN_FINANCE_VAT_FILING['fin.vf.settlement.reversed']);
+    expect(said?.textContent).not.toContain(EN_FINANCE_VAT_FILING['fin.vf.settlement.rejected']);
+  });
+
+  it('offers to confirm an account whose statements start only after the period', async () => {
+    open(
+      `/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`,
+      FINANCE_VAT_FILED_MINOR,
+      patched({
+        '/finance/vat/filings': (body) => ({
+          ...body,
+          blocks: [
+            {
+              kind: 'statements',
+              bankAccountId: 'fbk_fxsavings',
+              bankAccountName: 'Savings',
+              gap: 'before',
+              after: null,
+              before: '2026-08-01',
+              confirmable: true,
+            },
+          ],
+        }),
+      }),
+    );
+    const card = await panel('open');
+    const block = card.querySelector('[data-vat-block="statements"]');
+    expect(block?.textContent).toContain(EN_FINANCE_VAT_FILING['fin.vf.block.orConfirm']);
   });
 });
 

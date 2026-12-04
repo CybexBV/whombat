@@ -200,6 +200,19 @@ export function periodsSince(kind: VatPeriod, day: string, since: string): strin
   return out;
 }
 
+/**
+ * `periods` with `more` added (the VAT periods the box names: those filed, and those the cadence of their day gave), each
+ * once, newest first; of two that start on one day, the longer first.
+ */
+export function withPeriods(periods: readonly string[], more: readonly string[] | undefined): string[] {
+  if (!more?.length) return [...periods];
+  return [...new Set([...periods, ...more])]
+    .map((p) => ({ p, ...periodRange(p) }))
+    .sort((a, b) => (a.from !== b.from ? (a.from < b.from ? 1 : -1) : a.to < b.to ? 1 : a.to > b.to ? -1 : 0))
+    .map((r) => r.p)
+    .slice(0, PERIOD_CHOICES_MAX);
+}
+
 /** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
 export function fiscalYearsSince(day: string, since: string, startMonth: number): string[] {
   const last = fiscalYearOf(day, startMonth);
