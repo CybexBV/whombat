@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance reads more from your invoices by itself: totals like “Factuurtotaal”, fees without VAT, the supplier's name
+  and invoice number in more layouts, and a bill that pays out as a credit. Invoices already in Finance that you
+  haven't touched are read again, including ones with a draft Finance made.
 - Switches, buttons and covers now start as everyday, so setting up a house no longer asks about each one; you can
   change any of them later in House settings.
 - A screen set to turn its pages when touched now stays on the page you chose, instead of going back to the first
