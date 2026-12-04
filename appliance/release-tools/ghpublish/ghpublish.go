@@ -25,9 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,6 +33,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
@@ -73,9 +72,16 @@ type Config struct {
 	Git, Remote, Branch string
 	// MaxFile defaults to MaxFileBytes (tests make it small).
 	MaxFile int64
-	// Retries and Backoff for GitHub's 5xx and 429 answers (default 3, 2 s).
+	// Retries and Backoff for GitHub's 5xx and rate-limit answers (default 3, 2 s).
 	Retries int
 	Backoff time.Duration
+	// Workers is how many blob buckets are checked and uploaded at once (default 8). Each release has a few hundred
+	// buckets, nearly all of them complete already, so one at a time spends minutes on round trips; GitHub's limits
+	// allow a few requests at once from one token, and its rate-limit answers make every worker wait (RateLimitWait).
+	Workers int
+	// RateLimitWait is how long every request waits after GitHub says it is going too fast without saying how long
+	// (default 60 s, what GitHub asks for its secondary rate limits).
+	RateLimitWait time.Duration
 	// PushTries and PushWait for a push of the metadata that GitHub fails on its own side (default 30 tries in all,
 	// 30 s apart: such a failure has lasted up to a quarter of an hour).
 	PushTries int
@@ -87,6 +93,10 @@ type Config struct {
 // Publisher publishes to one GitHub repository.
 type Publisher struct {
 	cfg Config
+
+	// holdUntil is when requests may go again after GitHub's rate limit (all workers wait for it).
+	holdMu    sync.Mutex
+	holdUntil time.Time
 }
 
 // New checks the configuration.
@@ -124,8 +134,21 @@ func New(cfg Config) (*Publisher, error) {
 	if cfg.PushWait == 0 {
 		cfg.PushWait = 30 * time.Second
 	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = 8
+	}
+	if cfg.RateLimitWait == 0 {
+		cfg.RateLimitWait = time.Minute
+	}
 	if cfg.Log == nil {
 		cfg.Log = func(string, ...any) {}
+	}
+	// Uploads run on several workers: their lines go to the caller's log one at a time.
+	log, logMu := cfg.Log, &sync.Mutex{}
+	cfg.Log = func(format string, a ...any) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		log(format, a...)
 	}
 	return &Publisher{cfg: cfg}, nil
 }
@@ -1087,285 +1110,6 @@ func (p *Publisher) Rotate(ctx context.Context, o devtuf.RotateOptions) (*Result
 		p.cfg.Log("the ceremony's root is pushed: the old online root and targets keys are retired")
 	}
 	return gh, res, nil
-}
-
-// Upload sends files GitHub doesn't have yet: every file is checked against the size limit first (nothing goes up
-// when one is too large), then the blob buckets, then the release's own assets.
-func (p *Publisher) Upload(ctx context.Context, files []devtuf.ReleaseFile, res *Result) error {
-	for _, f := range files {
-		st, err := os.Stat(f.Local)
-		if err != nil {
-			return fmt.Errorf("ghpublish: %s: %w", f.Name, err)
-		}
-		if st.Size() != f.Length {
-			return fmt.Errorf("ghpublish: %s is %d bytes, the metadata says %d", f.Local, st.Size(), f.Length)
-		}
-		if f.Length > p.cfg.MaxFile {
-			return fmt.Errorf("ghpublish: %s (%s, %d bytes) is larger than GitHub takes (%d bytes); it can't be published", f.Name, f.Local, f.Length, p.cfg.MaxFile)
-		}
-	}
-	byTag := map[string][]devtuf.ReleaseFile{}
-	var tags []string
-	for _, f := range files {
-		if _, ok := byTag[f.Tag]; !ok {
-			tags = append(tags, f.Tag)
-		}
-		byTag[f.Tag] = append(byTag[f.Tag], f)
-	}
-	// Blob buckets first, then the rest (the release's own tag last of all).
-	sort.SliceStable(tags, func(i, j int) bool {
-		return strings.HasPrefix(tags[i], "nar-") && !strings.HasPrefix(tags[j], "nar-")
-	})
-	for _, tag := range tags {
-		if err := p.uploadTag(ctx, tag, byTag[tag], res); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-type ghRelease struct {
-	ID        int64  `json:"id"`
-	TagName   string `json:"tag_name"`
-	UploadURL string `json:"upload_url"`
-}
-
-type ghAsset struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Size  int64  `json:"size"`
-	State string `json:"state"`
-	// Digest is "sha256:<hex>" (GitHub reports it for assets uploaded since mid-2025; empty for older ones).
-	Digest string `json:"digest"`
-}
-
-// whole reports whether an asset is the file: uploaded, of its length, and of its sha256 where GitHub reports one.
-func (a ghAsset) whole(f devtuf.ReleaseFile) bool {
-	return a.State == "uploaded" && a.Size == f.Length && (a.Digest == "" || f.SHA256 == "" || a.Digest == "sha256:"+f.SHA256)
-}
-
-func (p *Publisher) uploadTag(ctx context.Context, tag string, files []devtuf.ReleaseFile, res *Result) error {
-	rel, err := p.release(ctx, tag)
-	if err != nil {
-		return err
-	}
-	assets, err := p.assets(ctx, rel.ID)
-	if err != nil {
-		return err
-	}
-	have := map[string]ghAsset{}
-	for _, a := range assets {
-		have[a.Name] = a
-	}
-	var todo []devtuf.ReleaseFile
-	for _, f := range files {
-		a, ok := have[f.Name]
-		switch {
-		case ok && a.whole(f):
-			res.Present++
-		case ok:
-			// A broken upload (GitHub keeps a "starter" asset when one is cut off) or other bytes under the name: remove
-			// it, send it again.
-			p.cfg.Log("removing the broken asset %s/%s (%s, %d bytes, %s)", tag, f.Name, a.State, a.Size, a.Digest)
-			if err := p.deleteAsset(ctx, a.ID); err != nil {
-				return err
-			}
-			delete(have, f.Name)
-			todo = append(todo, f)
-		default:
-			todo = append(todo, f)
-		}
-	}
-	if len(have)+len(todo) > MaxAssets {
-		return fmt.Errorf("ghpublish: release %s would have %d assets; GitHub takes %d", tag, len(have)+len(todo), MaxAssets)
-	}
-	if len(todo) > 0 {
-		p.cfg.Log("uploading %d file(s) to %s (%d there already)", len(todo), tag, len(have))
-	}
-	for _, f := range todo {
-		if err := p.upload(ctx, rel, f); err != nil {
-			return err
-		}
-		res.Uploaded = append(res.Uploaded, tag+"/"+f.Name)
-		res.UploadedBytes += f.Length
-	}
-	return nil
-}
-
-// api calls the REST API with retries on 5xx and 429. body: nil, []byte (JSON) or a file.
-func (p *Publisher) api(ctx context.Context, method, u string, body any, contentType string, length int64, out any) (int, error) {
-	var last error
-	for attempt := 0; attempt < p.cfg.Retries; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return 0, ctx.Err()
-			case <-time.After(p.cfg.Backoff * time.Duration(attempt)):
-			}
-		}
-		var rd io.Reader
-		switch b := body.(type) {
-		case []byte:
-			rd = bytes.NewReader(b)
-		case string:
-			f, err := os.Open(b)
-			if err != nil {
-				return 0, err
-			}
-			defer f.Close()
-			rd = f
-		}
-		req, err := http.NewRequestWithContext(ctx, method, u, rd)
-		if err != nil {
-			return 0, err
-		}
-		if rd != nil {
-			req.ContentLength = length
-			req.Header.Set("Content-Type", contentType)
-		}
-		req.Header.Set("Accept", "application/vnd.github+json")
-		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-		req.Header.Set("Authorization", "Bearer "+p.cfg.Token)
-		req.Header.Set("User-Agent", "whombat-release-publisher")
-		resp, err := p.cfg.HTTP.Do(req)
-		if err != nil {
-			last = err
-			continue
-		}
-		data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
-		resp.Body.Close()
-		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
-			last = fmt.Errorf("ghpublish: %s %s: HTTP %d", method, u, resp.StatusCode)
-			continue
-		}
-		if out != nil && resp.StatusCode < 300 && len(data) > 0 {
-			if err := json.Unmarshal(data, out); err != nil {
-				return resp.StatusCode, fmt.Errorf("ghpublish: %s %s: %w", method, u, err)
-			}
-		}
-		if resp.StatusCode >= 300 && resp.StatusCode != http.StatusNotFound {
-			var m struct {
-				Message string `json:"message"`
-			}
-			_ = json.Unmarshal(data, &m)
-			return resp.StatusCode, fmt.Errorf("ghpublish: %s %s: HTTP %d %s", method, u, resp.StatusCode, m.Message)
-		}
-		return resp.StatusCode, nil
-	}
-	return 0, last
-}
-
-func (p *Publisher) repoURL(rest string) string {
-	return strings.TrimSuffix(p.cfg.APIURL, "/") + "/repos/" + p.cfg.Owner + "/" + p.cfg.Repo + "/" + rest
-}
-
-// release returns the release of a tag, creating it (a pre-release, never "latest") when there is none.
-func (p *Publisher) release(ctx context.Context, tag string) (*ghRelease, error) {
-	found, err := p.findRelease(ctx, tag)
-	if err != nil || found != nil {
-		return found, err
-	}
-	var rel ghRelease
-	p.cfg.Log("creating the release %s", tag)
-	body, _ := json.Marshal(map[string]any{"tag_name": tag, "name": tag, "prerelease": true, "make_latest": "false",
-		"body": "Whombat update files (" + tag + "). Boxes read them through the signed metadata at releases.whombat.com."})
-	if _, err := p.api(ctx, http.MethodPost, p.repoURL("releases"), body, "application/json", int64(len(body)), &rel); err != nil {
-		return nil, err
-	}
-	if rel.ID == 0 || rel.UploadURL == "" {
-		return nil, fmt.Errorf("ghpublish: creating %s gave no release", tag)
-	}
-	return &rel, nil
-}
-
-// findRelease returns the release of a tag, nil when there is none.
-func (p *Publisher) findRelease(ctx context.Context, tag string) (*ghRelease, error) {
-	var rel ghRelease
-	code, err := p.api(ctx, http.MethodGet, p.repoURL("releases/tags/"+url.PathEscape(tag)), nil, "", 0, &rel)
-	if err != nil || code != http.StatusOK {
-		return nil, err
-	}
-	return &rel, nil
-}
-
-// Verify checks that GitHub has every file whole (Publisher.Upload's files): an uploaded asset of its name, length and,
-// where GitHub reports one, sha256. It names the first few that aren't.
-func (p *Publisher) Verify(ctx context.Context, files []devtuf.ReleaseFile) error {
-	byTag := map[string][]devtuf.ReleaseFile{}
-	for _, f := range files {
-		byTag[f.Tag] = append(byTag[f.Tag], f)
-	}
-	var bad []string
-	for _, tag := range keysOf(byTag) {
-		have := map[string]ghAsset{}
-		rel, err := p.findRelease(ctx, tag)
-		if err != nil {
-			return err
-		}
-		if rel != nil {
-			assets, err := p.assets(ctx, rel.ID)
-			if err != nil {
-				return err
-			}
-			for _, a := range assets {
-				have[a.Name] = a
-			}
-		}
-		for _, f := range byTag[tag] {
-			if a, ok := have[f.Name]; !ok || !a.whole(f) {
-				bad = append(bad, tag+"/"+f.Name)
-			}
-		}
-	}
-	if len(bad) > 0 {
-		if len(bad) > 5 {
-			bad = append(bad[:5], fmt.Sprintf("and %d more", len(bad)-5))
-		}
-		return fmt.Errorf("ghpublish: GitHub doesn't have these files whole: %s", strings.Join(bad, ", "))
-	}
-	p.cfg.Log("verified %d file(s) on GitHub", len(files))
-	return nil
-}
-
-func keysOf[V any](m map[string]V) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
-
-func (p *Publisher) assets(ctx context.Context, id int64) ([]ghAsset, error) {
-	var all []ghAsset
-	for page := 1; ; page++ {
-		var batch []ghAsset
-		if _, err := p.api(ctx, http.MethodGet, p.repoURL(fmt.Sprintf("releases/%d/assets?per_page=100&page=%d", id, page)), nil, "", 0, &batch); err != nil {
-			return nil, err
-		}
-		all = append(all, batch...)
-		if len(batch) < 100 {
-			return all, nil
-		}
-	}
-}
-
-func (p *Publisher) upload(ctx context.Context, rel *ghRelease, f devtuf.ReleaseFile) error {
-	base, _, _ := strings.Cut(rel.UploadURL, "{")
-	u := base + "?name=" + url.QueryEscape(f.Name)
-	var a ghAsset
-	if _, err := p.api(ctx, http.MethodPost, u, f.Local, "application/octet-stream", f.Length, &a); err != nil {
-		return err
-	}
-	if a.Name != f.Name || a.Size != f.Length {
-		return fmt.Errorf("ghpublish: GitHub stored %s (%d bytes) for %s (%d bytes)", a.Name, a.Size, f.Name, f.Length)
-	}
-	return nil
-}
-
-func (p *Publisher) deleteAsset(ctx context.Context, id int64) error {
-	_, err := p.api(ctx, http.MethodDelete, p.repoURL(fmt.Sprintf("releases/assets/%d", id)), nil, "", 0, nil)
-	return err
 }
 
 // git runs git in the repository directory. The token, when the remote is https, goes in an environment variable
