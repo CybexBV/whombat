@@ -6866,33 +6866,43 @@ without drivers.
   software (…)”).
 - **On the chip:** cage with `WLR_RENDERER=gles2` and `WLR_DRM_DEVICES` on that card (wlroots' own choice would try
   Vulkan next and never pixman; a hybrid laptop's second chip stays untouched), Chromium with `--use-gl=angle
-  --use-angle=gl --render-node-override=<node>` (its usual Linux path, pinned), no forced reduced motion, Chromium's
-  own GPU blocklist and crash fallback as they are, Mesa's shader cache on the kiosk's tmpfs (64 MB at most). The
-  policy `HardwareAccelerationModeEnabled` is on wherever `gpu` is; software adds `--disable-software-rasterizer` to
-  `--disable-gpu`, so Chromium doesn't fall back to SwiftShader.
+  --use-angle=gl --render-node-override=<node> --disable-software-rasterizer` (its usual Linux path, pinned; should its
+  GPU process give up on the chip it composites in software, not in SwiftShader), no forced reduced motion, Chromium's
+  own GPU blocklist as it is, Mesa's shader cache on the kiosk's tmpfs (64 MB at most). The policy
+  `HardwareAccelerationModeEnabled` is on wherever `gpu` is; software adds `--disable-software-rasterizer` (no
+  SwiftShader) and an empty `--render-node-override=` (its browser process doesn't open each chip to look for one) to
+  `--disable-gpu`.
 - **The fallback:** what happened is kept in `/var/lib/whombat-kiosk` (StateDirectory), written and synced before the
-  probe opens the chip: per chip, driver build and kernel a verdict (“trying” until the screen ran a minute in that
-  start of the unit, then “ok”; “failed”), and `current`, the start on the chip under way (its INVOCATION_ID, marked
-  once it ran its minute; a timer left from an earlier start counts for nothing). The chip becomes “failed” when a start
-  ends before its minute without being asked to (cage or Chromium failed or ended by themselves, the probe failed, or
-  the launcher gave up on a choice after 40 s), or when the next start finds an unmarked `current` from another start
-  (it froze the box and was switched off, even on a chip that was “ok”). Once “ok”, a start that ends by itself or a
-  marked `current` found at the next start (the box froze later) is one failure, and the second a day or less after
-  another makes it “failed”. “Failed” draws in software until the chip, the driver build or the kernel changes.
-  ExecStop= first tells a requested stop from one by itself (systemd sets MAINPID only for the first; before Chromium is
-  killed, after which cage may end on its own) and writes its start's INVOCATION_ID, so a stop never counts for another
-  start; ExecStopPost= decides, for its own start only; a lock (not held while the probe runs or udev is awaited) keeps
-  them in turn, a choice whose start was stopped meanwhile changes nothing, and one whose probe answer can't have the
-  lock leaves no trace.
+  probe opens the chip: per chip, driver build and kernel a verdict (“trying” until Chromium drew with the chip for a
+  minute in that start of the unit, then “ok”; “failed”), and `current`, the start on the chip under way (its
+  INVOCATION_ID, marked once it ran its minute). The chip becomes “failed” when a start ends before its minute without
+  being asked to (cage or Chromium failed or ended by themselves, the probe failed, or the launcher gave up on a choice
+  after 40 s), or when the next start finds an unmarked `current` from another start (it froze the box and was switched
+  off, even on a chip that was “ok”). Once “ok”, a start that ends by itself or a marked `current` found at the next
+  start (the box froze later) is one failure, and the second a day or less after another makes it “failed”. “Failed”
+  draws in software until the chip, the driver build or the kernel changes. ExecStop= first tells a requested stop from
+  one by itself (systemd sets MAINPID only for the first; before Chromium is killed, after which cage may end on its
+  own) and writes its start's INVOCATION_ID, so a stop never counts for another start; ExecStopPost= decides, for its
+  own start only; a lock (not held while the probe runs or udev is awaited) keeps them in turn, a stop while the chip is
+  chosen ends the choice and its probe (the launcher passes the signal on), a choice whose start was stopped meanwhile
+  changes nothing, and one whose probe answer can't have the lock leaves no trace.
+  **The watcher** (`whombat-kiosk-gpu-watch`, root, bound to each start on the chip, so nothing of it outlives the
+  start) marks the minute once Chromium's GPU process has the driver mapped, and fails the start when the kernel says
+  that chip (its device, such as 0000:c4:00.0) hung or was reset (amdgpu's, radeon's, i915's, xe's and nouveau's words),
+  when the GPU process is seen twice in a row without the chip (Chromium gave up on it, or its blocklist refused it), or
+  when Chromium hasn't drawn with it after 3 minutes: one failure as above, then a restart of the kiosk outside its
+  start limit.
   In software, cage and Chromium see no drivers (`GBM_BACKENDS_PATH` and the EGL vendor folder empty), as on a box
   without them: Chromium's browser process opens render nodes through GBM even with `--disable-gpu`.
   With the chip `StartLimitBurst` is 4: the start that failed on the chip doesn't shorten the software starts before
   the text console takes tty1 (CG-05).
 - **By hand:** `whombat.kiosk.render=software` or `=gpu` on the kernel's command line, or that word in
   `/var/lib/whombat-kiosk/render` (support), overrides the choice; `gpu` ignores an earlier failure but not the probe.
-- **Not covered:** a screen that freezes while everything keeps running (a GPU reset cage doesn't handle) isn't
-  noticed; the override is the way out. Chromium's GPU process falling back by itself keeps the motion on in software.
-- **Checks:** `checks.graphics-load` opens every driver library and manifest (nothing missing, no unresolved
-  symbol) and starts the probe; `checks.kiosk-render` runs the choice against made-up machines (Home's AMD, Intel, a hybrid laptop,
+- **Not covered:** a screen that stays black or still while the chip, the kernel and Chromium all report nothing wrong
+  isn't noticed; the override is the way out. Nothing has run on Intel or NVIDIA hardware yet.
+- **Checks:** `checks.graphics-load` opens every driver library and manifest (nothing missing, no unresolved symbol) and
+  starts the probe; `checks.kiosk-render` runs the choice against made-up machines (Home's AMD, Intel, a hybrid laptop,
   NVIDIA, VMs with and without a host chip, a server's BMC, the overrides, every verdict); `checks.console` the wiring;
-  `console-self` that a VM's bochs draws in software and that a requested restart forgets a try while a crash fails it.
+  `console-self` that a VM's bochs draws in software that a requested restart forgets a try while a crash fails it, and
+  that the watcher fails a start on its chip's reset in the kernel's log (not another device's) and on a Chromium that
+  doesn't draw with the chip.

@@ -145,16 +145,21 @@ let
   # claim screen); under reduced motion they stand still, as on the claimed screen (~4 %). The launcher says which
   # (WHOMBAT_KIOSK_RENDER).
   # Not SwiftShader either (the policy allows the GPU wherever `gpu` is on): Chromium's own compositing in software.
+  # An empty render node: its browser process doesn't open each chip to look for one (a chip that hung stays shut).
   softwareFlags = [
     "--disable-gpu"
     "--force-prefers-reduced-motion"
     "--disable-software-rasterizer"
+    "--render-node-override="
   ];
   # On the chip (NX-531): Chromium's usual Linux path pinned (ANGLE on the driver's OpenGL through EGL and GBM; the
-  # probe tried the same driver through OpenGL ES), on the render node of the card that drives the display.
+  # probe tried the same driver through OpenGL ES), on the render node of the card that drives the display. Should its
+  # GPU process give up on the chip, it composites in software rather than in SwiftShader, and the watcher (gpuWatch)
+  # sees it and restarts the kiosk in software, with reduced motion.
   gpuFlags = [
     "--use-gl=angle"
     "--use-angle=gl"
+    "--disable-software-rasterizer"
   ];
   # The loops' Chromium command (bash): software flags unless the launcher chose the graphics chip.
   chromiumCommand = ''
@@ -297,6 +302,21 @@ let
       pkgs.whombat-gpu-probe
     ];
     text = builtins.readFile ../packages/graphics/kiosk-render.sh;
+  };
+
+  # While the kiosk draws with the chip: the kernel's word that it hung, and whether Chromium still draws with it
+  # (NX-531). Root, beside the kiosk's unit.
+  gpuWatch = pkgs.writeShellApplication {
+    name = "whombat-kiosk-gpu-watch";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.util-linux
+      pkgs.procps
+      pkgs.gnugrep
+      config.systemd.package
+      renderTool
+    ];
+    text = builtins.readFile ../packages/graphics/kiosk-gpu-watch.sh;
   };
 
   # A portrait panel turned to landscape (NX-164, `transform`), through cage's wlr-output-management, before Chromium
@@ -768,16 +788,28 @@ let
       render=software
       ${lib.optionalString cfg.gpu ''
         # Bounded: a probe stuck in the driver must not keep tty1 black (the text console only comes once this fails).
-        if ! choice=$(timeout -k 5 40 whombat-kiosk-render choose); then
+        # A stop meanwhile ends the choice and its probe too (timeout passes the signal on to its process group); the
+        # launcher then ends by the signal, as a stop expects.
+        timeout -k 5 40 whombat-kiosk-render choose >"$RUNTIME_DIRECTORY/choice" &
+        chooser=$!
+        trap 'kill -TERM "$chooser" 2>/dev/null || true; wait "$chooser" || true; trap - TERM; kill -TERM $$' TERM INT HUP
+        if wait "$chooser"; then
+          choice=$(head -c 4096 "$RUNTIME_DIRECTORY/choice")
+        else
           whombat-kiosk-render abandon || true
           choice="software (the choice failed or took too long)"
         fi
+        trap - TERM INT HUP
         read -r render card node drv key renderer <<<"$choice"
         if [ "$render" = gpu ]; then
           echo "whombat-kiosk: drawing with the graphics chip ($drv on $card: $renderer)" >&2
+          # For the watcher: the chip's device as the kernel's messages name it, and this start.
+          device=$(readlink -f "/sys/class/drm/$card/device")
+          printf 'gpu %s %s %s\n' "''${device##*/}" "$key" "''${INVOCATION_ID:-none}" >"$RUNTIME_DIRECTORY/render"
         else
           render=software
           echo "whombat-kiosk: drawing in software ''${choice#software }" >&2
+          echo software >"$RUNTIME_DIRECTORY/render"
         fi
       ''}
 
@@ -806,9 +838,7 @@ let
           if [ "$drv" = nouveau ]; then
             export MESA_LOADER_DRIVER_OVERRIDE=zink VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/nouveau_icd.x86_64.json
           fi
-          # A minute on the chip without a failure, in this start of the unit: it stays. (This timer may outlive
-          # cage in the session; the start it names is gone then, and it changes nothing.)
-          (sleep 60 && whombat-kiosk-render ok "$key" "''${INVOCATION_ID:-none}") </dev/null &
+          # Whether it stays on the chip is the watcher's (gpuWatch): a minute of Chromium drawing with it.
         else
           # In software as on a box without drivers: neither cage nor Chromium's browser process (which opens render
           # nodes through GBM even with --disable-gpu) touches a chip that may have hung.
@@ -983,6 +1013,13 @@ in
       readOnly = true;
       internal = true;
       description = "whombat-kiosk-render (checks.kiosk-render runs it against made-up machines).";
+    };
+    gpuWatch = mkOption {
+      type = types.package;
+      default = gpuWatch;
+      readOnly = true;
+      internal = true;
+      description = "whombat-kiosk-gpu-watch (checks.console builds it, console-self runs it).";
     };
     browser = mkOption {
       type = types.str;
@@ -1190,6 +1227,45 @@ in
         ];
         LimitCORE = 0;
         MemoryMax = "32M";
+      };
+    };
+
+    # Beside each start of the kiosk on the graphics chip (NX-531): it ends with that start (BindsTo=) and comes again
+    # with the next. Root: the kernel's log, Chromium's GPU process (not dumpable), restarting the kiosk.
+    systemd.services.whombat-kiosk-gpu-watch = lib.mkIf cfg.gpu {
+      description = "Watch the graphics chip the kiosk draws with";
+      wantedBy = [ "whombat-kiosk.service" ];
+      bindsTo = [ "whombat-kiosk.service" ];
+      after = [ "whombat-kiosk.service" ];
+      serviceConfig = {
+        ExecStart = "${gpuWatch}/bin/whombat-kiosk-gpu-watch";
+        Restart = "no";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = [ "-/var/lib/whombat-kiosk" ];
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateNetwork = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        RestrictNamespaces = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        # The kiosk's files (0700, its user's), Chromium's GPU process, and whombat-kiosk-render as the kiosk's user.
+        CapabilityBoundingSet = [
+          "CAP_DAC_READ_SEARCH"
+          "CAP_SYS_PTRACE"
+          "CAP_SETUID"
+          "CAP_SETGID"
+        ];
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        SystemCallArchitectures = "native";
+        MemoryMax = "64M";
       };
     };
 
