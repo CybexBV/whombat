@@ -269,7 +269,9 @@ describe('keep aside', () => {
     await sale(admin, '2025-02-01', 100_000);
     await fileAsComputed(admin, '2025-Q1');
     for (const period of ['2025-03', '2025-04'])
-      expect((await t.commit(IDS.mara, financeClosePeriod, { administrationId: admin, period })).status).toBe('ok');
+      expect((await t.commit(IDS.mara, financeClosePeriod, { administrationId: admin, period })).status).toBe(
+        'ok',
+      );
     const moved = await kit.settlementOf(admin, '2025-Q1');
     expect(moved?.entryDate).toBe('2025-05-01');
     await approve(moved?.id as string);
