@@ -202,7 +202,7 @@ export const financePurchasePair = financeCommand({
           ownerId,
         );
         reversalEntryId = out.entryId;
-        if (!out.replay) await afterReversal(tx, ctx, out.reversedEntryId);
+        if (!out.replay) await afterReversal(tx, ctx, out.reversedEntryId, ownerId);
       } else {
         await tx
           .update(financeProposals)

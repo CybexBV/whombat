@@ -136,17 +136,16 @@ async function readAccountantReport(
     receiptItems,
     pairItems,
     vatSchemes,
-  ] =
-    await Promise.all([
-      loadSuspenseClearing(db, admin.id),
-      classifyBankLineEntries(db, admin, chart, from, to, protocolMinor),
-      checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
-      checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
-      checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
-      readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
-      readsFinanceRematch(protocolMinor) ? purchasePairItems(db, admin.id, from, to) : [],
-      loadAdminVatSchemes(db, admin),
-    ]);
+  ] = await Promise.all([
+    loadSuspenseClearing(db, admin.id),
+    classifyBankLineEntries(db, admin, chart, from, to, protocolMinor),
+    checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
+    checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
+    checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
+    readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
+    readsFinanceRematch(protocolMinor) ? purchasePairItems(db, admin.id, from, to) : [],
+    loadAdminVatSchemes(db, admin),
+  ]);
 
   const items: AccountantReportItem[] = [];
 
