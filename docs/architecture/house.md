@@ -718,7 +718,7 @@ Decisions: [house-members.md](../decisions/house-members.md) (the category, memb
   capability's hours, at most 744 a record, read in keyset pages of 5,000 rows). Records name devices and capabilities
   `device` and `capability`. Never in it: `house_actions`, live device state, 5-minute history, removed members, and
   room screen credentials. House automations travel in `automations.jsonl`.
-- **The house service's copy** (`apps/server/src/backups/house-service.ts`, `apps/house/src/store/copy.ts`): when the
+- **The house service's copy** (`apps/server/src/backups/house-service.ts`, `apps/house/src/host/copies.ts`, `apps/house/src/store/copy.ts`): when the
   house service is set up and running, or a house needs it, making a file asks it for `copy.export`: its instances with
   their settings and keys opened, the devices each last reported, its own key-value scopes (the Apple Home pairing),
   and its instances' data folders as a ustar it writes to `<state>/copies/out-<id>.tar` (0600). The server reads that
