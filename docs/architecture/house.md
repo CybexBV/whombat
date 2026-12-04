@@ -192,8 +192,11 @@ commit pipeline in commit-then-act form:
 - The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
   topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
   both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
-  own name), how a reading reads, and what “Add to For you” offers; `format.ts` words every status in English and
-  Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
+  own name), how a reading reads, and what “Add to For you” offers (paged from `house.devices`, searched once the
+  house doesn't fit one page); `page.ts` words the Technical row and tile from the house's own Technical devices,
+  says what a pinned device tile looks like and does by its capability, and which door buttons show (kept, switched
+  off, while a source is down); `useHouseTapState().runOnce` sends a door's or a blind's command once until the box
+  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
   app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
