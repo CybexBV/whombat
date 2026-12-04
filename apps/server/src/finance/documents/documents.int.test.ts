@@ -35,6 +35,7 @@ import { useTestServer } from '../../test/harness';
 import { minimalPdfPages } from '../../test/pdf';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
+import { draftStrandedDossiers } from '../booking/dossiers';
 import { financeStoreUpload } from '../commands/documents';
 import { normalizeCounterpartyName } from '../counterparties';
 import { onFinanceHook } from '../hooks';
@@ -951,7 +952,10 @@ describe('an invoice an older reader read', () => {
       .where(eq(financeDossiers.id, drafted.id));
 
     expect(await readStoredAgain(t.services)).toMatchObject({ failed: 0 });
-    stop = startFinance(t.services);
+    expect(await dossierOf(documentId)).toMatchObject({ status: 'ready' });
+    expect(await liveProposals(drafted.id)).toEqual([]);
+    // Booking drafts it again: here as after a restart, since Finance is stopped while the test reads.
+    expect(await draftStrandedDossiers(t.services, TEST_BURROW_ID)).toBeGreaterThanOrEqual(1);
     await t.services.background.settle();
     const after = await dossierOf(documentId);
     expect(after).toMatchObject({ status: 'proposed', fields: { invoiceNumber: 'HM-1006' } });
