@@ -11,7 +11,7 @@
  * - Owner-only access (members & admins refused `unknown_op`), request-vs-stream refusal (`use_export_stream`),
  *   Finance off refusal, and a switch-off that cuts a package mid-stream (`STREAM_RESET.forbidden`);
  * - Non-EUR (`USD`) omission of VAT/comparison reports, missing-original graceful omission, extensible `extraSections`
- *   hook for item 14 (`vat_filing`), and realistic scale streaming (160 documents / ~40 MiB + 600 journal lines)
+ *   hook (`vat_filing`), and realistic scale streaming (160 documents / ~40 MiB + 600 journal lines)
  *   proving bounded memory (heap and buffers) with one original open at a time.
  *
  * Needs Postgres: reads real journal entries, dossiers, bank statements, differences and imports inside a snapshot,
@@ -865,7 +865,7 @@ describe('Finance period package for the accountant', () => {
       expect(left.message, left.path).toBe(tServer('nl-NL', key));
       expect(left.message, left.path).not.toBe(tServer('en-GB', key));
     }
-    expect(nlManifest.sections.vat_filing?.note).toBe(tServer('nl-NL', 'finance.package.section.vat_filing'));
+    expect(nlManifest.sections.vat_filing?.note).toBe(tServer('nl-NL', 'finance.package.vatFilingNone'));
   });
 
   it('streams a realistic 160-document (~40 MiB) and 600-line journal package with bounded memory', async () => {

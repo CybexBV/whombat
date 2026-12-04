@@ -94,7 +94,7 @@ import { alreadyCompressed, mayNeedZip64, streamZip, utf8Source, type ZipStreamE
 /** How many journal lines are read per query page when streaming `reports/journal.csv`. */
 const DEFAULT_JOURNAL_PAGE_ROWS = 1_000;
 
-/** Context handed to extensible package sections (such as item 14's future `vat_filing` section). */
+/** Context handed to the package's extra sections (the filed VAT returns, `vat-filing/package.ts`). */
 export interface PeriodPackageSectionContext {
   administration: AdministrationRow;
   period: PackagePeriodKey;
@@ -102,12 +102,14 @@ export interface PeriodPackageSectionContext {
   from: FinanceDate;
   to: FinanceDate;
   today: FinanceDate;
+  /** The box's, for the day a document arrived. */
+  timeZone: string;
   exp: number;
 }
 
 /**
- * Extension point for later Finance releases (specifically item 14: VAT return filed & settled) to add files
- * and manifest records to the period package without rewriting the streaming ZIP pipeline.
+ * A section another part of Finance adds to the period package (the filed VAT returns, `vat-filing/package.ts`): its
+ * files and manifest records, without rewriting the streaming ZIP pipeline.
  */
 export interface PeriodPackageSection {
   id: FinancePackageSectionId;
@@ -129,7 +131,7 @@ export interface PeriodPackageOptions {
   /** The size of the pieces the ZIP is sent in (see `streamZip`). */
   pieceBytes?: number;
   journalPageRows?: number;
-  /** Additional package sections to include (room for item 14's `vat_filing` section). */
+  /** Additional package sections to include (the download passes the filed VAT returns' `vat_filing`). */
   extraSections?: readonly PeriodPackageSection[];
 }
 
@@ -674,6 +676,7 @@ export async function* streamPeriodPackage(
     from: bounds.from,
     to: bounds.to,
     today,
+    timeZone,
     exp,
   };
   const stop = () => {
@@ -996,7 +999,7 @@ export async function* streamPeriodPackage(
       to: bounds.to,
     });
 
-    // 8. Extensible sections (room for item 14's `vat_filing` records).
+    // 8. Extra sections (the filed VAT returns' `vat_filing` records).
     for (const sec of extraSections) {
       yield* sec.entries(snapshot.extraData.get(sec.id), sectionCtx, recordFile, recordOmission);
     }
@@ -1011,13 +1014,18 @@ export async function* streamPeriodPackage(
         included: countSection('vat_filing') > 0,
         fileCount: countSection('vat_filing'),
         ...(countSection('vat_filing') === 0
-          ? { note: tServer(locale, 'finance.package.section.vat_filing') }
+          ? { note: tServer(locale, 'finance.package.vatFilingNone') }
           : {}),
       },
     };
     for (const sec of extraSections) {
       const n = countSection(sec.id);
-      sections[sec.id] = { included: n > 0, fileCount: n, ...(sec.note ? { note: sec.note } : {}) };
+      // A section's note says why it is empty.
+      sections[sec.id] = {
+        included: n > 0,
+        fileCount: n,
+        ...(sec.note && n === 0 ? { note: sec.note } : {}),
+      };
     }
 
     const manifest: FinancePackageManifest = {

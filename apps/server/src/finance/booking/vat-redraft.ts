@@ -109,7 +109,8 @@ async function redraft(
 
 /**
  * After the dated schemes (or `vatFiling`) of a business changed: makes again every untouched purchase draft whose
- * document's day changed between a standard day and a KOR or exempt day. Returns how many were made again.
+ * document's day, or the day it books on (a late purchase books on the day it arrived), changed between a standard day
+ * and a KOR or exempt day. Returns how many were made again.
  */
 export async function redraftForSchemeChange(
   tx: Tx,
@@ -125,8 +126,9 @@ export async function redraftForSchemeChange(
   const receipts: string[] = [];
   const redrafted: string[] = [];
   for (const item of await untouchedDocumentDrafts(tx, adminId, PURCHASE_KINDS)) {
-    const day = item.dossier.fields.issueDate;
-    if (!day || noReturnsOn(before, day) === noReturnsOn(after, day)) continue;
+    // A late purchase books on another day than its document's: either day's scheme can make its draft another.
+    const days = [item.dossier.fields.issueDate, item.proposal.entryDate].filter((d): d is string => !!d);
+    if (days.every((day) => noReturnsOn(before, day) === noReturnsOn(after, day))) continue;
     const dossier = await receiptForSchemeChange(tx, ctx, item.dossier, after);
     if (dossier !== item.dossier) receipts.push(dossier.id);
     if (await redraft(tx, ctx, { ...item, dossier })) {

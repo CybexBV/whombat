@@ -31,6 +31,7 @@ import {
   FINANCE_AI_READING_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
@@ -44,6 +45,7 @@ import {
   receiptAiWaits,
   withAiShown,
 } from './aiReadingModel';
+import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
@@ -116,6 +118,8 @@ export function DossierScreen({
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const [typing, setTyping] = useState(false);
+  // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
+  const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
@@ -419,6 +423,20 @@ export function DossierScreen({
               onTypeReceipt={canType ? () => setTyping(true) : null}
             />
           )}
+          {arrivalOn &&
+          !dossier.setAside &&
+          dossier.administrationId &&
+          (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
+            <DossierArrival
+              key={dossier.id}
+              burrow={burrow}
+              dossierId={dossier.id}
+              issueDate={dossier.fields.issueDate}
+              fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
+              booked={dossier.status === 'booked'}
+              fmt={fmt}
+            />
+          ) : null}
           <section className={fin.card} data-finance-fields="">
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>

@@ -111,6 +111,7 @@ export * from './finance-pays-item.js';
 export * from './finance-receipts.js';
 export * from './finance-todo.js';
 export * from './finance-uploads.js';
+export * from './finance-vat-filing.js';
 export * from './finance-year-end.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';

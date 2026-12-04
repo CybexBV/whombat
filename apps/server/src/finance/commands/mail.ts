@@ -276,6 +276,11 @@ export const financeMailRecord = financeCommand({
     rfcMessageId: z.string().min(1).max(998).nullable(),
     /** The address the message came from (lower case), kept with its documents to tell a sender Finance knows. */
     sender: z.string().min(1).max(320).nullable().optional(),
+    /**
+     * When the mailbox received it, as the provider dates it (backfilled mail too): the day the business received the
+     * invoice, which decides the VAT return its input VAT goes in. Kept with its documents.
+     */
+    receivedAt: z.string().datetime().nullable().optional(),
     status: z.enum(['stored', 'retry', 'gone', 'no_documents', 'skipped']),
     attempts: z.number().int().nonnegative(),
     nextAttemptAt: z.string().datetime().nullable(),
@@ -328,6 +333,7 @@ export const financeMailRecord = financeCommand({
               messageId: input.messageId,
               rfcMessageId: input.rfcMessageId,
               sender: input.sender ?? null,
+              receivedAt: input.receivedAt ?? null,
               attachmentId: doc.attachmentId,
               adminIds: source.adminIds,
             },

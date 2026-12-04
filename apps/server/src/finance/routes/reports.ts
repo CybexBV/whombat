@@ -32,6 +32,7 @@ import {
 import { financeCsv } from '../reports/csv';
 import { packageFileName, packagePeriodBounds, streamPeriodPackage } from '../reports/package';
 import { vatReport } from '../reports/vat';
+import { vatFilingPackageSection } from '../vat-filing/package';
 
 const F = api.finance;
 
@@ -138,8 +139,14 @@ export const financeReportRoutes: RouteDef[] = [
           query.period,
           today,
           access.burrow.timeZone,
-          // Pieces the size of one session DATA frame, so none is split in two.
-          { now: services.clock(), signal, locale, pieceBytes: STREAM_DATA_CHUNK_BYTES },
+          // Pieces the size of one session DATA frame, so none is split in two; with the returns marked filed.
+          {
+            now: services.clock(),
+            signal,
+            locale,
+            pieceBytes: STREAM_DATA_CHUNK_BYTES,
+            extraSections: [vatFilingPackageSection(locale)],
+          },
         ),
       {
         onStart: (stop) => whenFinanceOff(services, burrowId, stop),

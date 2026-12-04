@@ -178,9 +178,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 extends house automations with light white levels, trigger ids and
  * `trigger` conditions, calendar `months` on time checks, live reading `parts` on notify steps, and `source` on
  * `set_media`; minor 70 is the screens' Software page (the `software` widget and its `flows` view); minor
- * 71 is opt-in per-business AI reading for receipt photos and unreadable PDFs (`FINANCE_AI_READING_MINOR`).
+ * 71 is opt-in per-business AI reading for receipt photos and unreadable PDFs (`FINANCE_AI_READING_MINOR`); minor 72 is a VAT return
+ * marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`, `finance.vatFile`,
+ * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
+ * `finance.dossierArrivalSet`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 71 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 72 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -486,6 +489,16 @@ export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 69;
  * none of the new ops or fields.
  */
 export const FINANCE_AI_READING_MINOR = 71;
+
+/**
+ * Session protocol minor (major 5) for a VAT return marked *Filed* (`finance.vatFiling`, `finance.vatFile`,
+ * `finance.vatFilingUndo`), *Set aside* on the Overview (`setAside`, `finance.taxAssessments`,
+ * `finance.taxAssessmentSet`), the payment reference's reading on quick answers (`reference`), the VAT items of the
+ * list for your accountant and the day a purchase document arrived (`finance.dossierArrival`,
+ * `finance.dossierArrivalSet`). Below it the new fields and items are left out and the web hides *Filed*, *Set aside*
+ * and the arrival question.
+ */
+export const FINANCE_VAT_FILED_MINOR = 72;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

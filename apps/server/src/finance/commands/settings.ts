@@ -88,6 +88,7 @@ import {
   resolveAccountSave,
   roleVisibleTo,
 } from '../roles';
+import { storeSettledPeriods } from '../vat-filing/refresh';
 import {
   loadAdminVatSchemes,
   replaceVatSchemes,
@@ -619,6 +620,8 @@ export const financeUpdateAdministration = financeCommand({
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
     const from = schemeResolution.schemeEffectiveFrom ?? (dated ? (explicitFrom ?? nowDay) : null);
+    // Settlements booked by hand keep the VAT period they count for under the cadence that held so far.
+    if (changed.vatPeriod) await storeSettledPeriods(tx, ctx, row.id);
     const [updated] = await tx
       .update(financeAdministrations)
       .set({ ...nextChanges, version: row.version + 1, updatedAt: ctx.now })

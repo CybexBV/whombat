@@ -667,8 +667,8 @@ export const FINANCE = splitPairs({
     'These balances add up to more than Whombat can count exactly.',
     'Deze saldi lopen op tot meer dan Whombat precies kan tellen.',
   ],
-  'finance.package.section.vat_filing': [
-    'Room for the VAT returns as filed and paid, in a later version.',
-    'Ruimte voor de btw-aangiften zoals ingediend en betaald, in een latere versie.',
+  'finance.package.vatFilingNone': [
+    'No VAT return in these dates is marked filed in Whombat.',
+    'Geen btw-aangifte in deze periode staat in Whombat als ingediend.',
   ],
 });

@@ -56,8 +56,14 @@ import { openItems } from '../booking/facts';
 import { type IbanHolders, ibanHoldersOf, pairDocumentOf, pairLineFacts } from '../booking/pairs';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
+import { vatAccountantItems } from '../vat-filing/accountant';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import { type AdministrationRow, readsFinanceReceipts, readsFinanceRematch } from '../views';
+import {
+  type AdministrationRow,
+  readsFinanceReceipts,
+  readsFinanceRematch,
+  readsFinanceVatFiled,
+} from '../views';
 import {
   checkAccountantBalances,
   checkAccountantDocsAnomaliesAndGaps,
@@ -136,6 +142,7 @@ async function readAccountantReport(
     receiptItems,
     pairItems,
     vatSchemes,
+    vatFiled,
   ] = await Promise.all([
     loadSuspenseClearing(db, admin.id),
     classifyBankLineEntries(db, admin, chart, from, to, protocolMinor),
@@ -145,6 +152,8 @@ async function readAccountantReport(
     readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
     readsFinanceRematch(protocolMinor) ? purchasePairItems(db, admin.id, from, to) : [],
     loadAdminVatSchemes(db, admin),
+    // Filed returns' items, for an app that reads them.
+    readsFinanceVatFiled(protocolMinor) ? vatAccountantItems(db, burrowId, admin, from, to, today) : null,
   ]);
 
   const items: AccountantReportItem[] = [];
@@ -171,8 +180,11 @@ async function readAccountantReport(
     });
   }
 
-  // 2. Unpaired clearing memorials dated in `[from, to]`.
-  for (const m of suspense.unpairedMemorials) {
+  // 2. Unpaired clearing memorials dated in `[from, to]`. A filed return's settlement takes no part in pairing and
+  // lists its difference on suspense as its own item; an app from before that sees its lines here.
+  for (const m of vatFiled
+    ? suspense.unpairedMemorials
+    : [...suspense.unpairedMemorials, ...suspense.vatSettlementLines]) {
     if (m.entryDate < from || m.entryDate > to) continue;
     items.push({
       kind: 'suspense_unpaired_memorial',
@@ -232,6 +244,7 @@ async function readAccountantReport(
     ...docAnomalyGapItems,
     ...receiptItems,
     ...pairItems,
+    ...(vatFiled?.items ?? []),
   );
 
   return {

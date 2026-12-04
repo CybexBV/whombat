@@ -91,6 +91,7 @@ import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
+import { financeVatFilingEndpoints } from './finance-vat-filing.js';
 import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -1415,6 +1416,7 @@ export const financeEndpoints = {
     contentType: 'text/csv',
   }),
   ...financePackageEndpoints,
+  ...financeVatFilingEndpoints,
 
   // Mail intake and its test run (session minor 35).
   ...financeMailEndpoints,

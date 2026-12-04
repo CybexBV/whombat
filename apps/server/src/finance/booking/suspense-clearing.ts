@@ -9,6 +9,8 @@
  *   memorial with three suspense lines all count, while one memorial of their total clears none);
  * - Pairing runs over all dates, while a period view (`to`) treats a line as cleared only when its memorial is dated
  *   on or before `to`;
+ * - A filed VAT return's settlement takes no part in pairing: what it puts on suspense is the return's own difference,
+ *   listed for the accountant as such, and never clears a bank line that happens to have the opposite amount;
  * - Also computes Overview's fiscal-year waiting payment count, BV corporate-tax check, and VAT's narrower incoming
  *   payment counts (shared by `overview.ts`, `reports/vat.ts` and `reports/accountant.ts`).
  */
@@ -25,6 +27,7 @@ import {
   financePostings,
   financeProposals,
 } from '../../db/schema/index';
+import { settlementEntries } from '../vat-filing/facts';
 import type { AdministrationRow } from '../views';
 import { NOT_IMPORTED_OPENING_SQL, NOT_REVERSED_ENTRY_SQL } from './answers-payroll';
 
@@ -142,14 +145,26 @@ export function isSuspenseUnclearedAsOf(entry: PairedSuspenseEntry, periodEnd: F
 export async function loadSuspenseClearing(
   db: Reader,
   adminId: string,
-): Promise<SuspensePairingResult & { suspenseAccountIds: string[] }> {
+): Promise<
+  SuspensePairingResult & {
+    suspenseAccountIds: string[];
+    /** The suspense lines of filed VAT returns' settlements, kept out of pairing. */
+    vatSettlementLines: ClearingMemorialLineInput[];
+  }
+> {
   const suspenseAccounts = await db
     .select({ id: financeAccounts.id, code: financeAccounts.code, name: financeAccounts.name })
     .from(financeAccounts)
     .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.role, 'suspense')));
 
   if (suspenseAccounts.length === 0) {
-    return { entries: [], unpairedMemorials: [], pairedByAmount: false, suspenseAccountIds: [] };
+    return {
+      entries: [],
+      unpairedMemorials: [],
+      pairedByAmount: false,
+      suspenseAccountIds: [],
+      vatSettlementLines: [],
+    };
   }
   const suspenseIds = suspenseAccounts.map((a) => a.id);
   const suspenseById = new Map(suspenseAccounts.map((a) => [a.id, a]));
@@ -169,7 +184,13 @@ export async function loadSuspenseClearing(
       ),
     );
   if (entryIdsRows.length === 0) {
-    return { entries: [], unpairedMemorials: [], pairedByAmount: false, suspenseAccountIds: suspenseIds };
+    return {
+      entries: [],
+      unpairedMemorials: [],
+      pairedByAmount: false,
+      suspenseAccountIds: suspenseIds,
+      vatSettlementLines: [],
+    };
   }
 
   const entryIds = entryIdsRows.map((r) => r.entryId);
@@ -209,6 +230,8 @@ export async function loadSuspenseClearing(
 
   const candidates: SuspenseEntryInput[] = [];
   const memorialLines: ClearingMemorialLineInput[] = [];
+  const vatSettlementLines: ClearingMemorialLineInput[] = [];
+  const vatSettlements = await settlementEntries(db, adminId);
 
   for (const [entryId, entryRows] of byEntry) {
     const first = entryRows[0];
@@ -223,13 +246,15 @@ export async function loadSuspenseClearing(
     const isFallback = isUneditedV1 && origin?.kind === 'fallback';
 
     if (!hasBankLine && !hasDocument) {
-      // Qualifying clearing memorial: each individual suspense line clears one bank line by exact opposite amount.
+      // Qualifying clearing memorial: each individual suspense line clears one bank line by exact opposite amount. A
+      // filed return's settlement is kept apart.
+      const into = vatSettlements.has(entryId) ? vatSettlementLines : memorialLines;
       for (const r of entryRows) {
         const acc = suspenseById.get(r.accountId);
         if (!acc) continue;
         const signed = r.debit - r.credit;
         if (signed === 0) continue;
-        memorialLines.push({
+        into.push({
           entryId,
           entryNumber: first.entryNumber,
           entryDate: first.entryDate,
@@ -275,6 +300,7 @@ export async function loadSuspenseClearing(
   return {
     ...pairSuspenseClearing(candidates, memorialLines),
     suspenseAccountIds: suspenseIds,
+    vatSettlementLines,
   };
 }
 

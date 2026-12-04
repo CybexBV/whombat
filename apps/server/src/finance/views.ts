@@ -39,6 +39,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
@@ -124,6 +125,9 @@ export const readsFinanceCostAnswers = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads opt-in per-business AI reading fields and `'ai'` field evidence. */
 export const readsFinanceAiReading = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_AI_READING_MINOR;
+/** Whether a session at `minor` reads a VAT return marked filed, *Set aside*, a payment reference's reading and the VAT accountant items. */
+export const readsFinanceVatFiled = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_VAT_FILED_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

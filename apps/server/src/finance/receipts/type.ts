@@ -41,6 +41,7 @@ import { documentFormat } from '../documents/read';
 import { newDossierRow, saveDossier } from '../documents/save';
 import type { DossierRow } from '../documents/views';
 import { financeCommand, publishFinanceChanged } from '../module';
+import { receiptArrival } from '../vat-filing/late';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { ProposalRow } from '../views';
 import { ensureReceiptAccount } from './accounts';
@@ -221,10 +222,29 @@ export const financeReceiptType = financeCommand({
     });
     if (create && documentId) await attach(tx, ctx, saved.row.id, documentId, 'original');
     await linkWaitingCreditNotes(tx, ctx, saved.row);
+    // Typed only after the VAT return of the day it books on was marked filed, it reached the books today and is booked
+    // as a late purchase, leaving that return as filed.
+    const arrivedOn = await receiptArrival(
+      tx,
+      adminId,
+      day,
+      dayIn(ctx.now, ctx.burrow.timeZone),
+      saved.row.arrivedOn,
+    );
+    const typedRow =
+      arrivedOn === saved.row.arrivedOn
+        ? saved.row
+        : ((
+            await tx
+              .update(financeDossiers)
+              .set({ arrivedOn })
+              .where(eq(financeDossiers.id, saved.row.id))
+              .returning()
+          )[0] ?? saved.row);
 
     let proposal: ProposalRow | null = null;
-    if (saved.row.status === 'ready') {
-      const out = await draftFromDossier(tx, ctx, saved.row, 'rule');
+    if (typedRow.status === 'ready') {
+      const out = await draftFromDossier(tx, ctx, typedRow, 'rule');
       if ('proposal' in out) {
         proposal = out.proposal;
         await ctx.emit({
