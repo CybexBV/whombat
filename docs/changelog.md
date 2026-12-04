@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- On your Whombat’s own screen the Software page’s token ribbons move too, and a thread waiting on a command or a
+  helper gets no ribbon.
 - The Software page shows Gemini's tokens too, and draws each model's tokens as flowing ribbons into the threads and
   the council using them right now, Gemini helpers included; quiet work gets no line.
 - Finance asks which business an invoice is for when it names one of your businesses but carries another's VAT

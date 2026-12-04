@@ -341,10 +341,11 @@ describe('the threads at work and the council', () => {
     expect(r.refreshS).toBe(10);
     const view = DeskWidgetView.parse(r.view);
     if (view.kind !== 'flows') throw new Error('not flows');
+    // Claude answers its two threads, the helper and Opus's seat; Gemini sends nothing now, so Neon answers nothing.
     expect(view.makers.map((m) => [m.id, m.busy, m.rate])).toEqual([
-      ['claude', 3, 41.3],
+      ['claude', 4, 41.3],
       ['openai', 0, 0],
-      ['gemini', 1, 0],
+      ['gemini', 0, 0],
     ]);
     expect(view.makers[0]?.models).toBe('Opus 5.5 · Fable 5.2');
     expect(view.makers[0]?.to?.map((o) => o.to)).toEqual(['code', 'whombat']);
@@ -656,6 +657,8 @@ describe('where the tokens go now', () => {
       { threadId: 'lead', title: 'Lead', status: 'running', updatedAt: now(5) },
       { threadId: 'b', title: 'Room screens', status: 'running', updatedAt: now(5) },
       { threadId: 'q', title: 'Quiet', status: 'running', updatedAt: now(600) },
+      // Held by its own command (a land) since a moment ago: it asks Claude for nothing now.
+      { threadId: 'w', title: 'Landing', status: 'waiting', updatedAt: now(5) },
       {
         threadId: 'h1',
         title: 'Helper',
@@ -669,8 +672,6 @@ describe('where the tokens go now', () => {
       reviewer('r1', 'Sol', 'gpt-6.2-sol', 'codex', 'running'),
       reviewer('r3', 'Neon', 'gemini-4-neon', 'antigravity', 'running'),
     ]);
-    const parts = codeParts(read, null, 'en');
-    expect(parts.helping).toEqual({ claude: 0, openai: 0, gemini: 1 });
     const view = softwareView('w_soft', {
       title: 'Software',
       models: {
@@ -712,13 +713,16 @@ describe('where the tokens go now', () => {
         { from: 'gemini', rate: 15 },
       ],
       Quiet: undefined,
+      Landing: undefined,
     });
     expect(parsed.council?.inflow).toEqual([
       { from: 'openai', rate: 10 },
       { from: 'gemini', rate: 15 },
     ]);
     expect(parsed.sinks).toEqual({ whombat: [], elsewhere: [] });
-    // The Gemini helper answers for Gemini, as its council seat does.
+    // Answering counts the work each maker's tokens flow into now: the Gemini helper and Neon's seat; Claude's lead and
+    // room screens, not the quiet thread or the one held by its land.
     expect(parsed.makers.find((m) => m.id === 'gemini')?.busy).toBe(2);
+    expect(parsed.makers.find((m) => m.id === 'claude')?.busy).toBe(2);
   });
 });
