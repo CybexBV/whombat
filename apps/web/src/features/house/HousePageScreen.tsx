@@ -9,6 +9,7 @@ import {
   formatHouseRoomLine,
   formatHouseSourceNotAnswering,
   formatHouseSummaryParts,
+  formatHouseTechnicalName,
   formatHouseTechnicalNames,
   formatHouseTechnicalTileLines,
   formatHouseTemp,
@@ -245,6 +246,8 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   );
   const techParts = houseTechnicalLineParts(overview.technical ?? [], overview.sourcesNotAnswering, locale);
   const techLine = techParts.join(' · ');
+  const techOwnName = formatHouseTechnicalName(overview, locale);
+  const techName = techOwnName ?? t('house.technical');
 
   return (
     <div className={styles.screen} data-screen="house">
@@ -358,22 +361,20 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   }
                   if (tile.kind === 'technical') {
                     const lines = formatHouseTechnicalTileLines(tile, locale, { gridAnswering: !haDown });
-                    // Named for all it holds (heating, solar, the battery…), as the section and the sheet are.
-                    const techTitle = t('house.technical');
                     return (
                       <div key={key} className={cx(styles.tile, tile.stale && styles.stale)}>
                         {!editing ? (
                           <button
                             type="button"
                             className={styles.tileOpen}
-                            aria-label={techTitle}
+                            aria-label={techName}
                             onClick={() => setSheet({ kind: 'tech' })}
                           />
                         ) : (
                           <button
                             type="button"
                             className={styles.tileRm}
-                            aria-label={t('house.forYouRemoveTile', { name: techTitle })}
+                            aria-label={t('house.forYouRemoveTile', { name: techName })}
                             onClick={() => void removeForYouTile(tile)}
                           >
                             <CloseGlyph size={16} strokeWidth={1.8} />
@@ -383,7 +384,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           <span className={styles.tileIc}>
                             <TechGlyph size={18} strokeWidth={1.8} />
                           </span>
-                          <span className={styles.tileNm}>{techTitle}</span>
+                          <span className={styles.tileNm}>{techName}</span>
                         </div>
                         {lines.map((line) => (
                           // Live readings where the reference has fixed words (marked for the visual check); no
@@ -704,6 +705,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         <HouseTechnicalSheet
           burrow={burrow}
           devices={overview.technical ?? []}
+          name={techOwnName}
           line={techParts[0] ?? ''}
           assistantName={assistantName}
           agent={agent}

@@ -1,4 +1,8 @@
-import { type HouseForYouOptionKind, houseForYouOptions } from '@whombat/client/house';
+import {
+  formatHouseTechnicalName,
+  type HouseForYouOptionKind,
+  houseForYouOptions,
+} from '@whombat/client/house';
 import { useHouseDevicesPages } from '@whombat/client/house/react';
 import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTileRef } from '@whombat/core';
 import { useEffect, useRef, useState } from 'react';
@@ -26,7 +30,7 @@ const KIND_WORD = {
 } as const satisfies Record<HouseForYouOptionKind, string>;
 
 export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSheetProps) {
-  const { t } = useWebI18n();
+  const { t, tag: locale } = useWebI18n();
   const [query, setQuery] = useState('');
   // The box pages its devices and searches them itself, so a house of hundreds can still pin any light.
   const devices = useHouseDevicesPages(burrow, 'all', query);
@@ -44,8 +48,10 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
   }, [onClose]);
 
   const atLimit = overview.forYou.length >= HOUSE_FOR_YOU_MAX;
-  const technicalName = t('house.technical');
-  const options = houseForYouOptions(overview, devices.devices, { query, technicalName }).map((option) => ({
+  const technicalWord = t('house.technical');
+  const technicalName = formatHouseTechnicalName(overview, locale) ?? technicalWord;
+  const technicalNames = [technicalName, technicalWord];
+  const options = houseForYouOptions(overview, devices.devices, { query, technicalNames }).map((option) => ({
     ...option,
     label: option.name ?? technicalName,
     kindLabel: [t(KIND_WORD[option.kind]), option.where].filter(Boolean).join(' · '),

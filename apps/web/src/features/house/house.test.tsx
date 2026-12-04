@@ -102,14 +102,14 @@ describe('Whombat House on the web', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Done' }));
 
-    // Technical: the tile is named for all it holds, and the row's line comes from the house's own devices.
-    expect(screen.getByRole('button', { name: 'Technical' })).toBeTruthy();
-    expect(screen.queryByText('Verwarming')).toBeNull();
+    // Technical: the tile carries the house's own name for its heating group, and the row's line comes from the
+    // house's own devices.
+    expect(screen.getByRole('button', { name: 'Verwarming' })).toBeTruthy();
     const techLine = 'All running normally · vloerverwarming 34° · ventilatie normal';
     expect(screen.getByText(techLine)).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'More detail' }));
     const techSheet = await screen.findByRole('dialog', { name: 'Technical' });
-    expect(within(techSheet).getByText('All running normally')).toBeTruthy();
+    expect(within(techSheet).getByText('Verwarming')).toBeTruthy();
     expect(within(techSheet).getByText('Warmtepomp')).toBeTruthy();
     await user.click(within(techSheet).getByRole('button', { name: 'Close' }));
 
