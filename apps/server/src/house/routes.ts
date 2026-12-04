@@ -59,7 +59,6 @@ import {
   readHouseMovePreview,
   rollbackHouseMove,
   switchHouseMove,
-  turnOffMoveHaAutomation,
 } from './moving';
 import {
   beginHouseNativeSetup,
@@ -411,9 +410,5 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['move.rollback'], async ({ services, access, params, protocolMinor }) => {
     return rollbackHouseMove(services, access, params.moveId, protocolMinor);
-  }),
-
-  route(api.house['move.haAutomationTurnOff'], async ({ services, access, params, body, protocolMinor }) => {
-    return turnOffMoveHaAutomation(services, access, params.moveId, body, protocolMinor);
   }),
 ];

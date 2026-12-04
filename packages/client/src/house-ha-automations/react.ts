@@ -30,6 +30,7 @@ import {
   type HouseHaAutomationsRefreshBody,
   type HouseHaAutomationsRefreshResponse,
 } from '@whombat/core/contracts';
+import { invalidateHouseMoves } from '../house-moving/index';
 import type { CallInput, CommitResult } from '../http/types';
 import { infiniteEndpointKey } from '../query/keys';
 import { useWhombat } from '../react/context';
@@ -158,13 +159,19 @@ export function useSetHouseHaAutomationEnabled(burrow: string) {
   });
 }
 
-/** Switches Home Assistant’s original off (`confirmManual: true` when the owner did it there). */
+/**
+ * Switches Home Assistant’s original off (`confirmManual: true` when the owner did it there). A move that holds the
+ * automation records it too, so its moves are read again.
+ */
 export function useSwitchOffHaAutomation(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   return useMutation<HouseHaAutomationSwitchOffHaResponse, Error, HouseHaAutomationSwitchOffHaBody>({
     mutationFn: async (body) => okOrThrow(await client.request(haSwitchOff, { params: { burrow }, body })),
-    onSuccess: () => invalidateHouseHaAutomations(qc),
+    onSuccess: () => {
+      invalidateHouseHaAutomations(qc);
+      invalidateHouseMoves(qc);
+    },
   });
 }
 

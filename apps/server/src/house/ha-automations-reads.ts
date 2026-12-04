@@ -27,15 +27,17 @@ import {
   projectHouseHaProposalDetail,
   utf8ByteLength,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import type { CatalogConnectionRow } from '../connections/types';
 import {
   catalogConnections,
+  houseHaAutomationHandoffs,
   houseHaAutomationImports,
   houseHaAutomationSnapshots,
   houseInventories,
+  houseMoves,
   houseSources,
 } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
@@ -50,14 +52,20 @@ import {
   houseHaAutomationsSwitchedOff,
 } from './commands-ha-automations';
 import { houseInventoryPruneTokens } from './commands-inventory';
+import { houseMoveHaAutomationTurnOffRecord } from './commands-moving';
 import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
-import { readHaAutomationConfigs, switchOffHaAutomationInHa } from './ha-automations-reader';
+import {
+  readHaAutomationConfigs,
+  type SwitchOffHaInHaOutcome,
+  switchOffHaAutomationInHa,
+} from './ha-automations-reader';
 import {
   loadActiveConnection,
   loadHouseAndHaSources,
   pickHaSource,
   resolveHeldAdminToken,
 } from './inventory-reads';
+import { switchOffHaAutomationForMove } from './moving';
 
 type HaSourceRow = Awaited<ReturnType<typeof loadHouseAndHaSources>>['haSources'][number];
 
@@ -391,6 +399,34 @@ export async function setHouseHaAutomationEnabled(
   };
 }
 
+/** The moves whose handoff for this Home Assistant automation isn't settled yet (not off, not done by hand). */
+async function movesHoldingHaAutomation(services: Services, houseId: string, haEntityId: string) {
+  const handoffs = await services.db
+    .select({ moveId: houseHaAutomationHandoffs.moveId })
+    .from(houseHaAutomationHandoffs)
+    .where(
+      and(
+        eq(houseHaAutomationHandoffs.houseId, houseId),
+        eq(houseHaAutomationHandoffs.haAutomationEntityId, haEntityId.toLowerCase()),
+        notInArray(houseHaAutomationHandoffs.status, ['turned_off', 'manual_done']),
+      ),
+    );
+  if (handoffs.length === 0) return [];
+  return services.db
+    .select()
+    .from(houseMoves)
+    .where(
+      and(
+        eq(houseMoves.houseId, houseId),
+        inArray(
+          houseMoves.id,
+          handoffs.map((h) => h.moveId),
+        ),
+      ),
+    )
+    .orderBy(houseMoves.createdAt);
+}
+
 /**
  * Switches Home Assistant's original off, or records that the owner did it there. Refused while the Whombat
  * replacement is off: nothing would run the automation then.
@@ -439,11 +475,59 @@ export async function switchOffHouseHaAutomationInHa(
       ),
     );
 
+  const as = { burrowId: access.burrow.id, actorId: access.principal.id };
+  // A move that holds this automation keeps its own record of switching it off: the switch-off goes through the move,
+  // so both say the same.
+  const holds = await movesHoldingHaAutomation(services, houseId, row.haEntityId);
+
   if (body.confirmManual) {
+    for (const move of holds) {
+      await services.pipeline.commit(
+        houseMoveHaAutomationTurnOffRecord,
+        {
+          moveId: move.id,
+          haAutomationEntityId: row.haEntityId,
+          status: 'manual_done',
+          haContextId: null,
+          turnedOffAt: services.clock().toISOString(),
+        },
+        as,
+      );
+    }
     const done = await commitOff('manual_confirmed');
     return {
       record: done.record,
       outcome: 'manual_confirmed',
+      bothOn: done.record.bothOn,
+      nothingRunsIt: done.nothingRunsIt,
+    };
+  }
+
+  if (holds.length > 0) {
+    let haOutcome: SwitchOffHaInHaOutcome = 'switched_off';
+    for (const move of holds) {
+      try {
+        const res = await switchOffHaAutomationForMove(services, {
+          ...as,
+          houseId,
+          move,
+          entityId: row.haEntityId.toLowerCase(),
+        });
+        haOutcome = res.haOutcome;
+      } catch (err) {
+        const code =
+          err instanceof ApiError ? (err.extra.details as { code?: string } | undefined)?.code : undefined;
+        if (code === 'source_unavailable') haOutcome = 'ha_unreachable';
+        else throw err;
+      }
+      if (haOutcome !== 'switched_off') break;
+    }
+    if (haOutcome !== 'switched_off')
+      return { record, outcome: haOutcome, bothOn: record.bothOn, nothingRunsIt: false };
+    const done = await commitOff('switched_off');
+    return {
+      record: done.record,
+      outcome: 'switched_off',
       bothOn: done.record.bothOn,
       nothingRunsIt: done.nothingRunsIt,
     };

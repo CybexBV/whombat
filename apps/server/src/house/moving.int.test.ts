@@ -32,6 +32,7 @@ import {
   automations,
   automationVersions,
   burrows,
+  catalogConnections,
   houseActions,
   houseBridgeHidden,
   houseCapabilities,
@@ -924,10 +925,15 @@ describe('confirming a move', () => {
       replacementAutomationId: olderId,
       replacementOn: true,
     });
-    // No admin token is held for this Home Assistant, so the owner switches it off by hand.
-    const res = await switchOff();
-    expect(res.outcome).toBe('manual_required');
-    expect(await status()).toBe('manual_required');
+    // Home Assistant is set to Look only here, so the owner switches it off by hand.
+    await db().update(catalogConnections).set({ access: 'read' }).where(eq(catalogConnections.id, haId));
+    try {
+      const res = await switchOff();
+      expect(res).toMatchObject({ outcome: 'manual_required', haOutcome: 'ha_read_only' });
+      expect(await status()).toBe('manual_required');
+    } finally {
+      await db().update(catalogConnections).set({ access: 'manage' }).where(eq(catalogConnections.id, haId));
+    }
   });
 
   it('lets the moved lamp be removed once confirmed, and shows Home Assistant’s copy again', async () => {

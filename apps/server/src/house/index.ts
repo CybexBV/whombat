@@ -16,6 +16,7 @@ import {
 import type { ExcludedEntityRecord } from './ha-bridge';
 import { houseTriggersFor } from './house-triggers';
 import { pruneExpiredInventoryTokens } from './inventory-reads';
+import { followHaAutomationReplacements } from './moving';
 import { syncHouseNativeMarker } from './native-marker';
 import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
 import { houseServiceFor } from './service';
@@ -44,6 +45,7 @@ interface SyncRegistry {
 }
 
 const syncRegistries = new WeakMap<Services, SyncRegistry>();
+const stopReplacementListeners = new WeakMap<Services, () => void>();
 
 function syncRegistryFor(services: Services): SyncRegistry {
   let reg = syncRegistries.get(services);
@@ -344,6 +346,9 @@ export function startHouseService(services: Services): void {
   svc.native.start();
   // Devices moved off Home Assistant that live automations listen to, signed so they start (house-moving.md).
   houseTriggersFor(services).start();
+  // A brought-over automation turned on or off moves the handoff of a move that holds Home Assistant's original, so the
+  // original is offered for switching off only while its replacement runs.
+  stopReplacementListeners.set(services, followHaAutomationReplacements(services));
 
   void recoverPendingHouseActions(services, startedAt).catch((err) => {
     services.log.warn(
@@ -429,6 +434,8 @@ export function closeHouseService(services: Services): void {
     }
     reg.slots.clear();
   }
+  stopReplacementListeners.get(services)?.();
+  stopReplacementListeners.delete(services);
   houseTriggersFor(services).close();
   houseServiceFor(services).close();
 }

@@ -7,17 +7,12 @@
  * - `useHouseMoves` / `useHouseMove`: the saved moves and one move with its steps.
  * - `usePrepareHouseMove`, `useSwitchHouseMove`, `useCheckHouseMove`, `useConfirmHouseMove`, `useMoveBackHouseMove`:
  *   the steps, each one commit on the box.
- * - `useTurnOffMoveHaAutomation`: switches Home Assistant's own automation off after the owner's yes, or records that
- *   the owner did it by hand.
+ * Switching off a Home Assistant automation a move holds is `useSwitchOffHaAutomation` in
+ * `@whombat/client/house-ha-automations/react`: the move records it too.
  */
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { HouseMoveRecord, HouseMoveScope } from '@whombat/core';
-import {
-  api,
-  type HouseMoveHaAutomationTurnOffBody,
-  type HouseMoveHaAutomationTurnOffResponse,
-  type HouseMovePrepareBody,
-} from '@whombat/core/contracts';
+import { api, type HouseMovePrepareBody } from '@whombat/core/contracts';
 import type { CommitResult } from '../http/types';
 import { useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
@@ -32,7 +27,6 @@ const switchOp = api.house['move.switch'];
 const checkOp = api.house['move.check'];
 const confirmOp = api.house['move.confirm'];
 const rollbackOp = api.house['move.rollback'];
-const turnOffOp = api.house['move.haAutomationTurnOff'];
 
 function okOrThrow<T>(res: CommitResult<T>): T {
   if (res.status !== 'ok') throw new Error(`Unexpected ${res.status} response from a house move`);
@@ -129,18 +123,3 @@ export const useCheckHouseMove = (burrow: string) => useMoveStep(burrow, checkOp
 export const useConfirmHouseMove = (burrow: string) => useMoveStep(burrow, confirmOp);
 /** Move back: Home Assistant is the device's source again, and its automations are as they were. */
 export const useMoveBackHouseMove = (burrow: string) => useMoveStep(burrow, rollbackOp);
-
-/** Switches a Home Assistant automation off after the owner's yes (`confirm: true`), or records the owner did it. */
-export function useTurnOffMoveHaAutomation(burrow: string) {
-  const { client } = useWhombat();
-  const qc = useQueryClient();
-  return useMutation<
-    HouseMoveHaAutomationTurnOffResponse,
-    Error,
-    { moveId: string } & HouseMoveHaAutomationTurnOffBody
-  >({
-    mutationFn: async ({ moveId, ...body }) =>
-      okOrThrow(await client.request(turnOffOp, { params: { burrow, moveId }, body })),
-    onSuccess: () => invalidateHouseMoves(qc),
-  });
-}

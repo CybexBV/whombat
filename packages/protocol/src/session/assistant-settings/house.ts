@@ -37,7 +37,6 @@ export const HOUSE_SETTINGS = {
   'house.move.check': NONE,
   'house.move.confirm': NONE,
   'house.move.rollback': NONE,
-  'house.move.haAutomationTurnOff': NONE,
   'house.native.deviceRemove': NONE,
   'house.alarm.get': NONE,
   'house.alarm.set': NONE,

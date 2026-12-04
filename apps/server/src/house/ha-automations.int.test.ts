@@ -21,7 +21,15 @@ import { HOUSE_HA_AUTOMATIONS_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
-import { accounts, events, houseHaAutomationImports, principals } from '../db/schema/index';
+import {
+  accounts,
+  events,
+  houseHaAutomationHandoffs,
+  houseHaAutomationImports,
+  houseMoves,
+  houseSources,
+  principals,
+} from '../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
@@ -34,6 +42,7 @@ import {
   setHouseHaAutomationRuntime,
 } from './ha-automations-hook';
 import { bindHouseService, closeHouseService } from './index';
+import { followHaAutomationReplacements } from './moving';
 import { HouseService, setHouseServiceForTest } from './service';
 
 const B = { burrow: 'burrow-hq' };
@@ -698,6 +707,106 @@ describe('Home Assistant automations become Whombat’s', () => {
       },
     );
     expect(back.nothingRunsIt).toBe(false);
+  });
+
+  it('switches Home Assistant’s off through a move that holds it, once its replacement is on', async () => {
+    const owner = await m.client(mara);
+    const [evening] = await m.t.services.db
+      .select()
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.haEntityId, 'automation.evening_lamp'));
+    if (!evening) throw new Error('evening lamp not imported');
+    const [haSource] = await m.t.services.db
+      .select()
+      .from(houseSources)
+      .where(and(eq(houseSources.houseId, houseId), eq(houseSources.engine, 'homeassistant')));
+    if (!haSource) throw new Error('no Home Assistant source');
+    const at = new Date();
+    const moveId = newId('houseMove');
+    await m.t.services.db.insert(houseMoves).values({
+      id: moveId,
+      houseId,
+      burrowId: TEST_BURROW_ID,
+      scope: 'device',
+      state: 'confirmed',
+      haSourceId: haSource.id,
+      nativeSourceId: haSource.id,
+      nativeIntegration: 'shelly',
+      sharing: 'shared',
+      dependants: {
+        haAccessDenied: false,
+        haAutomations: [],
+        haScripts: [],
+        haScenes: [],
+        haGroups: [],
+        haAreas: [],
+        appleHomeBridges: [],
+        whombatScenes: [],
+        whombatForYouCount: 0,
+        whombatScreens: [],
+        whombatAutomations: [],
+      },
+      createdById: IDS.mara,
+      createdAt: at,
+      updatedAt: at,
+    });
+    await m.t.services.db.insert(houseHaAutomationHandoffs).values({
+      houseId,
+      moveId,
+      haSourceId: haSource.id,
+      haAutomationEntityId: 'automation.evening_lamp',
+      haAutomationName: 'Evening lamp',
+      createdAt: at,
+      updatedAt: at,
+    });
+    const handoff = async () =>
+      (
+        await m.t.services.db
+          .select()
+          .from(houseHaAutomationHandoffs)
+          .where(eq(houseHaAutomationHandoffs.moveId, moveId))
+      )[0];
+    const stopFollowing = followHaAutomationReplacements(m.t.services);
+    try {
+      // Home Assistant's is on again, and the Whombat one goes off and on: the move hears both.
+      const st = fakeHa.states.get('automation.evening_lamp');
+      if (st) st.state = 'on';
+      await okResult(owner, 'house.haAutomations.refresh', { params: B, body: {} });
+      const [before] = await m.t.services.db
+        .select()
+        .from(houseHaAutomationImports)
+        .where(eq(houseHaAutomationImports.id, evening.id));
+      const off = await okResult<HouseHaAutomationSetEnabledResponse>(
+        owner,
+        'house.haAutomations.setEnabled',
+        {
+          params: B,
+          body: { whombatId: evening.id, enabled: false, revision: before?.revision },
+        },
+      );
+      expect((await handoff())?.replacementOn).toBe(false);
+      await okResult(owner, 'house.haAutomations.setEnabled', {
+        params: B,
+        body: { whombatId: evening.id, enabled: true, revision: off.record.revision },
+      });
+      expect(await handoff()).toMatchObject({ replacementOn: true, status: 'offer_turn_off' });
+
+      const done = await okResult<HouseHaAutomationSwitchOffHaResponse>(
+        owner,
+        'house.haAutomations.switchOffHa',
+        {
+          params: B,
+          body: { whombatId: evening.id },
+        },
+      );
+      expect(done.outcome).toBe('switched_off');
+      expect(done.bothOn).toBe(false);
+      expect(fakeHa.states.get('automation.evening_lamp')?.state).toBe('off');
+      expect((await handoff())?.status).toBe('turned_off');
+    } finally {
+      stopFollowing();
+      await m.t.services.db.delete(houseMoves).where(eq(houseMoves.id, moveId));
+    }
   });
 
   it('removes only what is off and unused, and House can’t go while anything brought over stays', async () => {

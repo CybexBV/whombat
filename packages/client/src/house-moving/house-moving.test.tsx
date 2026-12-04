@@ -13,7 +13,7 @@ import { ApiError } from '../http/errors';
 import { WhombatClientProvider } from '../react/context';
 import { fakeClient } from '../test/session';
 import { houseMoveNext, houseMoveRefusal, houseMoveSteps, houseMovingAvailable } from './index';
-import { useHouseMovePreview, useSwitchHouseMove, useTurnOffMoveHaAutomation } from './react';
+import { useHouseMovePreview, useSwitchHouseMove } from './react';
 
 const BURROW = 'maple';
 const MOVE_ID = 'hmv_move000001';
@@ -145,38 +145,5 @@ describe('house moving hooks', () => {
       method: 'POST',
       path: `/api/v1/burrows/${BURROW}/house/moves/${MOVE_ID}/switch`,
     });
-  });
-
-  it('asks for the owner’s yes when it switches a Home Assistant automation off', async () => {
-    let sent: unknown = null;
-    const wrapper = wrap(async (_url, init) => {
-      sent = JSON.parse(String(init?.body));
-      return json({
-        move: record({ state: 'confirmed', canRollback: false }),
-        handoff: {
-          moveId: MOVE_ID,
-          haSourceId: 'hsr_homeassist01',
-          haAutomationEntityId: 'automation.lamp_at_sunset',
-          haAutomationName: 'Lamp at sunset',
-          replacementAutomationId: null,
-          replacementOn: true,
-          status: 'manual_required',
-          haContextId: null,
-          turnedOffAt: null,
-          updatedAt: '2026-12-04T09:00:00.000Z',
-        },
-        outcome: 'manual_required',
-      });
-    });
-    const { result } = renderHook(() => useTurnOffMoveHaAutomation(BURROW), { wrapper });
-    await act(async () => {
-      await result.current.mutateAsync({
-        moveId: MOVE_ID,
-        haAutomationEntityId: 'automation.lamp_at_sunset',
-        confirm: true,
-      });
-    });
-    expect(sent).toEqual({ haAutomationEntityId: 'automation.lamp_at_sunset', confirm: true });
-    await waitFor(() => expect(result.current.data?.outcome).toBe('manual_required'));
   });
 });

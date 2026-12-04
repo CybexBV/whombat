@@ -477,6 +477,8 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
   read lives in `house_ha_automation_snapshots`. `ha_switched_off` decides inside its transaction whether the Whombat
   copy is still on, and the switch-off and turn-off answers carry `nothingRunsIt` when neither runs the automation.
+  `house.haAutomations.switchOffHa` is the only op that switches Home Assistant's original off; while a move holds the
+  automation it goes through the move (“Moving a device off Home Assistant”), so both record the same.
   A Home Assistant source with brought-over items can't be removed (`has_house_automations`), like the house itself.
 - **Hooks (`ha-automations-hook.ts`)**: the house automation runtime registers with `setHouseHaAutomationRuntime` and
   hears every change to brought-over items; until one does, turning one on is refused. Listeners registered with
@@ -545,11 +547,13 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   an unfinished move holds, or moves onto, can't be removed (`moveHoldOnRemoval`), nor can the native integration it
   moves onto (`moveHoldOnSources`); after the confirm removing either drops the hidden rows that go with it.
 - **Home Assistant's automations**: prepare saves a `house_ha_automation_handoffs` row for each Home Assistant
-  automation using a moved device. `notifyHaAutomationReplacementOn`/`Off` (for the part that builds replacements)
-  move it to `offer_turn_off` and back. `switchOffHaAutomationForMove` is the one way Whombat switches one off: it
-  commits the intent (`turning_off`, only while the replacement is on), calls `automation.turn_off` through the held
-  admin token, then commits `turned_off` or `manual_required`; the owner later records `manual_done`.
-  `house.move.haAutomationTurnOff` calls it with the owner's `confirm: true`.
+  automation using a moved device. `followHaAutomationReplacements` (started with the house service) hears a
+  brought-over automation turned on or off and calls `notifyHaAutomationReplacementOn`/`Off`, which move it to
+  `offer_turn_off` and back. The owner switches the original off with `house.haAutomations.switchOffHa`; while a move
+  holds it, that goes through `switchOffHaAutomationForMove`: it commits the intent (`turning_off`, only while the
+  replacement is on), calls `automation.turn_off` the way every switch-off does (`switchOffHaAutomationInHa`: the held
+  admin token, else the connection's own), then commits `turned_off` or `manual_required`; the owner's
+  `confirmManual` records `manual_done`.
 - **House triggers and steps**: `HouseTriggers` follows the capabilities live automations' `house` triggers name and
   the states they name (`houseListenedOf`), hears the house service's `onStateChanged`, and signs a change into or out
   of a named state (`houseStateKey`: numbers compare as numbers) as `house.state_changed` (`house.noted`, Smart home
@@ -559,5 +563,5 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
 - **Gates**: take-over integrations need `registerHouseAutomationsReady` and devices in Home Assistant's Apple Home
   bridge need `registerHouseAppleHomeBridgeReady`; both start closed until the part that provides them registers.
 - **Access**: every `house.move.*` op is the owner's, at session minor 49 (`HOUSE_MOVING_MINOR`), never an MCP tool;
-  `switch`, `confirm`, `rollback` and `haAutomationTurnOff` are never resent. The apps use
+  `switch`, `confirm` and `rollback` are never resent. The apps use
   `@whombat/client/house-moving` and its React hooks.

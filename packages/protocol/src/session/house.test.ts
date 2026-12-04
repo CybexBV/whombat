@@ -54,7 +54,6 @@ const HOUSE_MOVING_API_OPS = [
   'house.move.check',
   'house.move.confirm',
   'house.move.rollback',
-  'house.move.haAutomationTurnOff',
 ] as const;
 
 const HOUSE_INVENTORY_API_OPS = [
@@ -212,7 +211,7 @@ describe('Whombat House protocol surface (minor 42, alarm minor 45)', () => {
     expect(resendAfterNotFound('house.haAutomations.import')).toBe(true);
   });
 
-  it('registers all ten House moving ops at minor 49 with strict safety and owner-only access', () => {
+  it('registers all nine House moving ops at minor 49 with strict safety and owner-only access', () => {
     expect(HOUSE_MOVING_MINOR).toBe(49);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MOVING_MINOR);
 
@@ -232,12 +231,7 @@ describe('Whombat House protocol surface (minor 42, alarm minor 45)', () => {
     for (const op of ['house.move.prepare', 'house.move.check'] as const) {
       expect(OPERATION_SAFETY[op], op).toEqual({ destructive: false, retry: 'receipt' });
     }
-    for (const op of [
-      'house.move.switch',
-      'house.move.confirm',
-      'house.move.rollback',
-      'house.move.haAutomationTurnOff',
-    ] as const) {
+    for (const op of ['house.move.switch', 'house.move.confirm', 'house.move.rollback'] as const) {
       expect(OPERATION_SAFETY[op], op).toEqual({ destructive: true, retry: 'never' });
       expect(resendAfterNotFound(op), op).toBe(false);
     }

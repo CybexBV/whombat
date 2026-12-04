@@ -12,6 +12,7 @@ import {
   findIndirectTargetsInSnapshot,
   type HaDeviceMatchCandidate,
   type HouseDeviceMoveOffer,
+  type HouseHaAutomationHandoff,
   type HouseIntegrationId,
   type HouseInventoryRelatedRef,
   type HouseInventoryStoredSnapshot,
@@ -19,8 +20,6 @@ import {
   type HouseMoveCheckResult,
   type HouseMoveDependants,
   type HouseMoveDevicePlan,
-  type HouseMoveHaAutomationTurnOffBody,
-  type HouseMoveHaAutomationTurnOffResponse,
   type HouseMoveListResponse,
   type HouseMoveMatchesResponse,
   type HouseMoveMatchItem,
@@ -67,7 +66,9 @@ import {
   houseMoveRollback,
   houseMoveSwitch,
 } from './commands-moving';
-import { openInventoryAdminToken, readHaRelated, turnOffHaAutomation } from './ha-inventory';
+import { registerHouseHaReplacementListener } from './ha-automations-hook';
+import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
+import { openInventoryAdminToken, readHaRelated } from './ha-inventory';
 import {
   droppedCapabilitiesOf,
   haAnsweringDeviceIdsFor,
@@ -1302,6 +1303,23 @@ export async function rollbackHouseMove(
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
+ * Moves follow brought-over automations: one turned on or off moves the handoff of every move that holds Home
+ * Assistant's original, so the original is offered for switching off only while its replacement runs. Returns the
+ * unsubscribe.
+ */
+export function followHaAutomationReplacements(services: Services): () => void {
+  return registerHouseHaReplacementListener(services, async (e) => {
+    const input = {
+      burrowId: e.burrowId,
+      haAutomationEntityId: e.haEntityId,
+      replacementAutomationId: e.whombatId,
+    };
+    if (e.on) await notifyHaAutomationReplacementOn(services, input);
+    else await notifyHaAutomationReplacementOff(services, input);
+  });
+}
+
+/**
  * Hook for the Home Assistant automation replacement builder: call when a Whombat automation
  * replacing Home Assistant automation `haAutomationEntityId` is switched on, so Whombat offers
  * switching off the Home Assistant automation to the owner.
@@ -1354,53 +1372,20 @@ export async function notifyHaAutomationReplacementOff(
   );
 }
 
-export async function turnOffMoveHaAutomation(
-  services: Services,
-  access: BurrowAccess,
-  moveId: string,
-  body: HouseMoveHaAutomationTurnOffBody,
-  protocolMinor?: number,
-): Promise<HouseMoveHaAutomationTurnOffResponse> {
-  if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
-  await requireHouseOwner(services.db, access);
-
-  const house = await loadHouseId(services, access.burrow.id);
-  const [move] = await services.db
-    .select()
-    .from(houseMoves)
-    .where(and(eq(houseMoves.id, moveId), eq(houseMoves.houseId, house.id)));
-  if (!move) {
-    throw new ApiError('not_found', 'Move record not found.', {
-      details: { code: 'move_not_found' },
-    });
-  }
-  const entityId = body.haAutomationEntityId.trim().toLowerCase();
-  const as = { burrowId: access.burrow.id, actorId: access.principal.id };
-
-  if (body.manualDone) {
-    const saved = ok(
-      await services.pipeline.commit(
-        houseMoveHaAutomationTurnOffRecord,
-        {
-          moveId: move.id,
-          haAutomationEntityId: entityId,
-          status: 'manual_done',
-          haContextId: null,
-          turnedOffAt: services.clock().toISOString(),
-        },
-        as,
-      ),
-    );
-    return { move: saved.move, handoff: saved.handoff, outcome: 'manual_done' };
-  }
-  return switchOffHaAutomationForMove(services, { ...as, houseId: house.id, move, entityId });
+/** What switching a Home Assistant automation off did to a move's handoff, and how Home Assistant answered. */
+export interface HaAutomationSwitchOffForMove {
+  move: HouseMoveRecord;
+  handoff: HouseHaAutomationHandoff;
+  outcome: 'turned_off' | 'manual_required';
+  haOutcome: Exclude<SwitchOffHaInHaOutcome, 'ha_unreachable'>;
 }
 
 /**
- * The one way Whombat switches a Home Assistant automation off for a move, commit-then-act: the intent is committed
- * first (it checks, under the move's lock, that the Whombat replacement is on), then Home Assistant is called, then
- * what happened is committed. A call that fails before Home Assistant answers leaves the intent, and the owner's next
- * try calls again (switching off twice is the same). The owner's yes is the caller's to have asked.
+ * How Whombat switches a Home Assistant automation off while a move holds it, commit-then-act: the intent is committed
+ * first (it checks, under the move's lock, that the Whombat replacement is on), then Home Assistant is called the way
+ * every switch-off calls it (`switchOffHaAutomationInHa`), then what happened is committed. A call that fails before
+ * Home Assistant answers leaves the intent, and the owner's next try calls again (switching off twice is the same).
+ * The owner's yes is the caller's to have asked: `house.haAutomations.switchOffHa` is the one op that does.
  */
 export async function switchOffHaAutomationForMove(
   services: Services,
@@ -1411,13 +1396,10 @@ export async function switchOffHaAutomationForMove(
     move: typeof houseMoves.$inferSelect;
     entityId: string;
   },
-): Promise<HouseMoveHaAutomationTurnOffResponse> {
+): Promise<HaAutomationSwitchOffForMove> {
   const { move, entityId } = input;
   const as = { burrowId: input.burrowId, actorId: input.actorId };
-  const record = async (
-    status: 'turning_off' | 'turned_off' | 'manual_required',
-    haContextId: string | null,
-  ) =>
+  const record = async (status: 'turning_off' | 'turned_off' | 'manual_required') =>
     ok(
       await services.pipeline.commit(
         houseMoveHaAutomationTurnOffRecord,
@@ -1425,54 +1407,40 @@ export async function switchOffHaAutomationForMove(
           moveId: move.id,
           haAutomationEntityId: entityId,
           status,
-          haContextId,
+          haContextId: null,
           turnedOffAt: status === 'turned_off' ? services.clock().toISOString() : null,
         },
         as,
       ),
     );
   const settled = async (
-    status: 'turned_off' | 'manual_required',
-    haContextId: string | null,
-  ): Promise<HouseMoveHaAutomationTurnOffResponse> => {
-    const saved = await record(status, haContextId);
-    return { move: saved.move, handoff: saved.handoff, outcome: status };
+    haOutcome: HaAutomationSwitchOffForMove['haOutcome'],
+  ): Promise<HaAutomationSwitchOffForMove> => {
+    const outcome = haOutcome === 'switched_off' ? 'turned_off' : 'manual_required';
+    const saved = await record(outcome);
+    return { move: saved.move, handoff: saved.handoff, outcome, haOutcome };
   };
 
-  await record('turning_off', null);
+  await record('turning_off');
 
   const [haSrc] = await services.db.select().from(houseSources).where(eq(houseSources.id, move.haSourceId));
-  const heldTok = await resolveHeldTokenForSource(services, input.burrowId, input.houseId, move.haSourceId);
-  if (!heldTok.active || !heldTok.token || !haSrc?.connectionId) return settled('manual_required', null);
-
-  const [connRow] = await services.db
-    .select()
-    .from(catalogConnections)
-    .where(eq(catalogConnections.id, haSrc.connectionId));
+  const [connRow] = haSrc?.connectionId
+    ? await services.db.select().from(catalogConnections).where(eq(catalogConnections.id, haSrc.connectionId))
+    : [];
   if (connRow?.catalogId !== 'homeassistant' || connRow.status !== 'active') {
     throw new ApiError('bad_request', 'Home Assistant connection is unavailable.', {
       details: { code: 'source_unavailable' },
     });
   }
-
-  const outcome = await turnOffHaAutomation(services, connRow, { adminToken: heldTok.token, entityId });
-  if (outcome.ok) return settled('turned_off', outcome.haContextId);
-  if (outcome.reason === 'access_denied') return settled('manual_required', null);
-  if (outcome.reason === 'admin_token_rejected') {
-    const signer = await smartHomePrincipal.ensure(services, input.burrowId);
-    await services.pipeline
-      .commit(
-        houseInventoryPruneTokens,
-        { sourceId: haSrc.id },
-        { burrowId: input.burrowId, actorId: signer },
-      )
-      .catch(() => undefined);
-    await settled('manual_required', null);
-    throw new ApiError('bad_request', 'Home Assistant refused the admin token.', {
-      details: { code: 'admin_token_rejected' },
+  const heldTok = await resolveHeldTokenForSource(services, input.burrowId, input.houseId, move.haSourceId);
+  const haOutcome = await switchOffHaAutomationInHa(services, connRow, {
+    adminToken: heldTok.active ? heldTok.token : null,
+    haEntityId: entityId,
+  });
+  if (haOutcome === 'ha_unreachable') {
+    throw new ApiError('bad_request', 'Home Assistant could not switch off the automation.', {
+      details: { code: 'source_unavailable' },
     });
   }
-  throw new ApiError('bad_request', 'Home Assistant could not switch off the automation.', {
-    details: { code: 'source_unavailable' },
-  });
+  return settled(haOutcome);
 }

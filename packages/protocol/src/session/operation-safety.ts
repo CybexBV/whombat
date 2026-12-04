@@ -1047,8 +1047,8 @@ const TABLE = {
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
 
   // Whombat House device moving (session minor `HOUSE_MOVING_MINOR`): reads are safe; prepare and check are covered
-  // by their commit receipt; switch, confirm, rollback, and turning off a Home Assistant automation change the
-  // controlling source or act on Home Assistant and are never resent automatically.
+  // by their commit receipt; switch, confirm and rollback change the controlling source and are never resent
+  // automatically. Switching off a Home Assistant automation a move holds is `house.haAutomations.switchOffHa`.
   'house.move.matches': READ,
   'house.move.preview': READ,
   'house.move.list': READ,
@@ -1058,7 +1058,6 @@ const TABLE = {
   'house.move.check': RECEIPT,
   'house.move.confirm': DESTRUCTIVE_NEVER,
   'house.move.rollback': DESTRUCTIVE_NEVER,
-  'house.move.haAutomationTurnOff': DESTRUCTIVE_NEVER,
 
   // Removing one native device may unpair it from its hub or controller: destructive, never resent.
   'house.native.deviceRemove': DESTRUCTIVE_NEVER,

@@ -63,7 +63,6 @@ import {
   HouseInventoryTakeoverFilter,
 } from '../domain/house-inventory.js';
 import {
-  HouseHaAutomationHandoff,
   HouseMoveMatchItem,
   HouseMovePreview,
   HouseMoveRecord,
@@ -638,22 +637,6 @@ export const HouseMoveRecordResponse = z.object({
   move: HouseMoveRecord,
 });
 export type HouseMoveRecordResponse = z.infer<typeof HouseMoveRecordResponse>;
-
-export const HouseMoveHaAutomationTurnOffBody = z.object({
-  haAutomationEntityId: z.string().trim().min(1).max(256),
-  /** Explicit owner confirmation to disable the Home Assistant automation. */
-  confirm: z.literal(true),
-  /** Set true after the owner manually switched off the automation in Home Assistant (no admin token). */
-  manualDone: z.boolean().optional(),
-});
-export type HouseMoveHaAutomationTurnOffBody = z.infer<typeof HouseMoveHaAutomationTurnOffBody>;
-
-export const HouseMoveHaAutomationTurnOffResponse = z.object({
-  move: HouseMoveRecord,
-  handoff: HouseHaAutomationHandoff,
-  outcome: z.enum(['turned_off', 'manual_required', 'manual_done']),
-});
-export type HouseMoveHaAutomationTurnOffResponse = z.infer<typeof HouseMoveHaAutomationTurnOffResponse>;
 
 /** Removes one device of a native hub or controller from the house service, unpairing it where it can. */
 export const HouseNativeDeviceRemoveBody = z.object({
@@ -1254,17 +1237,6 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
     body: z.object({}),
     response: HouseMoveRecordResponse,
-  }),
-
-  'move.haAutomationTurnOff': endpoint({
-    id: 'house.move.haAutomationTurnOff',
-    method: 'POST',
-    path: '/burrows/:burrow/house/moves/:moveId/ha-automation-turn-off',
-    summary:
-      'Turn off a replaced Home Assistant automation after owner confirmation, or record manual turn-off when no admin token is available (owner only, never resent)',
-    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
-    body: HouseMoveHaAutomationTurnOffBody,
-    response: HouseMoveHaAutomationTurnOffResponse,
   }),
 
   'native.deviceRemove': endpoint({
