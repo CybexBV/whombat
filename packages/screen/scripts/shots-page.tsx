@@ -14,10 +14,15 @@ import {
   FIXTURE_DOORBELL_GRID,
   FIXTURE_DOORBELL_GRID_LOCKED,
   FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_COUNCIL,
   FIXTURE_FLOWS_VIEW_DOWN,
   FIXTURE_FLOWS_VIEW_EMPTY,
+  FIXTURE_FLOWS_VIEW_HELPER,
   FIXTURE_FLOWS_VIEW_LOCKED,
+  FIXTURE_FLOWS_VIEW_OLDER,
   FIXTURE_FLOWS_VIEW_QUIET,
+  FIXTURE_FLOWS_VIEW_STILL,
+  FIXTURE_FLOWS_VIEW_WHOMBAT,
   FIXTURE_KINDS_GRID,
   FIXTURE_LIMITS_VIEWS,
   FIXTURE_MONITOR_GRID,
@@ -511,6 +516,29 @@ export const SHOTS: Record<string, () => ReactNode> = {
       makers: FIXTURE_FLOWS_VIEW.makers.map((m) => (m.id === 'claude' ? m : { ...m, rate: 0, to: [] })),
     }),
   'f-software-locked': () => software(FIXTURE_FLOWS_VIEW_LOCKED),
+  /** An older runtime: no inflows, the screen shares each maker's tokens over its work itself. */
+  'f-software-older': () => software(FIXTURE_FLOWS_VIEW_OLDER),
+  /** Four Claude threads at work, one of them quiet: it keeps its card and gets no ribbon. */
+  'f-software-several': () => software(FIXTURE_FLOWS_VIEW_QUIET),
+  'f-software-several-light': () => software(FIXTURE_FLOWS_VIEW_QUIET, 'light'),
+  /** A council of three, every seat at work: a ribbon from each maker into the council's card. */
+  'f-software-council': () => software(FIXTURE_FLOWS_VIEW_COUNCIL),
+  'f-software-council-light': () => software(FIXTURE_FLOWS_VIEW_COUNCIL, 'light'),
+  /** A Gemini helper under a Claude thread: Gemini's ribbon joins Claude's into that thread's card. */
+  'f-software-helper': () => software(FIXTURE_FLOWS_VIEW_HELPER),
+  'f-software-helper-light': () => software(FIXTURE_FLOWS_VIEW_HELPER, 'light'),
+  /** Only Whombat's own assistant at work: one ribbon, into Whombat. */
+  'f-software-whombat': () => software(FIXTURE_FLOWS_VIEW_WHOMBAT),
+  'f-software-whombat-light': () => software(FIXTURE_FLOWS_VIEW_WHOMBAT, 'light'),
+  /** Everything quiet: no ribbon at all. */
+  'f-software-still': () => software(FIXTURE_FLOWS_VIEW_STILL),
+  'f-software-still-light': () => software(FIXTURE_FLOWS_VIEW_STILL, 'light'),
+  /** Reduced motion (the box's kiosk): the ribbons stand still, without their pulses. */
+  'f-software-reduced': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-reduced-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
+  /** The pulses running, a frame every 300 ms. */
+  'f-software-motion': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-motion-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
   'f-software-down': () => software(FIXTURE_FLOWS_VIEW_DOWN),
   'f-software-empty': () => software(FIXTURE_FLOWS_VIEW_EMPTY),
   /** The most the view carries: six threads (one from another maker), four seats, a failed test, a done candidate. */
