@@ -384,6 +384,7 @@ const FILES: Record<string, number> = {
   // Button.
   'src/screens/house/HouseNativeSetup.tsx': 1,
   'src/screens/house/HouseNativeScreens.tsx': 0,
+  'src/screens/house/HouseTakeoverScreens.tsx': 0,
   // House settings → People's members and What Home Assistant has: only Button and Switch.
   'src/screens/house/HouseMembersScreens.tsx': 0,
   'src/screens/house/HouseInventoryScreens.tsx': 0,

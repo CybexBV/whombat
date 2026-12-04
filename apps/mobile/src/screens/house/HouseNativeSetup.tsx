@@ -86,33 +86,60 @@ export function HouseSetupFlow({
   begin,
   onBack,
   onOpenInstance,
+  addToHouse: shouldAddToHouse = true,
+  onDone,
 }: {
   burrow: string;
   begin: BeginHouseSetup;
   onBack: () => void;
   onOpenInstance?: (instanceId: string) => void;
+  /** False during initial House setup before a house exists, so finishing does not call `house.settings`. */
+  addToHouse?: boolean;
+  /** Called once when the setup reaches `done`. */
+  onDone?: (result: {
+    instanceId: string;
+    title: string;
+    inHouse: boolean;
+    sourceId: string | null;
+  }) => void;
 }) {
   const { rawLocale } = useI18n();
   const locale = rawLocale ?? 'en';
   const theme = useTheme();
   const w = houseNativeWords(locale);
-  const setup = useHouseNativeSetup(burrow);
+  const setup = useHouseNativeSetup(burrow, { addToHouse: shouldAddToHouse });
   const addToHouse = useHouseNativeAddToHouse(burrow);
   const [inHouseNow, setInHouseNow] = useState(false);
   const view = setup.view;
   const start = useRef(setup.begin);
   start.current = setup.begin;
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+  const notifiedInstance = useRef<string | null>(null);
   // Idle after it was under way means cancelled or declined: the flow closes.
   const wasActive = useRef(false);
   if (view.phase !== 'idle') wasActive.current = true;
 
   useEffect(() => {
+    notifiedInstance.current = null;
     void start.current(begin);
   }, [begin]);
 
   useEffect(() => {
     if (wasActive.current && view.phase === 'idle') onBack();
   }, [view.phase, onBack]);
+
+  useEffect(() => {
+    if (view.phase !== 'done' || !doneRef.current) return;
+    if (notifiedInstance.current === view.instanceId) return;
+    notifiedInstance.current = view.instanceId;
+    doneRef.current({
+      instanceId: view.instanceId,
+      title: view.title,
+      inHouse: view.inHouse,
+      sourceId: view.sourceId ?? null,
+    });
+  }, [view]);
 
   const name = begin.found?.name ?? integrationName(begin.integration);
 
@@ -160,7 +187,7 @@ export function HouseSetupFlow({
                   {text.line}
                 </Text>
               </View>
-              {!inHouse ? (
+              {shouldAddToHouse && !inHouse ? (
                 <Button
                   label={w.setup.addToHouse}
                   variant="secondary"

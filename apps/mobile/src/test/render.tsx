@@ -4,6 +4,10 @@
  * reads the words a screen shows and presses its buttons by their labels.
  */
 import { QueryClient } from '@tanstack/react-query';
+import type { HouseFixtureKind } from '@whombat/client/house/fixtures';
+import type { HouseMovingFixtureKind } from '@whombat/client/house-moving/fixtures';
+import type { HouseNativeFixtureKind } from '@whombat/client/house-native/fixtures';
+import { I18nProvider } from '@whombat/client/i18n/react';
 import { WhombatClientProvider } from '@whombat/client/react';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
@@ -35,26 +39,41 @@ function ownText(node: ReactTestInstance): string {
  */
 export async function renderOnPhone(
   element: ReactNode = null,
-  options: { reply?: (url: string, answer: Response) => Response | Promise<Response> } = {},
+  options: {
+    reply?: (url: string, answer: Response) => Response | Promise<Response>;
+    house?: HouseFixtureKind;
+    houseNative?: HouseNativeFixtureKind;
+    houseNativeWaitMs?: number;
+    houseMoving?: HouseMovingFixtureKind;
+    locale?: string;
+    onRequest?: (url: string, init?: RequestInit) => void;
+  } = {},
 ) {
   const server = createFixtureServer({
     inner: async () => new Response(null, { status: 404 }),
     now: () => new Date(),
-    house: 'later',
+    house: options.house ?? 'later',
+    ...(options.houseNative !== undefined ? { houseNative: options.houseNative } : {}),
+    ...(options.houseNativeWaitMs !== undefined ? { houseNativeWaitMs: options.houseNativeWaitMs } : {}),
+    ...(options.houseMoving !== undefined ? { houseMoving: options.houseMoving } : {}),
     replyDelayMs: 0,
   });
   const fetch = async (url: string, init?: RequestInit) => {
+    options.onRequest?.(url, init);
     const answer = await server.fetch(url, init);
     return options.reply ? options.reply(url, answer) : answer;
   };
   const client = demoClient(fetch);
+  await client.session?.connect({});
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrap = (inner: ReactNode) => (
-    <ThemeProvider store={memoryStore()}>
-      <WhombatClientProvider client={client} queryClient={queryClient}>
-        {inner}
-      </WhombatClientProvider>
-    </ThemeProvider>
+    <I18nProvider locale={options.locale ?? 'en'}>
+      <ThemeProvider store={memoryStore()}>
+        <WhombatClientProvider client={client} queryClient={queryClient}>
+          {inner}
+        </WhombatClientProvider>
+      </ThemeProvider>
+    </I18nProvider>
   );
   let renderer: ReactTestRenderer | null = null;
   await act(async () => {

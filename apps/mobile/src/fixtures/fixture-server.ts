@@ -155,6 +155,8 @@ export interface FixtureServerOptions {
   house?: HouseFixtureKind;
   /** The house's own integrations (`seeded`, `starting` a fresh box, or `off`). */
   houseNative?: HouseNativeFixtureKind;
+  /** How long a made-up native button press or pairing window waits (ms). */
+  houseNativeWaitMs?: number;
   /** Moving devices off Home Assistant and its automations (`seeded` or `off`). */
   houseMoving?: HouseMovingFixtureKind;
 }
@@ -429,8 +431,12 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const houseBase = createHouseFixtureWorld({ kind: houseKind });
   // The household's members and the Home Assistant inventory, over Sam's house.
   const houseHousehold = createHouseHouseholdFixtureWorld({}, (req) => houseBase.handle(req));
-  const houseNativeWorld = createHouseNativeFixtureWorld({ kind: houseNativeKind }, (req) =>
-    houseHousehold.handle(req),
+  const houseNativeWorld = createHouseNativeFixtureWorld(
+    {
+      kind: houseNativeKind,
+      ...(options.houseNativeWaitMs !== undefined ? { waitMs: options.houseNativeWaitMs } : {}),
+    },
+    (req) => houseHousehold.handle(req),
   );
   const houseWorld = createHouseMovingFixtureWorld({ kind: houseMovingKind }, (req) =>
     houseNativeWorld.handle(req),
