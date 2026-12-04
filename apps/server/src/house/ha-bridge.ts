@@ -8,6 +8,8 @@
  *   before triggering a registry re-read, and schedules a re-read after every socket reconnect;
  * - maintains separate `subscribe_entities` subscriptions for House's base set and each watched room,
  *   dropping unwatched room entries from live state when a room is no longer watched;
+ * - follows the `automation.*` originals of brought-over automations on one more `subscribe_entities`, handing each
+ *   one seen on or off, with who turned it on, to `onOriginalsSeen` (a fresh look after every reconnect);
  * - executes commands via `call_service` through the shared typed planner (`ha-plan.ts`);
  * - fetches cached `logbook/get_events` ±5s around a light's last change for open rooms only when a
  *   `last_changed` context id exists (sending only `start_time`, `end_time`, and `context_id` and
@@ -32,6 +34,7 @@ import type {
   HouseEngine,
   LiveCapabilityReading,
 } from './engine';
+import { applyHaOriginalsEvent, type HaOriginalLive, type HaOriginalSeen } from './ha-automations-originals';
 import {
   haDomainOf,
   haFullStatesToRawStates,
@@ -72,6 +75,9 @@ const REGISTRY_EVENTS = [
   { key: 'house:reg:device', eventType: 'device_registry_updated' },
   { key: 'house:reg:entity', eventType: 'entity_registry_updated' },
 ] as const;
+
+/** The subscription that follows Home Assistant's own copies of brought-over automations. */
+const originalsKey = (sourceId: string) => `house:originals:${sourceId}`;
 
 export interface ExcludedEntityRecord {
   entityId: string;
@@ -135,6 +141,8 @@ interface SourceRuntime {
   probingEntities: Set<string>;
   splitGraceTimer: NodeJS.Timeout | null;
   unsubHealth: (() => void) | null;
+  /** Home Assistant's own copies of brought-over automations, as last seen (`followOriginals`). */
+  originals: Map<string, HaOriginalLive>;
 }
 
 /** Extracts `action` and entity ids named by a Home Assistant `entity_registry_updated` event. */
@@ -265,6 +273,8 @@ export interface HaBridgeCallbacks {
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string, health: EngineHealth) => void;
   onExclusionsChanged?: (sourceId: string, excluded: ExcludedEntityRecord[]) => void;
+  /** Home Assistant's own copy of a brought-over automation was seen on or off (`followOriginals`). */
+  onOriginalsSeen?: (sourceId: string, seen: HaOriginalSeen[]) => void;
   stillFetcher?: HaCameraStillFetcher;
   debounceMs?: number;
   /** Override for failure backoff after a failed `logbook/get_events` call (default 60 s). */
@@ -338,6 +348,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         probingEntities: new Set(),
         splitGraceTimer: null,
         unsubHealth: null,
+        originals: new Map(),
       };
       this.#sources.set(sourceId, rt);
     } else {
@@ -795,8 +806,10 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       for (const batch of this.#allBatches(rt)) {
         if (batch.activeOnPool) pool.removeSubscription(rt.connectionId, batch.key);
       }
+      pool.removeSubscription(rt.connectionId, originalsKey(sourceId));
       pool.release(rt.connectionId, `house:${sourceId}`);
     }
+    rt.originals.clear();
     const droppedRoomEntities = new Set<string>();
     for (const scope of rt.roomScopes.values()) {
       for (const eid of scope.desiredEntities) droppedRoomEntities.add(eid);
@@ -856,6 +869,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       for (const batch of this.#allBatches(rt)) {
         if (batch.activeOnPool) pool.removeSubscription(rt.connectionId, batch.key);
       }
+      pool.removeSubscription(rt.connectionId, originalsKey(sourceId));
       pool.release(rt.connectionId, `house:${sourceId}`);
     }
     for (const key of [...this.#logbookFailedUntil.keys()]) {
@@ -875,6 +889,31 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     const rt = this.#ensureRuntime(sourceId, row.id, row.label);
     rt.row = row;
     this.#reconcileScope(rt, rt.baseScope, entityIds);
+  }
+
+  /**
+   * Follows Home Assistant's own copies of brought-over automations on a subscription of their own, so their changes
+   * reach `onOriginalsSeen` with who made them and never touch House's live frames. Each (re)subscribe starts with
+   * their states as they are, which is how a Home Assistant restart shows. Unchanged ids keep the subscription.
+   */
+  followOriginals(sourceId: string, row: CatalogConnectionRow, entityIds: readonly string[]): void {
+    const rt = this.#sources.get(sourceId);
+    if (!rt?.row) return;
+    const pool = haLivePoolFor(this.services);
+    const ids = [...new Set(entityIds.filter((e) => e.startsWith('automation.')))].sort();
+    if (ids.length === 0) {
+      pool.removeSubscription(row.id, originalsKey(sourceId));
+      rt.originals.clear();
+      return;
+    }
+    pool.setSubscription(row, originalsKey(sourceId), {
+      type: 'subscribe_entities',
+      data: { entity_ids: ids },
+      onEvent: (ev) => {
+        const seen = applyHaOriginalsEvent(rt.originals, ev);
+        if (seen.length > 0) this.callbacks.onOriginalsSeen?.(sourceId, seen);
+      },
+    });
   }
 
   /** Adds or updates an independent watched-room subscription with stable batches on the shared socket. */

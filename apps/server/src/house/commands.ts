@@ -96,6 +96,7 @@ import {
   houseAssistantSceneRun,
 } from './commands-assistant';
 import { HOUSE_HA_AUTOMATION_COMMANDS } from './commands-ha-automations';
+import { HOUSE_HA_ORIGINAL_COMMANDS } from './commands-ha-originals';
 import {
   HOUSE_INVENTORY_COMMANDS,
   houseInventoryDecide,
@@ -1474,6 +1475,7 @@ export const HOUSE_COMMANDS = [
   ...HOUSE_ALARM_COMMANDS,
   ...HOUSE_INVENTORY_COMMANDS,
   ...HOUSE_HA_AUTOMATION_COMMANDS,
+  ...HOUSE_HA_ORIGINAL_COMMANDS,
   ...HOUSE_MOVING_COMMANDS,
   ...HOUSE_TRIGGER_COMMANDS,
   ...HOUSE_SCENE_COMMANDS,

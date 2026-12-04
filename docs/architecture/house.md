@@ -973,11 +973,30 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   (`broughtOverStillDependingOn`) and no adopted automation that is on still starts on, checks or acts on a device of it
   that never moved (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while anything brought over
   remains (`has_house_automations`).
+- **The originals, followed live (`ha-automations-originals.ts`, `ha-automations-originals-watch.ts`)**: the Home
+  Assistant bridge follows the `automation.*` entity of every brought-over automation on a `subscribe_entities` of its
+  own (`followOriginals`), set at each house refresh and after an import or removal; its changes go to the follower, not
+  into House's live frames. The follower gathers what one fresh look or one 3-second burst of changes shows for a source
+  into one check, and keeps each record as a fresh read would (`recordAfterSeen`, `house.haAutomations.original_seen`).
+  When Home Assistant turns an original on while Whombat's copy is on and the record had it off, `originalStep` decides.
+  Who turned it on is judged by the change itself (`turnedOnBy`): a user in its own context is a person; on a fresh look
+  the logbook's line at its `last_changed` decides (`logbook/get_events` on a read socket), and a state with no line is
+  Home Assistant's own only for an automation with `initial_state: true`, else unknown. The same read shows whether Home
+  Assistant started then, which only chooses the words. On by itself, it is switched off again with the button's call
+  (`switchOffOriginalInHa`), after reading Whombat's copy again just before; a person's turn-on, one nobody can place,
+  one a live change brings back within 10 minutes of Whombat's own switch-off, or one Home Assistant won't switch off
+  stays on and the record says both run. The assistant then says what the check found in the owner's Chat
+  (`house.haAutomations.originals_back_on`): one message per kind (switched off again, running twice, nothing runs it),
+  up to five names and how many more in one list style, running twice naming the owner once. Each automation is named
+  once a day per kind: the signed events about it carry the day it was named on. “After a restart” is said only for a
+  state with no logbook line of its own while the logbook shows Home Assistant started around it, and one whose
+  translation named `ha_turns_it_back_on` adds that removing `initial_state: true` stops it.
 - **Hooks (`ha-automations-hook.ts`)**: the server's house automation service registers with
   `setHouseHaAutomationRuntime` and settles the engines after every change to brought-over items; turning one on is
   refused (`house_automations_unavailable`) while nothing is registered or the release gate is closed. Listeners registered with `registerHouseHaReplacementListener` hear each
   turn-on and turn-off after its signed `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to
-  offer switching the original off.
+  offer switching the original off. Binding the house service registers the originals' follower
+  (`setHouseHaOriginalsFollower`): the bridge hands it what it sees, and an import or removal follows the new set.
 - **Apps (`@whombat/client/house-ha-automations`)**: availability, refusal codes, cache invalidation and every code
   phrased in English and Dutch (`houseHaAutomationsText`, including `describeSummary`), with React hooks in
   `@whombat/client/house-ha-automations/react`. The inventory marks brought-over helpers, scripts and scenes `moved`,
