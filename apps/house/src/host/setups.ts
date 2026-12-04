@@ -3,6 +3,7 @@
 // Every turn has a time limit, so a setup never keeps the server waiting past what it was told.
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  capSetupStepWait,
   HOUSE_SERVICE_FILE_MAX_BYTES,
   HOUSE_SETUP_BEGIN_MS,
   type HouseIntegrationId,
@@ -308,14 +309,17 @@ export class HouseSetups {
     }
     const { setupId } = active;
     if (result.kind === 'step') {
+      // A longer wait than one turn may take would be cut off on its way to the app: the person gets the longest.
+      const step = capSetupStepWait(result.step);
       active.state = result.state;
-      active.step = result.step;
-      return { kind: 'step', setupId, step: result.step, ...(result.words ? { words: result.words } : {}) };
+      active.step = step;
+      return { kind: 'step', setupId, step, ...(result.words ? { words: result.words } : {}) };
     }
     if (result.kind === 'error') {
-      if (result.step !== null) {
+      const step = capSetupStepWait(result.step);
+      if (step !== null) {
         active.state = result.state;
-        active.step = result.step;
+        active.step = step;
       } else {
         this.#end(active);
       }
@@ -326,7 +330,7 @@ export class HouseSetups {
         ...(result.hintKey ? { hintKey: result.hintKey } : {}),
         ...(result.words ? { words: result.words } : {}),
         detail: result.detail ? result.detail.slice(0, 300) : null,
-        step: result.step,
+        step,
       };
     }
     if (active.targetInstanceId !== null) {

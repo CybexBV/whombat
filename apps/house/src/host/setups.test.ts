@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
+import { HOUSE_SETUP_STEP_MAX_SECONDS, type HouseSetupAnswer, type HouseSetupStep } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { type AnyIntegration, defineIntegration, type SetupResult } from '../integrations/integration.js';
@@ -203,6 +203,36 @@ describe('setup staging', () => {
       rmSync(dir, { recursive: true, force: true });
     });
     expect(existsSync(join(dir, '.setup-staging'))).toBe(false);
+  });
+
+  it('cuts a step’s wait to the longest one turn may take, and waits that long', async () => {
+    const long: HouseSetupStep = { kind: 'pairing_window', stepKey: 'zigbee.pairing_window', seconds: 600 };
+    const limits: (HouseSetupStep | null)[] = [];
+    const { host } = setupHost(
+      {
+        begin: async () => ({ kind: 'step', step: long, state: {} }),
+        continue: async () => ({
+          kind: 'error',
+          errorCode: 'timed_out',
+          detail: null,
+          step: long,
+          state: {},
+        }),
+      },
+      {
+        setupTurnLimitMs: (step) => {
+          limits.push(step);
+          return 10_000;
+        },
+      },
+    );
+    await host.start();
+    const first = await begin(host);
+    expect(first).toMatchObject({ kind: 'step', step: { seconds: HOUSE_SETUP_STEP_MAX_SECONDS } });
+    const again = await host.continueSetup({ setupId: first.setupId, answer: { kind: 'pairing_open' } });
+    expect(again).toMatchObject({ kind: 'error', step: { seconds: HOUSE_SETUP_STEP_MAX_SECONDS } });
+    // The next turn's wait is counted from the step the person was given.
+    expect(limits.at(-1)).toMatchObject({ seconds: HOUSE_SETUP_STEP_MAX_SECONDS });
   });
 });
 
