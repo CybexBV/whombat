@@ -4,10 +4,13 @@
 #                 before cage
 #   ok <key> <invocation>
 #                 the chip has drawn the screen for a minute in that start of the unit (INVOCATION_ID): keep using it
+#   fail <key> <invocation> <why>
+#                 whombat-kiosk-gpu-watch saw that start's chip hang, or Chromium stop drawing with it: one failure
 #   abandon       the launcher gave up on a choice that took too long: that start's chip failed
 #   stopping      from ExecStop=: a stop someone asked for (the main process is still there), not a failure; it names
 #                 the start it belongs to
-#   stopped       from ExecStopPost=: a kiosk that failed on the chip draws in software from its next start
+#   stopped       from ExecStopPost=: a kiosk that failed on the chip draws in software from its next start (a stop
+#                 someone asked for, or WHOMBAT_RENDER_SYSTEM_STOPPING=1 while the box shuts down, is clean)
 #
 # The chip is used only when everything agrees: a real graphics chip's driver drives the displays that are connected,
 # its render node is there, the drivers are installed, and whombat-gpu-probe draws with it (in a time limit) through
@@ -174,10 +177,11 @@ choose() {
   fi
 
   # From here on the chip is in use: the start and "trying" on the disk first, so a probe or a start that freezes the
-  # box is a failure at the next start. A chip that was fine stays "ok" (its failures count from there). The lock is
-  # free while the probe runs: a stop meanwhile ends this start, and the choice then changes nothing.
-  case $v in ok*) ;; *) setVerdict "$key" "trying $now" ;; esac
+  # box is a failure at the next start. A chip that was fine stays "ok" (its failures count from there). The start
+  # comes first: a choice killed between the two leaves a start its stop can clear, never a "trying" nobody owns. The
+  # lock is free while the probe runs: a stop meanwhile ends this start, and the choice then changes nothing.
   setFile current "$key $invocation"
+  case $v in ok*) ;; *) setVerdict "$key" "trying $now" ;; esac
   flock -u 9
 
   # NVIDIA: its own OpenGL driver isn't in the image (Chromium refuses it); zink draws OpenGL through NVK (Turing and
@@ -247,7 +251,7 @@ failChip() {
 # lock draws in software, the rest give up. (`stopping` only leaves a file, and the stop has 5 s.)
 mkdir -p "$state"
 case ${1:-} in
-  choose | ok | abandon | stopped)
+  choose | ok | fail | abandon | stopped)
     exec 9>"$state/lock"
     wait=3
     [ "$1" = choose ] && wait=10
@@ -261,12 +265,20 @@ esac
 case ${1:-} in
   choose) choose ;;
   ok)
-    # Only the start that is still running on the chip: a sleeper that outlived its kiosk (the session's processes
-    # may stay) names another start of the unit and changes nothing.
+    # Only the start that is still running on the chip: a watcher of an earlier start changes nothing.
     readCurrent
     [ -n "${2:-}" ] && [ "$ckey $cinv" = "${2:-} ${3:-}" ] || exit 0
     case $(verdict "$2") in trying*) setVerdict "$2" ok ;; esac
     setFile current "$ckey $cinv ok"
+    ;;
+  fail)
+    # The watcher restarts the kiosk next; the start is over, so that stop counts nothing again.
+    readCurrent
+    [ -n "${2:-}" ] && [ "$ckey $cinv" = "${2:-} ${3:-}" ] || exit 0
+    countFailure "$2"
+    rm -f "$state/current"
+    sync "$state"
+    echo "whombat-kiosk: ${4:-the graphics chip failed}; it is now: $(verdict "$2")" >&2
     ;;
   abandon)
     readCurrent
@@ -293,6 +305,8 @@ case ${1:-} in
     # Only a stop someone asked for is clean: a kiosk that ended by itself, even with 0, didn't keep the screen.
     clean=""
     stopRequested && clean=1
+    # The box shutting down (the launcher's wrapper asks systemd): its session ended before ExecStop= could tell.
+    if [ "${WHOMBAT_RENDER_SYSTEM_STOPPING:-}" = 1 ]; then clean=1; fi
     rm -f "$state/current" "$state/stop-requested"
     if [ -n "$clean" ]; then
       # Stopped before the chip proved itself: the next start tries it again.
@@ -303,7 +317,7 @@ case ${1:-} in
     echo "whombat-kiosk: the kiosk stopped on the graphics chip (${SERVICE_RESULT:-?}); it is now: $(verdict "$key")" >&2
     ;;
   *)
-    echo "usage: whombat-kiosk-render choose | ok <key> <invocation> | abandon | stopping | stopped" >&2
+    echo "usage: whombat-kiosk-render choose | ok <key> <invocation> | fail <key> <invocation> <why> | abandon | stopping | stopped" >&2
     exit 2
     ;;
 esac

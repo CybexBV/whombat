@@ -133,6 +133,36 @@ runCommand "kiosk-render-check" { } ''
   WHOMBAT_RENDER_NOW=1050000 INVOCATION_ID=c expect "software (the chip failed before*"
   want_verdict "failed 1050000"
 
+  echo "== the watcher: a hang once the chip was fine is one failure, a second within a day turns it off"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a expect "gpu card1 *"
+  key=$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)
+  $render ok "$key" a
+  $render fail "$key" a "the graphics chip hung"; want_verdict "ok 1000000"
+  [ ! -e $WHOMBAT_RENDER_STATE/current ]
+  # The restart that follows counts nothing again.
+  INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped; want_verdict "ok 1000000"
+  INVOCATION_ID=b expect "gpu card1 *"
+  # An earlier start's watcher changes nothing.
+  $render fail "$key" a "the graphics chip hung"; want_verdict "ok 1000000"
+  WHOMBAT_RENDER_NOW=1050000 $render fail "$key" b "Chromium stopped drawing with the graphics chip"
+  want_verdict "failed 1050000"
+  INVOCATION_ID=c expect "software (the chip failed before*"
+
+  echo "== the watcher: a chip still trying that hangs is off at once"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a expect "gpu card1 *"
+  $render fail "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" a "Chromium never drew with the graphics chip"
+  want_verdict "failed *"
+
+  echo "== the box shutting down: clean, even when the session ended before ExecStop= saw a main process"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a expect "gpu card1 *"
+  $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" a
+  INVOCATION_ID=a $render stopping
+  INVOCATION_ID=a WHOMBAT_RENDER_SYSTEM_STOPPING=1 SERVICE_RESULT=success $render stopped; want_verdict ok
+  [ ! -e $WHOMBAT_RENDER_STATE/current ]
+
   echo "== a stop flag another start left: not this start's stop"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
   INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped

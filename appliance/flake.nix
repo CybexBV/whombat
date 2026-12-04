@@ -1273,7 +1273,14 @@
               && lib.hasInfix "whombat-kiosk-render stopped" k.serviceConfig.ExecStopPost
               # First, before Chromium is killed (cage may end then, and MAINPID with it).
               && lib.hasInfix "whombat-kiosk-render stopping" (builtins.head k.serviceConfig.ExecStop)
+              # Without the PAM session (logind refuses one while the box shuts down), as the kiosk's user.
+              && lib.all (lib.hasPrefix "+-") (k.serviceConfig.ExecStop ++ [ k.serviceConfig.ExecStopPost ])
+              && lib.all (lib.hasInfix "whombat-kiosk-as-kiosk") (k.serviceConfig.ExecStop ++ [ k.serviceConfig.ExecStopPost ])
               && k.unitConfig.StartLimitBurst == 4
+              # The chip's watcher lives and ends with each start of the kiosk.
+              && c.systemd.services.whombat-kiosk-gpu-watch.bindsTo == [ "whombat-kiosk.service" ]
+              && c.systemd.services.whombat-kiosk-gpu-watch.wantedBy == [ "whombat-kiosk.service" ]
+              && !(ic.systemd.services ? whombat-kiosk-gpu-watch)
               && c.whombat.kiosk.transform == "auto"
               && policy.HardwareAccelerationModeEnabled
               && policy.AudioCaptureAllowed == false
@@ -1505,8 +1512,8 @@
               # Every output into the page's fragment beside the token, the installer's too.
               grep -qF 'url="$url&o=$o"' "$sleeping"
               grep -qF 'url="$url&o=$o"' ${ic.whombat.kiosk.browser}
-              grep -q -- '--disable-gpu --force-prefers-reduced-motion --disable-software-rasterizer' "$sleeping"
-              grep -q -- "--use-angle=gl' --render-node-override=\"\$WHOMBAT_KIOSK_RENDER_NODE\"" "$sleeping"
+              grep -q -- "--disable-gpu --force-prefers-reduced-motion --disable-software-rasterizer '--render-node-override=')" "$sleeping"
+              grep -q -- "--use-angle=gl' --disable-software-rasterizer --render-node-override=\"\$WHOMBAT_KIOSK_RENDER_NODE\"" "$sleeping"
               if grep -q 'swayidle\|busctl\|desk' ${ic.whombat.kiosk.browser}; then echo "the installer's kiosk sleeps or dims"; exit 1; fi
               grep -q -- '--disable-gpu --force-prefers-reduced-motion' ${ic.whombat.kiosk.browser}
               grep -q -- '--autoplay-policy=no-user-gesture-required' "$sleeping"
@@ -1514,7 +1521,10 @@
               # The launcher: the chooser decides (NX-531); on the chip GLES2 on the probed card, else pixman. The
               # installer always pixman, without the chooser.
               launcher=${c.whombat.kiosk.launcher}/bin/whombat-kiosk
-              grep -q 'choice=$(timeout -k 5 40 whombat-kiosk-render choose)' "$launcher"
+              grep -q 'timeout -k 5 40 whombat-kiosk-render choose >"$RUNTIME_DIRECTORY/choice" &' "$launcher"
+              grep -q "printf 'gpu %s %s %s" "$launcher"
+              if grep -q 'sleep 60' "$launcher"; then echo "a timer in the session may outlive cage"; exit 1; fi
+              test -x ${c.whombat.kiosk.gpuWatch}/bin/whombat-kiosk-gpu-watch
               grep -q 'export WLR_RENDERER=gles2 WLR_DRM_DEVICES="/dev/dri/$card" WHOMBAT_KIOSK_RENDER_NODE="/dev/dri/$node"' "$launcher"
               grep -q 'export WLR_RENDERER=pixman' "$launcher"
               grep -q 'export WLR_RENDERER=pixman' ${ic.whombat.kiosk.launcher}/bin/whombat-kiosk
