@@ -699,7 +699,10 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    (`draft_outdated`, `proposal_problems`) and timeouts (`unavailable`, `details.code: 'look_timeout'`) stop *Book all*,
    while any live `look` reason refuses with `needs_look` (`details.reason`, `details.reasons`) so *Book all* can move
    on. A draft that an earlier booking of the same press made again (superseded) refuses with `draft_outdated`, which
-   *Book all* skips as it skips `needs_look`. Explicit approval without `bookAll` skips this check.
+   *Book all* skips as it skips `needs_look`. Explicit approval without `bookAll` skips this check, all but what the
+   draft's VAT holds it on (`vatHoldForApproval` in `vat-schemes.ts`, the same check live `look` makes:
+   `vat_gross_in_returns` and `vat_credit_note_booking`), which it reads under the same lock and refuses with
+   `needs_look` (`details.reason`, `details.reasons`) from minor 43, or with `draft_outdated` below it.
 5. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
 6. It marks the proposal posted with its entry and emits `finance.proposal_posted` (with `bookAllPressId` when
    `bookAll` was sent, ids only).
@@ -1296,11 +1299,16 @@ carrying VAT in a `kor`/`exempt` period, `vat_eu_goods_threshold` on `eu_goods` 
 on a `kor`/`exempt` purchase credit note crediting a VAT-split or unknown invoice (all three mapped to `vat_no_returns`
 for minors 39–42), `vat_gross_in_returns` on a purchase draft that puts the document's VAT in the cost on a `standard`
 day while its VAT was set under KOR or exempt (`vat_set_under` on the proposal: the scheme and day when the draft was
-made, set again only when an edit changes a line's VAT code, rate or base, so a moved date or new words keep it held),
-and `vat_credit_note_booking` on any day's purchase credit note whose VAT differs from how its credited invoice is
-booked now (`booked_with_vat`, `booked_without_vat`, or `vat_due` when the two differ on reverse-charge VAT due; both
-left out below 43; *Book all* checks them under its lock, and `needs_look` details drop
-reasons the caller's minor doesn't know); with `vatFiling` cleared, a gross draft of a purchase whose document shows
+made, set again only when an edit changes a line's VAT code, rate or base or the owner keeps its VAT as it is
+(`keepVat` on `finance.proposalsUpdate`, “Keep the VAT in the cost” on the document's page), so a moved date or new
+words keep it held; migration `0081` records KOR or exempt on the pending purchase drafts of a business that filed so,
+and a document draft without a record counts as set under KOR when the business has a KOR or exempt period), and
+`vat_credit_note_booking` on any day's purchase credit note whose VAT differs from how its credited invoice is booked
+now (`booked_with_vat`, `booked_without_vat`, or `vat_due` when the two differ on reverse-charge VAT due, also when
+both deduct input VAT: `creditedInvoiceVats` carries whether the invoice booked VAT due beside its booking mode). These
+two are refusals (`refuses`), so no screen offers to book such a draft and every approval refuses it; below 43 both
+read as `draft_outdated`, and `needs_look` details drop reasons the caller's minor doesn't know; with `vatFiling`
+cleared, a gross draft of a purchase whose document shows
 VAT gets `vat_unconfirmed`; `vat_sale_in_no_returns` needs VAT actually charged, `vat_unity` holds only outside
 `kor`/`exempt` periods, and `vat_incomplete` holds a period that combines figures of different returns while its 5g
 is unknown). `readyNotes` carries `unseen_account` (`{ code: 'unseen_account', side, direction }`) from minor 37,
@@ -1828,7 +1836,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   the tile says no incidental return but that some bookings deduct VAT although the business didn't file returns then,
   to check with the accountant, as Reports → VAT does; in a `changed` period the tile shows the regular return's
   amount (`vat.split.regular`, the 5g of its standard days) next to the due date and the VAT due on its KOR or exempt
-  days (`vat.split.incidental`) apart, for an incidental return; a business set up ahead shows the period its books open with,
+  days (`vat.split.incidental`) apart, for an incidental return, and input VAT booked on those days
+  (`vat.split.inputVat`, their 5b) brings the same accountant warning; a reversal counts on the side of the entry it
+  reverses; a business set up ahead shows the period its books open with,
   and a range wholly before the books has no scheme and no due date; a period is `changed` when it holds standard days
   and KOR/exempt days, and has a due date only when it holds a standard day in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
   periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
@@ -1957,7 +1967,8 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   (core's `profitAndLoss`), each account opening its ledger. The VAT return (`VatReturn.tsx`) answers first: what to
   pay or get back and by when (core's `vatDueDate` on the report's period key, so a yearly return is due 31 March; no
   date for a period that isn't one of the cadence the business files now, `vatDueOf`; in a `changed` period the
-  regular return's amount from its standard days, `split`, with the VAT due on its KOR or exempt days beside it), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
+  regular return's amount from its standard days, `split`, with the VAT due on its KOR or exempt days beside it and the
+  accountant warning when those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
   asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
   behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
