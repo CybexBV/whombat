@@ -588,13 +588,12 @@ describe('the bank link for the owner', () => {
 
   it('keeps the link’s first day where it started when an older month is imported after it', async () => {
     const s = await w.setup('Older month', {}, { statement: false });
+    // A €100 credit on 15 November is part of the €1,000 the link starts from at the end of the 25th.
+    s.ponto.book(s.account.id, line('tx-15', '2026-11-15', '100.00'));
     await w.read(s, '2026-11-30T09:00:00.000Z');
-    s.ponto.book(s.account.id, line('tx-p', '2026-11-26', '-5.00'));
-    s.account.balance = '995.00';
-    s.account.synchronizedAt = '2026-12-01T07:31:00.000Z';
-    await w.read(s, '2026-12-01T09:00:00.000Z');
     const at = '2026-12-01T09:00:00.000Z';
     expect(await w.accountOf(s, at)).toMatchObject({ from: '2026-11-26' });
+    // October comes in from a file before the link stored any day.
     await w.importCamt(
       s.adminId,
       camt(
@@ -605,8 +604,14 @@ describe('the bank link for the owner', () => {
         entry('100.00', 'CRDT', '2026-10-15', 'OM-1', 'Oktober'),
       ),
     );
+    // The link still opens at its start: the 15th stays the file's to bring, and only the 26th comes in.
+    s.ponto.book(s.account.id, line('tx-p', '2026-11-26', '-5.00'));
+    s.account.balance = '995.00';
+    s.account.synchronizedAt = '2026-12-01T07:31:00.000Z';
+    await w.read(s, at);
+    expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-p']);
     // The days between October and the link's start still come from a file, and the screens still ask for them.
-    expect(await w.accountOf(s, at)).toMatchObject({ from: '2026-11-26' });
+    expect(await w.accountOf(s, at)).toMatchObject({ from: '2026-11-26', through: '2026-11-26' });
     await w.importCamt(
       s.adminId,
       camt(
@@ -614,7 +619,7 @@ describe('the bank link for the owner', () => {
         'Older month-NOV',
         ['2026-11-01', '2026-11-25'],
         ['900.00', '1000.00'],
-        entry('100.00', 'CRDT', '2026-11-25', 'OM-2', 'November'),
+        entry('100.00', 'CRDT', '2026-11-15', 'OM-2', 'November'),
       ),
     );
     expect(await w.accountOf(s, at)).toMatchObject({ from: null });

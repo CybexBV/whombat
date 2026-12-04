@@ -1,8 +1,10 @@
 /**
  * Where the bank link's feed opens for an account (docs/architecture/finance.md, “The bank link”): the last statement in
- * the books, by the import's own order, once its import finished, with the time it ends when its file gave one; else
- * the day the link started from (its balance proved the closing there at an earlier read). Read by the reader before it settles days, and again under the lock by
- * the store, so a statement that came in or a file still being imported in between never becomes the feed's start.
+ * the books, by the import's own order, once its import finished, with the time it ends when its file gave one; but the
+ * day the link started from (its balance proved the closing there at an earlier read) while no statement ends on or
+ * after it, so an older month imported later never moves the link's first day back. Read by the reader before it
+ * settles days, and again under the lock by the store, so a statement that came in or a file still being imported in
+ * between never becomes the feed's start.
  */
 import type { FinanceDate } from '@whombat/core';
 import { and, desc, eq, inArray, isNotNull } from 'drizzle-orm';
@@ -51,7 +53,7 @@ export async function openingOf(
     .where(eq(financeBankStatements.bankAccountId, bankAccountId))
     .orderBy(desc(financeBankStatements.toDate))
     .limit(1);
-  if (!top)
+  if (!top || (start && top.toDate < start.day))
     return start
       ? { kind: 'start', toDate: start.day, toAt: null, closing: start.closing, statementId: null }
       : null;
