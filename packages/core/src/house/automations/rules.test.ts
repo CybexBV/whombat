@@ -770,7 +770,7 @@ describe('house automation allowlist (safety limits)', () => {
     expect(checkHouseAutomationAllowed(prog, lookup)).toEqual({ allowed: true });
   });
 
-  it('refuses unlocking, disarming, and code-protected locks', () => {
+  it('refuses unlocking and code-protected locks, and lets an automation disarm', () => {
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_lock', capabilityId: 'hcp_lock', command: { kind: 'door', command: 'unlock' } },
@@ -782,7 +782,7 @@ describe('house automation allowlist (safety limits)', () => {
         { deviceId: 'hdv_alarm', capabilityId: 'hcp_alarm', command: { kind: 'door', command: 'disarm' } },
         saveCtx,
       ),
-    ).toEqual({ allowed: false, code: 'disarm_not_allowed' });
+    ).toEqual({ allowed: true });
     expect(
       checkCapabilityActionAllowed(
         {

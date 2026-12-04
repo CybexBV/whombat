@@ -605,6 +605,11 @@ export const AUTOMATION_VIEWS = splitPairs({
   'houseAuto.step.armHome': ['Arm the alarm (home)', 'Het alarm inschakelen (thuis)'],
   'houseAuto.step.armAway': ['Arm the alarm (away)', 'Het alarm inschakelen (weg)'],
   'houseAuto.step.armNight': ['Arm the alarm (night)', 'Het alarm inschakelen (nacht)'],
+  'houseAuto.step.disarm': ['Turn the alarm off', 'Het alarm uitschakelen'],
+  'houseAuto.canDisarm': [
+    'This automation can turn the alarm off',
+    'Deze automatisering kan het alarm uitschakelen',
+  ],
   'houseAuto.step.capability': ['Act on a house device', 'Een huisapparaat aansturen'],
   'houseAuto.step.forDuration': ['For {duration}', 'Gedurende {duration}'],
   'houseAuto.step.scene': ['Activate a house scene', 'Een huisscène activeren'],
@@ -654,4 +659,5 @@ export const AUTOMATION_VIEWS = splitPairs({
     { one: '{count} uur', other: '{count} uur' },
   ],
   'houseAuto.mark.inHouse': ['House', 'Huis'],
+  'houseAuto.mark.disarms': ['Turns the alarm off', 'Schakelt het alarm uit'],
 });
