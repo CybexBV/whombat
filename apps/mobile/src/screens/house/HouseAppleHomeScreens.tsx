@@ -37,12 +37,13 @@ import type { HouseAppleHomePairing, HouseAppleHomePicks } from '@whombat/core';
 import type { HouseAppleHomeDevicesFilter } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { type MutableRefObject, useEffect, useState } from 'react';
-import { Switch, TextInput, View } from 'react-native';
+import { Platform, Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { QrCode } from '../../ui/QrCode';
+import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseRow } from './HouseMembersScreens';
 
@@ -183,13 +184,18 @@ export function HouseAppleHomePage({
 
       <View>
         <HouseRow title={w.switch.label} sub={w.switch.hint} first>
-          <Switch
-            style={{ minHeight: 44 }}
-            value={page.enabled}
-            disabled={set.isPending}
-            accessibilityLabel={w.switch.label}
-            onValueChange={(on) => void turn(on)}
-          />
+          <View style={{ minHeight: 44, justifyContent: 'center' }}>
+            <Switch
+              value={page.enabled}
+              disabled={set.isPending}
+              accessibilityLabel={w.switch.label}
+              onValueChange={(on) => void turn(on)}
+              accessibilityRole="switch"
+              {...switchColors(theme, page.enabled)}
+              // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+              style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+            />
+          </View>
         </HouseRow>
         {page.enabled ? (
           <>
@@ -303,32 +309,47 @@ export function HouseAppleHomePage({
                 >
                   {d.everyday && both ? <SwitchWord>{w.picks.everyday}</SwitchWord> : null}
                   {d.everyday ? (
-                    <Switch
-                      style={{ minHeight: 44 }}
-                      value={everyday}
-                      accessibilityLabel={interpolate(w.picks.everydayLabel, { name: d.name })}
-                      onValueChange={(on) => edit((p) => setAppleHomeEveryday(p, d.id, on))}
-                    />
+                    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                      <Switch
+                        value={everyday}
+                        accessibilityLabel={interpolate(w.picks.everydayLabel, { name: d.name })}
+                        onValueChange={(on) => edit((p) => setAppleHomeEveryday(p, d.id, on))}
+                        accessibilityRole="switch"
+                        {...switchColors(theme, everyday)}
+                        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                      />
+                    </View>
                   ) : null}
                   {d.door && both ? <SwitchWord>{w.picks.door}</SwitchWord> : null}
                   {d.door ? (
-                    <Switch
-                      style={{ minHeight: 44 }}
-                      value={door}
-                      accessibilityLabel={interpolate(w.picks.doorLabel, { name: d.name })}
-                      onValueChange={(on) => edit((p) => setAppleHomeDoor(p, d.id, on))}
-                    />
+                    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                      <Switch
+                        value={door}
+                        accessibilityLabel={interpolate(w.picks.doorLabel, { name: d.name })}
+                        onValueChange={(on) => edit((p) => setAppleHomeDoor(p, d.id, on))}
+                        accessibilityRole="switch"
+                        {...switchColors(theme, door)}
+                        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                      />
+                    </View>
                   ) : null}
                 </HouseRow>
                 {door && appleHomeDoorCanAct(d) ? (
                   <View style={{ paddingLeft: 16 }}>
                     <HouseRow title={w.doors.allow} sub={w.doors.allowWarn} first>
-                      <Switch
-                        style={{ minHeight: 44 }}
-                        value={allowed}
-                        accessibilityLabel={interpolate(w.doors.allowLabel, { name: d.name })}
-                        onValueChange={(on) => edit((p) => setAppleHomeDoorAllow(p, d.id, on))}
-                      />
+                      <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                        <Switch
+                          value={allowed}
+                          accessibilityLabel={interpolate(w.doors.allowLabel, { name: d.name })}
+                          onValueChange={(on) => edit((p) => setAppleHomeDoorAllow(p, d.id, on))}
+                          accessibilityRole="switch"
+                          {...switchColors(theme, allowed)}
+                          // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                          style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                        />
+                      </View>
                     </HouseRow>
                   </View>
                 ) : null}

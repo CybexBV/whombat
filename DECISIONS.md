@@ -155,6 +155,7 @@ decision gets a row in the section it belongs to.
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
 | HOU-73…HOU-87 | The owner's House screens on web and phone follow the reference, set up from one preview read, and appear once a house exists. (`house.md`) |
+| HOU-680, HOU-681 | On the phone the Technical card's More detail sits under its words, and large text puts one For you tile to a row, so words never break inside. (`house.md`) |
 | HOU-100…HOU-112 | Members reach only the House parts the owner granted them, from minor 46, on House screens of their own, with their scenes from 62; permissions travel in backups. (`house-members.md`) |
 | HOU-120…HOU-131 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, each part moved, decided or blocking, asked first. (`house-inventory.md`) |
 | HOU-140…HOU-169 | The house service keeps sealed configs in its own SQLite store, runs each integration instance apart, and answers the server on its socket; native setup is owner-only. (`house-service.md`) |
@@ -378,7 +379,7 @@ decision gets a row in the section it belongs to.
 | ML-19…ML-22 | A home-screen status widget on Android and iPhone shows the box's calm status. (`mobile-live.md`) | `docs/decisions/mobile-live.md` |
 | AP-5803…AP-5816 | The phone app follows the window's shape, not the device. (`docs/app/decisions/iphone-duo.md`) | Folding phones and Split View (`docs/app/decisions/iphone-duo.md`). |
 | AP-6260…AP-6265 | On iPhone a message's long press is iOS's own menu. (`docs/app/decisions/ios-message-menu.md`) | `docs/app/decisions/ios-message-menu.md` |
-| AP-6270…AP-6277 | On iPhone the app uses iOS's own menus, sheets, swipes and text selection. (`docs/app/decisions/ios-native.md`) | `docs/app/decisions/ios-native.md` |
+| AP-6270…AP-6277, AP-6279 | On iPhone the app uses iOS's own menus, sheets, swipes and text selection. (`docs/app/decisions/ios-native.md`) | `docs/app/decisions/ios-native.md` |
 | AP-6310…AP-6312 | Automations is a tab on the phone: Chat · Inbox · Automations · Settings. (`docs/app/decisions/automations-tab.md`) | `docs/app/decisions/automations-tab.md` |
 | AP-6320…AP-6324 | The iPhone app does what the Android app does. (`docs/app/decisions/ios-parity.md`) | `docs/app/decisions/ios-parity.md` |
 | AP-6330…AP-6337, AP-6380…AP-6382 | Each automation has its own page, on the phone and the web. (`docs/app/decisions/automation-page.md`) | `docs/app/decisions/automation-page.md` |

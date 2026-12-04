@@ -23,11 +23,12 @@ import { useHouseDevicesPages, useHouseOverview, useHousePermissionsSet } from '
 import { HOUSE_FOR_YOU_MAX, type HouseMemberPermissionRow, type HouseTileRef } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { useState } from 'react';
-import { Switch, TextInput, View } from 'react-native';
+import { Platform, Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
+import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 
 const KIND_WORD = {
@@ -194,12 +195,17 @@ export function HouseMemberPage({
             const row = w.editor.rows[p];
             return (
               <HouseRow key={p} title={row.label} sub={row.hint} first={idx === 0}>
-                <Switch
-                  style={{ minHeight: 44 }}
-                  value={permissions[p]}
-                  accessibilityLabel={row.label}
-                  onValueChange={(on) => setPermissions((cur) => setHouseMemberPermission(cur, p, on))}
-                />
+                <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                  <Switch
+                    value={permissions[p]}
+                    accessibilityLabel={row.label}
+                    onValueChange={(on) => setPermissions((cur) => setHouseMemberPermission(cur, p, on))}
+                    accessibilityRole="switch"
+                    {...switchColors(theme, permissions[p])}
+                    // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                    style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                  />
+                </View>
               </HouseRow>
             );
           })}

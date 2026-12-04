@@ -9,6 +9,7 @@ import {
   type useHouseRoomsSet,
 } from '@whombat/client/house/react';
 import type { HouseSettingsResponse, HouseTempUnit } from '@whombat/core';
+import { formatLocaleNumber, parseLocaleNumber } from '@whombat/core/i18n';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
@@ -394,23 +395,17 @@ export function LimitsSubView({
   busy: boolean;
   onSave: (limits: HouseSettingsResponse['climateLimits'], unit: HouseTempUnit) => Promise<void>;
 }) {
-  const { t } = useWebI18n();
+  const { t, tag: locale } = useWebI18n();
   const [unit, setUnit] = useState<HouseTempUnit>(
     settings.temperatureUnit ?? settings.climateLimits?.unit ?? 'C',
   );
-  const [minText, setMinText] = useState(
-    settings.climateLimits?.minTemp != null ? String(settings.climateLimits.minTemp) : '',
-  );
-  const [maxText, setMaxText] = useState(
-    settings.climateLimits?.maxTemp != null ? String(settings.climateLimits.maxTemp) : '',
-  );
+  // As the person's language writes a number (“18,5” in Dutch); either mark reads back.
+  const shown = (n: number | null | undefined) =>
+    n != null ? formatLocaleNumber(n, locale, { maximumFractionDigits: 2, useGrouping: false }) : '';
+  const [minText, setMinText] = useState(shown(settings.climateLimits?.minTemp));
+  const [maxText, setMaxText] = useState(shown(settings.climateLimits?.maxTemp));
 
-  const parseNum = (v: string) => {
-    const trimmed = v.trim();
-    if (!trimmed) return null;
-    const n = Number(trimmed);
-    return Number.isFinite(n) ? n : null;
-  };
+  const parseNum = (v: string) => parseLocaleNumber(v, locale);
 
   return (
     <>

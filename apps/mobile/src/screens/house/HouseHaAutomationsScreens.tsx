@@ -36,11 +36,12 @@ import type {
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useRef, useState } from 'react';
-import { Switch, TextInput, View } from 'react-native';
+import { Platform, Switch, TextInput, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
+import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 import { MovingHead, ProblemBox } from './HouseMovingScreens';
 import { AskBox, Row } from './HouseNativeScreens';
@@ -514,16 +515,22 @@ export function HouseHaAutomationPage({
                 {rec.enabled ? w.onInWhombat : w.startsOff}
               </Text>
             </View>
-            <Switch
-              value={rec.enabled}
-              disabled={busy}
-              accessibilityLabel={w.whombatCopy}
-              onValueChange={(enabled) =>
-                void act(async () => {
-                  await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled });
-                })
-              }
-            />
+            <View style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Switch
+                value={rec.enabled}
+                disabled={busy}
+                accessibilityLabel={w.whombatCopy}
+                onValueChange={(enabled) =>
+                  void act(async () => {
+                    await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled });
+                  })
+                }
+                accessibilityRole="switch"
+                {...switchColors(theme, rec.enabled)}
+                // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+              />
+            </View>
           </View>
           {item.kind === 'automation' ? (
             <Row

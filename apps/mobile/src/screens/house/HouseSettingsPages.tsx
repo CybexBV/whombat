@@ -10,12 +10,14 @@ import {
 } from '@whombat/client/house/react';
 import type { HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
+import { formatLocaleNumber, parseLocaleNumber } from '@whombat/core/i18n';
 import { useState } from 'react';
-import { Switch, TextInput, View } from 'react-native';
+import { Platform, Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
+import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseMarkButtons, HousePlaceButtons } from './HousePlaceMark';
 
@@ -334,12 +336,17 @@ export function MobileInsideTempEditor({
                   {opt.name}
                 </Text>
               </View>
-              <Switch
-                style={{ minHeight: 44 }}
-                value={checked}
-                accessibilityLabel={opt.roomName ?? opt.name}
-                onValueChange={() => toggle(opt.capabilityId)}
-              />
+              <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Switch
+                  value={checked}
+                  accessibilityLabel={opt.roomName ?? opt.name}
+                  onValueChange={() => toggle(opt.capabilityId)}
+                  accessibilityRole="switch"
+                  {...switchColors(theme, checked)}
+                  // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                  style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                />
+              </View>
             </View>
           );
         })}
@@ -366,21 +373,17 @@ export function MobileTempLimitsEditor({
   onSave: (unit: HouseTempUnit, minTemp: number | null, maxTemp: number | null) => Promise<void>;
 }) {
   const { t } = useMobileT();
+  const { rawLocale } = useI18n();
+  const locale = rawLocale ?? 'en';
   const theme = useTheme();
   const [unit, setUnit] = useState<HouseTempUnit>(settings.temperatureUnit ?? 'C');
-  const [minText, setMinText] = useState(
-    settings.climateLimits?.minTemp != null ? String(settings.climateLimits.minTemp) : '',
-  );
-  const [maxText, setMaxText] = useState(
-    settings.climateLimits?.maxTemp != null ? String(settings.climateLimits.maxTemp) : '',
-  );
+  // As the person's language writes a number (“18,5” in Dutch); either mark reads back.
+  const shown = (n: number | null | undefined) =>
+    n != null ? formatLocaleNumber(n, locale, { maximumFractionDigits: 2, useGrouping: false }) : '';
+  const [minText, setMinText] = useState(shown(settings.climateLimits?.minTemp));
+  const [maxText, setMaxText] = useState(shown(settings.climateLimits?.maxTemp));
 
-  const parseNum = (s: string): number | null => {
-    const t0 = s.trim();
-    if (!t0) return null;
-    const n = Number(t0);
-    return Number.isFinite(n) ? n : null;
-  };
+  const parseNum = (s: string): number | null => parseLocaleNumber(s, locale);
 
   return (
     <View style={{ gap: 14 }}>

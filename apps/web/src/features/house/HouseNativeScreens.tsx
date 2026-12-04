@@ -12,6 +12,7 @@ import {
   deviceRemoveAsk,
   deviceRemoveText,
   foundInOrder,
+  houseEngineMark,
   houseNativeFailureText,
   houseNativeWords,
   instanceHealth,
@@ -165,23 +166,27 @@ export function HouseNativeAddSource({
       {settings.availableSources.length > 0 ? (
         <>
           <h3>{w.addSource.connections}</h3>
-          {settings.availableSources.map((src) => (
-            <Row
-              key={src.connectionId}
-              title={src.name}
-              line={src.readOnly ? t('house.settings.sourceReadOnlyGeneric') : src.engine}
-              end={
-                <button
-                  type="button"
-                  className={cx(styles.btn, styles.btnSm)}
-                  disabled={busy}
-                  onClick={() => onAddConnection(src.connectionId)}
-                >
-                  {t('house.settings.add')}
-                </button>
-              }
-            />
-          ))}
+          {settings.availableSources.map((src) => {
+            const brand = houseEngineMark(src.engine);
+            return (
+              <Row
+                key={src.connectionId}
+                mark={brand ? <MarkTile mark={brand} /> : undefined}
+                title={src.name}
+                line={src.readOnly ? t('house.settings.sourceReadOnlyGeneric') : src.engine}
+                end={
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    disabled={busy}
+                    onClick={() => onAddConnection(src.connectionId)}
+                  >
+                    {t('house.settings.add')}
+                  </button>
+                }
+              />
+            );
+          })}
         </>
       ) : null}
 

@@ -1,5 +1,6 @@
 import {
   formatHouseError,
+  formatHouseOwnName,
   formatHouseTemp,
   formatHouseTime,
   houseAppleHomeAvailable,
@@ -224,6 +225,7 @@ export function HouseSettingsSheet({
           : false,
     },
   );
+  const shownName = settings ? formatHouseOwnName(settings.name, locale) : '';
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
 
   const handleSaveError = (err: unknown) => {
@@ -292,8 +294,8 @@ export function HouseSettingsSheet({
     const lim = settings?.climateLimits;
     if (!lim || (lim.minTemp == null && lim.maxTemp == null)) return t('house.settings.tempLimitsNone');
     return t('house.settings.tempLimitsRange', {
-      min: lim.minTemp != null ? formatHouseTemp(lim.minTemp, lim.unit, { decimals: 0 }) : '–',
-      max: lim.maxTemp != null ? formatHouseTemp(lim.maxTemp, lim.unit, { decimals: 0 }) : '–',
+      min: lim.minTemp != null ? formatHouseTemp(lim.minTemp, lim.unit, { decimals: 0, locale }) : '–',
+      max: lim.maxTemp != null ? formatHouseTemp(lim.maxTemp, lim.unit, { decimals: 0, locale }) : '–',
     });
   })();
 
@@ -984,17 +986,17 @@ export function HouseSettingsSheet({
             className={styles.dialog}
             role="alertdialog"
             aria-modal="true"
-            aria-label={t('house.settings.removeHouseTitle', { name: settings.name })}
+            aria-label={t('house.settings.removeHouseTitle', { name: shownName })}
           >
-            <h2>{t('house.settings.removeHouseTitle', { name: settings.name })}</h2>
-            <p>{t('house.settings.removeHouseBody', { name: settings.name })}</p>
+            <h2>{t('house.settings.removeHouseTitle', { name: shownName })}</h2>
+            <p>{t('house.settings.removeHouseBody', { name: shownName })}</p>
             <input
               type="text"
               className={styles.input}
               value={removeTyped}
               onChange={(e) => setRemoveTyped(e.target.value)}
-              placeholder={t('house.settings.removeHousePlaceholder', { name: settings.name })}
-              aria-label={t('house.settings.removeHousePlaceholder', { name: settings.name })}
+              placeholder={t('house.settings.removeHousePlaceholder', { name: shownName })}
+              aria-label={t('house.settings.removeHousePlaceholder', { name: shownName })}
             />
             <div className={cx(styles.rowEnd, styles.fieldRow)}>
               <button type="button" className={styles.btn} onClick={() => setConfirmRemove(false)}>
@@ -1003,11 +1005,12 @@ export function HouseSettingsSheet({
               <button
                 type="button"
                 className={cx(styles.btn, styles.btnDanger)}
-                disabled={removeHouse.isPending || removeTyped.trim() !== settings.name.trim()}
+                disabled={removeHouse.isPending || removeTyped.trim() !== shownName}
                 onClick={async () => {
                   setErrorMsg(null);
                   try {
-                    await removeHouse.mutateAsync({ name: removeTyped.trim() });
+                    // The person types the name as it shows; the box checks the name it has.
+                    await removeHouse.mutateAsync({ name: settings.name });
                     setConfirmRemove(false);
                     onToast(t('house.toast.removedHouse'));
                     onRemoved();

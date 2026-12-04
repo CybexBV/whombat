@@ -407,7 +407,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                       {
                         temperature:
                           tile.temperature != null
-                            ? formatHouseTemp(tile.temperature, tile.tempUnit, { decimals: 1 })
+                            ? formatHouseTemp(tile.temperature, tile.tempUnit, { decimals: 1, locale })
                             : null,
                         roomLine,
                         lightsOn: tile.lightsOn,
@@ -734,7 +734,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                     {
                       temperature:
                         room.temperature != null
-                          ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1 })
+                          ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1, locale })
                           : null,
                       roomLine,
                       lightsOn: room.lightsOn,

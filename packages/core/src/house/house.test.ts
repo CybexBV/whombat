@@ -28,6 +28,7 @@ import {
   convertClimateLimits,
   convertTemp,
   effectiveClimateLimits,
+  houseDoorWord,
   inferDeviceClass,
   isReadingThatMatters,
   matchesDoorWords,
@@ -674,6 +675,19 @@ describe('reportsADoor', () => {
     expect(reportsADoor({ kind: 'switch', entityDeviceClass: null })).toBe(false);
     expect(reportsADoor({ kind: 'cover', entityDeviceClass: 'blind' })).toBe(false);
     expect(reportsADoor({ kind: 'sensor', entityDeviceClass: 'garage' })).toBe(false);
+  });
+});
+
+describe('the kind of door a name says', () => {
+  it('tells a garage, a gate and a lock from a door, in the languages the door words know', () => {
+    expect(houseDoorWord('Garage knop')).toBe('garage');
+    expect(houseDoorWord('Poort relais')).toBe('gate');
+    expect(houseDoorWord('Tuinhek')).toBe('gate');
+    expect(houseDoorWord('Driveway gate')).toBe('gate');
+    expect(houseDoorWord('Voordeur slot')).toBe('lock');
+    expect(houseDoorWord('Front door lock')).toBe('lock');
+    expect(houseDoorWord('Achterdeur')).toBe('door');
+    expect(houseDoorWord('Gateway relay')).toBe('door');
   });
 });
 

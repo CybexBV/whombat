@@ -67,6 +67,26 @@ const COMPOUND_DOOR_WORD_RE = new RegExp(
   'iu',
 );
 
+/** Which kind of door a control's name says it is: why it starts as a door, in the viewer's own words. */
+export type HouseDoorWord = 'garage' | 'gate' | 'lock' | 'door';
+
+const GARAGE_WORD_RE = /garage/iu;
+const GATE_WORD_RE =
+  /(?<!irri)gates?(?!way)|poort|(?<!t)hek|slagb(?:oom|omen)|pforte|schranke|portail|portillon|barri(?:er|[èe]re)|(?<![\p{L}])tor(?![\p{L}])/iu;
+const LOCK_WORD_RE = /lock|slot|schlo(?:ss|ß)|riegel|serrure|verrou/iu;
+
+/**
+ * The kind of door word in a name `matchesDoorWords` took for a door (`Garage knop` a garage, `Poort relais` and
+ * `Tuinhek` a gate, `Voordeur slot` a lock, anything else a door), for the setup to say why it starts as one.
+ */
+export function houseDoorWord(name: string): HouseDoorWord {
+  const v = name.normalize('NFC');
+  if (GARAGE_WORD_RE.test(v)) return 'garage';
+  if (GATE_WORD_RE.test(v)) return 'gate';
+  if (LOCK_WORD_RE.test(v)) return 'lock';
+  return 'door';
+}
+
 export const DOOR_COVER_CLASSES: ReadonlySet<string> = new Set(['door', 'gate', 'garage']);
 
 export const EVERYDAY_COVER_CLASSES: ReadonlySet<string> = new Set([

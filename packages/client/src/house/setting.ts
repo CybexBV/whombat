@@ -5,11 +5,11 @@
  * members); an ordinary button stays press-only. Pure, so web and mobile read them the same way.
  */
 import type { HouseEverydayAction, ProjectedHouseCapability } from '@whombat/core';
-import { interpolate } from '@whombat/core/i18n';
+import { formatLocaleNumber, interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_CONTROLS_WORDS } from '../i18n/messages/houseControls';
+import { formatHouseNumber } from './format';
 
-const MINUS = '\u2212';
 /** Units written against the number, as House writes readings (“20%”, “21°C”); the rest get a space (“180 m³/h”). */
 const TIGHT_UNITS: ReadonlySet<string> = new Set(['%', '°', '°C', '°F']);
 
@@ -91,11 +91,11 @@ function stepDecimals(step: number | null): number {
 export function formatHouseSettingNumber(
   value: number,
   setting: Pick<HouseNumberSetting, 'unit' | 'step'>,
+  locale?: string | null,
 ): string {
   const decimals = Math.max(stepDecimals(setting.step), Number.isInteger(value) ? 0 : 1);
-  // A point as the decimal mark in both languages, as every other House reading writes it (“7.4 kW”).
-  const text = Math.abs(value).toFixed(decimals);
-  const signed = value < 0 && Number(text) !== 0 ? `${MINUS}${text}` : text;
+  // In the person's language, as every other House reading (“7.4 kW”, “7,4 kW”).
+  const signed = formatHouseNumber(value, decimals, locale);
   const unit = setting.unit;
   if (!unit) return signed;
   return TIGHT_UNITS.has(unit) ? `${signed}${unit}` : `${signed} ${unit}`;
@@ -105,7 +105,7 @@ export function formatHouseSettingNumber(
 export function formatHouseSettingValue(setting: HouseSetting, locale?: string | null): string {
   const w = clientTree(locale, HOUSE_CONTROLS_WORDS);
   if (setting.kind === 'select') return setting.value ?? w.notKnown;
-  return setting.value === null ? w.notKnown : formatHouseSettingNumber(setting.value, setting);
+  return setting.value === null ? w.notKnown : formatHouseSettingNumber(setting.value, setting, locale);
 }
 
 /** The range a number setting takes (“16 to 28 °C”), or null when the device gave none. */
@@ -119,15 +119,15 @@ export function formatHouseSettingRange(
   const withUnit = { unit: setting.unit, step: null };
   if (setting.min !== null && setting.max !== null) {
     return interpolate(w.range, {
-      min: formatHouseSettingNumber(setting.min, bare),
-      max: formatHouseSettingNumber(setting.max, withUnit),
+      min: formatHouseSettingNumber(setting.min, bare, locale),
+      max: formatHouseSettingNumber(setting.max, withUnit, locale),
     });
   }
   if (setting.min !== null) {
-    return interpolate(w.rangeFrom, { min: formatHouseSettingNumber(setting.min, withUnit) });
+    return interpolate(w.rangeFrom, { min: formatHouseSettingNumber(setting.min, withUnit, locale) });
   }
   if (setting.max !== null) {
-    return interpolate(w.rangeUpTo, { max: formatHouseSettingNumber(setting.max, withUnit) });
+    return interpolate(w.rangeUpTo, { max: formatHouseSettingNumber(setting.max, withUnit, locale) });
   }
   return null;
 }
@@ -152,7 +152,7 @@ export function checkHouseSettingNumber(
     const decimals = stepDecimals(setting.step);
     value = Number((base + Math.round((n - base) / setting.step) * setting.step).toFixed(decimals));
   }
-  const fmt = (v: number) => formatHouseSettingNumber(v, { unit: null, step: null });
+  const fmt = (v: number) => formatHouseSettingNumber(v, { unit: null, step: null }, locale);
   const below = setting.min !== null && value < setting.min;
   const above = setting.max !== null && value > setting.max;
   if (below || above) {
@@ -203,9 +203,13 @@ export function houseSettingAction(value: string | number): HouseEverydayAction 
   return { kind: 'set_value', value };
 }
 
-/** The text a number field starts with: the value as it is now (a comma typed instead of the point works too). */
-export function houseSettingDraft(setting: HouseNumberSetting): string {
-  return setting.value === null ? '' : String(Number(setting.value.toFixed(6)));
+/** The text a number field starts with: the value as it is now, as the person's language writes it (either mark works). */
+export function houseSettingDraft(setting: HouseNumberSetting, locale?: string | null): string {
+  if (setting.value === null) return '';
+  return formatLocaleNumber(Number(setting.value.toFixed(6)), locale, {
+    maximumFractionDigits: 6,
+    useGrouping: false,
+  });
 }
 
 /** The words the setting controls use, read in a locale. */

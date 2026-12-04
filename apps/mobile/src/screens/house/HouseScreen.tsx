@@ -48,7 +48,7 @@ import {
   topics,
 } from '@whombat/core';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
+import { RefreshControl, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { useIsOwner } from '../../data/role';
 import { showToast } from '../../data/toast';
@@ -61,6 +61,7 @@ import { Screen } from '../../ui/headers';
 import { Flame, Plus, Settings, X } from '../../ui/icons';
 import { Button, ErrorState } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { usePageFrame } from '../../ui/screenShape';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
@@ -79,7 +80,7 @@ import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { type HouseSettingsPage, HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
-import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
+import { HOUSE_PAGE_GUTTER, HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
 type OpenSheet =
   | { kind: 'room'; roomId: string; groupName?: string }
@@ -160,7 +161,9 @@ export function HouseScreen() {
   const forYouSet = useHouseForYouSet(slug);
   const taps = useHouseTapState();
   const [tileRowWidth, setTileRowWidth] = useState(0);
-  const tileWidth = houseTileWidth(tileRowWidth);
+  const { fontScale } = useWindowDimensions();
+  const page = usePageFrame();
+  const tileWidth = houseTileWidth(tileRowWidth, fontScale, page.right - page.left);
 
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -356,7 +359,7 @@ export function HouseScreen() {
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: HOUSE_PAGE_GUTTER,
           paddingTop: 12,
           paddingBottom: 28 + bottomRoom,
           gap: 22,
@@ -484,7 +487,9 @@ export function HouseScreen() {
                     tile,
                     formatHouseRoomLine(tile, locale),
                     alertNote,
-                    tile.temperature != null ? formatHouseTemp(tile.temperature, tile.tempUnit) : null,
+                    tile.temperature != null
+                      ? formatHouseTemp(tile.temperature, tile.tempUnit, { locale })
+                      : null,
                   );
                   const inner = (
                     <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
@@ -1054,7 +1059,7 @@ export function HouseScreen() {
                       </View>
                       {room.temperature != null ? (
                         <Text mono size={13} color={theme.colors.mut}>
-                          {formatHouseTemp(room.temperature, room.tempUnit)}
+                          {formatHouseTemp(room.temperature, room.tempUnit, { locale })}
                         </Text>
                       ) : null}
                     </Touchable>
@@ -1150,11 +1155,11 @@ export function HouseScreen() {
             <Text size={16.5} weight={700} accessibilityRole="header">
               {t('house.technical')}
             </Text>
+            {/* More detail under the words, not beside them: on a phone the names of five devices beside a button
+                take a line each, and with large text break inside their words. */}
             <View
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
+                gap: 10,
                 paddingHorizontal: 14,
                 paddingVertical: 12,
                 backgroundColor: theme.colors.sf,
@@ -1163,31 +1168,35 @@ export function HouseScreen() {
                 borderColor: theme.colors.line,
               }}
             >
-              <View
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 10,
-                  backgroundColor: theme.colors.sf2,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Flame size={18} color={theme.colors.ink2} strokeWidth={1.8} />
+              <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 12 }}>
+                <View
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: 10,
+                    backgroundColor: theme.colors.sf2,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Flame size={18} color={theme.colors.ink2} strokeWidth={1.8} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text size={15} weight={600}>
+                    {techNames}
+                  </Text>
+                  <Text size={13} color={theme.colors.mut}>
+                    {techLine}
+                  </Text>
+                </View>
               </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={15} weight={600}>
-                  {techNames}
-                </Text>
-                <Text size={13} color={theme.colors.mut}>
-                  {techLine}
-                </Text>
+              <View style={{ alignSelf: 'flex-start', marginLeft: 46 }}>
+                <Button
+                  label={t('house.moreDetail')}
+                  variant="secondary"
+                  onPress={() => setSheet({ kind: 'tech' })}
+                />
               </View>
-              <Button
-                label={t('house.moreDetail')}
-                variant="secondary"
-                onPress={() => setSheet({ kind: 'tech' })}
-              />
             </View>
           </View>
         ) : null}

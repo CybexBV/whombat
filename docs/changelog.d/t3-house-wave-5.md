@@ -47,3 +47,7 @@
   you which one and what to do.
 - Automations can start on Whombat’s own alarm, check whether it is armed, arm it and turn it off. One that turns it off
   says so plainly, also when a script it runs does, and the alarm’s log names it.
+- On iPhone, sheets no longer run past the right edge, and forms in a sheet scroll clear of the keyboard, so the first
+  tap on Continue works.
+- An automation's plan is shown in your own language.
+- House writes numbers the way your language does, like 21,5° in Dutch, and its temperature limits take a comma too.

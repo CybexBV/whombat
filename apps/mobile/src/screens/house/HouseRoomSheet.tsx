@@ -30,14 +30,15 @@ import { useBootstrap, useMyRole, useSessionProtocol } from '@whombat/client/rea
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
 import { Fragment, useEffect, useState } from 'react';
-import { ScrollView, Switch, View } from 'react-native';
+import { Platform, Switch, View } from 'react-native';
 import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { ChevronLeft, ChevronRight, Minus, Plus } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
+import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { HouseCapabilityHistoryChart } from './HouseCapabilityHistoryChart';
 import { HouseSectionLabel, roomIconComponent } from './HouseIcons';
@@ -49,9 +50,9 @@ export function formatReadingValue(cap: ProjectedHouseCapability, locale: string
   const s = cap.state;
   if (!s.available) return formatHouseStatus({ kind: 'unavailable' }, locale);
   if (s.temperature != null) {
-    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C');
+    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C', { locale });
   }
-  if (s.powerW != null) return formatHousePower(s.powerW);
+  if (s.powerW != null) return formatHousePower(s.powerW, { locale });
   if (typeof s.value === 'number') {
     return formatHouseStatus(
       { kind: 'reading', value: s.value, ...(s.unit ? { unit: s.unit } : {}) },
@@ -128,7 +129,7 @@ export function HouseDeviceDetailView({
   if (reading && detail.device) {
     const label = formatHouseName(reading.name, reading.nameKey, reading.nameNumber, reading.phase, locale);
     return (
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
+      <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
         <HouseDetailHeader title={label} sub={name} onBack={() => setReadingId(null)} />
         <View
           style={{
@@ -154,12 +155,12 @@ export function HouseDeviceDetailView({
           timeZone={houseZone}
           canImportFromHa={owner && houseDeviceFromHomeAssistant(detail.allReadings)}
         />
-      </ScrollView>
+      </SheetScrollView>
     );
   }
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
+    <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
       <HouseDetailHeader
         title={name}
         sub={t('house.device.count', { count: detail.totalReadings })}
@@ -252,7 +253,7 @@ export function HouseDeviceDetailView({
           onPress={detail.more}
         />
       ) : null}
-    </ScrollView>
+    </SheetScrollView>
   );
 }
 
@@ -340,7 +341,7 @@ export function HouseRoomSheet({
   const RoomIcon = roomIconComponent(room?.icon);
   const subParts = [
     groupName,
-    room?.temperature != null ? formatHouseTemp(room.temperature, room.tempUnit) : null,
+    room?.temperature != null ? formatHouseTemp(room.temperature, room.tempUnit, { locale }) : null,
     downWords?.lastHeard,
   ].filter(Boolean);
 
@@ -353,7 +354,7 @@ export function HouseRoomSheet({
           onBack={() => setDetailDeviceId(null)}
         />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 16 }}>
+        <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 16 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View
               style={{
@@ -432,17 +433,22 @@ export function HouseRoomSheet({
                           </Text>
                         </View>
                         {!stale && cap.canAct && cap.available && !cap.state.stale ? (
-                          <Switch
-                            style={{ minHeight: 44 }}
-                            value={isOn}
-                            disabled={Boolean(tap?.pending)}
-                            accessibilityLabel={name}
-                            onValueChange={(next) =>
-                              void runAction(cap.id, device, cap, next, {
-                                kind: next ? 'turn_on' : 'turn_off',
-                              })
-                            }
-                          />
+                          <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                            <Switch
+                              value={isOn}
+                              disabled={Boolean(tap?.pending)}
+                              accessibilityLabel={name}
+                              onValueChange={(next) =>
+                                void runAction(cap.id, device, cap, next, {
+                                  kind: next ? 'turn_on' : 'turn_off',
+                                })
+                              }
+                              accessibilityRole="switch"
+                              {...switchColors(theme, isOn)}
+                              // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                              style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                            />
+                          </View>
                         ) : null}
                       </View>
                     );
@@ -570,8 +576,10 @@ export function HouseRoomSheet({
                     const canMode = !stale && Boolean(cap.canActMode) && cap.available && !cap.state.stale;
                     const nowLine =
                       current != null
-                        ? t('house.room.tempNow', { temp: formatHouseTemp(current, unit, { decimals: 1 }) })
-                        : formatHouseTemp(target, unit, { decimals: 1 });
+                        ? t('house.room.tempNow', {
+                            temp: formatHouseTemp(current, unit, { decimals: 1, locale }),
+                          })
+                        : formatHouseTemp(target, unit, { decimals: 1, locale });
                     // What heats the room, as the source names it (“Floor heating”).
                     const climateSub = formatHouseName(
                       device.name,
@@ -633,7 +641,7 @@ export function HouseRoomSheet({
                                 <Minus size={18} color={theme.colors.ink} strokeWidth={2} />
                               </Touchable>
                               <Text mono size={14} weight={500} style={{ minWidth: 50, textAlign: 'center' }}>
-                                {formatHouseTemp(target, unit, { decimals: 1 })}
+                                {formatHouseTemp(target, unit, { decimals: 1, locale })}
                               </Text>
                               <Touchable
                                 disabled={Boolean(tap?.pending) || target + step > max}
@@ -659,7 +667,7 @@ export function HouseRoomSheet({
                           ) : (
                             <Text mono size={14} color={theme.colors.mut}>
                               {t('house.room.setTo', {
-                                temp: formatHouseTemp(target, unit, { decimals: 1 }),
+                                temp: formatHouseTemp(target, unit, { decimals: 1, locale }),
                               })}
                             </Text>
                           )}
@@ -784,17 +792,22 @@ export function HouseRoomSheet({
                               onPress={() => void runAction(cap.id, device, cap, true, { kind: 'press' })}
                             />
                           ) : (
-                            <Switch
-                              style={{ minHeight: 44 }}
-                              value={isOn}
-                              disabled={Boolean(tap?.pending)}
-                              accessibilityLabel={name}
-                              onValueChange={(next) =>
-                                void runAction(cap.id, device, cap, next, {
-                                  kind: next ? 'turn_on' : 'turn_off',
-                                })
-                              }
-                            />
+                            <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                              <Switch
+                                value={isOn}
+                                disabled={Boolean(tap?.pending)}
+                                accessibilityLabel={name}
+                                onValueChange={(next) =>
+                                  void runAction(cap.id, device, cap, next, {
+                                    kind: next ? 'turn_on' : 'turn_off',
+                                  })
+                                }
+                                accessibilityRole="switch"
+                                {...switchColors(theme, isOn)}
+                                // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                                style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                              />
+                            </View>
                           )
                         ) : null}
                       </View>
@@ -912,7 +925,7 @@ export function HouseRoomSheet({
               </View>
             ) : null}
           </View>
-        </ScrollView>
+        </SheetScrollView>
       )}
     </Sheet>
   );

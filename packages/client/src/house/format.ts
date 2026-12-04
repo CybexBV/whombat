@@ -19,7 +19,7 @@ import {
   type HouseTempUnit,
   weatherSymbolText,
 } from '@whombat/core';
-import { interpolate } from '@whombat/core/i18n';
+import { formatLocaleNumber, interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_WORDS } from '../i18n/messages/house';
 import { HOUSE_ALARM_WORDS } from '../i18n/messages/houseAlarm';
@@ -30,27 +30,53 @@ function fmt(template: string, vars: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
 }
 
-/** Formats a temperature using the reference's typographic minus (`−8°`) and degree mark. */
+/**
+ * A House number with a set number of decimals, as the person's language writes it (`21.4`, `21,4`) and with the
+ * reference's typographic minus (`−8`).
+ */
+export function formatHouseNumber(value: number, decimals: number, locale?: string | null): string {
+  const digits = formatLocaleNumber(Math.abs(value), locale, {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+    useGrouping: false,
+  });
+  // Rounding can leave nothing but zeros: no minus in front of those.
+  return value < 0 && /[1-9]/.test(digits) ? `${MINUS}${digits}` : digits;
+}
+
+/** Formats a temperature using the reference's typographic minus (`−8°`) and degree mark (`21,4°` in Dutch). */
 export function formatHouseTemp(
   value: number,
   _unit?: HouseTempUnit | null,
-  opts?: { decimals?: number },
+  opts?: { decimals?: number; locale?: string | null },
 ): string {
   const decimals = opts?.decimals ?? (Number.isInteger(value) ? 0 : 1);
-  const fixed = Math.abs(value).toFixed(decimals);
-  const sign = value < 0 ? MINUS : '';
-  return `${sign}${fixed}°`;
+  return `${formatHouseNumber(value, decimals, opts?.locale)}°`;
 }
 
-/** Formats watts as `7.4 kW` (or `400 W` below 1 kW unless `kwOnly` is set). */
-export function formatHousePower(watts: number, opts?: { kwOnly?: boolean }): string {
+/** Formats watts as `7.4 kW` (`7,4 kW` in Dutch; `400 W` below 1 kW unless `kwOnly` is set). */
+export function formatHousePower(watts: number, opts?: { kwOnly?: boolean; locale?: string | null }): string {
   const abs = Math.abs(watts);
   const sign = watts < 0 ? MINUS : '';
   if (opts?.kwOnly || abs >= 1000) {
-    const kw = Math.round((abs / 1000) * 10) / 10;
-    return `${sign}${kw.toFixed(1)} kW`;
+    return `${sign}${formatHouseNumber(abs / 1000, 1, opts?.locale)} kW`;
   }
   return `${sign}${Math.round(abs)} W`;
+}
+
+/** Formats an amount of energy as `12.3 kWh` (`12,3 kWh` in Dutch). */
+export function formatHouseEnergy(kwh: number, locale?: string | null): string {
+  return `${formatHouseNumber(kwh, 1, locale)} kWh`;
+}
+
+/**
+ * A house's own name as the viewer reads it. Setting up names a house with the word for house in the language of
+ * whoever set it up (`House`, `Huis`): that name shows in the viewer's language. A name someone gave it stays theirs.
+ */
+export function formatHouseOwnName(name: string, locale?: string | null): string {
+  const given = name.trim();
+  const setupWords = [clientTree('en', HOUSE_WORDS).place, clientTree('nl', HOUSE_WORDS).place];
+  return setupWords.includes(given) ? clientTree(locale, HOUSE_WORDS).place : given;
 }
 
 /** Formats a 24-hour clock time (`17:48`), prefixed with the weekday (`Tuesday 17:48`) when older than a day. */
@@ -159,7 +185,7 @@ export function formatHouseStatus(
   switch (status.kind) {
     case 'on': {
       if (status.powerW != null) {
-        return fmt(w.status.onPower, { power: formatHousePower(status.powerW) });
+        return fmt(w.status.onPower, { power: formatHousePower(status.powerW, { locale }) });
       }
       const when = time(status.since);
       return when ? fmt(w.status.onSince, { when }) : w.status.on;
@@ -169,28 +195,28 @@ export function formatHouseStatus(
       return when ? fmt(w.status.offSince, { when }) : w.status.off;
     }
     case 'power':
-      return formatHousePower(status.powerW);
+      return formatHousePower(status.powerW, { locale });
     case 'energy': {
-      const val = Math.round(status.energyKwh * 10) / 10;
-      return `${val.toFixed(1)} kWh`;
+      return formatHouseEnergy(status.energyKwh, locale);
     }
     case 'climate': {
       const unit = status.unit ?? 'C';
       const actionWord = status.action ? formatHvacWord(status.action, locale) : null;
       if (status.temperature != null && status.targetTemp != null) {
         return fmt(w.status.climateSetTo, {
-          current: formatHouseTemp(status.temperature, unit, { decimals: 1 }),
-          target: formatHouseTemp(status.targetTemp, unit, { decimals: 1 }),
+          current: formatHouseTemp(status.temperature, unit, { decimals: 1, locale }),
+          target: formatHouseTemp(status.targetTemp, unit, { decimals: 1, locale }),
         });
       }
       if (actionWord && status.targetTemp != null) {
         return fmt(w.status.climateActionSetTo, {
           action: actionWord,
-          target: formatHouseTemp(status.targetTemp, unit, { decimals: 1 }),
+          target: formatHouseTemp(status.targetTemp, unit, { decimals: 1, locale }),
         });
       }
       if (actionWord) return actionWord;
-      if (status.temperature != null) return formatHouseTemp(status.temperature, unit, { decimals: 1 });
+      if (status.temperature != null)
+        return formatHouseTemp(status.temperature, unit, { decimals: 1, locale });
       return w.status.idle;
     }
     case 'cover': {
@@ -270,10 +296,9 @@ export function formatHouseStatus(
     case 'alert':
       return status.active ? w.status.active : w.status.normal;
     case 'temperature':
-      return formatHouseTemp(status.value, status.unit);
+      return formatHouseTemp(status.value, status.unit, { locale });
     case 'reading': {
-      const rounded = Number.isInteger(status.value) ? String(status.value) : status.value.toFixed(1);
-      const formatted = status.value < 0 ? `${MINUS}${rounded.slice(1)}` : rounded;
+      const formatted = formatHouseNumber(status.value, Number.isInteger(status.value) ? 0 : 1, locale);
       if (!status.unit) return formatted;
       return status.unit === '%' || status.unit === '°' || status.unit === '°C' || status.unit === '°F'
         ? `${formatted}${status.unit}`
@@ -287,11 +312,11 @@ export function formatHouseStatus(
       const lower = status.text.trim().toLowerCase();
       if (lower === 'charging') {
         return status.powerW != null
-          ? fmt(w.status.chargingPower, { power: formatHousePower(status.powerW) })
+          ? fmt(w.status.chargingPower, { power: formatHousePower(status.powerW, { locale }) })
           : w.status.charging;
       }
       if (status.powerW != null) {
-        return `${status.text} · ${formatHousePower(status.powerW)}`;
+        return `${status.text} · ${formatHousePower(status.powerW, { locale })}`;
       }
       const when = time(status.since);
       return when ? `${status.text} · ${when}` : status.text;
@@ -351,7 +376,7 @@ export function formatHouseWeather(
   locale?: string | null,
 ): string {
   const w = clientTree(locale, HOUSE_WORDS);
-  const temp = formatHouseTemp(Math.round(weather.temp), weather.unit, { decimals: 0 });
+  const temp = formatHouseTemp(Math.round(weather.temp), weather.unit, { decimals: 0, locale });
   if (weather.windBft != null) {
     return fmt(w.summary.outsideWith, { temp, detail: fmt(w.summary.windBft, { n: weather.windBft }) });
   }
@@ -373,7 +398,10 @@ export function formatHouseSummaryParts(
   if (summary.insideTemp) {
     parts.push(
       fmt(w.summary.inside, {
-        temp: formatHouseTemp(summary.insideTemp.value, summary.insideTemp.unit, { decimals: 1 }),
+        temp: formatHouseTemp(summary.insideTemp.value, summary.insideTemp.unit, {
+          decimals: 1,
+          locale: opts?.locale,
+        }),
       }),
     );
   }
@@ -382,7 +410,7 @@ export function formatHouseSummaryParts(
       parts.push(formatHouseWeather(summary.outsideWeather, opts?.locale));
     }
     if (summary.gridPower && summary.gridPower.direction !== 'idle') {
-      const kw = (Math.round((Math.abs(summary.gridPower.watts) / 1000) * 10) / 10).toFixed(1);
+      const kw = formatHouseNumber(Math.abs(summary.gridPower.watts) / 1000, 1, opts?.locale);
       parts.push(
         summary.gridPower.direction === 'export'
           ? fmt(w.summary.gridTo, { kw })

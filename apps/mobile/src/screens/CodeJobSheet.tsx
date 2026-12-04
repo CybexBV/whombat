@@ -17,7 +17,7 @@ import {
 } from '@whombat/client';
 import { PROMPT_TEXT_MAX, type Prompt, type UsePromptResponse } from '@whombat/core';
 import { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, ScrollView, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Switch, TextInput, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { delegationAiModelRows } from '../data/delegation';
 import { promptAiShown, promptPickerView, promptRow } from '../data/prompts';
@@ -28,7 +28,7 @@ import { useTheme } from '../theme/theme';
 import { textMetrics } from '../theme/type';
 import { haptic } from '../ui/haptics';
 import { Button } from '../ui/primitives';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { switchColors } from '../ui/switchColors';
 import { Touchable } from '../ui/Touchable';
 import { EffortPill, FastRow, ModelRows } from './ChatRuntimeSheet';
@@ -224,7 +224,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
   } as const;
 
   return (
-    <ScrollView contentContainerStyle={{ paddingBottom: 8 }} keyboardShouldPersistTaps="handled">
+    <SheetScrollView contentContainerStyle={{ paddingBottom: 8 }}>
       <View style={{ paddingHorizontal: 18, paddingTop: 4, paddingBottom: 12 }}>
         <Text size={18} weight={700} accessibilityRole="header">
           {w.code.title}
@@ -533,7 +533,7 @@ function CodeJobBody({ visible, prompts, conversationId, threadRootId, onClose, 
         <Button label={w.cancel} variant="secondary" disabled={busy} onPress={onClose} style={{ flex: 1 }} />
         <Button label={w.code.start} busy={busy} disabled={!canStart} onPress={start} style={{ flex: 1 }} />
       </View>
-    </ScrollView>
+    </SheetScrollView>
   );
 }
 

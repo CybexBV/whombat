@@ -687,6 +687,7 @@ function SceneEditor({
                     <Stepper
                       value={formatHouseTemp(line.action.temperature, line.action.unit ?? unit, {
                         decimals: 1,
+                        locale,
                       })}
                       lowerLabel={`${w.action.lower}: ${name}`}
                       higherLabel={`${w.action.higher}: ${name}`}
@@ -1433,7 +1434,7 @@ function ColdWatchList({
                         {w.alerts.cold.limit}
                       </Text>
                       <Stepper
-                        value={formatHouseTemp(watch.maxTemp, watch.unit, { decimals: 0 })}
+                        value={formatHouseTemp(watch.maxTemp, watch.unit, { decimals: 0, locale })}
                         lowerLabel={`${w.alerts.cold.lower}: ${name}`}
                         higherLabel={`${w.alerts.cold.higher}: ${name}`}
                         onLower={() => write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, -1))}

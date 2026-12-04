@@ -94,7 +94,7 @@ export function HouseSettingRow({
             accessibilityState={{ expanded: editing }}
             onPress={() => {
               setProblem(null);
-              if (!editing && setting.kind === 'number') setDraft(houseSettingDraft(setting));
+              if (!editing && setting.kind === 'number') setDraft(houseSettingDraft(setting, locale));
               setEditing((cur) => !cur);
             }}
           />

@@ -465,7 +465,12 @@ function SceneEditor({
                   >
                     −
                   </button>
-                  <b>{formatHouseTemp(line.action.temperature, line.action.unit ?? unit, { decimals: 1 })}</b>
+                  <b>
+                    {formatHouseTemp(line.action.temperature, line.action.unit ?? unit, {
+                      decimals: 1,
+                      locale,
+                    })}
+                  </b>
                   <button
                     type="button"
                     aria-label={w.action.higher}
@@ -1266,7 +1271,7 @@ function ColdWatchList({
                     >
                       −
                     </button>
-                    <b>{formatHouseTemp(watch.maxTemp, watch.unit, { decimals: 0 })}</b>
+                    <b>{formatHouseTemp(watch.maxTemp, watch.unit, { decimals: 0, locale })}</b>
                     <button
                       type="button"
                       aria-label={`${w.alerts.cold.higher}: ${name}`}

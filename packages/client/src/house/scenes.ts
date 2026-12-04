@@ -152,7 +152,10 @@ export function houseSceneActionLabel(
       return fmt(w.openTo, { pct: Math.round(action.position ?? action.tilt ?? 0) });
     case 'set_temperature':
       return fmt(w.setTo, {
-        temp: formatHouseTemp(action.temperature, action.unit ?? fallbackUnit ?? 'C', { decimals: 1 }),
+        temp: formatHouseTemp(action.temperature, action.unit ?? fallbackUnit ?? 'C', {
+          decimals: 1,
+          locale,
+        }),
       });
   }
 }

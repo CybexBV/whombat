@@ -8,7 +8,7 @@
 
 import type { AgentModelRuntimeUpdate } from '@whombat/core';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import type { ModelEffortChoice, ModelEffortView } from '../data/runsOn';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
@@ -16,7 +16,7 @@ import { useTheme } from '../theme/theme';
 import { FormField } from '../ui/formField';
 import { Check } from '../ui/icons';
 import { Button } from '../ui/primitives';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 
 export interface ModelEffortSheetProps {
@@ -65,7 +65,7 @@ export function ModelEffortSheet({
       label={label}
       maxHeight="80%"
     >
-      <ScrollView accessibilityRole="radiogroup" accessibilityLabel={label}>
+      <SheetScrollView accessibilityRole="radiogroup" accessibilityLabel={label}>
         {choices.map((c) => (
           <Touchable
             key={c.key}
@@ -144,7 +144,7 @@ export function ModelEffortSheet({
             {error}
           </Text>
         ) : null}
-      </ScrollView>
+      </SheetScrollView>
       <View style={{ paddingHorizontal: 22, paddingTop: 12 }}>
         <Button label={tClient('reports.cancel')} variant="secondary" onPress={onClose} />
       </View>

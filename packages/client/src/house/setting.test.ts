@@ -52,6 +52,7 @@ describe('setting words', () => {
   it('says the value in the setting’s own unit, or that it isn’t known yet', () => {
     expect(formatHouseSettingValue(number, 'en')).toBe('21.5°C');
     expect(formatHouseSettingValue({ ...number, value: -2, unit: 'h' }, 'en')).toBe('−2.0 h');
+    expect(formatHouseSettingValue(number, 'nl')).toBe('21,5°C');
     expect(formatHouseSettingValue({ kind: 'select', options: ['A'], value: null }, 'nl')).toBe(
       'Nog niet bekend',
     );
@@ -92,6 +93,9 @@ describe('checkHouseSettingNumber', () => {
     expect(
       houseSettingDraft({ kind: 'number', value: 0.1 + 0.2, min: null, max: null, step: null, unit: null }),
     ).toBe('0.3');
+    expect(
+      houseSettingDraft({ kind: 'number', value: 21.5, min: null, max: null, step: null, unit: null }, 'nl'),
+    ).toBe('21,5');
   });
 });
 

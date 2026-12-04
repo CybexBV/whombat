@@ -371,6 +371,49 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
     expect(details(true)).toContain(said);
   });
 
+  it('offers no Try it when a house device starts it: a try would switch real devices too', () => {
+    const doorOpens = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_chat',
+      triggers: [
+        {
+          kind: 'house',
+          deviceName: 'Voordeur',
+          trigger: { kind: 'state', deviceId: 'hdv_door', capabilityId: 'hcp_door-lock', to: 'unlocked' },
+        },
+      ],
+      steps: [
+        {
+          id: 'hall',
+          kind: 'house',
+          deviceName: 'Hal lamp',
+          step: {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall-power',
+            command: { kind: 'turn_on' },
+          },
+        },
+      ],
+    });
+    const page = automationPage(automation({ definition: doorOpens, grants: [] }), {
+      now,
+      timeZone: zone,
+      names,
+      viewer: you,
+    });
+    expect(page.run).toBeNull();
+  });
+
+  it('says its plan in the person’s language', () => {
+    const page = automationPage(automation(), { now, timeZone: zone, names, locale: 'nl-NL' });
+    const english = automationPage(automation(), { now, timeZone: zone, names });
+    const when = (items: typeof page.flow) => items?.find((item) => item.kind === 'when')?.text;
+    expect(when(page.flow)).toBeTruthy();
+    expect(when(page.flow)).not.toBe(when(english.flow));
+    expect(page.limits.map((l) => l.text)).not.toEqual(english.limits.map((l) => l.text));
+  });
+
   it('says the summary when there is no definition to read', () => {
     const page = automationPage(automation({ definition: null, description: '  ' }), {
       now,

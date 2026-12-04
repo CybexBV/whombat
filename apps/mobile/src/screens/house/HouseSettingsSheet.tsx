@@ -1,5 +1,6 @@
 import {
   formatHouseError,
+  formatHouseOwnName,
   formatHouseTemp,
   formatHouseTime,
   houseAppleHomeAvailable,
@@ -30,7 +31,7 @@ import { houseRoomScreensWords } from '@whombat/client/house-room-screens';
 import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseSettingsResponse } from '@whombat/core/contracts';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { type ScrollView, TextInput, View } from 'react-native';
 import { useTheAgentHere } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
@@ -38,7 +39,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { ChevronLeft } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomePage } from './HouseAppleHomeScreens';
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
@@ -224,6 +225,7 @@ export function HouseSettingsSheet({
           : false,
     },
   );
+  const shownName = settings ? formatHouseOwnName(settings.name, locale) : '';
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
 
   const handleSaveError = (err: unknown) => {
@@ -290,8 +292,8 @@ export function HouseSettingsSheet({
     const lim = settings?.climateLimits;
     if (!lim || (lim.minTemp == null && lim.maxTemp == null)) return t('house.settings.tempLimitsNone');
     return t('house.settings.tempLimitsRange', {
-      min: lim.minTemp != null ? formatHouseTemp(lim.minTemp, lim.unit, { decimals: 0 }) : '–',
-      max: lim.maxTemp != null ? formatHouseTemp(lim.maxTemp, lim.unit, { decimals: 0 }) : '–',
+      min: lim.minTemp != null ? formatHouseTemp(lim.minTemp, lim.unit, { decimals: 0, locale }) : '–',
+      max: lim.maxTemp != null ? formatHouseTemp(lim.maxTemp, lim.unit, { decimals: 0, locale }) : '–',
     });
   })();
 
@@ -351,7 +353,7 @@ export function HouseSettingsSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} label={t('house.settings.title')} maxHeight="90%">
-      <ScrollView
+      <SheetScrollView
         ref={scrollRef}
         contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}
       >
@@ -1015,18 +1017,19 @@ export function HouseSettingsSheet({
         ) : null}
 
         {settings && !nativeTop && sub === 'remove' ? (
+          // The person types the name as it shows; the box checks the name it has.
           <View style={{ gap: 12 }}>
             <Text size={16} weight={700}>
-              {t('house.settings.removeConfirmTitle', { name: settings.name })}
+              {t('house.settings.removeConfirmTitle', { name: shownName })}
             </Text>
             <Text size={14} color={theme.colors.mut}>
-              {t('house.settings.removeConfirmBody', { name: settings.name })}
+              {t('house.settings.removeConfirmBody', { name: shownName })}
             </Text>
             <TextInput
               style={inputStyle}
               value={removeTyped}
               onChangeText={setRemoveTyped}
-              placeholder={t('house.settings.removeConfirmPlaceholder', { name: settings.name })}
+              placeholder={t('house.settings.removeConfirmPlaceholder', { name: shownName })}
               placeholderTextColor={theme.colors.mut}
               accessibilityLabel={t('house.settings.houseName')}
               autoCapitalize="none"
@@ -1042,11 +1045,11 @@ export function HouseSettingsSheet({
                 label={t('house.settings.removeConfirmButton')}
                 variant="primary"
                 style={{ flex: 1 }}
-                disabled={removeTyped.trim() !== settings.name || removeHouse.isPending}
+                disabled={removeTyped.trim() !== shownName || removeHouse.isPending}
                 busy={removeHouse.isPending}
                 onPress={async () => {
                   try {
-                    await removeHouse.mutateAsync({ name: removeTyped.trim() });
+                    await removeHouse.mutateAsync({ name: settings.name });
                     onToast(t('house.toast.removedHouse'));
                     onRemoved();
                   } catch (err) {
@@ -1057,7 +1060,7 @@ export function HouseSettingsSheet({
             </View>
           </View>
         ) : null}
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

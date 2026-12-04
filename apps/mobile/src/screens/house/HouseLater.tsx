@@ -43,14 +43,14 @@ import type {
   ProjectedHouseDevice,
 } from '@whombat/core';
 import type { ReactNode } from 'react';
-import { Image, ScrollView, View } from 'react-native';
+import { Image, View } from 'react-native';
 import { HumanAvatar } from '../../avatars/Avatars';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Camera, type LucideIcon, Moon, Power, Settings, ShieldCheck, Sparkles, Sun } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { doorIconComponent, HouseSectionLabel } from './HouseIcons';
 
@@ -493,7 +493,7 @@ function MySharingBody({ burrow, locale }: { burrow: string; locale: string }) {
   const me = presence.data?.me ?? null;
   const sharing = me ? houseMySharingStatus(me, locale) : null;
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
+    <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
       <View>
         <Text size={22} weight={700}>
           {w.me.title}
@@ -519,7 +519,7 @@ function MySharingBody({ burrow, locale }: { burrow: string; locale: string }) {
           ) : null}
         </View>
       )}
-    </ScrollView>
+    </SheetScrollView>
   );
 }
 

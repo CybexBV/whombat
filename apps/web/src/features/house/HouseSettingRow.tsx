@@ -109,7 +109,7 @@ export function HouseSettingRow({
                 disabled={busy}
                 onClick={() => {
                   setProblem(null);
-                  if (setting.kind === 'number') setDraft(houseSettingDraft(setting));
+                  if (setting.kind === 'number') setDraft(houseSettingDraft(setting, locale));
                   setEditing(true);
                 }}
               >

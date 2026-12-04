@@ -3,6 +3,7 @@
  * connections, then everything Whombat can set up with its maker's mark) and an integration's own page (health,
  * devices, adding and removing a device, setting it up again, removing it).
  */
+import type { BrandMarkName } from '@whombat/brand';
 import { formatHouseName, formatHouseTime } from '@whombat/client/house';
 import {
   addSourceFailureText,
@@ -11,6 +12,7 @@ import {
   deviceRemoveAsk,
   deviceRemoveText,
   foundInOrder,
+  houseEngineMark,
   houseNativeFailureText,
   houseNativeWords,
   instanceHealth,
@@ -38,10 +40,11 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { HouseSectionLabel } from './HouseIcons';
-import { IntegrationMarkTile, MoreDetail } from './HouseNativeSetup';
+import { IntegrationMarkTile, MarkTile, MoreDetail } from './HouseNativeSetup';
 
 export function Row({
   mark,
+  brand,
   title,
   line,
   lineColor,
@@ -49,6 +52,8 @@ export function Row({
   first = false,
 }: {
   mark?: HouseIntegrationId;
+  /** A connection's maker, when the row isn't one of the house's own integrations. */
+  brand?: BrandMarkName | null;
   title: string;
   line?: string | null;
   lineColor?: string;
@@ -67,7 +72,7 @@ export function Row({
         borderTopColor: theme.colors.line,
       }}
     >
-      {mark ? <IntegrationMarkTile id={mark} /> : null}
+      {mark ? <IntegrationMarkTile id={mark} /> : brand ? <MarkTile mark={brand} /> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text size={15} weight={600}>
           {title}
@@ -195,6 +200,7 @@ export function HouseNativeAddSource({
               <Row
                 key={src.connectionId}
                 first={idx === 0}
+                brand={houseEngineMark(src.engine)}
                 title={src.name}
                 line={src.readOnly ? t('house.settings.sourceReadOnlyGeneric') : src.engine}
                 end={
