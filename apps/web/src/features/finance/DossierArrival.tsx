@@ -7,6 +7,7 @@
  */
 import { useFinanceChange, useFinanceDossierArrival } from '@whombat/client/finance/react';
 import { api } from '@whombat/core/contracts';
+import { fiscalYearOf } from '@whombat/core/finance';
 import { CalendarClock } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -19,12 +20,15 @@ export function DossierArrival({
   burrow,
   dossierId,
   issueDate,
+  fiscalYearStartMonth,
   booked,
   fmt,
 }: {
   burrow: string;
   dossierId: string;
   issueDate: string | null;
+  /** The business's: an arrival in a later fiscal year keeps its invoice date. */
+  fiscalYearStartMonth: number;
   /** Booked already: the day can't change any more. */
   booked: boolean;
   fmt: FinanceFormat;
@@ -37,6 +41,10 @@ export function DossierArrival({
   // An invoice that came in within its own period has nothing to say, unless the owner gave the day.
   if (a.state === 'unknown' || (a.state === 'on_time' && !a.byOwner)) return null;
   const asking = a.state === 'ask' || editing;
+  const nextYear =
+    a.arrivedOn !== null &&
+    issueDate !== null &&
+    fiscalYearOf(a.arrivedOn, fiscalYearStartMonth) > fiscalYearOf(issueDate, fiscalYearStartMonth);
   return (
     <section className={cx(fin.card, a.state === 'ask' && fin.qcard)} data-dossier-arrival={a.state}>
       <div className={fin.ch}>
@@ -72,7 +80,7 @@ export function DossierArrival({
       ) : (
         <p className={cx(fin.txt, css.pad)}>
           {a.state === 'late' && a.arrivedOn && a.bookingDay
-            ? a.bookingDay === issueDate
+            ? nextYear
               ? t('fin.arr.nextYear', { day: fmt.dayShort(a.arrivedOn) })
               : t('fin.arr.late', { day: fmt.dayShort(a.arrivedOn), booked: fmt.dayShort(a.bookingDay) })
             : t('fin.arr.onTime', { day: fmt.dayShort(a.arrivedOn ?? '') })}

@@ -327,6 +327,7 @@ export function DossierScreen({
               burrow={burrow}
               dossierId={dossier.id}
               issueDate={dossier.fields.issueDate}
+              fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
               booked={dossier.status === 'booked'}
               fmt={fmt}
             />
