@@ -277,6 +277,48 @@ describe('To do', () => {
     await userEvent.setup().click(link);
     await waitFor(() => expect(app.location()).toBe('/finance/documents/fds_fxenergy?from=todo'));
   });
+
+  it('clears the same-supplier offer when the business or filter search params change', async () => {
+    const user = userEvent.setup();
+    const offer = { counterpartyId: 'fcp_fxprint', name: 'Example Print B.V.', waiting: 6 };
+    const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) => {
+      if (call.method === 'POST' && call.path.endsWith('/route')) {
+        return jsonAnswer({ ...(await res.json()), sameSupplier: offer });
+      }
+      return res;
+    });
+    renderApp('/finance/todo?reason=choose_administration', mockedServices(fetch));
+
+    const choice = await section('Your choice');
+    const routeBtn = await waitFor(() => {
+      const btn = choice.querySelector<HTMLButtonElement>('[data-todo-action="route"]');
+      if (!btn) throw new Error('no route button yet');
+      return btn;
+    });
+    await user.click(routeBtn);
+    await waitFor(() => expect(document.querySelector('[data-same-supplier]')).not.toBeNull());
+
+    // Clearing the reason filter clears the same-supplier offer.
+    await user.click(
+      document.querySelector('[data-todo-only="choose_administration"] button') as HTMLElement,
+    );
+    await waitFor(() => expect(document.querySelector('[data-same-supplier]')).toBeNull());
+
+    // Answering another row shows the offer again; switching the business selector clears it too, and switching back
+    // keeps it cleared.
+    const nextBtn = await waitFor(() => {
+      const btn = document.querySelector<HTMLButtonElement>('[data-todo-action="route"]');
+      if (!btn) throw new Error('no second route button yet');
+      return btn;
+    });
+    await user.click(nextBtn);
+    await waitFor(() => expect(document.querySelector('[data-same-supplier]')).not.toBeNull());
+    const select = document.querySelector<HTMLSelectElement>('[data-business-select]') as HTMLSelectElement;
+    await user.selectOptions(select, HOLD);
+    await waitFor(() => expect(document.querySelector('[data-same-supplier]')).toBeNull());
+    await user.selectOptions(select, '');
+    expect(document.querySelector('[data-same-supplier]')).toBeNull();
+  });
 });
 
 describe('the header', () => {

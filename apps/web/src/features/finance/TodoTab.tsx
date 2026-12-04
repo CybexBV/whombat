@@ -119,8 +119,14 @@ export function TodoTab({
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
   const [stripNotices, setStripNotices] = useState<string[]>([]);
-  // The offer after a “Which business?” answer in a row, shown where that row was.
+  // The offer after a “Which business?” answer in a row, shown where that row was; cleared when scope or filter changes.
+  const scopeKey = `${burrow}|${search.admin ?? ''}|${search.reason ?? ''}|${search.only ?? ''}`;
+  const [sameScope, setSameScope] = useState(scopeKey);
   const [same, setSame] = useState<TodoSameAsk | null>(null);
+  if (sameScope !== scopeKey) {
+    setSameScope(scopeKey);
+    if (same !== null) setSame(null);
+  }
   const allowedOnly =
     search.only === 'bank'
       ? answersOn
