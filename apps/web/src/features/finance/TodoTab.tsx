@@ -44,6 +44,7 @@ import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaysItemModal } from './PaysItemModal';
+import { todoDocuments } from './pageModel';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { ReceiptModal } from './ReceiptModal';
 import {
@@ -62,7 +63,7 @@ import {
   type TodoTarget,
   todoRow,
 } from './todoModel';
-import { forgetTodoOrder } from './todoOrder';
+import { forgetTodoOrder, keepTodoOrder, todoOrderScope } from './todoOrder';
 import { YearEndTodo } from './YearEndTodo';
 
 const f = api.finance;
@@ -102,8 +103,6 @@ export function TodoTab({
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
-  // A document opened from here steps through To do as it is now, not as it was the last time.
-  useEffect(() => forgetTodoOrder(), []);
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
@@ -170,6 +169,13 @@ export function TodoTab({
       (search.only === 'overdue' && i.kind === 'overdue_invoice') ||
       (search.only === 'deadlines' && i.kind === 'deadline'));
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
+  // A document opened from here steps through To do's documents in the order shown here, not as they were the last time.
+  const shown = loaded ? todoDocuments(GROUPS.flatMap(({ group }) => items(group))).join(' ') : null;
+  const scope = todoOrderScope(burrow, search.admin);
+  useEffect(() => forgetTodoOrder(), []);
+  useEffect(() => {
+    if (shown !== null) keepTodoOrder(scope, shown ? shown.split(' ') : []);
+  }, [scope, shown]);
 
   if (all.some((s) => s.error) && !loaded)
     return (

@@ -32,7 +32,7 @@ function answer(services: AppServices, answers: Record<string, (query: Record<st
     if (!reply) return call(ep, input, options);
     return {
       status: 200,
-      body: reply((input.query ?? {}) as Record<string, unknown>),
+      body: await reply((input.query ?? {}) as Record<string, unknown>),
       requestId: 'req_test',
     };
   });
@@ -169,6 +169,44 @@ describe('a document', () => {
     expect(document.querySelector('[data-step="next"]')?.hasAttribute('disabled')).toBe(true);
   });
 
+  it('steps in the order To do showed, also when the page reads To do only after a decision', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    let list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    const page = held();
+    answer(services, { [f.todo.id]: (q) => byGroup(list, q, page) });
+    const { location } = renderApp('/finance/todo', services);
+    await user.click(await waitForRow('fds_fxacme'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    await waitForStepAt(2, 3);
+    // The page's own read of To do comes after a decision that put the document first.
+    list = await todoOf(services, ['fds_fxacme', 'fds_fxenergy', 'fds_fxdup']);
+    page.release();
+    await readAgain(services);
+    expect(stepAt()).toEqual({ at: '2', total: '3' });
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+  });
+
+  it('opens the next document after Not an invoice before the page read To do', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    let list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    const page = held();
+    answer(services, { [f.todo.id]: (q) => byGroup(list, q, page) });
+    const { location } = renderApp('/finance/todo', services);
+    await user.click(await waitForRow('fds_fxacme'));
+    const notInvoice = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-not-invoice]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    list = await todoOf(services, ['fds_fxenergy', 'fds_fxdup']);
+    await user.click(notInvoice);
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+    page.release();
+  });
+
   it('opens the next document after choosing the business of one in To do’s business filter', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
@@ -188,6 +226,39 @@ describe('a document', () => {
     expect(location()).toContain('admin=staging');
   });
 });
+
+/** A read held back until the test releases it. */
+function held() {
+  let release = () => {};
+  const until = new Promise<void>((r) => {
+    release = r;
+  });
+  return { until, release: () => release() };
+}
+
+/**
+ * To do's answer for its sections (each its own group) and, held back by `page`, for the document page's read of To do
+ * (no group), each with the list as it is when it answers.
+ */
+async function byGroup(
+  list: () => ReturnType<ReturnType<typeof todo>>,
+  q: Record<string, unknown>,
+  page: ReturnType<typeof held>,
+) {
+  if (!q.group) await page.until;
+  const all = list();
+  return { ...all, items: all.items.filter((i) => !q.group || i.group === q.group) };
+}
+
+async function waitForRow(dossierId: string) {
+  return waitFor(() => {
+    const el = document.querySelector<HTMLElement>(
+      `[data-finance-todo] a[href*="/finance/documents/${dossierId}"]`,
+    );
+    expect(el).not.toBeNull();
+    return el as HTMLElement;
+  });
+}
 
 function stepAt() {
   const el = document.querySelector<HTMLElement>('[data-step-at]');

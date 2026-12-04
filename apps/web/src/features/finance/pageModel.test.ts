@@ -16,7 +16,7 @@ import {
   todoDocuments,
   vatHero,
 } from './pageModel';
-import { forgetTodoOrder, keptTodoOrder } from './todoOrder';
+import { forgetTodoOrder, keepTodoOrder, keptTodoOrder } from './todoOrder';
 
 const line = (accountCode: string, amount: number, extra: Partial<ProposalLine> = {}): ProposalLine => ({
   accountCode,
@@ -193,6 +193,22 @@ describe('To do’s stepper', () => {
     expect(keptTodoOrder('t', ['fds_z'], 'fds_z', true)).toEqual(['fds_z']);
     forgetTodoOrder();
     expect(keptTodoOrder('s', ['fds_a', 'fds_c'], 'fds_c', true)).toEqual(['fds_a', 'fds_c']);
+  });
+
+  it('takes the order To do showed, before the page has read To do itself', () => {
+    forgetTodoOrder();
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
+    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c']);
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toEqual(['fds_a', 'fds_b', 'fds_c']);
+    // The page's own read, after a decision moved B first, doesn't replace it.
+    expect(keptTodoOrder('s', ['fds_b', 'fds_a', 'fds_c'], 'fds_b', true)).toEqual([
+      'fds_a',
+      'fds_b',
+      'fds_c',
+    ]);
+    // To do showing another business's documents forgets this one's.
+    keepTodoOrder('t', ['fds_z']);
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
   });
 
   it('moves on after the decisions that take a document out of To do', () => {

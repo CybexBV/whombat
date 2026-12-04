@@ -36,7 +36,7 @@ import {
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import {
@@ -153,10 +153,14 @@ export function DossierScreen({
     approve.variables?.version === proposal?.version;
   const approving = approve.isPending || approved;
   // From To do, approving or another decision that takes the document out of To do moves on to the next document there
-  // (worked out before the list changes), or back to To do.
+  // (worked out before the list changes, or when the save is done if To do wasn't known yet), or back to To do.
+  const latestStep = useRef(step);
+  latestStep.current = step;
   const moveOn = () => {
-    const after = step?.after ?? null;
-    return { onSuccess: () => (fromTodo ? openFromTodo(after) : undefined) };
+    const before = step;
+    return {
+      onSuccess: () => (fromTodo ? openFromTodo((before ?? latestStep.current)?.after ?? null) : undefined),
+    };
   };
   const approveNow = () => {
     if (!canApprove || !proposal || approving) return;
