@@ -6,7 +6,10 @@
  * and currency became one of a business's bank accounts since waits for the next read, and one that stopped being one is
  * out of the books. Its consent is weighed at the time of asking. And one check holds whatever the reads did or failed
  * to write: an account in the books whose last day in them hasn't moved on for two days past when a working feed would
- * have moved it (the link waiting every read, a read that keeps failing, no read at all) is behind (`stalled`).
+ * have moved it (the link waiting every read, a read that keeps failing, no read at all, one waiting for its first read
+ * since it came into the books) is behind (`stalled`). An account behind only because the link can't read it whole
+ * (`too_many`, `unreadable`) says so in Settings, but To do and the Inbox speak of it only while the statement files
+ * don't keep its days up either: importing them, as the row asks, clears it.
  */
 import type { FinanceBankLink, FinanceDate, FinanceTodoBankLink } from '@whombat/core';
 import { zonedInstant } from '@whombat/core';
@@ -41,6 +44,8 @@ type Bank = {
   adminId: string;
   lastEnds: string | null;
   startDate: string;
+  /** When the business added it: an account the link saw before it is watched from then. */
+  createdAt: Date;
   /** Its statements around the days links started from: `[from, to]`. */
   spans: [string, string][];
 };
@@ -87,6 +92,7 @@ async function rowsOf(db: Db, burrowId: string, linkIds?: readonly string[]) {
             currency: financeBankAccounts.currency,
             lastEnds: max(financeBankStatements.toDate),
             startDate: financeAdministrations.startDate,
+            createdAt: financeBankAccounts.createdAt,
           })
           .from(financeBankAccounts)
           .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankAccounts.adminId))
@@ -143,35 +149,45 @@ const latestDay = (...days: (string | null)[]) =>
 /**
  * Since when an account in the books has stood still: its last day in the books (the link's last settled day, the day
  * it started from, or the last statement) two days past when a working feed would have moved on from it, and never
- * sooner than two days after the link first saw it. Without any such day, from when the business's first day could
- * have started it. Null while it hasn't.
+ * sooner than two days after both the link first saw it and the business added it (an account added weeks after the
+ * link is new to it then). Without any such day, from when the business's first day could have started it. Null while
+ * it hasn't.
  */
 export function stalledSince(
   a: Pick<AccountRow, 'through' | 'startDay' | 'createdAt'>,
-  bank: Pick<Bank, 'lastEnds' | 'startDate'>,
+  bank: Pick<Bank, 'lastEnds' | 'startDate' | 'createdAt'>,
   now: Date,
 ): Date | null {
   const upTo = latestDay(a.through, a.startDay, bank.lastEnds);
   const due = Math.max(
     upTo ? movesPast(upTo as FinanceDate) : movesPast(addDays(bank.startDate as FinanceDate, -2)),
     a.createdAt.getTime(),
+    bank.createdAt.getTime(),
   );
   return now.getTime() - due > STALL_MS ? new Date(due + STALL_MS) : null;
 }
 
+/** Reasons statement files make up for: the link can't read the account whole, but the files fill its days. */
+const FILES_FILL: ReadonlySet<string> = new Set(['too_many', 'unreadable']);
+
 function accountView(a: AccountRow, bank: Bank | undefined, now: Date): FinanceBankLink['accounts'][number] {
   const stored = !bank ? 'not_in_books' : a.status === 'not_in_books' ? 'waiting' : a.status;
   const consent = consentAt(now, a.consentEndsAt, a.consentInvalid);
-  // An account standing still is behind whatever the reads recorded; one behind already keeps its reason, since the
-  // earlier of the two. An ended consent speaks for itself.
+  // An account standing still is behind whatever the reads recorded, one waiting for its first read in the books too;
+  // one behind already keeps its reason, since the earlier of the two. An ended consent speaks for itself.
   const stall =
-    bank && (stored === 'current' || stored === 'behind') && a.behind !== 'consent' && consent !== 'ended'
-      ? stalledSince(a, bank, now)
-      : null;
+    bank && a.behind !== 'consent' && consent !== 'ended' ? stalledSince(a, bank, now) : null;
   const status = stall ? 'behind' : stored;
   const behind = stored === 'behind' ? a.behind : stall ? 'stalled' : null;
+  // One the files make up for is behind for To do and the Inbox only while they stand still too, from then.
   const since =
-    stored === 'behind' && a.behindSince ? (stall && stall < a.behindSince ? stall : a.behindSince) : stall;
+    stored === 'behind' && a.behind && FILES_FILL.has(a.behind)
+      ? stall
+      : stored === 'behind' && a.behindSince
+        ? stall && stall < a.behindSince
+          ? stall
+          : a.behindSince
+        : stall;
   // The link's first day, until a statement holds the day it started from: the days up to it come from a file.
   const start = a.startDay;
   const from =
@@ -248,7 +264,10 @@ export const unavailableTooLong = (link: Pick<FinanceBankLink, 'problem' | 'prob
   link.problemSince !== null &&
   now.getTime() - Date.parse(link.problemSince) > BEHIND_SAYS_AFTER_MS;
 
-/** Accounts in the books that have been behind for over a day (a consent that ended speaks for itself). */
+/**
+ * Accounts in the books that have been behind for over a day (a consent that ended speaks for itself; one the statement
+ * files make up for has no time while they keep up).
+ */
 export const behindTooLong = (accounts: readonly FinanceBankLink['accounts'][number][], now: Date) =>
   accounts.filter(
     (a) =>

@@ -9,6 +9,7 @@ import { and, eq, isNotNull } from 'drizzle-orm';
 import { expect } from 'vitest';
 import {
   burrows,
+  financeBankAccounts,
   financeBankLines,
   financeBankLinks,
   financeBankStatements,
@@ -142,14 +143,24 @@ export function bankLinkWorld(t: TestServer) {
     return made.json().administration.id;
   }
 
-  async function bankAccount(adminId: string, iban: string): Promise<string> {
+  /** A bank account of the business, added at `createdAt` (by default before the tests' days, whenever they run). */
+  async function bankAccount(
+    adminId: string,
+    iban: string,
+    createdAt = '2026-11-01T00:00:00.000Z',
+  ): Promise<string> {
     const res = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
       iban,
       name: `Rekening ${iban.slice(-4)}`,
       accountCode: '1100',
     });
     expect(res.statusCode, res.body).toBe(200);
-    return res.json().bankAccount.id;
+    const id: string = res.json().bankAccount.id;
+    await t.services.db
+      .update(financeBankAccounts)
+      .set({ createdAt: new Date(createdAt) })
+      .where(eq(financeBankAccounts.id, id));
+    return id;
   }
 
   async function upload(name: string, bytes: Buffer): Promise<string> {

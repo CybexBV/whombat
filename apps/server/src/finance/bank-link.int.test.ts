@@ -814,6 +814,97 @@ describe('the bank link', () => {
     expect(await w.linkLines(s.bankAccountId)).toEqual([]);
   });
 
+  it('speaks of an account the link can’t read whole only while the statement files don’t keep up either', async () => {
+    const s = await w.setup('Link many files');
+    s.ponto.pageSize = 1;
+    for (let i = 0; i < 201; i++) s.ponto.book(s.account.id, line(`tx-${i}`, '2026-11-21', '1.00'));
+    s.account.balance = '1201.00';
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    // Settings says so at once; To do and the Inbox wait until the files stand still too.
+    expect(await w.accountOf(s, '2026-12-01T10:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'too_many',
+      behindSince: null,
+    });
+    expect(await w.todoLinks(s.adminId, '2026-12-01T10:00:00.000Z')).toEqual([]);
+    expect((await w.todoLinks(s.adminId, '2026-12-03T10:00:00.000Z'))?.[0]?.behind).toMatchObject([
+      { behind: 'too_many' },
+    ]);
+    expect(await w.inboxItem(s.adminId, '2026-12-03T10:00:00.000Z')).toBeDefined();
+    // The owner imports the days since, as the row asks: To do and the Inbox clear, Settings still says why.
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Link many files-DEC',
+        ['2026-11-21', '2026-12-01'],
+        ['1000.00', '1201.00'],
+        entry('201.00', 'CRDT', '2026-11-21', 'MF-1', 'Veel'),
+      ),
+    );
+    expect(await w.todoLinks(s.adminId, '2026-12-03T10:00:00.000Z')).toEqual([]);
+    expect(await w.inboxItem(s.adminId, '2026-12-03T10:00:00.000Z')).toBeUndefined();
+    expect(await w.accountOf(s, '2026-12-03T10:00:00.000Z')).toMatchObject({ behind: 'too_many' });
+
+    // A list with a line Whombat can't name is the same.
+    const u = await w.setup('Link unnamed files', { nameless: 1 });
+    await w.read(u, '2026-11-30T09:00:00.000Z');
+    expect(await w.todoLinks(u.adminId, '2026-12-01T10:00:00.000Z')).toEqual([]);
+    expect((await w.todoLinks(u.adminId, '2026-12-03T10:00:00.000Z'))?.[0]?.behind).toMatchObject([
+      { behind: 'unreadable' },
+    ]);
+  });
+
+  it('watches an account the books took in after the link first read it, from when it came in', async () => {
+    // Ponto gives a second account the books don't have yet; the owner adds it a day on, and from then every read
+    // stops at the first account, whose lines Ponto doesn't answer for.
+    const s = await w.setup('Link added later');
+    const second = w.nextIban();
+    s.ponto.account({
+      id: 'acc-added-later',
+      iban: second,
+      balance: '0.00',
+      synchronizedAt: s.account.synchronizedAt,
+    });
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    const added = await w.bankAccount(s.adminId, second, '2026-12-01T09:00:00.000Z');
+    s.ponto.failOn = `/accounts/${s.account.id}/transactions`;
+    for (const at of ['2026-12-01T15:00:00.000Z', '2026-12-02T15:00:00.000Z', '2026-12-03T15:00:00.000Z'])
+      await w.read(s, at);
+    expect(await w.accountOf(s, '2026-12-03T08:00:00.000Z', added)).toMatchObject({ status: 'waiting' });
+    expect(await w.accountOf(s, '2026-12-03T10:00:00.000Z', added)).toMatchObject({
+      status: 'behind',
+      behind: 'stalled',
+      behindSince: '2026-12-03T09:00:00.000Z',
+    });
+    expect((await w.todoLinks(s.adminId, '2026-12-04T10:00:00.000Z'))?.[0]?.behind).toContainEqual(
+      expect.objectContaining({ bankAccountId: added, behind: 'stalled' }),
+    );
+
+    // A savings account added three weeks after the link, without a statement, is new to it then: no alarm at once.
+    const v = await w.setup('Link savings later');
+    const savings = w.nextIban();
+    v.ponto.account({
+      id: 'acc-savings-later',
+      iban: savings,
+      balance: '500.00',
+      synchronizedAt: v.account.synchronizedAt,
+      subtype: 'savings',
+    });
+    await w.read(v, '2026-11-30T09:00:00.000Z');
+    const kept = await w.bankAccount(v.adminId, savings, '2026-12-21T09:00:00.000Z');
+    // Its first read waits on a line the bank hasn't booked yet.
+    v.ponto.pending.set('acc-savings-later', [line('tx-p', '2026-12-20', '-1.00')]);
+    for (const a of v.ponto.accounts) a.synchronizedAt = '2026-12-21T07:31:00.000Z';
+    await w.read(v, '2026-12-21T09:30:00.000Z');
+    expect(await w.accountOf(v, '2026-12-21T10:00:00.000Z', kept)).toMatchObject({
+      status: 'current',
+      through: null,
+    });
+    expect(await w.todoLinks(v.adminId, '2026-12-21T10:00:00.000Z')).toEqual([]);
+    expect(await w.accountOf(v, '2026-12-23T10:00:00.000Z', kept)).toMatchObject({ behind: 'stalled' });
+  });
+
   it('keeps an account the link brought days for when Ponto stops giving it, behind', async () => {
     const s = await w.setup('Link gone');
     s.ponto.book(s.account.id, line('tx-1', '2026-11-21', '5.00'));
