@@ -3,15 +3,19 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  EMPTY_APPLE_HOME_PICKS,
+  type HouseAppleHomeSnapshot,
   HouseServiceCopyExportResult,
   HouseServiceCopyImportResult,
   HouseServiceNativeDevice,
 } from '@whombat/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import * as homekit from '../homekit/index.js';
 import { type AnyIntegration, defineIntegration, type NativeDevice } from '../integrations/integration.js';
 import { fakeContext } from '../integrations/testing.js';
 import { HouseStore } from '../store/store.js';
+import type { AppleHomeTestOptions } from './apple-home.js';
 import { HouseHostError } from './helpers.js';
 import { HouseHost } from './host.js';
 
@@ -68,7 +72,7 @@ function fakeHue(started: string[]): AnyIntegration {
   });
 }
 
-function box(stateDir?: string, key = randomBytes(32)) {
+function box(stateDir?: string, key = randomBytes(32), appleHome?: AppleHomeTestOptions) {
   const dir = stateDir ?? mkdtempSync(join(tmpdir(), 'house-copy-'));
   if (!stateDir) cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
   const started: string[] = [];
@@ -79,6 +83,8 @@ function box(stateDir?: string, key = randomBytes(32)) {
     backupDir: join(dir, 'backup'),
     localAddress: '10.100.0.20',
     createContext: () => fakeContext(),
+    // Apple Home's bridge takes a listener port of the box's own block (in memory here: nothing listens).
+    ...(appleHome ? { appleHome, listenPorts: { first: 21_000, last: 21_049 } } : {}),
   });
   let stopped = false;
   const stop = async () => {
@@ -132,6 +138,37 @@ async function oldBox() {
   old.store.serviceStore('apple_home').set('accessory', '{"pairing":"kept"}');
   return old;
 }
+
+/** Apple Home's real bridge on an in-memory network: no socket opens and nothing is announced. */
+function memoryHomeKit() {
+  const bridges: ReturnType<typeof homekit.createHomeKitBridge>[] = [];
+  const transports: homekit.MemoryHomeKitTransport[] = [];
+  const options: AppleHomeTestOptions = {
+    load: async () => ({
+      ...homekit,
+      createHomeKitBridge: (opts: Parameters<typeof homekit.createHomeKitBridge>[0]) => {
+        const bridge = homekit.createHomeKitBridge(opts);
+        bridges.push(bridge);
+        return bridge;
+      },
+    }),
+    transport: () => {
+      const t = homekit.createMemoryTransport();
+      transports.push(t);
+      return t;
+    },
+  };
+  return { bridges, transports, options };
+}
+
+const SNAPSHOT = {
+  houseName: 'Cedar House',
+  temperatureUnit: 'C',
+  climateLimits: null,
+  rooms: [],
+  devices: [],
+} as HouseAppleHomeSnapshot;
+const APPLE_HOME = { enabled: true, houseId: 'hse_cedar', picks: EMPTY_APPLE_HOME_PICKS, snapshot: SNAPSHOT };
 
 describe('the house service’s copy for a backup file', () => {
   it('carries instances, keys, devices, data files and the Apple Home pairing to a fresh box, held until released', async () => {
@@ -203,6 +240,38 @@ describe('the house service’s copy for a backup file', () => {
       heldSince: null,
     });
     expect(again.host.paused).toBe(false);
+  });
+
+  it('keeps Apple Home’s pairing paused on a fresh box until the hold ends, then runs it as it was', async () => {
+    // The old box: Apple Home's bridge running for the house, paired with a Home app.
+    const oldKit = memoryHomeKit();
+    const old = box(undefined, randomBytes(32), oldKit.options);
+    await old.host.start();
+    await old.host.appleHome.configure(APPLE_HOME);
+    const hap = oldKit.bridges[0]?.hapBridge();
+    if (!hap) throw new Error('no bridge on the old box');
+    oldKit.transports[0]?.simulatePair(hap, 'controller-home', randomBytes(32));
+    await expect.poll(() => old.host.appleHome.status(false).paired).toBe(true);
+    const setupUri = old.host.appleHome.status(true).pairing?.setupUri;
+    expect(setupUri).toMatch(/^X-HM:\/\//);
+    const exported = old.host.exportCopy();
+    expect(exported.copy.service.map((e) => e.scope)).toContain('apple_home');
+
+    // The fresh box takes the copy back first, then hears that Apple Home is on: the bridge waits, unmade.
+    const freshKit = memoryHomeKit();
+    const fresh = box(undefined, randomBytes(32), freshKit.options);
+    await fresh.host.start();
+    const taken = await fresh.host.importCopy({ copyId: 'hcp_apple', copy: exported.copy, data: null });
+    expect(taken.serviceScopes).toEqual(['apple_home']);
+    const waiting = await fresh.host.appleHome.configure(APPLE_HOME);
+    expect(waiting.state).toBe('paused');
+    expect(freshKit.bridges).toHaveLength(0);
+
+    // The owner ends the hold: the same bridge runs, still paired with the same Home app.
+    fresh.host.releaseHold();
+    await expect.poll(() => fresh.host.appleHome.status(false).state).toBe('running');
+    expect(fresh.host.appleHome.status(false)).toMatchObject({ paired: true });
+    expect(fresh.host.appleHome.status(true).pairing?.setupUri).toBe(setupUri);
   });
 
   it('leaves a live box as it was, not held, when the copy’s files don’t unpack', async () => {

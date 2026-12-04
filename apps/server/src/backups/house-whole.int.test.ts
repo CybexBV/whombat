@@ -176,7 +176,7 @@ async function sendPieces(svc: HouseService, copyId: string, data: Buffer): Prom
 }
 
 /** A house service of this server's: at `sock`, or none set up on this Whombat (`null`). */
-function houseServiceAt(sock: string | null): HouseService {
+function houseServiceAt(sock: string | null, opts: { start?: boolean } = {}): HouseService {
   const svc = new HouseService(m.t.services, {
     frameThrottleMs: 15,
     nativeSocketPath: sock,
@@ -187,7 +187,7 @@ function houseServiceAt(sock: string | null): HouseService {
   bindHouseService(m.t.services);
   // On no home network: Apple Home's bridge can't be put on the network the test runs on, whatever a house asks.
   void svc.native.setLocalAddress(null);
-  if (sock) svc.native.start();
+  if (sock && opts.start !== false) svc.native.start();
   return svc;
 }
 
@@ -215,10 +215,21 @@ async function makeFile(burrow: {
 
 /** A new Whombat of the owner's beside this one, with the file restored into it. */
 async function restoreIntoNew(name: string, fileBytes: Buffer) {
-  const services = m.t.services;
-  const target = await createBurrow(services, accountId, name, { besideOwn: true });
-  const [targetRow] = await services.db.select().from(burrows).where(eq(burrows.id, target.burrowId));
+  const target = await createBurrow(m.t.services, accountId, name, { besideOwn: true });
+  const [targetRow] = await m.t.services.db.select().from(burrows).where(eq(burrows.id, target.burrowId));
   const slug = targetRow?.slug as string;
+  const restore = await restoreInto({ ...target, slug }, fileBytes);
+  return { target, slug, restore };
+}
+
+/** The file restored into a Whombat of the owner's, keeping (`keep`) or replacing what differs. */
+async function restoreInto(
+  target: { burrowId: string; principalId: string; slug: string },
+  fileBytes: Buffer,
+  onDifferent: 'keep' | 'replace' = 'keep',
+) {
+  const services = m.t.services;
+  const slug = target.slug;
   const staged = out<{ upload: BackupUploadView }>(
     await owner.request('backups.stage', {
       params: { burrow: slug },
@@ -244,7 +255,7 @@ async function restoreIntoNew(name: string, fileBytes: Buffer) {
   const started = out<{ restore: BackupRestoreView }>(
     await owner.request('backups.restore', {
       params: { burrow: slug, stagedBackupId: staged.upload.id },
-      body: { password: PASSWORD, categories: ['house'], onDifferent: 'keep' },
+      body: { password: PASSWORD, categories: ['house'], onDifferent },
     }),
   );
   await backupsFor(services).settle();
@@ -252,7 +263,7 @@ async function restoreIntoNew(name: string, fileBytes: Buffer) {
     await owner.request('backups.getRestore', { params: { burrow: slug, restoreId: started.restore.id } }),
   );
   expect(done.restore.status).toBe('done');
-  return { target, slug, restore: done.restore };
+  return done.restore;
 }
 
 /** The house's devices, capabilities and rooms by their names on the integration. */
@@ -687,15 +698,18 @@ describe('a whole house in a backup file', () => {
     closeHouseService(services);
     await oldBox.stop();
 
-    // The fresh box: a new house service with nothing in it.
+    // The fresh box: a new house service with nothing in it, first reached by the restore (as on a box set up from a
+    // file). Every Apple Home state is kept: the bridge may only ever be off or paused until the owner starts it.
     const freshBox = startHouse(workDir, 'fresh', bundle);
     stops.push(() => freshBox.stop());
     await waitFor(() => freshBox.ready());
-    const freshSvc = houseServiceAt(freshBox.sock);
-    await waitFor(() => freshSvc.native.connected);
-    expect((await freshSvc.native.status()).instances).toEqual([]);
+    const freshSvc = houseServiceAt(freshBox.sock, { start: false });
+    const appleHomeStates: string[] = [];
+    freshSvc.appleHome.onStatus((st) => appleHomeStates.push(st.state));
+    expect(freshSvc.native.connected).toBe(false);
 
     const { target, slug, restore } = await restoreIntoNew('Fresh box', fileBytes);
+    expect(freshSvc.native.connected).toBe(true);
     const T = { burrow: slug };
     expect(JSON.stringify(restore)).not.toContain('sign_in_left_out');
     // The sequence on a device that is gone stays out, and the restore says so.
@@ -794,8 +808,10 @@ describe('a whole house in a backup file', () => {
     );
     expect(instances.heldSince).toEqual(expect.any(String));
     expect(instances.instances.find((i) => i.id === INSTANCE)?.sourceId).toBe(source.id);
-    // Apple Home's bridge came back with its pairing, and waits with the rest.
+    // Apple Home's bridge came back with its pairing, and waits with the rest: it was never asked to run before.
     await waitFor(() => freshSvc.appleHome.status.state === 'paused');
+    expect(appleHomeStates).toContain('paused');
+    expect(appleHomeStates.filter((st) => st !== 'off' && st !== 'paused')).toEqual([]);
     expect((await serviceCopyOf(freshSvc)).service).toEqual(expect.arrayContaining(pairing));
 
     // Syncing it again reads its devices from the copy: none goes missing.
@@ -803,18 +819,17 @@ describe('a whole house in a backup file', () => {
     const afterSync = await db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id));
     expect(afterSync.every((d) => d.missingSince === null)).toBe(true);
 
-    // The owner starts it (Apple Home off first: the test never puts a bridge on the network).
-    await db
-      .update(houses)
-      .set({ appleHome: { ...appleHome, enabled: false } })
-      .where(eq(houses.id, house.id));
-    await freshSvc.appleHome.resync();
+    // The owner starts it, and Apple Home with it. The house service has no home network here, so the bridge tries
+    // to start and says so instead of going on the network.
     expect(out<{ released: boolean }>(await owner.request('house.native.release', { params: T }))).toEqual({
       released: true,
     });
     const released = await freshSvc.native.status();
     expect(released.heldSince ?? null).toBeNull();
     expect(released.paused).toBe(false);
+    await waitFor(() => freshSvc.appleHome.status.state !== 'paused');
+    expect(freshSvc.appleHome.status).toMatchObject({ state: 'failed', problem: 'no_home_network' });
+    expect((await serviceCopyOf(freshSvc)).service).toEqual(expect.arrayContaining(pairing));
     // The owner's signed record of it.
     const startedEvents = await db
       .select()
@@ -840,6 +855,7 @@ describe('a whole house in a backup file', () => {
     const before = await houseOf(from.burrowId);
     const lampBefore = before.dev('lamp-1');
     const doorBefore = before.dev('door-1');
+    const fridgeBefore = before.dev('fridge-1');
     await db
       .update(houses)
       .set({
@@ -850,7 +866,12 @@ describe('a whole house in a backup file', () => {
             doors: {
               exposedDeviceIds: [doorBefore.id],
               actionPolicy: 'read_only',
-              devicePolicies: { [doorBefore.id]: 'allow_act', hdv_gone02: 'allow_act' },
+              // The fridge sensor has a rule of its own but isn't shown: its rule still comes along.
+              devicePolicies: {
+                [doorBefore.id]: 'allow_act',
+                [fridgeBefore.id]: 'safe_only',
+                hdv_gone02: 'allow_act',
+              },
             },
           },
         },
@@ -868,6 +889,13 @@ describe('a whole house in a backup file', () => {
     const unpacked = await unpack(made.bytes);
     expect(unpacked.names).not.toContain('house/service.tar');
     expect(unpacked.manifest.notes).toEqual([leftOut]);
+    // A newer file once the fridge sensor is gone there: the file no longer has it, its door rule still names it.
+    await db
+      .update(houseDevices)
+      .set({ goneAt: services.clock() })
+      .where(eq(houseDevices.id, fridgeBefore.id));
+    const newer = await makeFile({ id: from.burrowId, slug: from.slug, owner: from.owner });
+    await db.update(houseDevices).set({ goneAt: null }).where(eq(houseDevices.id, fridgeBefore.id));
 
     // Another box with a house service of its own, empty: the source's instance isn't in it.
     closeHouseService(services);
@@ -894,7 +922,7 @@ describe('a whole house in a backup file', () => {
         doors: {
           exposedDeviceIds: [door.id],
           actionPolicy: 'read_only',
-          devicePolicies: { [door.id]: 'allow_act' },
+          devicePolicies: { [door.id]: 'allow_act', [after.dev('fridge-1').id]: 'safe_only' },
         },
       },
     });
@@ -923,6 +951,15 @@ describe('a whole house in a backup file', () => {
     expect(devices.length).toBeGreaterThan(0);
     expect(devices.every((d) => d.missingSince === null)).toBe(true);
     expect(svc.native.health(native.id)?.answering).toBe(false);
+
+    // The newer file into the same box, replacing what differs: the fridge sensor isn't in it, but the door rule that
+    // names it finds it through what the first restore remembered.
+    await restoreInto({ ...target, slug }, newer.bytes, 'replace');
+    const [again] = await db.select().from(houses).where(eq(houses.id, after.house.id));
+    expect(again?.appleHome?.picks.doors.devicePolicies).toEqual({
+      [door.id]: 'allow_act',
+      [after.dev('fridge-1').id]: 'safe_only',
+    });
 
     // Starting a house needs its house service: one that doesn't answer says so, never “started”.
     closeHouseService(services);
