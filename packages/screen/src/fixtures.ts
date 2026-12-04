@@ -1327,6 +1327,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
         { label: 'Max 2', pct: 41 },
         { label: 'Max 3', pct: 18 },
       ],
+      week: { left: 179, of: 3 },
     },
     {
       id: 'openai',
@@ -1340,6 +1341,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
         { label: 'Pro 1', pct: 34 },
         { label: 'Pro 2', pct: 12 },
       ],
+      week: { left: 154, of: 2 },
     },
     {
       id: 'gemini',
@@ -1350,6 +1352,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       busy: 2,
       minutes: tokenMinutes(11, 0, 60, 50),
       limits: [{ label: 'Ultra', pct: 8 }],
+      week: { left: 92, of: 1 },
     },
   ],
   threads: [

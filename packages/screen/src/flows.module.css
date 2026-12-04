@@ -306,7 +306,7 @@
   font: 400 9.5px / 13px var(--font-mono);
 }
 
-/* The week: a thin bar per subscription, the fullest one's share at the right. */
+/* The week: one thin bar of what is left of all the maker's subscriptions together, its percentage at the right. */
 .week {
   display: flex;
   align-items: center;
@@ -315,12 +315,6 @@
   margin-top: auto;
   padding-top: 4px;
   box-sizing: content-box;
-}
-
-.weekBars {
-  display: flex;
-  flex: 1;
-  gap: 4px;
 }
 
 .weekBar {

@@ -264,6 +264,13 @@ export interface DeskFlowInflow {
   rate?: number | undefined;
 }
 
+/** A maker's subscriptions' week together: what is left of them all in percent, of how many subscriptions. */
+export interface DeskFlowWeek {
+  left: number;
+  of: number;
+  tone?: DeskViewTone | undefined;
+}
+
 export interface DeskFlowMaker {
   id: DeskFlowMakerId;
   name: string;
@@ -275,7 +282,10 @@ export interface DeskFlowMaker {
   busy: number;
   /** Output tokens a minute over the last hour, oldest first. */
   minutes?: number[] | undefined;
+  /** Each subscription's use this week (apps before `week` draw a bar each). */
   limits?: { label: string; pct: number; tone?: DeskViewTone | undefined }[] | undefined;
+  /** What is left of all its subscriptions this week together: 300 for three untouched. */
+  week?: DeskFlowWeek | undefined;
 }
 
 export interface DeskFlowThread {
