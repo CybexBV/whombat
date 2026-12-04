@@ -5,7 +5,7 @@
  * check on costs (`pairs.ts`) holds such a draft like any cost booking, so a receipt or invoice of the same party with
  * its amount is never counted twice. Shared by `finance.bankAnswers` and `finance.bankAnswer`.
  */
-import type { BankAnswerChoice } from '@whombat/core';
+import { type BankAnswerChoice, COST_ANSWER_ACCOUNTS_MAX } from '@whombat/core';
 import {
   type CostAnswer,
   type CostAnswerChartAccount,
@@ -71,14 +71,24 @@ export async function readCostAnswerSetup(
   return { accounts, preferred: accounts.find((a) => a.code === usual) ?? null };
 }
 
-/** The choice `finance.bankAnswers` shows for a cost answer. */
+/**
+ * The choice `finance.bankAnswers` shows for a cost answer: every account a cost answer may book on, so the owner can
+ * pick any of them, with the one to start with among them. Past the contract's bound, which no chart reaches, the one to
+ * start with stays and the last others give way.
+ */
 export function costAnswerChoice(answer: CostAnswer, setup: CostAnswerSetup): BankAnswerChoice {
+  const { preferred } = setup;
+  let shown = setup.accounts;
+  if (shown.length > COST_ANSWER_ACCOUNTS_MAX) {
+    shown = shown.slice(0, COST_ANSWER_ACCOUNTS_MAX);
+    if (preferred && !shown.includes(preferred)) shown = [...shown.slice(0, -1), preferred];
+  }
   return {
     answer,
     available: setup.accounts.length > 0,
-    accountCode: setup.preferred?.code ?? null,
-    accountName: setup.preferred?.name.slice(0, 200) ?? null,
-    accounts: setup.accounts.slice(0, 300).map((a) => ({ code: a.code, name: a.name.slice(0, 200) })),
+    accountCode: preferred?.code ?? null,
+    accountName: preferred?.name.slice(0, 200) ?? null,
+    accounts: shown.map((a) => ({ code: a.code, name: a.name.slice(0, 200) })),
   };
 }
 

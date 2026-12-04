@@ -126,9 +126,13 @@ export type CostAnswerItem = z.infer<typeof CostAnswerItem>;
 export const CostAnswerAccount = z.object({ code: AccountCodeText, name: Text(200) });
 export type CostAnswerAccount = z.infer<typeof CostAnswerAccount>;
 
+/** The most accounts a cost answer's choice carries: more than any chart has cost accounts. */
+export const COST_ANSWER_ACCOUNTS_MAX = 5000;
+
 /**
- * *Receipt lost* or *No receipt for this kind* among `finance.bankAnswers`'s choices (from session minor 52): the accounts
- * the owner picks from and the one to start with (where this party's bookings usually go), or none.
+ * *Receipt lost* or *No receipt for this kind* among `finance.bankAnswers`'s choices (from session minor 52): every
+ * account the owner may pick, and the one to start with (where this party's bookings usually go, always among them), or
+ * none.
  */
 function costAnswerChoice<const A extends 'receipt_lost' | 'no_receipt_kind'>(answer: A) {
   return z.object({
@@ -136,7 +140,7 @@ function costAnswerChoice<const A extends 'receipt_lost' | 'no_receipt_kind'>(an
     available: z.boolean(),
     accountCode: AccountCodeText.nullable(),
     accountName: Text(200).nullable(),
-    accounts: z.array(CostAnswerAccount).max(300),
+    accounts: z.array(CostAnswerAccount).max(COST_ANSWER_ACCOUNTS_MAX),
   });
 }
 export const ReceiptLostChoice = costAnswerChoice('receipt_lost');
