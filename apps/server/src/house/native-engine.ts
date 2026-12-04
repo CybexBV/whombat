@@ -58,6 +58,7 @@ import type {
   HouseEngine,
   LiveCapabilityReading,
 } from './engine';
+import { anyHouseNeedsIt } from './native-marker';
 import { ensureHouseServiceToken } from './native-token';
 
 const DEFAULT_RECONNECT_FIRST_MS = 500;
@@ -98,6 +99,11 @@ export interface NativeEngineOptions {
   syncAutomations?: () => boolean;
   onConnected?: () => void;
   onAutomationPush?: (push: HouseServiceAutomationPush) => void;
+  /**
+   * Whether the house service is meant to run: a house with a native source or Apple Home on, the same fact its marker
+   * follows (`anyHouseNeedsIt`, read by default).
+   */
+  houseServiceWanted?: () => Promise<boolean>;
 }
 
 /** What the Apple Home bridge's side of the server hears from the house service. */
@@ -287,6 +293,8 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #stopQuarantineWatch: () => void;
   #appleHome: NativeAppleHomeListener | null = null;
 
+  readonly #houseServiceWanted: () => Promise<boolean>;
+
   /** Tracks checkpoint exports by `AdminSocket` drain `requestId`. */
   readonly #checkpointExports = new Map<string, { state: 'running' | 'done'; promise: Promise<void> }>();
 
@@ -305,6 +313,7 @@ export class NativeHouseEngine implements HouseEngine {
     this.#syncAutomations = options.syncAutomations;
     this.#onConnected = options.onConnected;
     this.#onAutomationPush = options.onAutomationPush;
+    this.#houseServiceWanted = options.houseServiceWanted ?? (() => anyHouseNeedsIt(services));
 
     this.#stopQuarantineWatch =
       services.maintenance?.onQuarantineChange?.((quarantined) => {
@@ -767,6 +776,9 @@ export class NativeHouseEngine implements HouseEngine {
     const entry = { state: 'running' as 'running' | 'done', promise: Promise.resolve() };
     entry.promise = (async () => {
       try {
+        // A box whose house has no native source and no Apple Home doesn't run the house service (its marker is off and
+        // the update's house check passes at once): there is nothing to copy, so the drain neither waits nor warns.
+        if (!this.connected && !(await this.#houseServiceWanted())) return;
         await this.exportBackup(requestId);
       } catch (err) {
         this.services.log.warn(
