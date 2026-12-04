@@ -156,24 +156,27 @@ function heifWith(opts: {
   meta?: Buffer[];
   iprp?: Buffer[];
   ipco?: Buffer[];
-  items?: { type: string; extra?: string; bytes: Buffer }[];
+  items?: { type: string; name?: string; extra?: string; bytes: Buffer }[];
   loose?: Buffer;
 }) {
   const ftyp = box('ftyp', Buffer.concat([Buffer.from('heic'), u32(0), Buffer.from('mif1heic')]));
   const hdlr = fullBox('hdlr', 0, Buffer.concat([u32(0), Buffer.from('pict'), Buffer.alloc(13)]));
   const pitm = fullBox('pitm', 0, u16(1));
   const image = randomBytes(64);
-  const items = [{ type: 'hvc1', extra: '', bytes: image }, ...(opts.items ?? [])];
-  const infe = (id: number, type: string, extra: string) =>
+  const items = [{ type: 'hvc1', name: '', extra: '', bytes: image }, ...(opts.items ?? [])];
+  const infe = (id: number, type: string, name: string, extra: string) =>
     fullBox(
       'infe',
       2,
-      Buffer.concat([u16(id), u16(0), Buffer.from(type, 'latin1'), Buffer.from(`\0${extra}`)]),
+      Buffer.concat([u16(id), u16(0), Buffer.from(type, 'latin1'), Buffer.from(`${name}\0${extra}`)]),
     );
   const iinf = fullBox(
     'iinf',
     0,
-    Buffer.concat([u16(items.length), ...items.map((it, i) => infe(i + 1, it.type, it.extra ?? ''))]),
+    Buffer.concat([
+      u16(items.length),
+      ...items.map((it, i) => infe(i + 1, it.type, it.name ?? '', it.extra ?? '')),
+    ]),
   );
   const ipco = box(
     'ipco',
@@ -204,6 +207,51 @@ const FFMPEG_AVIF =
   'YW5kbGVyAAAAAA5waXRtAAAAAAABAAAAHmlsb2MAAAAARAAAAQABAAAAAQAAASEAAAAaAAAAKGlpbmYAAAAAAAEAAAAaaW5mZQIAAAAAAQAAYXYw' +
   'MUNvbG9yAAAAAGppcHJwAAAAS2lwY28AAAAUaXNwZQAAAAAAAAAQAAAAEAAAABBwaXhpAAAAAAMICAgAAAAMYXYxQ4EADAAAAAATY29scm5jbHgA' +
   'AgACAAIAAAAAF2lwbWEAAAAAAAAAAQABBAECgwQAAAAibWRhdAoGGAz/2gCAMhAYAAAAUAAQAppnrsEK2XYM';
+
+/**
+ * The ffmpeg AVIF above laid out again with other names for its handler (`hdlr`) and its image item (`infe`): its own
+ * `ftyp`, properties and AV1 bytes, in ffmpeg's order. With ffmpeg's names (`PictureHandler`, `Color`) it is that file.
+ */
+function ffmpegAvifNamed(handlerName: string, itemName: string): Buffer {
+  const ff = Buffer.from(FFMPEG_AVIF, 'base64');
+  const boxOf = (type: string) => {
+    const at = ff.indexOf(Buffer.from(type, 'latin1')) - 4;
+    return ff.subarray(at, at + ff.readUInt32BE(at));
+  };
+  const av1 = boxOf('mdat').subarray(8);
+  const hdlr = fullBox(
+    'hdlr',
+    0,
+    Buffer.concat([u32(0), Buffer.from('pict'), Buffer.alloc(12), Buffer.from(`${handlerName}\0`)]),
+  );
+  const iloc = (at: number) =>
+    fullBox(
+      'iloc',
+      0,
+      Buffer.concat([Buffer.from([0x44, 0x00]), u16(1), u16(1), u16(0), u16(1), u32(at), u32(av1.length)]),
+    );
+  const infe = fullBox(
+    'infe',
+    2,
+    Buffer.concat([u16(1), u16(0), Buffer.from('av01'), Buffer.from(`${itemName}\0`)]),
+  );
+  const iinf = fullBox('iinf', 0, Buffer.concat([u16(1), infe]));
+  const metaOf = (at: number) =>
+    fullBox('meta', 0, Buffer.concat([hdlr, fullBox('pitm', 0, u16(1)), iloc(at), iinf, boxOf('iprp')]));
+  const at = boxOf('ftyp').length + metaOf(0).length + 8;
+  return Buffer.concat([boxOf('ftyp'), metaOf(at), box('mdat', av1)]);
+}
+
+/** `file` with zeros over each of `names` (where each first appears). */
+function namesCleared(file: Buffer, names: readonly string[]): Buffer {
+  const out = Buffer.from(file);
+  for (const name of names) {
+    const at = file.indexOf(Buffer.from(name));
+    expect(at, name).toBeGreaterThan(0);
+    out.fill(0, at, at + Buffer.byteLength(name));
+  }
+  return out;
+}
 
 /**
  * A HEIC laid out as an iPhone writes one: a grid of HEVC tiles as the primary image (its grid description in
@@ -769,6 +817,15 @@ describe('exif-strip', () => {
         'a data reference with a location',
         heifWith({ meta: [dinf('https://example.com/gps?52.09,5.12\0')] }),
       ],
+      [
+        'an entity group with text after its ids',
+        heifWith({ meta: [box('grpl', fullBox('altr', 0, Buffer.concat([u32(10), u32(1), u32(1), gps])))] }),
+      ],
+      ['an unknown box in grpl', heifWith({ meta: [box('grpl', box('xyzw', gps))] })],
+      [
+        'an item reference with text after its ids',
+        heifWith({ meta: [fullBox('iref', 0, box('thmb', Buffer.concat([u16(1), u16(1), u16(1), gps])))] }),
+      ],
     ] as const) {
       expect(await preparePackageCopy('image/heic', async () => [made.file]), label).toEqual({
         ok: false,
@@ -796,20 +853,85 @@ describe('exif-strip', () => {
       expect(out.subarray(made.imageAt, made.imageAt + made.image.length), label).toEqual(made.image);
     }
 
-    // A file whose padding is empty already counts as clean.
-    const quiet = heifWith({ top: [box('free', Buffer.alloc(32))] });
-    const quietResult: ExifStripResult = { stripped: false };
-    const quietOut = await collect(streamForPackage('image/heic', async () => [quiet.file], quietResult));
-    expect(quietOut).toEqual(quiet.file);
-    expect(quietResult.stripped).toBe(false);
+    // A file whose padding is empty already counts as clean, padding boxes with no contents at all are fine, and so
+    // are references and groups that hold only ids.
+    for (const [label, quiet] of [
+      ['zeros in a padding box', heifWith({ top: [box('free', Buffer.alloc(32))] })],
+      [
+        'empty padding boxes in meta, iprp and ipco',
+        heifWith({
+          meta: [box('free', Buffer.alloc(0))],
+          iprp: [box('skip', Buffer.alloc(0))],
+          ipco: [box('free', Buffer.alloc(0))],
+        }),
+      ],
+      [
+        'a reference and a group of ids',
+        heifWith({
+          meta: [
+            fullBox('iref', 0, box('thmb', Buffer.concat([u16(1), u16(1), u16(1)]))),
+            box('grpl', fullBox('altr', 0, Buffer.concat([u32(10), u32(1), u32(1)]))),
+          ],
+        }),
+      ],
+    ] as const) {
+      const quietResult: ExifStripResult = { stripped: false };
+      const quietOut = await collect(streamForPackage('image/heic', async () => [quiet.file], quietResult));
+      expect(quietOut, label).toEqual(quiet.file);
+      expect(quietResult.stripped, label).toBe(false);
+    }
   });
 
-  it('passes a real encoder’s AVIF byte for byte and an iPhone’s HEIC layout with only its Exif and XMP cleared', async () => {
+  it('clears the names a HEIC or AVIF gives its image and its handler, and the image still reads', async () => {
+    // A phone or an app can name the image item after the photo's file, and the handler after whoever saved it.
+    expect(ffmpegAvifNamed('PictureHandler', 'Color')).toEqual(Buffer.from(FFMPEG_AVIF, 'base64'));
+    const names = ['Saved for Voorbeeld BV by M. Example', 'IMG_2041 bonnetje Voorbeeldstraat 1.HEIC'];
+    const file = ffmpegAvifNamed(names[0] as string, names[1] as string);
+    const result: ExifStripResult = { stripped: false };
+    const out = await collect(streamForPackage('image/avif', async () => tinyChunks(file, 11), result));
+
+    expect(result.stripped).toBe(true);
+    for (const marker of ['Voorbeeld', 'Example', 'IMG_2041'])
+      expect(out.includes(Buffer.from(marker)), marker).toBe(false);
+    // Only the names changed, to zeros of the same length: every box, size, offset, the handler type, the item's id
+    // and type, its properties and its AV1 bytes are where they were (ffmpeg 9 decodes the copy to the same 16×16
+    // pixels as the original, checked on 4 December 2026).
+    expect(out).toEqual(namesCleared(file, names));
+    // The copy reads as a photo Whombat can clean, with nothing left to take out.
+    const again: ExifStripResult = { stripped: false };
+    expect(await collect(streamForPackage('image/avif', async () => [out], again))).toEqual(out);
+    expect(again.stripped).toBe(false);
+
+    // A named XMP item keeps its content type, moved up to follow the cleared name, so it still reads as XMP.
+    const xmpNamed = heifWith({
+      items: [
+        {
+          type: 'mime',
+          name: 'IMG_2041 bonnetje.xmp',
+          extra: 'application/rdf+xml\0',
+          bytes: Buffer.from('<x:xmpmeta>GPS</x:xmpmeta>'),
+        },
+      ],
+    });
+    const xmpOut = await collect(
+      streamForPackage('image/heic', async () => [xmpNamed.file], { stripped: false }),
+    );
+    expect(xmpOut.length).toBe(xmpNamed.file.length);
+    expect(xmpOut.includes(Buffer.from('IMG_2041'))).toBe(false);
+    expect(xmpOut.includes(Buffer.from('mime\0application/rdf+xml\0'))).toBe(true);
+    const xmpAgain: ExifStripResult = { stripped: false };
+    expect(await collect(streamForPackage('image/heic', async () => [xmpOut], xmpAgain))).toEqual(xmpOut);
+    expect(xmpAgain.stripped).toBe(false);
+  });
+
+  it('passes a real encoder’s AVIF with only its names cleared and an iPhone’s HEIC layout with only its Exif and XMP cleared', async () => {
     // A 16×16 still AVIF as ffmpeg's libaom-av1 writes it (ispe, pixi, av1C, colr), made on 4 December 2026.
     const avif = Buffer.from(FFMPEG_AVIF, 'base64');
     const avifResult: ExifStripResult = { stripped: false };
-    expect(await collect(streamForPackage('image/avif', async () => [avif], avifResult))).toEqual(avif);
-    expect(avifResult.stripped).toBe(false);
+    expect(await collect(streamForPackage('image/avif', async () => [avif], avifResult))).toEqual(
+      namesCleared(avif, ['PictureHandler', 'Color']),
+    );
+    expect(avifResult.stripped).toBe(true);
 
     const phone = iphoneHeic();
     const result: ExifStripResult = { stripped: false };
