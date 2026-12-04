@@ -109,6 +109,22 @@ export const HOUSE_ENERGY_ROLES = [
 export const HouseEnergyRole = z.enum(HOUSE_ENERGY_ROLES);
 export type HouseEnergyRole = z.infer<typeof HouseEnergyRole>;
 
+const HaStatisticId = z.string().min(1).max(256);
+
+/**
+ * The energy setup a Home Assistant source has in its own Energy dashboard (`energy/get_prefs`), as statistic ids per
+ * role: which counters are the grid's, the sun's and the battery's, and which devices it lists.
+ */
+export const HouseHaEnergyPrefs = z.object({
+  gridIn: z.array(HaStatisticId).max(50),
+  gridOut: z.array(HaStatisticId).max(50),
+  solar: z.array(HaStatisticId).max(50),
+  batteryIn: z.array(HaStatisticId).max(50),
+  batteryOut: z.array(HaStatisticId).max(50),
+  devices: z.array(HaStatisticId).max(300),
+});
+export type HouseHaEnergyPrefs = z.infer<typeof HouseHaEnergyPrefs>;
+
 export const HouseEnergyTotals = z.object({
   gridInKwh: z.number().min(0).nullable(),
   gridOutKwh: z.number().min(0).nullable(),
@@ -195,7 +211,11 @@ export const HOUSE_HISTORY_IMPORT_ERRORS = ['source_unavailable', 'source_refuse
 export const HouseHistoryImportError = z.enum(HOUSE_HISTORY_IMPORT_ERRORS);
 export type HouseHistoryImportError = z.infer<typeof HouseHistoryImportError>;
 
-/** Stored per-sensor resumable import checkpoint inside `house_history_imports.mappings`. */
+/**
+ * One sensor's checkpoint inside `house_history_imports.mappings`. The import reads back in time, newest page first:
+ * `rangeEnd` is where it began, `cursorAt` the end of the next page to read, `rangeStart` where Home Assistant's
+ * history turned out to start.
+ */
 export const HouseHistoryImportSensorState = z.object({
   capabilityId: HouseCapabilityId,
   haEntityId: z.string().min(1).max(256),
@@ -205,13 +225,11 @@ export const HouseHistoryImportSensorState = z.object({
   rangeStart: Timestamp.nullable(),
   rangeEnd: Timestamp.nullable(),
   cursorAt: Timestamp.nullable(),
-  /** Last HA cumulative sum (already converted to `targetUnit`) carried across page boundaries. */
-  lastHaSum: z.number().nullable(),
-  /** Last HA state (already converted to `targetUnit`) carried across page boundaries. */
-  lastHaState: z.number().nullable(),
   importedHours: Count,
   skippedOverlapHours: Count,
   done: z.boolean(),
+  /** For a moved device: the part of the move's hour before the move came over too. */
+  moveHourDone: z.boolean().optional(),
   error: HouseHistoryImportSensorError.nullable(),
 });
 export type HouseHistoryImportSensorState = z.infer<typeof HouseHistoryImportSensorState>;

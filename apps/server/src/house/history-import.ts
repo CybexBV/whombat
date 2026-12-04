@@ -1,29 +1,38 @@
 /**
  * Importing Home Assistant's long-term statistics as a capability's history.
  *
- * - Started when a device moves off Home Assistant (`onHouseDeviceMoved`, which calls `importHaStatistics`) and on the
- *   owner's request for any matched sensor (`house.history.import`). A job is a row of `house_history_imports`, made
- *   through the commit pipeline, with one checkpoint per sensor.
+ * - Started when a device moves off Home Assistant (`onHouseDeviceMoved`, which calls `importHaStatistics` with the
+ *   old entity → capability pairs the move recorded) and on the owner's request for any matched sensor
+ *   (`house.history.import`). A job is a row of `house_history_imports`, made through the commit pipeline, with one
+ *   checkpoint per sensor.
  * - Reads `recorder/list_statistic_ids` and `recorder/statistics_during_period` (hourly) over a short-lived 32 MiB read
- *   socket of its own, never the live socket the triggers share, in pages of 30 days, after one monthly read that finds
- *   where the sensor's history starts.
+ *   socket of its own, never the live socket the triggers share. It reads back in time in pages of 30 days, newest
+ *   first, with a short pause between pages, so no read goes back further than the sensor's history: an empty page
+ *   ends it after one monthly read of what lies before (which finds a gap of a month or more, and costs Home Assistant
+ *   nothing when there is no older history).
  * - Every page is converted into the capability's own unit and written together with its checkpoint, so a restart
  *   carries on from the last page. An hour Whombat recorded itself is never replaced: overlap keeps Whombat's.
+ * - For a device that moved, the part of the move's hour before the move comes over once Home Assistant has written
+ *   that hour, added to what Whombat recorded after it.
  * - One job at a time per Home Assistant source. When Home Assistant is away the job waits and tries again a few
  *   times; a refusal ends it, and asking again later carries on from its checkpoints.
  */
 import {
   bucketStartMs,
+  capabilityKeepsHistory,
   classifyCapabilityStatKind,
   describeUnit,
   HOUSE_HISTORY_HOURLY_BUCKET_MS,
+  HOUSE_HISTORY_SHORT_BUCKET_MS,
   HouseDeviceId,
+  type HouseEngineKind,
   type HouseHistoryImportBody,
   type HouseHistoryImportError,
   type HouseHistoryImportJobView,
   HouseHistoryImportSensorState,
   HouseSourceId,
   haStatisticsReplyUnit,
+  type NormalizedHaHourRow,
   newId,
   normalizeHaStatisticRows,
   type ParsedHaStatisticIdMeta,
@@ -31,9 +40,10 @@ import {
   parseHaStatTimestampMs,
   type RawHaStatisticIdMeta,
   type RawHaStatisticRow,
+  Timestamp,
   unitsCompatible,
 } from '@whombat/core';
-import { and, asc, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
@@ -45,6 +55,7 @@ import {
   houseDevices,
   houseHistoryHourly,
   houseHistoryImports,
+  houseHistoryShort,
   houseInventories,
   houseSources,
   houses,
@@ -60,6 +71,7 @@ import type { HaLive, HaResult } from '../things/kinds/ha-socket';
 import { protocolKnowsHouseHistory, requireHouseOwner } from './access';
 import { openInventoryAdminToken } from './ha-inventory';
 import { toHistoryImportJobView } from './history-reads';
+import { rollUpHoursStatement, tsParam } from './history-sql';
 
 /** Hours read per call: 30 days, 720 rows of one statistic, well inside the read socket's limit. */
 export const HA_STATS_DEFAULT_PAGE_MS = 30 * 24 * 60 * 60 * 1000;
@@ -67,11 +79,18 @@ export const HA_STATS_DEFAULT_PAGE_MS = 30 * 24 * 60 * 60 * 1000;
 export const HA_STATS_MAX_ATTEMPTS = 5;
 const HA_STATS_RETRY_FIRST_MS = 60_000;
 const HA_STATS_RETRY_MAX_MS = 30 * 60_000;
-const HA_STATS_FALLBACK_LOOKBACK_MS = 5 * 365 * 24 * 60 * 60 * 1000;
 const HA_STATS_SOCKET_TIMEOUT_MS = 25_000;
 const HA_STATS_CALL_TIMEOUT_MS = 20_000;
+/** Before this nothing is looked for: Home Assistant's long-term statistics are younger. */
 const HA_STATS_EARLIEST_PROBE_ISO = '2000-01-01T00:00:00.000Z';
+/** The pause between two pages, so a long import never keeps Home Assistant's database busy. */
+const HA_STATS_PAGE_PAUSE_MS = 250;
+/** Pages one sensor reads at most (some 160 years), so no answer can keep a job going for ever. */
+const HA_STATS_MAX_PAGES = 2_000;
+/** How long after an hour ends Home Assistant has surely written its statistics. */
+const HA_STATS_HOUR_COMPILED_MS = 10 * 60_000;
 const UPSERT_CHUNK_SIZE = 500;
+const HOUR_MS = HOUSE_HISTORY_HOURLY_BUCKET_MS;
 /** Errors of the socket itself (Home Assistant away or slow), worth another try later. */
 const PASSING_CODES = new Set(['timeout', 'closed', 'not_sent']);
 
@@ -80,6 +99,7 @@ interface ImportWorkerState {
   activeBySource: Map<string, Promise<void>>;
   retryTimers: Map<string, NodeJS.Timeout>;
   pageSpanMs: number;
+  pagePauseMs: number;
   retryFirstMs: number;
   onAfterPage:
     | ((info: {
@@ -101,6 +121,7 @@ function workerStateFor(services: Services): ImportWorkerState {
       activeBySource: new Map(),
       retryTimers: new Map(),
       pageSpanMs: HA_STATS_DEFAULT_PAGE_MS,
+      pagePauseMs: HA_STATS_PAGE_PAUSE_MS,
       retryFirstMs: HA_STATS_RETRY_FIRST_MS,
       onAfterPage: null,
     };
@@ -109,17 +130,22 @@ function workerStateFor(services: Services): ImportWorkerState {
   return state;
 }
 
-/** Tests only: the page span, the first retry's wait, and a hook after each page (to stop midway, as a restart). */
+/**
+ * Tests only: the page span, the pause between pages, the first retry's wait, and a hook after each page (to stop
+ * midway, as a restart).
+ */
 export function setHistoryImportOptionsForTest(
   services: Services,
   options: {
     pageSpanMs?: number;
+    pagePauseMs?: number;
     retryFirstMs?: number;
     onAfterPage?: ImportWorkerState['onAfterPage'];
   },
 ): void {
   const st = workerStateFor(services);
   if (options.pageSpanMs !== undefined) st.pageSpanMs = options.pageSpanMs;
+  if (options.pagePauseMs !== undefined) st.pagePauseMs = options.pagePauseMs;
   if (options.retryFirstMs !== undefined) st.retryFirstMs = options.retryFirstMs;
   if (options.onAfterPage !== undefined) st.onAfterPage = options.onAfterPage;
 }
@@ -171,6 +197,8 @@ export const houseHistoryImportEnqueue = defineCommand({
     sourceId: HouseSourceId,
     deviceId: HouseDeviceId,
     mappings: z.array(HouseHistoryImportSensorState).min(1).max(100),
+    /** When the device moved off Home Assistant, for an import that follows a move. */
+    moveAt: Timestamp.nullable().optional(),
   }),
   async apply(tx, ctx, input) {
     const owner = await thePerson(tx, ctx.burrow.id);
@@ -256,6 +284,8 @@ export const houseHistoryImportEnqueue = defineCommand({
         attempts: 0,
         errorCode: null,
         errorDetail: null,
+        moveAt: input.moveAt ? new Date(input.moveAt) : null,
+        notBefore: null,
         startedAt: null,
         completedAt: null,
         createdAt: ctx.now,
@@ -313,13 +343,30 @@ function hintFamilyFromEntityId(entityId: string): {
   return {};
 }
 
+/** An old Home Assistant entity and the capability that carries its reading now, as a device's move matched them. */
+export interface HouseHistoryImportPair {
+  haEntityId: string;
+  capabilityId: string;
+}
+
+/**
+ * The sensors to import for a device: the `pairs` a move recorded, as they are; each of `haEntityIds` on the
+ * capability with that entity id, else on the one capability of the right kind when exactly one fits (a meter with six
+ * counters gets none guessed: one meter's history must never land on another); with neither, every capability with
+ * an entity id.
+ */
 function matchDeviceCapabilitiesToHaEntities(
   caps: readonly (typeof houseCapabilities.$inferSelect)[],
   sourceTempUnit: 'C' | 'F',
+  engineOf: (sourceId: string) => HouseEngineKind | undefined,
   haEntityIds?: readonly string[],
+  pairs?: readonly HouseHistoryImportPair[],
 ): HouseHistoryImportSensorState[] {
   const numericCaps = caps
     .map((cap) => {
+      // What House keeps no history for (a diagnostic, a reading Home Assistant keeps no statistics for) gets none.
+      const engine = engineOf(cap.sourceId);
+      if (!engine || !capabilityKeepsHistory({ kind: cap.kind, meta: cap.meta, engine })) return null;
       const classified = classifyCapabilityStatKind({
         kind: cap.kind,
         meta: cap.meta,
@@ -344,66 +391,69 @@ function matchDeviceCapabilitiesToHaEntities(
     rangeStart: null,
     rangeEnd: null,
     cursorAt: null,
-    lastHaSum: null,
-    lastHaState: null,
     importedHours: 0,
     skippedOverlapHours: 0,
     done: false,
     error: null,
   });
 
-  if (!haEntityIds || haEntityIds.length === 0) {
-    const out: HouseHistoryImportSensorState[] = [];
+  const usedCapIds = new Set<string>();
+  const usedEntities = new Set<string>();
+  const out: HouseHistoryImportSensorState[] = [];
+
+  for (const pair of pairs ?? []) {
+    const eid = pair.haEntityId.trim();
+    const item = numericCaps.find((x) => x.cap.id === pair.capabilityId);
+    if (!eid || !item || usedCapIds.has(item.cap.id) || usedEntities.has(eid)) continue;
+    usedCapIds.add(item.cap.id);
+    usedEntities.add(eid);
+    out.push(toState(item, eid));
+  }
+
+  if ((!haEntityIds || haEntityIds.length === 0) && (!pairs || pairs.length === 0)) {
     for (const item of numericCaps) {
       if (item.cap.entityId) out.push(toState(item, item.cap.entityId));
     }
     return out;
   }
 
-  const uniqueRequested = [...new Set(haEntityIds.map((e) => e.trim()).filter(Boolean))];
-  const usedCapIds = new Set<string>();
-  const unmatchedEntities: string[] = [];
-  const out: HouseHistoryImportSensorState[] = [];
+  const requested = [...new Set((haEntityIds ?? []).map((e) => e.trim()).filter(Boolean))].filter(
+    (eid) => !usedEntities.has(eid),
+  );
 
-  // Pass 1: exact `entity_id` match on the device's capabilities.
-  for (const eid of uniqueRequested) {
+  // Pass 1: the capability that still has the entity id.
+  const unmatched: string[] = [];
+  for (const eid of requested) {
     const exact = numericCaps.find((item) => !usedCapIds.has(item.cap.id) && item.cap.entityId === eid);
     if (exact) {
       usedCapIds.add(exact.cap.id);
       out.push(toState(exact, eid));
     } else {
-      unmatchedEntities.push(eid);
+      unmatched.push(eid);
     }
   }
 
-  // Pass 2: for moved native devices where `entityId` changed or cleared, match by unit family & device class.
-  for (const eid of unmatchedEntities) {
+  // Pass 2: an entity whose id changed goes to the one capability that fits it, never to one of several.
+  for (const eid of unmatched) {
     const remaining = numericCaps.filter((item) => !usedCapIds.has(item.cap.id));
     if (remaining.length === 0) break;
-
-    const only = remaining[0];
-    if (only && remaining.length === 1 && unmatchedEntities.length === 1) {
+    const hint = hintFamilyFromEntityId(eid);
+    let fitting = remaining;
+    if (hint.deviceClass) {
+      fitting = remaining.filter((item) => item.cap.meta.deviceClass?.toLowerCase() === hint.deviceClass);
+    } else if (hint.family) {
+      fitting = remaining.filter(
+        (item) => describeUnit(item.classified.canonicalUnit)?.family === hint.family,
+      );
+    } else if (hint.statKind) {
+      fitting = remaining.filter((item) => item.classified.statKind === hint.statKind);
+    } else if (unmatched.length > 1) {
+      fitting = [];
+    }
+    const only = fitting.length === 1 ? fitting[0] : undefined;
+    if (only) {
       usedCapIds.add(only.cap.id);
       out.push(toState(only, eid));
-      continue;
-    }
-
-    const hint = hintFamilyFromEntityId(eid);
-    let best: (typeof numericCaps)[number] | undefined;
-
-    if (hint.deviceClass) {
-      best = remaining.find((item) => item.cap.meta.deviceClass?.toLowerCase() === hint.deviceClass);
-    }
-    if (!best && hint.family) {
-      best = remaining.find((item) => describeUnit(item.classified.canonicalUnit)?.family === hint.family);
-    }
-    if (!best && hint.statKind) {
-      best = remaining.find((item) => item.classified.statKind === hint.statKind);
-    }
-
-    if (best) {
-      usedCapIds.add(best.cap.id);
-      out.push(toState(best, eid));
     }
   }
 
@@ -419,6 +469,10 @@ export interface ImportHaStatisticsOptions {
   sourceId?: string;
   /** Principal to commit as; defaults to the smart-home signer. */
   actorId?: string;
+  /** Old entities and the capabilities that carry their readings now, as a device's move matched them. */
+  pairs?: readonly HouseHistoryImportPair[];
+  /** When the device moved off Home Assistant: the import ends there, and the move's hour comes over later. */
+  moveAt?: Date;
   /** Waits until the source's worker has run this job (tests and callers that must know the outcome). */
   waitForCompletion?: boolean;
 }
@@ -432,6 +486,7 @@ async function planImport(
   dev: DeviceRow,
   sourceId: string | undefined,
   haEntityIds: readonly string[] | undefined,
+  pairs?: readonly HouseHistoryImportPair[],
 ): Promise<
   | { source: SourceRow; mappings: HouseHistoryImportSensorState[] }
   | { refused: 'no_ha_source' | 'no_matching_sensors' }
@@ -454,19 +509,23 @@ async function planImport(
     .where(eq(houseCapabilities.deviceId, dev.id))
     .orderBy(asc(houseCapabilities.position));
   const devSource = allSources.find((s) => s.id === dev.sourceId);
+  const engineBySource = new Map(allSources.map((s) => [s.id, s.engine]));
   const mappings = matchDeviceCapabilitiesToHaEntities(
     caps,
     devSource?.temperatureUnit ?? source.temperatureUnit,
+    (id) => engineBySource.get(id),
     haEntityIds,
+    pairs,
   );
   if (mappings.length === 0) return { refused: 'no_matching_sensors' };
   return { source, mappings };
 }
 
 /**
- * Imports Home Assistant's long-term hourly statistics for `deviceId`'s sensors (all of its matched sensors, or the
- * ones named by `haEntityIds`, which may be the Home Assistant entities of a device that moved away from it). Returns
- * the job, or null when there is no Home Assistant source or no sensor to import. Never throws for a missing source.
+ * Imports Home Assistant's long-term hourly statistics for `deviceId`'s sensors (all of its matched sensors, the
+ * `pairs` a move recorded, or the ones named by `haEntityIds`, which may be the Home Assistant entities of a device
+ * that moved away from it). Returns the job, or null when there is no Home Assistant source or no sensor to import.
+ * Never throws for a missing source.
  */
 export async function importHaStatistics(
   services: Services,
@@ -484,13 +543,18 @@ export async function importHaStatistics(
     .where(eq(houses.id, dev.houseId));
   if (!house) return null;
 
-  const plan = await planImport(services, dev, options.sourceId, haEntityIds);
+  const plan = await planImport(services, dev, options.sourceId, haEntityIds, options.pairs);
   if ('refused' in plan) return null;
 
   const actorId = options.actorId ?? (await smartHomePrincipal.ensure(services, house.burrowId));
   const committed = await services.pipeline.commit(
     houseHistoryImportEnqueue,
-    { sourceId: plan.source.id, deviceId: dev.id, mappings: plan.mappings },
+    {
+      sourceId: plan.source.id,
+      deviceId: dev.id,
+      mappings: plan.mappings,
+      moveAt: options.moveAt ? options.moveAt.toISOString() : null,
+    },
     { burrowId: house.burrowId, actorId },
   );
   if (committed.status !== 'ok') return null;
@@ -509,8 +573,14 @@ export async function importHaStatistics(
 export interface HouseDeviceMovedEvent {
   /** The Whombat device, which keeps its id when it moves. */
   deviceId: string;
-  /** The Home Assistant entity ids the device had before the move. */
-  haEntityIds: readonly string[];
+  /** Each old Home Assistant entity with the capability that carries its reading now, as the move matched them. */
+  pairs?: readonly HouseHistoryImportPair[];
+  /**
+   * Old Home Assistant entity ids the move left unpaired: one comes along only when exactly one capability fits it.
+   */
+  haEntityIds?: readonly string[];
+  /** When the device started running on its new source; the part of that hour before it comes from Home Assistant. */
+  movedAt?: Date;
   /** The Home Assistant source it moved away from, when the house has more than one. */
   sourceId?: string;
 }
@@ -523,10 +593,14 @@ export async function onHouseDeviceMoved(
   services: Services,
   event: HouseDeviceMovedEvent,
 ): Promise<HouseHistoryImportJobView | null> {
-  if (event.haEntityIds.length === 0) return null;
+  const pairs = event.pairs ?? [];
+  const haEntityIds = event.haEntityIds ?? [];
+  if (pairs.length === 0 && haEntityIds.length === 0) return null;
   try {
-    return await importHaStatistics(services, event.deviceId, event.haEntityIds, {
+    return await importHaStatistics(services, event.deviceId, haEntityIds, {
       sourceId: event.sourceId,
+      pairs,
+      moveAt: event.movedAt ?? services.clock(),
     });
   } catch (err) {
     services.log.warn(
@@ -592,9 +666,27 @@ export async function resumePendingHistoryImports(services: Services): Promise<n
 // Per-Source Serialized Worker
 // ---------------------------------------------------------------------------------------------------------------
 
-type JobOutcome = 'done' | 'failed' | 'retry' | 'interrupted';
+type JobOutcome = 'done' | 'failed' | 'retry' | 'later' | 'interrupted';
 
-/** Runs `sourceId`'s jobs one after another, oldest first; a second kick while it runs joins it. */
+/** Wakes `sourceId`'s worker after `waitMs`, replacing a wake-up already set. */
+function wakeWorkerLater(services: Services, st: ImportWorkerState, sourceId: string, waitMs: number): void {
+  const before = st.retryTimers.get(sourceId);
+  if (before) clearTimeout(before);
+  const timer = setTimeout(
+    () => {
+      st.retryTimers.delete(sourceId);
+      void kickHistoryImportWorker(services, sourceId);
+    },
+    Math.max(0, waitMs),
+  );
+  timer.unref?.();
+  st.retryTimers.set(sourceId, timer);
+}
+
+/**
+ * Runs `sourceId`'s jobs one after another, oldest first; a second kick while it runs joins it. A job that waits for
+ * Home Assistant to write an hour (`not_before`) is left until then.
+ */
 function kickHistoryImportWorker(services: Services, sourceId: string): Promise<void> {
   const st = workerStateFor(services);
   if (st.closed || services.schemaAccess === 'read-only') return Promise.resolve();
@@ -608,29 +700,35 @@ function kickHistoryImportWorker(services: Services, sourceId: string): Promise<
 
   const loop = (async () => {
     while (!st.closed && services.schemaAccess !== 'read-only') {
+      const now = services.clock();
+      const open = and(
+        eq(houseHistoryImports.sourceId, sourceId),
+        inArray(houseHistoryImports.state, ['running', 'pending']),
+      );
       const [nextJob] = await services.db
         .select()
         .from(houseHistoryImports)
-        .where(
-          and(
-            eq(houseHistoryImports.sourceId, sourceId),
-            inArray(houseHistoryImports.state, ['running', 'pending']),
-          ),
-        )
+        .where(and(open, or(isNull(houseHistoryImports.notBefore), lte(houseHistoryImports.notBefore, now))))
         .orderBy(asc(houseHistoryImports.createdAt))
         .limit(1);
-      if (!nextJob) break;
+      if (!nextJob) {
+        const [later] = await services.db
+          .select({ notBefore: houseHistoryImports.notBefore })
+          .from(houseHistoryImports)
+          .where(open)
+          .orderBy(asc(houseHistoryImports.notBefore))
+          .limit(1);
+        if (later?.notBefore) {
+          wakeWorkerLater(services, st, sourceId, later.notBefore.getTime() - services.clock().getTime());
+        }
+        break;
+      }
       const outcome = await runOneImportJob(services, st, nextJob);
       if (outcome === 'interrupted') break;
       if (outcome === 'retry') {
         // Home Assistant is away: the source's jobs wait together and try again later.
         const waitMs = Math.min(st.retryFirstMs * 2 ** Math.max(0, nextJob.attempts), HA_STATS_RETRY_MAX_MS);
-        const timer = setTimeout(() => {
-          st.retryTimers.delete(sourceId);
-          void kickHistoryImportWorker(services, sourceId);
-        }, waitMs);
-        timer.unref?.();
-        st.retryTimers.set(sourceId, timer);
+        wakeWorkerLater(services, st, sourceId, waitMs);
         break;
       }
     }
@@ -727,6 +825,125 @@ function rowsOf(res: { result: unknown }, statisticId: string): RawHaStatisticRo
   return Array.isArray(rows) ? (rows as RawHaStatisticRow[]) : [];
 }
 
+function pause(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    t.unref?.();
+  });
+}
+
+/**
+ * How an older part of a bucket merges into the stored, newer one: the mean weighted by the time each part covered,
+ * the wider min and max, the change and covered time added up; the stored row keeps its own sum and state.
+ */
+function mergeOlderPartSet(table: typeof houseHistoryShort | typeof houseHistoryHourly) {
+  return {
+    mean: sql`CASE
+      WHEN ${table.mean} IS NOT NULL AND excluded.mean IS NOT NULL THEN
+        (${table.mean} * GREATEST(${table.coveredMs}, 1) + excluded.mean * GREATEST(excluded.covered_ms, 1))
+          / (GREATEST(${table.coveredMs}, 1) + GREATEST(excluded.covered_ms, 1))
+      ELSE COALESCE(${table.mean}, excluded.mean) END`,
+    min: sql`LEAST(${table.min}, excluded.min)`,
+    max: sql`GREATEST(${table.max}, excluded.max)`,
+    sum: sql`COALESCE(${table.sum}, excluded.sum)`,
+    state: sql`COALESCE(${table.state}, excluded.state)`,
+    change: sql`CASE WHEN ${table.change} IS NULL AND excluded.change IS NULL THEN NULL
+      ELSE COALESCE(${table.change}, 0) + COALESCE(excluded.change, 0) END`,
+    samples: sql`${table.samples} + excluded.samples`,
+    coveredMs: sql`LEAST(${table.coveredMs} + excluded.covered_ms, ${HOUR_MS})`,
+    updatedAt: sql`excluded.updated_at`,
+  };
+}
+
+/**
+ * The part of the move's hour before the move, from Home Assistant's row for that hour (`haRow`), added to what
+ * Whombat recorded after it. Nothing changes when Whombat already has a reading from before the move.
+ */
+async function mergeMoveHour(
+  tx: Parameters<Parameters<Services['pipeline']['transactAccount']>[0]>[0],
+  services: Services,
+  houseId: string,
+  mapping: HouseHistoryImportSensorState,
+  moveAtMs: number,
+  haRow: NormalizedHaHourRow,
+): Promise<boolean> {
+  const hourStartMs = bucketStartMs(moveAtMs, HOUR_MS);
+  const hourStart = new Date(hourStartMs);
+  const hourEnd = new Date(hourStartMs + HOUR_MS);
+  const beforeMoveBucket = new Date(bucketStartMs(moveAtMs, HOUSE_HISTORY_SHORT_BUCKET_MS));
+  const haCoveredMs = Math.max(0, moveAtMs - hourStartMs);
+  if (haCoveredMs === 0) return false;
+
+  const [counts] = await tx
+    .select({
+      before: sql<number>`count(*) FILTER (WHERE ${houseHistoryShort.bucketStart} < ${tsParam(beforeMoveBucket)})::int`,
+      all: sql<number>`count(*)::int`,
+    })
+    .from(houseHistoryShort)
+    .where(
+      and(
+        eq(houseHistoryShort.capabilityId, mapping.capabilityId),
+        gte(houseHistoryShort.bucketStart, hourStart),
+        lt(houseHistoryShort.bucketStart, hourEnd),
+      ),
+    );
+  if ((counts?.before ?? 0) > 0) return false;
+
+  const now = services.clock();
+  const part = {
+    houseId,
+    capabilityId: mapping.capabilityId,
+    bucketStart: hourStart,
+    statKind: haRow.statKind,
+    unit: haRow.unit,
+    mean: haRow.mean,
+    min: haRow.min,
+    max: haRow.max,
+    // Home Assistant's counter is not the one the device counts on now: only how much it went up comes along.
+    sum: null,
+    state: null,
+    change: haRow.change,
+    samples: 0,
+    coveredMs: haCoveredMs,
+    updatedAt: now,
+  };
+
+  if ((counts?.all ?? 0) > 0) {
+    // Whombat's 5-minute rows of the hour are still kept: the older part joins them and the hour is made again.
+    await tx
+      .insert(houseHistoryShort)
+      .values(part)
+      .onConflictDoUpdate({
+        target: [houseHistoryShort.capabilityId, houseHistoryShort.bucketStart],
+        set: mergeOlderPartSet(houseHistoryShort),
+        setWhere: sql`${houseHistoryShort.statKind} = excluded.stat_kind AND ${houseHistoryShort.unit} = excluded.unit`,
+      });
+    await tx.execute(rollUpHoursStatement(hourStartMs, hourStartMs + HOUR_MS, now, false));
+    return true;
+  }
+
+  const [stored] = await tx
+    .select({ origin: houseHistoryHourly.origin })
+    .from(houseHistoryHourly)
+    .where(
+      and(
+        eq(houseHistoryHourly.capabilityId, mapping.capabilityId),
+        eq(houseHistoryHourly.bucketStart, hourStart),
+      ),
+    );
+  if (stored?.origin === 'ha_import') return false;
+  await tx
+    .insert(houseHistoryHourly)
+    .values({ ...part, origin: stored ? ('whombat' as const) : ('ha_import' as const) })
+    .onConflictDoUpdate({
+      target: [houseHistoryHourly.capabilityId, houseHistoryHourly.bucketStart],
+      set: mergeOlderPartSet(houseHistoryHourly),
+      setWhere: sql`${houseHistoryHourly.statKind} = excluded.stat_kind AND ${houseHistoryHourly.unit} = excluded.unit`,
+    });
+  return true;
+}
+
 async function runOneImportJob(
   services: Services,
   workerState: ImportWorkerState,
@@ -745,19 +962,25 @@ async function runOneImportJob(
   }
 
   if (job.state === 'pending') {
-    await writeJob(services, job.id, { state: 'running', startedAt: job.startedAt ?? services.clock() });
+    await writeJob(services, job.id, {
+      state: 'running',
+      notBefore: null,
+      startedAt: job.startedAt ?? services.clock(),
+    });
   }
 
   const mappings: HouseHistoryImportSensorState[] = job.mappings.map((m) => ({ ...m }));
-  const cutoffMs = bucketStartMs(services.clock().getTime(), HOUSE_HISTORY_HOURLY_BUCKET_MS);
-  const cutoffIso = new Date(cutoffMs).toISOString();
+  const moveAtMs = job.moveAt ? job.moveAt.getTime() : null;
+  // A moved device's own history starts in the hour it moved; the hours before it are Home Assistant's.
+  const importEndMs = bucketStartMs(moveAtMs ?? services.clock().getTime(), HOUR_MS);
+  const earliestMs = Date.parse(HA_STATS_EARLIEST_PROBE_ISO);
   const totals = () => ({
     importedHours: mappings.reduce((acc, m) => acc + m.importedHours, 0),
     skippedOverlapHours: mappings.reduce((acc, m) => acc + m.skippedOverlapHours, 0),
   });
   const saveProgress = () => writeJob(services, job.id, { state: 'running', mappings, ...totals() });
 
-  const runOnSocket = async (ha: HaLive): Promise<'done' | 'interrupted' | 'access_denied'> => {
+  const runOnSocket = async (ha: HaLive): Promise<'done' | 'later' | 'interrupted' | 'access_denied'> => {
     const listRes = await ha.call('recorder/list_statistic_ids', {}, HA_STATS_CALL_TIMEOUT_MS);
     if (isAccessDenied(listRes)) return 'access_denied';
     ensureSuccess(listRes, 'recorder/list_statistic_ids');
@@ -768,120 +991,145 @@ async function runOneImportJob(
       if (parsed) metaById.set(parsed.statisticId, parsed);
     }
 
+    /** The sensor's reply unit and the `units` to ask for, or why it can't come over. */
+    const unitsFor = (
+      mapping: HouseHistoryImportSensorState,
+    ): { haUnit: string; units: Record<string, unknown> } | HouseHistoryImportSensorState['error'] => {
+      const haMeta = metaById.get(mapping.haEntityId);
+      if (!haMeta) return 'not_found';
+      // A counter needs Home Assistant's sum, a reading its mean: the other kind can't become this history.
+      if (mapping.statKind === 'total' ? !haMeta.hasSum : !haMeta.hasMean) return 'incompatible_kind';
+      const reply = haStatisticsReplyUnit(haMeta);
+      const haUnit = reply.unit ?? mapping.targetUnit;
+      if (!unitsCompatible(haUnit, mapping.targetUnit)) return 'incompatible_unit';
+      return { haUnit, units: reply.units ? { units: reply.units } : {} };
+    };
+
+    /** Hourly rows of `mapping` in `[startMs, endMs)`, with the hour before for a counter's previous sum. */
+    const readHours = async (
+      mapping: HouseHistoryImportSensorState,
+      how: { haUnit: string; units: Record<string, unknown> },
+      startMs: number,
+      endMs: number,
+    ): Promise<{ all: NormalizedHaHourRow[]; inRange: NormalizedHaHourRow[] } | 'access_denied' | null> => {
+      const res = await ha.call(
+        'recorder/statistics_during_period',
+        {
+          start_time: new Date(startMs - HOUR_MS).toISOString(),
+          end_time: new Date(endMs).toISOString(),
+          statistic_ids: [mapping.haEntityId],
+          period: 'hour',
+          types: pageTypes(mapping.statKind),
+          ...how.units,
+        },
+        HA_STATS_CALL_TIMEOUT_MS,
+      );
+      if (isAccessDenied(res)) return 'access_denied';
+      ensureSuccess(res, 'recorder/statistics_during_period');
+      const normalized = normalizeHaStatisticRows(rowsOf(res, mapping.haEntityId), {
+        statKind: mapping.statKind,
+        haUnit: how.haUnit,
+        targetUnit: mapping.targetUnit,
+        prevHaSum: null,
+        prevHaState: null,
+      });
+      if (!normalized) return null;
+      return {
+        all: normalized.rows,
+        inRange: normalized.rows.filter((r) => r.bucketStartMs >= startMs && r.bucketStartMs < endMs),
+      };
+    };
+
+    /**
+     * After an empty page: where older history ends, from one monthly read of everything before `beforeMs` (null:
+     * there is none). Home Assistant answers it from the rows it has, so it costs nothing when there are none.
+     */
+    const olderHistoryEndMs = async (
+      mapping: HouseHistoryImportSensorState,
+      how: { units: Record<string, unknown> },
+      beforeMs: number,
+    ): Promise<number | null | 'access_denied'> => {
+      const res = await ha.call(
+        'recorder/statistics_during_period',
+        {
+          start_time: HA_STATS_EARLIEST_PROBE_ISO,
+          end_time: new Date(beforeMs).toISOString(),
+          statistic_ids: [mapping.haEntityId],
+          period: 'month',
+          types: mapping.statKind === 'total' ? ['sum'] : ['mean'],
+          ...how.units,
+        },
+        HA_STATS_CALL_TIMEOUT_MS,
+      );
+      if (isAccessDenied(res)) return 'access_denied';
+      if (!res.success) {
+        if (PASSING_CODES.has(res.code))
+          throw new HaCallError(true, `recorder/statistics_during_period: ${res.code}`);
+        // A Home Assistant that refuses the monthly period has shown all it will.
+        return null;
+      }
+      let newestEndMs: number | null = null;
+      for (const row of rowsOf(res, mapping.haEntityId)) {
+        const startMs = parseHaStatTimestampMs(row.start);
+        if (startMs === null) continue;
+        const endMs = parseHaStatTimestampMs(row.end) ?? startMs + 31 * 24 * HOUR_MS;
+        if (newestEndMs === null || endMs > newestEndMs) newestEndMs = endMs;
+      }
+      return newestEndMs === null ? null : Math.min(bucketStartMs(newestEndMs, HOUR_MS) + HOUR_MS, beforeMs);
+    };
+
     for (const mapping of mappings) {
       if (workerState.closed) return 'interrupted';
       if (mapping.done) continue;
 
-      const haMeta = metaById.get(mapping.haEntityId);
-      if (!haMeta) {
+      const how = unitsFor(mapping);
+      if (how === null || typeof how === 'string') {
         mapping.done = true;
-        mapping.error = 'not_found';
+        mapping.moveHourDone = true;
+        mapping.error = how;
         await saveProgress();
         continue;
       }
-      // A counter needs Home Assistant's sum, a reading its mean: the other kind can't become this history.
-      if (mapping.statKind === 'total' ? !haMeta.hasSum : !haMeta.hasMean) {
-        mapping.done = true;
-        mapping.error = 'incompatible_kind';
-        await saveProgress();
-        continue;
-      }
-      const reply = haStatisticsReplyUnit(haMeta);
-      const haUnit = reply.unit ?? mapping.targetUnit;
-      mapping.haUnit = haUnit;
-      if (!unitsCompatible(haUnit, mapping.targetUnit)) {
-        mapping.done = true;
-        mapping.error = 'incompatible_unit';
-        await saveProgress();
-        continue;
-      }
-      const units = reply.units ? { units: reply.units } : {};
+      mapping.haUnit = how.haUnit;
 
-      // One monthly read finds where the history starts, so years of it take no empty pages.
-      if (!mapping.rangeStart || !mapping.rangeEnd || !mapping.cursorAt) {
-        const monthRes = await ha.call(
-          'recorder/statistics_during_period',
-          {
-            start_time: HA_STATS_EARLIEST_PROBE_ISO,
-            end_time: cutoffIso,
-            statistic_ids: [mapping.haEntityId],
-            period: 'month',
-            types: mapping.statKind === 'total' ? ['sum'] : ['mean'],
-            ...units,
-          },
-          HA_STATS_CALL_TIMEOUT_MS,
-        );
-        if (isAccessDenied(monthRes)) return 'access_denied';
-        let startMs: number;
-        if (monthRes.success) {
-          let minMs: number | null = null;
-          for (const row of rowsOf(monthRes, mapping.haEntityId)) {
-            const ts = parseHaStatTimestampMs(row.start);
-            if (ts !== null && (minMs === null || ts < minMs)) minMs = ts;
-          }
-          if (minMs === null || minMs >= cutoffMs) {
-            mapping.done = true;
-            await saveProgress();
-            continue;
-          }
-          startMs = minMs;
-        } else if (PASSING_CODES.has(monthRes.code)) {
-          throw new HaCallError(true, `recorder/statistics_during_period: ${monthRes.code}`);
-        } else {
-          // A Home Assistant that refuses the monthly period is read in hourly pages over the last five years.
-          startMs = cutoffMs - HA_STATS_FALLBACK_LOOKBACK_MS;
-        }
-        mapping.rangeStart = new Date(bucketStartMs(startMs, HOUSE_HISTORY_HOURLY_BUCKET_MS)).toISOString();
-        mapping.rangeEnd = cutoffIso;
-        mapping.cursorAt = mapping.rangeStart;
+      if (!mapping.rangeEnd || !mapping.cursorAt) {
+        mapping.rangeEnd = new Date(importEndMs).toISOString();
+        mapping.cursorAt = mapping.rangeEnd;
         await saveProgress();
       }
 
-      const rangeEndMs = Date.parse(mapping.rangeEnd);
+      // Newest page first, back to where Home Assistant's history starts.
+      let pages = 0;
       while (!mapping.done) {
         if (workerState.closed) return 'interrupted';
-        const pageStartMs = Date.parse(mapping.cursorAt);
-        if (!Number.isFinite(pageStartMs) || pageStartMs >= rangeEndMs) {
+        const pageEndMs = Date.parse(mapping.cursorAt ?? '');
+        if (!Number.isFinite(pageEndMs) || pageEndMs <= earliestMs || pages >= HA_STATS_MAX_PAGES) {
           mapping.done = true;
           await saveProgress();
           break;
         }
-        const pageEndMs = Math.min(pageStartMs + workerState.pageSpanMs, rangeEndMs);
-        const pageRes = await ha.call(
-          'recorder/statistics_during_period',
-          {
-            start_time: new Date(pageStartMs).toISOString(),
-            end_time: new Date(pageEndMs).toISOString(),
-            statistic_ids: [mapping.haEntityId],
-            period: 'hour',
-            types: pageTypes(mapping.statKind),
-            ...units,
-          },
-          HA_STATS_CALL_TIMEOUT_MS,
-        );
-        if (isAccessDenied(pageRes)) return 'access_denied';
-        ensureSuccess(pageRes, 'recorder/statistics_during_period');
-
-        const normalized = normalizeHaStatisticRows(rowsOf(pageRes, mapping.haEntityId), {
-          statKind: mapping.statKind,
-          haUnit,
-          targetUnit: mapping.targetUnit,
-          prevHaSum: mapping.lastHaSum,
-          prevHaState: mapping.lastHaState,
-        });
-        if (!normalized) {
+        const pageStartMs = Math.max(pageEndMs - workerState.pageSpanMs, earliestMs);
+        const page = await readHours(mapping, how, pageStartMs, pageEndMs);
+        if (page === 'access_denied') return 'access_denied';
+        if (page === null) {
           mapping.done = true;
           mapping.error = 'incompatible_unit';
           await saveProgress();
           break;
         }
-        const pageRows = normalized.rows.filter(
-          (r) => r.bucketStartMs >= pageStartMs && r.bucketStartMs < pageEndMs,
-        );
+        pages += 1;
+
+        let nextCursorMs: number | null = pageStartMs;
+        if (page.all.length === 0) {
+          const older = await olderHistoryEndMs(mapping, how, pageStartMs);
+          if (older === 'access_denied') return 'access_denied';
+          nextCursorMs = older;
+        }
 
         // The page's hours and its checkpoint are written together, so a restart never repeats or skips one.
         await outsideCommandScope(() =>
           services.pipeline.transactAccount(async (tx) => {
+            const pageRows = page.inRange;
             const ownHours =
               pageRows.length > 0
                 ? await tx
@@ -926,7 +1174,7 @@ async function runOneImportJob(
                       change: r.change,
                       samples: 0,
                       // Home Assistant's hourly mean covers its whole hour.
-                      coveredMs: r.statKind === 'measurement' ? HOUSE_HISTORY_HOURLY_BUCKET_MS : 0,
+                      coveredMs: r.statKind === 'measurement' ? HOUR_MS : 0,
                       origin: 'ha_import' as const,
                       updatedAt: now,
                     })),
@@ -952,12 +1200,17 @@ async function runOneImportJob(
               }
             }
 
-            mapping.cursorAt = new Date(pageEndMs).toISOString();
-            mapping.lastHaSum = normalized.lastHaSum;
-            mapping.lastHaState = normalized.lastHaState;
+            const oldest = pageRows[0]?.bucketStartMs;
+            if (oldest !== undefined) {
+              const known = mapping.rangeStart ? Date.parse(mapping.rangeStart) : Number.POSITIVE_INFINITY;
+              if (oldest < known) mapping.rangeStart = new Date(oldest).toISOString();
+            }
+            mapping.cursorAt =
+              nextCursorMs === null ? mapping.cursorAt : new Date(nextCursorMs).toISOString();
             mapping.importedHours += written;
             mapping.skippedOverlapHours += pageRows.length - toWrite.length;
-            mapping.done = pageEndMs >= rangeEndMs || !capExists;
+            mapping.done = nextCursorMs === null || nextCursorMs <= earliestMs || !capExists;
+            if (!capExists) mapping.moveHourDone = true;
 
             await tx
               .update(houseHistoryImports)
@@ -974,6 +1227,51 @@ async function runOneImportJob(
             pageEndMs,
           });
         }
+        if (!mapping.done) await pause(workerState.pagePauseMs);
+      }
+    }
+
+    // A device that moved: the part of its move's hour before the move, once Home Assistant has written that hour.
+    if (moveAtMs !== null && mappings.some((m) => !m.moveHourDone)) {
+      const moveHourStartMs = bucketStartMs(moveAtMs, HOUR_MS);
+      const readyAtMs = moveHourStartMs + HOUR_MS + HA_STATS_HOUR_COMPILED_MS;
+      if (services.clock().getTime() < readyAtMs) {
+        await writeJob(services, job.id, {
+          state: 'pending',
+          mappings,
+          ...totals(),
+          notBefore: new Date(readyAtMs),
+        });
+        return 'later';
+      }
+      for (const mapping of mappings) {
+        if (workerState.closed) return 'interrupted';
+        if (mapping.moveHourDone) continue;
+        const how = unitsFor(mapping);
+        let haRow: NormalizedHaHourRow | undefined;
+        if (how !== null && typeof how !== 'string') {
+          const hour = await readHours(mapping, how, moveHourStartMs, moveHourStartMs + HOUR_MS);
+          if (hour === 'access_denied') return 'access_denied';
+          haRow = hour?.inRange[0];
+        }
+        await outsideCommandScope(() =>
+          services.pipeline.transactAccount(async (tx) => {
+            if (haRow) {
+              const [capExists] = await tx
+                .select({ id: houseCapabilities.id })
+                .from(houseCapabilities)
+                .where(eq(houseCapabilities.id, mapping.capabilityId));
+              if (capExists && (await mergeMoveHour(tx, services, job.houseId, mapping, moveAtMs, haRow))) {
+                mapping.importedHours += 1;
+              }
+            }
+            mapping.moveHourDone = true;
+            await tx
+              .update(houseHistoryImports)
+              .set({ state: 'running', mappings, ...totals(), updatedAt: services.clock() })
+              .where(eq(houseHistoryImports.id, job.id));
+          }),
+        );
       }
     }
 
@@ -985,6 +1283,7 @@ async function runOneImportJob(
       attempts: 0,
       errorCode: null,
       errorDetail: null,
+      notBefore: null,
       completedAt: services.clock(),
     });
     return 'done';
