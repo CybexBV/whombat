@@ -11,6 +11,7 @@ import {
   HOUSE_STATE_CHANGED,
   HomeStateChanged,
   HouseStateChanged,
+  haWordForHouseState,
   homeChangeSummary,
   houseChangeSummary,
   type JsonObject,
@@ -34,6 +35,7 @@ import {
   automations,
   dispatches,
   type events,
+  houseCapabilities,
   messages,
   repos,
 } from '../../db/schema/index';
@@ -381,6 +383,13 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
     if (!parsed.success || !smartHomePrincipal.is(actor)) return null;
     const c = parsed.data;
     const summary = houseChangeSummary(c);
+    // An automation rewritten when its device moved off Home Assistant shows Home Assistant's words in its free text (a
+    // door contact `on`, not `open`); its conditions read `to` and `from` in House's.
+    const [cap] = await tx
+      .select({ kind: houseCapabilities.kind, meta: houseCapabilities.meta })
+      .from(houseCapabilities)
+      .where(and(eq(houseCapabilities.id, c.capabilityId), eq(houseCapabilities.houseId, c.houseId)));
+    const haWord = (token: string) => (cap ? haWordForHouseState(cap, token) : token);
     return {
       facts: {
         kind: 'house',
@@ -402,6 +411,8 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
         name: c.name ?? '',
         from: c.from,
         to: c.to,
+        haFrom: c.from === null ? null : haWord(c.from),
+        haTo: haWord(c.to),
         text: `${summary}.`,
       },
       info: (e) => ({

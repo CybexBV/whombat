@@ -67,7 +67,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
-import { HOUSE_MOVING_COMMANDS, moveHoldOnRemoval } from './commands-moving';
+import { HOUSE_MOVING_COMMANDS, moveHoldOnRemoval, moveHoldOnSources } from './commands-moving';
 import {
   houseSetExcludedEntities,
   houseSyncSource,
@@ -915,6 +915,12 @@ export const houseDetachNativeSource = defineCommand({
       .from(houseSources)
       .where(and(eq(houseSources.houseId, house.id), eq(houseSources.nativeInstanceId, input.instanceId)));
     if (matching.length === 0) return { detached: false };
+    const hold = await moveHoldOnSources(
+      tx,
+      house.id,
+      matching.map((m) => m.id),
+    );
+    await hold.dropHidden(tx);
 
     const nextRevision = house.revision + 1;
     await tx.delete(houseSources).where(

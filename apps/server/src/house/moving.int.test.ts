@@ -26,6 +26,7 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { eventFacts } from '../automations/engine/event-facts';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import {
   automations,
@@ -35,6 +36,7 @@ import {
   houseBridgeHidden,
   houseCapabilities,
   houseDevices,
+  houseForYou,
   houseGroups,
   houseHaAutomationHandoffs,
   houseMoves,
@@ -45,7 +47,7 @@ import {
 import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
-import { houseDevicesSet } from './commands';
+import { houseDetachNativeSource, houseDevicesSet } from './commands';
 import {
   houseMoveCheck,
   houseMoveConfirm,
@@ -57,7 +59,13 @@ import {
 } from './commands-moving';
 import { houseSyncSource } from './commands-sync';
 import { houseTriggersFor, noteHouse } from './house-triggers';
-import { readHouseMovePreview, switchOffHaAutomationForMove } from './moving';
+import {
+  checkHouseMove,
+  readHouseMovePreview,
+  rollbackHouseMove,
+  switchHouseMove,
+  switchOffHaAutomationForMove,
+} from './moving';
 import { houseServiceFor } from './service';
 
 const w = useAutomationWorld();
@@ -267,6 +275,14 @@ const lampCheck = (answering: boolean) => ({
 
 /** Removing a device from House, as the owner does in Settings. */
 const removeDevice = (deviceId: string) => w.ok(IDS.mara, houseDevicesSet, { deviceId, remove: true });
+
+/** The owner's access, for the server functions the routes call. */
+async function ownerAccess() {
+  const [burrow] = await db().select().from(burrows).where(eq(burrows.id, w.burrowId));
+  const principal = await loadPrincipalRow(db(), IDS.mara);
+  if (!burrow || !principal) throw new Error('no owner');
+  return { burrow, principal };
+}
 
 /** What the bridge reports for one Home Assistant device: its entities, as `[registry id, entity id, kind]`. */
 async function bridgeReports(
@@ -517,6 +533,14 @@ describe('moving the living room lamp', () => {
     await db().update(automations).set({ deletedAt: w.now() }).where(eq(automations.id, onCopy));
   });
 
+  it('refuses to switch unless the native integration answers a fresh read now', async () => {
+    // No house service runs here: only what it had cached would be there.
+    await expect(switchHouseMove(w.services, await ownerAccess(), moveId)).rejects.toSatisfy(
+      (err) => codeOf(err) === 'native_source_not_answering',
+    );
+    expect((await moveRow(moveId)).state).toBe('prepared');
+  });
+
   it('refuses to switch when the native integration doesn’t report the lamp now', async () => {
     await expect(w.ok(IDS.mara, houseMoveSwitch, { moveId, nativeDevices: [] })).rejects.toSatisfy(
       (err) => codeOf(err) === 'native_device_missing',
@@ -630,8 +654,9 @@ describe('moving the living room lamp', () => {
     ]);
   });
 
-  it('leaves the bridge’s entities for the lamp out of House when Home Assistant reports them again, renamed too', async () => {
-    // The lamp's entity was renamed in Home Assistant since: the same registry id under a new entity id.
+  it('leaves the bridge’s entities for the lamp out of House when Home Assistant reports them again, renamed or new', async () => {
+    // The lamp's entity was renamed in Home Assistant since (the same registry id under a new entity id), and Home
+    // Assistant added an entity to the lamp: neither brings a second lamp, which would also stand in Move back's way.
     const live = await bridgeReports([
       {
         externalId: HA_DEVICE,
@@ -639,6 +664,7 @@ describe('moving the living room lamp', () => {
         entities: [
           [LAMP_REG, 'light.living_room_lamp', 'light'],
           [POWER_REG, POWER_ENTITY, 'sensor'],
+          ['reg-living-lamp-energy', 'sensor.living_lamp_energy', 'sensor'],
         ],
       },
     ]);
@@ -731,11 +757,45 @@ describe('confirming a move', () => {
     await expect(w.ok(IDS.mara, houseMoveConfirm, { moveId })).rejects.toSatisfy(
       (err) => codeOf(err) === 'move_invalid_state',
     );
+    // A check from before the switch says nothing about Whombat running the lamp.
+    await expect(
+      w.ok(IDS.mara, houseMoveCheck, {
+        moveId,
+        checkResult: { ...lampCheck(true), checkedAt: new Date(w.now().getTime() - 60_000).toISOString() },
+      }),
+    ).rejects.toSatisfy((err) => codeOf(err) === 'move_check_failed');
     await w.ok(IDS.mara, houseMoveCheck, { moveId, checkResult: lampCheck(false) });
     await expect(w.ok(IDS.mara, houseMoveConfirm, { moveId })).rejects.toSatisfy(
       (err) => codeOf(err) === 'move_check_failed',
     );
-    await w.ok(IDS.mara, houseMoveCheck, { moveId, checkResult: lampCheck(true) });
+    // Through Whombat only the lamp's new signal reading answers, not the light it moved: that isn't working yet.
+    const svc = houseServiceFor(w.services);
+    let lightAnswers = false;
+    const health = vi
+      .spyOn(svc.native, 'health')
+      .mockReturnValue({ answering: true } as unknown as ReturnType<typeof svc.native.health>);
+    const states = vi.spyOn(svc.native, 'stateOf').mockImplementation(
+      (_source, lookup) =>
+        ({
+          state: {
+            available: lookup.externalId.endsWith(':rssi') || lightAnswers,
+            lastChanged: null,
+          },
+        }) as unknown as ReturnType<typeof svc.native.stateOf>,
+    );
+    try {
+      const partly = await checkHouseMove(w.services, await ownerAccess(), moveId);
+      expect(partly.move.checkResult?.devices[0]).toMatchObject({ available: false, liveCapabilities: 0 });
+      await expect(w.ok(IDS.mara, houseMoveConfirm, { moveId })).rejects.toSatisfy(
+        (err) => codeOf(err) === 'move_check_failed',
+      );
+      lightAnswers = true;
+      const all = await checkHouseMove(w.services, await ownerAccess(), moveId);
+      expect(all.move.checkResult?.devices[0]).toMatchObject({ available: true, totalCapabilities: 1 });
+    } finally {
+      health.mockRestore();
+      states.mockRestore();
+    }
     const { move } = await w.ok(IDS.mara, houseMoveConfirm, { moveId });
     expect(move.state).toBe('confirmed');
     expect(move.canRollback).toBe(false);
@@ -1157,6 +1217,243 @@ describe('moving a relay House only guessed the class of', () => {
     expect((await switchCap())?.meta).toMatchObject({ deviceClass: 'outlet', needsClass: true });
     expect(await classified()).toMatchObject({ actedWith: 'owner' });
   });
+
+  it('keeps the Shelly integration while the relay is moving onto it', async () => {
+    await expect(w.ok(IDS.mara, houseDetachNativeSource, { instanceId: 'inst-shelly-1' })).rejects.toSatisfy(
+      (err) => codeOf(err) === 'move_in_progress',
+    );
+    expect(await db().select().from(houseSources).where(eq(houseSources.id, shellySourceId))).toHaveLength(1);
+    expect(await db().select().from(houseDevices).where(eq(houseDevices.id, relay.id))).toHaveLength(1);
+  });
+
+  it('moves back keeping the name and class the owner gave the relay meanwhile', async () => {
+    await w.ok(IDS.mara, houseDevicesSet, { deviceId: relay.id, name: 'Garden relay', deviceClass: 'owner' });
+    const { move } = await w.ok(IDS.mara, houseMoveRollback, { moveId });
+    expect(move.state).toBe('rolled_back');
+    const [dev] = await db().select().from(houseDevices).where(eq(houseDevices.id, relay.id));
+    expect(dev).toMatchObject({
+      engine: 'homeassistant',
+      sourceId: haSourceId,
+      name: 'Garden relay',
+      ownerSetName: true,
+      deviceClass: 'owner',
+      ownerSetClass: true,
+    });
+  });
+});
+
+describe('moving a device with parts the native integration doesn’t have', () => {
+  let shellySourceId = '';
+  const GATE_KEY = 'shellyplus1-a8032ab16789';
+  const SHED_KEY = 'shellyplus1-a8032ab1abcd';
+  const powerOnly = [
+    {
+      key: 'power:0',
+      kind: 'sensor' as const,
+      name: 'Power',
+      readOnly: true,
+      meta: meta({ deviceClass: 'power', unit: 'W' }),
+    },
+  ];
+  const socketOnly = [
+    {
+      key: 'switch:0',
+      kind: 'switch' as const,
+      name: 'Switch 0',
+      readOnly: false,
+      meta: meta({ deviceClass: 'outlet' }),
+    },
+  ];
+
+  beforeAll(async () => {
+    shellySourceId = newId('houseSource');
+    await db().insert(houseSources).values({
+      id: shellySourceId,
+      houseId,
+      burrowId: w.burrowId,
+      engine: 'native',
+      nativeInstanceId: 'inst-shelly-2',
+      nativeIntegration: 'shelly',
+      name: 'Shelly',
+      createdAt: w.now(),
+      updatedAt: w.now(),
+    });
+  });
+
+  /** A prepared move of one Home Assistant device onto the Shelly integration, as the sheet makes it. */
+  async function prepareShelly(
+    dev: { id: string },
+    name: string,
+    key: string,
+    mac: string,
+    native: typeof powerOnly | typeof socketOnly,
+  ) {
+    const caps = await db().select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, dev.id));
+    const match = matchDeviceCapabilities(
+      key,
+      caps.map((c) => ({
+        id: c.id,
+        externalId: c.externalId,
+        entityId: c.entityId,
+        name: c.name,
+        kind: c.kind,
+        meta: c.meta,
+      })),
+      native.map((c) => ({ key: c.key, name: c.name, kind: c.kind, meta: c.meta })),
+    );
+    const { move } = await w.ok(IDS.mara, houseMovePrepare, {
+      scope: 'device',
+      haSourceId,
+      nativeSourceId: shellySourceId,
+      nativeIntegration: 'shelly',
+      sharing: 'shared',
+      devices: [
+        {
+          deviceId: dev.id,
+          deviceName: name,
+          haDeviceId: `ha-device-${key}`,
+          haExternalId: `ha-device-${key}`,
+          haEntityIds: caps.flatMap((c) => (c.entityId ? [c.entityId] : [])),
+          nativeSourceId: shellySourceId,
+          nativeIntegration: 'shelly',
+          nativeDeviceKey: key,
+          nativeDeviceName: 'Shelly Plus 1',
+          proofs: [{ kind: 'mac', value: mac }],
+          matchedCapabilities: match.matched,
+          unmatchedHaCapabilities: match.unmatchedHa,
+          unmatchedNativeCapabilities: match.unmatchedNative,
+          exposedToAppleHome: false,
+        },
+      ],
+      dependants: dependants(),
+    });
+    const nativeDevices = [{ key, name: 'Shelly Plus 1', capabilities: native }];
+    return {
+      moveId: move.id,
+      match,
+      switchIt: () => w.ok(IDS.mara, houseMoveSwitch, { moveId: move.id, nativeDevices }),
+    };
+  }
+
+  it('refuses to switch while a gate’s control has no native partner, and names it', async () => {
+    const gate = await haDevice(
+      'Garden gate',
+      `ha-device-${GATE_KEY}`,
+      [
+        ['reg-garden-gate', 'switch.garden_gate', 'switch', meta({ haDomain: 'switch', doorKind: 'pulse' })],
+        [
+          'reg-garden-gate-power',
+          'sensor.garden_gate_power',
+          'sensor',
+          meta({ deviceClass: 'power', unit: 'W', haDomain: 'sensor' }),
+        ],
+      ],
+      { haConnections: [['mac', 'a8:03:2a:b1:67:89']] },
+    );
+    const { moveId, match, switchIt } = await prepareShelly(
+      gate,
+      'Garden gate',
+      GATE_KEY,
+      'a8:03:2a:b1:67:89',
+      powerOnly,
+    );
+    expect(match.unmatchedHa.map((c) => c.capabilityId)).toEqual([gate.capIds[0]]);
+    const err = await switchIt().catch((e: unknown) => e);
+    expect(codeOf(err)).toBe('move_unmatched_control');
+    expect(detailsOf(err)).toMatchObject({ deviceId: gate.id, capabilityId: gate.capIds[0] });
+    expect((await moveRow(moveId)).state).toBe('prepared');
+    expect(
+      await db().select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, gate.id)),
+    ).toHaveLength(2);
+  });
+
+  it('moves a device whose door contact has no native partner only once nothing uses the contact, and drops it', async () => {
+    const shed = await haDevice(
+      'Shed',
+      `ha-device-${SHED_KEY}`,
+      [
+        ['reg-shed-socket', 'switch.shed_socket', 'switch', meta({ haDomain: 'switch' })],
+        [
+          'reg-shed-door',
+          'binary_sensor.shed_door',
+          'binary',
+          meta({ deviceClass: 'door', haDomain: 'binary_sensor' }),
+        ],
+      ],
+      { haConnections: [['mac', 'a8:03:2a:b1:ab:cd']] },
+    );
+    const [socketCap, doorCap] = shed.capIds as [string, string];
+    // A leftover reading doesn't stop the plan: it stays unmatched.
+    const { moveId, match, switchIt } = await prepareShelly(
+      shed,
+      'Shed',
+      SHED_KEY,
+      'a8:03:2a:b1:ab:cd',
+      socketOnly,
+    );
+    expect(match.unmatchedHa.map((c) => c.capabilityId)).toEqual([doorCap]);
+
+    // Someone's For you shows the shed door.
+    const tiles = [{ kind: 'door' as const, deviceId: shed.id, capabilityId: doorCap }];
+    await db()
+      .insert(houseForYou)
+      .values({ houseId, principalId: IDS.mara, tiles, updatedAt: w.now() })
+      .onConflictDoUpdate({ target: [houseForYou.houseId, houseForYou.principalId], set: { tiles } });
+    const onTile = await switchIt().catch((e: unknown) => e);
+    expect(codeOf(onTile)).toBe('unmatched_capability_in_use');
+    expect(detailsOf(onTile)).toMatchObject({ deviceId: shed.id, capabilityId: doorCap });
+    await db()
+      .update(houseForYou)
+      .set({ tiles: [] })
+      .where(and(eq(houseForYou.houseId, houseId), eq(houseForYou.principalId, IDS.mara)));
+
+    // A Whombat automation starts on the shed door.
+    const onDoor = await olderAutomation({
+      version: 1,
+      conversationId: IDS.incidents,
+      triggers: [
+        {
+          kind: 'house',
+          deviceName: 'Shed',
+          trigger: { kind: 'state', deviceId: shed.id, capabilityId: doorCap, to: 'open' },
+        },
+      ],
+      steps: [{ id: 'tell', kind: 'post_message', text: 'The shed is open.' }],
+    });
+    const named = await switchIt().catch((e: unknown) => e);
+    expect(codeOf(named)).toBe('automation_cannot_rewrite');
+    expect(detailsOf(named)).toMatchObject({ automationId: onDoor, refusalCode: 'unmatched_entity' });
+    expect((await moveRow(moveId)).state).toBe('prepared');
+    await db().update(automations).set({ deletedAt: w.now() }).where(eq(automations.id, onDoor));
+
+    const { move } = await switchIt();
+    expect(move.state).toBe('switched');
+    const caps = await db().select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, shed.id));
+    expect(caps.map((c) => c.id)).toEqual([socketCap]);
+  });
+});
+
+describe('a house state change in a moved automation’s words', () => {
+  it('gives templates Home Assistant’s word for a door contact, and conditions House’s', async () => {
+    const door = await haDevice('Back door', 'back-door-native', [
+      ['back-door-native:contact', '', 'binary', meta({ deviceClass: 'door', haDomain: 'binary_sensor' })],
+    ]);
+    const signer = await smartHomePrincipal.ensure(w.services, w.burrowId);
+    const facts = await eventFacts(db(), {
+      type: 'house.state_changed',
+      actorId: signer,
+      payload: {
+        houseId,
+        deviceId: door.id,
+        capabilityId: door.capIds[0],
+        name: 'Back door',
+        from: 'closed',
+        to: 'open',
+        changedAt: null,
+      },
+    } as never);
+    expect(facts?.scope).toMatchObject({ from: 'closed', to: 'open', haFrom: 'off', haTo: 'on' });
+  });
 });
 
 describe('a moved trigger on the washer’s power', () => {
@@ -1223,9 +1520,21 @@ describe('a moved trigger on the washer’s power', () => {
 });
 
 describe('moving a whole integration', () => {
+  let zigbeeSourceId = '';
+  let bridgeId = '';
+  let hallwayId = '';
+  const HALLWAY_KEY = '00:15:8d:00:01:23:45:67';
+  const occupancy = {
+    key: 'occupancy',
+    kind: 'binary' as const,
+    name: 'Occupancy',
+    readOnly: true,
+    meta: meta({ deviceClass: 'motion' }),
+  };
+
   it('is blocked while a device of it in Home Assistant has no match, and names that device', async () => {
-    const zigbeeSourceId = newId('houseSource');
-    const bridgeId = newId('houseSource');
+    zigbeeSourceId = newId('houseSource');
+    bridgeId = newId('houseSource');
     const at = { createdAt: w.now(), updatedAt: w.now() };
     await db()
       .insert(houseSources)
@@ -1246,40 +1555,33 @@ describe('moving a whole integration', () => {
     for (const [name, ieee] of [
       ['Hallway motion', '00158d0001234567'],
       ['Landing motion', '00158d00019999aa'],
-    ] as const)
-      await haDevice(
+    ] as const) {
+      const made = await haDevice(
         name,
         `ha-device-${ieee}`,
         [[`reg-${ieee}`, `binary_sensor.${ieee}`, 'binary', meta({ deviceClass: 'motion' })]],
         { sourceId: bridgeId, haIdentifiers: [['mqtt', `zigbee2mqtt_0x${ieee}`]] },
       );
+      if (name === 'Hallway motion') hallwayId = made.id;
+    }
     const cached = vi.spyOn(houseServiceFor(w.services).native, 'getCachedDevices').mockReturnValue([
       {
-        key: '00:15:8d:00:01:23:45:67',
+        key: HALLWAY_KEY,
         name: 'Hallway Motion',
         manufacturer: null,
         model: null,
         suggestedRoom: null,
-        capabilities: [
-          {
-            key: 'occupancy',
-            kind: 'binary',
-            name: 'Occupancy',
-            readOnly: true,
-            meta: meta({ deviceClass: 'motion' }),
-          },
-        ],
+        capabilities: [occupancy],
       },
     ]);
-    const [burrow] = await db().select().from(burrows).where(eq(burrows.id, w.burrowId));
-    const principal = await loadPrincipalRow(db(), IDS.mara);
-    if (!burrow || !principal) throw new Error('no owner');
     try {
-      const preview = await readHouseMovePreview(
-        w.services,
-        { burrow, principal },
-        { scope: 'integration', haSourceId: bridgeId, nativeSourceId: zigbeeSourceId },
-      );
+      const preview = await readHouseMovePreview(w.services, await ownerAccess(), {
+        scope: 'integration',
+        haSourceId: bridgeId,
+        nativeSourceId: zigbeeSourceId,
+      });
+      // The sheet says before the move that going back needs Home Assistant running the network again.
+      expect(preview.moveBack).toBe('needs_home_assistant');
       expect(preview.blocks).toContainEqual(
         expect.objectContaining({ code: 'integration_device_unmatched', deviceName: 'Landing motion' }),
       );
@@ -1287,5 +1589,64 @@ describe('moving a whole integration', () => {
     } finally {
       cached.mockRestore();
     }
+  });
+
+  it('moves back only once Home Assistant answers for its devices again', async () => {
+    const caps = await db().select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, hallwayId));
+    const match = matchDeviceCapabilities(
+      HALLWAY_KEY,
+      caps.map((c) => ({
+        id: c.id,
+        externalId: c.externalId,
+        entityId: c.entityId,
+        name: c.name,
+        kind: c.kind,
+        meta: c.meta,
+      })),
+      [occupancy],
+    );
+    const { move } = await w.ok(IDS.mara, houseMovePrepare, {
+      scope: 'integration',
+      haSourceId: bridgeId,
+      nativeSourceId: zigbeeSourceId,
+      nativeIntegration: 'zigbee',
+      sharing: 'takeover',
+      devices: [
+        {
+          deviceId: hallwayId,
+          deviceName: 'Hallway motion',
+          haDeviceId: 'ha-device-00158d0001234567',
+          haExternalId: 'ha-device-00158d0001234567',
+          haEntityIds: ['binary_sensor.00158d0001234567'],
+          nativeSourceId: zigbeeSourceId,
+          nativeIntegration: 'zigbee',
+          nativeDeviceKey: HALLWAY_KEY,
+          nativeDeviceName: 'Hallway Motion',
+          proofs: [{ kind: 'zigbee_ieee', value: '00158d0001234567' }],
+          matchedCapabilities: match.matched,
+          unmatchedHaCapabilities: match.unmatchedHa,
+          unmatchedNativeCapabilities: match.unmatchedNative,
+          exposedToAppleHome: false,
+        },
+      ],
+      dependants: dependants(),
+    });
+    await w.ok(IDS.mara, houseMoveSwitch, {
+      moveId: move.id,
+      nativeDevices: [{ key: HALLWAY_KEY, name: 'Hallway Motion', capabilities: [occupancy] }],
+    });
+    // This Home Assistant can't be asked (no connection): nothing says it runs the Zigbee network again.
+    await expect(rollbackHouseMove(w.services, await ownerAccess(), move.id)).rejects.toSatisfy(
+      (err) => codeOf(err) === 'ha_not_answering_for_device',
+    );
+    await expect(w.ok(IDS.mara, houseMoveRollback, { moveId: move.id })).rejects.toSatisfy(
+      (err) => codeOf(err) === 'ha_not_answering_for_device',
+    );
+    expect((await moveRow(move.id)).state).toBe('switched');
+    const back = await w.ok(IDS.mara, houseMoveRollback, {
+      moveId: move.id,
+      haAnsweringDeviceIds: [hallwayId],
+    });
+    expect(back.move.state).toBe('rolled_back');
   });
 });

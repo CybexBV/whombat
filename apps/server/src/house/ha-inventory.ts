@@ -721,3 +721,30 @@ export async function turnOffHaAutomation(
     };
   }
 }
+
+/**
+ * Home Assistant's states of these entities now, read once (`get_states`), by entity id in lower case; null when Home
+ * Assistant didn't answer. An entity it doesn't list (its integration is off) is left out.
+ */
+export async function readHaEntityStates(
+  services: Services,
+  row: CatalogConnectionRow,
+  entityIds: readonly string[],
+): Promise<Map<string, string> | null> {
+  const wanted = new Set(entityIds.map((e) => e.toLowerCase()));
+  try {
+    return await haLivePoolFor(services).withReadSocket(row, RELATED_SOCKET_TIMEOUT_MS, async (ha) => {
+      const res = await ha.call('get_states', {}, RELATED_CALL_TIMEOUT_MS);
+      if (!res.success || !Array.isArray(res.result)) return null;
+      const out = new Map<string, string>();
+      for (const item of res.result) {
+        const rec = asRecord(item);
+        const id = typeof rec?.entity_id === 'string' ? rec.entity_id.toLowerCase() : null;
+        if (id && wanted.has(id) && typeof rec?.state === 'string') out.set(id, rec.state);
+      }
+      return out;
+    });
+  } catch {
+    return null;
+  }
+}

@@ -162,7 +162,8 @@ export const HouseServiceNativeCapability = z.object({
   meta: HouseCapabilityMeta,
   /**
    * The `unique_id`s Home Assistant's own integration gives this capability's entity, when the integration can build
-   * them: the proof that pairs one channel of a device with the right Home Assistant entity when it moves.
+   * them: the proof that pairs one channel of a device with the right Home Assistant entity when it moves. Each
+   * integration's shape is in docs/architecture/house.md (“The proof fields”).
    */
   haUniqueIds: z.array(z.string().min(1).max(255)).max(8).optional(),
   /**

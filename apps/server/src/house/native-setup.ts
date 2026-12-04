@@ -38,7 +38,7 @@ import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { protocolKnowsHouseNative, requireHouseOwner } from './access';
 import { houseDetachNativeSource, houseDevicesSet } from './commands';
-import { moveHoldOnRemoval } from './commands-moving';
+import { moveHoldOnRemoval, moveHoldOnSources } from './commands-moving';
 import { HouseServiceRpcError } from './native-engine';
 import { releaseHouseServiceIfUnused, wantHouseService } from './native-marker';
 import { houseServiceFor } from './service';
@@ -421,6 +421,23 @@ export async function removeHouseNativeInstance(
 ): Promise<{ removed: boolean }> {
   if (!protocolKnowsHouseNative(protocolMinor)) throw notFound('House');
   await requireHouseOwner(services.db, access);
+  // Asked before the house service lets go of the instance: a move onto it that isn't finished keeps it. The detach's
+  // commit asks again.
+  const [house] = await services.db
+    .select({ id: houses.id })
+    .from(houses)
+    .where(eq(houses.burrowId, access.burrow.id));
+  if (house) {
+    const sources = await services.db
+      .select({ id: houseSources.id })
+      .from(houseSources)
+      .where(and(eq(houseSources.houseId, house.id), eq(houseSources.nativeInstanceId, instanceId)));
+    await moveHoldOnSources(
+      services.db,
+      house.id,
+      sources.map((r) => r.id),
+    );
+  }
 
   const svc = houseServiceFor(services);
   let removedFromService = false;

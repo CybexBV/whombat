@@ -603,8 +603,9 @@ function channelEvidence(
  * - Controls match by kind (and compatible cover/door classification).
  * - Readings (`sensor`, `binary`, `energy`) match by kind + deviceClass + normalized unit.
  * - A pair is made only when it can't be another: the two prove it (`channelEvidence`), or each is the other's only
- *   possible partner. Several of one kind without proof stay unmatched and are listed as `ambiguous`, never paired by
- *   name, number or id order: a tap on “Porch” must never drive the gate.
+ *   possible partner. Several of one kind without proof stay unmatched, never paired by name, number or id order: a
+ *   tap on “Porch” must never drive the gate. Controls left so are `ambiguous` (the move waits for proof); readings
+ *   left so are only unmatched (the switch drops one nothing uses).
  * - Returns matched pairs plus explicit lists of unmatched HA capabilities and new native capabilities.
  */
 export function matchDeviceCapabilities(
@@ -615,7 +616,7 @@ export function matchDeviceCapabilities(
   matched: HouseCapabilityMatch[];
   unmatchedHa: HouseUnmatchedHaCapability[];
   unmatchedNative: HouseUnmatchedNativeCapability[];
-  /** Home Assistant capabilities that could be one of several native ones: the move waits for proof. */
+  /** Home Assistant controls that could be one of several native ones: the move waits for proof. */
   ambiguous: HouseUnmatchedHaCapability[];
 } {
   const matched: HouseCapabilityMatch[] = [];
@@ -719,9 +720,14 @@ export function matchDeviceCapabilities(
   });
   const leftHa = haCapabilities.filter((c) => !usedHa.has(c.id));
   const unmatchedHa = leftHa.map(unmatchedOf);
-  // Left over while a native capability could still be its partner: unclear, not missing.
+  // A control left over while a native one could still be its partner: unclear, not missing. A reading left so is
+  // only unmatched: nothing switches through it, and the switch drops it only when nothing uses it.
   const ambiguous = leftHa
-    .filter((ha) => nativeCapabilities.some((nat) => !usedNat.has(nat.key) && compatible(ha, nat, 'relaxed')))
+    .filter(
+      (ha) =>
+        !READING_KINDS.has(ha.kind) &&
+        nativeCapabilities.some((nat) => !usedNat.has(nat.key) && compatible(ha, nat, 'relaxed')),
+    )
     .map(unmatchedOf);
 
   const unmatchedNative: HouseUnmatchedNativeCapability[] = nativeCapabilities
@@ -831,13 +837,37 @@ function mapHaStateToHouseToken(cap: HouseAutomationCapabilityInfo, rawState: st
     case 'sensor':
       return s;
     case 'energy':
-      if (ENERGY_STATES.has(s)) return s;
-      return Number.isFinite(Number(s)) ? s : null;
+      // House's state of an energy capability is its direction whenever the source gives one, so a watt figure a
+      // Home Assistant trigger waited for (“the washer is at 0”) would never come.
+      return ENERGY_STATES.has(s) ? s : null;
     case 'camera':
     case 'button':
     case 'scene':
       return null;
   }
+}
+
+/**
+ * Home Assistant's word for a House state token of a capability that came from Home Assistant: what a moved
+ * automation's free text (a message, a prompt, a request body) said before the move. A door contact's `open` is `on`,
+ * a valve's `on` is `open` when Home Assistant had it as a valve; everything else has the same word on both sides.
+ */
+export function haWordForHouseState(
+  cap: {
+    kind: HouseCapabilityKind;
+    meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'isContact' | 'haDomain'>;
+  },
+  token: string,
+): string {
+  if (cap.kind === 'binary' && isContactBinaryCap(cap)) {
+    if (token === 'open') return 'on';
+    if (token === 'closed') return 'off';
+  }
+  if (cap.kind === 'valve' && cap.meta.haDomain?.toLowerCase() === 'valve') {
+    if (token === 'on') return 'open';
+    if (token === 'off') return 'closed';
+  }
+  return token;
 }
 
 const HA_TRIGGER_PATHS = new Set(['trigger.entity', 'trigger.connectionId', 'trigger.connection']);
@@ -937,46 +967,93 @@ function rewriteStateCondition(
   return text.length > EXPR_MAX_LENGTH ? { ok: false } : { ok: true, text };
 }
 
-function stepUsesHaTriggerField(step: AutomationStep): boolean {
+/**
+ * The step with each of its free-text fields (templates in messages, prompts, titles, bodies, branch names) passed
+ * through `fn`; the same step when none changed. Conditions are expressions, not text: not passed.
+ */
+function mapStepTexts(step: AutomationStep, fn: (text: string) => string): AutomationStep {
+  const opt = (text: string | undefined) => (text === undefined ? undefined : fn(text));
+  let next: AutomationStep;
   switch (step.kind) {
     case 'dispatch_agent':
-      return (
-        textUsesHaTriggerField(step.prompt) ||
-        Boolean(step.workspace?.branch && textUsesHaTriggerField(step.workspace.branch)) ||
-        Boolean(step.workspace?.pullRequest && textUsesHaTriggerField(step.workspace.pullRequest))
-      );
+      next = {
+        ...step,
+        prompt: fn(step.prompt),
+        ...(step.workspace
+          ? {
+              workspace: {
+                ...step.workspace,
+                ...(step.workspace.branch !== undefined ? { branch: opt(step.workspace.branch) } : {}),
+                ...(step.workspace.pullRequest !== undefined
+                  ? { pullRequest: opt(step.workspace.pullRequest) }
+                  : {}),
+              },
+            }
+          : {}),
+      } as AutomationStep;
+      break;
     case 'post_message':
-      return textUsesHaTriggerField(step.text);
+      next = { ...step, text: fn(step.text) };
+      break;
     case 'request_approval':
-      return (
-        textUsesHaTriggerField(step.title) ||
-        textUsesHaTriggerField(step.details) ||
-        Boolean(step.bindBranch && textUsesHaTriggerField(step.bindBranch.branch))
-      );
-    case 'condition':
-      return exprUsesHaTriggerField(step.if);
+      next = {
+        ...step,
+        title: fn(step.title),
+        details: fn(step.details),
+        ...(step.bindBranch
+          ? { bindBranch: { ...step.bindBranch, branch: fn(step.bindBranch.branch) } }
+          : {}),
+      };
+      break;
     case 'open_pull_request':
-      return (
-        textUsesHaTriggerField(step.branch) ||
-        textUsesHaTriggerField(step.title) ||
-        textUsesHaTriggerField(step.body)
-      );
+      next = { ...step, branch: fn(step.branch), title: fn(step.title), body: fn(step.body) };
+      break;
     case 'http_callback':
-      return textUsesHaTriggerField(step.body);
+      next = { ...step, body: fn(step.body) };
+      break;
     case 'github_comment':
-      return textUsesHaTriggerField(step.number) || textUsesHaTriggerField(step.text);
+      next = { ...step, number: fn(step.number), text: fn(step.text) };
+      break;
     case 'merge_pull_request':
-      return textUsesHaTriggerField(step.number);
+      next = { ...step, number: fn(step.number) };
+      break;
     case 'tracker_update':
     case 'tracker_reply':
     case 'tracker_decision':
-      return textUsesHaTriggerField(step.report);
+      next = { ...step, report: fn(step.report) };
+      break;
+    case 'condition':
     case 'wait':
     case 'connection_actions':
     case 'run_action':
     case 'house':
-      return false;
+      return step;
   }
+  return JSON.stringify(next) === JSON.stringify(step) ? step : next;
+}
+
+/** Whether a step's text or condition reads a field only a Home Assistant trigger has. */
+function stepUsesHaTriggerField(step: AutomationStep): boolean {
+  if (step.kind === 'condition') return exprUsesHaTriggerField(step.if);
+  let used = false;
+  mapStepTexts(step, (text) => {
+    if (textUsesHaTriggerField(text)) used = true;
+    return text;
+  });
+  return used;
+}
+
+const STATE_PLACEHOLDER = /\{\{\s*trigger\.(to|from)\s*\}\}/g;
+
+/**
+ * Free text that showed Home Assistant's word for the trigger's state keeps showing it: `{{trigger.to}}` reads
+ * `{{trigger.haTo}}` (and `from` `haFrom`), which a house trigger's run gives in Home Assistant's words.
+ */
+function withHaStateWords(text: string): string {
+  return text.replace(
+    STATE_PLACEHOLDER,
+    (_m, field: string) => `{{trigger.ha${field === 'to' ? 'To' : 'From'}}}`,
+  );
 }
 
 function stepMatchesHaEntity(step: AutomationStep, haConnectionId: string): string | null {
@@ -1164,7 +1241,7 @@ export function rewriteOlderAutomation(input: {
     }
     // A condition comparing the trigger's state keeps its meaning: its values get House's words when each moved trigger
     // has exactly one for it; a Home Assistant trigger left beside them still gives Home Assistant's words, so then a
-    // value can't change at all.
+    // value can't change at all. Free text keeps Home Assistant's words (`withHaStateWords`).
     const keepsHaWords = nextTriggers.some((t) => t.kind === 'home_state');
     const wordsChange = movedTriggerCaps.some(stateWordsChange);
     const word = (value: string): string | null => {
@@ -1174,7 +1251,23 @@ export function rewriteOlderAutomation(input: {
       return keepsHaWords && only !== value ? null : only;
     };
     for (const [i, step] of nextSteps.entries()) {
-      if (step.kind !== 'condition') continue;
+      if (step.kind !== 'condition') {
+        // Free text keeps Home Assistant's words; with a Home Assistant trigger beside, one field can't give both.
+        if (!wordsChange) continue;
+        const text = mapStepTexts(step, withHaStateWords);
+        if (text === step) continue;
+        if (keepsHaWords)
+          return {
+            relevant: true,
+            canRewrite: false,
+            refusalCode: 'ha_template_reference',
+            entityId: null,
+            stepId: step.id,
+            allowlistCode: null,
+          };
+        nextSteps[i] = text;
+        continue;
+      }
       const rewritten = rewriteStateCondition(step.if, word, wordsChange);
       if (!rewritten.ok)
         return {

@@ -349,27 +349,50 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   integration in Home Assistant has no match), and the blocks that stop it. Capabilities pair in
   `matchDeviceCapabilities`: readings by kind, class and unit; controls of one kind only when one fits on each side or
   on proof, Home Assistant's unique id (`haUniqueId` in the capability meta, never sent to the apps) against the
-  `haUniqueIds` or `channel` the native integration gives; controls left without proof block the move. What depends on
-  the device: Home Assistant automations, scripts, scenes, groups and Apple Home bridges from the inventory; Whombat
+  `haUniqueIds` or `channel` the native integration gives; several controls of a kind left without proof block the
+  move, a reading left over doesn't. The switch drops what has no native partner, except that leftover controls and
+  used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
+  (`move_unmatched_control`, named), and any part a For you door tile (`unmatched_capability_in_use`) or a Whombat
+  automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and Apple Home bridges from the inventory; Whombat
   automations (those that can't be rewritten, including ones made on the native integration's own copy of the device),
   For you pins and screens. Whombat scenes aren't part of House yet, so the preview lists none. Device detail carries a
   `moveOffer` for the owner when one clear match exists.
+- **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
+  `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
+  that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
+  `unique_id`, so it proves a channel's control and nothing for an id that ends otherwise, such as a channel's reading,
+  which needs `haUniqueIds`. Home Assistant's shapes:
+
+  | Integration | `unique_id` | Example | Proof to give |
+  |---|---|---|---|
+  | Shelly, a relay | `{mac}-switch:N` | `a8032ab12345-switch:0` | `channel: 0`, or the id |
+  | Shelly, its reading | `{mac}-switch:N-power` | `a8032ab12345-switch:0-power` | `haUniqueIds` |
+  | HomeWizard | `{serial}_{key}` | `5c2faf123456_total_power_import_kwh` | `haUniqueIds` |
+  | Z-Wave JS | `{homeId}.{nodeId}.{valueId}` | `3967834534.5.5-37-0-currentValue` | `haUniqueIds` |
 - **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
   `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
-  `house.move.switch` reads the native devices again and refuses a plan whose capabilities changed on either side
-  (`planStaleReason`) or that would let members see or use more (`movedCapability`), rewrites the older Whombat
-  automations that name a moving entity (`olderAutomationRewrites`; one it can't rewrite refuses the switch), takes the
+  `house.move.switch` reads the native integration fresh (never its cache; `native_source_not_answering` when it
+  doesn't answer) and refuses a plan whose capabilities changed on either side (`planStaleReason`), that would let
+  members see or use a door, lock, gate, alarm or safety capability more (`movedCapability`), or that would drop a
+  leftover control or a used part (`leftoverBlocks`). It rewrites the older Whombat automations that name a moving
+  entity (`olderAutomationRewrites`; one it can't rewrite refuses the switch): conditions compare House's words, free
+  text keeps Home Assistant's (`{{trigger.to}}` becomes `{{trigger.haTo}}`), and a number on an energy capability,
+  whose House state is its direction, is refused. It takes the
   rollback snapshot (devices, capabilities, absorbed native rows, automation versions), moves the device row and its
   matched capabilities onto the native source in place with the Home Assistant ids on the `origin_ha_*` columns, and
   writes `house_bridge_hidden` rows for the moved entities (entity id and registry id) and for the device's Home
   Assistant grouping. A matched capability keeps House's strictness in its meta (`doorKind`, `needsClass`), and the
   native source's later syncs keep it (`keepMovedStrictness`); the device's class stays the owner's only when they set
-  it. `house.move.check` asks the native device for its states; `house.move.confirm` needs a check that found every
-  device answering, makes the hidden rows permanent and drops the snapshot; `house.move.rollback` puts the rows back
-  from the snapshot and adds the pre-move definitions as new versions of automations nobody changed since. The Home
-  Assistant sync leaves out entities matching a hidden entity or registry id and, once confirmed, everything in a
-  hidden grouping, so the bridge's copy never comes back as a second device. A device an unfinished move holds, or
-  moves onto, can't be removed (`moveHoldOnRemoval`); after the confirm its removal drops its hidden rows.
+  it. `house.move.check` asks the native device for its states; `house.move.confirm` needs a check taken after the
+  switch that found every device and every moved capability answering, makes the hidden rows permanent and drops the
+  snapshot; `house.move.rollback` puts the rows back from the snapshot (keeping a name or class the owner changed since
+  the switch) and adds the pre-move definitions as new versions of automations nobody changed since. A take-over move
+  goes back only once Home Assistant answers for each of its devices again (`haAnsweringDeviceIdsFor` reads its states
+  once; `ha_not_answering_for_device`), which the preview says beforehand (`moveBack: 'needs_home_assistant'`). The
+  Home Assistant sync leaves out entities matching a hidden entity or registry id and, from the switch on, everything
+  in a hidden grouping, so the bridge's copy never comes back as a second device or stands in Move back's way. A device
+  an unfinished move holds, or moves onto, can't be removed (`moveHoldOnRemoval`), nor can the native integration it
+  moves onto (`moveHoldOnSources`); after the confirm removing either drops the hidden rows that go with it.
 - **Home Assistant's automations**: prepare saves a `house_ha_automation_handoffs` row for each Home Assistant
   automation using a moved device. `notifyHaAutomationReplacementOn`/`Off` (for the part that builds replacements)
   move it to `offer_turn_off` and back. `switchOffHaAutomationForMove` is the one way Whombat switches one off: it

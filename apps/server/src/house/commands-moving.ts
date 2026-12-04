@@ -11,6 +11,7 @@ import {
   encodeNativeCapabilityId,
   HouseCapabilityKind,
   HouseCapabilityMeta,
+  HouseDeviceId,
   type HouseHaAutomationHandoff,
   HouseHaAutomationHandoffStatus,
   HouseIntegrationId,
@@ -50,6 +51,8 @@ import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
 import {
+  droppedCapabilitiesOf,
+  leftoverBlocks,
   movedCapability,
   moveRewriteTargets,
   type NativeCapabilityNow,
@@ -169,6 +172,47 @@ export async function moveHoldOnRemoval(
       await tx
         .delete(houseBridgeHidden)
         .where(and(inArray(houseBridgeHidden.moveId, confirmed), or(...mine)));
+    },
+  };
+}
+
+/**
+ * Removing a whole native integration, as the moves allow it: never while an unfinished move moves onto it (its devices
+ * would go with it, and Move back would need them). The hidden rows of confirmed moves onto it go in the same commit
+ * (`dropHidden` in the removing transaction), so Home Assistant's copies show in House again.
+ */
+export async function moveHoldOnSources(
+  db: Db | Tx,
+  houseId: string,
+  sourceIds: readonly string[],
+): Promise<{ dropHidden: (tx: Tx) => Promise<void> }> {
+  const moves = sourceIds.length
+    ? await db
+        .select({ id: houseMoves.id, state: houseMoves.state })
+        .from(houseMoves)
+        .where(
+          and(
+            eq(houseMoves.houseId, houseId),
+            inArray(houseMoves.nativeSourceId, [...sourceIds]),
+            inArray(houseMoves.state, [...ACTIVE_MOVE_STATES, 'confirmed']),
+          ),
+        )
+    : [];
+  const unfinished = moves.find((m) => m.state !== 'confirmed');
+  if (unfinished)
+    throw moveError(
+      'conflict',
+      'move_in_progress',
+      'A device is being moved onto this: finish or move back first.',
+      {
+        moveId: unfinished.id,
+      },
+    );
+  const confirmed = moves.map((m) => m.id);
+  return {
+    dropHidden: async (tx) => {
+      if (confirmed.length)
+        await tx.delete(houseBridgeHidden).where(inArray(houseBridgeHidden.moveId, confirmed));
     },
   };
 }
@@ -562,6 +606,30 @@ export const houseMoveSwitch = defineCommand({
       ).map((r) => r.id),
     );
 
+    // What the native device has no partner for is dropped by the switch, unless the household would lose a control
+    // that matters or something in Whombat still uses it: then the move waits.
+    const [leftover] = await leftoverBlocks(tx, {
+      houseId: house.id,
+      plans: move.plan,
+      devices: devById,
+      capabilities: capsByDevice,
+      roomNames: roomNameById,
+      haSourceReadOnly: haSrc.readOnly,
+    });
+    if (leftover)
+      throw moveError(
+        'conflict',
+        leftover.code,
+        leftover.code === 'move_unmatched_control'
+          ? 'Whombat can’t control this part of the device natively.'
+          : 'Something in Whombat uses a part of this device Whombat can’t read natively.',
+        {
+          deviceId: leftover.deviceId,
+          capabilityId: leftover.capabilityId,
+          capabilityName: leftover.capabilityName,
+        },
+      );
+
     // Older Whombat automations are rewritten in this same commit; one that can't be stops the whole switch.
     const targets = moveRewriteTargets({
       plans: move.plan,
@@ -579,6 +647,7 @@ export const houseMoveSwitch = defineCommand({
       entities: targets,
       house,
       nativeCopyDeviceIds: nativeCopyIds,
+      droppedCapabilities: droppedCapabilitiesOf(move.plan, capsByDevice),
     });
     const refused = rewrites.find((r) => r.refusal.refusalCode);
     if (refused)
@@ -756,8 +825,9 @@ export const houseMoveSwitch = defineCommand({
           .where(eq(houseCapabilities.id, cap.id));
       }
 
-      // Home Assistant's extra readings the native device doesn't have leave with the bridge (listed to the owner
-      // before the move, and back on Move back); the native device's new ones join the same device.
+      // What the native device doesn't have leaves with the bridge: nothing uses it, and it is no door, lock, alarm or
+      // climate control (`leftoverBlocks`). Listed to the owner before the move, back on Move back; the native device's
+      // new capabilities join the same device.
       const leaving = caps.filter((c) => !matched.has(c.id)).map((c) => c.id);
       if (leaving.length) await tx.delete(houseCapabilities).where(inArray(houseCapabilities.id, leaving));
       const taken = new Set(
@@ -789,7 +859,7 @@ export const houseMoveSwitch = defineCommand({
 
       // The bridge keeps the device in Home Assistant; House stops showing its entities while the native one runs. Each
       // by its entity id and its registry id (`externalId`), which stays when the entity is renamed in Home Assistant;
-      // the device's own row hides, once confirmed, what Home Assistant adds to that device later.
+      // the device's own row hides what Home Assistant adds to that device later.
       const registryIdOf = new Map(
         caps.filter((c) => c.entityId).map((c) => [(c.entityId as string).toLowerCase(), c.externalId]),
       );
@@ -939,6 +1009,13 @@ export const houseMoveCheck = defineCommand({
           state: move.state,
         },
       );
+    // What the devices did before the switch says nothing about Whombat running them.
+    if (!move.switchedAt || Date.parse(input.checkResult.checkedAt) < move.switchedAt.getTime())
+      throw moveError(
+        'conflict',
+        'move_check_failed',
+        'That check was taken before the switch: check again.',
+      );
     const [updated] = await tx
       .update(houseMoves)
       .set({ state: 'checked', checkResult: input.checkResult, checkedAt: ctx.now, updatedAt: ctx.now })
@@ -976,7 +1053,14 @@ export const houseMoveConfirm = defineCommand({
       });
     // After the confirm there's no Move back: only a check that found every device answering through Whombat counts.
     const check = move.checkResult;
-    if (!check?.nativeAnswering || check.devices.length === 0 || check.devices.some((d) => !d.available))
+    const afterSwitch =
+      move.switchedAt !== null && check !== null && Date.parse(check.checkedAt) >= move.switchedAt.getTime();
+    if (
+      !afterSwitch ||
+      !check?.nativeAnswering ||
+      check.devices.length === 0 ||
+      check.devices.some((d) => !d.available || d.liveCapabilities < d.totalCapabilities)
+    )
       throw moveError(
         'conflict',
         'move_check_failed',
@@ -1008,7 +1092,11 @@ export const houseMoveConfirm = defineCommand({
 
 export const houseMoveRollback = defineCommand({
   name: 'house.move.rollback',
-  schema: z.object({ moveId: HouseMoveId }),
+  schema: z.object({
+    moveId: HouseMoveId,
+    /** The moved devices Home Assistant answers for now, as the server read it: a take-over move needs them all. */
+    haAnsweringDeviceIds: z.array(HouseDeviceId).max(500).optional(),
+  }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
     const { move, handoffs } = await lockMove(tx, house.id, input.moveId);
@@ -1023,12 +1111,55 @@ export const houseMoveRollback = defineCommand({
         state: move.state,
       });
 
+    // A take-over integration's network runs on Whombat alone once switched: moving back while Home Assistant doesn't
+    // answer for the devices again would leave them with nobody running them.
+    const switched = move.state === 'switched' || move.state === 'checked';
+    if (switched && move.sharing === 'takeover') {
+      const answering = new Set(input.haAnsweringDeviceIds ?? []);
+      const silent = move.plan.find((p) => !answering.has(p.deviceId));
+      if (silent)
+        throw moveError(
+          'conflict',
+          'ha_not_answering_for_device',
+          'Home Assistant doesn’t answer for this device yet: turn its integration back on there first.',
+          { deviceId: silent.deviceId, deviceName: silent.deviceName },
+        );
+    }
+
     const restoredAutomationIds: string[] = [];
     const snap = move.rollbackSnapshot;
-    if ((move.state === 'switched' || move.state === 'checked') && snap) {
+    if (switched && snap) {
+      const nowRows = new Map(
+        (
+          await tx
+            .select({
+              id: houseDevices.id,
+              name: houseDevices.name,
+              nameKey: houseDevices.nameKey,
+              nameNumber: houseDevices.nameNumber,
+              ownerSetName: houseDevices.ownerSetName,
+              deviceClass: houseDevices.deviceClass,
+              ownerSetClass: houseDevices.ownerSetClass,
+            })
+            .from(houseDevices)
+            .where(
+              inArray(
+                houseDevices.id,
+                snap.devices.map((d) => d.deviceId),
+              ),
+            )
+        ).map((r) => [r.id, r]),
+      );
       for (const d of snap.devices) {
         if (d.addedCapabilityIds.length)
           await tx.delete(houseCapabilities).where(inArray(houseCapabilities.id, d.addedCapabilityIds));
+        // The switch changed neither: a name or class that differs now is the owner's own change during the move, and
+        // stays. (A class the native side guessed again isn't the owner's: that goes back.)
+        const now = nowRows.get(d.deviceId);
+        const keepName = now !== undefined && now.name !== d.name;
+        const keepClass =
+          now?.ownerSetClass === true &&
+          (now.deviceClass !== d.deviceClass || now.ownerSetClass !== d.ownerSetClass);
         await tx
           .update(houseDevices)
           .set({
@@ -1037,12 +1168,10 @@ export const houseMoveRollback = defineCommand({
             externalId: d.externalId,
             deviceExternalId: d.deviceExternalId,
             entityId: d.entityId,
-            name: d.name,
-            nameKey: d.nameKey,
-            nameNumber: d.nameNumber,
-            ownerSetName: d.ownerSetName,
-            deviceClass: d.deviceClass,
-            ownerSetClass: d.ownerSetClass,
+            ...(keepName
+              ? {}
+              : { name: d.name, nameKey: d.nameKey, nameNumber: d.nameNumber, ownerSetName: d.ownerSetName }),
+            ...(keepClass ? {} : { deviceClass: d.deviceClass, ownerSetClass: d.ownerSetClass }),
             unregistered: d.unregistered,
             ambiguous: d.ambiguous,
             missingSince: dateOrNull(d.missingSince),

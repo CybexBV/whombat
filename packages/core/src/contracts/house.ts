@@ -148,6 +148,10 @@ export const HOUSE_ERROR_CODES = [
   'move_would_loosen_access',
   'move_check_failed',
   'move_in_progress',
+  'move_unmatched_control',
+  'unmatched_capability_in_use',
+  'native_source_not_answering',
+  'ha_not_answering_for_device',
   'already_set_up',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);

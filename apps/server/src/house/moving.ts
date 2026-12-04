@@ -69,6 +69,9 @@ import {
 } from './commands-moving';
 import { openInventoryAdminToken, readHaRelated, turnOffHaAutomation } from './ha-inventory';
 import {
+  droppedCapabilitiesOf,
+  haAnsweringDeviceIdsFor,
+  leftoverBlocks,
   movedCapability,
   moveRewriteTargets,
   olderAutomationPlans,
@@ -665,8 +668,20 @@ async function collectDependantsForMove(
     entities: targets,
     house: { climateLimits: params.houseClimateLimits, temperatureUnit: params.houseTempUnit },
     nativeCopyDeviceIds: new Set(nativeCopies.map((c) => c.id)),
+    droppedCapabilities: droppedCapabilitiesOf(devicePlans, capsByDeviceId),
   });
   const { plans: whombatAutomations, blocks } = olderAutomationPlans(rewrites);
+  // What the native device has no partner for: a control that matters, or one a For you tile shows, keeps it.
+  blocks.push(
+    ...(await leftoverBlocks(services.db, {
+      houseId,
+      plans: devicePlans,
+      devices: deviceRowsById,
+      capabilities: capsByDeviceId,
+      roomNames: roomNameById,
+      haSourceReadOnly: haSource.readOnly,
+    })),
+  );
 
   return {
     dependants: {
@@ -969,6 +984,7 @@ export async function readHouseMovePreview(
     nativeSourceId: nativeSource.id,
     nativeIntegration: nativeSource.nativeIntegration,
     sharing: scopeInfo.sharing,
+    moveBack: scopeInfo.sharing === 'takeover' ? 'needs_home_assistant' : 'until_confirmed',
     canProceed: blocks.length === 0 && devicePlans.length > 0,
     blocks,
     devices: devicePlans,
@@ -1102,20 +1118,22 @@ export async function switchHouseMove(
   await requireHouseMovingGate(services);
 
   // What the native integration reports for these devices now: the switch writes exactly that, as its next read would.
+  // Only a read that succeeds now counts: a device switched to an integration that isn't answering would go dark.
   const [nativeSource] = await services.db
     .select()
     .from(houseSources)
     .where(eq(houseSources.id, move.nativeSourceId));
   const wanted = new Set(move.plan.map((p) => p.nativeDeviceKey));
-  let devices: HouseServiceNativeDevice[] = [];
-  if (nativeSource?.nativeInstanceId) {
-    const svc = houseServiceFor(services);
-    const fresh = svc.native.connected
+  const svc = houseServiceFor(services);
+  const fresh =
+    nativeSource?.nativeInstanceId && svc.native.connected
       ? await svc.native.fetchInstanceDevices(nativeSource.nativeInstanceId)
       : null;
-    devices = fresh?.devices ?? svc.native.getCachedDevices(nativeSource.nativeInstanceId);
-  }
-  const nativeDevices = devices
+  if (!fresh)
+    throw new ApiError('conflict', 'The native integration isn’t answering now: try again in a moment.', {
+      details: { code: 'native_source_not_answering' },
+    });
+  const nativeDevices = fresh.devices
     .filter((d) => wanted.has(d.key))
     .map((d) => ({ key: d.key, name: d.name, capabilities: d.capabilities }));
 
@@ -1193,8 +1211,12 @@ export async function checkHouseMove(
     capsByDev.set(c.deviceId, list);
   }
 
+  // Every moved capability has to answer through Whombat (one live reading doesn't mean the switch works); a device
+  // that moved none counts its new ones.
   const deviceChecks: HouseMoveCheckResult['devices'] = devRows.map((d) => {
-    const caps = capsByDev.get(d.id) ?? [];
+    const all = capsByDev.get(d.id) ?? [];
+    const moved = all.filter((c) => c.originHaEntityId !== null);
+    const caps = moved.length ? moved : all;
     let liveCapabilities = 0;
     let latestChanged: string | null = null;
     for (const c of caps) {
@@ -1210,10 +1232,7 @@ export async function checkHouseMove(
       deviceId: d.id,
       name: d.name,
       available:
-        nativeAnswering &&
-        d.goneAt === null &&
-        d.missingSince === null &&
-        (caps.length === 0 || liveCapabilities > 0),
+        nativeAnswering && d.goneAt === null && d.missingSince === null && liveCapabilities === caps.length,
       liveCapabilities,
       totalCapabilities: caps.length,
       lastChanged: latestChanged,
@@ -1262,10 +1281,17 @@ export async function rollbackHouseMove(
   if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
   await requireHouseOwner(services.db, access);
 
+  // A take-over move goes back only once Home Assistant answers for its devices again: read it now.
+  const house = await loadHouseId(services, access.burrow.id);
+  const [move] = await services.db
+    .select()
+    .from(houseMoves)
+    .where(and(eq(houseMoves.id, moveId), eq(houseMoves.houseId, house.id)));
+  const haAnsweringDeviceIds = move ? await haAnsweringDeviceIdsFor(services, move) : null;
   return ok(
     await services.pipeline.commit(
       houseMoveRollback,
-      { moveId },
+      { moveId, ...(haAnsweringDeviceIds ? { haAnsweringDeviceIds } : {}) },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );

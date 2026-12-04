@@ -24,10 +24,17 @@ import type { Db, Tx } from '../db/client';
 import {
   automations,
   automationVersions,
+  catalogConnections,
   type houseCapabilities,
   type houseDevices,
+  houseForYou,
+  type houseMoves,
+  housePermissions,
+  houseSources,
   type houses,
 } from '../db/schema/index';
+import type { Services } from '../services';
+import { readHaEntityStates } from './ha-inventory';
 
 type DeviceRow = typeof houseDevices.$inferSelect;
 type CapabilityRow = typeof houseCapabilities.$inferSelect;
@@ -53,14 +60,39 @@ const OPENNESS: Record<Gate, number> = {
   use: 2,
 };
 
-/** Whether `after` lets a member see or use the capability whom `before` didn't let. */
-function looserThan(before: CapabilityClassification, after: CapabilityClassification): boolean {
+/** Binary readings that warn of danger: who sees them is a safety question. */
+const SAFETY_CLASSES = new Set(['smoke', 'gas', 'carbon_monoxide', 'safety', 'moisture', 'heat']);
+
+/** Doors, locks, gates, alarms and safety readings: where who may see or use something is a security question. */
+function sensitive(
+  kind: HouseCapabilityKind,
+  meta: Pick<HouseCapabilityMeta, 'deviceClass'>,
+  ...classified: CapabilityClassification[]
+): boolean {
+  if (kind === 'lock' || kind === 'alarm') return true;
+  if (kind === 'binary' && SAFETY_CLASSES.has(meta.deviceClass?.toLowerCase() ?? '')) return true;
+  return classified.some((c) => c.doorKind !== null || c.seenWith === 'doors' || c.actedWith === 'doors');
+}
+
+/**
+ * Whether `after` lets a member see or use a sensitive capability whom `before` didn't let, or drops what House kept
+ * strict (a door kind, the owner's pending mark). An everyday lamp members can use once it runs natively (a read-only
+ * bridge let nobody use it) is no security loss.
+ */
+function looserThan(
+  before: CapabilityClassification,
+  after: CapabilityClassification,
+  isSensitive: boolean,
+): boolean {
+  if ((before.doorKind !== null && after.doorKind === null) || (before.needsClass && !after.needsClass))
+    return true;
+  if (!isSensitive) return false;
   const looser = (a: Gate, b: Gate) =>
     OPENNESS[b] > OPENNESS[a] || (OPENNESS[a] === 1 && OPENNESS[b] === 1 && a !== b);
   if (looser(before.seenWith, after.seenWith) || looser(before.actedWith, after.actedWith)) return true;
-  if (before.modeActedWith && after.modeActedWith && looser(before.modeActedWith, after.modeActedWith))
-    return true;
-  return (before.doorKind !== null && after.doorKind === null) || (before.needsClass && !after.needsClass);
+  return Boolean(
+    before.modeActedWith && after.modeActedWith && looser(before.modeActedWith, after.modeActedWith),
+  );
 }
 
 /** A matched capability once the device runs natively, and whether members would get more of it than now. */
@@ -116,7 +148,8 @@ export function movedCapability(input: {
     ...(before.needsClass ? { needsClass: true } : {}),
   };
   const classified = classify(meta, 'after');
-  return { meta, readOnly: native.readOnly, classified, looser: looserThan(before, classified) };
+  const looser = looserThan(before, classified, sensitive(input.match.kind, cap.meta, before, classified));
+  return { meta, readOnly: native.readOnly, classified, looser };
 }
 
 /**
@@ -249,18 +282,41 @@ export function moveRewriteTargets(input: {
   return out;
 }
 
-/** Whether a definition's house triggers or steps name one of these House devices. */
-function namesHouseDevice(definition: unknown, deviceIds: ReadonlySet<string>): boolean {
-  if (deviceIds.size === 0 || !definition || typeof definition !== 'object') return false;
+/**
+ * The first House device or capability among these that a definition's house triggers or steps name: its id, or null.
+ */
+function namedInHouse(definition: unknown, ids: ReadonlySet<string>): string | null {
+  if (ids.size === 0 || !definition || typeof definition !== 'object') return null;
   const d = definition as { triggers?: unknown; steps?: unknown };
-  const named = (list: unknown, inner: 'trigger' | 'step') =>
-    Array.isArray(list) &&
-    list.some((item) => {
+  for (const [list, inner] of [
+    [d.triggers, 'trigger'],
+    [d.steps, 'step'],
+  ] as const) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list) {
       const it = item as Record<string, unknown> | null;
-      const target = it?.kind === 'house' ? (it[inner] as { deviceId?: unknown } | undefined) : undefined;
-      return typeof target?.deviceId === 'string' && deviceIds.has(target.deviceId);
-    });
-  return named(d.triggers, 'trigger') || named(d.steps, 'step');
+      const target =
+        it?.kind === 'house'
+          ? (it[inner] as { deviceId?: unknown; capabilityId?: unknown } | undefined)
+          : undefined;
+      for (const id of [target?.capabilityId, target?.deviceId])
+        if (typeof id === 'string' && ids.has(id)) return id;
+    }
+  }
+  return null;
+}
+
+/** Each moving device's Home Assistant capabilities the native device has no partner for, with their entity ids. */
+export function droppedCapabilitiesOf(
+  plans: readonly HouseMoveDevicePlan[],
+  capabilities: ReadonlyMap<string, readonly Pick<CapabilityRow, 'id' | 'entityId'>[]>,
+): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  for (const plan of plans) {
+    const kept = new Set(plan.matchedCapabilities.map((m) => m.haCapabilityId));
+    for (const c of capabilities.get(plan.deviceId) ?? []) if (!kept.has(c.id)) out.set(c.id, c.entityId);
+  }
+  return out;
 }
 
 /** One older Whombat automation that names a moving entity: its rewrite, or why it can't be rewritten. */
@@ -292,10 +348,15 @@ export async function olderAutomationRewrites(
     house: Pick<HouseRow, 'climateLimits' | 'temperatureUnit'>;
     /** Rows the native integration already added for the moving devices: the switch absorbs them. */
     nativeCopyDeviceIds?: ReadonlySet<string>;
+    /** Capabilities the switch drops (no native partner), by id, with their Home Assistant entity ids. */
+    droppedCapabilities?: ReadonlyMap<string, string | null>;
   },
 ): Promise<OlderAutomationRewrite[]> {
   const copies = input.nativeCopyDeviceIds ?? new Set<string>();
-  if ((!input.haConnectionId || input.entities.size === 0) && copies.size === 0) return [];
+  const dropped = input.droppedCapabilities ?? new Map<string, string | null>();
+  const droppedIds = new Set(dropped.keys());
+  if ((!input.haConnectionId || input.entities.size === 0) && copies.size === 0 && dropped.size === 0)
+    return [];
   const rows = await db
     .select()
     .from(automations)
@@ -341,12 +402,23 @@ export async function olderAutomationRewrites(
     const draftResult = draft?.success ? rewrite(draft.data) : null;
     // Made on the native integration's own copy of a moving device: the switch absorbs that copy, so this one would
     // point at nothing. The move waits until the owner changes it.
-    const onCopy = namesHouseDevice(live?.definition, copies) || namesHouseDevice(row.draftJson, copies);
-    if (!liveResult?.relevant && !draftResult?.relevant && !onCopy) continue;
+    const onCopy =
+      namedInHouse(live?.definition, copies) !== null || namedInHouse(row.draftJson, copies) !== null;
+    // Made on House's copy of a capability the native device doesn't have (a Whombat replacement of a Home Assistant
+    // automation, say): the switch would drop what it listens to or switches.
+    const onDropped = namedInHouse(live?.definition, droppedIds) ?? namedInHouse(row.draftJson, droppedIds);
+    if (!liveResult?.relevant && !draftResult?.relevant && !onCopy && onDropped === null) continue;
 
+    const droppedEntity = onDropped === null ? null : (dropped.get(onDropped) ?? null);
     let refusal: OlderAutomationRewrite['refusal'] = onCopy
       ? { refusalCode: 'names_native_copy', stepId: null }
-      : { stepId: null };
+      : onDropped !== null
+        ? {
+            refusalCode: 'unmatched_entity',
+            ...(droppedEntity ? { entityId: droppedEntity } : {}),
+            stepId: null,
+          }
+        : { stepId: null };
     for (const res of [liveResult, draftResult]) {
       if (res?.relevant && !res.canRewrite && !refusal.refusalCode) {
         refusal = {
@@ -402,4 +474,138 @@ export function olderAutomationPlans(rewrites: readonly OlderAutomationRewrite[]
       });
   }
   return { plans, blocks };
+}
+
+/**
+ * What stops the switch dropping a moving device's Home Assistant capabilities the native device has no partner for:
+ * a door, lock, alarm or climate control (the household would lose it), and a For you door tile on one (the tile would
+ * point at nothing). A reading nothing uses goes; an automation that uses one is refused in `olderAutomationRewrites`.
+ */
+export async function leftoverBlocks(
+  db: Db | Tx,
+  input: {
+    houseId: string;
+    plans: readonly HouseMoveDevicePlan[];
+    devices: ReadonlyMap<string, DeviceRow>;
+    capabilities: ReadonlyMap<string, readonly CapabilityRow[]>;
+    roomNames: ReadonlyMap<string, string>;
+    haSourceReadOnly: boolean;
+  },
+): Promise<HouseMoveBlock[]> {
+  const blocks: HouseMoveBlock[] = [];
+  const dropped = new Map<string, { dev: DeviceRow; cap: CapabilityRow }>();
+  for (const plan of input.plans) {
+    const dev = input.devices.get(plan.deviceId);
+    if (!dev) continue;
+    const kept = new Set(plan.matchedCapabilities.map((m) => m.haCapabilityId));
+    const roomName = dev.roomId ? (input.roomNames.get(dev.roomId) ?? null) : null;
+    for (const cap of input.capabilities.get(dev.id) ?? []) {
+      if (kept.has(cap.id)) continue;
+      dropped.set(cap.id, { dev, cap });
+      if (!guardedControl(dev, cap, roomName, input.haSourceReadOnly)) continue;
+      blocks.push({
+        code: 'move_unmatched_control',
+        deviceId: dev.id,
+        deviceName: dev.name.slice(0, 120),
+        capabilityId: cap.id,
+        capabilityName: cap.name.slice(0, 120),
+        ...(cap.entityId ? { entityId: cap.entityId } : {}),
+      });
+    }
+  }
+  if (dropped.size === 0) return blocks;
+  const [own, defaults] = await Promise.all([
+    db.select({ tiles: houseForYou.tiles }).from(houseForYou).where(eq(houseForYou.houseId, input.houseId)),
+    db
+      .select({ tiles: housePermissions.defaultForYou })
+      .from(housePermissions)
+      .where(eq(housePermissions.houseId, input.houseId)),
+  ]);
+  const onTiles = new Set(
+    [...own, ...defaults].flatMap((r) => r.tiles).flatMap((t) => (t.kind === 'door' ? [t.capabilityId] : [])),
+  );
+  for (const [id, { dev, cap }] of dropped) {
+    if (!onTiles.has(id)) continue;
+    blocks.push({
+      code: 'unmatched_capability_in_use',
+      deviceId: dev.id,
+      deviceName: dev.name.slice(0, 120),
+      capabilityId: cap.id,
+      capabilityName: cap.name.slice(0, 120),
+      ...(cap.entityId ? { entityId: cap.entityId } : {}),
+    });
+  }
+  return blocks;
+}
+
+/** A door, lock, alarm or climate control: what a household can't simply lose with a move. */
+function guardedControl(
+  dev: DeviceRow,
+  cap: CapabilityRow,
+  roomName: string | null,
+  haReadOnly: boolean,
+): boolean {
+  if (cap.kind === 'lock' || cap.kind === 'alarm' || cap.kind === 'climate') return true;
+  if (cap.kind === 'sensor' || cap.kind === 'binary' || cap.kind === 'energy') return false;
+  const c = classifyCapability({
+    kind: cap.kind,
+    engine: dev.engine,
+    placement: dev.placement,
+    deviceClass: dev.deviceClass,
+    ownerSetClass: dev.ownerSetClass,
+    entityDeviceClass: cap.meta.deviceClass,
+    doorKind: cap.meta.doorKind,
+    haDomain: cap.meta.haDomain,
+    name: cap.name,
+    entityId: cap.entityId,
+    roomName,
+    readOnly: cap.readOnly || haReadOnly,
+    needsCode: cap.meta.needsCode,
+    needsClass: cap.meta.needsClass,
+  });
+  return c.doorKind !== null;
+}
+
+/**
+ * The moved devices Home Assistant answers for again, from its states of their entities now: a device counts when one
+ * of its entities has a state other than `unavailable`. Move back of a take-over integration waits for every one.
+ */
+export function devicesAnsweringInHa(
+  devices: readonly { deviceId: string; entityIds: readonly string[] }[],
+  states: ReadonlyMap<string, string>,
+): string[] {
+  return devices
+    .filter((d) =>
+      d.entityIds.some((e) => {
+        const state = states.get(e.toLowerCase());
+        return state !== undefined && state !== 'unavailable';
+      }),
+    )
+    .map((d) => d.deviceId);
+}
+
+/**
+ * For a take-over move between the switch and the confirm, the moved devices Home Assistant answers for now (read once
+ * from Home Assistant); null for any other move, which goes back whatever Home Assistant does.
+ */
+export async function haAnsweringDeviceIdsFor(
+  services: Services,
+  move: Pick<typeof houseMoves.$inferSelect, 'sharing' | 'state' | 'haSourceId' | 'plan'>,
+): Promise<string[] | null> {
+  if (move.sharing !== 'takeover' || (move.state !== 'switched' && move.state !== 'checked')) return null;
+  const [src] = await services.db
+    .select({ connectionId: houseSources.connectionId })
+    .from(houseSources)
+    .where(eq(houseSources.id, move.haSourceId));
+  const [conn] = src?.connectionId
+    ? await services.db.select().from(catalogConnections).where(eq(catalogConnections.id, src.connectionId))
+    : [];
+  if (conn?.catalogId !== 'homeassistant' || conn.status !== 'active') return [];
+  const devices = move.plan.map((p) => ({ deviceId: p.deviceId, entityIds: p.haEntityIds }));
+  const states = await readHaEntityStates(
+    services,
+    conn,
+    devices.flatMap((d) => d.entityIds),
+  );
+  return states ? devicesAnsweringInHa(devices, states) : [];
 }

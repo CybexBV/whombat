@@ -4,7 +4,7 @@
  */
 import { classifyCapability, type HouseCapabilityMeta } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { keepMovedStrictness, movedCapability, planStaleReason } from './move-plan';
+import { devicesAnsweringInHa, keepMovedStrictness, movedCapability, planStaleReason } from './move-plan';
 
 const meta = (m: Partial<HouseCapabilityMeta> = {}): HouseCapabilityMeta => ({
   deviceClass: null,
@@ -86,6 +86,26 @@ describe('a capability that moves', () => {
     expect(move(lock, { name: 'Lock', meta: meta({ needsCode: true }) }).looser).toBe(false);
   });
 
+  it('isn’t looser when members can use an everyday lamp a read-only bridge let nobody use', () => {
+    const lamp = movedCapability({
+      dev: { ...dev, name: 'Living room lamp' },
+      cap: {
+        kind: 'light',
+        name: 'Living room lamp',
+        entityId: 'light.living_lamp',
+        readOnly: false,
+        meta: meta({ haDomain: 'light' }),
+      },
+      native: { name: 'Light', readOnly: false, meta: meta() },
+      match: { kind: 'light', nativeName: 'Light' },
+      roomName: 'Living room',
+      haSourceReadOnly: true,
+      nativeSourceReadOnly: false,
+    });
+    expect(lamp.classified.actedWith).toBe('use');
+    expect(lamp.looser).toBe(false);
+  });
+
   it('keeps what was carried when its native source reads it again', () => {
     const stored = meta({ deviceClass: 'outlet', needsClass: true, doorKind: 'pulse' });
     expect(keepMovedStrictness(stored, meta({ deviceClass: 'outlet' }))).toMatchObject({
@@ -150,5 +170,21 @@ describe('a saved plan', () => {
       planStaleReason(plan, ha, [{ key: 'switch:0', kind: 'light' }, native[1] as (typeof native)[number]]),
     ).toBe('native_capabilities_changed');
     expect(planStaleReason(plan, [ha[0] as (typeof ha)[number]], native)).toBe('ha_capabilities_changed');
+  });
+});
+
+describe('moving a take-over integration back', () => {
+  it('counts a device Home Assistant answers for when one of its entities has a state again', () => {
+    const devices = [
+      { deviceId: 'hdv_hall', entityIds: ['binary_sensor.hall_motion', 'sensor.hall_battery'] },
+      { deviceId: 'hdv_landing', entityIds: ['binary_sensor.landing_motion'] },
+      { deviceId: 'hdv_attic', entityIds: ['binary_sensor.attic_motion'] },
+    ];
+    const states = new Map([
+      ['binary_sensor.hall_motion', 'unavailable'],
+      ['sensor.hall_battery', '87'],
+      ['binary_sensor.landing_motion', 'unavailable'],
+    ]);
+    expect(devicesAnsweringInHa(devices, states)).toEqual(['hdv_hall']);
   });
 });

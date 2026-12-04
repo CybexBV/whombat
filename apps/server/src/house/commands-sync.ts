@@ -435,9 +435,9 @@ export const houseSyncSource = defineCommand({
 
     // The bridge keeps a moved device's entities; House leaves them out while the native device is the source. By the
     // moved entities' ids and registry ids (a rename in Home Assistant keeps the registry id), not by Home Assistant's
-    // device: one Home Assistant device can be several House devices (one per area), and only the moved one goes. Once
-    // a move is confirmed, the moved House device's own grouping is left out whole, so an entity Home Assistant adds to
-    // that device later doesn't bring a second copy back.
+    // device: one Home Assistant device can be several House devices (one per area), and only the moved one goes. From
+    // the switch on, the moved House device's own grouping is left out whole, so an entity Home Assistant adds to that
+    // device later brings no second copy back (which would also stand in Move back's way).
     let effectiveDiscovery = input.discovery as EngineDiscovery;
     if (src.engine === 'homeassistant' && hiddenBridgeRows.length > 0) {
       const hiddenEntityIds = new Set<string>();
@@ -447,7 +447,7 @@ export const houseSyncSource = defineCommand({
         if (h.haEntityId) {
           hiddenEntityIds.add(h.haEntityId.toLowerCase());
           if (h.haExternalId) hiddenRegistryIds.add(h.haExternalId);
-        } else if (h.permanent && h.haExternalId) hiddenDevices.add(h.haExternalId);
+        } else if (h.haExternalId) hiddenDevices.add(h.haExternalId);
       }
       const hiddenCap = (c: { entityId: string | null; externalId: string }) =>
         (c.entityId !== null && hiddenEntityIds.has(c.entityId.toLowerCase())) ||

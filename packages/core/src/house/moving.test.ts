@@ -6,6 +6,7 @@ import type { HouseAutomationCapabilityInfo } from './automations/model.js';
 import {
   type HaCapabilityMatchInput,
   type HaDeviceMatchCandidate,
+  haWordForHouseState,
   integrationMoveScope,
   type MovingEntityRewriteTarget,
   matchDeviceCapabilities,
@@ -890,5 +891,192 @@ describe('a condition on the trigger’s state after the move', () => {
   it('writes a condition back that parses to the same thing', () => {
     const src = "!(trigger.to == 'it\\'s') || (length(steps.a.text) > 3 && trigger.from != null)";
     expect(parseExpr(printExpr(parseExpr(src)))).toEqual(parseExpr(src));
+  });
+});
+
+describe('a socket’s readings without proof', () => {
+  it('leave the move free: two energy totals of one kind stay unmatched, not unclear', () => {
+    // HomeWizard's socket: Home Assistant's two kWh totals can't be told apart from the native ones without proof.
+    const total = (id: string, entityId: string): HaCapabilityMatchInput => ({
+      id,
+      externalId: `reg_${id}`,
+      entityId,
+      name: id,
+      kind: 'energy',
+      meta: { deviceClass: 'energy', unit: 'kWh' },
+    });
+    const res = matchDeviceCapabilities(
+      'hwe-skt',
+      [
+        { ...total('c_sw', 'switch.socket'), kind: 'switch', meta: { deviceClass: 'outlet', unit: null } },
+        total('c_imp', 'sensor.socket_energy_import'),
+        total('c_exp', 'sensor.socket_energy_export'),
+      ],
+      [
+        { key: 'switch', name: 'Switch', kind: 'switch', meta: { deviceClass: 'outlet', unit: null } },
+        {
+          key: 'energy_import',
+          name: 'Import',
+          kind: 'energy',
+          meta: { deviceClass: 'energy', unit: 'kWh' },
+        },
+        {
+          key: 'energy_export',
+          name: 'Export',
+          kind: 'energy',
+          meta: { deviceClass: 'energy', unit: 'kWh' },
+        },
+      ],
+    );
+    expect(res.matched.map((m) => m.haEntityId)).toEqual(['switch.socket']);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.unmatchedHa.map((u) => u.entityId)).toEqual([
+      'sensor.socket_energy_import',
+      'sensor.socket_energy_export',
+    ]);
+  });
+});
+
+describe('a washer’s power trigger', () => {
+  it('can’t move onto an energy capability, whose state is its direction, not its watts', () => {
+    const power = capInfo({
+      deviceId: 'hdv_washer01',
+      capabilityId: 'hcp_power01',
+      deviceName: 'Washer',
+      capabilityName: 'Power',
+      entityId: null,
+      kind: 'energy',
+      readOnly: true,
+      actedWith: 'none',
+      meta: { deviceClass: 'power', unit: 'W', min: null, max: null, step: null },
+    });
+    const res = rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [{ kind: 'home_state', connectionId: HA_CONN, entity: 'sensor.washer_power', to: '0' }],
+        steps: [
+          {
+            id: 'tell',
+            kind: 'post_message',
+            text: 'The washer is done.',
+            conversation: 'run',
+            thread: 'run',
+            attachFrom: [],
+            retries: 0,
+          },
+        ],
+        limits: { runTimeoutMinutes: 60, maxConcurrentRuns: 1, maxRunsPerDay: 50 },
+      },
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'sensor.washer_power',
+          {
+            haEntityId: 'sensor.washer_power',
+            matched: true,
+            deviceId: 'hdv_washer01',
+            capabilityId: 'hcp_power01',
+            capabilityInfo: power,
+          },
+        ],
+      ]),
+    });
+    expect(res).toMatchObject({ canRewrite: false, refusalCode: 'trigger_state_unsupported' });
+  });
+});
+
+describe('free text about the trigger’s state after the move', () => {
+  const contact = capInfo({
+    deviceId: DEV_DOOR,
+    capabilityId: CAP_CONTACT,
+    deviceName: 'Front door sensor',
+    capabilityName: 'Contact',
+    entityId: 'binary_sensor.front_door',
+    kind: 'binary',
+    readOnly: true,
+    actedWith: 'none',
+    meta: { deviceClass: 'door', unit: null, min: null, max: null, step: null, isContact: true },
+  });
+  const message = (text: string) => ({
+    id: 'tell',
+    kind: 'post_message' as const,
+    text,
+    conversation: 'run' as const,
+    thread: 'run' as const,
+    attachFrom: [],
+    retries: 0,
+  });
+  const rewriteWith = (text: string, extraTrigger = false) =>
+    rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [
+          { kind: 'home_state', connectionId: HA_CONN, entity: 'binary_sensor.front_door', to: 'on' },
+          ...(extraTrigger
+            ? [
+                {
+                  kind: 'home_state' as const,
+                  connectionId: HA_CONN,
+                  entity: 'binary_sensor.back_door',
+                  to: 'on',
+                },
+              ]
+            : []),
+        ],
+        steps: [
+          message(text),
+          {
+            id: 'call',
+            kind: 'http_callback',
+            url: 'https://hooks.example.com/door',
+            body: '{"state":"{{ trigger.to }}"}',
+            retries: 0,
+          },
+        ],
+        limits: { runTimeoutMinutes: 60, maxConcurrentRuns: 1, maxRunsPerDay: 50 },
+      } as AutomationDefinition,
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'binary_sensor.front_door',
+          {
+            haEntityId: 'binary_sensor.front_door',
+            matched: true,
+            deviceId: DEV_DOOR,
+            capabilityId: CAP_CONTACT,
+            capabilityInfo: contact,
+          },
+        ],
+      ]),
+    });
+
+  it('keeps Home Assistant’s word: the message and the request body read the state as it was', () => {
+    const res = rewriteWith('The front door went {{trigger.to}} (was {{trigger.from}}).');
+    if (!res.relevant || !res.canRewrite) throw new Error('not rewritten');
+    expect(res.definition.steps[0]).toMatchObject({
+      text: 'The front door went {{trigger.haTo}} (was {{trigger.haFrom}}).',
+    });
+    expect(res.definition.steps[1]).toMatchObject({ body: '{"state":"{{trigger.haTo}}"}' });
+    expect(haWordForHouseState(contact, 'open')).toBe('on');
+    expect(haWordForHouseState(contact, 'closed')).toBe('off');
+  });
+
+  it('stops the move when a Home Assistant trigger stays beside it: one field can’t give both words', () => {
+    expect(rewriteWith('The door went {{trigger.to}}.', true)).toMatchObject({
+      canRewrite: false,
+      refusalCode: 'ha_template_reference',
+    });
+  });
+
+  it('leaves text alone where the words don’t change', () => {
+    expect(haWordForHouseState({ kind: 'light', meta: { deviceClass: null } }, 'on')).toBe('on');
+    expect(haWordForHouseState({ kind: 'valve', meta: { deviceClass: null, haDomain: 'valve' } }, 'on')).toBe(
+      'open',
+    );
+    expect(
+      haWordForHouseState({ kind: 'valve', meta: { deviceClass: null, haDomain: 'switch' } }, 'on'),
+    ).toBe('on');
   });
 });

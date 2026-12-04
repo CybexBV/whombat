@@ -72,6 +72,10 @@ export const HOUSE_MOVE_BLOCK_CODES = [
   'ambiguous_capability_match',
   'integration_device_unmatched',
   'move_would_loosen_access',
+  // A door, lock, alarm or climate control the native device doesn't have: the move would take it away.
+  'move_unmatched_control',
+  // A capability the native device doesn't have that something in Whombat uses (a For you door tile).
+  'unmatched_capability_in_use',
 ] as const;
 export const HouseMoveBlockCode = z.enum(HOUSE_MOVE_BLOCK_CODES);
 export type HouseMoveBlockCode = z.infer<typeof HouseMoveBlockCode>;
@@ -95,6 +99,8 @@ export const HouseMoveBlock = z.object({
   automationId: AutomationId.optional(),
   automationName: z.string().max(160).optional(),
   entityId: z.string().max(256).optional(),
+  capabilityId: HouseCapabilityId.optional(),
+  capabilityName: z.string().max(120).optional(),
   refusalCode: HouseMoveAutomationRefusalCode.optional(),
   allowlistCode: z.string().max(80).optional(),
 });
@@ -190,6 +196,13 @@ export type HouseMoveDependants = z.infer<typeof HouseMoveDependants>;
 // Preview, check, HA automation handoff, match list, and saved move record
 // ---------------------------------------------------------------------------------------------------------------
 
+/**
+ * When Move back works: until the owner confirms (a shared integration, which Home Assistant keeps running), or only
+ * once Home Assistant answers for the devices again (a take-over integration, whose network Whombat runs alone then).
+ */
+export const HouseMoveBackRule = z.enum(['until_confirmed', 'needs_home_assistant']);
+export type HouseMoveBackRule = z.infer<typeof HouseMoveBackRule>;
+
 export const HouseMovePreview = z.object({
   houseId: HouseId,
   scope: HouseMoveScope,
@@ -197,6 +210,7 @@ export const HouseMovePreview = z.object({
   nativeSourceId: HouseSourceId,
   nativeIntegration: HouseIntegrationId,
   sharing: HouseIntegrationSharing,
+  moveBack: HouseMoveBackRule,
   canProceed: z.boolean(),
   blocks: z.array(HouseMoveBlock),
   devices: z.array(HouseMoveDevicePlan),
