@@ -10,6 +10,7 @@ import {
   houseRefusal,
   houseRoomSheetEmpty,
   houseRoomSheetSections,
+  isHouseSetting,
 } from '@whombat/client/house';
 import {
   useHouseAct,
@@ -30,6 +31,7 @@ import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel, roomIconComponent } from './HouseIcons';
+import { HouseSettingRow } from './HouseSettingRow';
 import { houseLightLine } from './lightLine';
 
 export function formatReadingValue(cap: ProjectedHouseCapability, locale: string): string {
@@ -110,29 +112,44 @@ export function HouseDeviceDetailView({
         </Text>
       ) : (
         <View>
-          {detail.allReadings.map((cap, idx) => (
-            <View
-              key={cap.id}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-                paddingVertical: 11,
-                borderTopWidth: idx === 0 ? 0 : 1,
-                borderTopColor: theme.colors.line,
-              }}
-            >
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={15} weight={600}>
-                  {formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)}
+          {detail.allReadings.map((cap, idx) => {
+            const label = formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale);
+            // A setting (a choice or a number) changes here; everything else is a reading.
+            return detail.device && isHouseSetting(cap) ? (
+              <HouseSettingRow
+                key={cap.id}
+                burrow={burrow}
+                deviceId={detail.device.id}
+                cap={cap}
+                label={label}
+                locale={locale}
+                first={idx === 0}
+                disabled={detail.sourcesNotAnswering.length > 0}
+              />
+            ) : (
+              <View
+                key={cap.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 12,
+                  paddingVertical: 11,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.line,
+                }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text size={15} weight={600}>
+                    {label}
+                  </Text>
+                </View>
+                <Text mono size={14} color={theme.colors.mut}>
+                  {formatReadingValue(cap, locale)}
                 </Text>
               </View>
-              <Text mono size={14} color={theme.colors.mut}>
-                {formatReadingValue(cap, locale)}
-              </Text>
-            </View>
-          ))}
+            );
+          })}
         </View>
       )}
 
@@ -624,6 +641,20 @@ export function HouseRoomSheet({
                       locale,
                     );
                     const canDo = !stale && cap.canAct && cap.available && !cap.state.stale;
+                    if (isHouseSetting(cap)) {
+                      return (
+                        <HouseSettingRow
+                          key={cap.id}
+                          burrow={burrow}
+                          deviceId={device.id}
+                          cap={cap}
+                          label={name}
+                          locale={locale}
+                          first={idx === 0}
+                          disabled={stale}
+                        />
+                      );
+                    }
                     return (
                       <View
                         key={cap.id}
