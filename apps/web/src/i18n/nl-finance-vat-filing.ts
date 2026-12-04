@@ -16,6 +16,7 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.block.before': 'De bankafschriften van {account} beginnen pas op {day}.',
   'fin.vf.block.between': 'Er mist een bankafschrift van {account} tussen {after} en {before}.',
   'fin.vf.block.after': 'De bankafschriften van {account} houden op op {day}.',
+  'fin.vf.block.orConfirm': 'Importeer er een, of bevestig bij Aangifte gedaan dat er niets op gebeurde.',
   'fin.vf.block.documents': {
     one: '1 document van deze periode is nog niet geboekt.',
     other: '{n} documenten van deze periode zijn nog niet geboekt.',
@@ -23,14 +24,15 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.block.review': { one: 'Eerst 1 regel beslissen.', other: 'Eerst {n} regels beslissen.' },
   'fin.vf.block.role':
     'De verrekening heeft een rekening voor “{role}” nodig. Voeg die toe in Instellingen → Rekeningen.',
-  'fin.vf.checkYourself': 'Controleer vak {boxes} zelf: Whombat rekent alleen de gewone gevallen uit.',
+  'fin.vf.checkYourself':
+    'Controleer deze vakken zelf: {boxes}. Whombat rekent alleen de gewone gevallen uit.',
   'fin.vf.forAccountant': {
     one: '1 punt voor je accountant in deze periode.',
     other: '{n} punten voor je accountant in deze periode.',
   },
   'fin.vf.forAccountantOpen': 'Bekijken',
   'fin.vf.opening':
-    'Op de btw-rekeningen stond {amount} van vóór {day}. Je accountant plaatst dat; de verrekening laat het staan.',
+    'Op de btw-rekeningen stonden bedragen van vóór {day}: {accounts}. Je accountant plaatst ze; de verrekening laat ze staan.',
   'fin.vf.hand': {
     one: 'Een verrekening die al in je boeken staat voor deze periode telt mee.',
     other: '{n} verrekeningen die al in je boeken staan voor deze periode tellen mee.',
@@ -46,6 +48,8 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.col.credit': 'Credit',
   'fin.vf.unavailable.cash_scheme':
     'Met het kasstelsel verrekent Whombat de aangifte niet uit de boeken. Dat doet je accountant.',
+  'fin.vf.unavailable.overlaps':
+    'Een aangifte voor andere data staat al als gedaan en dekt een deel van deze dagen.',
 
   // Rapporten → Btw-aangifte: na de aangifte
   'fin.vf.filed.owner': 'Aangifte gedaan op {day} door jou',
@@ -53,6 +57,7 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.filedFiveG': '5g in de aangifte: {amount}',
   'fin.vf.filedNoFiveG': 'Aangifte gedaan zonder 5g in Whombat',
   'fin.vf.pay.nothing': 'Niets te betalen',
+  'fin.vf.pay.unknown': 'Betaling onbekend zonder 5g',
   'fin.vf.pay.open': 'Nog niet betaald',
   'fin.vf.pay.part': '{paid} van {amount} betaald',
   'fin.vf.pay.paid': 'Betaald',
@@ -66,15 +71,36 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.settlement.rejected':
     'Je hebt de verrekening afgewezen. Boek hem zelf, of zet de aangifte terug op niet gedaan.',
   'fin.vf.undo': 'Toch niet gedaan',
+  'fin.vf.undoAsk': 'Aangifte {period} toch niet gedaan?',
+  'fin.vf.undoLine':
+    'De cijfers zoals ze in de aangifte stonden vervallen, en een verrekening die op je goedkeuring wacht wordt ingetrokken. Een verrekening die al geboekt is blijft in je boeken. Zet je de aangifte later weer op gedaan, dan bewaart Whombat de cijfers zoals ze dan zijn.',
+  'fin.vf.undoConfirm': 'Toch niet gedaan',
   'fin.vf.correction.next_return':
     'Deze aangifte is {amount} veranderd sinds hij is gedaan. Tot €1.000 mag in je volgende aangifte.',
   'fin.vf.correction.suppletie':
     'Deze aangifte is {amount} veranderd sinds hij is gedaan. Doe uiterlijk {day} een suppletie.',
+  'fin.vf.correction.suppletieNoDay':
+    'Deze aangifte is {amount} veranderd sinds hij is gedaan. Doe binnen acht weken nadat je de wijziging vond een suppletie.',
+  'fin.vf.correction.waitAssessment':
+    'Betaal de extra btw pas als de Belastingdienst de naheffingsaanslag stuurt.',
   'fin.vf.correction.too_late':
     'Deze aangifte is {amount} veranderd sinds hij is gedaan. Corrigeren kan niet meer.',
   'fin.vf.late': 'Binnengekomen na deze periode',
   'fin.vf.lateNote': 'Hun btw hoort in de aangifte van de periode waarin ze binnenkwamen.',
   'fin.vf.lateLine': 'Factuurdatum {issued} · binnen {arrived}',
+  'fin.vf.lateBooked': 'geboekt op {day}',
+  'fin.vf.lateToBook': 'wordt geboekt op {day}',
+  'fin.vf.lateAsk': 'Factuurdatum {issued} · toegevoegd {stored} · zeg wanneer hij binnenkwam',
+
+  // De pagina van een inkoopfactuur: wanneer hij binnenkwam
+  'fin.arr.title': 'Wanneer binnengekomen',
+  'fin.arr.ask':
+    'Whombat kreeg deze factuur op {stored}, na het einde van zijn btw-periode. De btw hoort in de aangifte van de periode waarin hij bij je binnenkwam. Wanneer kwam hij binnen?',
+  'fin.arr.day': 'Binnengekomen op',
+  'fin.arr.range': 'Kies een dag vanaf de factuurdatum tot en met vandaag.',
+  'fin.arr.late': 'Binnengekomen op {day}, na zijn btw-periode. Hij komt in de boeken op {booked}.',
+  'fin.arr.onTime': 'Binnengekomen op {day}, in zijn btw-periode. Hij komt in de boeken op de factuurdatum.',
+  'fin.arr.change': 'Wijzigen',
 
   // Het venster
   'fin.vf.modalTitle': 'Aangifte {period} gedaan',
@@ -86,6 +112,16 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.fiveG': 'Vak 5g in de aangifte, in hele euro’s',
   'fin.vf.fiveGHint': 'Uit je boeken: {amount}. Een min is btw die je terugkrijgt.',
   'fin.vf.wholeEuros': 'Gebruik hele euro’s.',
+  'fin.vf.suspense':
+    '{amount} wijkt af van je boeken. Dat gaat naar de vraagposten, zodat je accountant het plaatst.',
+  'fin.vf.quietTitle': 'Bankrekeningen zonder afschriften tot het einde',
+  'fin.vf.quiet': 'Niets gebeurd op {account} na {day}',
+  'fin.vf.quietNone': 'Niets gebeurd op {account} in deze periode',
+  'fin.vf.quietHint': 'Whombat bewaart dit bij de aangifte, voor je accountant.',
+  'fin.vf.quietMissing': 'Bevestig elke bankrekening, of importeer eerst de afschriften.',
+  'fin.vf.changed':
+    'Je boeken zijn veranderd terwijl dit openstond. Bekijk de nieuwe cijfers en zet de aangifte dan op gedaan.',
+  'fin.vf.showNew': 'Toon de nieuwe cijfers',
   'fin.vf.manual': 'Vakken die je zelf invulde',
   'fin.vf.manualHint': 'Laat ze leeg als je ze niet gebruikte.',
   'fin.vf.note':
@@ -101,6 +137,8 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.acct.vatFiled': '{period} · gedaan {day}',
   'fin.acct.vatCorrection.next_return': 'Gaat in de volgende aangifte',
   'fin.acct.vatCorrection.suppletie': 'Suppletie uiterlijk {day}',
+  'fin.acct.vatCorrection.suppletieNoDay': 'Suppletie binnen acht weken na het vinden',
+  'fin.acct.vatCorrection.wait': 'betalen na de naheffingsaanslag',
   'fin.acct.vatCorrection.too_late': 'Te laat om te corrigeren',
 
   // Bank → antwoord: het betalingskenmerk
@@ -130,4 +168,5 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.aside.amount': 'Aanslag',
   'fin.aside.paid': 'Tot nu toe betaald',
   'fin.aside.paidFromBooks': 'Betaald, uit je boeken: {amount}',
+  'fin.aside.invalid': 'Typ een bedrag van nul of meer.',
 } as const satisfies Record<keyof typeof EN_FINANCE_VAT_FILING, MessageEntry>;

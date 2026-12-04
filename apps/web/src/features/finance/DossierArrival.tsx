@@ -1,0 +1,137 @@
+/**
+ * A purchase invoice's page: the day it reached the business, which decides the VAT return its VAT goes in
+ * (docs/architecture/finance.md, “VAT return: filed, settled, paid”). When only the day Whombat stored it says when it
+ * came in, and that was after its VAT period ended, the page asks, with that day filled in: until the owner says it,
+ * nothing books it on the day it happened to be stored. Once known, it says the day and where it goes in the books,
+ * and the owner can change it while it isn't booked. A box at session minor 49.
+ */
+import { useFinanceChange, useFinanceDossierArrival } from '@whombat/client/finance/react';
+import { api } from '@whombat/core/contracts';
+import { CalendarClock } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
+import type { FinanceFormat } from './format';
+import { fin, Refusal, today } from './parts';
+import css from './VatFiling.module.css';
+
+export function DossierArrival({
+  burrow,
+  dossierId,
+  issueDate,
+  booked,
+  fmt,
+}: {
+  burrow: string;
+  dossierId: string;
+  issueDate: string | null;
+  /** Booked already: the day can't change any more. */
+  booked: boolean;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const read = useFinanceDossierArrival({ params: { burrow }, query: { dossierId } });
+  const [editing, setEditing] = useState(false);
+  const a = read.data;
+  if (!a?.applies) return null;
+  // An invoice that came in within its own period has nothing to say, unless the owner gave the day.
+  if (a.state === 'unknown' || (a.state === 'on_time' && !a.byOwner)) return null;
+  const asking = a.state === 'ask' || editing;
+  return (
+    <section className={cx(fin.card, a.state === 'ask' && fin.qcard)} data-dossier-arrival={a.state}>
+      <div className={fin.ch}>
+        <span className={cx(fin.ic, a.state === 'ask' && fin.icWarn)}>
+          <Icon icon={CalendarClock} size={18} />
+        </span>
+        <div>
+          <h3>{t('fin.arr.title')}</h3>
+        </div>
+        {!asking && !booked ? (
+          <div className={fin.chRight}>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              data-dossier-arrival-change=""
+              onClick={() => setEditing(true)}
+            >
+              {t('fin.arr.change')}
+            </button>
+          </div>
+        ) : null}
+      </div>
+      {asking ? (
+        <ArrivalForm
+          burrow={burrow}
+          dossierId={dossierId}
+          issueDate={issueDate}
+          start={a.arrivedOn ?? a.suggested ?? today()}
+          stored={a.suggested}
+          fmt={fmt}
+          onDone={() => setEditing(false)}
+        />
+      ) : (
+        <p className={cx(fin.txt, css.pad)}>
+          {a.state === 'late' && a.arrivedOn && a.bookingDay
+            ? t('fin.arr.late', { day: fmt.dayShort(a.arrivedOn), booked: fmt.dayShort(a.bookingDay) })
+            : t('fin.arr.onTime', { day: fmt.dayShort(a.arrivedOn ?? '') })}
+        </p>
+      )}
+    </section>
+  );
+}
+
+function ArrivalForm({
+  burrow,
+  dossierId,
+  issueDate,
+  start,
+  stored,
+  fmt,
+  onDone,
+}: {
+  burrow: string;
+  dossierId: string;
+  issueDate: string | null;
+  start: string;
+  stored: string | null;
+  fmt: FinanceFormat;
+  onDone: () => void;
+}) {
+  const { t } = fmt;
+  const set = useFinanceChange(burrow, api.finance.dossierArrivalSet);
+  const [day, setDay] = useState(start);
+  const [problem, setProblem] = useState(false);
+  const last = today();
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!day || day > last || (issueDate !== null && day < issueDate)) return setProblem(true);
+    setProblem(false);
+    set.mutate({ body: { dossierId, arrivedOn: day } }, { onSuccess: onDone });
+  };
+  return (
+    <form onSubmit={submit} className={css.pad} data-dossier-arrival-form="">
+      {stored ? <p className={fin.txt}>{t('fin.arr.ask', { stored: fmt.dayShort(stored) })}</p> : null}
+      <div className={cx(fin.form, fin.flush)}>
+        <div className={fin.fld}>
+          <label htmlFor="fin-arrived-on">{t('fin.arr.day')}</label>
+          <input
+            id="fin-arrived-on"
+            className={fin.inp}
+            type="date"
+            min={issueDate ?? undefined}
+            max={last}
+            value={day}
+            onChange={(e) => setDay(e.target.value)}
+          />
+        </div>
+      </div>
+      {problem ? <p className={fin.formError}>{t('fin.arr.range')}</p> : null}
+      <Refusal error={set.error} />
+      <div className={fin.modalActions}>
+        <button type="submit" className={cx(fin.btn, fin.primary, fin.small)} disabled={set.isPending}>
+          {set.isPending ? t('fin.saving') : t('fin.save')}
+        </button>
+      </div>
+    </form>
+  );
+}

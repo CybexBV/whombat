@@ -2,7 +2,8 @@
  * Contract and backward-compatibility decode tests for the VAT return filed, settled and paid, and *Set aside*
  * (`FINANCE_VAT_FILED_MINOR`): answers shaped for the previous minor (no payment-reference reading, no *Set aside*)
  * decode in today's schemas unchanged; today's new answers, the list for the accountant's new items and the filed
- * return in the period package's manifest decode; the new acts are the owner's alone.
+ * return in the period package's manifest decode; the new acts are the owner's alone. What a box sends an app of the
+ * previous minor is decoded with that app's own contracts in the server's test (`vat-filing-review.int.test.ts`).
  */
 import {
   AccountantReportItem,
@@ -27,11 +28,16 @@ describe('VAT return filed: contracts', () => {
   it('comes after the period package and is the owner’s alone', () => {
     expect(FINANCE_VAT_FILED_MINOR).toBeGreaterThan(FINANCE_PERIOD_PACKAGE_MINOR);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(FINANCE_VAT_FILED_MINOR);
-    for (const ep of [api.finance.vatFile, api.finance.vatFilingUndo, api.finance.taxAssessmentSet]) {
+    for (const ep of [
+      api.finance.vatFile,
+      api.finance.vatFilingUndo,
+      api.finance.taxAssessmentSet,
+      api.finance.dossierArrivalSet,
+    ]) {
       expect(API_OPERATIONS.get(ep.id)?.mutating, ep.id).toBe(true);
       expect(assistantSetting(ep.id).access, ep.id).toBe('none');
     }
-    for (const ep of [api.finance.vatFiling, api.finance.taxAssessments])
+    for (const ep of [api.finance.vatFiling, api.finance.taxAssessments, api.finance.dossierArrival])
       expect(API_OPERATIONS.get(ep.id)?.mutating, ep.id).toBe(false);
   });
 
@@ -77,6 +83,7 @@ describe('VAT return filed: contracts', () => {
           gap: 'after',
           after: '2027-02-28',
           before: null,
+          confirmable: true,
         },
       ],
       fiveG: 1_932,
@@ -126,7 +133,16 @@ describe('VAT return filed: contracts', () => {
 
   it('decodes the accountant’s new items', () => {
     const items = [
-      { kind: 'vat_opening_balance', accountCodes: ['1500'], asOf: '2027-01-01', balance: -50_000 },
+      {
+        kind: 'vat_opening_balance',
+        accountCodes: ['1500', '1520'],
+        asOf: '2027-01-01',
+        balance: 0,
+        accounts: [
+          { accountCode: '1500', balance: -50_000 },
+          { accountCode: '1520', balance: 50_000 },
+        ],
+      },
       {
         kind: 'vat_settlement_difference',
         period: '2027-Q1',
@@ -150,6 +166,18 @@ describe('VAT return filed: contracts', () => {
         lastDay: '2032-12-31',
       },
       {
+        kind: 'vat_correction',
+        period: '2026-Q4',
+        filedOn: '2027-01-20',
+        filedFiveG: 1_800,
+        liveFiveG: 101_800,
+        difference: 100_000,
+        foundOn: null,
+        rule: 'next_return',
+        deadline: null,
+        lastDay: '2031-12-31',
+      },
+      {
         kind: 'vat_late_document',
         period: '2027-Q1',
         dossierId: newId('financeDossier'),
@@ -157,6 +185,7 @@ describe('VAT return filed: contracts', () => {
         invoiceNumber: 'VF-1',
         issueDate: '2027-03-20',
         arrivedOn: '2027-04-25',
+        asked: true,
         status: 'ready',
         entryDate: null,
       },

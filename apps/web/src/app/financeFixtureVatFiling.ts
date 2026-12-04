@@ -1,10 +1,13 @@
 /**
  * Fixture mode's answers for a VAT return marked filed and *Keep aside for tax* (session minor 49): Holding's return
  * waits on nothing and drafts its settlement from the mock's 5a and 5b; Trading's waits on one document. A return
- * marked filed is kept until it is taken back; assessments are kept as entered. Nothing posts: the settlement stays a
- * draft, unpaid.
+ * marked filed is kept until it is taken back; assessments are kept as entered, and their years stay listed. Nothing
+ * posts: the settlement stays a draft, unpaid. Each business's first purchase invoice arrived after its quarter: its page
+ * asks the day it arrived until the owner says it.
  */
 import type {
+  FinanceDossierArrival,
+  FinanceDossierArrivalSetBody,
   FinanceSetAside,
   FinanceTaxAssessment,
   FinanceTaxAssessmentSetBody,
@@ -28,6 +31,7 @@ const roleCode = (world: World, adminId: string, role: string) =>
 
 export function createVatFilingFixture(world: World) {
   const filed = new Map<string, VatFilingRecord>();
+  const arrived = new Map<string, string>();
   const assessments = new Map<string, FinanceTaxAssessment[]>();
   const vat = (rubric: VatRubricRow['rubric']) => RUBRIC_ROWS.find((r) => r[0] === rubric)?.[2] ?? 0;
   const fiveG = () => Math.floor(vat('5a') / 100) * 100 - Math.ceil(vat('5b') / 100) * 100;
@@ -88,8 +92,9 @@ export function createVatFilingFixture(world: World) {
               invoiceNumber: dossier.fields.invoiceNumber,
               issueDate: addDays(to, -6),
               arrivedOn: addDays(to, 9),
+              asked: false,
               status: dossier.status,
-              entryDate: null,
+              entryDate: addDays(to, 9),
             },
           ]
         : [],
@@ -117,8 +122,13 @@ export function createVatFilingFixture(world: World) {
         lines: previewLines(body.administrationId),
       },
       paid: 0,
-      payment: body.fiveG ? 'open' : 'nothing',
+      payment: body.fiveG === null ? 'unknown' : body.fiveG ? 'open' : 'nothing',
       settled: false,
+      quietAccounts: (body.quietAccounts ?? []).map((id) => ({
+        bankAccountId: id,
+        bankAccountName: world.banks.find((b) => b.id === id)?.name ?? 'Bank',
+        lastDay: null,
+      })),
     });
     return { settlementProposalId: null };
   }
@@ -133,12 +143,11 @@ export function createVatFilingFixture(world: World) {
     const kind = admin.formKind === 'bv' ? 'vpb' : admin.formKind === 'eenmanszaak' ? 'income_tax' : null;
     const start = kind === 'vpb' ? admin.fiscalYearStartMonth : 1;
     const year = fiscalYearOf(today, start);
-    return {
-      administrationId: adminId,
-      kind,
-      years: kind ? [year - 1, year, year + 1].map((y) => fiscalYearRange(y, start)) : [],
-      items: (assessments.get(adminId) ?? []).filter((a) => a.kind === kind),
-    };
+    const items = (assessments.get(adminId) ?? []).filter((a) => a.kind === kind);
+    const years = kind ? [year - 1, year, year + 1].map((y) => fiscalYearRange(y, start)) : [];
+    for (const a of items) if (!years.some((y) => y.from === a.from)) years.push({ from: a.from, to: a.to });
+    years.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+    return { administrationId: adminId, kind, years, items };
   }
 
   function setAssessment(body: FinanceTaxAssessmentSetBody, today: string): FinanceTaxAssessments | null {
@@ -176,5 +185,48 @@ export function createVatFilingFixture(world: World) {
     };
   }
 
-  return { view, file, undo, taxAssessments, setAssessment, setAside };
+  /** The day a purchase invoice arrived: the first of each business's came in after its quarter and asks. */
+  function arrival(dossierId: string, today: string): FinanceDossierArrival | null {
+    const d = world.dossiers.find((x) => x.id === dossierId);
+    if (!d) return null;
+    const issueDate = d.fields.issueDate;
+    const late = world.dossiers.find(
+      (x) => x.administrationId === d.administrationId && x.kind === 'purchase_invoice',
+    );
+    if (d.kind !== 'purchase_invoice' || !issueDate || !d.administrationId)
+      return {
+        dossierId,
+        applies: false,
+        state: 'unknown',
+        arrivedOn: null,
+        suggested: null,
+        byOwner: false,
+        periodEnd: null,
+        bookingDay: null,
+      };
+    const periodEnd = periodRange(
+      `${issueDate.slice(0, 4)}-Q${Math.ceil(Number(issueDate.slice(5, 7)) / 3)}`,
+    ).to;
+    const stored = late?.id === dossierId ? addDays(periodEnd, 9) : issueDate;
+    const said = arrived.get(dossierId) ?? null;
+    const day = said ?? (late?.id === dossierId ? null : stored);
+    const state = day === null ? 'ask' : day > periodEnd ? 'late' : 'on_time';
+    return {
+      dossierId,
+      applies: true,
+      state,
+      arrivedOn: day,
+      suggested: day === null ? (stored > today ? today : stored) : null,
+      byOwner: said !== null,
+      periodEnd,
+      bookingDay: day === null ? null : state === 'late' ? day : issueDate,
+    };
+  }
+
+  function setArrival(body: FinanceDossierArrivalSetBody, today: string): FinanceDossierArrival | null {
+    arrived.set(body.dossierId, body.arrivedOn);
+    return arrival(body.dossierId, today);
+  }
+
+  return { view, file, undo, taxAssessments, setAssessment, setAside, arrival, setArrival };
 }

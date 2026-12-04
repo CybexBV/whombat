@@ -194,19 +194,18 @@ export function BankAnswerModal({
 
     if (choice.answer === 'vpb') {
       const roleHint = missingRoleHint(choice);
-      const keyOf = (fy: { from: string; to: string }) => `${fy.from}|${fy.to}`;
-      const pickedKey = vpbChoice ?? keyOf(choice.defaultFiscalYear);
+      const pick = vpbYearPick(choice, vpbChoice);
+      const pickedKey = pick.pickedKey;
       const isCustom = pickedKey === 'custom';
-      const standardOptions = choice.fiscalYears.map((fy) => ({
-        value: keyOf(fy),
-        label: formatFiscalYearLabel(fy),
-      }));
-      const options = [...standardOptions, { value: 'custom', label: t('fin.ans.vpb.custom') }];
+      const options = [
+        ...pick.options.map((o) => ({ value: o.value, label: formatFiscalYearLabel(o.year) })),
+        { value: 'custom', label: t('fin.ans.vpb.custom') },
+      ];
       const chosenFy = isCustom
         ? vpbFrom && vpbTo && vpbFrom <= vpbTo
           ? { from: vpbFrom, to: vpbTo }
           : null
-        : (choice.fiscalYears.find((fy) => keyOf(fy) === pickedKey) ?? choice.defaultFiscalYear);
+        : pick.chosen;
       return (
         <div key="vpb" className={cx(css.item, isExpanded && css.itemActive)} data-answer-choice="vpb">
           <button
@@ -218,7 +217,7 @@ export function BankAnswerModal({
             onClick={() => {
               setSelected(isExpanded ? null : 'vpb');
               if (!vpbChoice) {
-                setVpbChoice(keyOf(choice.defaultFiscalYear));
+                setVpbChoice(fiscalYearKey(choice.defaultFiscalYear));
                 setVpbFrom(choice.defaultFiscalYear.from);
                 setVpbTo(choice.defaultFiscalYear.to);
               }
@@ -562,4 +561,30 @@ export function BankAnswerModal({
       </div>
     </FinanceModal>
   );
+}
+
+type FiscalYear = { from: string; to: string };
+const fiscalYearKey = (fy: FiscalYear) => `${fy.from}|${fy.to}`;
+
+/**
+ * The corporate tax years the picker offers and the one it shows and sends: the year a payment reference names is
+ * always among them (an older box can leave it out), so the picker never shows one year while sending another.
+ * `picked` is the owner's choice (null: the default, `custom`: their own dates).
+ */
+export function vpbYearPick(
+  choice: { defaultFiscalYear: FiscalYear; fiscalYears: readonly FiscalYear[] },
+  picked: string | null,
+): { options: { value: string; year: FiscalYear }[]; pickedKey: string; chosen: FiscalYear | null } {
+  const fallback = choice.defaultFiscalYear;
+  const years = choice.fiscalYears.some((fy) => fiscalYearKey(fy) === fiscalYearKey(fallback))
+    ? [...choice.fiscalYears]
+    : [fallback, ...choice.fiscalYears].sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
+  const options = years.map((year) => ({ value: fiscalYearKey(year), year }));
+  const pickedKey =
+    picked === 'custom' || options.some((o) => o.value === picked)
+      ? (picked as string)
+      : fiscalYearKey(fallback);
+  const chosen =
+    pickedKey === 'custom' ? null : (years.find((y) => fiscalYearKey(y) === pickedKey) ?? fallback);
+  return { options, pickedKey, chosen };
 }

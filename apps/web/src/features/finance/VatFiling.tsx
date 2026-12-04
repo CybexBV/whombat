@@ -3,47 +3,32 @@
  * return: filed, settled, paid”). Before *Filed*: what still stands in the way (statements, documents not booked,
  * lines to decide), what to check yourself and what waits for the accountant, and the settlement Whombat will draft.
  * After: who filed it and when, the settlement's draft or booking, whether it is paid, and a correction when the books
- * changed since. Whombat files nothing: *Filed* records that the owner or the accountant did. A box at session minor 49.
+ * changed since; a filed return stays in view after the business's VAT settings change. Whombat files nothing:
+ * *Filed* records that the owner or the accountant did. A box at session minor 49.
  */
 import { useFinanceChange, useFinanceVatFiling } from '@whombat/client/finance/react';
 import type {
   FinanceAdministration,
   FinanceVatFilingView,
-  VatFiledBy,
   VatFilingBlock,
   VatFilingRecord,
-  VatManualRubric,
   VatSettlementPreviewLine,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { addDays, monthOf } from '@whombat/core/finance';
+import { monthOf } from '@whombat/core/finance';
 import { AlertTriangle, Info, Stamp } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import type { FinanceFormat } from './format';
-import {
-  ChoiceList,
-  ChoiceOption,
-  FinanceModal,
-  fin,
-  Notice,
-  Refusal,
-  StatusChip,
-  TabLink,
-  today,
-} from './parts';
+import { DossierLink, FinanceModal, fin, Notice, Refusal, StatusChip, TabLink } from './parts';
 import css from './VatFiling.module.css';
+import { MarkFiled } from './VatFilingMark';
+import { correctionWords, lateDocumentLine } from './vatAccountantRows';
+import { quietBlock } from './vatFilingInput';
 
-const MANUAL: readonly VatManualRubric[] = ['3c', '5d', '5e', '5f'];
-
-/** Whole euros as the box keeps them (cents), from what was typed: a whole number, a minus allowed. */
-export function wholeEurosInput(text: string): number | null | 'invalid' {
-  const v = text.trim().replace(/[\s.]/g, '').replace('−', '-');
-  if (v === '') return null;
-  if (!/^-?\d{1,9}$/.test(v)) return 'invalid';
-  return Number(v) * 100;
-}
+/** The VAT the panel can say for a period that can't be marked filed. */
+const UNAVAILABLE_SAID = new Set(['cash_scheme', 'overlaps']);
 
 export function VatFiling({
   burrow,
@@ -61,11 +46,12 @@ export function VatFiling({
   const read = useFinanceVatFiling({ params: { burrow }, query: { administrationId: admin.id, period } });
   const view = read.data;
   if (!view) return null;
-  if (view.unavailable)
-    return view.unavailable === 'cash_scheme' ? (
+  // A filed return stays in view (with its payment and its undo) after the period stopped being one Whombat can file.
+  if (view.unavailable && !view.filing)
+    return UNAVAILABLE_SAID.has(view.unavailable) ? (
       <p className={fin.shadow} data-vat-filing-unavailable={view.unavailable}>
         <Icon icon={Info} size={16} />
-        <span>{t('fin.vf.unavailable.cash_scheme')}</span>
+        <span>{t(`fin.vf.unavailable.${view.unavailable as 'cash_scheme' | 'overlaps'}`)}</span>
       </p>
     ) : null;
   return (
@@ -76,7 +62,7 @@ export function VatFiling({
         <NotFiled admin={admin} view={view} fmt={fmt} onMark={() => setMarking(true)} />
       )}
       <LateDocuments view={view} fmt={fmt} />
-      {marking ? (
+      {marking && !view.filing ? (
         <MarkFiled burrow={burrow} admin={admin} view={view} fmt={fmt} onClose={() => setMarking(false)} />
       ) : null}
     </>
@@ -103,9 +89,11 @@ function blockWords(block: VatFilingBlock, fmt: FinanceFormat): string {
         });
       if (block.gap === 'before' && block.before)
         return t('fin.vf.block.before', { account, day: fmt.dayShort(block.before) });
-      if (block.gap === 'after' && block.after)
-        return t('fin.vf.block.after', { account, day: fmt.dayShort(block.after) });
-      return t('fin.vf.block.no_statements', { account });
+      const words =
+        block.gap === 'after' && block.after
+          ? t('fin.vf.block.after', { account, day: fmt.dayShort(block.after) })
+          : t('fin.vf.block.no_statements', { account });
+      return block.confirmable ? `${words} ${t('fin.vf.block.orConfirm')}` : words;
     }
     case 'documents':
       return fmt.tp('fin.vf.block.documents', block.count);
@@ -128,7 +116,8 @@ function NotFiled({
   onMark: () => void;
 }) {
   const { t } = fmt;
-  const waits = view.blocks.length > 0;
+  // An account without statements up to the end is confirmed in the dialog; anything else waits.
+  const waits = view.blocks.some((b) => !quietBlock(b));
   return (
     <section
       className={cx(fin.card, waits && fin.qcard)}
@@ -155,11 +144,16 @@ function NotFiled({
           </button>
         </div>
       </div>
-      {waits ? (
+      {view.blocks.length > 0 ? (
         <div className={css.list} data-vat-filing-waits="">
           <div className={css.listHead}>{t('fin.vf.waitsOn')}</div>
           {view.blocks.map((b) => (
-            <div key={blockKey(b)} className={css.item} data-vat-block={b.kind}>
+            <div
+              key={blockKey(b)}
+              className={css.item}
+              data-vat-block={b.kind}
+              data-vat-block-quiet={quietBlock(b) ? '' : undefined}
+            >
               <Icon icon={AlertTriangle} size={16} />
               <span>{blockWords(b, fmt)}</span>
             </div>
@@ -193,7 +187,9 @@ function NotFiled({
             <Icon icon={Info} size={16} />
             <span>
               {t('fin.vf.opening', {
-                amount: fmt.money(view.openingBalance.balance, admin.baseCurrency),
+                accounts: view.openingBalance.accounts
+                  .map((a) => `${a.accountCode} ${fmt.money(a.balance, admin.baseCurrency)}`)
+                  .join(', '),
                 day: fmt.dayShort(view.openingBalance.asOf),
               })}
             </span>
@@ -261,7 +257,9 @@ function SettlementLines({
 /** How the payment stands, in words: to pay or to get back. */
 function paymentWords(filing: VatFilingRecord, admin: FinanceAdministration, fmt: FinanceFormat): string {
   const { t } = fmt;
-  const due = filing.fiveG ?? 0;
+  // Without a 5g Whombat can't tell what was due, so it never says “Nothing to pay”.
+  if (filing.payment === 'unknown' || filing.fiveG === null) return t('fin.vf.pay.unknown');
+  const due = filing.fiveG;
   if (filing.payment === 'nothing' || due === 0) return t('fin.vf.pay.nothing');
   const side = due < 0 ? 'get' : 'pay';
   if (filing.payment === 'part')
@@ -269,7 +267,7 @@ function paymentWords(filing: VatFilingRecord, admin: FinanceAdministration, fmt
       paid: fmt.money(Math.abs(filing.paid), admin.baseCurrency),
       amount: fmt.money(Math.abs(due), admin.baseCurrency),
     });
-  return t(`fin.vf.${side}.${filing.payment}`);
+  return t(filing.payment === 'paid' ? `fin.vf.${side}.paid` : `fin.vf.${side}.open`);
 }
 
 function Filed({
@@ -287,6 +285,7 @@ function Filed({
 }) {
   const { t } = fmt;
   const undo = useFinanceChange(burrow, api.finance.vatFilingUndo);
+  const [asking, setAsking] = useState(false);
   const s = filing.settlement;
   const correction = view.correction;
   return (
@@ -307,7 +306,13 @@ function Filed({
           {filing.settled ? (
             <StatusChip tone="ok">{t('fin.vf.settled')}</StatusChip>
           ) : (
-            <StatusChip tone={filing.payment === 'open' || filing.payment === 'part' ? 'warn' : 'plain'}>
+            <StatusChip
+              tone={
+                filing.fiveG !== null && (filing.payment === 'open' || filing.payment === 'part')
+                  ? 'warn'
+                  : 'plain'
+              }
+            >
               <span data-vat-payment={filing.payment}>{paymentWords(filing, admin, fmt)}</span>
             </StatusChip>
           )}
@@ -344,12 +349,7 @@ function Filed({
       {correction ? (
         <div className={css.pad} data-vat-correction={correction.rule}>
           <Notice warn>
-            <span>
-              {t(`fin.vf.correction.${correction.rule}`, {
-                amount: fmt.money(Math.abs(correction.difference), admin.baseCurrency),
-                day: correction.deadline ? fmt.dayShort(correction.deadline) : '',
-              })}
-            </span>
+            <span>{correctionWords(correction, admin.baseCurrency, fmt)}</span>
           </Notice>
         </div>
       ) : null}
@@ -360,11 +360,41 @@ function Filed({
           className={fin.linkish}
           data-vat-filing-undo=""
           disabled={undo.isPending}
-          onClick={() => undo.mutate({ body: { administrationId: admin.id, period: view.period } })}
+          onClick={() => setAsking(true)}
         >
           {t('fin.vf.undo')}
         </button>
       </div>
+      {asking ? (
+        <FinanceModal
+          title={t('fin.vf.undoAsk', { period: fmt.period(view.period) })}
+          onClose={() => setAsking(false)}
+        >
+          <div className={fin.modalBody} data-vat-undo-ask="">
+            <p className={fin.txt}>{t('fin.vf.undoLine')}</p>
+            <Refusal error={undo.error} />
+            <div className={fin.modalActions}>
+              <button type="button" className={fin.btn} onClick={() => setAsking(false)}>
+                {t('fin.cancel')}
+              </button>
+              <button
+                type="button"
+                className={cx(fin.btn, fin.primary)}
+                data-vat-undo-confirm=""
+                disabled={undo.isPending}
+                onClick={() =>
+                  undo.mutate(
+                    { body: { administrationId: admin.id, period: view.period } },
+                    { onSuccess: () => setAsking(false) },
+                  )
+                }
+              >
+                {t('fin.vf.undoConfirm')}
+              </button>
+            </div>
+          </div>
+        </FinanceModal>
+      ) : null}
     </section>
   );
 }
@@ -384,156 +414,22 @@ function LateDocuments({ view, fmt }: { view: FinanceVatFilingView; fmt: Finance
         </div>
       </div>
       {view.lateDocuments.map((d) => (
-        <div key={d.dossierId} className={fin.row} data-vat-late-document={d.dossierId}>
+        <div
+          key={d.dossierId}
+          className={fin.row}
+          data-vat-late-document={d.dossierId}
+          data-vat-late-asked={d.asked ? '' : undefined}
+        >
           <div className={fin.tx}>
-            <b>{[d.counterpartyName, d.invoiceNumber].filter(Boolean).join(' · ') || t('fin.open')}</b>
-            <small>
-              {t('fin.vf.lateLine', {
-                issued: fmt.dayShort(d.issueDate),
-                arrived: fmt.dayShort(d.arrivedOn),
-              })}
-            </small>
+            <b>
+              <DossierLink id={d.dossierId} className={fin.linkish}>
+                {[d.counterpartyName, d.invoiceNumber].filter(Boolean).join(' · ') || t('fin.open')}
+              </DossierLink>
+            </b>
+            <small>{lateDocumentLine(d, fmt)}</small>
           </div>
         </div>
       ))}
     </section>
-  );
-}
-
-/** The dialog: the day it was filed, who filed it, 5g as filed and the boxes filled in by hand. */
-function MarkFiled({
-  burrow,
-  admin,
-  view,
-  fmt,
-  onClose,
-}: {
-  burrow: string;
-  admin: FinanceAdministration;
-  view: FinanceVatFilingView;
-  fmt: FinanceFormat;
-  onClose: () => void;
-}) {
-  const { t } = fmt;
-  const day = today();
-  const file = useFinanceChange(burrow, api.finance.vatFile);
-  const [filedOn, setFiledOn] = useState(day > view.to ? day : addDays(view.to, 1));
-  const [filedBy, setFiledBy] = useState<VatFiledBy>(
-    admin.officialFiler === 'accountant' ? 'accountant' : 'owner',
-  );
-  const [fiveG, setFiveG] = useState(view.fiveGWhole === null ? '' : String(view.fiveGWhole / 100));
-  const [manual, setManual] = useState<Partial<Record<VatManualRubric, string>>>({});
-  const [problem, setProblem] = useState<string | null>(null);
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (filedOn <= view.to || filedOn > day) return setProblem(t('fin.vf.filedOnRange'));
-    const five = wholeEurosInput(fiveG);
-    const figures = MANUAL.flatMap((rubric) => {
-      const v = wholeEurosInput(manual[rubric] ?? '');
-      return v === null ? [] : [{ rubric, amount: v }];
-    });
-    if (five === 'invalid' || figures.some((f) => f.amount === 'invalid'))
-      return setProblem(t('fin.vf.wholeEuros'));
-    setProblem(null);
-    file.mutate(
-      {
-        body: {
-          administrationId: admin.id,
-          period: view.period,
-          filedOn,
-          filedBy,
-          fiveG: five,
-          manual: figures as { rubric: VatManualRubric; amount: number }[],
-          figuresKey: view.figuresKey,
-        },
-      },
-      { onSuccess: onClose },
-    );
-  };
-  return (
-    <FinanceModal
-      title={t('fin.vf.modalTitle', { period: fmt.period(view.period) })}
-      onClose={onClose}
-      width="md"
-    >
-      <form onSubmit={submit} className={fin.modalBody} data-vat-mark-form="">
-        <div className={cx(fin.form, fin.flush)}>
-          <div className={fin.fld}>
-            <label htmlFor="fin-vf-on">{t('fin.vf.filedOn')}</label>
-            <input
-              id="fin-vf-on"
-              className={fin.inp}
-              type="date"
-              min={addDays(view.to, 1)}
-              max={day}
-              value={filedOn}
-              onChange={(e) => setFiledOn(e.target.value)}
-            />
-          </div>
-          <div className={fin.fld}>
-            <label htmlFor="fin-vf-5g">{t('fin.vf.fiveG')}</label>
-            <input
-              id="fin-vf-5g"
-              className={cx(fin.inp, fin.inpNum)}
-              inputMode="numeric"
-              value={fiveG}
-              onChange={(e) => setFiveG(e.target.value)}
-            />
-            {view.fiveGWhole !== null ? (
-              <div className={fin.hint}>
-                {t('fin.vf.fiveGHint', { amount: fmt.whole(view.fiveGWhole / 100) })}
-              </div>
-            ) : null}
-          </div>
-          {/* Not a field: a field's label style would undo the choice cards' own. */}
-          <div className={fin.full}>
-            <span className={fin.fldLabel}>{t('fin.vf.who')}</span>
-            <ChoiceList label={t('fin.vf.who')} flush>
-              {(['owner', 'accountant'] as const).map((who) => (
-                <ChoiceOption
-                  key={who}
-                  name="fin-vf-who"
-                  checked={filedBy === who}
-                  onChoose={() => setFiledBy(who)}
-                >
-                  {t(who === 'owner' ? 'fin.vf.byOwner' : 'fin.vf.byAccountant')}
-                </ChoiceOption>
-              ))}
-            </ChoiceList>
-          </div>
-          <div className={cx(fin.fld, fin.full)}>
-            <span className={fin.fldLabel}>{t('fin.vf.manual')}</span>
-            <div className={css.manual}>
-              {MANUAL.map((rubric) => (
-                <label key={rubric} className={css.manualBox}>
-                  <span className={cx(fin.code, fin.codeInk)}>{rubric}</span>
-                  <input
-                    className={cx(fin.inp, fin.inpNum)}
-                    inputMode="numeric"
-                    aria-label={rubric}
-                    value={manual[rubric] ?? ''}
-                    onChange={(e) => setManual((m) => ({ ...m, [rubric]: e.target.value }))}
-                  />
-                </label>
-              ))}
-            </div>
-            <div className={fin.hint}>{t('fin.vf.manualHint')}</div>
-          </div>
-        </div>
-        <Notice>
-          <span>{t('fin.vf.note')}</span>
-        </Notice>
-        {problem ? <p className={fin.formError}>{problem}</p> : null}
-        <Refusal error={file.error} />
-        <div className={fin.modalActions}>
-          <button type="button" className={fin.btn} onClick={onClose}>
-            {t('fin.cancel')}
-          </button>
-          <button type="submit" className={cx(fin.btn, fin.primary)} disabled={file.isPending}>
-            {t('fin.vf.confirm')}
-          </button>
-        </div>
-      </form>
-    </FinanceModal>
   );
 }

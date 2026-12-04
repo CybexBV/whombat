@@ -1490,6 +1490,14 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         const r = vatFiling.setAssessment(await body(req), today());
         return r ? json(r) : notFound();
       }
+      case f.dossierArrival.id: {
+        const r = vatFiling.arrival(q('dossierId') as string, today());
+        return r ? json(r) : notFound();
+      }
+      case f.dossierArrivalSet.id: {
+        const r = vatFiling.setArrival(await body(req), today());
+        return r ? json(r) : notFound();
+      }
       default:
         return refuse(501, 'not_implemented', 'not_built');
     }

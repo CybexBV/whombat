@@ -11,9 +11,9 @@ import { formatFiscalYearLabel } from '@whombat/core/finance';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import type { FinanceFormat } from './format';
+import { decimalText, typedAmount } from './model';
 import { FinanceModal, fin, Refusal } from './parts';
 import css from './SetAside.module.css';
-import { wholeEurosInput } from './VatFiling';
 
 export function SetAside({
   burrow,
@@ -119,7 +119,13 @@ function AssessmentsModal({
   );
 }
 
-const euros = (cents: number | undefined) => (cents === undefined ? '' : String(Math.round(cents / 100)));
+/** An amount to type over: whole euros as they are, cents in the page's notation. */
+const amountField = (cents: number | undefined, locale: string) =>
+  cents === undefined ? '' : cents % 100 === 0 ? String(cents / 100) : decimalText(cents, locale);
+
+/** A typed amount in cents, read as the page writes amounts: null when empty, `invalid` when it isn't one. */
+const typedOrEmpty = (text: string, locale: string): number | null | 'invalid' =>
+  text.trim() === '' ? null : (typedAmount(text, locale) ?? 'invalid');
 
 function YearRow({
   burrow,
@@ -139,15 +145,15 @@ function YearRow({
   const { t } = fmt;
   const set = useFinanceChange(burrow, api.finance.taxAssessmentSet);
   const item = data.items.find((i) => i.from === year.from);
-  const [amount, setAmount] = useState(euros(item?.amount));
-  const [paid, setPaid] = useState(euros(item?.paidFromBooks ? undefined : item?.paid));
+  const [amount, setAmount] = useState(amountField(item?.amount, fmt.locale));
+  const [paid, setPaid] = useState(amountField(item?.paidFromBooks ? undefined : item?.paid, fmt.locale));
   const [problem, setProblem] = useState(false);
   const label = t('fin.aside.year', { year: formatFiscalYearLabel(year) });
   const id = `fin-aside-${year.from}`;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const a = wholeEurosInput(amount);
-    const p = kind === 'income_tax' ? wholeEurosInput(paid) : null;
+    const a = typedOrEmpty(amount, fmt.locale);
+    const p = kind === 'income_tax' ? typedOrEmpty(paid, fmt.locale) : null;
     if (a === 'invalid' || p === 'invalid' || (a !== null && a < 0) || (p !== null && p < 0))
       return setProblem(true);
     setProblem(false);
@@ -169,7 +175,7 @@ function YearRow({
         <input
           id={`${id}-amount`}
           className={cx(fin.inp, fin.inpNum)}
-          inputMode="numeric"
+          inputMode="decimal"
           value={amount}
           onChange={(e) => setAmount(e.target.value)}
         />
@@ -180,7 +186,7 @@ function YearRow({
           <input
             id={`${id}-paid`}
             className={cx(fin.inp, fin.inpNum)}
-            inputMode="numeric"
+            inputMode="decimal"
             value={paid}
             onChange={(e) => setPaid(e.target.value)}
           />
@@ -193,7 +199,7 @@ function YearRow({
       <button type="submit" className={cx(fin.btn, fin.small)} disabled={set.isPending}>
         {set.isPending ? t('fin.saving') : t('fin.save')}
       </button>
-      {problem ? <p className={cx(fin.formError, css.wide)}>{t('fin.vf.wholeEuros')}</p> : null}
+      {problem ? <p className={cx(fin.formError, css.wide)}>{t('fin.aside.invalid')}</p> : null}
       <div className={css.wide}>
         <Refusal error={set.error} />
       </div>

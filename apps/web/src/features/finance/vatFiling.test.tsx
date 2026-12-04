@@ -2,18 +2,22 @@
  * Web tests for the VAT return marked filed and *Keep aside for tax* (`FINANCE_VAT_FILED_MINOR`):
  * - Reports → VAT return shows *Mark as filed* with the settlement Whombat will draft, waits while something stands in
  *   the way, sends the figures as read and shows the return as filed; an older box shows none of it;
- * - Overview → a business's card shows what to keep aside, and its assessments dialog sends whole euros as cents;
- * - typed whole euros read the same way everywhere.
+ * - the dialog files the figures it showed, says when they changed while it was open, reads amounts as people type
+ *   them and says what a 5g that differs puts on suspense; *Not filed after all* asks first;
+ * - Overview → a business's card shows what to keep aside, and its assessments dialog sends amounts as cents;
+ * - a purchase invoice that arrived after its period asks the day it arrived;
+ * - the corporate tax year the picker shows is the one it sends.
  */
-import { waitFor, within } from '@testing-library/react';
+import { fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { FINANCE_VAT_FILED_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
-import { recordingWorld } from '../../test/recordingWorld';
+import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
-import { wholeEurosInput } from './VatFiling';
+import { vpbYearPick } from './BankAnswerModal';
+import { wholeEurosInput } from './vatFilingInput';
 
 pinMockDate();
 
@@ -45,12 +49,25 @@ function withProtocolMinor(services: AppServices, minor: number): AppServices {
   return services;
 }
 
-function open(url: string, minor = FINANCE_VAT_FILED_MINOR) {
-  const { fetch, calls } = recordingWorld({ finance: 'seeded' });
+function open(
+  url: string,
+  minor = FINANCE_VAT_FILED_MINOR,
+  answer?: (call: RecordedCall, response: Response) => Response | Promise<Response>,
+) {
+  const { fetch, calls } = recordingWorld({ finance: 'seeded' }, answer);
   const services = withProtocolMinor(mockedServices(fetch, { protocolMinor: minor }), minor);
   const app = renderApp(url, services);
-  return { app, calls };
+  return { app, calls, services };
 }
+
+const markForm = () =>
+  waitFor(() => {
+    const el = document.querySelector<HTMLFormElement>('[data-vat-mark-form]');
+    expect(el).toBeTruthy();
+    return el as HTMLFormElement;
+  });
+
+const filings = (calls: RecordedCall[]) => calls.filter((c) => c.path.endsWith('/finance/vat/filings'));
 
 const panel = async (state: 'open' | 'filed') =>
   waitFor(() => {
@@ -69,28 +86,87 @@ describe('Reports → VAT return: marked filed', () => {
     const mark = card.querySelector<HTMLButtonElement>('[data-vat-mark-filed]');
     expect(mark?.disabled).toBe(false);
     await user.click(mark as HTMLButtonElement);
-    const form = await waitFor(() => {
-      const el = document.querySelector<HTMLFormElement>('[data-vat-mark-form]');
-      expect(el).toBeTruthy();
-      return el as HTMLFormElement;
-    });
+    const form = await markForm();
+    expect(form.querySelector('[data-vat-suspense]')).toBeNull();
+    // Typed as people type it: €1,800 with cents written out, and a box filled in by hand.
+    const fiveG = within(form).getByLabelText(/5g/i);
+    await user.clear(fiveG);
+    await user.type(fiveG, '1800.00');
+    await user.type(within(form).getByLabelText('5d'), '2100.00');
+    // A 5g above the books' €1,361 puts the €439 between them on suspense, and the dialog says so.
+    expect(form.querySelector('[data-vat-suspense]')?.getAttribute('data-vat-suspense')).toBe('43900');
     await user.click(within(form).getByRole('button', { name: /mark as filed/i }));
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/finance/vat/filings'))).toBe(true));
-    const sent = calls.find((c) => c.path.endsWith('/finance/vat/filings'))?.body as Record<string, unknown>;
+    await waitFor(() => expect(filings(calls)).toHaveLength(1));
+    const sent = filings(calls)[0]?.body as Record<string, unknown>;
     expect(sent).toMatchObject({
       administrationId: HOLD,
       period: '2026-Q2',
-      fiveG: 136_100,
+      fiveG: 180_000,
+      manual: [{ rubric: '5d', amount: 210_000 }],
       figuresKey: expect.any(String),
     });
     expect(sent.filedOn).toBe('2026-09-23');
     const filed = await panel('filed');
     expect(filed.querySelector('[data-vat-settlement="draft"]')).toBeTruthy();
 
-    // Taken back, it can be marked again.
+    // Taken back after asking first, it can be marked again.
     await user.click(filed.querySelector('[data-vat-filing-undo]') as HTMLButtonElement);
+    const ask = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-vat-undo-ask]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    });
+    expect(calls.some((c) => c.path.endsWith('/finance/vat/filings/undo'))).toBe(false);
+    await user.click(ask.querySelector('[data-vat-undo-confirm]') as HTMLButtonElement);
     await panel('open');
     expect(calls.some((c) => c.path.endsWith('/finance/vat/filings/undo'))).toBe(true);
+  });
+
+  it('refuses cents in a box that takes whole euros', async () => {
+    const user = userEvent.setup();
+    const { calls } = open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`);
+    const card = await panel('open');
+    await user.click(card.querySelector('[data-vat-mark-filed]') as HTMLButtonElement);
+    const form = await markForm();
+    for (const typed of ['12.50', '12,50']) {
+      const fiveG = within(form).getByLabelText(/5g/i);
+      await user.clear(fiveG);
+      await user.type(fiveG, typed);
+      await user.click(within(form).getByRole('button', { name: /mark as filed/i }));
+      await waitFor(() => expect(form.querySelector('[data-vat-problem]')).toBeTruthy());
+    }
+    expect(filings(calls)).toHaveLength(0);
+  });
+
+  it('files the figures it showed: a change while it is open shows the new ones first', async () => {
+    const user = userEvent.setup();
+    let moved = false;
+    const { calls, services } = open(
+      `/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`,
+      FINANCE_VAT_FILED_MINOR,
+      async (call, response) => {
+        if (!moved || call.method !== 'GET' || !call.path.endsWith('/finance/vat/filings')) return response;
+        const view = await response.json();
+        return jsonAnswer({ ...view, figuresKey: 'fx-moved', fiveG: 150_000, fiveGWhole: 150_000 });
+      },
+    );
+    const card = await panel('open');
+    await user.click(card.querySelector('[data-vat-mark-filed]') as HTMLButtonElement);
+    const form = await markForm();
+    const shownKey = form.dataset.vatFigures;
+    // The books change while the form is open.
+    moved = true;
+    await services.queryClient.invalidateQueries();
+    await waitFor(() => expect(form.querySelector('[data-vat-figures-changed]')).toBeTruthy());
+    expect(form.dataset.vatFigures).toBe(shownKey);
+    const confirm = form.querySelector<HTMLButtonElement>('[data-vat-confirm]') as HTMLButtonElement;
+    await user.click(confirm);
+    expect(filings(calls)).toHaveLength(0);
+    await waitFor(() => expect(form.dataset.vatFigures).toBe('fx-moved'));
+    expect((within(form).getByLabelText(/5g/i) as HTMLInputElement).value).toBe('1500');
+    await user.click(within(form).getByRole('button', { name: /mark as filed/i }));
+    await waitFor(() => expect(filings(calls)).toHaveLength(1));
+    expect(filings(calls)[0]?.body).toMatchObject({ figuresKey: 'fx-moved', fiveG: 150_000 });
   });
 
   it('waits while a document of the period isn’t booked', async () => {
@@ -123,23 +199,71 @@ describe('Overview → keep aside for tax', () => {
       expect(el).toBeTruthy();
       return el as HTMLFormElement;
     });
-    await user.type(within(year).getAllByRole('textbox')[0] as HTMLElement, '12000');
-    await user.click(within(year).getByRole('button'));
-    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/finance/tax-assessments'))).toBe(true));
-    expect(calls.find((c) => c.path.endsWith('/finance/tax-assessments'))?.body).toMatchObject({
-      administrationId: HOLD,
-      kind: 'vpb',
-      from: '2026-01-01',
-      amount: 1_200_000,
+    const sent = () => calls.filter((c) => c.path.endsWith('/finance/tax-assessments'));
+    // As people type amounts: cents written out, and cents themselves.
+    for (const [typed, cents] of [
+      ['12000', 1_200_000],
+      ['2100.00', 210_000],
+      ['12.50', 1_250],
+    ] as const) {
+      const box = within(year).getAllByRole('textbox')[0] as HTMLElement;
+      await user.clear(box);
+      await user.type(box, typed);
+      await user.click(within(year).getByRole('button'));
+      await waitFor(() => expect(sent().at(-1)?.body).toMatchObject({ amount: cents }));
+    }
+    expect(sent().at(-1)?.body).toMatchObject({ administrationId: HOLD, kind: 'vpb', from: '2026-01-01' });
+  });
+});
+
+describe('a purchase invoice that arrived after its period', () => {
+  it('asks the day it arrived, filled in with the day Whombat got it', async () => {
+    const { calls } = open('/finance/documents/fds_fxacme');
+    const card = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-dossier-arrival="ask"]');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
     });
+    const day = card.querySelector<HTMLInputElement>('input[type="date"]') as HTMLInputElement;
+    expect(day.value).not.toBe('');
+    // It came in on its invoice date after all.
+    fireEvent.change(day, { target: { value: day.min } });
+    fireEvent.submit(card.querySelector('form') as HTMLFormElement);
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/finance/dossier-arrival'))).toBe(true));
+    expect(calls.find((c) => c.path.endsWith('/finance/dossier-arrival'))?.body).toEqual({
+      dossierId: 'fds_fxacme',
+      arrivedOn: day.min,
+    });
+    await waitFor(() => expect(document.querySelector('[data-dossier-arrival="on_time"]')).toBeTruthy());
+  });
+});
+
+describe('the corporate tax year a payment reference names', () => {
+  it('is among the picker’s years, so the year shown is the year sent', () => {
+    const year = (y: number) => ({ from: `${y}-01-01`, to: `${y}-12-31` });
+    const choice = { defaultFiscalYear: year(2027), fiscalYears: [year(2026), year(2025)] };
+    const pick = vpbYearPick(choice, null);
+    const shown = pick.options.find((o) => o.value === pick.pickedKey);
+    expect(shown?.year).toEqual(year(2027));
+    expect(pick.chosen).toEqual(shown?.year);
+    expect(pick.options.map((o) => o.year.from.slice(0, 4))).toEqual(['2027', '2026', '2025']);
+    const other = vpbYearPick(choice, pick.options[2]?.value ?? null);
+    expect(other.chosen).toEqual(year(2025));
   });
 });
 
 describe('typed whole euros', () => {
-  it('reads whole euros as cents, empty as nothing, and refuses cents', () => {
-    expect(wholeEurosInput('1.361')).toBe(136_100);
-    expect(wholeEurosInput(' −250 ')).toBe(-25_000);
-    expect(wholeEurosInput('')).toBeNull();
-    expect(wholeEurosInput('12,50')).toBe('invalid');
+  it('reads amounts as the page writes them, and refuses cents', () => {
+    for (const locale of ['en-GB', 'nl-NL']) {
+      expect(wholeEurosInput('1800.00', locale), locale).toBe(180_000);
+      expect(wholeEurosInput('2100.00', locale), locale).toBe(210_000);
+      expect(wholeEurosInput('12.50', locale), locale).toBe('invalid');
+      expect(wholeEurosInput('12,50', locale), locale).toBe('invalid');
+      expect(wholeEurosInput(' −250 ', locale), locale).toBe(-25_000);
+      expect(wholeEurosInput('', locale), locale).toBeNull();
+    }
+    // A dot before three digits groups thousands in Dutch; in English it is €1.80, which isn't whole.
+    expect(wholeEurosInput('1.800', 'nl-NL')).toBe(180_000);
+    expect(wholeEurosInput('1.800', 'en-GB')).toBe('invalid');
   });
 });

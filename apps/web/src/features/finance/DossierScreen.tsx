@@ -27,11 +27,12 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
-import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_PRIVATE_MINOR, FINANCE_VAT_FILED_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
@@ -95,7 +96,10 @@ export function DossierScreen({
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const approve = useApproveProposal(burrow);
-  const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
+  const protocol = useSessionProtocol();
+  const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
+  // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
+  const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const error = act.error ?? route.error ?? approve.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
@@ -314,6 +318,18 @@ export function DossierScreen({
               onLooksRight={() => doAct({ action: 'ready', expectedVersion: dossier.version })}
             />
           )}
+          {arrivalOn &&
+          !dossier.setAside &&
+          dossier.administrationId &&
+          (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
+            <DossierArrival
+              burrow={burrow}
+              dossierId={dossier.id}
+              issueDate={dossier.fields.issueDate}
+              booked={dossier.status === 'booked'}
+              fmt={fmt}
+            />
+          ) : null}
           <section className={fin.card} data-finance-fields="">
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>
