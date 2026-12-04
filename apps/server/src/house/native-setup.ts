@@ -4,14 +4,16 @@
  *
  * - Opening Add a source or beginning a setup asks the manager to start the house service (its marker) and waits a
  *   short while for it to answer.
- * - A setup is bound to the owner, their burrow and the session that began it: it is cancelled in the house service
- *   when that session closes or after 15 minutes without a turn (closing any pairing window).
+ * - A setup is bound to the owner and their burrow. It is cancelled in the house service (closing any pairing window)
+ *   2 minutes after the session that runs it ends, unless the owner carries on from a new session (a phone's connection
+ *   dropping for a moment), and after 15 minutes without a turn while no setup file is arriving for it.
+ * - While a restored box waits in quarantine, Add a source answers `paused_for_restore` at once.
  * - Files up to `HOUSE_SETUP_INLINE_FILE_MAX_BYTES` (32 KiB) may be passed inline in `house.native.setupContinue`;
  *   larger ones (a KNX `.knxproj` up to 64 MiB) use the chunked upload target `{ type: 'house-setup-file', burrow,
  *   setupId, name }`, one at a time per box, and reach the house service in pieces read from disk.
  */
 import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, statSync } from 'node:fs';
 import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
@@ -44,6 +46,8 @@ import { houseServiceFor } from './service';
 
 /** A setup with no turn for this long is over: the house service is told to cancel it. */
 export const SETUP_SESSION_TTL_MS = 15 * 60_000;
+/** A setup whose session ended waits this long for its owner to carry on from a new one. */
+export const SETUP_SESSION_GONE_MS = 2 * 60_000;
 /** A setup file upload with no new piece for this long is abandoned: another may start, and the sweep removes it. */
 export const SETUP_UPLOAD_IDLE_MS = 2 * 60_000;
 const UPLOAD_PREFIX = 'hsetup_';
@@ -53,7 +57,7 @@ interface ActiveSetupRecord {
   setupId: string;
   burrowId: string;
   ownerPrincipalId: string;
-  /** The session that began it; null when begun outside a session (the assistant, tests). */
+  /** The session that runs it (the last one to take a turn); null outside a session (the assistant, tests). */
   sessionKey: string | null;
   /** The step the house service waits on now (how long the next turn may take, whether a file is due). */
   step: HouseSetupStep | null;
@@ -68,6 +72,54 @@ interface ActiveUpload {
 
 const setupRegistries = new WeakMap<Services, Map<string, ActiveSetupRecord>>();
 const activeUploads = new WeakMap<Services, ActiveUpload>();
+/** Sessions that ended lately, with when: a turn they began may still answer after it. */
+const endedSessions = new WeakMap<Services, Map<string, number>>();
+
+function endedSessionsFor(services: Services): Map<string, number> {
+  let map = endedSessions.get(services);
+  if (!map) {
+    map = new Map();
+    endedSessions.set(services, map);
+  }
+  return map;
+}
+
+/** When a setup run from `sessionKey` ends without a new turn: 15 minutes on, or 2 minutes after its session ended. */
+function expiryFor(services: Services, sessionKey: string | null, now: number): number {
+  const endedAt = sessionKey ? endedSessions.get(services)?.get(sessionKey) : undefined;
+  return endedAt === undefined
+    ? now + SETUP_SESSION_TTL_MS
+    : Math.min(now + SETUP_SESSION_TTL_MS, endedAt + SETUP_SESSION_GONE_MS);
+}
+
+/**
+ * A setup file still arriving keeps its setup: the person is busy with it, not gone. Pieces land in the partial file,
+ * so its time of change says when the last one came (the box's real clock, as the file system's).
+ */
+function keptByUpload(services: Services, setupId: string): boolean {
+  const upload = activeUploads.get(services);
+  if (upload?.setupId !== setupId) return false;
+  const info = statSync(upload.path, { throwIfNoEntry: false });
+  return info !== undefined && Date.now() - info.mtimeMs < SETUP_UPLOAD_IDLE_MS;
+}
+
+/** Whether a setup is over at `now`; one whose file is still arriving gets more time instead. */
+function setupOver(services: Services, rec: ActiveSetupRecord, now: number): boolean {
+  if (rec.expiresAt > now) return false;
+  if (!keptByUpload(services, rec.setupId)) return true;
+  rec.expiresAt = now + SETUP_UPLOAD_IDLE_MS;
+  return false;
+}
+
+/** The setups still open: a hub's removal leaves the house service running for them. */
+function openSetupCount(services: Services): number {
+  const now = services.clock().getTime();
+  let open = 0;
+  for (const rec of setupRegistries.get(services)?.values() ?? []) {
+    if (!setupOver(services, rec, now)) open++;
+  }
+  return open;
+}
 
 function setupRegistryFor(services: Services): Map<string, ActiveSetupRecord> {
   let map = setupRegistries.get(services);
@@ -94,7 +146,7 @@ function cancelInService(services: Services, setupId: string): void {
   });
 }
 
-/** Cancels the setups whose 15 minutes ran out; the housekeeping round runs it every minute. */
+/** Cancels the setups whose time ran out; the housekeeping round runs it every 30 seconds. */
 export function sweepExpiredHouseSetups(
   services: Services,
   now: number = services.clock().getTime(),
@@ -102,34 +154,47 @@ export function sweepExpiredHouseSetups(
   const reg = setupRegistryFor(services);
   let swept = 0;
   for (const [id, rec] of reg) {
-    if (rec.expiresAt > now) continue;
+    if (!setupOver(services, rec, now)) continue;
     reg.delete(id);
     cancelInService(services, id);
     swept++;
   }
+  // No turn outlasts a setup's 15 minutes: an ended session older than that can't answer one any more.
+  const ended = endedSessions.get(services);
+  for (const [key, at] of ended ?? []) {
+    if (now - at > SETUP_SESSION_TTL_MS) ended?.delete(key);
+  }
   return swept;
 }
 
-/** Cancels every setup the closing session began. */
-export function cancelSessionHouseSetups(services: Services, sessionKey: string): void {
-  const reg = setupRegistries.get(services);
-  if (!reg) return;
-  for (const [id, rec] of reg) {
-    if (rec.sessionKey !== sessionKey) continue;
-    reg.delete(id);
-    cancelInService(services, id);
+/**
+ * The session ended: its setups wait 2 minutes for the owner to carry on from a new session (a phone's connection
+ * dropping for a moment), then the sweep cancels them.
+ */
+export function houseSetupSessionEnded(services: Services, sessionKey: string): void {
+  const now = services.clock().getTime();
+  endedSessionsFor(services).set(sessionKey, now);
+  for (const rec of setupRegistries.get(services)?.values() ?? []) {
+    if (rec.sessionKey === sessionKey) rec.expiresAt = Math.min(rec.expiresAt, now + SETUP_SESSION_GONE_MS);
   }
 }
 
+/** The owner took a turn from `sessionKey`: the setup runs from that session now, its time starts over. */
+function carryOn(services: Services, rec: ActiveSetupRecord, sessionKey: string | null): void {
+  if (sessionKey) rec.sessionKey = sessionKey;
+  rec.expiresAt = Math.max(rec.expiresAt, expiryFor(services, rec.sessionKey, services.clock().getTime()));
+}
+
 /**
- * Records where a setup stands after a turn. A turn answering after its setup was cancelled (the session closed, it
- * expired) leaves it cancelled.
+ * Records where a setup stands after a turn taken from `from.sessionKey`. A turn answering after its setup was
+ * cancelled (its session went, it expired) leaves it cancelled; one answering after its session ended keeps the 2
+ * minutes that session left it.
  */
 function updateSetupRecord(
   services: Services,
   access: BurrowAccess,
   turn: HouseSetupTurn,
-  begun: { sessionKey: string | null } | null,
+  from: { sessionKey: string | null; begun: boolean },
 ): void {
   const reg = setupRegistryFor(services);
   const existing = reg.get(turn.setupId);
@@ -138,17 +203,18 @@ function updateSetupRecord(
     reg.delete(turn.setupId);
     return;
   }
-  if (!existing && !begun) {
+  if (!existing && !from.begun) {
     cancelInService(services, turn.setupId);
     return;
   }
+  const sessionKey = from.sessionKey ?? existing?.sessionKey ?? null;
   reg.set(turn.setupId, {
     setupId: turn.setupId,
     burrowId: access.burrow.id,
     ownerPrincipalId: access.principal.id,
-    sessionKey: existing?.sessionKey ?? begun?.sessionKey ?? null,
+    sessionKey,
     step: nextStep,
-    expiresAt: services.clock().getTime() + SETUP_SESSION_TTL_MS,
+    expiresAt: expiryFor(services, sessionKey, services.clock().getTime()),
   });
 }
 
@@ -164,14 +230,26 @@ function unavailable(message = 'The house service is not answering just now.'): 
   return new ApiError('conflict', message, { details: { code: 'house_service_unavailable' } });
 }
 
+function pausedForRestore(): ApiError {
+  return new ApiError(
+    'conflict',
+    'This Whombat was just restored. Smart home control waits until it is checked.',
+    {
+      details: { code: 'paused_for_restore' },
+    },
+  );
+}
+
 function mapHouseRpcError(err: unknown): never {
   if (err instanceof ApiError) throw err;
   if (err instanceof HouseServiceRpcError) {
     switch (err.code) {
+      case 'paused':
+        // The house service pauses only while a restored box waits in quarantine.
+        throw pausedForRestore();
       case 'house_service_unavailable':
       case 'connection_lost':
       case 'timeout':
-      case 'paused':
         throw unavailable(err.message);
       case 'setup_not_found':
         throw new ApiError('not_found', err.message, {
@@ -204,6 +282,8 @@ function mapHouseRpcError(err: unknown): never {
 async function startHouseService(services: Services): Promise<void> {
   const svc = houseServiceFor(services);
   if (!svc.native.isConfigured) throw unavailable('The house service is not configured on this Whombat.');
+  // A restored box controls nothing until it is checked: say so now rather than wait for a paused house service.
+  if (services.maintenance.quarantined) throw pausedForRestore();
   await wantHouseService(services);
   if (await svc.native.awaitConnected(svc.native.startWaitMs)) return;
   throw new ApiError('conflict', 'The house service is starting. Try again in a moment.', {
@@ -317,7 +397,7 @@ export async function beginHouseNativeSetup(
   const svc = houseServiceFor(services);
   try {
     const turn = await svc.native.setupBegin(input);
-    updateSetupRecord(services, access, turn, { sessionKey: sessionKey ?? null });
+    updateSetupRecord(services, access, turn, { sessionKey: sessionKey ?? null, begun: true });
     return turn;
   } catch (err) {
     mapHouseRpcError(err);
@@ -327,7 +407,7 @@ export async function beginHouseNativeSetup(
 function assertOwnedSetup(services: Services, access: BurrowAccess, setupId: string): ActiveSetupRecord {
   const reg = setupRegistryFor(services);
   const rec = reg.get(setupId);
-  if (rec && rec.expiresAt <= services.clock().getTime()) {
+  if (rec && setupOver(services, rec, services.clock().getTime())) {
     reg.delete(setupId);
     cancelInService(services, setupId);
   }
@@ -347,11 +427,13 @@ export async function continueHouseNativeSetup(
   setupId: string,
   answer: HouseSetupAnswer,
   protocolMinor?: number,
+  sessionKey?: string,
 ): Promise<HouseSetupTurn> {
   if (!protocolKnowsHouseNative(protocolMinor)) throw notFound('House');
   await requireHouseOwner(services.db, access);
   await requireHouseServiceReleaseGate(services);
   const rec = assertOwnedSetup(services, access, setupId);
+  carryOn(services, rec, sessionKey ?? null);
 
   if (answer.kind === 'file') {
     // Base64's length tells the size without decoding the file.
@@ -375,7 +457,7 @@ export async function continueHouseNativeSetup(
   const svc = houseServiceFor(services);
   try {
     const turn = await svc.native.setupContinue(setupId, answer, houseServerSetupTurnWaitMs(rec.step));
-    updateSetupRecord(services, access, turn, null);
+    updateSetupRecord(services, access, turn, { sessionKey: sessionKey ?? null, begun: false });
     return turn;
   } catch (err) {
     mapHouseRpcError(err);
@@ -441,9 +523,10 @@ export async function removeHouseNativeInstance(
   );
   const detachedFromHouse = detached.status === 'ok' && detached.result.detached;
 
-  // Ask the house service what it still runs; without an answer the marker stays.
+  // Ask the house service what it still runs; without an answer the marker stays, and so it does for another hub's
+  // setup still open.
   const left = await svc.native.status().catch(() => null);
-  if (left) await releaseHouseServiceIfUnused(services, left.instances.length);
+  if (left) await releaseHouseServiceIfUnused(services, left.instances.length + openSetupCount(services));
 
   if (!removedFromService && !detachedFromHouse) {
     throw new ApiError('not_found', 'That smart home device or hub was not found.', {
@@ -494,6 +577,13 @@ export async function removeHouseNativeDevice(
   try {
     answer = await svc.native.removeDevice(src.nativeInstanceId, dev.externalId);
   } catch (err) {
+    // Sent and then cut off, no answer in time, or one that can't be read: the device may have let go already. It
+    // stays in the house; asking again finishes it (the house service says `forgotten` for a device it no longer has).
+    const unanswered =
+      err instanceof HouseServiceRpcError
+        ? err.code === 'timeout' || err.code === 'connection_lost'
+        : !(err instanceof ApiError);
+    if (unanswered) return { removed: false, outcome: 'not_confirmed', detail: null };
     mapHouseRpcError(err);
   }
   if (answer.outcome === 'refused' || !answer.removed) {
@@ -586,6 +676,7 @@ export async function houseSetupFileUploadTarget(
   await requireHouseOwner(services.db, access);
   await requireHouseServiceReleaseGate(services);
   const rec = assertOwnedSetup(services, access, target.setupId);
+  carryOn(services, rec, sessionPrincipal.sessionKey ?? null);
 
   const maxBytes = fileMaxBytesOf(rec.step);
   if (maxBytes === null) {
@@ -636,7 +727,10 @@ export async function houseSetupFileUploadTarget(
         } catch (err) {
           mapHouseRpcError(err);
         }
-        updateSetupRecord(services, access, turn, null);
+        updateSetupRecord(services, access, turn, {
+          sessionKey: sessionPrincipal.sessionKey ?? null,
+          begun: false,
+        });
         return { turn, sha256: got.sha256 };
       } finally {
         await dropUpload(services, key, path);

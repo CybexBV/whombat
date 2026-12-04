@@ -187,7 +187,6 @@ export function deviceNeedsClass(
         haDomain: c.meta.haDomain,
         name: c.name,
         entityId: c.entityId,
-        deviceName: dev.engine === 'native' ? dev.name : null,
         roomName,
         readOnly: c.readOnly || sourceReadOnly,
         needsCode: c.meta.needsCode,

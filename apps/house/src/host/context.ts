@@ -1,5 +1,16 @@
 // IntegrationContext factory, discovery scan runner, staging dir helpers, and abort-deadline runner.
-import { chmodSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  constants as fsConstants,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type HouseIntegrationId, HouseNativeFound } from '@whombat/core';
 import type {
@@ -241,7 +252,10 @@ export async function stopInstanceWithTimeout(
   let timer: NodeJS.Timeout | null = null;
   try {
     await Promise.race([
-      instance.stop().catch(() => undefined),
+      // A `stop()` that throws at once must not stop the host from restarting or removing the instance.
+      Promise.resolve()
+        .then(() => instance.stop())
+        .catch(() => undefined),
       new Promise<void>((resolve) => {
         timer = setTimeout(resolve, timeoutMs);
         timer.unref?.();
@@ -250,6 +264,21 @@ export async function stopInstanceWithTimeout(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+/** Makes a folder's entries (a rename into it) last through a power cut. */
+function syncFolder(dirPath: string): void {
+  const fd = openSync(dirPath, fsConstants.O_RDONLY | fsConstants.O_DIRECTORY);
+  try {
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** What setups of an earlier run left (a crash, a power cut): nobody finishes them, so they go at start. */
+export function clearStagingDataDirs(stateDir: string): void {
+  rmSync(join(stateDir, '.setup-staging'), { recursive: true, force: true });
 }
 
 export function createStagingDataDir(stateDir: string, setupId: string): string {
@@ -283,6 +312,9 @@ export function promoteStagingDataDir(
     const targetDir = store.instanceDataDir(instanceId);
     renameSync(stagingDataDir, targetDir);
     chmodSync(targetDir, 0o700);
+    // The instance is stored already: its folder must be there after a power cut too.
+    syncFolder(targetDir);
+    syncFolder(dataRoot);
   } else {
     cleanupStagingDataDir(stagingDataDir);
     store.ensureInstanceDataDir(instanceId);
