@@ -124,7 +124,6 @@ const IGNORED_DOMAINS = new Set([
   'todo',
   'calendar',
   'persistent_notification',
-  'event',
   'tag',
   'device_tracker',
   'group',
@@ -224,6 +223,7 @@ export function mapHaDomainToKind(domain: string, deviceClass: string | null): H
       return 'media';
     case 'button':
     case 'input_button':
+    case 'event':
       return 'button';
     case 'scene':
     case 'script':
@@ -357,6 +357,21 @@ function buildCapabilityMeta(input: {
     const optsRaw = Array.isArray(a.options) ? a.options : Array.isArray(caps.options) ? caps.options : null;
     if (optsRaw) {
       meta.options = optsRaw.filter((o): o is string => typeof o === 'string').slice(0, 64);
+    }
+  }
+
+  if (input.domain === 'event') {
+    const evTypesRaw = Array.isArray(a.event_types)
+      ? a.event_types
+      : Array.isArray(caps.event_types)
+        ? caps.event_types
+        : null;
+    if (evTypesRaw) {
+      const types = evTypesRaw
+        .filter((t): t is string => typeof t === 'string' && t.trim().length > 0)
+        .map((t) => t.trim().slice(0, 64))
+        .slice(0, 32);
+      if (types.length > 0) meta.eventTypes = types;
     }
   }
 
@@ -592,7 +607,7 @@ export function mapHaRegistries(input: {
       ambiguous: duplicate,
       kind,
       name: capName,
-      readOnly: isReading || Boolean(meta.needsCode),
+      readOnly: isReading || domain === 'event' || Boolean(meta.needsCode),
       meta,
       position: bucket.capabilities.length,
     });
@@ -641,7 +656,7 @@ export function mapHaRegistries(input: {
           ambiguous: false,
           kind,
           name: capName,
-          readOnly: isReading || Boolean(meta.needsCode),
+          readOnly: isReading || domain === 'event' || Boolean(meta.needsCode),
           meta,
           position: 0,
         },
@@ -893,7 +908,8 @@ export function haStateToCapabilityState(
     }
   } else if (kind === 'button') {
     if (available && s !== 'unknown') {
-      const isPressButton = meta.haDomain === 'button' || meta.haDomain === 'input_button';
+      const isPressButton =
+        meta.haDomain === 'button' || meta.haDomain === 'input_button' || meta.haDomain === 'event';
       if ((isPressButton || !meta.haDomain) && /^\d{4}-\d{2}-\d{2}T/.test(s)) {
         const parsed = Date.parse(s);
         if (Number.isFinite(parsed)) {
@@ -902,6 +918,10 @@ export function haStateToCapabilityState(
       } else if (!isPressButton) {
         const numeric = Number(s);
         state.value = s !== '' && Number.isFinite(numeric) ? numeric : s.slice(0, 200);
+      }
+      if (meta.haDomain === 'event') {
+        const evType = str(a.event_type);
+        if (evType) state.lastEventKind = evType.slice(0, 64);
       }
     }
   }

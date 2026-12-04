@@ -32,6 +32,7 @@ import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { VictronRead } from '../things/kinds/home/victron';
 import { KIND_MAX_BYTES } from '../things/kinds/read';
+import { isBaseHouseCapability } from './base-capabilities';
 import { applyHaEntityEvent, HA_SUBSCRIBE_BATCH_SIZE, HomeAssistantBridgeEngine } from './ha-bridge';
 import {
   diffSourceDiscovery,
@@ -477,6 +478,97 @@ describe('Home Assistant registry mapping (real 2026.11 payload shapes)', () => 
       { name: 'Noor', id: 'ha_u_noor' },
       { name: 'Sam', id: 'ha_u_sam' },
     ]);
+  });
+
+  it('maps Home Assistant event.* Hue dimmer entities to read-only button capabilities with event types and live kind', () => {
+    const dimDev: RawHaDevice = {
+      id: 'ha_dev_dimmer_1',
+      name: 'Hue Dimmer Switch',
+      name_by_user: 'Keuken dimmer',
+      area_id: 'keuken',
+    };
+    const dimEnt: RawHaEntity = {
+      id: 'reg_keuken_dimmer_on',
+      entity_id: 'event.keuken_dimmer_button_1',
+      device_id: 'ha_dev_dimmer_1',
+      area_id: null,
+      name: 'Button 1',
+      platform: 'hue',
+      unique_id: 'hue_dimmer_btn_1',
+    };
+    const dimStates = haFullStatesToRawStates([
+      {
+        entity_id: 'event.keuken_dimmer_button_1',
+        state: '2026-12-03T18:15:00.000+00:00',
+        attributes: {
+          device_class: 'button',
+          event_types: ['initial_press', 'short_release', 'double_short_release', 'long_press'],
+          event_type: 'double_short_release',
+          friendly_name: 'Keuken dimmer Button 1',
+        },
+        last_changed: '2026-12-03T18:15:00.000Z',
+        last_updated: '2026-12-03T18:15:00.000Z',
+      },
+    ]);
+
+    const discovery = mapHaRegistries({
+      floors: FLOORS,
+      areas: AREAS,
+      devices: [dimDev],
+      entities: [dimEnt],
+      states: dimStates,
+    });
+
+    const dimmer = discovery.devices.find((d) => d.deviceExternalId === 'ha_dev_dimmer_1');
+    expect(dimmer?.name).toBe('Keuken dimmer');
+    const cap = dimmer?.capabilities[0];
+    expect(cap).toMatchObject({
+      kind: 'button',
+      readOnly: true,
+      entityId: 'event.keuken_dimmer_button_1',
+      meta: expect.objectContaining({
+        haDomain: 'event',
+        eventTypes: ['initial_press', 'short_release', 'double_short_release', 'long_press'],
+      }),
+    });
+    if (!cap) throw new Error('expected mapped event.* capability');
+
+    const live = haStateToCapabilityState(
+      'button',
+      cap.meta,
+      dimStates['event.keuken_dimmer_button_1'] ?? null,
+      false,
+    );
+    expect(live.state).toMatchObject({
+      available: true,
+      lastPressedAt: '2026-12-03T18:15:00.000Z',
+      lastEventKind: 'double_short_release',
+    });
+
+    expect(
+      isBaseHouseCapability({
+        cap: {
+          id: 'hcp_dim',
+          kind: 'button',
+          name: 'Button 1',
+          entityId: 'event.keuken_dimmer_button_1',
+          readOnly: true,
+          meta: cap.meta,
+        },
+        dev: {
+          id: 'hdv_dim',
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+        },
+        sourceReadOnly: false,
+        roomName: 'Keuken',
+        insideSensorSet: new Set(),
+        forYouDeviceIds: new Set(),
+        sceneCapIds: new Set(),
+      }),
+    ).toBe(true);
   });
 
   it('preserves last_changed context across attribute-only updates (lu) and drops mismatched initial context', () => {

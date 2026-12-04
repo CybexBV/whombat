@@ -68,6 +68,12 @@ const HA_SRC = 'hsr_ha';
 const HALL = { device: 'hdv_hall', cap: 'hcp_hall' };
 const PORCH = { device: 'hdv_porch', cap: 'hcp_porch' };
 const SIREN = { device: 'hdv_siren', cap: 'hcp_siren' };
+const NATIVE_BTN = {
+  device: 'hdv_wall_btn',
+  cap: 'hcp_wall_btn',
+  ext: encodeNativeCapabilityId('wall', 'btn1'),
+};
+const HA_BTN = { device: 'hdv_ha_dimmer', cap: 'hcp_ha_dimmer', ext: 'event.hall_dimmer' };
 
 /** The house service as the server sees it through its socket: what it holds and what it answers. */
 class FakeHouseService {
@@ -233,6 +239,8 @@ async function seedHouse(): Promise<void> {
       device(HALL.device, NATIVE_SRC, 'native', 'Hall light'),
       device(PORCH.device, HA_SRC, 'homeassistant', 'Porch light'),
       device(SIREN.device, HA_SRC, 'homeassistant', 'Garden siren'),
+      device(NATIVE_BTN.device, NATIVE_SRC, 'native', 'Wall switch'),
+      device(HA_BTN.device, HA_SRC, 'homeassistant', 'Hall dimmer'),
     ]);
   await db.insert(houseCapabilities).values([
     {
@@ -270,6 +278,33 @@ async function seedHouse(): Promise<void> {
       externalId: 'siren.garden',
       entityId: 'siren.garden',
       meta: { ...BARE_META, haDomain: 'siren' },
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      id: NATIVE_BTN.cap,
+      houseId: HOUSE,
+      deviceId: NATIVE_BTN.device,
+      sourceId: NATIVE_SRC,
+      kind: 'button',
+      name: 'Button 1',
+      readOnly: true,
+      externalId: NATIVE_BTN.ext,
+      meta: { ...BARE_META, eventTypes: ['short_press', 'double_press', 'long_press'] },
+      createdAt: at,
+      updatedAt: at,
+    },
+    {
+      id: HA_BTN.cap,
+      houseId: HOUSE,
+      deviceId: HA_BTN.device,
+      sourceId: HA_SRC,
+      kind: 'button',
+      name: 'Dimmer button 1',
+      readOnly: true,
+      externalId: HA_BTN.ext,
+      entityId: HA_BTN.ext,
+      meta: { ...BARE_META, haDomain: 'event', eventTypes: ['short_press', 'double_press'] },
       createdAt: at,
       updatedAt: at,
     },
@@ -799,5 +834,112 @@ describe('house automations', () => {
       planId: null,
       problems: [expect.stringContaining('siren')],
     });
+  });
+
+  it('preserves button event kinds on the server path for native and HA event.* presses and renders trigger_device', async () => {
+    const nativeBtnAuto = await w.publish(
+      def({
+        revision: 1,
+        triggers: [
+          {
+            kind: 'event',
+            deviceId: NATIVE_BTN.device,
+            capabilityId: NATIVE_BTN.cap,
+            eventKind: 'double_press',
+          },
+          {
+            kind: 'event',
+            deviceId: HA_BTN.device,
+            capabilityId: HA_BTN.cap,
+            eventKind: 'double_press',
+          },
+        ],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: PORCH.device,
+            capabilityId: PORCH.cap,
+            command: { kind: 'turn_on' },
+          },
+          {
+            kind: 'notify',
+            severity: 'info',
+            message: 'Pressed',
+            parts: [
+              { kind: 'trigger_device', field: 'name' },
+              { kind: 'text', text: ' in ' },
+              { kind: 'trigger_device', field: 'room' },
+              { kind: 'text', text: ' double pressed' },
+            ],
+          },
+        ],
+      }),
+      { name: 'Double press porch' },
+    );
+    await svc.idle();
+    expect((await own(nativeBtnAuto))?.owner).toBe('server');
+
+    const hs = houseServiceFor(w.services);
+    const nowMs = w.now().getTime();
+    const actsBefore = bridge.acts.length;
+
+    const capturedHooks: {
+      onStateChanged?: (sourceId: string) => void;
+      onDeviceEvent?: (sourceId: string, extId: string, kind: string, atMs: number) => void;
+    } = {};
+    const origBind = hs.bindAutomations.bind(hs);
+    hs.bindAutomations = (h) => {
+      if (h) {
+        capturedHooks.onStateChanged = h.onStateChanged;
+        capturedHooks.onDeviceEvent = h.onDeviceEvent;
+      }
+      origBind(h);
+    };
+    svc.close();
+    svc = startService();
+    await svc.settle(w.burrowId);
+    await svc.idle();
+
+    // HA short_press does NOT fire double_press
+    bridge.states.set(HA_BTN.ext, {
+      available: true,
+      stale: false,
+      lastChanged: new Date(nowMs + 1000).toISOString(),
+      lastPressedAt: new Date(nowMs + 1000).toISOString(),
+      lastEventKind: 'short_press',
+    });
+    capturedHooks.onStateChanged?.(HA_SRC);
+    await must(svc.serverEngineOf(w.burrowId)).flush();
+    await svc.idle();
+    expect(bridge.acts.length).toBe(actsBefore);
+
+    // HA double_press DOES fire double_press and names "Hall dimmer in Hall"
+    bridge.states.set(HA_BTN.ext, {
+      available: true,
+      stale: false,
+      lastChanged: new Date(nowMs + 2000).toISOString(),
+      lastPressedAt: new Date(nowMs + 2000).toISOString(),
+      lastEventKind: 'double_press',
+    });
+    capturedHooks.onStateChanged?.(HA_SRC);
+    await must(svc.serverEngineOf(w.burrowId)).flush();
+    await svc.idle();
+    expect(bridge.acts.length).toBe(actsBefore + 1);
+
+    // Native short_press does NOT fire double_press
+    capturedHooks.onDeviceEvent?.(NATIVE_SRC, NATIVE_BTN.ext, 'short_press', nowMs + 3000);
+    await must(svc.serverEngineOf(w.burrowId)).flush();
+    await svc.idle();
+    expect(bridge.acts.length).toBe(actsBefore + 1);
+
+    // Native double_press DOES fire double_press and posts "Wall switch in Hall double pressed"
+    capturedHooks.onDeviceEvent?.(NATIVE_SRC, NATIVE_BTN.ext, 'double_press', nowMs + 4000);
+    await must(svc.serverEngineOf(w.burrowId)).flush();
+    await svc.idle();
+    expect(bridge.acts.length).toBe(actsBefore + 2);
+
+    const posted = await w.services.db.select({ text: messages.text }).from(messages);
+    expect(posted.some((m) => m.text.includes('Hall dimmer in Hall double pressed'))).toBe(true);
+    expect(posted.some((m) => m.text.includes('Wall switch in Hall double pressed'))).toBe(true);
   });
 });

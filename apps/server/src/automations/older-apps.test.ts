@@ -19,6 +19,7 @@ import {
   decodeTolerant,
   HOUSE_AUTOMATIONS_EXTENDED_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
+  HOUSE_IMPORT_LEFTOVERS_MINOR,
   HOUSE_MOVING_MINOR,
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
@@ -955,5 +956,95 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
     expect(() => assertSceneEditableByMinor(withoutWhite, olderHouseApp)).not.toThrow();
     expect(() => assertSceneEditableByMinor(withWhite, HOUSE_AUTOMATIONS_EXTENDED_MINOR)).not.toThrow();
     expect(() => assertSceneEditableByMinor(withWhite, undefined)).not.toThrow();
+  });
+
+  it('hides minor-82 trigger_device parts, new helpers, and or-group checks from apps below HOUSE_IMPORT_LEFTOVERS_MINOR', () => {
+    const beforeLeftovers = HOUSE_IMPORT_LEFTOVERS_MINOR - 1;
+    const leftoverDef = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_chat',
+      triggers: [],
+      steps: [],
+      house: {
+        revision: 1,
+        mode: 'restart',
+        triggers: [
+          { kind: 'event', deviceId: 'hdv_dimmer', capabilityId: 'hcp_dimmer', eventKind: 'double_press' },
+        ],
+        conditions: [],
+        steps: [
+          {
+            kind: 'notify',
+            severity: 'info',
+            message: 'Pressed',
+            parts: [
+              { kind: 'trigger_device', field: 'name' },
+              { kind: 'text', text: ' pressed' },
+            ],
+          },
+        ],
+      },
+    });
+    const autoWithLeftovers: Automation = { ...automation, definition: leftoverDef, draft: null };
+    const oldGet = answerFor('automations.get', { automation: autoWithLeftovers }, beforeLeftovers) as {
+      automation: Automation;
+    };
+    expect(oldGet.automation.definition).toBeNull();
+    const newGet = answerFor(
+      'automations.get',
+      { automation: autoWithLeftovers },
+      HOUSE_IMPORT_LEFTOVERS_MINOR,
+    ) as { automation: Automation };
+    expect(newGet.automation.definition).toEqual(leftoverDef);
+
+    const detail = {
+      kind: 'automation' as const,
+      haEntityId: 'automation.or_demo',
+      haSourceId: 'or_demo',
+      name: 'Or demo',
+      status: 'can_move' as const,
+      topReasonCode: null,
+      changeCount: 0,
+      reasonCount: 0,
+      summary: {
+        triggers: [
+          { kind: 'helper' as const, helperName: 'House mode', change: 'select' as const, toText: 'Night' },
+        ],
+        conditions: [
+          {
+            kind: 'logic' as const,
+            operator: 'any' as const,
+            count: 2,
+            checks: [
+              { kind: 'state' as const, targetName: 'Hall lamp', values: ['on'] },
+              { kind: 'state' as const, targetName: 'Kitchen lamp', values: ['on'] },
+            ],
+          },
+        ],
+        steps: [
+          { kind: 'helper' as const, helperName: 'Door opens', operation: { op: 'number_reset' as const } },
+        ],
+      },
+      dependencies: [],
+      imported: null,
+      configReadable: true,
+      sourceMode: 'single',
+      changes: [],
+      reasons: [],
+      program: leftoverDef.house ?? null,
+      sequence: null,
+      helper: null,
+      scene: null,
+    };
+
+    const downgraded = downgradeHaProposalDetailForMinor(detail, beforeLeftovers);
+    expect(downgraded.program).toBeNull();
+    expect(downgraded.summary.conditions).toEqual([{ kind: 'logic', operator: 'any', count: 2 }]);
+    expect(downgraded.summary.triggers).toEqual([{ kind: 'event', targetName: 'House mode' }]);
+    expect(downgraded.summary.steps).toEqual([
+      { kind: 'helper', helperName: 'Door opens', operation: { op: 'number_set', value: 0 } },
+    ]);
+
+    expect(downgradeHaProposalDetailForMinor(detail, HOUSE_IMPORT_LEFTOVERS_MINOR)).toEqual(detail);
   });
 });

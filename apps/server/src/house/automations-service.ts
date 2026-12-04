@@ -193,6 +193,8 @@ export class HouseAutomationsService {
       onConnected: () => this.#background('sync the house service', () => this.syncHouseService()),
       onPush: (push) => this.#background('house service push', () => this.handlePush(push)),
       onStateChanged: (sourceId) => this.#stateChanged(sourceId),
+      onDeviceEvent: (sourceId, externalId, eventKind, atMs) =>
+        this.#deviceEvent(sourceId, externalId, eventKind, atMs),
       onAlarmChanged: (burrowId, change) => this.#alarmChanged(burrowId, change),
     });
     // Brought-over Home Assistant automations run here once turned on: turning one on adopts it into the Automations
@@ -863,6 +865,22 @@ export class HouseAutomationsService {
     return houseSpotOf(this.services.db, burrowId);
   }
 
+  /** A momentary native device event (button press, dimmer click, doorbell ring) with its exact kind. */
+  #deviceEvent(sourceId: string, externalId: string, eventKind: string, atMs: number): void {
+    for (const e of this.#engines.values()) {
+      if (!e.started) continue;
+      for (const cap of e.catalog.capabilities.values()) {
+        if (cap.sourceId !== sourceId || cap.externalId !== externalId || cap.ownAlarm) continue;
+        e.engine.onEvent({
+          deviceId: cap.info.deviceId,
+          capabilityId: cap.info.capabilityId,
+          eventKind,
+          at: atMs,
+        });
+      }
+    }
+  }
+
   /** A state the server engine should see: a source told us its states changed. */
   #stateChanged(sourceId: string): void {
     for (const e of this.#engines.values()) {
@@ -885,11 +903,13 @@ export class HouseAutomationsService {
         e.seen.set(key, json);
         const prev = before ? (JSON.parse(before) as HouseCapabilityState) : null;
         const pressed = reading.state.lastPressedAt;
-        if (pressed && pressed !== prev?.lastPressedAt) {
+        // Native sources deliver momentary events directly with their exact kind via `#deviceEvent`, so only
+        // bridge/polling sources (such as Home Assistant `event.*` / `button.*`) derive events from `lastPressedAt`.
+        if (cap.info.engine !== 'native' && pressed && pressed !== prev?.lastPressedAt) {
           e.engine.onEvent({
             deviceId: cap.info.deviceId,
             capabilityId: cap.info.capabilityId,
-            eventKind: 'press',
+            eventKind: reading.state.lastEventKind ?? 'press',
             at: Date.parse(pressed),
             contextId: reading.contextId,
           });

@@ -131,6 +131,8 @@ export interface HouseAutomationHooks {
   onConnected(): void;
   onPush(push: HouseServiceAutomationPush): void;
   onStateChanged(sourceId: string): void;
+  /** A native device emitted a momentary event (button press, dimmer click, doorbell ring) with its kind. */
+  onDeviceEvent?(sourceId: string, externalId: string, eventKind: string, atMs: number): void;
   /** Whombat's own alarm changed state: the state it changed to, and the automation that changed it, if one did. */
   onAlarmChanged?(burrowId: string, change: HouseAlarmChange): void;
 }
@@ -269,6 +271,9 @@ export class HouseService {
       onStateChanged: (sourceId, capabilityIds) => {
         houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.native, capabilityIds);
         void this.#onSourceStateChanged(sourceId, capabilityIds).catch(() => undefined);
+      },
+      onDeviceEvent: (sourceId, capabilityExtId, eventKind, atMs) => {
+        this.#automations?.onDeviceEvent?.(sourceId, capabilityExtId, eventKind, atMs);
       },
       onRegistryChanged: (sourceId) => {
         this.#triggerSync(sourceId);

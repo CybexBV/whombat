@@ -90,6 +90,8 @@ export interface NativeEngineOptions {
   startWaitMs?: number;
   /** `capabilityIds`: the native capability ids that changed (`encodeNativeCapabilityId`), when one push says. */
   onStateChanged?: (sourceId: string, capabilityIds?: readonly string[]) => void;
+  /** Momentary device event (button press, dimmer click, doorbell ring) with its exact event kind. */
+  onDeviceEvent?: (sourceId: string, capabilityExtId: string, eventKind: string, atMs: number) => void;
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string) => void;
   /**
@@ -253,6 +255,12 @@ export class NativeHouseEngine implements HouseEngine {
   /** How long a first Add a source waits for the house service to start. */
   readonly startWaitMs: number;
   readonly #onStateChanged?: (sourceId: string, capabilityIds?: readonly string[]) => void;
+  readonly #onDeviceEvent?: (
+    sourceId: string,
+    capabilityExtId: string,
+    eventKind: string,
+    atMs: number,
+  ) => void;
   readonly #onRegistryChanged?: (sourceId: string) => void;
   readonly #onHealthChanged?: (sourceId: string) => void;
   readonly #syncAutomations?: () => boolean;
@@ -308,6 +316,7 @@ export class NativeHouseEngine implements HouseEngine {
     this.startWaitMs = options.startWaitMs ?? DEFAULT_START_WAIT_MS;
     this.#reconnectBackoffMs = this.#reconnectFirstMs;
     this.#onStateChanged = options.onStateChanged;
+    this.#onDeviceEvent = options.onDeviceEvent;
     this.#onRegistryChanged = options.onRegistryChanged;
     this.#onHealthChanged = options.onHealthChanged;
     this.#syncAutomations = options.syncAutomations;
@@ -1182,12 +1191,15 @@ export class NativeHouseEngine implements HouseEngine {
         }
         const prev = stateMap.get(extId);
         const iso = new Date(push.deviceEvent.at).toISOString();
+        const eventKind = push.deviceEvent.kind.slice(0, 64);
         stateMap.set(extId, {
           ...(prev ?? { available: true, stale: false }),
           lastChanged: iso,
           lastPressedAt: iso,
+          lastEventKind: eventKind,
         });
         for (const sourceId of this.sourcesForInstance(push.instanceId)) {
+          this.#onDeviceEvent?.(sourceId, extId, eventKind, push.deviceEvent.at);
           this.#onStateChanged?.(sourceId, [extId]);
         }
         return;

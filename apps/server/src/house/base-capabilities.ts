@@ -110,6 +110,7 @@ export function isBaseHouseCapability(params: {
     forYouDeviceIds.has(dev.id) ||
     sceneCapIds.has(cap.id) ||
     cap.kind === 'climate' ||
+    (cap.kind === 'button' && cap.meta.haDomain === 'event') ||
     (cap.kind === 'sensor' && (cap.meta.deviceClass === 'temperature' || cap.meta.deviceClass === 'humidity'))
   );
 }
