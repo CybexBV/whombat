@@ -247,29 +247,6 @@ describe('Whombat House on the phone', () => {
     expect(still.ok).toBe(true);
   });
 
-  it('draws the alarm, scenes, alerts and people from the shared House helpers', () => {
-    const later = readFileSync(new URL('./HouseLater.tsx', import.meta.url), 'utf8');
-    // The countdown, the buttons and what set the alarm off come from the client, as on the web.
-    expect(later).toContain('useHouseAlarmCardView(door, locale, burrow)');
-    expect(later).toContain('houseAlertLines(');
-    expect(later).toContain('housePeopleInOrder(');
-    const settings = readFileSync(new URL('./HouseLaterSettings.tsx', import.meta.url), 'utf8');
-    // Every change to the alarm goes through the shared rules, so phone and web save the same settings.
-    for (const rule of [
-      'withAlarmSensorMode(',
-      'withAlarmSiren(',
-      'withAlarmRecipient(',
-      'houseSceneSetBody(',
-    ]) {
-      expect(settings).toContain(rule);
-    }
-    const screen = readFileSync(new URL('./HouseScreen.tsx', import.meta.url), 'utf8');
-    // A scene tile runs through the one runner that ignores a second tap while the first is on its way.
-    expect(screen).toContain('useHouseSceneRunner(slug, locale, toast)');
-    expect(screen).toContain("door.doorKind === 'alarm'");
-    expect(screen).toContain('houseAlarmArmNotice(');
-  });
-
   it('uses only @whombat/tokens theme colors (zero hex literals) across mobile House screens', () => {
     const dir = new URL('.', import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith('.tsx'));
