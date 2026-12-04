@@ -71,6 +71,22 @@ describe('house run records', () => {
     expect(stopped?.record).toMatchObject({ status: 'stopped', stopReason: 'revision_changed' });
   });
 
+  it('counts a run its own loop or step budget stopped as failed', () => {
+    const r = new HouseRunRecorder();
+    for (const reason of ['repeat_limit_reached', 'step_budget_exceeded'] as const) {
+      r.apply(start(`run_${reason}`));
+      const ended = r.apply({
+        kind: 'run_stopped',
+        runId: `run_${reason}`,
+        automationId: 'aut_garden',
+        sequenceId: null,
+        reason,
+        at: 1_400,
+      });
+      expect(ended?.record).toMatchObject({ status: 'failed', stopReason: reason });
+    }
+  });
+
   it('ignores events about runs it never saw start', () => {
     const r = new HouseRunRecorder();
     expect(

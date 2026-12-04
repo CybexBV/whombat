@@ -11,16 +11,26 @@ import type {
   RawHaStoredAutomation,
   RawHaStoredScript,
 } from '../../domain/house-ha-automations.js';
-import { checkHouseAutomationAllowed, checkHouseSequenceAllowed } from '../automations/allowlist.js';
+import {
+  automationHasOnlyAlarmTriggers,
+  checkHouseAutomationAction,
+  checkHouseAutomationAllowed,
+  checkHouseSequenceAllowed,
+  type HouseAllowlistCheckContext,
+} from '../automations/allowlist.js';
 import {
   DEFAULT_MAX_RUNS_PER_HOUR,
+  type HouseAutomationCapabilityInfo,
   type HouseAutomationCondition,
   type HouseAutomationMode,
   type HouseAutomationProgram,
   HouseAutomationProgram as HouseAutomationProgramSchema,
+  type HouseAutomationStep,
   type HouseSequenceDefinition,
   HouseSequenceDefinition as HouseSequenceDefinitionSchema,
   type HouseSequenceId,
+  type HouseValidationProblem,
+  nestedStepLists,
   validateHouseAutomationStructure,
   validateHouseSequenceStructure,
 } from '../automations/model.js';
@@ -28,8 +38,8 @@ import { stablePreviewId } from './duration.js';
 import { translateHaHelper } from './helpers-translator.js';
 import { translateHaScene } from './scenes-translator.js';
 import { summarizeHouseProgram, summarizeHouseSequence } from './summarize.js';
-import { settleStartedScripts, translateHaActions } from './translate-actions.js';
 import { translateHaConditions } from './translate-conditions.js';
+import { noteScriptsWaitingForGood, settleStartedScripts, translateHaActions } from './translate-steps.js';
 import { asRecord, type TriggerConditionCollector, translateHaTriggers } from './translate-triggers.js';
 import {
   buildHouseHaLookupIndex,
@@ -64,6 +74,32 @@ function dedupeChanges(changes: readonly HouseHaChange[]): HouseHaChange[] {
     out.push(ch);
   }
   return out;
+}
+
+/**
+ * The device of the step the safety check refused, looking inside branches and loops: the first step there that the
+ * check refuses on its own.
+ */
+function refusedCapability(
+  step: HouseAutomationStep | undefined,
+  ctx: HouseAllowlistCheckContext,
+): HouseAutomationCapabilityInfo | undefined {
+  if (!step) return undefined;
+  if (step.kind === 'capability') return ctx.getCapability(step.deviceId, step.capabilityId);
+  for (const list of nestedStepLists(step)) {
+    const refused = list.steps.find((child) => !checkHouseAutomationAction(child, ctx).allowed);
+    if (refused) return refusedCapability(refused, ctx);
+  }
+  return undefined;
+}
+
+/** A structural problem as a reason: steps and scripts nested too deep, or calling each other, are a safety refusal. */
+function structureReason(p: HouseValidationProblem): HouseHaReason {
+  if (p.code === 'condition_depth_exceeded') return { code: 'condition_depth_exceeded', detail: p.code };
+  if (p.code === 'sequence_cycle' || p.code === 'sequence_depth_exceeded') {
+    return { code: 'allowlist_refused', allowlistCode: p.code, detail: p.code };
+  }
+  return { code: 'validation_failed', detail: p.code };
 }
 
 /** Every helper an automation or script uses becomes Whombat's own copy; that is a change worth naming. */
@@ -155,6 +191,7 @@ export function translateHaScript(script: RawHaStoredScript, index: HouseHaLooku
   const { mode, sourceMode } = translateMode(cfg.mode, collector.changes);
   const steps = translateHaActions(cfg.sequence, collector, { allowConditionLift: false });
   settleStartedScripts(steps, collector);
+  noteScriptsWaitingForGood(steps, collector);
   noteHelperCopies(collector);
 
   const reasons = dedupeReasons(collector.reasons);
@@ -219,11 +256,7 @@ export function translateHaScript(script: RawHaStoredScript, index: HouseHaLooku
       sourceMode,
       status: 'stays_in_ha',
       changes,
-      reasons: structProblems.map((p) => ({
-        code: p.code === 'sequence_cycle' ? 'allowlist_refused' : 'validation_failed',
-        ...(p.code === 'sequence_cycle' ? { allowlistCode: 'sequence_cycle' as const } : {}),
-        detail: p.code,
-      })),
+      reasons: structProblems.map(structureReason),
       sequence: null,
       dependencies,
       summary: { triggers: [], conditions: [], steps: [] },
@@ -233,10 +266,11 @@ export function translateHaScript(script: RawHaStoredScript, index: HouseHaLooku
   const allow = checkHouseSequenceAllowed(sequence, index.allowlistLookup);
   if (!allow.allowed) {
     const failing = allow.actionIndex !== undefined ? sequence.steps[allow.actionIndex] : undefined;
-    const cap =
-      failing?.kind === 'capability'
-        ? index.allowlistLookup.getCapability(failing.deviceId, failing.capabilityId)
-        : undefined;
+    const cap = refusedCapability(failing, {
+      ...index.allowlistLookup,
+      phase: 'save',
+      triggeredByAlarm: false,
+    });
     return {
       kind: 'script',
       haEntityId,
@@ -353,6 +387,7 @@ export function translateHaAutomation(
     liftedConditions: conditions,
   });
   settleStartedScripts(steps, collector);
+  noteScriptsWaitingForGood(steps, collector);
   noteHelperCopies(collector);
   if (cfg.initial_state === true || cfg.initial_state === 'true' || cfg.initial_state === 'on') {
     // Home Assistant turns its original back on at every restart, even after it was switched off for this one.
@@ -430,10 +465,7 @@ export function translateHaAutomation(
       sourceMode,
       status: 'stays_in_ha',
       changes,
-      reasons: structProblems.map((p) => ({
-        code: p.code === 'condition_depth_exceeded' ? 'condition_depth_exceeded' : 'validation_failed',
-        detail: p.code,
-      })),
+      reasons: structProblems.map(structureReason),
       program: null,
       dependencies,
       summary: { triggers: [], conditions: [], steps: [] },
@@ -444,10 +476,11 @@ export function translateHaAutomation(
   const allow = checkHouseAutomationAllowed(program, index.allowlistLookup);
   if (!allow.allowed) {
     const failing = allow.actionIndex !== undefined ? program.steps[allow.actionIndex] : undefined;
-    const cap =
-      failing?.kind === 'capability'
-        ? index.allowlistLookup.getCapability(failing.deviceId, failing.capabilityId)
-        : undefined;
+    const cap = refusedCapability(failing, {
+      ...index.allowlistLookup,
+      phase: 'save',
+      triggeredByAlarm: automationHasOnlyAlarmTriggers(program, index.allowlistLookup),
+    });
     return {
       kind: 'automation',
       haEntityId,

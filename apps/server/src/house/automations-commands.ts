@@ -339,7 +339,9 @@ export const houseAutomationRecordRun = defineCommand({
       : status === 'failed'
         ? rec.stopReason === 'step_budget_exceeded'
           ? 'It ran too many steps and was stopped.'
-          : 'A house action didn’t work.'
+          : rec.stopReason === 'repeat_limit_reached'
+            ? 'It repeated too many times and was stopped.'
+            : 'A house action didn’t work.'
         : null;
     const [{ next } = { next: 1 }] = await tx
       .select({ next: sql<number>`coalesce(max(${automationRuns.number}), 0)::int + 1` })

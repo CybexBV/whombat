@@ -14,6 +14,7 @@ import {
   type HouseAutomationProgram,
   type HouseAutomationStep,
   type HouseAutomationTrigger,
+  nestedStepLists,
   validateHouseAutomationStructure,
 } from '../house/automations/model.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
@@ -34,6 +35,25 @@ function formatDuration(tr: CoreTranslator, seconds: number): string {
   if (seconds % 3600 === 0) return tr.tp('houseAuto.span.hours', seconds / 3600);
   if (seconds % 60 === 0) return tr.tp('houseAuto.span.minutes', seconds / 60);
   return tr.tp('houseAuto.span.seconds', seconds);
+}
+
+/** Every step of a list and of the branches and loops inside it, depth first, with its path. */
+function walkHouseSteps(
+  steps: readonly HouseAutomationStep[],
+  prefix = 'house.steps',
+): Array<{ step: HouseAutomationStep; path: string }> {
+  return steps.flatMap((step, i) => {
+    const path = `${prefix}[${i}]`;
+    return [
+      { step, path },
+      ...nestedStepLists(step).flatMap((list) => walkHouseSteps(list.steps, `${path}.${list.key}`)),
+    ];
+  });
+}
+
+/** Every step of a program, the ones inside branches and loops too. */
+function allHouseSteps(program: HouseAutomationProgram): HouseAutomationStep[] {
+  return walkHouseSteps(program.steps).map((s) => s.step);
 }
 
 /** Structural and foreign-step problems of a `HouseAutomationProgram` (device allowlist runs on the server). */
@@ -58,14 +78,14 @@ export function houseProgramProblems(program: HouseAutomationProgram): string[] 
         break;
     }
   }
-  program.steps.forEach((step, idx) => {
+  for (const { step, path } of walkHouseSteps(program.steps)) {
     if (step.kind === 'foreign') {
       const check = checkHouseForeignStepAllowed(step.stepKind, step.payload);
       if (!check.ok) {
-        problems.push(`house.steps[${idx}]: ${check.message}`);
+        problems.push(`${path}: ${check.message}`);
       }
     }
-  });
+  }
   return problems;
 }
 
@@ -174,6 +194,8 @@ export function houseStepSummary(
             return { title: tr.t('houseAuto.step.armHome'), detail: dur, icon: 'act' };
           if (cmd.command === 'arm_away')
             return { title: tr.t('houseAuto.step.armAway'), detail: dur, icon: 'act' };
+          if (cmd.command === 'arm_night')
+            return { title: tr.t('houseAuto.step.armNight'), detail: dur, icon: 'act' };
           return { title: tr.t('houseAuto.step.capability'), detail: dur, icon: 'act' };
         default:
           return { title: tr.t('houseAuto.step.capability'), detail: dur, icon: 'act' };
@@ -211,12 +233,46 @@ export function houseStepSummary(
         return { title: title ?? tr.t('houseAuto.step.foreignApproval'), detail: null, icon: 'ask' };
       }
       return { title: tr.t('houseAuto.step.capability'), detail: null, icon: 'act' };
+    case 'condition':
+      return { title: tr.t('houseAuto.step.condition'), detail: null, icon: 'act' };
+    case 'wait_for':
+      return {
+        title: tr.t(step.triggers ? 'houseAuto.step.waitForEvent' : 'houseAuto.step.waitForState'),
+        detail: tr.t('houseAuto.step.atMost', { duration: formatDuration(tr, step.timeoutSeconds) }),
+        icon: 'wait',
+      };
+    case 'if': {
+      const parts = [tr.t('houseAuto.step.then', { steps: stepTitles(step.then, agentName, tr) })];
+      if (step.else)
+        parts.push(tr.t('houseAuto.step.otherwise', { steps: stepTitles(step.else, agentName, tr) }));
+      return { title: tr.t('houseAuto.step.if'), detail: parts.join(' · '), icon: 'act' };
+    }
+    case 'choose': {
+      const parts = step.options.map((o, i) =>
+        tr.t('houseAuto.step.way', { n: i + 1, steps: stepTitles(o.steps, agentName, tr) }),
+      );
+      if (step.default)
+        parts.push(tr.t('houseAuto.step.otherwise', { steps: stepTitles(step.default, agentName, tr) }));
+      return { title: tr.t('houseAuto.step.choose'), detail: parts.join(' · '), icon: 'act' };
+    }
+    case 'repeat': {
+      const title =
+        step.count !== undefined
+          ? tr.tp('houseAuto.step.repeatCount', step.count)
+          : tr.t(step.while ? 'houseAuto.step.repeatWhile' : 'houseAuto.step.repeatUntil');
+      return { title, detail: stepTitles(step.steps, agentName, tr), icon: 'act' };
+    }
   }
+}
+
+/** The titles of a branch's or loop's steps, in one line. */
+function stepTitles(steps: readonly HouseAutomationStep[], agentName: string, tr: CoreTranslator): string {
+  return steps.map((s) => houseStepSummary(s, agentName, tr).title).join(', ');
 }
 
 /** Whether a house automation posts anything into Chat. */
 export function houseProgramPostsToChat(program: HouseAutomationProgram): boolean {
-  return program.steps.some(
+  return allHouseSteps(program).some(
     (s) =>
       s.kind === 'notify' ||
       (s.kind === 'foreign' && (s.stepKind === 'post_message' || s.stepKind === 'dispatch_agent')),
@@ -242,25 +298,24 @@ export function houseAutomationGlance(
   const trigger = others.length
     ? tr.t('glance.andMore', { trigger: firstText, n: others.length })
     : firstText;
+  const steps = allHouseSteps(program);
   const does: AutomationDoes[] = [];
   if (
-    program.steps.some(
+    steps.some(
       (s) => s.kind === 'capability' || s.kind === 'scene' || s.kind === 'sequence' || s.kind === 'helper',
     )
   ) {
     does.push('act');
   }
-  if (
-    program.steps.some((s) => s.kind === 'notify' || (s.kind === 'foreign' && s.stepKind === 'post_message'))
-  ) {
+  if (steps.some((s) => s.kind === 'notify' || (s.kind === 'foreign' && s.stepKind === 'post_message'))) {
     does.push('post');
   }
   const hasAgent =
-    program.steps.some((s) => s.kind === 'foreign' && s.stepKind === 'dispatch_agent') ||
+    steps.some((s) => s.kind === 'foreign' && s.stepKind === 'dispatch_agent') ||
     definition.steps.some((s) => s.kind === 'dispatch_agent');
   if (hasAgent) does.push('agent');
   if (
-    program.steps.some((s) => s.kind === 'foreign' && s.stepKind === 'request_approval') ||
+    steps.some((s) => s.kind === 'foreign' && s.stepKind === 'request_approval') ||
     definition.steps.some((s) => s.kind === 'request_approval')
   ) {
     does.push('approval');
@@ -317,7 +372,7 @@ export function housePlanSections(
     doesLines.push(line(s.title, s.detail));
   }
   const asks: AutomationPlanLine[] = [];
-  for (const step of program.steps) {
+  for (const step of allHouseSteps(program)) {
     if (step.kind === 'foreign' && step.stepKind === 'request_approval') {
       const title =
         typeof step.payload.title === 'string' ? step.payload.title : tr.t('houseAuto.step.foreignApproval');
@@ -379,10 +434,11 @@ export function houseAutomationFlow(
       icon: s.icon,
       title: s.title,
       details: s.detail ? [s.detail] : [],
-      marks:
-        step.kind === 'capability' || step.kind === 'scene' || step.kind === 'sequence'
-          ? [{ label: tr.t('houseAuto.mark.inHouse'), tone: 'changes' }]
-          : [],
+      marks: walkHouseSteps([step]).some(
+        ({ step: s }) => s.kind === 'capability' || s.kind === 'scene' || s.kind === 'sequence',
+      )
+        ? [{ label: tr.t('houseAuto.mark.inHouse'), tone: 'changes' }]
+        : [],
     });
   });
   return items;

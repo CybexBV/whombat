@@ -70,9 +70,9 @@ function withDuration(w: Words, text: string, seconds: number | undefined): stri
   return seconds ? interpolate(w.summary.forDuration, { text, duration: durationText(w, seconds) }) : text;
 }
 
-function listText(w: Words, items: readonly string[]): string {
+function listText(w: Words, items: readonly string[], joiner: 'and' | 'or' = 'and'): string {
   if (items.length <= 1) return items[0] ?? '';
-  return `${items.slice(0, -1).join(', ')} ${w.summary.and} ${items.at(-1)}`;
+  return `${items.slice(0, -1).join(', ')} ${w.summary[joiner]} ${items.at(-1)}`;
 }
 
 function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
@@ -149,10 +149,19 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
       });
     case 'numeric':
       if (c.above !== undefined && c.below !== undefined) {
-        return interpolate(s.between, { target: c.targetName, above: num(c.above), below: num(c.below) });
+        return interpolate(c.negated ? s.notBetween : s.between, {
+          target: c.targetName,
+          above: num(c.above),
+          below: num(c.below),
+        });
       }
-      if (c.above !== undefined) return interpolate(s.above, { target: c.targetName, above: num(c.above) });
-      return interpolate(s.below, { target: c.targetName, below: num(c.below ?? 0) });
+      if (c.above !== undefined) {
+        return interpolate(c.negated ? s.notAbove : s.above, { target: c.targetName, above: num(c.above) });
+      }
+      return interpolate(c.negated ? s.notBelow : s.below, {
+        target: c.targetName,
+        below: num(c.below ?? 0),
+      });
     case 'presence':
       if (c.match === 'anyone_home') return s.anyoneHome;
       if (c.match === 'everyone_away') return s.everyoneAway;
@@ -192,7 +201,17 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
     }
     case 'logic':
       return s[c.operator](c.count);
+    case 'wait_timed_out':
+      return c.negated ? s.waitCame : s.waitTimedOut;
   }
+}
+
+/** Checks that must all hold, as one phrase. */
+function checksText(w: Words, lang: string, checks: readonly HouseHaSummaryCondition[]): string {
+  return listText(
+    w,
+    checks.map((c) => conditionText(w, lang, c)),
+  );
 }
 
 function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
@@ -271,6 +290,31 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
       return interpolate(s.wait, { duration: durationText(w, step.seconds) });
     case 'notify':
       return interpolate(s.notify, { message: step.message });
+    case 'condition':
+      return interpolate(s.onlyGoOnIf, { checks: checksText(w, lang, step.conditions) });
+    case 'wait_for': {
+      const what = step.condition
+        ? conditionText(w, lang, step.condition)
+        : listText(
+            w,
+            step.triggers.map((t) => triggerText(w, lang, t)),
+            'or',
+          );
+      return interpolate(step.continueOnTimeout ? s.waitFor : s.waitForOrStop, {
+        what,
+        duration: durationText(w, step.timeoutSeconds),
+      });
+    }
+    case 'branch':
+      return interpolate(step.first ? s.branchFirst : s.branchNext, {
+        checks: checksText(w, lang, step.conditions),
+      });
+    case 'otherwise':
+      return s.otherwise;
+    case 'repeat':
+      if (step.while) return interpolate(s.repeatWhile, { checks: checksText(w, lang, step.while) });
+      if (step.until) return interpolate(s.repeatUntil, { checks: checksText(w, lang, step.until) });
+      return s.repeatCount(step.count ?? 1);
   }
 }
 
@@ -297,6 +341,8 @@ export interface HouseHaSummaryText {
   triggers: string[];
   conditions: string[];
   steps: string[];
+  /** The same steps with how far each is indented: the steps of a branch or loop sit one deeper than its head. */
+  stepLines: Array<{ text: string; depth: number }>;
   /** A helper’s value when Home Assistant was read (“Now: on”), or null. */
   helperNow: string | null;
 }
@@ -340,11 +386,15 @@ export function houseHaAutomationsText(locale?: string | null) {
       const code = houseHaAutomationsRefusal(err);
       return code && code in w.errors ? w.errors[code as keyof typeof w.errors] : w.errors.failed;
     },
-    describeSummary: (summary: HouseHaPlainSummary): HouseHaSummaryText => ({
-      triggers: summary.triggers.map((t) => triggerText(w, lang, t)),
-      conditions: summary.conditions.map((c) => conditionText(w, lang, c)),
-      steps: summary.steps.map((s) => stepText(w, lang, s)),
-      helperNow: summary.helperCurrent ? helperNowText(w, lang, summary.helperCurrent) : null,
-    }),
+    describeSummary: (summary: HouseHaPlainSummary): HouseHaSummaryText => {
+      const stepLines = summary.steps.map((s) => ({ text: stepText(w, lang, s), depth: s.depth ?? 0 }));
+      return {
+        triggers: summary.triggers.map((t) => triggerText(w, lang, t)),
+        conditions: summary.conditions.map((c) => conditionText(w, lang, c)),
+        steps: stepLines.map((l) => l.text),
+        stepLines,
+        helperNow: summary.helperCurrent ? helperNowText(w, lang, summary.helperCurrent) : null,
+      };
+    },
   };
 }

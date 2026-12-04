@@ -250,6 +250,8 @@ them. How the split was made: `docs.md`.
   sticks on loopback, updates and backups.
 - `house-automations.md` — the house automation model and engine in core: the safety allowlist, placement, deadlines;
   and how they run as rows of the Automations list, in the house service or the server.
+- `house-automation-model-2.md` — branches, waits and loops in House automations: the steps, how the engine runs them,
+  and how Home Assistant's come over.
 - `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
   rewritten automations, moving back, and Home Assistant's automations.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.

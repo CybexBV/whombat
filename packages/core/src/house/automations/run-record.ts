@@ -3,10 +3,16 @@
  * engine both use it, so a run reads the same wherever it ran.
  */
 import type { HouseServiceAutomationRunRecord } from '../service-contract.js';
-import type { HouseAutomationRunEvent } from './engine-types.js';
+import type { HouseAutomationRunEvent, HouseRunStopReason } from './engine-types.js';
 
 /** The most steps a record keeps (the contract's limit); a longer run keeps its first ones. */
 const MAX_RECORDED_STEPS = 100;
+
+const FAILED_STOPS: ReadonlySet<HouseRunStopReason> = new Set([
+  'step_error',
+  'step_budget_exceeded',
+  'repeat_limit_reached',
+]);
 
 export class HouseRunRecorder {
   readonly #inFlight = new Map<string, HouseServiceAutomationRunRecord>();
@@ -83,7 +89,9 @@ export class HouseRunRecorder {
         const record = this.#inFlight.get(event.runId);
         if (!record) return null;
         this.#inFlight.delete(event.runId);
-        record.status = event.reason === 'step_error' || record.refusalCode ? 'failed' : 'stopped';
+        // A run stopped by its own steps (an error, too many steps, a loop that never let go) failed; one stopped
+        // from outside (a newer version, switched off, removed, a restart) only stopped.
+        record.status = FAILED_STOPS.has(event.reason) || record.refusalCode ? 'failed' : 'stopped';
         record.stopReason = event.reason;
         record.finishedAt = event.at;
         return { record, finished: true };

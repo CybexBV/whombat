@@ -81,6 +81,8 @@ export const HOUSE_HA_REASON_CODES = [
   'unsupported_device_condition',
   'unsupported_action',
   'unsupported_action_choose',
+  'choose_option_empty',
+  'choose_option_unreadable',
   'unsupported_action_if_else',
   'unsupported_action_repeat',
   'unsupported_action_wait_for_trigger',
@@ -150,6 +152,8 @@ export const HOUSE_HA_CHANGE_CODES = [
   'script_started_in_line',
   'brightness_rounded',
   'notify_detail_omitted',
+  'repeat_rounds_limited',
+  'wait_limited_to_a_day',
 ] as const;
 export const HouseHaChangeCode = z.enum(HOUSE_HA_CHANGE_CODES);
 export type HouseHaChangeCode = z.infer<typeof HouseHaChangeCode>;
@@ -231,6 +235,7 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
     targetName: z.string().max(160),
     above: z.number().optional(),
     below: z.number().optional(),
+    negated: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('presence'),
@@ -266,37 +271,91 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
     operator: z.enum(['all', 'any', 'not']),
     count: z.number().int().min(1),
   }),
+  /** The run's latest wait ran out of time (`negated`: what it waited for came). */
+  z.object({
+    kind: z.literal('wait_timed_out'),
+    negated: z.boolean().optional(),
+  }),
 ]);
 export type HouseHaSummaryCondition = z.infer<typeof HouseHaSummaryCondition>;
 
+/** How far inside branches and loops a step sits (absent at the top); the apps indent by it. */
+const SummaryDepth = z.number().int().min(0).max(8).optional();
+const SummaryChecks = z.array(HouseHaSummaryCondition).max(32);
+
+/**
+ * One line of what an automation does, in order. Branches and loops are a head line (`branch`, `otherwise`,
+ * `repeat`) followed by their steps one `depth` deeper.
+ */
 export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('capability'),
+    depth: SummaryDepth,
     targetName: z.string().max(160),
     command: HouseActionCommand,
     durationSeconds: z.number().int().positive().optional(),
   }),
   z.object({
     kind: z.literal('scene'),
+    depth: SummaryDepth,
     sceneName: z.string().max(160),
   }),
   z.object({
     kind: z.literal('sequence'),
+    depth: SummaryDepth,
     sequenceName: z.string().max(160),
   }),
   z.object({
     kind: z.literal('helper'),
+    depth: SummaryDepth,
     helperName: z.string().max(160),
     operation: HouseHelperOperation,
   }),
   z.object({
     kind: z.literal('wait'),
+    depth: SummaryDepth,
     seconds: z.number().int().positive(),
   }),
   z.object({
     kind: z.literal('notify'),
+    depth: SummaryDepth,
     title: z.string().max(120).optional(),
     message: z.string().max(240),
+  }),
+  /** “Only go on if …”: the run (or the script it is in) ends quietly here when a check doesn't hold. */
+  z.object({
+    kind: z.literal('condition'),
+    depth: SummaryDepth,
+    conditions: SummaryChecks,
+  }),
+  /** Waits up to `timeoutSeconds` for one of `triggers` or for `condition` to hold. */
+  z.object({
+    kind: z.literal('wait_for'),
+    depth: SummaryDepth,
+    triggers: z.array(HouseHaSummaryTrigger).max(16).default([]),
+    condition: HouseHaSummaryCondition.optional(),
+    timeoutSeconds: z.number().int().positive(),
+    continueOnTimeout: z.boolean(),
+  }),
+  /** The head of an `if`'s path or a `choose` option (`first` false: the ones after the first). */
+  z.object({
+    kind: z.literal('branch'),
+    depth: SummaryDepth,
+    first: z.boolean(),
+    conditions: SummaryChecks,
+  }),
+  /** The head of an `if`'s `else` or a `choose` default. */
+  z.object({
+    kind: z.literal('otherwise'),
+    depth: SummaryDepth,
+  }),
+  /** The head of a loop: a count, or the check it repeats `while` or `until`. */
+  z.object({
+    kind: z.literal('repeat'),
+    depth: SummaryDepth,
+    count: z.number().int().positive().optional(),
+    while: SummaryChecks.optional(),
+    until: SummaryChecks.optional(),
   }),
 ]);
 export type HouseHaSummaryStep = z.infer<typeof HouseHaSummaryStep>;

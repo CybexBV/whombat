@@ -299,6 +299,8 @@ export interface HouseConditionEvalContext {
     capabilityId: string,
   ): { kind: HouseCapabilityKind; state: HouseCapabilityState } | undefined;
   getHelperState(helperId: HouseHelperId): HouseHelperState | undefined;
+  /** How the run's latest `wait_for` ended: true when its time ran out, null before any (and outside a run). */
+  waitTimedOut?: boolean | null;
 }
 
 function parseTimestampMs(ts: string | null | undefined): number | null {
@@ -380,6 +382,8 @@ export function evaluateHouseCondition(
       }
       return hs.kind === 'timer' && hs.status === cond.status;
     }
+    case 'wait_timed_out':
+      return ctx.waitTimedOut === true;
   }
 }
 
