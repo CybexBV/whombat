@@ -11,8 +11,8 @@ import {
   FinanceBusinessFigures,
   type ProposalLine,
 } from '@whombat/core';
-import { betalingskenmerkCheckDigit, VAT_NL_RUBRIC_COVERAGE } from '@whombat/core/finance';
-import { eq } from 'drizzle-orm';
+import { addDays, betalingskenmerkCheckDigit, VAT_NL_RUBRIC_COVERAGE } from '@whombat/core/finance';
+import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAdministrations,
@@ -755,6 +755,36 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
     // No VAT to reclaim under KOR: it is part of the cost.
     expect(row?.vatSetUnder).toEqual({ scheme: 'kor', day: '2025-04-05' });
     expect(row?.lines.map((l) => l.accountCode)).not.toContain('1520');
+  });
+
+  it('drafts a late invoice again when a change of scheme moves the day it books on, both ways', async () => {
+    const standardTo = (to: string) => [
+      { startsOn: '2025-01-01', endsOn: to, scheme: 'standard' },
+      { startsOn: addDays(to, 1), endsOn: null, scheme: 'kor' },
+    ];
+    /** A 28 March invoice mailed on 5 April, drafted by the rule, and its live draft after `change`. */
+    async function lateDraft(name: string, start: string | null, change: string) {
+      const { admin } = await covered(name);
+      if (start) await kit.update(admin, { vatSchemes: standardTo(start) });
+      const mailed = new Date('2025-04-05T08:00:00Z');
+      const late = await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
+      const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: late });
+      if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+      expect(drafted.result.entryDate).toBe('2025-04-05');
+      await kit.update(admin, { vatSchemes: standardTo(change) });
+      const [live] = await db()
+        .select()
+        .from(financeProposals)
+        .where(and(eq(financeProposals.dossierId, late), eq(financeProposals.status, 'draft')));
+      return live;
+    }
+    // Standard, then KOR from 1 April: the draft on 5 April loses its input VAT.
+    const toKor = await lateDraft('Kor from April BV', null, '2025-03-31');
+    expect(toKor?.vatSetUnder).toEqual({ scheme: 'kor', day: '2025-04-05' });
+    expect(toKor?.lines.map((l) => l.accountCode)).not.toContain('1520');
+    // KOR from 1 April, corrected to 1 July: the draft gets its input VAT back.
+    const back = await lateDraft('Kor from July BV', '2025-03-31', '2025-06-30');
+    expect(back?.lines.map((l) => l.accountCode)).toContain('1520');
   });
 
   it('leaves a reversed booking out of a late invoice’s booking day', async () => {
