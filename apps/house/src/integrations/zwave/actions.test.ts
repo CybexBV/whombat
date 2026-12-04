@@ -5,6 +5,7 @@ import {
   DEFAULT_DOOR_DEADLINE_MS,
   type DoorCommandOptions,
   executeZwaveAction,
+  MIN_DOOR_TIME_AFTER_PING_MS,
   type SetValueOutcome,
   type ValueUpdateNotice,
   type ZwaveActionNode,
@@ -905,6 +906,22 @@ describe('zwave action safety and confirmation', () => {
     expect(answers.pings).toBe(1);
     expect(answers.doorSent).toHaveLength(1);
     expect(answers.doorSent[0]?.options?.expire).toBe(DEFAULT_DOOR_DEADLINE_MS - 3000);
+
+    // The ping is answered, but too late to leave the command enough time: nothing is sent.
+    let answerLate: (answered: boolean) => void = () => {};
+    const slow = createFakeActionNode({
+      id: 5,
+      status: 'dead',
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => ({ status: 255 }),
+      onPing: () => new Promise<boolean>((resolve) => (answerLate = resolve)),
+    });
+    const slowRes = executeZwaveAction({ ctx, node: slow.node, binding, currentState: state, req: unlock });
+    await new Promise((r) => setImmediate(r));
+    ctx.advance(DEFAULT_DOOR_DEADLINE_MS - MIN_DOOR_TIME_AFTER_PING_MS + 1);
+    answerLate(true);
+    expect(await slowRes).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
+    expect(slow.doorSent).toHaveLength(0);
 
     // No answer to the ping within the deadline: nothing is sent.
     const silent = createFakeActionNode({

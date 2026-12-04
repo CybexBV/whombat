@@ -28,6 +28,12 @@ export const DEFAULT_CONFIRM_TIMEOUT_MS = 4000;
 /** Deadline (~10 s) for single-send door commands (send + confirm + zwave-js queue expiry). */
 export const DEFAULT_DOOR_DEADLINE_MS = 10_000;
 
+/**
+ * The least time a door command needs after the ping that woke a device marked dead: with less, the command
+ * would most likely expire unconfirmed, so it isn't sent at all.
+ */
+export const MIN_DOOR_TIME_AFTER_PING_MS = 3000;
+
 /** Transmission options passed to zwave-js CC APIs for every door command. */
 export interface DoorCommandOptions {
   /** Transmit at most once — override zwave-js's default 3 send attempts. */
@@ -617,7 +623,10 @@ export async function executeZwaveAction(opts: ExecuteActionOptions): Promise<Na
     if (!(await pingWithin(ctx, node, doorDeadlineMs))) {
       return fail('unavailable', 'The device did not answer');
     }
-    doorDeadlineMs = Math.max(1, doorDeadlineMs - (ctx.now() - started));
+    doorDeadlineMs -= ctx.now() - started;
+    if (doorDeadlineMs < MIN_DOOR_TIME_AFTER_PING_MS) {
+      return fail('unavailable', 'The device answered too slowly to send the command in time');
+    }
   }
 
   switch (binding.type) {
