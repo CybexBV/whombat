@@ -116,9 +116,10 @@ describe('a sale that takes KOR turnover past €20,000', () => {
     const card = await callTool(t.services, await ownerTurn(), 'finance_post', {
       proposalId: draft.id,
       expectedVersion: draft.version,
-      decision: 'approve',
+      decision: 'post',
     });
     expect(card.isError).toBe(true);
+    expect(JSON.stringify(card.content)).toContain('needs VAT');
 
     // Ending KOR from the crossing day keeps the sale held: it still has no VAT.
     const ended = await endKor(adminId, '2026-09-16');

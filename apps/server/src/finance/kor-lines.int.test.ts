@@ -95,7 +95,7 @@ const cardBooks = async (proposal: { id: string; version: number }) => {
   const card = await callTool(t.services, await ownerTurn(), 'finance_post', {
     proposalId: proposal.id,
     expectedVersion: proposal.version,
-    decision: 'approve',
+    decision: 'post',
   });
   return card.isError !== true;
 };
