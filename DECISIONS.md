@@ -207,7 +207,7 @@ decision gets a row in the section it belongs to.
 | HOU-844 | Protect leak sensors map to moisture readings using only the leak flag, never opened, and disabled sensor stats are omitted. (`house-protect.md`) |
 | HOU-845 | Protect stays read-only with read-only floodlights and calm watch defaults, reusing existing leak and source-down checks. (`house-protect.md`) |
 | HOU-846 | Home Assistant unifiprotect devices move device by device onto the Protect engine, keeping Whombat ids, rooms, pins, and history import. (`house-protect.md`) |
-| HOU-847 | Protect moves match only by MAC, Protect id, or NVR-prefixed id, keep exact Protect capability ids, and never pair read-only event buttons with writable buttons. (`house-protect.md`) |
+| HOU-847 | Protect moves match only by MAC, Protect id, or NVR-prefixed id, keep exact Protect capability ids, and never pair writable controls with read-only targets. (`house-protect.md`) |
 | HOU-848 | Protect moves and smart_detection labels are gated at session minor 79 (HOUSE_PROTECT_MINOR) so older apps stay valid. (`house-protect.md`) |
 
 ## Conversations and behaviour

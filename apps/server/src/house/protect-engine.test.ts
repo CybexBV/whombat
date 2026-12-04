@@ -100,6 +100,26 @@ describe('parseProtect & parseProtectStreamEvent', () => {
             leakDetectedAt: null,
             batteryStatus: { percentage: 95, isLow: false },
           },
+          {
+            id: 'sens_door_probe',
+            name: 'Utility Door',
+            state: 'CONNECTED',
+            mountType: 'door',
+            isOpened: false,
+            leakSettings: { isExternalEnabled: true },
+            leakDetectedAt: null,
+            batteryStatus: { percentage: 90, isLow: false },
+          },
+          {
+            id: 'sens_door_no_probe',
+            name: 'Patio Door',
+            state: 'CONNECTED',
+            mountType: 'door',
+            isOpened: false,
+            leakSettings: { isExternalEnabled: false },
+            leakDetectedAt: 1792612900000,
+            batteryStatus: { percentage: 90, isLow: false },
+          },
         ],
         lights: PROTECT_lights,
       },
@@ -134,6 +154,12 @@ describe('parseProtect & parseProtectStreamEvent', () => {
       leakDetected: false,
     });
 
+    // External leak probe on non-leak-mount sensor appears only when `leakSettings.isExternalEnabled` is true.
+    const doorProbe = snap.sensors?.find((s) => s.id === 'sens_door_probe');
+    expect(doorProbe?.leakDetected).toBe(false);
+    const doorNoProbe = snap.sensors?.find((s) => s.id === 'sens_door_no_probe');
+    expect(doorNoProbe?.leakDetected).toBeUndefined();
+
     expect(snap.lights?.[0]).toMatchObject({
       id: PROTECT_lights[0]?.id,
       on: true,
@@ -141,7 +167,7 @@ describe('parseProtect & parseProtectStreamEvent', () => {
     });
   });
 
-  it('parses live Protect event-stream messages for rings, smart detections, motion, sensors, and device updates', () => {
+  it('parses live Protect event-stream messages and ignores non-event device frames', () => {
     expect(
       parseProtectStreamEvent({
         type: 'add',
@@ -171,7 +197,7 @@ describe('parseProtect & parseProtectStreamEvent', () => {
           modelKey: 'event',
           type: 'sensorOpened',
           start: 1792612800000,
-          end: null,
+          end: 1792612800000,
           device: 'sens_1',
         },
       }),
@@ -192,13 +218,7 @@ describe('parseProtect & parseProtectStreamEvent', () => {
           leakDetectedAt: null,
         },
       }),
-    ).toMatchObject({
-      kind: 'device',
-      modelKey: 'sensor',
-      deviceId: 'sens_1',
-      opened: true,
-      leakDetected: false,
-    });
+    ).toBeNull();
 
     expect(parseProtectStreamEvent({ type: 'remove', item: { id: 'evt_1', type: 'ring' } })).toBeNull();
     expect(normalizeProtectSmartKind('alrmSmoke')).toBe('smoke');
@@ -552,5 +572,295 @@ describe('ProtectHouseEngine live events, dedupe, and reconnect reconciliation',
         action: { kind: 'turn_on' },
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'read_only' });
+  });
+
+  it('guards cached/out-of-order polls, handles one-moment sensor events, drops unknown sensors, preserves omitted poll fields, and dedupes poll-then-live rings', async () => {
+    const nowRef = { current: new Date('2026-10-21T21:00:00.000Z') };
+    const stateEvents: { sourceId: string; ids: string[] }[] = [];
+    const engineEvents: { sourceId: string; event: HouseEngineEvent }[] = [];
+
+    const camNoMotionField = {
+      id: 'cam_1',
+      name: 'Front Doorbell',
+      state: 'CONNECTED',
+      doorbell: true,
+      smartDetectTypes: ['person'],
+      lastRingAt: new Date('2026-10-21T20:50:00.000Z'),
+    };
+    const doorSensor = {
+      id: 'sens_door',
+      name: 'Side Door',
+      state: 'CONNECTED',
+      mountType: 'door',
+      opened: false,
+      lowBattery: false,
+    };
+    const leakSensor = {
+      id: 'sens_leak',
+      name: 'Utility Leak',
+      state: 'CONNECTED',
+      mountType: 'leak',
+      opened: true,
+      leakDetected: false,
+      lowBattery: false,
+    };
+
+    let nextSnap: ProtectSnapshot = {
+      readAt: new Date('2026-10-21T21:00:00.000Z'),
+      version: '7.3.70',
+      cameras: [camNoMotionField],
+      sensors: [doorSensor, leakSensor],
+      lights: [],
+      arm: null,
+      profiles: 0,
+    };
+
+    const engine = new ProtectHouseEngine(
+      fakeServices(fakeConn(), nowRef),
+      async () => nextSnap,
+      async () => null,
+      {
+        onStateChanged: (sourceId, ids) => stateEvents.push({ sourceId, ids }),
+        onEvent: (sourceId, event) => engineEvents.push({ sourceId, event }),
+      },
+    );
+
+    engine.attachSource(SOURCE_ID, CONN_ID, 'UniFi Protect');
+    await engine.refresh(SOURCE_ID, CONN_ID, { force: true });
+    stateEvents.length = 0;
+    engineEvents.length = 0;
+
+    // 1. One-moment `sensorOpened` with `end === start` still marks the door open.
+    nowRef.current = new Date('2026-10-21T21:00:10.000Z');
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_one_moment_open',
+          modelKey: 'event',
+          type: 'sensorOpened',
+          start: nowRef.current.getTime(),
+          end: nowRef.current.getTime(),
+          device: 'sens_door',
+        },
+      }),
+    );
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_door:state' })?.state).toMatchObject({
+      on: true,
+      contactOpen: true,
+    });
+
+    // 2. Cached poll starting AFTER the live event but returning a snapshot with `readAt` BEFORE the live event
+    //    must keep the door open and emit no rollback change.
+    stateEvents.length = 0;
+    nowRef.current = new Date('2026-10-21T21:00:20.000Z');
+    nextSnap = {
+      ...nextSnap,
+      readAt: new Date('2026-10-21T21:00:05.000Z'),
+      sensors: [{ ...doorSensor, opened: false }, leakSensor],
+    };
+    await engine.refresh(SOURCE_ID, CONN_ID, { force: true });
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_door:state' })?.state).toMatchObject({
+      on: true,
+      contactOpen: true,
+    });
+    expect(stateEvents).toEqual([]);
+
+    // 3. Out-of-order snapshot strictly older than `lastAppliedReadAt` is ignored completely.
+    nowRef.current = new Date('2026-10-21T21:00:25.000Z');
+    nextSnap = {
+      ...nextSnap,
+      readAt: new Date('2026-10-21T21:00:25.000Z'),
+      sensors: [{ ...doorSensor, opened: true }, leakSensor],
+    };
+    await engine.refresh(SOURCE_ID, CONN_ID, { force: true });
+    stateEvents.length = 0;
+    nextSnap = {
+      ...nextSnap,
+      readAt: new Date('2026-10-21T21:00:15.000Z'),
+      sensors: [{ ...doorSensor, opened: false }, leakSensor],
+    };
+    await engine.refresh(SOURCE_ID, CONN_ID, { force: true });
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_door:state' })?.state.on).toBe(true);
+    expect(stateEvents).toEqual([]);
+
+    // 4. One-moment `sensorClosed` with `end === start` closes the door.
+    nowRef.current = new Date('2026-10-21T21:00:30.000Z');
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_one_moment_close',
+          modelKey: 'event',
+          type: 'sensorClosed',
+          start: nowRef.current.getTime(),
+          end: nowRef.current.getTime(),
+          device: 'sens_door',
+        },
+      }),
+    );
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_door:state' })?.state).toMatchObject({
+      on: false,
+      contactOpen: false,
+    });
+
+    // 5. One-moment `sensorWaterLeak` with `end === start` still marks leak wet until a later poll clears it.
+    nowRef.current = new Date('2026-10-21T21:00:35.000Z');
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_one_moment_leak',
+          modelKey: 'event',
+          type: 'sensorWaterLeak',
+          start: nowRef.current.getTime(),
+          end: nowRef.current.getTime(),
+          device: 'sens_leak',
+        },
+      }),
+    );
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_leak:state' })?.state.on).toBe(true);
+
+    nowRef.current = new Date('2026-10-21T21:00:45.000Z');
+    nextSnap = {
+      ...nextSnap,
+      readAt: nowRef.current,
+      sensors: [
+        { ...doorSensor, opened: false },
+        { ...leakSensor, leakDetected: false },
+      ],
+    };
+    await engine.refresh(SOURCE_ID, CONN_ID, { force: true });
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_leak:state' })?.state.on).toBe(false);
+
+    // 6. Unknown sensor live events (and leak events on a door sensor without a probe) are dropped.
+    stateEvents.length = 0;
+    nowRef.current = new Date('2026-10-21T21:00:50.000Z');
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_unknown_leak',
+          modelKey: 'event',
+          type: 'sensorWaterLeak',
+          start: nowRef.current.getTime(),
+          end: null,
+          device: 'sens_unknown',
+        },
+      }),
+    );
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_unknown_open',
+          modelKey: 'event',
+          type: 'sensorOpened',
+          start: nowRef.current.getTime(),
+          end: null,
+          device: 'sens_unknown',
+        },
+      }),
+    );
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_door_spurious_leak',
+          modelKey: 'event',
+          type: 'sensorWaterLeak',
+          start: nowRef.current.getTime(),
+          end: null,
+          device: 'sens_door',
+        },
+      }),
+    );
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_unknown:state' })).toBeNull();
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:sensor:sens_door:leak' })).toBeNull();
+    expect(stateEvents).toEqual([]);
+
+    // 7. When a poll omits camera `motionDetected` / `lastMotionAt`, live motion reading stays intact across polls.
+    nowRef.current = new Date('2026-10-21T21:01:00.000Z');
+    const motionStamp = nowRef.current.toISOString();
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_cam_motion_1',
+          modelKey: 'event',
+          type: 'motion',
+          start: nowRef.current.getTime(),
+          end: null,
+          device: 'cam_1',
+        },
+      }),
+    );
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:camera:cam_1:motion' })?.state).toMatchObject({
+      on: true,
+      lastChanged: motionStamp,
+    });
+    nowRef.current = new Date('2026-10-21T21:01:15.000Z');
+    nextSnap = {
+      ...nextSnap,
+      readAt: nowRef.current,
+      cameras: [camNoMotionField],
+    };
+    await engine.refresh(SOURCE_ID, CONN_ID, { force: true });
+    expect(engine.stateOf(SOURCE_ID, { externalId: 'protect:camera:cam_1:motion' })?.state).toMatchObject({
+      on: true,
+      lastChanged: motionStamp,
+    });
+
+    // 8. Poll-first ring followed by live stream ring with the same (or older) `event.at` fires only once.
+    engineEvents.length = 0;
+    const pollRingAt = new Date('2026-10-21T21:02:00.000Z');
+    nowRef.current = new Date('2026-10-21T21:02:05.000Z');
+    nextSnap = {
+      ...nextSnap,
+      readAt: nowRef.current,
+      cameras: [{ ...camNoMotionField, lastRingAt: pollRingAt }],
+    };
+    await engine.refresh(SOURCE_ID, CONN_ID, { force: true });
+    expect(engineEvents).toHaveLength(1);
+
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_ring_late_ws',
+          modelKey: 'event',
+          type: 'ring',
+          start: pollRingAt.getTime(),
+          end: null,
+          device: 'cam_1',
+        },
+      }),
+    );
+    expect(engineEvents).toHaveLength(1);
+
+    // A genuinely newer live ring still fires.
+    engine.handleStreamEvent(
+      CONN_ID,
+      mustEvent({
+        type: 'add',
+        item: {
+          id: 'evt_ring_new_ws',
+          modelKey: 'event',
+          type: 'ring',
+          start: pollRingAt.getTime() + 5_000,
+          end: null,
+          device: 'cam_1',
+        },
+      }),
+    );
+    expect(engineEvents).toHaveLength(2);
   });
 });

@@ -70,35 +70,17 @@ const LIVE_HOUSE_EVENT_TYPES = new Set([
   'lightMotion',
 ]);
 
-/** A live Protect WebSocket message relevant to Whombat House: either an event or a device update. */
-export type ProtectStreamEvent =
-  | {
-      kind: 'event';
-      action: 'add' | 'update';
-      eventId: string;
-      eventType: string;
-      deviceId: string;
-      at: Date | null;
-      end: Date | null;
-      detected: string[];
-    }
-  | {
-      kind: 'device';
-      action: 'add' | 'update';
-      modelKey: 'camera' | 'sensor' | 'light';
-      deviceId: string;
-      state?: string;
-      opened?: boolean | null;
-      openStatusChangedAt?: Date | null;
-      leakDetected?: boolean | null;
-      leakDetectedAt?: Date | null;
-      motionDetected?: boolean | null;
-      motionDetectedAt?: Date | null;
-      lastMotionAt?: Date | null;
-      lastRingAt?: Date | null;
-      lowBattery?: boolean;
-      lightOn?: boolean;
-    };
+/** A live Protect `/v1/subscribe/events` WebSocket message relevant to Whombat House. */
+export interface ProtectStreamEvent {
+  kind: 'event';
+  action: 'add' | 'update';
+  eventId: string;
+  eventType: string;
+  deviceId: string;
+  at: Date | null;
+  end: Date | null;
+  detected: string[];
+}
 
 /** Parses a Protect event-stream message for live House consumers, or null if unrelated/unreadable. */
 export function parseProtectStreamEvent(message: unknown): ProtectStreamEvent | null {
@@ -107,75 +89,6 @@ export function parseProtectStreamEvent(message: unknown): ProtectStreamEvent | 
   const action = m.type;
   const item = rec(m.item);
   const modelKey = str(item.modelKey);
-
-  if (modelKey === 'camera' || modelKey === 'sensor' || modelKey === 'light') {
-    const deviceId = str(item.id)?.slice(0, 200);
-    if (!deviceId) return null;
-    const state = str(item.state) ?? undefined;
-    if (modelKey === 'camera') {
-      const motionDetected = typeof item.isMotionDetected === 'boolean' ? item.isMotionDetected : undefined;
-      const lastMotionAt = item.lastMotion !== undefined ? dateOf(item.lastMotion) : undefined;
-      const lastRingAt = item.lastRing !== undefined ? dateOf(item.lastRing) : undefined;
-      return {
-        kind: 'device',
-        action,
-        modelKey,
-        deviceId,
-        ...(state !== undefined ? { state } : {}),
-        ...(motionDetected !== undefined ? { motionDetected } : {}),
-        ...(lastMotionAt !== undefined ? { lastMotionAt } : {}),
-        ...(lastRingAt !== undefined ? { lastRingAt } : {}),
-      };
-    }
-    if (modelKey === 'sensor') {
-      const opened = typeof item.isOpened === 'boolean' ? item.isOpened : undefined;
-      const openStatusChangedAt =
-        item.openStatusChangedAt !== undefined ? dateOf(item.openStatusChangedAt) : undefined;
-      const leakDetectedAt = item.leakDetectedAt !== undefined ? dateOf(item.leakDetectedAt) : undefined;
-      const explicitLeak =
-        typeof item.isLeakDetected === 'boolean'
-          ? item.isLeakDetected
-          : typeof item.leakDetected === 'boolean'
-            ? item.leakDetected
-            : item.leakDetectedAt !== undefined
-              ? leakDetectedAt !== null
-              : undefined;
-      const motionDetected = typeof item.isMotionDetected === 'boolean' ? item.isMotionDetected : undefined;
-      const motionDetectedAt =
-        item.motionDetectedAt !== undefined ? dateOf(item.motionDetectedAt) : undefined;
-      const bat = item.batteryStatus !== undefined ? rec(item.batteryStatus) : null;
-      const lowBattery = bat && typeof bat.isLow === 'boolean' ? bat.isLow : undefined;
-      return {
-        kind: 'device',
-        action,
-        modelKey,
-        deviceId,
-        ...(state !== undefined ? { state } : {}),
-        ...(opened !== undefined ? { opened } : {}),
-        ...(openStatusChangedAt !== undefined ? { openStatusChangedAt } : {}),
-        ...(explicitLeak !== undefined ? { leakDetected: explicitLeak } : {}),
-        ...(leakDetectedAt !== undefined ? { leakDetectedAt } : {}),
-        ...(motionDetected !== undefined ? { motionDetected } : {}),
-        ...(motionDetectedAt !== undefined ? { motionDetectedAt } : {}),
-        ...(lowBattery !== undefined ? { lowBattery } : {}),
-      };
-    }
-    const lightOn = typeof item.isLightOn === 'boolean' ? item.isLightOn : undefined;
-    const motionDetected =
-      typeof item.isPirMotionDetected === 'boolean' ? item.isPirMotionDetected : undefined;
-    const lastMotionAt = item.lastMotion !== undefined ? dateOf(item.lastMotion) : undefined;
-    return {
-      kind: 'device',
-      action,
-      modelKey,
-      deviceId,
-      ...(state !== undefined ? { state } : {}),
-      ...(lightOn !== undefined ? { lightOn } : {}),
-      ...(motionDetected !== undefined ? { motionDetected } : {}),
-      ...(lastMotionAt !== undefined ? { lastMotionAt } : {}),
-    };
-  }
-
   if (modelKey !== null && modelKey !== 'event') return null;
   const eventType = str(item.type);
   const eventId = str(item.id)?.slice(0, 200);

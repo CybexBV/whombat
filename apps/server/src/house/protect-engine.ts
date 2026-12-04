@@ -104,6 +104,7 @@ interface ProtectSourceState {
   connectionId: string;
   name: string;
   lastRead: ProtectSnapshot | null;
+  lastAppliedReadAtMs: number;
   lastTriedAt: number;
   answering: boolean;
   downSince: Date | null;
@@ -493,7 +494,11 @@ export function mapProtectMoveDevices(snapshot: ProtectSnapshot): HouseServiceNa
   return out;
 }
 
-function readingsFromSnapshot(snapshot: ProtectSnapshot, stale: boolean): Map<string, LiveCapabilityReading> {
+function readingsFromSnapshot(
+  snapshot: ProtectSnapshot,
+  stale: boolean,
+  prevReadings?: ReadonlyMap<string, LiveCapabilityReading>,
+): Map<string, LiveCapabilityReading> {
   const out = new Map<string, LiveCapabilityReading>();
   const put = (ext: string, state: HouseCapabilityState) => {
     out.set(ext, { state, contextId: null });
@@ -503,14 +508,17 @@ function readingsFromSnapshot(snapshot: ProtectSnapshot, stale: boolean): Map<st
     const ext = `${PROTECT_CAMERA_PREFIX}${cam.id}`;
     const connected = cam.state === 'CONNECTED';
     put(ext, { available: connected, stale, lastChanged: null });
+    const prevMotion = prevReadings?.get(`${ext}:motion`)?.state;
     put(`${ext}:motion`, {
       available: connected,
       stale,
-      lastChanged: cam.lastMotionAt?.toISOString() ?? null,
-      on: cam.motionDetected ?? false,
+      lastChanged: cam.lastMotionAt?.toISOString() ?? prevMotion?.lastChanged ?? null,
+      on: typeof cam.motionDetected === 'boolean' ? cam.motionDetected : (prevMotion?.on ?? false),
     });
     if (cam.doorbell) {
-      const ringIso = cam.lastRingAt?.toISOString() ?? null;
+      const prevRing = prevReadings?.get(`${ext}:ring`)?.state;
+      const ringIso =
+        cam.lastRingAt?.toISOString() ?? prevRing?.lastPressedAt ?? prevRing?.lastChanged ?? null;
       put(`${ext}:ring`, {
         available: connected,
         stale,
@@ -519,10 +527,13 @@ function readingsFromSnapshot(snapshot: ProtectSnapshot, stale: boolean): Map<st
       });
     }
     if (cameraSupportsSmartDetections(cam)) {
+      const prevDet = prevReadings?.get(`${ext}:detection`)?.state;
       put(`${ext}:detection`, {
         available: connected,
         stale,
-        lastChanged: null,
+        lastChanged: prevDet?.lastChanged ?? null,
+        ...(prevDet?.lastPressedAt ? { lastPressedAt: prevDet.lastPressedAt } : {}),
+        ...(prevDet?.value !== undefined ? { value: prevDet.value } : {}),
       });
     }
   }
@@ -531,19 +542,24 @@ function readingsFromSnapshot(snapshot: ProtectSnapshot, stale: boolean): Map<st
     const devExt = `${PROTECT_SENSOR_PREFIX}${sensor.id}`;
     const connected = sensor.state === 'CONNECTED';
     if (isLeakMount(sensor)) {
+      const prevLeak = prevReadings?.get(`${devExt}:state`)?.state;
+      const wet = sensorLeakState(sensor);
       put(`${devExt}:state`, {
         available: connected,
         stale,
-        lastChanged: sensor.leakDetectedAt?.toISOString() ?? null,
-        on: sensorLeakState(sensor),
+        lastChanged:
+          sensor.leakDetectedAt?.toISOString() ?? (wet && prevLeak?.on ? prevLeak.lastChanged : null),
+        on: wet,
       });
     } else {
+      const prevState = prevReadings?.get(`${devExt}:state`)?.state;
+      const opened = typeof sensor.opened === 'boolean' ? sensor.opened : (prevState?.contactOpen ?? null);
       put(`${devExt}:state`, {
         available: connected,
         stale,
-        lastChanged: sensor.openStatusChangedAt?.toISOString() ?? null,
-        on: sensor.opened ?? false,
-        contactOpen: sensor.opened,
+        lastChanged: sensor.openStatusChangedAt?.toISOString() ?? prevState?.lastChanged ?? null,
+        on: typeof sensor.opened === 'boolean' ? sensor.opened : (prevState?.on ?? false),
+        contactOpen: opened,
       });
     }
     put(`${devExt}:battery`, {
@@ -553,19 +569,23 @@ function readingsFromSnapshot(snapshot: ProtectSnapshot, stale: boolean): Map<st
       on: sensor.lowBattery,
     });
     if (typeof sensor.motionDetected === 'boolean') {
+      const prevMotion = prevReadings?.get(`${devExt}:motion`)?.state;
       put(`${devExt}:motion`, {
         available: connected,
         stale,
-        lastChanged: sensor.motionDetectedAt?.toISOString() ?? null,
+        lastChanged: sensor.motionDetectedAt?.toISOString() ?? prevMotion?.lastChanged ?? null,
         on: sensor.motionDetected,
       });
     }
     if (!isLeakMount(sensor) && typeof sensor.leakDetected === 'boolean') {
+      const prevLeak = prevReadings?.get(`${devExt}:leak`)?.state;
+      const wet = sensorLeakState(sensor);
       put(`${devExt}:leak`, {
         available: connected,
         stale,
-        lastChanged: sensor.leakDetectedAt?.toISOString() ?? null,
-        on: sensorLeakState(sensor),
+        lastChanged:
+          sensor.leakDetectedAt?.toISOString() ?? (wet && prevLeak?.on ? prevLeak.lastChanged : null),
+        on: wet,
       });
     }
     if (typeof sensor.temperatureC === 'number') {
@@ -603,10 +623,11 @@ function readingsFromSnapshot(snapshot: ProtectSnapshot, stale: boolean): Map<st
     const connected = light.state === 'CONNECTED';
     put(ext, { available: connected, stale, lastChanged: null, on: light.on });
     if (typeof light.motionDetected === 'boolean') {
+      const prevMotion = prevReadings?.get(`${ext}:motion`)?.state;
       put(`${ext}:motion`, {
         available: connected,
         stale,
-        lastChanged: light.lastMotionAt?.toISOString() ?? null,
+        lastChanged: light.lastMotionAt?.toISOString() ?? prevMotion?.lastChanged ?? null,
         on: light.motionDetected,
       });
     }
@@ -672,6 +693,7 @@ export class ProtectHouseEngine implements HouseEngine {
         connectionId,
         name,
         lastRead: null,
+        lastAppliedReadAtMs: Number.NEGATIVE_INFINITY,
         lastTriedAt: 0,
         answering: true,
         downSince: null,
@@ -708,14 +730,21 @@ export class ProtectHouseEngine implements HouseEngine {
   }
 
   #applySnapshot(st: ProtectSourceState, read: ProtectSnapshot, pollStartedAt: number): void {
+    const snapshotReadAtMs = read.readAt.getTime();
+    // Ignore snapshots older than one already applied (out-of-order concurrent reads or stale caches).
+    if (st.hasBaseline && snapshotReadAtMs < st.lastAppliedReadAtMs) return;
+    // Compare live overlays against the snapshot's own `readAt` (and never newer than when this read started).
+    const snapshotAtMs = Math.min(pollStartedAt, snapshotReadAtMs);
+
     const hadBaseline = st.hasBaseline;
     const prevAnswering = st.answering;
     st.lastRead = read;
+    st.lastAppliedReadAtMs = Math.max(st.lastAppliedReadAtMs, snapshotReadAtMs);
     st.answering = true;
     st.downSince = null;
     st.hasBaseline = true;
 
-    const freshReadings = readingsFromSnapshot(read, false);
+    const freshReadings = readingsFromSnapshot(read, false, st.readings);
     const merged = new Map<string, LiveCapabilityReading>();
 
     for (const [ext, fresh] of freshReadings) {
@@ -724,8 +753,8 @@ export class ProtectHouseEngine implements HouseEngine {
         merged.set(ext, fresh);
         continue;
       }
-      // Never let an in-flight poll that started before a live stream event roll back that event.
-      if (pollStartedAt < overlay.atMs) {
+      // Never let a cached or in-flight poll older than a live stream event roll back that event.
+      if (snapshotAtMs < overlay.atMs) {
         merged.set(ext, {
           state: { ...overlay.state, stale: false },
           contextId: overlay.contextId,
@@ -754,7 +783,7 @@ export class ProtectHouseEngine implements HouseEngine {
     }
 
     for (const [ext, overlay] of st.overlays) {
-      if (!merged.has(ext) && (pollStartedAt < overlay.atMs || overlay.stickyEvent)) {
+      if (!merged.has(ext) && (snapshotAtMs < overlay.atMs || overlay.stickyEvent)) {
         merged.set(ext, {
           state: { ...overlay.state, stale: false },
           contextId: overlay.contextId,
@@ -880,17 +909,13 @@ export class ProtectHouseEngine implements HouseEngine {
 
     for (const st of this.#sources.values()) {
       if (st.connectionId !== connectionId) continue;
-      if (event.kind === 'event') {
-        this.#applyStreamEventToSource(st, event, now, nowMs);
-      } else {
-        this.#applyStreamDeviceToSource(st, event, nowMs);
-      }
+      this.#applyStreamEventToSource(st, event, now, nowMs);
     }
   }
 
   #applyStreamEventToSource(
     st: ProtectSourceState,
-    event: Extract<ProtectStreamEvent, { kind: 'event' }>,
+    event: ProtectStreamEvent,
     now: Date,
     nowMs: number,
   ): void {
@@ -898,10 +923,13 @@ export class ProtectHouseEngine implements HouseEngine {
 
     if (event.eventType === 'ring') {
       if (!rememberDedupe(st.seenEventKeys, `ring:${event.eventId}`)) return;
+      const ringAtMs = (event.at ?? now).getTime();
+      const prevRing = st.lastEmittedRingAtMs.get(event.deviceId);
+      // Skip a live ring whose timestamp is at or before one a poll already emitted or seeded.
+      if (event.at && prevRing !== undefined && ringAtMs <= prevRing) return;
+      st.lastEmittedRingAtMs.set(event.deviceId, Math.max(prevRing ?? 0, ringAtMs));
       const ext = `${PROTECT_CAMERA_PREFIX}${event.deviceId}:ring`;
       const stamp = (event.at ?? now).toISOString();
-      const prevRing = st.lastEmittedRingAtMs.get(event.deviceId) ?? 0;
-      st.lastEmittedRingAtMs.set(event.deviceId, Math.max(prevRing, (event.at ?? now).getTime(), nowMs));
       const changed = this.#setLiveState(
         st,
         ext,
@@ -973,15 +1001,14 @@ export class ProtectHouseEngine implements HouseEngine {
 
     if (event.eventType === 'sensorOpened' || event.eventType === 'sensorClosed') {
       const known = st.lastRead?.sensors?.find((s) => s.id === event.deviceId);
-      if (known && isLeakMount(known)) return;
-      const opened = event.eventType === 'sensorOpened' ? event.end === null : false;
-      if (
-        !rememberDedupe(st.seenEventKeys, `sensor:${event.eventId}:${event.eventType}:${opened ? '1' : '0'}`)
-      ) {
-        return;
-      }
+      // Drop live events for unknown sensors and never map contact events onto a leak-mounted sensor.
+      if (!known || isLeakMount(known)) return;
+      // One-moment events in Protect may carry a non-null `end` equal to `start`: `sensorOpened` is always open,
+      // `sensorClosed` is always closed.
+      const opened = event.eventType === 'sensorOpened';
+      if (!rememberDedupe(st.seenEventKeys, `sensor:${event.eventId}:${event.eventType}`)) return;
       const ext = `${PROTECT_SENSOR_PREFIX}${event.deviceId}:state`;
-      const stamp = ((opened ? event.at : (event.end ?? event.at)) ?? now).toISOString();
+      const stamp = ((opened ? event.at : (event.at ?? event.end)) ?? now).toISOString();
       if (
         this.#setLiveState(
           st,
@@ -997,6 +1024,8 @@ export class ProtectHouseEngine implements HouseEngine {
     }
 
     if (event.eventType === 'sensorMotion') {
+      const known = st.lastRead?.sensors?.find((s) => s.id === event.deviceId);
+      if (!known) return;
       const active = event.end === null;
       if (!rememberDedupe(st.seenEventKeys, `sensor:${event.eventId}:motion:${active ? '1' : '0'}`)) return;
       const ext = `${PROTECT_SENSOR_PREFIX}${event.deviceId}:motion`;
@@ -1016,19 +1045,21 @@ export class ProtectHouseEngine implements HouseEngine {
     }
 
     if (event.eventType === 'sensorWaterLeak' || event.eventType === 'sensorLeak') {
-      const wet = event.end === null;
-      if (!rememberDedupe(st.seenEventKeys, `sensor:${event.eventId}:leak:${wet ? '1' : '0'}`)) return;
       const known = st.lastRead?.sensors?.find((s) => s.id === event.deviceId);
-      const ext =
-        !known || isLeakMount(known)
-          ? `${PROTECT_SENSOR_PREFIX}${event.deviceId}:state`
-          : `${PROTECT_SENSOR_PREFIX}${event.deviceId}:leak`;
-      const stamp = ((wet ? event.at : (event.end ?? event.at)) ?? now).toISOString();
+      // Never guess the capability for an unlisted sensor or one without a leak capability.
+      if (!known) return;
+      if (!isLeakMount(known) && typeof known.leakDetected !== 'boolean') return;
+      if (!rememberDedupe(st.seenEventKeys, `sensor:${event.eventId}:leak`)) return;
+      const ext = isLeakMount(known)
+        ? `${PROTECT_SENSOR_PREFIX}${event.deviceId}:state`
+        : `${PROTECT_SENSOR_PREFIX}${event.deviceId}:leak`;
+      // `sensorWaterLeak` is a wet event whatever `end` says; a subsequent poll clears it once dry.
+      const stamp = (event.at ?? now).toISOString();
       if (
         this.#setLiveState(
           st,
           ext,
-          { available: true, stale, lastChanged: stamp, on: wet },
+          { available: true, stale, lastChanged: stamp, on: true },
           nowMs,
           event.eventId,
         )
@@ -1039,6 +1070,8 @@ export class ProtectHouseEngine implements HouseEngine {
     }
 
     if (event.eventType === 'sensorBatteryLow') {
+      const known = st.lastRead?.sensors?.find((s) => s.id === event.deviceId);
+      if (!known) return;
       const low = event.end === null;
       if (!rememberDedupe(st.seenEventKeys, `sensor:${event.eventId}:battery:${low ? '1' : '0'}`)) return;
       const ext = `${PROTECT_SENSOR_PREFIX}${event.deviceId}:battery`;
@@ -1076,152 +1109,6 @@ export class ProtectHouseEngine implements HouseEngine {
     }
   }
 
-  #applyStreamDeviceToSource(
-    st: ProtectSourceState,
-    event: Extract<ProtectStreamEvent, { kind: 'device' }>,
-    nowMs: number,
-  ): void {
-    const stale = !st.answering;
-    const changed: string[] = [];
-    const connected = event.state !== undefined ? event.state === 'CONNECTED' : true;
-
-    if (event.modelKey === 'camera') {
-      const ext = `${PROTECT_CAMERA_PREFIX}${event.deviceId}`;
-      if (event.state !== undefined) {
-        const prev = st.readings.get(ext)?.state;
-        if (
-          this.#setLiveState(
-            st,
-            ext,
-            { available: connected, stale, lastChanged: prev?.lastChanged ?? null },
-            nowMs,
-            null,
-          )
-        ) {
-          changed.push(ext);
-        }
-      }
-      if (typeof event.motionDetected === 'boolean') {
-        const mExt = `${ext}:motion`;
-        const stamp = event.lastMotionAt?.toISOString() ?? st.readings.get(mExt)?.state.lastChanged ?? null;
-        if (
-          this.#setLiveState(
-            st,
-            mExt,
-            { available: connected, stale, lastChanged: stamp, on: event.motionDetected },
-            nowMs,
-            null,
-          )
-        ) {
-          changed.push(mExt);
-        }
-      }
-      if (changed.length > 0) this.#callbacks.onStateChanged?.(st.sourceId, changed);
-      return;
-    }
-
-    if (event.modelKey === 'sensor') {
-      const devExt = `${PROTECT_SENSOR_PREFIX}${event.deviceId}`;
-      const known = st.lastRead?.sensors?.find((s) => s.id === event.deviceId);
-      const leakMount = known ? isLeakMount(known) : false;
-
-      if (!leakMount && typeof event.opened === 'boolean') {
-        const sExt = `${devExt}:state`;
-        const stamp =
-          event.openStatusChangedAt?.toISOString() ?? st.readings.get(sExt)?.state.lastChanged ?? null;
-        if (
-          this.#setLiveState(
-            st,
-            sExt,
-            { available: connected, stale, lastChanged: stamp, on: event.opened, contactOpen: event.opened },
-            nowMs,
-            null,
-          )
-        ) {
-          changed.push(sExt);
-        }
-      }
-      if (typeof event.leakDetected === 'boolean') {
-        const lExt = leakMount ? `${devExt}:state` : `${devExt}:leak`;
-        const stamp = event.leakDetectedAt?.toISOString() ?? st.readings.get(lExt)?.state.lastChanged ?? null;
-        if (
-          this.#setLiveState(
-            st,
-            lExt,
-            { available: connected, stale, lastChanged: stamp, on: event.leakDetected },
-            nowMs,
-            null,
-          )
-        ) {
-          changed.push(lExt);
-        }
-      }
-      if (typeof event.motionDetected === 'boolean') {
-        const mExt = `${devExt}:motion`;
-        const stamp =
-          event.motionDetectedAt?.toISOString() ?? st.readings.get(mExt)?.state.lastChanged ?? null;
-        if (
-          this.#setLiveState(
-            st,
-            mExt,
-            { available: connected, stale, lastChanged: stamp, on: event.motionDetected },
-            nowMs,
-            null,
-          )
-        ) {
-          changed.push(mExt);
-        }
-      }
-      if (typeof event.lowBattery === 'boolean') {
-        const bExt = `${devExt}:battery`;
-        if (
-          this.#setLiveState(
-            st,
-            bExt,
-            { available: connected, stale, lastChanged: null, on: event.lowBattery },
-            nowMs,
-            null,
-          )
-        ) {
-          changed.push(bExt);
-        }
-      }
-      if (changed.length > 0) this.#callbacks.onStateChanged?.(st.sourceId, changed);
-      return;
-    }
-
-    const lExt = `${PROTECT_LIGHT_PREFIX}${event.deviceId}`;
-    if (typeof event.lightOn === 'boolean') {
-      if (
-        this.#setLiveState(
-          st,
-          lExt,
-          { available: connected, stale, lastChanged: null, on: event.lightOn },
-          nowMs,
-          null,
-        )
-      ) {
-        changed.push(lExt);
-      }
-    }
-    if (typeof event.motionDetected === 'boolean') {
-      const mExt = `${lExt}:motion`;
-      const stamp = event.lastMotionAt?.toISOString() ?? st.readings.get(mExt)?.state.lastChanged ?? null;
-      if (
-        this.#setLiveState(
-          st,
-          mExt,
-          { available: connected, stale, lastChanged: stamp, on: event.motionDetected },
-          nowMs,
-          null,
-        )
-      ) {
-        changed.push(mExt);
-      }
-    }
-    if (changed.length > 0) this.#callbacks.onStateChanged?.(st.sourceId, changed);
-  }
-
   /** Reconciles cached state after a Protect event stream connects or reconnects by forcing a fresh snapshot. */
   async handleStreamConnected(connectionId: string): Promise<void> {
     const sources = [...this.#sources.values()].filter((s) => s.connectionId === connectionId);
@@ -1257,6 +1144,7 @@ export class ProtectHouseEngine implements HouseEngine {
         connectionId: connectionId ?? '',
         name,
         lastRead: null,
+        lastAppliedReadAtMs: Number.NEGATIVE_INFINITY,
         lastTriedAt: 0,
         answering: false,
         downSince: this.services.clock(),

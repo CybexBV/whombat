@@ -221,15 +221,14 @@ export function parseProtect(
                   : typeof x.leakDetected === 'boolean'
                     ? x.leakDetected
                     : null;
+              const isLeakMountType = str(x.mountType)?.toLowerCase() === 'leak';
               const leakSettings = rec(x.leakSettings);
-              const hasLeakSupport =
-                str(x.mountType)?.toLowerCase() === 'leak' ||
-                explicitLeak !== null ||
-                leakDetectedAt !== null ||
-                leakSettings.isInternalEnabled === true ||
-                leakSettings.isExternalEnabled === true;
-              const leakDetected =
-                explicitLeak !== null ? explicitLeak : hasLeakSupport ? leakDetectedAt !== null : null;
+              const hasLeakSupport = isLeakMountType || leakSettings.isExternalEnabled === true;
+              const leakDetected = hasLeakSupport
+                ? explicitLeak !== null
+                  ? explicitLeak
+                  : leakDetectedAt !== null
+                : null;
               const motionDetected = typeof x.isMotionDetected === 'boolean' ? x.isMotionDetected : null;
               const motionDetectedAt = dateOf(x.motionDetectedAt);
               const batteryPct = finiteNum(rec(x.batteryStatus).percentage);

@@ -357,7 +357,10 @@ describe('UniFi Protect inside Whombat House', () => {
     );
     await automationsSvc.idle();
 
-    // 1. Live WebSocket `sensorOpened` event trips the armed alarm AND runs the House automation.
+    // 1. Live WebSocket one-moment `sensorOpened` event (`end === start`) trips the armed alarm AND runs the House automation.
+    const baselineReadAt = protectSnap.readAt;
+    const liveOpenAt = new Date(baselineReadAt.getTime() + 10_000);
+    w.advance(10_000);
     emitProtectStreamEvent(
       w.services,
       protectConnId,
@@ -367,8 +370,8 @@ describe('UniFi Protect inside Whombat House', () => {
           id: 'evt_side_door_open_1',
           modelKey: 'event',
           type: 'sensorOpened',
-          start: w.now().getTime(),
-          end: null,
+          start: liveOpenAt.getTime(),
+          end: liveOpenAt.getTime(),
           device: DOOR_SENS_ID,
         },
       }),
@@ -387,6 +390,29 @@ describe('UniFi Protect inside Whombat House', () => {
       expect(await runCountOf(contactAutoId)).toBe(1);
     });
 
+    // A cached poll whose `readAt` is BEFORE the live event (still reporting closed) must NOT roll back the open
+    // door or cause the "door opened" automation to fire a second time when a fresh open poll follows.
+    w.advance(5_000);
+    protectSnap = {
+      ...protectSnap,
+      readAt: new Date(liveOpenAt.getTime() - 2_000),
+      sensors: (protectSnap.sensors ?? []).map((s) => (s.id === DOOR_SENS_ID ? { ...s, opened: false } : s)),
+    };
+    await houseSvc.protect.refresh(PROTECT_SRC_ID, protectConnId, { force: true });
+    expect(
+      houseSvc.protect.stateOf(PROTECT_SRC_ID, { externalId: `protect:sensor:${DOOR_SENS_ID}:state` })?.state,
+    ).toMatchObject({ on: true, contactOpen: true });
+
+    w.advance(5_000);
+    protectSnap = {
+      ...protectSnap,
+      readAt: w.now(),
+      sensors: (protectSnap.sensors ?? []).map((s) => (s.id === DOOR_SENS_ID ? { ...s, opened: true } : s)),
+    };
+    await houseSvc.protect.refresh(PROTECT_SRC_ID, protectConnId, { force: true });
+    await automationsSvc.idle();
+    expect(await runCountOf(contactAutoId)).toBe(1);
+
     // 2. Disarm, close door, re-arm, then simulate a disconnect + missed open reconciled on reconnect.
     await w.services.pipeline.commit(
       houseDoor,
@@ -397,6 +423,7 @@ describe('UniFi Protect inside Whombat House', () => {
       },
       { burrowId: w.burrowId, actorId: IDS.mara },
     );
+    w.advance(5_000);
     emitProtectStreamEvent(
       w.services,
       protectConnId,
@@ -406,8 +433,8 @@ describe('UniFi Protect inside Whombat House', () => {
           id: 'evt_side_door_close_1',
           modelKey: 'event',
           type: 'sensorClosed',
-          start: w.now().getTime() + 1_000,
-          end: null,
+          start: w.now().getTime(),
+          end: w.now().getTime(),
           device: DOOR_SENS_ID,
         },
       }),
@@ -432,8 +459,10 @@ describe('UniFi Protect inside Whombat House', () => {
     });
 
     // Door opened while WebSocket was down; snapshot reflects `opened: true` when reconnect fires.
+    w.advance(10_000);
     protectSnap = {
       ...protectSnap,
+      readAt: w.now(),
       sensors: (protectSnap.sensors ?? []).map((s) => (s.id === DOOR_SENS_ID ? { ...s, opened: true } : s)),
     };
     emitProtectStreamConnected(w.services, protectConnId, { reconnect: true });
@@ -620,7 +649,8 @@ describe('UniFi Protect inside Whombat House', () => {
     const dryRes = await syncHouseAlertsPass(w.services, w.burrowId, snapDry);
     expect(dryRes.openedCount).toBe(0);
 
-    // Live leak event flips leak sensor wet -> opens `house.leak`.
+    // Live one-moment leak event (`end === start`) still flips leak sensor wet -> opens `house.leak`.
+    w.advance(5_000);
     emitProtectStreamEvent(
       w.services,
       protectConnId,
@@ -631,7 +661,7 @@ describe('UniFi Protect inside Whombat House', () => {
           modelKey: 'event',
           type: 'sensorWaterLeak',
           start: w.now().getTime(),
-          end: null,
+          end: w.now().getTime(),
           device: LEAK_SENS_ID,
         },
       }),
@@ -640,22 +670,16 @@ describe('UniFi Protect inside Whombat House', () => {
     const wetRes = await syncHouseAlertsPass(w.services, w.burrowId, snapWet);
     expect(wetRes.openedCount).toBe(1);
 
-    // Clearing the leak resolves `house.leak`.
-    emitProtectStreamEvent(
-      w.services,
-      protectConnId,
-      mustEvent({
-        type: 'update',
-        item: {
-          id: 'evt_leak_wet_1',
-          modelKey: 'event',
-          type: 'sensorWaterLeak',
-          start: w.now().getTime(),
-          end: w.now().getTime() + 5000,
-          device: LEAK_SENS_ID,
-        },
-      }),
-    );
+    // Clearing via a subsequent dry poll resolves `house.leak`.
+    w.advance(10_000);
+    protectSnap = {
+      ...protectSnap,
+      readAt: w.now(),
+      sensors: (protectSnap.sensors ?? []).map((s) =>
+        s.id === LEAK_SENS_ID ? { ...s, leakDetected: false, leakDetectedAt: null } : s,
+      ),
+    };
+    await houseSvc.protect.refresh(PROTECT_SRC_ID, protectConnId, { force: true });
     const snapCleared = must(await loadHouseSnapshot(w.services, w.burrowId, { includeAlerts: false }));
     const clearRes = await syncHouseAlertsPass(w.services, w.burrowId, snapCleared);
     expect(clearRes.resolvedCount).toBe(1);

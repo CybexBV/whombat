@@ -124,14 +124,17 @@ state and people's coordinates never enter Postgres.
     talking to `@whombat/house` over `WHOMBAT_HOUSE_SOCKET`, sealed hello-token management (`appliance_state.house_service_token_enc`),
     native setup session coordination and `house-setup-file` chunked uploads, and manager marker updates (`POST /v1/house/native`).
   - `protect-engine.ts`: read-only UniFi Protect engine wrapping the server's Protect integration (`protectSnapshot`,
-    `protectFreshSnapshot`, and live WebSocket stream hooks `onProtectStreamEvent` / `onProtectStreamConnected` from
-    `things/kinds/home/protect-events.ts`) for cameras (still snapshots via `/v1/cameras/<id>/snapshot?highQuality=false`,
-    `:motion`, doorbell `:ring`, and `:detection` with `nameKey: 'smart_detection'`), sensors (contact, `mountType === 'leak'`
-    and external leak probes reading `leakDetected` / `leakDetectedAt` never `opened`, `:motion`, low battery, and
-    enabled-only temperature/humidity/illuminance), and read-only floodlights (`:motion`). It reports live state changes
-    via `notifyEngineStateChanged` and event-id-deduped rings/smart detections via `notifyEngineEvent` (keeping newer
-    live overlays over stale polls and reconciling fresh on WebSocket reconnect), so House live views, automations, the
-    alarm, Apple Home, and history see changes right away and after reconnects.
+    `protectFreshSnapshot`, and live `/v1/subscribe/events` stream hooks `onProtectStreamEvent` /
+    `onProtectStreamConnected` from `things/kinds/home/protect-events.ts`) for cameras (still snapshots via
+    `/v1/cameras/<id>/snapshot?highQuality=false`, `:motion`, doorbell `:ring`, and `:detection` with
+    `nameKey: 'smart_detection'`), sensors (contact, `mountType === 'leak'` and `leakSettings.isExternalEnabled` probes
+    reading `leakDetected` / `leakDetectedAt` never `opened`, `:motion`, low battery, and enabled-only
+    temperature/humidity/illuminance), and read-only floodlights (`:motion`). It reports live state changes via
+    `notifyEngineStateChanged` and event-id/timestamp-deduped rings and smart detections via `notifyEngineEvent`,
+    comparing live overlays against each snapshot's `readAt`, ignoring out-of-order older snapshots, preserving live
+    readings when a poll omits optional fields, treating one-moment `sensorOpened`/`sensorClosed`/`sensorWaterLeak`
+    events by event type regardless of `end`, dropping live events for unlisted sensors, and reconciling fresh on
+    WebSocket reconnect.
   - `presence.ts`: per-person opt-in Home/Away reporting (`house.presence`, `house.presence.set` in `SECRET_API_OPS`
     with `retry: 'never'` and a strict schema rejecting coordinates, deleting the row when a person without `see`
     turns sharing off or keeping a cleared `sharing: false` row for people with `see`, recording only sharing on/off
@@ -1037,7 +1040,8 @@ for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
   device (`scope: 'device'`) or a whole take-over integration (`scope: 'integration'`, blocked while a device of that
   integration in Home Assistant has no match; KNX moves entity by entity, below), and the blocks that stop it. Capabilities pair in
   `matchDeviceCapabilities`: readings by kind, class and unit; controls of one kind only when one fits on each side or
-  on proof (and read-only event buttons never pair with writable buttons), Home Assistant's unique id (`haUniqueId` in
+  on proof (writable controls other than readings and cameras never pair with read-only targets, and read-only event
+  buttons never pair with writable buttons), Home Assistant's unique id (`haUniqueId` in
   the capability meta, never sent to the apps) against the `haUniqueIds` or `channel` the native integration gives;
   several controls of a kind left without proof block the move, a reading left over doesn't; moved Protect capabilities
   keep exact `protect:<type>:<id>[:<suffix>]` external ids. The switch drops what has no native partner, except that leftover controls and
