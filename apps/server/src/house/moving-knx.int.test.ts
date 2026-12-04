@@ -195,6 +195,70 @@ const device = async (id: string) => {
   return { row, caps: caps.sort((a, b) => a.position - b.position) };
 };
 
+/** The thermostat with Home Assistant's entity for its third part, which the first move gave the thermostat. */
+const WITH_WINDOW = NATIVE.map((d) =>
+  d.key !== THERMOSTAT
+    ? d
+    : {
+        ...d,
+        capabilities: d.capabilities.map((c) =>
+          c.key === 'binary:3/1/5' ? { ...c, haUniqueIds: ['3/1/5'] } : c,
+        ),
+      },
+);
+const nowOf = (devs: HouseServiceNativeDevice[]) =>
+  devs.map((d) => ({ key: d.key, name: d.name, capabilities: d.capabilities }));
+
+async function previewWith(devs: HouseServiceNativeDevice[]) {
+  const cached = vi.spyOn(houseServiceFor(w.services).native, 'getCachedDevices').mockReturnValue(devs);
+  try {
+    return await readHouseMovePreview(w.services, await ownerAccess(), {
+      scope: 'integration',
+      haSourceId,
+      nativeSourceId: knxSourceId,
+    });
+  } finally {
+    cached.mockRestore();
+  }
+}
+
+/** The native integration reports these devices whole, as its sync does. */
+async function syncNative(devs: HouseServiceNativeDevice[]) {
+  const signer = await smartHomePrincipal.ensure(w.services, w.burrowId);
+  await w.ok(signer, houseSyncSource, {
+    sourceId: knxSourceId,
+    discovery: {
+      complete: true,
+      groups: [],
+      rooms: [],
+      people: [],
+      temperatureUnit: 'C',
+      devices: devs.map((d) => ({
+        externalId: d.key,
+        deviceExternalId: d.key,
+        entityId: null,
+        unregistered: false,
+        ambiguous: false,
+        name: d.name,
+        externalAreaId: null,
+        defaultPlacement: 'unplaced' as const,
+        capabilities: d.capabilities.map((c, position) => ({
+          externalId: encodeNativeCapabilityId(d.key, c.key),
+          deviceExternalId: d.key,
+          entityId: null,
+          unregistered: false,
+          ambiguous: false,
+          kind: c.kind,
+          name: c.name,
+          readOnly: c.readOnly,
+          meta: c.meta,
+          position,
+        })),
+      })),
+    },
+  });
+}
+
 /** All of it checks out through Whombat. */
 async function checkAll(moveId: string) {
   const svc = houseServiceFor(w.services);
@@ -527,6 +591,58 @@ describe('taking KNX over entity by entity', () => {
     );
     expect(await everything()).toEqual(before);
     await w.ok(IDS.mara, houseMoveRollback, { moveId: move.id });
+    await db().delete(houseDevices).where(eq(houseDevices.id, windowId));
+  });
+
+  it('keeps the first move’s rows while the native integration misses them, and refuses with words', async () => {
+    const windowId = await entity('window2', 'binary', '3/1/5', 'Example window');
+    const gone = async (id: string, at: Date | null) =>
+      db().update(houseDevices).set({ goneAt: at }).where(eq(houseDevices.id, id));
+    const second = async () => {
+      const p = await previewWith(WITH_WINDOW);
+      const { move } = await w.ok(IDS.mara, houseMovePrepare, {
+        scope: 'integration',
+        haSourceId,
+        nativeSourceId: knxSourceId,
+        nativeIntegration: 'knx',
+        sharing: 'takeover',
+        devices: p.devices.filter((d) => d.deviceId === windowId),
+        dependants: p.dependants,
+      });
+      const before = await everything();
+      const err = await w
+        .ok(IDS.mara, houseMoveSwitch, { moveId: move.id, nativeDevices: nowOf(WITH_WINDOW) })
+        .catch((e: unknown) => e);
+      expect(await everything()).toEqual(before);
+      await w.ok(IDS.mara, houseMoveRollback, { moveId: move.id });
+      return { blocks: p.blocks, code: codeOf(err) };
+    };
+
+    // The thermostat and its reading both missing a week: a second take-over waits, never a database error.
+    await gone(ids.climate ?? '', w.now());
+    await gone(ids.humidity ?? '', w.now());
+    const both = await second();
+    expect(both.blocks).toContainEqual(
+      expect.objectContaining({ code: 'device_already_moved', deviceId: ids.climate }),
+    );
+    expect(both.code).toBe('device_already_moved');
+
+    // Only the reading is left of the first move, and it is missing too: it keeps its reading.
+    const main = await device(ids.climate ?? '');
+    await db()
+      .delete(houseDevices)
+      .where(eq(houseDevices.id, ids.climate ?? ''));
+    const part = await second();
+    expect(part.blocks).toContainEqual(
+      expect.objectContaining({ code: 'device_already_moved', deviceId: ids.humidity }),
+    );
+    expect(part.code).toBe('device_already_moved');
+    expect((await device(ids.humidity ?? '')).caps.map((c) => c.kind)).toEqual(['sensor']);
+
+    if (main.row) await db().insert(houseDevices).values(main.row);
+    if (main.caps.length) await db().insert(houseCapabilities).values(main.caps);
+    await gone(ids.climate ?? '', null);
+    await gone(ids.humidity ?? '', null);
     await db().delete(houseDevices).where(eq(houseDevices.id, windowId));
   });
 });

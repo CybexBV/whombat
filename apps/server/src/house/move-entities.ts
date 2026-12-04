@@ -27,7 +27,7 @@ import {
   matchHaEntitiesByUniqueId,
   nativeDeviceRoles,
 } from '@whombat/core';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull } from 'drizzle-orm';
 import type { Db } from '../db/client';
 import { type houseCapabilities, houseDevices, type houseSources } from '../db/schema/index';
 import { guardedControl } from './move-plan';
@@ -354,11 +354,9 @@ export async function movedNativeHolders(db: Db, nativeSourceId: string): Promis
     })
     .from(houseDevices)
     .where(
-      and(
-        eq(houseDevices.sourceId, nativeSourceId),
-        isNotNull(houseDevices.originHaSourceId),
-        isNull(houseDevices.goneAt),
-      ),
+      // A row the native integration hasn't reported for a while is marked gone but still belongs to its move: it
+      // comes back when the device does, so it counts until it is moved back or removed.
+      and(eq(houseDevices.sourceId, nativeSourceId), isNotNull(houseDevices.originHaSourceId)),
     );
   const byKey = new Map<string, { id: string; name: string }>();
   // The device under the native key names it, before any of its parts.
