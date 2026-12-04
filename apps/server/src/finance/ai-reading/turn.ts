@@ -2,7 +2,8 @@
  * Context and document attachment serving for a `finance_read` quiet turn:
  * - Only THAT single Finance document is attached or described — never other books, businesses, conversations,
  *   memory, Vault, connections, or workspace files.
- * - Images (receipt photos) are sent directly as `kind: 'image'`.
+ * - A photo goes as it is when a model takes it so; else a smaller copy the box makes for the read alone
+ *   (`photo-copy.ts`), kept as a scan is. The archive keeps the photo as it came.
  * - A scanned PDF sends its page pictures in page order (`scan-read.ts`, found once per read); the PDF itself goes too
  *   whenever a page has no picture or the PDF has text, so a logo or a text page never hides the rest. A long scan
  *   sends its first pages and says how many of how many (`coverage`).
@@ -29,6 +30,7 @@ import {
 } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
+import type { StoredLocalModel } from '../../db/schema/index';
 import {
   financeAdministrations,
   financeAiReads,
@@ -36,16 +38,16 @@ import {
   financeDocuments,
   financeDossiers,
 } from '../../db/schema/index';
-import type { StoredLocalModel } from '../../db/schema/index';
 import { localModelContext, localModelRoute } from '../../local-model/check';
 import type { DispatchRow } from '../../runtime/context';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
 import { aiReadRefusal, type FinanceAiReadRow } from './consent';
 import { cloudWhere, currentAiRoute, gatewayWhere, localWhere } from './models';
-import { readScan, SCAN_BUDGETS } from './scan-read';
+import { photoForModel } from './photo-copy';
 import { heldScan, keptScan, type ReadScan } from './scan-cache';
-import type { ScanResult } from './scan-worker';
+import { readScan, SCAN_BUDGETS } from './scan-read';
+import type { ScanImage, ScanResult } from './scan-worker';
 
 export type { FinanceAiReadRow };
 
@@ -128,25 +130,36 @@ const MODEL_IMAGE_TYPES: ReadonlySet<string> = new Set([
  */
 export function planScan(
   scan: ScanResult | null,
-  facts: { textPages: ReadonlySet<number>; pageCount: number | null; pdfFits: boolean; pdfShowsPages: boolean },
+  facts: {
+    textPages: ReadonlySet<number>;
+    pageCount: number | null;
+    pdfFits: boolean;
+    pdfShowsPages: boolean;
+  },
 ): ReadScan {
   const { textPages, pageCount, pdfFits, pdfShowsPages } = facts;
   if (!scan?.ok || scan.pages === 0) {
     const images = scan?.ok ? scan.images : [];
     const allText = pageCount !== null && pageCount > 0 && textPages.size >= pageCount;
-    return { images, sendPdf: pdfFits, coverage: null, coverageUnknown: !((pdfFits && pdfShowsPages) || allText) };
+    return {
+      images,
+      sendOriginal: pdfFits,
+      coverage: null,
+      coverageUnknown: !((pdfFits && pdfShowsPages) || allText),
+    };
   }
   const looked = Math.min(scan.pages, SCAN_PAGES_LOOKED);
   const wantsPdf = textPages.size > 0 || scan.images.length === 0 || scan.shown.length < looked;
-  const sendPdf = wantsPdf && pdfFits;
-  if (sendPdf && pdfShowsPages) return { images: scan.images, sendPdf, coverage: null, coverageUnknown: false };
+  const sendOriginal = wantsPdf && pdfFits;
+  if (sendOriginal && pdfShowsPages)
+    return { images: scan.images, sendOriginal, coverage: null, coverageUnknown: false };
   const shown = new Set(scan.shown);
   const unshown = new Set(scan.unshown);
   const seen = (page: number) => shown.has(page) || (textPages.has(page) && !unshown.has(page));
   let first = 0;
   while (first < scan.pages && seen(first + 1)) first++;
   const coverage = first < scan.pages ? { pages: first, of: scan.pages } : null;
-  return { images: scan.images, sendPdf, coverage, coverageUnknown: false };
+  return { images: scan.images, sendOriginal, coverage, coverageUnknown: false };
 }
 
 /** The pages of a document with text the PDF reader found. */
@@ -182,6 +195,26 @@ function readScanOf(
       pdfShowsPages: read.provider === 'claude',
     });
   });
+}
+
+/** What a read's model is given of a photo (`photo-copy.ts`), made once for the read like a scan. */
+function readPhotoOf(
+  services: Services,
+  read: Pick<FinanceAiReadRow, 'id'>,
+  doc: { path: string; mediaType: string },
+): Promise<ReadScan> {
+  return heldScan(read.id, async () => {
+    const none: ReadScan = { images: [], sendOriginal: false, coverage: null, coverageUnknown: false };
+    if (!MODEL_IMAGE_TYPES.has(doc.mediaType.toLowerCase())) return none;
+    const bytes = await readArchivedBytes(services, doc.path);
+    return bytes ? photoForModel(services.feedback.images, bytes) : none;
+  });
+}
+
+/** A picture made for a read, by its name: a page's, or a photo's copy named after the photo. */
+function pictureName(doc: { originalName: string; mediaType: string }, img: ScanImage, n: number): string {
+  if (doc.mediaType.toLowerCase() === 'application/pdf') return `page-${img.page}-${n}.${img.ext}`;
+  return `${doc.originalName.replace(/\.[a-z0-9]{1,5}$/i, '') || 'photo'}.${img.ext}`;
 }
 
 const SCAN_PAGES_LOOKED = SCAN_BUDGETS.maxPages;
@@ -333,12 +366,27 @@ export async function financeReadContextOf(
     sha256: doc.sha256,
   });
 
+  const picture = (img: ScanImage, n: number): AttachmentRef => ({
+    id: financeReadPageAttId(readRow.id, n),
+    messageId,
+    conversationId,
+    name: pictureName(doc, img, n),
+    contentType: img.mediaType,
+    size: img.bytes.byteLength,
+    kind: 'image',
+    width: img.width,
+    height: img.height,
+    sha256: createHash('sha256').update(img.bytes).digest('hex'),
+  });
+
   if (mediaType.startsWith('image/')) {
-    // A photo a model can't be given (a HEIC, or one over the size a turn sends) fails now, not after a turn that
-    // only says it couldn't see it. The apps make photos fit before they upload them.
-    if (!MODEL_IMAGE_TYPES.has(mediaType) || doc.size > ATTACHMENT_LIMITS.imageBytes)
-      throw new FinanceReadRefused('unsupported_file');
-    attachments.push(original('image'));
+    // A photo a model can't be given, nor a copy of (a HEIC, or one too large to decode), fails now, not after a turn
+    // that only says it couldn't see it.
+    const photo = await readPhotoOf(services, readRow, doc);
+    const copy = photo.images[0];
+    if (photo.sendOriginal) attachments.push(original('image'));
+    else if (copy) attachments.push(picture(copy, 1));
+    else throw new FinanceReadRefused('unsupported_file');
   } else if (mediaType === 'application/pdf') {
     const text = await pdfTextOf(db, doc.id);
     if (text) {
@@ -357,22 +405,9 @@ export async function financeReadContextOf(
       });
     }
     const scan = await readScanOf(services, db, readRow, doc);
-    if (scan.images.length === 0 && !scan.sendPdf) throw new FinanceReadRefused('unsupported_file');
-    for (const [i, img] of scan.images.entries()) {
-      attachments.push({
-        id: financeReadPageAttId(readRow.id, i + 1),
-        messageId,
-        conversationId,
-        name: `page-${img.page}-${i + 1}.${img.ext}`,
-        contentType: img.mediaType,
-        size: img.bytes.byteLength,
-        kind: 'image',
-        width: img.width,
-        height: img.height,
-        sha256: createHash('sha256').update(img.bytes).digest('hex'),
-      });
-    }
-    if (scan.sendPdf) attachments.push(original('document'));
+    if (scan.images.length === 0 && !scan.sendOriginal) throw new FinanceReadRefused('unsupported_file');
+    for (const [i, img] of scan.images.entries()) attachments.push(picture(img, i + 1));
+    if (scan.sendOriginal) attachments.push(original('document'));
     coverage = scan.coverage;
     coverageUnknown = scan.coverageUnknown;
   } else {
@@ -430,16 +465,23 @@ export async function financeReadAttachment(
   }
 
   const prefix = `att_fin_${readRow.id}_p`;
-  if (attachmentId.startsWith(prefix) && doc.mediaType.toLowerCase() === 'application/pdf') {
+  const mediaType = doc.mediaType.toLowerCase();
+  if (
+    attachmentId.startsWith(prefix) &&
+    (mediaType === 'application/pdf' || mediaType.startsWith('image/'))
+  ) {
     const idx = Number(attachmentId.slice(prefix.length));
     if (!Number.isSafeInteger(idx) || idx < 1) return null;
-    const scan = await readScanOf(services, services.db, readRow, doc);
-    const img = scan.images[idx - 1];
+    const made =
+      mediaType === 'application/pdf'
+        ? await readScanOf(services, services.db, readRow, doc)
+        : await readPhotoOf(services, readRow, doc);
+    const img = made.images[idx - 1];
     if (!img) return null;
     return {
       bytes: Buffer.from(img.bytes.buffer, img.bytes.byteOffset, img.bytes.byteLength),
       contentType: img.mediaType,
-      filename: `page-${img.page}-${idx}.${img.ext}`,
+      filename: pictureName(doc, img, idx),
     };
   }
   return null;

@@ -1,17 +1,18 @@
 /**
- * The page pictures of a read's PDF, found once per read however often the runner fetches them, and kept only while
- * the read runs: a read that ends, with a report or without, forgets its scan at once (`disposeReadScan`), and a scan
+ * The pictures made for a read (a PDF's page pictures, or a photo's smaller copy, `photo-copy.ts`), made once per read
+ * however often the runner fetches them, and kept only while the read runs: a read that ends, with a report or without, forgets its scan at once (`disposeReadScan`), and a scan
  * still being found when its read ended is handed to whoever waits for it but never kept. Bounded besides: at most
  * `SCANS_KEPT` reads at once, none longer than a read may run.
  */
 import { FINANCE_AI_READ_MAX_MS } from './limits';
 import type { ScanImage } from './scan-worker';
 
-/** What a read's model is given of a PDF, and how much of it that shows. */
+/** What a read's model is given of its document, and how much of it that shows. */
 export interface ReadScan {
+  /** The pictures made for the read: a PDF's page pictures, or a photo's smaller copy. */
   images: ScanImage[];
-  /** Whether the PDF itself goes too. */
-  sendPdf: boolean;
+  /** Whether the document itself goes too. */
+  sendOriginal: boolean;
   /** How many of the document's first pages the model sees, when that is fewer than it has. */
   coverage: { pages: number; of: number } | null;
   /** Whether Whombat can't tell how much of the document the model sees. */

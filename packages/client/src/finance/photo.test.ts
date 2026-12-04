@@ -1,11 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { financeRefusal } from './index';
 import {
-  FINANCE_PHOTO_MAX_BYTES,
-  FINANCE_PHOTO_MAX_EDGE,
   financeFileSource,
   financePhotoType,
-  type PhotoToJpeg,
   receiptFileAllowed,
   sniffPhoto,
   stripPhotoMetadata,
@@ -227,6 +224,10 @@ const named = (bytes: Uint8Array, name: string, type = '') =>
   Object.assign(new Blob([bytes as BlobPart], { type }), { name });
 
 describe('every picture by its contents', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it('tells a picture by its first bytes, AVIF apart from HEIC', () => {
     expect(sniffPhoto(jpeg(1))).toBe('jpeg');
     expect(sniffPhoto(webp())).toBe('webp');
@@ -271,23 +272,60 @@ describe('every picture by its contents', () => {
     expect(financeRefusal(odd)?.code).toBe('unsupported_photo');
   });
 
-  it('sends a JPEG or PNG larger than a model is given as a scaled JPEG', async () => {
-    const asked: number[] = [];
-    const toJpeg: PhotoToJpeg = async (_file, maxEdge) => {
-      asked.push(maxEdge);
-      return new Blob([jpeg(1) as BlobPart], { type: 'image/jpeg' });
-    };
-    const big = new Uint8Array(FINANCE_PHOTO_MAX_BYTES + 1);
-    big.set(jpeg(1));
-    const source = await financeFileSource(named(big, 'IMG_2001.JPG', 'image/jpeg'), undefined, toJpeg);
-    expect([source.name, source.type, source.size < FINANCE_PHOTO_MAX_BYTES]).toEqual([
-      'IMG_2001.JPG',
-      'image/jpeg',
-      true,
-    ]);
-    expect(asked).toEqual([FINANCE_PHOTO_MAX_EDGE]);
-    asked.length = 0;
-    await financeFileSource(named(jpeg(1), 'bon.jpg', 'image/jpeg'), undefined, toJpeg);
-    expect(asked).toEqual([]);
+  it('sends a tall screenshot larger than a model is given at its full size, only cleaned', async () => {
+    // Over the 3.75 MB an AI model is given and taller than a model's 8000 px: the box makes the model's copy.
+    const height = 9000;
+    const pixels = new Uint8Array(4_000_000);
+    const be = (n: number) => [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff];
+    const chunk = (type: string, data: ArrayLike<number>) => [
+      ...be(data.length),
+      ...ascii(type),
+      ...Array.from(data),
+      0,
+      0,
+      0,
+      0,
+    ];
+    const head = [
+      0x89,
+      0x50,
+      0x4e,
+      0x47,
+      0x0d,
+      0x0a,
+      0x1a,
+      0x0a,
+      ...chunk('IHDR', [...be(1200), ...be(height), 8, 2, 0, 0, 0]),
+      ...chunk('tEXt', ascii('Author\0Someone')),
+    ];
+    const idat = [...be(pixels.length), ...ascii('IDAT')];
+    const tail = [0, 0, 0, 0, ...chunk('IEND', [])];
+    const shot = new Blob([Uint8Array.from(head), Uint8Array.from(idat), pixels, Uint8Array.from(tail)], {
+      type: 'image/png',
+    });
+    // A browser that could scale it: nothing is drawn all the same.
+    let redrawn = 0;
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 1200, height, close: () => {} }));
+    vi.stubGlobal(
+      'OffscreenCanvas',
+      class {
+        getContext() {
+          redrawn++;
+          return { fillRect: () => {}, drawImage: () => {} };
+        }
+        async convertToBlob() {
+          return new Blob([Uint8Array.from([0xff, 0xd8, 0xff, 0xd9])], { type: 'image/jpeg' });
+        }
+      },
+    );
+    const source = await financeFileSource(Object.assign(shot, { name: 'screenshot.png' }), async () => {
+      redrawn++;
+      return null;
+    });
+    const sent = await source.read(0, source.size);
+    expect([source.name, source.type, redrawn]).toEqual(['screenshot.png', 'image/png', 0]);
+    expect(source.size).toBe(shot.size - chunk('tEXt', ascii('Author\0Someone')).length);
+    expect(text(sent.subarray(0, 64))).not.toContain('Someone');
+    expect(new DataView(sent.buffer, sent.byteOffset).getUint32(20)).toBe(height);
   });
 });

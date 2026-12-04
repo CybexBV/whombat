@@ -14,10 +14,13 @@
  * Needs Postgres: administrations, dossiers, dispatches, AI read rows, counterparties, proposals and signed events all
  * go through the commit pipeline and database constraints.
  */
+import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
+import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
 import type { FinanceAdministration, FinanceDossier, FinanceReceiptTyped } from '@whombat/core';
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { PNG } from 'pngjs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import { addTestMember } from '../../channels/testing';
@@ -29,6 +32,7 @@ import {
   financeAiReads,
   financeCounterparties,
   financeDocumentPages,
+  financeDocuments,
   financeDossierDocuments,
   financeDossiers,
   financeProposals,
@@ -922,6 +926,40 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const view = await getDossier(dossier.id);
     expect(view.aiRead?.coverage).toEqual({ pages: 1, of: 2 });
     expect(view.aiRead?.coverageUnknown).toBeUndefined();
+  });
+
+  it('keeps a tall screenshot as it came, and gives the model a smaller copy of it', async () => {
+    // Taller than the side a model is given; transparent but for a band of print.
+    const tall = new PNG({ width: 600, height: ATTACHMENT_LIMITS.imageSide + 1000 });
+    tall.data.fill(0);
+    for (let i = 0; i < 600 * 400 * 4; i += 4) tall.data.writeUInt32BE(0x202020ff, i);
+    const shot = PNG.sync.write(tall);
+    const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex');
+    const docId = await uploadFile({
+      name: 'screenshot.png',
+      bytes: shot,
+      purpose: 'receipt',
+      administrationId: adminAId,
+    });
+    const [doc] = await db().select().from(financeDocuments).where(eq(financeDocuments.id, docId));
+    expect([doc?.size, doc?.sha256]).toEqual([shot.length, sha(shot)]);
+
+    const dossier = await dossierForDocument(docId);
+    const { read, dispatch } = await readOf(dossier.id);
+    const ctx = await buildDispatchContext(t.services, dispatch);
+    expect(ctx.attachments).toHaveLength(1);
+    const att = must(ctx.attachments[0], 'attachment');
+    expect(att).toMatchObject({ id: `att_fin_${read.id}_p1`, kind: 'image', contentType: 'image/jpeg' });
+    expect(att.name).toBe('screenshot.jpg');
+    expect(Math.max(att.width ?? 0, att.height ?? 0)).toBeLessThanOrEqual(ATTACHMENT_LIMITS.imageSide);
+    expect(att.size).toBeLessThanOrEqual(ATTACHMENT_LIMITS.imageBytes);
+    const got = must(await financeReadAttachment(t.services, dispatch, att.id), 'copy');
+    expect(sha(got.bytes)).toBe(att.sha256);
+    expect(scansKept(read.id)).toBe(1);
+
+    const res = await report(dispatch.id, { unreadable: true });
+    expect(res.isError).toBe(false);
+    expect(scansKept(read.id)).toBe(0);
   });
 
   it('sends a PDF’s text as its own file, under the same consent check as the file itself', async () => {

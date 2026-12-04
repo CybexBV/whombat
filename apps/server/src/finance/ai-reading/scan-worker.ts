@@ -647,7 +647,8 @@ function pictureOf(doc: PdfDocument, obj: PdfObject, budgets: ScanBudgets): Omit
 /** The XObject names a content stream (or the streams of a page's `/Contents`) draws with `Do`; null: not known. */
 function drawnBy(doc: PdfDocument, contents: PdfValue | undefined): Set<string> | null {
   if (contents === undefined || contents === null) return null;
-  const parts = isRef(contents) && doc.object(contents.r)?.stream ? [contents] : asList(doc.resolve(contents));
+  const parts =
+    isRef(contents) && doc.object(contents.r)?.stream ? [contents] : asList(doc.resolve(contents));
   if (parts.length === 0) return null;
   const names = new Set<string>();
   for (const part of parts) {
@@ -706,7 +707,9 @@ function pageSized(doc: PdfDocument, obj: PdfObject, budgets: ScanBudgets): bool
   if (!isDict(obj.value)) return false;
   const width = doc.resolve(obj.value.d.Width ?? obj.value.d.W);
   const height = doc.resolve(obj.value.d.Height ?? obj.value.d.H);
-  return typeof width === 'number' && typeof height === 'number' && Math.min(width, height) >= budgets.minEdge;
+  return (
+    typeof width === 'number' && typeof height === 'number' && Math.min(width, height) >= budgets.minEdge
+  );
 }
 
 /** The page pictures of a scanned PDF, in page order, within the budgets. */

@@ -363,46 +363,6 @@ function namedAs(name: string, kind: 'jpeg' | 'png' | 'webp'): string {
   return new RegExp(`\\.${kind === 'jpeg' ? 'jpe?g' : kind}$`, 'i').test(name) ? name : `${base}.${ending}`;
 }
 
-/** A photo's longest side once scaled on the web, as the phone app scales Finance photos. */
-export const FINANCE_PHOTO_MAX_EDGE = 2048;
-const FINANCE_PHOTO_QUALITY = 0.8;
-/** The largest photo an AI model is given (the runtime's own image limit): a larger one is scaled before it goes up. */
-export const FINANCE_PHOTO_MAX_BYTES = 3_750_000;
-
-/** A picture made into a JPEG: from its blob, at most `maxEdge` on its longest side. Null when it can't be. */
-export type PhotoToJpeg = (file: Blob, maxEdge: number, quality: number) => Promise<Blob | null>;
-
-/** The browser's own decoding and canvas: upright (the photo's orientation applied), on white, as a JPEG. */
-export const browserPhotoToJpeg: PhotoToJpeg = async (file, maxEdge, quality) => {
-  if (typeof createImageBitmap !== 'function') return null;
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  try {
-    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const draw = (ctx: OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D | null) => {
-      if (!ctx) return false;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, width, height);
-      ctx.drawImage(bitmap, 0, 0, width, height);
-      return true;
-    };
-    if (typeof OffscreenCanvas !== 'undefined') {
-      const canvas = new OffscreenCanvas(width, height);
-      if (!draw(canvas.getContext('2d'))) return null;
-      return await canvas.convertToBlob({ type: 'image/jpeg', quality });
-    }
-    if (typeof document === 'undefined') return null;
-    const canvas = document.createElement('canvas');
-    canvas.width = width;
-    canvas.height = height;
-    if (!draw(canvas.getContext('2d'))) return null;
-    return await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', quality));
-  } finally {
-    bitmap.close();
-  }
-};
-
 /** A picture that can neither be cleaned nor drawn again: refused as the box would refuse it. */
 function refusedPhoto(): ApiError {
   const message = 'This photo is in a format Whombat can’t show. Save it as JPEG and add it again.';
@@ -426,7 +386,6 @@ function refusedPhoto(): ApiError {
 export async function financeFileSource(
   file: Blob & { name?: string },
   redraw: RedrawPhoto = browserJpeg,
-  toJpeg: PhotoToJpeg = browserPhotoToJpeg,
 ): Promise<ChunkSource> {
   const name = file.name ?? 'file';
   const kind = sniffPhoto(new Uint8Array(await file.slice(0, 64).arrayBuffer()));
@@ -435,14 +394,6 @@ export async function financeFileSource(
     if (financePhotoType(name, file.type) || file.type.toLowerCase().startsWith('image/'))
       throw refusedPhoto();
     return blobChunkSource(file);
-  }
-  // A photo larger than an AI model is given goes up scaled, so a business that reads photos with AI can have it read.
-  if ((kind === 'jpeg' || kind === 'png') && file.size > FINANCE_PHOTO_MAX_BYTES) {
-    const scaled = await toJpeg(file, FINANCE_PHOTO_MAX_EDGE, FINANCE_PHOTO_QUALITY).catch(() => null);
-    if (scaled)
-      return blobChunkSource(
-        Object.assign(new Blob([scaled], { type: 'image/jpeg' }), { name: namedAs(name, 'jpeg') }),
-      );
   }
   if (kind === 'jpeg' || kind === 'png' || kind === 'webp') {
     const clean = strip(kind, new Uint8Array(await file.arrayBuffer()));
