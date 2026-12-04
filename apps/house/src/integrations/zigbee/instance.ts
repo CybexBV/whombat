@@ -43,8 +43,9 @@ import {
   mapZigbeeDevice,
   resolveDefinitionExposes,
 } from './exposes.js';
+import { ZigbeeProbeError } from './probe.js';
 import { acquireZigbeeInstanceLock, releaseZigbeeInstanceLock } from './runtime-lock.js';
-import { checkStickNetwork, followCoordinatorAddress, StickNetworkRefusedError } from './start-check.js';
+import { chooseCoordinatorAddress, StickNetworkRefusedError } from './start-check.js';
 import {
   ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
   ZIGBEE_PERMIT_JOIN_DEFAULT_SECONDS,
@@ -848,14 +849,17 @@ export async function startZigbeeInstance(
       serialBridge = bridge;
       tcpPath = `tcp://127.0.0.1:${bridge.port}`;
     } else {
-      const transport = await followCoordinatorAddress(ctx, config.transport);
+      const transport = await chooseCoordinatorAddress(
+        ctx,
+        { ...config, transport: config.transport },
+        deps.probeTcp,
+      );
       if (stopped || ctx.signal.aborted) return;
+      // Stored only now that the stick at the new address said it holds this network.
       if (transport !== config.transport) {
         config = { ...config, transport };
         events.config?.(config);
       }
-      await checkStickNetwork(ctx, config, transport, deps.probeTcp);
-      if (stopped || ctx.signal.aborted) return;
       tcpPath = `tcp://${transport.host}:${transport.port}`;
     }
 
@@ -1066,9 +1070,10 @@ export async function startZigbeeInstance(
   try {
     await connectCoordinator();
   } catch (err) {
-    if (err instanceof StickNetworkRefusedError && !stopped && !ctx.signal.aborted) {
-      // Not this network's stick (yet): stay running, say the coordinator isn't answering, and look again later, in
-      // case the right stick comes back at the address or under its mDNS name.
+    const stickNotReady = err instanceof StickNetworkRefusedError || err instanceof ZigbeeProbeError;
+    if (stickNotReady && !stopped && !ctx.signal.aborted) {
+      // The coordinator didn't answer, or isn't this network's stick (yet): stay running, say it isn't answering, and
+      // look again later, in case it comes back at its address or under its mDNS name.
       ctx.log.warn('Zigbee coordinator not started', { reason: err.message });
       emitHealth(false, 'unreachable');
       scheduleReconnect();
