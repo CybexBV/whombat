@@ -202,20 +202,32 @@ never enters Postgres.
   change goes through the commit pipeline (`automations-commands.ts`, signed by the smart-home principal for the
   engines' own events). A move or a turn-off waits until the old engine said it stopped.
 - **The house service** (`apps/house/src/automations/runner.ts`) runs the core engine over its SQLite store
-  (definitions as versioned copies, deadlines, helpers, pending notices, interval anchors and run records), switches
-  overdue valves and sirens off first after a restart, and talks socket protocol v2: on each connect the server sends
-  `automations.sync` (the copies to run, helpers, presence, spot, climate limits) and gets back what happened while it
-  was away; `automations.upsert`, `automations.remove` (answering whether a run was still going), `automations.helper`,
-  `automations.presence` and `automations.spot` follow changes; the house pushes `automation_run`, `automation_notice`,
-  `automation_helper` and `automation_deadline_failed`.
+  (definitions as versioned copies, deadlines, helpers, pending notices, interval anchors, run records and the alerts
+  of valves and sirens it couldn't switch off), switches overdue valves and sirens off first after a restart, closes
+  runs a restart cut short as stopped, and talks socket protocol v2, answering the server one request at a time. After
+  a start or a reconnect it holds every trigger until the server's `automations.sync` (the copies to run, helpers,
+  presence with its version, spot, climate limits, the switch-off times the server still keeps) or the hold's end, so
+  only the newest revisions run; it gets back what happened while it was away, finished runs 200 at a time through
+  `automations.ackRuns`. `automations.upsert`, `automations.remove` (answering whether a run was still going),
+  `automations.helper`, `automations.presence` (newer versions only) and `automations.spot` follow changes;
+  `automations.dropDeadline` clears a switch-off time the server handed over with an `act`, and
+  `automations.ackDeadlines` tells it an alert is recorded. The house pushes `automation_run`, `automation_notice`,
+  `automation_helper` and `automation_deadline_failed` (once when it opens, and its settling, again after a restart
+  until acknowledged).
 - **The server engine** (`automations-service.ts`, `HouseAutomationsService`) runs the same core engine per burrow
   for automations placed in the server, acting through `HouseService.engineFor(kind).act`. Its deadlines, schedule
   anchors, alarm firing start and last-active time live in `house_automation_deadlines` and `house_automation_state`;
-  pending actions aren't replayed after a restart. Foreign steps commit `house.automation_foreign_step`, which checks
-  the step again and never acts on a house device: `post_message` posts, `dispatch_agent` posts a mention that wakes
-  the agent, `request_approval` makes an approval card the step waits on. A housekeeping job every 30 s sends a changed
-  spot, decides placement again, and tells the owner once when an automation has been Turning off… for two minutes
-  while the house service can't be reached.
+  pending actions aren't replayed after a restart. A native valve or siren it turns on takes its switch-off time along
+  in the `act`, so the house service switches it off on time while the server is down; the server drops it there once
+  it cleared. Foreign steps commit `house.automation_foreign_step`, which checks the step again and never acts on a
+  house device: `post_message` posts, `dispatch_agent` posts one plain line and briefs the assistant in a turn with
+  trigger `automation` for the person, `request_approval` makes an approval card the step waits on until the answer
+  comes or its run is cancelled. While `NewerAutomationsGate.houseAutomationsReady()` says not yet, neither engine
+  runs house automations: the server engine runs none and the house gets none in its sync. A housekeeping job every
+  30 s visits every burrow with house automations or a kept switch-off time, sends a changed spot, sends the sync
+  again when the device facts, limits or the gate changed, decides placement again, switches off an automation whose
+  device may no longer be used (`house.automation_not_allowed`, which says so in its room), and tells the owner once
+  when an automation has been Turning off… for two minutes while the house service can't be reached.
 - **Runs, notices and helpers.** A run is recorded once, when it ends (`automation_runs` with trigger kind `house`,
   steps of kind `house`, kept once per `house:<runId>`), with `house.automation.ran` or `house.automation.refused` in
   the audit log. Notices are posted by the automation's principal in its room or the owner's chat; one made while the
@@ -224,10 +236,12 @@ never enters Postgres.
   `house_automation_state`. The house's spot is the box's place and time zone.
 - **Watching** (`automations-watch.ts`): `house.automation_failed` and `house.automation_refused` start off,
   `house.automation_deadline_failed` starts on; open problems are `house_automation_alerts` rows shown in Needs You
-  (source `house-automations`).
+  (source `house-automations`). A valve or siren left on is logged once, when its alert opens, and the alert settles
+  when its switch-off time clears in any way (switched off at its time, by someone else, replaced).
 - **Ops (provisional session minor 50, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
   `sequenceSet`, `presenceSet`, `watch` and `setWatch`. `Automation.house` carries the ownership view for the list and
-  the automation's page on web and phone. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
+  the automation's page on web and phone, which show Waiting for the house while the house hasn't taken the
+  newest revision and offer no Try it. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
   `NewerAutomationsGate.houseAutomationsReady()` reads `0087_house_automations` from `runtime_releases`; apps below
   minor 50 get house automations without their program (`automations/older-apps.ts`).
 
