@@ -175,11 +175,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 67 is re-matching payments after their invoice is booked and the double check on costs
  * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
  * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
- * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 is a VAT return marked filed, its settlement and payment, and *Set aside*
- * (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `finance.taxAssessments`,
+ * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 is opt-in per-business AI reading for receipt photos and unreadable
+ * PDFs (`FINANCE_AI_READING_MINOR`); minor 70 is a VAT return marked filed, its settlement and payment, and *Set
+ * aside* (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `finance.taxAssessments`,
  * `finance.taxAssessmentSet`, `finance.dossierArrival`, `finance.dossierArrivalSet`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 69 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 70 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -471,6 +472,15 @@ export const FINANCE_REMATCH_MINOR = 67;
 export const FINANCE_COST_ANSWERS_MINOR = 68;
 
 /**
+ * Session protocol minor (major 5) for Finance's opt-in per-business AI reading of receipt photos and unreadable PDFs:
+ * `finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`, `finance.receiptDropEarly`,
+ * `FinanceAdministration.aiReading`, `FinanceDossier.aiRead`, `FieldEvidence.source` `'ai'`, and `confirmAi` on
+ * `finance.dossiersUpdateFields`. Below it each new field is omitted (`'ai'` maps to `'assistant'`) and the apps send
+ * none of the new ops or fields.
+ */
+export const FINANCE_AI_READING_MINOR = 69;
+
+/**
  * Session protocol minor (major 5) for a VAT return marked *Filed* (`finance.vatFiling`, `finance.vatFile`,
  * `finance.vatFilingUndo`), *Set aside* on the Overview (`setAside`, `finance.taxAssessments`,
  * `finance.taxAssessmentSet`), the payment reference's reading on quick answers (`reference`), the VAT items of the
@@ -478,7 +488,7 @@ export const FINANCE_COST_ANSWERS_MINOR = 68;
  * `finance.dossierArrivalSet`). Below it the new fields and items are left out and the web hides *Filed*, *Set aside*
  * and the arrival question.
  */
-export const FINANCE_VAT_FILED_MINOR = 69;
+export const FINANCE_VAT_FILED_MINOR = 70;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -81,6 +81,24 @@ export function localModelAddressProblem(
 }
 
 /**
+ * Where a model at these addresses is: all on the owner's own network (`private`: RFC 1918, Tailscale's), or some on the
+ * public internet (`public`); null when a turn may not reach it there at all (`localModelAddressProblem`). Finance tells
+ * the owner a document stays on their network only for `private`.
+ */
+export function localModelReach(
+  scheme: 'http' | 'https',
+  addresses: readonly string[],
+): 'private' | 'public' | null {
+  if (localModelAddressProblem(scheme, addresses)) return null;
+  return addresses.every((text) => {
+    const address = parseIp(text);
+    return address !== null && classifyAddress(address) === 'private';
+  })
+    ? 'private'
+    : 'public';
+}
+
+/**
  * Why a base URL can't be used, or null (`LOCAL_MODEL_URL_PROBLEMS`). An IP literal is checked here; a host name is
  * checked again by the server once resolved (`localModelAddressProblem`).
  */

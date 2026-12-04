@@ -21,7 +21,12 @@ import { type StubMcpServer, startStubMcpServer } from '../testing/stub-mcp-serv
 import { hermesAssessmentConfig } from './assessment';
 import { checkHermes, isScriptedHermes } from './check';
 import { hermesConfig, hermesFinanceMark } from './config';
-import { hermesFeedbackProfile, hermesPersonProfile, lockHermesProfile } from './profile';
+import {
+  hermesFeedbackProfile,
+  hermesFinanceProfile,
+  hermesPersonProfile,
+  lockHermesProfile,
+} from './profile';
 import {
   CHATGPT_LEND_RETRY,
   CHATGPT_LEND_UNAVAILABLE,
@@ -329,6 +334,97 @@ describe('HermesProvider', () => {
     expect(config.auxiliary.background_review).toEqual({ enabled: false });
     expect(config.mcp_servers).toBeUndefined();
     expect(existsSync(join(root, 'config.yaml'))).toBe(false);
+  });
+
+  it('a Finance document read runs in an emptied profile of its own: no memory, skills, persona, Vault or history, and leaves nothing', async () => {
+    const { dir, root, profile, provider, entries, received } = setup('');
+    const readProfile = hermesFinanceProfile(root);
+    const plant = (path: string, text: string) => {
+      mkdirSync(join(path, '..'), { recursive: true, mode: 0o700 });
+      writeFileSync(path, text);
+    };
+    plant(join(profile, 'memories', 'MEMORY.md'), 'OWNER-MEMORY-MARKER\n');
+    plant(join(profile, 'memories', 'USER.md'), 'OWNER-USER-MARKER\n');
+    plant(
+      join(profile, 'skills', 'notes', 'SKILL.md'),
+      '---\nname: notes\ndescription: OWNER-SKILL-MARKER\n---\n',
+    );
+    plant(join(profile, 'sessions', 'old.json'), '{"secret":"OWNER-SESSION-MARKER"}');
+    plant(join(readProfile, 'memories', 'MEMORY.md'), 'STALE-READ-MARKER\n');
+    plant(join(readProfile, 'sessions', 'old.json'), '{"secret":"STALE-READ-MARKER"}');
+    const cwd = join(dir, 'scratch-read');
+    mkdirSync(cwd);
+    const base = context();
+    const ctx = DispatchContext.parse({
+      ...base,
+      dispatch: { ...base.dispatch, trigger: 'finance_read', providerSessionId: 'hermes:old-session' },
+      onBehalfOf: null,
+      notes: 'OWNER-NOTES-MARKER',
+      facts: [],
+      window: [],
+      session: null,
+      pastSessions: false,
+      memoryWrites: false,
+      financeTurn: true,
+      financeRead: {
+        runId: 'fai_run000000001',
+        dossierId: 'fds_dos000000001',
+        documentId: 'fdc_doc000000001',
+        isReceipt: true,
+        fileName: 'bon-shell.jpg',
+        mediaType: 'image/jpeg',
+        pageCount: null,
+        baseCurrency: 'EUR',
+      },
+    });
+    const reading = input(dir, {
+      context: ctx,
+      cwd,
+      vaultMcpServers: [
+        { name: 'vault_notion', url: 'http://127.0.0.1:9/mcp', headers: [], tools: ['search'] },
+      ],
+    });
+    expect(await provider.podNeeds(reading)).toBeNull();
+    await collect(provider.runTurn(reading, new AbortController().signal));
+
+    const start = entries().find((e) => e.kind === 'start') as {
+      env: Record<string, string>;
+      home: Record<string, string>;
+      workdir: Record<string, string>;
+    };
+    expect(start.env.HERMES_HOME).toBe(readProfile);
+    // Claude Code, when it is the model's client, reads none of its own memory or instruction files either.
+    expect(start.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1');
+    expect(start.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS).toBe('1');
+    // What Hermes found in its profile as it started: no memory, user profile, skills, persona or history.
+    const files = Object.keys(start.home);
+    expect(files.filter((f) => /^(memories|skills|sessions)\//.test(f) || /MEMORY|USER\.md/.test(f))).toEqual(
+      [],
+    );
+    expect((start.home['SOUL.md'] ?? '').trim()).toBe('');
+    expect((start.home['whombat.md'] ?? '').trim()).toBe('');
+    const everything = JSON.stringify(start);
+    for (const marker of [
+      'OWNER-MEMORY-MARKER',
+      'OWNER-USER-MARKER',
+      'OWNER-SKILL-MARKER',
+      'OWNER-SESSION-MARKER',
+      'OWNER-NOTES-MARKER',
+      'STALE-READ-MARKER',
+      'vault_notion',
+    ])
+      expect(everything).not.toContain(marker);
+    expect(start.workdir).toEqual({});
+    const config = JSON.parse((start.home['config.yaml'] ?? '').replace(/^#.*\n/, ''));
+    expect(config.memory).toEqual({ memory_enabled: false, user_profile_enabled: false });
+    expect(config.auxiliary.background_review).toEqual({ enabled: false });
+    expect(config.mcp_servers).toBeUndefined();
+    // A fresh session: never the one the dispatch names.
+    expect(received('session/load')).toEqual([]);
+    expect(received('session/resume')).toEqual([]);
+    // Nothing is left of the read, and the owner's profile is as it was.
+    expect(readdirSync(readProfile)).toEqual([]);
+    expect(readFileSync(join(profile, 'memories', 'MEMORY.md'), 'utf8')).toBe('OWNER-MEMORY-MARKER\n');
   });
 
   it('a turn outsiders started runs on the person’s ChatGPT access token alone, lent for the turn (OP-S89)', async () => {

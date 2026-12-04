@@ -13,6 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import { AccountRole, api, MCP_TOOLS, newId } from '@whombat/core';
 import {
+  FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
@@ -547,6 +548,29 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
           FINANCE_FORMS_MINOR,
         );
         expect(b.administration.skippedRoles).toEqual(['vat_settlement']);
+      },
+      'finance.aiReadingSet': async () => {
+        const v1 = await versionOf(adminId);
+        const preB = await apiCall(
+          'finance.aiReadingSet',
+          {
+            params: { administrationId: adminId },
+            body: { expectedVersion: v1, enabled: false, provider: null, model: null },
+          },
+          PRE_B_MINOR,
+        );
+        expect(preB.administration.skippedRoles).toBeUndefined();
+
+        const v2 = await versionOf(adminId);
+        const current = await apiCall(
+          'finance.aiReadingSet',
+          {
+            params: { administrationId: adminId },
+            body: { expectedVersion: v2, enabled: false, provider: null, model: null },
+          },
+          FINANCE_AI_READING_MINOR,
+        );
+        expect(current.administration.skippedRoles).toEqual(['vat_settlement', 'private_withdrawals']);
       },
       'finance.bankAnswers': async () => {
         // Seed a bank account + line on `adminId` and remove `vat_settlement` role so VAT's `missingRole` is checked.

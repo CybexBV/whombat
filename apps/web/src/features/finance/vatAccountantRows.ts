@@ -1,5 +1,5 @@
 /**
- * The VAT items of Reports → For your accountant (a box at session minor 69): a balance on the VAT accounts from before
+ * The VAT items of Reports → For your accountant (a box at session minor 70): a balance on the VAT accounts from before
  * the first return filed, each account's own, what a filed return's settlement put on suspense, a filed return that
  * changed since (with the correction rule), and a purchase invoice that arrived after its period, with its invoice
  * date, the day it arrived and the day it is booked on. The VAT return's panel says the last two the same way.

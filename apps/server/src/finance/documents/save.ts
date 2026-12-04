@@ -9,6 +9,7 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
+import { dossierNeedsAutoAiRead, SKIP_STATUSES, stopAiReads } from '../ai-reading/consent';
 import { emitFinanceHook } from '../hooks';
 import { publishFinanceChanged } from '../module';
 import { type PlanOptions, planDossier, relatedThatFits, unlinkElsewhere } from './plan';
@@ -55,6 +56,7 @@ export function newDossierRow(
     privateAt: null,
     arrivedOn: null,
     receipt: null,
+    aiRead: null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
     ...values,
@@ -70,7 +72,12 @@ export async function saveDossier(
   // A dossier that moves to another business keeps its link to the invoice it corrects only while that invoice is in
   // the same one; credit notes in another business stop pointing to it.
   const moved = !options.create && options.from !== undefined && wanted.adminId !== options.from;
-  const next = moved ? { ...wanted, relatedDossierId: await relatedThatFits(tx, wanted) } : wanted;
+  // What AI read for the receipt form goes once the document isn't a receipt any more: nothing would show it.
+  const kept =
+    wanted.kind !== 'receipt' && wanted.aiRead?.receipt
+      ? { ...wanted, aiRead: { ...wanted.aiRead, receipt: null } }
+      : wanted;
+  const next = moved ? { ...kept, relatedDossierId: await relatedThatFits(tx, kept) } : kept;
   const plan = await planDossier(tx, next, options.plan);
   const values: DossierRow = {
     ...next,
@@ -79,6 +86,39 @@ export async function saveDossier(
     duplicateOf: plan.duplicateOf,
     updatedAt: ctx.now,
   };
+  // An AI read going on stops when the dossier is made private, put aside or finished, moves to another business, or
+  // its receipt is typed: the owner agreed to send it for the business it was in, while it needed reading.
+  if (!options.create && values.aiRead?.status === 'reading') {
+    const stopAll =
+      values.privateAt !== null ||
+      SKIP_STATUSES.has(values.status as DossierStatus) ||
+      values.receipt !== null;
+    if (stopAll || values.adminId) {
+      const stopped = await stopAiReads(
+        tx,
+        ctx,
+        { dossierId: values.id, ...(stopAll || !values.adminId ? {} : { notAdminId: values.adminId }) },
+        'stopped',
+        { dossiers: false },
+      );
+      // A receipt the owner typed meanwhile needs no word of it: what they typed is what counts.
+      if (stopped.length > 0)
+        values.aiRead = {
+          ...values.aiRead,
+          status: 'failed',
+          problem: values.receipt ? null : 'stopped',
+          finishedAt: ctx.now.toISOString(),
+        };
+    }
+  }
+  // A read waiting for the update that the dossier no longer needs (the owner typed or filled it in, or finished it)
+  // never starts: its notice goes rather than promise a reading.
+  if (
+    values.aiRead?.status === 'failed' &&
+    values.aiRead.problem === 'not_yet' &&
+    !dossierNeedsAutoAiRead(values)
+  )
+    values.aiRead = { ...values.aiRead, problem: null };
   const [row] = options.create
     ? await tx.insert(financeDossiers).values(values).returning()
     : await tx
@@ -101,6 +141,7 @@ export async function saveDossier(
           setAsideAt: values.setAsideAt,
           privateAt: values.privateAt,
           receipt: values.receipt,
+          aiRead: values.aiRead,
           updatedAt: values.updatedAt,
         })
         .where(eq(financeDossiers.id, next.id))

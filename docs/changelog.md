@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance can read receipt photos and scanned PDFs with AI when you turn it on per business in Settings → Finance:
+  you pick the model and see where your documents go, only that one document is sent, and nothing it read counts until
+  you confirm it. Add receipt on a bank line fills in the receipt for you while you type.
 - Finance drafts a payment that names its invoice as soon as you book that invoice, and asks before a payment is booked
   as a cost when a receipt or invoice of the same shop has exactly its amount.
 - Book a payment as a cost when you lost the receipt or never get one (like a parking meter), on the account you pick.

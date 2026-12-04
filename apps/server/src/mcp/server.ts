@@ -47,6 +47,7 @@ import { seesActiveConnection } from '../connections/context';
 import { personalAccess, usableServices } from '../connectors/access';
 import { connectionsForAgent } from '../connectors/lookup';
 import { dispatches, repos, runs } from '../db/schema/index';
+import { FINANCE_READ_TOOL_REFUSED, NOT_A_FINANCE_READ } from '../finance/ai-reading/commands';
 import { financeExisted, financeServedIn } from '../finance/module';
 import { beforeTool } from '../github/visibility';
 import { NOT_PERSONAL_GUIDE_TEXT } from '../guides/commands';
@@ -138,6 +139,7 @@ async function turnShape(
     ...(dispatch.capped ? { capped: true } : {}),
     ...(dispatch.trigger === 'ahead' ? { ahead: true } : {}),
     ...(dispatch.trigger === 'update_note' ? { updateNote: true } : {}),
+    ...(dispatch.trigger === 'finance_read' ? { financeRead: true } : {}),
     ...(dispatch.trigger === 'ahead' && (await aheadCheckOfTurn(services.db, dispatch))?.source === 'triage'
       ? { aheadTriage: true }
       : {}),
@@ -331,8 +333,8 @@ function turnFacts(services: Services, agentId: string, dispatchId: string | und
   // or a Looks ahead check's.
   const vault = once(async () => {
     const [shape, tools] = await Promise.all([turn(), vaultToolList(db, agentId, dispatchId)]);
-    // Nor a turn a member who may only ask started: the Vault is the owner's.
-    return shape.outside || shape.ahead || shape.capped ? [] : tools;
+    // Nor a turn a member who may only ask started, or a quiet update note / Finance read turn.
+    return shape.outside || shape.ahead || shape.updateNote || shape.financeRead || shape.capped ? [] : tools;
   });
   // Whether the turn is a Finance turn: only Finance's short list runs in it. An agent sees the owner's books through
   // its prompt, a Finance call, `read_conversation` or a file on an answer, and each marks the turn first, so the mark
@@ -418,6 +420,8 @@ async function notServed(
   if (row?.trigger === 'ahead') return errorResult('forbidden', AHEAD_TOOL_REFUSED);
   if (name === 'update_note') return errorResult('forbidden', NOT_AN_UPDATE_NOTE);
   if (row?.trigger === 'update_note') return errorResult('forbidden', UPDATE_NOTE_TOOL_REFUSED);
+  if (name === 'finance_document_report') return errorResult('forbidden', NOT_A_FINANCE_READ);
+  if (row?.trigger === 'finance_read') return errorResult('forbidden', FINANCE_READ_TOOL_REFUSED);
   if (name === 'ahead_watch') return errorResult('forbidden', NOT_THE_PERSONS_ASK);
   const account = row?.onBehalfOfAccountId ?? null;
   const connector = mcpToolConnector(name);
@@ -561,7 +565,15 @@ async function runToolCall(
   // A turn with the owner's books in view runs only Finance's short list, whatever else it is served: before anything
   // reads its arguments, so nothing it was given goes anywhere.
   const financeTurn = await facts.financeTurn();
-  const financeRefusal = financeTurn ? financeTurnToolRefusal(name) : null;
+  // A Finance document read is a Finance turn from its start whose one tool is its report.
+  const reading = financeTurn && (await facts.dispatch())?.trigger === 'finance_read';
+  const financeRefusal = reading
+    ? name === 'finance_document_report'
+      ? null
+      : FINANCE_READ_TOOL_REFUSED
+    : financeTurn
+      ? financeTurnToolRefusal(name)
+      : null;
   if (financeRefusal) return errorResult('forbidden', financeRefusal);
   // Only what the turn is served runs in it: a tool left out of its list (an outsiders' turn's above all) can't be
   // called by name instead. Decided by the rules the list is made with (`servesTool`).

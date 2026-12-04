@@ -14,6 +14,7 @@ import {
   type ImageHeader,
   type ImageJobMessage,
   type ImageWorkerReply,
+  type ModelFit,
 } from './image-worker';
 
 /** How long one image may take in the worker, from when it starts on it. */
@@ -31,6 +32,10 @@ export interface ImageJob extends ImageHeader {
   maxPixels: number;
   /** A preview instead of a full re-encode: fit within this many pixels a side (`image-worker.ts` `thumbnail`). */
   thumbnailMaxEdge?: number;
+  /** A JPEG copy for an AI model instead (`image-worker.ts` `modelCopy`). */
+  fit?: ModelFit;
+  /** What a JPEG decode may allocate, for a job allowed more pixels than a screenshot. */
+  maxMemoryMb?: number;
 }
 
 export interface ImageResult {
@@ -146,6 +151,8 @@ export class ImagePool implements ImageRunner {
       height: pending.job.height,
       maxPixels: pending.job.maxPixels,
       ...(pending.job.thumbnailMaxEdge ? { thumbnailMaxEdge: pending.job.thumbnailMaxEdge } : {}),
+      ...(pending.job.fit ? { fit: pending.job.fit } : {}),
+      ...(pending.job.maxMemoryMb ? { maxMemoryMb: pending.job.maxMemoryMb } : {}),
     };
     worker.postMessage(message, [bytes.buffer]);
   }

@@ -714,9 +714,8 @@ describe('1. Suspense clearing, Overview, VAT incoming notes, For your accountan
     ]);
 
     // VPB paid ahead (debit balance on 1800) + non-bank transit posting (1190) dated on/after B's day!
-    // B's day is the day the migration ran, so a template migrated after 3 December would put it after the posting:
-    // fix it before that day.
-    const bDay = new Date('2026-12-01T00:00:00Z');
+    // B's day is set here: the migration stamps it with the day the database was made, which may be after the posting.
+    const bDay = new Date('2026-12-01T00:00:00.000Z');
     await db()
       .insert(financeMilestones)
       .values({ key: 'c1_answers', at: bDay })

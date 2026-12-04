@@ -9,3 +9,17 @@ import type { DispatchContext } from '@whombat/core/contracts';
 export function isOutsideTurn(ctx: Pick<DispatchContext, 'outside' | 'dispatch'>): boolean {
   return ctx.outside || ctx.dispatch.trigger === 'feedback';
 }
+
+/**
+ * A Finance document read (`finance_read`): the model sees that one document and nothing else. It runs apart from the
+ * person's profile, pod, memory, skills, Vault and history, in a profile of its own emptied before and after it
+ * (`hermesFinanceProfile`), on the provider the owner picked for the business.
+ */
+export function isFinanceReadTurn(ctx: Pick<DispatchContext, 'dispatch'>): boolean {
+  return ctx.dispatch.trigger === 'finance_read';
+}
+
+/** Whether a turn runs apart from the person's own profile and pod: an outsiders' turn or a Finance document read. */
+export function runsApart(ctx: Pick<DispatchContext, 'outside' | 'dispatch'>): boolean {
+  return isOutsideTurn(ctx) || isFinanceReadTurn(ctx);
+}

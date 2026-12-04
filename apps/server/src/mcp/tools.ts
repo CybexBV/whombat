@@ -61,6 +61,9 @@ import { internetExposureTool } from '../exposure/agent';
 import { assessorReplyTool, similarReportsTool, submitAssessmentTool } from '../feedback/tools';
 import { outsidersFileIds } from '../files/access';
 import { ATTACHMENT_TOOL_HANDLERS } from '../files/tools';
+import { financeApplyAiRead } from '../finance/ai-reading/commands';
+import { currentAiRoute } from '../finance/ai-reading/models';
+import { aiReadOfTurn, readCoverageOf } from '../finance/ai-reading/turn';
 import { FINANCE_TOOL_HANDLERS } from '../finance/assistant/tools';
 import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
@@ -887,6 +890,27 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   // An update note's one tool: the note, kept for the Inbox (update-notes.md).
   update_note: (ctx, input) =>
     run(ctx, writeUpdateNote, { dispatchId: ctx.dispatch.id, note: input.note }, (r) => ({ kept: r.kept })),
+  // Quiet Finance document reading's one tool: report extracted fields for the single attached document.
+  finance_document_report: async (ctx, input) => {
+    // Where the read's model takes a document now, and how much of the document it was shown, before the commit. A read
+    // that ended is refused by the commit; its document isn't looked at again for it.
+    const read = await aiReadOfTurn(ctx.services.db, ctx.burrowId, ctx.dispatch.id);
+    const route = read ? await currentAiRoute(ctx.services, ctx.burrowId, read.provider) : null;
+    const seen =
+      read?.state === 'reading' ? await readCoverageOf(ctx.services, read, ctx.dispatch.engine) : null;
+    return run(
+      ctx,
+      financeApplyAiRead,
+      {
+        dispatchId: ctx.dispatch.id,
+        report: input,
+        route,
+        coverage: seen?.coverage ?? null,
+        ...(seen?.coverageUnknown ? { coverageUnknown: true } : {}),
+      },
+      (r) => ({ stored: r.stored }),
+    );
+  },
   // A triage pass's end: its picks by number, nothing else.
   ahead_triage: async (ctx, input) => {
     const out = await run(ctx, triageAhead, { dispatchId: ctx.dispatch.id, picks: input.picks }, (r) => ({

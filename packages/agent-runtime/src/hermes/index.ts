@@ -11,10 +11,12 @@ export {
 export { hermesPolicy } from './policy';
 export {
   clearLentLogin,
+  emptyFinanceProfile,
   HERMES_FEEDBACK_PROFILE,
   HERMES_PIN,
   hermesBin,
   hermesFeedbackProfile,
+  hermesFinanceProfile,
   hermesPersonProfile,
   hermesPythonBeside,
   hermesRoot,

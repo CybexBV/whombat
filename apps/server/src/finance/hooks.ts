@@ -20,6 +20,8 @@ export interface FinanceHookEvents {
    * them, first those the owner said are the same purchase as that document.
    */
   itemsBooked: { burrowId: string; adminId: string; itemRefs: string[]; dossierId?: string };
+  /** A receipt photo or unreadable PDF that may need quiet AI reading if its business opted in. */
+  dossierNeedsAiRead: { burrowId: string; dossierId: string };
 }
 
 export type FinanceHookName = keyof FinanceHookEvents;
@@ -33,6 +35,7 @@ const handlers: { [K in FinanceHookName]: Set<FinanceHookHandler<K>> } = {
   bankLinesStored: new Set(),
   ratesWanted: new Set(),
   itemsBooked: new Set(),
+  dossierNeedsAiRead: new Set(),
 };
 
 /** Listens to `name` from now on. Returns a function that stops listening, for tests. */

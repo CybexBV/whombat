@@ -6,6 +6,10 @@
  * exists. Pure.
  */
 
+import { rateOf } from '@whombat/core/finance';
+
+export { rateOf };
+
 /** A line of text with its amounts (minor units), in reading order. */
 export interface AmountLine<L> {
   line: L;
@@ -30,20 +34,6 @@ const VAT_WORD = /\b(btw|vat|omzetbelasting|tax|mwst|tva|iva)\b/i;
 /** Lines with a total that includes VAT: preferred for the total when amounts tie. */
 const GROSS_WORD =
   /\b(incl(?:\.|usief|uding)?|te\s*betalen|factuurbedrag|amount\s*due|total\s*due|eindtotaal|grand\s*total)\b/i;
-
-/** Rates of VAT invoices in Europe use, in percent. */
-const RATES = [
-  21, 9, 19, 7, 20, 10, 5.5, 5, 6, 12, 13, 14, 15, 16, 17, 22, 23, 24, 25, 27, 2.1, 3, 4, 8, 8.1, 2.6, 3.8,
-  7.7,
-];
-
-/** The rate VAT of `vat` on `net` comes to, allowing for rounding per line; null when none does. */
-export function rateOf(net: number, vat: number): number | null {
-  if (net <= 0 || vat <= 0) return null;
-  // Rounding per line or per rate can move the VAT a little: a cent for each 10 of them, at least two.
-  const slack = Math.max(2, Math.ceil(net / 100_000));
-  return RATES.find((r) => Math.abs((net * r) / 100 - vat) <= slack) ?? null;
-}
 
 /**
  * The amount without VAT, the VAT and the total that add up, from the lines that sum the invoice up; null when no

@@ -93,7 +93,7 @@ import { HERMES_PROFILE_BUSY } from '../failures';
 import type { ProviderKind } from '../index';
 import { turnEffortOf } from '../models/effort';
 import { claudeApiModel } from '../models/list';
-import { isOutsideTurn } from '../outside';
+import { isFinanceReadTurn, isOutsideTurn, runsApart } from '../outside';
 import { notesMd, soulMd, whombatMd } from '../persona/prompt';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { providerExecutable } from '../providers/drift';
@@ -116,9 +116,11 @@ import { HERMES_MCP_BRIDGE, personPodNeeds } from './pod-needs';
 import { ASK_ANSWERS_DIR, hermesPolicy, pluginApproval } from './policy';
 import {
   clearLentLogin,
+  emptyFinanceProfile,
   HERMES_PRIVATE_DIRS,
   hermesBin,
   hermesFeedbackProfile,
+  hermesFinanceProfile,
   hermesInstalls,
   hermesPersonProfile,
   hermesPythonBeside,
@@ -474,6 +476,7 @@ export class HermesProvider implements AgentProvider {
    * outsiders' for a turn outsiders' input started (a Feedback assessment, a tracker's customer, incoming mail).
    */
   profileOf(input: Pick<TurnInput, 'context'>): string {
+    if (isFinanceReadTurn(input.context)) return hermesFinanceProfile(this.root());
     return isOutsideTurn(input.context)
       ? hermesFeedbackProfile(this.root())
       : hermesPersonProfile(this.root());
@@ -488,7 +491,7 @@ export class HermesProvider implements AgentProvider {
 
   /** The turn's Vault MCP servers: none in a turn outsiders started (OP-17), whatever came. */
   #vaultServers(input: TurnInput): TurnVaultMcpServer[] {
-    return isOutsideTurn(input.context) ? [] : (input.vaultMcpServers ?? []);
+    return runsApart(input.context) ? [] : (input.vaultMcpServers ?? []);
   }
 
   /**
@@ -590,7 +593,12 @@ export class HermesProvider implements AgentProvider {
       extra: { ...(input.host?.env ?? {}), ...home, ...(input.credential?.env ?? {}) },
       mcpToken: input.mcp.token,
     });
-    return { ...env, ...this.#hermesEnv(input, profile) };
+    // A Finance document read: Claude Code, when it is the model's client, loads none of its own memory or instruction
+    // files (the sign-in's `CLAUDE.md`, a project's) either.
+    const reading = isFinanceReadTurn(input.context)
+      ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1' }
+      : {};
+    return { ...env, ...reading, ...this.#hermesEnv(input, profile) };
   }
 
   /**
@@ -683,7 +691,8 @@ export class HermesProvider implements AgentProvider {
     // would only say it has no credentials, after starting. (A turn with no sign-in at all is the scripted Hermes's.)
     const chatgpt = input.credential?.authMode === 'chatgpt' || input.credential?.authMode === 'access_token';
     // A turn outsiders started borrows the person's access token for its run (OP-S89), below, under its profile's lock.
-    const lend = this.kind === 'codex' && !loop && chatgpt && isOutsideTurn(input.context);
+    const lend = this.kind === 'codex' && !loop && chatgpt && runsApart(input.context);
+    const reading = isFinanceReadTurn(input.context);
     if (this.kind === 'codex' && !loop && chatgpt && !lend && !(await hasChatgptLogin(profile))) {
       yield {
         type: 'error',
@@ -713,6 +722,8 @@ export class HermesProvider implements AgentProvider {
     }
     if (Date.now() - t0 > 1000) log(`waited ${Date.now() - t0} ms for the profile`);
     try {
+      // A Finance read starts from an empty profile: nothing an earlier turn left there is loaded.
+      if (reading) await emptyFinanceProfile(this.root());
       if (lend) {
         const refused = await this.#lendChatgpt(profile, signal, log);
         if (refused) {
@@ -726,6 +737,11 @@ export class HermesProvider implements AgentProvider {
       await clearHermesLogins(profile).catch((err) => log(`logins not cleared: ${errorMessage(err)}`));
       if (lend)
         await clearLentLogin(this.root()).catch((err) => log(`lent login not cleared: ${errorMessage(err)}`));
+      // …and leaves nothing behind: no session, no memory, no copy of what it read.
+      if (reading)
+        await emptyFinanceProfile(this.root()).catch((err) =>
+          log(`finance profile not emptied: ${errorMessage(err)}`),
+        );
       await lock.release();
     }
   }
@@ -964,6 +980,8 @@ export class HermesProvider implements AgentProvider {
     let setupDone: (() => void) | null = null;
     const drive = async () => {
       const assessment = input.context.dispatch.trigger === 'feedback';
+      // A Finance document read: no Hermes tool at all (only Whombat's report tool), no memory, no persona.
+      const reading = isFinanceReadTurn(input.context);
       if (pod) {
         const setup = await podSetup(profile);
         setupDone = setup.release;
@@ -977,10 +995,12 @@ export class HermesProvider implements AgentProvider {
       const privateDirs = (['CLAUDE_CONFIG_DIR'] as const)
         .map((name) => env[name])
         .filter((dir): dir is string => !!dir && isAbsolute(dir));
-      const outside = isOutsideTurn(input.context);
+      const outside = runsApart(input.context);
       const vault = this.#vaultServers(input);
       // Switched off (HSK-05).
-      const disabled = await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
+      const disabled = reading
+        ? []
+        : await disabledSkills(hermesSkillsDir(profile)).catch(() => [] as string[]);
       const policy = hermesPolicy(input.context, {
         replyOnly: input.replyOnly,
         privateDirs,
@@ -1016,11 +1036,11 @@ export class HermesProvider implements AgentProvider {
           ...(pod ? { pod: true } : {}),
         },
         {
-          soul: soulMd(input.context),
-          whombat: whombatMd(input.context),
-          notes: notesMd(input.context),
+          soul: reading ? '' : soulMd(input.context),
+          whombat: reading ? '' : whombatMd(input.context),
+          notes: reading ? '' : notesMd(input.context),
           loop,
-          assessment,
+          assessment: assessment || reading,
           // A pod's policy is the session's (`writeSessionFiles` below).
           ...(pod ? {} : { policy }),
           webSearchKey: searchKey,

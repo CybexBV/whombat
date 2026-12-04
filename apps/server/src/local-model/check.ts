@@ -12,6 +12,7 @@
  * Tests reach a fake model on 127.0.0.1 only through `useLocalModelNetForTests` (refused outside `NODE_ENV=test`): a
  * resolver and a dial map, so the fake stands behind a home-network address the real checks accept.
  */
+import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { checkLocalModel, LOCAL_MODEL_CHECK_MS } from '@whombat/agent-runtime';
 import {
@@ -19,7 +20,9 @@ import {
   type LocalModelCheckState,
   type LocalModelDispatchContext,
   localModelAddressProblem,
+  localModelReach,
   ModelId,
+  type ParsedVaultUrl,
   PROVIDER_MODELS_MAX,
   parseVaultUrl,
 } from '@whombat/core';
@@ -287,29 +290,109 @@ export async function localModelDispatch(
   turnModel: string | null | undefined,
 ): Promise<LocalModelDispatchContext | null> {
   if (!stored) return null;
-  const model = turnModel && ModelId.safeParse(turnModel).success ? turnModel.trim() : stored.model;
   const parsed = parseVaultUrl(stored.baseUrl);
   if (!parsed.ok) return null;
   const { scheme, host, hostKind } = parsed.url;
-  let addresses: string[] | null = hostKind === 'name' ? null : [host];
-  if (hostKind === 'name') {
-    let timer: NodeJS.Timeout | undefined;
-    const found = await Promise.race([
-      netOf(services)
-        .resolve(host)
-        .then((all) => all.map((a) => a.address))
-        .catch(() => null),
-      new Promise<null>((resolve) => {
-        timer = setTimeout(() => resolve(null), TURN_RESOLVE_MS);
-        timer.unref?.();
-      }),
-    ]);
-    if (timer) clearTimeout(timer);
-    addresses = found;
-  }
+  const addresses = await addressesOf(services, host, hostKind);
   if (addresses && localModelAddressProblem(scheme, addresses)) {
     services.log.warn({ host }, 'the local model’s address is not one a turn may reach');
     return null;
   }
+  return localModelContext(stored, key, turnModel);
+}
+
+/** What a turn is told of the model on the network, as configured (no resolving: the caller checked its address). */
+export function localModelContext(
+  stored: { baseUrl: string; model: string },
+  key: string | null,
+  turnModel: string | null | undefined,
+): LocalModelDispatchContext {
+  const model = turnModel && ModelId.safeParse(turnModel).success ? turnModel.trim() : stored.model;
   return { v: 1, baseUrl: stored.baseUrl, model, defaultModel: stored.model, apiKey: key };
+}
+
+/** The addresses a base URL's host has now: an IP literal itself, a name resolved within `TURN_RESOLVE_MS` (null: not). */
+async function addressesOf(
+  services: Services,
+  host: string,
+  hostKind: 'name' | 'ipv4' | 'ipv6',
+): Promise<string[] | null> {
+  if (hostKind !== 'name') return [host];
+  let timer: NodeJS.Timeout | undefined;
+  const found = await Promise.race([
+    netOf(services)
+      .resolve(host)
+      .then((all) => all.map((a) => a.address))
+      .catch(() => null),
+    new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), TURN_RESOLVE_MS);
+      timer.unref?.();
+    }),
+  ]);
+  if (timer) clearTimeout(timer);
+  return found;
+}
+
+/**
+ * Where the model on the network really is right now, for Finance's AI reading (whose promise names the place a
+ * document goes): its host resolved and every address classified as a turn's would be. `local` only when every address
+ * is on the owner's own network, `internet` when one is on the public internet, null when it can't be reached there or
+ * its name doesn't resolve here (nothing is promised then, and no read goes).
+ */
+export async function localModelRoute(
+  services: Services,
+  stored: { baseUrl: string; model: string; label?: string | null } | null,
+): Promise<LocalModelRoute | null> {
+  if (!stored) return null;
+  const parsed = parseVaultUrl(stored.baseUrl);
+  if (!parsed.ok) return null;
+  const { scheme, host, hostKind } = parsed.url;
+  const addresses = await addressesOf(services, host, hostKind);
+  const reach = addresses ? localModelReach(scheme, addresses) : null;
+  if (!addresses || !reach) return null;
+  const place = modelPlace(parsed.url);
+  return {
+    kind: reach === 'private' ? 'local' : 'internet',
+    host: place.shown,
+    label: stored.label?.trim() || stored.model.trim() || null,
+    // The place, not its name: the model picked there or the label it has never change where a document goes.
+    id: routeId(place.canonical),
+    addresses: [...new Set(addresses)].slice(0, 16),
+  };
+}
+
+/**
+ * A model's place from its parsed base URL: `shown` is the address as people read it, scheme and path included
+ * (`https://models.example.com/v1`), `canonical` the scheme, address, port and path in full.
+ */
+export function modelPlace(url: ParsedVaultUrl): { shown: string; canonical: string } {
+  const host = url.hostKind === 'ipv6' ? `[${url.host}]` : url.host;
+  return {
+    shown: `${url.origin}${url.basePath}`,
+    canonical: `${url.scheme}://${host}:${url.port}${url.basePath}`,
+  };
+}
+
+/** How long a route's identity is kept as written (`FinanceAiModelWhere.id`'s bound). */
+const ROUTE_ID_MAX = 400;
+
+/**
+ * A route's identity: as written when it is short, else its start and a digest of all of it, so two addresses that
+ * differ anywhere, also far down a long path, are never the same place.
+ */
+export function routeId(text: string): string {
+  if (text.length <= ROUTE_ID_MAX) return text;
+  return `${text.slice(0, 300)}…sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
+}
+
+/** Where the model on the network is (`localModelRoute`): its kind, the words shown, its identity and its addresses. */
+export interface LocalModelRoute {
+  kind: 'local' | 'internet';
+  /** The address as people read it, scheme and path included. */
+  host: string;
+  label: string | null;
+  /** The scheme, address, port and path (`routeId`). */
+  id: string;
+  /** What its host resolved to when it was classified: a Finance read connects to these only. */
+  addresses: string[];
 }

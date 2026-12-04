@@ -1,5 +1,9 @@
 import type { JsonValue } from '@whombat/core';
-import { FINANCE_RECEIPTS_MINOR, FINANCE_REMATCH_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_AI_READING_MINOR,
+  FINANCE_RECEIPTS_MINOR,
+  FINANCE_REMATCH_MINOR,
+} from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { detailsForMinor } from './minor-details';
 
@@ -13,10 +17,22 @@ describe('a refusal’s details as an older app reads them', () => {
   const own = { kind: 'item_answer', answer: 'own_money' };
   const suspense = { kind: 'answer', answer: 'for_accountant' };
 
-  it('leaves everything for an app that knows the double check, and for an internal call', () => {
+  it('leaves everything for an app that knows AI reading, and for an internal call', () => {
     const details = stale(cost);
-    expect(detailsForMinor(details, FINANCE_REMATCH_MINOR)).toBe(details);
+    expect(detailsForMinor(details, FINANCE_AI_READING_MINOR)).toBe(details);
     expect(detailsForMinor(details, undefined)).toBe(details);
+    expect(detailsForMinor(details, FINANCE_REMATCH_MINOR)).toEqual(details);
+  });
+
+  it('drops what AI read below AI reading, keeping the rest', () => {
+    const details: JsonValue = {
+      code: 'stale',
+      current: { aiRead: { state: 'reading' }, receipt: { total: 1210, aiPrefilled: true } },
+    };
+    expect(detailsForMinor(details, FINANCE_AI_READING_MINOR - 1)).toEqual({
+      code: 'stale',
+      current: { receipt: { total: 1210 } },
+    });
   });
 
   it('drops a cost answer’s origin below the double check, keeping what receipts brought', () => {

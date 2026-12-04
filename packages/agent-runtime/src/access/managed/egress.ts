@@ -54,6 +54,23 @@ export interface EgressPolicy {
   ports?: readonly number[];
   /** Explicit, scoped grants to non-public destinations (MSB-08). Empty by default. */
   grants?: readonly EgressGrant[];
+  /**
+   * Names whose addresses were decided before the task started: the proxy and the resolver use these, never a lookup
+   * of their own, so a name that resolves elsewhere later can't move the connection (a Finance read's model).
+   */
+  pins?: readonly EgressPin[];
+}
+
+/** A name and the only addresses it may connect to. */
+export interface EgressPin {
+  host: string;
+  addresses: readonly string[];
+}
+
+/** The pinned addresses of `host` in `policy`, as a resolver answers; null when it has no pin. */
+function pinnedOf(policy: EgressPolicy, host: string): { address: string; family: number }[] | null {
+  const pin = policy.pins?.find((p) => p.host === host);
+  return pin ? pin.addresses.map((address) => ({ address, family: isIP(address) === 6 ? 6 : 4 })) : null;
 }
 
 export type EgressVerdict = { ok: true; address: string; family: 4 | 6 } | { ok: false; reason: string };
@@ -148,7 +165,7 @@ export async function checkDestination(
     return { ok: false, reason: `${host} is not an allowed host` };
   let addresses: { address: string; family: number }[];
   try {
-    addresses = await resolve(host);
+    addresses = pinnedOf(policy, host) ?? (await resolve(host));
   } catch (err) {
     return { ok: false, reason: `${host} does not resolve (${(err as NodeJS.ErrnoException).code ?? err})` };
   }
@@ -170,6 +187,8 @@ export interface EgressAllowance {
   allow: string[];
   /** Each address it resolves to, on its port only. */
   grants: EgressGrant[];
+  /** The host name held to those addresses (`endpointAllowance` with `pin`). */
+  pins?: EgressPin[];
   /**
    * The URL to use: `url` itself, or — for a local name (`ollama.lan`, `nas`), which the proxy never resolves — the
    * same URL at the address it resolved to (http only: an https name would no longer match its certificate).
@@ -189,6 +208,8 @@ const REACHABLE = new Set(['public', ...GRANTABLE]);
 export async function endpointAllowance(
   url: string,
   resolve: Resolver = defaultResolve,
+  /** Hold the host name to the addresses `resolve` gave: the proxy connects to those, never resolving it again. */
+  options: { pin?: boolean } = {},
 ): Promise<EgressAllowance | null> {
   let u: URL;
   try {
@@ -211,7 +232,13 @@ export async function endpointAllowance(
     cidr: `${a}/${isIP(a) === 6 ? 128 : 32}`,
     ports: [port],
   }));
-  if (!local) return { allow: literal ? [] : [host], grants, url };
+  if (!local)
+    return {
+      allow: literal ? [] : [host],
+      grants,
+      url,
+      ...(options.pin && !literal ? { pins: [{ host, addresses }] } : {}),
+    };
   const at = new URL(url);
   at.hostname = isIP(first) === 6 ? `[${first}]` : first;
   return { allow: [], grants, url: at.toString() };
@@ -220,10 +247,12 @@ export async function endpointAllowance(
 /** `policy` with an allowance added (a policy open to every public host keeps that). */
 export function withAllowance(policy: EgressPolicy, allowance: EgressAllowance | null): EgressPolicy {
   if (!allowance) return policy;
+  const pins = [...(policy.pins ?? []), ...(allowance.pins ?? [])];
   return {
     ...policy,
     allow: policy.allow === 'public' ? 'public' : [...policy.allow, ...allowance.allow],
     grants: [...(policy.grants ?? []), ...allowance.grants],
+    ...(pins.length ? { pins } : {}),
   };
 }
 
@@ -241,7 +270,13 @@ export function joinPolicies(policies: readonly EgressPolicy[]): EgressPolicy {
   const named = policies.some((p) => p.ports !== undefined);
   const ports = named ? [...new Set(policies.flatMap((p) => p.ports ?? DEFAULT_PORTS))] : undefined;
   const grants = policies.flatMap((p) => p.grants ?? []);
-  return { allow, ...(ports ? { ports } : {}), ...(grants.length ? { grants } : {}) };
+  const pins = policies.flatMap((p) => p.pins ?? []);
+  return {
+    allow,
+    ...(ports ? { ports } : {}),
+    ...(grants.length ? { grants } : {}),
+    ...(pins.length ? { pins } : {}),
+  };
 }
 
 function splitHostPort(authority: string, defaultPort: number): { host: string; port: number } | null {
@@ -424,7 +459,7 @@ export async function startEgress(options: EgressOptions): Promise<EgressService
         }
         let found: { address: string; family: number }[] = [];
         try {
-          found = await resolve(name);
+          found = pinnedOf(policy, name) ?? (await resolve(name));
         } catch {
           return answer({ rcode: 'nxdomain', addresses: [] });
         }

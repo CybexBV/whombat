@@ -38,6 +38,7 @@ import {
 import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
+import { dossierHasUnconfirmedAi, receiptAiWaits } from './aiReadingModel';
 import { DraftRateLine, EcbRateNote, InvoiceRateNote } from './DraftRate';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
@@ -89,7 +90,10 @@ export function WhatGetsBooked({
   pending: boolean;
   /** The fields are right: Whombat makes the draft, at the owner's rate when they give one. */
   onLooksRight: (fxRate?: string) => void;
-  /** Opens *Type receipt*: what a receipt nobody typed yet offers instead of *Looks right* (its VAT follows the form). */
+  /**
+   * Opens *Type receipt*: what a receipt nobody typed yet offers instead of *Looks right* (its VAT follows the form), and
+   * where a receipt's AI suggestion is checked and confirmed.
+   */
   onTypeReceipt?: (() => void) | null;
 }) {
   const fmt = useFinanceFormat();
@@ -220,13 +224,16 @@ export function WhatGetsBooked({
 
   if (!proposal) {
     const waits = dossier.status === 'needs_review';
+    const needsAiConfirm = dossierHasUnconfirmedAi(dossier);
+    // A receipt's AI suggestion is confirmed in Type receipt, with its own questions: never by a yes here.
+    const typeReceipt = needsAiConfirm && receiptAiWaits(dossier) ? onTypeReceipt : null;
     return (
       <section className={fin.card} data-finance-booking="none">
         <div className={fin.ch}>
           <h3>{t('fin.dos.gets')}</h3>
           {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
-        {waits && onTypeReceipt && dossier.typeFirst ? (
+        {waits && onTypeReceipt && dossier.typeFirst && !typeReceipt ? (
           <div className={pg.waits}>
             <p>{t('fin.rc.typeFirst')}</p>
             <button
@@ -247,16 +254,35 @@ export function WhatGetsBooked({
               </div>
             ) : null}
             <div className={pg.waits}>
-              <p>{t('fin.dos.gets.waits')}</p>
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                data-looks-right=""
-                disabled={pending || (rateAsked && !!fxText.trim() && !fxRate)}
-                onClick={() => onLooksRight(rateAsked && fxRate ? fxRate : undefined)}
-              >
-                {t('fin.dos.looksRight')}
-              </button>
+              <p>
+                {t(
+                  typeReceipt
+                    ? 'fin.ai.waitsReceipt'
+                    : needsAiConfirm
+                      ? 'fin.ai.waitsConfirm'
+                      : 'fin.dos.gets.waits',
+                )}
+              </p>
+              {typeReceipt ? (
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.small)}
+                  data-ai-type-receipt=""
+                  onClick={typeReceipt}
+                >
+                  {t('fin.rc.type')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={cx(fin.btn, fin.small)}
+                  data-looks-right=""
+                  disabled={pending || (rateAsked && !!fxText.trim() && !fxRate)}
+                  onClick={() => onLooksRight(rateAsked && fxRate ? fxRate : undefined)}
+                >
+                  {t(needsAiConfirm ? 'fin.ai.confirmFields' : 'fin.dos.looksRight')}
+                </button>
+              )}
             </div>
           </>
         ) : (

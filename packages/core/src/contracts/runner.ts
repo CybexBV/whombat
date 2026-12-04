@@ -63,6 +63,7 @@ import {
 import { AgentEngine, DiggerRouteStage } from '../domain/engine.js';
 import { FeedbackAssessment, FeedbackContext } from '../domain/feedback.js';
 import { FeedbackReference, FeedbackReportType } from '../domain/feedback-card.js';
+import { FinanceReadDispatchContext } from '../domain/finance-ai-reading.js';
 import { AiGatewaySwitches } from '../domain/gateway.js';
 import { ConversationLink } from '../domain/links.js';
 import {
@@ -1041,6 +1042,11 @@ export const DispatchContext = z.object({
    * Null or absent otherwise.
    */
   updateNote: UpdateNoteFacts.nullable().optional(),
+  /**
+   * One Finance document to read quietly with AI (trigger `finance_read`; Whombat finance.md). Contains only that
+   * single document's metadata, never other books. Null or absent otherwise.
+   */
+  financeRead: FinanceReadDispatchContext.nullable().optional(),
   /**
    * The T3 Code threads that moved on (trigger `t3_thread`; Whombat t3code.md): 1…`T3_THREADS_MAX`, in the
    * order they did, all in this turn's thread and for its person. Null or absent otherwise.
