@@ -123,7 +123,9 @@ function resolveExposeEndpointId(
     }
     return undefined;
   }
-  return typeof defaultEndpointId === 'number' && Number.isInteger(defaultEndpointId) && defaultEndpointId >= 1
+  return typeof defaultEndpointId === 'number' &&
+    Number.isInteger(defaultEndpointId) &&
+    defaultEndpointId >= 1
     ? defaultEndpointId
     : undefined;
 }

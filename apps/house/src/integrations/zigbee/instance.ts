@@ -538,8 +538,7 @@ export async function startZigbeeInstance(
     const exposes = resolveDefinitionExposes(definition, zhDevice);
     const endpointIds =
       typeof definition.endpoint === 'function' ? definition.endpoint(zhDevice as never) : undefined;
-    const defaultEndpointId =
-      zhDevice.endpoints.find((ep) => ep.ID !== 242)?.ID ?? zhDevice.endpoints[0]?.ID;
+    const defaultEndpointId = zhDevice.endpoints.find((ep) => ep.ID !== 242)?.ID ?? zhDevice.endpoints[0]?.ID;
     const mapped = mapZigbeeDevice({
       ieeeAddr: ieee,
       name: definition.description || definition.model,

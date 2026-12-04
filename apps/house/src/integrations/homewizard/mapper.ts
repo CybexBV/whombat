@@ -340,9 +340,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
   const push = (cap: NativeCapability, stateBody: Omit<HouseCapabilityState, 'lastChanged'>) => {
     const haKey = HOMEWIZARD_HA_ENTITY_KEYS[cap.key];
     const uid = haEntryPrefix && haKey ? `${haEntryPrefix}_${haKey}` : null;
-    capabilities.push(
-      uid && uid.length <= 255 ? { ...cap, haUniqueIds: [uid] } : cap,
-    );
+    capabilities.push(uid && uid.length <= 255 ? { ...cap, haUniqueIds: [uid] } : cap);
     recordState(primaryStates, prevPrimary, cap.key, stateBody);
   };
 

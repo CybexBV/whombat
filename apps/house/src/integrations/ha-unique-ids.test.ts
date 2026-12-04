@@ -3,6 +3,7 @@
 // and its power reading with the right Home Assistant entity through `matchDeviceCapabilities`.
 import { type HouseCapabilityId, matchDeviceCapabilities } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { access, Binary, Numeric, Switch } from 'zigbee-herdsman-converters';
 import { sanitizeDevices } from '../host/helpers.js';
 import { buildDoorBirdDevice } from './doorbird/model.js';
 import type { DoorBirdConfig } from './doorbird/types.js';
@@ -33,10 +34,17 @@ function assertSanitizesCleanly(devices: readonly NativeDevice[]) {
   return clean;
 }
 
+function must<T>(value: T | undefined, label: string): T {
+  expect(value, label).toBeDefined();
+  if (value === undefined) throw new Error(`Missing ${label}`);
+  return value;
+}
+
 function capByKey(device: NativeDevice, key: string) {
-  const cap = device.capabilities.find((c) => c.key === key);
-  expect(cap, `capability ${key} on ${device.key}`).toBeDefined();
-  return cap!;
+  return must(
+    device.capabilities.find((c) => c.key === key),
+    `capability ${key} on ${device.key}`,
+  );
 }
 
 describe('Home Assistant unique_id proof fields per integration', () => {
@@ -108,12 +116,18 @@ describe('Home Assistant unique_id proof fields per integration', () => {
 
     const devices = store.devices();
     assertSanitizesCleanly(devices);
-    const dev = devices.find((d) => d.key === devId)!;
+    const dev = must(
+      devices.find((d) => d.key === devId),
+      `device ${devId}`,
+    );
     expect(capByKey(dev, `light:${lightId}`).haUniqueIds).toEqual([lightId]);
     expect(capByKey(dev, `motion:${motionId}`).haUniqueIds).toEqual([motionId]);
     expect(capByKey(dev, `temperature:${tempId}`).haUniqueIds).toEqual([tempId]);
 
-    const room = devices.find((d) => d.key === `group:${roomId}`)!;
+    const room = must(
+      devices.find((d) => d.key === `group:${roomId}`),
+      `room ${roomId}`,
+    );
     expect(capByKey(room, `grouped_light:${groupedId}`).haUniqueIds).toEqual([groupedId]);
     expect(capByKey(room, `scene:${sceneId}`).haUniqueIds).toEqual([sceneId]);
   });
@@ -183,7 +197,10 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     );
 
     assertSanitizesCleanly(gen2.devices);
-    const primary = gen2.devices.find((d) => d.key === 'A8032AB12345')!;
+    const primary = must(
+      gen2.devices.find((d) => d.key === 'A8032AB12345'),
+      'primary shelly device',
+    );
     expect(capByKey(primary, 'switch:0').haUniqueIds).toEqual(['A8032AB12345-switch:0']);
     expect(capByKey(primary, 'switch:0').channel).toBe(0);
     expect(capByKey(primary, 'switch:1').haUniqueIds).toEqual(['A8032AB12345-switch:1']);
@@ -203,7 +220,10 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       'A8032AB12345-temperature:100-temperature_0',
     ]);
 
-    const blu = gen2.devices.find((d) => d.key === 'blu:A4C138123456')!;
+    const blu = must(
+      gen2.devices.find((d) => d.key === 'blu:A4C138123456'),
+      'shelly blu device',
+    );
     expect(capByKey(blu, 'bthomesensor:200').haUniqueIds).toEqual(['A4:C1:38:12:34:56-window']);
     expect(capByKey(blu, 'bthomesensor:201').haUniqueIds).toEqual(['A4:C1:38:12:34:56-rotation']);
     expect(capByKey(blu, 'bthomedevice:200:battery').haUniqueIds).toEqual(['A4:C1:38:12:34:56-battery']);
@@ -271,7 +291,10 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     });
 
     assertSanitizesCleanly(snap.devices);
-    const p1 = snap.devices.find((d) => d.key === '5c2faf123456')!;
+    const p1 = must(
+      snap.devices.find((d) => d.key === '5c2faf123456'),
+      'homewizard P1 device',
+    );
     expect(capByKey(p1, 'power').haUniqueIds).toEqual(['HWE-P1_5c2faf123456_active_power_w']);
     expect(capByKey(p1, 'energy_import').haUniqueIds).toEqual(['HWE-P1_5c2faf123456_total_power_import_kwh']);
     expect(capByKey(p1, 'energy_import_t1').haUniqueIds).toEqual([
@@ -286,7 +309,10 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     expect(capByKey(p1, 'battery_count').haUniqueIds).toBeUndefined();
 
     // Hex-encoded external gas meter unique_id `47303031` decodes to `G001`.
-    const gas = snap.devices.find((d) => d.key === '47303031')!;
+    const gas = must(
+      snap.devices.find((d) => d.key === '47303031'),
+      'homewizard external gas meter',
+    );
     expect(capByKey(gas, 'gas').haUniqueIds).toEqual([
       'homewizard_gas_meter_G001',
       'homewizard_gas_meter_47303031',
@@ -304,19 +330,13 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       hasDeepSleep: false,
       projectName: '',
       projectVersion: '',
-      webserverPort: 0,
-      legacyBluetoothProxyVersion: 0,
       manufacturer: 'Espressif',
       friendlyName: 'Shed Node',
-      legacyVoiceAssistantVersion: 0,
       suggestedArea: 'Shed',
-      bluetoothProxyFeatureFlags: 0,
-      voiceAssistantFeatureFlags: 0,
-      bluetoothMacAddress: '',
-      apiEncryptionSupported: true,
-      devices: [{ deviceId: 7, name: 'Sub Relay', areaId: 0 }],
+      devices: [{ deviceId: 7, name: 'Sub Relay', areaId: 0, relation: 0 }],
       areas: [],
       area: null,
+      apiEncryptionProvisionable: false,
     };
     const entities: EsphomeEntity[] = [
       {
@@ -328,7 +348,6 @@ describe('Home Assistant unique_id proof fields per integration', () => {
         unitOfMeasurement: '°C',
         accuracyDecimals: 1,
         stateClass: 1,
-        icon: '',
         disabledByDefault: false,
         entityCategory: EntityCategory.None,
         deviceId: 0,
@@ -342,7 +361,6 @@ describe('Home Assistant unique_id proof fields per integration', () => {
         maxLength: 64,
         pattern: '',
         mode: 0,
-        icon: '',
         disabledByDefault: false,
         entityCategory: EntityCategory.Config,
         deviceId: 7,
@@ -351,13 +369,19 @@ describe('Home Assistant unique_id proof fields per integration', () => {
 
     const devices = mapEsphomeDevices(deviceInfo, entities, 'Shed Node');
     assertSanitizesCleanly(devices);
-    const main = devices.find((d) => d.key === 'esphome:1122334455aa')!;
+    const main = must(
+      devices.find((d) => d.key === 'esphome:1122334455aa'),
+      'esphome main device',
+    );
     expect(capByKey(main, 'sensor:101').haUniqueIds).toEqual([
       '11:22:33:44:55:AA/0/sensor/Shed Temp',
       '11:22:33:44:55:AA-sensor-shed_temp',
     ]);
 
-    const sub = devices.find((d) => d.key === 'esphome:1122334455aa:dev:7')!;
+    const sub = must(
+      devices.find((d) => d.key === 'esphome:1122334455aa:dev:7'),
+      'esphome sub-device',
+    );
     expect(capByKey(sub, 'text:7:102').haUniqueIds).toEqual([
       '11:22:33:44:55:AA/7/text_info/Note',
       '11:22:33:44:55:AA-text_info-note@7',
@@ -390,8 +414,9 @@ describe('Home Assistant unique_id proof fields per integration', () => {
 
     const devices = toNativeDevices(knxDevices);
     assertSanitizesCleanly(devices);
-    expect(capByKey(devices[0]!, 'light:1/1/1').haUniqueIds).toBeUndefined();
-    expect(capByKey(devices[0]!, 'light:1/1/1').channel).toBeUndefined();
+    const knxDev = must(devices[0], 'knx device');
+    expect(capByKey(knxDev, 'light:1/1/1').haUniqueIds).toBeUndefined();
+    expect(capByKey(knxDev, 'light:1/1/1').channel).toBeUndefined();
   });
 
   it('nibe: leaves haUniqueIds and channel unset (HA nibe_heatpump uses random config_entry.entry_id)', () => {
@@ -418,8 +443,8 @@ describe('Home Assistant unique_id proof fields per integration', () => {
           factor: 10,
           rawMin: null,
           rawMax: null,
+          rawDefault: null,
           writable: false,
-          options: null,
         },
       ],
     };
@@ -516,7 +541,7 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       NOW_ISO,
     );
     assertSanitizesCleanly(mapped.devices);
-    for (const cap of mapped.devices[0]!.capabilities) {
+    for (const cap of must(mapped.devices[0], 'matter device').capabilities) {
       expect(cap.haUniqueIds).toBeUndefined();
       expect(cap.channel).toBeUndefined();
     }
@@ -531,46 +556,13 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       endpointIds: { l1: 1, l2: 2 },
       defaultEndpointId: 1,
       exposes: [
-        {
-          type: 'switch',
-          endpoint: 'l1',
-          features: [
-            {
-              type: 'binary',
-              name: 'state',
-              property: 'state_l1',
-              access: 0b111,
-              value_on: 'ON',
-              value_off: 'OFF',
-            },
-          ],
-        },
-        {
-          type: 'switch',
-          endpoint: 'l2',
-          features: [
-            {
-              type: 'binary',
-              name: 'state',
-              property: 'state_l2',
-              access: 0b111,
-              value_on: 'ON',
-              value_off: 'OFF',
-            },
-          ],
-        },
-        { type: 'numeric', name: 'power', property: 'power', access: 0b001, unit: 'W' },
-        { type: 'numeric', name: 'energy', property: 'energy', access: 0b001, unit: 'kWh' },
-        { type: 'numeric', name: 'temperature', property: 'temperature', access: 0b001, unit: '°C' },
-        { type: 'numeric', name: 'linkquality', property: 'linkquality', access: 0b001, unit: 'lqi' },
-        {
-          type: 'binary',
-          name: 'child_lock',
-          property: 'child_lock',
-          access: 0b111,
-          value_on: 'LOCK',
-          value_off: 'UNLOCK',
-        },
+        new Switch().withState('state', true, 'Channel 1').withEndpoint('l1'),
+        new Switch().withState('state', true, 'Channel 2').withEndpoint('l2'),
+        new Numeric('power', access.STATE).withUnit('W'),
+        new Numeric('energy', access.STATE).withUnit('kWh'),
+        new Numeric('temperature', access.STATE).withUnit('°C'),
+        new Numeric('linkquality', access.STATE).withUnit('lqi').withCategory('diagnostic'),
+        new Binary('child_lock', access.ALL, 'LOCK', 'UNLOCK'),
       ],
     });
 
@@ -688,10 +680,10 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       NOW_MS,
     );
 
-    const [cleanShelly] = assertSanitizesCleanly(gen2.devices);
+    const cleanShelly = must(assertSanitizesCleanly(gen2.devices)[0], 'sanitized shelly device');
     // Home Assistant entities appear in reverse channel order with user-given names that don't match Shelly's.
     const result = matchDeviceCapabilities(
-      cleanShelly!.key,
+      cleanShelly.key,
       [
         {
           id: 'hcp_gate' as HouseCapabilityId,
@@ -699,7 +691,7 @@ describe('Home Assistant unique_id proof fields per integration', () => {
           entityId: 'switch.garden_gate',
           name: 'Gate',
           kind: 'switch',
-          meta: { haUniqueId: 'a8032ab12345-switch:1' },
+          meta: { deviceClass: null, unit: null, haUniqueId: 'a8032ab12345-switch:1' },
         },
         {
           id: 'hcp_porch' as HouseCapabilityId,
@@ -707,7 +699,7 @@ describe('Home Assistant unique_id proof fields per integration', () => {
           entityId: 'switch.porch_light',
           name: 'Porch',
           kind: 'switch',
-          meta: { haUniqueId: 'a8032ab12345-switch:0' },
+          meta: { deviceClass: null, unit: null, haUniqueId: 'a8032ab12345-switch:0' },
         },
         {
           id: 'hcp_gate_power' as HouseCapabilityId,
@@ -726,7 +718,7 @@ describe('Home Assistant unique_id proof fields per integration', () => {
           meta: { deviceClass: 'power', unit: 'W', haUniqueId: 'a8032ab12345-switch:0-power' },
         },
       ],
-      cleanShelly!.capabilities.map((c) => ({
+      cleanShelly.capabilities.map((c) => ({
         key: c.key,
         name: c.name,
         kind: c.kind,
