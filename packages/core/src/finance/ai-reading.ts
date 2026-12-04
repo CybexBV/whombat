@@ -269,9 +269,10 @@ export function checkAiTotals(input: {
         : {}),
     };
     // The receipt form's own rules: VAT within the total, hotel food within the total. A hotel bill's food amount
-    // the owner still types is no mismatch.
+    // the owner still types is no mismatch, nor is its meals' second rate: the form keeps the room's and the owner
+    // puts the meals in food and drink.
     const parts = receiptParts(synth);
-    if (!parts.ok && parts.reason !== 'food_needed') return parts.reason;
+    if (!parts.ok && parts.reason !== 'food_needed' && parts.reason !== 'hotel_one_rate') return parts.reason;
     // Each VAT amount against its rate: what the amounts leave of the total, beyond rounding, is a part without VAT
     // only when the receipt prints it so.
     if (parts.ok && receipt.vat.kind === 'amounts') {

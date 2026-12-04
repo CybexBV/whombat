@@ -31,6 +31,7 @@ import { dayIn } from '../dates';
 import { expectVersion, letDraftGo, lockDossier } from '../documents/commands';
 import { attach } from '../documents/intake';
 import { counterpartyFor, linkWaitingCreditNotes } from '../documents/plan';
+import { documentFormat } from '../documents/read';
 import { newDossierRow, saveDossier } from '../documents/save';
 import type { DossierRow } from '../documents/views';
 import { financeCommand, publishFinanceChanged } from '../module';
@@ -40,6 +41,23 @@ import { followReceiptPayment, paymentWaitsOn } from './follow';
 import { heldRefusal, lineHolder, lineStillOpen } from './holds';
 import { placedByOwner } from './intake';
 import { receiptRefusal } from './refusals';
+
+/** Whether the document is a PDF Finance hasn't read yet (not in a dossier, its text not kept). */
+export async function unreadPdf(
+  db: Pick<Tx, 'select'>,
+  burrowId: string,
+  documentId: string,
+): Promise<boolean> {
+  const [doc] = await db
+    .select({
+      mediaType: financeDocuments.mediaType,
+      originalName: financeDocuments.originalName,
+      textExtracted: financeDocuments.textExtracted,
+    })
+    .from(financeDocuments)
+    .where(and(eq(financeDocuments.id, documentId), eq(financeDocuments.burrowId, burrowId)));
+  return !!doc && !doc.textExtracted && documentFormat(doc) === 'pdf';
+}
 
 /** The dossier a typed receipt goes on: the one named, the one its document is in, or a new one for the document. */
 async function receiptDossier(
@@ -84,7 +102,9 @@ async function receiptDossier(
       throw receiptRefusal('already_in_finance');
     return { row, create: false, documentId: doc.id };
   }
-  // Typed before Finance read it: the dossier is made here, and reading it later finds it in one and keeps its text.
+  // A PDF is typed once it was read (the route reads it first): what it says of its shop decides its VAT, and
+  // reading finds a document in a dossier only to keep its text. A photo has nothing to read: its dossier is made here.
+  if (await unreadPdf(tx, ctx.burrow.id, doc.id)) throw receiptRefusal('still_reading');
   return {
     row: newDossierRow(ctx, { kind: 'receipt', fields: emptyInvoiceFields() }),
     create: true,

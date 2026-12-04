@@ -46,6 +46,7 @@ import { creditItem, postingBounds } from '../booking/facts';
 import { dayIn } from '../dates';
 import { emitFinanceHook } from '../hooks';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
+import { receiptDecidedAgain, shopMoved } from '../receipts/decide';
 import { followReceiptPayment, withoutLine } from '../receipts/follow';
 import { receiptRefusal } from '../receipts/refusals';
 import { untypedReceiptUpload } from '../receipts/untyped';
@@ -220,8 +221,9 @@ export function changedPaths(
 const RECEIPT_AMOUNTS = /^(totalNet|totalVat|totalGross|amountDue|vat|lines|currency)(\.|$)/;
 
 /**
- * A typed receipt's facts after a field edit: they go when the dossier stops being a receipt; its day and shop follow
- * the fields (a day in a closed month marked again); its amounts are the receipt form's, so an edit of them is refused.
+ * A typed receipt's facts after a field edit, with the fields they book: they go when the dossier stops being a receipt;
+ * its day and shop follow the fields (a day in a closed month marked again); its amounts are the receipt form's, so an
+ * edit of them is refused; a VAT number or address that places its shop elsewhere decides its VAT again.
  */
 async function receiptAfterEdit(
   tx: Tx,
@@ -229,20 +231,25 @@ async function receiptAfterEdit(
   kind: DossierKind,
   fields: InvoiceFields,
   paths: readonly string[],
-): Promise<DossierRow['receipt']> {
+): Promise<{ receipt: DossierRow['receipt']; fields: InvoiceFields }> {
   const receipt = row.receipt;
-  if (!receipt) return null;
-  if (kind !== 'receipt') return null;
+  if (!receipt || kind !== 'receipt') return { receipt: null, fields };
   if (paths.some((p) => RECEIPT_AMOUNTS.test(p))) throw receiptRefusal('receipt_typed');
   const date = fields.issueDate ?? receipt.date;
   const shop = fields.supplier.name?.trim() || receipt.shop;
-  if (date === receipt.date && shop === receipt.shop) return receipt;
+  const moved = row.adminId !== null && shopMoved(row.fields, fields);
+  if (date === receipt.date && shop === receipt.shop && !moved) return { receipt, fields };
+  const decided =
+    moved && row.adminId ? await receiptDecidedAgain(tx, row.adminId, receipt, fields) : { receipt, fields };
   const closed = row.adminId
     ? (await postingBounds(tx, [row.adminId])).get(row.adminId)?.closedMonths
     : undefined;
   const late = openReceiptDay(date, closed ?? new Set()) !== date;
-  const checks = receipt.checks.filter((c) => c !== 'late_month');
-  return { ...receipt, date, shop, checks: late ? [...checks, 'late_month'] : checks };
+  const checks = decided.receipt.checks.filter((c) => c !== 'late_month');
+  return {
+    receipt: { ...decided.receipt, date, shop, checks: late ? [...checks, 'late_month'] : checks },
+    fields: decided.fields,
+  };
 }
 
 export const financeUpdateDossierFields = financeCommand({
@@ -260,8 +267,7 @@ export const financeUpdateDossierFields = financeCommand({
     refuseBooked(row);
     const sources = input.sources ?? {};
     const kind = input.kind ?? (row.kind as DossierKind);
-    const fields = input.fields;
-    const { changed, gone } = changedPaths(row.fields, fields);
+    const { changed, gone } = changedPaths(row.fields, input.fields);
     const kindChanged = kind !== row.kind;
     const source = madeBy(ctx);
     // The owner saved the fields with what AI suggested in view: the suggestions are settled, as they took them or
@@ -274,19 +280,19 @@ export const financeUpdateDossierFields = financeCommand({
       return toFinanceDossier(tx, row);
     // Amounts are in the currency's decimals: another currency with other decimals and the same amounts would read
     // each of them anew. Whoever corrects the currency gives every amount with it, moved or given anew.
-    if (keptInOldDecimals(row.fields, fields))
+    if (keptInOldDecimals(row.fields, input.fields))
       throw badRequest(
         'The amounts are in the old currency’s decimals: give them again with the new currency.',
       );
     // Each value the assistant sets says where it read it, and the words must be there.
-    const leaves = fieldLeaves(fields);
+    const leaves = fieldLeaves(input.fields);
     await checkFieldSources(
       tx,
       row.id,
       sources,
       source === 'assistant' ? changed.filter((path) => leaves.get(path) !== 'null') : [],
     );
-    const receipt = await receiptAfterEdit(tx, row, kind, fields, [...changed, ...gone]);
+    const { receipt, fields } = await receiptAfterEdit(tx, row, kind, input.fields, [...changed, ...gone]);
     await letDraftGo(tx, ctx, row, ownerId);
 
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };

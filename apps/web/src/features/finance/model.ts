@@ -1061,6 +1061,8 @@ const RECEIPT_REFUSALS = [
   'vat_over_total',
   'food_over_total',
   'food_needed',
+  'hotel_one_rate',
+  'still_reading',
   'currency_needed',
   'paid_by_line',
   'not_receipt_paid',

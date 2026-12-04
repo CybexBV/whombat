@@ -23,6 +23,7 @@ import {
 import { TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { startFinance } from '../start';
+import { bookedEntryOf } from './items';
 import { askFor, receiptsWorld, typed } from './receipts-world';
 
 const t = useTestServer({ seed: true, app: true });
@@ -374,6 +375,36 @@ describe('how a receipt was paid', () => {
     });
     expect(res.statusCode).toBe(409);
     expect(res.json().error.details).toMatchObject({ code: 'stale', current: { open: ask?.open } });
+  });
+
+  it('keeps an own-money payment edited onto another account an answer, so approval still checks its item', async () => {
+    const receipt = await book({ shop: 'Boekhandel Tweede', date: '2026-03-18', total: 2541 });
+    const tap = await answer(receipt, { answer: 'own_money' });
+    expect(tap.statusCode, tap.body).toBe(200);
+    const draft = tap.json().proposal as { id: string; version: number; lines: { accountCode: string }[] };
+    // Paid with a card booked on an account of no role after all.
+    const lines = draft.lines.map((l) => (l.accountCode === '0700' ? { ...l, accountCode: '1700' } : l));
+    const edited = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: draft.version, lines });
+    expect(edited.statusCode, edited.body).toBe(200);
+    const payment = edited.json().proposal;
+    expect(payment.origin).toEqual({ kind: 'item_answer', answer: 'own_money' });
+    // To do names it by the account it is paid from now.
+    const row = (await todo()).items.find((i) => i.proposal?.id === draft.id);
+    expect(row?.draftAccount?.code).toBe('1700');
+
+    // The receipt's booking reversed while the payment waits: nothing is open for it to pay any more.
+    const entry = await bookedEntryOf(db() as never, receipt);
+    const reversed = await call('POST', `/entries/${entry?.id}/reverse`, {
+      entryDate: '2026-03-30',
+      reason: 'Wrong business',
+      idempotencyKey: `rv${randomBytes(10).toString('hex')}`,
+    });
+    expect(reversed.statusCode, reversed.body).toBe(200);
+    const refused = await call('POST', `/proposals/${payment.id}/approve`, {
+      expectedVersion: payment.version,
+      idempotencyKey: `rc${randomBytes(10).toString('hex')}`,
+    });
+    expect(refused.statusCode).toBe(409);
   });
 });
 

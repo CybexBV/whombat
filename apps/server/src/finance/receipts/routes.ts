@@ -6,16 +6,23 @@ import { api } from '@whombat/core';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { proposalView } from '../booking/proposals';
+import { readIntoDossier } from '../documents/process';
 import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
 import { financeItemAnswer } from './items';
-import { financeReceiptType } from './type';
+import { financeReceiptType, unreadPdf } from './type';
 
 const F = api.finance;
 
 export const financeReceiptRoutes: RouteDef[] = [
   financeRoute(F.receiptType, async (ctx) => {
+    // A PDF added and typed at once is read first: what it says of its shop (a VAT number, an address) decides its VAT
+    // with what the owner typed. Reading happens outside the command; one already read or in a dossier is left alone.
+    const { documentId } = ctx.body;
+    const burrowId = ctx.access.burrow.id;
+    if (documentId && (await unreadPdf(ctx.services.db, burrowId, documentId)))
+      await readIntoDossier(ctx.services, burrowId, documentId);
     const out = await commitAs(ctx, financeReceiptType, ctx.body);
     return inSnapshot(ctx.services.db, async (snap) => {
       const [dossier, proposal, payment] = await Promise.all([
