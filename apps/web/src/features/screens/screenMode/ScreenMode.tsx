@@ -24,7 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { cx } from '../../../components/cx';
 import { Icon } from '../../../components/Icon';
 import { useWebI18n } from '../../../i18n/provider';
-import { NO_ATTENTION, useScreenModeImages } from '../drawing';
+import { COUNCIL_ART, NO_ATTENTION, useScreenModeImages } from '../drawing';
 import {
   assistantOf,
   deviceKind,
@@ -362,6 +362,7 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
         chips={chips}
         onlyTime={state.grid === null}
         loadImage={loadImage}
+        {...COUNCIL_ART}
         onTouch={touch}
         onUnlock={() => setPinPad(true)}
         answerElsewhere

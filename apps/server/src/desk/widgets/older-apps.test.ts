@@ -5,7 +5,7 @@ import {
   type DeskWidget,
   deskLayoutProblem,
 } from '@whombat/core';
-import { WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
+import { SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { catalogFor, gridFor, layoutFor, screenDetailFor, viewsFor, withHiddenWidgets } from './older-apps';
 
@@ -49,7 +49,8 @@ describe('an app from before the weather and the news', () => {
     expect(old.pages[0]?.layouts['4x6']?.map((x) => x.id)).toEqual(['w_clock']);
     expect(old.pages[1]?.layouts['8x5']).toEqual([]);
     expect(deskLayoutProblem(old)).toBeNull();
-    expect(layoutFor(stored, WEATHER_NEWS_MINOR)).toBe(stored);
+    expect(layoutFor(stored, WEATHER_NEWS_MINOR)).toEqual(stored);
+    expect(layoutFor(stored, SOFTWARE_PAGE_MINOR)).toBe(stored);
     expect(layoutFor(stored, undefined)).toBe(stored);
     const detail = { layout: stored } as Parameters<typeof screenDetailFor>[0];
     expect(screenDetailFor(detail, OLD).layout).toEqual(old);
@@ -99,7 +100,8 @@ describe('an app from before the weather and the news', () => {
 
   it('keeps what a newer app saves as it is', () => {
     const saved = layoutFor(stored, OLD);
-    expect(withHiddenWidgets(saved, stored, WEATHER_NEWS_MINOR)).toBe(saved);
+    expect(withHiddenWidgets(saved, stored, WEATHER_NEWS_MINOR)).toEqual(saved);
+    expect(withHiddenWidgets(saved, stored, SOFTWARE_PAGE_MINOR)).toBe(saved);
   });
 
   it('reads no weather view, no weather or news in Add a widget, and a grid without them', () => {
@@ -132,5 +134,54 @@ describe('an app from before the weather and the news', () => {
     expect(old.layout).toEqual(layoutFor(stored, OLD));
     // The news's list view goes with its widget.
     expect(old.views.map((v) => v.id)).toEqual(['w_clock', 'w_doorbell']);
+  });
+});
+
+describe('an app from before the Software page', () => {
+  const OLDER = SOFTWARE_PAGE_MINOR - 1;
+  /** The overview, and a second page that is the Software page alone. */
+  const withSoftware: DeskLayout = {
+    ...stored,
+    pages: [
+      ...stored.pages,
+      {
+        id: 'p_software',
+        name: 'Software',
+        layouts: { '8x5': [{ ...w('w_soft', 'software', 0, 0, 8, 5), opts: { builds: 'con_feed' } }] },
+        last: '8x5',
+      },
+    ],
+  };
+
+  it('reads the page without the widget, puts it back when it saves, and a newer app reads it', () => {
+    const old = layoutFor(withSoftware, OLDER);
+    expect(old.pages[2]?.layouts['8x5']).toEqual([]);
+    // Weather and news are known to it.
+    expect(old.pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual(['w_clock', 'w_weather', 'w_news']);
+    expect(withHiddenWidgets(old, withSoftware, OLDER)).toEqual(withSoftware);
+    expect(layoutFor(withSoftware, SOFTWARE_PAGE_MINOR)).toBe(withSoftware);
+  });
+
+  it('reads no flows view, no Software in Add a widget, and a grid without it', () => {
+    const views = [
+      { kind: 'flows' as const, id: 'w_soft' },
+      { kind: 'weather' as const, id: 'w_weather' },
+    ];
+    expect(viewsFor(views, OLDER).map((v) => v.id)).toEqual(['w_weather']);
+    expect(viewsFor(views, SOFTWARE_PAGE_MINOR)).toHaveLength(2);
+    const groups: DeskCatalogGroup[] = [
+      {
+        key: 'own',
+        label: 'Whombat',
+        items: [
+          { type: 'clock', opts: {}, name: 'Clock', line: 'The time' },
+          { type: 'software', opts: {}, name: 'Software', line: 'Flows', view: 'flows', private: true },
+        ],
+      },
+    ];
+    expect(catalogFor(groups, OLDER)[0]?.items.map((i) => i.type)).toEqual(['clock']);
+    expect(catalogFor(groups, SOFTWARE_PAGE_MINOR)[0]?.items).toHaveLength(2);
+    const grid = { layout: withSoftware, views } as unknown as DeskGrid;
+    expect(gridFor(grid, OLDER).views.map((v) => v.id)).toEqual(['w_weather']);
   });
 });

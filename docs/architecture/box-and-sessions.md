@@ -242,7 +242,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   runtime's user), to try a change the person's way and read what came of it: Finance's mailbox test runs, listed with
   their settings, started again and one file of a run read again, and a setting the person asked support to change
   (a new Finance business, a business's addresses and whether its address decides, the mail folders Finance reads),
-  saved as the person through the commit pipeline.
+  saved as the person through the commit pipeline; and the screens' Software page, put on the box's screen and given
+  its build feed through the desk's own operations as the person (`desk/software-root.ts`).
 - **The desk screen** (`apps/server/src/desk/`) is the box's own display: a glance, the person's asks, talking to the agent. The glance is
   the calm glance: the runtime gathers what's true (Home's asks and looks, the work, the fleet, the connections'
   activity, what's coming up: `desk/calm-sources.ts`) and core's planner (`deskCalmFor`, `domain/desk-calm.ts`) decides
@@ -278,6 +279,11 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   (`desk/widgets/accounts.ts`, views in `account-views.ts`; [desk-display-server.md](../decisions/desk-display-server.md)): *Today* and *Next
   meeting* from today's calendar, *Unread mail* from the inbox's own unread count (`inboxUnread`), read with the screen's
   person's own token, and *Pull requests* and *Waiting for review* from the GitHub mirror's tables.
+  The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
+  being made as live flows, one page on its own: the makers' output from Fusebox's request log, counted per minute in
+  the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or a T3 lead thread whose helpers
+  name their round); and a build feed (`DeskBuildFeed`) read through an API connection the widget names. The screen
+  (`@whombat/screen` `FlowsView`) lays the lines out per maker and moves their dashes with CSS alone.
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.

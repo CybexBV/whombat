@@ -14,7 +14,9 @@
  * The shapes are here, not in the desk socket's contract, because the session carries them too (Settings' editor and a
  * screen elsewhere).
  */
+
 import { z } from 'zod';
+import { coreTree, type WordTree } from '../i18n/catalog.js';
 import { DeskShow } from './desk-glance.js';
 import { displayLine as line } from './display-text.js';
 import { LOOK_FIX_LABEL_MAX, LookResearchState } from './look-research.js';
@@ -77,7 +79,9 @@ export function parseDeskShapeKey(key: string): { cols: number; rows: number } |
 /**
  * What a widget is. Whombat's own: `clock`, `status` (*How things are*), `now` (*What’s going on*), `strip` (*Servers*),
  * `work` (the assistant's work), `coming` (*Coming up*), `done` (*Done today*), `weather` (the forecast where this
- * Whombat is, Whombat weather-news.md) and `news` (headlines from the news sites the person turned on). Then `server` (a server, `ref`
+ * Whombat is, Whombat weather-news.md), `news` (headlines from the news sites the person turned on) and `software`
+ * (software work as live flows: the AI makers, the coding threads, the council and the builds; Whombat
+ * software-page.md). Then `server` (a server, `ref`
  * `server:<hosts id>`), `figures` (a connection's or device's figures, `ref` `connection:<id>` / `device:<id>`),
  * `panel` (one panel of its page, `opts.panel` the panel's id; an account's, `ref` `account:<id>`, 3.7) and `widget` (a
  * widget the assistant made for Home, `ref` `widget:<id>`).
@@ -92,6 +96,7 @@ export const DESK_OWN_WIDGETS = [
   'done',
   'weather',
   'news',
+  'software',
 ] as const;
 export const DESK_WIDGET_TYPES = [...DESK_OWN_WIDGETS, 'server', 'figures', 'panel', 'widget'] as const;
 export const DeskWidgetType = z.enum(DESK_WIDGET_TYPES);
@@ -111,7 +116,9 @@ export type DeskWidgetRef = z.infer<typeof DeskWidgetRef>;
 
 /**
  * A widget's own settings, small strings (DK-144): `panel` the panel's id, `range` a chart's (`1h`, `24h`, `7d`),
- * `lock` what it shows on a locked screen (`show`, `hide`). Unknown keys are kept and ignored.
+ * `lock` what it shows on a locked screen (`show`, `hide`), `limits` whether a widget of limits says what is used or
+ * what is left (`used`, `left`; used unless chosen), `builds` the API connection a Software widget reads its build
+ * feed from (a connection id). Unknown keys are kept and ignored.
  */
 export const DESK_WIDGET_OPTS_MAX = 8;
 export const DeskWidgetOpts = z
@@ -120,6 +127,12 @@ export const DeskWidgetOpts = z
 export type DeskWidgetOpts = z.infer<typeof DeskWidgetOpts>;
 export const DESK_WIDGET_RANGES = ['1h', '24h', '7d'] as const;
 export const DESK_WIDGET_LOCK = ['show', 'hide'] as const;
+export const DESK_WIDGET_LIMITS = ['used', 'left'] as const;
+export type DeskWidgetLimits = (typeof DESK_WIDGET_LIMITS)[number];
+/** What a widget of limits says (`opts.limits`): what is left only when chosen. */
+export function deskWidgetLimits(opts: Readonly<Record<string, string>> | undefined): DeskWidgetLimits {
+  return opts?.limits === 'left' ? 'left' : 'used';
+}
 
 /** What a widget is and shows, without its place: the editor asks the runtime for views of these. */
 export const DeskWidgetSpec = z.object({
@@ -399,14 +412,36 @@ export const DeskViewFigure = z.object({
 });
 export type DeskViewFigure = z.infer<typeof DeskViewFigure>;
 
-/** A row of a list: “21:00” “The Bear” “S3 E5 · tonight” “1.1 GB”, with a bar, a light's state or a picture. */
+/**
+ * One of a row's limits or shares, drawn as the server card's blocks: its short name (“5H”, “WEEK”), the blocks lit up to
+ * `pct`, its words (“62 % used”, “38 % left”), when it resets (“resets 2 Dec”) and its colour.
+ */
+export const DeskViewMeter = z.object({
+  key: line(8).optional(),
+  pct: Pct,
+  text: line(24),
+  reset: line(24).optional(),
+  tone: DeskViewTone.optional(),
+});
+export type DeskViewMeter = z.infer<typeof DeskViewMeter>;
+export const DESK_VIEW_METERS_MAX = 3;
+
+/**
+ * A row of a list: “21:00” “The Bear” “S3 E5 · tonight” “1.1 GB”, with a bar, a light's state or a picture. A row of
+ * limits (a subscription's 5 hours and week) has its `meters` instead of one bar, its brand's `mark` before the title
+ * (Claude's, ChatGPT's) and a `note` under `meta` where the row is wide (“used 2 min ago” under “Working”); `progress`
+ * and `detail` still say the same for a screen that doesn't draw meters.
+ */
 export const DeskViewRow = z.object({
   title: line(120),
   detail: line(120).optional(),
   meta: line(40).optional(),
+  note: line(40).optional(),
   time: line(16).optional(),
   tone: DeskViewTone.optional(),
   progress: Pct.optional(),
+  meters: z.array(DeskViewMeter).max(DESK_VIEW_METERS_MAX).optional(),
+  mark: Mark.optional(),
   state: z.enum(['on', 'off']).optional(),
   image: DeskImage.optional(),
 });
@@ -471,6 +506,142 @@ export const DeskViewPhoto = z.object({
 });
 export type DeskViewPhoto = z.infer<typeof DeskViewPhoto>;
 
+/* The Software page's flows (Whombat software-page.md) ----------------------------------------------------------- */
+
+/** The AI makers the page draws a lane for, in the order of their cards (Claude, ChatGPT, Gemini). */
+export const DESK_FLOW_MAKERS = ['claude', 'openai', 'gemini'] as const;
+export const DeskFlowMakerId = z.enum(DESK_FLOW_MAKERS);
+export type DeskFlowMakerId = z.infer<typeof DeskFlowMakerId>;
+/** Who answers a thread or a seat: one of the makers, or another one the page draws without a lane. */
+export const DeskFlowWho = z.enum([...DESK_FLOW_MAKERS, 'other']);
+export type DeskFlowWho = z.infer<typeof DeskFlowWho>;
+/** How a build step is: nothing to do, waiting its turn, at work, waiting for someone, done well, failed. */
+export const DESK_FLOW_STATES = ['idle', 'queued', 'running', 'waiting', 'passed', 'failed'] as const;
+export const DeskFlowState = z.enum(DESK_FLOW_STATES);
+export type DeskFlowState = z.infer<typeof DeskFlowState>;
+export const DESK_FLOW_THREADS_MAX = 6;
+export const DESK_FLOW_MINUTES = 60;
+
+/**
+ * An AI maker: the models of it in use, its output now (tokens a second over the last minute) and a minute at a time
+ * over the last hour, what is answering now (`busy`: threads and council seats) and its subscriptions' use this week.
+ * `rate` and `minutes` are absent where nothing measures them (no gateway connected).
+ */
+export const DeskFlowMaker = z.object({
+  id: DeskFlowMakerId,
+  name: line(24),
+  models: line(80).optional(),
+  rate: z.number().min(0).max(1_000_000).optional(),
+  busy: Count,
+  minutes: z.array(z.number().min(0).max(100_000_000)).max(DESK_FLOW_MINUTES).optional(),
+  limits: z
+    .array(z.object({ label: line(24), pct: Pct, tone: DeskViewTone.optional() }))
+    .max(4)
+    .optional(),
+});
+export type DeskFlowMaker = z.infer<typeof DeskFlowMaker>;
+
+/**
+ * A coding thread at work: its title and project, who answers it (`who`, `model`), how it is (`working`, `waiting` for
+ * the person, `starting`, leading a `council`), what it does now (`step`), since when, and its helpers at work. `id` is a
+ * short key of its own, stable while it works, so the screen can keep its row in place.
+ */
+export const DeskFlowThread = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{4,24}$/),
+  title: line(120),
+  project: line(40).optional(),
+  who: DeskFlowWho,
+  model: line(40).optional(),
+  state: z.enum(['working', 'waiting', 'starting', 'council']),
+  step: line(120).optional(),
+  since: Timestamp.optional(),
+  helpers: Count.optional(),
+  /** Started by the assistant rather than by the person. */
+  assistant: z.boolean().optional(),
+});
+export type DeskFlowThread = z.infer<typeof DeskFlowThread>;
+
+/** The council card's painted elders and their poses (`@whombat/avatars` elders). */
+export const DESK_FLOW_ELDERS = ['scholar', 'tinker', 'weaver', 'wanderer'] as const;
+export const DESK_FLOW_POSES = ['waiting', 'thinking', 'answered', 'agrees', 'doubts'] as const;
+
+/** A council seat: its name, model and maker, the elder its seat has on the council card, its pose and its score. */
+export const DeskFlowSeat = z.object({
+  name: line(24),
+  model: line(40),
+  who: DeskFlowWho,
+  elder: z.enum(DESK_FLOW_ELDERS),
+  pose: z.enum(DESK_FLOW_POSES),
+  score: z.number().int().min(0).max(10).optional(),
+});
+export type DeskFlowSeat = z.infer<typeof DeskFlowSeat>;
+
+/** The council at work, one for Whombat's and T3 Code's: what it is about, its round and its seats. */
+export const DeskFlowCouncil = z.object({
+  topic: line(120),
+  round: z.number().int().min(1).max(99).optional(),
+  rounds: z.number().int().min(1).max(99).optional(),
+  seats: z.array(DeskFlowSeat).min(1).max(4),
+});
+export type DeskFlowCouncil = z.infer<typeof DeskFlowCouncil>;
+
+/**
+ * A build step: who or what does it (`label`: “The Dragon”, “Buildbot”, a release's id), on what (`what`: a branch), how
+ * it is, what it does now (`step`), how far it is, and since when (at work) or when it ended (done).
+ */
+export const DeskFlowJob = z.object({
+  label: line(40),
+  what: line(120).optional(),
+  state: DeskFlowState,
+  step: line(120).optional(),
+  progress: Pct.optional(),
+  at: Timestamp.optional(),
+});
+export type DeskFlowJob = z.infer<typeof DeskFlowJob>;
+
+/** A release in a channel: its version and when it got there. */
+const DeskFlowRelease = z.object({ version: line(24), at: Timestamp.optional() });
+
+/**
+ * Everything after the code: the tests, the queue to land on main, CI, the release (a candidate, then Beta, then
+ * Production) and the phone apps' builds, each with the version it builds and where it goes (“Downloads”, “TestFlight”).
+ */
+export const DeskFlowShip = z.object({
+  tests: z.array(DeskFlowJob).max(4),
+  land: z.object({ now: DeskFlowJob.optional(), queue: z.array(line(60)).max(8) }),
+  ci: z.array(DeskFlowJob).max(4),
+  release: z.object({
+    candidate: DeskFlowJob.optional(),
+    beta: DeskFlowRelease.optional(),
+    production: DeskFlowRelease.optional(),
+  }),
+  apps: z
+    .array(
+      z.object({
+        platform: z.enum(['android', 'ios']),
+        version: line(24).optional(),
+        to: line(40).optional(),
+        job: DeskFlowJob,
+      }),
+    )
+    .max(2),
+});
+export type DeskFlowShip = z.infer<typeof DeskFlowShip>;
+
+/**
+ * A build feed (Whombat software-page.md): what a program on the build machine says about the builds, read by a Software
+ * widget through an API connection (`opts.builds`). `v` its version; an unknown one is refused.
+ */
+export const DeskBuildFeed = z.object({
+  v: z.literal(1),
+  at: Timestamp,
+  ship: DeskFlowShip,
+});
+export type DeskBuildFeed = z.infer<typeof DeskBuildFeed>;
+
+/** What the Software page can't read now because nothing is connected for it. */
+export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
+
 /**
  * What a widget says, without its size (DK-142):
  * - `figures` one to four figures, a line under them, a small line over time (`spark`) or a bar (`progress`);
@@ -486,9 +657,13 @@ export type DeskViewPhoto = z.infer<typeof DeskViewPhoto>;
  * - `weather` the forecast where this Whombat is (Whombat weather-news.md): the place, now, today's highest and lowest,
  *   the next hours, the days ahead, sunrise and sunset, and MET Norway's credit, which every form that has room shows.
  *   Without a forecast (`problem`), `now` and `today` are absent and the hours and days empty.
+ * - `flows` (Whombat software-page.md) software work as live flows: the AI makers and their output, the coding threads
+ *   at work (`more` not shown, `done` finished today), the council at work, and the builds (`ship`, from a build feed).
+ *   `missing` names what nothing is connected for, `down` what is connected and didn't answer just now.
  *
  * A screen or an app that doesn't know a kind leaves its widget empty; the runtime sends `photo` and `board` only to
- * sessions at protocol minor 2 or later (DK-161), and `weather` only to those at `WEATHER_NEWS_MINOR` or later.
+ * sessions at protocol minor 2 or later (DK-161), `weather` only to those at `WEATHER_NEWS_MINOR` or later, and `flows`
+ * only to those at `SOFTWARE_PAGE_MINOR` or later.
  */
 export const DeskWidgetView = z.discriminatedUnion('kind', [
   z.object({
@@ -622,6 +797,18 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     /** “Data from MET Norway”. */
     credit: line(60),
   }),
+  z.object({
+    kind: z.literal('flows'),
+    ...viewBase,
+    makers: z.array(DeskFlowMaker).max(DESK_FLOW_MAKERS.length),
+    threads: z.array(DeskFlowThread).max(DESK_FLOW_THREADS_MAX),
+    more: Count.optional(),
+    done: Count.optional(),
+    council: DeskFlowCouncil.optional(),
+    ship: DeskFlowShip.optional(),
+    missing: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
+    down: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
+  }),
 ]);
 export type DeskWidgetView = z.infer<typeof DeskWidgetView>;
 export type DeskWidgetViewKind = DeskWidgetView['kind'];
@@ -726,10 +913,24 @@ export const DeskCatalogItem = z.object({
   line: line(120),
   mark: Mark.optional(),
   view: z
-    .enum(['figures', 'list', 'posters', 'chart', 'camera', 'server', 'text', 'photo', 'board', 'weather'])
+    .enum([
+      'figures',
+      'list',
+      'posters',
+      'chart',
+      'camera',
+      'server',
+      'text',
+      'photo',
+      'board',
+      'weather',
+      'flows',
+    ])
     .optional(),
   /** It shows what a locked screen leaves out unless chosen (DK-138): the editor offers *On a locked screen*. */
   private: z.boolean().optional(),
+  /** Its bars are limits (Fusebox's subscriptions): the editor offers *Limits*, what is used or what is left. */
+  limits: z.boolean().optional(),
 });
 export type DeskCatalogItem = z.infer<typeof DeskCatalogItem>;
 
@@ -760,37 +961,102 @@ export const DESK_SCREEN_UNLOCK_IDLE_S = 120;
 
 /* Words ---------------------------------------------------------------------------------------------------------- */
 
-/** Words the runtime and Settings use for screens; the screen's own are `@whombat/screen`'s (kept equal by a test). */
-export const DESK_SCREEN_WORDS = {
-  firstPage: 'Overview',
-  newPage: 'Page {n}',
-  box: 'This Whombat’s screen',
-  output: 'Monitor on this Whombat',
-  device: 'Screen',
+const DESK_SCREEN_WORDS_SHAPE = {
+  firstPage: 0,
+  newPage: 0,
+  box: 0,
+  output: 0,
+  device: 0,
   own: {
-    clock: { name: 'Clock', line: 'The time and the date' },
-    status: { name: 'How things are', line: 'One sentence: all fine, or what’s wrong' },
-    now: { name: 'What’s going on', line: 'Up to three things happening now' },
-    strip: { name: 'Servers', line: 'Every server in a row, in words when one isn’t fine' },
-    work: { name: '{assistant}’s work', line: 'What {assistant} is doing and how far along' },
-    coming: { name: 'Coming up', line: 'Automations and backups in the next hours' },
-    done: { name: 'Done today', line: 'What {assistant} finished today' },
-    weather: { name: 'Weather', line: 'Today and the days ahead, where this Whombat is' },
-    news: { name: 'News', line: 'Headlines from the news sites you chose' },
+    clock: {
+      name: 0,
+      line: 0,
+    },
+    status: {
+      name: 0,
+      line: 0,
+    },
+    now: {
+      name: 0,
+      line: 0,
+    },
+    strip: {
+      name: 0,
+      line: 0,
+    },
+    work: {
+      name: 0,
+      line: 0,
+    },
+    coming: {
+      name: 0,
+      line: 0,
+    },
+    done: {
+      name: 0,
+      line: 0,
+    },
+    weather: {
+      name: 0,
+      line: 0,
+    },
+    news: {
+      name: 0,
+      line: 0,
+    },
+    software: {
+      name: 0,
+      line: 0,
+    },
   },
   groups: {
-    own: 'Whombat and {assistant}',
-    servers: 'Servers',
-    widgets: 'Made by {assistant}',
-    accounts: 'Your accounts',
+    own: 0,
+    servers: 0,
+    widgets: 0,
+    accounts: 0,
   },
-  figures: { name: 'Figures', line: 'Its main figures' },
-  server: { line: 'Processor, memory and disk, with a chart when it’s wide' },
-  popups: { all: 'Questions and problems', problems: 'Problems only', none: 'Nothing' },
-  sizes: { smaller: 'Smaller', normal: 'Normal', larger: 'Larger' },
-  turns: { touch: 'When touched', '30s': 'Every 30 s', '60s': 'Every minute' },
-  pill: { one: '1 thing needs you', many: '{n} things need you' },
-  locked: { ask: '{assistant} has a question', hidden: 'Unlock to see it' },
-  doorbell: { big: 'Show it big', off: 'Don’t' },
-  spotlight: { doorbell: 'Someone’s at the door' },
+  figures: {
+    name: 0,
+    line: 0,
+  },
+  server: {
+    line: 0,
+  },
+  popups: {
+    all: 0,
+    problems: 0,
+    none: 0,
+  },
+  sizes: {
+    smaller: 0,
+    normal: 0,
+    larger: 0,
+  },
+  turns: {
+    touch: 0,
+    '30s': 0,
+    '60s': 0,
+  },
+  pill: {
+    one: 0,
+    many: 0,
+  },
+  locked: {
+    ask: 0,
+    hidden: 0,
+  },
+  doorbell: {
+    big: 0,
+    off: 0,
+  },
+  spotlight: {
+    doorbell: 0,
+  },
 } as const;
+
+/** Words the runtime and Settings use for screens; the screen's own are `@whombat/screen`'s (kept equal by a test). */
+export function deskScreenWords(locale?: string | null): WordTree<typeof DESK_SCREEN_WORDS_SHAPE> {
+  return coreTree(locale, 'desk.screens', DESK_SCREEN_WORDS_SHAPE);
+}
+
+export const DESK_SCREEN_WORDS = deskScreenWords('en');

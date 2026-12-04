@@ -500,7 +500,7 @@ export const EN = {
   'desk.tooManyPins': 'Too many wrong PINs. Try again in {m} min.',
   'desk.delete': 'Delete',
   'desk.pairThisScreen': 'Pair this screen',
-  'desk.pairHint': 'Type these letters in Settings → Screen.',
+  'desk.pairHint': 'Type these letters in Settings → Screens.',
   'desk.typeToAsk': 'Type to ask {assistant}',
   'desk.tapToTalk': 'Tap to talk',
   'desk.wordsFirst': 'You see the words before they’re sent',

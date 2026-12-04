@@ -13,6 +13,10 @@ import {
   FIXTURE_CALM_WRONG,
   FIXTURE_DOORBELL_GRID,
   FIXTURE_DOORBELL_GRID_LOCKED,
+  FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_DOWN,
+  FIXTURE_FLOWS_VIEW_EMPTY,
+  FIXTURE_FLOWS_VIEW_LOCKED,
   FIXTURE_KINDS_GRID,
   FIXTURE_LIMITS_VIEWS,
   FIXTURE_MONITOR_GRID,
@@ -20,6 +24,7 @@ import {
   FIXTURE_NOW,
   FIXTURE_PHOTO_BOARD_VIEWS,
   FIXTURE_SERVER_VIEWS,
+  FIXTURE_SOFTWARE_GRID,
   FIXTURE_TABLET_GRID,
   FIXTURE_TIME_ZONE,
   FIXTURE_VIEWS,
@@ -28,7 +33,14 @@ import {
 } from '../src/fixtures';
 import { cellRect, screenGrid } from '../src/grid';
 import { ChipIcon, EnvProvider, Screen, ScreenChip, type ScreenProps, WidgetView } from '../src/react';
-import type { DeskGrid, DeskLayout, DeskWidget } from '../src/types';
+import type {
+  DeskFlowElder,
+  DeskFlowPose,
+  DeskFlowsView,
+  DeskGrid,
+  DeskLayout,
+  DeskWidget,
+} from '../src/types';
 
 const boxChips = (locked: boolean) => (
   <>
@@ -376,6 +388,41 @@ function PhotoBoard() {
   );
 }
 
+/** The council's paintings, as the web app and the box's console give them (`@whombat/avatars`' files). */
+const COUNCIL_ART = process.env.COUNCIL_ART ?? '';
+const art = {
+  elderPicture: (elder: DeskFlowElder, pose: DeskFlowPose) => `${COUNCIL_ART}/${elder}-${pose}@2x.webp`,
+  councilRoom: `${COUNCIL_ART}/room.webp`,
+};
+
+/** The Software page filling a 1440 × 900 screen: the box's screen in dark, the page alone in light. */
+function software(view: DeskFlowsView, theme: 'dark' | 'light' = 'dark') {
+  if (theme === 'dark')
+    return box({ ...FIXTURE_SOFTWARE_GRID, views: [view] }, { ...art }, { width: 1440, height: 900 });
+  const g = screenGrid(1440, 900);
+  const r = cellRect(g, { x: 0, y: 0, w: g.cols, h: g.rows });
+  return (
+    <div
+      data-theme="light"
+      style={{ width: 1440, height: 900, background: 'var(--bg)', position: 'relative' }}
+    >
+      <EnvProvider
+        value={{ assistant: FIXTURE_ASSISTANT, timeZone: FIXTURE_TIME_ZONE, editing: false, ...art }}
+      >
+        <WidgetView
+          widget={{ id: 'w_software', type: 'software', opts: {} }}
+          view={view}
+          w={g.cols}
+          h={g.rows}
+          pw={r.width}
+          ph={r.height}
+          style={{ position: 'absolute', left: r.left, top: r.top, width: r.width, height: r.height }}
+        />
+      </EnvProvider>
+    </div>
+  );
+}
+
 const locked = (grid: DeskGrid): DeskGrid => ({
   ...grid,
   views: grid.views.map((v) => (v.id === 'w_door' || v.id === 'w_today' ? { ...v, locked: true } : v)),
@@ -453,6 +500,78 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-photo-board': () => <PhotoBoard />,
   'f-weather-news': () => <WeatherNews />,
   'f-limits': () => <Limits />,
+  'f-software': () => software(FIXTURE_FLOWS_VIEW),
+  'f-software-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
+  'f-software-locked': () => software(FIXTURE_FLOWS_VIEW_LOCKED),
+  'f-software-down': () => software(FIXTURE_FLOWS_VIEW_DOWN),
+  'f-software-empty': () => software(FIXTURE_FLOWS_VIEW_EMPTY),
+  /** The most the view carries: six threads (one from another maker), four seats, a failed test, a done candidate. */
+  'f-software-full': () =>
+    software({
+      ...FIXTURE_FLOWS_VIEW,
+      threads: [
+        ...FIXTURE_FLOWS_VIEW.threads,
+        {
+          id: 'th_other',
+          title: 'Garden app: watering follows the forecast',
+          project: 'Garden',
+          who: 'other',
+          model: 'Local model',
+          state: 'starting',
+          since: '2026-10-27T13:34:00Z',
+        },
+      ],
+      council: FIXTURE_FLOWS_VIEW.council && {
+        ...FIXTURE_FLOWS_VIEW.council,
+        round: 3,
+        seats: [
+          ...FIXTURE_FLOWS_VIEW.council.seats,
+          {
+            name: 'Fable',
+            model: 'Claude Fable 5.2',
+            who: 'claude',
+            elder: 'wanderer',
+            pose: 'doubts',
+            score: 5,
+          },
+        ],
+      },
+      ship: FIXTURE_FLOWS_VIEW.ship && {
+        ...FIXTURE_FLOWS_VIEW.ship,
+        tests: [
+          { label: 'thetitan', what: 't3/house-wave-6', state: 'failed', at: '2026-10-27T13:30:00Z' },
+          ...FIXTURE_FLOWS_VIEW.ship.tests.slice(1),
+        ],
+        release: {
+          ...FIXTURE_FLOWS_VIEW.ship.release,
+          candidate: { label: 'whombat-20261027.4', state: 'passed', step: 'in Beta', progress: 100 },
+        },
+      },
+    }),
+  /** The smallest it may be, 6 × 4 on the box's 1280 × 800, beside a clock. */
+  'f-software-small': () =>
+    box(
+      {
+        ...FIXTURE_SOFTWARE_GRID,
+        layout: {
+          ...FIXTURE_SOFTWARE_GRID.layout,
+          pages: [
+            {
+              id: 'p_software',
+              name: 'Software',
+              layouts: {
+                '8x5': [
+                  { id: 'w_software', type: 'software', opts: {}, x: 0, y: 0, w: 6, h: 4 },
+                  { id: 'w_clock', type: 'clock', opts: {}, x: 6, y: 0, w: 2, h: 2 },
+                ],
+              },
+              last: '8x5',
+            },
+          ],
+        },
+      },
+      { ...art },
+    ),
 };
 
 /** `f-limits`: Fusebox's subscriptions and limits as rows of blocks in every form, and bars as blocks. */
