@@ -4,7 +4,12 @@
 // door) transmit at most once with a ~10 s deadline and never stay queued or retry inside zwave-js.
 // Once such a command was handed to zwave-js, only a refusal that proves nothing went out is "failed";
 // anything else may have reached the door and is "not confirmed".
-import type { HouseActionErrorCode, HouseCapabilityState, HouseRgb } from '@whombat/core';
+import {
+  type HouseActionErrorCode,
+  type HouseCapabilityState,
+  type HouseRgb,
+  mixRgbWhite,
+} from '@whombat/core';
 import { ZWaveErrorCodes, type ZWaveNode } from 'zwave-js';
 import { ActionTooLateError, actionSignal, notSent, tooLate } from '../deadline.js';
 import type { IntegrationContext, NativeActionRequest, NativeActionResult } from '../integration.js';
@@ -514,14 +519,19 @@ function pingWithin(ctx: IntegrationContext, node: ZwaveActionNode, ms: number):
   });
 }
 
-function buildRgbTarget(color: ColorBinding, rgb: HouseRgb): Record<number, number> {
-  const [r, g, b] = rgb;
+function buildRgbTarget(color: ColorBinding, rgb: HouseRgb, white?: number): Record<number, number> {
+  const effectiveRgb = white !== undefined && !color.supportsWhite ? mixRgbWhite(rgb, white) : rgb;
+  const [r, g, b] = effectiveRgb;
   const target: Record<number, number> = {
     [ZWAVE_COLOR_COMPONENT.Red]: Math.min(255, Math.max(0, Math.round(r))),
     [ZWAVE_COLOR_COMPONENT.Green]: Math.min(255, Math.max(0, Math.round(g))),
     [ZWAVE_COLOR_COMPONENT.Blue]: Math.min(255, Math.max(0, Math.round(b))),
   };
-  if (color.supportsColorTemp) {
+  if (white !== undefined && color.supportsWhite) {
+    const w = Math.min(255, Math.max(0, Math.round(white)));
+    if (color.hasWarmWhite) target[ZWAVE_COLOR_COMPONENT.WarmWhite] = w;
+    if (color.hasColdWhite) target[ZWAVE_COLOR_COMPONENT.ColdWhite] = w;
+  } else if (color.supportsColorTemp) {
     target[ZWAVE_COLOR_COMPONENT.WarmWhite] = 0;
     target[ZWAVE_COLOR_COMPONENT.ColdWhite] = 0;
   }
@@ -553,8 +563,10 @@ function buildColorOffTarget(color: ColorBinding): Record<number, number> {
     target[ZWAVE_COLOR_COMPONENT.Green] = 0;
     target[ZWAVE_COLOR_COMPONENT.Blue] = 0;
   }
-  if (color.supportsColorTemp) {
+  if (color.hasWarmWhite) {
     target[ZWAVE_COLOR_COMPONENT.WarmWhite] = 0;
+  }
+  if (color.hasColdWhite) {
     target[ZWAVE_COLOR_COMPONENT.ColdWhite] = 0;
   }
   return target;
@@ -687,13 +699,19 @@ async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionR
 
   switch (binding.type) {
     case 'binary_switch': {
-      const sendColor = async (rgb?: HouseRgb, colorTempK?: number): Promise<NativeActionResult | null> => {
+      const sendColor = async (
+        rgb?: HouseRgb,
+        colorTempK?: number,
+        white?: number,
+      ): Promise<NativeActionResult | null> => {
         if (!rgb && colorTempK === undefined) return null;
         const color = binding.color;
         if (!color) return fail('unsupported');
         if (rgb && !color.supportsColor) return fail('unsupported');
         if (colorTempK !== undefined && !color.supportsColorTemp) return fail('unsupported');
-        const payload = rgb ? buildRgbTarget(color, rgb) : buildColorTempTarget(color, colorTempK as number);
+        const payload = rgb
+          ? buildRgbTarget(color, rgb, white)
+          : buildColorTempTarget(color, colorTempK as number);
         return sendAndConfirm({
           ctx,
           node,
@@ -708,7 +726,7 @@ async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionR
       };
 
       if (action.kind === 'set_color') {
-        return (await sendColor(action.rgb, undefined)) ?? fail('unsupported');
+        return (await sendColor(action.rgb, undefined, action.white)) ?? fail('unsupported');
       }
       if (action.kind === 'set_color_temp') {
         return (await sendColor(undefined, action.colorTempK)) ?? fail('unsupported');
@@ -749,7 +767,7 @@ async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionR
 
       const results: NativeActionResult[] = [];
       if (action.kind === 'turn_on' && (action.rgb || action.colorTempK !== undefined)) {
-        const colorRes = await sendColor(action.rgb, action.colorTempK);
+        const colorRes = await sendColor(action.rgb, action.colorTempK, action.white);
         if (colorRes) results.push(colorRes);
         if (colorRes?.outcome === 'failed') return colorRes;
       }
@@ -770,13 +788,19 @@ async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionR
     }
 
     case 'multilevel_light': {
-      const sendColor = async (rgb?: HouseRgb, colorTempK?: number): Promise<NativeActionResult | null> => {
+      const sendColor = async (
+        rgb?: HouseRgb,
+        colorTempK?: number,
+        white?: number,
+      ): Promise<NativeActionResult | null> => {
         if (!rgb && colorTempK === undefined) return null;
         const color = binding.color;
         if (!color) return fail('unsupported');
         if (rgb && !color.supportsColor) return fail('unsupported');
         if (colorTempK !== undefined && !color.supportsColorTemp) return fail('unsupported');
-        const payload = rgb ? buildRgbTarget(color, rgb) : buildColorTempTarget(color, colorTempK as number);
+        const payload = rgb
+          ? buildRgbTarget(color, rgb, white)
+          : buildColorTempTarget(color, colorTempK as number);
         return sendAndConfirm({
           ctx,
           node,
@@ -791,7 +815,7 @@ async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionR
       };
 
       if (action.kind === 'set_color') {
-        return (await sendColor(action.rgb, undefined)) ?? fail('unsupported');
+        return (await sendColor(action.rgb, undefined, action.white)) ?? fail('unsupported');
       }
       if (action.kind === 'set_color_temp') {
         return (await sendColor(undefined, action.colorTempK)) ?? fail('unsupported');
@@ -813,7 +837,7 @@ async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionR
 
       const results: NativeActionResult[] = [];
       if (action.kind === 'turn_on' && (action.rgb || action.colorTempK !== undefined)) {
-        const colorRes = await sendColor(action.rgb, action.colorTempK);
+        const colorRes = await sendColor(action.rgb, action.colorTempK, action.white);
         if (colorRes) results.push(colorRes);
         if (colorRes?.outcome === 'failed') return colorRes;
       }
@@ -842,7 +866,7 @@ async function runZwaveAction(opts: ExecuteActionOptions): Promise<NativeActionR
       let payload: Record<number, number>;
       if (action.kind === 'set_color' || (action.kind === 'turn_on' && action.rgb)) {
         if (!binding.color.supportsColor || !action.rgb) return fail('unsupported');
-        payload = buildRgbTarget(binding.color, action.rgb);
+        payload = buildRgbTarget(binding.color, action.rgb, action.white);
       } else if (
         action.kind === 'set_color_temp' ||
         (action.kind === 'turn_on' && action.colorTempK !== undefined)

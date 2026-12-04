@@ -229,6 +229,93 @@ describe('house Home Assistant automations in the apps', () => {
     expect(nlOdd).not.toContain('*/10');
     expect(nlOdd).not.toBe(odd);
   });
+
+  it('describes trigger ids, months, white colour, media controls, and new refusal reasons in EN and NL', () => {
+    const extendedSummary = {
+      triggers: [{ kind: 'state' as const, targetName: 'Front door', to: 'open', triggerId: 'door_opened' }],
+      conditions: [
+        { kind: 'trigger' as const, ids: ['door_opened'] },
+        { kind: 'trigger' as const, ids: ['night_timer'], negated: true },
+        { kind: 'time' as const, months: [10, 11, 12] },
+        { kind: 'time' as const, months: [6, 7, 8], negated: true },
+      ],
+      steps: [
+        {
+          kind: 'capability' as const,
+          targetName: 'Cove strip',
+          command: { kind: 'turn_on' as const, rgb: [255, 80, 0] as [number, number, number], white: 190 },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Cove strip',
+          command: { kind: 'set_color' as const, rgb: [20, 40, 200] as [number, number, number], white: 80 },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, source: 'TV' },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, volume: 45 },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, command: 'pause' as const },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, command: 'mute' as const },
+        },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, command: 'unmute' as const },
+        },
+      ],
+    };
+
+    for (const [locale, month] of [
+      ['en', 'October'],
+      ['nl', 'oktober'],
+    ] as const) {
+      const t = houseHaAutomationsText(locale);
+      const out = t.describeSummary(extendedSummary);
+      expect(out.triggers[0]).toContain('(door_opened)');
+      expect(out.conditions[0]).toContain('“door_opened”');
+      expect(out.conditions[1]).toContain('“night_timer”');
+      expect(out.conditions[1]).not.toBe(out.conditions[0]);
+      expect(out.conditions[2]).toContain(month);
+      expect(out.conditions[3]).not.toBe(out.conditions[2]);
+      expect(out.steps[0]).toContain('Cove strip');
+      expect(out.steps[1]).toContain('Cove strip');
+      expect(out.steps[2]).toContain('Living receiver');
+      expect(out.steps[2]).toContain('“TV”');
+      expect(out.steps[3]).toContain('45%');
+      expect(out.steps[4]).toContain('Living receiver');
+      expect(out.steps[5]).toContain('Living receiver');
+      expect(out.steps[6]).toContain('Living receiver');
+      if (locale === 'nl') {
+        expect(out.steps[6]).toBe('Zet het geluid van Living receiver weer aan');
+      }
+      expect(t.reasonText({ code: 'media_play_media_not_brought_over' })).toBeTruthy();
+      expect(t.reasonText({ code: 'unsupported_media_source' })).toBeTruthy();
+      // A negated non-months-only time check never renders as its positive opposite.
+      const negTime = t.describeSummary({
+        triggers: [],
+        conditions: [{ kind: 'time' as const, after: '22:00', before: '06:00', negated: true }],
+        steps: [],
+      }).conditions[0];
+      expect(negTime).toContain('22:00');
+      expect(negTime).toMatch(locale === 'nl' ? /^Niet:/ : /^Not:/);
+      for (const line of [...out.triggers, ...out.conditions, ...out.steps, negTime ?? '']) {
+        expect(line).not.toMatch(/\{\w+\}/);
+      }
+    }
+  });
 });
 
 describe('placing what an automation needs', () => {

@@ -451,7 +451,7 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     ]);
   });
 
-  it('knx: leaves haUniqueIds and channel unset (HA UI entities use random ULIDs)', () => {
+  it('knx: gives Home Assistant’s YAML id built from the group addresses, and no channel', () => {
     const knxDevices: KnxDeviceConfig[] = [
       {
         key: 'knx:light:1/1/1',
@@ -478,8 +478,9 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     const devices = toNativeDevices(knxDevices);
     assertSanitizesCleanly(devices);
     const knxDev = must(devices[0], 'knx device');
-    expect(capByKey(knxDev, 'light:1/1/1').haUniqueIds).toBeUndefined();
+    expect(capByKey(knxDev, 'light:1/1/1').haUniqueIds).toEqual(['1/1/1']);
     expect(capByKey(knxDev, 'light:1/1/1').channel).toBeUndefined();
+    expect(knxDev.identifiers?.groupAddresses).toEqual(['1/1/1', '1/1/2']);
   });
 
   it('nibe: leaves haUniqueIds and channel unset (HA nibe_heatpump uses random config_entry.entry_id)', () => {

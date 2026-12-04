@@ -914,7 +914,7 @@ function inFixtureList(item: HouseSettingsDeviceItem, filter: string): boolean {
     case 'technical':
       return shown && item.placement === 'technical';
     case 'technical_choices':
-      return shown && item.placement !== 'technical';
+      return shown && item.placement !== 'technical' && item.door !== true;
     default:
       return true;
   }
@@ -1424,6 +1424,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}): Hous
         answering: haAnswering,
         downSince: haAnswering ? null : LAST_HEARD_ISO,
         deviceCount: 412,
+        roomCount: 18,
         temperatureUnit: 'C',
       },
       {
@@ -1435,6 +1436,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}): Hous
         answering: true,
         downSince: null,
         deviceCount: 2,
+        roomCount: 0,
         temperatureUnit: 'C',
       },
     ];

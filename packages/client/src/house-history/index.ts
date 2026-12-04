@@ -18,6 +18,7 @@ import {
   type HouseHistoryRange,
   type ProjectedHouseCapability,
 } from '@whombat/core';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import { HOUSE_HISTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { formatHouseTime } from '../house/format';
 import { ApiError } from '../http/errors';
@@ -179,9 +180,12 @@ function intlLocale(locale: string | null | undefined): string {
   return locale?.startsWith('nl') ? 'nl-NL' : 'en-GB';
 }
 
-/** A count with its thousands marked, as House writes them (`52,560`, `52.560`). */
+/**
+ * A count with its thousands marked as the person's other numbers are (`52,560`, `52.560`): by the region too, so
+ * English with Dutch numbers writes `52.560` beside `21,4`.
+ */
 export function formatHistoryCount(value: number, locale?: string | null): string {
-  return new Intl.NumberFormat(intlLocale(locale)).format(value);
+  return formatLocaleNumber(value, locale);
 }
 
 /** When an import finished: today's clock time, else the day (`3 Dec`), since an import can be months old. */
@@ -353,6 +357,43 @@ function pickEvenIndices(count: number, maxTicks = 5): number[] {
   const step = (count - 1) / (maxTicks - 1);
   for (let i = 1; i < maxTicks - 1; i++) out.add(Math.round(i * step));
   return [...out].sort((a, b) => a - b);
+}
+
+/**
+ * Which of an energy chart's columns carry a time under them: every one when they fit, else whole steps of the clock
+ * or the calendar (every 6 hours, each week's first day, every other month), read from each column's own label so a
+ * day with a clock change still says 06:00 under six in the morning.
+ */
+function energyTickIndices(
+  data: Pick<HouseEnergyResponse, 'buckets' | 'bucketResolution'>,
+  maxTicks: number,
+): number[] {
+  const count = data.buckets.length;
+  if (count <= maxTicks) return Array.from({ length: count }, (_, i) => i);
+  const unitOf = (labelKey: string): number | null => {
+    const n =
+      data.bucketResolution === 'hour'
+        ? Number(labelKey.slice(11, 13))
+        : data.bucketResolution === 'month'
+          ? Number(labelKey.slice(5, 7)) - 1
+          : Number(labelKey.slice(8, 10)) - 1;
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  };
+  const steps =
+    data.bucketResolution === 'hour'
+      ? [1, 2, 3, 6, 12]
+      : data.bucketResolution === 'month'
+        ? [1, 2, 3, 6]
+        : [1, 7, 14];
+  for (const step of steps) {
+    const picked: number[] = [];
+    data.buckets.forEach((b, i) => {
+      const unit = unitOf(b.labelKey);
+      if (unit !== null && unit % step === 0) picked.push(i);
+    });
+    if (picked.length > 0 && picked.length <= maxTicks) return picked;
+  }
+  return pickEvenIndices(count, maxTicks);
 }
 
 export interface CapabilityChartModel {
@@ -741,7 +782,7 @@ export function buildEnergyChartModel(data: HouseEnergyResponse, locale = 'en-GB
   };
 
   const maxTicks = data.period === 'week' ? 7 : 6;
-  const timeTicks = pickEvenIndices(data.buckets.length, maxTicks).map((index) => ({
+  const timeTicks = energyTickIndices(data, maxTicks).map((index) => ({
     index,
     label: formatBucketShort(data.buckets[index]?.labelKey ?? ''),
   }));

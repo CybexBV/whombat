@@ -54,6 +54,7 @@ function collectListeningAddresses(cap: KnxCapabilityConfig): string[] {
     add((a.brightnessStatusGa ?? a.brightnessGa)?.ga);
     add((a.colorTempStatusGa ?? a.colorTempGa)?.ga);
     add((a.rgbStatusGa ?? a.rgbGa)?.ga);
+    add((a.rgbwStatusGa ?? a.rgbwGa)?.ga);
   } else if (cap.kind === 'switch') {
     add((a.switchStatusGa ?? a.switchGa)?.ga);
   } else if (cap.kind === 'cover') {

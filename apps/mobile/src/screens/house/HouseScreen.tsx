@@ -14,6 +14,7 @@ import {
   formatHouseTechnicalTileLines,
   formatHouseTemp,
   houseAlarmArmNotice,
+  houseAlarmSummaryLine,
   houseAlarmUrgent,
   houseAlarmWords,
   houseDeviceTileLit,
@@ -264,6 +265,8 @@ export function HouseScreen() {
   );
   const summaryParts = formatHouseSummaryParts(overview.summary, { compact: true, locale });
   const needsLook = houseNeedsLookLine(overview.summary.needsLookCount, locale);
+  // A sounding alarm is named before anything else.
+  const alarmLine = houseAlarmSummaryLine(doors, locale);
   // Alerts say their times in the house's own time zone.
   const timeZone = bootstrap?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const roomSub = (
@@ -370,8 +373,13 @@ export function HouseScreen() {
           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
         >
           <View style={{ flex: 1, minWidth: 0 }}>
-            {summaryParts.length > 0 || needsLook ? (
+            {summaryParts.length > 0 || needsLook || alarmLine ? (
               <Text size={13.5} color={theme.colors.mut}>
+                {alarmLine ? (
+                  <Text size={13.5} weight={600} color={theme.colors.bad}>
+                    {summaryParts.length > 0 || needsLook ? `${alarmLine} · ` : alarmLine}
+                  </Text>
+                ) : null}
                 {needsLook ? (
                   <Text size={13.5} color={theme.colors.warnText}>
                     {summaryParts.length > 0 ? `${needsLook} · ` : needsLook}
@@ -403,6 +411,13 @@ export function HouseScreen() {
             </Touchable>
           )}
         </View>
+
+        {/* While it sounds or waits to be disarmed, the alarm comes first where nobody can miss it. */}
+        {urgentAlarms.length > 0 ? (
+          <View style={{ gap: 8 }} accessibilityLabel={houseAlarmWords(locale).title}>
+            {urgentAlarms.map(alarmCard)}
+          </View>
+        ) : null}
 
         {/* Source-not-answering banner (plain alert with muted left bar) */}
         {downWords ? (
@@ -448,13 +463,6 @@ export function HouseScreen() {
           }
         />
 
-        {/* While it sounds or counts down, the alarm sits at the top where nobody can miss it. */}
-        {urgentAlarms.length > 0 ? (
-          <View style={{ gap: 8 }} accessibilityLabel={houseAlarmWords(locale).title}>
-            {urgentAlarms.map(alarmCard)}
-          </View>
-        ) : null}
-
         {/* For you (2-column grid matching #samphone-1) */}
         <View style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -463,7 +471,8 @@ export function HouseScreen() {
             </Text>
             <Button
               label={editing ? t('house.forYouDone') : t('house.forYouChange')}
-              variant="quiet"
+              accessibilityLabel={`${editing ? t('house.forYouDone') : t('house.forYouChange')}: ${t('house.forYou')}`}
+              variant="secondary"
               onPress={() => setEditing((v) => !v)}
             />
           </View>
@@ -608,7 +617,16 @@ export function HouseScreen() {
                 }
 
                 if (tile.kind === 'technical') {
-                  const lines = formatHouseTechnicalTileLines(tile, locale, { gridAnswering: !haDown });
+                  // About as many characters as the tile's line holds at this text size (13pt, 12pt padding each side).
+                  const lineChars =
+                    typeof tileWidth === 'number'
+                      ? Math.floor((tileWidth - 26) / (7.2 * fontScale))
+                      : undefined;
+                  const lines = formatHouseTechnicalTileLines(tile, locale, {
+                    gridAnswering: !haDown,
+                    lineChars,
+                    maxLines: 3,
+                  });
                   const sub = lines.join(', ');
                   const inner = (
                     <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
@@ -809,6 +827,7 @@ export function HouseScreen() {
                         {!editing && primaryAction ? (
                           <Button
                             label={formatHouseDoorAction(primaryAction.kind, locale)}
+                            accessibilityLabel={`${formatHouseDoorAction(primaryAction.kind, locale)}: ${tile.name}`}
                             variant="secondary"
                             disabled={buttons.disabled || taps.busy(doorKey)}
                             busy={taps.entries[doorKey]?.pending === true}
@@ -1126,6 +1145,7 @@ export function HouseScreen() {
                           <Button
                             key={action.kind}
                             label={formatHouseDoorAction(action.kind, locale)}
+                            accessibilityLabel={`${formatHouseDoorAction(action.kind, locale)}: ${door.name}`}
                             variant="secondary"
                             disabled={buttons.disabled || taps.busy(doorKey)}
                             busy={taps.entries[doorKey]?.pending === true}

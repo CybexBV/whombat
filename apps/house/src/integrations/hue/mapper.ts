@@ -1,5 +1,5 @@
 // Pure CLIP API v2 resource store, Whombat House device/capability mapping, incremental SSE updates, and action planning.
-import type { HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
+import { type HouseActionErrorCode, type HouseCapabilityState, mixRgbWhite } from '@whombat/core';
 import type { NativeActionRequest, NativeCapability, NativeDevice } from '../integration.js';
 import {
   DEFAULT_MIREK_MAX,
@@ -1326,7 +1326,9 @@ export function planHueAction(
       }
       if (action.rgb !== undefined) {
         if (!meta.supportsColor) return { ok: false, errorCode: 'unsupported' };
-        body.color = { xy: rgbToXy(action.rgb, binding.gamut) };
+        // Hue CLIP API v2 has no separate white channel alongside color.xy; mix white into RGB.
+        const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
+        body.color = { xy: rgbToXy(rgb, binding.gamut) };
       } else if (action.colorTempK !== undefined) {
         if (!meta.supportsColorTemp) return { ok: false, errorCode: 'unsupported' };
         const mirek = kelvinToMirek(action.colorTempK, binding.minMirek, binding.maxMirek);
@@ -1366,11 +1368,12 @@ export function planHueAction(
 
     case 'set_color': {
       if (!meta.supportsColor) return { ok: false, errorCode: 'unsupported' };
+      const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
       return {
         ok: true,
         lane,
         path,
-        body: { on: { on: true }, color: { xy: rgbToXy(action.rgb, binding.gamut) } },
+        body: { on: { on: true }, color: { xy: rgbToXy(rgb, binding.gamut) } },
       };
     }
 

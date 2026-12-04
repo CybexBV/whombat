@@ -67,6 +67,15 @@ import {
   houseMoveSwitch,
 } from './commands-moving';
 import { registerHouseHaReplacementListener } from './ha-automations-hook';
+import {
+  type EntityMatches,
+  entityCapabilityMatch,
+  entityIntegrations,
+  entityPreview,
+  matchEntitiesForHouse,
+  movedNativeBlocks,
+  movedNativeHolders,
+} from './move-entities';
 import { houseMoveGatesFor } from './move-gates';
 import { importMovedDevicesHistory } from './move-history';
 
@@ -78,7 +87,7 @@ export {
 } from './move-gates';
 
 import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
-import { openInventoryAdminToken, readHaRelated } from './ha-inventory';
+import { openInventoryAdminToken, readHaRelatedMany, relatedItemKey, relatedItemOf } from './ha-inventory';
 import {
   droppedCapabilitiesOf,
   haAnsweringDeviceIdsFor,
@@ -193,6 +202,8 @@ interface HouseMatchContext {
   activeMoveByDeviceId: Map<string, string>;
   /** The House integration each Home Assistant device's own integration stands for, when it has one. */
   haIntegrationByDeviceId: Map<string, HouseIntegrationId>;
+  /** The devices of integrations whose entities move one by one (KNX), matched by Home Assistant's unique ids. */
+  entities: EntityMatches;
 }
 
 async function collectMatchesForHouse(
@@ -330,6 +341,11 @@ async function collectMatchesForHouse(
     });
   }
 
+  // An entity without a device has no Home Assistant device to name its integration: its own platform does.
+  const noIntegration = haDeviceRows.filter((d) => !haIntegrationByDeviceId.has(d.id));
+  for (const [id, integration] of entityIntegrations(noIntegration, haCapRows, snapshotByHaSource.values()))
+    haIntegrationByDeviceId.set(id, integration);
+
   const strictResults = matchHaAndNativeDevices(haCandidates, nativeCandidates);
   const resultByDeviceId = new Map(strictResults.map((r) => [r.haDeviceId, r]));
 
@@ -337,7 +353,26 @@ async function collectMatchesForHouse(
   const offersByDeviceId = new Map<string, HouseDeviceMoveOffer>();
   const offersByHaDeviceId = new Map<string, HouseDeviceMoveOffer>();
 
+  // Home Assistant's KNX devices are groupings with no hardware ids: their entities pair one by one instead.
+  const entities = matchEntitiesForHouse({
+    haDevices: haDeviceRows,
+    haCapabilities: haCapRows,
+    haIntegrationByDeviceId,
+    haDomainByDeviceId,
+    nativeSources,
+    nativeDevicesBySource,
+    activeMoveByDeviceId,
+  });
+
   for (const d of haDeviceRows) {
+    const entityItem = entities.items.get(d.id);
+    if (entityItem) {
+      matches.push(entityItem);
+      const offer = entities.offers.get(d.id);
+      if (offer) offersByDeviceId.set(d.id, offer);
+      if (offer && d.deviceExternalId) offersByHaDeviceId.set(d.deviceExternalId, offer);
+      continue;
+    }
     const res = resultByDeviceId.get(d.id);
     const activeMoveId = activeMoveByDeviceId.get(d.id) ?? null;
     const haDomain = haDomainByDeviceId.get(d.id) ?? null;
@@ -412,6 +447,7 @@ async function collectMatchesForHouse(
     haCapRows,
     activeMoveByDeviceId,
     haIntegrationByDeviceId,
+    entities,
   };
 }
 
@@ -460,6 +496,7 @@ async function collectDependantsForMove(
     capsByDeviceId: ReadonlyMap<string, (typeof houseCapabilities.$inferSelect)[]>;
     nativeDevicesByKey: ReadonlyMap<string, HouseServiceNativeDevice>;
     snapshot: HouseInventoryStoredSnapshot | null;
+    reuseRelated: boolean;
   },
 ): Promise<{ dependants: HouseMoveDependants; blocks: HouseMoveBlock[] }> {
   const {
@@ -503,30 +540,28 @@ async function collectDependantsForMove(
     if (row?.catalogId === 'homeassistant' && row.status === 'active') connRow = row;
   }
   const heldTok = await resolveHeldTokenForSource(services, burrowId, houseId, haSource.id);
+  // One read for every moving device; what Home Assistant didn't answer in time comes from the stored list below.
+  const live = connRow
+    ? await readHaRelatedMany(services, connRow, {
+        adminToken: heldTok.token,
+        items: devicePlans.flatMap((p) => relatedItemOf(p) ?? []),
+        reuse: params.reuseRelated,
+      })
+    : null;
+  if (live?.accessDenied) haAccessDenied = true;
 
   for (const plan of devicePlans) {
     const relatedAreaIds: string[] = [];
-    if (connRow && (plan.haDeviceId || plan.haEntityIds[0])) {
-      const outcome = await readHaRelated(services, connRow, {
-        adminToken: heldTok.token,
-        itemType: plan.haDeviceId ? 'device' : 'entity',
-        itemId: plan.haDeviceId ?? (plan.haEntityIds[0] as string),
-      });
-      if (outcome.ok) {
-        if (outcome.accessDenied) {
-          haAccessDenied = true;
-        } else {
-          for (const id of outcome.related.automation ?? []) haAutoIds.add(id);
-          for (const id of outcome.related.script ?? []) haScriptIds.add(id);
-          for (const id of outcome.related.scene ?? []) haSceneIds.add(id);
-          for (const id of outcome.related.group ?? []) haGroupIds.add(id);
-          for (const id of outcome.related.area ?? []) {
-            haAreaIds.add(id);
-            relatedAreaIds.push(id);
-          }
-        }
-      } else {
-        haAccessDenied = true;
+    const item = relatedItemOf(plan);
+    const related = item && !live?.accessDenied ? live?.related.get(relatedItemKey(item)) : undefined;
+    if (related) {
+      for (const id of related.automation ?? []) haAutoIds.add(id);
+      for (const id of related.script ?? []) haScriptIds.add(id);
+      for (const id of related.scene ?? []) haSceneIds.add(id);
+      for (const id of related.group ?? []) haGroupIds.add(id);
+      for (const id of related.area ?? []) {
+        haAreaIds.add(id);
+        relatedAreaIds.push(id);
       }
     }
 
@@ -660,6 +695,7 @@ async function collectDependantsForMove(
   return {
     dependants: {
       haAccessDenied,
+      ...(live && !live.complete ? { haFromStoredList: true } : {}),
       haAutomations: toRefs(haAutoIds, autoNames),
       haScripts: toRefs(haScriptIds, scriptNames),
       haScenes: toRefs(haSceneIds, sceneNames),
@@ -707,6 +743,8 @@ export async function readHouseMovePreview(
     deviceId?: string;
   },
   protocolMinor?: number,
+  /** Prepare reuses what the preview just read of Home Assistant; a preview of its own asks again. */
+  options: { reuseRelated?: boolean } = {},
 ): Promise<HouseMovePreview> {
   if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
   await requireHouseOwner(services.db, access);
@@ -824,6 +862,9 @@ export async function readHouseMovePreview(
     for (const m of ctx.matches) {
       if (m.haSourceId !== haSource.id || m.status !== 'unmatched') continue;
       if (ctx.haIntegrationByDeviceId.get(m.deviceId) !== nativeSource.nativeIntegration) continue;
+      // A KNX entity without a partner stays in Home Assistant and is named in the preview; only a door, lock, gate,
+      // alarm or climate control left behind stops the move (one made in Home Assistant's screens never pairs).
+      if (ctx.entities.deviceIds.has(m.deviceId)) continue;
       blocks.push({ code: 'integration_device_unmatched', deviceId: m.deviceId, deviceName: m.deviceName });
     }
     if (targetMatchItems.length === 0 && ambiguousForInteg.length === 0) {
@@ -859,25 +900,28 @@ export async function readHouseMovePreview(
       haEntityIds.unshift(devRow.entityId);
     }
 
-    const capMatch = matchDeviceCapabilities(
-      natDev.key,
-      haCaps.map((c) => ({
-        id: c.id,
-        externalId: c.externalId,
-        entityId: c.entityId,
-        name: c.name,
-        kind: c.kind,
-        meta: c.meta,
-      })),
-      natDev.capabilities.map((c) => ({
-        key: c.key,
-        name: c.name,
-        kind: c.kind,
-        meta: c.meta,
-        ...(c.haUniqueIds ? { haUniqueIds: c.haUniqueIds } : {}),
-        ...(c.channel !== undefined ? { channel: c.channel } : {}),
-      })),
-    );
+    const entityPairs = ctx.entities.pairs.get(devRow.id);
+    const capMatch = entityPairs
+      ? { ...entityCapabilityMatch(entityPairs, haCaps), ambiguous: [], unmatchedNative: [] }
+      : matchDeviceCapabilities(
+          natDev.key,
+          haCaps.map((c) => ({
+            id: c.id,
+            externalId: c.externalId,
+            entityId: c.entityId,
+            name: c.name,
+            kind: c.kind,
+            meta: c.meta,
+          })),
+          natDev.capabilities.map((c) => ({
+            key: c.key,
+            name: c.name,
+            kind: c.kind,
+            meta: c.meta,
+            ...(c.haUniqueIds ? { haUniqueIds: c.haUniqueIds } : {}),
+            ...(c.channel !== undefined ? { channel: c.channel } : {}),
+          })),
+        );
     const [unclear] = capMatch.ambiguous;
     if (unclear)
       blocks.push({
@@ -936,6 +980,21 @@ export async function readHouseMovePreview(
     });
   }
 
+  const byEntity = entityPreview({
+    matches: ctx.entities,
+    scope: effectiveScope,
+    haSource,
+    integration: nativeSource.nativeIntegration,
+    devices: ctx.haDeviceRows,
+    capabilities: capsByDeviceId,
+    roomNames,
+    plans: devicePlans,
+    nativeDevicesByKey,
+    haIntegrationByDeviceId: ctx.haIntegrationByDeviceId,
+  });
+  if (byEntity) blocks.push(...byEntity.blocks);
+  blocks.push(...movedNativeBlocks(devicePlans, await movedNativeHolders(services.db, nativeSource.id)));
+
   const { dependants, blocks: depBlocks } = await collectDependantsForMove(services, {
     burrowId: access.burrow.id,
     houseId: house.id,
@@ -948,6 +1007,7 @@ export async function readHouseMovePreview(
     capsByDeviceId,
     nativeDevicesByKey,
     snapshot,
+    reuseRelated: options.reuseRelated ?? false,
   });
   blocks.push(...depBlocks);
 
@@ -964,6 +1024,7 @@ export async function readHouseMovePreview(
     devices: devicePlans,
     dependants,
     existingMoveId,
+    ...(byEntity ? { entities: byEntity.entities } : {}),
   };
 }
 
@@ -1043,7 +1104,7 @@ export async function prepareHouseMove(
   body: HouseMovePrepareBody,
   protocolMinor?: number,
 ): Promise<{ move: HouseMoveRecord }> {
-  const preview = await readHouseMovePreview(services, access, body, protocolMinor);
+  const preview = await readHouseMovePreview(services, access, body, protocolMinor, { reuseRelated: true });
   if (!preview.canProceed) {
     const first = preview.blocks[0];
     const code = first?.code ?? 'move_invalid_state';

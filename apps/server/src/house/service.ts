@@ -41,6 +41,8 @@ import { registerHouseAlertPushResolver } from './alerts';
 import { AppleHomeFeeder } from './apple-home-feeder';
 import { haSubscriptionsForSource, loadHouseSubscriptionContext } from './base-capabilities';
 import type { EngineHealth, HouseEngine } from './engine';
+import { haOriginalEntityIds } from './ha-automations-context';
+import { houseHaOriginalsSeen } from './ha-automations-hook';
 import { type ExcludedEntityRecord, type HaCameraStillFetcher, HomeAssistantBridgeEngine } from './ha-bridge';
 import {
   type HouseDeviceMovedEvent,
@@ -244,6 +246,7 @@ export class HouseService {
       onHealthChanged: (sourceId) => {
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
+      onOriginalsSeen: (sourceId, seen) => houseHaOriginalsSeen(services, sourceId, seen),
       onExclusionsChanged: (sourceId, excluded) => {
         if (this.#closed || !this.#saveExclusions) return;
         void this.#saveExclusions(sourceId, excluded).catch((err) => {
@@ -498,6 +501,7 @@ export class HouseService {
 
         this.ha.setBaseEntities(src.id, conn, baseEntities);
         this.#historyOnlyEntities.set(src.id, historyOnly);
+        this.ha.followOriginals(src.id, conn, await haOriginalEntityIds(this.services.db, house.id, src.id));
 
         // Sync watched room subscriptions independently.
         for (const roomId of watchedRoomIds) {

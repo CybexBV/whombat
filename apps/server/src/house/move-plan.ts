@@ -168,22 +168,28 @@ export function keepMovedStrictness(
   };
 }
 
+type StalePlan = Pick<
+  HouseMoveDevicePlan,
+  'matchedCapabilities' | 'unmatchedHaCapabilities' | 'unmatchedNativeCapabilities'
+>;
+
 /**
  * Why a saved plan no longer fits the devices, or null: since prepare, the native device's capabilities changed (one
  * came, went or changed kind) or the Home Assistant device's did. The owner prepares again and sees the new plan.
  */
 export function planStaleReason(
-  plan: Pick<
-    HouseMoveDevicePlan,
-    'matchedCapabilities' | 'unmatchedHaCapabilities' | 'unmatchedNativeCapabilities'
-  >,
+  plan: StalePlan,
   haNow: readonly Pick<CapabilityRow, 'id' | 'kind'>[],
   nativeNow: readonly { key: string; kind: HouseCapabilityKind }[],
+  /** Every plan moving onto the same native device, when several share it: together they account for all of it. */
+  group: readonly StalePlan[] = [plan],
 ): 'native_capabilities_changed' | 'ha_capabilities_changed' | null {
-  const plannedNative = new Map<string, HouseCapabilityKind>([
-    ...plan.matchedCapabilities.map((m) => [m.nativeCapabilityKey, m.kind] as const),
-    ...plan.unmatchedNativeCapabilities.map((u) => [u.capabilityKey, u.kind] as const),
-  ]);
+  const plannedNative = new Map<string, HouseCapabilityKind>(
+    group.flatMap((p) => [
+      ...p.matchedCapabilities.map((m) => [m.nativeCapabilityKey, m.kind] as const),
+      ...p.unmatchedNativeCapabilities.map((u) => [u.capabilityKey, u.kind] as const),
+    ]),
+  );
   if (plannedNative.size !== nativeNow.length || nativeNow.some((c) => plannedNative.get(c.key) !== c.kind))
     return 'native_capabilities_changed';
   const plannedHa = new Map<string, HouseCapabilityKind>([
@@ -540,7 +546,7 @@ export async function leftoverBlocks(
 }
 
 /** A door, lock, alarm or climate control: what a household can't simply lose with a move. */
-function guardedControl(
+export function guardedControl(
   dev: DeviceRow,
   cap: CapabilityRow,
   roomName: string | null,

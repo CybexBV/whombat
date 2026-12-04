@@ -184,5 +184,22 @@ export function useHouseAlarmCardView(
     }
   }, [state, capabilityId, qc]);
 
-  return houseAlarmCardView(door, waiting ? now : Date.now(), locale, { notReporting: silent, delaySeconds });
+  const view = houseAlarmCardView(door, waiting ? now : Date.now(), locale, {
+    notReporting: silent,
+    delaySeconds,
+  });
+  // Once the delay has run out the box moves on: ask for its state now, and again every few seconds until it comes.
+  const runOut = waiting && view.secondsLeft === 0;
+  useEffect(() => {
+    if (!runOut) return;
+    const ask = () =>
+      invalidateHouseQueries(qc, ['house.overview', 'house.alarm.get'], { cancelRefetch: false });
+    ask();
+    const id = setInterval(ask, RUN_OUT_ASK_MS);
+    return () => clearInterval(id);
+  }, [runOut, qc]);
+  return view;
 }
+
+/** How often the card asks for the alarm's state after its delay ran out, until the box answers with the next one. */
+const RUN_OUT_ASK_MS = 3_000;

@@ -89,6 +89,7 @@ export function HouseSettingRow({
         {canChange ? (
           <Button
             label={w.change}
+            accessibilityLabel={`${w.change}: ${label}`}
             variant="secondary"
             disabled={busy}
             accessibilityState={{ expanded: editing }}
