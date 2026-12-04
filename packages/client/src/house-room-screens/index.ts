@@ -4,9 +4,15 @@
  * the six letters it shows, picks its room and an optional camera still, and removes it; the screen itself reads only
  * its own room. Pure, so web and mobile word and check them the same way.
  */
-import { DESK_SCREEN_CODE_RE, type HouseRoomScreen } from '@whombat/core';
+import { DESK_SCREEN_CODE_RE, type HouseRoomScreen, type HouseRoomScreenCalendar } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
-import { HOUSE_ROOM_SCREENS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { dayKey, formatClock } from '@whombat/core/text';
+import {
+  HOUSE_ROOM_SCREENS_MINOR,
+  HOUSE_WALL_SCREENS_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { screensErrorText } from '../desk/screens';
 import { formatHouseTime, houseErrorWords } from '../house/format';
 import { houseRefusal } from '../house/index';
@@ -19,6 +25,11 @@ export { HOUSE_ROOM_SCREENS_MAX } from '@whombat/core';
 /** Whether the box has room screens (session minor 49). */
 export function houseRoomScreensAvailable(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOUSE_ROOM_SCREENS_MINOR);
+}
+
+/** Whether the box lets the owner put doors, whole-house scenes and a calendar on a room screen. */
+export function houseRoomScreenPicksAvailable(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOUSE_WALL_SCREENS_MINOR);
 }
 
 /** The room screens' words, read in a locale. */
@@ -59,7 +70,8 @@ function nameInSentence(name: string): string {
  * driveway still”), led by its room when the screen is named otherwise, and when it isn't connected, since when.
  */
 export function formatRoomScreenLine(
-  screen: Pick<HouseRoomScreen, 'name' | 'roomName' | 'roomId' | 'cameraName' | 'online' | 'lastSeenAt'>,
+  screen: Pick<HouseRoomScreen, 'name' | 'roomName' | 'roomId' | 'cameraName' | 'online' | 'lastSeenAt'> &
+    Partial<Pick<HouseRoomScreen, 'doorDeviceIds' | 'calendar'>>,
   locale?: string | null,
   opts?: { timeZone?: string },
 ): string {
@@ -72,6 +84,9 @@ export function formatRoomScreenLine(
   else if (screen.roomName.trim().toLocaleLowerCase() !== screen.name.trim().toLocaleLowerCase())
     parts.push(screen.roomName);
   parts.push(shows);
+  const doors = screen.doorDeviceIds?.length ?? 0;
+  if (doors > 0) parts.push(w.showsDoors(doors, { count: doors }));
+  if (screen.calendar) parts.push(interpolate(w.showsCalendar, { name: screen.calendar.name }));
   if (!screen.online) {
     parts.push(
       screen.lastSeenAt
@@ -131,4 +146,45 @@ export function roomScreenRemoveBody(name: string, roomName: string | null, loca
   return own
     ? interpolate(w.removeBodyOwnRoom, { name })
     : interpolate(w.removeBody, { name, room: roomName });
+}
+
+export interface RoomScreenCalendarDay {
+  /** Today or Tomorrow, in the screen's words. */
+  label: string;
+  events: { key: string; time: string; title: string }[];
+}
+
+/** The day after `key` (`YYYY-MM-DD`), counted on the calendar so a clock change never skips or repeats a day. */
+function nextDayKey(key: string): string {
+  const [y, m, d] = key.split('-').map(Number);
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, (d ?? 1) + 1)).toISOString().slice(0, 10);
+}
+
+/**
+ * A room screen's calendar as it reads on the wall: its events under Today and Tomorrow in the house's time zone, each
+ * with its start time or All day. An event that began before today and still runs is under Today.
+ */
+export function roomScreenCalendarDays(
+  calendar: Pick<HouseRoomScreenCalendar, 'events'>,
+  now: Date | string | number,
+  timeZone: string,
+  locale?: string | null,
+): RoomScreenCalendarDay[] {
+  const w = houseRoomScreensWords(locale).screen;
+  const today = dayKey(now, timeZone);
+  const tomorrow = nextDayKey(today);
+  const days: RoomScreenCalendarDay[] = [
+    { label: w.today, events: [] },
+    { label: w.tomorrow, events: [] },
+  ];
+  calendar.events.forEach((event, i) => {
+    const day = event.allDay ? event.start.slice(0, 10) : dayKey(event.start, timeZone);
+    const at = day <= today ? days[0] : day === tomorrow ? days[1] : undefined;
+    at?.events.push({
+      key: `${i}:${event.start}`,
+      time: event.allDay ? w.allDay : formatClock(event.start, timeZone),
+      title: event.title,
+    });
+  });
+  return days.filter((d) => d.events.length > 0);
 }

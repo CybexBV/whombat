@@ -21,13 +21,20 @@ export const DEMO_ACCOUNT = { id: 'acc_mara', name: 'Mara Okafor' };
 /** The typed client over the demo box serving `fetch` (a fixture world, addressed on `FIXTURE_ORIGIN`). */
 export function demoClient(
   fetch: (input: string, init?: RequestInit) => Promise<Response>,
-  options: { validateResponses?: boolean } = {},
+  options: {
+    validateResponses?: boolean;
+    /** Ops the fixture world answers without a REST call (the house's room screens); null passes the op on. */
+    session?: (op: string, input: unknown) => { status: number; body: unknown } | null;
+  } = {},
 ): WhombatClient {
+  const { session: own, ...clientOptions } = options;
   const rest = fetch as RestFetch;
   const answer = restHandler(rest, { origin: FIXTURE_ORIGIN });
   // What is on screen (`viewing.set`) has no REST call: the demo box takes it, as a Whombat does, and sends no pushes.
-  const handle: FakeHandler = async (op, input, context) =>
-    op === 'viewing.set' ? { status: 200, body: { ok: true } } : answer(op, input, context);
+  const handle: FakeHandler = async (op, input, context) => {
+    if (op === 'viewing.set') return { status: 200, body: { ok: true } };
+    return own?.(op, input) ?? answer(op, input, context);
+  };
   const { session } = createFakeSession({
     // Voice typing's ops and recordings go to the demo's speech service (`fixtures/voice.ts`).
     ...withFakeVoice({ handle }, demoVoiceService()),
@@ -35,5 +42,5 @@ export function demoClient(
     account: DEMO_ACCOUNT,
     platform: 'android',
   });
-  return createClient({ session, ...options });
+  return createClient({ session, ...clientOptions });
 }

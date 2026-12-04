@@ -1,15 +1,16 @@
 /**
  * Room screens' React hooks (`@whombat/client/house-room-screens/react`), shared by web and mobile: the owner's list
- * (with the camera stills one may pick and whether another fits), and adding, changing and removing a screen. Session
- * ops only (`house.roomScreens.*`): the list reads again after every change.
+ * (with the camera stills, doors and whole-house scenes one may pick and whether another fits), the owner's calendars,
+ * and adding, changing and removing a screen. Session ops only (`house.roomScreens.*`): the list reads again after
+ * every change.
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { HouseRoomScreen } from '@whombat/core';
-import type { HouseRoomScreensListOutput } from '@whombat/protocol/session';
+import type { HouseRoomScreensCalendarsOutput, HouseRoomScreensListOutput } from '@whombat/protocol/session';
 import { queryKeys } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
 import { sessionOps } from '../session/managed-ops';
-import { houseRoomScreensAvailable } from './index';
+import { houseRoomScreenPicksAvailable, houseRoomScreensAvailable } from './index';
 
 const KEY = 'house.roomScreens';
 
@@ -33,6 +34,25 @@ export function useHouseRoomScreens(burrow: string | null | undefined, options: 
   return { ...query, supported };
 }
 
+/** The owner's accounts with a calendar and their calendars, read when the owner picks one for a screen. */
+export function useHouseRoomScreenCalendars(
+  burrow: string | null | undefined,
+  options: { enabled?: boolean } = {},
+) {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  const supported = houseRoomScreenPicksAvailable(protocol);
+  const enabled = Boolean(burrow) && supported && (options.enabled ?? true);
+  const query = useQuery<HouseRoomScreensCalendarsOutput, Error>({
+    queryKey: [...queryKeys.scope('house.roomScreens.calendars'), burrow ?? ''] as const,
+    enabled,
+    retry: false,
+    staleTime: 60_000,
+    queryFn: ({ signal }) => sessionOps.houseRoomScreensCalendars(client.session, { signal }),
+  });
+  return { ...query, supported };
+}
+
 export interface HouseRoomScreenAddInput {
   code: string;
   name: string;
@@ -45,6 +65,12 @@ export interface HouseRoomScreenUpdateInput {
   name?: string;
   roomId?: string;
   cameraDeviceId?: string | null;
+  /** The doors, gates and locks it shows, in this order (a box that has them). */
+  doorDeviceIds?: string[];
+  /** The whole-house scenes it shows, in this order (a box that has them). */
+  sceneIds?: string[];
+  /** One of the owner's calendars, or null for none (a box that has them). */
+  calendar?: { connectionId: string; calendarId: string } | null;
 }
 
 /** Adding, changing and removing a room screen; each reads the list again when it ends, done or not. */

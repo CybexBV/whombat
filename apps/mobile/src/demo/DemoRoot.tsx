@@ -102,7 +102,7 @@ async function openDemo(): Promise<Demo> {
       (process.env.EXPO_PUBLIC_WHOMBAT_HOUSE as 'off' | 'seeded' | 'down' | 'setup' | undefined) ?? 'seeded',
   });
   return {
-    client: demoClient(server.fetch),
+    client: demoClient(server.fetch, { session: server.session }),
     realtime: server.realtime,
     clock,
     pictures: fixturePictureDataUrl,

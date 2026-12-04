@@ -2,7 +2,8 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Room screens (`../../house-room-screens`): the owner's rows in House settings (add a tablet or wall screen for one
- * room, change its room or camera still, remove it), and what the screen itself shows to anyone in that room.
+ * room, change its room, camera still, doors, whole-house scenes and calendar, remove it), and what the screen itself
+ * shows to anyone in that room.
  */
 export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
   'houseRoomScreens',
@@ -15,6 +16,8 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
     full: { one: 'At most {count} room screen', other: 'At most {count} room screens' },
     shows: 'Lights, blinds and scenes',
     showsWithCamera: 'Lights, blinds, scenes and the {camera} still',
+    showsDoors: { one: '{count} door', other: '{count} doors' },
+    showsCalendar: '{name} calendar',
     noRoom: 'No room yet',
     lastSeen: 'Last seen {when}',
     notSeen: 'Not connected yet',
@@ -34,6 +37,23 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
       cameraHint: 'One camera still on this screen, like the front door.',
       whatItShows:
         'It shows the lights, blinds and scenes of its room to anyone who walks by. Never doors, locks, people or messages.',
+      whatItShowsPicks:
+        'It shows the lights, blinds and scenes of its room to anyone who walks by, and only the doors, scenes and calendar you pick here. Never people or messages.',
+      doors: 'Doors and gates',
+      doorsHint: 'Anyone at the screen can use these without a PIN. Opening and unlocking ask first.',
+      noDoorOptions: 'This house has no doors, gates or locks a screen can show.',
+      scenes: 'Scenes for the whole house',
+      scenesHint: 'Scenes of lights and blinds, from any room.',
+      noSceneOptions: 'No scenes of lights and blinds yet.',
+      wholeHouse: 'Whole house',
+      pickMax: 'At most {count}',
+      pickLabel: 'Show {name} on this screen',
+      calendar: 'Calendar',
+      calendarHint: 'The next events today and tomorrow: time and title only.',
+      noCalendar: 'None',
+      calendarOption: '{calendar} · {account}',
+      calendarsFailed: 'Whombat couldn’t read your calendars. Try again in a moment.',
+      noCalendars: 'Connect a Google or Microsoft account with its calendar first.',
       cancel: 'Cancel',
       addButton: 'Add screen',
       adding: 'Adding…',
@@ -74,6 +94,13 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
       noStill: 'No picture right now',
       didntWork: 'That didn’t work. Try again in a moment.',
       loading: 'Loading…',
+      doors: 'Doors and gates',
+      wholeHouse: 'Whole house',
+      today: 'Today',
+      tomorrow: 'Tomorrow',
+      allDay: 'All day',
+      noEvents: 'Nothing planned today or tomorrow.',
+      calendarUnavailable: 'The calendar can’t be read right now.',
     },
   },
   {
@@ -85,6 +112,8 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
     full: { one: 'Hooguit {count} kamerscherm', other: 'Hooguit {count} kamerschermen' },
     shows: 'Lampen, zonwering en scènes',
     showsWithCamera: 'Lampen, zonwering, scènes en het beeld van {camera}',
+    showsDoors: { one: '{count} deur', other: '{count} deuren' },
+    showsCalendar: 'Agenda {name}',
     noRoom: 'Nog geen kamer',
     lastSeen: 'Laatst gezien {when}',
     notSeen: 'Nog niet verbonden',
@@ -104,6 +133,24 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
       cameraHint: 'Eén camerabeeld op dit scherm, zoals de voordeur.',
       whatItShows:
         'Het laat iedereen die langsloopt de lampen, zonwering en scènes van de kamer zien. Nooit deuren, sloten, mensen of berichten.',
+      whatItShowsPicks:
+        'Het laat iedereen die langsloopt de lampen, zonwering en scènes van de kamer zien, en alleen de deuren, scènes en agenda die je hier kiest. Nooit mensen of berichten.',
+      doors: 'Deuren en poorten',
+      doorsHint:
+        'Iedereen bij het scherm kan deze zonder pincode gebruiken. Bij openen en van het slot halen vraagt het eerst.',
+      noDoorOptions: 'Dit huis heeft geen deuren, poorten of sloten die een scherm kan laten zien.',
+      scenes: 'Scènes voor het hele huis',
+      scenesHint: 'Scènes met lampen en zonwering, uit elke kamer.',
+      noSceneOptions: 'Nog geen scènes met lampen en zonwering.',
+      wholeHouse: 'Hele huis',
+      pickMax: 'Hooguit {count}',
+      pickLabel: '{name} op dit scherm laten zien',
+      calendar: 'Agenda',
+      calendarHint: 'De volgende afspraken van vandaag en morgen: alleen tijd en titel.',
+      noCalendar: 'Geen',
+      calendarOption: '{calendar} · {account}',
+      calendarsFailed: 'Whombat kon je agenda’s niet lezen. Probeer het zo nog eens.',
+      noCalendars: 'Koppel eerst een Google- of Microsoft-account met agenda.',
       cancel: 'Annuleren',
       addButton: 'Scherm toevoegen',
       adding: 'Bezig met toevoegen…',
@@ -144,6 +191,13 @@ export const HOUSE_ROOM_SCREENS_WORDS = treeCatalogs(
       noStill: 'Nu geen beeld',
       didntWork: 'Dat lukte niet. Probeer het zo nog eens.',
       loading: 'Laden…',
+      doors: 'Deuren en poorten',
+      wholeHouse: 'Hele huis',
+      today: 'Vandaag',
+      tomorrow: 'Morgen',
+      allDay: 'Hele dag',
+      noEvents: 'Niets gepland vandaag of morgen.',
+      calendarUnavailable: 'De agenda is nu niet te lezen.',
     },
   },
 );

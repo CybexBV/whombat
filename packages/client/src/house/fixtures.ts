@@ -38,7 +38,7 @@ import type {
 import { houseTechnicalGroupName } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 import { createHouseHistoryFake, type HistoryFakeReading } from '../house-history/fake';
-import { createHouseRoomScreensFake } from '../house-room-screens/fake';
+import { createHouseRoomScreensFake, FAKE_ROOM_SCREEN_CALENDARS } from '../house-room-screens/fake';
 import { type HouseFixtureBase, withHouseLaterFixtures } from './fixtures-later';
 
 /** `later`: the seeded house with scenes, People, alerts, a camera still and the alarm (`fixtures-later.ts`). */
@@ -968,6 +968,12 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}): Hous
     houseId: HOUSE_ID,
     rooms: () => rooms.map((r) => ({ id: r.id, name: r.name })),
     cameras: [{ deviceId: 'hdv_cam_oprit', name: 'Driveway', roomId: 'hrm_buiten', roomName: 'Buiten' }],
+    doors: doors.map((d) => ({ deviceId: d.deviceId, name: d.name, roomName: d.roomName })),
+    scenes: [
+      { sceneId: 'hsc_goedenavond', name: 'Goedenavond', roomName: null },
+      { sceneId: 'hsc_goedemorgen', name: 'Goedemorgen', roomName: 'Keuken' },
+    ],
+    calendars: FAKE_ROOM_SCREEN_CALENDARS,
   });
   let forYouRefs: HouseTileRef[] = [
     { kind: 'room', roomId: 'hrm_ksam' },

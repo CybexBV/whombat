@@ -4,12 +4,14 @@
  * - Subscribes to the read-only `house:<burrowId>` topic and merges live `house.update` frames via
  *   `applyRoomScreenLiveUpdate`, reloading automatically on sequence gaps, revision changes,
  *   server restarts, `house.reset`, or snapshot-required notices.
- * - Exposes `act` (`screen.house.act`) and `loadCameraImage` (`screen.house.image` with export fallback), reading the
- *   room again for a fresh picture link before the old one ages out, and once more when the box refuses a link.
+ * - Exposes `act` (`screen.house.act`), `door` (`screen.house.door`, for the doors the owner put on the screen) and
+ *   `loadCameraImage` (`screen.house.image` with export fallback), reading the room again for a fresh picture link
+ *   before the old one ages out, and once more when the box refuses a link.
+ * - Reads the room again every few minutes while it shows a calendar, so the next events stay current.
  * - Clears state and tears down immediately when the screen's endpoint is revoked.
  */
 import type { HouseRoomScreenActResult, HouseRoomScreenState } from '@whombat/core/domain';
-import type { ScreenHouseActInput, ScreenImage } from '@whombat/protocol/session';
+import type { ScreenHouseActInput, ScreenHouseDoorInput, ScreenImage } from '@whombat/protocol/session';
 import { applyRoomScreenLiveUpdate, type HouseRoomScreenLiveUpdate } from '@whombat/screen';
 import type { z } from 'zod';
 import { OperationError, sessionOps } from './managed-ops';
@@ -35,6 +37,12 @@ export interface RoomScreenControllerOptions {
  * link for a day, and live updates never renew it, so a screen that stays connected renews it well before then.
  */
 export const ROOM_SCREEN_CAMERA_LINK_RENEW_MS = 6 * 3600_000;
+
+/**
+ * How often a screen showing a calendar reads the room again: live updates carry no calendar, and the box keeps a
+ * calendar's read for five minutes, so the next events move on without anyone touching the screen.
+ */
+export const ROOM_SCREEN_CALENDAR_REFRESH_MS = 5 * 60_000;
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -71,6 +79,7 @@ export class RoomScreenController {
   private revoked = false;
   /** When the room's state was last read whole (its camera link signed then); null before the first read. */
   private stateAt: number | null = null;
+  private calendarTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly session: ApplianceSession,
@@ -133,6 +142,7 @@ export class RoomScreenController {
       this.stateAt = this.now();
       this.setSnap({ status: 'ready', state: next, error: null });
       this.ensureSubscription(next.burrowId);
+      this.scheduleCalendarRefresh(next);
       return next;
     } catch (err) {
       if (this.closed || this.revoked || seq !== this.loadSeq) return null;
@@ -145,6 +155,14 @@ export class RoomScreenController {
   /** Executes a signed room-screen light, blind, or safe-scene action. */
   act(input: z.input<typeof ScreenHouseActInput>, options?: CallOptions): Promise<HouseRoomScreenActResult> {
     return sessionOps.screenHouseAct(this.session, input, options);
+  }
+
+  /** Sends a command to a door the owner put on this screen (open and unlock only once confirmed on the screen). */
+  door(
+    input: z.input<typeof ScreenHouseDoorInput>,
+    options?: CallOptions,
+  ): Promise<HouseRoomScreenActResult> {
+    return sessionOps.screenHouseDoor(this.session, input, options);
   }
 
   /**
@@ -175,10 +193,25 @@ export class RoomScreenController {
     return this.options.now?.() ?? Date.now();
   }
 
+  private scheduleCalendarRefresh(state: HouseRoomScreenState): void {
+    this.clearCalendarTimer();
+    if (!state.calendar || this.closed || this.revoked) return;
+    this.calendarTimer = setTimeout(() => {
+      this.calendarTimer = null;
+      void this.refresh();
+    }, ROOM_SCREEN_CALENDAR_REFRESH_MS);
+  }
+
+  private clearCalendarTimer(): void {
+    if (this.calendarTimer !== null) clearTimeout(this.calendarTimer);
+    this.calendarTimer = null;
+  }
+
   /** Stops listening and closes the room subscription. */
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.clearCalendarTimer();
     this.teardownSub();
     this.offState();
     this.offNotice();
@@ -240,6 +273,7 @@ export class RoomScreenController {
 
   private markRevoked(): void {
     this.revoked = true;
+    this.clearCalendarTimer();
     this.teardownSub();
     if (this.snap.status !== 'revoked' || this.snap.state !== null) {
       this.setSnap({ status: 'revoked', state: null, error: null });

@@ -35,19 +35,26 @@ function ownText(node: ReactTestInstance): string {
  */
 export async function renderOnPhone(
   element: ReactNode = null,
-  options: { reply?: (url: string, answer: Response) => Response | Promise<Response> } = {},
+  options: {
+    reply?: (url: string, answer: Response) => Response | Promise<Response>;
+    /** The fixture house: none yet (`later`, the default) or Sam's seeded one. */
+    house?: 'later' | 'seeded';
+    /** Opens the session before the first render, for a page that waits for the box's protocol. */
+    open?: boolean;
+  } = {},
 ) {
   const server = createFixtureServer({
     inner: async () => new Response(null, { status: 404 }),
     now: () => new Date(),
-    house: 'later',
+    house: options.house ?? 'later',
     replyDelayMs: 0,
   });
   const fetch = async (url: string, init?: RequestInit) => {
     const answer = await server.fetch(url, init);
     return options.reply ? options.reply(url, answer) : answer;
   };
-  const client = demoClient(fetch);
+  const client = demoClient(fetch, { session: server.session });
+  if (options.open) client.session.connect();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrap = (inner: ReactNode) => (
     <ThemeProvider store={memoryStore()}>

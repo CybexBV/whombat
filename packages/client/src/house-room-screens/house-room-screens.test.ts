@@ -3,10 +3,13 @@ import { OperationError } from '../session/managed-ops';
 import {
   createHouseRoomScreensFake,
   createRoomScreenDeviceFake,
+  FAKE_ROOM_SCREEN_CALENDARS,
   FAKE_ROOM_SCREEN_WRONG_LETTERS,
 } from './fake';
 import {
   formatRoomScreenLine,
+  houseRoomScreenPicksAvailable,
+  roomScreenCalendarDays,
   roomScreenErrorCode,
   roomScreenErrorText,
   roomScreenLettersComplete,
@@ -168,5 +171,114 @@ describe('room screens fake', () => {
     expect(caps.find((c) => c.id === 'hcp_kblind01')?.state.coverState).toBe('closed');
     const none = createRoomScreenDeviceFake({ unassigned: true });
     expect(none.call('screen.house.act', { kind: 'scene', sceneId: 'hsc_cooking01' })?.status).toBe(409);
+  });
+});
+
+describe('a wall screen’s picks', () => {
+  const make = () =>
+    createHouseRoomScreensFake({
+      seeded: true,
+      houseId: 'hse_fixture',
+      rooms: () => [{ id: 'hrm_keuken', name: 'Keuken' }],
+      cameras: [],
+      doors: [{ deviceId: 'hdv_gate', name: 'Gate', roomName: 'Garden' }],
+      scenes: [{ sceneId: 'hsc_evening', name: 'Good evening', roomName: null }],
+      calendars: FAKE_ROOM_SCREEN_CALENDARS,
+    });
+
+  it('are offered only on a box that has them', () => {
+    expect(houseRoomScreenPicksAvailable({ major: 5, minor: 75 })).toBe(false);
+    expect(houseRoomScreenPicksAvailable({ major: 5, minor: 76 })).toBe(true);
+    expect(houseRoomScreenPicksAvailable(null)).toBe(false);
+  });
+
+  it('saves a door, a scene and a calendar the owner may pick, and refuses others', () => {
+    const fake = make();
+    const saved = fake.call('house.roomScreens.update', {
+      screenId: 'hrs_fixture_keuken',
+      doorDeviceIds: ['hdv_gate'],
+      sceneIds: ['hsc_evening'],
+      calendar: { connectionId: 'con_fixture_google', calendarId: 'family' },
+    });
+    expect(saved?.body).toMatchObject({
+      doorDeviceIds: ['hdv_gate'],
+      sceneIds: ['hsc_evening'],
+      calendar: { calendarId: 'family', name: 'Family' },
+    });
+    const code = (input: Record<string, unknown>) =>
+      (
+        fake.call('house.roomScreens.update', { screenId: 'hrs_fixture_keuken', ...input })?.body as {
+          error?: { details?: { code?: string } };
+        }
+      )?.error?.details?.code;
+    expect(code({ doorDeviceIds: ['hdv_other'] })).toBe('door_invalid');
+    expect(code({ sceneIds: ['hsc_other'] })).toBe('scene_invalid');
+    expect(code({ calendar: { connectionId: 'con_fixture_google', calendarId: 'work' } })).toBe(
+      'calendar_invalid',
+    );
+  });
+
+  it('opens a picked gate only after the screen asked, and closes it straight away', () => {
+    const device = createRoomScreenDeviceFake();
+    const state = () =>
+      device.call('screen.house.state', {})?.body as { doors: { deviceId: string; open: boolean | null }[] };
+    const gate = state().doors[0];
+    if (!gate) throw new Error('the fixture screen has no door');
+    const door = (command: string, confirmed?: boolean) =>
+      device.call('screen.house.door', {
+        deviceId: gate.deviceId,
+        capabilityId: (gate as { capabilityId?: string }).capabilityId,
+        command,
+        ...(confirmed === undefined ? {} : { confirmed }),
+      });
+    expect(door('open')?.body).toMatchObject({ error: { details: { code: 'confirm_first' } } });
+    expect(door('open', true)?.status).toBe(200);
+    expect(state().doors[0]?.open).toBe(true);
+    expect(door('close')?.status).toBe(200);
+    expect(state().doors[0]?.open).toBe(false);
+    expect(door('unlock', true)?.body).toMatchObject({ error: { details: { code: 'not_allowed' } } });
+  });
+});
+
+describe('a room screen’s calendar', () => {
+  const events = [
+    {
+      title: 'Put the bins out',
+      start: '2026-10-21T18:30:00.000Z',
+      end: '2026-10-21T18:45:00.000Z',
+      allDay: false,
+    },
+    { title: 'Mara’s birthday', start: '2026-10-22', end: '2026-10-23', allDay: true },
+    {
+      title: 'Swimming lesson',
+      start: '2026-10-22T15:00:00.000Z',
+      end: '2026-10-22T16:00:00.000Z',
+      allDay: false,
+    },
+    { title: 'Next week', start: '2026-10-29T15:00:00.000Z', end: '2026-10-29T16:00:00.000Z', allDay: false },
+  ];
+
+  it('puts each event under today or tomorrow in the house’s time, and leaves later days out', () => {
+    const days = roomScreenCalendarDays({ events }, '2026-10-21T09:00:00.000Z', 'Europe/Amsterdam', 'en');
+    expect(days.map((d) => [d.label, d.events.map((e) => [e.time, e.title])])).toEqual([
+      ['Today', [['20:30', 'Put the bins out']]],
+      [
+        'Tomorrow',
+        [
+          ['All day', 'Mara’s birthday'],
+          ['17:00', 'Swimming lesson'],
+        ],
+      ],
+    ]);
+  });
+
+  it('leaves out a day without events, in Dutch too', () => {
+    const days = roomScreenCalendarDays(
+      { events: events.slice(1, 2) },
+      '2026-10-21T09:00:00.000Z',
+      'Europe/Amsterdam',
+      'nl',
+    );
+    expect(days.map((d) => d.label)).toEqual(['Morgen']);
   });
 });

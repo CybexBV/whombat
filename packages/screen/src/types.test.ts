@@ -127,6 +127,22 @@ const both = {
     (x: Core.ProjectedHouseDevice): RoomScreenMine.ProjectedHouseDevice => x,
     (x: RoomScreenMine.ProjectedHouseDevice): Core.ProjectedHouseDevice => x,
   ],
+  houseDoorSummary: [
+    (x: Core.HouseDoorSummary): RoomScreenMine.HouseDoorSummary => x,
+    (x: RoomScreenMine.HouseDoorSummary): Core.HouseDoorSummary => x,
+  ],
+  roomScreenPickedScene: [
+    (x: Core.HouseRoomScreenPickedScene): RoomScreenMine.HouseRoomScreenPickedScene => x,
+    (x: RoomScreenMine.HouseRoomScreenPickedScene): Core.HouseRoomScreenPickedScene => x,
+  ],
+  roomScreenCalendar: [
+    (x: Core.HouseRoomScreenCalendar): RoomScreenMine.HouseRoomScreenCalendar => x,
+    (x: RoomScreenMine.HouseRoomScreenCalendar): Core.HouseRoomScreenCalendar => x,
+  ],
+  roomScreenDoorCommand: [
+    (x: Core.HouseRoomScreenDoorCommand): RoomScreenMine.HouseRoomScreenDoorCommand => x,
+    (x: RoomScreenMine.HouseRoomScreenDoorCommand): Core.HouseRoomScreenDoorCommand => x,
+  ],
 };
 
 describe('the plain types', () => {

@@ -1,6 +1,7 @@
 /*
- * A room screen on a tablet or wall screen: always dark like the screen page, House's tiles for lights, blinds and
- * scenes, a bigger room name and clock to read from across the room, and every button 44 px at least.
+ * A room screen on a tablet or wall screen: light or dark as the device is set, House's tiles for lights, blinds,
+ * scenes and doors, the calendar and camera beside them on a wide screen, a bigger room name and clock to read from
+ * across the room, and every button 44 px at least.
  */
 
 .page {
@@ -72,12 +73,117 @@
   color: var(--mut);
 }
 
-.body {
+.columns {
+  display: grid;
+  gap: 8px 32px;
+}
+
+/* A wide wall screen: the room's controls on the left, the calendar and camera to glance at on the right. */
+@media (min-width: 1100px) {
+  .columnsSide {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 400px);
+    align-items: start;
+  }
+}
+
+.body,
+.side {
   display: grid;
   gap: 8px;
+  min-width: 0;
+}
+
+.shIcon {
+  flex: none;
+  color: var(--mut);
+}
+
+.calendar {
+  display: grid;
+  gap: 18px;
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--sf);
+}
+
+.calendarNote {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--mut);
+}
+
+.day {
+  display: grid;
+  gap: 10px;
+}
+
+.dayName {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--mut);
+}
+
+.events {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.event {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 12px;
+  align-items: baseline;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.eventTime {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  color: var(--ink2);
+}
+
+.eventTitle {
+  overflow-wrap: anywhere;
+}
+
+.askTitle {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 650;
+}
+
+.askBody {
+  margin: 0;
+  font-size: 17px;
+  line-height: 1.45;
+  color: var(--ink2);
+}
+
+.askActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
+.askActions .button {
+  min-height: 52px;
+  min-width: 120px;
+  font-size: 17px;
 }
 
 .sh {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 26px 0 12px;
   font-size: 18px;
   font-weight: 650;

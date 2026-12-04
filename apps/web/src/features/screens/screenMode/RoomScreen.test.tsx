@@ -35,16 +35,44 @@ describe('a House room screen on a tablet', () => {
 
     const scenes = screen.getByRole('region', { name: 'Scenes' });
     expect(within(scenes).getAllByRole('button', { name: /^Run / }).length).toBeGreaterThan(0);
+    // The owner's whole-house scenes run from here too.
+    expect(within(scenes).getByRole('button', { name: 'Run Good morning' })).toBeTruthy();
     expect(await screen.findByRole('img')).toBeTruthy();
-
-    // Never doors, people or a PIN.
-    expect(screen.queryByRole('button', { name: /Unlock|Locked/ })).toBeNull();
   });
 
-  it('says when its room is gone and the owner picks one', async () => {
+  it('opens a picked gate after a yes on the screen, without a PIN, and leaves a lock locked on Cancel', async () => {
+    const user = userEvent.setup();
+    renderApp('/use-as-screen?as=room');
+    const doors = await screen.findByRole('region', { name: 'Doors and gates' });
+    expect(within(doors).getByText(/Garden · Closed/)).toBeTruthy();
+
+    await user.click(within(doors).getByRole('button', { name: 'Open Gate' }));
+    const ask = await screen.findByRole('dialog', { name: 'Open Gate?' });
+    expect(screen.queryByLabelText(/PIN/)).toBeNull();
+    await user.click(within(ask).getByRole('button', { name: 'Open' }));
+    await waitFor(() => expect(within(doors).getByText(/Garden · Open/)).toBeTruthy());
+
+    await user.click(within(doors).getByRole('button', { name: 'Unlock Front door' }));
+    const unlock = await screen.findByRole('dialog', { name: 'Unlock Front door?' });
+    await user.click(within(unlock).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(within(doors).getByText(/Hall · Locked/)).toBeTruthy();
+  });
+
+  it('shows the picked calendar’s next events under Today and Tomorrow', async () => {
+    renderApp('/use-as-screen?as=room');
+    const calendar = await screen.findByRole('region', { name: 'Family' });
+    expect(within(calendar).getByText('Today')).toBeTruthy();
+    expect(within(calendar).getByText('Tomorrow')).toBeTruthy();
+    expect(within(calendar).getByText('Put the bins out')).toBeTruthy();
+    expect(within(calendar).getByText('All day')).toBeTruthy();
+  });
+
+  it('says when its room is gone and the owner picks one, and keeps what the owner put on it besides', async () => {
     renderApp('/use-as-screen?as=noroom');
     expect(await screen.findByText(/no room yet/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Lights' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Doors and gates' })).toBeTruthy();
   });
 });
 

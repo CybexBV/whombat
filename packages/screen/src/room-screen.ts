@@ -410,6 +410,45 @@ export interface HouseRoomSummary {
   stale: boolean;
 }
 
+export type HouseAlarmArmedMode = 'armed_home' | 'armed_away' | 'armed_night';
+
+/** A door, gate, lock or alarm as House's Doors and gates list shows it. */
+export interface HouseDoorSummary {
+  deviceId: string;
+  capabilityId: string;
+  roomId: string | null;
+  roomName: string | null;
+  name: string;
+  doorKind: HouseDoorKind;
+  open: boolean | null;
+  locked: boolean | null;
+  alarmState: string | null;
+  alarmTargetMode?: HouseAlarmArmedMode | null | undefined;
+  alarmDeadlineAt?: string | null | undefined;
+  alarmBypassedNames?: string[] | undefined;
+  alarmTriggerSensor?: string | null | undefined;
+  alarmTriggerRoom?: string | null | undefined;
+  isWhombatAlarm?: boolean | undefined;
+  needsCode: boolean;
+  available: boolean;
+  stale: boolean;
+  canAct: boolean;
+  actions: HouseDoorAction[];
+}
+
+/** The commands a room screen may send to a door the owner put on it. */
+export type HouseRoomScreenDoorCommand = 'lock' | 'unlock' | 'open' | 'close' | 'stop';
+
+/** The commands a room screen asks about on the screen before it sends them. */
+export const HOUSE_ROOM_SCREEN_CONFIRMED_COMMANDS: ReadonlySet<string> = new Set(['unlock', 'open']);
+
+/** One of the owner's calendars, as put on a room screen. */
+export interface HouseRoomScreenCalendarPick {
+  connectionId: string;
+  calendarId: string;
+  name: string;
+}
+
 export interface HouseRoomScreen {
   id: string;
   houseId: string;
@@ -419,6 +458,9 @@ export interface HouseRoomScreen {
   device: string | null;
   cameraDeviceId: string | null;
   cameraName: string | null;
+  doorDeviceIds: string[];
+  sceneIds: string[];
+  calendar: HouseRoomScreenCalendarPick | null;
   size: { width: number; height: number } | null;
   online: boolean;
   lastSeenAt: string | null;
@@ -444,6 +486,29 @@ export interface HouseRoomScreenScene {
   name: string;
   roomId: string;
   actionCount: number;
+}
+
+/** A whole-house scene the owner put on a room screen. */
+export interface HouseRoomScreenPickedScene {
+  id: string;
+  name: string;
+  roomName: string | null;
+  actionCount: number;
+}
+
+/** One event on a room screen's calendar: its time and title only. */
+export interface HouseRoomScreenCalendarEvent {
+  start: string;
+  end: string;
+  allDay: boolean;
+  title: string;
+}
+
+/** The owner's picked calendar on a room screen: the next events today and tomorrow, or why there are none. */
+export interface HouseRoomScreenCalendar {
+  name: string;
+  events: HouseRoomScreenCalendarEvent[];
+  problem: 'unavailable' | null;
 }
 
 export type HouseRoomScreenAction =
@@ -487,6 +552,9 @@ export interface HouseRoomScreenState {
   weather: HouseOutsideWeather | null;
   camera: HouseRoomScreenCamera | null;
   sourcesNotAnswering: HouseSourceNotAnswering[];
+  doors: HouseDoorSummary[];
+  pickedScenes: HouseRoomScreenPickedScene[];
+  calendar: HouseRoomScreenCalendar | null;
 }
 
 export interface HouseRoomScreenActResult {
@@ -512,6 +580,8 @@ export interface HouseRoomScreenLiveUpdate {
     sourcesNotAnswering?: HouseSourceNotAnswering[] | undefined;
   } | null;
   sourcesNotAnswering?: HouseSourceNotAnswering[] | undefined;
+  /** The doors the owner put on the screen, when they changed (null: none on it). */
+  doors?: HouseDoorSummary[] | null | undefined;
 }
 
 /**
@@ -565,6 +635,7 @@ export function applyRoomScreenLiveUpdate(
   const nextWeather = frame.summary !== undefined ? frame.summary.outsideWeather : state.weather;
   const nextOutages =
     frame.watchedRoom?.sourcesNotAnswering ?? frame.sourcesNotAnswering ?? state.sourcesNotAnswering;
+  const nextDoors = frame.doors !== undefined ? (frame.doors ?? []) : state.doors;
 
   return {
     state: {
@@ -574,6 +645,7 @@ export function applyRoomScreenLiveUpdate(
       devices: nextDevices,
       weather: nextWeather,
       sourcesNotAnswering: nextOutages,
+      doors: nextDoors,
     },
     needsReload,
   };
@@ -613,6 +685,26 @@ export interface RoomScreenBlindWidget {
   stopAction: HouseRoomScreenAction | null;
 }
 
+export interface RoomScreenDoorCommandWidget {
+  command: HouseRoomScreenDoorCommand;
+  /** Asked about on the screen first (open, unlock). */
+  confirm: boolean;
+}
+
+export interface RoomScreenDoorWidget {
+  deviceId: string;
+  capabilityId: string;
+  name: string;
+  roomName: string | null;
+  doorKind: HouseDoorKind;
+  open: boolean | null;
+  locked: boolean | null;
+  available: boolean;
+  stale: boolean;
+  canAct: boolean;
+  commands: RoomScreenDoorCommandWidget[];
+}
+
 export interface RoomScreenWidgetModel {
   unassigned: boolean;
   roomName: string | null;
@@ -622,6 +714,36 @@ export interface RoomScreenWidgetModel {
   weather: HouseOutsideWeather | null;
   camera: HouseRoomScreenCamera | null;
   outages: HouseSourceNotAnswering[];
+  doors: RoomScreenDoorWidget[];
+  pickedScenes: HouseRoomScreenPickedScene[];
+  calendar: HouseRoomScreenCalendar | null;
+}
+
+const ROOM_SCREEN_DOOR_COMMANDS: ReadonlySet<string> = new Set(['lock', 'unlock', 'open', 'close', 'stop']);
+
+/** The doors the owner put on the screen as tiles: their state and the commands the screen may send now. */
+export function roomScreenDoorWidgets(doors: readonly HouseDoorSummary[]): RoomScreenDoorWidget[] {
+  return doors.map((door) => {
+    const commands = door.actions
+      .filter((a) => ROOM_SCREEN_DOOR_COMMANDS.has(a.kind))
+      .map((a) => ({
+        command: a.kind as HouseRoomScreenDoorCommand,
+        confirm: HOUSE_ROOM_SCREEN_CONFIRMED_COMMANDS.has(a.kind),
+      }));
+    return {
+      deviceId: door.deviceId,
+      capabilityId: door.capabilityId,
+      name: door.name,
+      roomName: door.roomName,
+      doorKind: door.doorKind,
+      open: door.open,
+      locked: door.locked,
+      available: door.available,
+      stale: door.stale,
+      canAct: door.canAct && door.available && commands.length > 0,
+      commands,
+    };
+  });
 }
 
 function widgetLabel(dev: ProjectedHouseDevice, cap: ProjectedHouseCapability, kindCount: number): string {
@@ -691,6 +813,9 @@ export function roomScreenWidgets(state: HouseRoomScreenState): RoomScreenWidget
     weather: state.weather,
     camera: state.camera,
     outages: state.sourcesNotAnswering,
+    doors: roomScreenDoorWidgets(state.doors ?? []),
+    pickedScenes: state.pickedScenes ?? [],
+    calendar: state.calendar ?? null,
   };
 }
 
@@ -855,4 +980,70 @@ export const FIXTURE_ROOM_SCREEN_STATE: HouseRoomScreenState = {
     available: true,
   },
   sourcesNotAnswering: [],
+  doors: [
+    {
+      deviceId: 'hdv_gate01',
+      capabilityId: 'hcp_gate01',
+      roomId: null,
+      roomName: 'Garden',
+      name: 'Gate',
+      doorKind: 'cover',
+      open: false,
+      locked: null,
+      alarmState: null,
+      needsCode: false,
+      available: true,
+      stale: false,
+      canAct: true,
+      actions: [
+        { kind: 'open', asksFirst: true },
+        { kind: 'close', asksFirst: false },
+      ],
+    },
+    {
+      deviceId: 'hdv_frontlock01',
+      capabilityId: 'hcp_frontlock01',
+      roomId: null,
+      roomName: 'Hall',
+      name: 'Front door',
+      doorKind: 'lock',
+      open: null,
+      locked: true,
+      alarmState: null,
+      needsCode: false,
+      available: true,
+      stale: false,
+      canAct: true,
+      actions: [{ kind: 'unlock', asksFirst: true }],
+    },
+  ],
+  pickedScenes: [
+    { id: 'hsc_morning01', name: 'Good morning', roomName: null, actionCount: 6 },
+    { id: 'hsc_evening01', name: 'Good evening', roomName: null, actionCount: 9 },
+  ],
+  calendar: {
+    name: 'Family',
+    events: [
+      {
+        start: '2026-10-21T20:30:00.000Z',
+        end: '2026-10-21T21:00:00.000Z',
+        allDay: false,
+        title: 'Put the bins out',
+      },
+      { start: '2026-10-22', end: '2026-10-23', allDay: true, title: 'Mara’s birthday' },
+      {
+        start: '2026-10-22T06:15:00.000Z',
+        end: '2026-10-22T07:00:00.000Z',
+        allDay: false,
+        title: 'Tijn’s swimming lesson',
+      },
+      {
+        start: '2026-10-22T16:30:00.000Z',
+        end: '2026-10-22T18:00:00.000Z',
+        allDay: false,
+        title: 'Dinner at Anna’s',
+      },
+    ],
+    problem: null,
+  },
 };

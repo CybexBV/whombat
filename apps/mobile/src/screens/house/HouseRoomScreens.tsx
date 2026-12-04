@@ -1,11 +1,13 @@
 /**
  * Room screens in House settings on the phone: the rows (each screen, what it shows, Change; Add a room screen while
- * another fits) and the page that adds one with the six letters the tablet shows, or changes its name, room and camera
- * still and removes it. Owner only, as all of House settings; hidden when the box has no room screens.
+ * another fits) and the page that adds one with the six letters the tablet shows, or changes its name, room, camera
+ * still, the doors and whole-house scenes it shows and its calendar, and removes it. Owner only, as all of House
+ * settings; hidden when the box has no room screens.
  */
 import {
   formatRoomScreenLine,
   HOUSE_ROOM_SCREENS_MAX,
+  houseRoomScreenPicksAvailable,
   houseRoomScreensWords,
   roomScreenErrorText,
   roomScreenLettersComplete,
@@ -14,8 +16,20 @@ import {
   roomScreenName,
   roomScreenRemoveBody,
 } from '@whombat/client/house-room-screens';
-import { useHouseRoomScreenActions, useHouseRoomScreens } from '@whombat/client/house-room-screens/react';
-import type { HouseRoomScreen } from '@whombat/core';
+import {
+  useHouseRoomScreenActions,
+  useHouseRoomScreenCalendars,
+  useHouseRoomScreens,
+} from '@whombat/client/house-room-screens/react';
+import { useSessionProtocol } from '@whombat/client/react';
+import {
+  HOUSE_ROOM_SCREEN_DOORS_MAX,
+  HOUSE_ROOM_SCREEN_SCENES_MAX,
+  type HouseRoomScreen,
+  type HouseRoomScreenCalendarAccount,
+  type HouseRoomScreenDoorOption,
+  type HouseRoomScreenSceneOption,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { useEffect, useState } from 'react';
 import { TextInput, View } from 'react-native';
@@ -153,6 +167,9 @@ export function HouseRoomScreenPage({
   const list = useHouseRoomScreens(burrow);
   const actions = useHouseRoomScreenActions(burrow);
   const screen = page.kind === 'change' ? list.data?.screens.find((s) => s.id === page.screenId) : undefined;
+  // Doors, whole-house scenes and a calendar go on a screen once it is added, on a box that has them.
+  const picks = houseRoomScreenPicksAvailable(useSessionProtocol()) && page.kind === 'change';
+  const calendars = useHouseRoomScreenCalendars(burrow, { enabled: picks });
   // A screen removed elsewhere meanwhile: back to the list, which no longer has it.
   const gone = page.kind === 'change' && Boolean(list.data) && !screen;
   useEffect(() => {
@@ -182,6 +199,16 @@ export function HouseRoomScreenPage({
       screen={screen ?? null}
       rooms={rooms}
       cameras={list.data?.cameras ?? []}
+      picks={
+        picks
+          ? {
+              doors: list.data?.doors ?? [],
+              scenes: list.data?.scenes ?? [],
+              calendars: calendars.data?.accounts ?? null,
+              calendarsFailed: calendars.isError,
+            }
+          : null
+      }
       busy={actions.add.isPending || actions.update.isPending || actions.remove.isPending}
       onCancel={onDone}
       onAdd={async (input) => {
@@ -203,11 +230,26 @@ export function HouseRoomScreenPage({
   );
 }
 
+/** What the owner may put on a screen besides its room; null on a box without them, or while adding one. */
+interface PickChoices {
+  doors: readonly HouseRoomScreenDoorOption[];
+  scenes: readonly HouseRoomScreenSceneOption[];
+  /** The owner's calendars; null while they load. */
+  calendars: readonly HouseRoomScreenCalendarAccount[] | null;
+  calendarsFailed: boolean;
+}
+
+/** A calendar choice as the form keeps it: its account and calendar, or empty for none. */
+function calendarKey(pick: { connectionId: string; calendarId: string } | null | undefined): string {
+  return pick ? `${pick.connectionId}\n${pick.calendarId}` : '';
+}
+
 function RoomScreenForm({
   locale,
   screen,
   rooms,
   cameras,
+  picks,
   busy,
   onCancel,
   onAdd,
@@ -218,6 +260,7 @@ function RoomScreenForm({
   screen: HouseRoomScreen | null;
   rooms: readonly { id: string; name: string }[];
   cameras: readonly { deviceId: string; name: string; roomName: string | null }[];
+  picks: PickChoices | null;
   busy: boolean;
   onCancel: () => void;
   onAdd: (input: {
@@ -231,6 +274,9 @@ function RoomScreenForm({
     name: string;
     roomId?: string;
     cameraDeviceId: string | null;
+    doorDeviceIds?: string[];
+    sceneIds?: string[];
+    calendar?: { connectionId: string; calendarId: string } | null;
   }) => Promise<void>;
   onRemove: (screen: HouseRoomScreen) => Promise<void>;
 }) {
@@ -241,17 +287,26 @@ function RoomScreenForm({
   const [name, setName] = useState(screen?.name ?? '');
   const [roomId, setRoomId] = useState(screen?.roomId ?? '');
   const [cameraId, setCameraId] = useState(screen?.cameraDeviceId ?? '');
+  const [doorIds, setDoorIds] = useState<readonly string[]>(screen?.doorDeviceIds ?? []);
+  const [sceneIds, setSceneIds] = useState<readonly string[]>(screen?.sceneIds ?? []);
+  const [calendar, setCalendar] = useState(calendarKey(screen?.calendar));
   const [lettersProblem, setLettersProblem] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const savedDoors = screen?.doorDeviceIds ?? [];
+  const savedScenes = screen?.sceneIds ?? [];
+  const savedCalendar = calendarKey(screen?.calendar);
   useUnsavedChanges(
     !sameDraft(
-      { letters, name, roomId, cameraId },
+      { letters, name, roomId, cameraId, doorIds: doorIds.join(), sceneIds: sceneIds.join(), calendar },
       {
         letters: '',
         name: screen?.name ?? '',
         roomId: screen?.roomId ?? '',
         cameraId: screen?.cameraDeviceId ?? '',
+        doorIds: savedDoors.join(),
+        sceneIds: savedScenes.join(),
+        calendar: savedCalendar,
       },
     ),
   );
@@ -282,11 +337,18 @@ function RoomScreenForm({
     if (!roomId) return setProblem(w.needRoom);
     try {
       if (screen) {
+        // Only what changed: a pick the house dropped meanwhile never stops the name or room from saving.
+        const [connectionId, calendarId] = calendar.split('\n');
         await onSave({
           screenId: screen.id,
           name: cleanName,
           ...(roomId !== screen.roomId ? { roomId } : {}),
           cameraDeviceId: cameraId || null,
+          ...(picks && doorIds.join() !== savedDoors.join() ? { doorDeviceIds: [...doorIds] } : {}),
+          ...(picks && sceneIds.join() !== savedScenes.join() ? { sceneIds: [...sceneIds] } : {}),
+          ...(picks && calendar !== savedCalendar
+            ? { calendar: connectionId && calendarId ? { connectionId, calendarId } : null }
+            : {}),
         });
       } else {
         await onAdd({ code: letters, name: cleanName, roomId, cameraDeviceId: cameraId || null });
@@ -408,8 +470,86 @@ function RoomScreenForm({
         </View>
       ) : null}
 
+      {picks ? (
+        <>
+          <PickChips
+            title={w.doors}
+            hint={w.doorsHint}
+            empty={w.noDoorOptions}
+            max={HOUSE_ROOM_SCREEN_DOORS_MAX}
+            maxWords={w.pickMax}
+            labelWords={w.pickLabel}
+            options={picks.doors.map((d) => ({
+              id: d.deviceId,
+              name: d.roomName ? `${d.name} · ${d.roomName}` : d.name,
+              label: d.name,
+            }))}
+            picked={doorIds}
+            onChange={setDoorIds}
+          />
+          <PickChips
+            title={w.scenes}
+            hint={w.scenesHint}
+            empty={w.noSceneOptions}
+            max={HOUSE_ROOM_SCREEN_SCENES_MAX}
+            maxWords={w.pickMax}
+            labelWords={w.pickLabel}
+            options={picks.scenes.map((sc) => ({
+              id: sc.sceneId,
+              name: `${sc.name} · ${sc.roomName ?? w.wholeHouse}`,
+              label: sc.name,
+            }))}
+            picked={sceneIds}
+            onChange={setSceneIds}
+          />
+          <View style={{ gap: 6 }}>
+            {label(w.calendar)}
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              <Button
+                label={w.noCalendar}
+                variant={calendar === '' ? 'primary' : 'secondary'}
+                accessibilityLabel={`${w.calendar}: ${w.noCalendar}`}
+                accessibilityState={{ selected: calendar === '' }}
+                onPress={() => setCalendar('')}
+              />
+              {/* The saved calendar stays a choice while the owner's calendars load or can't be read. */}
+              {screen?.calendar &&
+              !(picks.calendars ?? []).some((a) => a.connectionId === screen.calendar?.connectionId) ? (
+                <Button
+                  label={screen.calendar.name}
+                  variant={calendar === savedCalendar ? 'primary' : 'secondary'}
+                  accessibilityState={{ selected: calendar === savedCalendar }}
+                  onPress={() => setCalendar(savedCalendar)}
+                />
+              ) : null}
+              {(picks.calendars ?? []).flatMap((account) =>
+                account.calendars.map((cal) => {
+                  const key = calendarKey({ connectionId: account.connectionId, calendarId: cal.id });
+                  return (
+                    <Button
+                      key={key}
+                      label={interpolate(w.calendarOption, { calendar: cal.name, account: account.email })}
+                      variant={calendar === key ? 'primary' : 'secondary'}
+                      accessibilityState={{ selected: calendar === key }}
+                      onPress={() => setCalendar(key)}
+                    />
+                  );
+                }),
+              )}
+            </View>
+            <Text size={12.5} color={theme.colors.mut}>
+              {picks.calendarsFailed
+                ? w.calendarsFailed
+                : picks.calendars !== null && picks.calendars.length === 0
+                  ? w.noCalendars
+                  : w.calendarHint}
+            </Text>
+          </View>
+        </>
+      ) : null}
+
       <Text size={13} color={theme.colors.mut}>
-        {w.whatItShows}
+        {picks ? w.whatItShowsPicks : w.whatItShows}
       </Text>
 
       <View style={{ flexDirection: 'row', gap: 8, justifyContent: 'flex-end' }}>
@@ -461,6 +601,65 @@ function RoomScreenForm({
           )}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/**
+ * Doors or scenes for a screen, one chip each, in the order the owner chose them. At most `max`: the rest wait until
+ * one is taken off.
+ */
+function PickChips({
+  title,
+  hint,
+  empty,
+  max,
+  maxWords,
+  labelWords,
+  options,
+  picked,
+  onChange,
+}: {
+  title: string;
+  hint: string;
+  empty: string;
+  max: number;
+  maxWords: string;
+  labelWords: string;
+  options: readonly { id: string; name: string; label: string }[];
+  picked: readonly string[];
+  onChange: (next: readonly string[]) => void;
+}) {
+  const theme = useTheme();
+  const full = picked.length >= max;
+  return (
+    <View style={{ gap: 6 }}>
+      <Text size={13} weight={600} color={theme.colors.mut}>
+        {title}
+      </Text>
+      {options.length > 0 ? (
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          {options.map((option) => {
+            const on = picked.includes(option.id);
+            return (
+              <Button
+                key={option.id}
+                label={option.name}
+                variant={on ? 'primary' : 'secondary'}
+                accessibilityLabel={interpolate(labelWords, { name: option.label })}
+                accessibilityState={{ selected: on, disabled: !on && full }}
+                disabled={!on && full}
+                onPress={() =>
+                  onChange(on ? picked.filter((id) => id !== option.id) : [...picked, option.id])
+                }
+              />
+            );
+          })}
+        </View>
+      ) : null}
+      <Text size={12.5} color={theme.colors.mut}>
+        {options.length === 0 ? empty : full ? `${hint} ${interpolate(maxWords, { count: max })}` : hint}
+      </Text>
     </View>
   );
 }
