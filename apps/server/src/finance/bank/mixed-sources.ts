@@ -199,17 +199,18 @@ export async function fileMeetsLink(
 
 /**
  * The guard for the link's first day after a statement file: true when a line on that day may be one the file holds
- * on its last day (`meetUnclear`). The reader weighs it before the bank's balance (`../bank-link/settle.ts`), and the
- * store again under the lock.
+ * on its last days, `fileFrom`…`fileTo` (`meetUnclear`): its last whole day, and the day it names as its end when it
+ * ends at the midnight that starts it. The reader weighs it before the bank's balance (`../bank-link/settle.ts`), and
+ * the store again under the lock.
  */
 export async function linkMeetsFile(
   db: Reader,
   bankAccountId: string,
-  fileLastDay: FinanceDate,
+  [fileFrom, fileTo]: [FinanceDate, FinanceDate],
   linkFirstDay: readonly MixedLine[],
 ): Promise<boolean> {
   if (linkFirstDay.length === 0) return false;
-  const fileLines = await storedLinesOn(db, bankAccountId, fileLastDay, fileLastDay, 'file');
+  const fileLines = await storedLinesOn(db, bankAccountId, fileFrom, fileTo, 'file');
   return meetUnclear(fileLines, linkFirstDay);
 }
 

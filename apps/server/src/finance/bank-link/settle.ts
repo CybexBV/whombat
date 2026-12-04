@@ -20,7 +20,8 @@
  *   waits.
  * - A statement file that ends partway through its last day (its end before that day's last second) leaves the rest of
  *   that day to nobody: the link doesn't join after it, and once it would, the account is behind (`partial`) until a
- *   statement that runs to the end of a day is in.
+ *   statement that runs to the end of a day is in. One that ends at the midnight starting its last named day covers the
+ *   day before whole (`statementEnd`).
  * - The feed's first day after a statement file can't hold a line that may be one the file has on its last day, a day
  *   apart (`../bank/mixed-sources.ts`): weighed before the balance, so the account says its days overlap the file
  *   (`overlap`) rather than that a line is missing.
@@ -65,37 +66,63 @@ export const SAME_RUN_MS = 60 * 60_000;
 /** Where the feed opens: the last statement in the books, or the day the link started from without one. */
 export interface Opening {
   kind: 'statement' | 'start';
-  /** The last day it covers: the feed starts the day after. */
+  /** The last day it covers (`statementEnd`): the feed starts the day after. */
   toDate: FinanceDate;
-  /**
-   * When the statement ends by the bank's own time (a file's `ToDtTm`), in milliseconds as the file was read (a time
-   * without a zone as if it were UTC); null when it gave only days.
-   */
+  /** Whether it covers that day to its end; absent: it does. */
+  whole?: boolean;
+  closing: number;
+}
+
+/** A statement's end as it is stored: its last named day, and the time its file gives for the end, if any. */
+export interface StoredEnd {
+  toDate: FinanceDate;
+  /** In milliseconds as the file was read (a time without a zone as if it were UTC); null when it gave only days. */
   toAt?: number | null;
   /** Whether that time was written without a zone; null when not known (a statement stored before it was kept). */
   toLocal?: boolean | null;
-  closing: number;
 }
 
 const parts = (day: FinanceDate) => day.split('-').map(Number) as [number, number, number];
 
 /**
- * Whether a statement covers its last day to the end, as its file writes its end: it gave no time (its days are whole),
- * or it ends at that day's last second (23:59:59) or later, midnight after it included. Nothing short of that: a file
- * that ends at 23:59:00 leaves the last minute to nobody. A time written with a zone is that instant in Brussels; one
- * without is a Brussels clock reading (kept as if UTC, so its UTC fields are what the file wrote); one of a statement
- * stored before that was kept counts as whole only when it is whole read either way.
+ * The last day a statement covers and whether it covers that day to its end, as its file writes its end. Without a time
+ * its days are whole. An end at the midnight that starts its last named day (`00:00:00`, an end that isn't part of the
+ * statement) covers the day before whole. Otherwise the named day is whole only from its last second (23:59:59) on: a
+ * file that ends at 23:59:00 leaves the last minute to nobody. A time written with a zone is that instant in Brussels;
+ * one without is a Brussels clock reading (kept as if UTC, so its UTC fields are what the file wrote). For an end stored
+ * before that was kept, the day is whole when the end is whole as a clock reading, or when as an instant it falls in
+ * the day's last second in Brussels, as a bank writes it with its zone (`23:59:59+01:00`); midnight either way starts
+ * the day.
  */
-export function wholeLastDay(opening: Pick<Opening, 'toDate' | 'toAt' | 'toLocal'>): boolean {
-  if (opening.toAt === null || opening.toAt === undefined) return true;
-  const [year, month, day] = parts(opening.toDate);
-  const [y, m, d] = parts(addDays(opening.toDate, 1));
-  const asInstant =
-    opening.toAt >= zonedInstant({ year: y, month: m, day: d }, '00:00', BRUSSELS).getTime() - 1000;
-  const asClock = opening.toAt >= Date.UTC(year, month - 1, day, 23, 59, 59);
-  if (opening.toLocal === true) return asClock;
-  if (opening.toLocal === false) return asInstant;
-  return asInstant && asClock;
+export function statementEnd({ toDate, toAt, toLocal }: StoredEnd): { toDate: FinanceDate; whole: boolean } {
+  if (toAt === null || toAt === undefined) return { toDate, whole: true };
+  const [year, month, day] = parts(toDate);
+  const [y, m, d] = parts(addDays(toDate, 1));
+  const clock = { start: Date.UTC(year, month - 1, day), end: Date.UTC(y, m - 1, d) };
+  const instant = {
+    start: zonedInstant({ year, month, day }, '00:00', BRUSSELS).getTime(),
+    end: zonedInstant({ year: y, month: m, day: d }, '00:00', BRUSSELS).getTime(),
+  };
+  const startsDay =
+    toLocal === true
+      ? toAt === clock.start
+      : toLocal === false
+        ? toAt === instant.start
+        : toAt === clock.start || toAt === instant.start;
+  if (startsDay) return { toDate: addDays(toDate, -1), whole: true };
+  const asClock = toAt >= clock.end - 1000;
+  const asInstant = toAt >= instant.end - 1000;
+  const lastSecond = asInstant && toAt < instant.end;
+  return {
+    toDate,
+    whole: toLocal === true ? asClock : toLocal === false ? asInstant : asClock || lastSecond,
+  };
+}
+
+/** The last day a statement covers whole: its last day, or the day before when it stops partway (`statementEnd`). */
+export function lastWholeDayOf(end: StoredEnd): FinanceDate {
+  const { toDate, whole } = statementEnd(end);
+  return whole ? toDate : addDays(toDate, -1);
 }
 
 export interface SettleInput {
@@ -214,7 +241,7 @@ export function settle(input: SettleInput): Settled {
   const needs = opening ? addDays(opening.toDate, 1) : addDays(settled, 1);
   if (opening && needs > settled) return { kind: 'current', settled };
   // Joined after a statement that stops partway through its last day, the rest of that day would belong to nobody.
-  if (opening?.kind === 'statement' && !wholeLastDay(opening))
+  if (opening?.kind === 'statement' && opening.whole === false)
     return { kind: 'behind', behind: 'partial', settled };
   // Before the business's first day there is nothing to start from yet.
   if (!opening && settled < addDays(input.startDate, -1)) return { kind: 'current', settled };

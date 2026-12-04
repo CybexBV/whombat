@@ -62,9 +62,16 @@ export function camt(
   days: [string, string],
   balances: [string, string],
   entries: string,
-  /** The statement's end time on its last day, as its file writes it (default the day's last second). */
-  endsAt = '23:59:59',
+  /**
+   * The statement's end time on its last day, as its file writes it (default the day's last second); null for days
+   * only (`FrDt`, `ToDt`).
+   */
+  endsAt: string | null = '23:59:59',
 ): Buffer {
+  const range =
+    endsAt === null
+      ? `<FrDt>${days[0]}</FrDt><ToDt>${days[1]}</ToDt>`
+      : `<FrDtTm>${days[0]}T00:00:00</FrDtTm><ToDtTm>${days[1]}T${endsAt}</ToDtTm>`;
   const balance = (code: string, amount: string) =>
     `<Bal><Tp><CdOrPrtry><Cd>${code}</Cd></CdOrPrtry></Tp><Amt Ccy="EUR">${amount}</Amt><CdtDbtInd>CRDT</CdtDbtInd></Bal>`;
   return Buffer.from(`<?xml version="1.0" encoding="UTF-8"?>
@@ -72,7 +79,7 @@ export function camt(
   <GrpHdr><MsgId>${id}-MSG</MsgId><CreDtTm>${days[1]}T06:00:00</CreDtTm></GrpHdr>
   <Stmt>
     <Id>${id}</Id>
-    <FrToDt><FrDtTm>${days[0]}T00:00:00</FrDtTm><ToDtTm>${days[1]}T${endsAt}</ToDtTm></FrToDt>
+    <FrToDt>${range}</FrToDt>
     <Acct><Id><IBAN>${iban}</IBAN></Id><Ccy>EUR</Ccy></Acct>
     ${balance('OPBD', balances[0])}
     ${balance('CLBD', balances[1])}

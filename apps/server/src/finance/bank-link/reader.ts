@@ -53,7 +53,7 @@ import { BankLinkError, type ListGuard, type PontoPage } from './ponto';
 import type { PontoAccount, PontoSync } from './ponto-read';
 import { type BankLinkReader, openCredentials, openReader } from './provider';
 import { brusselsDay, consentAt, RETRY_AFTER_MS, readDue, readSlots } from './schedule';
-import { type LinkWait, pendingInBalance, settle, wholeLastDay } from './settle';
+import { type LinkWait, pendingInBalance, settle } from './settle';
 
 /** How often the reader looks whether a link is due. */
 const TICK_MS = 10 * 60_000;
@@ -494,10 +494,11 @@ export class FinanceBankLinkReader {
       const opening = await openingOf(this.services.db, bank.id, start);
       if (opening === 'unknown') return behind('overlap');
       if (opening === 'unfinished') return behind('unfinished');
-      // What the statement file the feed opens after holds on its last day, for the feed's first-day check.
+      // What the statement file the feed opens after holds on its last days, for the feed's first-day check: its last
+      // whole day, through the day it names when it ends at the midnight starting that day.
       const fileLastDay =
-        opening?.kind === 'statement' && (await fileEndsOn(this.services.db, bank.id, opening.toDate))
-          ? await storedLinesOn(this.services.db, bank.id, opening.toDate, opening.toDate, 'file')
+        opening?.kind === 'statement' && (await fileEndsOn(this.services.db, bank.id, opening.named))
+          ? await storedLinesOn(this.services.db, bank.id, opening.toDate, opening.named, 'file')
           : null;
       const result = settle({
         iban: bank.iban,
@@ -539,7 +540,7 @@ export class FinanceBankLinkReader {
         const checked = opening && result.settled && addDays(opening.toDate, 1) <= result.settled;
         const file =
           opening?.kind === 'statement'
-            ? wholeLastDay(opening)
+            ? opening.whole
               ? opening.toDate
               : addDays(opening.toDate, -1)
             : undefined;
@@ -649,6 +650,8 @@ export class FinanceBankLinkReader {
           after: {
             kind: pass.opening.kind,
             toDate: pass.opening.toDate,
+            whole: pass.opening.whole,
+            toAt: pass.opening.toAt === null ? null : new Date(pass.opening.toAt).toISOString(),
             closing: pass.opening.closing,
             statementId: pass.opening.statementId,
           },

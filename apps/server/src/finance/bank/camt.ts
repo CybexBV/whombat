@@ -376,6 +376,7 @@ type StoredStatement = Pick<
   | 'toDate'
   | 'fromAt'
   | 'toAt'
+  | 'toAtLocal'
   | 'currency'
   | 'openingBalance'
   | 'closingBalance'
@@ -398,6 +399,7 @@ async function storedStatement(
       toDate: t.toDate,
       fromAt: t.fromAt,
       toAt: t.toAt,
+      toAtLocal: t.toAtLocal,
       currency: t.currency,
       openingBalance: t.openingBalance,
       closingBalance: t.closingBalance,
@@ -1129,10 +1131,16 @@ async function statementTarget(
   if (known) {
     // The same statement: the lines of it still missing go in, those there are skipped. Stored from this file before
     // its fingerprint was kept, it gets it now (the same bytes say the same); each end it was stored without a time
-    // for gets the one its file gives, the start and the end each on their own.
+    // for gets the one its file gives, the start and the end each on their own; an end stored before how it was
+    // written was kept learns that from a file that gives the same end.
+    const sameEnd =
+      known.toAt !== null && head.toAt != null && atOf(head.toAt)?.getTime() === known.toAt.getTime();
     const times = {
       ...(known.fromAt === null && head.fromAt ? { fromAt: atOf(head.fromAt) } : {}),
       ...(known.toAt === null && head.toAt ? { toAt: atOf(head.toAt), toAtLocal: head.toLocal ?? null } : {}),
+      ...(sameEnd && known.toAtLocal === null && typeof head.toLocal === 'boolean'
+        ? { toAtLocal: head.toLocal }
+        : {}),
     };
     if (known.fingerprint === null || Object.keys(times).length > 0)
       await tx

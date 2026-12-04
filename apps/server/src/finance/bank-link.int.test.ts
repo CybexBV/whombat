@@ -303,6 +303,119 @@ describe('the bank link', () => {
     });
   });
 
+  it('reads an end stored before how it was written was kept as whole at the day’s last second, and a repeat says how', async () => {
+    const older = async (name: string, endsAt: string) => {
+      const e = await w.setup(name, {}, { statement: false });
+      const bytes = camt(
+        e.iban,
+        `${name}-NOV`,
+        ['2026-11-21', '2026-11-24'],
+        ['990.00', '1000.00'],
+        entry('10.00', 'CRDT', '2026-11-24', `${name}-1`, 'Avond'),
+        endsAt,
+      );
+      await w.importCamt(e.adminId, bytes);
+      // As a statement imported before the release that keeps how its end was written.
+      await t.services.db
+        .update(financeBankStatements)
+        .set({ toAtLocal: null })
+        .where(eq(financeBankStatements.bankAccountId, e.bankAccountId));
+      await w.read(e, '2026-11-30T09:00:00.000Z');
+      return { e, bytes, view: await w.accountOf(e, '2026-11-30T09:00:00.000Z') };
+    };
+    const local = async (bankAccountId: string) =>
+      (
+        await t.services.db
+          .select({ local: financeBankStatements.toAtLocal })
+          .from(financeBankStatements)
+          .where(eq(financeBankStatements.bankAccountId, bankAccountId))
+      ).map((r) => r.local);
+    // 23:59:59+01:00 is the day's last second in Brussels; noon stops partway, read either way.
+    const zoned = await older('Link older zoned', '23:59:59+01:00');
+    expect(zoned.view).toMatchObject({ status: 'current', through: '2026-11-25' });
+    const noon = await older('Link older noon', '12:00:00+01:00');
+    expect(noon.view).toMatchObject({ status: 'behind', behind: 'partial' });
+    // The same statement exported again an hour later says its end was written with a zone.
+    await w.importCamt(
+      noon.e.adminId,
+      Buffer.from(noon.bytes.toString().replace('T06:00:00</CreDtTm>', 'T07:00:00</CreDtTm>')),
+    );
+    expect(await local(noon.e.bankAccountId)).toEqual([false]);
+  });
+
+  it('takes the day after a file that ends at the midnight starting the last day it names', async () => {
+    const s = await w.setup(
+      'Link midnight',
+      { synchronizedAt: '2026-12-06T07:31:00.000Z' },
+      { statement: false },
+    );
+    // `ToDtTm` 2026-12-01T00:00:00+01:00: the file ends with 30 November, so 1 December is the link's.
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Link midnight-NOV',
+        ['2026-11-21', '2026-12-01'],
+        ['990.00', '1000.00'],
+        entry('10.00', 'CRDT', '2026-11-30', 'MN-1', 'November'),
+        '00:00:00+01:00',
+      ),
+    );
+    s.ponto.book(s.account.id, line('tx-dec', '2026-12-01', '-20.00'));
+    s.account.balance = '980.00';
+    expect(await w.read(s, '2026-12-06T09:00:00.000Z')).toMatchObject({ problem: null, lines: 1 });
+    expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-dec']);
+    expect(await w.accountOf(s, '2026-12-06T09:00:00.000Z')).toMatchObject({
+      status: 'current',
+      through: '2026-12-01',
+    });
+  });
+
+  it('stores no link day after a file whose end a repeat import gave between the read and the store', async () => {
+    const s = await w.setup('Link end came in', {}, { statement: false });
+    const file = (endsAt: string | null) =>
+      camt(
+        s.iban,
+        'Link end came in-NOV',
+        ['2026-11-21', '2026-11-24'],
+        ['990.00', '1000.00'],
+        entry('10.00', 'CRDT', '2026-11-24', 'EC-1', 'Ochtend'),
+        endsAt,
+      );
+    await w.importCamt(s.adminId, file(null));
+    // A €5 debit and its refund that afternoon, which a file ending at noon leaves to nobody; €20 on the 25th.
+    s.ponto.book(
+      s.account.id,
+      line('tx-debit', '2026-11-24T13:00:00.000Z', '-5.00'),
+      line('tx-refund', '2026-11-24T15:00:00.000Z', '5.00'),
+      line('tx-25', '2026-11-25', '20.00'),
+    );
+    s.account.balance = '1020.00';
+    // While the link stores the 25th, the same statement comes in again, now saying it ends at noon.
+    const pipeline = Object.create(t.services.pipeline) as typeof t.services.pipeline;
+    pipeline.commit = (async (cmd: { name: string }, ...rest: unknown[]) => {
+      if (cmd.name === 'finance_bank_link_store') await w.importCamt(s.adminId, file('12:00:00+01:00'));
+      return (t.services.pipeline.commit as (...a: unknown[]) => unknown).call(
+        t.services.pipeline,
+        cmd,
+        ...rest,
+      );
+    }) as typeof pipeline.commit;
+    const services = { ...t.services, pipeline } as Services;
+    setBankLinkReach(services, { fetch: s.ponto.fetch, base: s.ponto.base });
+    expect(
+      await new FinanceBankLinkReader(services).readLink(s.linkId, new Date('2026-11-30T09:00:00.000Z')),
+    ).toMatchObject({ statements: 0, lines: 0 });
+    expect(await w.linkLines(s.bankAccountId)).toEqual([]);
+    expect(await w.waitOf(s)).toMatchObject({ reason: 'moved' });
+    // The next read sees where the file ends.
+    await w.read(s, '2026-11-30T10:00:00.000Z');
+    expect(await w.accountOf(s, '2026-11-30T10:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'partial',
+    });
+  });
+
   it('weighs the balance only at its own time, and never lines whose pages Ponto fetched again while read', async () => {
     // Both of Ponto's fetches say 07:31, but the balance is from 06:45, before a €10 booked at 07:00.
     const s = await w.setup(

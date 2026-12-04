@@ -9,7 +9,7 @@ import { statementFingerprint } from '../bank/camt';
 import { BANK_LINK_FILE, bankLinkFile, isBankLinkFile, readBankLinkFile } from './envelope';
 import type { PontoTransaction } from './ponto-read';
 import { consentAt, readDue, readSlots, settledThrough } from './schedule';
-import { type SettleInput, settle } from './settle';
+import { type SettleInput, type StoredEnd, settle, statementEnd } from './settle';
 
 const IBAN = 'NL04VOOR0123456789';
 
@@ -280,50 +280,58 @@ describe('settling the link’s days', () => {
         { ...line('r', '2026-11-24', '5.00'), executionDate: '2026-11-24T15:00:00.000Z' },
       ],
     };
-    expect(
-      settle(
-        input({
-          ...afternoon,
-          opening: { kind: 'statement', toDate: '2026-11-24', toAt: noon, closing: 100_000 },
-        }),
-      ),
-    ).toEqual({ kind: 'behind', behind: 'partial', settled: '2026-11-25' });
-    const ending = (toAt: string, toLocal: boolean | null) =>
-      settle(
-        input({
-          ...afternoon,
-          opening: {
-            kind: 'statement',
-            toDate: '2026-11-24',
-            toAt: Date.parse(toAt),
-            toLocal,
-            closing: 100_000,
-          },
-        }),
-      ).kind;
-    // One that runs to the day's last second, or to midnight after it, is whole: written with a zone, as the clock in
-    // Brussels reads without one, and read either way when it isn't known which.
-    expect(ending('2026-11-24T22:59:59.000Z', false)).toBe('current');
-    expect(ending('2026-11-24T23:00:00.000Z', false)).toBe('current');
-    expect(ending('2026-11-24T23:59:59.000Z', true)).toBe('current');
-    expect(ending('2026-11-24T23:59:59.000Z', null)).toBe('current');
+    const ending = (end: StoredEnd) =>
+      settle(input({ ...afternoon, opening: { kind: 'statement', ...statementEnd(end), closing: 100_000 } }));
+    expect(ending({ toDate: '2026-11-24', toAt: noon, toLocal: false })).toEqual({
+      kind: 'behind',
+      behind: 'partial',
+      settled: '2026-11-25',
+    });
+    const at = (toAt: string, toLocal: boolean | null) =>
+      ending({ toDate: '2026-11-24', toAt: Date.parse(toAt), toLocal }).kind;
+    // One that runs to the day's last second is whole: written with a zone, as the clock in Brussels reads without one.
+    expect(at('2026-11-24T22:59:59.000Z', false)).toBe('current');
+    expect(at('2026-11-24T23:00:00.000Z', false)).toBe('current');
+    expect(at('2026-11-24T23:59:59.000Z', true)).toBe('current');
     // Anything short of it isn't: 23:59:00 leaves the last minute out, and 23:30 without a zone is 23:30 in Brussels.
-    expect(ending('2026-11-24T22:59:00.000Z', false)).toBe('behind');
-    expect(ending('2026-11-24T23:30:00.000Z', true)).toBe('behind');
-    expect(ending('2026-11-24T22:59:59.000Z', null)).toBe('behind');
+    expect(at('2026-11-24T22:59:00.000Z', false)).toBe('behind');
+    expect(at('2026-11-24T23:30:00.000Z', true)).toBe('behind');
+    // Stored before how it was written was kept: whole as a clock reading, or as an instant in the day's last second
+    // in Brussels, which is how a bank writes it with its zone (23:59:59+01:00); 23:59:00+01:00 and 23:30 aren't.
+    expect(at('2026-11-24T23:59:59.000Z', null)).toBe('current');
+    expect(at('2026-11-24T22:59:59.000Z', null)).toBe('current');
+    expect(at('2026-11-24T22:59:59.999Z', null)).toBe('current');
+    expect(at('2026-11-24T22:59:00.000Z', null)).toBe('behind');
+    expect(at('2026-11-24T23:30:00.000Z', null)).toBe('behind');
     // Said only once the link would join after it: a file of yesterday's morning waits for its day to settle.
     expect(
       settle(
         input({
           opening: {
             kind: 'statement',
-            toDate: '2026-11-28',
-            toAt: Date.parse('2026-11-28T11:00:00.000Z'),
+            ...statementEnd({ toDate: '2026-11-28', toAt: Date.parse('2026-11-28T11:00:00.000Z') }),
             closing: 100_000,
           },
         }),
       ),
     ).toEqual({ kind: 'current', settled: '2026-11-25' });
+  });
+
+  it('reads an end at the midnight that starts a file’s last named day as the whole day before', () => {
+    // `ToDtTm` 2026-11-25T00:00:00+01:00 is the end of the 24th: the link may take the 25th.
+    const whole = { toDate: '2026-11-24', whole: true };
+    expect(
+      statementEnd({ toDate: '2026-11-25', toAt: Date.parse('2026-11-24T23:00:00.000Z'), toLocal: false }),
+    ).toEqual(whole);
+    expect(
+      statementEnd({ toDate: '2026-11-25', toAt: Date.parse('2026-11-25T00:00:00.000Z'), toLocal: true }),
+    ).toEqual(whole);
+    for (const toAt of ['2026-11-24T23:00:00.000Z', '2026-11-25T00:00:00.000Z'])
+      expect(statementEnd({ toDate: '2026-11-25', toAt: Date.parse(toAt), toLocal: null })).toEqual(whole);
+    // A minute on is part of the 25th, which then stops partway.
+    expect(
+      statementEnd({ toDate: '2026-11-25', toAt: Date.parse('2026-11-24T23:01:00.000Z'), toLocal: false }),
+    ).toEqual({ toDate: '2026-11-25', whole: false });
   });
 
   it('puts a line booked late into its own day while that day is open, never into a day settled already', () => {

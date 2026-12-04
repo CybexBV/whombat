@@ -15,7 +15,7 @@ import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { financeBankAccounts, financeBankLinkAccounts, financeBankStatements } from '../../db/schema/index';
 import { complete } from './opening';
-import { wholeLastDay } from './settle';
+import { lastWholeDayOf } from './settle';
 
 const latest = (...days: (string | null | undefined)[]) =>
   days.reduce<string | null>((a, d) => (d && (a === null || d > a) ? d : a), null);
@@ -43,10 +43,11 @@ async function coveredUpTo(db: Db | Tx, bankAccountId: string, from: string | nu
   const spans: [string, string][] = [];
   for (const row of rows) {
     if (!(await complete(db, row))) continue;
-    const toDate = row.toDate as FinanceDate;
-    const end = wholeLastDay({ toDate, toAt: row.toAt?.getTime() ?? null, toLocal: row.toLocal })
-      ? toDate
-      : addDays(toDate, -1);
+    const end = lastWholeDayOf({
+      toDate: row.toDate as FinanceDate,
+      toAt: row.toAt?.getTime() ?? null,
+      toLocal: row.toLocal,
+    });
     if (end >= row.fromDate) spans.push([row.fromDate, end]);
   }
   spans.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));

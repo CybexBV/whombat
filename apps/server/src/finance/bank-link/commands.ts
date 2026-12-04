@@ -400,7 +400,8 @@ export const financeBankLinkState = financeCommand({
  * original, and its statements and lines through the same chunk path a statement file takes, with all its guards (a day
  * another statement holds in a way that can't be told apart refuses it all). It writes no import: the Imports list is
  * the files the owner imported. Under the lock it checks again that the read is still the owner's (`stale`), that the
- * feed still opens where the reader weighed it from, after a statement whose lines are all in (`moved`), and that the
+ * feed still opens where the reader weighed it from, after a statement whose lines are all in and that ends where it
+ * ended then (`moved`), and that the
  * link's first day can't hold a line a statement file has on its last (`overlap`), and that the consent hasn't ended
  * by the box's clock as it is under the lock (`consent`); it then stores nothing.
  */
@@ -414,10 +415,15 @@ export const financeBankLinkStore = financeCommand({
     bankAccountId: z.string().min(1).max(64),
     document: Staged,
     work: BankChunkWork,
-    /** Where the feed opened when the reader weighed the days: the statement (or the link's start) they follow. */
+    /**
+     * Where the feed opened when the reader weighed the days: the statement (or the link's start) they follow, the last
+     * day it covers and whether whole, and the end time it was stored with.
+     */
     after: z.object({
       kind: z.enum(['statement', 'start']),
       toDate: Day,
+      whole: z.boolean(),
+      toAt: z.string().datetime().nullable(),
       closing: z.number().int(),
       statementId: z.string().min(1).max(64).nullable(),
     }),
@@ -467,14 +473,19 @@ export const financeBankLinkStore = financeCommand({
         ? { day: row.startDay as FinanceDate, closing: row.startClosing }
         : null;
     const opening = await openingOf(tx, bank.id, start);
-    const after = { ...input.after, toDate: input.after.toDate as FinanceDate };
-    if (!sameOpening(opening, after)) return { status: 'moved' as const };
+    const after = {
+      ...input.after,
+      toDate: input.after.toDate as FinanceDate,
+      toAt: input.after.toAt === null ? null : Date.parse(input.after.toAt),
+    };
+    if (!sameOpening(opening, after) || opening === null || typeof opening === 'string')
+      return { status: 'moved' as const };
     // The link's first day, when it is the day after a statement file's last, can't hold a line the file has there.
     const head = input.work.statements[0];
     if (
       after.kind === 'statement' &&
       head?.fromDate === addDays(after.toDate, 1) &&
-      (await fileEndsOn(tx, bank.id, after.toDate))
+      (await fileEndsOn(tx, bank.id, opening.named))
     ) {
       const firstDay = input.work.lines
         .filter((l) => l.statement === 0 && l.bookingDate === head.fromDate)
@@ -484,7 +495,8 @@ export const financeBankLinkStore = financeCommand({
           bankRef: ownReference(l.bankRef),
           counterpartyIban: l.counterpartyIban,
         }));
-      if (await linkMeetsFile(tx, bank.id, after.toDate, firstDay)) return { status: 'overlap' as const };
+      if (await linkMeetsFile(tx, bank.id, [after.toDate, opening.named], firstDay))
+        return { status: 'overlap' as const };
     }
     const { document } = await storeDocument(tx, ctx, input.document, {
       kind: 'import',
