@@ -2379,3 +2379,104 @@ describe('lock actions inside Home Assistant scenes', () => {
     });
   });
 });
+
+describe('re-importing after a device moved off Home Assistant', () => {
+  it('resolves moved devices through originHaEntityId, originHaDeviceId and unambiguous originHaEntityIds', () => {
+    const movedLamp = {
+      ...cap('living_lamp', null, { kind: 'light', engine: 'native', deviceName: 'Living lamp' }),
+      originHaEntityId: 'light.living_lamp',
+    };
+    const movedHallViaDeviceList = cap('hall_light', null, {
+      kind: 'light',
+      engine: 'native',
+      deviceName: 'Hall light',
+    });
+    // Multi-relay device with two switches must not guess from device-level originHaEntityIds alone.
+    const relayA = {
+      ...cap('relay', null, { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      capabilityId: 'hcp_relay_a',
+    };
+    const relayB = {
+      ...cap('relay', null, { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      capabilityId: 'hcp_relay_b',
+    };
+
+    const movedCtx = ctx({
+      capabilities: [
+        movedLamp,
+        movedHallViaDeviceList,
+        relayA,
+        relayB,
+        cap('hall_motion', 'binary_sensor.hall_motion', {
+          kind: 'binary',
+          readOnly: true,
+          actedWith: null,
+          meta: { deviceClass: 'motion', unit: null, min: null, max: null, step: null },
+        }),
+      ],
+      devices: [
+        {
+          deviceId: 'hdv_living_lamp',
+          roomId: 'hrm_living',
+          deviceExternalId: 'hue-native-lamp-1',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_living_lamp',
+          originHaEntityIds: ['light.living_lamp'],
+        },
+        {
+          deviceId: 'hdv_hall_light',
+          roomId: 'hrm_hall',
+          deviceExternalId: 'hue-native-hall-1',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_hall_light',
+          originHaEntityIds: ['light.hall_light'],
+        },
+        {
+          deviceId: 'hdv_relay',
+          roomId: 'hrm_hall',
+          deviceExternalId: 'shelly-native-dual-1',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_dual_relay',
+          originHaEntityIds: ['switch.relay_a'],
+        },
+      ],
+    });
+
+    const snap = snapshot([
+      automation('by_entity', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'light.turn_on', target: { entity_id: 'light.living_lamp' } },
+      }),
+      automation('by_device_id', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'light.turn_on', target: { device_id: 'ha_dev_living_lamp' } },
+      }),
+      automation('by_device_origin_list', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'light.turn_on', target: { entity_id: 'light.hall_light' } },
+      }),
+      automation('ambiguous_relay', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_on', target: { entity_id: 'switch.relay_a' } },
+      }),
+    ]);
+
+    const bundle = translateHaMigrationSnapshot(snap, movedCtx);
+    expect(bundle.automationByEntityId.get('automation.by_entity')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.by_entity')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_living_lamp', capabilityId: 'hcp_living_lamp' }),
+    ]);
+    expect(bundle.automationByEntityId.get('automation.by_device_id')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.by_device_id')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_living_lamp', capabilityId: 'hcp_living_lamp' }),
+    ]);
+    expect(bundle.automationByEntityId.get('automation.by_device_origin_list')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.by_device_origin_list')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_hall_light', capabilityId: 'hcp_hall_light' }),
+    ]);
+    expect(bundle.automationByEntityId.get('automation.ambiguous_relay')?.status).toBe('stays_in_ha');
+    expect(bundle.automationByEntityId.get('automation.ambiguous_relay')?.reasons[0]?.code).toBe(
+      'unmapped_entity',
+    );
+  });
+});

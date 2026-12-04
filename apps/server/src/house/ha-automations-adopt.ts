@@ -96,15 +96,6 @@ function namedDeviceIds(value: unknown, into: Set<string>): void {
   }
 }
 
-function* capabilitySteps(
-  steps: readonly HouseAutomationStep[],
-): Generator<HouseAutomationStep & { kind: 'capability' }> {
-  for (const step of steps) {
-    if (step.kind === 'capability') yield step;
-    for (const nested of nestedStepLists(step)) yield* capabilitySteps(nested.steps);
-  }
-}
-
 /**
  * The first device a brought-over automation, script or scene acts on that Whombat can't change now: one still
  * in Home Assistant whose connection is Look only, one only read, or one no longer in the house.

@@ -60,7 +60,12 @@ import { insertConnection } from '../test/connections';
 import { haLivePoolFor } from '../things/kinds/ha-live';
 import { HouseAutomationsService } from './automations-service';
 import { houseRoomsSet } from './commands';
-import { houseHaAutomationsRemove, houseHaAutomationsSetEnabled } from './commands-ha-automations';
+import {
+  houseHaAutomationsImport,
+  houseHaAutomationsRemove,
+  houseHaAutomationsSaveSnapshot,
+  houseHaAutomationsSetEnabled,
+} from './commands-ha-automations';
 import { houseMovePrepare, houseMoveRollback, houseMoveSwitch } from './commands-moving';
 import { houseSceneRun } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
@@ -1183,6 +1188,103 @@ describe('adopting brought-over scenes, scripts and helpers on their own', () =>
     const currentDetail = downgradeHaProposalDetailForMinor(detail, HOUSE_WIRING_MINOR);
     expect(currentDetail.changes[0]?.code).toBe('scene_locks_to_steps');
     expect(currentDetail.reasons[0]?.code).toBe('scene_locks_not_allowed');
+  });
+
+  it('imports a Home Assistant automation naming a device after that device moved off Home Assistant', async () => {
+    const moveId = await prepareMove([]);
+    await w.ok(IDS.mara, houseMoveSwitch, { moveId, nativeDevices: [NATIVE_PORCH] });
+    const importedIds: string[] = [];
+    try {
+      // Confirm the move cleared live entityId and populated originHa* fields.
+      const [movedDev] = await db().select().from(houseDevices).where(eq(houseDevices.id, porchId));
+      const [movedCap] = await db()
+        .select()
+        .from(houseCapabilities)
+        .where(eq(houseCapabilities.id, porchCapId));
+      expect(movedDev).toMatchObject({
+        engine: 'native',
+        entityId: null,
+        originHaDeviceId: HA_PORCH_DEVICE,
+      });
+      expect(movedCap).toMatchObject({ entityId: null, originHaEntityId: PORCH_ENTITY });
+
+      await w.ok(IDS.mara, houseHaAutomationsSaveSnapshot, {
+        sourceId: haSourceId,
+        snapshot: {
+          readAt: w.now().toISOString(),
+          haVersion: '2026.11.0',
+          readWithAdminToken: true,
+          missingParts: [],
+          automations: [
+            {
+              entityId: 'automation.porch_after_move_entity',
+              haAutomationId: 'porch_after_move_entity',
+              alias: 'Porch on by entity after move',
+              enabled: true,
+              configReadable: true,
+              config: {
+                id: 'porch_after_move_entity',
+                alias: 'Porch on by entity after move',
+                trigger: { platform: 'state', entity_id: DOOR_ENTITY, to: 'on' },
+                action: { service: 'light.turn_on', target: { entity_id: PORCH_ENTITY } },
+              },
+            },
+            {
+              entityId: 'automation.porch_after_move_device',
+              haAutomationId: 'porch_after_move_device',
+              alias: 'Porch on by device id after move',
+              enabled: true,
+              configReadable: true,
+              config: {
+                id: 'porch_after_move_device',
+                alias: 'Porch on by device id after move',
+                trigger: { platform: 'state', entity_id: DOOR_ENTITY, to: 'on' },
+                action: { service: 'light.turn_on', target: { device_id: HA_PORCH_DEVICE } },
+              },
+            },
+          ],
+          scripts: [],
+          scenes: [],
+          helpers: [],
+          areaNames: {},
+          areaFloorIds: {},
+          areaLabels: {},
+          entityNames: { [PORCH_ENTITY]: 'Porch light', [DOOR_ENTITY]: 'Front door' },
+          entityAreaIds: {},
+          entityLabels: {},
+          deviceLabels: {},
+          entityRegistryIds: {},
+        },
+      });
+
+      const res = await w.ok(IDS.mara, houseHaAutomationsImport, {
+        sourceId: haSourceId,
+        items: [
+          { kind: 'automation', haEntityId: 'automation.porch_after_move_entity' },
+          { kind: 'automation', haEntityId: 'automation.porch_after_move_device' },
+        ],
+        includeDependencies: true,
+      });
+      expect(res.imported).toHaveLength(2);
+      for (const rec of res.imported) {
+        importedIds.push(rec.whombatId);
+        const row = await importRow(rec.whombatId);
+        expect(row?.program?.steps).toEqual([
+          expect.objectContaining({
+            kind: 'capability',
+            deviceId: porchId,
+            capabilityId: porchCapId,
+            command: { kind: 'turn_on' },
+          }),
+        ]);
+      }
+    } finally {
+      for (const id of importedIds) {
+        await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: id });
+      }
+      await w.ok(IDS.mara, houseMoveRollback, { moveId });
+      await svc.idle();
+    }
   });
 });
 

@@ -8,8 +8,8 @@
  */
 import {
   classifyCapability,
-  type HouseAutomationCapabilityInfo,
   type HouseClimateLimits,
+  type HouseHaCapabilityInfo,
   type HouseHaDeviceMapping,
   type HouseHaImportRecord,
   type HouseHaTranslationContext,
@@ -77,7 +77,7 @@ export async function loadHaTranslationContext(
   const roomById = new Map(rooms.map((r) => [r.id, r]));
   const liveDevices = new Map(devices.filter((d) => d.goneAt === null).map((d) => [d.id, d]));
 
-  const capabilities: HouseAutomationCapabilityInfo[] = [];
+  const capabilities: HouseHaCapabilityInfo[] = [];
   for (const cap of caps) {
     const dev = liveDevices.get(cap.deviceId);
     if (!dev) continue;
@@ -107,7 +107,8 @@ export async function loadHaTranslationContext(
       deviceName: dev.name.slice(0, 120),
       capabilityName: cap.name.slice(0, 120),
       roomName: roomName?.slice(0, 80) ?? null,
-      entityId: cap.entityId,
+      entityId: cap.entityId ?? cap.originHaEntityId,
+      originHaEntityId: cap.originHaEntityId,
       engine: dev.engine,
       placement: dev.placement,
       deviceClass: dev.deviceClass,
@@ -132,6 +133,9 @@ export async function loadHaTranslationContext(
     roomId: d.roomId,
     deviceExternalId: d.deviceExternalId,
     entityId: d.entityId,
+    originHaDeviceId: d.originHaDeviceId,
+    originHaExternalId: d.originHaExternalId,
+    originHaEntityIds: d.originHaEntityIds,
   }));
 
   return {
