@@ -10,11 +10,11 @@
  *
  * Reasons evaluated here:
  * - approval refusals: `item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- *   `dossier_not_ready`, `own_account_line`;
+ *   `dossier_not_ready`, `own_account_line`, `invoice_not_booked`;
  * - non-refusal `look` notes: `another_draft_first`, `two_documents`, `batch_line`, `fee_names_party`,
  *   `other_counterparty_iban`, `other_counterparty_name`, `same_amount_other_item`, `part_payment_unlinked`,
  *   `overpayment_suspense`;
- * - non-blocking `ready` notes (`readyNotes`): `unseen_account`.
+ * - non-blocking `ready` notes (`readyNotes`): `unseen_account`, `ecb_rate`.
  */
 import type {
   AccountRole,
@@ -53,6 +53,7 @@ import {
   type OwnTransferSnapshot,
 } from '../bank/own-transfers';
 import { dossiersUsingDossierKey, findTwinsInMemory, NOT_LIVE_DOSSIER_STATUSES } from '../documents/twins';
+import { lookCreditItems } from '../fx/credit-check';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -68,8 +69,9 @@ import { filterLookReasonsForMinor } from '../views';
 import { type AnswerChartAccount, answerDraftStillFits, isChartBoundAnswerDraft } from './answers';
 import type { PayrollChartAccount } from './answers-payroll';
 import { isManualHandWork, isUnedited } from './drafts';
-import { type CreditItem, creditItem, invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
+import { invoiceNumberOfRef, keptTildeKeys, openItems } from './facts';
 import { evaluateAnswerLook, loadAnswerLookSnapshot } from './look-answers';
+import { ecbRateNotes } from './look-fx';
 import { emptyLookSnapshot, isStatementTimeout, loadBusinessDocuments } from './look-helpers';
 import type {
   DraftLookResult,
@@ -239,8 +241,12 @@ export function evaluateDraftLook(
     noteReasons.push({ code: 'pending_twin', twinDossierId: dossier.pendingTwinId });
   }
 
-  // 2. Credit note link check (mirrors `checkCreditLink`).
-  if (dossier && checkCreditLinkFits(draft, dossier.creditItem, roleOf)) addDraftOutdated();
+  // 2. Credit note link check (mirrors `checkCreditLink`, with the draft's own euros and rate when it has them); one in
+  // another currency waits for its invoice to be booked.
+  const credited = snapshot.draftCreditItems?.get(draft.id) ?? dossier?.creditItem;
+  if (dossier && checkCreditLinkFits(draft, credited, roleOf)) addDraftOutdated();
+  else if (credited?.link === 'item' && credited.waits && dossier?.relatedDossierId)
+    refusalReasons.push({ code: 'invoice_not_booked', dossierId: dossier.relatedDossierId });
 
   // 3. Bank line check (mirrors `checkBankLine`).
   const line = draft.bankLineId ? (snapshot.bankLines.get(draft.bankLineId) ?? null) : null;
@@ -549,6 +555,9 @@ export function evaluateDraftLook(
   refusalReasons.push(...answerOut.refusals);
   noteReasons.push(...answerOut.notes);
   readyNotes.push(...answerOut.readyNotes);
+
+  // 12. The ECB rate a document's draft holds (`ecb_rate`).
+  readyNotes.push(...ecbRateNotes(draft));
 
   return {
     refuses: refusalReasons.length > 0,
@@ -1105,7 +1114,7 @@ async function readLookSnapshot(
           .from(financeDossierDocuments)
           .where(inArray(financeDossierDocuments.dossierId, [...dossierDocPairs.keys()])),
     loadBusinessDocuments(db, personDocIdsByAdmin),
-    Promise.all(creditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
+    lookCreditItems(db, creditDossiers, drafts, accountRolesByAdmin),
     twinEligibleDossiers.length === 0
       ? []
       : db
@@ -1282,7 +1291,7 @@ async function readLookSnapshot(
   for (const cp of counterpartiesByIbanRows) indexCounterparty(cp);
 
   const openDossierSet = new Set(openQuestionDossiers.flatMap((q) => (q.dossierId ? [q.dossierId] : [])));
-  const creditByDossier = new Map<string, CreditItem>(creditItems);
+  const creditByDossier = creditItems.byDossier;
   const dossiers = new Map<string, LookDossier>(
     dossierRows.map((d) => {
       const twins =
@@ -1402,6 +1411,7 @@ async function readLookSnapshot(
     counterpartiesById,
     ...(allCounterpartiesRows !== undefined ? { allCounterparties: allCounterpartiesRows } : {}),
     dossiers,
+    draftCreditItems: creditItems.byDraft,
     links: {
       knownCounterpartyIds: new Set(counterpartiesByIdRows.map((c) => c.id)),
       itemAdminIds,

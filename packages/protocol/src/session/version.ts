@@ -140,9 +140,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
  * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Finance's year-end
- * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`).
+ * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`); minor 45 is the ECB's reference rates
+ * for invoices in another currency.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 44 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -225,6 +226,13 @@ export const FINANCE_NUMBERLESS_MINOR = 38;
  * `kor`/`exempt`/`unity` businesses get `vat: null` on Overview.
  */
 export const FINANCE_FORMS_MINOR = 39;
+
+/**
+ * Session protocol minor (major 5) whose box books an invoice in another currency than the books' euros at the ECB's
+ * reference rate: a draft's `fxDate`, the `ecb_rate` ready note, `finance.dossiersGet`'s `ecbRate` and
+ * `finance.proposalsUpdate`'s `fxRate`. Below it the new fields and note are left out and the web sends no `fxRate`.
+ */
+export const FINANCE_ECB_RATES_MINOR = 45;
 
 /**
  * Session protocol minor (major 5) for Finance quick answers, the "For your accountant" list and the 14-day waiting

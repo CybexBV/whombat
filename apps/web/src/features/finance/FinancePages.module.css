@@ -109,6 +109,11 @@
   font-size: 14.5px;
 }
 
+/* The same row inside a dialog, whose body has its own padding. */
+.waitsFlush {
+  padding: 0;
+}
+
 /* The payment it is matched with. */
 .pay {
   display: flex;

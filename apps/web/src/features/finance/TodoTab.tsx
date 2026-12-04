@@ -286,6 +286,7 @@ function TodoSection({
     dayShort: fmt.dayShort,
     money: fmt.money,
     period: fmt.period,
+    rate: fmt.rate,
     admins,
     assistant: words.name,
     account: (admin, code) => charts(admin)?.find((a) => a.code === code) ?? null,

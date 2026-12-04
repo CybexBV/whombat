@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance books an invoice or credit note in another currency at the ECB’s rate by itself (a credit note at its
+  invoice’s rate), shows which rate and day it used, and lets you change the rate on the draft.
 - A connection page you made yourself now warns you when a list it counts, such as open alerts, goes over your limit,
   and says how that count changed since last week.
 - Finance asks the questions your accountant needs once a year, from October until you hand them over: hours, your car,

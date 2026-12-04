@@ -47,6 +47,7 @@ import {
   updateProposal,
   withProblems,
 } from '../booking/proposals';
+import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
@@ -105,6 +106,8 @@ export const financeApproveProposal = financeCommand({
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
     if (!out.replay) {
       await afterPosting(tx, ctx, out.proposal);
+      // A booked invoice's credit notes Whombat drafted at another rate are drafted again at the booked one.
+      await redraftLinkedCredits(tx, ctx, out.proposal.dossierId, ownerId);
       if (out.proposal.bankLineId) {
         await settledQuestions(ctx, ownerId, () =>
           settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
