@@ -21,6 +21,8 @@ const {
   NSCameraUsageDescription: CAMERA_TEXT,
   NSMicrophoneUsageDescription: MICROPHONE_TEXT,
   NSPhotoLibraryUsageDescription: PHOTO_TEXT,
+  NSLocationWhenInUseUsageDescription: LOCATION_TEXT,
+  NSLocationAlwaysAndWhenInUseUsageDescription: LOCATION_ALWAYS_TEXT,
 } = permissions;
 // Burrow pages of the hosted UI without a burrow in the path (AP-360, AP-367) that the phone has a screen for: they open
 // in the Whombat last used (`?burrow=` picks the burrow). Settings and canvases stay in the browser.
@@ -281,6 +283,24 @@ module.exports = {
       'expo-camera',
       { cameraPermission: CAMERA_TEXT, microphonePermission: MICROPHONE_TEXT, recordAudioAndroid: false },
     ],
+    // Home or Away for the house (src/presence/): the phone watches the house's circle with the system's geofences,
+    // asked “While using” first and then “Always”, with these texts. iOS gets the `location` background mode so a
+    // crossing can wake the app; Android gets background location and no foreground service (geofences need none).
+    // The older “Always” key carries the same words, so the store's check finds no stock text. A renewal now and then
+    // keeps a phone that stays put from going Unknown: expo-background-task adds iOS's `processing` mode and its task
+    // name (Expo applies expo-task-manager's plugin by itself, which adds `fetch`).
+    [
+      'expo-location',
+      {
+        locationWhenInUsePermission: LOCATION_TEXT,
+        locationAlwaysAndWhenInUsePermission: LOCATION_ALWAYS_TEXT,
+        locationAlwaysPermission: LOCATION_ALWAYS_TEXT,
+        isIosBackgroundLocationEnabled: true,
+        isAndroidBackgroundLocationEnabled: true,
+        isAndroidForegroundServiceEnabled: false,
+      },
+    ],
+    'expo-background-task',
   ],
   extra: {
     allowCleartext,

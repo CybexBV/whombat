@@ -6,7 +6,11 @@ import './src/errors/start';
 import { registerRootComponent } from 'expo';
 import { App } from './src/App';
 import { startShareCapture } from './src/navigation/ShareIntentBridge';
+import { definePresenceTasks } from './src/presence/tasks';
 
 // Shares from other apps (AP-715) are held from the start, before anyone is signed in.
 startShareCapture();
+// Home or Away's background work: a crossing or a renewal can start the app without a screen, and the phone runs the
+// task it was given at once, so the tasks exist before anything else.
+definePresenceTasks();
 registerRootComponent(App);

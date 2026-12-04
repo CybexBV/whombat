@@ -226,3 +226,21 @@ describe('the iPhone App Group flag for the Share Extension and home-screen widg
     expect(rawConfig).toContain("'1C8F.1'");
   });
 });
+
+describe('Home or Away from the phone (the house’s circle)', () => {
+  it('asks for location with its own words, in the background on both platforms, without a foreground service', () => {
+    const { plugins } = require('../../app.config.cjs') as { plugins: (string | [string, unknown])[] };
+    const words = require('../../locales/en.json').ios as Record<string, string>;
+    const location = plugins.find((p) => Array.isArray(p) && p[0] === 'expo-location');
+    expect(location?.[1]).toEqual({
+      locationWhenInUsePermission: words.NSLocationWhenInUseUsageDescription,
+      locationAlwaysAndWhenInUsePermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
+      locationAlwaysPermission: words.NSLocationAlwaysAndWhenInUseUsageDescription,
+      isIosBackgroundLocationEnabled: true,
+      isAndroidBackgroundLocationEnabled: true,
+      isAndroidForegroundServiceEnabled: false,
+    });
+    // The renewal's task.
+    expect(plugins).toContain('expo-background-task');
+  });
+});
