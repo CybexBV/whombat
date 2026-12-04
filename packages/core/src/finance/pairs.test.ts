@@ -8,6 +8,7 @@ import {
   isCostAnswerAccount,
   type PairDocumentFacts,
   type PairLineFacts,
+  pairParties,
   purchasePairOf,
 } from './pairs.js';
 
@@ -56,30 +57,69 @@ describe('purchasePairOf', () => {
 
   it('never joins two suppliers that use the same invoice number', () => {
     const named = { description: 'Invoice INV-2027-001', counterpartyName: 'Supplier A' };
-    const theirs = doc({ invoiceNumber: 'INV-2027-001', counterpartyName: 'Supplier B' });
-    // Known, different IBANs: the number they share says nothing.
+    const theirs = doc({
+      invoiceNumber: 'INV-2027-001',
+      counterpartyId: 'cp_b',
+      counterpartyName: 'Supplier B',
+      counterpartyIbans: ['NL29BANK0101010101'],
+    });
+    // The line's IBAN is known to be another supplier's: the number they share says nothing.
     expect(
-      purchasePairOf(line({ ...named, counterpartyIban: 'NL91ABNA0417164300' }), {
-        ...theirs,
-        counterpartyIbans: ['NL29BANK0101010101'],
-      }),
+      purchasePairOf(
+        line({ ...named, counterpartyIban: 'NL91ABNA0417164300', ibanHolderIds: ['cp_a'] }),
+        theirs,
+      ),
     ).toBe('amount');
-    // No IBAN to compare, different names: the same.
-    expect(purchasePairOf(line({ ...named, counterpartyIban: null }), theirs)).toBe('amount');
-    // The IBAN decides before the name does.
+    expect(
+      pairParties(
+        line({ ...named, counterpartyIban: 'NL91ABNA0417164300', ibanHolderIds: ['cp_a'] }),
+        theirs,
+      ),
+    ).toBe('different');
+    // Without a number named, a known different IBAN decides before the name does.
     expect(
       purchasePairOf(
         line({ counterpartyName: 'Paperclip Supplies' }),
         doc({ counterpartyIbans: ['NL29BANK0101010101'] }),
       ),
     ).toBe('amount');
-    // Only when neither IBAN nor name tells does the number named in the line count.
+    // The document's own party holding the IBAN is no other supplier.
     expect(
-      purchasePairOf(line({ ...named, counterpartyName: null, counterpartyIban: null }), {
+      purchasePairOf(line({ ...named, counterpartyIban: 'NL91ABNA0417164300', ibanHolderIds: ['cp_b'] }), {
         ...theirs,
-        counterpartyIbans: ['NL29BANK0101010101'],
+        counterpartyIbans: [],
       }),
     ).toBe('party');
+  });
+
+  it('pairs a payment collected by a payment provider that names the shop’s invoice in full', () => {
+    // iDEAL through Mollie: the provider's name and IBAN, the webshop's invoice number in the words.
+    const provider = line({
+      amount: -12995,
+      counterpartyName: 'Stichting Mollie Payments',
+      counterpartyIban: 'NL12BANK0123456789',
+      description: 'Order 4410 Factuur WS-2026-104411 Example Webshop',
+    });
+    const invoice = doc({
+      totalGross: 12995,
+      date: '2027-03-09',
+      counterpartyName: 'Example Webshop B.V.',
+      invoiceNumber: 'WS-2026-104411',
+    });
+    expect(purchasePairOf(provider, invoice)).toBe('party');
+    // Also when the invoice prints the shop's own IBAN, which the provider's isn't.
+    expect(purchasePairOf(provider, { ...invoice, counterpartyIbans: ['NL29BANK0101010101'] })).toBe('party');
+    // A number too short to stand alone stays a name question: different names, an amount-only pair.
+    expect(
+      purchasePairOf({ ...provider, description: 'Order 4410' }, { ...invoice, invoiceNumber: '4410' }),
+    ).toBe('amount');
+  });
+
+  it('says when nothing tells the parties apart', () => {
+    expect(pairParties(line({ counterpartyName: null, counterpartyIban: null }), doc())).toBe('unknown');
+    expect(pairParties(line({ counterpartyName: 'Other Shop', counterpartyIban: null }), doc())).toBe(
+      'different',
+    );
   });
 
   it('pairs an invoice that comes to less than nothing with money coming back', () => {

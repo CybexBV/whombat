@@ -23,6 +23,7 @@ import { randomBytes } from 'node:crypto';
 import { type FinanceProposal, type InvoiceFields, newId, type ProposalLine } from '@whombat/core';
 import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import {
+  FINANCE_ANSWERS_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
@@ -30,6 +31,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
+  accounts as authAccounts,
   financeAccounts,
   financeBankLines,
   financeBankStatements,
@@ -37,7 +39,10 @@ import {
   financeDocuments,
   financeDossiers,
   financeProposals,
+  principals,
 } from '../../db/schema/index';
+import { runApiHandler } from '../../managed/dispatcher';
+import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { sessionFor } from '../../test/tokens';
@@ -47,14 +52,17 @@ import {
   financeCreateProposal,
   financeRejectProposal,
   financeReverseEntry,
+  financeUpdateProposal,
 } from '../commands/booking';
 import { normalizeCounterpartyName } from '../counterparties';
+import { financeUpdateDossierFields } from '../documents/commands';
 import { financeSigner } from '../principal';
 import { purchasePairItems } from '../reports/accountant-pairs';
 import { readBankLineAnswers } from './answers-read';
+import { listenForBookedItems } from './items-booked';
 import { financePurchasePair } from './pairs-command';
 import { proposalView } from './proposals';
-import { financeRematchItems, listenForBookedItems, rematchCandidateLines } from './rematch';
+import { financeRematchItems, rematchCandidateLines } from './rematch';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -65,6 +73,7 @@ let adminId = '';
 let bankAccountId = '';
 let statementId = '';
 let expenseCode = '';
+let otherExpenseCode = '';
 let payablesCode = '';
 let suspenseCode = '';
 let seq = 0;
@@ -85,6 +94,12 @@ const SAVINGS_IBAN = 'NL93BANK0777222333';
 const SISTER_IBAN = 'NL15BANK0777333444';
 const RIDGE_IBAN = 'NL34BANK0777444555';
 const TAX_OFFICE_IBAN = 'NL04RABO0200112244';
+const NIMBUS_IBAN = 'NL12BANK0123456789';
+const THISTLE_IBAN = 'NL08BANK0888999000';
+const WEBSHOP_IBAN = 'NL04BANK0246813579';
+const MOLLIE_IBAN = 'NL50BANK0135792468';
+const RENT_IBAN = 'NL69BANK0112233445';
+const LUMEN_IBAN = 'NL61BANK0556677889';
 
 const call = (method: string, path: string, payload?: unknown) =>
   t.api.inject({
@@ -202,6 +217,9 @@ async function dossier(opts: {
   invoiceNumber?: string | null;
   paymentReference?: string | null;
   status?: string;
+  /** Only an amount due: no total with VAT, as some invoices print it. */
+  amountDueOnly?: boolean;
+  supplierIban?: string;
 }): Promise<string> {
   const id = newId('financeDossier');
   const fields: InvoiceFields = {
@@ -211,10 +229,11 @@ async function dossier(opts: {
     paymentReference: opts.paymentReference ?? null,
     issueDate: opts.issueDate,
     currency: 'EUR',
-    totalGross: opts.totalGross,
-    totalNet: opts.totalGross,
-    totalVat: 0,
-    supplier: { ...emptyInvoiceFields().supplier, name: opts.name },
+    totalGross: opts.amountDueOnly ? null : opts.totalGross,
+    amountDue: opts.amountDueOnly ? opts.totalGross : null,
+    totalNet: opts.amountDueOnly ? null : opts.totalGross,
+    totalVat: opts.amountDueOnly ? null : 0,
+    supplier: { ...emptyInvoiceFields().supplier, name: opts.name, iban: opts.supplierIban ?? null },
   };
   await db()
     .insert(financeDossiers)
@@ -345,8 +364,95 @@ async function rematch(itemRefs: string[], lineIds?: string[]): Promise<string[]
   return out.result.proposalIds;
 }
 
+const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
+let ownerAccount: typeof authAccounts.$inferSelect;
+
+/** Approves through the route as an app at `minor` would, over its session. */
+async function approveAt(minor: number, p: { id: string; version: number }) {
+  const def = routeById.get('finance.proposalsApprove');
+  if (!def) throw new Error('no approve route');
+  return runApiHandler(
+    t.services,
+    def,
+    'finance.proposalsApprove',
+    ownerAccount,
+    {
+      params: { burrow: 'burrow-hq', proposalId: p.id },
+      body: { expectedVersion: p.version, idempotencyKey: key() },
+    },
+    minor,
+  );
+}
+
+/** The pair's answer through its route, as an app at the feature's minor sends it. */
+async function pairAnswerAtRoute(reason: Parameters<typeof pairAnswer>[0], answer: 'different' | 'same') {
+  const def = routeById.get('finance.purchasePair');
+  if (!def) throw new Error('no pair route');
+  return runApiHandler(
+    t.services,
+    def,
+    'finance.purchasePair',
+    ownerAccount,
+    {
+      params: { burrow: 'burrow-hq' },
+      body: {
+        administrationId: adminId,
+        dossierId: reason.dossierId,
+        dossierVersion: reason.dossierVersion,
+        bankLineId: reason.bankLineId,
+        cost: { proposalId: reason.costProposalId, version: reason.costVersion },
+        answer,
+      },
+    },
+    FINANCE_REMATCH_MINOR,
+  );
+}
+
+/** A payment booked by a cost answer, as the owner's answer drafts it (`origin` `receipt_lost`, Finance's lines). */
+async function costAnswerDraft(lineId: string, amount: number, entryDate: string) {
+  const [row] = await db()
+    .insert(financeProposals)
+    .values({
+      id: newId('financeProposal'),
+      burrowId: TEST_BURROW_ID,
+      adminId,
+      bankLineId: lineId,
+      kind: 'bank',
+      status: 'draft',
+      version: 1,
+      entryDate,
+      description: 'Receipt lost',
+      lines: [
+        pLine('1100', 0, amount, { bankLineId: lineId, vatCode: 'none' }),
+        pLine(expenseCode, amount, 0, { bankLineId: lineId, vatCode: 'none' }),
+      ],
+      madeBy: 'person',
+      origin: { kind: 'answer', answer: 'receipt_lost' },
+      edited: false,
+      linesBy: 'rule',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })
+    .returning();
+  if (!row) throw new Error('no draft');
+  await db()
+    .update(financeBankLines)
+    .set({ status: 'proposed', proposalId: row.id })
+    .where(eq(financeBankLines.id, lineId));
+  return row;
+}
+
 beforeAll(async () => {
   owner = (await sessionFor(t.services, IDS.mara)).cookie;
+  const [mara] = await db()
+    .select({ accountId: principals.accountId })
+    .from(principals)
+    .where(eq(principals.id, IDS.mara));
+  const [acc] = mara?.accountId
+    ? await db().select().from(authAccounts).where(eq(authAccounts.id, mara.accountId))
+    : [];
+  if (!acc) throw new Error('missing owner account');
+  ownerAccount = acc;
   expect((await call('PUT', '/enabled', { enabled: true })).statusCode).toBe(200);
   const created = await call('POST', '/administrations', {
     name: 'PairCo',
@@ -375,10 +481,12 @@ beforeAll(async () => {
     role: string | null;
   }>;
   const expense = accounts.find((a) => a.type === 'expense' && !a.role);
+  const otherExpense = accounts.find((a) => a.type === 'expense' && !a.role && a.code !== expense?.code);
   const payables = accounts.find((a) => a.role === 'payables');
   const suspense = accounts.find((a) => a.role === 'suspense');
-  if (!expense || !payables || !suspense) throw new Error('chart incomplete');
+  if (!expense || !otherExpense || !payables || !suspense) throw new Error('chart incomplete');
   expenseCode = expense.code;
+  otherExpenseCode = otherExpense.code;
   payablesCode = payables.code;
   suspenseCode = suspense.code;
   const bank = await call('PUT', `/administrations/${adminId}/bank-accounts`, {
@@ -568,7 +676,7 @@ describe('re-matching after bookings', () => {
     expect(out.status).toBe('ok');
     expect(await rematch([ref2])).toEqual([]);
   });
-  it('finds the lines before the write lock by the reference as the matcher reads it, and reads only those under it', async () => {
+  it('finds the lines before the write lock by the reference as the matcher reads it, and again under it', async () => {
     const cp = await counterparty('Quill Works', [QUILL_IBAN]);
     // A backlog whose words hold “12” and “2026” over and over.
     for (let i = 0; i < 30; i += 1) {
@@ -610,9 +718,9 @@ describe('re-matching after bookings', () => {
       [plain, wide].sort(),
     );
     expect(await rematch([ref])).toEqual([]);
-    // Under the lock only the lines handed over are read: without the second, nothing contests the first.
-    expect(await rematch([ref], [plain])).toHaveLength(1);
-    expect((await lineRow(wide)).status).toBe('new');
+    // Under the lock the same search runs again: a line the listener didn't hand over still contests the first.
+    expect(await rematch([ref], [plain])).toEqual([]);
+    for (const line of [plain, wide]) expect((await lineRow(line)).status).toBe('new');
   });
 
   it('lets only a line that could take the item contest it: a recurring invoice, the same run, another currency', async () => {
@@ -1028,7 +1136,7 @@ describe('the double check on costs', () => {
     );
   });
 
-  it('Same purchase drafts no more than is open: with nothing open, or open the other way, the payment waits', async () => {
+  it('Same purchase drafts no more than is open: with less open than the payment, the payment waits', async () => {
     const cp = await counterparty('Granite Cafe', [GRANITE_IBAN]);
     const doc = await dossier({
       cpId: cp,
@@ -1038,16 +1146,16 @@ describe('the double check on costs', () => {
       invoiceNumber: 'GC-5501',
     });
     expect((await approve(await documentDraft(doc, cp, 'GC-5501', 2300, '2026-10-01'))).status).toBe('ok');
-    // Another payment's draft takes all of it.
-    const other = await bankLine({
-      amount: -2300,
-      bookingDate: '2026-10-02',
-      counterpartyName: 'Granite Cafe',
-      counterpartyIban: null,
-      description: 'GC-5501',
+    // Part of it is settled another way: less than the payment stays open.
+    const part = await create({
+      kind: 'memorial',
+      entryDate: '2026-10-02',
+      lines: [
+        pLine(payablesCode, 1500, 0, { counterpartyId: cp, itemRef: itemRefFor(cp, 'GC-5501') }),
+        pLine(expenseCode, 0, 1500, { vatCode: 'none' }),
+      ],
     });
-    expect(await rematch([itemRefFor(cp, 'GC-5501') as string])).toHaveLength(1);
-    expect((await lineRow(other)).status).toBe('proposed');
+    expect((await approve(part)).status).toBe('ok');
     const line = await bankLine({
       amount: -2300,
       bookingDate: '2026-10-03',
@@ -1061,37 +1169,6 @@ describe('the double check on costs', () => {
     expect(out.status).toBe('ok');
     if (out.status === 'ok') expect(out.result).toMatchObject({ payment: null, paymentWaits: true });
     expect((await lineRow(line)).status).toBe('new');
-
-    // An invoice paid more than it came to is open the other way.
-    const over = await dossier({
-      cpId: cp,
-      name: 'Granite Cafe',
-      totalGross: 1700,
-      issueDate: '2026-10-05',
-      invoiceNumber: 'GC-5502',
-    });
-    expect((await approve(await documentDraft(over, cp, 'GC-5502', 1700, '2026-10-05'))).status).toBe('ok');
-    const correction = await create({
-      kind: 'memorial',
-      entryDate: '2026-10-06',
-      lines: [
-        pLine(payablesCode, 2400, 0, { counterpartyId: cp, itemRef: itemRefFor(cp, 'GC-5502') }),
-        pLine(expenseCode, 0, 2400, { vatCode: 'none' }),
-      ],
-    });
-    expect((await approve(correction)).status).toBe('ok');
-    const line2 = await bankLine({
-      amount: -1700,
-      bookingDate: '2026-10-07',
-      counterpartyName: 'Granite Cafe',
-      counterpartyIban: null,
-    });
-    const cost2 = await costDraft(line2, 1700, '2026-10-07');
-    const hold2 = await heldBy(cost2.id);
-    if (!hold2) throw new Error('not held');
-    const out2 = await pairAnswer(hold2, 'same');
-    if (out2.status === 'ok') expect(out2.result).toMatchObject({ payment: null, paymentWaits: true });
-    expect((await lineRow(line2)).status).toBe('new');
   });
 
   it('can’t undo a booking that isn’t simple with Same purchase', async () => {
@@ -1411,6 +1488,452 @@ describe('the cost answers', () => {
     expect(draft.lookReasons?.some((r) => r.code === 'same_purchase')).toBe(false);
     expect(draft.lookReasons).toContainEqual(
       expect.objectContaining({ code: 'document_unbooked', dossierId: doc }),
+    );
+  });
+});
+
+describe('the double check and re-matching, kept to the facts', () => {
+  it('checks a cost saved as a memorial with its bank line like a bank draft, the receipt before or after it', async () => {
+    const cp = await counterparty('Pebble Bakery');
+    const memorial = (line: string, amount: number, entryDate: string) =>
+      create({
+        kind: 'memorial',
+        entryDate,
+        bankLineId: line,
+        lines: [
+          pLine('1100', 0, amount, { bankLineId: line }),
+          pLine(expenseCode, amount, 0, { bankLineId: line, vatCode: 'none' }),
+        ],
+      });
+    // The receipt first, then the payment booked as a cost on a memorial that carries its line.
+    const receipt = await dossier({
+      cpId: cp,
+      name: 'Pebble Bakery',
+      kind: 'receipt',
+      totalGross: 7311,
+      issueDate: '2026-02-03',
+    });
+    const line = await bankLine({
+      amount: -7311,
+      bookingDate: '2026-02-04',
+      counterpartyName: 'Pebble Bakery',
+      counterpartyIban: null,
+    });
+    const memo = await memorial(line, 7311, '2026-02-04');
+    expect(await heldBy(memo.id)).toMatchObject({ dossierId: receipt, costProposalId: memo.id });
+    await expect(approve(memo)).rejects.toMatchObject({ extra: { details: { code: 'same_purchase' } } });
+
+    // The memorial posted first, the receipt after it: the receipt's draft waits, and the accountant sees the pair.
+    const line2 = await bankLine({
+      amount: -7322,
+      bookingDate: '2026-02-10',
+      counterpartyName: 'Pebble Bakery',
+      counterpartyIban: null,
+    });
+    const memo2 = await memorial(line2, 7322, '2026-02-10');
+    expect((await approve(memo2)).status).toBe('ok');
+    const receipt2 = await dossier({
+      cpId: cp,
+      name: 'Pebble Bakery',
+      kind: 'receipt',
+      totalGross: 7322,
+      issueDate: '2026-02-09',
+    });
+    const draft2 = await documentDraft(receipt2, cp, 'PB-7322', 7322, '2026-02-09');
+    expect(await heldBy(draft2.id)).toMatchObject({
+      dossierId: receipt2,
+      costProposalId: memo2.id,
+      costPosted: true,
+    });
+    expect(await purchasePairItems(db(), adminId, '2026-02-01', '2026-02-28')).toContainEqual(
+      expect.objectContaining({
+        kind: 'possibly_same_purchase',
+        partyMatch: true,
+        held: true,
+        bankLineId: line2,
+        dossierId: receipt2,
+      }),
+    );
+  });
+
+  it('checks an invoice that has only an amount due, the invoice before or after the cost', async () => {
+    const cp = await counterparty('Nimbus Tools', [NIMBUS_IBAN]);
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Nimbus Tools',
+      totalGross: 7333,
+      amountDueOnly: true,
+      issueDate: '2026-03-02',
+      invoiceNumber: 'NT-7333',
+    });
+    const line = await bankLine({
+      amount: -7333,
+      bookingDate: '2026-03-05',
+      counterpartyName: 'Nimbus Tools',
+      counterpartyIban: NIMBUS_IBAN,
+    });
+    const cost = await costDraft(line, 7333, '2026-03-05');
+    expect(await heldBy(cost.id)).toMatchObject({ dossierId: doc });
+
+    const line2 = await bankLine({
+      amount: -7344,
+      bookingDate: '2026-03-12',
+      counterpartyName: 'Nimbus Tools',
+      counterpartyIban: NIMBUS_IBAN,
+    });
+    const cost2 = await costDraft(line2, 7344, '2026-03-12');
+    expect((await approve(cost2)).status).toBe('ok');
+    const doc2 = await dossier({
+      cpId: cp,
+      name: 'Nimbus Tools',
+      totalGross: 7344,
+      amountDueOnly: true,
+      issueDate: '2026-03-10',
+      invoiceNumber: 'NT-7344',
+    });
+    const draft2 = await documentDraft(doc2, cp, 'NT-7344', 7344, '2026-03-10');
+    expect(await heldBy(draft2.id)).toMatchObject({ dossierId: doc2, costPosted: true });
+    expect(await purchasePairItems(db(), adminId, '2026-03-01', '2026-03-31')).toContainEqual(
+      expect.objectContaining({
+        kind: 'possibly_same_purchase',
+        partyMatch: true,
+        bankLineId: line2,
+        dossierId: doc2,
+      }),
+    );
+  });
+
+  it('frees a pair by Different purchase only while the facts the owner answered stay as they were', async () => {
+    const cp = await counterparty('Thistle Print', [THISTLE_IBAN]);
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Thistle Print',
+      totalGross: 7355,
+      issueDate: '2026-04-02',
+      invoiceNumber: 'INV-7355-B',
+    });
+    const line = await bankLine({
+      amount: -7355,
+      bookingDate: '2026-04-06',
+      counterpartyName: 'Thistle Print',
+      counterpartyIban: THISTLE_IBAN,
+      description: 'Invoice INV-7355-A',
+    });
+    const cost = await costDraft(line, 7355, '2026-04-06');
+    const hold = await heldBy(cost.id);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'different')).status).toBe('ok');
+    // Posting the same facts bumps the counters and keeps the answer.
+    expect((await approve(cost)).status).toBe('ok');
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, doc));
+    if (!row) throw new Error('no dossier');
+    // The owner corrects the invoice's number to the one the payment names: the pair is checked again.
+    const corrected = await t.commit(IDS.mara, financeUpdateDossierFields, {
+      dossierId: doc,
+      expectedVersion: row.version,
+      fields: { ...row.fields, invoiceNumber: 'INV-7355-A' },
+    });
+    expect(corrected.status, JSON.stringify(corrected)).toBe('ok');
+    const docDraft = await documentDraft(doc, cp, 'INV-7355-A', 7355, '2026-04-02');
+    expect(await heldBy(docDraft.id)).toMatchObject({
+      dossierId: doc,
+      costProposalId: cost.id,
+      costPosted: true,
+    });
+
+    // A cost draft edited in place: new words keep the answer, another account is another fact.
+    const doc2 = await dossier({
+      cpId: cp,
+      name: 'Thistle Print',
+      totalGross: 7366,
+      issueDate: '2026-04-12',
+      invoiceNumber: 'TP-7366',
+    });
+    const line2 = await bankLine({
+      amount: -7366,
+      bookingDate: '2026-04-14',
+      counterpartyName: 'Thistle Print',
+      counterpartyIban: THISTLE_IBAN,
+    });
+    const cost2 = await costDraft(line2, 7366, '2026-04-14');
+    const hold2 = await heldBy(cost2.id);
+    if (!hold2) throw new Error('not held');
+    expect((await pairAnswer(hold2, 'different')).status).toBe('ok');
+    const reworded = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: cost2.id,
+      expectedVersion: cost2.version,
+      description: 'Toner',
+    });
+    if (reworded.status !== 'ok') throw new Error('save failed');
+    expect(await heldBy(cost2.id)).toBeNull();
+    const moved = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: cost2.id,
+      expectedVersion: reworded.result.version,
+      lines: [
+        pLine('1100', 0, 7366, { bankLineId: line2 }),
+        pLine(otherExpenseCode, 7366, 0, { bankLineId: line2, vatCode: 'none' }),
+      ],
+    });
+    expect(moved.status).toBe('ok');
+    expect(await heldBy(cost2.id)).toMatchObject({ dossierId: doc2, costProposalId: cost2.id });
+  });
+
+  it('holds a payment collected by a payment provider that names the shop’s invoice in full', async () => {
+    const shop = await counterparty('Example Webshop', [WEBSHOP_IBAN]);
+    const doc = await dossier({
+      cpId: shop,
+      name: 'Example Webshop B.V.',
+      totalGross: 12995,
+      issueDate: '2026-05-03',
+      invoiceNumber: 'WS-2026-104411',
+      supplierIban: WEBSHOP_IBAN,
+    });
+    const line = await bankLine({
+      amount: -12995,
+      bookingDate: '2026-05-04',
+      counterpartyName: 'Stichting Mollie Payments',
+      counterpartyIban: MOLLIE_IBAN,
+      description: 'Order 4410 Factuur WS-2026-104411 Example Webshop',
+    });
+    const cost = await costDraft(line, 12995, '2026-05-04');
+    expect(await heldBy(cost.id)).toMatchObject({ dossierId: doc });
+  });
+
+  it('holds no new cost against a document that has its payment', async () => {
+    const cp = await counterparty('Rentwise Offices', [RENT_IBAN]);
+    const pays = (amount: number, bookingDate: string, description: string) =>
+      bankLine({
+        amount: -amount,
+        bookingDate,
+        counterpartyName: 'Rentwise Offices',
+        counterpartyIban: RENT_IBAN,
+        description,
+      });
+    // January's invoice is booked and paid by January's payment.
+    const jan = await openItem(cp, 'RW-2026-0101', 7377, '2026-01-15');
+    const janLine = await pays(7377, '2026-01-20', 'RW-2026-0101');
+    expect(await rematch([jan])).toHaveLength(1);
+    expect((await approve(await view((await lineRow(janLine)).proposalId as string))).status).toBe('ok');
+    // February's payment of the same amount to the same IBAN, booked as a cost: January's invoice has its payment.
+    const feb = await costDraft(await pays(7377, '2026-02-14', 'Rent February'), 7377, '2026-02-14');
+    expect(await heldBy(feb.id)).toBeNull();
+    expect((await approve(feb)).status).toBe('ok');
+
+    // A pending payment draft on another line that takes an invoice in full: no hold either.
+    const mar = await openItem(cp, 'RW-2026-0301', 7388, '2026-03-15');
+    const marLine = await pays(7388, '2026-03-18', 'RW-2026-0301');
+    expect(await rematch([mar])).toHaveLength(1);
+    expect((await lineRow(marLine)).status).toBe('proposed');
+    const other = await costDraft(await pays(7388, '2026-03-20', 'Rent'), 7388, '2026-03-20');
+    expect(await heldBy(other.id)).toBeNull();
+  });
+
+  it('remembers Same purchase on a document not booked yet, and drafts the payment once it is booked', async () => {
+    const cp = await counterparty('Corner Cafe');
+    const receipt = await dossier({
+      cpId: cp,
+      name: 'Corner Cafe',
+      kind: 'receipt',
+      totalGross: 7399,
+      issueDate: '2026-06-02',
+    });
+    const line = await bankLine({
+      amount: -7399,
+      bookingDate: '2026-06-02',
+      counterpartyName: 'Corner Cafe',
+      counterpartyIban: null,
+    });
+    const cost = await costDraft(line, 7399, '2026-06-02');
+    const hold = await heldBy(cost.id);
+    expect(hold).toMatchObject({ documentBooked: false, canSame: true });
+    if (!hold) throw new Error('not held');
+    // The app hears that the payment is drafted once the receipt is booked.
+    expect((await pairAnswerAtRoute(hold, 'same')).body).toMatchObject({
+      payment: null,
+      paymentWhenBooked: true,
+    });
+    expect((await lineRow(line)).status).toBe('new');
+
+    // The receipt is booked: the payment the owner said it is gets its draft.
+    const stop = listenForBookedItems();
+    try {
+      expect((await approve(await documentDraft(receipt, cp, 'CC-7399', 7399, '2026-06-02'))).status).toBe(
+        'ok',
+      );
+      await t.services.background.settle();
+    } finally {
+      stop();
+    }
+    const row = await lineRow(line);
+    expect(row.status).toBe('proposed');
+    const payment = await view(row.proposalId as string);
+    expect(payment.origin).toEqual({ kind: 'pays_item' });
+    expect(payment.lines.some((l) => l.itemRef === itemRefFor(cp, 'CC-7399'))).toBe(true);
+  });
+
+  it('counts a line restored between the search and the command as a contender', async () => {
+    const cp = await counterparty('Orchard Supplies');
+    const first = await bankLine({
+      amount: -7411,
+      bookingDate: '2026-06-10',
+      counterpartyName: 'Orchard Supplies',
+      counterpartyIban: null,
+      description: 'Invoice OS-2026-0071',
+    });
+    const second = await bankLine({
+      amount: -7411,
+      bookingDate: '2026-06-11',
+      counterpartyName: 'Orchard Supplies',
+      counterpartyIban: null,
+      description: 'OS-2026-0071',
+    });
+    const act = (id: string, action: 'ignore' | 'restore') =>
+      call('POST', `/bank/lines/${id}/act`, { action }).then((r) => expect(r.statusCode, r.body).toBe(200));
+    await act(second, 'ignore');
+    const ref = await openItem(cp, 'OS-2026-0071', 7411, '2026-06-01');
+    const found = (await rematchCandidateLines(db(), TEST_BURROW_ID, adminId, [ref])) ?? [];
+    expect(found).toEqual([first]);
+    // The owner restores the other line before the command takes the lock: two lines name the invoice.
+    await act(second, 'restore');
+    expect(await rematch([ref], found)).toEqual([]);
+    for (const line of [first, second]) expect((await lineRow(line)).status).toBe('new');
+  });
+
+  it('finds a reference written with ß in the database as the matcher reads it', async () => {
+    const cp = await counterparty('Strasse Moebel');
+    const upper = await bankLine({
+      amount: -7422,
+      bookingDate: '2026-06-15',
+      counterpartyName: 'Strasse Moebel',
+      counterpartyIban: null,
+      description: 'STRASSE-2026-0028',
+    });
+    const sharp = await bankLine({
+      amount: -7422,
+      bookingDate: '2026-06-16',
+      counterpartyName: 'Strasse Moebel',
+      counterpartyIban: null,
+      description: 'Straße-2026-0028',
+    });
+    const ref = await openItem(cp, 'STRASSE-2026-0028', 7422, '2026-06-12');
+    expect([...((await rematchCandidateLines(db(), TEST_BURROW_ID, adminId, [ref])) ?? [])].sort()).toEqual(
+      [upper, sharp].sort(),
+    );
+    expect(await rematch([ref])).toEqual([]);
+  });
+
+  it('refuses a held draft to an app below the minor with a refusal it knows, and keeps the hold', async () => {
+    const cp = await counterparty('Lumen Lamps', [LUMEN_IBAN]);
+    const pays = (amount: number, bookingDate: string) =>
+      bankLine({
+        amount: -amount,
+        bookingDate,
+        counterpartyName: 'Lumen Lamps',
+        counterpartyIban: LUMEN_IBAN,
+      });
+    // The document waits unbooked: C1's words say to book it first.
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Lumen Lamps',
+      totalGross: 7433,
+      issueDate: '2026-07-01',
+      invoiceNumber: 'LL-7433',
+    });
+    const cost = await costDraft(await pays(7433, '2026-07-02'), 7433, '2026-07-02');
+    await expect(approveAt(FINANCE_REMATCH_MINOR - 1, cost)).rejects.toMatchObject({
+      extra: { details: { code: 'needs_look', reason: { code: 'document_unbooked', dossierId: doc } } },
+    });
+    // Older still, without C1's reasons: the code alone.
+    const oldest = await approveAt(FINANCE_ANSWERS_MINOR - 1, cost).catch((e: unknown) => e);
+    expect(oldest).toMatchObject({ extra: { details: { code: 'needs_look' } } });
+    expect((oldest as { extra: { details: { reason?: unknown } } }).extra.details.reason).toBeUndefined();
+    // The app that knows the hold gets it as it is.
+    await expect(approveAt(FINANCE_REMATCH_MINOR, cost)).rejects.toMatchObject({
+      extra: { details: { code: 'same_purchase' } },
+    });
+    expect((await view(cost.id)).status).toBe('draft');
+
+    // A booked invoice still open: use Pays an invoice.
+    const booked = await openItem(cp, 'LL-7444', 7444, '2026-07-05');
+    const cost2 = await costDraft(await pays(7444, '2026-07-06'), 7444, '2026-07-06');
+    await expect(approveAt(FINANCE_REMATCH_MINOR - 1, cost2)).rejects.toMatchObject({
+      extra: {
+        details: { code: 'needs_look', reason: { code: 'invoice_booked_use_pays', itemRef: booked } },
+      },
+    });
+  });
+
+  it('lists every posted cost answer for the accountant, marked when changed before posting', async () => {
+    const pays = (amount: number) =>
+      bankLine({
+        amount: -amount,
+        bookingDate: '2026-08-20',
+        counterpartyName: 'Kiosk Example',
+        counterpartyIban: null,
+      });
+    // As Finance drafted it.
+    const plain = await costAnswerDraft(await pays(7455), 7455, '2026-08-20');
+    expect((await approve(plain)).status).toBe('ok');
+    // Another account chosen by hand before posting.
+    const movedLine = await pays(7466);
+    const moved = await costAnswerDraft(movedLine, 7466, '2026-08-20');
+    const movedSaved = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: moved.id,
+      expectedVersion: moved.version,
+      lines: [
+        pLine('1100', 0, 7466, { bankLineId: movedLine, vatCode: 'none' }),
+        pLine(otherExpenseCode, 7466, 0, { bankLineId: movedLine, vatCode: 'none' }),
+      ],
+    });
+    if (movedSaved.status !== 'ok') throw new Error('save failed');
+    expect((await approve(movedSaved.result)).status).toBe('ok');
+    // Only its words changed: posted from a later version, so not as Finance answered it either.
+    const words = await costAnswerDraft(await pays(7477), 7477, '2026-08-20');
+    const wordsSaved = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: words.id,
+      expectedVersion: words.version,
+      description: 'Parking',
+    });
+    if (wordsSaved.status !== 'ok') throw new Error('save failed');
+    expect((await approve(wordsSaved.result)).status).toBe('ok');
+
+    const items = await purchasePairItems(db(), adminId, '2026-08-20', '2026-08-20');
+    const costs = items.flatMap((i) => (i.kind === 'cost_answer' ? [i] : []));
+    expect(costs.map((c) => [c.entryId === null, c.debit, c.edited])).toEqual([
+      [false, 7455, false],
+      [false, 7466, true],
+      [false, 7477, true],
+    ]);
+  });
+
+  it('says on the accountant’s list whether an amount-only pair’s parties differ or are unknown', async () => {
+    const cp = await counterparty('Quiet Goods');
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Quiet Goods',
+      totalGross: 7488,
+      issueDate: '2026-09-01',
+      invoiceNumber: 'QG-7488',
+    });
+    expect((await approve(await documentDraft(doc, cp, 'QG-7488', 7488, '2026-09-01'))).status).toBe('ok');
+    // A card payment without a name or IBAN: nothing tells who was paid.
+    const line = await bankLine({
+      amount: -7488,
+      bookingDate: '2026-09-03',
+      counterpartyName: null,
+      counterpartyIban: null,
+    });
+    const cost = await costDraft(line, 7488, '2026-09-03');
+    expect(await heldBy(cost.id)).toBeNull();
+    expect((await approve(cost)).status).toBe('ok');
+    const items = await purchasePairItems(db(), adminId, '2026-09-01', '2026-09-30');
+    expect(items).toContainEqual(
+      expect.objectContaining({
+        kind: 'possibly_same_purchase',
+        partyMatch: false,
+        partiesDiffer: false,
+        bankLineId: line,
+      }),
     );
   });
 });

@@ -617,8 +617,10 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
         const out = ok(
           await client.request(f.purchasePair, { params: { burrow }, body: purchasePairBody(a) }),
         );
-        // Same purchase found nothing open on the document for this payment: it waits for the owner in To do.
+        // Same purchase found nothing open on the document for this payment: it waits for the owner in To do. With the
+        // document not booked yet, its payment is drafted once it is.
         if (out.paymentWaits) toast.show(t('fin.pair.waits'));
+        else if (out.paymentWhenBooked) toast.show(t('fin.pair.whenBooked'));
         return;
       }
       case 'pays_item':

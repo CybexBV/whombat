@@ -3,17 +3,19 @@
  *
  * - every pair the check holds now (a cost booking, pending or posted, and a document of the same party with exactly
  *   its amount, one of the two still a draft) and every such pair booked on both sides without the owner's
- *   *Different purchase* for that cost booking (`possibly_same_purchase`, `partyMatch` true, `held` while a draft
- *   waits);
+ *   *Different purchase* for that cost booking and those facts (`possibly_same_purchase`, `partyMatch` true, `held`
+ *   while a draft waits);
  * - a posted cost booking and a booked document with only the amount in common (`partyMatch` false, a note that never
- *   held anything);
- * - each payment booked as a cost without a receipt and posted unedited, as `accountant.ts` reads unedited
- *   (`cost_answer`).
+ *   held anything; `partiesDiffer` when their parties are known to differ, rather than unknown);
+ * - each payment booked as a cost without a receipt and posted (`cost_answer`), `edited` when it was posted from a
+ *   later version or changed by hand, as `accountant.ts` reads unedited.
  *
- * A booking that carries the document itself is that document's booking, never a pair with it.
+ * A cost booking is any posting or draft that carries its bank line and books it on costs, whatever its kind. A booking
+ * that carries the document itself is that document's booking, never a pair with it, and a booked document whose
+ * payment another line made holds nothing and isn't listed against a cost.
  */
 import type { AccountantReportItem, DraftOrigin, FinanceDate } from '@whombat/core';
-import { isCostAnswer, purchasePairOf } from '@whombat/core/finance';
+import { isCostAnswer, pairParties, purchasePairOf } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -24,10 +26,13 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import {
-  clearedKey,
   clearedPairs,
+  costAnswerFacts,
   costShapeOf,
+  ibanHoldersOf,
+  isCleared,
   loadPairCharts,
+  paidDocuments,
   pairDocumentsByAmount,
   pairLineFacts,
 } from '../booking/pairs';
@@ -36,6 +41,7 @@ const PENDING = ['draft', 'approved'] as const;
 
 const lineCols = {
   id: financeBankLines.id,
+  burrowId: financeBankLines.burrowId,
   adminId: financeBankLines.adminId,
   bankAccountId: financeBankLines.bankAccountId,
   bookingDate: financeBankLines.bookingDate,
@@ -78,7 +84,6 @@ export async function purchasePairItems(
         and(
           eq(financeProposals.adminId, adminId),
           eq(financeProposals.status, 'posted'),
-          eq(financeProposals.kind, 'bank'),
           isNull(financeEntries.reversesEntryId),
           sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeEntries.id})`,
           gte(financeEntries.entryDate, from),
@@ -101,7 +106,6 @@ export async function purchasePairItems(
         and(
           eq(financeProposals.adminId, adminId),
           inArray(financeProposals.status, [...PENDING]),
-          eq(financeProposals.kind, 'bank'),
           gte(financeProposals.entryDate, from),
           lte(financeProposals.entryDate, to),
         ),
@@ -124,13 +128,20 @@ export async function purchasePairItems(
   ].filter((r) => costShapeOf(r, r.line, charts));
   if (costs.length === 0) return [];
 
-  const [docs, names] = await Promise.all([
+  const [found, names, holders] = await Promise.all([
     pairDocumentsByAmount(db, [adminId], [...new Set(costs.map((c) => c.line.amount))]),
     db
       .select({ code: financeAccounts.code, name: financeAccounts.name })
       .from(financeAccounts)
       .where(eq(financeAccounts.adminId, adminId)),
+    ibanHoldersOf(
+      db,
+      costs.map((c) => c.line),
+    ),
   ]);
+  // A booked document whose payment another line made has its payment: not this cost.
+  const { paid } = await paidDocuments(db, found);
+  const docs = found.filter((d) => !paid.has(d.id));
   // Documents whose draft waits: held while a posted cost booking pairs with them.
   const waiting =
     docs.length > 0
@@ -162,9 +173,10 @@ export async function purchasePairItems(
 
   const items: AccountantReportItem[] = [];
   for (const c of costs) {
-    const facts = pairLineFacts(c.line);
+    const facts = pairLineFacts(c.line, holders);
+    const answered = { proposalId: c.proposalId, answerFacts: costAnswerFacts(c.lines) };
     for (const doc of docs) {
-      if (doc.id === c.dossierId || cleared.has(clearedKey(doc.id, c.line.id, c.proposalId))) continue;
+      if (doc.id === c.dossierId || isCleared(cleared, doc, c.line.id, answered)) continue;
       const pair = purchasePairOf(facts, doc.facts);
       if (!pair) continue;
       const documentBooked = doc.status === 'booked';
@@ -176,6 +188,7 @@ export async function purchasePairItems(
       items.push({
         kind: 'possibly_same_purchase',
         partyMatch: pair === 'party',
+        partiesDiffer: pair === 'amount' && pairParties(facts, doc.facts) === 'different',
         held,
         entryId: c.entryId,
         entryNumber: c.entryNumber,
@@ -193,9 +206,10 @@ export async function purchasePairItems(
     }
     if (!c.isPosted) continue;
     const origin = c.origin as DraftOrigin | null;
-    // Unedited as the rest of the report reads it: posted at its first version, never edited.
+    if (origin?.kind !== 'answer' || !isCostAnswer(origin.answer)) continue;
+    // A cost without a receipt stays listed when the owner changed it (VAT added, another account), marked as changed:
+    // unedited as the rest of the report reads it is posted at its first version and never edited.
     const unedited = c.postingVersion === 1 && !c.edited;
-    if (origin?.kind !== 'answer' || !isCostAnswer(origin.answer) || !unedited) continue;
     const chart = charts.accounts.get(adminId);
     const costLine = c.lines.find((l) => {
       const account = chart?.get(l.accountCode);
@@ -205,6 +219,7 @@ export async function purchasePairItems(
     items.push({
       kind: 'cost_answer',
       answer: origin.answer,
+      edited: !unedited,
       entryId: c.entryId,
       entryNumber: c.entryNumber,
       entryDate: c.entryDate,

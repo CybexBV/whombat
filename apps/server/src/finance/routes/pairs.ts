@@ -22,6 +22,7 @@ export const financePairRoutes: RouteDef[] = [
         : null,
       reversalEntryId: out.reversalEntryId,
       ...(out.paymentWaits ? { paymentWaits: true } : {}),
+      ...(out.paymentWhenBooked ? { paymentWhenBooked: true } : {}),
     };
   }),
 ];

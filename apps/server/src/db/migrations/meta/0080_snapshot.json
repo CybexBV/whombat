@@ -17688,6 +17688,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "facts_key": {
+          "name": "facts_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",

@@ -6,9 +6,9 @@
  *   business, in the same currency, with exactly the same amount the right way round (money out for an invoice or
  *   receipt, money in for a credit note or for an invoice that comes to less than nothing), the payment dated from 14
  *   days before to 60 days after the document's date (C1's document window). When line and document are of the same
- *   party (the line's IBAN among the party's when both are known, else the same name as matching compares names, and
- *   only when neither tells, the document's number or payment reference named in the line) Whombat holds the cost
- *   draft until the owner answers; otherwise it is a note on the accountant's list.
+ *   party (`pairParties`: the line's IBAN among the party's, else the document's number or payment reference named in
+ *   full unless another supplier is known to hold the line's IBAN, else the same name as matching compares names)
+ *   Whombat holds the cost draft until the owner answers; otherwise it is a note on the accountant's list.
  * - A *cost booking* of a line books the line on expense (or asset) accounts, with VAT lines at most, and no open item.
  *   *Same purchase* can undo it only when it is *simple*: the bank's line, one cost line and at most one VAT line, in
  *   the books' currency.
@@ -81,6 +81,15 @@ export function isPurchasePairKind(kind: DossierKind | string): kind is Purchase
   return kind === 'purchase_invoice' || kind === 'receipt' || kind === 'purchase_credit_note';
 }
 
+/**
+ * The way the money of a document's payment moves: out (−1) for an invoice or receipt, in (1) for a credit note or an
+ * invoice that comes to less than nothing; 0 for nothing or another kind. Pure.
+ */
+export function pairPaymentSign(doc: Pick<PairDocumentFacts, 'kind' | 'totalGross'>): -1 | 0 | 1 {
+  if (!isPurchasePairKind(doc.kind) || !doc.totalGross) return 0;
+  return (PAIR_SIGN[doc.kind] * Math.sign(doc.totalGross)) as -1 | 1;
+}
+
 /** The bank line side of a pair. */
 export interface PairLineFacts {
   amount: number;
@@ -90,39 +99,61 @@ export interface PairLineFacts {
   counterpartyIban: string | null;
   description: string;
   endToEndId: string | null;
+  /** The counterparties known to hold the line's IBAN (none when it has none or nobody holds it). */
+  ibanHolderIds?: readonly string[];
 }
 
 /** The document side of a pair: what its fields say, with its party's known IBANs. */
 export interface PairDocumentFacts {
   kind: DossierKind | string;
-  /** What it comes to, in `currency` (a credit note's as a positive amount). */
+  /** What it comes to, in `currency` (a credit note's as a positive amount): its total, else its amount due. */
   totalGross: number | null;
   currency: string | null;
   /** The document's own date, else the day it arrived. */
   date: FinanceDate | null;
+  /** Its counterparty in the books, when it has one. */
+  counterpartyId?: string | null;
   counterpartyName: string | null;
   counterpartyIbans: readonly string[];
   invoiceNumber: string | null;
   paymentReference: string | null;
 }
 
+/** What line and document say of their parties: the same, known to differ, or nothing either way. */
+export type PairParties = 'same' | 'different' | 'unknown';
+
 /**
- * Whether line and document are of the same party: by IBAN when the line has one and the document's party has known
- * IBANs, else by name when both have one; only when neither tells does a strong reference named in the line count.
- * A reference never joins two parties known to differ: invoice numbers are only unique per supplier. Pure.
+ * Whether line and document are of the same party, in this order:
+ * - the line's IBAN is one the document's party is known by: the same;
+ * - another counterparty is known to hold the line's IBAN: another supplier was paid, whatever the words say;
+ * - the line names the document's number or payment reference in full, as strongly as the matcher needs (A1's
+ *   lengths, the exact amount backing it): the same, whatever name it carries, since payment providers (Mollie, Adyen,
+ *   PayPal, Stripe) collect under their own name and IBAN with the shop's invoice number in the words;
+ * - both IBANs known and different, or both names known and not matching as bank matching compares them: different;
+ * - names that match: the same; otherwise nothing tells.
+ * Invoice numbers are only unique per supplier, so a reference never joins a line to a document when the line's IBAN
+ * is known to be another supplier's. Pure.
  */
-export function isSamePairParty(line: PairLineFacts, doc: PairDocumentFacts): boolean {
+export function pairParties(line: PairLineFacts, doc: PairDocumentFacts): PairParties {
   const iban = normalizeIban(line.counterpartyIban);
   const docIbans = doc.counterpartyIbans.flatMap((i) => normalizeIban(i) ?? []);
-  if (iban && docIbans.length > 0) return docIbans.includes(iban);
-  if (line.counterpartyName?.trim() && doc.counterpartyName?.trim()) {
-    return counterpartyNamesMatch(line.counterpartyName, doc.counterpartyName);
-  }
+  if (iban && docIbans.includes(iban)) return 'same';
+  if (iban && (line.ibanHolderIds ?? []).some((id) => id !== doc.counterpartyId)) return 'different';
   const text = `${line.description} ${line.endToEndId ?? ''}`;
   // The exact amount backs the reference, so a number counts from 5 characters (A1's rule without an IBAN).
   const named = (ref: string | null, minLength: number) =>
     mentionsReference(text, ref, minLength) && isStrongReference(ref, { iban: false, exactAmount: true });
-  return named(doc.invoiceNumber, 5) || named(doc.paymentReference, 6);
+  if (named(doc.invoiceNumber, 5) || named(doc.paymentReference, 6)) return 'same';
+  if (iban && docIbans.length > 0) return 'different';
+  if (line.counterpartyName?.trim() && doc.counterpartyName?.trim()) {
+    return counterpartyNamesMatch(line.counterpartyName, doc.counterpartyName) ? 'same' : 'different';
+  }
+  return 'unknown';
+}
+
+/** Whether line and document are of the same party (`pairParties`). Pure. */
+export function isSamePairParty(line: PairLineFacts, doc: PairDocumentFacts): boolean {
+  return pairParties(line, doc) === 'same';
 }
 
 /** Whether the line and the document are a pair, and whether by the same party or by the amount alone. Pure. */
@@ -131,7 +162,7 @@ export function purchasePairOf(line: PairLineFacts, doc: PairDocumentFacts): 'pa
   if (doc.totalGross === null || doc.totalGross === 0 || !doc.currency) return null;
   if (doc.currency.toUpperCase() !== line.currency.toUpperCase()) return null;
   // An invoice that comes to less than nothing is money coming back, as a credit note is.
-  if (Math.sign(line.amount) !== PAIR_SIGN[doc.kind] * Math.sign(doc.totalGross)) return null;
+  if (Math.sign(line.amount) !== pairPaymentSign(doc)) return null;
   if (Math.abs(line.amount) !== Math.abs(doc.totalGross)) return null;
   if (!doc.date || !isCalendarDate(doc.date) || !isCalendarDate(line.bookingDate)) return null;
   if (line.bookingDate < addDays(doc.date, -DOCUMENT_FIT_BEFORE_DAYS)) return null;

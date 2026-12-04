@@ -784,7 +784,9 @@ function accountantItemCsvRow(
           ? item.held
             ? 'Held until the owner says whether it is the same purchase.'
             : 'Booked as a cost and as a document of the same supplier: check it isn’t counted twice.'
-          : 'A cost with exactly the amount of a document of another supplier.',
+          : item.partiesDiffer
+            ? 'A cost with exactly the amount of a document of another supplier.'
+            : 'Only the amount is the same as a document’s: check whether it is one purchase.',
       ];
     case 'cost_answer':
       return [
@@ -798,9 +800,11 @@ function accountantItemCsvRow(
         null,
         null,
         item.counterpartyName ?? item.description,
-        item.answer === 'receipt_lost'
-          ? 'Booked as a cost: the receipt is lost.'
-          : 'Booked as a cost: this kind of payment comes without a receipt.',
+        `${
+          item.answer === 'receipt_lost'
+            ? 'Booked as a cost: the receipt is lost.'
+            : 'Booked as a cost: this kind of payment comes without a receipt.'
+        }${item.edited ? ' Changed by hand.' : ''}`,
       ];
   }
 }

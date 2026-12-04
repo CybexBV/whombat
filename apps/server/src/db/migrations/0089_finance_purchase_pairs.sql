@@ -7,6 +7,7 @@ CREATE TABLE "finance_purchase_pairs" (
 	"dossier_version" integer NOT NULL,
 	"cost_proposal_id" text NOT NULL,
 	"cost_version" integer NOT NULL,
+	"facts_key" text NOT NULL,
 	"created_at" timestamp with time zone NOT NULL,
 	"created_by" text,
 	CONSTRAINT "finance_purchase_pairs_pk" PRIMARY KEY("dossier_id","bank_line_id")

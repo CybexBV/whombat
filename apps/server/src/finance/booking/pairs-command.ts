@@ -7,18 +7,22 @@
  *   versions the row showed. A pending cost draft is put aside (its line waits again from today); a posted one is
  *   reversed on its own date, in an open month. The answer is recorded but frees nothing, and when the document is
  *   booked and what is open on it takes the whole payment the right way, the line's payment of it is drafted as *Pays
- *   an invoice* would; otherwise the result says the payment waits.
+ *   an invoice* would; otherwise the result says the payment waits. A document not booked yet keeps the answer: when it
+ *   is booked, `itemsBooked` drafts the payment of each line still waiting with that answer
+ *   (`finance_pair_payments`), with the same checks.
  *
- * The pair keeps the owner's latest answer: answering again for a new cost booking replaces the row.
+ * The pair keeps the owner's latest answer and the facts it answered: answering again for a new cost booking replaces
+ * the row.
  *
  * Anything that moved since the row was read refuses as `stale`; the hold read again is the same reading `look` and
  * approval use (`pairs.ts`).
  */
 import { FinancePurchasePairBody, type JsonValue, type SamePurchaseReason } from '@whombat/core';
 import { buildPaymentProposal } from '@whombat/core/finance';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
-import type { Tx } from '../../db/client';
+import type { Db, Tx } from '../../db/client';
 import {
   financeBankLines,
   financeDossiers,
@@ -27,8 +31,10 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { ApiError, conflict, notFound } from '../../lib/errors';
+import type { Services } from '../../services';
 import { reverseEntry } from '../ledger/approve';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
+import { financeSigner } from '../principal';
 import type { ProposalRow } from '../views';
 import { bankLineFacts } from './bank-lines';
 import { openItems } from './facts';
@@ -57,6 +63,8 @@ function cantUndoWords(hold: SamePurchaseReason, snag: PairCostBooking['snag']):
 /**
  * After *Same purchase*: the line's payment of the booked document, when what is open (less what pending drafts take)
  * takes all of it, the right way. `waits` when the document has nothing open for it: the line waits for the owner.
+ * `remembered`: drafted later from the stored answer, so as A2 never a line whose earlier draft of that item the owner
+ * rejected, replaced or reversed.
  */
 async function draftDocumentPayment(
   tx: Tx,
@@ -64,6 +72,7 @@ async function draftDocumentPayment(
   dossierId: string,
   bankLineId: string,
   ownerId: string,
+  remembered = false,
 ): Promise<ProposalRow | 'waits' | null> {
   let locked: Awaited<ReturnType<typeof lockPaysItemLine>>;
   try {
@@ -76,6 +85,18 @@ async function draftDocumentPayment(
   const { line, chart, bankAccountCode } = locked;
   const item = (await openItems(tx, [line.adminId])).find((i) => i.dossierId === dossierId && i.open !== 0);
   if (!item) return 'waits';
+  if (remembered) {
+    const earlier = await tx
+      .select({ lines: financeProposals.lines })
+      .from(financeProposals)
+      .where(
+        and(
+          eq(financeProposals.bankLineId, line.id),
+          inArray(financeProposals.status, ['rejected', 'superseded', 'posted']),
+        ),
+      );
+    if (earlier.some((p) => p.lines.some((l) => l.itemRef === item.itemRef))) return null;
+  }
   const reservations = await loadItemReservations(tx, ctx.burrow.id, [item], {
     exceptBankLineId: line.id,
     itemRefs: new Set([item.itemRef]),
@@ -196,6 +217,7 @@ export const financePurchasePair = financeCommand({
       dossierVersion: hold.dossierVersion,
       costProposalId: hold.costProposalId,
       costVersion: hold.costVersion,
+      factsKey: (current as NonNullable<typeof current>).factsKey,
       createdAt: ctx.now,
       createdBy: ctx.actor.id,
     };
@@ -234,6 +256,94 @@ export const financePurchasePair = financeCommand({
       ...(reversalEntryId ? (['entries', 'reports'] as const) : []),
     ]);
     publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    return { payment, reversalEntryId, ...(drafted === 'waits' ? { paymentWaits: true } : {}) };
+    return {
+      payment,
+      reversalEntryId,
+      ...(drafted === 'waits' ? { paymentWaits: true } : {}),
+      ...(input.answer === 'same' && !hold.documentBooked ? { paymentWhenBooked: true } : {}),
+    };
   },
 });
+
+/**
+ * When a document is booked: the payment of it on each line the owner said is the same purchase (`same`, the pair's
+ * latest answer) that still waits without a draft, under the lock with *Same purchase*'s checks (`draftDocumentPayment`:
+ * no more than is open the right way, an open month, never a pair the owner rejected or reversed). Finance's signer
+ * runs it; the answer it acts on is the owner's.
+ */
+export const financePairPayments = financeCommand({
+  name: 'finance_pair_payments',
+  schema: z.object({ adminId: z.string().min(1).max(64), dossierId: z.string().min(1).max(64) }),
+  async apply(tx, ctx, input, { ownerId }) {
+    const rows = await tx
+      .select({ bankLineId: financePurchasePairs.bankLineId })
+      .from(financePurchasePairs)
+      .innerJoin(financeBankLines, eq(financeBankLines.id, financePurchasePairs.bankLineId))
+      .where(
+        and(
+          eq(financePurchasePairs.burrowId, ctx.burrow.id),
+          eq(financePurchasePairs.adminId, input.adminId),
+          eq(financePurchasePairs.dossierId, input.dossierId),
+          eq(financePurchasePairs.answer, 'same'),
+          eq(financeBankLines.status, 'new'),
+          isNull(financeBankLines.proposalId),
+        ),
+      )
+      .orderBy(financeBankLines.bookingDate, financeBankLines.id);
+    const proposalIds: string[] = [];
+    for (const row of rows) {
+      const drafted = await draftDocumentPayment(tx, ctx, input.dossierId, row.bankLineId, ownerId, true);
+      if (drafted && drafted !== 'waits') proposalIds.push(drafted.id);
+    }
+    if (proposalIds.length > 0) {
+      await ctx.emit({
+        type: 'finance.drafts_made',
+        kind: 'System',
+        text: null,
+        where: null,
+        payload: {
+          source: 'same_purchase',
+          administrationIds: [input.adminId],
+          proposalIds,
+          questionIds: [],
+          drafts: proposalIds.length,
+          questions: 0,
+          skipped: rows.length - proposalIds.length,
+        },
+      });
+    }
+    return { proposalIds };
+  },
+});
+
+/** Whether a line waits with *Same purchase* for this document, read outside the lock before the command runs. */
+async function waitsWithSamePurchase(db: Db, adminId: string, dossierId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: financePurchasePairs.bankLineId })
+    .from(financePurchasePairs)
+    .where(
+      and(
+        eq(financePurchasePairs.adminId, adminId),
+        eq(financePurchasePairs.dossierId, dossierId),
+        eq(financePurchasePairs.answer, 'same'),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/** The `itemsBooked` part for *Same purchase*: drafts the remembered payments of a document just booked. */
+export async function draftSamePurchasePayments(
+  services: Services,
+  event: { burrowId: string; adminId: string; dossierId?: string },
+): Promise<number> {
+  if (!event.dossierId || !(await waitsWithSamePurchase(services.db, event.adminId, event.dossierId)))
+    return 0;
+  const signer = await financeSigner(services, event.burrowId);
+  const out = await services.pipeline.commit(
+    financePairPayments,
+    { adminId: event.adminId, dossierId: event.dossierId },
+    { burrowId: event.burrowId, actorId: signer },
+  );
+  return out.status === 'ok' ? out.result.proposalIds.length : 0;
+}

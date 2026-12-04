@@ -4,7 +4,7 @@
  * pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
-import { financePurchasePair } from '../booking/pairs-command';
+import { financePairPayments, financePurchasePair } from '../booking/pairs-command';
 import { financeRematchItems } from '../booking/rematch';
 import { financeItemAnswer } from '../receipts/items';
 import { financeReceiptType } from '../receipts/type';
@@ -28,4 +28,5 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   financeItemAnswer,
   financeRematchItems,
   financePurchasePair,
+  financePairPayments,
 ] as CommandDef[];

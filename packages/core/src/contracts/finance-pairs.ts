@@ -1,9 +1,9 @@
 /**
  * Finance's double check on costs (`finance.purchasePair`, session minor 51, release C2's check): the owner's answer to
  * a held pair of a cost booking and a purchase document with the same party and amount. *Different purchase* records
- * the pair, so neither draft waits on it any more; *Same purchase* undoes the one simple standalone cost booking (its
- * draft is put aside, or its posted entry reversed in an open month) and drafts the line's payment of the document
- * when the document is booked and still open. Owner only; no assistant form. Part of `financeEndpoints`, kept in a file
+ * the pair with the facts it answered, so neither draft waits on it while those stay; *Same purchase* undoes the one
+ * simple standalone cost booking (its draft is put aside, or its posted entry reversed in an open month) and drafts the
+ * line's payment of the document when the document is booked and still open, or once it is booked. Owner only; no assistant form. Part of `financeEndpoints`, kept in a file
  * of its own so the Finance contract stays under the file-size cap.
  */
 import { z } from 'zod';
@@ -46,6 +46,11 @@ export const FinancePurchasePairResult = z.object({
    * the other way): no payment is drafted, and the line waits for the owner.
    */
   paymentWaits: z.boolean().optional(),
+  /**
+   * *Same purchase* with a document not booked yet: the answer is kept, and when the document is booked the line's
+   * payment of it is drafted (when it still waits and what is open takes it).
+   */
+  paymentWhenBooked: z.boolean().optional(),
 });
 export type FinancePurchasePairResult = z.infer<typeof FinancePurchasePairResult>;
 

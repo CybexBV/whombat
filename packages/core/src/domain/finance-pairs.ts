@@ -67,6 +67,11 @@ export type SamePurchaseReason = z.infer<typeof SamePurchaseReason>;
 export const PossiblySamePurchaseItem = z.object({
   kind: z.literal('possibly_same_purchase'),
   partyMatch: z.boolean(),
+  /**
+   * Without `partyMatch`: the line's and the document's parties are known to differ (another IBAN or name), rather
+   * than unknown (a card payment without a name, a receipt whose shop wasn't read).
+   */
+  partiesDiffer: z.boolean(),
   /** A draft on either side waits in To do for the owner's answer. */
   held: z.boolean(),
   /** The cost booking's entry; null while the cost booking is a draft. */
@@ -87,10 +92,15 @@ export const PossiblySamePurchaseItem = z.object({
 });
 export type PossiblySamePurchaseItem = z.infer<typeof PossiblySamePurchaseItem>;
 
-/** On the accountant's list: a payment the owner booked as a cost without a receipt (*Receipt lost*, *No receipt for this kind*). */
+/**
+ * On the accountant's list: a payment the owner booked as a cost without a receipt (*Receipt lost*, *No receipt for this
+ * kind*), also when the owner changed it before posting (`edited`: VAT added, another account, other words).
+ */
 export const CostAnswerItem = z.object({
   kind: z.literal('cost_answer'),
   answer: z.enum(['receipt_lost', 'no_receipt_kind']),
+  /** Posted from a later version than Whombat's answer, or changed by hand. */
+  edited: z.boolean(),
   entryId: FinanceEntryId,
   entryNumber: z.number().int().min(1),
   entryDate: FinanceDate,
