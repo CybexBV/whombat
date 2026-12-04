@@ -536,48 +536,46 @@ export function HouseHaAutomationPage({
                     ? interpolate(w.haOffSince, { time: formatHouseTime(rec.haSwitchedOffAt, { locale }) })
                     : w.haOff
               }
-              end={
-                // While Home Assistant's is still on next to Whombat's, the owner can always say it's off there.
-                rec.haStillEnabled && rec.enabled ? (
-                  <span className={styles.rowEnd}>
-                    <button
-                      type="button"
-                      className={cx(styles.btn, styles.btnSm)}
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          const res = await switchOff.mutateAsync({
-                            whombatId: rec.whombatId,
-                            confirmManual: true,
-                          });
-                          setSaid(w.switchOutcomeText(res.outcome));
-                        })
-                      }
-                    >
-                      {w.switchedByHand}
-                    </button>
-                    {haWritable ? (
-                      <button
-                        type="button"
-                        className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
-                        disabled={busy}
-                        onClick={() =>
-                          void act(async () => {
-                            const res = await switchOff.mutateAsync({
-                              whombatId: rec.whombatId,
-                              confirmManual: false,
-                            });
-                            setSaid(w.switchOutcomeText(res.outcome));
-                          })
-                        }
-                      >
-                        {switchOff.isPending ? w.switching : w.switchOff}
-                      </button>
-                    ) : null}
-                  </span>
-                ) : null
-              }
             />
+          ) : null}
+          {/* While Home Assistant's is still on next to Whombat's, the owner can always say it's off there. */}
+          {item.kind === 'automation' && rec.haStillEnabled && rec.enabled ? (
+            <div className={cx(styles.rowEnd, styles.fieldRow)}>
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnSm)}
+                disabled={busy}
+                onClick={() =>
+                  void act(async () => {
+                    const res = await switchOff.mutateAsync({
+                      whombatId: rec.whombatId,
+                      confirmManual: true,
+                    });
+                    setSaid(w.switchOutcomeText(res.outcome));
+                  })
+                }
+              >
+                {w.switchedByHand}
+              </button>
+              {haWritable ? (
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      const res = await switchOff.mutateAsync({
+                        whombatId: rec.whombatId,
+                        confirmManual: false,
+                      });
+                      setSaid(w.switchOutcomeText(res.outcome));
+                    })
+                  }
+                >
+                  {switchOff.isPending ? w.switching : w.switchOff}
+                </button>
+              ) : null}
+            </div>
           ) : null}
           {rec.haStillEnabled && rec.enabled && !haWritable ? (
             <p className={styles.hint}>{w.haLookOnly}</p>

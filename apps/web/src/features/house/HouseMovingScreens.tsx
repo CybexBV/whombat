@@ -921,58 +921,27 @@ export function HouseMovePage({
         <>
           <h3>{w.handoff.title}</h3>
           {move.haAutomationHandoffs.map((h) => (
-            <Row
-              key={h.haAutomationEntityId}
-              title={h.haAutomationName}
-              line={w.handoff.status[h.status]}
-              end={
-                h.status === 'waiting_replacement' ? (
-                  <button
-                    type="button"
-                    className={cx(styles.btn, styles.btnSm)}
-                    aria-label={`${w.handoff.bringOver}: ${h.haAutomationName}`}
-                    onClick={() =>
-                      onOpenHaAutomation({
-                        sourceId: h.haSourceId,
-                        kind: 'automation',
-                        haEntityId: h.haAutomationEntityId,
-                      })
-                    }
-                  >
-                    {w.handoff.bringOver}
-                  </button>
-                ) : h.status === 'offer_turn_off' ? (
-                  <button
-                    type="button"
-                    className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
-                    disabled={running}
-                    aria-label={`${w.handoff.switchOff}: ${h.haAutomationName}`}
-                    onClick={() => void offHa(h, false)}
-                  >
-                    {w.handoff.switchOff}
-                  </button>
-                ) : h.status === 'manual_required' ? (
-                  <button
-                    type="button"
-                    className={cx(styles.btn, styles.btnSm)}
-                    disabled={running}
-                    aria-label={`${w.handoff.switchedByHand}: ${h.haAutomationName}`}
-                    onClick={() => void offHa(h, true)}
-                  >
-                    {w.handoff.switchedByHand}
-                  </button>
-                ) : h.status === 'turning_off' ? (
-                  // Home Assistant never said whether it went off: try again, or say it's off there.
-                  <span className={styles.rowEnd}>
+            <Fragment key={h.haAutomationEntityId}>
+              <Row
+                title={h.haAutomationName}
+                line={w.handoff.status[h.status]}
+                end={
+                  h.status === 'waiting_replacement' ? (
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
-                      disabled={running}
-                      aria-label={`${w.handoff.switchedByHand}: ${h.haAutomationName}`}
-                      onClick={() => void offHa(h, true)}
+                      aria-label={`${w.handoff.bringOver}: ${h.haAutomationName}`}
+                      onClick={() =>
+                        onOpenHaAutomation({
+                          sourceId: h.haSourceId,
+                          kind: 'automation',
+                          haEntityId: h.haAutomationEntityId,
+                        })
+                      }
                     >
-                      {w.handoff.switchedByHand}
+                      {w.handoff.bringOver}
                     </button>
+                  ) : h.status === 'offer_turn_off' ? (
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
@@ -982,10 +951,43 @@ export function HouseMovePage({
                     >
                       {w.handoff.switchOff}
                     </button>
-                  </span>
-                ) : null
-              }
-            />
+                  ) : h.status === 'manual_required' ? (
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm)}
+                      disabled={running}
+                      aria-label={`${w.handoff.switchedByHand}: ${h.haAutomationName}`}
+                      onClick={() => void offHa(h, true)}
+                    >
+                      {w.handoff.switchedByHand}
+                    </button>
+                  ) : null
+                }
+              />
+              {h.status === 'turning_off' ? (
+                // Home Assistant never said whether it went off: try again, or say it's off there.
+                <div className={cx(styles.rowEnd, styles.fieldRow)}>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm)}
+                    disabled={running}
+                    aria-label={`${w.handoff.switchedByHand}: ${h.haAutomationName}`}
+                    onClick={() => void offHa(h, true)}
+                  >
+                    {w.handoff.switchedByHand}
+                  </button>
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                    disabled={running}
+                    aria-label={`${w.handoff.switchOff}: ${h.haAutomationName}`}
+                    onClick={() => void offHa(h, false)}
+                  >
+                    {w.handoff.switchOff}
+                  </button>
+                </div>
+              ) : null}
+            </Fragment>
           ))}
         </>
       ) : null}
