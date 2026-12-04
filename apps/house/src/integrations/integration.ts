@@ -147,6 +147,10 @@ export interface NativeCapability {
   name: string;
   readOnly: boolean;
   meta: Partial<HouseCapabilityMeta>;
+  /** Exact Home Assistant entity `unique_id`s for this capability when moving off Home Assistant. */
+  haUniqueIds?: string[];
+  /** Device channel number when it ends Home Assistant's `unique_id`. */
+  channel?: number;
 }
 
 export interface NativeDevice {
