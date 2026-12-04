@@ -2277,11 +2277,11 @@ describe('the double check and re-matching, kept to their own facts', () => {
       bookingDate: '2026-10-21',
       counterpartyName: 'Webshop Example',
       counterpartyIban: null,
-      description: 'Factuur WS-2026-104411',
+      description: 'Factuur WS2026-104411',
     });
     // The owner added the webshop's receipt to the line; it waits to be typed, so the line has no payment draft yet.
     await receiptHolding(line, shop, 'Webshop Example', 7644, '2026-10-20');
-    const ref = await openItem(shop, 'WS-2026-104411', 7644, '2026-10-20');
+    const ref = await openItem(shop, 'WS2026-104411', 7644, '2026-10-20');
     expect(await rematchCandidateLines(db(), TEST_BURROW_ID, adminId, [ref])).toEqual([line]);
     expect(await rematch([ref])).toEqual([]);
     expect(await lineRow(line)).toMatchObject({ status: 'new', proposalId: null });
