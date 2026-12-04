@@ -38,6 +38,7 @@ import {
   readStates,
 } from '../../db/schema/index';
 import { thePerson } from '../../domain/the-person';
+import { isHaPausedError } from '../../house/ha-paused';
 import { houseServiceFor } from '../../house/index';
 import { iso } from '../../lib/time';
 import type { PrincipalRow } from '../../read/principals';
@@ -424,6 +425,8 @@ async function checkRestoredConnections(
         if (row) ok = (await checkConnection(services, row)).status === 'active';
       }
     } catch (err) {
+      // A Home Assistant paused in House isn't checked; it has nothing to tell the owner until it is resumed.
+      if (isHaPausedError(err)) continue;
       services.log.info(
         { err: String(err), connectionId: c.id },
         'backup restore: a connection check failed',
