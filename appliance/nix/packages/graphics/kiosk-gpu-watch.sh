@@ -142,8 +142,7 @@ ok="" without=0 noDraw=0
 last=$(uptimeS)
 next=$last
 while :; do
-  # An automatic restart of the kiosk (RestartMode=direct) doesn't stop this watcher; its ExecStartPost= starts the
-  # next one, and this one ends.
+  # Not this start's any more (systemd stops this watcher with it; should that come late, the next start has its own).
   [ "$(invocation)" = "$inv" ] || exit 0
   if IFS= read -r -t 10 line <&"$klog"; then
     ts=${line%% *}

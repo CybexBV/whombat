@@ -805,8 +805,8 @@ in
               machine.succeed("systemctl start whombat-kiosk-gpu-watch")
               machine.wait_until_succeeds("journalctl -u whombat-kiosk-gpu-watch --no-pager | grep -q 'watching the graphics chip 0000:00:0f.0'", timeout=30)
               return inv
-          # A crash restarts the kiosk directly, which doesn't restart what is bound to it: the old watcher ends and the
-          # new start's ExecStartPost= starts a watcher of its own.
+          # A crash restarts the kiosk directly (RestartMode=direct): its watcher ends with it and the new start has its
+          # own.
           inv = watch_chip()
           w = sh(machine, "systemctl show -P InvocationID whombat-kiosk-gpu-watch")
           wpid = sh(machine, "systemctl show -P MainPID whombat-kiosk-gpu-watch")

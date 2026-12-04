@@ -1351,9 +1351,6 @@ in
         ExecStop = lib.optional cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopping" ++ [
           "+-${asKiosk} ${stopBrowser}"
         ];
-        # The chip's watcher for this start: an automatic restart (RestartMode=direct) doesn't restart what is bound to
-        # the kiosk, and the last start's watcher ends once it sees a new start.
-        ExecStartPost = lib.mkIf cfg.gpu "+-${config.systemd.package}/bin/systemctl --no-block restart whombat-kiosk-gpu-watch.service";
         # A start that failed on the graphics chip makes the next ones draw in software (NX-531).
         ExecStopPost = lib.mkIf cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopped";
         # What it learnt about the chip, kept across restarts and boots.

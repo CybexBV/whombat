@@ -1281,10 +1281,7 @@
               && c.systemd.services.whombat-kiosk-gpu-watch.bindsTo == [ "whombat-kiosk.service" ]
               && c.systemd.services.whombat-kiosk-gpu-watch.wantedBy == [ "whombat-kiosk.service" ]
               && k.serviceConfig.Type == "exec"
-              # … and with each automatic restart, which doesn't restart what is bound to the kiosk.
-              && lib.hasInfix "restart whombat-kiosk-gpu-watch.service" k.serviceConfig.ExecStartPost
               && !(ic.systemd.services ? whombat-kiosk-gpu-watch)
-              && !(ik.serviceConfig ? ExecStartPost)
               && c.whombat.kiosk.transform == "auto"
               && policy.HardwareAccelerationModeEnabled
               && policy.AudioCaptureAllowed == false
