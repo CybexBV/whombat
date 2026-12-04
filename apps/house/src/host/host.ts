@@ -1400,11 +1400,17 @@ export class HouseHost {
           : { known: false, single: false, configVersion: 0 };
       },
       hold: () => {
-        if (this.#heldSince === null) {
+        const wasHeld = this.#heldSince !== null;
+        if (!wasHeld) {
           const at = this.#now();
           this.store.setHeldSince(at);
           this.#heldSince = at;
         }
+        return { wasHeld, settled: this.#applyPaused() };
+      },
+      unhold: () => {
+        this.store.setHeldSince(null);
+        this.#heldSince = null;
         return this.#applyPaused();
       },
       added: (stored) => this.#hydrateRuntime(stored),

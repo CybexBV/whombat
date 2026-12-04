@@ -33,8 +33,13 @@ import { HouseHostError } from './helpers.js';
 /** What taking back a copy needs from the host. */
 export interface CopyTakeBackHooks {
   integration: (id: string) => CopyIntegrationInfo;
-  /** Holds the service (written before anything is added); the promise settles once everything is paused. */
-  hold: () => Promise<unknown>;
+  /**
+   * Holds the service (written before any instance or part is added); `wasHeld` says it was held already, `settled`
+   * settles once everything is paused.
+   */
+  hold: () => { wasHeld: boolean; settled: Promise<unknown> };
+  /** Ends a hold this take-back started when nothing of the copy was written after all. */
+  unhold: () => Promise<unknown>;
   /** Makes the runtime of an instance just added (it stays stopped while the service is held). */
   added: (stored: StoredInstance) => void;
 }
@@ -139,18 +144,32 @@ export class HouseHostCopies {
       if (plan.add.length === 0 && plan.scopes.size === 0)
         return { instances: plan.outcomes, serviceScopes: [] };
 
-      const pausing = hooks.hold();
       const ids = new Set(plan.add.map((i) => i.id));
-      try {
-        if (dataPath) unpackCopyData(this.store, dataPath, ids);
-        for (const stored of applyCopy(this.store, plan)) hooks.added(stored);
-      } catch (err) {
+      const undo = () => {
         for (const id of ids) {
           if (!this.store.getInstance(id)) this.store.removeInstanceDataDir(id);
         }
+      };
+      // The data folders first: no instance runs them before it is added, and a copy whose files don't unpack
+      // leaves the box as it was, not held.
+      try {
+        if (dataPath) unpackCopyData(this.store, dataPath, ids);
+      } catch (err) {
+        undo();
         throw new HouseHostError('internal', message(err, 'The copy could not be taken back.'));
       }
-      await pausing;
+      const hold = hooks.hold();
+      try {
+        for (const stored of applyCopy(this.store, plan)) hooks.added(stored);
+      } catch (err) {
+        undo();
+        const written =
+          [...ids].some((id) => this.store.getInstance(id)) ||
+          [...plan.scopes.keys()].some((scope) => this.store.serviceStore(scope).keys().length > 0);
+        if (!written && !hold.wasHeld) await hold.settled.then(hooks.unhold, hooks.unhold);
+        throw new HouseHostError('internal', message(err, 'The copy could not be taken back.'));
+      }
+      await hold.settled;
       return { instances: plan.outcomes, serviceScopes: [...plan.scopes.keys()] };
     } finally {
       if (dataPath) rmSync(dataPath, { force: true });

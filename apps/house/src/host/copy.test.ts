@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -203,6 +203,27 @@ describe('the house service’s copy for a backup file', () => {
       heldSince: null,
     });
     expect(again.host.paused).toBe(false);
+  });
+
+  it('leaves a live box as it was, not held, when the copy’s files don’t unpack', async () => {
+    const old = await oldBox();
+    const exported = old.host.exportCopy();
+    readAll(old.host, exported.copyId);
+
+    const fresh = box();
+    await fresh.host.start();
+    // Data that arrived whole (its size and sum match) but isn't a folder's files.
+    const garbled = Buffer.alloc(2048, 0x41);
+    sendAll(fresh.host, 'hcp_garbled', garbled);
+    const sum = { size: garbled.length, sha256: createHash('sha256').update(garbled).digest('hex') };
+    await expect(
+      fresh.host.importCopy({ copyId: 'hcp_garbled', copy: exported.copy, data: sum }),
+    ).rejects.toBeInstanceOf(HouseHostError);
+    expect(fresh.store.getInstance('inst_hue_1')).toBeNull();
+    expect(fresh.host.heldSince).toBeNull();
+    expect(fresh.store.heldSince()).toBeNull();
+    expect(fresh.host.paused).toBe(false);
+    expect(fresh.store.serviceStore('apple_home').keys()).toEqual([]);
   });
 
   it('leaves a device another instance here has, an unknown integration and a damaged copy alone', async () => {
